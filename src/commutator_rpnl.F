@@ -18,7 +18,8 @@ MODULE commutator_rpnl
    USE cell_types,                      ONLY: cell_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
                                               dbcsr_p_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE particle_types,                  ONLY: particle_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
@@ -42,6 +43,14 @@ MODULE commutator_rpnl
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'commutator_rpnl'
+
+   ! Each product <a|r^m|p> h <p|r^n|b> can contribute to several operators.
+   TYPE moment_plan_type
+      INTEGER :: nproducts = 0
+      INTEGER :: pair(2, 100) = 0
+      INTEGER :: first(101) = 1
+      INTEGER :: target(114) = 0
+   END TYPE moment_plan_type
 
    PUBLIC :: build_com_mom_nl, build_com_nl_mag, build_com_vnl_giao
 
@@ -92,27 +101,22 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: ref_point
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_com_mom_nl'
-      INTEGER, PARAMETER :: i_x = 2, i_xx = 5, i_xy = 6, i_xz = 7, i_y = 3, i_yx = i_xy, i_yy = 8, &
-         i_yz = 9, i_z = 4, i_zx = i_xz, i_zy = i_yz, i_zz = 10
 
-      INTEGER                                            :: handle, i, iab, iac, iatom, ibc, icol, &
-                                                            ikind, ind, ind2, irow, jatom, jkind, &
-                                                            kac, kbc, kkind, na, natom, nb, nkind, &
-                                                            np, order, slot
+      INTEGER                                            :: handle, i, iac, iatom, ibc, icol, ikind, &
+                                                            ind, irow, jatom, jkind, kac, kbc, &
+                                                            kkind, natom, nkind, order, &
+                                                            plan_index, slot
       INTEGER, DIMENSION(3)                              :: cell_b
-      LOGICAL :: asso_r_doublecom, asso_r_rxvr, asso_rrv, asso_rrv_vrr, asso_rv, asso_rvr, &
-         asso_rxrv, asso_rxvr_r, do_symmetric, found, go, my_r_doublecom, my_r_rxvr, my_ref, &
-         my_rrv, my_rrv_vrr, my_rv, my_rvr, my_rxrv, my_rxvr_r, periodic, ppnl_present, trans
-      REAL(KIND=dp), DIMENSION(3)                        :: rab, rf
+      LOGICAL :: active(8), do_symmetric, go, my_r_doublecom, my_r_rxvr, my_ref, my_rrv, &
+         my_rrv_vrr, my_rv, my_rvr, my_rxrv, my_rxvr_r, periodic, ppnl_present, reverse(8)
+      REAL(KIND=dp), DIMENSION(3)                        :: rf
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, bchint, bcint
       TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
-      TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: blocks_rrv, blocks_rrv_vrr, blocks_rv, &
-                                                            blocks_rvr, blocks_rxrv
-      TYPE(block_p_type), ALLOCATABLE, DIMENSION(:, :)   :: blocks_r_doublecom, blocks_r_rxvr, &
-                                                            blocks_rxvr_r
+      TYPE(block_p_type)                                 :: blocks(51)
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: basis_set
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      TYPE(moment_plan_type)                             :: plans(2, 3)
       TYPE(sap_int_type), DIMENSION(:), POINTER          :: sap_int
 
 !$    INTEGER(kind=omp_lock_kind), &
@@ -209,6 +213,16 @@ CONTAINS
       ! *** We now calculate the commutator matrix elements
       CALL get_neighbor_list_set_p(neighbor_list_sets=sab_all, symmetric=do_symmetric)
 
+      ! Preserve the original orientation of each operator, including the ordered cross terms.
+      active = [my_rv, my_rxrv, my_rrv, my_rvr, my_rrv_vrr, my_r_rxvr, my_rxvr_r, my_r_doublecom]
+      DO i = 1, 3
+         reverse = .FALSE.
+         IF (i == 2) reverse(1:5) = .TRUE. ! reversed symmetric block
+         IF (i == 3) reverse(2:5) = .TRUE. ! reversed ordered block
+         CALL make_moment_plan(plans(1, i), active .AND. .NOT. reverse)
+         CALL make_moment_plan(plans(2, i), active .AND. reverse)
+      END DO
+
 !$OMP PARALLEL &
 !$OMP DEFAULT (NONE) &
 !$OMP SHARED  (basis_set, matrix_rv, matrix_rxrv, matrix_rrv, &
@@ -217,16 +231,10 @@ CONTAINS
 !$OMP          my_rv, my_rxrv, my_rrv, my_rvr, my_rrv_vrr, &
 !$OMP          my_r_doublecom, &
 !$OMP          matrix_r_rxvr, matrix_rxvr_r, my_r_rxvr, my_rxvr_r, &
-!$OMP          pseudoatom, do_symmetric) &
-!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, rab, ind, ind2, &
-!$OMP          iab, irow, icol, lock_num, &
-!$OMP          blocks_rv, blocks_rxrv, blocks_rrv, blocks_rvr, blocks_rrv_vrr, &
-!$OMP          blocks_r_rxvr, blocks_rxvr_r, blocks_r_doublecom, &
-!$OMP          found, iac, ibc, alist_ac, alist_bc, &
-!$OMP          na, np, nb, kkind, kac, kbc, i, &
-!$OMP          go, asso_rv, asso_rxrv, asso_rrv, asso_rvr, asso_rrv_vrr, &
-!$OMP          asso_r_rxvr, asso_rxvr_r, asso_r_doublecom, hash, &
-!$OMP          acint, achint, bcint, bchint, trans)
+!$OMP          pseudoatom, do_symmetric, plans) &
+!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, ind, plan_index, &
+!$OMP          irow, icol, lock_num, blocks, iac, ibc, alist_ac, alist_bc, &
+!$OMP          kkind, kac, kbc, go, hash, acint, achint, bcint, bchint)
 
 !$OMP SINGLE
 !$    ALLOCATE (locks(nlock))
@@ -247,11 +255,9 @@ CONTAINS
          iatom = sab_all(1)%nlist_task(slot)%iatom
          jatom = sab_all(1)%nlist_task(slot)%jatom
          cell_b(:) = sab_all(1)%nlist_task(slot)%cell(:)
-         rab(1:3) = sab_all(1)%nlist_task(slot)%r(1:3)
 
          IF (.NOT. ASSOCIATED(basis_set(ikind)%gto_basis_set)) CYCLE
          IF (.NOT. ASSOCIATED(basis_set(jkind)%gto_basis_set)) CYCLE
-         iab = ikind + nkind*(jkind - 1)
 
          IF (do_symmetric) THEN
             IF (iatom <= jatom) THEN
@@ -265,162 +271,29 @@ CONTAINS
             irow = iatom
             icol = jatom
          END IF
-         trans = do_symmetric .AND. (iatom > jatom)
-
-         ! allocate blocks
-         IF (my_rv) THEN
-            ALLOCATE (blocks_rv(3))
-         END IF
-         IF (my_rxrv) THEN
-            ALLOCATE (blocks_rxrv(3))
-         END IF
-         IF (my_rrv) THEN
-            ALLOCATE (blocks_rrv(6))
-         END IF
-         IF (my_rvr) THEN
-            ALLOCATE (blocks_rvr(6))
-         END IF
-         IF (my_rrv_vrr) THEN
-            ALLOCATE (blocks_rrv_vrr(6))
-         END IF
-         IF (my_r_rxvr) THEN
-            ALLOCATE (blocks_r_rxvr(3, 3))
+         plan_index = 1
+         IF (iatom > jatom) THEN
+            IF (do_symmetric) THEN
+               plan_index = 2
+            ELSE
+               plan_index = 3
+            END IF
          END IF
 
-         IF (my_rxvr_r) THEN
-            ALLOCATE (blocks_rxvr_r(3, 3))
-         END IF
-
-         IF (my_r_doublecom) THEN
-            ALLOCATE (blocks_r_doublecom(3, 3))
-         END IF
-
-         ! get blocks
-         IF (my_rv) THEN
-            DO ind = 1, 3
-               CALL dbcsr_get_block_p(matrix_rv(ind)%matrix, irow, icol, blocks_rv(ind)%block, found)
-            END DO
-         END IF
-
-         IF (my_rxrv) THEN
-            DO ind = 1, 3
-               CALL dbcsr_get_block_p(matrix_rxrv(ind)%matrix, irow, icol, blocks_rxrv(ind)%block, found)
-               blocks_rxrv(ind)%block(:, :) = 0._dp
-            END DO
-         END IF
-
-         IF (my_rrv) THEN
-            DO ind = 1, 6
-               CALL dbcsr_get_block_p(matrix_rrv(ind)%matrix, irow, icol, blocks_rrv(ind)%block, found)
-            END DO
-         END IF
-
-         IF (my_rvr) THEN
-            DO ind = 1, 6
-               CALL dbcsr_get_block_p(matrix_rvr(ind)%matrix, irow, icol, blocks_rvr(ind)%block, found)
-            END DO
-         END IF
-
-         IF (my_rrv_vrr) THEN
-            DO ind = 1, 6
-               CALL dbcsr_get_block_p(matrix_rrv_vrr(ind)%matrix, irow, icol, blocks_rrv_vrr(ind)%block, found)
-            END DO
-         END IF
-
-         IF (my_r_rxvr) THEN
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  CALL dbcsr_get_block_p(matrix_r_rxvr(ind, ind2)%matrix, irow, icol, &
-                                         blocks_r_rxvr(ind, ind2)%block, found)
-                  blocks_r_rxvr(ind, ind2)%block(:, :) = 0._dp
-               END DO
-            END DO
-         END IF
-
-         IF (my_rxvr_r) THEN
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  CALL dbcsr_get_block_p(matrix_rxvr_r(ind, ind2)%matrix, irow, icol, &
-                                         blocks_rxvr_r(ind, ind2)%block, found)
-                  blocks_rxvr_r(ind, ind2)%block(:, :) = 0._dp
-               END DO
-            END DO
-         END IF
-
-         IF (my_r_doublecom) THEN
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  CALL dbcsr_get_block_p(matrix_r_doublecom(ind, ind2)%matrix, irow, icol, &
-                                         blocks_r_doublecom(ind, ind2)%block, found)
-                  blocks_r_doublecom(ind, ind2)%block(:, :) = 0._dp
-               END DO
-            END DO
-         END IF
-
-         ! check whether all blocks are associated
          go = .TRUE.
-         IF (my_rv) THEN
-            asso_rv = (ASSOCIATED(blocks_rv(1)%block) .AND. ASSOCIATED(blocks_rv(2)%block) .AND. &
-                       ASSOCIATED(blocks_rv(3)%block))
-            go = go .AND. asso_rv
-         END IF
-
-         IF (my_rxrv) THEN
-            asso_rxrv = (ASSOCIATED(blocks_rxrv(1)%block) .AND. ASSOCIATED(blocks_rxrv(2)%block) .AND. &
-                         ASSOCIATED(blocks_rxrv(3)%block))
-            go = go .AND. asso_rxrv
-         END IF
-
-         IF (my_rrv) THEN
-            asso_rrv = (ASSOCIATED(blocks_rrv(1)%block) .AND. ASSOCIATED(blocks_rrv(2)%block) .AND. &
-                        ASSOCIATED(blocks_rrv(3)%block) .AND. ASSOCIATED(blocks_rrv(4)%block) .AND. &
-                        ASSOCIATED(blocks_rrv(5)%block) .AND. ASSOCIATED(blocks_rrv(6)%block))
-            go = go .AND. asso_rrv
-         END IF
-
-         IF (my_rvr) THEN
-            asso_rvr = (ASSOCIATED(blocks_rvr(1)%block) .AND. ASSOCIATED(blocks_rvr(2)%block) .AND. &
-                        ASSOCIATED(blocks_rvr(3)%block) .AND. ASSOCIATED(blocks_rvr(4)%block) .AND. &
-                        ASSOCIATED(blocks_rvr(5)%block) .AND. ASSOCIATED(blocks_rvr(6)%block))
-            go = go .AND. asso_rvr
-         END IF
-
-         IF (my_rrv_vrr) THEN
-            asso_rrv_vrr = (ASSOCIATED(blocks_rrv_vrr(1)%block) .AND. ASSOCIATED(blocks_rrv_vrr(2)%block) .AND. &
-                            ASSOCIATED(blocks_rrv_vrr(3)%block) .AND. ASSOCIATED(blocks_rrv_vrr(4)%block) .AND. &
-                            ASSOCIATED(blocks_rrv_vrr(5)%block) .AND. ASSOCIATED(blocks_rrv_vrr(6)%block))
-            go = go .AND. asso_rrv_vrr
-         END IF
-
-         IF (my_r_rxvr) THEN
-            asso_r_rxvr = .TRUE.
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  asso_r_rxvr = asso_r_rxvr .AND. ASSOCIATED(blocks_r_rxvr(ind, ind2)%block)
-               END DO
-            END DO
-            go = go .AND. asso_r_rxvr
-         END IF
-
-         IF (my_rxvr_r) THEN
-            asso_rxvr_r = .TRUE.
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  asso_rxvr_r = asso_rxvr_r .AND. ASSOCIATED(blocks_rxvr_r(ind, ind2)%block)
-               END DO
-            END DO
-            go = go .AND. asso_rxvr_r
-         END IF
-
-         IF (my_r_doublecom) THEN
-            asso_r_doublecom = .TRUE.
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  asso_r_doublecom = asso_r_doublecom .AND. ASSOCIATED(blocks_r_doublecom(ind, ind2)%block)
-               END DO
-            END DO
-            go = go .AND. asso_r_doublecom
-         END IF
+         IF (my_rv) CALL get_moment_blocks(matrix_rv, blocks(1:3), irow, icol, .FALSE., go)
+         IF (my_rxrv) CALL get_moment_blocks(matrix_rxrv, blocks(4:6), irow, icol, .TRUE., go)
+         IF (my_rrv) CALL get_moment_blocks(matrix_rrv, blocks(7:12), irow, icol, .FALSE., go)
+         IF (my_rvr) CALL get_moment_blocks(matrix_rvr, blocks(13:18), irow, icol, .FALSE., go)
+         IF (my_rrv_vrr) CALL get_moment_blocks(matrix_rrv_vrr, blocks(19:24), irow, icol, .FALSE., go)
+         DO ind = 1, 3
+            IF (my_r_rxvr) CALL get_moment_blocks(matrix_r_rxvr(:, ind), &
+                                                  blocks(22 + 3*ind:24 + 3*ind), irow, icol, .TRUE., go)
+            IF (my_rxvr_r) CALL get_moment_blocks(matrix_rxvr_r(:, ind), &
+                                                  blocks(31 + 3*ind:33 + 3*ind), irow, icol, .TRUE., go)
+            IF (my_r_doublecom) CALL get_moment_blocks(matrix_r_doublecom(:, ind), &
+                                                       blocks(40 + 3*ind:42 + 3*ind), irow, icol, .TRUE., go)
+         END DO
 
          ! loop over all kinds for projector atom
          ! < iatom | katom > h < katom | jatom >
@@ -447,684 +320,20 @@ CONTAINS
                         bcint => alist_bc%clist(kbc)%acint
                         achint => alist_ac%clist(kac)%achint
                         bchint => alist_bc%clist(kbc)%achint
-                        na = SIZE(acint, 1)
-                        np = SIZE(acint, 2)
-                        nb = SIZE(bcint, 1)
-!$                      hash = MOD((iatom - 1)*natom + jatom, nlock) + 1
+!$                      hash = INT(MOD(INT(irow - 1, int_8)*INT(natom, int_8) + INT(icol, int_8), INT(nlock, int_8))) + 1
 !$                      CALL omp_set_lock(locks(hash))
-                        IF (my_rv) THEN
-                           ! r*Vnl
-                           ! with LAPACK
-                           ! CALL dgemm("N", "T", na, nb, np, 1._dp, achint(1, 1, 2), na, &
-                           !            bcint(1, 1, 1), nb, 1.0_dp, blocks_rv(1)%block, SIZE(blocks_rv(1)%block, 1)) ! xV
-                           ! CALL dgemm("N", "T", na, nb, np, 1._dp, achint(1, 1, 3), na, &
-                           !            bcint(1, 1, 1), nb, 1.0_dp, blocks_rv(2)%block, SIZE(blocks_rv(2)%block, 1)) ! yV
-                           ! CALL dgemm("N", "T", na, nb, np, 1._dp, achint(1, 1, 4), na, &
-                           !            bcint(1, 1, 1), nb, 1.0_dp, blocks_rv(3)%block, SIZE(blocks_rv(3)%block, 1)) ! zV
-                           IF (.NOT. trans) THEN
-                              ! with MATMUL
-                              blocks_rv(1)%block(1:na, 1:nb) = blocks_rv(1)%block(1:na, 1:nb) + &
-                                                               MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 1))) ! xV
-                              blocks_rv(2)%block(1:na, 1:nb) = blocks_rv(2)%block(1:na, 1:nb) + &
-                                                               MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 1))) ! yV
-                              blocks_rv(3)%block(1:na, 1:nb) = blocks_rv(3)%block(1:na, 1:nb) + &
-                                                               MATMUL(achint(1:na, 1:np, 4), TRANSPOSE(bcint(1:nb, 1:np, 1))) ! zV
-                           ELSE
-                              blocks_rv(1)%block(1:nb, 1:na) = blocks_rv(1)%block(1:nb, 1:na) + &
-                                                               MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              blocks_rv(2)%block(1:nb, 1:na) = blocks_rv(2)%block(1:nb, 1:na) + &
-                                                               MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              blocks_rv(3)%block(1:nb, 1:na) = blocks_rv(3)%block(1:nb, 1:na) + &
-                                                               MATMUL(bchint(1:nb, 1:np, 4), TRANSPOSE(acint(1:na, 1:np, 1)))
-                           END IF
-                           ! -Vnl r
-                           ! with LAPACK
-                           ! CALL dgemm("N", "T", na, nb, np, -1._dp, achint(1, 1, 1), na, &
-                           !            bcint(1, 1, 2), nb, 1.0_dp, blocks_rv(1)%block, SIZE(blocks_rv(1)%block, 1)) ! -Vx
-                           ! CALL dgemm("N", "T", na, nb, np, -1._dp, achint(1, 1, 1), na, &
-                           !            bcint(1, 1, 3), nb, 1.0_dp, blocks_rv(2)%block, SIZE(blocks_rv(2)%block, 1)) ! -Vy
-                           ! CALL dgemm("N", "T", na, nb, np, -1._dp, achint(1, 1, 1), na, &
-                           !            bcint(1, 1, 4), nb, 1.0_dp, blocks_rv(3)%block, SIZE(blocks_rv(3)%block, 1)) ! -Vz
-                           ! with MATMUL
-                           IF (.NOT. trans) THEN
-                              blocks_rv(1)%block(1:na, 1:nb) = blocks_rv(1)%block(1:na, 1:nb) - &
-                                                               MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 2))) ! -Vx
-                              blocks_rv(2)%block(1:na, 1:nb) = blocks_rv(2)%block(1:na, 1:nb) - &
-                                                               MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 3))) ! -Vy
-                              blocks_rv(3)%block(1:na, 1:nb) = blocks_rv(3)%block(1:na, 1:nb) - &
-                                                               MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 4))) ! -Vz
-                           ELSE
-                              blocks_rv(1)%block(1:nb, 1:na) = blocks_rv(1)%block(1:nb, 1:na) - &
-                                                               MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 2)))
-                              blocks_rv(2)%block(1:nb, 1:na) = blocks_rv(2)%block(1:nb, 1:na) - &
-                                                               MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 3)))
-                              blocks_rv(3)%block(1:nb, 1:na) = blocks_rv(3)%block(1:nb, 1:na) - &
-                                                               MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 4)))
-                           END IF
-
+                        IF (plans(1, plan_index)%nproducts > 0) THEN
+                           CALL contract_moments(achint, bcint, blocks, plans(1, plan_index))
                         END IF
-
-                        IF (my_rxrv) THEN
-                           ! The same-side quadratic terms cancel in each cross-product component.
-                           ! x-component (y [z,Vnl] - z [y, Vnl])
-                           IF (iatom <= jatom) THEN
-                              ! -yVz
-                              blocks_rxrv(1)%block(1:na, 1:nb) = blocks_rxrv(1)%block(1:na, 1:nb) - &
-                                                                 MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 4)))
-                              ! zVy
-                              blocks_rxrv(1)%block(1:na, 1:nb) = blocks_rxrv(1)%block(1:na, 1:nb) + &
-                                                                 MATMUL(achint(1:na, 1:np, 4), TRANSPOSE(bcint(1:nb, 1:np, 3)))
-                           ELSE
-                              ! -yVz
-                              blocks_rxrv(1)%block(1:nb, 1:na) = blocks_rxrv(1)%block(1:nb, 1:na) - &
-                                                                 MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 4)))
-                              ! zVy
-                              blocks_rxrv(1)%block(1:nb, 1:na) = blocks_rxrv(1)%block(1:nb, 1:na) + &
-                                                                 MATMUL(bchint(1:nb, 1:np, 4), TRANSPOSE(acint(1:na, 1:np, 3)))
-                           END IF
-
-                           ! y-component (z [x,Vnl] - x [z, Vnl])
-                           IF (iatom <= jatom) THEN
-                              ! -zVx
-                              blocks_rxrv(2)%block(1:na, 1:nb) = blocks_rxrv(2)%block(1:na, 1:nb) - &
-                                                                 MATMUL(achint(1:na, 1:np, 4), TRANSPOSE(bcint(1:nb, 1:np, 2)))
-                              ! xVz
-                              blocks_rxrv(2)%block(1:na, 1:nb) = blocks_rxrv(2)%block(1:na, 1:nb) + &
-                                                                 MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 4)))
-                           ELSE
-                              ! -zVx
-                              blocks_rxrv(2)%block(1:nb, 1:na) = blocks_rxrv(2)%block(1:nb, 1:na) - &
-                                                                 MATMUL(bchint(1:nb, 1:np, 4), TRANSPOSE(acint(1:na, 1:np, 2)))
-                              ! xVz
-                              blocks_rxrv(2)%block(1:nb, 1:na) = blocks_rxrv(2)%block(1:nb, 1:na) + &
-                                                                 MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 4)))
-                           END IF
-
-                           ! z-component (x [y,Vnl] - y [x, Vnl])
-                           IF (iatom <= jatom) THEN
-                              ! -xVy
-                              blocks_rxrv(3)%block(1:na, 1:nb) = blocks_rxrv(3)%block(1:na, 1:nb) - &
-                                                                 MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 3)))
-                              ! yVx
-                              blocks_rxrv(3)%block(1:na, 1:nb) = blocks_rxrv(3)%block(1:na, 1:nb) + &
-                                                                 MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 2)))
-                           ELSE
-                              ! -xVy
-                              blocks_rxrv(3)%block(1:nb, 1:na) = blocks_rxrv(3)%block(1:nb, 1:na) - &
-                                                                 MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 3)))
-                              ! yVx
-                              blocks_rxrv(3)%block(1:nb, 1:na) = blocks_rxrv(3)%block(1:nb, 1:na) + &
-                                                                 MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 2)))
-                           END IF
+                        IF (plans(2, plan_index)%nproducts > 0) THEN
+                           CALL contract_moments(bchint, acint, blocks, plans(2, plan_index))
                         END IF
-
-                        IF (my_rrv) THEN
-                           ! r_alpha * r_beta * Vnl
-                           IF (iatom <= jatom) THEN
-                              ! xxV
-                              blocks_rrv(1)%block(1:na, 1:nb) = blocks_rrv(1)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 5), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! xyV
-                              blocks_rrv(2)%block(1:na, 1:nb) = blocks_rrv(2)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 6), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! xzV
-                              blocks_rrv(3)%block(1:na, 1:nb) = blocks_rrv(3)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 7), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! yyV
-                              blocks_rrv(4)%block(1:na, 1:nb) = blocks_rrv(4)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 8), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! yzV
-                              blocks_rrv(5)%block(1:na, 1:nb) = blocks_rrv(5)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 9), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! zzV
-                              blocks_rrv(6)%block(1:na, 1:nb) = blocks_rrv(6)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 10), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                           ELSE
-                              ! xxV
-                              blocks_rrv(1)%block(1:nb, 1:na) = blocks_rrv(1)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 5), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! xyV
-                              blocks_rrv(2)%block(1:nb, 1:na) = blocks_rrv(2)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 6), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! xzV
-                              blocks_rrv(3)%block(1:nb, 1:na) = blocks_rrv(3)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 7), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! yyV
-                              blocks_rrv(4)%block(1:nb, 1:na) = blocks_rrv(4)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 8), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! yzV
-                              blocks_rrv(5)%block(1:nb, 1:na) = blocks_rrv(5)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 9), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! zzV
-                              blocks_rrv(6)%block(1:nb, 1:na) = blocks_rrv(6)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 10), TRANSPOSE(acint(1:na, 1:np, 1)))
-                           END IF
-
-                           ! - Vnl * r_alpha * r_beta
-                           IF (iatom <= jatom) THEN
-                              ! -Vxx
-                              blocks_rrv(1)%block(1:na, 1:nb) = blocks_rrv(1)%block(1:na, 1:nb) - &
-                                                                MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 5)))
-                              ! -Vxy
-                              blocks_rrv(2)%block(1:na, 1:nb) = blocks_rrv(2)%block(1:na, 1:nb) - &
-                                                                MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 6)))
-                              ! -Vxz
-                              blocks_rrv(3)%block(1:na, 1:nb) = blocks_rrv(3)%block(1:na, 1:nb) - &
-                                                                MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 7)))
-                              ! -Vyy
-                              blocks_rrv(4)%block(1:na, 1:nb) = blocks_rrv(4)%block(1:na, 1:nb) - &
-                                                                MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 8)))
-                              ! -Vyz
-                              blocks_rrv(5)%block(1:na, 1:nb) = blocks_rrv(5)%block(1:na, 1:nb) - &
-                                                                MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 9)))
-                              ! -Vzz
-                              blocks_rrv(6)%block(1:na, 1:nb) = blocks_rrv(6)%block(1:na, 1:nb) - &
-                                                                MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 10)))
-                           ELSE
-                              ! -Vxx
-                              blocks_rrv(1)%block(1:nb, 1:na) = blocks_rrv(1)%block(1:nb, 1:na) - &
-                                                                MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 5)))
-                              ! -Vxy
-                              blocks_rrv(2)%block(1:nb, 1:na) = blocks_rrv(2)%block(1:nb, 1:na) - &
-                                                                MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 6)))
-                              ! -Vxz
-                              blocks_rrv(3)%block(1:nb, 1:na) = blocks_rrv(3)%block(1:nb, 1:na) - &
-                                                                MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 7)))
-                              ! -Vyy
-                              blocks_rrv(4)%block(1:nb, 1:na) = blocks_rrv(4)%block(1:nb, 1:na) - &
-                                                                MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 8)))
-                              ! -Vyz
-                              blocks_rrv(5)%block(1:nb, 1:na) = blocks_rrv(5)%block(1:nb, 1:na) - &
-                                                                MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 9)))
-                              ! -Vzz
-                              blocks_rrv(6)%block(1:nb, 1:na) = blocks_rrv(6)%block(1:nb, 1:na) - &
-                                                                MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 10)))
-                           END IF
-                        END IF
-
-                        IF (my_rvr) THEN
-                           ! r_alpha * Vnl * r_beta
-                           IF (iatom <= jatom) THEN
-                              ! xVx
-                              blocks_rvr(1)%block(1:na, 1:nb) = blocks_rvr(1)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 2)))
-                              ! xVy
-                              blocks_rvr(2)%block(1:na, 1:nb) = blocks_rvr(2)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 3)))
-                              ! xVz
-                              blocks_rvr(3)%block(1:na, 1:nb) = blocks_rvr(3)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 4)))
-                              ! yVy
-                              blocks_rvr(4)%block(1:na, 1:nb) = blocks_rvr(4)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 3)))
-                              ! yVz
-                              blocks_rvr(5)%block(1:na, 1:nb) = blocks_rvr(5)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 4)))
-                              ! zVz
-                              blocks_rvr(6)%block(1:na, 1:nb) = blocks_rvr(6)%block(1:na, 1:nb) + &
-                                                                MATMUL(achint(1:na, 1:np, 4), TRANSPOSE(bcint(1:nb, 1:np, 4)))
-                           ELSE
-                              ! xVx
-                              blocks_rvr(1)%block(1:nb, 1:na) = blocks_rvr(1)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 2)))
-                              ! xVy
-                              blocks_rvr(2)%block(1:nb, 1:na) = blocks_rvr(2)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 3)))
-                              ! xVz
-                              blocks_rvr(3)%block(1:nb, 1:na) = blocks_rvr(3)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 4)))
-                              ! yVy
-                              blocks_rvr(4)%block(1:nb, 1:na) = blocks_rvr(4)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 3)))
-                              ! yVz
-                              blocks_rvr(5)%block(1:nb, 1:na) = blocks_rvr(5)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 4)))
-                              ! zVz
-                              blocks_rvr(6)%block(1:nb, 1:na) = blocks_rvr(6)%block(1:nb, 1:na) + &
-                                                                MATMUL(bchint(1:nb, 1:np, 4), TRANSPOSE(acint(1:na, 1:np, 4)))
-                           END IF
-                        END IF
-
-                        IF (my_rrv_vrr) THEN
-                           ! r_alpha * r_beta * Vnl
-                           IF (iatom <= jatom) THEN
-                              ! xxV
-                              blocks_rrv_vrr(1)%block(1:na, 1:nb) = blocks_rrv_vrr(1)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 5), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! xyV
-                              blocks_rrv_vrr(2)%block(1:na, 1:nb) = blocks_rrv_vrr(2)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 6), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! xzV
-                              blocks_rrv_vrr(3)%block(1:na, 1:nb) = blocks_rrv_vrr(3)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 7), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! yyV
-                              blocks_rrv_vrr(4)%block(1:na, 1:nb) = blocks_rrv_vrr(4)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 8), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! yzV
-                              blocks_rrv_vrr(5)%block(1:na, 1:nb) = blocks_rrv_vrr(5)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 9), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ! zzV
-                              blocks_rrv_vrr(6)%block(1:na, 1:nb) = blocks_rrv_vrr(6)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 10), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                           ELSE
-                              ! xxV
-                              blocks_rrv_vrr(1)%block(1:nb, 1:na) = blocks_rrv_vrr(1)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 5), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! xyV
-                              blocks_rrv_vrr(2)%block(1:nb, 1:na) = blocks_rrv_vrr(2)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 6), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! xzV
-                              blocks_rrv_vrr(3)%block(1:nb, 1:na) = blocks_rrv_vrr(3)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 7), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! yyV
-                              blocks_rrv_vrr(4)%block(1:nb, 1:na) = blocks_rrv_vrr(4)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 8), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! yzV
-                              blocks_rrv_vrr(5)%block(1:nb, 1:na) = blocks_rrv_vrr(5)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 9), TRANSPOSE(acint(1:na, 1:np, 1)))
-                              ! zzV
-                              blocks_rrv_vrr(6)%block(1:nb, 1:na) = blocks_rrv_vrr(6)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 10), TRANSPOSE(acint(1:na, 1:np, 1)))
-                           END IF
-                           ! + Vnl * r_alpha * r_beta
-                           IF (iatom <= jatom) THEN
-                              ! +Vxx
-                              blocks_rrv_vrr(1)%block(1:na, 1:nb) = blocks_rrv_vrr(1)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 5)))
-                              ! +Vxy
-                              blocks_rrv_vrr(2)%block(1:na, 1:nb) = blocks_rrv_vrr(2)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 6)))
-                              ! +Vxz
-                              blocks_rrv_vrr(3)%block(1:na, 1:nb) = blocks_rrv_vrr(3)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 7)))
-                              ! +Vyy
-                              blocks_rrv_vrr(4)%block(1:na, 1:nb) = blocks_rrv_vrr(4)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 8)))
-                              ! +Vyz
-                              blocks_rrv_vrr(5)%block(1:na, 1:nb) = blocks_rrv_vrr(5)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 9)))
-                              ! +Vzz
-                              blocks_rrv_vrr(6)%block(1:na, 1:nb) = blocks_rrv_vrr(6)%block(1:na, 1:nb) + &
-                                                                    MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 10)))
-                           ELSE
-                              ! +Vxx
-                              blocks_rrv_vrr(1)%block(1:nb, 1:na) = blocks_rrv_vrr(1)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 5)))
-                              ! +Vxy
-                              blocks_rrv_vrr(2)%block(1:nb, 1:na) = blocks_rrv_vrr(2)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 6)))
-                              ! +Vxz
-                              blocks_rrv_vrr(3)%block(1:nb, 1:na) = blocks_rrv_vrr(3)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 7)))
-                              ! +Vyy
-                              blocks_rrv_vrr(4)%block(1:nb, 1:na) = blocks_rrv_vrr(4)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 8)))
-                              ! +Vyz
-                              blocks_rrv_vrr(5)%block(1:nb, 1:na) = blocks_rrv_vrr(5)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 9)))
-                              ! +Vzz
-                              blocks_rrv_vrr(6)%block(1:nb, 1:na) = blocks_rrv_vrr(6)%block(1:nb, 1:na) + &
-                                                                    MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 10)))
-                           END IF
-                        END IF
-
-                        ! The indices are stored in i_1, i_x, ..., i_zzz
-
-                        ! TODO: is this set to zero before?
-                        IF (my_r_rxvr) THEN
-                           ! beta = 1
-                           ! matrix_r_rxvr(x, x) = x * y * V_nl * z  -  x * z * V_nl * y
-                           blocks_r_rxvr(1, 1)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(1, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_xy), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-                           blocks_r_rxvr(1, 1)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(1, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_xz), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-
-                           ! matrix_r_rxvr(y, x) = x * z * V_nl * x  -  x * x * V_nl * z
-                           blocks_r_rxvr(2, 1)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(2, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_xz), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-                           blocks_r_rxvr(2, 1)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(2, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_xx), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-
-                           ! matrix_r_rxvr(z, x) = x * x * V_nl * y  -  x * y * V_nl * x
-                           blocks_r_rxvr(3, 1)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(3, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_xx), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-                           blocks_r_rxvr(3, 1)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(3, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_xy), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-
-                           ! beta = 2
-                           ! matrix_r_rxvr(x, y) = y * y * V_nl * z  -  y * z * V_nl * y
-                           blocks_r_rxvr(1, 2)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(1, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_yy), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-                           blocks_r_rxvr(1, 2)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(1, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_yz), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-
-                           ! matrix_r_rxvr(y, y) = y * z * V_nl * x  -  y * x * V_nl * z
-                           blocks_r_rxvr(2, 2)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(2, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_yz), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-                           blocks_r_rxvr(2, 2)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(2, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_yx), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-
-                           ! matrix_r_rxvr(z, y) = y * x * V_nl * y  -  y * y * V_nl * x
-                           blocks_r_rxvr(3, 2)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(3, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_yx), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-                           blocks_r_rxvr(3, 2)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(3, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_yy), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-
-                           ! beta = 3
-                           ! matrix_r_rxvr(x, z) = z * y * V_nl * z  -  z * z * V_nl * y
-                           blocks_r_rxvr(1, 3)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(1, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_zy), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-                           blocks_r_rxvr(1, 3)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(1, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_zz), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-
-                           ! matrix_r_rxvr(y, z) = z * z * V_nl * x  -  z * x * V_nl * z
-                           blocks_r_rxvr(2, 3)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(2, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_zz), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-                           blocks_r_rxvr(2, 3)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(2, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_zx), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-
-                           ! matrix_r_rxvr(z, z) = z * x * V_nl * y  -  z * y * V_nl * x
-                           blocks_r_rxvr(3, 3)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(3, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_zx), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-                           blocks_r_rxvr(3, 3)%block(1:na, 1:nb) = &
-                              blocks_r_rxvr(3, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_zy), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-
-                        END IF ! my_r_rxvr
-
-                        ! The indices are stored in i_1, i_x, ..., i_zzz
-                        ! This will put into blocks_rxvr_r
-                        ! matrix_rxvr_r(alpha, beta) = sum_(gamma delta) epsilon_(alpha gamma delta)
-                        !                              r_gamma * V_nl * r_delta * r_beta
-                        IF (my_rxvr_r) THEN
-                           ! beta = 1
-                           ! matrix_rxvr_r(x, x) = yV zx - zV yx
-                           blocks_rxvr_r(1, 1)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(1, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_zx)))
-                           blocks_rxvr_r(1, 1)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(1, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_yx)))
-
-                           ! matrix_rxvr_r(y, x) = zV xx - xV zx
-                           blocks_rxvr_r(2, 1)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(2, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_xx)))
-                           blocks_rxvr_r(2, 1)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(2, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_zx)))
-
-                           ! matrix_rxvr_r(z, x) = xV yx - yV xx
-                           blocks_rxvr_r(3, 1)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(3, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_yx)))
-                           blocks_rxvr_r(3, 1)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(3, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_xx)))
-
-                           ! beta = 2
-                           ! matrix_rxvr_r(x, y) = yV zy - zV yy
-                           blocks_rxvr_r(1, 2)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(1, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_zy)))
-                           blocks_rxvr_r(1, 2)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(1, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_yy)))
-
-                           ! matrix_rxvr_r(y, y) = zV xy - xV zy
-                           blocks_rxvr_r(2, 2)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(2, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_xy)))
-                           blocks_rxvr_r(2, 2)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(2, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_zy)))
-
-                           ! matrix_rxvr_r(z, y) = xV yy - yV xy
-                           blocks_rxvr_r(3, 2)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(3, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_yy)))
-                           blocks_rxvr_r(3, 2)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(3, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_xy)))
-
-                           ! beta = 3
-                           ! matrix_rxvr_r(x, z) = yV zz - zV yz
-                           blocks_rxvr_r(1, 3)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(1, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_zz)))
-                           blocks_rxvr_r(1, 3)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(1, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_yz)))
-
-                           ! matrix_rxvr_r(y, z) = zV xz - xV zz
-                           blocks_rxvr_r(2, 3)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(2, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_xz)))
-                           blocks_rxvr_r(2, 3)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(2, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_zz)))
-
-                           ! matrix_rxvr_r(z, z) = xV yz - yV xz
-                           blocks_rxvr_r(3, 3)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(3, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_yz)))
-                           blocks_rxvr_r(3, 3)%block(1:na, 1:nb) = &
-                              blocks_rxvr_r(3, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_xz)))
-
-                        END IF ! my_rxvr_r
-
-                        ! matrix_r_doublecom(alpha, beta) = sum_(gamma delta) epsilon_(alpha gamma delta)
-                        !                                gamma V^pseudoatom beta delta - gamma beta V^pseudoatom delta
-
-                        IF (my_r_doublecom) THEN
-                           ! beta = 1
-                           ! matrix_r_doublecom(x, x) = yV xz  -  zV xy  -  yxV z  +  zxV y
-                           blocks_r_doublecom(1, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_xz)))
-                           blocks_r_doublecom(1, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_xy)))
-                           blocks_r_doublecom(1, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_yx), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-                           blocks_r_doublecom(1, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_zx), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-
-                           ! matrix_r_doublecom(y, x) = zV xx  -  xV xz  -  zxV x  +  xxV z
-                           blocks_r_doublecom(2, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_xx)))
-                           blocks_r_doublecom(2, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_xz)))
-                           blocks_r_doublecom(2, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_zx), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-                           blocks_r_doublecom(2, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_xx), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-
-                           ! matrix_r_doublecom(z, x) = xV xy  -  yV xx  -  xxV y  +  yxV x
-                           blocks_r_doublecom(3, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_xy)))
-                           blocks_r_doublecom(3, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_xx)))
-                           blocks_r_doublecom(3, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 1)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_xx), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-                           blocks_r_doublecom(3, 1)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 1)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_yx), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-
-                           ! beta = 2
-                           ! matrix_r_doublecom(x, y) = yV yz  -  zV yy  -  yyV z  +  zyV y
-                           blocks_r_doublecom(1, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_yz)))
-                           blocks_r_doublecom(1, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_yy)))
-                           blocks_r_doublecom(1, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_yy), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-                           blocks_r_doublecom(1, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_zy), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-
-                           ! matrix_r_doublecom(y, y) = zV yx  -  xV yz  -  zyV x  +  xyV z
-                           blocks_r_doublecom(2, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_yx)))
-                           blocks_r_doublecom(2, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_yz)))
-                           blocks_r_doublecom(2, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_zy), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-                           blocks_r_doublecom(2, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_xy), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-
-                           ! matrix_r_doublecom(z, y) = xV yy  -  yV yx  -  xyV y  +  yyV x
-                           blocks_r_doublecom(3, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_yy)))
-                           blocks_r_doublecom(3, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_yx)))
-                           blocks_r_doublecom(3, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 2)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_xy), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-                           blocks_r_doublecom(3, 2)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 2)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_yy), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-
-                           ! beta = 3
-                           ! matrix_r_doublecom(x, z) = yV zz  -  zV zy  -  yzV z  +  zzV y
-                           blocks_r_doublecom(1, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_zz)))
-                           blocks_r_doublecom(1, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_zy)))
-                           blocks_r_doublecom(1, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_yz), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-                           blocks_r_doublecom(1, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(1, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_zz), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-
-                           ! matrix_r_doublecom(y, z) = zV zx  -  xV zz  -  zzV x  +  xzV z
-                           blocks_r_doublecom(2, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_z), TRANSPOSE(bcint(1:nb, 1:np, i_zx)))
-                           blocks_r_doublecom(2, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_zz)))
-                           blocks_r_doublecom(2, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_zz), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-                           blocks_r_doublecom(2, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(2, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_xz), TRANSPOSE(bcint(1:nb, 1:np, i_z)))
-
-                           ! matrix_r_doublecom(z, z) = xV zy  -  yV zx  -  xzV y  +  yzV x
-                           blocks_r_doublecom(3, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_x), TRANSPOSE(bcint(1:nb, 1:np, i_zy)))
-                           blocks_r_doublecom(3, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_y), TRANSPOSE(bcint(1:nb, 1:np, i_zx)))
-                           blocks_r_doublecom(3, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 3)%block(1:na, 1:nb) - &
-                              MATMUL(achint(1:na, 1:np, i_xz), TRANSPOSE(bcint(1:nb, 1:np, i_y)))
-                           blocks_r_doublecom(3, 3)%block(1:na, 1:nb) = &
-                              blocks_r_doublecom(3, 3)%block(1:na, 1:nb) + &
-                              MATMUL(achint(1:na, 1:np, i_yz), TRANSPOSE(bcint(1:nb, 1:np, i_x)))
-
-                        END IF ! my_r_doublecom
 !$                      CALL omp_unset_lock(locks(hash))
                         EXIT ! We have found a match and there can be only one single match
                      END IF
                   END DO
                END DO
             END DO
-         END IF
-         IF (my_rv) THEN
-            DO ind = 1, 3
-               NULLIFY (blocks_rv(ind)%block)
-            END DO
-            DEALLOCATE (blocks_rv)
-         END IF
-         IF (my_rxrv) THEN
-            DO ind = 1, 3
-               NULLIFY (blocks_rxrv(ind)%block)
-            END DO
-            DEALLOCATE (blocks_rxrv)
-         END IF
-         IF (my_rrv) THEN
-            DO ind = 1, 6
-               NULLIFY (blocks_rrv(ind)%block)
-            END DO
-            DEALLOCATE (blocks_rrv)
-         END IF
-         IF (my_rvr) THEN
-            DO ind = 1, 6
-               NULLIFY (blocks_rvr(ind)%block)
-            END DO
-            DEALLOCATE (blocks_rvr)
-         END IF
-         IF (my_rrv_vrr) THEN
-            DO ind = 1, 6
-               NULLIFY (blocks_rrv_vrr(ind)%block)
-            END DO
-            DEALLOCATE (blocks_rrv_vrr)
-         END IF
-         IF (my_r_rxvr) THEN
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  NULLIFY (blocks_r_rxvr(ind, ind2)%block)
-               END DO
-            END DO
-            DEALLOCATE (blocks_r_rxvr)
-         END IF
-         IF (my_rxvr_r) THEN
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  NULLIFY (blocks_rxvr_r(ind, ind2)%block)
-               END DO
-            END DO
-            DEALLOCATE (blocks_rxvr_r)
-         END IF
-         IF (my_r_doublecom) THEN
-            DO ind = 1, 3
-               DO ind2 = 1, 3
-                  NULLIFY (blocks_r_doublecom(ind, ind2)%block)
-               END DO
-            END DO
-            DEALLOCATE (blocks_r_doublecom)
          END IF
       END DO
 
@@ -1175,16 +384,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_com_nl_mag'
 
-      INTEGER                                            :: handle, iab, iac, iatom, ibc, icol, &
-                                                            ikind, ind, irow, jatom, jkind, kac, &
-                                                            kbc, kkind, na, natom, nb, nkind, np, &
-                                                            order, slot
+      INTEGER                                            :: handle, iac, iatom, ibc, icol, ikind, &
+                                                            ind, irow, jatom, jkind, kac, kbc, &
+                                                            kkind, natom, nkind, order, slot
       INTEGER, DIMENSION(3)                              :: cell_b
       LOGICAL                                            :: found, go, my_ref, ppnl_present
-      REAL(KIND=dp), DIMENSION(3)                        :: r_b, r_ps, rab
+      REAL(KIND=dp), DIMENSION(3)                        :: r_b, r_ps
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, bchint, bcint
       TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
-      TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: blocks_mag
+      TYPE(block_p_type)                                 :: blocks_mag(3)
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: basis_set
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
@@ -1244,10 +452,10 @@ CONTAINS
 !$OMP DEFAULT (NONE) &
 !$OMP SHARED  (basis_set, matrix_mag_nl, sap_int, natom, nkind, eps_ppnl, locks, sab_all, &
 !$OMP          particle_set, my_ref, refpoint) &
-!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, rab, lock_num, &
-!$OMP          iab, irow, icol, blocks_mag, r_ps, r_b, go, hash, &
+!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, lock_num, &
+!$OMP          irow, icol, blocks_mag, r_ps, r_b, go, hash, &
 !$OMP          found, iac, ibc, alist_ac, alist_bc, acint, bcint, &
-!$OMP          achint, bchint, na, np, nb, kkind, kac, kbc)
+!$OMP          achint, bchint, kkind, kac, kbc)
 
 !$OMP SINGLE
 !$    ALLOCATE (locks(nlock))
@@ -1267,11 +475,9 @@ CONTAINS
          iatom = sab_all(1)%nlist_task(slot)%iatom
          jatom = sab_all(1)%nlist_task(slot)%jatom
          cell_b(:) = sab_all(1)%nlist_task(slot)%cell(:)
-         rab(1:3) = sab_all(1)%nlist_task(slot)%r(1:3)
 
          IF (.NOT. ASSOCIATED(basis_set(ikind)%gto_basis_set)) CYCLE
          IF (.NOT. ASSOCIATED(basis_set(jkind)%gto_basis_set)) CYCLE
-         iab = ikind + nkind*(jkind - 1)
 
          IF (iatom <= jatom) THEN
             irow = iatom
@@ -1282,7 +488,6 @@ CONTAINS
          END IF
 
          ! get blocks
-         ALLOCATE (blocks_mag(3))
          DO ind = 1, 3
             CALL dbcsr_get_block_p(matrix_mag_nl(ind)%matrix, irow, icol, blocks_mag(ind)%block, found)
          END DO
@@ -1309,48 +514,16 @@ CONTAINS
                         bcint => alist_bc%clist(kbc)%acint
                         achint => alist_ac%clist(kac)%achint
                         bchint => alist_bc%clist(kbc)%achint
-                        na = SIZE(acint, 1)
-                        np = SIZE(acint, 2)
-                        nb = SIZE(bcint, 1)
                         ! Position of the pseudized atom
                         r_ps = particle_set(alist_ac%clist(kac)%catom)%r
                         r_b = refpoint
 
-!$                      hash = MOD((iatom - 1)*natom + jatom, nlock) + 1
+!$                      hash = INT(MOD(INT(irow - 1, int_8)*INT(natom, int_8) + INT(icol, int_8), INT(nlock, int_8))) + 1
 !$                      CALL omp_set_lock(locks(hash))
-                        ! assemble integrals
                         IF (iatom <= jatom) THEN
-                           blocks_mag(1)%block(1:na, 1:nb) = blocks_mag(1)%block(1:na, 1:nb) + &
-                                              (r_ps(2) - r_b(2))*(MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 4))) - &
-                                                 MATMUL(achint(1:na, 1:np, 4), TRANSPOSE(bcint(1:nb, 1:np, 1)))) & !   R_y [V_nl, z]
-                                            - (r_ps(3) - r_b(3))*(MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 3))) - &
-                                                 MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 1))))   ! - R_z [V_nl, y]
-                           blocks_mag(2)%block(1:na, 1:nb) = blocks_mag(2)%block(1:na, 1:nb) + &
-                                              (r_ps(3) - r_b(3))*(MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 2))) - &
-                                                 MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 1)))) & !   R_z [V_nl, x]
-                                            - (r_ps(1) - r_b(1))*(MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 4))) - &
-                                                 MATMUL(achint(1:na, 1:np, 4), TRANSPOSE(bcint(1:nb, 1:np, 1))))   ! - R_x [V_nl, z]
-                           blocks_mag(3)%block(1:na, 1:nb) = blocks_mag(3)%block(1:na, 1:nb) + &
-                                              (r_ps(1) - r_b(1))*(MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 3))) - &
-                                                MATMUL(achint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 1)))) &  !   R_x [V_nl, y]
-                                            - (r_ps(2) - r_b(2))*(MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 2))) - &
-                                                MATMUL(achint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 1))))    ! - R_y [V_nl, x]
+                           CALL contract_mag(achint, bcint, blocks_mag, r_ps - r_b)
                         ELSE
-                           blocks_mag(1)%block(1:nb, 1:na) = blocks_mag(1)%block(1:nb, 1:na) + &
-                                              (r_ps(2) - r_b(2))*(MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 4))) - &
-                                                 MATMUL(bchint(1:nb, 1:np, 4), TRANSPOSE(acint(1:na, 1:np, 1)))) & !   R_y [V_nl, z]
-                                            - (r_ps(3) - r_b(3))*(MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 3))) - &
-                                                 MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 1))))   ! - R_z [V_nl, y]
-                           blocks_mag(2)%block(1:nb, 1:na) = blocks_mag(2)%block(1:nb, 1:na) + &
-                                              (r_ps(3) - r_b(3))*(MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 2))) - &
-                                                 MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 1)))) & !   R_z [V_nl, x]
-                                            - (r_ps(1) - r_b(1))*(MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 4))) - &
-                                                 MATMUL(bchint(1:nb, 1:np, 4), TRANSPOSE(acint(1:na, 1:np, 1))))   ! - R_x [V_nl, z]
-                           blocks_mag(3)%block(1:nb, 1:na) = blocks_mag(3)%block(1:nb, 1:na) + &
-                                              (r_ps(1) - r_b(1))*(MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 3))) - &
-                                                MATMUL(bchint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 1)))) &  !   R_x [V_nl, y]
-                                            - (r_ps(2) - r_b(2))*(MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 2))) - &
-                                                MATMUL(bchint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 1))))    ! - R_y [V_nl, x]
+                           CALL contract_mag(bchint, acint, blocks_mag, r_ps - r_b)
                         END IF
 !$                      CALL omp_unset_lock(locks(hash))
                         EXIT ! We have found a match and there can be only one single match
@@ -1363,7 +536,6 @@ CONTAINS
          DO ind = 1, 3
             NULLIFY (blocks_mag(ind)%block)
          END DO
-         DEALLOCATE (blocks_mag)
       END DO
 
 !$OMP DO
@@ -1415,18 +587,17 @@ CONTAINS
       LOGICAL                                            :: direction_Or
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_com_vnl_giao'
-      INTEGER, PARAMETER                                 :: i_1 = 1
 
-      INTEGER                                            :: delta, gamma, handle, i, iab, iac, &
-                                                            iatom, ibc, icol, ikind, irow, j, &
-                                                            jatom, jkind, kac, kbc, kkind, na, &
-                                                            natom, nb, nkind, np, order, slot
+      INTEGER                                            :: delta, gamma, handle, i, iac, iatom, &
+                                                            ibc, icol, ikind, irow, j, jatom, &
+                                                            jkind, kac, kbc, kkind, natom, nkind, &
+                                                            order, slot
       INTEGER, DIMENSION(3)                              :: cell_b
       LOGICAL                                            :: found, my_ref, ppnl_present
-      REAL(KIND=dp), DIMENSION(3)                        :: rab, rf
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, bchint, bcint
+      REAL(KIND=dp), DIMENSION(3)                        :: rf
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, bcint
       TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
-      TYPE(block_p_type), ALLOCATABLE, DIMENSION(:, :)   :: blocks_rv
+      TYPE(block_p_type)                                 :: blocks_rv(3, 3)
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: basis_set
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
@@ -1490,13 +661,13 @@ CONTAINS
 !$OMP PARALLEL &
 !$OMP DEFAULT (NONE) &
 !$OMP SHARED  (basis_set, matrix_rv, &
-!$OMP          sap_int, nkind, eps_ppnl, locks, sab_all, &
+!$OMP          sap_int, natom, nkind, eps_ppnl, locks, sab_all, &
 !$OMP          particle_set, direction_Or) &
-!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, rab, &
-!$OMP          iab, irow, icol, blocks_rv, &
+!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, &
+!$OMP          irow, icol, blocks_rv, &
 !$OMP          found, iac, ibc, alist_ac, alist_bc, &
-!$OMP          na, np, nb, kkind, kac, kbc, i, lock_num, &
-!$OMP          hash, natom, delta, gamma, achint, bchint, acint, bcint)
+!$OMP          kkind, kac, kbc, i, lock_num, &
+!$OMP          hash, delta, gamma, achint, bcint, j)
 
 !$OMP SINGLE
 !$    ALLOCATE (locks(nlock))
@@ -1517,17 +688,12 @@ CONTAINS
          iatom = sab_all(1)%nlist_task(slot)%iatom
          jatom = sab_all(1)%nlist_task(slot)%jatom
          cell_b(:) = sab_all(1)%nlist_task(slot)%cell(:)
-         rab(1:3) = sab_all(1)%nlist_task(slot)%r(1:3)
 
          IF (.NOT. ASSOCIATED(basis_set(ikind)%gto_basis_set)) CYCLE
          IF (.NOT. ASSOCIATED(basis_set(jkind)%gto_basis_set)) CYCLE
-         iab = ikind + nkind*(jkind - 1)
 
          irow = iatom
          icol = jatom
-
-         ! allocate blocks
-         ALLOCATE (blocks_rv(3, 3))
 
          ! get blocks
          DO i = 1, 3
@@ -1556,37 +722,14 @@ CONTAINS
 
                   IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                      IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
-                     acint => alist_ac%clist(kac)%acint
                      bcint => alist_bc%clist(kbc)%acint
                      achint => alist_ac%clist(kac)%achint
-                     bchint => alist_bc%clist(kbc)%achint
-                     na = SIZE(acint, 1)
-                     np = SIZE(acint, 2)
-                     nb = SIZE(bcint, 1)
-!$                   hash = MOD((iatom - 1)*natom + jatom, nlock) + 1
+!$                   hash = INT(MOD(INT(irow - 1, int_8)*INT(natom, int_8) + INT(icol, int_8), INT(nlock, int_8))) + 1
 !$                   CALL omp_set_lock(locks(hash))
 
-                     !! The atom index is alist_ac%clist(kac)%catom
-                     ! The coordinate is particle_set(alist_ac%clist(kac)%catom)%r(:)
-                     IF (direction_Or) THEN  ! V * r_delta * (R^eta_gamma - R^nu_gamma)
-                        DO delta = 1, 3
-                           DO gamma = 1, 3
-                              blocks_rv(gamma, delta)%block(1:na, 1:nb) &
-                                 = blocks_rv(gamma, delta)%block(1:na, 1:nb) + &
-                                   MATMUL(achint(1:na, 1:np, i_1), TRANSPOSE(bcint(1:nb, 1:np, delta + 1))) &
-                                   *(particle_set(alist_ac%clist(kac)%catom)%r(gamma) - particle_set(jatom)%r(gamma))
-                           END DO
-                        END DO
-                     ELSE                   ! r_delta * V * (R^eta_gamma - R^nu_gamma)
-                        DO delta = 1, 3
-                           DO gamma = 1, 3
-                              blocks_rv(gamma, delta)%block(1:na, 1:nb) &
-                                 = blocks_rv(gamma, delta)%block(1:na, 1:nb) + &
-                                   MATMUL(achint(1:na, 1:np, delta + 1), TRANSPOSE(bcint(1:nb, 1:np, i_1))) &
-                                   *(particle_set(alist_ac%clist(kac)%catom)%r(gamma) - particle_set(jatom)%r(gamma))
-                           END DO
-                        END DO
-                     END IF
+                     CALL contract_giao(achint, bcint, blocks_rv, &
+                                        particle_set(alist_ac%clist(kac)%catom)%r - particle_set(jatom)%r, &
+                                        direction_Or)
 
 !$                   CALL omp_unset_lock(locks(hash))
                      EXIT ! We have found a match and there can be only one single match
@@ -1599,7 +742,6 @@ CONTAINS
                NULLIFY (blocks_rv(gamma, delta)%block)
             END DO
          END DO
-         DEALLOCATE (blocks_rv)
       END DO
 
 !$OMP DO
@@ -1621,5 +763,219 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_com_vnl_giao
+
+! **************************************************************************************************
+!> \brief Fetch AO blocks, retaining the initialization convention of each operator.
+!> \param matrix ...
+!> \param blocks ...
+!> \param irow ...
+!> \param icol ...
+!> \param reset ...
+!> \param go ...
+! **************************************************************************************************
+   SUBROUTINE get_moment_blocks(matrix, blocks, irow, icol, reset, go)
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: matrix(:)
+      TYPE(block_p_type), INTENT(INOUT)                  :: blocks(:)
+      INTEGER, INTENT(IN)                                :: irow, icol
+      LOGICAL, INTENT(IN)                                :: reset
+      LOGICAL, INTENT(INOUT)                             :: go
+
+      INTEGER                                            :: i
+      LOGICAL                                            :: found
+
+      DO i = 1, SIZE(blocks)
+         NULLIFY (blocks(i)%block)
+         CALL dbcsr_get_block_p(matrix(i)%matrix, irow, icol, blocks(i)%block, found)
+         go = go .AND. ASSOCIATED(blocks(i)%block)
+         IF (reset .AND. ASSOCIATED(blocks(i)%block)) blocks(i)%block = 0.0_dp
+      END DO
+   END SUBROUTINE get_moment_blocks
+
+! **************************************************************************************************
+!> \brief Build a grouped list of moment pairs and signed destination blocks.
+!>        Moment order: 1, x, y, z, xx, xy, xz, yy, yz, zz.
+!> \param plan ...
+!> \param active ...
+! **************************************************************************************************
+   SUBROUTINE make_moment_plan(plan, active)
+      TYPE(moment_plan_type), INTENT(OUT)                :: plan
+      LOGICAL, INTENT(IN)                                :: active(8)
+
+      INTEGER, PARAMETER :: quad(3, 3) = RESHAPE([5, 6, 7, 6, 8, 9, 7, 9, 10], [3, 3])
+
+      INTEGER                                            :: a, b, c, coeff(51, 10, 10), d, i, j, m, &
+                                                            n, nt, o, q
+
+      coeff = 0
+      DO a = 1, 3
+         b = MOD(a, 3) + 1
+         c = MOD(b, 3) + 1
+         ! [r_a,V] and (r x [r,V])_a
+         IF (active(1)) THEN
+            coeff(a, a + 1, 1) = 1
+            coeff(a, 1, a + 1) = -1
+         END IF
+         IF (active(2)) THEN
+            coeff(3 + a, b + 1, c + 1) = -1
+            coeff(3 + a, c + 1, b + 1) = 1
+         END IF
+         DO d = a, 3
+            q = quad(a, d)
+            ! [r_a r_d,V], r_a V r_d, and {r_a r_d,V}
+            IF (active(3)) THEN
+               coeff(q + 2, q, 1) = 1
+               coeff(q + 2, 1, q) = -1
+            END IF
+            IF (active(4)) coeff(q + 8, a + 1, d + 1) = 1
+            IF (active(5)) THEN
+               coeff(q + 14, q, 1) = 1
+               coeff(q + 14, 1, q) = 1
+            END IF
+         END DO
+         DO d = 1, 3
+            o = a + 3*(d - 1)
+            ! r_d (r x V r)_a and (r x V r)_a r_d
+            IF (active(6)) THEN
+               coeff(24 + o, quad(d, b), c + 1) = 1
+               coeff(24 + o, quad(d, c), b + 1) = -1
+            END IF
+            IF (active(7)) THEN
+               coeff(33 + o, b + 1, quad(d, c)) = 1
+               coeff(33 + o, c + 1, quad(d, b)) = -1
+            END IF
+            ! Double commutator: right-coordinate product minus left-coordinate product.
+            IF (active(8)) THEN
+               coeff(42 + o, b + 1, quad(d, c)) = 1
+               coeff(42 + o, c + 1, quad(d, b)) = -1
+               coeff(42 + o, quad(d, b), c + 1) = -1
+               coeff(42 + o, quad(d, c), b + 1) = 1
+            END IF
+         END DO
+      END DO
+
+      nt = 0
+      plan%nproducts = 0
+      DO n = 1, 10
+         DO m = 1, 10
+            j = nt + 1
+            DO i = 1, 51
+               IF (coeff(i, m, n) == 0) CYCLE
+               nt = nt + 1
+               plan%target(nt) = coeff(i, m, n)*i
+            END DO
+            IF (nt < j) CYCLE
+            plan%nproducts = plan%nproducts + 1
+            plan%pair(:, plan%nproducts) = [m, n]
+            plan%first(plan%nproducts) = j
+         END DO
+      END DO
+      plan%first(plan%nproducts + 1) = nt + 1
+   END SUBROUTINE make_moment_plan
+
+! **************************************************************************************************
+!> \brief Contract each required moment pair once. Write directly into the destination
+!>        for single-use products, otherwise reuse one temporary for all destinations.
+!> \param a ...
+!> \param b ...
+!> \param blocks ...
+!> \param plan ...
+! **************************************************************************************************
+   SUBROUTINE contract_moments(a, b, blocks, plan)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: a(:, :, :), b(:, :, :)
+      TYPE(block_p_type), INTENT(IN)                     :: blocks(:)
+      TYPE(moment_plan_type), INTENT(IN)                 :: plan
+
+      INTEGER                                            :: first, i, j, last, m, n, na, nb, np, o
+      REAL(KIND=dp)                                      :: alpha, tmp(SIZE(a, 1), SIZE(b, 1))
+
+      na = SIZE(a, 1)
+      nb = SIZE(b, 1)
+      np = SIZE(a, 2)
+      DO i = 1, plan%nproducts
+         m = plan%pair(1, i)
+         n = plan%pair(2, i)
+         first = plan%first(i)
+         last = plan%first(i + 1) - 1
+         IF (first == last) THEN
+            o = ABS(plan%target(first))
+            alpha = REAL(SIGN(1, plan%target(first)), dp)
+            CALL dgemm('N', 'T', na, nb, np, alpha, a(:, :, m), na, b(:, :, n), nb, &
+                       1.0_dp, blocks(o)%block, SIZE(blocks(o)%block, 1))
+         ELSE
+            CALL dgemm('N', 'T', na, nb, np, 1.0_dp, a(:, :, m), na, b(:, :, n), nb, 0.0_dp, tmp, na)
+            DO j = first, last
+               o = ABS(plan%target(j))
+               IF (plan%target(j) > 0) THEN
+                  blocks(o)%block(1:na, 1:nb) = blocks(o)%block(1:na, 1:nb) + tmp
+               ELSE
+                  blocks(o)%block(1:na, 1:nb) = blocks(o)%block(1:na, 1:nb) - tmp
+               END IF
+            END DO
+         END IF
+      END DO
+   END SUBROUTINE contract_moments
+
+! **************************************************************************************************
+!> \brief Accumulate R x [V,r] using three commutator blocks.
+!> \param a ...
+!> \param b ...
+!> \param blocks ...
+!> \param r ...
+! **************************************************************************************************
+   SUBROUTINE contract_mag(a, b, blocks, r)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: a(:, :, :), b(:, :, :)
+      TYPE(block_p_type), INTENT(IN)                     :: blocks(3)
+      REAL(KIND=dp), INTENT(IN)                          :: r(3)
+
+      INTEGER                                            :: i, j, k, na, nb, np
+      REAL(KIND=dp)                                      :: tmp(SIZE(a, 1), SIZE(b, 1))
+
+      na = SIZE(a, 1)
+      nb = SIZE(b, 1)
+      np = SIZE(a, 2)
+      DO i = 1, 3
+         CALL dgemm('N', 'T', na, nb, np, 1.0_dp, a(:, :, 1), na, b(:, :, i + 1), nb, 0.0_dp, tmp, na)
+         CALL dgemm('N', 'T', na, nb, np, -1.0_dp, a(:, :, i + 1), na, b(:, :, 1), nb, 1.0_dp, tmp, na)
+         j = MOD(i, 3) + 1
+         k = MOD(j, 3) + 1
+         blocks(j)%block(1:na, 1:nb) = blocks(j)%block(1:na, 1:nb) + r(k)*tmp
+         blocks(k)%block(1:na, 1:nb) = blocks(k)%block(1:na, 1:nb) - r(j)*tmp
+      END DO
+   END SUBROUTINE contract_mag
+
+! **************************************************************************************************
+!> \brief Accumulate R_gamma V r_delta or R_gamma r_delta V, reusing each moment product.
+!> \param a ...
+!> \param b ...
+!> \param blocks ...
+!> \param r ...
+!> \param direction_Or ...
+! **************************************************************************************************
+   SUBROUTINE contract_giao(a, b, blocks, r, direction_Or)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: a(:, :, :), b(:, :, :)
+      TYPE(block_p_type), INTENT(IN)                     :: blocks(3, 3)
+      REAL(KIND=dp), INTENT(IN)                          :: r(3)
+      LOGICAL, INTENT(IN)                                :: direction_Or
+
+      INTEGER                                            :: delta, gamma, m, n, na, nb, np
+      REAL(KIND=dp)                                      :: tmp(SIZE(a, 1), SIZE(b, 1))
+
+      na = SIZE(a, 1)
+      nb = SIZE(b, 1)
+      np = SIZE(a, 2)
+      DO delta = 1, 3
+         m = 1
+         n = 1
+         IF (direction_Or) THEN
+            n = delta + 1
+         ELSE
+            m = delta + 1
+         END IF
+         CALL dgemm('N', 'T', na, nb, np, 1.0_dp, a(:, :, m), na, b(:, :, n), nb, 0.0_dp, tmp, na)
+         DO gamma = 1, 3
+            blocks(gamma, delta)%block(1:na, 1:nb) = blocks(gamma, delta)%block(1:na, 1:nb) + r(gamma)*tmp
+         END DO
+      END DO
+   END SUBROUTINE contract_giao
 
 END MODULE commutator_rpnl
