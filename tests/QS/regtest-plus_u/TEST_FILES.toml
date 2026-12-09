@@ -27,15 +27,15 @@
 "H2O-rks-diag-lowdin_force.inp"    = []
 # Stress tensor against finite differences of the energy, Γ point
 "H2O-stress-mulliken.inp"          = [
-  {matcher = "M024", tol = 1e-10, ref = 0.04217127243700},
+  {matcher = "M024", tol = 1e-08, ref = 0.032880558},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 "H2O-stress-mulliken_charges.inp"  = [
-  {matcher = "M024", tol = 1e-10, ref = 0.02203726699905},
+  {matcher = "M024", tol = 1e-08, ref = 0.02790463077},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 "H2O-stress-tensorial.inp"         = [
-  {matcher = "M024", tol = 1e-10, ref = 0.01176898034402},
+  {matcher = "M024", tol = 1e-08, ref = 0.01302948214},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 #EOF

@@ -124,7 +124,7 @@ MODULE dft_plus_u
 
    PUBLIC :: plus_u
    PUBLIC :: plus_u_kp_init, plus_u_kp_initial_density, plus_u_kp_population, plus_u_kp_apply
-   PUBLIC :: plus_u_kp_apply_mo, plus_u_kp_kernel, plus_u_kp_forces, plus_u_kp_project
+   PUBLIC :: plus_u_kp_apply_mo, plus_u_kp_kernel, plus_u_kp_forces
    PUBLIC :: plus_u_mulliken_response
    PUBLIC :: plus_u_kp_prepare, tensorial_kp_projectors
 
@@ -1576,11 +1576,13 @@ CONTAINS
 !> \param qs_env Quickstep environment with Bloch projectors and current U/J.
 !> \param density Unweighted split-complex Bloch density response (local k point, component, spin).
 !> \param response Globally summed on-site potential response; ground-state caches are preserved.
+!> \param occupations On-site occupations of density, from which response is computed.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_kernel(qs_env, density, response)
+   SUBROUTINE plus_u_kp_kernel(qs_env, density, response, occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(IN)                       :: density(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: response(:, :)
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: occupations(:, :)
 
       INTEGER                                            :: hi, i, iatom, ikind, ispin, lo, m, n, &
                                                             nspin
@@ -1597,6 +1599,7 @@ CONTAINS
       response(:, :) = 0.0_dp
       IF (m == 0) RETURN
       CALL plus_u_kp_project(kpoints, response, density)
+      IF (PRESENT(occupations)) occupations(:, :) = response(:, :)
       IF (ALLOCATED(kpoints%shells)) THEN
          DO i = 1, SIZE(kpoints%shells)
             ASSOCIATE (site => kpoints%shells(i))

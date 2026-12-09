@@ -85,7 +85,6 @@ MODULE kpoint_z_vector_solver
    USE dft_plus_u,                      ONLY: plus_u_kp_apply_mo,&
                                               plus_u_kp_forces,&
                                               plus_u_kp_kernel,&
-                                              plus_u_kp_project,&
                                               plus_u_mulliken_response
    USE input_constants,                 ONLY: plus_u_mulliken
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
@@ -286,7 +285,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_from_relaxed_density_matrix_kp'
 
       INTEGER                                            :: handle, i_img, ispin, nimages, nspins
-      LOGICAL                                            :: use_virial
+      LOGICAL                                            :: plus_u_with_projectors, use_virial
       REAL(KIND=dp)                                      :: exc
       REAL(KIND=dp), ALLOCATABLE                         :: occupations_p(:, :), &
                                                             potential_response(:, :), &
@@ -329,23 +328,27 @@ CONTAINS
       !    v = v(q⁰) of the SCF at fixed P⁰ (potential δv_m of the occupations q_m[P]); with
       !    Mulliken DFT+U, W_μν(R) gets the same two terms from the on-site blocks of S_μν(R)
       !
+      plus_u_with_projectors = dft_control%dft_plus_u .AND. &
+                               dft_control%plus_u_method_id /= plus_u_mulliken
       CALL bloch_matrices_from_orbital_basis(kpoints, relaxed_density_matrix, matrix_p_k)
-      CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, matrix_w_k)
-      IF (dft_control%dft_plus_u .AND. dft_control%plus_u_method_id /= plus_u_mulliken) THEN
+      IF (plus_u_with_projectors) THEN
          ALLOCATE (occupations_p, MOLD=kpoints%hubbard_q)
-         CALL plus_u_kp_project(kpoints, occupations_p, matrix_p_k)
-         CALL plus_u_kp_kernel(qs_env, matrix_p_k, potential_response)
+         CALL plus_u_kp_kernel(qs_env, matrix_p_k, potential_response, occupations=occupations_p)
+      END IF
+      CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_p_k, matrix_p)
+      IF (.NOT. plus_u_with_projectors) CALL cp_fm_release(matrix_p_k)
+      CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, matrix_w_k)
+      IF (plus_u_with_projectors) THEN
          CALL plus_u_kp_forces(kpoints, density=matrix_p_k, occupations=occupations_p, &
                                w_matrix=matrix_w_k)
          CALL plus_u_kp_forces(kpoints, potential=potential_response, w_matrix=matrix_w_k)
+         CALL cp_fm_release(matrix_p_k)
       END IF
-      CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_p_k, matrix_p)
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_w_k, matrix_w)
+      CALL cp_fm_release(matrix_w_k)
       IF (dft_control%dft_plus_u .AND. dft_control%plus_u_method_id == plus_u_mulliken) THEN
          CALL plus_u_mulliken_response(qs_env, matrix_p, w_matrix=matrix_w)
       END IF
-      CALL cp_fm_release(matrix_p_k)
-      CALL cp_fm_release(matrix_w_k)
       CALL dbcsr_allocate_matrix_set(matrix_p_total, 1, nimages)
       CALL dbcsr_allocate_matrix_set(matrix_w_total, 1, nimages)
       CALL dbcsr_allocate_matrix_set(scratch, 1, nimages)
