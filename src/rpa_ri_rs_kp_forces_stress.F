@@ -281,14 +281,14 @@ CONTAINS
          bs_env%ri_rs%use_grid_and_ri_of_first_geometry = first_geometry%available
          IF (bs_env%ri_rs%use_grid_and_ri_of_first_geometry) THEN
             bs_env%ri_rs%atomic_grids = first_geometry%atomic_grids
-            bs_env%ri_rs%fractional_grid_first_geometry = first_geometry%fractional_grid
+            ALLOCATE (bs_env%ri_rs%fractional_grid_first_geometry, SOURCE=first_geometry%fractional_grid)
             bs_env%ri_rs%d_lP_by_quadrature = first_geometry%d_lP_by_quadrature
             ! allocated with AUTO_RI
             IF (ALLOCATED(first_geometry%U_Pp_atom)) THEN
-               bs_env%auto_ri%sizes_opt_RI = first_geometry%sizes_opt_RI
-               bs_env%auto_ri%sizes_ref_RI = first_geometry%sizes_ref_RI
-               bs_env%auto_ri%U_Pp_atom = first_geometry%U_Pp_atom
-               bs_env%auto_ri%U_Pp_atom_offset = first_geometry%U_Pp_atom_offset
+               ALLOCATE (bs_env%auto_ri%sizes_opt_RI, SOURCE=first_geometry%sizes_opt_RI)
+               ALLOCATE (bs_env%auto_ri%sizes_ref_RI, SOURCE=first_geometry%sizes_ref_RI)
+               ALLOCATE (bs_env%auto_ri%U_Pp_atom, SOURCE=first_geometry%U_Pp_atom)
+               ALLOCATE (bs_env%auto_ri%U_Pp_atom_offset, SOURCE=first_geometry%U_Pp_atom_offset)
             END IF
          END IF
       END ASSOCIATE
@@ -318,10 +318,10 @@ CONTAINS
                MATMUL(bs_env%ri_rs%cell%h_inv, bs_env%ri_rs%grid_points)
             first_geometry%d_lP_by_quadrature = bs_env%ri_rs%d_lP_by_quadrature
             IF (bs_env%auto_ri%enabled) THEN
-               first_geometry%sizes_opt_RI = bs_env%auto_ri%sizes_opt_RI
-               first_geometry%sizes_ref_RI = bs_env%auto_ri%sizes_ref_RI
-               first_geometry%U_Pp_atom = bs_env%auto_ri%U_Pp_atom
-               first_geometry%U_Pp_atom_offset = bs_env%auto_ri%U_Pp_atom_offset
+               ALLOCATE (first_geometry%sizes_opt_RI, SOURCE=bs_env%auto_ri%sizes_opt_RI)
+               ALLOCATE (first_geometry%sizes_ref_RI, SOURCE=bs_env%auto_ri%sizes_ref_RI)
+               ALLOCATE (first_geometry%U_Pp_atom, SOURCE=bs_env%auto_ri%U_Pp_atom)
+               ALLOCATE (first_geometry%U_Pp_atom_offset, SOURCE=bs_env%auto_ri%U_Pp_atom_offset)
             END IF
             first_geometry%available = .TRUE.
          END IF

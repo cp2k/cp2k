@@ -956,7 +956,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_d_lP_analytic'
 
-      INTEGER :: a, b, block(9), c, handle, i, i_pair, i_shift_P, i_unique_block, j, &
+      INTEGER :: a, b, block(9), c, handle, i, i_pair, i_shift_P, i_unique_block, j, l, &
          max_ao_per_atom, n_active_cells, n_ao, n_block, n_grid, n_owned_unique_blocks, n_pairs, &
          n_ranks_per_rank_group, n_rows, n_segments, n_shifts_nu, n_shifts_P, next_progress, &
          rank_in_rank_group, thread, value_offset
@@ -1014,7 +1014,7 @@ CONTAINS
       !$OMP        n_shifts_nu, n_shifts_P, pairs, cutoffs) PRIVATE(A, b, c, i, i_pair, i_shift_P, &
       !$OMP        j, n_block, n_rows, n_segments, position_a, position_b, segment_image, &
       !$OMP        segment_n_rows, segment_center, segment_radius, block_list, center, &
-      !$OMP        pair_center, pair_radius)
+      !$OMP        pair_center, pair_radius, l)
       ALLOCATE (position_a(n_grid), position_b(n_grid), segment_image(2, n_active_cells), &
                 segment_n_rows(n_active_cells), segment_center(3, n_active_cells), &
                 segment_radius(n_active_cells), block_list(4, bs_env%n_atom*n_shifts_P))
@@ -1036,11 +1036,16 @@ CONTAINS
             n_segments = n_segments + 1
             segment_image(:, n_segments) = [i, j]
             segment_n_rows(n_segments) = n_rows
-            ASSOCIATE (points => bs_env%ri_rs%grid_points(:, rows_of(row_start(a, i) + &
-                                                                     position_a(1:n_rows) - 1)))
-               center(:) = SUM(points, DIM=2)/REAL(n_rows, dp)
-               segment_radius(n_segments) = MAXVAL(NORM2(points - SPREAD(center, 2, n_rows), DIM=1))
-            END ASSOCIATE
+            center(:) = 0.0_dp
+            DO l = 1, n_rows
+               center(:) = center + bs_env%ri_rs%grid_points(:, rows_of(row_start(a, i) + position_a(l) - 1))
+            END DO
+            center(:) = center/REAL(n_rows, dp)
+            segment_radius(n_segments) = 0.0_dp
+            DO l = 1, n_rows
+               segment_radius(n_segments) = MAX(segment_radius(n_segments), NORM2(center - &
+                                                         bs_env%ri_rs%grid_points(:, rows_of(row_start(a, i) + position_a(l) - 1))))
+            END DO
             segment_center(:, n_segments) = center - &
                                             MATMUL(bs_env%hmat, REAL(cells_active(:, i), dp))
          END DO
