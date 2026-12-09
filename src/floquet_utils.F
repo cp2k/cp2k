@@ -20,7 +20,7 @@ MODULE floquet_utils
                                               open_file
    USE floquet_types,                   ONLY: floquet_active_band_count,&
                                               floquet_env_type
-   USE input_constants,                 ONLY: tensor_small_cell_full_kp
+   USE input_constants,                 ONLY: tensor_kp
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
                                               int_8
@@ -562,7 +562,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: mu
 
       IF (bs_env%do_gw .OR. &
-          bs_env%gw_implementation == tensor_small_cell_full_kp) THEN
+          bs_env%gw_implementation == tensor_kp) THEN
          mu = bs_env%band_edges_scf%VBM
       ELSE IF (bs_env%n_spin == 1) THEN
          mu = bs_env%eigenval_scf_Gamma(bs_env%n_occ(1), 1)

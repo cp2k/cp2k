@@ -13,57 +13,57 @@
 !>      09.2026 added routine to compute Z_lP for automatic RI optimization
 ! **************************************************************************************************
 MODULE ri_rs_setup
-   USE atomic_kind_types,                 ONLY: atomic_kind_type
-   USE cell_types,                        ONLY: cell_type,&
-                                                pbc
-   USE cp_blacs_env,                      ONLY: cp_blacs_env_create,&
-                                                cp_blacs_env_release,&
-                                                cp_blacs_env_type
-   USE cp_dbcsr_api,                      ONLY: &
+   USE atomic_kind_types,               ONLY: atomic_kind_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
+                                              cp_blacs_env_release,&
+                                              cp_blacs_env_type
+   USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_info, dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_io,                       ONLY: dbcsr_binary_read,&
-                                                dbcsr_binary_write
-   USE cp_log_handling,                   ONLY: cp_get_default_logger,&
-                                                cp_logger_type
-   USE cp_output_handling,                ONLY: cp_p_file,&
-                                                cp_print_key_should_output
-   USE gw_auto_ri_types,                  ONLY: auto_ri_type
-   USE gw_ri_rs_large_cell_Gamma_q0_corr, ONLY: gamma_corr_init
-   USE gw_utils_compute_integrals,        ONLY: build_3c_integral_block_images,&
-                                                gw_3c_ctx_create,&
-                                                gw_3c_ctx_release,&
-                                                gw_3c_ctx_type,&
-                                                gw_3c_ws_create,&
-                                                gw_3c_ws_release,&
-                                                gw_3c_ws_type
-   USE input_constants,                   ONLY: ri_rs_large_cell_Gamma
-   USE input_section_types,               ONLY: section_vals_type,&
-                                                section_vals_val_get
-   USE kinds,                             ONLY: dp,&
-                                                max_line_length
-   USE machine,                           ONLY: m_flush,&
-                                                m_walltime
-   USE message_passing,                   ONLY: mp_mem_avail_per_rank_GB,&
-                                                mp_para_env_type
-   USE particle_types,                    ONLY: particle_type
-   USE physcon,                           ONLY: angstrom
-   USE post_scf_bandstructure_types,      ONLY: post_scf_bandstructure_type
-   USE qs_environment_types,              ONLY: get_qs_env,&
-                                                qs_environment_type
-   USE qs_kind_types,                     ONLY: qs_kind_type
-   USE ri_rs_fitting,                     ONLY: solve_ri_rs_fit,&
-                                                store_Z_lP_columns
-   USE ri_rs_grid_initialization,         ONLY: translation_atom_images
-   USE ri_rs_grid_setup,                  ONLY: setup_ri_rs_grid
-   USE ri_rs_matrices,                    ONLY: atomic_basis_at_grid_point,&
-                                                place_blocks_on_owners,&
-                                                print_matrix_occupation
-   USE ri_rs_types,                       ONLY: ri_rs_env
-   USE ri_rs_utils,                       ONLY: evaluate_ao_basis_on_points,&
-                                                evaluate_ao_on_points,&
-                                                precompute_ri_rs_radii
-   USE util,                              ONLY: sort
+   USE cp_dbcsr_io,                     ONLY: dbcsr_binary_read,&
+                                              dbcsr_binary_write
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_should_output
+   USE gw_auto_ri_types,                ONLY: auto_ri_type
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_init
+   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block_images,&
+                                              gw_3c_ctx_create,&
+                                              gw_3c_ctx_release,&
+                                              gw_3c_ctx_type,&
+                                              gw_3c_ws_create,&
+                                              gw_3c_ws_release,&
+                                              gw_3c_ws_type
+   USE input_constants,                 ONLY: ri_rs_Gamma
+   USE input_section_types,             ONLY: section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: dp,&
+                                              max_line_length
+   USE machine,                         ONLY: m_flush,&
+                                              m_walltime
+   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
+                                              mp_para_env_type
+   USE particle_types,                  ONLY: particle_type
+   USE physcon,                         ONLY: angstrom
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE ri_rs_fitting,                   ONLY: solve_ri_rs_fit,&
+                                              store_Z_lP_columns
+   USE ri_rs_grid_initialization,       ONLY: translation_atom_images
+   USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
+   USE ri_rs_matrices,                  ONLY: atomic_basis_at_grid_point,&
+                                              place_blocks_on_owners,&
+                                              print_matrix_occupation
+   USE ri_rs_types,                     ONLY: ri_rs_env
+   USE ri_rs_utils,                     ONLY: evaluate_ao_basis_on_points,&
+                                              evaluate_ao_on_points,&
+                                              precompute_ri_rs_radii
+   USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -116,7 +116,7 @@ CONTAINS
          ! Place atom-centered RI-RS grids at r_l = R_A + r_l^(A), then flatten them into one grid.
          CALL setup_ri_rs_grid(bs_env, bs_env%ri_rs%grid_points)
          ! χ_PQ = Zᵀ χ_grid Z has rank ≤ n_grid: n_grid ≤ n_RI leaves RI directions unscreened.
-         IF (bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. &
+         IF (bs_env%gw_implementation == ri_rs_Gamma .AND. &
              bs_env%ri_rs%n_grid_points <= bs_env%n_RI) THEN
             WRITE (message, '(A,I0,A,I0,A)') 'RI-RS grid has ', bs_env%ri_rs%n_grid_points, &
                ' points, not more than the ', bs_env%n_RI, ' RI basis functions: '// &
@@ -130,7 +130,7 @@ CONTAINS
                                          periodic_images=bs_env%do_periodic, &
                                          cutoff_radius_w0=cutoff_radius_w0, &
                                          periodic_pair_cutoff=(bs_env%gw_implementation == &
-                                                               ri_rs_large_cell_Gamma .AND. &
+                                                               ri_rs_Gamma .AND. &
                                                                bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp))
          CALL print_matrix_occupation(bs_env%ri_rs%mat_phi_mu_l, 'ϕ_μ(r_l)', &
                                       bs_env%para_env, bs_env%unit_nr, bs_env%dbcsr_msg_elem_limit)

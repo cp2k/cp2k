@@ -10,7 +10,7 @@
 !> \author Jan Wilhelm
 !> \date 05.2024
 ! **************************************************************************************************
-MODULE gw_tensor_small_cell_full_kp
+MODULE gw_tensor_kp
    USE bibliography,                    ONLY: Pasquier2025,&
                                               cite_reference
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_get_diag
@@ -63,9 +63,9 @@ MODULE gw_tensor_small_cell_full_kp
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_small_cell_full_kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_kp'
 
-   PUBLIC :: gw_calc_tensor_small_cell_full_kp
+   PUBLIC :: gw_calc_tensor_kp
 
 CONTAINS
 
@@ -76,11 +76,11 @@ CONTAINS
 !> \par History
 !>    * 05.2024 created [Jan Wilhelm]
 ! **************************************************************************************************
-   SUBROUTINE gw_calc_tensor_small_cell_full_kp(qs_env, bs_env)
+   SUBROUTINE gw_calc_tensor_kp(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_small_cell_full_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gw_calc_tensor_kp'
 
       INTEGER                                            :: handle
 
@@ -117,7 +117,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE gw_calc_tensor_small_cell_full_kp
+   END SUBROUTINE gw_calc_tensor_kp
 
 ! **************************************************************************************************
 !> \brief ...
@@ -1479,4 +1479,4 @@ CONTAINS
 
    END SUBROUTINE trafo_to_k_and_nn
 
-END MODULE gw_tensor_small_cell_full_kp
+END MODULE gw_tensor_kp

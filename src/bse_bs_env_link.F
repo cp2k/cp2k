@@ -52,7 +52,7 @@ MODULE bse_bs_env_link
         dbt_iterator_blocks_left, dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, &
         dbt_iterator_type, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_fm_to_dbt
-   USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
+   USE gw_tensor_Gamma,                 ONLY: compute_3c_integrals
    USE gw_utils,                        ONLY: report_gw_level_marks
    USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE input_constants,                 ONLY: bse_screening_w0

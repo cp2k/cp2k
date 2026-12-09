@@ -10,68 +10,68 @@
 !> \par History
 !>      04.2026 created [Ritaj Tyagi]
 ! **************************************************************************************************
-MODULE gw_ri_rs_large_cell_Gamma
-   USE cp_cfm_diag,                       ONLY: cp_cfm_geeig
-   USE cp_cfm_types,                      ONLY: cp_cfm_create,&
-                                                cp_cfm_release,&
-                                                cp_cfm_type
-   USE cp_fm_struct,                      ONLY: cp_fm_struct_release,&
-                                                cp_fm_struct_retain,&
-                                                cp_fm_struct_type
-   USE cp_fm_types,                       ONLY: cp_fm_create,&
-                                                cp_fm_release,&
-                                                cp_fm_type
-   USE cp_log_handling,                   ONLY: cp_get_default_logger,&
-                                                cp_logger_type
-   USE cp_output_handling,                ONLY: cp_p_file,&
-                                                cp_print_key_should_output
-   USE gw_ri_rs_chi_sigma_kernels,        ONLY: compute_Sigma_c,&
-                                                compute_Sigma_x,&
-                                                get_mat_chi_Gamma_tau,&
-                                                sigma_mo_diag_at_k,&
-                                                sigma_mo_diag_release,&
-                                                sigma_mo_diag_type
-   USE gw_ri_rs_large_cell_Gamma_q0_corr, ONLY: gamma_corr_build_coulomb_maps,&
-                                                gamma_corr_classify_atoms,&
-                                                gamma_corr_n_tab_rem,&
-                                                gamma_corr_response,&
-                                                gamma_corr_sigma_shifts,&
-                                                gamma_corr_tabulate,&
-                                                gamma_corr_tail_operator
-   USE gw_ri_rs_non_periodic,             ONLY: init_evGW0,&
-                                                print_evGW0_band_edges,&
-                                                print_ri_rs_memory_estimate,&
-                                                reset_and_clean_bs_env,&
-                                                update_eigenvalues_G
-   USE gw_tensor_large_cell_Gamma,        ONLY: delete_unnecessary_files
-   USE gw_utils,                          ONLY: analyt_conti_and_print,&
-                                                de_init_bs_env
-   USE gw_utils_compute_V_and_W,          ONLY: get_W_MIC
-   USE gw_utils_nevanlinna,               ONLY: gw_qp_summary_type
-   USE input_constants,                   ONLY: G0W0
-   USE input_section_types,               ONLY: section_vals_type
-   USE kinds,                             ONLY: dp
-   USE message_passing,                   ONLY: mp_mem_avail_per_rank_GB,&
-                                                mp_mem_used_per_rank_GB,&
-                                                mp_print_mem_per_rank
-   USE parallel_gemm_api,                 ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,      ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,      ONLY: cfm_ikp_from_fm_Gamma,&
-                                                get_all_VBM_CBM_bandgaps
-   USE qs_environment_types,              ONLY: get_qs_env,&
-                                                qs_environment_type
-   USE ri_rs_grid_initialization,         ONLY: rs_ao_ratio_of_kind
-   USE ri_rs_setup,                       ONLY: ensure_ri_rs_representation
-   USE time_frequency_grids,              ONLY: transform_time_to_frequency
+MODULE gw_ri_rs_Gamma
+   USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_release,&
+                                              cp_cfm_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
+                                              cp_fm_struct_retain,&
+                                              cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_release,&
+                                              cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_should_output
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_build_coulomb_maps,&
+                                              gamma_corr_classify_atoms,&
+                                              gamma_corr_n_tab_rem,&
+                                              gamma_corr_response,&
+                                              gamma_corr_sigma_shifts,&
+                                              gamma_corr_tabulate,&
+                                              gamma_corr_tail_operator
+   USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c,&
+                                              compute_Sigma_x,&
+                                              get_mat_chi_Gamma_tau,&
+                                              sigma_mo_diag_at_k,&
+                                              sigma_mo_diag_release,&
+                                              sigma_mo_diag_type
+   USE gw_ri_rs_non_periodic,           ONLY: init_evGW0,&
+                                              print_evGW0_band_edges,&
+                                              print_ri_rs_memory_estimate,&
+                                              reset_and_clean_bs_env,&
+                                              update_eigenvalues_G
+   USE gw_tensor_Gamma,                 ONLY: delete_unnecessary_files
+   USE gw_utils,                        ONLY: analyt_conti_and_print,&
+                                              de_init_bs_env
+   USE gw_utils_compute_V_and_W,        ONLY: get_W_MIC
+   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
+   USE input_constants,                 ONLY: G0W0
+   USE input_section_types,             ONLY: section_vals_type
+   USE kinds,                           ONLY: dp
+   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
+                                              mp_mem_used_per_rank_GB,&
+                                              mp_print_mem_per_rank
+   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma,&
+                                              get_all_VBM_CBM_bandgaps
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE ri_rs_grid_initialization,       ONLY: rs_ao_ratio_of_kind
+   USE ri_rs_setup,                     ONLY: ensure_ri_rs_representation
+   USE time_frequency_grids,            ONLY: transform_time_to_frequency
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_Gamma'
 
-   PUBLIC :: gw_calc_ri_rs_large_cell_Gamma
+   PUBLIC :: gw_calc_ri_rs_Gamma
 
 CONTAINS
 
@@ -84,12 +84,12 @@ CONTAINS
 !> \param bs_env band-structure environment containing the GW parameters, MOs and grids
 ! **************************************************************************************************
 
-   SUBROUTINE gw_calc_ri_rs_large_cell_Gamma(qs_env, bs_env)
+   SUBROUTINE gw_calc_ri_rs_Gamma(qs_env, bs_env)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_ri_rs_large_cell_Gamma'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_ri_rs_Gamma'
       INTEGER, PARAMETER                                 :: n_tab_slab = 128
 
       INTEGER                                            :: handle, i_work
@@ -235,7 +235,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE gw_calc_ri_rs_large_cell_Gamma
+   END SUBROUTINE gw_calc_ri_rs_Gamma
 
 ! **************************************************************************************************
 !> \brief Memory estimate of the Γ-only RI-RS GW run per MPI process, printed before the RI-RS
@@ -737,4 +737,4 @@ CONTAINS
 
    END SUBROUTINE qp_energies_from_mo_diag
 
-END MODULE gw_ri_rs_large_cell_Gamma
+END MODULE gw_ri_rs_Gamma

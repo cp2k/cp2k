@@ -11,28 +11,28 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE rpa_ri_rs
-   USE cp_control_types,                  ONLY: dft_control_type
-   USE gw_ri_rs_small_cell_full_kp_types, ONLY: gwkp_type
-   USE gw_ri_rs_small_cell_full_kp_utils, ONLY: compute_W0,&
-                                                compute_chi,&
-                                                compute_exchange_energy_ri_rs,&
-                                                prepare_ri_rs,&
-                                                release_gw_work
-   USE gw_utils,                          ONLY: create_and_init_bs_env_for_gw,&
-                                                de_init_bs_env
-   USE hfx_exx,                           ONLY: remove_exc_energy
-   USE input_constants,                   ONLY: ri_rs_small_cell_full_kp
-   USE input_section_types,               ONLY: section_vals_get_subs_vals,&
-                                                section_vals_type
-   USE kinds,                             ONLY: dp
-   USE post_scf_bandstructure_types,      ONLY: bs_env_release,&
-                                                post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,      ONLY: create_and_init_bs_env
-   USE qs_energy_types,                   ONLY: qs_energy_type
-   USE qs_environment_types,              ONLY: get_qs_env,&
-                                                qs_environment_type
-   USE qs_interactions,                   ONLY: init_interaction_radii
-   USE qs_kind_types,                     ONLY: qs_kind_type
+   USE cp_control_types,                ONLY: dft_control_type
+   USE gw_ri_rs_kp_types,               ONLY: gwkp_type
+   USE gw_ri_rs_kp_utils,               ONLY: compute_W0,&
+                                              compute_chi,&
+                                              compute_exchange_energy_ri_rs,&
+                                              prepare_ri_rs,&
+                                              release_gw_work
+   USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
+                                              de_init_bs_env
+   USE hfx_exx,                         ONLY: remove_exc_energy
+   USE input_constants,                 ONLY: ri_rs_kp
+   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+                                              section_vals_type
+   USE kinds,                           ONLY: dp
+   USE post_scf_bandstructure_types,    ONLY: bs_env_release,&
+                                              post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: create_and_init_bs_env
+   USE qs_energy_types,                 ONLY: qs_energy_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_interactions,                 ONLY: init_interaction_radii
+   USE qs_kind_types,                   ONLY: qs_kind_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -80,8 +80,8 @@ CONTAINS
       CALL create_and_init_bs_env_for_gw(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
 
       SELECT CASE (qs_env%bs_env%gw_implementation)
-      CASE (ri_rs_small_cell_full_kp)
-         CALL rpa_calc_ri_rs_small_cell_full_kp(qs_env, qs_env%bs_env, e_exx, e_c_rpa)
+      CASE (ri_rs_kp)
+         CALL rpa_calc_ri_rs_kp(qs_env, qs_env%bs_env, e_exx, e_c_rpa)
       CASE DEFAULT
          CPABORT("RI_RS_RPA is implemented only with DFT%KPOINTS")
       END SELECT
@@ -123,12 +123,12 @@ CONTAINS
 !> \param e_exx exact-exchange energy per unit cell
 !> \param e_c_rpa RPA correlation energy per unit cell
 ! **************************************************************************************************
-   SUBROUTINE rpa_calc_ri_rs_small_cell_full_kp(qs_env, bs_env, e_exx, e_c_rpa)
+   SUBROUTINE rpa_calc_ri_rs_kp(qs_env, bs_env, e_exx, e_c_rpa)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), INTENT(OUT)                         :: e_exx, e_c_rpa
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'rpa_calc_ri_rs_small_cell_full_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_calc_ri_rs_kp'
 
       INTEGER                                            :: handle
       TYPE(gwkp_type), POINTER                           :: gwkp_env
@@ -159,6 +159,6 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE rpa_calc_ri_rs_small_cell_full_kp
+   END SUBROUTINE rpa_calc_ri_rs_kp
 
 END MODULE rpa_ri_rs

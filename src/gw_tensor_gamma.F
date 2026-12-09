@@ -12,7 +12,7 @@
 !> \author Jan Wilhelm
 !> \date 07.2023
 ! **************************************************************************************************
-MODULE gw_tensor_large_cell_Gamma
+MODULE gw_tensor_Gamma
    USE bibliography,                    ONLY: Graml2024,&
                                               cite_reference
    USE cell_types,                      ONLY: cell_type,&
@@ -80,7 +80,7 @@ MODULE gw_tensor_large_cell_Gamma
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_large_cell_Gamma'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_Gamma'
 
    ! shares of memory that the kept 3-center integrals may take (estimated uncompressed): compressed
    ! below a share of MEMORY_PER_PROC, kept as tensors (used in place) only below a small share of
@@ -92,7 +92,7 @@ MODULE gw_tensor_large_cell_Gamma
    ! default EPS_STORAGE_SCALING of low-scaling RPA/GW
    REAL(KIND=dp), PARAMETER, PRIVATE :: store_3c_eps_scaling = 1.0E-3_dp
 
-   PUBLIC :: gw_calc_tensor_large_cell_Gamma, &
+   PUBLIC :: gw_calc_tensor_Gamma, &
              compute_3c_integrals, &
              G_occ_vir, &
              delete_unnecessary_files, &
@@ -113,11 +113,11 @@ CONTAINS
 !> \par History
 !>    * 07.2023 created [Jan Wilhelm]
 ! **************************************************************************************************
-   SUBROUTINE gw_calc_tensor_large_cell_Gamma(qs_env, bs_env)
+   SUBROUTINE gw_calc_tensor_Gamma(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_large_cell_Gamma'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_Gamma'
 
       INTEGER                                            :: handle
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_x_Gamma, fm_W_MIC_time
@@ -158,7 +158,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE gw_calc_tensor_large_cell_Gamma
+   END SUBROUTINE gw_calc_tensor_Gamma
 
 ! **************************************************************************************************
 !> \brief ...
@@ -1750,4 +1750,4 @@ CONTAINS
 
    END SUBROUTINE get_bounds_from_atoms
 
-END MODULE gw_tensor_large_cell_Gamma
+END MODULE gw_tensor_Gamma
