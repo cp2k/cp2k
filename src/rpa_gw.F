@@ -37,7 +37,8 @@ MODULE rpa_gw
         dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_release, &
         dbcsr_release_p, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
         dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag,&
+                                              dbcsr_scale_by_vector
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
@@ -2749,11 +2750,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_berry_phase'
 
       INTEGER                                            :: col_index, handle, i_col_local, ikind, &
-                                                            ikp, nao_aux, ncol_local, nkind, nkp, &
-                                                            nmo_for_aux_bas
+                                                            ikp, nao_aux, ncol_local, ncol_total, &
+                                                            nkind, nkp, nmo_for_aux_bas
       INTEGER, DIMENSION(:), POINTER                     :: col_indices
       REAL(dp)                                           :: abs_kpoint, correct_kpoint(3), &
                                                             scale_kpoint
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: col_mask
       REAL(KIND=dp), DIMENSION(:), POINTER               :: evals_P, evals_P_sqrt_inv
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_aux_aux
@@ -2967,7 +2969,16 @@ CONTAINS
                              filter_eps=1.0E-15_dp)
 
          CALL dbcsr_multiply('N', 'N', 1.0_dp, mat_work_aux_orb, mat_mo_coeff_Gamma_all, 0.0_dp, mat_mo_coeff_aux_2, &
-                             last_column=nmo_for_aux_bas, filter_eps=1.0E-15_dp)
+                             filter_eps=1.0E-15_dp)
+         CALL dbcsr_get_info(mat_mo_coeff_aux_2, nfullcols_total=ncol_total)
+         IF (nmo_for_aux_bas < ncol_total) THEN
+            ALLOCATE (col_mask(ncol_total))
+            col_mask(:) = 0.0_dp
+            col_mask(1:MAX(0, nmo_for_aux_bas)) = 1.0_dp
+            CALL dbcsr_scale_by_vector(mat_mo_coeff_aux_2, col_mask, side='right')
+            CALL dbcsr_filter(mat_mo_coeff_aux_2, 1.0E-15_dp)
+            DEALLOCATE (col_mask)
+         END IF
 
          CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_s_aux_aux(1)%matrix, mat_mo_coeff_aux_2, 0.0_dp, mat_work_aux_orb, &
                              filter_eps=1.0E-15_dp)

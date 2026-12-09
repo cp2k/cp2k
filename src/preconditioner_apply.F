@@ -1229,8 +1229,7 @@ CONTAINS
          CALL dbcsr_copy(matrix_tmp, matrix_in, name=routineN)
          CALL dbcsr_set(matrix_tmp, 0.0_dp)
          CALL dbcsr_multiply('T', 'N', 1.0_dp, preconditioner_env%dbcsr_matrix, &
-                             matrix_in, 0.0_dp, matrix_tmp, &
-                             first_row=nocc + 1, last_row=nocc + rank_used)
+                             matrix_in, 0.0_dp, matrix_tmp)
 
          CALL dbcsr_iterator_start(iter, matrix_tmp)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
@@ -1247,6 +1246,8 @@ CONTAINS
                                   preconditioner_env%energy_gap) &
                                   - preconditioner_env%spectral_base_scale
                      DATA(i, j) = DATA(i, j)*correction
+                  ELSE
+                     DATA(i, j) = 0.0_dp
                   END IF
                END DO
             END DO
@@ -1254,8 +1255,7 @@ CONTAINS
          CALL dbcsr_iterator_stop(iter)
 
          CALL dbcsr_multiply('N', 'N', 1.0_dp, preconditioner_env%dbcsr_matrix, &
-                             matrix_tmp, 1.0_dp, matrix_out, &
-                             first_k=nocc + 1, last_k=nocc + rank_used)
+                             matrix_tmp, 1.0_dp, matrix_out)
          CALL dbcsr_release(matrix_tmp)
       END IF
 

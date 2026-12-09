@@ -24,20 +24,22 @@ MODULE rpa_gw_sigma_x
                                               cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_multiply, dbcsr_p_type, &
-        dbcsr_release, dbcsr_release_p, dbcsr_scale, dbcsr_set, dbcsr_type, &
-        dbcsr_type_antisymmetric, dbcsr_type_symmetric
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_get_diag
+        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_p_type, dbcsr_release, &
+        dbcsr_release_p, dbcsr_scale, dbcsr_set, dbcsr_type_antisymmetric, dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              copy_fm_to_dbcsr,&
+                                              cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file,&
                                               open_file
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_get_info,&
                                               cp_fm_release,&
+                                              cp_fm_to_fm_submat,&
                                               cp_fm_type
    USE hfx_energy_potential,            ONLY: integrate_four_center
    USE hfx_exx,                         ONLY: calc_exx_admm_xc_contributions,&
@@ -122,20 +124,23 @@ CONTAINS
 
       CHARACTER(4)                                       :: occ_virt
       CHARACTER(LEN=40)                                  :: line
-      INTEGER :: corr_mos_occ_input, corr_mos_virt_input, dimen, gw_corr_lev_occ, gw_corr_lev_tot, &
-         gw_corr_lev_virt, handle, homo, homo_reduced_bse, i_img, ikp, irep, ispin, iunit, &
-         max_corr_lev_occ, max_corr_lev_virt, myfun, myfun_aux, myfun_prim, n_level_gw, &
-         n_level_gw_ref, n_rep_hf, nkp, nkp_Sigma, nmo, nspins, print_exx, virtual_reduced_bse
+      INTEGER :: corr_mos_occ_input, corr_mos_virt_input, dimen, first_mo, gw_corr_lev_occ, &
+         gw_corr_lev_tot, gw_corr_lev_virt, handle, homo, homo_reduced_bse, i_img, ikp, imo, irep, &
+         ispin, iunit, j, max_corr_lev_occ, max_corr_lev_virt, myfun, myfun_aux, myfun_prim, &
+         n_level_gw, n_level_gw_ref, n_rep_hf, n_win, ncol_local, nkp, nkp_Sigma, nmo, nrow_local, &
+         nspins, print_exx, virtual_reduced_bse
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices
       LOGICAL :: calc_ints, charge_constrain_tmp, do_admm_rpa, do_hfx, do_kpoints_cubic_RPA, &
          do_kpoints_from_Gamma, do_ri_Sigma_x, really_read_line
       REAL(KIND=dp) :: E_GAP_GW, E_HOMO_GW, E_LUMO_GW, eh1, ehfx, eigval_dft, eigval_hf_at_dft, &
          energy_exc, energy_exc1, energy_exc1_aux_fit, energy_exc_aux_fit, energy_total, &
          exx_minus_vxc, hfx_fraction, min_direct_HF_at_DFT_gap, t1, t2, tmp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: matrix_tmp_2_diag
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Eigenval_kp_HF_at_DFT, vec_Sigma_x
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Eigenval_kp, vec_Sigma_x_minus_vxc_gw, &
                                                             vec_Sigma_x_minus_vxc_gw_im
       TYPE(admm_type), POINTER                           :: admm_env
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_win
+      TYPE(cp_fm_type)                                   :: fm_mo_win, fm_tmp
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: mat_exchange_for_kp_from_gamma
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_ks_aux_fit, &
@@ -144,7 +149,6 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: matrix_ks_2d, matrix_ks_kp_im, &
          matrix_ks_kp_re, matrix_ks_transl, matrix_sigma_x_minus_vxc, matrix_sigma_x_minus_vxc_im, &
          rho_ao_2d
-      TYPE(dbcsr_type)                                   :: matrix_tmp, matrix_tmp_2, mo_coeff_b
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints, kpoints_Sigma
       TYPE(mo_window_type)                               :: bse_window
@@ -538,9 +542,6 @@ CONTAINS
             END DO
          END IF
 
-         CALL dbcsr_desymmetrize(matrix_ks(1)%matrix, mo_coeff_b)
-         CALL dbcsr_set(mo_coeff_b, 0.0_dp)
-
          ! the requested counts: the loop overwrites mp2_env%ri_g0w0%corr_mos_* with spin 1's resolved ones
          corr_mos_occ_input = mp2_env%ri_g0w0%corr_mos_occ
          corr_mos_virt_input = mp2_env%ri_g0w0%corr_mos_virt
@@ -565,21 +566,6 @@ CONTAINS
                ALLOCATE (vec_Sigma_x_minus_vxc_gw(nmo, nspins, nkp))
                vec_Sigma_x_minus_vxc_gw = 0.0_dp
 
-               ALLOCATE (matrix_tmp_2_diag(dimen))
-            END IF
-
-            CALL dbcsr_set(mo_coeff_b, 0.0_dp)
-            CALL copy_fm_to_dbcsr(mo_coeff, mo_coeff_b, keep_sparsity=.FALSE.)
-
-            ! initialize matrix_tmp and matrix_tmp2
-            IF (ispin == 1) THEN
-               CALL dbcsr_create(matrix_tmp, template=mo_coeff_b)
-               CALL dbcsr_copy(matrix_tmp, mo_coeff_b)
-               CALL dbcsr_set(matrix_tmp, 0.0_dp)
-
-               CALL dbcsr_create(matrix_tmp_2, template=mo_coeff_b)
-               CALL dbcsr_copy(matrix_tmp_2, mo_coeff_b)
-               CALL dbcsr_set(matrix_tmp_2, 0.0_dp)
             END IF
 
             gw_corr_lev_occ = corr_mos_occ_input
@@ -646,19 +632,32 @@ CONTAINS
 
             END IF
 
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_sigma_x_minus_vxc(ispin, 1)%matrix, &
-                                mo_coeff_b, 0.0_dp, matrix_tmp, first_column=homo + 1 - gw_corr_lev_occ, &
-                                last_column=homo + gw_corr_lev_virt)
+            first_mo = homo + 1 - gw_corr_lev_occ
+            n_win = gw_corr_lev_occ + gw_corr_lev_virt
+            IF (n_win > 0) THEN
+               NULLIFY (fm_struct_win)
+               CALL cp_fm_struct_create(fm_struct_win, template_fmstruct=mo_coeff%matrix_struct, &
+                                        nrow_global=dimen, ncol_global=n_win)
+               CALL cp_fm_create(fm_mo_win, fm_struct_win)
+               CALL cp_fm_create(fm_tmp, fm_struct_win)
+               CALL cp_fm_struct_release(fm_struct_win)
 
-            CALL dbcsr_multiply('T', 'N', 1.0_dp, mo_coeff_b, &
-                                matrix_tmp, 0.0_dp, matrix_tmp_2, first_row=homo + 1 - gw_corr_lev_occ, &
-                                last_row=homo + gw_corr_lev_virt)
+               CALL cp_fm_to_fm_submat(mo_coeff, fm_mo_win, dimen, n_win, 1, first_mo, 1, 1)
+               CALL cp_dbcsr_sm_fm_multiply(matrix_sigma_x_minus_vxc(ispin, 1)%matrix, &
+                                            fm_mo_win, fm_tmp, n_win)
 
-            CALL dbcsr_get_diag(matrix_tmp_2, matrix_tmp_2_diag)
-            vec_Sigma_x_minus_vxc_gw(1:nmo, ispin, 1) = matrix_tmp_2_diag(1:nmo)
+               CALL cp_fm_get_info(fm_mo_win, nrow_local=nrow_local, ncol_local=ncol_local, &
+                                   col_indices=col_indices)
+               DO j = 1, ncol_local
+                  imo = first_mo + col_indices(j) - 1
+                  vec_Sigma_x_minus_vxc_gw(imo, ispin, 1) = &
+                     DOT_PRODUCT(fm_mo_win%local_data(1:nrow_local, j), &
+                                 fm_tmp%local_data(1:nrow_local, j))
+               END DO
 
-            CALL dbcsr_set(matrix_tmp, 0.0_dp)
-            CALL dbcsr_set(matrix_tmp_2, 0.0_dp)
+               CALL cp_fm_release(fm_mo_win)
+               CALL cp_fm_release(fm_tmp)
+            END IF
 
          END DO
 
@@ -666,9 +665,6 @@ CONTAINS
 
       END IF
 
-      CALL dbcsr_release(mo_coeff_b)
-      CALL dbcsr_release(matrix_tmp)
-      CALL dbcsr_release(matrix_tmp_2)
       IF (do_kpoints_cubic_RPA) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_ks_kp_re)
          CALL dbcsr_deallocate_matrix_set(matrix_ks_kp_im)
