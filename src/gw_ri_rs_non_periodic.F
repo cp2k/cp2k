@@ -80,7 +80,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! Build the common grid, phi and Z representation with the system's boundary conditions.
+      ! Build the RI-RS grid r_l, the AO values ϕ_μ(r_l) and Z_lP with the system's boundary conditions.
       CALL ensure_ri_rs_representation(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env)
 

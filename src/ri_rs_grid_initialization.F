@@ -72,7 +72,7 @@ CONTAINS
 !> α_initial = max(30, 2 RS_AO_RATIO). The factor two provides candidates that can be discarded by
 !> the atomic Voronoi filter. The requested initial RI-RS grid of atom A contains
 !>
-!> (4)  N_R^A = ceil(α * N_AO^A)
+!> (4)  N_R^A = ceil(α N_AO^A)
 !>
 !> points, with α = RS_AO_RATIO of the atomic kind (rs_ao_ratio_of_kind). Around every atom A, a
 !> cluster is defined as
@@ -86,7 +86,7 @@ CONTAINS
 !>
 !> For cluster C_A, Cholesky selection is performed on
 !>
-!> (7)  D_ll' = [Σ_(μ in C_A) ϕ_μ(r_l) ϕ_μ(r_l')]^2.
+!> (7)  D_ll' = [Σ_(μ in C_A) ϕ_μ(r_l) ϕ_μ(r_l')]².
 !>
 !> The first grid point is the point with the largest diagonal element,
 !>
@@ -96,7 +96,7 @@ CONTAINS
 !>
 !> (9)  L_lk = [D_lq_k - Σ_(j<k) L_lj L_q_kj]/sqrt(d_q_k^(k-1)),
 !>
-!> (10) d_l^(k) = max(0, d_l^(k-1) - L_lk^2),
+!> (10) d_l^(k) = max(0, d_l^(k-1) - L_lk²),
 !>
 !> and the next point q_(k+1) is the point with the largest d_l^(k). Points outside V_A take part
 !> in Eqs. (7)-(10), but only selected points inside V_A are placed into the RI-RS grid of atom A.
@@ -429,7 +429,7 @@ CONTAINS
       CPASSERT(SIZE(cluster_points, 2) == npoints)
       ALLOCATE (diagonal(npoints), initial_diagonal(npoints), selection_matrix_column(npoints))
 
-      ! d_l^(0) = D_ll = [Σ_μ ϕ_μ(r_l)^2]^2.
+      ! d_l^(0) = D_ll = [Σ_μ ϕ_μ(r_l)²]².
       diagonal(:) = 0.0_dp
       DO iblock = 1, SIZE(ao_blocks)
          ASSOCIATE (block => ao_blocks(iblock))
@@ -442,12 +442,13 @@ CONTAINS
       diagonal(:) = diagonal**2
       IF (reproducible_ties) THEN
          ! Rank cut per point against d_l^(0) and tie tolerance against the initial maximum: the
-         ! round-off of the residual d_l^(k) stays at about eps * max_l d_l^(0) as d_l^(k) shrinks.
+         ! round-off of the residual d_l^(k) stays at about eps max_l d_l^(0) as d_l^(k) shrinks
+         ! (eps: machine epsilon).
          initial_diagonal(:) = diagonal
          initial_max = MAXVAL(initial_diagonal)
          tie_tol = tie_tolerance_reproducible*initial_max
       ELSE
-         ! Residuals below N*eps*max(D_ll) are rounding noise (rank tolerance of LAPACK DPSTRF);
+         ! Residuals below N eps max(D_ll) are rounding noise (rank tolerance of LAPACK DPSTRF);
          ! accepting them would let the compiler's rounding decide the grid.
          rank_tolerance = REAL(npoints, dp)*EPSILON(1.0_dp)*MAXVAL(diagonal)
       END IF
@@ -690,7 +691,7 @@ CONTAINS
 !>
 !> (T2) grid_rep(A) = min_{t in T} B(A,t),
 !>
-!> so grid_rep(A) <= A. A Gamma-only n1 x n2 x n3 supercell of a primitive cell has
+!> so grid_rep(A) <= A. A Γ-only n1 x n2 x n3 supercell of a primitive cell has
 !> |T| = n1 n2 n3 and the representatives are the primitive-cell atoms.
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -730,8 +731,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Atom maps B(A,t) of the lattice translations t in T of Eq. (T1).
 !>
-!> Atoms are binned on an m^3 cell list in fractional coordinates (m ~ N^(1/3)), so each
-!> candidate t = s_B - s_1 is checked in O(N_atom) and the whole search costs O(N_atom^2).
+!> Atoms are binned on an m³ cell list in fractional coordinates (m ~ N^(1/3)), so each
+!> candidate t = s_B - s_1 is checked in O(N_atom) and the whole search costs O(N_atom²).
 !> \param bs_env ...
 !> \param images images(A, t) = B(A, t); column 1 is the identity t = 0
 ! **************************************************************************************************

@@ -99,7 +99,7 @@ CONTAINS
       !            -> Ŵ_PQ^R(iτ)
       CALL compute_W_real_space(bs_env, qs_env)
 
-      ! D_µν(k) = sum_n^occ C^*_µn(k) C_νn(k), V^tr_PQ^R = <phi_P,0|V^tr|phi_Q,R>
+      ! D_µν(k) = sum_n^occ C^*_µn(k) C_νn(k), V^tr_PQ^R = <φ_P,0|V^tr|φ_Q,R>
       ! V^tr(k) = sum_R e^ikR V^tr^R, M(k) = sum_R e^ikR M^R, M(k) -> M^-1(k)
       ! -> Ṽ^tr(k) = M^-1(k) * V^tr(k) * M^-1(k) -> Ṽ^tr_PQ^R = sum_k w_k e^-ikR Ṽ^tr_PQ(k)
       ! Σ^x_λσ^R = sum_PR1νS1 [ sum_µS2 (λ0 µS1-S2 | PR1   ) D_µν^S2    ]
@@ -591,7 +591,7 @@ CONTAINS
 
       DO j_w = 1, bs_env%num_time_freq_points
 
-         ! χ_PQ^R(iτ) -> χ_PQ^R(iω_j) (which is stored in chi_R, single ω_j from j_w loop)
+         ! χ_PQ^R(iτ) -> χ_PQ^R(iω_j) (which is stored in χ_R, single ω_j from j_w loop)
          chi_R(:, :, :) = 0.0_dp
          DO i_t = 1, bs_env%num_time_freq_points
             weight_ij = bs_env%time_frequency_grid%cosine_time_to_frequency(j_w, i_t)
@@ -721,7 +721,7 @@ CONTAINS
 
       ! now get M^-1(k) and M^-1(k)*V^0.5(k)
 
-      ! compute M^R_PQ = <phi_P,0|V^tr(rc=3Å)|phi_Q,R> for RI metric
+      ! compute M^R_PQ = <φ_P,0|V^tr(rc=3Å)|φ_Q,R> for RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
 
       ikp_local = 0
@@ -838,7 +838,7 @@ CONTAINS
 
       t1 = m_walltime()
 
-      ! V^tr_PQ^R = <phi_P,0|V^tr|phi_Q,R>, V^tr(k) = sum_R e^ikR V^tr^R
+      ! V^tr_PQ^R = <φ_P,0|V^tr|φ_Q,R>, V^tr(k) = sum_R e^ikR V^tr^R
       ! M(k) = sum_R e^ikR M^R, M(k) -> M^-1(k) -> Ṽ^tr(k) = M^-1(k) * V^tr(k) * M^-1(k)
       !                                         -> Ṽ^tr_PQ^R = sum_k w_k e^-ikR Ṽ^tr_PQ(k)
       CALL get_Minv_Vtr_Minv_R(Mi_Vtr_Mi_R, bs_env, qs_env)

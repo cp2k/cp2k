@@ -418,7 +418,7 @@ CONTAINS
          nao = SUM(bs_env%sizes_AO(atoms))
          nri = sizes_ri(center)
          ngrid = SUM(bs_env%ri_rs%atomic_grids(atoms)%npts)
-         ! Gram and Cholesky work is replicated. Pair contractions and solves split over RI columns.
+         ! D_ll' and its Cholesky factor are replicated. Pair contractions and solves split over RI columns.
          work(1, jcenter) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
          work(2, jcenter) = 2.0_dp*ngrid*(nao*(nao + 1.0_dp) + 3.0_dp*ngrid)*nri
       END DO
@@ -502,7 +502,7 @@ CONTAINS
             ao_offset(iimage) = nao
             nao = nao + bs_env%sizes_AO(iatom)
          END DO
-         ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; mu, nu run over the whole cluster.
+         ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; μ, ν run over the whole cluster.
          nri = sizes_ri(icenter)
          first_ri = INT(INT(nri, int_8)*atom_env%mepos/atom_env%num_pe) + 1
          last_ri = INT(INT(nri, int_8)*(atom_env%mepos + 1)/atom_env%num_pe)

@@ -54,7 +54,8 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    ! (including the matched reference RI basis) and safety factor of the Gaussian padding.
    REAL(dp), PARAMETER :: spacing_prefactor = 0.4_dp*SQRT(2.693604_dp*LOG(1.0E8_dp)), &
                           padding_safety = 1.1_dp
-   ! Largest Gaussian phase error alpha*|delta r**2| accepted for a tabulated radial moment.
+   ! A radial moment tabulated at r_i² is used at r² only if α_max |r² - r_i²| <= eps_mesh_phase,
+   ! with α_max the largest exponent of the Gaussians exp(-α r²) of the RI basis set.
    REAL(dp), PARAMETER :: eps_mesh_phase = 1.0E-8_dp
    ! Tolerance for integer lattice-metric ratios that allow tabulated radial moments.
    REAL(dp), PARAMETER :: eps_integer = 1.0E-10_dp
@@ -65,12 +66,12 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    INTEGER, PARAMETER :: quadrature_block_edge = 8, quadrature_block_size = quadrature_block_edge**3
    ! Relative roundoff inflation of the tabulated potential bounds.
    REAL(dp), PARAMETER :: eps_bound_roundoff = 1.0E-10_dp
-   ! Short-range radial grid in x = a*r**2: uniform spacing up to short_grid_switch, then
+   ! Short-range radial grid in x = a r²: uniform spacing up to short_grid_switch, then
    ! geometric with ratio short_grid_ratio up to short_grid_xmax.
    REAL(dp), PARAMETER :: short_grid_spacing = 0.02_dp, short_grid_switch = 2.0_dp, &
                           short_grid_ratio = 1.01_dp, short_grid_xmax = 512.0_dp
    INTEGER, PARAMETER :: n_short_uniform = NINT(short_grid_switch/short_grid_spacing)
-   ! Below this b = omega**2/(a+omega**2), far-field radial moments use the upward recurrence.
+   ! Below this b = ω²/(a+ω²), far-field radial moments use the upward recurrence.
    REAL(dp), PARAMETER :: recurrence_b_max = 0.9_dp
    ! Radius [bohr] covered by the uniform-mesh radial moment tables.
    REAL(dp), PARAMETER :: mesh_table_radius = 40.0_dp
@@ -370,7 +371,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Move the summed rows of the field group's T cells to the l rows of each rank.
-!> The ranks of one field group own the cells T = g+1+i*G (g = rank in the group, G = group size)
+!> The ranks of one field group own the cells T = g+1+i G (g = rank in the group, G = group size)
 !> and share the same l rows, which are the union of their own l rows. Rank g sends each member
 !> its l rows of the cells of g, so the data never leave the field group.
 !> \param field_comm Ranks of the field group.
@@ -460,8 +461,8 @@ CONTAINS
    END SUBROUTINE distribute_d_lP_R_by_l
 
 ! **************************************************************************************************
-!> \brief Accumulate Q_lq += w SUM_g f_l(r_g)^2 exp(i q.r_g) with real BLAS products.
-!> The real field is the existing f_l(r_g)^2 on one quadrature integration-point block. Cosine and sine
+!> \brief Accumulate Q_lq += w SUM_g f_l(r_g)² exp(i q.r_g) with real BLAS products.
+!> The real field is the existing f_l(r_g)² on one quadrature integration-point block. Cosine and sine
 !> columns share a DGEMM; OpenMP partitions disjoint l rows without a reduction.
 !> The grid, phase convention, weights, and retained quadrature points are unchanged.
 !> \param points ...
@@ -543,7 +544,7 @@ CONTAINS
 
       settings%accuracy = d_lP_integration_accuracy(bs_env)
       CALL d_lP_quadrature_resolution(bs_env, settings%spacing, settings%padding)
-      ! The full-k RI-RS path always uses the erfc(omega r)/r RI metric with omega > 0.
+      ! The full-k RI-RS path always uses the erfc(ω r)/r RI metric with ω > 0.
       IF (bs_env%ri_metric%potential_type /= do_potential_short .OR. &
           .NOT. (bs_env%ri_metric%omega > 0.0_dp)) THEN
          CPABORT('d_lP quadrature needs the erfc RI metric with positive omega')
@@ -565,8 +566,9 @@ CONTAINS
    END SUBROUTINE prepare_d_lP_integration_grid
 
 ! **************************************************************************************************
-!> \brief Spacing h = C/[alpha_max log(1/epsilon)]^(1/2) of the uniform d_lP quadrature and the
-!> padding 1.1 [log(1/epsilon)/alpha_min]^(1/2) of its box (largest and smallest AO exponent).
+!> \brief Spacing h = C/[α_max log(1/ε)]^(1/2) of the uniform d_lP quadrature and the
+!> padding 1.1 [log(1/ε)/α_min]^(1/2) of its box (α_max, α_min: largest and smallest AO
+!> exponent, ε: accuracy of the d_lP integration).
 !> \param bs_env ...
 !> \param spacing ...
 !> \param padding ...
@@ -762,11 +764,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Construct d_lP(T) by shared uniform quadrature with analytic auxiliary potentials.
-!> (1) f_l(r)=sum_mu,R ϕ_mu,R(r_l) ϕ_mu,R(r), using the explicit AO cell set.
-!> (2) d_lP(T)=integral f_l(r)^2 v_P,T(r) dr is approximated by |det S| sum_g f_l(r_g)^2 v_P,T(r_g).
+!> (1) f_l(r)=sum_μ,R ϕ_μ,R(r_l) ϕ_μ,R(r), using the explicit AO cell set.
+!> (2) d_lP(T)=integral f_l(r)² v_P,T(r) dr is approximated by |det S| sum_g f_l(r_g)² v_P,T(r_g).
 !> (3) r_g=r_0+S n covers the bounding box of r_l enlarged by padding. The spacing follows
-!> h=C/[sqrt(alpha_max log(1/epsilon))], calibrated to h=0.4 bohr for the validated Si basis
-!> at epsilon=1e-8. The padding is 1.1 sqrt[log(1/epsilon)/alpha_min].
+!> h=C/[sqrt(α_max log(1/ε))], calibrated to h=0.4 bohr for the validated Si basis
+!> at ε=1e-8. The padding is 1.1 sqrt[log(1/ε)/α_min].
 !> Periodic cells use r_0 at atom 1 and S=H diag(1/N_i), with integer N_i and ||S||_2<=h.
 !> Translation and cell wrapping then only shift the quadrature lattice or relabel its points.
 !> (4) Spatial blocks of r_l are screened separately for every P-atom/T pair immediately before
@@ -1379,7 +1381,7 @@ CONTAINS
    END SUBROUTINE prepare_aux_potentials
 
 ! **************************************************************************************************
-!> \brief Store nonzero atom-image coefficients ϕ_mu,R(r_l) in Eq. (1) once.
+!> \brief Store nonzero atom-image coefficients ϕ_μ,R(r_l) in Eq. (1) once.
 !> \param bs_env ...
 !> \param grid_points ...
 !> \param images ...
@@ -1460,8 +1462,8 @@ CONTAINS
    END SUBROUTINE pack_nonzero_ao_rows
 
 ! **************************************************************************************************
-!> \brief Bound each image contribution to f_l(r) in Eq. (1) by B exp(-a_min r^2/2).
-!> |x^n exp(-a x^2/2)| <= (n/(a e))^(n/2) bounds the remaining polynomial and Gaussian.
+!> \brief Bound each image contribution to f_l(r) in Eq. (1) by B exp(-a_min r²/2).
+!> |x^n exp(-a x²/2)| <= (n/(a e))^(n/2) bounds the remaining polynomial and Gaussian.
 !> \param image ...
 ! **************************************************************************************************
    SUBROUTINE bound_ao_image(image)
@@ -1566,8 +1568,8 @@ CONTAINS
    END SUBROUTINE prepare_ao_radial_envelope
 
 ! **************************************************************************************************
-!> \brief Bound Eq. (1) outside a sphere using max_{r>=r_min} r^n exp(-alpha*r²).
-!> The maximum is at r²=max(r_min²,n/(2*alpha)); far-field polynomials share one exponential.
+!> \brief Bound Eq. (1) outside a sphere using max_{r>=r_min} r^n exp(-α r²).
+!> The maximum is at r²=max(r_min²,n/(2α)); far-field polynomials share one exponential.
 !> \param image ...
 !> \param distance_squared ...
 !> \return ...
@@ -1711,8 +1713,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Select the AO images a set of points needs for the squared-field error bound.
-!> For image bounds b_i and A=sum_i b_i, omit at most delta=sqrt(A²+epsilon)-A in amplitude;
-!> then 2A*delta+delta²<=epsilon. Points with A²<=epsilon need no image. A nonpositive tolerance
+!> For image bounds b_i and A=sum_i b_i, omit at most δ=sqrt(A²+ε)-A in amplitude;
+!> then 2Aδ+δ²<=ε. Points with A²<=ε need no image. A nonpositive tolerance
 !> keeps every image. A subset of the points needs a subset of the images.
 !> \param images ...
 !> \param points ...
@@ -1904,7 +1906,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Bound every auxiliary potential in Eq. (2), including contracted angular functions.
-!> |x^n exp(-a x²/2)| <= (n/(a e))^(n/2); the remaining Gaussian potential is <=4 pi/a.
+!> |x^n exp(-a x²/2)| <= (n/(a e))^(n/2); the remaining Gaussian potential is <=4 π/a.
 !> The triangle inequality uses the contracted primitive coefficients of each function.
 !> Truncating the positive kernel preserves the bound; envelopes are indexed (bound/exponents,atom).
 !> \param bs_env ...
@@ -2359,11 +2361,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Bound every contracted erfc potential over radial intervals without cancellation.
-!> H_l(r) = (2 pi/a) int_sqrt(b)^1 t^(2l) exp(-a r^2 t^2) dt, b = omega^2/(a+omega^2), decreases with r.
+!> H_l(r) = (2 π/a) int_sqrt(b)^1 t^(2l) exp(-a r² t²) dt, b = ω²/(a+ω²), decreases with r.
 !> On [r_lo, r_hi], |x^i y^j z^k| <= r_hi^l prod_d (n_d/l)^(n_d/2), l = i+j+k. Upper rectangle sums
 !> at the maxima of the integrand bound H_l(r_lo); summing absolute contracted coefficients then
 !> bounds every P and every direction. For each homogeneous polynomial, Cauchy also gives
-!> |sum_alpha c_alpha r^alpha| <= r^l sqrt(sum_alpha c_alpha^2/multinomial(l, alpha)); the smaller
+!> |sum_α c_α r^α| <= r^l sqrt(sum_α c_α²/multinomial(l, α)); the smaller
 !> angular bound is taken. Points beyond the last interval keep the Gaussian envelope bound.
 !> \param basis ...
 !> \param coefficients contracted Cartesian primitive rows of the RI functions P
@@ -2555,7 +2557,7 @@ CONTAINS
    END SUBROUTINE prepare_spherical_potential_factorization
 
 ! **************************************************************************************************
-!> \brief Prepare the origin series in Eq. (2) once for a fixed basis and erfc(omega*r)/r kernel.
+!> \brief Prepare the origin series in Eq. (2) once for a fixed basis and erfc(ω r)/r kernel.
 !> The coefficients depend on neither the integration point nor the translated atomic center.
 !> \param basis ...
 !> \param omega ...
@@ -2588,11 +2590,11 @@ CONTAINS
    END SUBROUTINE prepare_radial_series
 
 ! **************************************************************************************************
-!> \brief Evaluate the auxiliary potentials v_P(r) for the erfc(omega*r)/r kernel.
+!> \brief Evaluate the auxiliary potentials v_P(r) for the erfc(ω r)/r kernel.
 !> For a primitive H_l(r) exp(-a r²), H_l is a homogeneous harmonic polynomial.
 !> (1) Its potential is H_l(r) (-1/a)^l d^l F(s)/ds^l, s=r².
-!> (2) For the full Coulomb kernel, F(r²)=pi^(3/2) erf(sqrt(a)r)/(a^(3/2) r);
-!> radial_potential_short subtracts the long-range part of erfc(omega*r)/r.
+!> (2) For the full Coulomb kernel, F(r²)=π^(3/2) erf(sqrt(a)r)/(a^(3/2) r);
+!> radial_potential_short subtracts the long-range part of erfc(ω r)/r.
 !> The potential columns are the contracted functions P of contracted%coefficients
 !> (AUTO_RI functions or the plain RI basis); a final GEMM applies the contraction.
 !> The erfc kernel and its origin series are those prepared in contracted.
@@ -2834,9 +2836,9 @@ CONTAINS
    END SUBROUTINE contract_selected_potentials
 
 ! **************************************************************************************************
-!> \brief Gaussian potential for erfc(omega*r)/r via two full-Coulomb potentials.
-!> With beta=a*omega²/(a+omega²), the long-range part equals the beta potential
-!> multiplied in angular channel l by (beta/a)^(l+3/2). The origin coefficients
+!> \brief Gaussian potential for erfc(ω r)/r via two full-Coulomb potentials.
+!> With β=a ω²/(a+ω²), the long-range part equals the β potential
+!> multiplied in angular channel l by (β/a)^(l+3/2). The origin coefficients
 !> combine both terms before evaluation to avoid subtraction at r=0.
 !> \param radius ...
 !> \param exponent ...
@@ -2865,7 +2867,7 @@ CONTAINS
       beta = exponent*beta_ratio
       x = exponent*radius**2
       IF (x >= REAL(2*UBOUND(radial, 1) + 8, dp)) THEN
-         ! H_l(x,b)=integral_{sqrt(b)}^1 t^(2l) exp(-x t^2) dt; radial_l=(2 pi/a) H_l.
+         ! H_l(x,b)=integral_{sqrt(b)}^1 t^(2l) exp(-x t²) dt; radial_l=(2 π/a) H_l.
          ! Its upward recurrence is stable here and avoids subtracting two Coulomb derivatives.
          root_x = SQRT(x)
          factor = 2.0_dp*pi/exponent
@@ -2890,7 +2892,7 @@ CONTAINS
    END SUBROUTINE radial_potential_short
 
 ! **************************************************************************************************
-!> \brief Expand the full-Coulomb F of Eq. (2) in x=a r²: F=(2 pi/a) sum_n c_n x^n near the origin.
+!> \brief Expand the full-Coulomb F of Eq. (2) in x=a r²: F=(2 π/a) sum_n c_n x^n near the origin.
 !> The coefficients c_n are independent of the exponent a.
 !> \param coefficients ...
 ! **************************************************************************************************
@@ -2918,7 +2920,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Evaluate the radial derivatives in Eq. (1) by series or Taylor differentiation of (2).
-!> The full Coulomb kernel is used; radial_potential_short forms erfc(omega*r)/r from it.
+!> The full Coulomb kernel is used; radial_potential_short forms erfc(ω r)/r from it.
 !> \param radius ...
 !> \param exponent ...
 !> \param coefficients ...
@@ -2982,12 +2984,12 @@ CONTAINS
    END SUBROUTINE radial_potential
 
 ! **************************************************************************************************
-!> \brief Place radial nodes at x=0.02*i up to x=2, then at x=2*1.01**(i-100).
+!> \brief Place radial nodes at x=0.02 i up to x=2, then at x=2·1.01^(i-100).
 !> The final node retains the original table extent. For a nearest-node displacement δ,
 !> the sixth-order Taylor remainder of H_j is bounded by
-!> |δ|**7/7! * integral_0^1 t**(2*j+14)*exp(-(x-|δ|)*t**2) dt.
-!> On the geometric part |δ| <= 0.005*x, so this bound is below 1.1e-17 for j>=0.
-!> This is an absolute bound before the Gaussian prefactor 2*pi/a; roundoff is separate.
+!> |δ|⁷/7! integral_0^1 t^(2j+14) exp(-(x-|δ|) t²) dt.
+!> On the geometric part |δ| <= 0.005 x, so this bound is below 1.1e-17 for j>=0.
+!> This is an absolute bound before the Gaussian prefactor 2π/a; roundoff is separate.
 !> \param xmax ...
 !> \param abscissae ...
 ! **************************************************************************************************
@@ -3016,7 +3018,7 @@ CONTAINS
    END SUBROUTINE prepare_short_radial_grid
 
 ! **************************************************************************************************
-!> \brief Tabulate H_j(x,b)=integral_sqrt(b)^1 t^(2j)*exp(-x*t²)dt for erfc potentials.
+!> \brief Tabulate H_j(x,b)=integral_sqrt(b)^1 t^(2j) exp(-x t²) dt for erfc potentials.
 !> A 64-point positive quadrature supplies near-field moments; a stable upward recurrence
 !> supplies far-field moments for b<0.9. Narrow intervals retain quadrature to avoid cancellation.
 !> Uniform mesh tables select spacing and offset; nonuniform lookup tables supply their abscissae.

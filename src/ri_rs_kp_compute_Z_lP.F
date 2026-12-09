@@ -107,7 +107,8 @@ CONTAINS
       qpoints_scf(:, :) = bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm)
       ALLOCATE (qpoints_head(3, 1), SOURCE=0.0_dp)
       CALL compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, qpoints_scf)
-      ! A shifted mesh may require one final block for the independent Gamma head.
+      ! On a shifted q mesh, q = 0 is not a mesh point: d_lP(q=0), needed for the head at the
+      ! Γ-point, is then the last block of d_lP_R.
       n_regular = SIZE(cells_R_d_lP, 2)
       head_first = 1
       IF (SIZE(d_lP_R, 3) > n_regular) head_first = SIZE(d_lP_R, 3)
@@ -325,7 +326,7 @@ CONTAINS
          iq_store = q_slot(iq)
          IF (iq_store == 0) CYCLE
          IF (PRESENT(charge_lq)) THEN
-            ! The Gamma-correction scalar head is separate. Keep the full Gaussian RI.
+            ! The scalar head of the Γ-point correction is separate. Keep all Gaussian RI functions.
             volume = bs_env%ri_rs%cell%deth
             IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
                ! The separated 2D charge channel is normalized by layer area,
@@ -361,7 +362,7 @@ CONTAINS
             CPABORT("Periodic RI-RS D(q) has no active grid points")
          END IF
 
-         ! Form D'_ll'(q) = D_ll'(q)/(s_l s_l') + eta delta_ll'.
+         ! Form D'_ll'(q) = D_ll'(q)/(s_l s_l') + η δ_ll'.
          DO lp = 1, n_grid
             DO l = 1, n_grid
                IF (active_grid_point(l) .AND. active_grid_point(lp)) THEN
@@ -459,7 +460,7 @@ CONTAINS
 !> \param last_l Last grid point owned by this rank.
 !> \param cells_R_D_llp Translation representatives used by the Fourier transform.
 !> \param D_llp_R Local grid rows of the weighted D blocks.
-!> \param D_gamma Unsigned sum for the Gamma solve when using mesh blocks.
+!> \param D_gamma Unsigned sum for the Γ-point solve when using mesh blocks.
 ! **************************************************************************************************
    SUBROUTINE build_D_llp_R(bs_env, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R, D_gamma)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -540,7 +541,7 @@ CONTAINS
 !> \param active_cells Active image cells and their local AO rows.
 !> \param slot Signed mesh slot of each representative, or its explicit index.
 !> \param D_llp_R Local rows of D, with weight two for nonzero translations before mesh folding.
-!> \param D_gamma Unsigned sum for the Gamma solve when using mesh blocks.
+!> \param D_gamma Unsigned sum for the Γ-point solve when using mesh blocks.
 ! **************************************************************************************************
    SUBROUTINE compute_D_llp(bs_env, grid_points, cell_to_index, active_cells, slot, D_llp_R, D_gamma)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env

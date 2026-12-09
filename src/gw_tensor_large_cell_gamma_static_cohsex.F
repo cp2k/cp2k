@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Static COHSEX band structure in the tensor-based large-cell Gamma GW code:
+!> \brief Static COHSEX band structure in the tensor-based large-cell Γ-point GW code:
 !>        COHSEX DIAGONAL (diagonal energies) or COHSEX QP_UPDATE (canonical energies and MOs)
 !> \author Ritaj Tyagi
 !> \date Jan 2025
@@ -159,7 +159,7 @@ CONTAINS
 
       END IF
 
-      ! D_µν = sum_n^occ C_µn(k=0) C_νn(k=0), V^trunc_PQ = sum_cell_R <phi_P,0|V^trunc|phi_Q,R>
+      ! D_µν = sum_n^occ C_µn(k=0) C_νn(k=0), V^trunc_PQ = sum_cell_R <φ_P,0|V^trunc|φ_Q,R>
       ! Σ^x_λσ(k=0) = sum_νQ [sum_P (νσ|P) V^trunc_PQ] [sum_µ (λµ|Q) D_µν)]
       CALL get_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
 
@@ -215,7 +215,7 @@ CONTAINS
 
          t1 = m_walltime()
 
-         ! V_PQ(k) = sum_R e^(ikR) <phi_P, cell 0 | 1/r | phi_Q, cell R>
+         ! V_PQ(k) = sum_R e^(ikR) <φ_P, cell 0 | 1/r | φ_Q, cell R>
          CALL compute_V_k_by_lattice_sum(bs_env, qs_env, cfm_V_kp, ikp_batch)
 
          DO ikp_in_batch = 1, bs_env%nkp_chi_eps_W_batch
@@ -267,7 +267,7 @@ CONTAINS
    END SUBROUTINE get_W_MIC_freq_zero
 
 ! **************************************************************************************************
-!> \brief Static COHSEX correlation self-energy at the Γ point in the AO basis,
+!> \brief Static COHSEX correlation self-energy at the Γ-point in the AO basis,
 !>          Σ^c_λσ = 1/2 sum_n sgn(ϵ_n - ϵ_F) sum_νQ [sum_P (νσ|P) W^MIC_PQ(iω=0)] [sum_µ (λµ|Q) C_µn C_νn]
 !>                 = 1/2 (Σ^neg_λσ(iτ=0) + Σ^pos_λσ(iτ=0))   with W = W^MIC(iω=0),
 !>        i.e. the occupied and virtual self-energy parts of G0W0 at τ = 0 (compute_Sigma_c_occ_vir),
@@ -640,7 +640,7 @@ CONTAINS
 
       IF (qp_update) THEN
          ! canonical MO energies/coefficients and MO cubes (DFT%PRINT%MO, DFT%PRINT%MO_CUBES),
-         ! Gamma point only
+         ! Γ-point only
          IF (ikp == 1) THEN
             CALL print_static_cohsex_mos(bs_env, qs_env, SP_eigvec_ao, SP_eigval, ispin)
          END IF
@@ -656,7 +656,7 @@ CONTAINS
    END SUBROUTINE diagonalize_and_print
 
 ! **************************************************************************************************
-!> \brief Print static COHSEX QP MO energies/occupations/coefficients and MO cubes at the Gamma point,
+!> \brief Print static COHSEX QP MO energies/occupations/coefficients and MO cubes at the Γ-point,
 !>        reusing the standard DFT%PRINT%MO / DFT%PRINT%MO_CUBES print keys.
 !> \param bs_env ...
 !> \param qs_env ...

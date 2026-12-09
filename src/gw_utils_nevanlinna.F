@@ -32,7 +32,7 @@ MODULE gw_utils_nevanlinna
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_nevanlinna'
 
-   ! imaginary shifts delta*max|Sigma| tried in turn until the samples admit an interpolant
+   ! imaginary shifts δ max|Σ| tried in turn until the samples admit an interpolant
    REAL(KIND=dp), DIMENSION(9), PARAMETER :: nevanlinna_deltas = [0.0_dp, 1.0E-14_dp, 1.0E-12_dp, &
                                                                   1.0E-10_dp, 1.0E-8_dp, 1.0E-6_dp, &
                                                                   1.0E-4_dp, 1.0E-3_dp, 1.0E-2_dp]
@@ -104,8 +104,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Builds the Nevanlinna interpolant of y(x). If the samples are not causal within the
-!>        accuracy of the data, a small imaginary shift -i*delta*max|y| is added, with delta taken
-!>        from a fixed ladder; nev%solvable is .FALSE. if no delta of the ladder works.
+!>        accuracy of the data, a small imaginary shift -iδ max|y| is added, with δ taken
+!>        from a fixed ladder; nev%solvable is .FALSE. if no δ of the ladder works.
 !> \param nev the interpolant
 !> \param x sample points, all in the upper or all in the lower half plane
 !> \param y values of the correlation self-energy at x
@@ -319,7 +319,7 @@ CONTAINS
       INTEGER                                            :: j
       REAL(KIND=dp)                                      :: sc
 
-      ! product of the Moebius transformations of the Schur recursion, applied to theta = 0
+      ! product of the Moebius transformations of the Schur recursion, applied to θ = 0
       xz = (CMPLX(x_val, 0.0_dp, KIND=dp) - ii)/(CMPLX(x_val, 0.0_dp, KIND=dp) + ii)
       aa = one
       bb = zero
@@ -343,14 +343,14 @@ CONTAINS
          dd = nd/sc
       END DO
       th = bb/dd
-      ! inverse Moebius map, and Sigma = -(Nevanlinna function)
+      ! inverse Moebius map, and Σ = -(Nevanlinna function)
       func_val = -ii*(one + th)/(one - th)
       IF (nev%mirrored) func_val = CONJG(func_val)
 
    END SUBROUTINE nevanlinna_evaluate
 
 ! **************************************************************************************************
-!> \brief Evaluates Re Sigma on a grid of real frequencies
+!> \brief Evaluates Re Σ on a grid of real frequencies
 !> \param nev the interpolant
 !> \param x real frequencies
 !> \param values real part of the continued correlation self-energy at x
@@ -391,14 +391,14 @@ CONTAINS
             x_scaled(i) = x(first + i - 1)/scale
             inv_scale(i) = 1.0_dp/scale
          END DO
-         ! Apply the product to (0,1) from right to left. The last factor gives (phi_n,1).
+         ! Apply the product to (0,1) from right to left. The last factor gives (φ_n,1).
          u(1:n) = nev%phis(nev%n)
          v(1:n) = 1.0_dp
          DO j = nev%n - 1, 1, -1
             alpha = 1.0_dp - nev%xis(j)
             beta = -ii*(1.0_dp + nev%xis(j))
             phi = nev%phis(j)
-            ! At real x the Blaschke factor is c/conjg(c), c = (1-xi)*x - i*(1+xi).
+            ! At real x the Blaschke factor is c/conjg(c), c = (1-ξ)x - i(1+ξ).
             ! A common real scale cancels from u/v. Bound c before multiplying the vector.
             !$OMP SIMD PRIVATE(c,scale,p,q)
             DO i = 1, n
@@ -427,7 +427,7 @@ CONTAINS
                CALL nevanlinna_evaluate(nev, x(first + i - 1), sigma)
                values(first + i - 1) = REAL(sigma, KIND=dp)
             ELSE
-               ! Re[-i*(v+u)/(v-u)] is unchanged by the occupied-state conjugation.
+               ! Re[-i(v+u)/(v-u)] is unchanged by the occupied-state conjugation.
                values(first + i - 1) = AIMAG((v(i) + u(i))/(v(i) - u(i)))
             END IF
          END DO
@@ -463,7 +463,7 @@ CONTAINS
    END FUNCTION moebius
 
 ! **************************************************************************************************
-!> \brief Map the shifted -Sigma sample to the unit disk.
+!> \brief Map the shifted -Σ sample to the unit disk.
 !> \param y self-energy sample in the upper half plane
 !> \param shift absolute imaginary shift
 !> \return Moebius image of the shifted sample

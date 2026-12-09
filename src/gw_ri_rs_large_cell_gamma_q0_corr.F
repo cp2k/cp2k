@@ -11,16 +11,16 @@
 !>        band structures*. The charge channel is split off the auxiliary basis and the dielectric
 !>        head and wings are integrated over the Wigner-Seitz cell of the supercell Brillouin zone:
 !>
-!>          c_P   = ∫ dr ϕ_P0(r)                                     auxiliary charge
+!>          c_P   = ∫ dr φ_P0(r)                                     auxiliary charge
 !>          Π_PQ  = δ_PQ − c_P c_Q / Σ_S |c_S|²                      neutral projector
 !>          V_b   = Π V(0) Π                                          neutral body
 !>          M⁺    = Σ_i u_i u_iᵀ λ_i/(λ_i² + μ²),   μ = ε Tr(M)/n     smooth inverse of the RI metric
 !>          M⁺_c  = the same with ε_c = max(ε, 1.0E-4) (set_heuristic_parameters)
 !>
 !>        V(0) is the Ewald sum without its G = 0 term, (u_i, m_i) the eigenpairs of the RI metric,
-!>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode ϕ_0 = 1/√A,
+!>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode φ_0 = 1/√A,
 !>        v(q) = 2π/q; ΔW is added to the folded W, M⁺ W M⁺.
-!>        3D: ϕ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
+!>        3D: φ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
 !>        Σ^c in the orbital basis. Atomic units; P, Q: RI_AUX functions; i (a): occupied (empty)
 !>        states; α, β: x, y, z; ℓ, ℓ': RI-RS grid points r_ℓ.
 !> \author Ritaj Tyagi
@@ -200,7 +200,7 @@ CONTAINS
 !>          K_PQ = V^tr_PQ − V^E_PQ − ξ c_P c_Q ,
 !>
 !>        V^tr = (P|θ(R_c − r)/r|Q) the truncated Coulomb operator of Σ^x, V^E = gc%fm_V_zero, ξ the
-!>        Madelung constant (stored in gc%xi_madelung) and c_P = ∫ϕ_P the auxiliary charges.
+!>        Madelung constant (stored in gc%xi_madelung) and c_P = ∫φ_P the auxiliary charges.
 !> \param qs_env QS environment, for the cell and the RI 2c integrals
 !> \param bs_env band-structure environment; needs gc%fm_V_zero and the charges
 !> \param fm_K K_PQ, created here in the RI x RI structure
@@ -232,7 +232,7 @@ CONTAINS
       CALL get_qs_env(qs_env, cell=cell)
       gc%xi_madelung = gamma_corr_madelung_3d(cell%hmat)
 
-      ! V^tr_PQ = (P|v_tr|Q) at Γ, the raw integrals (no M⁻¹) of the Σ^x operator
+      ! V^tr_PQ = (P|v_tr|Q) at the Γ-point, the raw integrals (no M⁻¹) of the Σ^x operator
       CALL RI_2c_integral_mat(qs_env, fm_Vtr, bs_env%fm_struct_RI_RI, bs_env%n_RI, &
                               bs_env%trunc_coulomb)
 
@@ -350,7 +350,7 @@ CONTAINS
       ! 1. V_PQ(0), Ewald sum without G = 0, distributed in gc%fm_V_zero.
       CALL gamma_corr_coulomb_at_zero(qs_env, bs_env)
 
-      ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr ϕ_P(r), replicated.
+      ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr φ_P(r), replicated.
       ALLOCATE (gc%charge(n_RI))
       ! gamma_auxiliary_charges returns c_P as complex numbers; they are real.
       ALLOCATE (charge_cplx(SIZE(gc%charge)))
@@ -438,7 +438,7 @@ CONTAINS
 !>                  + Re Σ_p [F_p ρ_P(p) ρ_Q(p)* + Σ_i w_i(p) R_PQ(p, k_i)] ,
 !>
 !>        p the in-plane reciprocal vectors, F_p = 2π erfc(p/2ω_s)/(A p), F_0 = −2√π/(A ω_s),
-!>        Σ_i the Gauss-Legendre quadrature of the k_z integral, ρ_P(k) = ∫ dr ϕ_P(r) e^(−ik·r).
+!>        Σ_i the Gauss-Legendre quadrature of the k_z integral, ρ_P(k) = ∫ dr φ_P(r) e^(−ik·r).
 !>        3D bulk:
 !>
 !>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ωr)/r|QL)
@@ -647,13 +647,13 @@ CONTAINS
    END SUBROUTINE gamma_corr_commutator_matrices
 
 ! **************************************************************************************************
-!> \brief Optical transition dipoles between occupied i and empty a at Γ, in the velocity gauge,
+!> \brief Optical transition dipoles between occupied i and empty a at the Γ-point, in the velocity gauge,
 !>
 !>          µ^α_ia = ⟨a|[H, r^α]|i⟩/(ε_a − ε_i),   [H, r^α] = −∂^α + [V_nl, r^α] ,
 !>
 !>        built as distributed n_occ x n_vir matrices (gamma_corr_ov_block).
 !> \param qs_env QS environment, for the AO overlap template, neighbor lists and pseudopotential
-!> \param bs_env band-structure environment, for the Γ MO coefficients and eigenvalues
+!> \param bs_env band-structure environment, for the Γ-point MO coefficients and eigenvalues
 !> \param n_dir number of Cartesian directions α = 1 .. n_dir (2 for a slab in the xy plane)
 !> \param fm_mu fm_mu(α, spin) = µ^α_ia, n_occ x n_vir (row i, column a − n_occ), created here
 ! **************************************************************************************************
@@ -709,13 +709,13 @@ CONTAINS
    END SUBROUTINE gamma_corr_transition_dipoles
 
 ! **************************************************************************************************
-!> \brief Occupied-empty block of an AO matrix X (any DBCSR symmetry) at Γ,
+!> \brief Occupied-empty block of an AO matrix X (any DBCSR symmetry) at the Γ-point,
 !>
 !>          O_ia = ⟨a|X|i⟩ = Σ_µν C_µa X_µν C_νi ,
 !>          i ≤ n_occ (rows),  a = n_occ + 1 .. n_mo (columns),
 !>
 !>        computed as G = X C_occ and O = Gᵀ C_vir.
-!> \param bs_env band-structure environment, for the Γ MO coefficients
+!> \param bs_env band-structure environment, for the Γ-point MO coefficients
 !> \param i_spin spin channel
 !> \param mat_ao the AO matrix X (DBCSR, any symmetry)
 !> \param fm_ov O, n_occ x n_vir, distributed; created here
@@ -1231,7 +1231,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Ratio ρ(q, iω) = c(iω)/(1 + γ(iω) q²) of the in-plane head to q̂ᵀ S(iω) q̂
 !>        (fitted in gamma_corr_finite_q_head_2d); 1 without the 2D finite-q head.
-!> \param gc Γ-correction data
+!> \param gc Γ-point correction data
 !> \param q in-plane |q| (1/bohr)
 !> \param i_w frequency index
 !> \return ρ(q, iω)
@@ -1962,11 +1962,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Slab: tabulates the remainder of the head and wing model outside the Brillouin-zone cell
-!>        for the form-factor classes A, B (form factors φ_A from gamma_corr_form_factors):
+!>        for the form-factor classes A, B (form factors ζ_A from gamma_corr_form_factors):
 !>
-!>          K^rem_AB(R, iω) = A [ ∫_all d²q/(2π)² f_h φ_A φ_B cos(q·R) − ∫_cell (…)
-!>                                − (1/A) Σ_{g≠0} f_h(g) φ_A(g) φ_B(g) cos(g·R) ] ,
-!>          K^rem_A,α(R, iω) = A [ same with f_w,α φ_A sin(q·R) ] ,
+!>          K^rem_AB(R, iω) = A [ ∫_all d²q/(2π)² f_h ζ_A ζ_B cos(q·R) − ∫_cell (…)
+!>                                − (1/A) Σ_{g≠0} f_h(g) ζ_A(g) ζ_B(g) cos(g·R) ] ,
+!>          K^rem_A,α(R, iω) = A [ same with f_w,α ζ_A sin(q·R) ] ,
 !>          f_h = −4π² a/(1 + 2πq a),   f_w,α = 2π q̂_α/(1 + 2πq a),   a = q̂ᵀ S q̂ · ρ(q, iω).
 !>
 !>        All terms are damped by e^{−σ²q²}, then extrapolated quadratically in σ² to σ = 0.
@@ -2027,7 +2027,7 @@ CONTAINS
       END DO
       q_cut_max = q_cut_sigma/(sigma_frac(n_sigma)*r_min)
 
-      ! form-factor classes and φ_A(q) on a uniform grid [0, q_cut_max]
+      ! form-factor classes and ζ_A(q) on a uniform grid [0, q_cut_max]
       dq_phi = q_cut_max/REAL(n_grid_phi, dp)
       CALL gamma_corr_form_factors(qs_env, bs_env, n_grid_phi, dq_phi, phi)
 
@@ -2146,7 +2146,7 @@ CONTAINS
          i_tab = MODULO(i_item - 1, n_chunks)*n_chunk + 1
          IF (i_pass /= last_pass) THEN
             last_pass = i_pass
-            ! weights of this pass: base × φ_A φ_B (head) or base × φ_A (wing)
+            ! weights of this pass: base × ζ_A ζ_B (head) or base × ζ_A (wing)
             IF (i_pass <= n_pair) THEN
                ! pair index i_pair = A + B(B−1)/2 with A ≤ B
                i_pair = i_pass
@@ -2256,9 +2256,9 @@ CONTAINS
       END SUBROUTINE node_weights
 
 ! **************************************************************************************************
-!> \brief φ_class(|q|) at every node by linear interpolation on the uniform grid.
+!> \brief ζ_class(|q|) at every node by linear interpolation on the uniform grid.
 !> \param cls form-factor class
-!> \param out φ at the nodes
+!> \param out ζ at the nodes
 ! **************************************************************************************************
       SUBROUTINE interpolate_phi(cls, out)
          INTEGER, INTENT(IN)                                :: cls
@@ -2389,7 +2389,7 @@ CONTAINS
 !> \brief Out-of-plane form factors of the auxiliary functions per class of atoms
 !>        (gamma_corr_classify_atoms) on a uniform q grid, at the class height d:
 !>
-!>          φ(q) = Σ_P ∫dr ϕ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr ϕ_P(r) ,
+!>          ζ(q) = Σ_P ∫dr φ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr φ_P(r) ,
 !>
 !>        where a Cartesian primitive x^{n_x} y^{n_y} u^n e^{−αr²} (u = z − Z_A, n even) adds
 !>        μ_{n_x} μ_{n_y} G_n(d, q) to the numerator, G_n(d, q) = ∫du u^n e^{−αu²} e^{−q|u+d|}.
@@ -2397,7 +2397,7 @@ CONTAINS
 !> \param bs_env band-structure environment; sets gc%n_class and gc%atom_class
 !> \param n_grid number of grid intervals
 !> \param dq grid spacing (1/bohr)
-!> \param phi φ(0:n_grid, n_class), allocated here
+!> \param phi form factors ζ(q) indexed (0:n_grid, n_class), allocated here
 ! **************************************************************************************************
    SUBROUTINE gamma_corr_form_factors(qs_env, bs_env, n_grid, dq, phi)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -2430,7 +2430,7 @@ CONTAINS
       ALLOCATE (gl_x(n_gl), gl_w(n_gl))
       CALL gauss_legendre(n_gl, gl_x, gl_w)
       ALLOCATE (phi(0:n_grid, gc%n_class))
-      ! Classes are independent and each fills its own column of phi: one class per thread.
+      ! Classes are independent and each fills its own column of ζ: one class per thread.
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          PRIVATE(i_cls, jatom, d, basis, num, c_sum, iset, lmax, ncart, mom, c_prim, g_prim, &
 !$OMP                  ipgf, alpha, il, ico, nz, i_piece, lo, hi, i_gl, u, w, i_q, offset, isgf) &
@@ -2496,7 +2496,7 @@ CONTAINS
             END DO
             DEALLOCATE (mom, c_prim, g_prim)
          END DO
-         ! φ(q) = Σ_P ρ̂_P(q)/Σ_P c_P
+         ! ζ(q) = Σ_P ρ̂_P(q)/Σ_P c_P
          phi(:, i_cls) = num(:)/c_sum
       END DO
 !$OMP END DO
@@ -2528,7 +2528,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Adds the Γ-point correction to the folded W, fm_W_folded_time(i_t) = M⁺ W(iτ_t) M⁺.
 !>        3D: W_f(iτ_t) += [Σ_k γ̃^cos_tk (1/ε_0(iω_k) − 1)] M⁺ K M⁺ (K: gamma_corr_tail_operator).
-!>        2D: with ∫dr ϕ_P e^{−q|z−z_s|} ≈ c_P − q m_P + (q²/2) s_P (gamma_corr_z_moments) and all
+!>        2D: with ∫dr φ_P e^{−q|z−z_s|} ≈ c_P − q m_P + (q²/2) s_P (gamma_corr_z_moments) and all
 !>        kernels at the in-plane minimum-image displacement R_PQ of the atoms of P, Q (classes A, B):
 !>
 !>          ΔW_PQ(iω) = (1/A) [ c_P c_Q (K_h + K^rem_h,AB) − (m_P c_Q + c_P m_Q) K_h1
@@ -2951,7 +2951,7 @@ CONTAINS
 !> \brief Out-of-plane moments of the auxiliary functions about the sheet plane z_s (mean atom
 !>        height, minimum image along z relative to atom 1),
 !>
-!>          m_P = ∫dr ϕ_P(r) |z − z_s|,     s_P = ∫dr ϕ_P(r) (z − z_s)².
+!>          m_P = ∫dr φ_P(r) |z − z_s|,     s_P = ∫dr φ_P(r) (z − z_s)².
 !>
 !>        For a Cartesian primitive x^{n_x} y^{n_y} u^n e^{−α r²} at height Z_P (u = z − Z_P,
 !>        d = Z_P − z_s) they are μ_{n_x} μ_{n_y} F_n(d) and μ_{n_x} μ_{n_y} (μ_{n+2} + 2d μ_{n+1} + d² μ_n),
@@ -3077,7 +3077,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Directions q̂, angular weights and radii L(q̂) of the Wigner-Seitz cell of the supercell
-!>        reciprocal lattice around Γ, for a bulk cell (solid angle) or a slab (in-plane angle):
+!>        reciprocal lattice around the Γ-point, for a bulk cell (solid angle) or a slab (in-plane angle):
 !>
 !>          WS = { q : q·g ≤ |g|²/2 for all g ≠ 0 } ,   L(q̂) = min_{g: q̂·g > 0} (|g|²/2)/(q̂·g) .
 !>
@@ -3305,7 +3305,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Bulk cell: head constant w(iω) (gamma_corr_head_zone_remainder) and the wing (A) and
 !>        head-dipole (B) tensors of the Γ-point correction, integrated over the Wigner-Seitz cell
-!>        around Γ (gamma_corr_ws_cell: directions q̂, weights w(q̂), radii L(q̂)),
+!>        around the Γ-point (gamma_corr_ws_cell: directions q̂, weights w(q̂), radii L(q̂)),
 !>
 !>          A_αβ(iω) = (1/(2π)³) Σ_q̂ w(q̂) ∫_0^{L(q̂)} dq q² 4π/(1 + 4πa) q̂_α q̂_β,
 !>          B_αβ(iω) = (1/(2π)³) Σ_q̂ w(q̂) ∫_0^{L(q̂)} dq q² 4π (1/(1 + 4πa) − 1) q̂_α q̂_β,
@@ -3557,7 +3557,7 @@ CONTAINS
    END SUBROUTINE gamma_corr_head_zone_remainder
 
 ! **************************************************************************************************
-!> \brief Bulk cell: head, head-dipole and wing corrections of the Γ point as orbital-diagonal
+!> \brief Bulk cell: head, head-dipole and wing corrections of the Γ-point as orbital-diagonal
 !>        shifts ΔΣ^c_n(±i|τ|), from the orbital-pair kernel
 !>
 !>          Ŵ_nm(iω) = w(iω) δ_nm + Σ_αβ B_αβ(iω) d_nm,α d_nm,β − 2√Ω Σ_αβ A_αβ(iω) V_nm,α(iω) d_nm,β

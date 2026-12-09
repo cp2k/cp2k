@@ -292,10 +292,10 @@ CONTAINS
 !>        W^MIC = M⁻¹ W M⁻¹ (M⁺ W M⁺ in the Γ-only driver).
 !> \param bs_env band-structure environment (grid, Z_lP, ϕ_µ(r_l), MOs, time grid)
 !> \param fm_W_time W^MIC_PQ(iτ_j), one dense RI x RI matrix per time point
-!> \param fm_Sigma_c_Gamma_time Σ^c_λσ(±i|τ_j|) at Γ, (n_t, positive/negative time, n_spin);
+!> \param fm_Sigma_c_Gamma_time Σ^c_λσ(±i|τ_j|) at the Γ-point, (n_t, positive/negative time, n_spin);
 !>        allocated here unless mo_diag is present
 !> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
-!> \param keep_w_and_files keep W and scratch files for another Sigma_c evaluation
+!> \param keep_w_and_files keep W and scratch files for another Σ_c evaluation
 !> \param release_w_per_time release W^MIC(iτ_j) right after it was copied to DBCSR (a single
 !>        Σ^c evaluation, G0W0); scratch files are still governed by keep_w_and_files
 !> \param mo_diag if present, each Σ^c_µν(±i|τ_j|) is reduced to its MO diagonals at the band/DOS
@@ -443,7 +443,7 @@ CONTAINS
       ! The DBCSR topology is local to this contraction.
       CALL release_dbcsr_topology_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
-      ! The non-periodic evGW0 path keeps these across Sigma_c evaluations.
+      ! The non-periodic evGW0 path keeps these across Σ_c evaluations.
       IF (.NOT. retain_work) THEN
          CALL cp_fm_release(fm_W_time)
          CALL delete_unnecessary_files(bs_env)
@@ -514,13 +514,13 @@ CONTAINS
    END SUBROUTINE sigma_mo_diag_add
 
 ! **************************************************************************************************
-!> \brief Real MO diagonal of a real Γ AO operator at distinct k-point i_kd, with one complex
+!> \brief Real MO diagonal of a real Γ-point AO operator at distinct k-point i_kd, with one complex
 !>        n_AO³ product; the real part selects the Hermitian part of the operator:
 !>          O_µν(k) = Σ_R e^{ik·R} O_µν(R)   (MIC phase, cfm_ikp_from_fm_Gamma)
 !>          X = O(k) C(k),   o_n = Re Σ_µ C*_µn(k) X_µn
 !> \param bs_env band-structure environment (k-point list kpoints_DOS)
 !> \param mo_diag C(k), k-point map and work matrices
-!> \param fm_Gamma O_µν at Γ (the sum over images of the MIC)
+!> \param fm_Gamma O_µν at the Γ-point (the sum over images of the MIC)
 !> \param i_kd distinct k-point
 !> \param ispin spin of C(k)
 !> \param diag o_n, n = 1 .. n_ao

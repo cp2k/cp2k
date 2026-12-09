@@ -108,7 +108,7 @@ MODULE gw_ri_rs_small_cell_full_kp_utils
 
    ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
    REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
-   ! Tolerance (bohr^-1) for |q + G| to be the Γ point.
+   ! Tolerance (bohr^-1) for |q + G| to be the Γ-point.
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
    ! Blocking limits and named slots in the six existing CP2K matrix workspaces.
@@ -203,7 +203,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Consume K2R spectra once: original Green norms, physical output and next-FFT input.
-!> Chi stores its first Green in the input panel and replaces it in place with the weighted
+!> χ stores its first Green in the input panel and replaces it in place with the weighted
 !> product on the second call. Self-energy retains the physical product for band interpolation.
 !> \param sink extraction recipe and result
 !> \param first first local pair in this FFT panel
@@ -308,7 +308,7 @@ CONTAINS
 !> \param work shared lattice geometry and next-FFT input
 !> \param values_R optional physical field or product required by a later consumer
 !> \param multiply_R second physical field for the self-energy product
-!> \param product_scale finish the R2K stencil using multiply_R or the saved chi Green
+!> \param product_scale finish the R2K stencil using multiply_R or the saved χ Green
 !> \param norm_squared original full-matrix squared norm per cell
 ! **************************************************************************************************
    SUBROUTINE k_to_grid_pairs(values_k, work, values_R, multiply_R, product_scale, norm_squared)
@@ -537,7 +537,7 @@ CONTAINS
                   CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_w), &
                                                    1, n_RI, MWM_k_w)
                   ! The RI fit gives occupied-virtual pair densities a spurious charge m_ia that makes
-                  ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. As in the Γ model (P = 1 - c c^H),
+                  ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. As in the Γ-point model (P = 1 - c c^H),
                   ! remove it from the fitted coefficients, d' = d - (c/|c|) m, i.e. Z^H ρ' = Z^H ρ - e m:
                   ! χ' = χ - e X^H - X e^H + L0 e e^H. m and d are taken at q = 0, so the physical
                   ! O(q) dipole charge is kept; the error is O(q).
@@ -603,7 +603,7 @@ CONTAINS
       CALL grouped_w_release(w_matrices, w_matrix_struct, w_blacs)
       CALL mp_para_env_release(w_group_env)
 
-      ! Release frequency-domain matrices after constructing W(q,tau).
+      ! Release frequency-domain matrices after constructing W(q,τ).
       DEALLOCATE (chi_k_w, MWM_k_w)
 
       CPASSERT(gwkp_env%ngroups == 1 .AND. gwkp_env%my_group == 0)
@@ -852,7 +852,7 @@ CONTAINS
    END SUBROUTINE gather_group_columns
 
 ! **************************************************************************************************
-!> \brief Compute chi_PQ^R(i tau) through the periodic real-space grid representation.
+!> \brief Compute χ_PQ^R(i τ) through the periodic real-space grid representation.
 !> \param bs_env Band-structure settings and physical results.
 !> \param gwkp_env Periodic GW work data.
 ! **************************************************************************************************
@@ -1170,7 +1170,8 @@ CONTAINS
 !> \brief Build K(q) = M(q)^-1 V(q)^1/2 from the Gaussian RI metric M and the Ewald Coulomb matrix V,
 !>        and the charge-neutralisation vectors e(q) = M(q) c/|c| and X(q,iω) = M(q) M(0)^-1 X0(iω).
 !>        M(q)^-1 is the smoothly regularized inverse of regularized_metric_inverse.
-!> The Gamma-cell head is corrected separately from these operators. M(q) and V(q) in the reference
+!> The head of W in the mesh cell around the Γ-point is corrected separately from these
+!> operators. M(q) and V(q) in the reference
 !> RI basis are formed for batches of the q points of each rank that fit into the free memory.
 !> \param bs_env ...
 !> \param qs_env ...
@@ -1263,8 +1264,8 @@ CONTAINS
                                        bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
                                        bs_env%kpoints_chi_eps_W%nkp_grid, q_slot_batch, M_ref, &
                                        bs_env%kpoints_chi_eps_W%rskp_transform)
-         ! The erfc(omega r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
-         ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ correction integrates.
+         ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
+         ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
          V_ref(:, :, :) = M_ref
          CALL add_ewald_reciprocal(V_ref, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
                                    'RI_AUX', bs_env%ri_metric%omega)
@@ -1299,9 +1300,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Spurious charge of the fitted q = 0 occupied-virtual pair densities.
-!> The RI fit gives ρ_ia = ψ_ik* ψ_ak (exactly neutral) the charge m_ia(k) = Σ_l g_l* ψ_ik(r_l) ψ_ak(r_l)*
+!> The RI fit gives ρ_ia = ψ_ik ψ_ak (exactly neutral) the charge m_ia(k) = Σ_l g_l* ψ_ik(r_l) ψ_ak(r_l)*
 !> with g = Z(0) v0. With the time dependence and cosine transform of compute_chi,
-!> L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω) and X0(iω) = Z(0)^H T(iω), T_l = (s/N_k) Σ_k,ia ψ_i ψ_a* m_ia* w_ia.
+!> L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω) and X0(iω) = Z(0)^H T(iω), T_l = (s/N_k) Σ_k,ia ψ_i ψ_a m_ia* w_ia.
 !> \param bs_env ...
 !> \param gwkp_env ...
 !> \param v0 M(0)^-1 c/|c|
@@ -1541,7 +1542,7 @@ CONTAINS
                                 0.0_dp, ispin, .TRUE., fft_stencil_work, D_k)
          CALL k_to_grid_pairs(D_k, fft_stencil_work, values_R=D_R)
          ! The cells R are centred at the lattice vector nearest to r_l - r_l'. On a k mesh without
-         ! the Gamma point (N k-points along a_i), V_ll'(R) changes sign from R to R + N a_i while
+         ! the Γ-point (N k-points along a_i), V_ll'(R) changes sign from R to R + N a_i while
          ! D_ll'(R)² does not: the stencil weight carries this sign and removes the cells at
          ! distance N/2 from the centre, where the terms of R and -R cancel.
          DO i_batch = 1, SIZE(fft_stencil_work%batches)
@@ -2834,7 +2835,7 @@ CONTAINS
                i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
                i_local = (i_kp - 1)/env%num_pe + 1
                i_slot = plan%partner_slot(i_kp)
-               ! Contract Psi^H U_panel first so the result has only one column per panel column.
+               ! Contract Ψ^H U_panel first so the result has only one column per panel column.
                DO i_target = 1, MERGE(2, 1, i_slot > 0)
                   IF (i_target == 1) THEN
                      psi => orbitals(:, :, i_local, ispin)
@@ -3060,7 +3061,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Prepare the common unordered-pair geometry and persistent two-real R2K input panels.
-!> The first chi K2R stores its real fields in these panels; the last K2R replaces them with
+!> The first χ K2R stores its real fields in these panels; the last K2R replaces them with
 !> the weighted product. Cell filtering is applied after the global Green norms are known.
 !> \param bs_env ...
 !> \param cells canonical physical cells
@@ -3100,7 +3101,7 @@ CONTAINS
       ngrid = bs_env%ri_rs%n_grid_points
       nmesh = bs_env%kpoints_scf_desymm%nkp_grid
       lower = -nmesh/2
-      ! GW uses the same native reciprocal mesh for Green functions, chi and W.
+      ! GW uses the same native reciprocal mesh for Green functions, χ and W.
       IF (.NOT. ALL(bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm) == bs_env%kpoints_scf_desymm%xkp)) THEN
          CPABORT('GW lattice transforms require one native reciprocal mesh')
       END IF
@@ -3320,7 +3321,7 @@ CONTAINS
 !> \param plan prepared geometry and product input
 !> \param values_k compact unordered-pair output
 !> \param cell_active full-cell mask from the global original-Green norms
-!> \param profile_label chi or self-energy
+!> \param profile_label χ or self-energy
 !> \param values_R physical product retained for off-mesh self-energy projection
 ! **************************************************************************************************
    SUBROUTINE execute_pair_fft(plan, values_k, cell_active, profile_label, values_R)
@@ -3555,7 +3556,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Transfer unordered grid pairs into bounded q batches and consume the Hermitian
-!>        panels as Z(q)^H chi(q) Z(q), without expanding a full grid matrix.
+!>        panels as Z(q)^H χ(q) Z(q), without expanding a full grid matrix.
 !> \param fft_pairs Compact q columns in batch and destination order
 !> \param para_env ...
 !> \param fft Pair ownership and grid column segments of the batch
@@ -3564,7 +3565,7 @@ CONTAINS
 !> \param n_aux ...
 !> \param Z_q interpolation matrices at the q points owned by this rank, MOD(q,P)
 !> \param chi_q accumulate the projected Hermitian matrices in compact local q order
-!> \param i_time time slice of chi_q
+!> \param i_time time slice of χ_q
 !> \param batch_width Maximum q points per destination and exchange
 !> \param n_workers OpenMP workers and panel workspaces
 !> \param projection_seconds logger-rank projection wall time, excluding transfers
@@ -4065,7 +4066,7 @@ CONTAINS
       gwkp_env => bs_env%gwkp_env
       CALL mp_para_env_release(gwkp_env%group_env)
       IF (ALLOCATED(gwkp_env%eigenvalues_G)) DEALLOCATE (gwkp_env%eigenvalues_G)
-      ! GW releases the AO images in the Gamma contraction of W; RPA never contracts them.
+      ! GW releases the AO images in the Γ-point contraction of W; RPA never contracts them.
       IF (ASSOCIATED(gwkp_env%gamma_corr_d)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_d)
       IF (ASSOCIATED(gwkp_env%gamma_corr_h)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_h)
       IF (ASSOCIATED(gwkp_env%gamma_corr_s)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_s)

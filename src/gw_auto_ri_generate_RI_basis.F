@@ -1564,7 +1564,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Normalizes each contraction coefficient vector U_Pp.
 !>
-!>        U_Pp <- U_Pp/sqrt(Σ_P |U_Pp|^2).
+!>        U_Pp <- U_Pp/sqrt(Σ_P |U_Pp|²).
 !>
 !> \param U_Pp contractions from the large RI basis P to optimized functions p
 ! **************************************************************************************************

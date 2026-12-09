@@ -90,7 +90,7 @@ MODULE gw_utils_compute_V_and_W
    IMPLICIT NONE
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
-   ! a W k-point with all fractional coordinates below eps_kp_gamma is Γ
+   ! a W k-point with all fractional coordinates below eps_kp_gamma is the Γ-point
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_kp_gamma = 1.0E-12_dp
    PUBLIC :: compute_W, &
              get_W_MIC, &
@@ -658,7 +658,7 @@ CONTAINS
 
       END IF
 
-      ! With the Γ-point correction the mesh is Γ only: reuse V(q=0) from gamma_corr_coulomb_at_zero
+      ! With the Γ-point correction the mesh is Γ-point only: reuse V(q=0) from gamma_corr_coulomb_at_zero
       ! (Ewald sum without its singular G = 0 term)
       use_cached_V = bs_env%ri_rs%gamma_corr%enabled .AND. bs_env%ri_rs%gamma_corr%V_zero_cached
       IF (use_cached_V) THEN
@@ -700,7 +700,7 @@ CONTAINS
                                              fm_V_kp_work%local_data, KIND=dp)
          END IF
 
-         ! With the correction enabled the W mesh is Γ only and the cached V is V(q = 0).
+         ! With the correction enabled the W mesh is Γ-point only and the cached V is V(q = 0).
          IF (bs_env%ri_rs%gamma_corr%enabled) THEN
             CPASSERT(ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, ikp)) < eps_kp_gamma))
          END IF
@@ -815,7 +815,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Compute the screened interaction for one frequency and k-point.
 !> \param bs_env band-structure environment
-!> \param cfm_chi_eps_W_ikp_freq_j input chi; overwritten by W
+!> \param cfm_chi_eps_W_ikp_freq_j input χ; overwritten by W
 !> \param cfm_V_sqrt_ikp square root of the Coulomb matrix
 !> \param cfm_M_inv_V_sqrt_ikp metric-weighted Coulomb factor
 ! **************************************************************************************************
@@ -831,22 +831,22 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! 1. epsilon(iw,k) = Id + V^0.5(k)*M^-1(k)*chi(iw,k)*M^-1(k)*V^0.5(k)
+      ! 1. ε(iω,k) = Id + V^0.5(k)*M^-1(k)*χ(iω,k)*M^-1(k)*V^0.5(k)
 
-      ! 1. a) Form V^0.5(k)*M^-1(k)*chi(iw,k)*M^-1(k)*V^0.5(k).
+      ! 1. a) Form V^0.5(k)*M^-1(k)*χ(iω,k)*M^-1(k)*V^0.5(k).
       CALL cfm_contract_ABA(cfm_M_inv_V_sqrt_ikp, cfm_chi_eps_W_ikp_freq_j)
 
       ! 1. b) Add the identity matrix.
       CALL cp_cfm_add_on_diag(cfm_chi_eps_W_ikp_freq_j, z_one)
 
-      ! 2. W(iw,k) = V^0.5(k)*(epsilon^-1(iw,k)-Id)*V^0.5(k)
+      ! 2. W(iω,k) = V^0.5(k)*(ε^-1(iω,k)-Id)*V^0.5(k)
 
       ! 2. a) Cholesky-factorize ε before inversion. The caller clipped χ into the positive
       !       semidefinite cone, so ε = Id + V^½ M⁻¹ χ M⁻¹ V^½ ≥ Id.
       CALL cp_cfm_cholesky_decompose(matrix=cfm_chi_eps_W_ikp_freq_j, n=bs_env%n_RI, info_out=info)
       CPASSERT(info == 0)
 
-      ! 2. b) Invert epsilon, subtract Id, then contract with V^0.5 on both sides.
+      ! 2. b) Invert ε, subtract Id, then contract with V^0.5 on both sides.
       CALL cfm_screened_interaction_from_eps_cholesky(cfm_chi_eps_W_ikp_freq_j, cfm_V_sqrt_ikp)
 
       CALL timestop(handle)
