@@ -30,7 +30,11 @@ MODULE qs_linres_kernel
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
-   USE hartree_local_methods,           ONLY: Vh_1c_gg_integrals
+   USE hartree_local_methods,           ONLY: Vh_1c_gg_integrals,&
+                                              init_coulomb_local
+   USE hartree_local_types,             ONLY: hartree_local_create,&
+                                              hartree_local_release,&
+                                              hartree_local_type
    USE hfx_energy_potential,            ONLY: integrate_four_center
    USE hfx_ri,                          ONLY: hfx_ri_update_ks
    USE hfx_types,                       ONLY: hfx_type
@@ -38,6 +42,8 @@ MODULE qs_linres_kernel
                                               do_admm_basis_projection,&
                                               do_admm_exch_scaling_none,&
                                               do_admm_purify_none,&
+                                              do_method_gapw,&
+                                              do_method_gpw,&
                                               kg_tnadd_embed
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -82,10 +88,16 @@ MODULE qs_linres_kernel
    USE qs_kpp1_env_types,               ONLY: qs_kpp1_env_type
    USE qs_ks_atom,                      ONLY: update_ks_atom
    USE qs_linres_types,                 ONLY: linres_control_type
+   USE qs_local_rho_types,              ONLY: local_rho_set_create,&
+                                              local_rho_set_release,&
+                                              local_rho_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_p_env_methods,                ONLY: p_env_finish_kpp1
    USE qs_p_env_types,                  ONLY: qs_p_env_type
-   USE qs_rho0_ggrid,                   ONLY: integrate_vhg0_rspace
+   USE qs_rho0_ggrid,                   ONLY: integrate_vhg0_rspace,&
+                                              rho0_s_grid_create
+   USE qs_rho0_methods,                 ONLY: init_rho0
+   USE qs_rho_atom_methods,             ONLY: allocate_rho_atom_internals
    USE qs_rho_atom_types,               ONLY: rho_atom_type
    USE qs_rho_methods,                  ONLY: qs_rho_rebuild,&
                                               qs_rho_update_rho
@@ -117,13 +129,13 @@ MODULE qs_linres_kernel
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Apply the periodic GPW Hartree-XC kernel to a K-point AO density response.
+!> \brief Apply the periodic GPW or GAPW Hartree-XC kernel to a K-point AO density response.
 !> \param qs_env Ground-state QS environment defining the density and XC kernel.
 !> \param kpp1_env Persistent XC derivative data at the ground-state density.
 !> \param rho1_ao_kp Real-space image matrices of the spin-resolved density response.
 !> \param v1_ao_kp Real-space image matrices of the resulting Hartree-XC potential response.
 !> \param force_density_matrix_kp If present: force of v1 with the basis functions and core charges
-!>        of this density matrix.
+!>        of this density matrix. With GAPW it must be the density matrix of the SCF.
 !> \param virial_xc If present: stress contribution of the xc kernel is added.
 !>
 !> The input is the physical density response, including occupations and irreducible K-point
@@ -144,39 +156,22 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_hxc_kernel_kp'
 
       INTEGER                                            :: handle, img, ispin, nimages, nspins
-      LOGICAL                                            :: do_forces, do_hfx
-      REAL(KIND=dp)                                      :: energy_hartree
-      TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: force_density_matrix_spin, v1_ao_spin
+      LOGICAL                                            :: do_hfx
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho1_work
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(pw_c1d_gs_type)                               :: rho1_tot_gspace, v_hartree_gspace
-      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho1_g
       TYPE(pw_env_type), POINTER                         :: pw_env
-      TYPE(pw_poisson_type), POINTER                     :: poisson_env
-      TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                               :: v_hartree_rspace
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho0_r, rho1_r, v_hxc, v_xc, v_xc_tau
       TYPE(qs_rho_type), POINTER                         :: rho, rho1
       TYPE(qs_rho_type), TARGET                          :: rho1_store
-      TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho1_atom_set, rho_atom_set
       TYPE(section_vals_type), POINTER                   :: hfx_section, input, xc_section
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (admm_env, auxbas_pw_pool, dft_control, hfx_section, input, poisson_env, pw_env, rho, rho1, &
-               rho1_g, rho1_work, rho_atom_set, rho1_atom_set, v1_ao_spin, v_hxc, v_xc, &
-               v_xc_tau, xc_section)
-      CALL get_qs_env(qs_env=qs_env, admm_env=admm_env, dft_control=dft_control, input=input, &
-                      pw_env=pw_env, rho=rho)
+      NULLIFY (dft_control, hfx_section, input, pw_env, rho, rho1, rho1_work, xc_section)
+      CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, input=input, pw_env=pw_env, rho=rho)
 
       IF (dft_control%qs_control%semi_empirical .OR. dft_control%qs_control%dftb .OR. &
           dft_control%qs_control%xtb) THEN
          CPABORT("The periodic AO Hartree-XC kernel is only available for DFT")
-      END IF
-      IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc .OR. &
-          dft_control%qs_control%lrigpw .OR. dft_control%qs_control%rigpw) THEN
-         CPABORT("The periodic AO Hartree-XC kernel currently requires GPW")
       END IF
       IF (dft_control%do_admm) THEN
          CPABORT("The periodic AO Hartree-XC kernel currently excludes ADMM")
@@ -218,7 +213,6 @@ CONTAINS
             CALL dbcsr_copy(rho1_work(ispin, img)%matrix, rho1_ao_kp(ispin, img)%matrix)
          END DO
       END DO
-      CALL qs_rho_update_rho(rho1, qs_env)
 
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
       IF (.NOT. ASSOCIATED(kpp1_env%deriv_set)) THEN
@@ -227,23 +221,222 @@ CONTAINS
                           xc_section, pw_env, is_triplet=.FALSE.)
       END IF
 
+      SELECT CASE (dft_control%qs_control%method_id)
+      CASE (do_method_gpw)
+         CALL apply_hxc_kernel_kp_gpw(qs_env, kpp1_env, rho1, v1_ao_kp, force_density_matrix_kp, &
+                                      virial_xc)
+      CASE (do_method_gapw)
+         CALL apply_hxc_kernel_kp_gapw(qs_env, kpp1_env, rho1, v1_ao_kp, force_density_matrix_kp, &
+                                       virial_xc)
+      CASE DEFAULT
+         CPABORT("The periodic AO Hartree-XC kernel is implemented only for METHOD GPW and GAPW")
+      END SELECT
+
+      CALL qs_rho_release(rho1_store)
+
+      CALL timestop(handle)
+   END SUBROUTINE apply_hxc_kernel_kp
+
+! **************************************************************************************************
+!> \brief GPW: Hartree-XC potential response of the density response on the plane-wave grid.
+!> \param qs_env ...
+!> \param kpp1_env XC derivative data at the ground-state density
+!> \param rho1 density response; its real-space image matrices are set, the grids are built here
+!> \param v1_ao_kp real-space image matrices of the Hartree-XC potential response, added
+!> \param force_density_matrix_kp see apply_hxc_kernel_kp
+!> \param virial_xc see apply_hxc_kernel_kp
+! **************************************************************************************************
+   SUBROUTINE apply_hxc_kernel_kp_gpw(qs_env, kpp1_env, rho1, v1_ao_kp, force_density_matrix_kp, &
+                                      virial_xc)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kpp1_env
+      TYPE(qs_rho_type), POINTER                         :: rho1
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: v1_ao_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: force_density_matrix_kp
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
+         OPTIONAL                                        :: virial_xc
+
+      TYPE(pw_c1d_gs_type), POINTER                      :: no_compensation_charge_density
+      TYPE(pw_env_type), POINTER                         :: pw_env
+      TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
+      TYPE(pw_r3d_rs_type)                               :: v_hartree_rspace
+      TYPE(rho_atom_type), DIMENSION(:), POINTER         :: no_rho1_atom_set, no_rho_atom_set
+
+      NULLIFY (no_compensation_charge_density, no_rho1_atom_set, no_rho_atom_set)
+      CALL get_qs_env(qs_env, pw_env=pw_env)
+      CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool)
+      CALL auxbas_pw_pool%create_pw(v_hartree_rspace)
+
+      CALL qs_rho_update_rho(rho1, qs_env)
+      CALL add_hxc_kernel_potential_of_grid_density(qs_env, kpp1_env, rho1, &
+                                                    no_compensation_charge_density, &
+                                                    no_rho_atom_set, no_rho1_atom_set, v1_ao_kp, &
+                                                    v_hartree_rspace, force_density_matrix_kp, &
+                                                    virial_xc)
+
+      CALL auxbas_pw_pool%give_back_pw(v_hartree_rspace)
+
+   END SUBROUTINE apply_hxc_kernel_kp_gpw
+
+! **************************************************************************************************
+!> \brief GAPW: Hartree-XC potential response of the density response. The density response has a
+!>        soft part on the plane-wave grid, one-centre densities n_A¹, ñ_A¹ and compensation
+!>        charges n⁰_A (without nuclear charges). Their one-centre Hartree and xc potentials and
+!>        the integrals of the Hartree potential with the compensation Gaussians g_lm are added,
+!>        as the Kohn-Sham build does for the density of the SCF. The forces contain the displaced
+!>        compensation charges of the density of the SCF in the Hartree potential of the density
+!>        response.
+!> \param qs_env ...
+!> \param kpp1_env XC derivative data at the ground-state density
+!> \param rho1 density response; its real-space image matrices are set, the grids are built here
+!> \param v1_ao_kp real-space image matrices of the Hartree-XC potential response, added
+!> \param force_density_matrix_kp see apply_hxc_kernel_kp
+!> \param virial_xc see apply_hxc_kernel_kp
+! **************************************************************************************************
+   SUBROUTINE apply_hxc_kernel_kp_gapw(qs_env, kpp1_env, rho1, v1_ao_kp, force_density_matrix_kp, &
+                                       virial_xc)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kpp1_env
+      TYPE(qs_rho_type), POINTER                         :: rho1
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: v1_ao_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: force_density_matrix_kp
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
+         OPTIONAL                                        :: virial_xc
+
+      INTEGER                                            :: natom
+      LOGICAL                                            :: do_forces
+      REAL(KIND=dp)                                      :: energy_hartree_1c
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: one_centre_density_matrix
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(hartree_local_type), POINTER                  :: hartree_local
+      TYPE(local_rho_type), POINTER                      :: local_rho_set1, local_rho_set_scf
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(pw_env_type), POINTER                         :: pw_env
+      TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
+      TYPE(pw_r3d_rs_type)                               :: v_hartree_rspace
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      NULLIFY (hartree_local, local_rho_set1, local_rho_set_scf)
+      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, dft_control=dft_control, &
+                      local_rho_set=local_rho_set_scf, natom=natom, para_env=para_env, &
+                      pw_env=pw_env, qs_kind_set=qs_kind_set)
+      CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool)
+      CALL auxbas_pw_pool%create_pw(v_hartree_rspace)
+      do_forces = PRESENT(force_density_matrix_kp)
+
+      ! one-centre densities and compensation charges of the density response in local_rho_set1;
+      ! qs_rho_update_rho computes their one-centre expansion coefficients
+      CALL local_rho_set_create(local_rho_set1)
+      CALL allocate_rho_atom_internals(local_rho_set1%rho_atom_set, atomic_kind_set, &
+                                       qs_kind_set, dft_control, para_env)
+      CALL init_rho0(local_rho_set1, qs_env, dft_control%qs_control%gapw_control, zcore=0.0_dp)
+      CALL rho0_s_grid_create(pw_env, local_rho_set1%rho0_mpole)
+      CALL qs_rho_update_rho(rho1, qs_env, local_rho_set=local_rho_set1)
+      CALL prepare_gapw_den(qs_env, local_rho_set1, do_rho0=.TRUE.)
+
+      ! soft part; qs_fxc_apply adds the one-centre xc kernel integrals to local_rho_set1
+      CALL add_hxc_kernel_potential_of_grid_density(qs_env, kpp1_env, rho1, &
+                                                    local_rho_set1%rho0_mpole%rho0_s_gs, &
+                                                    local_rho_set_scf%rho_atom_set, &
+                                                    local_rho_set1%rho_atom_set, v1_ao_kp, &
+                                                    v_hartree_rspace, force_density_matrix_kp, &
+                                                    virial_xc)
+
+      ! one-centre Hartree potential and integrals of the Hartree potential with g_lm
+      CALL hartree_local_create(hartree_local)
+      CALL init_coulomb_local(hartree_local, natom)
+      CALL Vh_1c_gg_integrals(qs_env, energy_hartree_1c, hartree_local%ecoul_1c, &
+                              local_rho_set_scf, para_env, tddft=.TRUE., &
+                              local_rho_set_2nd=local_rho_set1, core_2nd=.TRUE.)
+      CALL hartree_local_release(hartree_local)
+      CALL integrate_vhg0_rspace(qs_env, v_hartree_rspace, para_env, &
+                                 calculate_forces=do_forces, local_rho_set=local_rho_set_scf, &
+                                 local_rho_set_2nd=local_rho_set1)
+      ! update_ks_atom reads the density matrix only for the forces
+      CALL qs_rho_get(rho1, rho_ao_kp=one_centre_density_matrix)
+      IF (do_forces) one_centre_density_matrix => force_density_matrix_kp
+      CALL update_ks_atom(qs_env, v1_ao_kp, one_centre_density_matrix, forces=do_forces, &
+                          rho_atom_external=local_rho_set1%rho_atom_set)
+
+      CALL local_rho_set_release(local_rho_set1)
+      CALL auxbas_pw_pool%give_back_pw(v_hartree_rspace)
+
+   END SUBROUTINE apply_hxc_kernel_kp_gapw
+
+! **************************************************************************************************
+!> \brief Part of the Hartree-XC kernel that GPW and GAPW share: Hartree and xc potential response
+!>        of the density response on the plane-wave grid, integrated with the basis functions.
+!> \param qs_env ...
+!> \param kpp1_env XC derivative data at the ground-state density
+!> \param rho1 density response on the plane-wave grid
+!> \param compensation_charge_density GAPW: compensation charges of the density response, added
+!>        to the density response in the Hartree potential; not associated with GPW
+!> \param rho_atom_set GAPW: one-centre densities of the density of the SCF; not associated with GPW
+!> \param rho1_atom_set GAPW: one-centre densities of the density response, the one-centre xc
+!>        kernel integrals are added; not associated with GPW
+!> \param v1_ao_kp real-space image matrices of the Hartree-XC potential response, added
+!> \param v_hartree_rspace Hartree potential response, multiplied with the volume element
+!> \param force_density_matrix_kp see apply_hxc_kernel_kp
+!> \param virial_xc see apply_hxc_kernel_kp
+! **************************************************************************************************
+   SUBROUTINE add_hxc_kernel_potential_of_grid_density(qs_env, kpp1_env, rho1, &
+                                                       compensation_charge_density, &
+                                                       rho_atom_set, rho1_atom_set, v1_ao_kp, &
+                                                       v_hartree_rspace, force_density_matrix_kp, &
+                                                       virial_xc)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kpp1_env
+      TYPE(qs_rho_type), POINTER                         :: rho1
+      TYPE(pw_c1d_gs_type), POINTER                      :: compensation_charge_density
+      TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom_set, rho1_atom_set
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: v1_ao_kp
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: v_hartree_rspace
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: force_density_matrix_kp
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
+         OPTIONAL                                        :: virial_xc
+
+      INTEGER                                            :: ispin, nspins
+      LOGICAL                                            :: do_forces
+      REAL(KIND=dp)                                      :: energy_hartree
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: force_density_matrix_spin, v1_ao_spin
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(pw_c1d_gs_type)                               :: rho1_tot_gspace, v_hartree_gspace
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho1_g
+      TYPE(pw_env_type), POINTER                         :: pw_env
+      TYPE(pw_poisson_type), POINTER                     :: poisson_env
+      TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho0_r, rho1_r, v_hxc, v_xc, v_xc_tau
+      TYPE(qs_rho_type), POINTER                         :: rho
+      TYPE(section_vals_type), POINTER                   :: input, xc_section
+
+      NULLIFY (v1_ao_spin, v_hxc, v_xc, v_xc_tau)
+      CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, input=input, pw_env=pw_env, rho=rho)
+      nspins = dft_control%nspins
+      xc_section => section_vals_get_subs_vals(input, "DFT%XC")
+
       CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool, poisson_env=poisson_env)
       CALL auxbas_pw_pool%create_pw(rho1_tot_gspace)
       CALL auxbas_pw_pool%create_pw(v_hartree_gspace)
-      CALL auxbas_pw_pool%create_pw(v_hartree_rspace)
       CALL qs_rho_get(rho1, rho_g=rho1_g)
       CALL pw_copy(rho1_g(1), rho1_tot_gspace)
       DO ispin = 2, nspins
          CALL pw_axpy(rho1_g(ispin), rho1_tot_gspace)
       END DO
+      IF (ASSOCIATED(compensation_charge_density)) THEN
+         CALL pw_axpy(compensation_charge_density, rho1_tot_gspace)
+      END IF
       energy_hartree = 0.0_dp
       CALL pw_poisson_solve(poisson_env, rho1_tot_gspace, energy_hartree, v_hartree_gspace)
       CALL pw_transfer(v_hartree_gspace, v_hartree_rspace)
       CALL pw_scale(v_hartree_rspace, v_hartree_rspace%pw_grid%dvol)
 
       CALL qs_fxc_apply(qs_env, kpp1_env%deriv_set, kpp1_env%rho_set, rho1, &
-                        rho_atom_set, xc_section, .FALSE., v_xc, v_xc_tau, rho1_atom_set, &
-                        compute_virial=PRESENT(virial_xc), virial_xc=virial_xc)
+                        rho_atom_set, xc_section, dft_control%qs_control%gapw, v_xc, v_xc_tau, &
+                        rho1_atom_set, compute_virial=PRESENT(virial_xc), virial_xc=virial_xc)
       ! nl-vdW
       CALL qs_rho_get(rho, rho_r=rho0_r)
       CALL qs_rho_get(rho1, rho_r=rho1_r)
@@ -261,7 +454,7 @@ CONTAINS
          IF (do_forces) force_density_matrix_spin => force_density_matrix_kp(ispin, :)
          CALL integrate_v_rspace(v_rspace=v_hxc(ispin), hmat_kp=v1_ao_spin, &
                                  pmat_kp=force_density_matrix_spin, qs_env=qs_env, &
-                                 calculate_forces=do_forces)
+                                 calculate_forces=do_forces, gapw=dft_control%qs_control%gapw)
       END DO
       IF (ASSOCIATED(v_xc_tau)) THEN
          CPASSERT(.NOT. do_forces)
@@ -269,28 +462,26 @@ CONTAINS
             CALL pw_scale(v_xc_tau(ispin), v_xc_tau(ispin)%pw_grid%dvol)
             v1_ao_spin => v1_ao_kp(ispin, :)
             CALL integrate_v_rspace(v_rspace=v_xc_tau(ispin), hmat_kp=v1_ao_spin, &
-                                    qs_env=qs_env, compute_tau=.TRUE., calculate_forces=.FALSE.)
+                                    qs_env=qs_env, compute_tau=.TRUE., calculate_forces=.FALSE., &
+                                    gapw=dft_control%qs_control%gapw)
          END DO
       END IF
       NULLIFY (v1_ao_spin, force_density_matrix_spin)
 
       CALL auxbas_pw_pool%give_back_pw(rho1_tot_gspace)
       CALL auxbas_pw_pool%give_back_pw(v_hartree_gspace)
-      CALL auxbas_pw_pool%give_back_pw(v_hartree_rspace)
-      DO ispin = 1, SIZE(v_hxc)
+      DO ispin = 1, nspins
          CALL auxbas_pw_pool%give_back_pw(v_hxc(ispin))
       END DO
       DEALLOCATE (v_hxc)
       IF (ASSOCIATED(v_xc_tau)) THEN
-         DO ispin = 1, SIZE(v_xc_tau)
+         DO ispin = 1, nspins
             CALL auxbas_pw_pool%give_back_pw(v_xc_tau(ispin))
          END DO
          DEALLOCATE (v_xc_tau)
       END IF
-      CALL qs_rho_release(rho1_store)
 
-      CALL timestop(handle)
-   END SUBROUTINE apply_hxc_kernel_kp
+   END SUBROUTINE add_hxc_kernel_potential_of_grid_density
 
 ! **************************************************************************************************
 !> \brief ...

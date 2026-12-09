@@ -488,8 +488,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Aborts if DFT%SOC is combined with a setting it is not implemented for: WF_CORRELATION,
-!>        UKS/ROKS, an odd number of electrons, GAPW, hybrid functionals, forces with meta-GGA
-!>        functionals, SMEAR, k points reduced by spatial symmetry, real orbitals at k points.
+!>        UKS/ROKS, an odd number of electrons, GAPW_XC, GAPW with METHOD SELF_CONSISTENT, hybrid
+!>        functionals, forces with meta-GGA functionals, SMEAR, k points reduced by spatial
+!>        symmetry, real orbitals at k points.
 !> \param qs_env ...
 !> \param calc_forces ...
 ! **************************************************************************************************
@@ -524,8 +525,11 @@ CONTAINS
       IF (MODULO(nelectron, 2) /= 0) THEN
          CPABORT("DFT%SOC needs an even number of electrons (spin-restricted ground state)")
       END IF
-      IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
-         CPABORT("DFT%SOC is implemented only with METHOD GPW")
+      IF (dft_control%qs_control%gapw_xc) CPABORT("DFT%SOC is not implemented with METHOD GAPW_XC")
+      IF (dft_control%qs_control%gapw .AND. &
+          dft_control%soc_method == soc_method_self_consistent) THEN
+         CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
+                       "METHOD GAPW. Use DFT%SOC%METHOD PERTURBATIVE.")
       END IF
       IF (do_hfx) CPABORT("DFT%SOC is not implemented for hybrid functionals (DFT%XC%HF)")
       ! energy terms and potentials for which the forces of DFT%SOC are neither implemented in
@@ -590,7 +594,7 @@ CONTAINS
           dft_control%qs_control%xtb .OR. dft_control%qs_control%ofgpw .OR. &
           dft_control%qs_control%lrigpw .OR. dft_control%qs_control%rigpw .OR. &
           dft_control%qs_control%do_kg) THEN
-         CPABORT("DFT%SOC is implemented only for Kohn-Sham DFT with METHOD GPW")
+         CPABORT("DFT%SOC is implemented only for Kohn-Sham DFT with METHOD GPW or GAPW")
       END IF
       IF (calc_forces .AND. dft_control%use_kinetic_energy_density) THEN
          CALL cp_abort(__LOCATION__, "Forces and stress of DFT%SOC are not implemented for "// &
