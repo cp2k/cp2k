@@ -50,7 +50,8 @@ MODULE ri_rs_kp_compute_Z_lP
    END TYPE ao_cell_type
 
    PUBLIC :: compute_Z_lP_q, &
-             evaluate_mu_rl_R
+             evaluate_mu_rl_R, &
+             solve_adjoint_Z_lP_q
 
 CONTAINS
 
@@ -141,16 +142,18 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Evaluate ϕ_μ(r_l-R) locally for one cell R and the supplied points r_l.
-!> \param bs_env ...
-!> \param grid_points ...
+!> \param bs_env band-structure environment (AO basis, atoms, cutoff radius of the AOs)
+!> \param grid_points points r_l, indexed (Cartesian direction, l)
 !> \param i_cell Index of R in index_to_cell_3c.
 !> \param ao_values AO values indexed (l,μ), without MPI communication.
+!> \param ao_gradients optional ∇ϕ_μ(r_l-R), indexed (Cartesian direction, l, μ)
 ! **************************************************************************************************
-   SUBROUTINE evaluate_mu_rl_R(bs_env, grid_points, i_cell, ao_values)
+   SUBROUTINE evaluate_mu_rl_R(bs_env, grid_points, i_cell, ao_values, ao_gradients)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: i_cell
       REAL(dp), INTENT(OUT)                              :: ao_values(:, :)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: ao_gradients(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'evaluate_mu_rl_R'
 
@@ -167,6 +170,7 @@ CONTAINS
       CPASSERT(SIZE(ao_values, 1) == SIZE(grid_points, 2))
       CPASSERT(SIZE(ao_values, 2) == bs_env%n_ao)
       ao_values = 0.0_dp
+      IF (PRESENT(ao_gradients)) ao_gradients = 0.0_dp
       DO i_atom = 1, bs_env%n_atom
          i_kind = particle_set(i_atom)%atomic_kind%kind_number
          basis => bs_env%basis_set_AO(i_kind)%gto_basis_set
@@ -178,9 +182,16 @@ CONTAINS
          IF (bs_env%ri_rs%cutoff_radius_ri_ao > 0.0_dp) THEN
             cutoff_squared = bs_env%ri_rs%cutoff_radius_ri_ao**2
          END IF
-         CALL evaluate_ao_basis_on_points(ao_values(:, first_ao:last_ao), &
-                                          grid_points, basis, source_position, cell, &
-                                          cutoff_squared=cutoff_squared, minimum_image=.FALSE.)
+         IF (PRESENT(ao_gradients)) THEN
+            CALL evaluate_ao_basis_on_points(ao_values(:, first_ao:last_ao), &
+                                             grid_points, basis, source_position, cell, &
+                                             dphi=ao_gradients(:, :, first_ao:last_ao), &
+                                             cutoff_squared=cutoff_squared, minimum_image=.FALSE.)
+         ELSE
+            CALL evaluate_ao_basis_on_points(ao_values(:, first_ao:last_ao), &
+                                             grid_points, basis, source_position, cell, &
+                                             cutoff_squared=cutoff_squared, minimum_image=.FALSE.)
+         END IF
       END DO
 
       CALL timestop(handle)
@@ -191,30 +202,34 @@ CONTAINS
 !> \brief Solve the periodic RI-RS equations at the supplied momentum-transfer points.
 !> At zero Tikhonov parameter the Hermitian D matrix is solved in the
 !> Moore-Penrose sense, yielding the minimum-norm unregularized fit.
-!> \param bs_env ...
-!> \param cells_R_D_llp ...
-!> \param cells_R_d_lP ...
-!> \param D_llp_R ...
-!> \param d_lP_R ...
-!> \param first_l ...
-!> \param last_l ...
-!> \param qpoints ...
+!> \param bs_env band-structure environment
+!> \param cells_R_D_llp cells R of D_llp_R, indexed (3, R)
+!> \param cells_R_d_lP cells of d_lP_R, absent with rhs_q
+!> \param D_llp_R D_ll'(R) of the rows l = first_l, ..., last_l of this rank
+!> \param d_lP_R right-hand side in the lattice representation, absent with rhs_q
+!> \param first_l first RI-RS point l of this rank
+!> \param last_l last RI-RS point l of this rank
+!> \param qpoints q points in reciprocal fractional coordinates, indexed (direction, q)
 !> \param q_slot compact local indices; zero omits a q point
-!> \param Z_lP_q ...
-!> \param distributed ...
-!> \param charge_lq ...
+!> \param Z_lP_q solution Z_lP(q), indexed (l, P, q_slot)
+!> \param distributed q points distributed over the ranks; otherwise every rank holds all q
+!> \param charge_lq Q_l(q) of the additional charge column (first column of Z_lP_q)
+!> \param rhs_q right-hand sides in place of d_lP, in the layout of Z_lP_q; then Z_lP_q holds
+!>        the solution of the same regularized equations, e.g. B_lP(q) of manuscript Eq. (59)
 ! **************************************************************************************************
    SUBROUTINE solve_for_Z_lP_q(bs_env, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R, first_l, last_l, qpoints, &
-                               q_slot, Z_lP_q, distributed, charge_lq)
+                               q_slot, Z_lP_q, distributed, charge_lq, rhs_q)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER, DIMENSION(:, :), INTENT(IN)               :: cells_R_D_llp, cells_R_d_lP
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: D_llp_R(:, :, :), d_lP_R(:, :, :)
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: cells_R_D_llp
+      INTEGER, DIMENSION(:, :), INTENT(IN), OPTIONAL     :: cells_R_d_lP
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: D_llp_R(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN), OPTIONAL    :: d_lP_R(:, :, :)
       INTEGER, INTENT(IN)                                :: first_l, last_l
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: qpoints
       INTEGER, INTENT(IN)                                :: q_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: Z_lP_q(:, :, :)
       LOGICAL, INTENT(IN)                                :: distributed
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_lq(:, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_lq(:, :), rhs_q(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'solve_for_Z_lP_q'
 
@@ -245,6 +260,7 @@ CONTAINS
          END IF
          n_RI_solve = n_RI + 1
       END IF
+      IF (PRESENT(rhs_q)) n_RI_solve = SIZE(rhs_q, 2)
       n_q = SIZE(qpoints, 2)
       n_rank = bs_env%para_env%num_pe
       CPASSERT(SIZE(q_slot) == n_q)
@@ -315,7 +331,13 @@ CONTAINS
             CALL bs_env%para_env%alltoall(send_D, send_counts, send_offsets, &
                                           receive_D, receive_counts, displs)
          END DO
-         IF (PRESENT(charge_lq)) THEN
+         IF (PRESENT(rhs_q)) THEN
+            iq = i_batch*n_rank + &
+                 MODULO(bs_env%para_env%mepos - MERGE(1, 0, distributed), n_rank) + 1
+            IF (iq <= n_q) THEN
+               IF (q_slot(iq) > 0) d_lP_q(:, :) = rhs_q(:, :, q_slot(iq))
+            END IF
+         ELSE IF (PRESENT(charge_lq)) THEN
             CALL fourier_transform_d_lP_R_to_q(bs_env, cells_R_d_lP, d_lP_R, qpoints, i_batch, &
                                                distributed, q_slot, d_lP_q(:, 2:), iq)
          ELSE
@@ -757,5 +779,66 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE fourier_transform_d_lP_R_to_q
+
+! **************************************************************************************************
+!> \brief Solve the adjoint RI-RS equations, manuscript Eq. (59),
+!>
+!>          Σ_l' D_ll'(q) B_l'P(q) = R_lP(q),
+!>
+!>        with the regularized D(q) of compute_Z_lP_q, on the q points of the SCF mesh in the
+!>        layout of Z_lP_q (q_slot), and, on even k meshes, at q = 0 with the D(0) of Z_lP_zero.
+!>
+!> \param bs_env band-structure environment
+!> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
+!> \param q_slot compact owner-local index of each q point, zero for omitted points
+!> \param rhs_q R(q) of the q points of this rank
+!> \param B_lP_q B(q) of the q points of this rank
+!> \param rhs_zero R(q=0) on every rank; allocated on even k meshes
+!> \param B_lP_zero B(q=0) on every rank, allocated with rhs_zero
+! **************************************************************************************************
+   SUBROUTINE solve_adjoint_Z_lP_q(bs_env, grid_points, q_slot, rhs_q, B_lP_q, rhs_zero, B_lP_zero)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
+      INTEGER, INTENT(IN)                                :: q_slot(:)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: rhs_q(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: B_lP_q(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(IN)          :: rhs_zero(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: B_lP_zero(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_adjoint_Z_lP_q'
+
+      INTEGER                                            :: first_l, handle, last_l
+      INTEGER, ALLOCATABLE                               :: cells_R_D_llp(:, :)
+      REAL(KIND=dp)                                      :: zero_q(3, 1)
+      REAL(KIND=dp), ALLOCATABLE                         :: D_gamma(:, :, :), D_llp_R(:, :, :)
+
+      CALL timeset(routineN, handle)
+
+      CALL get_local_l_range(bs_env%ri_rs%n_grid_points, bs_env%para_env%num_pe, &
+                             bs_env%para_env%mepos, first_l, last_l)
+      CALL build_D_llp_R(bs_env, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R, D_gamma)
+      CALL solve_for_Z_lP_q(bs_env, cells_R_D_llp, D_llp_R=D_llp_R, first_l=first_l, &
+                            last_l=last_l, &
+                            qpoints=bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm), &
+                            q_slot=q_slot, Z_lP_q=B_lP_q, distributed=.TRUE., rhs_q=rhs_q)
+      IF (ALLOCATED(rhs_zero)) THEN
+         ! D(0) as for Z_lP_zero in compute_Z_lP_q
+         zero_q(:, :) = 0.0_dp
+         IF (ALLOCATED(D_gamma)) THEN
+            CALL solve_for_Z_lP_q(bs_env, RESHAPE([0, 0, 0], [3, 1]), D_llp_R=D_gamma, &
+                                  first_l=first_l, last_l=last_l, qpoints=zero_q, q_slot=[1], &
+                                  Z_lP_q=B_lP_zero, distributed=.FALSE., &
+                                  rhs_q=RESHAPE(rhs_zero, [SHAPE(rhs_zero), 1]))
+         ELSE
+            CALL solve_for_Z_lP_q(bs_env, cells_R_D_llp, D_llp_R=D_llp_R, &
+                                  first_l=first_l, last_l=last_l, qpoints=zero_q, q_slot=[1], &
+                                  Z_lP_q=B_lP_zero, distributed=.FALSE., &
+                                  rhs_q=RESHAPE(rhs_zero, [SHAPE(rhs_zero), 1]))
+         END IF
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE solve_adjoint_Z_lP_q
 
 END MODULE ri_rs_kp_compute_Z_lP

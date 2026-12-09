@@ -19,10 +19,10 @@ MODULE ri_rs_kp_compute_d_lP
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE ri_rs_kp_compute_d_lP_analytic,  ONLY: analytic_d_lP_is_faster,&
-                                              compute_d_lP_R_analytic
+   USE ri_rs_kp_compute_d_lP_analytic,  ONLY: compute_d_lP_R_analytic
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_R_numeric,&
-                                              compute_d_lP_cutoffs
+                                              compute_d_lP_cutoffs,&
+                                              estimated_d_lP_quadrature_time
    USE ri_rs_utils,                     ONLY: get_local_l_range,&
                                               make_translation_map,&
                                               ri_rs_translation_map_type
@@ -33,14 +33,16 @@ MODULE ri_rs_kp_compute_d_lP
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP'
 
-   PUBLIC :: compute_d_lP_R
+   PUBLIC :: build_cells_R_for_d_lP_R, &
+             compute_d_lP_R
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief d_lP(T) = (f_l | v | φ_P,T) on the cells T within the cutoff R_cut^(lP) and the charges
 !>        Q_l at q = 0. D_LP_COMPUTATION AUTO takes the analytic integrals when their estimated
-!>        time is smaller than the one of the quadrature.
+!>        time is smaller than the one of the quadrature and their accumulator fits into memory,
+!>        both times including the derivative of d_lP for RPA forces and stress.
 !> \param bs_env Band-structure environment.
 !> \param grid_points Reference-cell RI-RS points r_l.
 !> \param cells_R_d_lP Integer cell vectors T of d_lP(T), indexed (3,T).
@@ -70,17 +72,6 @@ CONTAINS
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T72,I9)') 'RI-RS d_lP^R cells R:', SIZE(cells_R_d_lP, 2)
       END IF
-
-      SELECT CASE (bs_env%ri_rs%d_lP_computation)
-      CASE (ri_rs_d_lP_auto)
-         analytic_d_lP = analytic_d_lP_is_faster(bs_env, grid_points, cells_R_d_lP)
-      CASE DEFAULT
-         analytic_d_lP = (bs_env%ri_rs%d_lP_computation == ri_rs_d_lP_analytic)
-      END SELECT
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', MERGE('ANALYTIC', ' NUMERIC', analytic_d_lP)
-         FLUSH (bs_env%unit_nr)
-      END IF
       IF (PRESENT(mesh_qpoints)) THEN
          CALL make_translation_map(cells_R_d_lP, map, bs_env%kpoints_scf_desymm%nkp_grid, mesh_qpoints)
       ELSE
@@ -95,9 +86,26 @@ CONTAINS
             block_mib*SIZE(cells_R_d_lP, 2), " / ", block_mib*map%n_stored
          FLUSH (bs_env%unit_nr)
       END IF
-      IF (analytic_d_lP) THEN
-         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
-      ELSE
+
+      SELECT CASE (bs_env%ri_rs%d_lP_computation)
+      CASE (ri_rs_d_lP_auto)
+         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
+                                      charge_lq, map, analytic_d_lP, &
+                                      estimated_d_lP_quadrature_time(bs_env, grid_points, &
+                                                                     cells_R_d_lP))
+      CASE (ri_rs_d_lP_analytic)
+         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
+                                      charge_lq, map, analytic_d_lP)
+      CASE DEFAULT
+         analytic_d_lP = .FALSE.
+      END SELECT
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', &
+            MERGE('ANALYTIC', ' NUMERIC', analytic_d_lP)
+         FLUSH (bs_env%unit_nr)
+      END IF
+      bs_env%ri_rs%d_lP_by_quadrature = .NOT. analytic_d_lP
+      IF (.NOT. analytic_d_lP) THEN
          CALL compute_d_lP_R_numeric(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
       END IF
       IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)

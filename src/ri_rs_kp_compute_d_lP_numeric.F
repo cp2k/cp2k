@@ -92,8 +92,12 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    PUBLIC :: compute_d_lP_R_numeric, &
              compute_d_lP_cutoffs, &
              d_lP_integration_accuracy, &
-             d_lP_quadrature_resolution, &
-             prepare_ao_images
+             estimated_d_lP_quadrature_time, &
+             prepare_ao_images, &
+             auxiliary_potential_bound, &
+             contract_selected_potentials, &
+             prepare_aux_potentials, &
+             prepare_d_lP_integration_grid
 
 CONTAINS
 
@@ -147,8 +151,8 @@ CONTAINS
 !> v_PT(r) ~ exp[-α_RI (|r-R_PT|-r_c)²/2]. Maximizing their product over r gives
 !> exp[-γ (|r_l-R_PT|-r_c)²], with 1/γ=1/α_AO+2/α_RI.
 !> Both methods use the same EPS_FILTER-dependent lattice domain.
-!> \param bs_env ...
-!> \param cutoffs ...
+!> \param bs_env band-structure environment
+!> \param cutoffs cutoff radius |r_l - R_PT| of d_lP for the RI functions P of every atom
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_cutoffs(bs_env, cutoffs)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -3264,5 +3268,78 @@ CONTAINS
       table_bytes = table_bytes - required_bytes
 
    END SUBROUTINE prepare_mesh_radial_moments
+
+! **************************************************************************************************
+!> \brief Estimated wall time of the uniform quadrature of d_lP (Eq. 10) and, for RPA forces and
+!> stress, of its derivative (forces_stress_from_d_lP_quadrature). Per RI-RS point r_l, n_PT(l) RI
+!> functions P of cells T lie within the d_lP cutoff; the quadrature forms n_PT(l) products at each
+!> of the (4π/3) padding³/h³ integration points around r_l (spacing h from the largest, padding
+!> from the smallest AO exponent). time_per_product and time_per_product_derivative are measured
+!> core times per product.
+!> \param bs_env band-structure environment
+!> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
+!> \param cells_R_d_lP Cells T of d_lP.
+!> \return estimated wall time in seconds on all ranks and threads
+! **************************************************************************************************
+   FUNCTION estimated_d_lP_quadrature_time(bs_env, grid_points, cells_R_d_lP) &
+      RESULT(time_quadrature)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(dp), INTENT(IN)                               :: grid_points(:, :)
+      INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
+      REAL(dp)                                           :: time_quadrature
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'estimated_d_lP_quadrature_time'
+      REAL(dp), PARAMETER :: time_per_product = 1.2E-10_dp, time_per_product_derivative = 1.6E-9_dp
+
+      INTEGER                                            :: first_l, handle, iatom, il, it, last_l, &
+                                                            n_PT
+      REAL(dp)                                           :: padding, products, spacing, time_per_core
+      REAL(dp), ALLOCATABLE                              :: cutoffs(:), positions(:, :)
+
+      CALL timeset(routineN, handle)
+
+      CALL d_lP_quadrature_resolution(bs_env, spacing, padding)
+      CALL compute_d_lP_cutoffs(bs_env, cutoffs)
+      ALLOCATE (positions(3, bs_env%n_atom))
+      DO iatom = 1, bs_env%n_atom
+         positions(:, iatom) = pbc(bs_env%ri_rs%particle_set(iatom)%r, bs_env%ri_rs%cell)
+      END DO
+
+      CALL get_local_l_range(SIZE(grid_points, 2), bs_env%para_env%num_pe, bs_env%para_env%mepos, &
+                             first_l, last_l)
+      products = 0.0_dp
+      DO il = first_l, last_l
+         n_PT = 0
+         DO it = 1, SIZE(cells_R_d_lP, 2)
+            DO iatom = 1, bs_env%n_atom
+               IF (NORM2(grid_points(:, il) - positions(:, iatom) - &
+                         MATMUL(bs_env%hmat, REAL(cells_R_d_lP(:, it), dp))) < cutoffs(iatom)) THEN
+                  n_PT = n_PT + bs_env%i_RI_end_from_atom(iatom) - &
+                         bs_env%i_RI_start_from_atom(iatom) + 1
+               END IF
+            END DO
+         END DO
+         products = products + REAL(n_PT, dp)*4.0_dp*pi/3.0_dp*(padding/spacing)**3
+      END DO
+      CALL bs_env%para_env%sum(products)
+
+      time_per_core = time_per_product
+      IF (ALLOCATED(bs_env%gwkp_env)) THEN
+         IF (bs_env%gwkp_env%rpa_derivative) THEN
+            time_per_core = time_per_core + time_per_product_derivative
+         END IF
+      END IF
+      time_quadrature = time_per_core*products/ &
+                        REAL(bs_env%para_env%num_pe*omp_get_max_threads(), dp)
+
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T72,ES9.1E2)') 'd_lP estimated quadrature products', products
+         WRITE (bs_env%unit_nr, '(T2,A,T69,F10.1,A)') 'd_lP estimated time of the quadrature', &
+            time_quadrature, ' s'
+      END IF
+
+      CALL timestop(handle)
+
+   END FUNCTION estimated_d_lP_quadrature_time
 
 END MODULE ri_rs_kp_compute_d_lP_numeric

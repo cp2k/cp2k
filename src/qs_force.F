@@ -36,8 +36,9 @@ MODULE qs_force
    USE hfx_exx,                         ONLY: calculate_exx
    USE input_constants,                 ONLY: &
         do_method_gapw, do_method_gapw_xc, do_method_gpw, do_method_lrigpw, do_method_ofgpw, &
-        do_method_rigpw, plus_u_lowdin, plus_u_tensorial, ri_mp2_laplace, ri_mp2_method_gpw, &
-        ri_rpa_method_gpw, smeagol_runtype_emtransport
+        do_method_rigpw, mp2_method_direct, mp2_method_gpw, mp2_ri_optimize_basis, plus_u_lowdin, &
+        plus_u_tensorial, ri_mp2_laplace, ri_mp2_method_gpw, ri_rpa_method_gpw, ri_rs_rpa_method, &
+        smeagol_runtype_emtransport
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -353,9 +354,19 @@ CONTAINS
       IF (ASSOCIATED(qs_env%mp2_env)) THEN
          NULLIFY (energy)
          CALL get_qs_env(qs_env, energy=energy)
-         CALL qs_scf_compute_properties(qs_env, wf_type='MP2   ', do_mp2=.TRUE.)
-         CALL qs_ks_update_qs_env(qs_env, just_energy=.TRUE.)
-         energy%total = energy%total + energy%mp2
+         SELECT CASE (qs_env%mp2_env%method)
+         CASE (mp2_method_direct, mp2_method_gpw, mp2_ri_optimize_basis, ri_mp2_laplace, &
+               ri_mp2_method_gpw, ri_rpa_method_gpw)
+            CALL qs_scf_compute_properties(qs_env, wf_type='MP2   ', do_mp2=.TRUE.)
+            CALL qs_ks_update_qs_env(qs_env, just_energy=.TRUE.)
+            energy%total = energy%total + energy%mp2
+         CASE (ri_rs_rpa_method)
+            ! forces and stress of E^DFT; qs_energies added those of E^EXX + E_c^RPA - E^xc
+            CALL qs_ks_update_qs_env(qs_env, calculate_forces=.TRUE.)
+            ! the RPA total energy does not contain E^xc (nor its diagonal term of the stress)
+            energy%total = energy%total - energy%exc + energy%mp2
+            energy%exc = 0.0_dp
+         END SELECT
 
          IF ((qs_env%mp2_env%method == ri_mp2_method_gpw .OR. qs_env%mp2_env%method == ri_mp2_laplace .OR. &
               qs_env%mp2_env%method == ri_rpa_method_gpw) &

@@ -369,7 +369,8 @@ CONTAINS
          "N_\mathrm{AO}^A$, where $\alpha$ is RS_AO_RATIO and $N_\mathrm{AO}^A$ is the number of "// &
          "AO basis functions of atom A. A negative value is the default and sets $\alpha=7$, except "// &
          "for periodic RPA and GW with k-points and the augmented MOLOPT basis sets, where "// &
-         "$\alpha$ ranges from 7 to 14: the smaller the basis set, the larger $\alpha$.", &
+         "$\alpha$ ranges from 7 to 14: the smaller the basis set, the larger $\alpha$. "// &
+         "For RI_RS_RPA forces and stress, the default is $\alpha=16$.", &
          usage="RS_AO_RATIO 7", default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

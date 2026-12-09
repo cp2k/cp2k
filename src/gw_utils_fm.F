@@ -187,11 +187,15 @@ CONTAINS
 !> \param matrix Hermitian M
 !> \param relative_eps ε
 !> \param inverse M^+
+!> \param vectors eigenvectors U of M (optional)
+!> \param eigenvalues eigenvalues λ of M (optional)
 ! **************************************************************************************************
-   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse)
+   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse, vectors, eigenvalues)
       COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: relative_eps
       COMPLEX(KIND=dp), INTENT(OUT)                      :: inverse(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: vectors(:, :)
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: eigenvalues(:)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), work(:, :)
       INTEGER                                            :: j, n
@@ -206,6 +210,8 @@ CONTAINS
          work(:, j) = U(:, j)*f(j)
       END DO
       inverse(:, :) = MATMUL(work, CONJG(TRANSPOSE(U)))
+      IF (PRESENT(vectors)) vectors(:, :) = U
+      IF (PRESENT(eigenvalues)) eigenvalues(:) = lambda
       DEALLOCATE (work, U, lambda, f)
 
    END SUBROUTINE regularized_metric_inverse

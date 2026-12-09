@@ -21,7 +21,8 @@ MODULE ri_rs_types
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, rirs_grid_type, ri_rs_release, gamma_corr_type
+   PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, rirs_grid_type, ri_rs_release, gamma_corr_type, &
+             ri_rs_first_geometry_type
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
@@ -30,6 +31,21 @@ MODULE ri_rs_types
       INTEGER                    :: npts = 0
       REAL(KIND=dp), ALLOCATABLE :: raw_points(:, :)
    END TYPE rirs_grid_type
+
+   ! RI_RS_RPA: RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation. All
+   ! later geometries use them, so that energies, forces and stress belong to one energy surface.
+   TYPE ri_rs_first_geometry_type
+      LOGICAL                                          :: available = .FALSE.
+      LOGICAL                                          :: forces_in_run = .FALSE.
+      LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
+      ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
+      TYPE(rirs_grid_type), ALLOCATABLE                :: atomic_grids(:)
+      REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid(:, :)
+      ! AUTO_RI contraction U_Pp of every atom, as in auto_ri_type
+      INTEGER, ALLOCATABLE                             :: sizes_opt_RI(:), sizes_ref_RI(:), &
+                                                          U_Pp_atom_offset(:)
+      REAL(KIND=dp), ALLOCATABLE                       :: U_Pp_atom(:)
+   END TYPE ri_rs_first_geometry_type
 
    TYPE gamma_corr_type
       LOGICAL                                          :: enabled = .FALSE.
@@ -87,6 +103,15 @@ MODULE ri_rs_types
       ! Input parameters for RI-RS
       INTEGER                                          :: grid_select = 1
       INTEGER                                          :: d_lP_computation = 0
+      ! d_lP is computed by quadrature (.FALSE.: analytic integrals)
+      LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
+      ! RI_RS_RPA: the MD or optimisation computes forces or the stress at some geometry
+      LOGICAL                                          :: forces_in_run = .FALSE.
+      ! RI_RS_RPA, later geometries of an MD or optimisation: atomic_grids, the AUTO_RI basis and
+      ! the computation of d_lP are those of the first geometry
+      LOGICAL                                          :: use_grid_and_ri_of_first_geometry = .FALSE.
+      ! AO values ϕ_μ(r_l) are cut at the radius of ao_radius_factor*EPS_FILTER (RPA: 0.01)
+      REAL(KIND=dp)                                    :: ao_radius_factor = 1.0_dp
       REAL(KIND=dp)                                    :: tikhonov = 1.0E-08_dp
       REAL(KIND=dp)                                    :: cutoff_radius_ri_ao = -1.0_dp
       REAL(KIND=dp)                                    :: cutoff_radius_v_w = -1.0_dp
@@ -102,12 +127,22 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE                       :: chunk_centroids(:, :)
       INTEGER, ALLOCATABLE                             :: grid_atom_boundaries(:)
       INTEGER, ALLOCATABLE                             :: grid_atom_order(:)
+      ! Atom A whose position R_A the offset of each grid point refers to, and the offset r_l - R_A
+      ! (Cartesian)
+      INTEGER, ALLOCATABLE                             :: grid_point_atom(:)
+      REAL(KIND=dp), ALLOCATABLE                       :: grid_point_offset(:, :)
+      ! Index of every grid point when the atoms are in the order of the input instead of the
+      ! spatial order of the current geometry (spatial_atom_order)
+      INTEGER, ALLOCATABLE                             :: grid_point_input_order(:)
       INTEGER, ALLOCATABLE                             :: pan_first(:), pan_last(:)
       REAL(KIND=dp)                                    :: panel_plan_cutoff = 0.0_dp
       REAL(KIND=dp)                                    :: panel_reserve_GB = 0.0_dp
 
       ! Atom-specific grids used directly by the grid assembler
       TYPE(rirs_grid_type), ALLOCATABLE                :: atomic_grids(:)
+      ! Fractional grid points of the first geometry, which fix the cells R of every grid-point
+      ! pair on k meshes without the Γ-point
+      REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid_first_geometry(:, :)
 
       ! Data types for storing RI-RS matrices
       INTEGER                                          :: n_grid_points = 0
@@ -157,11 +192,17 @@ CONTAINS
       IF (ALLOCATED(ri_rs%atomic_grids)) DEALLOCATE (ri_rs%atomic_grids)
       IF (ALLOCATED(ri_rs%grid_opt%grid_rep)) DEALLOCATE (ri_rs%grid_opt%grid_rep)
       IF (ALLOCATED(ri_rs%grid_opt%grid_centers)) DEALLOCATE (ri_rs%grid_opt%grid_centers)
+      IF (ALLOCATED(ri_rs%fractional_grid_first_geometry)) THEN
+         DEALLOCATE (ri_rs%fractional_grid_first_geometry)
+      END IF
       IF (ALLOCATED(ri_rs%radius_ao_per_atom)) DEALLOCATE (ri_rs%radius_ao_per_atom)
       IF (ALLOCATED(ri_rs%radius_ri_per_atom)) DEALLOCATE (ri_rs%radius_ri_per_atom)
       IF (ALLOCATED(ri_rs%chunk_centroids)) DEALLOCATE (ri_rs%chunk_centroids)
       IF (ALLOCATED(ri_rs%grid_atom_boundaries)) DEALLOCATE (ri_rs%grid_atom_boundaries)
       IF (ALLOCATED(ri_rs%grid_atom_order)) DEALLOCATE (ri_rs%grid_atom_order)
+      IF (ALLOCATED(ri_rs%grid_point_atom)) DEALLOCATE (ri_rs%grid_point_atom)
+      IF (ALLOCATED(ri_rs%grid_point_offset)) DEALLOCATE (ri_rs%grid_point_offset)
+      IF (ALLOCATED(ri_rs%grid_point_input_order)) DEALLOCATE (ri_rs%grid_point_input_order)
       IF (ALLOCATED(ri_rs%pan_first)) DEALLOCATE (ri_rs%pan_first)
       IF (ALLOCATED(ri_rs%pan_last)) DEALLOCATE (ri_rs%pan_last)
       ri_rs%panel_plan_cutoff = 0.0_dp

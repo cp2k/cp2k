@@ -720,16 +720,18 @@ CONTAINS
 !> multiplied by the phase describes the function Σ_P c_P Σ_R exp(i q.(R + τ_A(P))) φ_P(r - R - τ_A(P)), which does
 !> not change when an atom is moved by a lattice vector, in the convention I_PQ(q) = Σ_R exp(i q.R) I_PQ(R) of
 !> ri_2c_lattice_to_kp.
-!> \param qs_env ...
+!> \param qs_env QS environment: atoms and cell
 !> \param bs_env RI functions per atom: those of AUTO_RI if enabled, of the RI basis otherwise
 !> \param qpoints q in reciprocal fractional coordinates, indexed (direction, q)
 !> \param bloch_phases exp(i q.τ_A(P)), indexed (P, q)
+!> \param ri_function_atom atom A(P) of every RI function P (optional)
 ! **************************************************************************************************
-   SUBROUTINE ri_function_bloch_phases(qs_env, bs_env, qpoints, bloch_phases)
+   SUBROUTINE ri_function_bloch_phases(qs_env, bs_env, qpoints, bloch_phases, ri_function_atom)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: bloch_phases(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
 
       INTEGER                                            :: i_RI, iatom, iq
       INTEGER, ALLOCATABLE                               :: sizes(:)
@@ -747,9 +749,11 @@ CONTAINS
       END IF
       CPASSERT(SUM(sizes) == bs_env%n_RI)
       ALLOCATE (bloch_phases(bs_env%n_RI, SIZE(qpoints, 2)))
+      IF (PRESENT(ri_function_atom)) ALLOCATE (ri_function_atom(bs_env%n_RI))
       i_RI = 0
       DO iatom = 1, bs_env%n_atom
          CALL real_to_scaled(fractional, pbc(particles(iatom)%r, cell), cell)
+         IF (PRESENT(ri_function_atom)) ri_function_atom(i_RI + 1:i_RI + sizes(iatom)) = iatom
          DO iq = 1, SIZE(qpoints, 2)
             bloch_phases(i_RI + 1:i_RI + sizes(iatom), iq) = &
                EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(qpoints(:, iq), fractional), dp))

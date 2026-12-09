@@ -37,6 +37,7 @@ MODULE mp2_types
    USE message_passing,                 ONLY: mp_request_type
    USE qs_force_types,                  ONLY: qs_force_type
    USE qs_p_env_types,                  ONLY: qs_p_env_type
+   USE ri_rs_types,                     ONLY: ri_rs_first_geometry_type
    USE time_frequency_grids,            ONLY: time_frequency_grid_release,&
                                               time_frequency_grid_type
 #include "./base/base_uses.f90"
@@ -388,6 +389,8 @@ MODULE mp2_types
       TYPE(coulomb_operator_type)                        :: ri_metric = coulomb_operator_type()
       TYPE(local_gemm_ctxt_type)                         :: local_gemm_ctx = local_gemm_ctxt_type()
       LOGICAL                                            :: ri_aux_auto_generated = .FALSE.
+      ! RI_RS_RPA: RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation
+      TYPE(ri_rs_first_geometry_type)                    :: ri_rs_first_geometry
    END TYPE mp2_type
 
    TYPE integ_mat_buffer_type_2D

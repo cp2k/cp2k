@@ -10,7 +10,7 @@
 !>        identity (RI-RS) and k-point sampling, input section WF_CORRELATION%RI_RS_RPA
 !> \author Jan Wilhelm
 ! **************************************************************************************************
-MODULE rpa_ri_rs
+MODULE rpa_ri_rs_kp
    USE cp_control_types,                ONLY: dft_control_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
    USE gw_ri_rs_kp_utils,               ONLY: compute_W0,&
@@ -33,12 +33,16 @@ MODULE rpa_ri_rs
                                               qs_environment_type
    USE qs_interactions,                 ONLY: init_interaction_radii
    USE qs_kind_types,                   ONLY: qs_kind_type
+   USE rpa_ri_rs_kp_forces_stress,      ONLY: abort_if_rpa_forces_not_implemented,&
+                                              add_rpa_ri_rs_forces_and_stress,&
+                                              keep_grid_and_auto_ri_of_first_geometry,&
+                                              use_grid_and_auto_ri_of_first_geometry
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs_kp'
 
    PUBLIC :: run_ri_rs_rpa
 
@@ -49,10 +53,12 @@ CONTAINS
 !>        replaces E^xc by E^EXX in the energies of qs_env and returns E_c^RPA
 !> \param qs_env Quickstep environment containing the converged SCF state.
 !> \param e_c_rpa RPA correlation energy per unit cell
+!> \param calc_forces adds the forces and stress of E^EXX + E_c^RPA - E^xc to qs_env
 ! **************************************************************************************************
-   SUBROUTINE run_ri_rs_rpa(qs_env, e_c_rpa)
+   SUBROUTINE run_ri_rs_rpa(qs_env, e_c_rpa, calc_forces)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(OUT)                         :: e_c_rpa
+      LOGICAL, INTENT(IN)                                :: calc_forces
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_ri_rs_rpa'
 
@@ -77,11 +83,15 @@ CONTAINS
       eps_gvg_rspace_scf = dft_control%qs_control%eps_gvg_rspace
 
       CALL create_and_init_bs_env(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
+      IF (calc_forces) CALL abort_if_rpa_forces_not_implemented(qs_env, qs_env%bs_env)
+      ! MD or optimisation: all geometries use the RI-RS grid and the AUTO_RI basis of the first
+      ! geometry, so that energies, forces and stress belong to one energy surface
+      CALL use_grid_and_auto_ri_of_first_geometry(qs_env, qs_env%bs_env, calc_forces)
       CALL create_and_init_bs_env_for_gw(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
 
       SELECT CASE (qs_env%bs_env%gw_implementation)
       CASE (ri_rs_kp)
-         CALL rpa_calc_ri_rs_kp(qs_env, qs_env%bs_env, e_exx, e_c_rpa)
+         CALL rpa_calc_ri_rs_kp(qs_env, qs_env%bs_env, calc_forces, e_exx, e_c_rpa)
       CASE DEFAULT
          CPABORT("RI_RS_RPA is implemented only with DFT%KPOINTS")
       END SELECT
@@ -100,6 +110,7 @@ CONTAINS
          WRITE (u, '(T2,A)') ''
       END IF
 
+      CALL keep_grid_and_auto_ri_of_first_geometry(qs_env, qs_env%bs_env)
       CALL bs_env_release(qs_env%bs_env)
 
       ! RPA has changed the thresholds of the real-space grids and the radii of the basis functions;
@@ -120,12 +131,14 @@ CONTAINS
 !>        No q = 0 head correction of ε is applied to E_c^RPA.
 !> \param qs_env Quickstep environment containing the converged SCF state.
 !> \param bs_env Band-structure settings, orbitals, and RI-RS work data.
+!> \param calc_forces adds the forces and stress of E^EXX + E_c^RPA - E^xc to qs_env
 !> \param e_exx exact-exchange energy per unit cell
 !> \param e_c_rpa RPA correlation energy per unit cell
 ! **************************************************************************************************
-   SUBROUTINE rpa_calc_ri_rs_kp(qs_env, bs_env, e_exx, e_c_rpa)
+   SUBROUTINE rpa_calc_ri_rs_kp(qs_env, bs_env, calc_forces, e_exx, e_c_rpa)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      LOGICAL, INTENT(IN)                                :: calc_forces
       REAL(KIND=dp), INTENT(OUT)                         :: e_exx, e_c_rpa
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_calc_ri_rs_kp'
@@ -136,6 +149,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       gwkp_env => bs_env%gwkp_env
+      gwkp_env%rpa_derivative = calc_forces
 
       ! Z_lP(q) and ψ_nk(r_l)
       CALL prepare_ri_rs(bs_env, gwkp_env)
@@ -146,6 +160,9 @@ CONTAINS
       ! ε(q,iω), Wᶜ and E_c^RPA = 1/(2π N_k) Σ_q ∫_0^∞ dω Tr[ln ε(q,iω) - ε(q,iω) + I],
       ! stored in gwkp_env%e_c_rpa
       CALL compute_W0(qs_env, bs_env, gwkp_env)
+
+      ! forces and stress of E^EXX + E_c^RPA - E^xc
+      IF (calc_forces) CALL add_rpa_ri_rs_forces_and_stress(qs_env, bs_env, gwkp_env)
 
       ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity
       CALL compute_exchange_energy_ri_rs(bs_env, gwkp_env, e_exx)
@@ -161,4 +178,4 @@ CONTAINS
 
    END SUBROUTINE rpa_calc_ri_rs_kp
 
-END MODULE rpa_ri_rs
+END MODULE rpa_ri_rs_kp

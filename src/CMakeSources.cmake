@@ -840,7 +840,9 @@ list(
   rpa_gw_static_cohsex.F
   rpa_im_time.F
   rpa_main.F
-  rpa_ri_rs.F
+  rpa_ri_rs_kp.F
+  rpa_ri_rs_kp_forces_stress.F
+  rpa_ri_rs_kp_forces_stress_utils.F
   rpa_sigma_functional.F
   rpa_rse.F
   rpa_im_time_force_types.F

@@ -81,10 +81,10 @@ MODULE gw_utils
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
-        evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, ri_rs_kp, &
-        ri_rs_non_periodic, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_rs, rtp_method_bse, &
-        rtp_method_bse_linearized, smear_fermi_dirac, tensor_Gamma, tensor_kp, &
-        tensor_static_cohsex, xc_none
+        evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, ri_rs_d_lP_analytic, &
+        ri_rs_d_lP_numeric, ri_rs_kp, ri_rs_non_periodic, rtp_bse_kernel_ri_ao, &
+        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, &
+        tensor_Gamma, tensor_kp, tensor_static_cohsex, xc_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -403,6 +403,11 @@ CONTAINS
       CALL section_vals_val_get(ri_rs_sec, "TIKHONOV", r_val=ri_rs%tikhonov)
       CALL section_vals_val_get(ri_rs_sec, "GRID_SELECT", i_val=ri_rs%grid_select)
       CALL section_vals_val_get(ri_rs_sec, "D_LP_COMPUTATION", i_val=ri_rs%d_lP_computation)
+      ! later geometries of an MD or optimisation compute d_lP as the first geometry
+      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
+         ri_rs%d_lP_computation = MERGE(ri_rs_d_lP_numeric, ri_rs_d_lP_analytic, &
+                                        ri_rs%d_lP_by_quadrature)
+      END IF
       CALL section_vals_val_get(ri_rs_sec, "CUTOFF_RADIUS_RL_AO", r_val=ri_rs%cutoff_radius_ri_ao)
       CALL section_vals_val_get(ri_rs_sec, "CUTOFF_RADIUS_RL_W", r_val=ri_rs%cutoff_radius_v_w)
 
@@ -438,6 +443,9 @@ CONTAINS
       CALL section_vals_val_get(grid_opt_sec, "CUTOFF_ATOMIC_CLUSTER", r_val=grid_opt%cutoff_atomic_cluster)
       CALL section_vals_val_get(grid_opt_sec, "MAX_ITER", i_val=grid_opt%max_iter)
       CALL section_vals_val_get(grid_opt_sec, "RS_AO_RATIO", r_val=grid_opt%rs_ao_ratio)
+      ! forces and stress: with fewer grid points the grid optimisation often ends at a grid set
+      ! by round-off
+      IF (ri_rs%forces_in_run .AND. grid_opt%rs_ao_ratio < 0.0_dp) grid_opt%rs_ao_ratio = 16.0_dp
 
       CALL timestop(handle)
 

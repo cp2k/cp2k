@@ -97,7 +97,7 @@ MODULE mp2
                                               eigensolver_symm
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE rpa_gw_sigma_x,                  ONLY: compute_vec_Sigma_x_minus_vxc_gw
-   USE rpa_ri_rs,                       ONLY: run_ri_rs_rpa
+   USE rpa_ri_rs_kp,                    ONLY: run_ri_rs_rpa
    USE scf_control_types,               ONLY: scf_control_type
    USE virial_types,                    ONLY: virial_type
 
@@ -273,7 +273,8 @@ CONTAINS
          CALL cite_reference(Stein2024)
          !Gradients available for RI-MP2, and low-scaling Laplace MP2/RPA
          IF (.NOT. (mp2_env%method == ri_mp2_method_gpw .OR. &
-                    mp2_env%method == ri_rpa_method_gpw .OR. mp2_env%method == ri_mp2_laplace)) THEN
+                    mp2_env%method == ri_rpa_method_gpw .OR. mp2_env%method == ri_mp2_laplace .OR. &
+                    mp2_env%method == ri_rs_rpa_method)) THEN
             CPABORT("No forces/gradients for the selected method.")
          END IF
       END IF
@@ -749,7 +750,7 @@ CONTAINS
 
       CASE (ri_rs_rpa_method)
          ! RPA correlation energy and exact exchange with RI-RS and k-point sampling
-         CALL run_ri_rs_rpa(qs_env, Emp2)
+         CALL run_ri_rs_rpa(qs_env, Emp2, calc_forces)
 
       CASE DEFAULT
          CPABORT("Unknown MP2 method")

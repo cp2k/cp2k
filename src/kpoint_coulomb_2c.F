@@ -61,7 +61,7 @@ MODULE kpoint_coulomb_2c
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_coulomb_2c'
 
    PUBLIC :: build_2c_coulomb_matrix_kp, build_2c_coulomb_matrix_kp_dense, &
-             add_ewald_reciprocal
+             add_ewald_reciprocal, ewald_reciprocal_forces_stress
 
    INTERFACE add_ewald_reciprocal
       MODULE PROCEDURE add_ewald_dense, add_ewald_reciprocal_fm
@@ -1487,20 +1487,23 @@ CONTAINS
    END FUNCTION basis_lmax
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param p ...
-!> \param particles ...
-!> \param qs_kinds ...
-!> \param cell ...
-!> \param basis_type ...
-!> \param bf_start ...
-!> \param bf_end ...
-!> \param values ...
+!> \brief Fourier transforms f_μ(p) = ∫ exp(i p·r) ϕ_μ(r - R_A) dr of the basis functions ϕ_μ of
+!>        all atoms A at the wave vector p
+!> \param p wave vector p (Cartesian)
+!> \param particles atoms, positions R_A
+!> \param qs_kinds kinds with the basis sets
+!> \param cell cell, R_A is folded into it
+!> \param basis_type basis set of μ
+!> \param bf_start first basis function of every atom in values
+!> \param bf_end last basis function of every atom in values
+!> \param values f_μ(p)
 !> \param atom_mask (optional) evaluate only the functions of the atoms flagged .TRUE.; the
 !>        others are left at zero
+!> \param gradient_p (optional) df_μ(p)/dp at fixed phase exp(i p·R_A), indexed
+!>        (μ, Cartesian direction)
 ! **************************************************************************************************
    SUBROUTINE gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
-                                     bf_start, bf_end, values, atom_mask)
+                                     bf_start, bf_end, values, atom_mask, gradient_p)
       REAL(KIND=dp), INTENT(IN)                          :: p(3)
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
@@ -1509,15 +1512,18 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:)
       COMPLEX(KIND=dp), INTENT(OUT)                      :: values(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_mask(:)
+      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: gradient_p(:, :)
 
       COMPLEX(KIND=dp)                                   :: phase
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: moments(:, :), primitive(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: moments(:, :), primitive(:), &
+                                                            primitive_p(:, :)
       INTEGER                                            :: iatom, ico, idim, ikind, il, ipgf, iset, &
                                                             isgf, lmax, ncart, offset
       REAL(KIND=dp)                                      :: alpha, centre(3)
       TYPE(gto_basis_set_type), POINTER                  :: basis
 
       values = z_zero
+      IF (PRESENT(gradient_p)) gradient_p = z_zero
       DO iatom = 1, SIZE(particles)
          IF (PRESENT(atom_mask)) THEN
             IF (.NOT. atom_mask(iatom)) CYCLE
@@ -1530,14 +1536,16 @@ CONTAINS
          DO iset = 1, basis%nset
             lmax = basis%lmax(iset)
             ncart = ncoset(lmax)
-            ALLOCATE (moments(0:lmax, 3), primitive(ncart*basis%npgf(iset)))
+            ALLOCATE (moments(0:lmax + 1, 3), primitive(ncart*basis%npgf(iset)), &
+                      primitive_p(ncart*basis%npgf(iset), 3))
             primitive = z_zero
+            primitive_p = z_zero
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
                DO idim = 1, 3
                   moments(0, idim) = SQRT(pi/alpha)*EXP(-p(idim)**2/(4.0_dp*alpha))
-                  IF (lmax > 0) moments(1, idim) = gaussi*p(idim)*moments(0, idim)/(2.0_dp*alpha)
-                  DO il = 2, lmax
+                  moments(1, idim) = gaussi*p(idim)*moments(0, idim)/(2.0_dp*alpha)
+                  DO il = 2, lmax + 1
                      moments(il, idim) = (gaussi*p(idim)*moments(il - 1, idim) + &
                                           REAL(il - 1, dp)*moments(il - 2, idim))/(2.0_dp*alpha)
                   END DO
@@ -1545,16 +1553,158 @@ CONTAINS
                DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
                   primitive((ipgf - 1)*ncart + ico) = &
                      moments(indco(1, ico), 1)*moments(indco(2, ico), 2)*moments(indco(3, ico), 3)
+                  IF (PRESENT(gradient_p)) THEN
+                     ! d m_l(p)/dp = i m_(l+1)(p), at fixed phase exp(i p·R)
+                     primitive_p((ipgf - 1)*ncart + ico, 1) = &
+                        gaussi*moments(indco(1, ico) + 1, 1)*moments(indco(2, ico), 2)* &
+                        moments(indco(3, ico), 3)
+                     primitive_p((ipgf - 1)*ncart + ico, 2) = &
+                        gaussi*moments(indco(1, ico), 1)*moments(indco(2, ico) + 1, 2)* &
+                        moments(indco(3, ico), 3)
+                     primitive_p((ipgf - 1)*ncart + ico, 3) = &
+                        gaussi*moments(indco(1, ico), 1)*moments(indco(2, ico), 2)* &
+                        moments(indco(3, ico) + 1, 3)
+                  END IF
                END DO
             END DO
             offset = basis%first_sgf(1, iset)
             DO isgf = offset, offset + basis%nsgf_set(iset) - 1
                values(bf_start(iatom) + isgf - 1) = &
                   phase*SUM(basis%sphi(1:SIZE(primitive), isgf)*primitive)
+               IF (PRESENT(gradient_p)) THEN
+                  DO idim = 1, 3
+                     gradient_p(bf_start(iatom) + isgf - 1, idim) = &
+                        phase*SUM(basis%sphi(1:SIZE(primitive), isgf)*primitive_p(:, idim))
+                  END DO
+               END IF
             END DO
-            DEALLOCATE (moments, primitive)
+            DEALLOCATE (moments, primitive, primitive_p)
          END DO
       END DO
    END SUBROUTINE gaussian_basis_fourier
+
+! **************************************************************************************************
+!> \brief Adds the derivative with respect to the atomic positions R_A of
+!>
+!>          E = Σ_q w_q Tr[Γ(q) V_rec(q)]
+!>
+!>        for the reciprocal Ewald part V_rec(q) of add_ewald_reciprocal (3D):
+!>
+!>          V_rec(q) = Σ_p c(p) f(p) f(p)^H,   c(p) = 4π exp(-p²/(4ω²)) / (Ω p²),
+!>          f_P(p) = ∫ exp(i p·r) φ_P(r - R_P) dr,   p = q + G,
+!>
+!>        Ω the cell volume, f_P the Fourier transform of basis function P on the atom at R_P
+!>        (gaussian_basis_fourier), G the reciprocal lattice vectors.
+!>        With df_P/dR_A = i p f_P for P on atom A, the derivative is
+!>
+!>          dE/dR_A = -2 Σ_q w_q Σ_p c(p) p Im Σ_(P on A) (Γ f)_P* f_P.
+!>
+!> \param gamma_k Hermitian Γ(q) of the k points owned_k of this rank
+!> \param qs_env QS environment: cell, atoms, basis sets
+!> \param kpoints k-point mesh, q = kpoints%xkp
+!> \param basis_type basis set of the functions P
+!> \param omega Ewald splitting parameter ω
+!> \param owned_k index in kpoints of every k point of gamma_k; indices above kpoints%nkp are
+!>        skipped
+!> \param weights w_q of the k points owned_k
+!> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), this rank's contribution is added
+!> \param virial adds -dE/dε (CP2K convention of pv_virial): with p -> (1 - εᵀ) p at fixed p·R
+!>        and the volume factor, -dE/dε_ij = δ_ij E + Σ p_i dE_p/dp_j
+! **************************************************************************************************
+   SUBROUTINE ewald_reciprocal_forces_stress(gamma_k, qs_env, kpoints, basis_type, omega, owned_k, &
+                                             weights, dE_dR, virial)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: gamma_k(:, :, :)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
+      REAL(KIND=dp), INTENT(IN)                          :: omega
+      INTEGER, INTENT(IN)                                :: owned_k(:)
+      REAL(KIND=dp), INTENT(IN)                          :: weights(:)
+      REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :)
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: virial(3, 3)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: fourier_basis(:), fourier_p(:, :), &
+                                                            gamma_f(:)
+      INTEGER                                            :: bounds(3), handle, iatom, idim, ikp, &
+                                                            ikp_local, ix, iy, iz, n_atom, n_bf
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
+      REAL(KIND=dp)                                      :: cutoff, energy_p, p(3), p2, prefactor, &
+                                                            q(3), reciprocal(3, 3)
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), POINTER                       :: particles(:)
+      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds)
+      CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
+      CPASSERT(COUNT(cell%perd /= 0) == 3)
+      ALLOCATE (fourier_p(n_bf, 3))
+      reciprocal = twopi*TRANSPOSE(cell%h_inv)
+      cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + &
+                                 ewald_lmax_margin*basis_lmax(qs_kinds, basis_type))
+      ALLOCATE (fourier_basis(n_bf), gamma_f(n_bf))
+      CPASSERT(SIZE(owned_k) == SIZE(gamma_k, 3) .AND. SIZE(weights) == SIZE(gamma_k, 3))
+      DO ikp_local = 1, SIZE(owned_k)
+         ikp = owned_k(ikp_local)
+         IF (ikp > kpoints%nkp) CYCLE
+         IF (weights(ikp_local) == 0.0_dp) CYCLE
+         q = kpoints%xkp(:, ikp)
+         DO idim = 1, 3
+            bounds(idim) = CEILING(cutoff*NORM2(cell%hmat(:, idim))/twopi + ABS(q(idim)))
+         END DO
+         DO ix = -bounds(1), bounds(1)
+            DO iy = -bounds(2), bounds(2)
+               DO iz = -bounds(3), bounds(3)
+                  p = MATMUL(reciprocal, q + REAL([ix, iy, iz], dp))
+                  p2 = SUM(p*p)
+                  IF (p2 > cutoff**2) CYCLE
+                  IF (p2 <= 0.0_dp) THEN
+                     ! constant times 1/Ω: only the volume factor of the strain derivative
+                     IF (PRESENT(virial)) THEN
+                        CALL gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
+                                                    bf_start, bf_end, fourier_basis)
+                        gamma_f(:) = MATMUL(gamma_k(:, :, ikp_local), fourier_basis)
+                        energy_p = -weights(ikp_local)*pi/(cell%deth*omega**2)* &
+                                   REAL(DOT_PRODUCT(fourier_basis, gamma_f), dp)
+                        DO idim = 1, 3
+                           virial(idim, idim) = virial(idim, idim) + energy_p
+                        END DO
+                     END IF
+                     CYCLE
+                  END IF
+                  CALL gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
+                                              bf_start, bf_end, fourier_basis, gradient_p=fourier_p)
+                  prefactor = fourpi*EXP(-p2/(4.0_dp*omega**2))/(cell%deth*p2)
+                  gamma_f(:) = MATMUL(gamma_k(:, :, ikp_local), fourier_basis)
+                  IF (PRESENT(virial)) THEN
+                     energy_p = weights(ikp_local)*prefactor* &
+                                REAL(DOT_PRODUCT(fourier_basis, gamma_f), dp)
+                     DO idim = 1, 3
+                        virial(idim, idim) = virial(idim, idim) + energy_p
+                        ! d(c f^H Γ f)/dp_j = dc/dp_j f^H Γ f + 2 c Re[(Γ f)^H df/dp_j]
+                        virial(:, idim) = virial(:, idim) + p(:)*( &
+                                          -energy_p*p(idim)*(0.5_dp/omega**2 + 2.0_dp/p2) + &
+                                          2.0_dp*weights(ikp_local)*prefactor* &
+                                          REAL(DOT_PRODUCT(gamma_f, fourier_p(:, idim)), dp))
+                     END DO
+                  END IF
+                  DO iatom = 1, n_atom
+                     dE_dR(:, iatom) = dE_dR(:, iatom) - &
+                                       2.0_dp*weights(ikp_local)*prefactor*p* &
+                                       AIMAG(SUM(CONJG(gamma_f(bf_start(iatom):bf_end(iatom)))* &
+                                                 fourier_basis(bf_start(iatom):bf_end(iatom))))
+                  END DO
+               END DO
+            END DO
+         END DO
+      END DO
+      DEALLOCATE (fourier_basis, gamma_f, fourier_p)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE ewald_reciprocal_forces_stress
 
 END MODULE kpoint_coulomb_2c

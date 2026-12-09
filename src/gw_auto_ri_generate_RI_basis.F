@@ -432,11 +432,18 @@ CONTAINS
       CPASSERT(bs_env%do_periodic)
       time_start = m_walltime()
 
-      ! Compute AA target matrices B^{AA,C}, B^{AA,X} and contraction U_Pp^A in Eqs. (3)-(7).
-      CALL compute_AA_optimized_RI_basis(bs_env, U_Pp_A)
-
-      CALL store_AA_basis(bs_env, U_Pp_A)
-      DEALLOCATE (U_Pp_A)
+      IF (bs_env%ri_rs%use_grid_and_ri_of_first_geometry) THEN
+         ! RI_RS_RPA, later geometries of an MD or optimisation: contraction U_Pp^A of the first
+         ! geometry; the integrals of the RI metric still need their tables
+         CALL initialize_auto_ri_integrals(bs_env)
+         IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A)') &
+            'AUTO_RI| Contraction of the RI basis of the first geometry'
+      ELSE
+         ! Compute AA target matrices B^{AA,C}, B^{AA,X} and contraction U_Pp^A in Eqs. (3)-(7).
+         CALL compute_AA_optimized_RI_basis(bs_env, U_Pp_A)
+         CALL store_AA_basis(bs_env, U_Pp_A)
+         DEALLOCATE (U_Pp_A)
+      END IF
 
       ! Activate AA basis sizes; q-dependent M⁻¹ and V are built in the periodic GW driver.
       CALL set_optimized_RI_basis_sizes(bs_env)
