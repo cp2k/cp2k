@@ -21,9 +21,13 @@ MODULE rt_bse
                                               cp_cfm_trace,&
                                               cp_cfm_transpose
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
-   USE cp_cfm_types,                    ONLY: &
-        cp_cfm_create, cp_cfm_get_info, cp_cfm_release, &
-        cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_get_info,&
+                                              cp_cfm_release,&
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_get_block_p, dbcsr_get_info, &
         dbcsr_get_num_blocks, dbcsr_iterator_next_block, dbcsr_iterator_start, &

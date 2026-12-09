@@ -503,8 +503,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: current_vector_opt, field_opt
       INTEGER, INTENT(IN), OPTIONAL                      :: ispin_opt
 
-      INTEGER                                            :: info, ispin, j, k, spin_high, &
-                                                            spin_low
+      INTEGER                                            :: info, ispin, j, k, spin_high, spin_low
       REAL(KIND=dp), DIMENSION(3)                        :: field, xkp_current
 
       ! Calculate the xkp based on equilibrium xkp and vector potential
