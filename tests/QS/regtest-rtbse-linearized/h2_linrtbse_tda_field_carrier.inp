@@ -1,0 +1,115 @@
+&GLOBAL
+  PROJECT_NAME H2_LINRTBSE_TDA_FIELD_CARRIER
+  RUN_TYPE RT_PROPAGATION
+&END GLOBAL
+
+! TDA linRTBSE driven by a GAUSSIAN EFIELD with a 0.3 Ha carrier (E0 1e-5 a.u. along x,
+! SIGMA 5 a.u., T0 six SIGMA). Pins the x dipole response.
+&MOTION
+  &MD
+    ENSEMBLE NVE
+    STEPS 240
+    TEMPERATURE [K] 0.0
+    TIMESTEP [au_t] 0.25
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD QS
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MINIMAL
+    POTENTIAL_FILE_NAME ALL_POTENTIALS
+    &EFIELD
+      AMPLITUDE [au_efield] 1.000000E-05
+      ENVELOP GAUSSIAN
+      POLARISATION 1 0 0
+      WAVELENGTH [bohr] 2870.0752657925
+      &GAUSSIAN_ENV
+        SIGMA [au_t] 5.0
+        T0 [au_t] 30.0
+      &END GAUSSIAN_ENV
+    &END EFIELD
+    &MGRID
+      CUTOFF 100
+      REL_CUTOFF 40
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER WAVELET
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+      METHOD GAPW
+    &END QS
+    &REAL_TIME_PROPAGATION
+      INITIAL_WFN SCF_WFN
+      &FT
+        DAMPING [au_t] 12.0000
+      &END FT
+      &PRINT
+        &FIELD ON
+          &EACH
+            MD 1
+          &END EACH
+        &END FIELD
+        &MOMENTS ON
+        &END MOMENTS
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+      &RTBSE
+        DIAGNOSE_LIOUVILLIAN_EIG F
+        LRRTBSE T
+        TDA T
+      &END RTBSE
+    &END REAL_TIME_PROPAGATION
+    &SCF
+      ADDED_MOS -1
+      EPS_SCF 1.0E-6
+      MAX_SCF 200
+      SCF_GUESS ATOMIC
+      &DIAGONALIZATION ON
+        ALGORITHM STANDARD
+      &END DIAGONALIZATION
+      &MIXING
+        ALPHA 0.4
+        METHOD BROYDEN_MIXING
+        NBROYDEN 4
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE0
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PROPERTIES
+    &BANDSTRUCTURE
+      &GW
+        NUM_TIME_FREQ_POINTS 20
+        &PRINT
+          &RESTART OFF
+          &END RESTART
+        &END PRINT
+      &END GW
+    &END BANDSTRUCTURE
+  &END PROPERTIES
+  &SUBSYS
+    &CELL
+      ABC 8.0 8.0 8.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      H 0.0 0.0 0.0
+      H 0.74 0.0 0.0
+    &END COORD
+    &KIND H
+      BASIS_SET ORB def2-SVP-custom
+      BASIS_SET RI_AUX def2-SVP-RIFIT-custom
+      POTENTIAL ALL
+    &END KIND
+    &TOPOLOGY
+      &CENTER_COORDINATES
+      &END CENTER_COORDINATES
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

@@ -1391,6 +1391,26 @@ class  = 'TraceResponseMatcher'
 prefix = 'MOMENTS_TRACE_RE|'
 column = 3
 
+# x component of the applied field [a.u.] at t = 0 of a linearized RT-BSE run driven by a
+# DFT%EFIELD; the driver prints the line only in such a run.
+[LinRTBSE_field_t0_x]
+class   = 'GenericMatcher'
+pattern = ' RTBSE\| Field at t = 0 \[a\.u\.\]\s+(\S+)'
+column  = 8
+regex   = true
+
+# Number of time steps a linearized RT-BSE run propagates, after AUTO_TIMESTEP's reset.
+[LinRTBSE_propagation_steps]
+class   = 'GenericMatcher'
+pattern = 'Number of propagation steps:'
+column  = 5
+
+# t* [as] of a linearized RT-BSE run header, the bound AUTO_TIMESTEP keeps under TDA.
+[LinRTBSE_max_timestep]
+class   = 'GenericMatcher'
+pattern = 'Maximum timestep t* [as]:'
+column  = 5
+
 [SBE_H2_OCC]
 class   = 'GenericMatcher'
 pattern = 'SBE_OCC_A\|\s+0.250+'
