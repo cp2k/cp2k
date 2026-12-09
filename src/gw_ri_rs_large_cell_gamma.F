@@ -114,7 +114,7 @@ CONTAINS
 
       ! ==============================================================================
       ! 1.-3. RI-RS grid r_l, AOs on the grid and fit coefficients Z_lP (periodic cell)
-      !      ϕ_µ(r_l)  = Σ_R φ_µ(r_l − A_µ − R)                   (Γ-point Bloch sums)
+      !      ϕ_µ(r_l)  = Σ_R ϕ_µ(r_l − A_µ − R)                   (Γ-point Bloch sums)
       !      D_ll'     = [Σ_µ ϕ_µ(r_l) ϕ_µ(r_l')]²
       !      d_lP      = Σ_µν ϕ_µ(r_l) ϕ_ν(r_l) (µν|P)_m           (RI metric m)
       !      Σ_l' D_ll' Z_l'P = d_lP                               (Tikhonov-regularized)

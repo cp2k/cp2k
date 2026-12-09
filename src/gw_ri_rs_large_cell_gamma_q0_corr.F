@@ -1962,11 +1962,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Slab: tabulates the remainder of the head and wing model outside the Brillouin-zone cell
-!>        for the form-factor classes A, B (form factors φ_A from gamma_corr_form_factors):
+!>        for the form-factor classes A, B (form factors ζ_A from gamma_corr_form_factors):
 !>
-!>          K^rem_AB(R, iω) = A [ ∫_all d²q/(2π)² f_h φ_A φ_B cos(q·R) − ∫_cell (…)
-!>                                − (1/A) Σ_{g≠0} f_h(g) φ_A(g) φ_B(g) cos(g·R) ] ,
-!>          K^rem_A,α(R, iω) = A [ same with f_w,α φ_A sin(q·R) ] ,
+!>          K^rem_AB(R, iω) = A [ ∫_all d²q/(2π)² f_h ζ_A ζ_B cos(q·R) − ∫_cell (…)
+!>                                − (1/A) Σ_{g≠0} f_h(g) ζ_A(g) ζ_B(g) cos(g·R) ] ,
+!>          K^rem_A,α(R, iω) = A [ same with f_w,α ζ_A sin(q·R) ] ,
 !>          f_h = −4π² a/(1 + 2πq a),   f_w,α = 2π q̂_α/(1 + 2πq a),   a = q̂ᵀ S q̂ · ρ(q, iω).
 !>
 !>        All terms are damped by e^{−σ²q²}, then extrapolated quadratically in σ² to σ = 0.
@@ -2027,7 +2027,7 @@ CONTAINS
       END DO
       q_cut_max = q_cut_sigma/(sigma_frac(n_sigma)*r_min)
 
-      ! form-factor classes and φ_A(q) on a uniform grid [0, q_cut_max]
+      ! form-factor classes and ζ_A(q) on a uniform grid [0, q_cut_max]
       dq_phi = q_cut_max/REAL(n_grid_phi, dp)
       CALL gamma_corr_form_factors(qs_env, bs_env, n_grid_phi, dq_phi, phi)
 
@@ -2146,7 +2146,7 @@ CONTAINS
          i_tab = MODULO(i_item - 1, n_chunks)*n_chunk + 1
          IF (i_pass /= last_pass) THEN
             last_pass = i_pass
-            ! weights of this pass: base × φ_A φ_B (head) or base × φ_A (wing)
+            ! weights of this pass: base × ζ_A ζ_B (head) or base × ζ_A (wing)
             IF (i_pass <= n_pair) THEN
                ! pair index i_pair = A + B(B−1)/2 with A ≤ B
                i_pair = i_pass
@@ -2256,9 +2256,9 @@ CONTAINS
       END SUBROUTINE node_weights
 
 ! **************************************************************************************************
-!> \brief φ_class(|q|) at every node by linear interpolation on the uniform grid.
+!> \brief ζ_class(|q|) at every node by linear interpolation on the uniform grid.
 !> \param cls form-factor class
-!> \param out φ at the nodes
+!> \param out ζ at the nodes
 ! **************************************************************************************************
       SUBROUTINE interpolate_phi(cls, out)
          INTEGER, INTENT(IN)                                :: cls
@@ -2389,7 +2389,7 @@ CONTAINS
 !> \brief Out-of-plane form factors of the auxiliary functions per class of atoms
 !>        (gamma_corr_classify_atoms) on a uniform q grid, at the class height d:
 !>
-!>          φ(q) = Σ_P ∫dr φ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr φ_P(r) ,
+!>          ζ(q) = Σ_P ∫dr φ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr φ_P(r) ,
 !>
 !>        where a Cartesian primitive x^{n_x} y^{n_y} u^n e^{−αr²} (u = z − Z_A, n even) adds
 !>        μ_{n_x} μ_{n_y} G_n(d, q) to the numerator, G_n(d, q) = ∫du u^n e^{−αu²} e^{−q|u+d|}.
@@ -2397,7 +2397,7 @@ CONTAINS
 !> \param bs_env band-structure environment; sets gc%n_class and gc%atom_class
 !> \param n_grid number of grid intervals
 !> \param dq grid spacing (1/bohr)
-!> \param phi φ(0:n_grid, n_class), allocated here
+!> \param phi form factors ζ(q) indexed (0:n_grid, n_class), allocated here
 ! **************************************************************************************************
    SUBROUTINE gamma_corr_form_factors(qs_env, bs_env, n_grid, dq, phi)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -2430,7 +2430,7 @@ CONTAINS
       ALLOCATE (gl_x(n_gl), gl_w(n_gl))
       CALL gauss_legendre(n_gl, gl_x, gl_w)
       ALLOCATE (phi(0:n_grid, gc%n_class))
-      ! Classes are independent and each fills its own column of φ: one class per thread.
+      ! Classes are independent and each fills its own column of ζ: one class per thread.
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          PRIVATE(i_cls, jatom, d, basis, num, c_sum, iset, lmax, ncart, mom, c_prim, g_prim, &
 !$OMP                  ipgf, alpha, il, ico, nz, i_piece, lo, hi, i_gl, u, w, i_q, offset, isgf) &
@@ -2496,7 +2496,7 @@ CONTAINS
             END DO
             DEALLOCATE (mom, c_prim, g_prim)
          END DO
-         ! φ(q) = Σ_P ρ̂_P(q)/Σ_P c_P
+         ! ζ(q) = Σ_P ρ̂_P(q)/Σ_P c_P
          phi(:, i_cls) = num(:)/c_sum
       END DO
 !$OMP END DO
