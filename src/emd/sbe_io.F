@@ -112,9 +112,9 @@ CONTAINS
 
       CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
       CHARACTER(LEN=21)                                  :: prefix
-      CHARACTER(LEN=3), DIMENSION(2)                     :: spin_labels
+      CHARACTER(LEN=2), DIMENSION(2)                     :: spin_labels
       CHARACTER(LEN=5)                                   :: prefix_format
-      CHARACTER(LEN=9), DIMENSION(2)                     :: part_labels
+      CHARACTER(LEN=10), DIMENSION(2)                    :: part_labels
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: z_occ
       INTEGER                                            :: i, integrand_nkp, ipart, ispin, n_occ, &
                                                             nspin, occ_unit
@@ -146,68 +146,66 @@ CONTAINS
 
       n_occ = SIZE(occ_numbers, 2)
       nspin = SIZE(occ_numbers, 1)
-      IF (nspin > 2) CPABORT("Printing only implemented for nspin <= 2")
-      ALLOCATE (z_occ(nspin*n_occ, 1))
+      IF (nspin /= 1 .AND. nspin /= 2) CPABORT("Printing only implemented for nspin=1,2")
+      ALLOCATE (z_occ(n_occ, 1))
 
-      IF (do_vacancies) THEN
-         DO i = 1, n_occ
-            z_occ(nspin*i - nspin + 1:nspin*i, 1) = CMPLX(1.0, 0.0, KIND=dp) - occ_numbers(:, i)
-         END DO
-         occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, extension="_vacant.dat")
-      ELSE
-         DO i = 1, n_occ
-            z_occ(nspin*i - nspin + 1:nspin*i, 1) = occ_numbers(:, i)
-         END DO
-         occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, extension=".dat")
-      END IF
-
-      ! Determine, whether prefix is necessary
-      prefix = ""
-      prefix_format = "(A9)"
-      do_prefix = .FALSE.
-      IF (occ_unit == cp_logger_get_default_io_unit(logger)) THEN
-         do_prefix = .TRUE.
-         prefix = " SBE_OCC|"
+      spin_labels(1) = "_A"
+      spin_labels(2) = "_B"
+      DO ispin=1, nspin
          IF (do_vacancies) THEN
-            prefix = " SBE_VAC|"
+            z_occ(:, 1) = CMPLX(1.0, 0.0, KIND=dp) - occ_numbers(ispin, :)
+            occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, &
+               extension=spin_labels(ispin)//"_vacant.dat")
+         ELSE
+            z_occ(:, 1) = occ_numbers(ispin, :)
+            occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, &
+               extension=spin_labels(ispin)//".dat")
          END IF
-      END IF
 
-      IF (do_headers) THEN
-         ALLOCATE (headers(2*nspin*n_occ + 1))
+         ! Determine, whether prefix is necessary
+         prefix = ""
+         prefix_format = "(A11)"
+         do_prefix = .FALSE.
+         IF (occ_unit == cp_logger_get_default_io_unit(logger)) THEN
+            do_prefix = .TRUE.
+            prefix = " SBE_OCC"//spin_labels(ispin)//"|"
+            IF (do_vacancies) THEN
+               prefix = " SBE_VAC"//spin_labels(ispin)//"|"
+            END IF
+         END IF
 
-         WRITE (headers(1), '(A20)') "# Time [fs]         "
-         spin_labels(1) = " A "
-         spin_labels(2) = " B "
-         part_labels(1) = "  Re    n"
-         part_labels(2) = "  Im    n"
-         DO i = 1, n_occ
-            DO ispin = 1, nspin
+         IF (do_headers) THEN
+            ALLOCATE (headers(2*n_occ + 1))
+
+            WRITE (headers(1), '(A20)') "# Time [fs]         "
+            part_labels(1) = "  Re     n"
+            part_labels(2) = "  Im     n"
+            DO i = 1, n_occ
                DO ipart = 1, 2
-                  WRITE (headers(2*nspin*(i - 1) + 2*(ispin - 1) + ipart + 1), '(A9,I8,A3)') &
-                     part_labels(ipart), i, spin_labels(ispin)
+                  WRITE (headers(2*(i - 1) + ipart + 1), '(A10,I10)') &
+                     part_labels(ipart), i
                END DO
             END DO
-         END DO
 
-         IF (do_prefix) THEN
-            CALL print_rt_file(occ_unit, headers, a_time, z_occ, xscale_opt=femtoseconds, &
-                               prefix=prefix, prefix_format=prefix_format)
+            IF (do_prefix) THEN
+               CALL print_rt_file(occ_unit, headers, a_time, z_occ, xscale_opt=femtoseconds, &
+                                  prefix=prefix, prefix_format=prefix_format)
+            ELSE
+               CALL print_rt_file(occ_unit, headers, a_time, z_occ, xscale_opt=femtoseconds)
+            END IF
+
+            DEALLOCATE (headers)
          ELSE
-            CALL print_rt_file(occ_unit, headers, a_time, z_occ, xscale_opt=femtoseconds)
+            IF (do_prefix) THEN
+               CALL print_rt_file(occ_unit, xvals=a_time, yvals=z_occ, xscale_opt=femtoseconds, &
+                                  prefix=prefix, prefix_format=prefix_format)
+            ELSE
+               CALL print_rt_file(occ_unit, xvals=a_time, yvals=z_occ, xscale_opt=femtoseconds)
+            END IF
          END IF
 
-         DEALLOCATE (headers)
-      ELSE
-         IF (do_prefix) THEN
-            CALL print_rt_file(occ_unit, xvals=a_time, yvals=z_occ, xscale_opt=femtoseconds, &
-                               prefix=prefix, prefix_format=prefix_format)
-         ELSE
-            CALL print_rt_file(occ_unit, xvals=a_time, yvals=z_occ, xscale_opt=femtoseconds)
-         END IF
-      END IF
-
-      CALL cp_print_key_finished_output(occ_unit, logger, occupation_print_section)
+         CALL cp_print_key_finished_output(occ_unit, logger, occupation_print_section)
+      END DO
 
       DEALLOCATE (z_occ)
 
@@ -312,7 +310,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: headers_opt, vacancy_opt
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'output_occupations_kp_file'
-      CHARACTER(LEN=5), PARAMETER                        :: prefix_format = "(A12)"
+      CHARACTER(LEN=5), PARAMETER                        :: prefix_format = "(A14)"
 
       CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
       CHARACTER(LEN=21)                                  :: prefix
@@ -324,11 +322,13 @@ CONTAINS
       LOGICAL                                            :: do_headers, do_prefix, do_vacancies, &
                                                             is_source
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: xvals
+      CHARACTER(len=2), DIMENSION(2)                     :: spin_labels
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
 
       n_spin = sbe_env%n_spin
+      IF (n_spin /= 1 .AND. n_spin /= 2) CPABORT("Printing only implemented for n_spin=1,2")
       nkp = sbe_env%kset_nkp
       n_ao = sbe_env%n_ao
       do_headers = .FALSE.
@@ -372,16 +372,6 @@ CONTAINS
          END DO
       END DO
 
-      ! Open the file
-      IF (do_vacancies) THEN
-         occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, extension="_vacant.dat")
-         IF (occ_unit > 0) THEN
-            gathered_occupations(:, :, :) = 1.0_dp - gathered_occupations(:, :, :)
-         END IF
-      ELSE
-         occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, extension=".dat")
-      END IF
-
       IF (do_headers) THEN
          ! Prepare the headers
          ALLOCATE (headers(n_ao + 1))
@@ -390,17 +380,6 @@ CONTAINS
             WRITE (headers(iband + 1), "(A14,I6)") &
                "     occ. band", iband
          END DO
-      END IF
-
-      do_prefix = .FALSE.
-      prefix = ""
-      IF (occ_unit == cp_logger_get_default_io_unit(logger)) THEN
-         do_prefix = .TRUE.
-         IF (do_vacancies) THEN
-            prefix = " SBE_VAC_KP|"
-         ELSE
-            prefix = " SBE_OCC_KP|"
-         END IF
       END IF
 
       ALLOCATE (xvals(nkp), source=REAL(0.0, KIND=dp))
@@ -415,31 +394,59 @@ CONTAINS
       END DO
       ! Print the reshaped array
       ! DEBUG : spin
-      ispin = 1
-      IF (do_headers) THEN
-         IF (do_prefix) THEN
-            CALL print_rt_file(occ_unit, xvals=xvals, &
-                               yvals=yvals(:, :, ispin), &
-                               headers=headers, comp_opt=rt_file_comp_real, &
-                               prefix=prefix, prefix_format=prefix_format)
+      spin_labels(1)="_A"
+      spin_labels(2)="_B"
+      DO ispin = 1, n_spin
+
+         ! Open the file
+         IF (do_vacancies) THEN
+            occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, &
+               extension=spin_labels(ispin)//"_vacant.dat")
+            IF (occ_unit > 0) THEN
+               gathered_occupations(:, :, :) = 1.0_dp - gathered_occupations(:, :, :)
+            END IF
          ELSE
-            CALL print_rt_file(occ_unit, xvals=xvals, &
-                               yvals=yvals(:, :, ispin), &
-                               headers=headers, comp_opt=rt_file_comp_real)
+            occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, &
+               extension=spin_labels(ispin)//".dat")
          END IF
-         DEALLOCATE (headers)
-      ELSE
-         IF (do_prefix) THEN
-            CALL print_rt_file(occ_unit, xvals=xvals, &
-                               yvals=yvals(:, :, ispin), &
-                               comp_opt=rt_file_comp_real, &
-                               prefix=prefix, prefix_format=prefix_format)
+
+         ! Determine prefix
+         do_prefix = .FALSE.
+         prefix = ""
+         IF (occ_unit == cp_logger_get_default_io_unit(logger)) THEN
+            do_prefix = .TRUE.
+            IF (do_vacancies) THEN
+               prefix = " SBE_VAC_KP"//spin_labels(ispin)//"|"
+            ELSE
+               prefix = " SBE_OCC_KP"//spin_labels(ispin)//"|"
+            END IF
+         END IF
+
+         IF (do_headers) THEN
+            IF (do_prefix) THEN
+               CALL print_rt_file(occ_unit, xvals=xvals, &
+                                  yvals=yvals(:, :, ispin), &
+                                  headers=headers, comp_opt=rt_file_comp_real, &
+                                  prefix=prefix, prefix_format=prefix_format)
+            ELSE
+               CALL print_rt_file(occ_unit, xvals=xvals, &
+                                  yvals=yvals(:, :, ispin), &
+                                  headers=headers, comp_opt=rt_file_comp_real)
+            END IF
+            DEALLOCATE (headers)
          ELSE
-            CALL print_rt_file(occ_unit, xvals=xvals, &
-                               yvals=yvals(:, :, ispin), &
-                               comp_opt=rt_file_comp_real)
+            IF (do_prefix) THEN
+               CALL print_rt_file(occ_unit, xvals=xvals, &
+                                  yvals=yvals(:, :, ispin), &
+                                  comp_opt=rt_file_comp_real, &
+                                  prefix=prefix, prefix_format=prefix_format)
+            ELSE
+               CALL print_rt_file(occ_unit, xvals=xvals, &
+                                  yvals=yvals(:, :, ispin), &
+                                  comp_opt=rt_file_comp_real)
+            END IF
          END IF
-      END IF
+      END DO
 
       CALL cp_print_key_finished_output(occ_unit, logger, sbe_env%occ_kp_section)
 
