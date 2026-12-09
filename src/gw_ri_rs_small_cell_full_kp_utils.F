@@ -108,7 +108,7 @@ MODULE gw_ri_rs_small_cell_full_kp_utils
 
    ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
    REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
-   ! Tolerance (bohr^-1) for |q + G| to be the Γ point.
+   ! Tolerance (bohr^-1) for |q + G| to be the Γ-point.
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
    ! Blocking limits and named slots in the six existing CP2K matrix workspaces.
@@ -537,7 +537,7 @@ CONTAINS
                   CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_w), &
                                                    1, n_RI, MWM_k_w)
                   ! The RI fit gives occupied-virtual pair densities a spurious charge m_ia that makes
-                  ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. As in the Γ model (P = 1 - c c^H),
+                  ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. As in the Γ-point model (P = 1 - c c^H),
                   ! remove it from the fitted coefficients, d' = d - (c/|c|) m, i.e. Z^H ρ' = Z^H ρ - e m:
                   ! χ' = χ - e X^H - X e^H + L0 e e^H. m and d are taken at q = 0, so the physical
                   ! O(q) dipole charge is kept; the error is O(q).
@@ -1170,7 +1170,8 @@ CONTAINS
 !> \brief Build K(q) = M(q)^-1 V(q)^1/2 from the Gaussian RI metric M and the Ewald Coulomb matrix V,
 !>        and the charge-neutralisation vectors e(q) = M(q) c/|c| and X(q,iω) = M(q) M(0)^-1 X0(iω).
 !>        M(q)^-1 is the smoothly regularized inverse of regularized_metric_inverse.
-!> The Γ-cell head is corrected separately from these operators. M(q) and V(q) in the reference
+!> The head of W in the mesh cell around the Γ-point is corrected separately from these
+!> operators. M(q) and V(q) in the reference
 !> RI basis are formed for batches of the q points of each rank that fit into the free memory.
 !> \param bs_env ...
 !> \param qs_env ...
@@ -1264,7 +1265,7 @@ CONTAINS
                                        bs_env%kpoints_chi_eps_W%nkp_grid, q_slot_batch, M_ref, &
                                        bs_env%kpoints_chi_eps_W%rskp_transform)
          ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
-         ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ correction integrates.
+         ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
          V_ref(:, :, :) = M_ref
          CALL add_ewald_reciprocal(V_ref, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
                                    'RI_AUX', bs_env%ri_metric%omega)
@@ -1541,7 +1542,7 @@ CONTAINS
                                 0.0_dp, ispin, .TRUE., fft_stencil_work, D_k)
          CALL k_to_grid_pairs(D_k, fft_stencil_work, values_R=D_R)
          ! The cells R are centred at the lattice vector nearest to r_l - r_l'. On a k mesh without
-         ! the Γ point (N k-points along a_i), V_ll'(R) changes sign from R to R + N a_i while
+         ! the Γ-point (N k-points along a_i), V_ll'(R) changes sign from R to R + N a_i while
          ! D_ll'(R)² does not: the stencil weight carries this sign and removes the cells at
          ! distance N/2 from the centre, where the terms of R and -R cancel.
          DO i_batch = 1, SIZE(fft_stencil_work%batches)
@@ -4065,7 +4066,7 @@ CONTAINS
       gwkp_env => bs_env%gwkp_env
       CALL mp_para_env_release(gwkp_env%group_env)
       IF (ALLOCATED(gwkp_env%eigenvalues_G)) DEALLOCATE (gwkp_env%eigenvalues_G)
-      ! GW releases the AO images in the Γ contraction of W; RPA never contracts them.
+      ! GW releases the AO images in the Γ-point contraction of W; RPA never contracts them.
       IF (ASSOCIATED(gwkp_env%gamma_corr_d)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_d)
       IF (ASSOCIATED(gwkp_env%gamma_corr_h)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_h)
       IF (ASSOCIATED(gwkp_env%gamma_corr_s)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_s)

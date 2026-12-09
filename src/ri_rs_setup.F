@@ -123,7 +123,7 @@ CONTAINS
                'chi_PQ = Z^T chi(r,r'') Z is rank deficient. Increase RS_AO_RATIO.'
             CPABORT(TRIM(message))
          END IF
-         ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for Γ.
+         ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for the Γ-point.
          CALL atomic_basis_at_grid_point(bs_env%ri_rs, bs_env%basis_set_AO, &
                                          bs_env%mat_ao_ao%matrix, bs_env%para_env, bs_env%eps_filter, &
                                          bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
@@ -166,7 +166,7 @@ CONTAINS
 !>        See Duchemin and Blase, arXiv:1902.00066, Sec. II.3 for the least-squares construction
 !>        and balancing, and solve_ri_rs_fit for the common floor and regularization convention.
 !>
-!>        The Γ path uses image-summed AO values Φ_µ(r_l) = Σ_R ϕ_µ(r_l − A_µ − R) and
+!>        The Γ-point path uses image-summed AO values Φ_µ(r_l) = Σ_R ϕ_µ(r_l − A_µ − R) and
 !>        three-center integrals, with RI atom P fixed in the reference cell. Both paths use the
 !>        same integration sphere cutoff_ri(P) = r_c + r_RI(P).
 !>
@@ -182,7 +182,7 @@ CONTAINS
 !> \param ri_rs_grid_points ...
 !> \param mat_phi_mu_l ...
 !> \param mat_Z_lP ...
-!> \param periodic_images use Γ image sums and minimum-image integration spheres
+!> \param periodic_images use Γ-point image sums and minimum-image integration spheres
 ! **************************************************************************************************
    SUBROUTINE compute_Z_lP(qs_env, bs_env, ri_rs_grid_points, mat_phi_mu_l, mat_Z_lP, periodic_images)
 
@@ -412,8 +412,8 @@ CONTAINS
 
                ! ---------------------------------------------------------------------
                ! A. Sphere-local AO matrix ϕ_μ(r_l): select the grid points with
-               !    |r_l - R_P| <= cutoff_ri(P), using minimum-image distances for Γ.
-               !    The molecular path drops rows below EPS_FILTER; Γ keeps all sphere rows.
+               !    |r_l - R_P| <= cutoff_ri(P), using minimum-image distances for the Γ-point.
+               !    The molecular path drops rows below EPS_FILTER; the Γ-point path keeps all sphere rows.
                ! ---------------------------------------------------------------------
                CALL build_phi_on_sphere(bs_env, qs_kind_set, &
                                         ri_rs_grid_points, atom_P, cutoff_ri, &
@@ -768,7 +768,7 @@ CONTAINS
 !>          d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P).
 !>
 !>        OMP-threaded over unordered AO-atom pairs: build (μ ν|P) in the reference cell,
-!>        or sum (μ_R ν_S|P_0) over nearest images for Γ. Contract grid-chunked pair
+!>        or sum (μ_R ν_S|P_0) over nearest images for the Γ-point. Contract grid-chunked pair
 !>        densities into a thread-private d_lp partial, then reduce the partials into d_lp.
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
 !>        owns its integral workspace. build_3c_integral_block_images skips negligible image
@@ -905,7 +905,7 @@ CONTAINS
             pair_factor = 1.0_dp
             IF (atom_j /= atom_k) pair_factor = 2.0_dp
 
-            ! For Γ, sum (μ_R ν_S|P_0); the molecular path has only R=S=0.
+            ! For the Γ-point, sum (μ_R ν_S|P_0); the molecular path has only R=S=0.
             ! AO exchange symmetry applies to the complete image sum, so the same
             ! unordered atom pairs and pair_factor are used in both paths.
             ! The kind-radius triangle screen rejects image triples beyond the integral cutoff.
@@ -1061,7 +1061,7 @@ CONTAINS
 !> \param big_list ...
 !> \param n_big ...
 !> \param G ...
-!> \param periodic_images use minimum-image distances for the Γ integration domain
+!> \param periodic_images use minimum-image distances for the Γ-point integration domain
 ! **************************************************************************************************
    SUBROUTINE classify_z_lp_atoms(bs_env, ri_rs_grid_points, cutoff_ri_per_atom, ri_blk_sizes, &
                                   fit_atom, share_ranks, n_local_grid_atom, small_list, n_small, &
@@ -1194,7 +1194,7 @@ CONTAINS
 !> \param atom_P ...
 !> \param cutoff_ri ...
 !> \param n_ao_used ...
-!> \param periodic_images use minimum-image distances to the Γ integration sphere
+!> \param periodic_images use minimum-image distances to the Γ-point integration sphere
 ! **************************************************************************************************
    SUBROUTINE get_n_ao_in_sphere(bs_env, atom_P, cutoff_ri, n_ao_used, periodic_images)
 
@@ -1240,7 +1240,7 @@ CONTAINS
 !> \param ao_atoms global indices of the active AO atoms
 !> \param ao_col_start local φ column starts, including the terminal column offset
 !> \param center ...
-!> \param periodic_images select Γ image-summed AO values and minimum-image sphere distances
+!> \param periodic_images select Γ-point image-summed AO values and minimum-image sphere distances
 !> \param ao_nonzero exact nonzero AO support on the retained grid rows
 ! **************************************************************************************************
    SUBROUTINE build_phi_on_sphere(bs_env, qs_kind_set, ri_rs_grid_points, &

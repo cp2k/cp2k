@@ -1663,7 +1663,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reconstruct a k-point Hermitian operator and return its real MO diagonal.
 !> \param array_ikp_n Real diagonal elements in the MO basis.
-!> \param fm_Gamma Real AO operator at the Γ point.
+!> \param fm_Gamma Real AO operator at the Γ-point.
 !> \param ikp Index of the target k-point.
 !> \param qs_env Quantum simulation environment.
 !> \param bs_env Band-structure environment containing the target k-points.

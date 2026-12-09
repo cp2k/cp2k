@@ -25,7 +25,7 @@ MODULE gw_ri_rs_small_cell_full_kp_types
    PUBLIC :: gamma_atom_projection_type, gamma_correction_type, gwkp_type, &
              ri_q_matrix_block_type, sigma_projection_type
 
-   ! Γ correction of W per real-space cell R, kept factored from the grid vectors:
+   ! Γ-point correction of W per real-space cell R, kept factored from the grid vectors:
    ! head_cell_tau(R,τ) multiplies Z_l0 Z_l'0*, and the wing of R at τ is
    ! Σ_ω cos(τ,ω) wing_cartesian(:,:,ω) wing_cell_frequency(:,ω,R).
    TYPE :: gamma_correction_type
@@ -84,7 +84,7 @@ MODULE gw_ri_rs_small_cell_full_kp_types
       TYPE(ri_q_matrix_block_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
       ! K(q) = M(q)^-1 V(q)^1/2 of the q points of this rank, in the order of q_slot
       COMPLEX(dp), ALLOCATABLE                  :: metric_coulomb_factor(:, :, :)
-      ! AO image operators retained only until the Γ-correction contraction.
+      ! AO image operators retained only until the Γ-point correction contraction.
       TYPE(dbcsr_p_type), POINTER               :: gamma_corr_d(:, :) => NULL(), &
                                                    gamma_corr_h(:, :) => NULL(), gamma_corr_s(:, :) => NULL()
       TYPE(kp_transform_plan_type)              :: gamma_corr_plan, gamma_corr_scf_plan

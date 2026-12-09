@@ -1397,7 +1397,7 @@ CONTAINS
          n_dim_inv = 1.0_dp/REAL(n_dim, KIND=dp)
 
          IF (nkp_extra == 0) THEN
-            ! Γ only: one point, weight one, for every element class of W.
+            ! Γ-point only: one point, weight one, for every element class of W.
             kpoints_chi_eps_W%wkp(1:nkp_orig) = 1.0_dp/REAL(nkp_orig, KIND=dp)
             bs_env%wkp_no_extra(1:nkp_orig) = 1.0_dp/REAL(nkp_orig, KIND=dp)
          ELSE
@@ -2141,7 +2141,7 @@ CONTAINS
    END SUBROUTINE set_metric_smooth_inverse
 
 ! **************************************************************************************************
-!> \brief Computes and stores the inverse RI metric at the Γ point.
+!> \brief Computes and stores the inverse RI metric at the Γ-point.
 !>
 !>        With metric_smooth_inverse: M⁺ = U diag(f(λ_i)) Uᵀ, f(λ) = λ/(λ² + μ²), μ = ε Tr(M)/n,
 !>        ε = REGULARIZATION_RI. For a periodic cell and ε_c = 1.0E-4 > ε (set_heuristic_parameters), the
@@ -4716,7 +4716,7 @@ CONTAINS
    END SUBROUTINE correct_obvious_fitting_fails
 
 ! **************************************************************************************************
-!> \brief Build the real Γ occupied or virtual one-particle propagator.
+!> \brief Build the real Γ-point occupied or virtual one-particle propagator.
 !> \param bs_env MO coefficients, eigenvalues and reusable work matrix
 !> \param tau imaginary time
 !> \param fm_G_Gamma output AO propagator

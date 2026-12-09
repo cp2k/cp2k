@@ -119,7 +119,7 @@ CONTAINS
 !> \param d_lP_R d_lP indexed by local point l, RI function P and stored translation slot of map.
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
-!> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Γ sum.
+!> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Γ-point sum.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env

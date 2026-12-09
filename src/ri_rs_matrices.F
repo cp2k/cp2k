@@ -132,7 +132,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Builds the grid-by-AO collocation matrix with bounded dense evaluation panels.
 !>          mat_phi_mu_l(l, µ) = ϕ_µ(r_l)        (molecular, minimum-image AO values)
-!>          mat_phi_mu_l(l, µ) = Φ_µ(r_l) = Σ_R ϕ_µ(r_l − A_µ − R)   (Γ path, neighbouring images)
+!>          mat_phi_mu_l(l, µ) = Φ_µ(r_l) = Σ_R ϕ_µ(r_l − A_µ − R)   (Γ-point path, neighbouring images)
 !> \param ri_rs grid, borrowed geometry references and output collocation matrix
 !> \param basis_set_AO AO basis sets, one per atomic kind
 !> \param matrix_template template for the process grid and AO column block sizes
@@ -140,7 +140,7 @@ CONTAINS
 !> \param eps_filter block screening threshold
 !> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param unit_nr output unit
-!> \param periodic_images select neighbouring-image summation for Γ
+!> \param periodic_images select neighbouring-image summation for the Γ-point
 !> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
 !>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the grid-block
 !>        centroids when periodic_images is false

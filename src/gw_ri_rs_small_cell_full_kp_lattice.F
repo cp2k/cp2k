@@ -7,7 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief RI lattice matrices, real-space cells and data distribution shared by χ, W, Σ and the
-!>        Γ correction of periodic RI-RS GW.
+!>        Γ-point correction of periodic RI-RS GW.
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_small_cell_full_kp_lattice
@@ -661,7 +661,8 @@ CONTAINS
    END SUBROUTINE ri_2c_lattice_to_kp
 
 ! **************************************************************************************************
-!> \brief Integrate each auxiliary function for the Γ charge-mode projection.
+!> \brief Charge ∫ φ_P(r) dr of each RI function, for the projection P=I-ff†/(f†f) that removes
+!>        the net charge in the Γ-point correction.
 !> For a primitive x^(2m) exp(-α x²), I_0=sqrt(π/α), I_2m=(2m-1)I_(2m-2)/(2α).
 !> Odd Cartesian moments vanish; the existing spherical contraction supplies normalization.
 !> \param qs_env Atomic auxiliary bases.

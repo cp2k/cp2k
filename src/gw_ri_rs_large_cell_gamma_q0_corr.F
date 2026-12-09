@@ -232,7 +232,7 @@ CONTAINS
       CALL get_qs_env(qs_env, cell=cell)
       gc%xi_madelung = gamma_corr_madelung_3d(cell%hmat)
 
-      ! V^tr_PQ = (P|v_tr|Q) at Γ, the raw integrals (no M⁻¹) of the Σ^x operator
+      ! V^tr_PQ = (P|v_tr|Q) at the Γ-point, the raw integrals (no M⁻¹) of the Σ^x operator
       CALL RI_2c_integral_mat(qs_env, fm_Vtr, bs_env%fm_struct_RI_RI, bs_env%n_RI, &
                               bs_env%trunc_coulomb)
 
@@ -647,13 +647,13 @@ CONTAINS
    END SUBROUTINE gamma_corr_commutator_matrices
 
 ! **************************************************************************************************
-!> \brief Optical transition dipoles between occupied i and empty a at Γ, in the velocity gauge,
+!> \brief Optical transition dipoles between occupied i and empty a at the Γ-point, in the velocity gauge,
 !>
 !>          µ^α_ia = ⟨a|[H, r^α]|i⟩/(ε_a − ε_i),   [H, r^α] = −∂^α + [V_nl, r^α] ,
 !>
 !>        built as distributed n_occ x n_vir matrices (gamma_corr_ov_block).
 !> \param qs_env QS environment, for the AO overlap template, neighbor lists and pseudopotential
-!> \param bs_env band-structure environment, for the Γ MO coefficients and eigenvalues
+!> \param bs_env band-structure environment, for the Γ-point MO coefficients and eigenvalues
 !> \param n_dir number of Cartesian directions α = 1 .. n_dir (2 for a slab in the xy plane)
 !> \param fm_mu fm_mu(α, spin) = µ^α_ia, n_occ x n_vir (row i, column a − n_occ), created here
 ! **************************************************************************************************
@@ -709,13 +709,13 @@ CONTAINS
    END SUBROUTINE gamma_corr_transition_dipoles
 
 ! **************************************************************************************************
-!> \brief Occupied-empty block of an AO matrix X (any DBCSR symmetry) at Γ,
+!> \brief Occupied-empty block of an AO matrix X (any DBCSR symmetry) at the Γ-point,
 !>
 !>          O_ia = ⟨a|X|i⟩ = Σ_µν C_µa X_µν C_νi ,
 !>          i ≤ n_occ (rows),  a = n_occ + 1 .. n_mo (columns),
 !>
 !>        computed as G = X C_occ and O = Gᵀ C_vir.
-!> \param bs_env band-structure environment, for the Γ MO coefficients
+!> \param bs_env band-structure environment, for the Γ-point MO coefficients
 !> \param i_spin spin channel
 !> \param mat_ao the AO matrix X (DBCSR, any symmetry)
 !> \param fm_ov O, n_occ x n_vir, distributed; created here
@@ -1231,7 +1231,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Ratio ρ(q, iω) = c(iω)/(1 + γ(iω) q²) of the in-plane head to q̂ᵀ S(iω) q̂
 !>        (fitted in gamma_corr_finite_q_head_2d); 1 without the 2D finite-q head.
-!> \param gc Γ-correction data
+!> \param gc Γ-point correction data
 !> \param q in-plane |q| (1/bohr)
 !> \param i_w frequency index
 !> \return ρ(q, iω)
@@ -3077,7 +3077,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Directions q̂, angular weights and radii L(q̂) of the Wigner-Seitz cell of the supercell
-!>        reciprocal lattice around Γ, for a bulk cell (solid angle) or a slab (in-plane angle):
+!>        reciprocal lattice around the Γ-point, for a bulk cell (solid angle) or a slab (in-plane angle):
 !>
 !>          WS = { q : q·g ≤ |g|²/2 for all g ≠ 0 } ,   L(q̂) = min_{g: q̂·g > 0} (|g|²/2)/(q̂·g) .
 !>
@@ -3305,7 +3305,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Bulk cell: head constant w(iω) (gamma_corr_head_zone_remainder) and the wing (A) and
 !>        head-dipole (B) tensors of the Γ-point correction, integrated over the Wigner-Seitz cell
-!>        around Γ (gamma_corr_ws_cell: directions q̂, weights w(q̂), radii L(q̂)),
+!>        around the Γ-point (gamma_corr_ws_cell: directions q̂, weights w(q̂), radii L(q̂)),
 !>
 !>          A_αβ(iω) = (1/(2π)³) Σ_q̂ w(q̂) ∫_0^{L(q̂)} dq q² 4π/(1 + 4πa) q̂_α q̂_β,
 !>          B_αβ(iω) = (1/(2π)³) Σ_q̂ w(q̂) ∫_0^{L(q̂)} dq q² 4π (1/(1 + 4πa) − 1) q̂_α q̂_β,
@@ -3557,7 +3557,7 @@ CONTAINS
    END SUBROUTINE gamma_corr_head_zone_remainder
 
 ! **************************************************************************************************
-!> \brief Bulk cell: head, head-dipole and wing corrections of the Γ point as orbital-diagonal
+!> \brief Bulk cell: head, head-dipole and wing corrections of the Γ-point as orbital-diagonal
 !>        shifts ΔΣ^c_n(±i|τ|), from the orbital-pair kernel
 !>
 !>          Ŵ_nm(iω) = w(iω) δ_nm + Σ_αβ B_αβ(iω) d_nm,α d_nm,β − 2√Ω Σ_αβ A_αβ(iω) V_nm,α(iω) d_nm,β

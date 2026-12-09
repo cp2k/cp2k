@@ -90,7 +90,7 @@ MODULE gw_utils_compute_V_and_W
    IMPLICIT NONE
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
-   ! a W k-point with all fractional coordinates below eps_kp_gamma is Γ
+   ! a W k-point with all fractional coordinates below eps_kp_gamma is the Γ-point
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_kp_gamma = 1.0E-12_dp
    PUBLIC :: compute_W, &
              get_W_MIC, &
@@ -658,7 +658,7 @@ CONTAINS
 
       END IF
 
-      ! With the Γ-point correction the mesh is Γ only: reuse V(q=0) from gamma_corr_coulomb_at_zero
+      ! With the Γ-point correction the mesh is Γ-point only: reuse V(q=0) from gamma_corr_coulomb_at_zero
       ! (Ewald sum without its singular G = 0 term)
       use_cached_V = bs_env%ri_rs%gamma_corr%enabled .AND. bs_env%ri_rs%gamma_corr%V_zero_cached
       IF (use_cached_V) THEN
@@ -700,7 +700,7 @@ CONTAINS
                                              fm_V_kp_work%local_data, KIND=dp)
          END IF
 
-         ! With the correction enabled the W mesh is Γ only and the cached V is V(q = 0).
+         ! With the correction enabled the W mesh is Γ-point only and the cached V is V(q = 0).
          IF (bs_env%ri_rs%gamma_corr%enabled) THEN
             CPASSERT(ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, ikp)) < eps_kp_gamma))
          END IF

@@ -110,7 +110,7 @@ CONTAINS
 !> \brief Compute per-atom AO and RI basis radii from the most diffuse Gaussian
 !>        primitive in the AO ("ORB") and RI auxiliary ("RI_AUX") basis sets.
 !>        Stores per-atom screening radii in ri_rs and prints a per-kind table.
-!>        Radius: r_kind = sqrt(-log(eps)/α_min_kind), with eps = eps_filter.
+!>        Radius: r_kind = sqrt(-log(ε)/α_min_kind), with ε = eps_filter.
 !> \param ri_rs RI-RS geometry references and screening radii
 !> \param basis_set_AO AO basis sets, one per atomic kind
 !> \param basis_set_RI auxiliary basis sets, one per atomic kind

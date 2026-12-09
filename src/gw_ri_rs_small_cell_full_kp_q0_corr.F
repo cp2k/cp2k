@@ -176,12 +176,13 @@ CONTAINS
    END SUBROUTINE prepare_ri_rs_gamma_correction
 
 ! **************************************************************************************************
-!> \brief Γ-correction head and wing coefficients over the Brillouin zone.
-!> Construct the q->0 dielectric limit along the face-cubature directions and the directions of
-!> the χ/W mesh points from SCF dipole transitions and the directly fitted Γ Gaussian body.
+!> \brief Γ-point correction: head and wing coefficients, integrated over the Brillouin zone.
+!> The q → 0 limit of the dielectric function is computed along the directions q̂ of the angular
+!> integration rule and of the χ/W mesh points. Head and wings follow from the SCF transition
+!> dipoles, the other elements from Z_lP(q=0), fitted at q = 0 with all Gaussian RI functions.
 !> \param bs_env ...
 !> \param qs_env ...
-!> \param gwkp_env RI-RS work data and Γ correction.
+!> \param gwkp_env RI-RS work data and Γ-point correction.
 ! **************************************************************************************************
    SUBROUTINE gamma_point_correction(bs_env, qs_env, gwkp_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -260,7 +261,7 @@ CONTAINS
          DEALLOCATE (V_sqrt_zero)
       END IF
       DEALLOCATE (metric_zero)
-      ! In 3D the external-potential map equals the density map.
+      ! In 3D the two factors of the Γ-point correction are equal, F_external = F_density.
       IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
@@ -449,8 +450,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Cartesian q of the χ/W mesh, folded into |q_i| <= 1/2, and the weights of the shells
-!> around Γ whose weighted average replaces the value at q = 0 of a Γ-centred mesh.
-!> W - M is smooth at Γ up to a direction-dependent limit c(q̂) of the wings and pair densities,
+!> around the Γ-point whose weighted average replaces the value at q = 0 of a Γ-centred mesh.
+!> W - M is smooth at the Γ-point up to a direction-dependent limit c(q̂) of the wings and pair densities,
 !> odd or a quadratic form q̂ᵀ C q̂. The mesh sum of c is exact if its value at q = 0 is tr(C T),
 !> with T the value at q = 0 of the unit dyad q̂ q̂ᵀ, derived here by Poisson summation:
 !> T = ∫ q̂ q̂ᵀ exp(-|q|²/σ²) d^dq / V_cell - Σ_m≠0 m̂ m̂ᵀ exp(-|m|²/σ²)
@@ -459,12 +460,12 @@ CONTAINS
 !> up to exp(-σ²|G|²/4) for the reciprocal vectors G of the mesh, i.e. below 1E-16 for
 !> σ = 2 max|m_i|. Weights with
 !> Σ_q w_q q̂ q̂ᵀ = T give Σ_q w_q c(q̂) = tr(C T); ±q get equal weights and cancel the odd part.
-!> Shells of neighbours of Γ are added by increasing |q| until T is reproduced. On cubic and
+!> Shells of neighbours of the Γ-point are added by increasing |q| until T is reproduced. On cubic and
 !> hexagonal meshes T = I/d and the nearest shell has equal weights; anisotropic meshes need
 !> further shells with weights of both signs. The error is O(1/N) in a mesh point of weight 1/N^d.
 !> \param bs_env ...
 !> \param q_mesh Cartesian q of all mesh points
-!> \param shell_weights weights w_q of the shells around Γ, 0 elsewhere and on shifted meshes
+!> \param shell_weights weights w_q of the shells around the Γ-point, 0 elsewhere and on shifted meshes
 !> \param values_q values on the χ/W mesh, last index q; the value at q = 0 is replaced by the
 !>        weighted shell average
 !> \param q_order native q index of each column of values_q
@@ -543,7 +544,7 @@ CONTAINS
                END DO
             END DO
          END DO
-         ! Neighbours of Γ: mesh points with integer mesh coordinates m_i = -1, 0, 1, m /= 0.
+         ! Neighbours of the Γ-point: mesh points with integer mesh coordinates m_i = -1, 0, 1, m /= 0.
          ALLOCATE (neighbour(nk), in_shells(nk), dyads(6, nk), shell_dyads(6, nk))
          neighbour(:) = q_norm > 1.0E-8_dp .AND. ALL(ABS(q_frac) < 1.5_dp, DIM=1)
          dyads(:, :) = 0.0_dp
@@ -671,11 +672,13 @@ CONTAINS
    END SUBROUTINE singular_head_cell_factors
 
 ! **************************************************************************************************
-!> \brief Separate the 2D charge mode and factor the neutral Γ Coulomb body.
-!> For charge vector f, P=I-ff†/(f†f) and V_b=P V_reg(0) P. The Γ correction
-!> density map is M⁺ P V_b¹ᐟ²; the external-potential map is M⁺ V_reg P V_b⁻¹ᐟ², with M⁺ the smooth
-!> regularized inverse of the metric (regularized_metric_inverse), the same as for M(q).
-!> Keeping the second map distinct retains the finite charge/body couplings.
+!> \brief 2D slab: the two factors F_density and F_external of the Γ-point correction.
+!> With the vector f of the charges of the RI functions, P=I-ff†/(f†f) removes the net charge
+!> and V_b=P V_reg(0) P is the Coulomb matrix at the Γ-point between neutral RI densities.
+!> F_density = M⁺ P V_b¹ᐟ² multiplies the induced density, F_external = M⁺ V_reg P V_b⁻¹ᐟ² the
+!> external potential, with M⁺ the smooth regularized inverse of the metric
+!> (regularized_metric_inverse), the same as for M(q). F_external differs from F_density by the
+!> finite coupling in V_reg between the net charge and the neutral densities.
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param metric ...
@@ -794,12 +797,12 @@ CONTAINS
    END SUBROUTINE slab_cell_face_directions
 
 ! **************************************************************************************************
-!> \brief Integrate the Γ-correction head and wings over the Brillouin zone, in 2D and 3D.
+!> \brief Integrate head and wings of the Γ-point correction over the Brillouin zone, in 2D and 3D.
 !> The regular mesh sum already contains the model at all mesh points q /= 0, which is subtracted
 !> here with exp(-iqR) for all real-space cells R by one lattice FFT. The value at q = 0 of a
 !> Γ-centred mesh is the weighted shell average (q_mesh_and_gamma_shell_average), so the shells
 !> are subtracted once more with phase 1.
-!> Integrating over the whole zone instead of the cells next to Γ removes the discretization error
+!> Integrating over the whole zone instead of the cells next to the Γ-point removes the discretization error
 !> of the non-analytic model on the mesh, which does not decay with N in 2D (2π/(q(1+2πqA))
 !> changes from 1/q to 1/q² within the first mesh cells) and decays only as 1/N in 3D. Γ-centred
 !> and shifted meshes then converge to the same value.
@@ -816,7 +819,7 @@ CONTAINS
 !> \param q_mesh Cartesian q of the mesh points
 !> \param shell_weights weights of the mesh points in the value at q = 0
 !> \param head_response ε⁻¹_00(d,ω) in 3D, A(d,ω) in 2D, for all directions
-!> \param model Γ correction per real-space cell
+!> \param model Γ-point correction per real-space cell
 ! **************************************************************************************************
    SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_mesh, shell_weights, &
                                         head_response, model)
@@ -1047,14 +1050,14 @@ CONTAINS
    END SUBROUTINE validate_time_transform
 
 ! **************************************************************************************************
-!> \brief Cache Γ-correction response in imaginary time, distributed by RI-RS grid rows.
+!> \brief Cache Γ-point correction response in imaginary time, distributed by RI-RS grid rows.
 !>
 !> Let ψ_li=sum_μ φ_μ(r_l) C_μ,i(k), and let m be the midpoint
 !> between the highest occupied and lowest virtual eigenvalue at each k/spin.
 !> Gocc_ll'(τ)=sum_i ψ_li conjg(ψ_l'i) exp[(ε_i-m)τ].
 !> Gvir_ll'(τ)=sum_a ψ_la conjg(ψ_l'a) exp[-(ε_a-m)τ].
 !> These are the projected AO Green matrices, evaluated associatively.
-!> With f_k=spin_degeneracy*w_k and d_ia,c=-i*dipole_ia,c/sqrt(volume):
+!> With f_k=spin_degeneracy*w_k and d_ia,c=-i dipole_ia,c/sqrt(volume):
 !> B_ll'(τ)=sum_k f_k conjg(Gocc_ll') Gvir_ll'.
 !> E_lc(τ)=sum_kia f_k conjg(ψ_li) ψ_la d_ia,c exp[-Δ_ia τ].
 !> P_cd(τ)=sum_kia f_k conjg(d_ia,c) d_ia,d exp[-Δ_ia τ].
@@ -1264,13 +1267,13 @@ CONTAINS
    END SUBROUTINE accumulate_time_state
 
 ! **************************************************************************************************
-!> \brief Weight only owned orbital rows in Green and Γ-correction products; accumulate the tiny head once.
+!> \brief Weight only owned orbital rows in Green and Γ-point correction products; accumulate the tiny head once.
 !> Gocc_ll'=sum_i [ψ_li exp((ε_i-m)τ)] conjg(ψ_l'i), and analogously for Gvir.
 !> The wing uses both fully weighted local factors: conjg(ψ_li) ψ_la d_ia exp(-Δ_ia τ).
 !> Global orbitals remain unweighted, avoiding a replicated time-weighted orbital array.
 !> \param bs_env ...
 !> \param orbitals ...
-!> \param gamma_corr Transition moments entering the Γ correction.
+!> \param gamma_corr Transition moments entering the Γ-point correction.
 !> \param k ...
 !> \param spin ...
 !> \param owner ...
@@ -1759,13 +1762,13 @@ CONTAINS
    END SUBROUTINE collect_factor_columns
 
 ! **************************************************************************************************
-!> \brief Form Γ-correction d_ia^α(k) for cyclically owned SCF k points.
+!> \brief Form Γ-point correction d_ia^α(k) for cyclically owned SCF k points.
 !> Reuses the existing AO integral builders and Bloch transformation.
-!> \brief Interband Γ-correction moments in the same SCF MO gauge as the GW body.
+!> \brief Interband Γ-point correction moments in the same SCF MO gauge as the GW body.
 !> The SCF Hamiltonian contains the nonlocal pseudopotential; its k derivative
 !> therefore includes the nonlocal contribution without a separate commutator.
 !> \param bs_env ...
-!> \param gwkp_env Γ-correction AO operators, released after their contraction.
+!> \param gwkp_env Γ-point correction AO operators, released after their contraction.
 !> \param kpoints ...
 !> \param mo_coeff ...
 !> \param eigenvalues ...
@@ -1942,7 +1945,7 @@ CONTAINS
    END SUBROUTINE gw_gamma_transition_moments
 
 ! **************************************************************************************************
-!> \brief Scatter cell panels of the low-rank Γ correction into centred grid-pair images.
+!> \brief Scatter cell panels of the low-rank Γ-point correction into centred grid-pair images.
 !> For s=nearest_integer[H^{-1}(r_l-r_l')], C_ll'(R)=C0_ll'(R-s).
 !> R-s is wrapped into the finite FFT cell with its transfer-mesh Bloch twist. Half-cell
 !> ties average adjacent integer images, retaining Hermiticity and cell-wrapping covariance.
@@ -2079,12 +2082,12 @@ CONTAINS
    END SUBROUTINE add_gamma_corr_pairs
 
 ! **************************************************************************************************
-!> \brief Gather the sparse Γ-correction AO images as column slices of their dense form.
+!> \brief Gather the sparse Γ-point correction AO images as column slices of their dense form.
 !> Rank r receives all rows and images of its AO columns block_range(n_ao, r), so no rank holds
 !> all images. Blocks keep the block and mirror conventions of replicate_rs_matrices.
 !> \param matrices Distributed sparse AO image matrices, indexed (component, source image).
 !> \param plan Prepared source image and atom-pair traversal.
-!> \param cell_to_index Common Γ-correction image map.
+!> \param cell_to_index Common Γ-point correction image map.
 !> \param n_ao ...
 !> \param n_img ...
 !> \param para_env ...

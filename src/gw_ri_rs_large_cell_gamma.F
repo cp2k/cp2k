@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief GW using the RI-RS approximation for large periodic cells at Γ
+!> \brief GW using the RI-RS approximation for large periodic cells at the Γ-point
 !> \par History
 !>      04.2026 created [Ritaj Tyagi]
 ! **************************************************************************************************
@@ -76,10 +76,10 @@ MODULE gw_ri_rs_large_cell_Gamma
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief G0W0 / evGW0 with the RI-RS approximation for large periodic cells at the Γ point, with
+!> \brief G0W0 / evGW0 with the RI-RS approximation for large periodic cells at the Γ-point, with
 !>        the Γ-point head-and-wing correction (2D slabs, 3D bulk); at the band/DOS k-points
 !>          ϵ_nk^GW = ϵ_nk^DFT + Re Σ^c_nn(k, ϵ_nk^GW) + Σ^x_nn(k) − v^xc_nn(k).
-!>        M⁺ is the smooth regularized inverse of the RI metric at Γ.
+!>        M⁺ is the smooth regularized inverse of the RI metric at the Γ-point.
 !> \param qs_env QS environment (cell, basis sets, integrals, input)
 !> \param bs_env band-structure environment containing the GW parameters, MOs and grids
 ! **************************************************************************************************
@@ -114,7 +114,7 @@ CONTAINS
 
       ! ==============================================================================
       ! 1.-3. RI-RS grid r_l, AOs on the grid and fit coefficients Z_lP (periodic cell)
-      !      ϕ_µ(r_l)  = Σ_R φ_µ(r_l − A_µ − R)                   (Γ Bloch sums)
+      !      ϕ_µ(r_l)  = Σ_R φ_µ(r_l − A_µ − R)                   (Γ-point Bloch sums)
       !      D_ll'     = [Σ_µ ϕ_µ(r_l) ϕ_µ(r_l')]²
       !      d_lP      = Σ_µν ϕ_µ(r_l) ϕ_ν(r_l) (µν|P)_m           (RI metric m)
       !      Σ_l' D_ll' Z_l'P = d_lP                               (Tikhonov-regularized)
@@ -239,7 +239,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Memory estimate of the Γ-only RI-RS GW run per MPI process, printed before the RI-RS
-!>        representation is built: peak = max(W step, Σ^c and QP step, Γ correction) + replicated
+!>        representation is built: peak = max(W step, Σ^c and QP step, Γ-point correction) + replicated
 !>        arrays, with dense matrices in units of R = 8 n_RI²/n_proc and A = 8 n_AO²/n_proc bytes;
 !>        aborts when it cannot fit.
 !> \param qs_env QS environment, for the atoms (form-factor classes) and the input
@@ -483,11 +483,11 @@ CONTAINS
 !> \brief Correlation self-energy and quasiparticle energies at the band/DOS k-points: one pass
 !>        for G0W0, iterated to eigenvalue self-consistency in G for evGW0 (W^MIC, Σ^x frozen):
 !>          ϵ_nk^GW,(i) = ϵ_nk^DFT + Re Σ^c_nn[G^(i-1),W](ϵ_nk^GW,(i)) + Σ^x_nn(k) − v^xc_nn(k)
-!> \param bs_env band-structure environment (MOs, energies, time grid, Γ correction)
-!> \param qs_env QS environment, for the k-point phases and the dipoles of the Γ correction
+!> \param bs_env band-structure environment (MOs, energies, time grid, Γ-point correction)
+!> \param qs_env QS environment, for the k-point phases and the dipoles of the Γ-point correction
 !> \param fm_W_time W^MIC_PQ(iτ_j) = M⁺ W(iτ_j) M⁺, one dense RI x RI matrix per time point;
 !>        released here
-!> \param fm_Sigma_x_Gamma Σ^x_λσ at Γ per spin; released after its MO diagonals are taken
+!> \param fm_Sigma_x_Gamma Σ^x_λσ at the Γ-point per spin; released after its MO diagonals are taken
 ! **************************************************************************************************
    SUBROUTINE compute_Sigma_c_and_QP_energies(bs_env, qs_env, fm_W_time, fm_Sigma_x_Gamma)
 
@@ -567,11 +567,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Everything the streamed MO-diagonal Σ^c needs before the Σ^c loop, at the distinct
-!>        band/DOS k-points: H(k) C(k) = S(k) C(k) ϵ(k) with H(k), S(k) from the Γ matrices by the
+!>        band/DOS k-points: H(k) C(k) = S(k) C(k) ϵ(k) with H(k), S(k) from the Γ-point matrices by the
 !>        MIC phase, Σ^x_nn(k) = Re[C^H(k) Σ^x(k) C(k)]_nn, v^xc_nn(k) likewise, and S C in 3D.
-!> \param bs_env band-structure environment (H^KS, S, v^xc and MOs at Γ, k-point list)
+!> \param bs_env band-structure environment (H^KS, S, v^xc and MOs at the Γ-point, k-point list)
 !> \param qs_env QS environment, for the MIC phases of cfm_ikp_from_fm_Gamma
-!> \param fm_Sigma_x_Gamma Σ^x_µν at Γ per spin; released here after its MO diagonals are taken
+!> \param fm_Sigma_x_Gamma Σ^x_µν at the Γ-point per spin; released here after its MO diagonals are taken
 !> \param mo_diag set up here; filled by compute_Sigma_c
 !> \param Sigma_x_n Σ^x_nn(k), (n_ao, n_kp_distinct, n_spin)
 !> \param V_xc_n v^xc_nn(k), (n_ao, n_kp_distinct, n_spin)
@@ -628,7 +628,7 @@ CONTAINS
          DO i_kd = 1, n_kd
             ikp = mo_diag%ikp_distinct(i_kd)
 
-            ! H^KS_µν(k), S_µν(k) from the Γ matrices
+            ! H^KS_µν(k), S_µν(k) from the Γ-point matrices
             CALL cfm_ikp_from_fm_Gamma(cfm_ks_ikp, bs_env%fm_ks_Gamma(ispin), &
                                        ikp, qs_env, bs_env%kpoints_DOS, "ORB")
             CALL cfm_ikp_from_fm_Gamma(cfm_s_ikp, bs_env%fm_s_Gamma, &
@@ -685,7 +685,7 @@ CONTAINS
 !> \param mo_diag filled by compute_Sigma_c
 !> \param Sigma_x_n Σ^x_nn(k)
 !> \param V_xc_n v^xc_nn(k)
-!> \param fm_Sigma_x_Gamma Σ^x_µν at Γ; released here for G0W0 if still allocated
+!> \param fm_Sigma_x_Gamma Σ^x_µν at the Γ-point; released here for G0W0 if still allocated
 !> \param i_iter evGW0 iteration
 ! **************************************************************************************************
    SUBROUTINE qp_energies_from_mo_diag(bs_env, mo_diag, Sigma_x_n, V_xc_n, fm_Sigma_x_Gamma, i_iter)

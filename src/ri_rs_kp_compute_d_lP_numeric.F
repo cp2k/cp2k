@@ -2982,11 +2982,11 @@ CONTAINS
    END SUBROUTINE radial_potential
 
 ! **************************************************************************************************
-!> \brief Place radial nodes at x=0.02*i up to x=2, then at x=2*1.01**(i-100).
+!> \brief Place radial nodes at x=0.02 i up to x=2, then at x=2·1.01^(i-100).
 !> The final node retains the original table extent. For a nearest-node displacement δ,
 !> the sixth-order Taylor remainder of H_j is bounded by
-!> |δ|**7/7! * integral_0^1 t**(2*j+14)*exp(-(x-|δ|)*t²) dt.
-!> On the geometric part |δ| <= 0.005*x, so this bound is below 1.1e-17 for j>=0.
+!> |δ|⁷/7! integral_0^1 t^(2j+14) exp(-(x-|δ|) t²) dt.
+!> On the geometric part |δ| <= 0.005 x, so this bound is below 1.1e-17 for j>=0.
 !> This is an absolute bound before the Gaussian prefactor 2π/a; roundoff is separate.
 !> \param xmax ...
 !> \param abscissae ...
@@ -3016,7 +3016,7 @@ CONTAINS
    END SUBROUTINE prepare_short_radial_grid
 
 ! **************************************************************************************************
-!> \brief Tabulate H_j(x,b)=integral_sqrt(b)^1 t^(2j)*exp(-x t²)dt for erfc potentials.
+!> \brief Tabulate H_j(x,b)=integral_sqrt(b)^1 t^(2j) exp(-x t²) dt for erfc potentials.
 !> A 64-point positive quadrature supplies near-field moments; a stable upward recurrence
 !> supplies far-field moments for b<0.9. Narrow intervals retain quadrature to avoid cancellation.
 !> Uniform mesh tables select spacing and offset; nonuniform lookup tables supply their abscissae.
