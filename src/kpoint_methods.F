@@ -128,10 +128,6 @@ MODULE kpoint_methods
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, &
 !$                    omp_get_thread_num
-   USE input_section_types, ONLY: section_vals_type, &
-                                  section_vals_get, &
-                                  section_vals_val_get
-   USE physcon, ONLY: angstrom
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

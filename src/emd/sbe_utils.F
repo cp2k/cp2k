@@ -46,8 +46,6 @@ CONTAINS
       WRITE (unit_nr, "(A80)") &
          " \-----------------------------------------------------------------------------/"
    END SUBROUTINE print_sbe_header_info
-! TODO : Redo via interfaces
-! TODO : classic dist everywhere?
 ! **************************************************************************************************
 !> \brief Gathers complex scattered data, which are however different in size on different ranks
 !> \param local_vec Locally stored elements of the global vector
@@ -76,7 +74,6 @@ CONTAINS
 
       ALLOCATE (requests(para_env%num_pe))
 
-      ! TODO : Might be able to redo via non-separated irecv/isend and waitall
       IF (para_env%mepos == para_env%source) THEN
          ! Receive everything on source
          DO i = 1, para_env%num_pe
@@ -152,7 +149,6 @@ CONTAINS
          len_dist(i) = dist(2, i) - dist(1, i) + 1
       END DO
 
-      ! TODO : Might be able to redo via non-separated irecv/isend and waitall
       IF (para_env%mepos == para_env%source) THEN
          ! Receive everything on source
          DO i = 1, para_env%num_pe

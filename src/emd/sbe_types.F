@@ -62,18 +62,19 @@ MODULE sbe_types
                                                             mepos = 0, &
                                                             integrand_nkp = 0, &
                                                             kset_nkp = 9
-      INTEGER, DIMENSION(:, :), ALLOCATABLE               :: integrand_dist, & ! distribution of integrable kpoints
+      INTEGER, DIMENSION(:, :), ALLOCATABLE              :: integrand_dist, & ! distribution of integrable kpoints
                                                              kset_dist ! distribution of k-resolved kpoints
-      REAL(KIND=dp), DIMENSION(:, :), POINTER             :: kset_xkp => null()
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: kset_xkp => null()
       TYPE(dft_control_type), POINTER                    :: dft_control => NULL()
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                    :: sab_all => NULL()
-      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE     :: overlap_rs, &
+         POINTER                                         :: sab_all => NULL()
+      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: overlap_rs, &
                                                                ham_zero_rs, &! d 1 : spins, d 2 : rows, d 3 : cols, d 4 : images
                                                                moments_rs
       ! Propagation target - density matrix
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: densmat, &  ! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
-                                                               densmat_next! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
+      COMPLEX(KIND=dp), DIMENSION(:, :, :, :),
+         ALLOCATABLE                                     :: densmat, &  ! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
+                                                            densmat_next! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
       INTEGER                                            :: n_ao = 0, &
                                                             n_images = 0, &
                                                             n_spin = 1, &
@@ -87,34 +88,29 @@ MODULE sbe_types
       REAL(KIND=dp)                                      :: sim_dt = 1.0e-3_dp/femtoseconds, &
                                                             sim_time = 0.0_dp, &
                                                             dephasing_time = 1.0e3_dp/femtoseconds, &
-                                                            energy_window_without_dephasing = 25.0e-3_dp/evolt, &
-                                                            delta_pulse_scale = 0.0_dp
+                                                            energy_window_without_dephasing = 25.0e-3_dp/evolt
       REAL(KIND=dp), DIMENSION(3)                        :: field = 0.0_dp, &
                                                             vector_potential = 0.0_dp, &
                                                             field_next = 0.0_dp, &
                                                             vector_potential_next = 0.0_dp, &
                                                             xkp_shift = 0.0_dp ! In the units of b-vector
-      REAL(KIND=dp), DIMENSION(4, 3)                      :: vector_potential_ks = 0.0_dp ! for RK4 staging
-      INTEGER, DIMENSION(3)                              :: delta_pulse_direction = 0.0_dp
-      LOGICAL                                            :: apply_delta_pulse = .FALSE.
-      REAL(KIND=dp), DIMENSION(3, 3)                      :: hmat = 0.0_dp
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: time_trace, &
-                                                            eigrwork
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE         :: eigvals
-      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE      :: occ_numbers
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER        :: band_occupations => NULL(), &
-                                                              gathered_occupations => NULL()
+      REAL(KIND=dp), DIMENSION(4, 3)                     :: vector_potential_ks = 0.0_dp ! for RK4 staging
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat = 0.0_dp
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigrwork
+      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: eigvals
+      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: occ_numbers
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: band_occupations => NULL(), &
+                                                            gathered_occupations => NULL()
       COMPLEX(KIND=dp), DIMENSION(:), ALLOCATABLE        :: eigwork
-      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE      :: damping, &
-                                                             overlap_kp, &
-                                                             inv_overlap_kp, &
-                                                             grad_work ! dim 1 : rows, dim 2 : cols
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE    :: damping_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
-                                                              densmat_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
-                                                              ham_zero_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                              ham_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                              eigvectors, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                              moments_kp ! dim 1 : direction, dim 2 : rows, dim 3 : cols
+      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: damping, & ! dim 1 : rows, dim 2 : cols
+                                                            overlap_kp, &
+                                                            inv_overlap_kp
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE  :: damping_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
+                                                            densmat_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
+                                                            ham_zero_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
+                                                            ham_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
+                                                            eigvectors, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
+                                                            moments_kp ! dim 1 : direction, dim 2 : rows, dim 3 : cols
       TYPE(section_vals_type), POINTER                   :: field_section => null(), &
                                                             occ_kp_section => null(), &
                                                             ham_rs_restart_section => null(), &
@@ -216,7 +212,6 @@ CONTAINS
       sbe_env%n_spin = SIZE(matrix_ks_kp, 1)
 
       ! Need local occupation storage on all ranks
-      ! TODO : Might need to do some memory tricks for unequal kpoint distribution
       kset_local = sbe_env%kset_dist(2, sbe_env%mepos) - sbe_env%kset_dist(1, sbe_env%mepos) + 1
       ALLOCATE (sbe_env%band_occupations(kset_local, sbe_env%n_spin, sbe_env%n_ao), & ! Local kpoints
                 source=CMPLX(0.0, 0.0, KIND=dp))
@@ -266,11 +261,7 @@ CONTAINS
       ALLOCATE (sbe_env%damping(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%damping_work(2, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
 
-      ! Workspace for the overlap gradient term (need to accumulate before 3-multiplications to get the result
-      ALLOCATE (sbe_env%grad_work(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
-
       ! Allocate occupation numbers
-      ! TODO : Only when output required?
       ALLOCATE (sbe_env%occ_numbers(sbe_env%n_spin, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
 
       ! Get the other parameters for the simulation - time, number of steps etc
@@ -279,7 +270,6 @@ CONTAINS
       CALL section_vals_val_get(force_env%root_section, "MOTION%MD%STEP_START_VAL", i_val=sbe_env%sim_start)
       sbe_env%sim_start_orig = sbe_env%sim_start
 
-      ! TODO : Only applicable for restarts, as the field needs to be integrated up to the given time
       IF (sbe_env%sim_start /= 0) THEN
          CPABORT("STEP_START_VAL different from 0 not yet implemented for SBE.")
       END IF
@@ -299,27 +289,7 @@ CONTAINS
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A37,E43.8E3)") &
          " SBE| Energy window without dephasing", sbe_env%energy_window_without_dephasing*evolt
 
-      ! Allocate time
-      ALLOCATE (sbe_env%time_trace(sbe_env%sim_nsteps - sbe_env%sim_start + 1), source=0.0_dp)
-
-      ! Get the delta-kick configuration
-      sbe_env%apply_delta_pulse = dft_control%rtp_control%apply_delta_pulse
-      sbe_env%delta_pulse_direction(:) = dft_control%rtp_control%delta_pulse_direction(:)
-      sbe_env%delta_pulse_scale = dft_control%rtp_control%delta_pulse_scale
-      ! TODO : Change the scale/direction by cell dimensions? Done in TDDFT... But probably only relevant for length gauge
-      IF (sbe_env%unit_nr > 0) THEN
-         IF (sbe_env%apply_delta_pulse) THEN
-            WRITE (sbe_env%unit_nr, "(A23,L57)") " SBE| Apply delta pulse", .TRUE.
-            WRITE (sbe_env%unit_nr, "(A27,I45,I4,I4)") &
-               " SBE| Delta pulse direction", sbe_env%delta_pulse_direction(:)
-            WRITE (sbe_env%unit_nr, "(A23,E57.3E3)") " SBE| Delta pulse scale", sbe_env%delta_pulse_scale
-         ELSE
-            WRITE (sbe_env%unit_nr, "(A23,L57)") " SBE| Apply delta pulse", .FALSE.
-         END IF
-      END IF
-
-      IF (sbe_env%apply_delta_pulse) THEN
-         ! TODO : Above is left for future implementation
+      IF (dft_control%rtp_control%apply_delta_pulse) THEN
          CPABORT("Delta pulse for SBE propagation not yet implemented!")
       END IF
 
@@ -362,8 +332,6 @@ CONTAINS
       DEALLOCATE (sbe_env%moments_rs)
       DEALLOCATE (sbe_env%moments_kp)
 
-      DEALLOCATE (sbe_env%time_trace)
-
       DEALLOCATE (sbe_env%densmat)
       DEALLOCATE (sbe_env%densmat_next)
 
@@ -376,8 +344,6 @@ CONTAINS
 
       DEALLOCATE (sbe_env%damping)
       DEALLOCATE (sbe_env%damping_work)
-
-      DEALLOCATE (sbe_env%grad_work)
 
       DEALLOCATE (sbe_env%occ_numbers)
 
@@ -421,7 +387,6 @@ CONTAINS
          sbe_env%kpoints%kp_scheme = "MONKHORST-PACK"
       CASE (sbe_kpoints_kset)
          ! For compatibility, use GENERAL
-         ! TODO : Maybe do integers here as well?
          sbe_env%kpoints%kp_scheme = "GENERAL"
       CASE (sbe_kpoints_kset_mpack)
          ! Do both general and mpack kpoints -- grid kpoints are always before set kpoints
@@ -463,7 +428,6 @@ CONTAINS
          NULLIFY (mpack_xkp)
          ALLOCATE (mpack_xkp(3, sbe_env%integrand_nkp), source=0.0_dp)
          ! Allocatable, no need to nullify
-         ! TODO : Pointer vs. allocatable?
          ALLOCATE (mpack_wkp(sbe_env%integrand_nkp))
 
          DO i = 1, sbe_env%integrand_nkp
@@ -564,7 +528,6 @@ CONTAINS
          END DO
       END IF
       ! Print out info about kpoints themselves
-      ! TODO : Separate into new PRINT section or not?
       IF (sbe_env%unit_nr > 0) THEN
          DO i = 1, sbe_env%kpoints%nkp
             WRITE (sbe_env%unit_nr, "(A12,I8,E20.8E3,E20.8E3,E20.8E3)") &
@@ -650,7 +613,6 @@ CONTAINS
          END IF
       END DO
 
-      ! TODO : validate that xkp and wkp are populated from provided ones, couple to initialisation
       ALLOCATE (kpoints%xkp(3, kpoints%nkp), source=0.0_dp)
       ALLOCATE (kpoints%wkp(kpoints%nkp), source=0.0_dp)
       ! Iterate over all global kpoint indices

@@ -44,7 +44,6 @@ MODULE sbe_io
              output_occupation_file, &
              output_occupations_kp_file, &
              output_current, &
-             print_mat, &
              output_ham_rs_restart, &
              read_ham_rs_restart, &
              output_run_info, &
@@ -68,8 +67,6 @@ CONTAINS
       INTEGER                                            :: field_unit
       LOGICAL                                            :: header
       TYPE(cp_logger_type), POINTER                      :: logger
-
-      ! TODO : Handle outputs to std_out - same as in the rtbse case?
 
       logger => cp_get_default_logger()
 
@@ -292,29 +289,6 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE output_current
 ! **************************************************************************************************
-!> \brief Pretty prints a complex matrix
-!> \param mat Matrix to be pretty printed
-!> \param unit_nr ...
-!> \date 07.2026
-!> \author Stepan Marek
-! **************************************************************************************************
-   SUBROUTINE print_mat(mat, unit_nr)
-      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: mat
-      INTEGER                                            :: unit_nr
-
-      INTEGER                                            :: i, j, m, n
-
-      m = SIZE(mat, 1)
-      n = SIZE(mat, 2)
-
-      DO i = 1, m
-         DO j = 1, n - 1
-            WRITE (unit_nr, "(E15.3E3,E15.3E3)", advance="no") REAL(mat(i, j)), AIMAG(mat(i, j))
-         END DO
-         WRITE (unit_nr, "(E15.3E3,E15.3E3)") REAL(mat(i, j)), AIMAG(mat(i, j))
-      END DO
-   END SUBROUTINE print_mat
-! **************************************************************************************************
 !> \brief Gathers the k-point resolved occupations from different MPI ranks and prints them to file
 !> \param sbe_env SBE Environment (for parameters only)
 !> \param local_occupations Explicitly passed local occupations, which are gathered on source rank
@@ -497,8 +471,7 @@ CONTAINS
       !  - present on all ranks, only io rank writes
       IF (restart_unit > 0) WRITE (restart_unit) n_spin, nrows, ncols, n_img
       ! rs matrices are also present on every rank, can output just on the io rank
-      ! Note - records must be less than 2G, since record header is I4 -- TODO : check nimg?
-      ! TODO : Is it worth adding a version integer?
+      ! Note - records must be less than 2G, since record header is I4
       IF (restart_unit > 0) THEN
          DO i_spin = 1, n_spin
             DO irow = 1, nrows
@@ -670,7 +643,6 @@ CONTAINS
       unit_nr = cp_print_key_unit_nr(logger, bandstructure_section, extension=".dat", file_position="REWIND")
 
       IF (unit_nr > 0) THEN
-         ! TODO : Maybe output also k_(x/y/z) in reciprocal Cartesian units?
          WRITE (unit_nr, "(A10,A14,A14,A14,A5,A11,A20)") "# kp index", "k_x [b_x]", "k_y [b_y]", "k_z [b_z]", &
             "spin", "band index", "energy [eV]"
 
@@ -734,7 +706,6 @@ CONTAINS
       END DO
 
       ! Across all ranks
-      ! TODO : Save time by non-blocking?
       CALL sbe_env%kpoints%para_env%max(max_herm)
       CALL sbe_env%kpoints%para_env%max(max_nonidempot)
 

@@ -86,7 +86,6 @@ CONTAINS
       TYPE(sbe_env_type), POINTER                        :: sbe_env
 
 ! Variables for bandstructure
-! TODO : Maybe separate actual run and pre-run preparation
 
       unit_nr = cp_logger_get_default_io_unit()
       IF (unit_nr > 0) CALL print_sbe_header_info(unit_nr)
@@ -146,7 +145,6 @@ CONTAINS
       ! Needs KS orbitals at full kp_dist -- need to get kpoint overlap and ham_zero
       DO i = sbe_env%kpoints%kp_dist(1, sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
          ! Explicitly set the fields to zero
-         ! TODO : Delta kick application by constant vector only?
          sbe_env%field(:) = 0.0_dp
          sbe_env%vector_potential(:) = 0.0_dp
          CALL update_kp_matrices(sbe_env, ikp=i)
@@ -175,8 +173,6 @@ CONTAINS
          ! Update timestep parameters
          sbe_env%sim_step = i_step
          sbe_env%sim_time = REAL(i_step, KIND=dp)*sbe_env%sim_dt
-         ! Append to the trace
-         sbe_env%time_trace(i_step - sbe_env%sim_start + 1) = sbe_env%sim_time
 
          ! Determine various outputs -- if not needed, do not calculate expensive matrices
          !                              or run mpi summations
@@ -201,7 +197,6 @@ CONTAINS
                                  do_info, do_band_occs, do_kp_occs, do_current_output)
 
          ! Sum over the occupation numbers across all ranks
-         ! TODO : Could be redone via gather, might be faster.
          IF (sbe_env%integrand_nkp > 0) THEN
             IF (do_band_occs) CALL sbe_env%kpoints%para_env%sum(sbe_env%occ_numbers)
             IF (do_current_output) CALL sbe_env%kpoints%para_env%sum(total_current)
@@ -290,7 +285,6 @@ CONTAINS
       DO ikp = sbe_env%kpoints%kp_dist(1, sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
          ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
          ! Recalculate the k-matrices at new kpoints
-         ! TODO : For fields that are no longer changing, stop the update to speed up the simulation? Maybe via metric change?
          DO ispin = 1, sbe_env%n_spin
             ! Set the matrices to the current field
             ! If there is more than one spin species
@@ -327,9 +321,7 @@ CONTAINS
                                 sbe_env%densmat_work(1, :, :))
                CALL gemm_square(sbe_env%densmat_work(1, :, :), "N", sbe_env%eigvectors(ispin, :, :), "N", &
                                 sbe_env%densmat_work(2, :, :))
-               ! TODO : Different number of bands?
                IF (ikp_in_dist(sbe_env%kset_dist, ikp, sbe_env%mepos)) THEN
-                  ! TODO : Avoid explicit pointer arithmetic in distributions, export to functions over distributions
                   ikp_local = ikp - sbe_env%kset_dist(1, sbe_env%mepos) + 1
                   DO k = 1, sbe_env%n_ao
                      sbe_env%band_occupations(ikp_local, ispin, k) = sbe_env%densmat_work(2, k, k)
@@ -346,7 +338,6 @@ CONTAINS
                END IF
                IF (do_current_output) THEN
                   DO ispin = 1, sbe_env%n_spin
-                     ! TODO : Spin resolved current
                      CALL add_current_kp(sbe_env, sbe_env%densmat_next(ispin, :, :, ikp_local), &
                                          ispin, total_current(:), ikp)
                   END DO
@@ -400,7 +391,6 @@ CONTAINS
       ! k2 and k3 terms are evaluated at t+Delta t/2 - recalculate h, S, S^(-1), eigectors and field
       ! k2 term
       ! Update the field, mid-point
-      ! TODO : Sim-step interpolation?
       CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
                            step_opt=0, dt_opt=0.5_dp*sbe_env%sim_dt)
       sbe_env%vector_potential_ks(2, :) = -sbe_env%field_next(:)
@@ -408,8 +398,6 @@ CONTAINS
       sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
                                          sbe_env%vector_potential_ks(1, :)*0.5_dp*sbe_env%sim_dt
       ! Since vector potential changes, update kp matrices
-      ! TODO : Here, sbe_env%field_next should be used in proper RK4, but lead to some non-idempotency in the past
-      ! TODO : Benchmark in the final code/explain better idempotency if left unchanged
       CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
                               ispin_opt=ispin)
       ! Update the eigvectors
@@ -576,7 +564,7 @@ CONTAINS
          ! Equilibrium Hamiltonian
          CALL rs_to_kp(sbe_env%ham_zero_rs(ispin, :, :, :), sbe_env%ham_zero_kp(ispin, :, :), &
                        sbe_env%kpoints%index_to_cell, xkp_current)
-         ! Purify the equilibrium Hamiltonian TODO : output difference, check HFX behaviour
+         ! Purify the equilibrium Hamiltonian
          DO j = 1, sbe_env%n_ao
             DO k = 1, sbe_env%n_ao
                ! Use ham_kp as workspace
@@ -628,7 +616,6 @@ CONTAINS
                " SBE| Restart Hamiltonian file error - running SCF calculation"
          END SELECT
          ! Run the actual SCF calculation
-         ! TODO : Warn/handle other SCF types, which are handled within qs_energies
          CALL scf(qs_env)
          ! Extract the ks-matrix and distribute it
          CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
@@ -655,7 +642,6 @@ CONTAINS
       ! Iterate over local part of kset_dist, for which bandstructure is calculated
       DO ikp = sbe_env%kset_dist(1, sbe_env%mepos), sbe_env%kset_dist(2, sbe_env%mepos)
          ! Explicitly set the fields to zero
-         ! TODO : Delta kick application by constant vector only?
          sbe_env%field(:) = 0.0_dp
          sbe_env%vector_potential(:) = 0.0_dp
          CALL update_kp_matrices(sbe_env, ikp=ikp)

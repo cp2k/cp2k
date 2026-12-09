@@ -59,7 +59,6 @@ CONTAINS
       CALL get_qs_env(qs_env, mos=mos)
 
       ! Determine occupations based on aufbau -- no need to have mos evaluated
-      ! TODO : Maybe just save the occupations together with the Ham. Restart?
       currel = 0.0_dp
       n_ao = sbe_env%n_ao
       ALLOCATE (occupations(n_ao), source=0.0_dp)
@@ -74,7 +73,6 @@ CONTAINS
       ! Scale C by P_occ (C * P_occ)
       DO i = 1, n_ao
          ! Keep elements of densmat between 0 and 1, even for 2 spin channels
-         ! TODO : Can n_spin be different than 1 or 2?
          sbe_env%densmat_work(1, :, i) = sbe_env%eigvectors(ispin, :, i)* &
                                          REAL(occupations(i), KIND=dp)/REAL(3 - sbe_env%n_spin, KIND=dp)
       END DO
@@ -85,28 +83,6 @@ CONTAINS
       DEALLOCATE (occupations)
 
    END SUBROUTINE init_densmat_at_kp
-! **************************************************************************************************
-!> \brief Applies elementary excitation to density matrix in MO basis
-!> \param densmat_mo Equilibrium density matrix in MO basis on [in], excited density matrix on [out]
-!> \param m Occupied orbital mixed in the excitation
-!> \param a Unoccupied orbital mixed in the excitation
-!> \param lambda Amount of mixing by the excitation (0 -- no excitation, pi/2 -- full excitation)
-!> \date 12.2026
-!> \author Stepan Marek
-!> \note Currently not used, but very useful for debugging
-! **************************************************************************************************
-   SUBROUTINE excite_densmat_elementary(densmat_mo, m, a, lambda)
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: densmat_mo
-      INTEGER, INTENT(IN)                                :: m, a
-      REAL(KIND=dp), INTENT(IN)                          :: lambda
-
-      ! Assumes that m is occupied, a is unoccupied, overwrites the matrix in place
-      densmat_mo(m, m) = CMPLX(COS(lambda)*COS(lambda), 0.0, KIND=dp)
-      densmat_mo(a, a) = CMPLX(SIN(lambda)*SIN(lambda), 0.0, KIND=dp)
-      ! Off-diagonals are imaginary
-      densmat_mo(m, a) = CMPLX(0.0, -SIN(lambda)*COS(lambda), KIND=dp)
-      densmat_mo(a, m) = CMPLX(0.0, SIN(lambda)*COS(lambda), KIND=dp)
-   END SUBROUTINE excite_densmat_elementary
 ! **************************************************************************************************
 !> \brief Determines the damping term using dephasing time, uses damping workspace
 !> \param sbe_env SBE environment with current kp zero field hamiltonian and overlap
@@ -146,7 +122,6 @@ CONTAINS
                        sbe_env%eigvectors(ispin, :, :), 'N', &
                        damping_term)
       ! damping_term now contains rho^MO
-      ! TODO : Is the OMP here advantageous?
       ! NOTE : order of loops so that fast changing index is on the inner loop
       DO j = 1, sbe_env%n_ao
          DO i = 1, sbe_env%n_ao
@@ -166,7 +141,6 @@ CONTAINS
                        damping_term)
       ! Damping term now contains rho_AO with MO-diagonals set to zero
       ! To finish the damping term, divide by T_2 time, multiply by correct sign
-      ! TODO : OMP?
       damping_term(:, :) = -damping_term(:, :)
 
       CALL timestop(handle)
@@ -200,7 +174,6 @@ CONTAINS
                           sbe_env%eigvectors(ispin, :, :), 'N', sbe_env%densmat_work(2, :, :))
          ! densmat_work(2) now contains occupations on the diagonal
          DO n = 1, SIZE(occ_numbers, 2)
-            ! TODO : Are occupation numbers always necceserily real?
             occ_numbers(ispin, n) = occ_numbers(ispin, n) + &
                                     REAL(sbe_env%densmat_work(2, n, n), KIND=dp)*sbe_env%kpoints%wkp(ikp)
          END DO
@@ -250,8 +223,6 @@ CONTAINS
          ! H * S^{-1} * d^dagger = densmat_work(2)
          CALL gemm_square(sbe_env%densmat_work(3, :, :), "N", sbe_env%moments_kp(k, :, :), "C", &
                           sbe_env%densmat_work(2, :, :))
-         ! CALL gemm_square(sbe_env%ham_zero_kp(ispin,:,:), "N", sbe_env%inv_overlap_kp(:,:), "N", &
-         !    sbe_env%moments_kp(k,:,:), "C", sbe_env%densmat_work(2,:,:))
 
          ! d * S^{-1} = densmat_work(4)
          CALL gemm_square(sbe_env%moments_kp(k, :, :), "N", sbe_env%inv_overlap_kp(:, :), "N", &
@@ -259,10 +230,7 @@ CONTAINS
          ! d * S^{-1} * H = densmat_work(3)
          CALL gemm_square(sbe_env%densmat_work(4, :, :), "N", sbe_env%ham_zero_kp(ispin, :, :), "N", &
                           sbe_env%densmat_work(3, :, :))
-         ! CALL gemm_square(sbe_env%moments_kp(k,:,:), "N", sbe_env%inv_overlap_kp(:,:), "N", &
-         !    sbe_env%ham_zero_kp(ispin,:,:), "N", sbe_env%densmat_work(3,:,:))
 
-         ! TODO : OMP Parallelize the trace? Could be unstable...
          DO j = 1, SIZE(densmat, 2)
             DO i = 1, SIZE(densmat, 1)
                current(k) = current(k) + sbe_env%kpoints%wkp(ikp)*densmat(i, j)*( &
@@ -351,30 +319,6 @@ CONTAINS
       END DO
 
    END FUNCTION nonidempot_metric
-! **************************************************************************************************
-!> \brief ...
-!> \param mat ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION abs_metric(mat) RESULT(max_buffer)
-      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: mat
-      REAL(KIND=dp)                                      :: max_buffer
-
-      INTEGER                                            :: i, j, n_ao
-      REAL(KIND=dp)                                      :: buffer
-
-      n_ao = SIZE(mat, 1)
-
-      max_buffer = 0.0_dp
-      buffer = 0.0_dp
-
-      DO i = 1, n_ao
-         DO j = 1, n_ao
-            buffer = ABS(mat(i, j))
-            IF (buffer > max_buffer) max_buffer = buffer
-         END DO
-      END DO
-   END FUNCTION abs_metric
 ! **************************************************************************************************
 !> \brief Diagonalizes the equilibrium Hamiltonian currently stored in sbe_env, i.e. at the current kp
 !> \param sbe_env SBE ENV
