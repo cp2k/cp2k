@@ -2710,7 +2710,7 @@ CONTAINS
 
       ! k-resolved MO occupations
       CALL cp_print_key_section_create(print_key, __LOCATION__, "OCCUPATIONS_KP", &
-                                 description="Prints the k-resolved bands as function of time.", &
+                                       description="Prints the k-resolved bands as function of time.", &
                                        print_level=high_print_level, common_iter_levels=1, &
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &

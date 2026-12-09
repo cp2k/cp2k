@@ -7,8 +7,8 @@
   {matcher = "SBE_GRAPHENE_K_VAC", tol = 1e-3, ref = 0.33481656E+000}
 ]
 "graphene_mpack.inp" = [
-	{matcher = "SBE_GRAPHENE_OCC", tol = 3e-3, ref = 0.66548590E-006},
-	{matcher = "SBE_GRAPHENE_CURR", tol = 1e-3, ref = -0.26585408E-004}
+  {matcher = "SBE_GRAPHENE_OCC", tol = 3e-3, ref = 0.66548590E-006},
+  {matcher = "SBE_GRAPHENE_CURR", tol = 1e-3, ref = -0.26585408E-004}
 ]
 "graphene_dual.inp"  = [
   {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-3, ref = 0.66518344E+000},

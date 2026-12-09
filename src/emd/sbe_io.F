@@ -110,11 +110,11 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: integrand_dist
       LOGICAL, OPTIONAL                                  :: header_opt, vacancy_opt
 
+      CHARACTER(LEN=10), DIMENSION(2)                    :: part_labels
+      CHARACTER(LEN=2), DIMENSION(2)                     :: spin_labels
       CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
       CHARACTER(LEN=21)                                  :: prefix
-      CHARACTER(LEN=2), DIMENSION(2)                     :: spin_labels
       CHARACTER(LEN=5)                                   :: prefix_format
-      CHARACTER(LEN=10), DIMENSION(2)                    :: part_labels
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: z_occ
       INTEGER                                            :: i, integrand_nkp, ipart, ispin, n_occ, &
                                                             nspin, occ_unit
@@ -151,15 +151,15 @@ CONTAINS
 
       spin_labels(1) = "_A"
       spin_labels(2) = "_B"
-      DO ispin=1, nspin
+      DO ispin = 1, nspin
          IF (do_vacancies) THEN
             z_occ(:, 1) = CMPLX(1.0, 0.0, KIND=dp) - occ_numbers(ispin, :)
             occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, &
-               extension=spin_labels(ispin)//"_vacant.dat")
+                                            extension=spin_labels(ispin)//"_vacant.dat")
          ELSE
             z_occ(:, 1) = occ_numbers(ispin, :)
             occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, &
-               extension=spin_labels(ispin)//".dat")
+                                            extension=spin_labels(ispin)//".dat")
          END IF
 
          ! Determine, whether prefix is necessary
@@ -312,6 +312,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'output_occupations_kp_file'
       CHARACTER(LEN=5), PARAMETER                        :: prefix_format = "(A14)"
 
+      CHARACTER(LEN=2), DIMENSION(2)                     :: spin_labels
       CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
       CHARACTER(LEN=21)                                  :: prefix
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: yvals
@@ -322,7 +323,6 @@ CONTAINS
       LOGICAL                                            :: do_headers, do_prefix, do_vacancies, &
                                                             is_source
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: xvals
-      CHARACTER(len=2), DIMENSION(2)                     :: spin_labels
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
@@ -390,8 +390,8 @@ CONTAINS
             DO ispin = 1, n_spin
                IF (is_source) THEN
                   IF (do_vacancies) THEN
-                     yvals(iband, ikp, ispin) = CMPLX(1.0, 0.0, kind=dp) &
-                        - gathered_occupations(ikp, ispin, iband)
+                     yvals(iband, ikp, ispin) = CMPLX(1.0, 0.0, KIND=dp) &
+                                                - gathered_occupations(ikp, ispin, iband)
                   ELSE
                      yvals(iband, ikp, ispin) = gathered_occupations(ikp, ispin, iband)
                   END IF
@@ -400,17 +400,17 @@ CONTAINS
          END DO
       END DO
       ! Print the reshaped array
-      spin_labels(1)="_A"
-      spin_labels(2)="_B"
+      spin_labels(1) = "_A"
+      spin_labels(2) = "_B"
       DO ispin = 1, n_spin
 
          ! Open the file
          IF (do_vacancies) THEN
             occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, &
-               extension=spin_labels(ispin)//"_vacant.dat")
+                                            extension=spin_labels(ispin)//"_vacant.dat")
          ELSE
             occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, &
-               extension=spin_labels(ispin)//".dat")
+                                            extension=spin_labels(ispin)//".dat")
          END IF
 
          ! Determine prefix
@@ -553,8 +553,8 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: kind_name
       CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                       :: kind_names
-      INTEGER :: atomic_number, i_atom, i_spin, icol, io_stat, irow, n_atom, n_img, n_spin, &
-         ncols, nrows, restart_unit, target_n_atom, target_n_img, target_n_spin, target_ncols, &
+      INTEGER :: atomic_number, i_atom, i_spin, icol, io_stat, irow, n_atom, n_img, n_spin, ncols, &
+         nrows, restart_unit, target_n_atom, target_n_img, target_n_spin, target_ncols, &
          target_nrows
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atomic_numbers
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: positions

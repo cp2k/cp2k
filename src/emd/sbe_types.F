@@ -63,14 +63,14 @@ MODULE sbe_types
                                                             integrand_nkp = 0, &
                                                             kset_nkp = 9
       INTEGER, DIMENSION(:, :), ALLOCATABLE              :: integrand_dist, & ! distribution of integrable kpoints
-                                                             kset_dist ! distribution of k-resolved kpoints
+                                                            kset_dist ! distribution of k-resolved kpoints
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: kset_xkp => null()
       TYPE(dft_control_type), POINTER                    :: dft_control => NULL()
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_all => NULL()
       REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: overlap_rs, &
-                                                               ham_zero_rs, &! d 1 : spins, d 2 : rows, d 3 : cols, d 4 : images
-                                                               moments_rs
+                                                            ham_zero_rs, &! d 1 : spins, d 2 : rows, d 3 : cols, d 4 : images
+                                                            moments_rs
       ! Propagation target - density matrix
       COMPLEX(KIND=dp), DIMENSION(:, :, :, :), &
          ALLOCATABLE                                     :: densmat, &  ! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
