@@ -1408,7 +1408,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_iter = 300
       REAL(KIND=dp), PARAMETER                           :: tol = 1.0E-12_dp
 
-      CHARACTER(LEN=default_string_length)               :: msg
+      CHARACTER(LEN=2*default_string_length)             :: msg
       INTEGER                                            :: handle, iter, j, n_k
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: active
       REAL(KIND=dp)                                      :: alpha, beta, pq, rr_new

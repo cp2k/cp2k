@@ -185,6 +185,8 @@ MODULE post_scf_bandstructure_types
       REAL(KIND=dp)                                :: fixed_mag_mom = -1.0_dp
       REAL(KIND=dp)                                :: spin_degeneracy = -1.0_dp
       REAL(KIND=dp), DIMENSION(2)                  :: e_fermi = -1.0_dp
+      ! mid-gap energy of the alpha and beta levels together: centre of the SOC energy window
+      REAL(KIND=dp)                                :: e_mid_gap_alpha_beta = -1.0_dp
 
       ! kpoint mesh for chi, eps, W
       INTEGER, DIMENSION(:), POINTER               :: nkp_grid_DOS_input => NULL(), &

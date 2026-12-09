@@ -43,7 +43,7 @@ MODULE soc_pseudopotential_methods
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_pseudopotential_methods'
 
    PUBLIC :: V_SOC_xyz_from_pseudopotential, &
-             remove_soc_outside_energy_window_mo
+             remove_soc_from_high_empty_levels
 
 CONTAINS
 
@@ -182,21 +182,21 @@ CONTAINS
    END SUBROUTINE V_SOC_xyz_from_pseudopotential
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param cfm_ks_spinor ...
-!> \param e_win_cbm ...
-!> \param temp_smear ...
-!> \param eigenval ...
-!> \param e_fermi ...
+!> \brief Removes the SOC coupling of empty levels more than e_win_cbm above e_fermi (smooth cut)
+!> \param cfm_ks_spinor SOC matrix in the basis of the molecular orbitals
+!> \param e_win_cbm energy above e_fermi from which the SOC coupling is removed
+!> \param temp_smear width of the smooth cut
+!> \param eigenval eigenvalues of the molecular orbitals
+!> \param e_fermi mid-gap energy
 ! **************************************************************************************************
-   SUBROUTINE remove_soc_outside_energy_window_mo(cfm_ks_spinor, e_win_cbm, temp_smear, &
-                                                  eigenval, e_fermi)
+   SUBROUTINE remove_soc_from_high_empty_levels(cfm_ks_spinor, e_win_cbm, temp_smear, &
+                                                eigenval, e_fermi)
       TYPE(cp_cfm_type)                                  :: cfm_ks_spinor
       REAL(KIND=dp)                                      :: e_win_cbm, temp_smear
       REAL(KIND=dp), DIMENSION(:)                        :: eigenval
       REAL(KIND=dp)                                      :: e_fermi
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_soc_outside_energy_window_mo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_soc_from_high_empty_levels'
 
       INTEGER                                            :: handle, i_glob, iiB, j_glob, jjB, &
                                                             ncol_global, ncol_local, nrow_global, &
@@ -206,9 +206,9 @@ CONTAINS
 
 !REAL(KIND=dp)                                      :: E_HOMO, E_LUMO, e_fermi
 
-      ! Remove SOC outside of energy window (otherwise, numerical problems arise
-      ! because energetically low semicore states and energetically very high
-      ! unbound states couple to the states around the Fermi level).
+      ! Remove SOC from empty levels high above the Fermi level (otherwise, numerical problems
+      ! arise because energetically very high unbound states couple to the states around the
+      ! Fermi level).
       ! This routine is for cfm_ks_spinor being in the molecular-orbital (mo) with
       ! corresponding eigenvalues "eigenval".
 
@@ -260,6 +260,6 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE remove_soc_outside_energy_window_mo
+   END SUBROUTINE remove_soc_from_high_empty_levels
 
 END MODULE soc_pseudopotential_methods

@@ -39,4 +39,11 @@
 ]
 
 "09_G0W0_periodic_H2O_Nevanlinna_windows.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 9.872}]
+
+# Two spin channels with LDOS (both spin channels add to one LDOS) and an SOC energy window centred on the mid-gap of
+# the alpha and beta levels together.
+"10_G0W0_SOC_window_LDOS_TeH_chain_UKS.inp" = [
+  {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 0.162},
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 5.128}
+]
 #EOF
