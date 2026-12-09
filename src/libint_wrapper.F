@@ -29,14 +29,14 @@ MODULE libint_wrapper
    #:set libint_max_am_supported = 8
 
    USE ISO_C_BINDING, ONLY: C_ASSOCIATED, &
-                            C_F_POINTER, &
+                            C_F_POINTER, C_PTR, &
                             C_NULL_PTR, &
                             C_NULL_FUNPTR, &
                             C_FUNPTR
-   USE kinds, ONLY: dp
+   USE kinds, ONLY: dp, dp_size, int_8
 #if(__LIBINT)
    USE libint_f, ONLY: &
-      libint2_build_eri, libint2_build_eri1, libint2_cleanup_eri, &
+      libint2_build_eri, libint2_build_eri1, libint2_cleanup_eri, libint2_need_memory_eri, libint2_need_memory_eri1, &
       libint2_cleanup_eri1, libint2_init_eri, libint2_init_eri1, libint2_static_cleanup, &
       libint2_static_init, libint_t, libint2_max_am_eri, libint2_init_3eri, libint2_cleanup_3eri, &
       libint2_init_2eri, libint2_cleanup_2eri, &
@@ -57,7 +57,7 @@ MODULE libint_wrapper
 #else
    LOGICAL, PARAMETER :: libint_can_contract_images = .FALSE.
 #endif
-   PUBLIC :: cp_libint_t, prim_data_f_size, &
+   PUBLIC :: cp_libint_t, prim_data_f_size, cp_libint_eri_work_bytes, &
              libint_max_am, cp_libint_get_eris, cp_libint_get_derivs, &
              cp_libint_init_eri, cp_libint_init_eri1, cp_libint_cleanup_eri, &
              cp_libint_cleanup_eri1, cp_libint_static_init, cp_libint_static_cleanup, &
@@ -569,29 +569,28 @@ CONTAINS
    END SUBROUTINE cp_libint_get_2eris
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param n_d ...
-!> \param n_c ...
-!> \param n_b ...
-!> \param n_a ...
-!> \param lib ...
-!> \param work_forces ...
+!> \brief Evaluate a single primitive's four-center derivatives in backend order.
+!> \param lib derivative kernel context
+!> \param angular_momenta angular momenta in backend order
+!> \param params prepared primitive in original center order
+!> \param permutation original center index for each backend center
+!> \param work_forces Cartesian derivative blocks in backend order
 ! **************************************************************************************************
-   SUBROUTINE cp_libint_get_derivs(n_d, n_c, n_b, n_a, lib, work_forces)
-      INTEGER, INTENT(IN)                                :: n_d, n_c, n_b, n_a
-      TYPE(cp_libint_t)                                  :: lib
-      REAL(dp), DIMENSION(nco(n_a)*nco(n_b)*nco(n_c)*nco &
-                          (n_d), 12)                                      :: work_forces
+   SUBROUTINE cp_libint_get_derivs(lib, angular_momenta, params, permutation, work_forces)
+      TYPE(cp_libint_t), INTENT(INOUT)                   :: lib
+      INTEGER, INTENT(IN)                                :: angular_momenta(4), permutation(4)
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params
+      REAL(dp), INTENT(OUT)                              :: work_forces(PRODUCT(nco(angular_momenta)), 12)
 
 #if(__LIBINT)
-      CALL build_eri_kernel(lib%prv, libint2_build_eri1, [n_d, n_c, n_b, n_a], "4-center ERI derivative")
+      CALL cp_libint_set_params_eri_deriv(lib, params, permutation, SUM(angular_momenta) + 1)
+      CALL build_eri_kernel(lib%prv, libint2_build_eri1, angular_momenta(4:1:-1), "4-center ERI derivative")
       CALL copy_eri_derivatives(lib%prv(1), SIZE(work_forces, 1), work_forces)
 #else
-      MARK_USED(n_d)
-      MARK_USED(n_c)
-      MARK_USED(n_b)
-      MARK_USED(n_a)
       MARK_USED(lib)
+      MARK_USED(angular_momenta)
+      MARK_USED(params)
+      MARK_USED(permutation)
       MARK_USED(work_forces)
       CPABORT("This CP2K executable has not been linked against the required library libint.")
 #endif
@@ -740,6 +739,31 @@ CONTAINS
       images%records(1)%contrdepth = n
    END SUBROUTINE pack_image_group
 #endif
+
+! **************************************************************************************************
+!> \brief Storage behind the scalar ERI engines and optional image-contraction workspace.
+!> \param max_am angular momentum used to initialize both engines
+!> \param images optional batched recurrence workspace
+!> \return allocated backend work bytes, excluding inline engine descriptors
+! **************************************************************************************************
+   FUNCTION cp_libint_eri_work_bytes(max_am, images) RESULT(bytes)
+      INTEGER, INTENT(IN) :: max_am
+      TYPE(cp_libint_image_workspace_type), OPTIONAL, INTENT(IN) :: images
+      INTEGER(int_8) :: bytes
+
+      bytes = 0_int_8
+#if(__LIBINT)
+      bytes = dp_size*(INT(libint2_need_memory_eri(max_am), int_8) + INT(libint2_need_memory_eri1(max_am), int_8))
+      IF (PRESENT(images)) THEN
+         IF (ALLOCATED(images%records)) bytes = bytes + SIZE(images%records, KIND=int_8)*(STORAGE_SIZE(images%records)/8)
+      END IF
+#else
+      MARK_USED(max_am)
+      IF (PRESENT(images)) THEN
+         MARK_USED(images)
+      END IF
+#endif
+   END FUNCTION cp_libint_eri_work_bytes
 
    SUBROUTINE cp_libint_init_eri(lib, max_am)
       TYPE(cp_libint_t)                                  :: lib

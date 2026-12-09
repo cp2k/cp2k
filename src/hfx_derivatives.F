@@ -47,9 +47,9 @@ MODULE hfx_derivatives
    USE hfx_types,                       ONLY: &
         alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
         hfx_cell_type, hfx_container_type, hfx_distribution, hfx_general_type, hfx_init_container, &
-        hfx_load_balance_type, hfx_memory_type, hfx_p_kind, hfx_pgf_list, hfx_potential_type, &
-        hfx_screen_coeff_type, hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, &
-        pair_list_type, pair_set_list_type
+        hfx_init_eri_storage, hfx_load_balance_type, hfx_memory_type, hfx_p_kind, hfx_pgf_list, &
+        hfx_potential_type, hfx_screen_coeff_type, hfx_screening_type, hfx_task_list_type, &
+        hfx_type, log_zero, pair_list_type, pair_set_list_type
    USE input_constants,                 ONLY: do_potential_mix_cl_trunc,&
                                               do_potential_truncated,&
                                               hfx_do_eval_forces
@@ -133,8 +133,8 @@ CONTAINS
                  jatom_start, jkind, jset, k, k_atom, katom, katom_block, katom_end, katom_start
       INTEGER :: kind_kind_idx, kkind, kset, l_atom, l_max, latom, latom_block, latom_end, &
                  latom_start, lkind, lset, max_am, max_pgf, max_set, my_bin_id, my_bin_size, my_nspins, &
-                 my_thread_id, n_threads, natom, nbits, ncob, ncos_max, nints, nkimages, nkind, &
-                 nneighbors, nseta, nsetb, nsgf_max, sgfb, shm_task_counter, shm_total_bins, swap_id, &
+                 my_thread_id, n_threads, natom, nbits, ncos_max, nints, nkimages, nkind, &
+                 nneighbors, nsgf_max, shm_task_counter, shm_total_bins, swap_id, &
                  tmp_i4
       INTEGER(int_8) :: atom_block, counter, estimate_to_store_int, max_val_memory, &
                         mem_compression_counter, mem_eris, mem_max_val, my_current_counter, my_istart, &
@@ -147,7 +147,7 @@ CONTAINS
                                                             nimages, tmp_index
       INTEGER, DIMENSION(:), POINTER :: la_max, la_min, lb_max, lb_min, lc_max, lc_min, ld_max, &
                                         ld_min, npgfa, npgfb, npgfc, npgfd, nsgfa, nsgfb, nsgfc, nsgfd, shm_block_offset
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfb, offset_ac_set, &
+      INTEGER, DIMENSION(:, :), POINTER                  :: offset_ac_set, &
                                                             offset_ad_set, offset_bc_set, &
                                                             offset_bd_set, shm_atomic_block_offset
       INTEGER, DIMENSION(:, :), POINTER, SAVE            :: shm_is_assoc_atomic_block
@@ -172,8 +172,8 @@ CONTAINS
       REAL(dp), DIMENSION(:), POINTER                    :: full_density_resp, &
                                                             full_density_resp_beta, T2
       REAL(dp), DIMENSION(:, :), POINTER :: full_density_alpha, full_density_beta, &
-                                            max_contraction, ptr_p_1, ptr_p_2, ptr_p_3, ptr_p_4, shm_pmax_atom, shm_pmax_block, &
-                                            sphi_b, zeta, zetb, zetc, zetd
+                                            ptr_p_1, ptr_p_2, ptr_p_3, ptr_p_4, shm_pmax_atom, shm_pmax_block, &
+                                            zeta, zetb, zetc, zetd
       REAL(KIND=dp)                                      :: coeffs_kind_max0
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -329,19 +329,19 @@ CONTAINS
 !$OMP  coeffs_kind_max0,compression_factor,counter,current_counter,&
 !$OMP  distribution_forces,do_dynamic_load_balancing,do_it,do_periodic,ede_buffer1,ede_buffer2,&
 !$OMP  ede_work,ede_work2,ede_work2_virial,ede_work_forces,ede_work_virial,eps_schwarz,eps_storage,estimate_to_store_int,&
-!$OMP  fac,first_sgfb,forces_map,general_parameter,handle_bin,handle_getp,handle_load,&
+!$OMP  fac,forces_map,general_parameter,handle_bin,handle_getp,handle_load,&
 !$OMP  handle_main,hf_fraction,i_atom,iatom_end,iatom_start,ikind,integral_caches,integral_containers,&
-!$OMP  i_set_list_ij_start,i_set_list_ij_stop,i_set_list_kl_start,i_set_list_kl_stop,i_thread,iw,j_atom,jatom_end,&
-!$OMP  jatom_start,jkind,katom,k_atom,katom_block,katom_end,katom_start,kind_kind_idx,&
+!$OMP  i_set_list_ij_start,i_set_list_ij_stop,i_set_list_kl_start,i_set_list_kl_stop,i_thread,iset,iw,j_atom,jatom_end,&
+!$OMP  jatom,jatom_start,jkind,jset,katom,k_atom,katom_block,katom_end,katom_start,kind_kind_idx,&
 !$OMP  kind_of,kkind,kset,la_max,la_min,last_sgf_global,latom,l_atom,&
 !$OMP  latom_block,latom_end,latom_start,lb_max,lb_min,lc_max,lc_min,ld_max,&
 !$OMP  ld_min,list_ij,list_kl,lkind,ln_10,load_balance_parameter,log10_eps_schwarz,log10_pmax,&
-!$OMP  log_2,logger,lset,max_am,max_contraction,max_contraction_val,max_pgf,max_set,&
+!$OMP  log_2,logger,lset,max_am,max_contraction_val,max_pgf,max_set,&
 !$OMP  max_val1,max_val2,max_val2_set,maxval_cache,maxval_container,max_val_memory,mem_compression_counter,mem_eris,&
 !$OMP  mem_max_val,memory_parameter,my_bin_id,my_bin_size,my_current_counter,my_istart,my_thread_id,natom,&
-!$OMP  nbits,nblocks,ncob,ncos_max,ncpu,neris_incore,neris_onthefly,neris_tmp,&
+!$OMP  nbits,nblocks,ncos_max,ncpu,neris_incore,neris_onthefly,neris_tmp,&
 !$OMP  neris_total,nimages,nints,nneighbors,npgfa,npgfb,npgfc,npgfd,&
-!$OMP  nprim_ints,n_processes,nseta,nsetb,nsgfa,nsgfb,nsgfc,nsgfd,&
+!$OMP  nprim_ints,n_processes,nsgfa,nsgfb,nsgfc,nsgfd,&
 !$OMP  nsgf_max,offset_ac_set,offset_ad_set,&
 !$OMP  offset_bc_set,offset_bd_set,pac_buf,pac_buf_beta,pac_buf_resp,pac_buf_resp_beta,pad_buf,pad_buf_beta,pad_buf_resp,&
 !$OMP  pad_buf_resp_beta,particle_set,pbc_buf,pbc_buf_beta,pbc_buf_resp,pbc_buf_resp_beta,pbd_buf,pbd_buf_beta, &
@@ -349,8 +349,7 @@ CONTAINS
 !$OMP  pgf_list_kl,pmax_atom,pmax_blocks,pmax_entry,pmax_tmp,potential_parameter,primitive_forces,&
 !$OMP  primitive_forces_virial,ptr_p_1,ptr_p_2,ptr_p_3,ptr_p_4,ra,rab2,&
 !$OMP  rb,rc,rcd2,rd,screening_parameter,screen_pmat_forces,set_list_ij,set_list_kl,&
-!$OMP  sgfb,spherical_estimate,spherical_estimate_virial,&
-!$OMP  sphi_b,&
+!$OMP  spherical_estimate,spherical_estimate_virial,&
 !$OMP  storage_counter_integrals,stor_count_max_val,swap_id,symm_fac,t2,tmp_block,tmp_i8, tmp_i4,&
 !$OMP  tmp_index,tmp_r_1,tmp_r_2,tmp_screen_pgf1,tmp_screen_pgf2,tmp_task_list,tmp_task_list_cost,tmp_virial,&
 !$OMP  treat_forces_in_core,use_disk_storage,zeta,zetb,zetc,zetd)
@@ -361,6 +360,7 @@ CONTAINS
       ln_10 = LOG(10.0_dp)
       log_2 = LOG10(2.0_dp)
       actual_x_data => my_x_data(irep, i_thread + 1)
+      CALL hfx_init_eri_storage(actual_x_data)
       do_periodic = actual_x_data%periodic_parameter%do_periodic
 
       screening_parameter = actual_x_data%screening_parameter
@@ -427,28 +427,7 @@ CONTAINS
          last_sgf_global(iatom) = last_sgf_global(iatom - 1) + basis_parameter(ikind)%nsgf_total
       END DO
 
-      ALLOCATE (max_contraction(max_set, natom))
-
-      max_contraction = 0.0_dp
-      max_pgf = 0
-      DO jatom = 1, natom
-         jkind = kind_of(jatom)
-         lb_max => basis_parameter(jkind)%lmax
-         npgfb => basis_parameter(jkind)%npgf
-         nsetb = basis_parameter(jkind)%nset
-         first_sgfb => basis_parameter(jkind)%first_sgf
-         sphi_b => basis_parameter(jkind)%sphi
-         nsgfb => basis_parameter(jkind)%nsgf
-         DO jset = 1, nsetb
-            ! takes the primitive to contracted transformation into account
-            ncob = npgfb(jset)*ncoset(lb_max(jset))
-            sgfb = first_sgfb(1, jset)
-            ! if the primitives are assumed to be all of max_val2, max_val2*p2s_b becomes
-            ! the maximum value after multiplication with sphi_b
-            max_contraction(jset, jatom) = MAXVAL([(SUM(ABS(sphi_b(1:ncob, i))), i=sgfb, sgfb + nsgfb(jset) - 1)])
-            max_pgf = MAX(max_pgf, npgfb(jset))
-         END DO
-      END DO
+      max_pgf = basis_info%max_pgf
 
       ncpu = para_env%num_pe
       n_processes = ncpu*n_threads
@@ -573,20 +552,8 @@ CONTAINS
       CALL timestop(handle_load)
 !$OMP END MASTER
 
-      !! precompute maximum nco and allocate scratch
-      ncos_max = 0
-      nsgf_max = 0
-      DO iatom = 1, natom
-         ikind = kind_of(iatom)
-         nseta = basis_parameter(ikind)%nset
-         npgfa => basis_parameter(ikind)%npgf
-         la_max => basis_parameter(ikind)%lmax
-         nsgfa => basis_parameter(ikind)%nsgf
-         DO iset = 1, nseta
-            ncos_max = MAX(ncos_max, ncoset(la_max(iset)))
-            nsgf_max = MAX(nsgf_max, nsgfa(iset))
-         END DO
-      END DO
+      ncos_max = ncoset(max_am)
+      nsgf_max = basis_info%max_sgf_set
 
       !! Allocate work arrays
       ALLOCATE (primitive_forces(12*nsgf_max**4))
@@ -936,14 +903,12 @@ CONTAINS
                la_max => basis_parameter(ikind)%lmax
                la_min => basis_parameter(ikind)%lmin
                npgfa => basis_parameter(ikind)%npgf
-               nseta = basis_parameter(ikind)%nset
                zeta => basis_parameter(ikind)%zet
                nsgfa => basis_parameter(ikind)%nsgf
 
                lb_max => basis_parameter(jkind)%lmax
                lb_min => basis_parameter(jkind)%lmin
                npgfb => basis_parameter(jkind)%npgf
-               nsetb = basis_parameter(jkind)%nset
                zetb => basis_parameter(jkind)%zet
                nsgfb => basis_parameter(jkind)%nsgf
 
@@ -1154,7 +1119,6 @@ CONTAINS
                      iset = set_list_ij(i_set_list_ij)%pair(1)
                      jset = set_list_ij(i_set_list_ij)%pair(2)
 
-                     ncob = npgfb(jset)*ncoset(lb_max(jset))
                      max_val1 = screen_coeffs_set(jset, iset, jkind, ikind)%x(1)*rab2 + &
                                 screen_coeffs_set(jset, iset, jkind, ikind)%x(2)
                      !! Near field screening
@@ -1222,10 +1186,10 @@ CONTAINS
                         END IF
                         !! Calculate integrals if we run out of buffer or the geometry did change
                         IF (actual_x_data%memory_parameter%recalc_forces .OR. buffer_overflow) THEN
-                           max_contraction_val = max_contraction(iset, iatom)* &
-                                                 max_contraction(jset, jatom)* &
-                                                 max_contraction(kset, katom)* &
-                                                 max_contraction(lset, latom)* &
+                           max_contraction_val = basis_parameter(ikind)%max_contraction(iset)* &
+                                                 basis_parameter(jkind)%max_contraction(jset)* &
+                                                 basis_parameter(kkind)%max_contraction(kset)* &
+                                                 basis_parameter(lkind)%max_contraction(lset)* &
                                                  pmax_entry
                            tmp_R_1 => radii_pgf(:, :, jset, iset, jkind, ikind)
                            tmp_R_2 => radii_pgf(:, :, lset, kset, lkind, kkind)
@@ -1643,7 +1607,6 @@ CONTAINS
 !$OMP END MASTER
       DEALLOCATE (primitive_forces)
       DEALLOCATE (atom_of_kind, kind_of)
-      DEALLOCATE (max_contraction)
       DEALLOCATE (pbd_buf)
       DEALLOCATE (pbc_buf)
       DEALLOCATE (pad_buf)

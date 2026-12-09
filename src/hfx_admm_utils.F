@@ -60,6 +60,7 @@ MODULE hfx_admm_utils
    USE external_potential_types,        ONLY: copy_potential
    USE hfx_derivatives,                 ONLY: derivatives_four_center
    USE hfx_energy_potential,            ONLY: integrate_four_center
+   USE hfx_four_center_kp,              ONLY: four_center_exchange_kp
    USE hfx_pw_methods,                  ONLY: pw_hfx
    USE hfx_ri,                          ONLY: hfx_ri_update_forces,&
                                               hfx_ri_update_ks
@@ -72,9 +73,8 @@ MODULE hfx_admm_utils
         do_admm_aux_exch_func_opt, do_admm_aux_exch_func_opt_libxc, do_admm_aux_exch_func_pbex, &
         do_admm_aux_exch_func_pbex_libxc, do_admm_aux_exch_func_sx_libxc, &
         do_admm_basis_projection, do_admm_charge_constrained_projection, do_admm_purify_none, &
-        do_potential_coulomb, do_potential_id, do_potential_long, do_potential_mix_cl, &
-        do_potential_mix_cl_trunc, do_potential_short, do_potential_truncated, &
-        xc_funct_no_shortcut, xc_none
+        do_potential_coulomb, do_potential_long, do_potential_mix_cl, do_potential_mix_cl_trunc, &
+        do_potential_short, do_potential_truncated, xc_funct_no_shortcut, xc_none
    USE input_section_types,             ONLY: section_vals_duplicate,&
                                               section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -91,7 +91,6 @@ MODULE hfx_admm_utils
                                               set_2d_pointer
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
-   USE mathlib,                         ONLY: erfc_cutoff
    USE message_passing,                 ONLY: mp_para_env_type
    USE molecule_types,                  ONLY: molecule_type
    USE particle_types,                  ONLY: particle_type
@@ -602,11 +601,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_init_hamiltonians'
 
-      INTEGER                                            :: handle, hfx_pot, ikind, nkind
+      INTEGER                                            :: handle, ikind, nkind
       LOGICAL                                            :: do_kpoints, mic, molecule_only
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: aux_fit_present, orb_present
-      REAL(dp)                                           :: eps_schwarz, omega, pdist, roperator, &
-                                                            subcells
+      REAL(dp)                                           :: pdist, roperator, subcells
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: aux_fit_radius, orb_radius
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: pair_radius
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -624,7 +622,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
-      TYPE(section_vals_type), POINTER                   :: hfx_sections, neighbor_list_section
+      TYPE(section_vals_type), POINTER                   :: neighbor_list_section
 
       NULLIFY (particle_set, cell, kpoints, distribution_1d, distribution_2d, molecule_set, &
                atomic_kind_set, dft_control, neighbor_list_section, aux_fit_basis_set, orb_basis_set, &
@@ -685,24 +683,8 @@ CONTAINS
       !In case of K-points, we need to add the HFX potential range to sab_aux_fit, because it is used
       !to populate AUX density and KS matrices
       roperator = 0.0_dp
-      IF (do_kpoints) THEN
-         hfx_sections => section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF")
-         CALL section_vals_val_get(hfx_sections, "INTERACTION_POTENTIAL%POTENTIAL_TYPE", i_val=hfx_pot)
-
-         SELECT CASE (hfx_pot)
-         CASE (do_potential_id)
-            roperator = 0.0_dp
-         CASE (do_potential_truncated)
-            CALL section_vals_val_get(hfx_sections, "INTERACTION_POTENTIAL%CUTOFF_RADIUS", r_val=roperator)
-         CASE (do_potential_mix_cl_trunc)
-            CALL section_vals_val_get(hfx_sections, "INTERACTION_POTENTIAL%CUTOFF_RADIUS", r_val=roperator)
-         CASE (do_potential_short)
-            CALL section_vals_val_get(hfx_sections, "INTERACTION_POTENTIAL%OMEGA", r_val=omega)
-            CALL section_vals_val_get(hfx_sections, "SCREENING%EPS_SCHWARZ", r_val=eps_schwarz)
-            CALL erfc_cutoff(eps_schwarz, omega, roperator)
-         CASE DEFAULT
-            CPABORT("HFX potential not available for K-points (NYI)")
-         END SELECT
+      IF (do_kpoints .AND. ASSOCIATED(qs_env%x_data)) THEN
+         roperator = qs_env%x_data(1, 1)%potential_parameter%cutoff_radius
       END IF
 
       CALL pair_radius_setup(aux_fit_present, aux_fit_present, aux_fit_radius, aux_fit_radius, pair_radius, pdist)
@@ -981,7 +963,7 @@ CONTAINS
                                                             nimages, nspins
       LOGICAL                                            :: do_adiabatic_rescaling, &
                                                             s_mstruct_changed, use_virial
-      REAL(dp)                                           :: eh1, ehfx, eold
+      REAL(dp)                                           :: correction_factor, eh1, ehfx, eold
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: hf_energy
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks_aux_fit_im, matrix_ks_im
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h, matrix_ks_aux_fit_hfx_kp, &
@@ -1070,15 +1052,21 @@ CONTAINS
          ! Finally the real hfx calulation
          ehfx = 0.0_dp
 
-         IF (.NOT. x_data(irep, 1)%do_hfx_ri) THEN
-            CPABORT("Only RI-HFX is implemented for K-points")
+         IF (x_data(irep, 1)%do_hfx_ri) THEN
+            CALL hfx_ri_update_ks_kp(qs_env, x_data(irep, 1)%ri_data, matrix_ks_orb, ehfx, &
+                                     rho_ao_orb, s_mstruct_changed, nspins, &
+                                     x_data(irep, 1)%general_parameter%fraction)
+         ELSE
+            correction_factor = 0.0_dp
+            IF (x_data(irep, 1)%screening_parameter%do_initial_p_screening) THEN
+               CALL section_vals_val_get(section_vals_get_subs_vals(hfx_sections, "SCREENING", i_rep_section=irep), &
+                                         "P_SCREEN_CORRECTION_FACTOR", r_val=correction_factor)
+            END IF
+            CALL four_center_exchange_kp(qs_env, x_data(irep, :), rho_ao_orb, matrix_ks_orb, ehfx, &
+                                         correction_factor, hfx_sections, calculate_forces)
          END IF
 
-         CALL hfx_ri_update_ks_kp(qs_env, x_data(irep, 1)%ri_data, matrix_ks_orb, ehfx, &
-                                  rho_ao_orb, s_mstruct_changed, nspins, &
-                                  x_data(irep, 1)%general_parameter%fraction)
-
-         IF (calculate_forces) THEN
+         IF (calculate_forces .AND. x_data(irep, 1)%do_hfx_ri) THEN
             !Scale auxiliary density matrix for ADMMP (see Merlot2014) with gsi(ispin) to scale force
             IF (dft_control%do_admm) THEN
                CALL scale_dm(qs_env, rho_ao_orb, scale_back=.FALSE.)

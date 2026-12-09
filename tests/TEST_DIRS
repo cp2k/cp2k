@@ -57,6 +57,7 @@ Fist/regtest-7-2
 QS/regtest-xastdp                                           libint libxc
 QS/regtest-plus_u
 QS/regtest-kp-hfx-ri-admm-2                                 libint
+QS/regtest-kp-hfx-admm                                      libint
 QS/regtest-ot-1
 QS/regtest-ls-rtp
 xTB/regtest-gfn0-m2                                         libdftd4
