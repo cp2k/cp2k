@@ -10,7 +10,7 @@
 @SET EPS_SCCS 1.0E-7
 # Compact cell and minimal basis keep the three force-check evaluations cheap.
 @SET CUTOFF 200
-@SET CELL_SIZE 6.0
+@SET CELL_SIZE 5.0
 @SET FILL_SPREAD 1.2
 @SET BASIS SZV-MOLOPT-SR-GTH
 # A wider fill overlaps the dielectric transition, making its force measurable.
