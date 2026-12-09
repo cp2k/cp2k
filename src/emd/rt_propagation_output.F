@@ -1405,6 +1405,15 @@ CONTAINS
                field_results(k, :) = CMPLX(delta_vec(k), 0.0, KIND=dp)
             END DO
          ELSE
+            ! FT[E - E(0)] treats E as on before the first time; a GAUSSIAN traced past T0 = 5 SIGMA passes (E(0)/E_max 3.7e-6)
+            IF (MAXVAL(ABS(fields(:, 1))) > 1.0E-5_dp*MAXVAL(ABS(fields))) THEN
+               CALL cp_warn(__LOCATION__, &
+                            "The DFT%EFIELD is on at the first time of the moments trace (above 1e-5 of its "// &
+                            "largest value there), or the trace ends before the field's peak. "// &
+                            "PRINT%POLARIZABILITY divides by the transform of the field minus that first value "// &
+                            "and is then unreliable. Start the field from zero, for example with GAUSSIAN_ENV%T0 "// &
+                            "of at least five SIGMA, and raise MOTION%MD%STEPS past its peak.")
+            END IF
             ! Do explicit FT
             CALL multi_fft(times, fields, field_results, &
                            damping_opt=damping, t0_opt=t0, subtract_initial_opt=.TRUE.)
