@@ -241,18 +241,19 @@ __global__ __launch_bounds__(64) void calculate_coefficients_two_steps(
  * visited is the same as for the original collocate kernel: same window masks,
  * same y / x trimming in the orthogonal case, same sphere test.
  *
- * The powers of y and the x coordinates are computed on the fly. The tasks are
- * split between two instances (see sep_skip_task):
+ * The tasks are split between two instances (see sep_skip_task):
  *
  * - chunked_ = false: tasks with a cube edge of at most mc points, the whole
- *   plane in one pass (erows = mc) and the gaussian along x and y tabulated.
+ *   plane in one pass (erows = mc) and tables of x coordinates and Gaussian
+ *   factors for axis-aligned cells.
  * - chunked_ = true: larger cubes, the rows of a plane by chunks of erows rows
- *   (see collocate_separable_erows) and the gaussian along x and y evaluated
+ *   (see collocate_separable_erows) and the Gaussian factors evaluated
  *   on the fly, so that the shared memory does not depend on the cube size.
  *
  * Dynamic shared memory layout (doubles), ls = lp_max + 1:
- *   ex[mc], ey[mc], D[ls][ls], C[ncoset(lp_max)], E[erows][ls]
- * ex and ey are only allocated for an axis aligned cell and chunked_ = false.
+ *   rx[mc], ex[mc], ey[mc], ez[mc], D[ls][ls], C[ncoset(lp_max)], E[erows][ls]
+ * The first four tables are only allocated for unchunked tasks in axis-aligned
+ * cells.
  ******************************************************************************/
 
 template <bool distributed__, bool axis_aligned_, bool chunked_>
@@ -262,7 +263,6 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
   // the orthogonal code paths are only used for an axis aligned cell (see
   // grid_info::check_orthogonality)
   constexpr bool orthogonal_ = axis_aligned_;
-  // the gaussian along x and y is tabulated
   constexpr bool tables_ = axis_aligned_ && !chunked_;
 
   const int task_id = dev_.first_task + block_index();
@@ -274,9 +274,11 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
   const int ls = lp_max + 1;
 
   extern __shared__ double sep_smem[];
-  double *ex = sep_smem;
+  double *rx = sep_smem;
+  double *ex = rx + (tables_ ? mc : 0);
   double *ey = ex + (tables_ ? mc : 0);
-  double *D = ey + (tables_ ? mc : 0);
+  double *ez = ey + (tables_ ? mc : 0);
+  double *D = ez + (tables_ ? mc : 0);
   double *C = D + ls * ls;
   double *E = C + ncoset(lp_max); // [erows][ls]
 
@@ -314,12 +316,8 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
     }
   }
 
-  // 1D tables of the gaussian for an axis aligned cell
   if (tables_) {
-    for (int x = tid; x < task.cube_size.x; x += 64) {
-      const double r = (x + task.lb_cube.x + task.roffset.x) * dev_.dh_[0];
-      ex[x] = exp(-zetp * r * r);
-    }
+    sep_tabulate_xz(task, dev_, rx, ex, ez);
     for (int y = tid; y < task.cube_size.y; y += 64) {
       const double r = (y + task.lb_cube.y + task.roffset.y) * dev_.dh_[4];
       ey[y] = exp(-zetp * r * r);
@@ -349,7 +347,8 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
 
     const double w = z + task.lb_cube.z + task.roffset.z;
     const double rz = axis_aligned_ ? w * dev_.dh_[8] : w;
-    const double ez = axis_aligned_ ? exp(-zetp * rz * rz) : 1.0;
+    const double gz =
+        tables_ ? ez[z] : (axis_aligned_ ? exp(-zetp * rz * rz) : 1.0);
 
     // step 1: contract c (Horner in rz). D is only read by step 2 so the
     // barrier ending step 2 of the previous plane protects it.
@@ -359,7 +358,7 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
       double d = 0.0;
       for (int c = lp - a - b; c >= 0; c--)
         d = d * rz + C[coset(a, b, c)];
-      D[a * ls + b] = d * ez;
+      D[a * ls + b] = d * gz;
     }
     __syncthreads();
 
@@ -415,7 +414,8 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
             continue;
 
           const double u = x + task.lb_cube.x + task.roffset.x;
-          const double r = axis_aligned_ ? u * dev_.dh_[0] : u;
+          const double r =
+              tables_ ? rx[x] : (axis_aligned_ ? u * dev_.dh_[0] : u);
           double gauss;
           if (axis_aligned_) {
             // the sphere test is never applied in this case (orthogonal_)
@@ -454,7 +454,7 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
 }
 
 // shared memory of collocate_separable_kernel, erows rows of E per chunk and
-// ntab entries in the 1D tables of the gaussian
+// ntab entries in the 1D coordinate and Gaussian tables
 static size_t collocate_separable_smem_size(const int lp_max, const int erows,
                                             const int ntab) {
   const int ls = lp_max + 1;
@@ -462,14 +462,13 @@ static size_t collocate_separable_smem_size(const int lp_max, const int erows,
 }
 
 // largest cube edge processed by the instances with chunked_ = false: all the
-// rows of the cube (erows = mc) and for an axis aligned cell the tables ex and
-// ey (2 mc entries) in smem_max.
+// rows of the cube (erows = mc) and, for axis-aligned cells, rx, ex, ey and ez.
 static int collocate_separable_max_edge(const int lp_max,
                                         const bool axis_aligned,
                                         const size_t smem_max) {
   const size_t fixed = collocate_separable_smem_size(lp_max, 0, 0);
   const size_t per_edge =
-      sizeof(double) * (lp_max + 1 + (axis_aligned ? 2 : 0));
+      sizeof(double) * (lp_max + 1 + (axis_aligned ? 4 : 0));
   return (smem_max > fixed) ? (int)((smem_max - fixed) / per_edge) : 0;
 }
 
@@ -586,7 +585,7 @@ void context_info::collocate_one_grid_level(const int level,
                               max_dynamic_smem(kernel, grid_gpu_smem_budget)));
   if (mc > 0) {
     const size_t smem =
-        collocate_separable_smem_size(lp_max, mc, axis_aligned ? 2 * mc : 0);
+        collocate_separable_smem_size(lp_max, mc, axis_aligned ? 4 * mc : 0);
     GRID_GPU_LAUNCH(kernel, nblocks_level, 64, smem, level_streams[level],
                     params, mc, lp_max, mc, lattice_to_cartesian);
   }

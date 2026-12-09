@@ -574,8 +574,8 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  *   B[a][b]  = sum_y A[y][a] py[b][y]              a + b <= lp (step B)
  *   acc[coset(a, b, c)] += B[a][b] pz[c]       c <= lp - a - b (step C)
  *
- * B only lives in registers and the reduction over z is a running sum in acc,
- * so the shared memory does not depend on the z extent of the cube. The set of
+ * For unchunked tasks, B only lives in registers. The reduction over z is a
+ * running sum in acc. The set of
  * grid points visited is the same as for collocate_separable_kernel (window
  * masks, y / x trimming in the orthogonal case, sphere test).
  *
@@ -583,18 +583,18 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  *
  * - chunked_ = false: tasks with a cube edge of at most mc points, the whole
  *   plane in one chunk (yrows = mc), which the compiler reduces to a single
- *   pass, and the gaussian along x tabulated in ex.
+ *   pass, with tabulated x coordinates and Gaussian factors along x and z.
  * - chunked_ = true: larger cubes, the rows of a plane by chunks of yrows rows
  *   (see integrate_separable_yrows), B accumulated over the chunks in the
- *   shared memory and step C once per plane. The gaussian along x is evaluated
- *   on the fly, so that the shared memory does not depend on the cube size.
+ *   shared memory and step C once per plane. Evaluate the Gaussian factors
+ *   along x and z on the fly to bound the shared memory for large cubes.
  *
  * Shared memory layout (doubles), ls = lp_max + 1:
- *   ex[mc], pz[ls], acc[ncoset(lp_max)], py[ls][yrows], A[yrows][ls],
- *   B[ls (ls + 1) / 2] (chunked_ only)
- * ex is only allocated for an axis aligned cell and chunked_ = false. pz only
- * holds the values of the current plane. py is filled once per task, or for
- * each chunk when chunked_.
+ *   rx[mc], ex[mc], ez[mc], pz[ls], acc[ncoset(lp_max)], py[ls][yrows],
+ *   A[yrows][ls], B[ls (ls + 1) / 2] (chunked_ only)
+ * rx, ex and ez are only allocated for unchunked tasks in axis-aligned cells.
+ * pz only holds the values of the current plane. py is filled once per task, or
+ * for each chunk when chunked_.
  ******************************************************************************/
 
 template <bool distributed__, bool axis_aligned_, int lmax_, bool chunked_>
@@ -608,7 +608,6 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
   // the per thread accumulators have lmax_ + 1 entries, lmax_ >= lp_max (see
   // separable_lmax_bucket)
   static_assert(lmax_ <= GRID_SEP_MAX_L, "lmax_ larger than GRID_SEP_MAX_L");
-  // the gaussian along x is tabulated
   constexpr bool tables_ = axis_aligned_ && !chunked_;
 
   const int task_id = dev_.first_task + block_index();
@@ -620,12 +619,12 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
   const int ls = lp_max + 1;
 
   extern __shared__ double sep_smem[];
-  // exponetials along the x direction (note that it is the lattice direction
-  // not necessarily the cartesian coordinate)
-  double *ex = sep_smem; // tables_ only
+  double *rx = sep_smem;
+  double *ex = rx + (tables_ ? mc : 0);
+  double *ez = ex + (tables_ ? mc : 0);
   // z coordinate and its powers common to all threads and single point (note
   // that it is the lattice direction not necessarily the cartesian coordinate)
-  double *pz = ex + (tables_ ? mc : 0);
+  double *pz = ez + (tables_ ? mc : 0);
   double *acc = pz + ls;
   // y coordinate and its powers (note that it is the lattice direction not
   // necessarily the cartesian coordinate), py[b * yrows + row]
@@ -647,15 +646,8 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
   const double r2max = task.radius * task.radius;
   const bool trim = orthogonal_ && !task.apply_border_mask;
 
-  // 1D tables. Gaussian along x for an axis aligned cell (the x coordinates
-  // are computed on the fly) and powers of y in py.
-  for (int x = tid; x < task.cube_size.x; x += 64) {
-    const double u = x + task.lb_cube.x + task.roffset.x;
-    if (tables_) {
-      const double r = u * dev_.dh_[0];
-      ex[x] = exp(-zetp * r * r);
-    }
-  }
+  if (tables_)
+    sep_tabulate_xz(task, dev_, rx, ex, ez);
 
   // py[beta][y - ybase] for the rows y0 <= y <= y1
   auto fill_py = [&](const int y0, const int y1, const int ybase) {
@@ -703,7 +695,7 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
     // Calculate 1, z, z^2, .., z^lp recursively
 
     if (tid == 0) {
-      double p = axis_aligned_ ? exp(-zetp * rz * rz) : 1.0;
+      double p = tables_ ? ez[z] : (axis_aligned_ ? exp(-zetp * rz * rz) : 1.0);
       for (int c = 0; c <= lp; c++, p *= rz)
         pz[c] = p;
     }
@@ -764,7 +756,8 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
               continue;
 
             const double u = x + task.lb_cube.x + task.roffset.x;
-            const double r = axis_aligned_ ? u * dev_.dh_[0] : u;
+            const double r =
+                tables_ ? rx[x] : (axis_aligned_ ? u * dev_.dh_[0] : u);
             double r2;
             if (axis_aligned_) {
               r2 = r * r + r2yz;
@@ -876,7 +869,7 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
 }
 
 // shared memory of integrate_separable_kernel, yrows rows per chunk and ntab
-// entries in the table of the gaussian along x
+// entries in the one-dimensional tables
 static size_t integrate_separable_smem_size(const int lp_max, const int yrows,
                                             const int ntab,
                                             const bool chunked) {
@@ -886,14 +879,13 @@ static size_t integrate_separable_smem_size(const int lp_max, const int yrows,
 }
 
 // largest cube edge processed by the instances with chunked_ = false: all the
-// rows of the cube (yrows = mc) and for an axis aligned cell the table ex (mc
-// entries) in smem_max.
+// rows of the cube (yrows = mc) and, for axis-aligned cells, rx, ex and ez.
 static int integrate_separable_max_edge(const int lp_max,
                                         const bool axis_aligned,
                                         const size_t smem_max) {
   const size_t fixed = integrate_separable_smem_size(lp_max, 0, 0, false);
   const size_t per_edge =
-      sizeof(double) * (2 * (lp_max + 1) + (axis_aligned ? 1 : 0));
+      sizeof(double) * (2 * (lp_max + 1) + (axis_aligned ? 3 : 0));
   return (smem_max > fixed) ? (int)((smem_max - fixed) / per_edge) : 0;
 }
 
@@ -1002,8 +994,8 @@ void context_info::integrate_one_grid_level(const int level, int *lp_diff) {
                               lp_max, axis_aligned,
                               max_dynamic_smem(kernel, grid_gpu_smem_budget)));
   if (mc > 0) {
-    const size_t smem =
-        integrate_separable_smem_size(lp_max, mc, axis_aligned ? mc : 0, false);
+    const size_t smem = integrate_separable_smem_size(
+        lp_max, mc, axis_aligned ? 3 * mc : 0, false);
     GRID_GPU_LAUNCH(kernel, nblocks_level, 64, smem, level_streams[level],
                     params, mc, lp_max, mc, lattice_to_cartesian);
   }
