@@ -142,9 +142,9 @@ CONTAINS
 !> \brief Automatic l/P cutoff from the overlap of the diffuse AO-field square and RI potential.
 !>
 !> Outside the metric cutoff sphere, conservative Gaussian envelopes are
-!> f_l(r)^2 ~ exp[-alpha_AO |r-r_l|^2] and
-!> v_PT(r) ~ exp[-alpha_RI (|r-R_PT|-r_c)^2/2]. Maximizing their product over r gives
-!> exp[-gamma (|r_l-R_PT|-r_c)^2], with 1/gamma=1/alpha_AO+2/alpha_RI.
+!> f_l(r)² ~ exp[-α_AO |r-r_l|²], α_AO the most diffuse AO exponent of all kinds, and
+!> v_PT(r) ~ exp[-α_RI (|r-R_PT|-r_c)²/2]. Maximizing their product over r gives
+!> exp[-γ (|r_l-R_PT|-r_c)²], with 1/γ=1/α_AO+2/α_RI.
 !> Both methods use the same EPS_FILTER-dependent lattice domain.
 !> \param bs_env ...
 !> \param cutoffs ...
@@ -164,11 +164,11 @@ CONTAINS
 
       particles => bs_env%ri_rs%particle_set
       accuracy = d_lP_integration_accuracy(bs_env)
+      ! The AO products at r_l contain the AOs of all atoms, not only those of the RI atom
+      CALL ao_exponent_range(bs_env, ao_min, ao_max)
       ALLOCATE (cutoffs(bs_env%n_atom))
       DO iatom = 1, bs_env%n_atom
          ikind = particles(iatom)%atomic_kind%kind_number
-         basis => bs_env%basis_set_AO(ikind)%gto_basis_set
-         CALL basis_exponent_range(basis, ao_min, ao_max)
          basis => bs_env%basis_set_RI(ikind)%gto_basis_set
          CALL basis_exponent_range(basis, ri_min, ri_max)
          cutoffs(iatom) = MAX(0.0_dp, bs_env%ri_metric%cutoff_radius) + &
