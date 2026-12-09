@@ -11,16 +11,16 @@
 !>        band structures*. The charge channel is split off the auxiliary basis and the dielectric
 !>        head and wings are integrated over the Wigner-Seitz cell of the supercell Brillouin zone:
 !>
-!>          c_P   = ∫ dr ϕ_P0(r)                                     auxiliary charge
+!>          c_P   = ∫ dr φ_P0(r)                                     auxiliary charge
 !>          Π_PQ  = δ_PQ − c_P c_Q / Σ_S |c_S|²                      neutral projector
 !>          V_b   = Π V(0) Π                                          neutral body
 !>          M⁺    = Σ_i u_i u_iᵀ λ_i/(λ_i² + μ²),   μ = ε Tr(M)/n     smooth inverse of the RI metric
 !>          M⁺_c  = the same with ε_c = max(ε, 1.0E-4) (set_heuristic_parameters)
 !>
 !>        V(0) is the Ewald sum without its G = 0 term, (u_i, m_i) the eigenpairs of the RI metric,
-!>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode ϕ_0 = 1/√A,
+!>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode φ_0 = 1/√A,
 !>        v(q) = 2π/q; ΔW is added to the folded W, M⁺ W M⁺.
-!>        3D: ϕ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
+!>        3D: φ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
 !>        Σ^c in the orbital basis. Atomic units; P, Q: RI_AUX functions; i (a): occupied (empty)
 !>        states; α, β: x, y, z; ℓ, ℓ': RI-RS grid points r_ℓ.
 !> \author Ritaj Tyagi
@@ -200,7 +200,7 @@ CONTAINS
 !>          K_PQ = V^tr_PQ − V^E_PQ − ξ c_P c_Q ,
 !>
 !>        V^tr = (P|θ(R_c − r)/r|Q) the truncated Coulomb operator of Σ^x, V^E = gc%fm_V_zero, ξ the
-!>        Madelung constant (stored in gc%xi_madelung) and c_P = ∫ϕ_P the auxiliary charges.
+!>        Madelung constant (stored in gc%xi_madelung) and c_P = ∫φ_P the auxiliary charges.
 !> \param qs_env QS environment, for the cell and the RI 2c integrals
 !> \param bs_env band-structure environment; needs gc%fm_V_zero and the charges
 !> \param fm_K K_PQ, created here in the RI x RI structure
@@ -350,7 +350,7 @@ CONTAINS
       ! 1. V_PQ(0), Ewald sum without G = 0, distributed in gc%fm_V_zero.
       CALL gamma_corr_coulomb_at_zero(qs_env, bs_env)
 
-      ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr ϕ_P(r), replicated.
+      ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr φ_P(r), replicated.
       ALLOCATE (gc%charge(n_RI))
       ! gamma_auxiliary_charges returns c_P as complex numbers; they are real.
       ALLOCATE (charge_cplx(SIZE(gc%charge)))
@@ -438,7 +438,7 @@ CONTAINS
 !>                  + Re Σ_p [F_p ρ_P(p) ρ_Q(p)* + Σ_i w_i(p) R_PQ(p, k_i)] ,
 !>
 !>        p the in-plane reciprocal vectors, F_p = 2π erfc(p/2ω_s)/(A p), F_0 = −2√π/(A ω_s),
-!>        Σ_i the Gauss-Legendre quadrature of the k_z integral, ρ_P(k) = ∫ dr ϕ_P(r) e^(−ik·r).
+!>        Σ_i the Gauss-Legendre quadrature of the k_z integral, ρ_P(k) = ∫ dr φ_P(r) e^(−ik·r).
 !>        3D bulk:
 !>
 !>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ωr)/r|QL)
@@ -2389,7 +2389,7 @@ CONTAINS
 !> \brief Out-of-plane form factors of the auxiliary functions per class of atoms
 !>        (gamma_corr_classify_atoms) on a uniform q grid, at the class height d:
 !>
-!>          φ(q) = Σ_P ∫dr ϕ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr ϕ_P(r) ,
+!>          φ(q) = Σ_P ∫dr φ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr φ_P(r) ,
 !>
 !>        where a Cartesian primitive x^{n_x} y^{n_y} u^n e^{−αr²} (u = z − Z_A, n even) adds
 !>        μ_{n_x} μ_{n_y} G_n(d, q) to the numerator, G_n(d, q) = ∫du u^n e^{−αu²} e^{−q|u+d|}.
@@ -2528,7 +2528,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Adds the Γ-point correction to the folded W, fm_W_folded_time(i_t) = M⁺ W(iτ_t) M⁺.
 !>        3D: W_f(iτ_t) += [Σ_k γ̃^cos_tk (1/ε_0(iω_k) − 1)] M⁺ K M⁺ (K: gamma_corr_tail_operator).
-!>        2D: with ∫dr ϕ_P e^{−q|z−z_s|} ≈ c_P − q m_P + (q²/2) s_P (gamma_corr_z_moments) and all
+!>        2D: with ∫dr φ_P e^{−q|z−z_s|} ≈ c_P − q m_P + (q²/2) s_P (gamma_corr_z_moments) and all
 !>        kernels at the in-plane minimum-image displacement R_PQ of the atoms of P, Q (classes A, B):
 !>
 !>          ΔW_PQ(iω) = (1/A) [ c_P c_Q (K_h + K^rem_h,AB) − (m_P c_Q + c_P m_Q) K_h1
@@ -2951,7 +2951,7 @@ CONTAINS
 !> \brief Out-of-plane moments of the auxiliary functions about the sheet plane z_s (mean atom
 !>        height, minimum image along z relative to atom 1),
 !>
-!>          m_P = ∫dr ϕ_P(r) |z − z_s|,     s_P = ∫dr ϕ_P(r) (z − z_s)².
+!>          m_P = ∫dr φ_P(r) |z − z_s|,     s_P = ∫dr φ_P(r) (z − z_s)².
 !>
 !>        For a Cartesian primitive x^{n_x} y^{n_y} u^n e^{−α r²} at height Z_P (u = z − Z_P,
 !>        d = Z_P − z_s) they are μ_{n_x} μ_{n_y} F_n(d) and μ_{n_x} μ_{n_y} (μ_{n+2} + 2d μ_{n+1} + d² μ_n),

@@ -145,7 +145,7 @@ CONTAINS
       ! ==============================================================================
       ! 5. Γ-point head-and-wing correction
       !      V(0)      = Ewald sum without its G = 0 term (2D Ewald sum for slabs)
-      !      ĉ = c/|c|, c_P = ∫ϕ_P;  Π = 1 − ĉ ĉᵀ (2D), Π = 1 (3D);  V_b = Π V(0) Π
+      !      ĉ = c/|c|, c_P = ∫φ_P;  Π = 1 − ĉ ĉᵀ (2D), Π = 1 (3D);  V_b = Π V(0) Π
       !      F_density = M⁺_c Π V_b^(1/2),   G_extern = V(0) Π V_b^(-1/2)
       !      µ^α_ai    = ⟨a|[H,r^α]|i⟩/(ϵ_a − ϵ_i)          (velocity-gauge dipoles)
       !      Y_αβ(iτ)  = (2/A) Σ_ia µ^α_ai µ^β_ai e^(-(ϵ_a-ϵ_i)τ)
