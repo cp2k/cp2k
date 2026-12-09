@@ -140,7 +140,7 @@ CONTAINS
 !> \param eps_filter block screening threshold
 !> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param unit_nr output unit
-!> \param periodic_images select neighbouring-image summation for Gamma
+!> \param periodic_images select neighbouring-image summation for Γ
 !> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
 !>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the grid-block
 !>        centroids when periodic_images is false

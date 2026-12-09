@@ -2430,7 +2430,7 @@ CONTAINS
       ALLOCATE (gl_x(n_gl), gl_w(n_gl))
       CALL gauss_legendre(n_gl, gl_x, gl_w)
       ALLOCATE (phi(0:n_grid, gc%n_class))
-      ! Classes are independent and each fills its own column of phi: one class per thread.
+      ! Classes are independent and each fills its own column of φ: one class per thread.
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          PRIVATE(i_cls, jatom, d, basis, num, c_sum, iset, lmax, ncart, mom, c_prim, g_prim, &
 !$OMP                  ipgf, alpha, il, ico, nz, i_piece, lo, hi, i_gl, u, w, i_q, offset, isgf) &

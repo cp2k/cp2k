@@ -502,7 +502,7 @@ CONTAINS
             ao_offset(iimage) = nao
             nao = nao + bs_env%sizes_AO(iatom)
          END DO
-         ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; mu, nu run over the whole cluster.
+         ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; μ, ν run over the whole cluster.
          nri = sizes_ri(icenter)
          first_ri = INT(INT(nri, int_8)*atom_env%mepos/atom_env%num_pe) + 1
          last_ri = INT(INT(nri, int_8)*(atom_env%mepos + 1)/atom_env%num_pe)

@@ -161,7 +161,7 @@ CONTAINS
       eigenvalue_cutoff = eps
       IF (PRESENT(relative_eps)) eigenvalue_cutoff = MAX(eps, relative_eps*MAXVAL(eigenvalues))
 
-      ! Reconstruct matrix**exponent as X*X^H, where
+      ! Reconstruct matrix**exponent as X X^H, where
       ! X = U*diag(eigenvalues**(exponent/2)).
       DO i = 1, n
          IF (eigenvalue_cutoff < eigenvalues(i)) THEN
@@ -172,7 +172,7 @@ CONTAINS
          eigenvectors(:, i) = eigenvectors(:, i)*sqrt_power_eval
       END DO
 
-      ! X*X^H = U*diag(eigenvalues**exponent)*U^H.
+      ! X X^H = U*diag(eigenvalues**exponent)*U^H.
       CALL gemm_square(eigenvectors, 'N', eigenvectors, 'C', matrix)
 
       DEALLOCATE (eigenvalues, eigenvectors)

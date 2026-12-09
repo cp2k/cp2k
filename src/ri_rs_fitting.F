@@ -138,7 +138,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       n_grid = SIZE(phi, 1)
       ALLOCATE (factor(n_grid, n_grid), jacobi_scale(n_grid))
-      ! First form S_ll' = Σ_μ phi_lμ phi_l'μ; D_ll' = S_ll'^2.
+      ! First form S_ll' = Σ_μ φ_lμ φ_l'μ; D_ll' = S_ll'².
       CALL timeset(routineN//'_dsyrk', handle2)
       CALL dsyrk('L', 'N', n_grid, SIZE(phi, 2), 1.0_dp, phi, n_grid, 0.0_dp, factor, n_grid)
       CALL timestop(handle2)
@@ -165,7 +165,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Evaluate the normalized cluster residual and its exact derivative in AO space.
 !>
-!>        V_l = sqrt(d_l) phi_l, S = V V^T, K = S∘S + λI, and K Z' = b, with
+!>        V_l = sqrt(d_l) φ_l, S = V V^T, K = S∘S + λI, and K Z' = b, with
 !>        b_lP = V_l^T B_P V_l with the symmetric AO matrices B_P.
 !>        The objective is ||B - A Z'||²/||B||², A_:l = svec(V_l V_l^T), without a penalty term.
 !>        For λ>0 the derivative includes the response of the regularized coefficients.
@@ -322,7 +322,7 @@ CONTAINS
       CALL contract_ao_pairs(v, int_3c, mu, nu, n_ri, coefficient_work, ao_gradient)
       ! Reuse the Cholesky buffer for Z' T^T, where T = C - Z'/2.
       CALL add_grid_gradient(n_grid, n_ao, n_ri, v, z_prime, coefficient_work, factor, ao_gradient)
-      ! V_l = sqrt(d_l) phi_l. Differentiate the normalization only above the floor;
+      ! V_l = sqrt(d_l) φ_l. Differentiate the normalization only above the floor;
       ! on the clamped branch d_l is constant, including at the branch boundary.
       !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP SHARED(n_grid, integral_norm2, phi, ao_gradient, jacobi_scale) &

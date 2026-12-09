@@ -98,7 +98,7 @@ MODULE gw_ri_rs_small_cell_full_kp_q0_corr
              q_mesh_and_gamma_shell_average, &
              singular_head_cell_factors
 
-   ! Below |a*L| = taylor_switch, radial phase moments use their Taylor series.
+   ! Below |a L| = taylor_switch, radial phase moments use their Taylor series.
    REAL(KIND=dp), PARAMETER :: taylor_switch = 1.0E-4_dp
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
 
@@ -181,7 +181,7 @@ CONTAINS
 !> the χ/W mesh points from SCF dipole transitions and the directly fitted Γ Gaussian body.
 !> \param bs_env ...
 !> \param qs_env ...
-!> \param gwkp_env RI-RS work data and Gamma correction.
+!> \param gwkp_env RI-RS work data and Γ correction.
 ! **************************************************************************************************
    SUBROUTINE gamma_point_correction(bs_env, qs_env, gwkp_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -264,7 +264,7 @@ CONTAINS
       IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
-      ! the 1/q and 1/q^2 factors, so q_x=1 is used after the limit has been taken.
+      ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
       CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
                                        bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), gwkp_env%eigenvalues_G, &
                                        bs_env%n_occ(1:bs_env%n_spin), dipole)
@@ -339,7 +339,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Coulomb matrix V_PQ(q=0) in the (AUTO_RI contracted) RI basis.
 !> In 3D, V(0) is the erfc RI metric M(0) plus the reciprocal Ewald sum, whose q=0 term
-!> -pi/(Omega omega^2) F(0) F(0)^H leaves V without its singular G=0 Fourier coefficient.
+!> -π/(Ω ω²) F(0) F(0)^H leaves V without its singular G=0 Fourier coefficient.
 !> The 2D Ewald sum has no q=0 limit; slabs sum the lattice directly and project the RI charge
 !> out afterwards.
 !> \param qs_env ...
@@ -399,7 +399,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Angular cubature over the Brillouin zone, the parallelepiped |q_i| <= 1/2 in
-!> fractional coordinates. The face Jacobian is Omega_BZ/(8 r**3).
+!> fractional coordinates. The face Jacobian is Ω_BZ/(8 r³).
 !> \param bs_env ...
 !> \param directions ...
 !> \param weights ...
@@ -612,11 +612,11 @@ CONTAINS
    END SUBROUTINE radial_phase_moments
 
 ! **************************************************************************************************
-!> \brief Integrate 1/q**2 (3D) or 1/|q| (2D slab) over the Brillouin zone.
+!> \brief Integrate 1/q² (3D) or 1/|q| (2D slab) over the Brillouin zone.
 !> The regular mesh sum already contains the model at all mesh points q /= 0, which is
 !> subtracted here by the lattice FFT; the nearest-shell average is subtracted once more with
 !> phase 1 for the value at q = 0 of a Γ-centred mesh. In 3D the returned coefficient multiplies
-!> the factored head density 4*pi*Z_l0(0)*conjg(Z_l'0(0))/M_0(0)**2; in 2D it has units of
+!> the factored head density 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of
 !> inverse in-plane momentum. The face-to-polar Jacobian resolves the integrable singularity
 !> without evaluating q=0.
 !> \param bs_env ...
@@ -816,7 +816,7 @@ CONTAINS
 !> \param q_mesh Cartesian q of the mesh points
 !> \param shell_weights weights of the mesh points in the value at q = 0
 !> \param head_response ε⁻¹_00(d,ω) in 3D, A(d,ω) in 2D, for all directions
-!> \param model Gamma correction per real-space cell
+!> \param model Γ correction per real-space cell
 ! **************************************************************************************************
    SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_mesh, shell_weights, &
                                         head_response, model)
@@ -941,9 +941,9 @@ CONTAINS
 !> Z_lP and F are existing metric maps. All three right sides use the same
 !> row-distributed frequency matrix. Head and wings use the same time transform.
 !> \param bs_env ...
-!> \param chi_tau Owned grid rows of B(tau).
-!> \param wing_tau Owned grid rows of E(tau).
-!> \param head_tau P(tau).
+!> \param chi_tau Owned grid rows of B(τ).
+!> \param wing_tau Owned grid rows of E(τ).
+!> \param head_tau P(τ).
 !> \param metric_rows Owned grid rows of T = Z F.
 !> \param first_row First owned grid row.
 !> \param j_w Frequency index.
@@ -1049,27 +1049,27 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Cache Γ-correction response in imaginary time, distributed by RI-RS grid rows.
 !>
-!> Let psi_li=sum_mu phi_mu(r_l) C_mu,i(k), and let m be the midpoint
+!> Let ψ_li=sum_μ φ_μ(r_l) C_μ,i(k), and let m be the midpoint
 !> between the highest occupied and lowest virtual eigenvalue at each k/spin.
-!> Gocc_ll'(tau)=sum_i psi_li conjg(psi_l'i) exp[(epsilon_i-m)tau].
-!> Gvir_ll'(tau)=sum_a psi_la conjg(psi_l'a) exp[-(epsilon_a-m)tau].
+!> Gocc_ll'(τ)=sum_i ψ_li conjg(ψ_l'i) exp[(ε_i-m)τ].
+!> Gvir_ll'(τ)=sum_a ψ_la conjg(ψ_l'a) exp[-(ε_a-m)τ].
 !> These are the projected AO Green matrices, evaluated associatively.
 !> With f_k=spin_degeneracy*w_k and d_ia,c=-i*dipole_ia,c/sqrt(volume):
-!> B_ll'(tau)=sum_k f_k conjg(Gocc_ll') Gvir_ll'.
-!> E_lc(tau)=sum_kia f_k conjg(psi_li) psi_la d_ia,c exp[-Delta_ia*tau].
-!> P_cd(tau)=sum_kia f_k conjg(d_ia,c) d_ia,d exp[-Delta_ia*tau].
+!> B_ll'(τ)=sum_k f_k conjg(Gocc_ll') Gvir_ll'.
+!> E_lc(τ)=sum_kia f_k conjg(ψ_li) ψ_la d_ia,c exp[-Δ_ia τ].
+!> P_cd(τ)=sum_kia f_k conjg(d_ia,c) d_ia,d exp[-Δ_ia τ].
 !> Each k-owner broadcasts within its group. Groups compute partial sums of B and E,
 !> then reduce them across groups and distribute disjoint rows. The small P is replicated.
 !> The cache is created once and reused for all frequencies. The existing
-!> minimax cosine transform approximates 2*Delta/(Delta**2+omega**2);
+!> minimax cosine transform approximates 2Δ/(Δ²+ω²);
 !> its relative kernel error is checked independently of the iterative solve.
 !> \param bs_env ...
 !> \param psi ...
 !> \param dipole ...
 !> \param volume ...
 !> \param first_row First owned grid row.
-!> \param response_tau Owned grid rows of B(tau) followed by the three columns of E(tau).
-!> \param head_tau P(tau).
+!> \param response_tau Owned grid rows of B(τ) followed by the three columns of E(τ).
+!> \param head_tau P(τ).
 ! **************************************************************************************************
    SUBROUTINE accumulate_time_state(bs_env, psi, dipole, volume, first_row, response_tau, head_tau)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -1265,12 +1265,12 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Weight only owned orbital rows in Green and Γ-correction products; accumulate the tiny head once.
-!> Gocc_ll'=sum_i [psi_li exp((epsilon_i-m)tau)] conjg(psi_l'i), and analogously for Gvir.
-!> The wing uses both fully weighted local factors: conjg(psi_li) psi_la d_ia exp(-Delta_ia*tau).
+!> Gocc_ll'=sum_i [ψ_li exp((ε_i-m)τ)] conjg(ψ_l'i), and analogously for Gvir.
+!> The wing uses both fully weighted local factors: conjg(ψ_li) ψ_la d_ia exp(-Δ_ia τ).
 !> Global orbitals remain unweighted, avoiding a replicated time-weighted orbital array.
 !> \param bs_env ...
 !> \param orbitals ...
-!> \param gamma_corr Transition moments entering the Gamma correction.
+!> \param gamma_corr Transition moments entering the Γ correction.
 !> \param k ...
 !> \param spin ...
 !> \param owner ...
@@ -1380,7 +1380,7 @@ CONTAINS
    END SUBROUTINE metric_grid_rows
 
 ! **************************************************************************************************
-!> \brief Apply T^H chi T with distributed rows and reductions of three-column vectors.
+!> \brief Apply T^H χ T with distributed rows and reductions of three-column vectors.
 !> The grid vector is assembled from disjoint row contributions, never from replicated T.
 !> \param bs_env ...
 !> \param T_rows ...
@@ -1425,7 +1425,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Independent conjugate gradients for three directions, sharing matrix actions and reductions.
-!> Each column c retains its own α_c, beta_c and convergence test; columns are not coupled.
+!> Each column c retains its own α_c, β_c and convergence test; columns are not coupled.
 !> \param bs_env ...
 !> \param T_rows ...
 !> \param chi ...
@@ -1765,7 +1765,7 @@ CONTAINS
 !> The SCF Hamiltonian contains the nonlocal pseudopotential; its k derivative
 !> therefore includes the nonlocal contribution without a separate commutator.
 !> \param bs_env ...
-!> \param gwkp_env Gamma-correction AO operators, released after their contraction.
+!> \param gwkp_env Γ-correction AO operators, released after their contraction.
 !> \param kpoints ...
 !> \param mo_coeff ...
 !> \param eigenvalues ...
@@ -2084,7 +2084,7 @@ CONTAINS
 !> all images. Blocks keep the block and mirror conventions of replicate_rs_matrices.
 !> \param matrices Distributed sparse AO image matrices, indexed (component, source image).
 !> \param plan Prepared source image and atom-pair traversal.
-!> \param cell_to_index Common Gamma-correction image map.
+!> \param cell_to_index Common Γ-correction image map.
 !> \param n_ao ...
 !> \param n_img ...
 !> \param para_env ...

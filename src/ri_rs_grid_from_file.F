@@ -102,7 +102,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Read Cartesian grid points from the existing CP2K RI-RS .ion format.
 !> \param filename Complete input filename; no suffix or element-name construction is performed.
-!> \param points Grid points in Bohr, indexed (alpha,l).
+!> \param points Grid points in Bohr, indexed (α,l).
 ! **************************************************************************************************
    SUBROUTINE read_ri_rs_grid_file(filename, points)
       CHARACTER(LEN=*), INTENT(IN)                       :: filename

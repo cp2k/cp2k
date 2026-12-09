@@ -13,7 +13,7 @@
 !>          W^aux = V + W^c(ω=0) under SCREENED, else V.
 !>        Per-call kernels, collocation X = φ_µ(r_l) (AO domain, written φ_lµ below):
 !>          SEX:      ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν ;
-!>                    Σ_µν = pref * α * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>                    Σ_µν = pref * α sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
 !>                    α = ALPHA under SCREENING ALPHA, else 1
 !>          Hartree:  n_l = sum_µν φ_lµ Δρ_µν φ_lν ;
 !>                    v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (applied factorized, stage 2) ;
@@ -250,7 +250,7 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_W0_grid
 
 ! **************************************************************************************************
-!> \brief AO-domain SEX:  Σ_µν = pref * α * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!> \brief AO-domain SEX:  Σ_µν = pref * α sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
 !>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν, α = ALPHA under SCREENING ALPHA, whose W^0 holds
 !>        V, else 1.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no

@@ -203,7 +203,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Consume K2R spectra once: original Green norms, physical output and next-FFT input.
-!> Chi stores its first Green in the input panel and replaces it in place with the weighted
+!> χ stores its first Green in the input panel and replaces it in place with the weighted
 !> product on the second call. Self-energy retains the physical product for band interpolation.
 !> \param sink extraction recipe and result
 !> \param first first local pair in this FFT panel
@@ -308,7 +308,7 @@ CONTAINS
 !> \param work shared lattice geometry and next-FFT input
 !> \param values_R optional physical field or product required by a later consumer
 !> \param multiply_R second physical field for the self-energy product
-!> \param product_scale finish the R2K stencil using multiply_R or the saved chi Green
+!> \param product_scale finish the R2K stencil using multiply_R or the saved χ Green
 !> \param norm_squared original full-matrix squared norm per cell
 ! **************************************************************************************************
    SUBROUTINE k_to_grid_pairs(values_k, work, values_R, multiply_R, product_scale, norm_squared)
@@ -603,7 +603,7 @@ CONTAINS
       CALL grouped_w_release(w_matrices, w_matrix_struct, w_blacs)
       CALL mp_para_env_release(w_group_env)
 
-      ! Release frequency-domain matrices after constructing W(q,tau).
+      ! Release frequency-domain matrices after constructing W(q,τ).
       DEALLOCATE (chi_k_w, MWM_k_w)
 
       CPASSERT(gwkp_env%ngroups == 1 .AND. gwkp_env%my_group == 0)
@@ -852,7 +852,7 @@ CONTAINS
    END SUBROUTINE gather_group_columns
 
 ! **************************************************************************************************
-!> \brief Compute chi_PQ^R(i tau) through the periodic real-space grid representation.
+!> \brief Compute χ_PQ^R(i τ) through the periodic real-space grid representation.
 !> \param bs_env Band-structure settings and physical results.
 !> \param gwkp_env Periodic GW work data.
 ! **************************************************************************************************
@@ -1263,7 +1263,7 @@ CONTAINS
                                        bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
                                        bs_env%kpoints_chi_eps_W%nkp_grid, q_slot_batch, M_ref, &
                                        bs_env%kpoints_chi_eps_W%rskp_transform)
-         ! The erfc(omega r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
+         ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
          ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ correction integrates.
          V_ref(:, :, :) = M_ref
          CALL add_ewald_reciprocal(V_ref, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
@@ -1299,9 +1299,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Spurious charge of the fitted q = 0 occupied-virtual pair densities.
-!> The RI fit gives ρ_ia = ψ_ik* ψ_ak (exactly neutral) the charge m_ia(k) = Σ_l g_l* ψ_ik(r_l) ψ_ak(r_l)*
+!> The RI fit gives ρ_ia = ψ_ik ψ_ak (exactly neutral) the charge m_ia(k) = Σ_l g_l* ψ_ik(r_l) ψ_ak(r_l)*
 !> with g = Z(0) v0. With the time dependence and cosine transform of compute_chi,
-!> L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω) and X0(iω) = Z(0)^H T(iω), T_l = (s/N_k) Σ_k,ia ψ_i ψ_a* m_ia* w_ia.
+!> L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω) and X0(iω) = Z(0)^H T(iω), T_l = (s/N_k) Σ_k,ia ψ_i ψ_a m_ia* w_ia.
 !> \param bs_env ...
 !> \param gwkp_env ...
 !> \param v0 M(0)^-1 c/|c|
@@ -2834,7 +2834,7 @@ CONTAINS
                i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
                i_local = (i_kp - 1)/env%num_pe + 1
                i_slot = plan%partner_slot(i_kp)
-               ! Contract Psi^H U_panel first so the result has only one column per panel column.
+               ! Contract Ψ^H U_panel first so the result has only one column per panel column.
                DO i_target = 1, MERGE(2, 1, i_slot > 0)
                   IF (i_target == 1) THEN
                      psi => orbitals(:, :, i_local, ispin)
@@ -3060,7 +3060,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Prepare the common unordered-pair geometry and persistent two-real R2K input panels.
-!> The first chi K2R stores its real fields in these panels; the last K2R replaces them with
+!> The first χ K2R stores its real fields in these panels; the last K2R replaces them with
 !> the weighted product. Cell filtering is applied after the global Green norms are known.
 !> \param bs_env ...
 !> \param cells canonical physical cells
@@ -3100,7 +3100,7 @@ CONTAINS
       ngrid = bs_env%ri_rs%n_grid_points
       nmesh = bs_env%kpoints_scf_desymm%nkp_grid
       lower = -nmesh/2
-      ! GW uses the same native reciprocal mesh for Green functions, chi and W.
+      ! GW uses the same native reciprocal mesh for Green functions, χ and W.
       IF (.NOT. ALL(bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm) == bs_env%kpoints_scf_desymm%xkp)) THEN
          CPABORT('GW lattice transforms require one native reciprocal mesh')
       END IF
@@ -3320,7 +3320,7 @@ CONTAINS
 !> \param plan prepared geometry and product input
 !> \param values_k compact unordered-pair output
 !> \param cell_active full-cell mask from the global original-Green norms
-!> \param profile_label chi or self-energy
+!> \param profile_label χ or self-energy
 !> \param values_R physical product retained for off-mesh self-energy projection
 ! **************************************************************************************************
    SUBROUTINE execute_pair_fft(plan, values_k, cell_active, profile_label, values_R)
@@ -3555,7 +3555,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Transfer unordered grid pairs into bounded q batches and consume the Hermitian
-!>        panels as Z(q)^H chi(q) Z(q), without expanding a full grid matrix.
+!>        panels as Z(q)^H χ(q) Z(q), without expanding a full grid matrix.
 !> \param fft_pairs Compact q columns in batch and destination order
 !> \param para_env ...
 !> \param fft Pair ownership and grid column segments of the batch
@@ -3564,7 +3564,7 @@ CONTAINS
 !> \param n_aux ...
 !> \param Z_q interpolation matrices at the q points owned by this rank, MOD(q,P)
 !> \param chi_q accumulate the projected Hermitian matrices in compact local q order
-!> \param i_time time slice of chi_q
+!> \param i_time time slice of χ_q
 !> \param batch_width Maximum q points per destination and exchange
 !> \param n_workers OpenMP workers and panel workspaces
 !> \param projection_seconds logger-rank projection wall time, excluding transfers

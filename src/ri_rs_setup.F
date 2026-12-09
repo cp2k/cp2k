@@ -84,7 +84,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Populate the RI-RS grid, AO collocation and auxiliary fitting coefficients once.
-!>        Periodic systems use the same neighbouring-image convention for phi and Z.
+!>        Periodic systems use the same neighbouring-image convention for φ and Z.
 !> \param qs_env electronic-structure environment
 !> \param bs_env geometry, RI-RS settings and owned output matrices
 ! **************************************************************************************************
@@ -182,7 +182,7 @@ CONTAINS
 !> \param ri_rs_grid_points ...
 !> \param mat_phi_mu_l ...
 !> \param mat_Z_lP ...
-!> \param periodic_images use Gamma image sums and minimum-image integration spheres
+!> \param periodic_images use Γ image sums and minimum-image integration spheres
 ! **************************************************************************************************
    SUBROUTINE compute_Z_lP(qs_env, bs_env, ri_rs_grid_points, mat_phi_mu_l, mat_Z_lP, periodic_images)
 
@@ -343,7 +343,7 @@ CONTAINS
                                   big_list, n_big, G, periodic_images)
 
          ! LPT scheduling: sort the atoms of each phase by estimated solve cost
-         ! (n_local_grid^3, Cholesky-dominated) and greedily assign to the least-loaded
+         ! (n_local_grid³, Cholesky-dominated) and greedily assign to the least-loaded
          ! rank (Phase A) / subgroup (Phase B).
          CALL lpt_assign_atoms(small_list, n_small, n_local_grid_atom, para_env%num_pe, &
                                para_env%mepos, my_atoms_A)
@@ -702,8 +702,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief LPT (longest-processing-time) assignment of the Z_lP atoms to workers (MPI ranks in
-!>        Phase A, rank subgroups in Phase B): sort by estimated solve cost n_local_grid^3
-!>        (the per-atom Cholesky dominates; the n^2 assembly terms order the atoms the same
+!>        Phase A, rank subgroups in Phase B): sort by estimated solve cost n_local_grid³
+!>        (the per-atom Cholesky dominates; the n² assembly terms order the atoms the same
 !>        way) and greedily give each atom to the least-loaded worker.
 !> \param atom_list ...
 !> \param n_atoms ...
@@ -767,8 +767,8 @@ CONTAINS
 !>
 !>          d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P).
 !>
-!>        OMP-threaded over unordered AO-atom pairs: build (mu nu|P) in the reference cell,
-!>        or sum (mu_R nu_S|P_0) over nearest images for Γ. Contract grid-chunked pair
+!>        OMP-threaded over unordered AO-atom pairs: build (μ ν|P) in the reference cell,
+!>        or sum (μ_R ν_S|P_0) over nearest images for Γ. Contract grid-chunked pair
 !>        densities into a thread-private d_lp partial, then reduce the partials into d_lp.
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
 !>        owns its integral workspace. build_3c_integral_block_images skips negligible image
@@ -777,7 +777,7 @@ CONTAINS
 !> \param ctx shared three-center integral context
 !> \param phi_val AO values on local-sphere grid rows and compact active-AO columns
 !> \param ao_atoms global indices of the active AO atoms
-!> \param ao_col_start local phi column starts, including the terminal column offset
+!> \param ao_col_start local φ column starts, including the terminal column offset
 !> \param ao_nonzero exact nonzero AO support on the retained grid rows
 !> \param d_lp RHS (n_grid_total × n_loc_ri), zeroed by the caller and accumulated here
 !> \param n_grid_total number of retained local-sphere grid rows
@@ -905,7 +905,7 @@ CONTAINS
             pair_factor = 1.0_dp
             IF (atom_j /= atom_k) pair_factor = 2.0_dp
 
-            ! For Γ, sum (mu_R nu_S|P_0); the molecular path has only R=S=0.
+            ! For Γ, sum (μ_R ν_S|P_0); the molecular path has only R=S=0.
             ! AO exchange symmetry applies to the complete image sum, so the same
             ! unordered atom pairs and pair_factor are used in both paths.
             ! The kind-radius triangle screen rejects image triples beyond the integral cutoff.
@@ -1038,13 +1038,13 @@ CONTAINS
 !>        dpotrf/dpotrs on one rank) and a distributed list ("big", Phase B: ScaLAPACK
 !>        pdpotrf/pdpotrs over a rank subgroup of size G), and sizes G.
 !>        Each atom's single-rank peak memory is estimated as
-!>          peak(P) = 8*n_local_grid(P)^2                (dense conditioned Gram matrix)
+!>          peak(P) = 8*n_local_grid(P)²                (dense conditioned Gram matrix)
 !>                  + 8*n_local_grid(P)*n_ao_used(P)     (phi_local)
 !>                  + 8*n_local_grid(P)*n_RI(P)*(1+n_threads)   (d_lp + OMP partials)
 !>        and send atoms whose peak exceeds mem_safety * available-memory-per-proc to the
 !>        distributed path; G is auto-sized so the biggest atom's distributed Gram matrix slice
 !>        fits alongside the replicated phi_local + d_lp. G is floored by the ScaLAPACK 32-bit
-!>        index limit (a local block-cyclic slice of ~n_local_grid^2/G elements must stay below
+!>        index limit (a local block-cyclic slice of ~n_local_grid²/G elements must stay below
 !>        2^31 or pdpotrf segfaults).
 !>        With share_ranks, fewer fitted atoms than ranks all go to Phase B with
 !>        G >= num_pe/n_fit, so that every rank takes part in a fit.
@@ -1061,7 +1061,7 @@ CONTAINS
 !> \param big_list ...
 !> \param n_big ...
 !> \param G ...
-!> \param periodic_images use minimum-image distances for the Gamma integration domain
+!> \param periodic_images use minimum-image distances for the Γ integration domain
 ! **************************************************************************************************
    SUBROUTINE classify_z_lp_atoms(bs_env, ri_rs_grid_points, cutoff_ri_per_atom, ri_blk_sizes, &
                                   fit_atom, share_ranks, n_local_grid_atom, small_list, n_small, &
@@ -1086,7 +1086,7 @@ CONTAINS
       ! Conservative fraction of measured available memory usable per rank for the Z_lP
       REAL(KIND=dp), PARAMETER                           :: mem_safety = 0.8_dp
 
-      ! ScaLAPACK/BLACS index the per-rank local block-cyclic slice (~n_local_grid^2/G
+      ! ScaLAPACK/BLACS index the per-rank local block-cyclic slice (~n_local_grid²/G
       ! elements) with 32-bit integers; keep it safely below 2^31 or pdpotrf segfaults.
       REAL(KIND=dp), PARAMETER                           :: scalapack_loc_limit = 2.0E9_dp
 
@@ -1112,8 +1112,8 @@ CONTAINS
       CPASSERT(SIZE(ri_rs_grid_points, 2) == n_grid_total)
 
       ! Per-atom sphere size: n_local_grid(P) = number of l with |r_l - R_P| <= cutoff_ri(P).
-      ! It sets both the Gram matrix memory footprint (n_local_grid^2) and the solve
-      ! cost (~n_local_grid^3), so it drives classification and the LPT load balancing.
+      ! It sets both the Gram matrix memory footprint (n_local_grid²) and the solve
+      ! cost (~n_local_grid³), so it drives classification and the LPT load balancing.
       ALLOCATE (n_local_grid_atom(natom), small_list(natom), big_list(natom))
       n_local_grid_atom(:) = 0
       DO P_loop_atom = 1, natom
@@ -1194,7 +1194,7 @@ CONTAINS
 !> \param atom_P ...
 !> \param cutoff_ri ...
 !> \param n_ao_used ...
-!> \param periodic_images use minimum-image distances to the Gamma integration sphere
+!> \param periodic_images use minimum-image distances to the Γ integration sphere
 ! **************************************************************************************************
    SUBROUTINE get_n_ao_in_sphere(bs_env, atom_P, cutoff_ri, n_ao_used, periodic_images)
 
@@ -1238,9 +1238,9 @@ CONTAINS
 !> \param n_local_grid ...
 !> \param phi_local ...
 !> \param ao_atoms global indices of the active AO atoms
-!> \param ao_col_start local phi column starts, including the terminal column offset
+!> \param ao_col_start local φ column starts, including the terminal column offset
 !> \param center ...
-!> \param periodic_images select Gamma image-summed AO values and minimum-image sphere distances
+!> \param periodic_images select Γ image-summed AO values and minimum-image sphere distances
 !> \param ao_nonzero exact nonzero AO support on the retained grid rows
 ! **************************************************************************************************
    SUBROUTINE build_phi_on_sphere(bs_env, qs_kind_set, ri_rs_grid_points, &
@@ -1315,7 +1315,7 @@ CONTAINS
          sphere_grid(:, loc_idx) = ri_rs_grid_points(:, local_grid_idx(loc_idx))
       END DO
 
-      ! Keep atoms in global order; phi columns are contiguous within each active atom.
+      ! Keep atoms in global order; φ columns are contiguous within each active atom.
       ALLOCATE (atom_candidates(bs_env%n_atom))
       n_active = 0
       DO ri_atom = 1, bs_env%n_atom
@@ -1396,7 +1396,7 @@ CONTAINS
       END IF
 
       IF (PRESENT(ao_nonzero)) THEN
-         ! Build support on the final retained rows, once for all RHS contractions using phi.
+         ! Build support on the final retained rows, once for all RHS contractions using φ.
          ALLOCATE (ao_nonzero(n_local_grid, n_active), SOURCE=.FALSE.)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(n_active, n_local_grid, ao_col_start, phi_local, ao_nonzero) &
@@ -1416,7 +1416,7 @@ CONTAINS
    END SUBROUTINE build_phi_on_sphere
 
 ! **************************************************************************************************
-!> \brief Record the dense Gram, phi and threaded RHS memory model for an RI-RS fit.
+!> \brief Record the dense Gram, φ and threaded RHS memory model for an RI-RS fit.
 !>        The single-rank estimate is an upper bound for a distributed Gram solve.
 !> \param ri_rs owned fitting statistics, reset with the representation
 !> \param n_grid number of fitting grid rows, before screening when obtained by classification

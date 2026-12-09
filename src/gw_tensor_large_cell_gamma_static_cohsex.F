@@ -159,7 +159,7 @@ CONTAINS
 
       END IF
 
-      ! D_µν = sum_n^occ C_µn(k=0) C_νn(k=0), V^trunc_PQ = sum_cell_R <phi_P,0|V^trunc|phi_Q,R>
+      ! D_µν = sum_n^occ C_µn(k=0) C_νn(k=0), V^trunc_PQ = sum_cell_R <φ_P,0|V^trunc|φ_Q,R>
       ! Σ^x_λσ(k=0) = sum_νQ [sum_P (νσ|P) V^trunc_PQ] [sum_µ (λµ|Q) D_µν)]
       CALL get_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
 
@@ -215,7 +215,7 @@ CONTAINS
 
          t1 = m_walltime()
 
-         ! V_PQ(k) = sum_R e^(ikR) <phi_P, cell 0 | 1/r | phi_Q, cell R>
+         ! V_PQ(k) = sum_R e^(ikR) <φ_P, cell 0 | 1/r | φ_Q, cell R>
          CALL compute_V_k_by_lattice_sum(bs_env, qs_env, cfm_V_kp, ikp_batch)
 
          DO ikp_in_batch = 1, bs_env%nkp_chi_eps_W_batch

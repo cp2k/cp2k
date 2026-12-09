@@ -96,7 +96,7 @@ MODULE gw_ri_rs_small_cell_full_kp_lattice
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Decode an unordered grid pair p=i+j*(j-1)/2, 1<=i<=j.
+!> \brief Decode an unordered grid pair p=i+j(j-1)/2, 1<=i<=j.
 !> Integer corrections keep the triangular boundaries exact for large grids.
 !> \param ipair packed upper-triangle index
 !> \param il row
@@ -206,7 +206,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Signed stencil numerator on an inversion-closed mesh, with denominator 64.
-!> All centered images share exp(2*pi*i*offset*cell); their remaining phases are signs.
+!> All centered images share exp(2π i offset·cell); their remaining phases are signs.
 !> Each one-axis image weight is a multiple of 1/4, including half-cell averaging.
 !> \param cell canonical source cell
 !> \param shift lower pair center

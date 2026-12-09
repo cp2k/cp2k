@@ -76,14 +76,14 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    ! Rank groups keep the memory reserve max(min_reserve_GB, reserve_share*available) per rank; the sum of the
    ! accumulator over the rank groups and the exchange within a rank group move at most message_chunk_GB per message.
    REAL(dp), PARAMETER :: reserve_share = 0.1_dp, min_reserve_GB = 1.0_dp, message_chunk_GB = 0.25_dp
-   ! Primitive bounds |x^n exp(-a x^2)| <= C exp(-envelope_fraction a x^2).
+   ! Primitive bounds |x^n exp(-a x²)| <= C exp(-envelope_fraction a x²).
    REAL(dp), PARAMETER :: envelope_fraction = 0.75_dp
    ! Tolerance of the space-group search in fractional coordinates.
    REAL(dp), PARAMETER :: eps_symmetry = 1.0E-6_dp
    ! Cost of the integrals (μ ν|p) of one pair of AO primitives for one reference RI function p, in units of the
    ! cost of contracting one integral at one grid row (used by block_flops).
    REAL(dp), PARAMETER :: integral_cost_per_primitive_pair = 10.0_dp
-   ! Below this distance*rho, envelope_bound uses the distance -> 0 limit of the erf difference.
+   ! Below this distance*ρ, envelope_bound uses the distance -> 0 limit of the erf difference.
    REAL(dp), PARAMETER :: eps_rho_distance = 1.0E-6_dp
    ! Memory estimates: bytes per real, per integer and per GB (mp_mem_avail_per_rank_GB).
    REAL(dp), PARAMETER :: real_bytes = 8.0_dp, integer_bytes = 4.0_dp, bytes_per_GB = 1.0E9_dp
@@ -95,7 +95,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Analytic d_lP(T), folded onto the Born-von Karman cells of the q mesh, and the charges
-!> Q_l = INT f_l(r)^2 dr. d_lP^T enters only through Σ_T exp(iq·T) d_lP^T at the q of the mesh and at q = 0, so
+!> Q_l = INT f_l(r)² dr. d_lP^T enters only through Σ_T exp(iq·T) d_lP^T at the q of the mesh and at q = 0, so
 !> it is never stored for all cells T: the blocks are added to the accumulator in the signed mesh slots of the
 !> translation map (make_translation_map), d_lP^slot = Σ_(T in slot) s(T) d_lP^T, and, if the map keeps it
 !> separate, to Σ_T d_lP^T.
@@ -119,7 +119,7 @@ CONTAINS
 !> \param d_lP_R d_lP indexed by local point l, RI function P and stored translation slot of map.
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
-!> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Gamma sum.
+!> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Γ sum.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -1038,7 +1038,7 @@ CONTAINS
 !> \brief Whether the analytic d_lP (Eq. 7) is estimated to be faster than the uniform quadrature
 !> (Eq. 10). Per RI-RS point r_l, n_AO(l) AO functions of atom images are nonzero (radius of each
 !> basis set from its smallest exponent) and n_PT(l) RI functions P of cells T lie within the
-!> d_lP cutoff. Quadrature: n_PT(l) products for each of the (4 pi/3) padding^3/h^3 integration
+!> d_lP cutoff. Quadrature: n_PT(l) products for each of the (4 π/3) padding³/h³ integration
 !> points around r_l (spacing h from the largest, padding from the smallest AO exponent). Analytic:
 !> n_AO(l) (n_AO(l) + 1) n_PT(l) AO pairs times RI functions. This is a cost measure, not the
 !> number of flops: screening skips most of these products, so the contraction executes 10-80x
@@ -1617,7 +1617,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Factors of the bound |(μ ν|P)| <= Kmax ||μ ν||_2 ||P||_2 <= min(|μ|_inf, |ν|_inf) ri_bound.
 !> Cauchy-Schwarz with the positive erfc kernel, whose Fourier transform is at most
-!> Kmax = pi/omega**2; the AOs and reference RI functions are normalized.
+!> Kmax = π/ω²; the AOs and reference RI functions are normalized.
 !> \param bs_env ...
 !> \param U_atom U_atom(reference function, contracted function, atom).
 !> \param ao_max Bound of |φ_μ(r)| for every AO function, ao_max(μ, atom).
@@ -1646,7 +1646,7 @@ CONTAINS
       ao_max = 0.0_dp
       DO iatom = 1, bs_env%n_atom
          basis => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set
-         ! |x^n exp(-zeta r^2)| <= PRODUCT_d (n_d/(2 zeta e))^(n_d/2)
+         ! |x^n exp(-ζ r²)| <= PRODUCT_d (n_d/(2 ζ e))^(n_d/2)
          DO iset = 1, basis%nset
             n = ncoset(basis%lmax(iset))
             DO ipgf = 1, basis%npgf(iset)
@@ -1672,7 +1672,7 @@ CONTAINS
    END SUBROUTINE integral_bounds
 
 ! **************************************************************************************************
-!> \brief Gaussian envelopes C exp(-e |r-A|^2) bounding every primitive of the AO and RI functions.
+!> \brief Gaussian envelopes C exp(-e |r-A|²) bounding every primitive of the AO and RI functions.
 !> C is the largest sum of |sphi| times the polynomial bound over the functions of a primitive;
 !> for the RI functions the AUTO_RI coefficients |U| are included.
 !> \param bs_env ...
@@ -1780,7 +1780,7 @@ CONTAINS
    END SUBROUTINE grow_envelopes
 
 ! **************************************************************************************************
-!> \brief Σ_ico |coefficient(ico)| max_x |x^i y^j z^k exp(-(1-f) zeta r^2)| of one primitive.
+!> \brief Σ_ico |coefficient(ico)| max_x |x^i y^j z^k exp(-(1-f) ζ r²)| of one primitive.
 !> \param coefficients sphi rows of the Cartesian components of the primitive.
 !> \param zeta ...
 !> \return ...
@@ -1807,9 +1807,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Upper bound of |(μ ν|P)| for all functions of a block from Gaussian envelopes.
-!> Two s Gaussians exp(-p|r-Q|^2), exp(-q|r-C|^2) interact through erfc(omega r)/r as
-!> (pi^2/(p q))^(3/2) [erf(sqrt(rho) D) - erf(sqrt(rho') D)]/D, rho = pq/(p+q),
-!> 1/rho' = 1/p + 1/q + 1/omega^2, D = |Q - C|.
+!> Two s Gaussians exp(-p|r-Q|²), exp(-q|r-C|²) interact through erfc(ω r)/r as
+!> (π²/(p q))^(3/2) [erf(sqrt(ρ) D) - erf(sqrt(ρ') D)]/D, ρ = pq/(p+q),
+!> 1/ρ' = 1/p + 1/q + 1/ω², D = |Q - C|.
 !> \param pair_envelope (p, Q, prefactor) of the AO primitive pairs.
 !> \param ri_envelope (q, prefactor) of the RI primitives.
 !> \param center_C RI center.

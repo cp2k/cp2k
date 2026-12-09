@@ -1005,12 +1005,12 @@ CONTAINS
       bs_env%ri_rs%grid_opt%reproducible_ties = &
          bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. bs_env%do_periodic
 
-      ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (mu nu|v|P):
-      ! erfc(omega r)/r for full-k and for periodic Γ-only RI-RS GW, truncated Coulomb
-      ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 pi j/R, where the fit is unconstrained).
+      ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P):
+      ! erfc(ω r)/r for full-k and for periodic Γ-only RI-RS GW, truncated Coulomb
+      ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 π j/R, where the fit is unconstrained).
       IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp .OR. &
           (bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. bs_env%do_periodic)) THEN
-         ! v(r) = erfc(omega r)/r,  v(k) = 4 pi (1 - exp(-k^2/4omega^2))/k^2. Default
+         ! v(r) = erfc(ω r)/r,  v(k) = 4 π (1 - exp(-k²/4ω²))/k². Default
          ! attenuation 0.3 bohr^-1 for full-k RI-RS, 0.8 bohr^-1 otherwise;
          ! cutoff_radius = range where v drops below 1e-10 (screening)
          IF (.NOT. (bs_env%ri_metric%omega > 0.0_dp)) THEN
@@ -1024,7 +1024,7 @@ CONTAINS
          CALL erfc_cutoff(1.0E-10_dp, bs_env%ri_metric%omega, bs_env%ri_metric%cutoff_radius)
          bs_env%ri_metric%filename = ""
       ELSE
-         ! v(r) = theta(R - r)/r,  v(k) = 4 pi (1 - cos kR)/k^2
+         ! v(r) = θ(R - r)/r,  v(k) = 4 π (1 - cos kR)/k²
          bs_env%ri_metric%potential_type = do_potential_truncated
          bs_env%ri_metric%filename = "t_c_g.dat"
          bs_env%ri_metric%omega = 0.0_dp
@@ -1073,7 +1073,7 @@ CONTAINS
                                          cell_grid=exchange_grid, &
                                          do_BvK_cell=do_BvK_cell)
 
-         ! Γ-only supercell: the lattice-summed truncated operator sum_L theta(R_c - |r + L|)/|r + L|
+         ! Γ-only supercell: the lattice-summed truncated operator sum_L θ(R_c - |r + L|)/|r + L|
          ! counts every pair separation once for R_c <= |L_min|/2, half the shortest lattice vector.
          IF (bs_env%gw_implementation == ri_rs_large_cell_Gamma) THEN
             CALL get_qs_env(qs_env, cell=cell)
@@ -1412,7 +1412,7 @@ CONTAINS
 
          IF (n_dim == 3 .AND. nkp_extra > 0) THEN
             ! W_PQ(k) for an s-function P and a p-function Q diverges as 1/k at k=0
-            ! (instead of 1/k^2 for P and Q both being s-functions).
+            ! (instead of 1/k² for P and Q both being s-functions).
             exp_s_p = 2.0_dp*n_dim_inv
             CALL compute_wkp(bs_env%wkp_s_p(1:nkp_orig), nkp_orig, nkp_extra, exp_s_p)
             CALL compute_wkp(bs_env%wkp_s_p(nkp_orig + 1:nkp), nkp_extra, nkp_orig, exp_s_p)
@@ -3301,7 +3301,7 @@ CONTAINS
       ALLOCATE (n_tensor_ops_Delta_R(nimages_Delta_R))
       n_tensor_ops_Delta_R(:) = 0
 
-      ! compute number of tensor operations for specific Delta_R
+      ! compute number of tensor operations for specific Δ_R
       DO i_cell_Delta_R = 1, nimages_Delta_R
 
          IF (MODULO(i_cell_Delta_R, bs_env%num_tensor_groups) /= bs_env%tensor_group_color) CYCLE
@@ -3691,7 +3691,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! compute M^R_PQ = <phi_P,0|V^tr(rc)|phi_Q,R> for RI metric
+      ! compute M^R_PQ = <φ_P,0|V^tr(rc)|φ_Q,R> for RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, 0.0_dp, bs_env, qs_env)
 
       nkp = bs_env%nkp_chi_eps_W_orig_plus_extra
@@ -4412,13 +4412,13 @@ CONTAINS
 !>        window consists of the lowest k imaginary frequencies, k >= window_min_points, with the
 !>        highest frequency in [window_freq_min, window_freq_max] (bs_env%nevanlinna)
 !> \param bs_env ...
-!> \param Sigma_c_ikp_n_freq Sigma^c(iω) of all levels
+!> \param Sigma_c_ikp_n_freq Σ^c(iω) of all levels
 !> \param Sigma_x_minus_vxc Exchange self-energy minus the exchange-correlation potential.
 !> \param eigenval_G eigenvalues of the Green's function that produced Σ^c
 !> \param eigenval_scf ...
 !> \param first_mo First band owned by this MPI rank.
 !> \param ispin ...
-!> \param Sigma_c_ikp_n_qp Sigma^c at the quasiparticle energy; replaced by the window median
+!> \param Sigma_c_ikp_n_qp Σ^c at the quasiparticle energy; replaced by the window median
 !> \param unstable the window solutions of the level spread more than window_spread
 !> \param multi more than half of the windows find a second solution of comparable weight
 !> \param n_window number of fit windows, zero if none are available

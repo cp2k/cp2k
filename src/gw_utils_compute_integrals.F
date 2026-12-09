@@ -55,7 +55,7 @@ MODULE gw_utils_compute_integrals
 
 ! **************************************************************************************************
 !> \brief Shared read-only context for repeated 3-center integral block builds: screening
-!>        parameters, basis maxima, contracted sphi tables, and the one-time gamma /
+!>        parameters, basis maxima, contracted sphi tables, and the one-time Γ-function /
 !>        truncated-Coulomb table initializations. Create and release OUTSIDE any OMP parallel
 !>        region; creation is MPI-collective when the potential is truncated.
 ! **************************************************************************************************
@@ -308,7 +308,7 @@ CONTAINS
    END SUBROUTINE gw_3c_ws_release
 
 ! **************************************************************************************************
-!> \brief Computes the 3c integral block (mu(atom_j) nu(atom_k) | P(atom_i)) for ONE atom triple,
+!> \brief Computes the 3c integral block (μ(atom_j) ν(atom_k) | P(atom_i)) for ONE atom triple,
 !>        accumulating into the caller-zeroed int_3c at the given block offsets.
 !>        Thread-safe: reads the frozen ctx + read-only module tables, mutates only its arguments
 !>        and the per-thread ws.
@@ -459,7 +459,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Image-summed 3c integral block for one atom triple, accumulated into int_3c,
-!>          (mu nu|P) = Σ_{R,S} (mu(atom_j, R) nu(atom_k, S) | P(atom_i, 0)),
+!>          (μ ν|P) = Σ_{R,S} (μ(atom_j, R) ν(atom_k, S) | P(atom_i, 0)),
 !>        R and S in [-image_extent, image_extent]. Screening and thread safety as in
 !>        build_3c_integral_block_ctx.
 !> \param int_3c accumulated target (atom_j sgf, atom_k sgf, atom_i RI sgf)

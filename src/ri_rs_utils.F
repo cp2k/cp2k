@@ -391,21 +391,21 @@ CONTAINS
 !>
 !> For atom A and displacement d(α)=r_l(α)-R_A(α), the value is
 !>
-!>   ϕ_μ(r_l) = Σ_(p,c) S_(pc,μ) d_x^lx d_y^ly d_z^lz exp(-ζ_p |d|^2).
+!>   ϕ_μ(r_l) = Σ_(p,c) S_(pc,μ) d_x^lx d_y^ly d_z^lz exp(-ζ_p |d|²).
 !>
 !> The optional derivative is evaluated analytically as
 !>
 !>   d ϕ_μ(r_l)/d r_(l,α)
-!>     = sum_(p,c) S_(pc,mu) exp(-zeta_p |d|^2)
-!>       [d polynomial_c/d d_α - 2 zeta_p d_α polynomial_c].
+!>     = sum_(p,c) S_(pc,μ) exp(-ζ_p |d|²)
+!>       [d polynomial_c/d d_α - 2 ζ_p d_α polynomial_c].
 !>
-!> \param phi AO values, accumulated into phi(l,mu).
-!> \param grid_points Cartesian grid points, indexed (alpha,l).
+!> \param phi AO values, accumulated into φ(l,μ).
+!> \param grid_points Cartesian grid points, indexed (α,l).
 !> \param iatom Source atom whose contracted AOs are evaluated.
 !> \param particle_set Molecular particles.
 !> \param qs_kind_set Quickstep atomic kinds containing the ORB bases.
 !> \param cell Simulation cell used for the minimum-image displacement.
-!> \param dphi Optional AO derivatives, accumulated into dphi(alpha,l,mu).
+!> \param dphi Optional AO derivatives, accumulated into dphi(α,l,μ).
 !> \param cutoff_squared Optional squared AO cutoff radius.
 ! **************************************************************************************************
    SUBROUTINE evaluate_ao_on_points(phi, grid_points, iatom, particle_set, qs_kind_set, cell, &
@@ -448,12 +448,12 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Evaluate one explicitly supplied contracted Gaussian basis on Cartesian points.
-!> \param phi AO values, accumulated into phi(l,mu).
-!> \param grid_points Cartesian grid points, indexed (alpha,l).
+!> \param phi AO values, accumulated into φ(l,μ).
+!> \param grid_points Cartesian grid points, indexed (α,l).
 !> \param basis Contracted Gaussian basis to evaluate.
 !> \param source_position Centre of the basis.
 !> \param cell Simulation cell defining minimum-image or image-summed displacements.
-!> \param dphi Optional AO derivatives, accumulated into dphi(alpha,l,mu).
+!> \param dphi Optional AO derivatives, accumulated into dphi(α,l,μ).
 !> \param cutoff_squared Optional squared AO cutoff radius.
 !> \param periodic_images Sum images -1:1 along periodic axes and only image 0 along other axes.
 !> \param minimum_image Wrap displacements into the cell (default true); disable for explicit images.

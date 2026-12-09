@@ -295,7 +295,7 @@ CONTAINS
 !> \param fm_Sigma_c_Gamma_time Σ^c_λσ(±i|τ_j|) at Γ, (n_t, positive/negative time, n_spin);
 !>        allocated here unless mo_diag is present
 !> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
-!> \param keep_w_and_files keep W and scratch files for another Sigma_c evaluation
+!> \param keep_w_and_files keep W and scratch files for another Σ_c evaluation
 !> \param release_w_per_time release W^MIC(iτ_j) right after it was copied to DBCSR (a single
 !>        Σ^c evaluation, G0W0); scratch files are still governed by keep_w_and_files
 !> \param mo_diag if present, each Σ^c_µν(±i|τ_j|) is reduced to its MO diagonals at the band/DOS
@@ -443,7 +443,7 @@ CONTAINS
       ! The DBCSR topology is local to this contraction.
       CALL release_dbcsr_topology_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
-      ! The non-periodic evGW0 path keeps these across Sigma_c evaluations.
+      ! The non-periodic evGW0 path keeps these across Σ_c evaluations.
       IF (.NOT. retain_work) THEN
          CALL cp_fm_release(fm_W_time)
          CALL delete_unnecessary_files(bs_env)

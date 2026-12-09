@@ -142,7 +142,7 @@ CONTAINS
       CALL store_3c_init(bs_env, bs_env%store_3c_W, bs_env%n_intervals_i)
       CALL store_3c_init(bs_env, bs_env%store_3c_Sigma, bs_env%n_intervals_j)
 
-      ! D_µν = sum_n^occ C_µn(k=0) C_νn(k=0), V^trunc_PQ = sum_cell_R <phi_P,0|V^trunc|phi_Q,R>
+      ! D_µν = sum_n^occ C_µn(k=0) C_νn(k=0), V^trunc_PQ = sum_cell_R <φ_P,0|V^trunc|φ_Q,R>
       ! Σ^x_λσ(k=0) = sum_νQ [sum_P (νσ|P) V^trunc_PQ] [sum_µ (λµ|Q) D_µν)]
       CALL get_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
 
@@ -1078,7 +1078,7 @@ CONTAINS
       END DO ! i_atoms
 
       ! 4. communicate data tensor t_2c_Sigma (which is local in the subgroup)
-      !    to the global dbcsr matrix mat_Sigma_pos/neg_tau (which stores Σ for all iτ)
+      !    to the global dbcsr matrix mat_Sigma_pos/neg_τ (which stores Σ for all iτ)
       CALL cp_dbt_to_dbcsr(t_2c_Sigma_neg, bs_env%mat_ao_ao_tensor%matrix, &
                            mat_Sigma_neg, bs_env%para_env)
       CALL cp_dbt_to_dbcsr(t_2c_Sigma_pos, bs_env%mat_ao_ao_tensor%matrix, &
@@ -1663,7 +1663,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reconstruct a k-point Hermitian operator and return its real MO diagonal.
 !> \param array_ikp_n Real diagonal elements in the MO basis.
-!> \param fm_Gamma Real AO operator at the Gamma point.
+!> \param fm_Gamma Real AO operator at the Γ point.
 !> \param ikp Index of the target k-point.
 !> \param qs_env Quantum simulation environment.
 !> \param bs_env Band-structure environment containing the target k-points.
