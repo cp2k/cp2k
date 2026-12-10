@@ -134,8 +134,9 @@ default value. The `--preset` argument specifies a CMake preset, which will be e
 (default if omitted) will suggest an appropriate preset based on the compiler and architecture.
 
 On Linux, `build_cp2k.sh` configures, builds, and installs CP2K with
-`tools/make_cp2k/build_cp2k.sh`, which requires [Ninja](https://ninja-build.org). If Ninja is not
-available on the system, add `--with-ninja=install` to the options of `install_cp2k_toolchain.sh`.
+`tools/make_cp2k/build_cp2k.sh`, which requires [Ninja](https://ninja-build.org). The toolchain
+installs Ninja by default; a Ninja of the system can be used instead with the option
+`--with-ninja=system` of `install_cp2k_toolchain.sh`.
 
 Everything is under the `CP2K_ROOT` directory mentioned above by default: the CP2K build tree in
 `build/`, and the headers, modules, binary executables and a `cp2k_env` file in `install/`. Options

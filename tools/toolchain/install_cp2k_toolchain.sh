@@ -218,7 +218,8 @@ Specific options of --with-PKG:
                           Default = system
   --with-cmake            CMake utilities.
                           Default = install
-  --with-ninja            Ninja utilities.
+  --with-ninja            Ninja build system, which is required by build_cp2k.sh
+                          on Linux.
                           Default = install
   --with-openmpi          Use OpenMPI library for parallel versions of
                           newly installed dependencies and CP2K.
@@ -476,7 +477,7 @@ with_libvori="__INSTALL__"
 with_skala_ftorch="__DONTUSE__"
 with_libwignernj="__INSTALL__"
 with_libtorch="__DONTUSE__"
-with_ninja="__DONTUSE__"
+with_ninja="__INSTALL__"
 with_dftd4="__DONTUSE__"
 with_tblite="__INSTALL__"
 with_libsmeagol="__DONTUSE__"
@@ -1644,8 +1645,8 @@ EOF
     cat << EOF
 
 Note: build_cp2k.sh requires Ninja, which was not found. Either re-run this
-script with the additional flag --with-ninja=install or install Ninja with the
-package manager of your system (e.g. package ninja-build).
+script without --with-ninja=no or install Ninja with the package manager of
+your system (e.g. package ninja-build).
 EOF
   fi
 fi
