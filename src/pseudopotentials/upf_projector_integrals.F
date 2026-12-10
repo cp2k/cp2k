@@ -15,13 +15,16 @@
 MODULE upf_projector_integrals
    USE ISO_C_BINDING,                   ONLY: C_DOUBLE,&
                                               C_INT
+   USE ai_cartesian_operators,          ONLY: cartesian_ladder,&
+                                              cartesian_ladder_map
    USE kinds,                           ONLY: dp
    USE libgrpp,                         ONLY: libgrpp_init
    USE mathconstants,                   ONLY: dfac,&
                                               fourpi,&
                                               maxfac
    USE mathlib,                         ONLY: binomial
-   USE orbital_pointers,                ONLY: indco,&
+   USE orbital_pointers,                ONLY: coset,&
+                                              indco,&
                                               init_orbital_pointers,&
                                               nco,&
                                               ncoset
@@ -225,13 +228,15 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: integrals(:, :, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: moment_origin(3)
 
-      INTEGER                                            :: a(3), axis, b(3), degree, deriv(3), i, &
-                                                            id, ip, j, k, l, lambda, nb, nc, nh, &
-                                                            nr, p, power, s, shifted(3), step, t
-      REAL(KIND=dp)                                      :: alpha, direction(3), distance, factor
-      REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), cartesian(:, :), centered(:, :), &
-         coeff(:, :), envelope(:), harmonics(:), monomials(:), next_coeff(:), radial(:, :, :), &
-         radial_power(:), radial_work(:), shift(:, :)
+      INTEGER                                            :: a(3), axis, b(3), degree, i, ip, j, k, &
+                                                            l, lambda, na, nb, nc, nh, nr, offset, &
+                                                            p, s, t
+      LOGICAL                                            :: derivative
+      REAL(KIND=dp)                                      :: alpha, direction(3), distance, factor, &
+                                                            origin(3)
+      INTEGER, ALLOCATABLE                               :: ladder_map(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), cartesian(:, :), centered(:, :), envelope(:), &
+                         harmonics(:), monomials(:), radial(:, :, :), radial_power(:), radial_work(:), scratch(:, :, :), shift(:, :)
 
       degree = la + nder
       CPASSERT(la >= 0 .AND. nder >= 0)
@@ -240,6 +245,7 @@ CONTAINS
       CPASSERT(SIZE(integrals, 1) == SIZE(zeta)*ncoset(la))
       CPASSERT(SIZE(integrals, 2) == projectors%nproj)
       CPASSERT(SIZE(integrals, 3) == ncoset(nder))
+      na = ncoset(la)
       nc = ncoset(degree)
       nh = degree + projectors%lmax
       nr = SIZE(projectors%r)
@@ -279,8 +285,15 @@ CONTAINS
       END DO
       ALLOCATE (radial(0:degree, nb, 0:nh), radial_work(nr), radial_power(nr), envelope(nr))
       ALLOCATE (centered(nc, projectors%nproj), cartesian(nc, projectors%nproj))
-      ALLOCATE (coeff(0:degree, 3), next_coeff(0:degree))
-      integrals = 0.0_dp
+      derivative = .NOT. PRESENT(moment_origin)
+      origin = 0.0_dp
+      IF (PRESENT(moment_origin)) origin = moment_origin
+      IF (nder > 0) THEN
+         ALLOCATE (ladder_map(4, ncoset(degree - 1), 3), scratch(ncoset(degree - 1), projectors%nproj, nder - 1))
+         DO axis = 1, 3
+            CALL cartesian_ladder_map(degree - 1, 0, axis, ladder_map(:, :, axis))
+         END DO
+      END IF
       DO ip = 1, SIZE(zeta)
          alpha = zeta(ip)
          envelope(:) = EXP(-alpha*(projectors%r - distance)**2)
@@ -307,40 +320,45 @@ CONTAINS
             END DO
          END DO
          cartesian(:, :) = MATMUL(shift, centered)
-         DO id = 1, ncoset(nder)
-            deriv = indco(:, id)
-            DO t = 1, ncoset(la)
-               a = indco(:, t)
-               coeff = 0.0_dp
-               DO axis = 1, 3
-                  coeff(a(axis), axis) = 1.0_dp
-                  IF (PRESENT(moment_origin)) THEN
-                     coeff(:, axis) = 0.0_dp
-                     DO power = 0, deriv(axis)
-                        coeff(a(axis) + power, axis) = binomial(deriv(axis), power)* &
-                                                       moment_origin(axis)**(deriv(axis) - power)
-                     END DO
-                  ELSE
-                     DO step = 1, deriv(axis)
-                        next_coeff = 0.0_dp
-                        DO power = 0, a(axis) + step - 1
-                           next_coeff(power + 1) = next_coeff(power + 1) + 2.0_dp*alpha*coeff(power, axis)
-                           IF (power > 0) next_coeff(power - 1) = next_coeff(power - 1) - power*coeff(power, axis)
-                        END DO
-                        coeff(:, axis) = next_coeff
-                     END DO
-                  END IF
-               END DO
-               DO s = 1, nc
-                  shifted = indco(:, s)
-                  factor = coeff(shifted(1), 1)*coeff(shifted(2), 2)*coeff(shifted(3), 3)
-                  IF (factor == 0.0_dp) CYCLE
-                  integrals((ip - 1)*ncoset(la) + t, :, id) = integrals((ip - 1)*ncoset(la) + t, :, id) + &
-                                                              factor*cartesian(s, :)
-               END DO
-            END DO
-         END DO
+         offset = (ip - 1)*na
+         integrals(offset + 1:offset + na, :, 1) = cartesian(:na, :)
+         IF (nder > 0) CALL store_components(cartesian, [0, 0, 0], 0, 1)
       END DO
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Apply each Cartesian component once, in nondecreasing axis order.
+!> \param source integrals including the raised functions at this order
+!> \param powers derivative or moment powers of the source
+!> \param order total degree of powers
+!> \param first_axis first axis that can extend this component
+! **************************************************************************************************
+      RECURSIVE SUBROUTINE store_components(source, powers, order, first_axis)
+         REAL(KIND=dp), INTENT(IN)                          :: source(:, :)
+         INTEGER, INTENT(IN)                                :: powers(3), order, first_axis
+
+         INTEGER                                            :: axis, component, next_order, &
+                                                               next_powers(3), nrows
+
+         next_order = order + 1
+         nrows = ncoset(degree - next_order)
+         DO axis = first_axis, 3
+            next_powers = powers
+            next_powers(axis) = next_powers(axis) + 1
+            component = coset(next_powers(1), next_powers(2), next_powers(3))
+            IF (next_order == nder) THEN
+               CALL cartesian_ladder(source, integrals(offset + 1:offset + na, :, component), &
+                                     ladder_map(:, :na, axis), derivative, alpha, origin(axis), .FALSE.)
+            ELSE
+               CALL cartesian_ladder(source, scratch(:nrows, :, next_order), ladder_map(:, :nrows, axis), &
+                                     derivative, alpha, origin(axis), .FALSE.)
+               integrals(offset + 1:offset + na, :, component) = scratch(:na, :, next_order)
+               CALL store_components(scratch(:nrows, :, next_order), next_powers, next_order, axis)
+            END IF
+         END DO
+      END SUBROUTINE store_components
+
    END SUBROUTINE upf_projector_overlap
 
 END MODULE upf_projector_integrals

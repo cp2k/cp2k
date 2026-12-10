@@ -12,6 +12,8 @@
 !>        Gaussian products, center derivatives and RI integrals share this operator.
 ! **************************************************************************************************
 MODULE upf_local_integrals
+   USE ai_cartesian_operators,          ONLY: cartesian_ladder,&
+                                              cartesian_ladder_map
    USE bessel_lib,                      ONLY: bessel0
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: fourpi,&
@@ -177,7 +179,8 @@ CONTAINS
 
       INTEGER                                            :: a, aa, axis, b, bb, da_max, db_max, &
                                                             degree, i, ia, ib, ix, iy, iz, j, k, &
-                                                            pa(3), pb(3), shifted(3)
+                                                            na, nb, pa(3), pb(3)
+      INTEGER, ALLOCATABLE                               :: map_a(:, :, :), map_b(:, :, :)
       REAL(KIND=dp)                                      :: center(3), p, pref, shift_a(3), &
                                                             shift_b(3), value
       REAL(KIND=dp), ALLOCATABLE                         :: moments(:, :, :), &
@@ -185,8 +188,10 @@ CONTAINS
 
       CPASSERT(la >= 0 .AND. lb >= 0)
       CPASSERT(ALL(alpha > 0.0_dp) .AND. ALL(beta > 0.0_dp))
-      CPASSERT(SIZE(v, 1) == SIZE(alpha)*ncoset(la))
-      CPASSERT(SIZE(v, 2) == SIZE(beta)*ncoset(lb))
+      na = ncoset(la)
+      nb = ncoset(lb)
+      CPASSERT(SIZE(v, 1) == SIZE(alpha)*na)
+      CPASSERT(SIZE(v, 2) == SIZE(beta)*nb)
       degree = la + lb
       IF (PRESENT(da) .OR. PRESENT(db)) degree = degree + 1
       da_max = la
@@ -195,11 +200,19 @@ CONTAINS
          CPASSERT(ALL(SHAPE(da) == [SIZE(v, 1), SIZE(v, 2), 3]))
          da = 0.0_dp
          da_max = la + 1
+         ALLOCATE (map_a(4, na, 3))
+         DO axis = 1, 3
+            CALL cartesian_ladder_map(la, 0, axis, map_a(:, :, axis))
+         END DO
       END IF
       IF (PRESENT(db)) THEN
          CPASSERT(ALL(SHAPE(db) == [SIZE(v, 1), SIZE(v, 2), 3]))
          db = 0.0_dp
          db_max = lb + 1
+         ALLOCATE (map_b(4, nb, 3))
+         DO axis = 1, 3
+            CALL cartesian_ladder_map(lb, 0, axis, map_b(:, :, axis))
+         END DO
       END IF
       ALLOCATE (moments(ncoset(degree), 1, 1), polynomial(0:da_max, 0:db_max, 0:degree, 3))
       ALLOCATE (work(ncoset(da_max), ncoset(db_max)))
@@ -244,39 +257,21 @@ CONTAINS
                   work(a, b) = pref*value
                END DO
             END DO
-            DO b = 1, ncoset(lb)
-               pb = indco(:, b)
-               bb = (ib - 1)*ncoset(lb) + b
-               DO a = 1, ncoset(la)
-                  pa = indco(:, a)
-                  aa = (ia - 1)*ncoset(la) + a
-                  v(aa, bb) = work(a, b)
-                  DO axis = 1, 3
-                     IF (PRESENT(da)) THEN
-                        shifted = pa
-                        shifted(axis) = shifted(axis) + 1
-                        da(aa, bb, axis) = 2*alpha(ia)*work(coset(shifted(1), shifted(2), shifted(3)), b)
-                        IF (pa(axis) > 0) THEN
-                           shifted = pa
-                           shifted(axis) = shifted(axis) - 1
-                           da(aa, bb, axis) = da(aa, bb, axis) &
-                                              - pa(axis)*work(coset(shifted(1), shifted(2), shifted(3)), b)
-                        END IF
-                     END IF
-                     IF (PRESENT(db)) THEN
-                        shifted = pb
-                        shifted(axis) = shifted(axis) + 1
-                        db(aa, bb, axis) = 2*beta(ib)*work(a, coset(shifted(1), shifted(2), shifted(3)))
-                        IF (pb(axis) > 0) THEN
-                           shifted = pb
-                           shifted(axis) = shifted(axis) - 1
-                           db(aa, bb, axis) = db(aa, bb, axis) &
-                                              - pb(axis)*work(a, coset(shifted(1), shifted(2), shifted(3)))
-                        END IF
-                     END IF
-                  END DO
+            aa = (ia - 1)*na
+            bb = (ib - 1)*nb
+            v(aa + 1:aa + na, bb + 1:bb + nb) = work(:na, :nb)
+            IF (PRESENT(da)) THEN
+               DO axis = 1, 3
+                  CALL cartesian_ladder(work(:, :nb), da(aa + 1:aa + na, bb + 1:bb + nb, axis), &
+                                        map_a(:, :, axis), .TRUE., alpha(ia), 0.0_dp, .FALSE.)
                END DO
-            END DO
+            END IF
+            IF (PRESENT(db)) THEN
+               DO axis = 1, 3
+                  CALL cartesian_ladder(work(:na, :), db(aa + 1:aa + na, bb + 1:bb + nb, axis), &
+                                        map_b(:, :, axis), .TRUE., beta(ib), 0.0_dp, .TRUE.)
+               END DO
+            END IF
          END DO
       END DO
    END SUBROUTINE upf_local_matrix
