@@ -51,6 +51,8 @@ MODULE qs_band_structure
    USE message_passing,                 ONLY: mp_para_env_type
    USE physcon,                         ONLY: angstrom,&
                                               evolt
+   USE qs_effective_mass,               ONLY: calculate_effective_mass,&
+                                              check_effective_mass_preconditions
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_env_release,&
                                               qs_environment_type
@@ -77,6 +79,8 @@ MODULE qs_band_structure
    ! Approximate number of complex nao x nao solver work matrices per k-point group worker.
    INTEGER(KIND=int_8), PARAMETER :: bs_solver_work_matrices = 5_int_8
    INTEGER(KIND=int_8), PARAMETER :: complex_dp_bytes = 16_int_8
+   ! Fractional-coordinate tolerance below which two SPECIAL_POINTs count as identical.
+   REAL(KIND=dp), PARAMETER       :: kspecial_dedup_tol = 1.0E-8_dp
 
    PUBLIC :: calculate_band_structure, calculate_kp_orbitals, calculate_kpoints_for_bs, &
              bs_build_kpath
@@ -99,6 +103,7 @@ CONTAINS
       bs_input => section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%BAND_STRUCTURE")
       CALL section_vals_get(bs_input, explicit=explicit)
       IF (explicit) THEN
+         CALL check_effective_mass_preconditions(qs_env)
          CALL get_qs_env(qs_env, do_kpoints=do_kpoints)
          IF (do_kpoints) THEN
             CALL do_calculate_band_structure(qs_env)
@@ -125,18 +130,18 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: filename
       CHARACTER(LEN=default_string_length), &
-         ALLOCATABLE, DIMENSION(:)                       :: spname
+         ALLOCATABLE, DIMENSION(:)                       :: em_spname, spname
       INTEGER                                            :: batch_size, bs_data_unit, i_rep, ib1, &
-                                                            ib2, min_ngr, n_rep, nadd, ngr_b, &
-                                                            npoints, unit_nr
-      LOGICAL                                            :: do_unfold, need_shalf
+                                                            ib2, min_ngr, n_em, n_rep, nadd, nao, &
+                                                            ngr_b, npoints, unit_nr
+      LOGICAL                                            :: do_emass, do_unfold, need_shalf
       REAL(KIND=dp)                                      :: path_weight, t1, t2
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kpgeneral, kspecial
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: em_xkp, kpgeneral, kspecial
       REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat
       TYPE(cell_type), POINTER                           :: cell
       TYPE(kpoint_type), POINTER                         :: kpoint, scf_kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(section_vals_type), POINTER                   :: bs_input, kpset, u_input
+      TYPE(section_vals_type), POINTER                   :: bs_input, em_input, kpset, u_input
 
       bs_input => section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%BAND_STRUCTURE")
       CALL section_vals_val_get(bs_input, "FILE_NAME", c_val=filename)
@@ -145,6 +150,8 @@ CONTAINS
       CALL section_vals_get(kpset, n_repetition=n_rep)
       u_input => section_vals_get_subs_vals(bs_input, "UNFOLDING")
       CALL section_vals_get(u_input, explicit=do_unfold)
+      em_input => section_vals_get_subs_vals(bs_input, "EFFECTIVE_MASS")
+      CALL section_vals_get(em_input, explicit=do_emass)
       unit_nr = cp_logger_get_default_io_unit()
       NULLIFY (scf_kpoints)
       CALL get_qs_env(qs_env, para_env=para_env, cell=cell, kpoints=scf_kpoints)
@@ -165,18 +172,24 @@ CONTAINS
          bs_data_unit = -1
       END IF
 
+      need_shalf = .FALSE.
+      IF (ASSOCIATED(scf_kpoints)) THEN
+         IF (ALLOCATED(scf_kpoints%lowdin_orbitals)) need_shalf = ANY(scf_kpoints%hubbard_v /= 0.0_dp)
+      END IF
+      n_em = 0
+
       IF (do_unfold) THEN
-         CALL band_unfolding(qs_env, kpset, u_input, n_rep, nadd, unit_nr, bs_data_unit)
+         CALL band_unfolding(qs_env, kpset, u_input, n_rep, nadd, unit_nr, bs_data_unit, &
+                             do_emass, em_xkp, em_spname, n_em)
       ELSE
-         need_shalf = .FALSE.
-         IF (ASSOCIATED(scf_kpoints)) THEN
-            IF (ALLOCATED(scf_kpoints%lowdin_orbitals)) need_shalf = ANY(scf_kpoints%hubbard_v /= 0.0_dp)
-         END IF
          cart_hmat(:, :) = cell%hmat(:, :)
          IF (cell%input_cell_canonicalized) cart_hmat(:, :) = cell%input_hmat(:, :)
          DO i_rep = 1, n_rep
             t1 = m_walltime()
             CALL bs_build_kpath(kpset, i_rep, cart_hmat, unit_nr, kspecial, spname, kpgeneral)
+            IF (do_emass) THEN
+               CALL bs_append_emass_points(em_xkp, em_spname, n_em, kspecial, spname)
+            END IF
             npoints = SIZE(kpgeneral, 2)
             path_weight = 1.0_dp/REAL(npoints, KIND=dp)
             CALL bs_choose_batch_layout(qs_env, nadd, npoints, need_shalf, batch_size, min_ngr)
@@ -208,7 +221,81 @@ CONTAINS
 
       IF (filename /= "" .AND. para_env%is_source()) CALL close_file(bs_data_unit)
 
+      IF (do_emass) THEN
+         IF (n_em == 0) THEN
+            IF (unit_nr > 0) THEN
+               WRITE (unit_nr, '(T2,A)') 'EFFECTIVE_MASS| No KPOINT_SET specified; nothing to evaluate.'
+            END IF
+         ELSE
+            CALL get_mo_set(qs_env%mos(1), nao=nao)
+            CALL bs_choose_batch_layout(qs_env, nao, n_em, need_shalf, batch_size, min_ngr, &
+                                        keep_overlap_spectrum=need_shalf)
+            DO ib1 = 1, n_em, batch_size
+               ib2 = MIN(n_em, ib1 + batch_size - 1)
+               ngr_b = bs_batch_group_size(para_env%num_pe, min_ngr, ib2 - ib1 + 1)
+               NULLIFY (kpoint)
+               CALL calculate_kp_orbitals(qs_env, kpoint, "GENERAL", nao, &
+                                          kpgeneral=em_xkp(1:3, ib1:ib2), &
+                                          group_size_ext=ngr_b, alloc_dm=.FALSE., &
+                                          keep_overlap_spectrum=need_shalf)
+               CALL calculate_effective_mass(qs_env, kpoint, em_spname(ib1:ib2), ib1 == 1)
+               CALL kpoint_release(kpoint)
+            END DO
+            DEALLOCATE (em_xkp, em_spname)
+         END IF
+      END IF
+
    END SUBROUTINE do_calculate_band_structure
+
+! **************************************************************************************************
+!> \brief Append unique special k-points (modulo reciprocal-lattice translations) for effective mass
+!> \param em_xkp Accumulated unique fractional k-points (3, >= n_em)
+!> \param em_spname Accumulated special-point labels
+!> \param n_em Running count of unique points
+!> \param xkp_add Candidate fractional k-points to append (3, n)
+!> \param spname_add Labels corresponding to xkp_add
+! **************************************************************************************************
+   SUBROUTINE bs_append_emass_points(em_xkp, em_spname, n_em, xkp_add, spname_add)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: em_xkp
+      CHARACTER(LEN=default_string_length), &
+         ALLOCATABLE, DIMENSION(:), INTENT(INOUT)        :: em_spname
+      INTEGER, INTENT(INOUT)                             :: n_em
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: xkp_add
+      CHARACTER(LEN=default_string_length), &
+         DIMENSION(:), INTENT(IN)                        :: spname_add
+
+      CHARACTER(LEN=default_string_length), &
+         ALLOCATABLE, DIMENSION(:)                       :: tmp_spname
+      INTEGER                                            :: ip, j
+      LOGICAL                                            :: dup
+      REAL(KIND=dp)                                      :: dvec(3)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: tmp_xkp
+
+      ALLOCATE (tmp_xkp(3, n_em + SIZE(xkp_add, 2)), &
+                tmp_spname(n_em + SIZE(xkp_add, 2)))
+      IF (n_em > 0) THEN
+         tmp_xkp(:, 1:n_em) = em_xkp(:, 1:n_em)
+         tmp_spname(1:n_em) = em_spname(1:n_em)
+      END IF
+      DO ip = 1, SIZE(xkp_add, 2)
+         dup = .FALSE.
+         DO j = 1, n_em
+            dvec(1:3) = tmp_xkp(1:3, j) - xkp_add(1:3, ip)
+            dvec(1:3) = dvec(1:3) - ANINT(dvec(1:3))
+            IF (ALL(ABS(dvec(1:3)) <= kspecial_dedup_tol)) THEN
+               dup = .TRUE.
+               EXIT
+            END IF
+         END DO
+         IF (dup) CYCLE
+         n_em = n_em + 1
+         tmp_xkp(1:3, n_em) = xkp_add(1:3, ip)
+         tmp_spname(n_em) = spname_add(ip)
+      END DO
+      CALL MOVE_ALLOC(tmp_xkp, em_xkp)
+      CALL MOVE_ALLOC(tmp_spname, em_spname)
+   END SUBROUTINE bs_append_emass_points
 
 ! **************************************************************************************************
 !> \brief Read one KPOINT_SET, convert its special points to b-vector units and interpolate
@@ -414,19 +501,31 @@ CONTAINS
 !> \param nadd number of added MOs/bands
 !> \param unit_nr default output unit
 !> \param bs_data_unit band structure data unit
+!> \param do_emass whether EFFECTIVE_MASS is active
+!> \param em_xkp accumulated folded supercell k-points for effective mass
+!> \param em_spname labels of accumulated special k-points
+!> \param n_em running count of unique effective-mass k-points
 ! **************************************************************************************************
-   SUBROUTINE band_unfolding(qs_env, kpset, u_input, n_rep, nadd, unit_nr, bs_data_unit)
+   SUBROUTINE band_unfolding(qs_env, kpset, u_input, n_rep, nadd, unit_nr, bs_data_unit, &
+                             do_emass, em_xkp, em_spname, n_em)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: kpset, u_input
       INTEGER, INTENT(IN)                                :: n_rep, nadd, unit_nr, bs_data_unit
+      LOGICAL, INTENT(IN)                                :: do_emass
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: em_xkp
+      CHARACTER(LEN=default_string_length), &
+         ALLOCATABLE, DIMENSION(:), INTENT(INOUT)        :: em_spname
+      INTEGER, INTENT(INOUT)                             :: n_em
 
       CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                       :: spname
       INTEGER                                            :: batch_size, i_rep, ib1, ib2, min_ngr, &
-                                                            nfold, ngr_b, nmo, npoints, nspins
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: path2K
+                                                            nfold, nfold_sp, ngr_b, nmo, npoints, &
+                                                            nspins
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ksp_map, path2K
       REAL(KIND=dp)                                      :: sumdev, t1, t2
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kpfolded, kpgeneral, kspecial
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kpfolded, kpgeneral, ksp_folded, kspecial
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: eigval_all, occnum_all
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: wall
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -443,6 +542,12 @@ CONTAINS
          ! CART_* KPOINT_SET units must convert with the primitive lattice: the
          ! unfolding path points are primitive-cell k-points (avoids double folding)
          CALL bs_build_kpath(kpset, i_rep, uf%h_pc, unit_nr, kspecial, spname, kpgeneral)
+         IF (do_emass) THEN
+            CALL unfolding_fold_kpath(uf, kspecial, ksp_folded, ksp_map, nfold_sp)
+            CALL bs_append_emass_points(em_xkp, em_spname, n_em, &
+                                        ksp_folded(1:3, ksp_map(1:SIZE(kspecial, 2))), spname)
+            DEALLOCATE (ksp_folded, ksp_map)
+         END IF
          npoints = SIZE(kpgeneral, 2)
          CALL unfolding_fold_kpath(uf, kpgeneral, kpfolded, path2K, nfold)
          IF (unit_nr > 0) THEN
@@ -499,18 +604,22 @@ CONTAINS
 !> \param need_shalf whether S(K)^{1/2} is stored per k-point (unfolding or Loewdin DFT+U)
 !> \param batch_size maximum number of k-points processed in one batch
 !> \param min_ngr minimum MPI ranks per k-point group
+!> \param keep_overlap_spectrum whether lowdin_evec is also retained per k-point
 ! **************************************************************************************************
-   SUBROUTINE bs_choose_batch_layout(qs_env, nadd, nkp_total, need_shalf, batch_size, min_ngr)
+   SUBROUTINE bs_choose_batch_layout(qs_env, nadd, nkp_total, need_shalf, batch_size, min_ngr, &
+                                     keep_overlap_spectrum)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: nadd, nkp_total
       LOGICAL, INTENT(IN)                                :: need_shalf
       INTEGER, INTENT(OUT)                               :: batch_size, min_ngr
+      LOGICAL, INTENT(IN), OPTIONAL                      :: keep_overlap_spectrum
 
       INTEGER :: igr, kplocal_max, max_batch, nao, nbatches, ngr, nkp_grp, nmo, nmo_eff, npe, &
          nspins, omp_threads, scf_group_size, user_min_ngr
-      INTEGER(KIND=int_8)                                :: budget_group, min_group_bytes, nao8, &
-                                                            nmo8, per_k_bytes, work_bytes
-      LOGICAL                                            :: pgs_explicit
+      INTEGER(KIND=int_8)                                :: budget_group, min_group_bytes, &
+                                                            n_shalf_mats, nao8, nmo8, per_k_bytes, &
+                                                            work_bytes
+      LOGICAL                                            :: keep_spect, pgs_explicit
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -534,11 +643,14 @@ CONTAINS
       omp_threads = 1
 !$    omp_threads = omp_get_max_threads()
 
+      keep_spect = .FALSE.
+      IF (PRESENT(keep_overlap_spectrum)) keep_spect = keep_overlap_spectrum
+      n_shalf_mats = MERGE(MERGE(2_int_8, 1_int_8, keep_spect), 0_int_8, need_shalf)
       nao8 = INT(nao, KIND=int_8)
       nmo8 = INT(nmo_eff, KIND=int_8)
       work_bytes = bs_solver_work_matrices*nao8*nao8*complex_dp_bytes
       per_k_bytes = (INT(nspins, KIND=int_8)*nao8*nmo8 + &
-                     MERGE(nao8*nao8, 0_int_8, need_shalf))*complex_dp_bytes
+                     n_shalf_mats*nao8*nao8)*complex_dp_bytes
       min_group_bytes = work_bytes + per_k_bytes
 
       ngr = npe
@@ -606,10 +718,11 @@ CONTAINS
 !> \param kp_shift ...
 !> \param gamma_centered ...
 !> \param alloc_dm Allocate per-kpoint density matrices (default .TRUE.)
+!> \param keep_overlap_spectrum Retain overlap eigenbasis and eigenvalues for Lowdin derivatives
 !> \author JGH
 ! **************************************************************************************************
    SUBROUTINE calculate_kp_orbitals(qs_env, kpoint, scheme, nadd, mp_grid, kpgeneral, group_size_ext, &
-                                    kp_shift, gamma_centered, alloc_dm)
+                                    kp_shift, gamma_centered, alloc_dm, keep_overlap_spectrum)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoint
       CHARACTER(LEN=*), INTENT(IN)                       :: scheme
@@ -619,7 +732,8 @@ CONTAINS
          OPTIONAL                                        :: kpgeneral
       INTEGER, INTENT(IN), OPTIONAL                      :: group_size_ext
       REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: kp_shift
-      LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centered, alloc_dm
+      LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centered, alloc_dm, &
+                                                            keep_overlap_spectrum
 
       INTEGER                                            :: ik
       LOGICAL                                            :: diis_step
@@ -658,7 +772,8 @@ CONTAINS
          IF (ALLOCATED(scf_kpoints%shells)) THEN
             CALL tensorial_kp_projectors(kpoint, scf_kpoints, matrix_s, scf_env%scf_work1(1))
          ELSE
-            CALL diag_kp_smat(matrix_s, kpoint, scf_env%scf_work1)
+            CALL diag_kp_smat(matrix_s, kpoint, scf_env%scf_work1, &
+                              lowdin_forces=keep_overlap_spectrum)
             DO ik = 1, SIZE(kpoint%kp_env)
                CALL plus_u_kp_prepare(kpoint%kp_env(ik)%kpoint_env, scf_kpoints, .FALSE.)
             END DO
