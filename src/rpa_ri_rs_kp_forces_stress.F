@@ -111,9 +111,11 @@ CONTAINS
                                                             unrelaxed_energy_weighted
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kpp1_env_type)                             :: kernel_env
-      TYPE(rpa_forces_stress_type)                       :: fs
+      TYPE(rpa_forces_stress_type), POINTER              :: fs
 
       CALL timeset(routineN, handle)
+
+      ALLOCATE (fs)
 
       ! 1. Forces and stress of -E^xc[n] at the fixed SCF density matrix; -E^xc[n] enters the
       !    unrelaxed density matrix as the one-body operator -⟨ψ^σ_pk|v^xc_σ|ψ^σ_qk⟩
@@ -163,6 +165,7 @@ CONTAINS
       CALL unrelaxed_density_matrices_in_scf_orbitals(qs_env, bs_env, kpoints, fs%mo_coeff, &
                                                       fs%theta, fs%theta_energy, unrelaxed, &
                                                       unrelaxed_energy_weighted)
+      DEALLOCATE (fs)
 
       ! 8. Z-vector equation, relaxed density matrices P_pq(k) and W_pq(k) (Eqs. 51-55) and the
       !    force and stress

@@ -127,7 +127,7 @@ MODULE gw_ri_rs_kp_types
    TYPE rpa_forces_stress_type
       ! dE/dR_A and strain derivative of E = E^EXX + E_c^RPA - E^xc
       REAL(dp), ALLOCATABLE                     :: dE_dR(:, :)
-      REAL(dp)                                  :: virial(3, 3)
+      REAL(dp)                                  :: virial(3, 3) = 0.0_dp
       ! -⟨ψ_pk|v^xc|ψ_qk⟩, unrelaxed density matrices Θ_pq(k), Θ̃_pq(k), dE/dϕ_μ(r_l) and the
       ! orbital coefficients C_μn(k), all for the k points of this rank and every spin
       COMPLEX(dp), ALLOCATABLE                  :: minus_xc_mo(:, :, :, :), theta(:, :, :, :), &
