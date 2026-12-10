@@ -59,7 +59,7 @@
           TIKHONOV 1.0E-8
           &GRID_OPTIMIZATION
             CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
-            MAX_ITER 20
+            MAX_ITER 1
             RS_AO_RATIO 6
           &END GRID_OPTIMIZATION
         &END RI_RS

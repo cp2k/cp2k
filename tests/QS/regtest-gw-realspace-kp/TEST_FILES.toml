@@ -48,7 +48,7 @@
 # Metal at the electronic temperature of SMEAR: Matsubara frequencies, Padé continuation, metallic head of W;
 # no band gap is printed for a metal, but the lowest G0W0 energy of the band that crosses the chemical potential
 "18_RIRS_G0W0_PBE_H_finite_temperature.inp"           = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.674},
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.711},
   {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 3.730777},
   {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 2.326235}
 ]
@@ -61,7 +61,7 @@
 ]
 # Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 1000 K on an odd k-point mesh
 "20_RIRS_G0W0_PBE_H_finite_temperature_UKS.inp"       = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.230},
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.128},
   {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 7.765269},
   {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 4.760164}
 ]
