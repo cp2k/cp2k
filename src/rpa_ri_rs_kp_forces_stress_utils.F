@@ -979,6 +979,7 @@ CONTAINS
          own_functions(:, :), own_sets(:, :), phase_class(:), position_a(:), position_b(:), &
          segment_image(:, :), segment_n_rows(:), shifts_nu(:, :), shifts_P(:, :)
       INTEGER, DIMENSION(3)                              :: active_lower, d_lower, nu_lower
+      LOGICAL, ALLOCATABLE                               :: is_derivative_block(:)
       REAL(KIND=dp)                                      :: center(3), column_GB, pair_center(3), &
                                                             pair_radius, rotation_buffer_GB, &
                                                             start_time, threshold
@@ -1097,14 +1098,26 @@ CONTAINS
       ! blocks are dealt to the rank groups with the same flops per rank group.
       CALL unique_blocks_of_rank(bs_env, space_group, pairs, unique_block_indices)
       ALLOCATE (flops(SIZE(unique_block_indices)))
+      ! Only the blocks above the bound of the analytic d_lP, owned by the same rank there: both
+      ! lists are sorted, so one pass through both marks them
+      ALLOCATE (is_derivative_block(SIZE(unique_block_indices)))
+      is_derivative_block(:) = .FALSE.
+      j = 1
+      DO i = 1, SIZE(unique_block_indices)
+         DO WHILE (j <= SIZE(bs_env%gwkp_env%d_lP_derivative_blocks))
+            IF (bs_env%gwkp_env%d_lP_derivative_blocks(j) >= unique_block_indices(i)) EXIT
+            j = j + 1
+         END DO
+         IF (j > SIZE(bs_env%gwkp_env%d_lP_derivative_blocks)) EXIT
+         is_derivative_block(i) = bs_env%gwkp_env%d_lP_derivative_blocks(j) == unique_block_indices(i)
+      END DO
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(bs_env, space_group, &
       !$OMP        unique_block_indices, flops, pairs, nu_lookup, nu_lower, n_shifts_nu, &
-      !$OMP        cells_active, d_lookup, d_lower, cutoffs) PRIVATE(i, block, n_rows_orbit)
+      !$OMP        cells_active, d_lookup, d_lower, cutoffs, is_derivative_block) &
+      !$OMP        PRIVATE(i, block, n_rows_orbit)
       DO i = 1, SIZE(unique_block_indices)
          flops(i) = 0.0_dp
-         ! Only the blocks above the bound of the analytic d_lP, owned by the same rank there
-         IF (FINDLOC(bs_env%gwkp_env%d_lP_derivative_blocks, unique_block_indices(i), &
-                     DIM=1) == 0) CYCLE
+         IF (.NOT. is_derivative_block(i)) CYCLE
          n_rows_orbit = estimated_rows_of_orbit(bs_env, space_group, unique_block_indices(i), &
                                                 pairs, nu_lookup, nu_lower, n_shifts_nu, &
                                                 cells_active, d_lookup, d_lower, cutoffs)
@@ -1112,6 +1125,7 @@ CONTAINS
          IF (n_rows_orbit > 0) flops(i) = block_flops(bs_env, block(1), block(2), n_rows_orbit)
       END DO
       !$OMP END PARALLEL DO
+      DEALLOCATE (is_derivative_block)
       ! A column of B(T) of all rows and of the cells with different phases, the rotation buffer of
       ! every thread (three n_ao(a) n_ao(b) per column) and the chunks of B(q) summed over the ranks
       column_GB = 8.0_dp*REAL(SIZE(class_phases, 2), dp)*REAL(n_grid, dp)/1.0E9_dp
