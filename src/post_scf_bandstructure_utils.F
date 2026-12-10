@@ -1254,13 +1254,6 @@ CONTAINS
             END IF
          END SELECT
       END IF
-      ! GW takes the occupied bands of each spin channel from the SCF and works with a fixed moment; the
-      ! RI-RS RPA at the electronic temperature of SMEAR has one chemical potential for both spin channels
-      IF (scf_control%smear%fixed_mag_mom > 0.0_dp .AND. bs_env%do_smear .AND. .NOT. bs_env%do_gw) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RI_RS_RPA with SMEAR uses one chemical potential for both spin channels and "// &
-                       "needs a free magnetic moment (FIXED_MAGNETIC_MOMENT < 0).")
-      END IF
       ! get para_env from qs_env (bs_env%para_env is identical to para_env in qs_env)
       CALL get_qs_env(qs_env, para_env=para_env)
       color_sub = 0
@@ -3221,6 +3214,7 @@ CONTAINS
 
       INTEGER                                            :: handle, homo, i_channel, i_mo, i_spin, &
                                                             n_channel, n_electron, n_mo, u
+      LOGICAL                                            :: is_metal
       REAL(KIND=dp)                                      :: metallic_band_minimum
       TYPE(band_edges_type)                              :: edges
 
@@ -3256,17 +3250,21 @@ CONTAINS
             edges = band_edges
          END IF
 
-         ! at the electronic temperature of SMEAR, a band with energies on both sides of the chemical
-         ! potential μ makes the system a metal: it has no band edges and no band gap; printed instead is
-         ! the lowest energy of the bands that cross μ (Γ point of the lowest band for the alkali metals)
+         ! at the electronic temperature of SMEAR, a band whose SCF energies lie on both sides of
+         ! the chemical potential μ makes the system a metal: it has no band edges and no band gap;
+         ! printed instead is the lowest energy of the bands that cross μ (Γ point of the lowest
+         ! band for the alkali metals)
+         is_metal = .FALSE.
          metallic_band_minimum = HUGE(1.0_dp)
-         IF (PRESENT(eigenval_no_soc) .AND. bs_env%temperature == finite_temperature) THEN
+         IF (bs_env%temperature == finite_temperature) THEN
             DO i_spin = 1, bs_env%n_spin
                IF (i_channel <= n_channel .AND. i_spin /= i_channel) CYCLE
                DO i_mo = 1, n_mo
-                  IF (MINVAL(eigenval_no_soc(i_mo, :, i_spin)) < bs_env%e_fermi(i_spin) .AND. &
-                      MAXVAL(eigenval_no_soc(i_mo, :, i_spin)) > bs_env%e_fermi(i_spin)) THEN
-                     metallic_band_minimum = MIN(metallic_band_minimum, MINVAL(eigenval_no_soc(i_mo, :, i_spin)))
+                  IF (MINVAL(bs_env%eigenval_scf(i_mo, :, i_spin)) < bs_env%e_fermi(i_spin) .AND. &
+                      MAXVAL(bs_env%eigenval_scf(i_mo, :, i_spin)) > bs_env%e_fermi(i_spin)) THEN
+                     is_metal = .TRUE.
+                     IF (PRESENT(eigenval_no_soc)) metallic_band_minimum = &
+                        MIN(metallic_band_minimum, MINVAL(eigenval_no_soc(i_mo, :, i_spin)))
                   END IF
                END DO
             END DO
@@ -3278,9 +3276,10 @@ CONTAINS
                WRITE (u, '(T2,2A,I0,3A)') TRIM(channel_name(i_channel)), ' (', &
                   n_electron, ' electrons', TRIM(per_unit_cell), '):'
             END IF
-            IF (metallic_band_minimum < HUGE(1.0_dp)) THEN
-               WRITE (u, print_format) scf_gw_soc, TRIM(spin), ' metallic band minimum (eV):', &
-                  metallic_band_minimum*evolt
+            IF (is_metal) THEN
+               ! the calls with SOC pass no band energies: no line for a metal
+               IF (PRESENT(eigenval_no_soc)) WRITE (u, print_format) scf_gw_soc, TRIM(spin), &
+                  ' metallic band minimum (eV):', metallic_band_minimum*evolt
             ELSE IF (bs_env%do_periodic) THEN
                WRITE (u, print_format) scf_gw_soc, TRIM(spin), ' valence band maximum (eV):', edges%VBM*evolt
                WRITE (u, print_format) scf_gw_soc, TRIM(spin), ' conduction band minimum (eV):', edges%CBM*evolt
@@ -4600,9 +4599,9 @@ CONTAINS
    END SUBROUTINE occupied_and_empty_band_range
 
 ! **************************************************************************************************
-!> \brief Number of states below the chemical potential at one k point: n_occ at T = 0, the number of
-!>        ε_nk < μ at the electronic temperature k_B T. These states are continued analytically from
-!>        the lower, the others from the upper half of the complex frequency plane.
+!> \brief Number of states below the chemical potential at one k point: n_occ at T = 0, the number
+!>        of ε_nk < μ at the electronic temperature k_B T. These states are continued analytically
+!>        from the lower, the others from the upper half of the complex frequency plane.
 !> \param bs_env ...
 !> \param eigenvalues ε_nk of one k point and spin, in ascending order
 !> \param ispin ...
@@ -4626,7 +4625,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Half exponent h of the weight of a band in G at the electronic temperature of bs_env:
 !>        e^{-2h} = f(y) e^{τy} with y = ε - μ for G(-iτ) (occupied part) and y = μ - ε for G(+iτ)
-!>        (empty part, 1 - f(ε-μ) = f(μ-ε)); at T = 0 h = |τ(ε-μ)|/2 for the states on the side of y < 0.
+!>        (empty part, 1 - f(ε-μ) = f(μ-ε)); at T = 0 h = |τ(ε-μ)|/2 for the states with y < 0.
 !>        Written as -[τy + ln f(y)]/2 without overflow, and HUGE/4 for f = 0.
 !> \param bs_env ...
 !> \param energy y

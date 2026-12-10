@@ -367,11 +367,12 @@ CONTAINS
             Sigma_x_ikp_n(:) = sigma_x_bands(:, ikp, ispin)
             Sigma_c_ikp_n_time(:, :, :) = sigma_c_bands(:, ikp, :, :, ispin)
 
-            ! 2. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ);
-            !    for k_B T > 0, we use fermionic Matsubara frequencies iω and the integral runs over (-β/2, β/2).
-            !    States below μ are continued from -iω.
+            ! 2. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ); for k_B T > 0, we use
+            !    fermionic Matsubara frequencies iω and the integral runs over (-β/2, β/2). States
+            !    below μ are continued from -iω.
             CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_ikp_n_time, Sigma_c_ikp_n_freq)
-            n_below = states_below_chemical_potential(bs_env, bs_env%eigenval_scf(:, ikp, ispin), ispin)
+            n_below = states_below_chemical_potential(bs_env, bs_env%eigenval_scf(:, ikp, ispin), &
+                                                      ispin)
             Sigma_c_ikp_n_freq(1:n_below, :) = CONJG(Sigma_c_ikp_n_freq(1:n_below, :))
 
             ! 3. Analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and

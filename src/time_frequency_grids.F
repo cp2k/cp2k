@@ -367,21 +367,26 @@ CONTAINS
 !>        the times t_k ∈ (0,1/2), frequencies y_j and weights λ_j of the minimax approximation on [0, x_max]
 !>        of the Matsubara sum over the frequencies 2πm k_BT. In CP2K units τ_k = t_k/k_BT and ω_j = k_BT y_j;
 !>        the frequency weights 4π k_BT λ_j turn the T = 0 energy sum Σ_j w_j Tr[ln(1-vχ)+vχ]/(8π) of
-!>        compute_W0 into Ω_c = (k_BT/2) Σ_j λ_j Tr[ln(1-vχ)+vχ]. The cosine transforms are least-squares
-!>        fits on [0, x_max]: ũ_{y_j}(x) = Σ_k g_jk u_{t_k}(x), cosine_time_to_frequency(j,k) = g_jk/k_BT, and
-!>        u_{t_k}(x) = Σ_j h_kj ũ_{y_j}(x), cosine_frequency_to_time(k,j) = k_BT h_kj (W(iω) -> W(iτ) in GW).
+!>        compute_W0 into Ω_c = (k_BT/2) Σ_j λ_j Tr[ln(1-vχ)+vχ]. The cosine transforms are
+!>        least-squares fits on [0, x_max]:
+!>
+!>          ũ_{y_j}(x) = Σ_k g_jk u_{t_k}(x),  cosine_time_to_frequency(j,k) = g_jk/k_BT,
+!>          u_{t_k}(x) = Σ_j h_kj ũ_{y_j}(x),  cosine_frequency_to_time(k,j) = k_BT h_kj,
+!>
+!>        the latter for W(iω) -> W(iτ) in GW.
 !> \param num_points number of time and frequency points, one of 5, 6, 8, 10, ..., 32
 !> \param kT k_B T
-!> \param largest_energy largest energy the grid resolves: the span of the orbital energies for χ, twice the
-!>        span for the self-energy of GW
+!> \param largest_energy largest energy the grid resolves: the span of the orbital energies for χ,
+!>        twice the span for the self-energy of GW
 !> \param grid grid object to fill
-!> \param x_max_table x_max of the selected table grid, the smallest tabulated x_max >= largest_energy/k_BT
+!> \param x_max_table x_max of the selected table grid, the smallest tabulated
+!>        x_max ≥ largest_energy/k_BT
 !> \param table_errors maximum minimax errors of the time and of the frequency grid on [0, x_max]
 !> \param max_fit_errors maximum errors of the fitted cosine transforms time -> frequency and
 !>        frequency -> time on [0, x_max]
 ! **************************************************************************************************
-   SUBROUTINE build_finite_temperature_minimax_grid(num_points, kT, largest_energy, grid, x_max_table, &
-                                                    table_errors, max_fit_errors)
+   SUBROUTINE build_finite_temperature_minimax_grid(num_points, kT, largest_energy, grid, &
+                                                    x_max_table, table_errors, max_fit_errors)
 
       INTEGER, INTENT(IN)                                :: num_points
       REAL(KIND=dp), INTENT(IN)                          :: kT, largest_energy
@@ -418,16 +423,17 @@ CONTAINS
                 grid%cosine_frequency_to_time(num_points, num_points))
       CALL finite_temperature_fit_nodes(x_max_table, x)
       CALL bosonic_time_and_frequency_basis(x, t, y, time_basis, frequency_basis)
-      CALL least_squares_by_svd(time_basis, frequency_basis, REAL(SIZE(x), dp)*EPSILON(1.0_dp), fitted, &
-                                max_fit_errors(1))
+      CALL least_squares_by_svd(time_basis, frequency_basis, REAL(SIZE(x), dp)*EPSILON(1.0_dp), &
+                                fitted, max_fit_errors(1))
       grid%cosine_time_to_frequency(:, :) = TRANSPOSE(fitted)/kT
-      ! W(iω) -> W(iτ) fitted only on x ≤ x_needed; on the whole table range (Si, x_needed = 2E4, x_max = 3E6)
-      ! the fit error is 5E-6 instead of 5E-7 and the weights Σ_j |h_kj| reach 2E6 instead of 1E5
+      ! W(iω) -> W(iτ) fitted only on x ≤ x_needed; on the whole table range (Si, x_needed = 2E4,
+      ! x_max = 3E6) the fit error is 5E-6 instead of 5E-7 and the weights Σ_j |h_kj| reach 2E6
+      ! instead of 1E5.
       DEALLOCATE (x, time_basis, frequency_basis)
       CALL finite_temperature_fit_nodes(MIN(x_max_table, x_needed), x)
       CALL bosonic_time_and_frequency_basis(x, t, y, time_basis, frequency_basis)
-      CALL least_squares_by_svd(frequency_basis, time_basis, REAL(SIZE(x), dp)*EPSILON(1.0_dp), fitted, &
-                                max_fit_errors(2))
+      CALL least_squares_by_svd(frequency_basis, time_basis, REAL(SIZE(x), dp)*EPSILON(1.0_dp), &
+                                fitted, max_fit_errors(2))
       grid%cosine_frequency_to_time(:, :) = kT*TRANSPOSE(fitted)
       DEALLOCATE (fitted, frequency_basis, lambda, t, time_basis, x, y)
 
@@ -436,25 +442,30 @@ CONTAINS
    END SUBROUTINE build_finite_temperature_minimax_grid
 
 ! **************************************************************************************************
-!> \brief Transform of the GW self-energy Σ(±iτ_k) at the electronic temperature k_B T to the fermionic
-!>        Matsubara frequencies ν_n = (2n+1)π k_BT of the given n, Σ(iν) = ∫ dτ e^{iντ} Σ(τ) over
-!>        (-β/2, β/2), β = 1/k_BT. With x = β ε for a pole ε of Σ (relative to μ), y = βν and t = τ/β, the
-!>        pole function g(t) = e^{-xt}/(1+e^{-x}), g(-t) = -e^{-x(1-t)}/(1+e^{-x}) transforms to β/(x - iy). Its
-!>        even part sinh[x(1/2-t)]/(2cosh(x/2)) gives the real part βx/(x²+y²), its odd part
-!>        cosh[x(1/2-t)]/(2cosh(x/2)) the imaginary part βy/(x²+y²). Least-squares fits on x ∈ [0, x_max],
-!>        both parts have a definite parity in x:
-!>        Σ_k c_nk sinh[x(1/2-t_k)]/cosh(x/2) = 2x/(x²+y_n²),  Σ_k s_nk cosh[x(1/2-t_k)]/cosh(x/2) = 2y_n/(x²+y_n²),
-!>        cosine_time_to_frequency(n,k) = c_nk/k_BT, sine_time_to_frequency(n,k) = s_nk/k_BT, as used by
-!>        transform_time_to_frequency.
+!> \brief Transform of the GW self-energy Σ(±iτ_k) at the electronic temperature k_B T to the
+!>        fermionic Matsubara frequencies ν_n = (2n+1)π k_BT of the given n,
+!>        Σ(iν) = ∫ dτ e^{iντ} Σ(τ) over (-β/2, β/2), β = 1/k_BT. With x = β ε for a pole ε of
+!>        Σ (relative to μ), y = βν and t = τ/β, the pole function g(t) = e^{-xt}/(1+e^{-x}),
+!>        g(-t) = -e^{-x(1-t)}/(1+e^{-x}) transforms to β/(x - iy). Its even part
+!>        sinh[x(1/2-t)]/(2cosh(x/2)) gives the real part βx/(x²+y²), its odd part
+!>        cosh[x(1/2-t)]/(2cosh(x/2)) the imaginary part βy/(x²+y²).
+!>        Least-squares fits on x ∈ [0, x_max], both parts have a definite parity in x:
+!>
+!>          Σ_k c_nk sinh[x(1/2-t_k)]/cosh(x/2) = 2x/(x²+y_n²),
+!>          Σ_k s_nk cosh[x(1/2-t_k)]/cosh(x/2) = 2y_n/(x²+y_n²),
+!>
+!>        cosine_time_to_frequency(n,k) = c_nk/k_BT, sine_time_to_frequency(n,k) = s_nk/k_BT, as
+!>        used by transform_time_to_frequency.
 !> \param imaginary_time times τ_k ∈ (0, β/2) at which Σ(±iτ_k) is computed
 !> \param kT k_B T
 !> \param x_max largest |pole of Σ|/k_BT, at least the x_max of the table of the time grid
 !> \param matsubara_index the n of the Matsubara frequencies ν_n, ascending
 !> \param grid grid object to fill
-!> \param max_fit_error maximum error of both fits on [0, x_max], relative to the size 2/y_n of the fitted
-!>        functions
+!> \param max_fit_error maximum error of both fits on [0, x_max], relative to the size 2/y_n of the
+!>        fitted functions
 ! **************************************************************************************************
-   SUBROUTINE build_finite_temperature_sigma_grid(imaginary_time, kT, x_max, matsubara_index, grid, max_fit_error)
+   SUBROUTINE build_finite_temperature_sigma_grid(imaginary_time, kT, x_max, matsubara_index, &
+                                                  grid, max_fit_error)
 
       REAL(KIND=dp), INTENT(IN)                          :: imaginary_time(:), kT, x_max
       INTEGER, INTENT(IN)                                :: matsubara_index(:)
@@ -469,10 +480,6 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: cosh_basis(:, :), fitted(:, :), &
                                                             imaginary_part(:, :), real_part(:, :), &
                                                             sinh_basis(:, :), t(:), x(:), y(:)
-
-! The time points of the grid resolve x up to the x_max of its table; on a shorter x range the basis
-! functions of the smallest t_k coincide and the weights grow to 10^5, which amplifies the numerical
-! noise of Σ(±iτ_k). Discarding singular values below 10^-10 s_max keeps Σ_k |weight_nk| y_n/2 ~ 10.
 
       CALL timeset(routineN, handle)
 
@@ -497,13 +504,18 @@ CONTAINS
          real_part(:, n) = y(n)*x/(x**2 + y(n)**2)
          imaginary_part(:, n) = y(n)**2/(x**2 + y(n)**2)
       END DO
-      ! the fits of 2x/(x²+y_n²) and 2y_n/(x²+y_n²), scaled by y_n/2 for a common error measure
-      ALLOCATE (grid%cosine_time_to_frequency(n_matsubara, n_time), grid%sine_time_to_frequency(n_matsubara, n_time))
+      ! the fits of 2x/(x²+y_n²) and 2y_n/(x²+y_n²), scaled by y_n/2 for a common error measure. On
+      ! a shorter x range than the x_max of its table, the basis functions of the smallest t_k
+      ! coincide and the weights grow to 10^5, which amplifies the noise of Σ(±iτ_k); discarding
+      ! singular values below 10^-10 s_max keeps Σ_k |weight_nk| y_n/2 ~ 10.
+      ALLOCATE (grid%cosine_time_to_frequency(n_matsubara, n_time), &
+                grid%sine_time_to_frequency(n_matsubara, n_time))
       CALL least_squares_by_svd(sinh_basis, real_part, sigma_relative_cutoff, fitted, fit_errors(1))
       DO n = 1, n_matsubara
          grid%cosine_time_to_frequency(n, :) = 2.0_dp*fitted(:, n)/(y(n)*kT)
       END DO
-      CALL least_squares_by_svd(cosh_basis, imaginary_part, sigma_relative_cutoff, fitted, fit_errors(2))
+      CALL least_squares_by_svd(cosh_basis, imaginary_part, sigma_relative_cutoff, fitted, &
+                                fit_errors(2))
       DO n = 1, n_matsubara
          grid%sine_time_to_frequency(n, :) = 2.0_dp*fitted(:, n)/(y(n)*kT)
       END DO
@@ -541,8 +553,8 @@ CONTAINS
    END SUBROUTINE bosonic_time_and_frequency_basis
 
 ! **************************************************************************************************
-!> \brief Nodes x = ε/k_BT of the finite-temperature transform fits: x = 0 and 3000 nodes logarithmically
-!>        spaced from 10^-4 to x_max.
+!> \brief Nodes x = ε/k_BT of the finite-temperature transform fits: x = 0 and 3000 nodes
+!>        logarithmically spaced from 10^-4 to x_max.
 !> \param x_max ...
 !> \param x ...
 ! **************************************************************************************************
@@ -589,15 +601,15 @@ CONTAINS
       ALLOCATE (basis_copy, SOURCE=basis)
       ALLOCATE (solution, SOURCE=values)
       ALLOCATE (singular_values(n_functions), work(1), iwork(1))
-      CALL DGELSD(n_nodes, n_functions, SIZE(values, 2), basis_copy, n_nodes, solution, n_nodes, singular_values, &
-                  relative_cutoff, rank, work, -1, iwork, info)
+      CALL DGELSD(n_nodes, n_functions, SIZE(values, 2), basis_copy, n_nodes, solution, n_nodes, &
+                  singular_values, relative_cutoff, rank, work, -1, iwork, info)
       CPASSERT(info == 0)
       n_work = INT(work(1))
       n_iwork = MAX(1, iwork(1))
       DEALLOCATE (work, iwork)
       ALLOCATE (work(n_work), iwork(n_iwork))
-      CALL DGELSD(n_nodes, n_functions, SIZE(values, 2), basis_copy, n_nodes, solution, n_nodes, singular_values, &
-                  relative_cutoff, rank, work, n_work, iwork, info)
+      CALL DGELSD(n_nodes, n_functions, SIZE(values, 2), basis_copy, n_nodes, solution, n_nodes, &
+                  singular_values, relative_cutoff, rank, work, n_work, iwork, info)
       CPASSERT(info == 0)
       ALLOCATE (coefficients, SOURCE=solution(1:n_functions, :))
       max_error = MAXVAL(ABS(MATMUL(basis, coefficients) - values))

@@ -2578,7 +2578,8 @@ CONTAINS
                           "Note that we used ω_max = 1 Ha = 27.211 eV in the benchmark "// &
                           "M. Azizi et al., PRB 109, 245101 (2024). "// &
                           "With ANALYTIC_CONTINUATION NEVANLINNA, only used for the Padé fallback of "// &
-                          "levels without Nevanlinna interpolant.", &
+                          "levels without Nevanlinna interpolant. GW with k-points at the "// &
+                          "electronic temperature of SMEAR: 300 eV unless given in the input.", &
                           unit_str="eV", &
                           usage="FREQ_MAX_FIT 20.0", &
                           default_r_val=cp_unit_to_cp2k(value=10.0_dp, unit_str="eV"))
@@ -2592,10 +2593,10 @@ CONTAINS
                           "analytic continuation: in the file bandstructure_SCF_and_G0W0, GW levels with "// &
                           "unstable analytic continuation are marked with *, and GW levels with multiple "// &
                           "solutions of the quasiparticle equation are marked with m. PADE fits a Padé "// &
-                          "approximant to Σ(iω) below FREQ_MAX_FIT. GW at the electronic temperature "// &
-                          "of SMEAR always uses PADE, because the self-energy is then known only at the "// &
-                          "Matsubara frequencies and NEVANLINNA gives bands that are not smooth in k; "// &
-                          "FREQ_MAX_FIT is 300 eV unless it is given in the input.", &
+                          "approximant to Σ(iω) below FREQ_MAX_FIT. GW with k-points at the "// &
+                          "electronic temperature of SMEAR needs PADE (its default there): "// &
+                          "the self-energy is then known only at the Matsubara frequencies, "// &
+                          "and NEVANLINNA gives bands that are not smooth in k.", &
                           usage="ANALYTIC_CONTINUATION PADE", &
                           enum_c_vals=s2a("NEVANLINNA", "PADE"), &
                           enum_i_vals=[gw_ac_nevanlinna, gw_ac_pade], &
