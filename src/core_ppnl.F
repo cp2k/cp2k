@@ -13,12 +13,12 @@
 !>      - Extended by the derivatives for DFPT [Sandra Luber, Edward Ditler, 2021]
 ! **************************************************************************************************
 MODULE core_ppnl
-   USE ai_angmom,                       ONLY: angmom
    USE ai_overlap,                      ONLY: overlap
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
+   USE block_p_types,                   ONLY: block_p_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_get_block_p,&
                                               dbcsr_p_type
@@ -28,7 +28,9 @@ MODULE core_ppnl
                                               sgp_potential_type
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
+   USE orbital_pointers,                ONLY: co,&
+                                              indco,&
+                                              init_orbital_pointers,&
                                               nco,&
                                               ncoset
    USE particle_types,                  ONLY: particle_type
@@ -119,10 +121,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_core_ppnl'
 
-      INTEGER :: atom_a, first_col, handle, i, i_dim, iab, iac, iatom, ib, ibc, icol, ikind, &
-         ilist, img, irow, iset, j, jatom, jb, jkind, jneighbor, kac, katom, kbc, kkind, l, &
-         lc_max, lc_min, ldai, ldsab, lppnl, maxco, maxder, maxl, maxlgto, maxlppnl, maxppnl, &
-         maxsgf, na, natom, nb, ncoa, ncoc, nkind, nlist, nneighbor, nnl, np, nppnl, nprjc, nseta, &
+      INTEGER :: atom_a, first_col, handle, i, i_dim, iac, iatom, ib, ibc, icol, ikind, ilist, &
+         img, irow, iset, j, jatom, jb, jkind, jneighbor, kac, katom, kbc, kkind, l, lc_max, &
+         lc_min, ldai, ldsab, lppnl, maxco, maxder, maxl, maxlgto, maxlppnl, maxppnl, maxsgf, na, &
+         natom, nb, ncoa, ncoc, ncol, nkind, nlist, nneighbor, nnl, np, nppnl, nprjc, nrow, nseta, &
          nsgfa, prjc, sgfa, slot
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(3)                              :: cell_b, cell_c
@@ -131,22 +133,26 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
       LOGICAL                                            :: do_dR, do_gth, do_kp, do_soc, &
                                                             do_soc_force, do_upf, doat, found, &
-                                                            ppnl_present
-      REAL(KIND=dp)                                      :: atk, dac, f0, ppnl_radius
+                                                            ppnl_present, scalar_active, soc_active
+      REAL(KIND=dp)                                      :: dac, disp_col, disp_row, f0, ppnl_radius
       REAL(KIND=dp), ALLOCATABLE                         :: upf_int(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: sab, work
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: ai_work, lab, work_l
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: sab, work, work_l
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: ai_work
       REAL(KIND=dp), DIMENSION(1)                        :: rprjc, zetc
-      REAL(KIND=dp), DIMENSION(3)                        :: fa, fb, rab, rac, rbc
+      REAL(KIND=dp), DIMENSION(3)                        :: fa, fb, force_col, force_row, rac
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
       REAL(KIND=dp), DIMENSION(:), POINTER               :: a_nl, alpha_ppnl, hprj, set_radius_a
-      REAL(KIND=dp), DIMENSION(:, :), POINTER :: cprj, h_block, l_block_x, l_block_y, l_block_z, &
-         p_block, pl_block, r_2block, r_3block, rpgfa, sphi_a, vprj_ppnl, wprj_ppnl, zeta
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, alkint, bchint, bcint, &
-                                                            blkint
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: col_weighted, cprj, destination, &
+                                                            h_block, p_block, row_weighted, rpgfa, &
+                                                            sphi_a, vprj_ppnl, wprj_ppnl, zeta
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: col_overlap, row_overlap
+      REAL(KIND=dp), POINTER                             :: energy
+      REAL(KIND=dp), TARGET                              :: atk
       TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
-      TYPE(clist_type), POINTER                          :: clist
+      TYPE(block_p_type)                                 :: angular_blocks(3), response_blocks(3), &
+                                                            soc_density(3)
+      TYPE(clist_type), POINTER                          :: a_edge, b_edge, clist, col_edge, row_edge
       TYPE(gth_potential_p_type), DIMENSION(:), POINTER  :: gpotential
       TYPE(gth_potential_type), POINTER                  :: gth_potential
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set
@@ -309,24 +315,21 @@ CONTAINS
 !$OMP PARALLEL &
 !$OMP DEFAULT (NONE) &
 !$OMP SHARED  (basis_set, gpotential, spotential, maxder, ncoset, &
-!$OMP          sap_ppnl, sap_int, nkind, ldsab, ldai, nder, nco, do_soc ) &
+!$OMP          sap_ppnl, sap_int, nkind, ldsab, ldai, maxsgf, nder, nco, do_soc ) &
 !$OMP PRIVATE (ikind, kkind, iatom, katom, nlist, ilist, nneighbor, jneighbor, &
 !$OMP          cell_c, rac, iac, first_sgfa, la_max, la_min, npgfa, nseta, nsgfa, nsgf_seta, &
 !$OMP          slot, sphi_a, zeta, cprj, hprj, lppnl, nppnl, nprj_ppnl, &
 !$OMP          do_upf, upf, upf_int, &
-!$OMP          clist, iset, ncoa, sgfa, prjc, work, work_l, sab, lab, ai_work, nprjc, &
+!$OMP          clist, iset, ncoa, sgfa, prjc, work, work_l, sab, ai_work, nprjc, &
 !$OMP          ppnl_radius, ncoc, rpgfa, first_col, vprj_ppnl, wprj_ppnl, i, j, l, do_gth, &
 !$OMP          set_radius_a, rprjc, dac, lc_max, lc_min, zetc, alpha_ppnl, &
-!$OMP          na, nb, np, nnl, a_nl, radp, i_dim, ib, jb)
+!$OMP          na, nb, np, nnl, a_nl, radp, ib, jb)
 
          ALLOCATE (sab(ldsab, ldsab*maxder), work(ldsab, ldsab*maxder))
          sab = 0.0_dp
          ALLOCATE (ai_work(ldai, ldai, ncoset(nder + 1)))
          ai_work = 0.0_dp
-         IF (do_soc) THEN
-            ALLOCATE (lab(ldsab, ldsab, 3), work_l(ldsab, ldsab, 3))
-            lab = 0.0_dp
-         END IF
+         IF (do_soc) ALLOCATE (work_l(maxsgf, ldsab))
 
 !$OMP DO SCHEDULE(GUIDED)
          DO slot = 1, sap_ppnl(1)%nl_size
@@ -402,13 +405,10 @@ CONTAINS
             clist%cell = cell_c
             clist%rac = rac
             ALLOCATE (clist%acint(nsgfa, nppnl, maxder), &
-                      clist%achint(nsgfa, nppnl, maxder), &
-                      clist%alint(nsgfa, nppnl, 3), &
-                      clist%alkint(nsgfa, nppnl, 3))
+                      clist%achint(nsgfa, nppnl, 1))
             clist%acint = 0.0_dp
             clist%achint = 0.0_dp
-            clist%alint = 0.0_dp
-            clist%alkint = 0.0_dp
+            IF (do_soc) ALLOCATE (clist%alkint(nsgfa, nppnl, 3), SOURCE=0.0_dp)
 
             clist%nsgf_cnt = 0
             NULLIFY (clist%sgf_list)
@@ -419,9 +419,6 @@ CONTAINS
                   ! GTH potential
                   prjc = 1
                   work = 0.0_dp
-                  ! Screened projector channels must not retain SOC integrals
-                  ! from the preceding shell set or atom/image pair.
-                  IF (do_soc) work_l = 0.0_dp
                   DO l = 0, lppnl
                      nprjc = nprj_ppnl(l)*nco(l)
                      IF (nprjc == 0) CYCLE
@@ -447,17 +444,6 @@ CONTAINS
                            MATMUL(sab(1:na, first_col + 1:first_col + np), cprj(1:np, prjc:prjc + nb - 1))
                      END DO
 
-                     IF (do_soc) THEN
-                        ! Calculate the primitive angular momentum integrals needed for spin-orbit coupling
-                        lab = 0.0_dp
-                        CALL angmom(la_max(iset), npgfa(iset), zeta(:, iset), rpgfa(:, iset), la_min(iset), &
-                                    lc_max, 1, zetc, rprjc, -rac, [0._dp, 0._dp, 0._dp], lab)
-                        DO i_dim = 1, 3
-                           work_l(1:na, prjc:prjc + nb - 1, i_dim) = &
-                              MATMUL(lab(1:na, 1:np, i_dim), cprj(1:np, prjc:prjc + nb - 1))
-                        END DO
-                     END IF
-
                      prjc = prjc + nprjc
 
                   END DO
@@ -471,19 +457,12 @@ CONTAINS
                      !           work(1, first_col), ldsab, 0.0_dp, clist%acint(sgfa, 1, i), nsgfa)
                      clist%acint(sgfa:sgfa + na - 1, 1:nb, i) = &
                         MATMUL(TRANSPOSE(sphi_a(1:np, sgfa:sgfa + na - 1)), work(1:np, first_col:first_col + nb - 1))
-                     ! Multiply with interaction matrix(h)
-                     ! CALL dgemm("N", "N", nsgf_seta(iset), nppnl, nppnl, 1.0_dp, clist%acint(sgfa, 1, i), nsgfa, &
-                     !            vprj_ppnl(1, 1), SIZE(vprj_ppnl, 1), 0.0_dp, clist%achint(sgfa, 1, i), nsgfa)
-                     clist%achint(sgfa:sgfa + na - 1, 1:nb, i) = &
-                        MATMUL(clist%acint(sgfa:sgfa + na - 1, 1:nb, i), vprj_ppnl(1:nb, 1:nb))
                   END DO
+                  clist%achint(sgfa:sgfa + na - 1, :, 1) = &
+                     MATMUL(clist%acint(sgfa:sgfa + na - 1, :, 1), vprj_ppnl)
                   IF (do_soc) THEN
-                     DO i_dim = 1, 3
-                        clist%alint(sgfa:sgfa + na - 1, 1:nb, i_dim) = &
-                           MATMUL(TRANSPOSE(sphi_a(1:np, sgfa:sgfa + na - 1)), work_l(1:np, 1:nb, i_dim))
-                        clist%alkint(sgfa:sgfa + na - 1, 1:nb, i_dim) = &
-                           MATMUL(clist%alint(sgfa:sgfa + na - 1, 1:nb, i_dim), wprj_ppnl(1:nb, 1:nb))
-                     END DO
+                     CALL rotate_gth_projectors(clist%acint(:, :, 1), sgfa, na, nprj_ppnl(0:lppnl), wprj_ppnl, &
+                                                work_l, clist%alkint)
                   END IF
                ELSE IF (do_upf) THEN
                   na = nsgf_seta(iset)
@@ -495,9 +474,8 @@ CONTAINS
                   DO i = 1, maxder
                      clist%acint(sgfa:sgfa + na - 1, 1:nb, i) = &
                         MATMUL(TRANSPOSE(sphi_a(1:np, sgfa:sgfa + na - 1)), upf_int(:, :, i))
-                     clist%achint(sgfa:sgfa + na - 1, 1:nb, i) = &
-                        MATMUL(clist%acint(sgfa:sgfa + na - 1, 1:nb, i), upf%d)
                   END DO
+                  clist%achint(sgfa:sgfa + na - 1, :, 1) = MATMUL(clist%acint(sgfa:sgfa + na - 1, :, 1), upf%d)
                   DEALLOCATE (upf_int)
                ELSE
                   ! SGP potential
@@ -518,21 +496,21 @@ CONTAINS
                      !            work(1, 1), ldsab, 0.0_dp, clist%acint(sgfa, 1, i), nsgfa)
                      clist%acint(sgfa:sgfa + na - 1, 1:nb, i) = &
                         MATMUL(TRANSPOSE(sphi_a(1:np, sgfa:sgfa + na - 1)), work(1:np, 1:nb))
-                     ! *** Multiply with interaction matrix(h) ***
-                     ncoc = sgfa + nsgf_seta(iset) - 1
-                     DO j = 1, nppnl
-                        clist%achint(sgfa:ncoc, j, i) = clist%acint(sgfa:ncoc, j, i)*hprj(j)
-                     END DO
+                  END DO
+                  ncoc = sgfa + na - 1
+                  DO j = 1, nppnl
+                     clist%achint(sgfa:ncoc, j, 1) = clist%acint(sgfa:ncoc, j, 1)*hprj(j)
                   END DO
                END IF
             END DO
             clist%maxac = MAXVAL(ABS(clist%acint(:, :, 1)))
             clist%maxach = MAXVAL(ABS(clist%achint(:, :, 1)))
+            IF (do_soc) clist%maxalk = MAXVAL(ABS(clist%alkint))
             IF (.NOT. do_gth .AND. .NOT. do_upf) DEALLOCATE (radp)
          END DO
 
          DEALLOCATE (sab, ai_work, work)
-         IF (do_soc) DEALLOCATE (lab, work_l)
+         IF (do_soc) DEALLOCATE (work_l)
 !$OMP END PARALLEL
 
          ! Set up a sorting index
@@ -548,15 +526,15 @@ CONTAINS
 !$OMP DEFAULT (NONE) &
 !$OMP SHARED  (do_kp, basis_set, matrix_h, matrix_l, cell_to_index,&
 !$OMP          sab_orb, matrix_p, matrix_p_l, sap_int, nkind, eps_ppnl, force, spotential, &
-!$OMP          doat, do_dR, deltaR, maxder, nder, &
+!$OMP          doat, do_dR, deltaR, &
 !$OMP          locks, virial, use_virial, calculate_forces, do_soc, do_soc_force, natom) &
-!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, rab, &
-!$OMP          slot, iab, atom_a, f0, irow, icol, h_block, &
-!$OMP          l_block_x, l_block_y, l_block_z, lock_num, &
-!$OMP          r_2block, r_3block, atk, &
-!$OMP          found,p_block, pl_block, i_dim, iac, ibc, alist_ac, alist_bc, acint, bcint, &
-!$OMP          achint, bchint, alkint, blkint, &
-!$OMP          na, np, nb, katom, j, fa, fb, rbc, rac, &
+!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, &
+!$OMP          slot, f0, irow, icol, h_block, lock_num, &
+!$OMP          angular_blocks, response_blocks, soc_density, destination, disp_row, disp_col, atk, &
+!$OMP          found, p_block, i_dim, iac, ibc, alist_ac, alist_bc, a_edge, b_edge, row_edge, col_edge, &
+!$OMP          row_overlap, col_overlap, row_weighted, col_weighted, &
+!$OMP          energy, scalar_active, soc_active, &
+!$OMP          nrow, ncol, katom, j, fa, fb, force_row, force_col, &
 !$OMP          kkind, kac, kbc, i, img, hash, iatom8) &
 !$OMP REDUCTION (+ : at_thread, pv_thread, force_thread )
 
@@ -570,6 +548,9 @@ CONTAINS
 !$       END DO
 !$OMP END DO
 
+         NULLIFY (energy)
+         IF (doat) energy => atk
+
 !$OMP DO SCHEDULE(GUIDED)
          DO slot = 1, sab_orb(1)%nl_size
 
@@ -578,12 +559,9 @@ CONTAINS
             iatom = sab_orb(1)%nlist_task(slot)%iatom
             jatom = sab_orb(1)%nlist_task(slot)%jatom
             cell_b(:) = sab_orb(1)%nlist_task(slot)%cell(:)
-            rab(1:3) = sab_orb(1)%nlist_task(slot)%r(1:3)
 
             IF (.NOT. ASSOCIATED(basis_set(ikind)%gto_basis_set)) CYCLE
             IF (.NOT. ASSOCIATED(basis_set(jkind)%gto_basis_set)) CYCLE
-
-            iab = ikind + nkind*(jkind - 1)
 
             ! Use the symmetry of the first derivatives
             IF (iatom == jatom) THEN
@@ -608,232 +586,152 @@ CONTAINS
             END IF
             NULLIFY (h_block)
             CALL dbcsr_get_block_p(matrix_h(1, img)%matrix, irow, icol, h_block, found)
+            IF (.NOT. ASSOCIATED(h_block)) CYCLE
             IF (do_soc) THEN
-               NULLIFY (l_block_x, l_block_y, l_block_z)
-               CALL dbcsr_get_block_p(matrix_l(1, img)%matrix, irow, icol, l_block_x, found)
-               CALL dbcsr_get_block_p(matrix_l(2, img)%matrix, irow, icol, l_block_y, found)
-               CALL dbcsr_get_block_p(matrix_l(3, img)%matrix, irow, icol, l_block_z, found)
+               DO i_dim = 1, 3
+                  NULLIFY (angular_blocks(i_dim)%block)
+                  CALL dbcsr_get_block_p(matrix_l(i_dim, img)%matrix, irow, icol, angular_blocks(i_dim)%block, found)
+                  IF (do_soc_force) THEN
+                     NULLIFY (soc_density(i_dim)%block)
+                     CALL dbcsr_get_block_p(matrix_p_l(i_dim, img)%matrix, irow, icol, soc_density(i_dim)%block, found)
+                  END IF
+               END DO
             END IF
 
             IF (do_dR) THEN
-               NULLIFY (r_2block, r_3block)
-               CALL dbcsr_get_block_p(matrix_h(2, img)%matrix, irow, icol, r_2block, found)
-               CALL dbcsr_get_block_p(matrix_h(3, img)%matrix, irow, icol, r_3block, found)
+               response_blocks(1)%block => h_block
+               DO i_dim = 2, 3
+                  NULLIFY (response_blocks(i_dim)%block)
+                  CALL dbcsr_get_block_p(matrix_h(i_dim, img)%matrix, irow, icol, response_blocks(i_dim)%block, found)
+               END DO
             END IF
 
+            NULLIFY (p_block)
             IF (calculate_forces .OR. doat) THEN
-               NULLIFY (p_block)
                CALL dbcsr_get_block_p(matrix_p(1, img)%matrix, irow, icol, p_block, found)
             END IF
 
             ! loop over all kinds for projector atom
-            IF (ASSOCIATED(h_block)) THEN
-!$             iatom8 = INT(iatom - 1, int_8)*INT(natom, int_8) + INT(jatom, int_8)
-!$             hash = INT(MOD(iatom8, INT(nlock, int_8)) + 1)
+!$          iatom8 = INT(irow - 1, int_8)*INT(natom, int_8) + INT(icol, int_8)
+!$          hash = INT(MOD(iatom8, INT(nlock, int_8)) + 1)
 
-               DO kkind = 1, nkind
-                  IF (ASSOCIATED(spotential(kkind)%sgp_potential)) THEN
-                     IF (ALLOCATED(spotential(kkind)%sgp_potential%upf_data)) THEN
-                        IF (spotential(kkind)%sgp_potential%upf_data%is_ultrasoft .OR. &
-                            spotential(kkind)%sgp_potential%upf_data%is_paw) CYCLE
-                     END IF
+            DO kkind = 1, nkind
+               IF (ASSOCIATED(spotential(kkind)%sgp_potential)) THEN
+                  IF (ALLOCATED(spotential(kkind)%sgp_potential%upf_data)) THEN
+                     IF (spotential(kkind)%sgp_potential%upf_data%is_ultrasoft .OR. &
+                         spotential(kkind)%sgp_potential%upf_data%is_paw) CYCLE
                   END IF
-                  iac = ikind + nkind*(kkind - 1)
-                  ibc = jkind + nkind*(kkind - 1)
-                  IF (.NOT. ASSOCIATED(sap_int(iac)%alist)) CYCLE
-                  IF (.NOT. ASSOCIATED(sap_int(ibc)%alist)) CYCLE
-                  CALL get_alist(sap_int(iac), alist_ac, iatom)
-                  CALL get_alist(sap_int(ibc), alist_bc, jatom)
-                  IF (.NOT. ASSOCIATED(alist_ac)) CYCLE
-                  IF (.NOT. ASSOCIATED(alist_bc)) CYCLE
-                  DO kac = 1, alist_ac%nclist
-                     DO kbc = 1, alist_bc%nclist
-                        IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
-                        IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                           IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
-                           acint => alist_ac%clist(kac)%acint
-                           bcint => alist_bc%clist(kbc)%acint
-                           achint => alist_ac%clist(kac)%achint
-                           bchint => alist_bc%clist(kbc)%achint
-                           IF (do_soc) THEN
-                              alkint => alist_ac%clist(kac)%alkint
-                              blkint => alist_bc%clist(kbc)%alkint
-                           END IF
-                           na = SIZE(acint, 1)
-                           np = SIZE(acint, 2)
-                           nb = SIZE(bcint, 1)
-!$                         CALL omp_set_lock(locks(hash))
-                           IF (.NOT. do_dR) THEN
-                              IF (iatom <= jatom) THEN
-                                 h_block(1:na, 1:nb) = h_block(1:na, 1:nb) + &
-                                                       MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                              ELSE
-                                 h_block(1:nb, 1:na) = h_block(1:nb, 1:na) + &
-                                                       MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 1)))
+               END IF
+               iac = ikind + nkind*(kkind - 1)
+               ibc = jkind + nkind*(kkind - 1)
+               IF (.NOT. ASSOCIATED(sap_int(iac)%alist)) CYCLE
+               IF (.NOT. ASSOCIATED(sap_int(ibc)%alist)) CYCLE
+               CALL get_alist(sap_int(iac), alist_ac, iatom)
+               CALL get_alist(sap_int(ibc), alist_bc, jatom)
+               IF (.NOT. ASSOCIATED(alist_ac)) CYCLE
+               IF (.NOT. ASSOCIATED(alist_bc)) CYCLE
+               DO kac = 1, alist_ac%nclist
+                  a_edge => alist_ac%clist(kac)
+                  DO kbc = 1, alist_bc%nclist
+                     b_edge => alist_bc%clist(kbc)
+                     IF (a_edge%catom /= b_edge%catom) CYCLE
+                     IF (ANY(cell_b + b_edge%cell - a_edge%cell /= 0)) CYCLE
+                     scalar_active = a_edge%maxac*b_edge%maxach >= eps_ppnl
+                     soc_active = .FALSE.
+                     IF (do_soc) THEN
+                        ! Keep the scalar acceptance for SOC forces, and screen the SOC interaction independently.
+                        soc_active = scalar_active .OR. &
+                                     a_edge%maxalk*b_edge%maxac >= eps_ppnl .OR. &
+                                     a_edge%maxac*b_edge%maxalk >= eps_ppnl
+                     END IF
+                     IF (.NOT. (scalar_active .OR. soc_active)) CYCLE
+
+                     ! Use the matrix storage order after matching and screening the neighbor images.
+                     IF (iatom <= jatom) THEN
+                        row_edge => a_edge
+                        col_edge => b_edge
+                     ELSE
+                        row_edge => b_edge
+                        col_edge => a_edge
+                     END IF
+                     katom = row_edge%catom
+                     row_overlap => row_edge%acint
+                     col_overlap => col_edge%acint
+                     row_weighted => row_edge%achint(:, :, 1)
+                     col_weighted => col_edge%achint(:, :, 1)
+                     nrow = SIZE(row_overlap, 1)
+                     ncol = SIZE(col_overlap, 1)
+!$                   CALL omp_set_lock(locks(hash))
+                     IF (scalar_active) THEN
+                        IF (do_dR) THEN
+                           DO i = 1, 3
+                              j = i + 1
+                              disp_row = deltaR(i, irow) - deltaR(i, katom)
+                              disp_col = deltaR(i, icol) - deltaR(i, katom)
+                              destination => response_blocks(i)%block
+                              IF (ABS(disp_row) > 0.0_dp) THEN
+                                 destination(:nrow, :ncol) = destination(:nrow, :ncol) + &
+                                                             disp_row*MATMUL(row_overlap(:, :, j), TRANSPOSE(col_weighted))
                               END IF
-                           END IF
-                           IF (do_soc) THEN
-                              IF (iatom <= jatom) THEN
-                                 l_block_x(1:na, 1:nb) = l_block_x(1:na, 1:nb) + &
-                                                         MATMUL(alkint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                                 l_block_y(1:na, 1:nb) = l_block_y(1:na, 1:nb) + &
-                                                         MATMUL(alkint(1:na, 1:np, 2), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-                                 l_block_z(1:na, 1:nb) = l_block_z(1:na, 1:nb) + &
-                                                         MATMUL(alkint(1:na, 1:np, 3), TRANSPOSE(bcint(1:nb, 1:np, 1)))
-
-                              ELSE
-                                 l_block_x(1:nb, 1:na) = l_block_x(1:nb, 1:na) + &
-                                                         MATMUL(blkint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 1)))
-                                 l_block_y(1:nb, 1:na) = l_block_y(1:nb, 1:na) + &
-                                                         MATMUL(blkint(1:nb, 1:np, 2), TRANSPOSE(acint(1:na, 1:np, 1)))
-                                 l_block_z(1:nb, 1:na) = l_block_z(1:nb, 1:na) + &
-                                                         MATMUL(blkint(1:nb, 1:np, 3), TRANSPOSE(acint(1:na, 1:np, 1)))
+                              IF (ABS(disp_col) > 0.0_dp) THEN
+                                 destination(:nrow, :ncol) = destination(:nrow, :ncol) + &
+                                                             disp_col*MATMUL(row_weighted, TRANSPOSE(col_overlap(:, :, j)))
                               END IF
-                           END IF
-!$                         CALL omp_unset_lock(locks(hash))
-                           IF (calculate_forces) THEN
-                              IF (ASSOCIATED(p_block)) THEN
-                                 katom = alist_ac%clist(kac)%catom
-                                 DO i = 1, 3
-                                    j = i + 1
-                                    IF (iatom <= jatom) THEN
-                                       fa(i) = SUM(p_block(1:na, 1:nb)* &
-                                                   MATMUL(acint(1:na, 1:np, j), TRANSPOSE(bchint(1:nb, 1:np, 1))))
-                                       fb(i) = SUM(p_block(1:na, 1:nb)* &
-                                                   MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, j))))
-                                    ELSE
-                                       fa(i) = SUM(p_block(1:nb, 1:na)* &
-                                                   MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, j))))
-                                       fb(i) = SUM(p_block(1:nb, 1:na)* &
-                                                   MATMUL(bcint(1:nb, 1:np, j), TRANSPOSE(achint(1:na, 1:np, 1))))
-                                    END IF
-                                    force_thread(i, iatom) = force_thread(i, iatom) + f0*fa(i)
-                                    force_thread(i, katom) = force_thread(i, katom) - f0*fa(i)
-                                    force_thread(i, jatom) = force_thread(i, jatom) + f0*fb(i)
-                                    force_thread(i, katom) = force_thread(i, katom) - f0*fb(i)
-                                 END DO
-
-                                 IF (use_virial) THEN
-                                    rac = alist_ac%clist(kac)%rac
-                                    rbc = alist_bc%clist(kbc)%rac
-                                    CALL virial_pair_force(pv_thread, f0, fa, rac)
-                                    CALL virial_pair_force(pv_thread, f0, fb, rbc)
-                                 END IF
-                              END IF
-                              IF (do_soc_force) THEN
-                                 ! L^α_ab = alkint^α_a bcint_b^T = -acint_a (blkint^α_b)^T: each overlap derivative
-                                 ! with one atom; the stored blocks of p^α already count the transposed blocks
-                                 katom = alist_ac%clist(kac)%catom
-                                 DO i_dim = 1, 3
-                                    NULLIFY (pl_block)
-                                    CALL dbcsr_get_block_p(matrix_p_l(i_dim, img)%matrix, irow, icol, pl_block, found)
-                                    IF (.NOT. ASSOCIATED(pl_block)) CYCLE
-                                    DO i = 1, 3
-                                       j = i + 1
-                                       IF (iatom <= jatom) THEN
-                                          fa(i) = -SUM(pl_block(1:na, 1:nb)* &
-                                                       MATMUL(acint(1:na, 1:np, j), TRANSPOSE(blkint(1:nb, 1:np, i_dim))))
-                                          fb(i) = SUM(pl_block(1:na, 1:nb)* &
-                                                      MATMUL(alkint(1:na, 1:np, i_dim), TRANSPOSE(bcint(1:nb, 1:np, j))))
-                                       ELSE
-                                          fa(i) = SUM(pl_block(1:nb, 1:na)* &
-                                                      MATMUL(blkint(1:nb, 1:np, i_dim), TRANSPOSE(acint(1:na, 1:np, j))))
-                                          fb(i) = -SUM(pl_block(1:nb, 1:na)* &
-                                                       MATMUL(bcint(1:nb, 1:np, j), TRANSPOSE(alkint(1:na, 1:np, i_dim))))
-                                       END IF
-                                       force_thread(i, iatom) = force_thread(i, iatom) + fa(i)
-                                       force_thread(i, katom) = force_thread(i, katom) - fa(i)
-                                       force_thread(i, jatom) = force_thread(i, jatom) + fb(i)
-                                       force_thread(i, katom) = force_thread(i, katom) - fb(i)
-                                    END DO
-                                    IF (use_virial) THEN
-                                       rac = alist_ac%clist(kac)%rac
-                                       rbc = alist_bc%clist(kbc)%rac
-                                       CALL virial_pair_force(pv_thread, 1.0_dp, fa, rac)
-                                       CALL virial_pair_force(pv_thread, 1.0_dp, fb, rbc)
-                                    END IF
-                                 END DO
-                              END IF
-                           END IF
-
-                           IF (do_dR) THEN
-                              i = 1; j = 2
-                              katom = alist_ac%clist(kac)%catom
-                              IF (iatom <= jatom) THEN
-                                 h_block(1:na, 1:nb) = h_block(1:na, 1:nb) + &
-                                                       (deltaR(i, iatom) - deltaR(i, katom))* &
-                                                       MATMUL(acint(1:na, 1:np, j), TRANSPOSE(bchint(1:nb, 1:np, 1)))
-
-                                 h_block(1:na, 1:nb) = h_block(1:na, 1:nb) + &
-                                                       (deltaR(i, jatom) - deltaR(i, katom))* &
-                                                       MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, j)))
-                              ELSE
-                                 h_block(1:nb, 1:na) = h_block(1:nb, 1:na) + &
-                                                       (deltaR(i, iatom) - deltaR(i, katom))* &
-                                                       MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, j)))
-                                 h_block(1:nb, 1:na) = h_block(1:nb, 1:na) + &
-                                                       (deltaR(i, jatom) - deltaR(i, katom))* &
-                                                       MATMUL(bcint(1:nb, 1:np, j), TRANSPOSE(achint(1:na, 1:np, 1)))
-                              END IF
-
-                              i = 2; j = 3
-                              katom = alist_ac%clist(kac)%catom
-                              IF (iatom <= jatom) THEN
-                                 r_2block(1:na, 1:nb) = r_2block(1:na, 1:nb) + &
-                                                        (deltaR(i, iatom) - deltaR(i, katom))* &
-                                                        MATMUL(acint(1:na, 1:np, j), TRANSPOSE(bchint(1:nb, 1:np, 1)))
-
-                                 r_2block(1:na, 1:nb) = r_2block(1:na, 1:nb) + &
-                                                        (deltaR(i, jatom) - deltaR(i, katom))* &
-                                                        MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, j)))
-                              ELSE
-                                 r_2block(1:nb, 1:na) = r_2block(1:nb, 1:na) + &
-                                                        (deltaR(i, iatom) - deltaR(i, katom))* &
-                                                        MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, j)))
-                                 r_2block(1:nb, 1:na) = r_2block(1:nb, 1:na) + &
-                                                        (deltaR(i, jatom) - deltaR(i, katom))* &
-                                                        MATMUL(bcint(1:nb, 1:np, j), TRANSPOSE(achint(1:na, 1:np, 1)))
-                              END IF
-
-                              i = 3; j = 4
-                              katom = alist_ac%clist(kac)%catom
-                              IF (iatom <= jatom) THEN
-                                 r_3block(1:na, 1:nb) = r_3block(1:na, 1:nb) + &
-                                                        (deltaR(i, iatom) - deltaR(i, katom))* &
-                                                        MATMUL(acint(1:na, 1:np, j), TRANSPOSE(bchint(1:nb, 1:np, 1)))
-
-                                 r_3block(1:na, 1:nb) = r_3block(1:na, 1:nb) + &
-                                                        (deltaR(i, jatom) - deltaR(i, katom))* &
-                                                        MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, j)))
-                              ELSE
-                                 r_3block(1:nb, 1:na) = r_3block(1:nb, 1:na) + &
-                                                        (deltaR(i, iatom) - deltaR(i, katom))* &
-                                                        MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, j)))
-                                 r_3block(1:nb, 1:na) = r_3block(1:nb, 1:na) + &
-                                                        (deltaR(i, jatom) - deltaR(i, katom))* &
-                                                        MATMUL(bcint(1:nb, 1:np, j), TRANSPOSE(achint(1:na, 1:np, 1)))
-                              END IF
-
-                           END IF
-                           IF (doat) THEN
-                              IF (ASSOCIATED(p_block)) THEN
-                                 katom = alist_ac%clist(kac)%catom
-                                 IF (iatom <= jatom) THEN
-                                    atk = SUM(p_block(1:na, 1:nb)* &
-                                              MATMUL(achint(1:na, 1:np, 1), TRANSPOSE(bcint(1:nb, 1:np, 1))))
-                                 ELSE
-                                    atk = SUM(p_block(1:nb, 1:na)* &
-                                              MATMUL(bchint(1:nb, 1:np, 1), TRANSPOSE(acint(1:na, 1:np, 1))))
-                                 END IF
-                                 at_thread(katom) = at_thread(katom) + f0*atk
-                              END IF
-                           END IF
-                           EXIT ! We have found a match and there can be only one single match
+                           END DO
+                        ELSE
+                           h_block(:nrow, :ncol) = h_block(:nrow, :ncol) + &
+                                                   MATMUL(row_weighted, TRANSPOSE(col_overlap(:, :, 1)))
                         END IF
-                     END DO
+                     END IF
+                     IF (soc_active) THEN
+                        DO i_dim = 1, 3
+                           destination => angular_blocks(i_dim)%block
+                           destination(:nrow, :ncol) = destination(:nrow, :ncol) + &
+                                                       MATMUL(row_edge%alkint(:, :, i_dim), TRANSPOSE(col_overlap(:, :, 1)))
+                        END DO
+                     END IF
+!$                   CALL omp_unset_lock(locks(hash))
+
+                     IF (calculate_forces) THEN
+                        force_row = 0.0_dp
+                        force_col = 0.0_dp
+                     END IF
+                     IF (scalar_active .AND. ASSOCIATED(p_block)) THEN
+                        IF (calculate_forces) THEN
+                           CALL contract_projector_force(p_block, row_overlap, col_overlap, row_weighted, col_weighted, &
+                                                         fa, fb, energy)
+                           force_row = f0*fa
+                           force_col = f0*fb
+                        ELSE IF (doat) THEN
+                           atk = projector_atomic_energy(p_block, row_weighted, col_overlap(:, :, 1))
+                        END IF
+                        IF (doat) at_thread(katom) = at_thread(katom) + f0*atk
+                     END IF
+                     IF (soc_active .AND. do_soc_force) THEN
+                        ! Moving the angular momentum operator to the column overlap changes its sign.
+                        ! The SOC density blocks already account for their transposed partners.
+                        DO i_dim = 1, 3
+                           destination => soc_density(i_dim)%block
+                           IF (.NOT. ASSOCIATED(destination)) CYCLE
+                           CALL contract_projector_force(destination, row_overlap, col_overlap, &
+                                                         row_edge%alkint(:, :, i_dim), col_edge%alkint(:, :, i_dim), fa, fb)
+                           force_row = force_row - fa
+                           force_col = force_col + fb
+                        END DO
+                     END IF
+                     IF (calculate_forces) THEN
+                        force_thread(:, irow) = force_thread(:, irow) + force_row
+                        force_thread(:, icol) = force_thread(:, icol) + force_col
+                        force_thread(:, katom) = force_thread(:, katom) - (force_row + force_col)
+                        IF (use_virial) THEN
+                           CALL virial_pair_force(pv_thread, 1.0_dp, force_row, row_edge%rac)
+                           CALL virial_pair_force(pv_thread, 1.0_dp, force_col, col_edge%rac)
+                        END IF
+                     END IF
+                     EXIT ! We have found a match and there can be only one single match
                   END DO
                END DO
-            END IF
+            END DO
          END DO
 
 !$OMP DO
@@ -890,5 +788,137 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_core_ppnl
+
+! **************************************************************************************************
+!> \brief Apply the three real angular momentum generators to GTH projector overlaps.
+!> The radial power and Gaussian commute with rotations about the projector center.
+!> \param overlap Contracted overlaps with Cartesian projectors.
+!> \param first First AO row of the shell.
+!> \param nrow Number of AO rows of the shell.
+!> \param nrad Number of radial projectors per angular momentum.
+!> \param coupling Spin-orbit projector coupling.
+!> \param work Scratch for the rotated overlaps of one shell and direction.
+!> \param weighted Rotated overlaps multiplied by the spin-orbit coupling.
+! **************************************************************************************************
+   SUBROUTINE rotate_gth_projectors(overlap, first, nrow, nrad, coupling, work, weighted)
+      REAL(dp), INTENT(IN)                               :: overlap(:, :)
+      INTEGER, INTENT(IN)                                :: first, nrow, nrad(0:)
+      REAL(dp), INTENT(IN)                               :: coupling(:, :)
+      REAL(dp), INTENT(INOUT)                            :: work(:, :), weighted(:, :, :)
+
+      INTEGER                                            :: angular, axis, column, ico, j, k, l, &
+                                                            last, nproj, offset, powers(3), &
+                                                            radial, shifted(3), source
+
+      nproj = SIZE(overlap, 2)
+      last = first + nrow - 1
+      DO axis = 1, 3
+         j = MODULO(axis, 3) + 1
+         k = MODULO(axis + 1, 3) + 1
+         work(:nrow, :nproj) = 0.0_dp
+         offset = nrad(0)
+         DO l = 1, UBOUND(nrad, 1)
+            DO angular = 1, nco(l)
+               ico = ncoset(l - 1) + angular
+               powers = indco(:, ico)
+               DO radial = 0, nrad(l) - 1
+                  column = offset + radial*nco(l)
+                  IF (powers(k) > 0) THEN
+                     shifted = powers
+                     shifted(j) = shifted(j) + 1
+                     shifted(k) = shifted(k) - 1
+                     source = column + co(shifted(1), shifted(2), shifted(3))
+                     work(:nrow, column + angular) = REAL(powers(k), dp)*overlap(first:last, source)
+                  END IF
+                  IF (powers(j) > 0) THEN
+                     shifted = powers
+                     shifted(j) = shifted(j) - 1
+                     shifted(k) = shifted(k) + 1
+                     source = column + co(shifted(1), shifted(2), shifted(3))
+                     work(:nrow, column + angular) = work(:nrow, column + angular) - &
+                                                     REAL(powers(j), dp)*overlap(first:last, source)
+                  END IF
+               END DO
+            END DO
+            offset = offset + nrad(l)*nco(l)
+         END DO
+         weighted(first:last, :, axis) = MATMUL(work(:nrow, :nproj), coupling)
+      END DO
+   END SUBROUTINE rotate_gth_projectors
+
+! **************************************************************************************************
+!> \brief Contract each density projection immediately with the requested overlaps.
+!> \param p AO density block.
+!> \param row_overlap Row projector overlaps and their three derivatives.
+!> \param col_overlap Column projector overlaps and their three derivatives.
+!> \param row_weighted Row overlaps multiplied by the projector interaction.
+!> \param col_weighted Column overlaps multiplied by the projector interaction.
+!> \param fa Derivative on the row AO center.
+!> \param fb Derivative on the column AO center.
+!> \param energy Contribution to the energy of the projector center.
+! **************************************************************************************************
+   SUBROUTINE contract_projector_force(p, row_overlap, col_overlap, row_weighted, col_weighted, fa, fb, energy)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: p(:, :)
+      REAL(dp), INTENT(IN)                               :: row_overlap(:, :, :), &
+                                                            col_overlap(:, :, :)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: row_weighted(:, :)
+      REAL(dp), INTENT(IN)                               :: col_weighted(:, :)
+      REAL(dp), INTENT(OUT)                              :: fa(3), fb(3)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: energy
+
+      INTEGER                                            :: i, j, k, nrow
+      REAL(dp) :: projection, weight, row_projection(SIZE(row_overlap, 1))
+
+      nrow = SIZE(row_overlap, 1)
+      fa = 0.0_dp
+      fb = 0.0_dp
+      IF (PRESENT(energy)) energy = 0.0_dp
+      DO k = 1, SIZE(row_overlap, 2)
+         row_projection(:) = 0.0_dp
+         ! Reuse each column of the density for both projections.
+         DO j = 1, SIZE(col_overlap, 1)
+            weight = col_weighted(j, k)
+            projection = 0.0_dp
+!$OMP SIMD REDUCTION(+:projection)
+            DO i = 1, nrow
+               row_projection(i) = row_projection(i) + p(i, j)*weight
+               projection = projection + p(i, j)*row_weighted(i, k)
+            END DO
+            fb(1) = fb(1) + projection*col_overlap(j, k, 2)
+            fb(2) = fb(2) + projection*col_overlap(j, k, 3)
+            fb(3) = fb(3) + projection*col_overlap(j, k, 4)
+            IF (PRESENT(energy)) energy = energy + projection*col_overlap(j, k, 1)
+         END DO
+         DO i = 1, nrow
+            projection = row_projection(i)
+            fa(1) = fa(1) + projection*row_overlap(i, k, 2)
+            fa(2) = fa(2) + projection*row_overlap(i, k, 3)
+            fa(3) = fa(3) + projection*row_overlap(i, k, 4)
+         END DO
+      END DO
+   END SUBROUTINE contract_projector_force
+
+! **************************************************************************************************
+!> \brief Contract the atomic energy when the forces are not requested.
+!> \param p AO density block.
+!> \param row_weighted Row projector overlaps multiplied by the interaction.
+!> \param col_overlap Column projector overlaps.
+!> \return Contribution to the energy of the projector center.
+! **************************************************************************************************
+   FUNCTION projector_atomic_energy(p, row_weighted, col_overlap) RESULT(energy)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: p(:, :), row_weighted(:, :)
+      REAL(dp), INTENT(IN)                               :: col_overlap(:, :)
+      REAL(dp)                                           :: energy
+
+      INTEGER                                            :: j, k, nrow
+
+      nrow = SIZE(row_weighted, 1)
+      energy = 0.0_dp
+      DO k = 1, SIZE(col_overlap, 2)
+         DO j = 1, SIZE(col_overlap, 1)
+            energy = energy + DOT_PRODUCT(p(:nrow, j), row_weighted(:, k))*col_overlap(j, k)
+         END DO
+      END DO
+   END FUNCTION projector_atomic_energy
 
 END MODULE core_ppnl
