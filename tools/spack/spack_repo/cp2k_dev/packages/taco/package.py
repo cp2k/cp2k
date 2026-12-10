@@ -11,15 +11,14 @@ class Taco(Package):
     the C API library used by CP2K."""
 
     homepage = "https://uni-ms.pages.git.nrw/ag-salinga/taco/"
-    url = "https://gitlab.git.nrw/uni-ms/ag-salinga/taco/-/archive/v0.5.0/taco-v0.5.0.tar.gz"
-    git = "https://gitlab.git.nrw/uni-ms/ag-salinga/taco.git"
+    url = "https://gitlab.com/ag-salinga/taco/-/archive/v0.5.0/taco-v0.5.0.tar.gz"
+    git = "https://gitlab.com/ag-salinga/taco.git"
 
     maintainers("nilsholle")
 
     license("MIT", checked_by="nilsholle")
 
-    version("0.5.0", sha256="a3c1eb2974ac66256b1afc49a0a0e4df4a154779dfb1f1f48b84f6d50124ad90")
-    version("0.3.1", sha256="77841d34550972698e93edeb2c9f4061792ec4e3ab31f9d0635a3deb3f613276")
+    version("0.5.0", sha256="506613a2b83f3c03ad3d679031477c0a7495a14ca1f94767bc8274c5a3f24a52")
 
     depends_on("c", type="build")
     depends_on("rust@1.87:", type="build")
