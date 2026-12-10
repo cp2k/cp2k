@@ -213,11 +213,11 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :)
       INTEGER, DIMENSION(2)                              :: first_empty, last_occupied
       LOGICAL                                            :: is_slab
-      REAL(KIND=dp)                                      :: q_norm, q_smallest, slab_b(3, 2), &
-                                                            thomas_fermi_k2, volume
+      REAL(KIND=dp)                                      :: q_norm, slab_b(3, 2), thomas_fermi_k2, &
+                                                            volume
       REAL(KIND=dp), ALLOCATABLE :: angular_directions(:, :), angular_radii(:), &
-         angular_weights(:), directions(:, :), head_response(:, :), q_mesh(:, :), screening_k2(:), &
-         shell_weights(:), xi(:)
+         angular_weights(:), directions(:, :), free_carrier_screening(:), head_response(:, :), &
+         q_mesh(:, :), shell_weights(:), xi(:)
       TYPE(cp_fm_type), ALLOCATABLE                      :: fm_metric(:)
 
       CALL timeset(routineN, handle)
@@ -241,13 +241,9 @@ CONTAINS
       ALLOCATE (directions(3, n_directions), SOURCE=0.0_dp)
       directions(:, 1:n_angular) = angular_directions
       DEALLOCATE (angular_directions)
-      q_smallest = HUGE(1.0_dp)
       DO iq = 1, SIZE(q_mesh, 2)
          q_norm = NORM2(q_mesh(:, iq))
-         IF (q_norm > 1.0E-8_dp) THEN
-            directions(:, n_angular + iq) = q_mesh(:, iq)/q_norm
-            q_smallest = MIN(q_smallest, q_norm)
-         END IF
+         IF (q_norm > 1.0E-8_dp) directions(:, n_angular + iq) = q_mesh(:, iq)/q_norm
       END DO
       ALLOCATE (head_response(n_directions, bs_env%num_time_freq_points))
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
@@ -310,16 +306,15 @@ CONTAINS
          END DO
          thomas_fermi_k2 = fourpi*bs_env%spin_degeneracy*thomas_fermi_k2/volume
          DEALLOCATE (xi)
-         ! The 2D term is not implemented (gamma_corr_cell_integrals); the free carriers are
-         ! neglected up to κ/q = 10⁻³ at the smallest q of the mesh.
-         IF (is_slab .AND. 0.5_dp*thomas_fermi_k2 > 1.0E-3_dp*q_smallest) THEN
-            CPABORT("GW for 2D materials with free carriers is not implemented")
-         END IF
       END IF
-      ALLOCATE (screening_k2(bs_env%num_time_freq_points), SOURCE=0.0_dp)
-      WHERE (bs_env%time_frequency_grid%frequency == 0.0_dp) screening_k2 = thomas_fermi_k2
-      IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature .AND. &
-          .NOT. is_slab) THEN
+      ! k² in 3D, κ = k²/2 in 2D (volume is the area of a slab), at ω = 0 only
+      ALLOCATE (free_carrier_screening(bs_env%num_time_freq_points), SOURCE=0.0_dp)
+      WHERE (bs_env%time_frequency_grid%frequency == 0.0_dp) &
+         free_carrier_screening = MERGE(0.5_dp, 1.0_dp, is_slab)*thomas_fermi_k2
+      IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature .AND. is_slab) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
+            'Γ-point correction: 2D Thomas-Fermi wave vector (1/Å)', 0.5_dp*thomas_fermi_k2/angstrom
+      ELSE IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
             'Γ-point correction: Thomas-Fermi wave vector (1/Å)', SQRT(thomas_fermi_k2)/angstrom
          WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') 'Γ-point correction: plasma frequency (eV)', &
@@ -385,10 +380,10 @@ CONTAINS
       END DO
 
       CALL gamma_corr_cell_integrals(bs_env, directions, angular_weights, angular_radii, q_mesh, &
-                                     shell_weights, head_response, screening_k2, &
+                                     shell_weights, head_response, free_carrier_screening, &
                                      gwkp_env%gamma_correction)
-      DEALLOCATE (angular_radii, angular_weights, directions, head_response, intraband_head, &
-                  q_mesh, screening_k2, shell_weights)
+      DEALLOCATE (angular_radii, angular_weights, directions, free_carrier_screening, &
+                  head_response, intraband_head, q_mesh, shell_weights)
       DEALLOCATE (time_response, time_head, metric_rows)
       DEALLOCATE (F_external)
 
@@ -874,8 +869,9 @@ CONTAINS
 !> on the grid is wing_cartesian(ω) times that coefficient.
 !> 3D: ε⁻¹_00(d,ω) does not depend on |q|, so Wc_00 = 4π(ε⁻¹_00-1)/q² and Wc_l0 = -4π ε⁻¹_00 t_l·d/q
 !>     have time-independent radial moments.
-!> 2D: with A(d,ω)=d†[α-E†B⁻¹E]d and v=2π/q, Wc_00=-4π²A/(1+2πqA) and Wc_l0=-2π t_l·d/(1+2πqA)
-!>     are integrated radially by Gauss-Legendre.
+!> 2D: with A(d,ω)=d†[α-E†B⁻¹E]d, v=2π/q and ε_00(q,ω) = 1 + 2πqA + κ/q, Wc_00=2π(ε⁻¹_00-1)/q
+!>     and Wc_l0=-2π t_l·d ε⁻¹_00 are integrated radially by Gauss-Legendre. With free carriers
+!>     ε⁻¹_00 → q/κ, so W_00 stays finite at q = 0.
 !> \param bs_env ...
 !> \param directions unit directions d of the angular rule, then q/|q| of the mesh points
 !> \param weights weights of the angular rule
@@ -883,22 +879,21 @@ CONTAINS
 !> \param q_mesh Cartesian q of the mesh points
 !> \param shell_weights weights of the mesh points in the value at q = 0
 !> \param head_response ε⁻¹_00(d,ω) in 3D, A(d,ω) in 2D, for all directions
-!> \param screening_k2 k² of the static screening of free carriers at the electronic temperature,
-!>        3D: ε⁻¹_00(q,ω) = q²/(q²/ε⁻¹_00(d,ω) + k²) depends on |q| and is integrated radially
-!>        by Gauss-Legendre
+!> \param free_carrier_screening static screening of free carriers at the electronic temperature,
+!>        3D: k² in ε⁻¹_00(q,ω) = q²/(q²/ε⁻¹_00(d,ω) + k²), integrated radially by Gauss-Legendre;
+!>        2D: κ
 !> \param model Γ-point correction per real-space cell
 ! **************************************************************************************************
    SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_mesh, shell_weights, &
-                                        head_response, screening_k2, model)
+                                        head_response, free_carrier_screening, model)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: directions(:, :), weights(:), radii(:), &
-                                                            q_mesh(:, :), shell_weights(:), &
-                                                            head_response(:, :), screening_k2(:)
+      REAL(KIND=dp), INTENT(IN) :: directions(:, :), weights(:), radii(:), q_mesh(:, :), &
+         shell_weights(:), head_response(:, :), free_carrier_screening(:)
       TYPE(gamma_correction_type), INTENT(INOUT)         :: model
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_cell_integrals'
 
-      COMPLEX(KIND=dp)                                   :: f0, f1, head, integral, wing
+      COMPLEX(KIND=dp)                                   :: f0, f1, head, wing
       COMPLEX(KIND=dp), ALLOCATABLE                      :: head_frequency(:, :), &
                                                             mesh_cells(:, :, :), &
                                                             mesh_values(:, :, :), radial_phase(:), &
@@ -929,11 +924,12 @@ CONTAINS
          measure = area/twopi**2
          ! Along d, exp(-iqR) runs through up to N/2 periods, as along an edge of the zone.
          n_radial = MAX(32, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
-         ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial))
+         ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial), &
+                   response_q(n_radial))
          CALL gauss_legendre(n_radial, nodes, rule)
       ELSE
          measure = bs_env%ri_rs%cell%deth*fourpi/twopi**3
-         IF (ANY(screening_k2 > 0.0_dp)) THEN
+         IF (ANY(free_carrier_screening > 0.0_dp)) THEN
             n_radial = MAX(32, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
             ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial), &
                       response_q(n_radial))
@@ -960,13 +956,15 @@ CONTAINS
             DO i_frequency = 1, n_frequency
                response = head_response(i_direction, i_frequency)
                IF (is_slab) THEN
-                  integral = measure*weights(i_direction)* &
-                             SUM(radial_phase/(1.0_dp + twopi*q_nodes*response))
-                  head = -twopi**2*response*integral
-                  wing = -integral
-               ELSE IF (screening_k2(i_frequency) > 0.0_dp) THEN
+                  ! ε⁻¹_00(q) = 1/(1 + 2πqA + κ/q)
+                  response_q(:) = q_nodes/(q_nodes + twopi*response*q_nodes**2 + &
+                                           free_carrier_screening(i_frequency))
+                  head = measure*weights(i_direction)*twopi* &
+                         SUM(radial_phase/q_nodes*(response_q - 1.0_dp))
+                  wing = -measure*weights(i_direction)*SUM(radial_phase*response_q)
+               ELSE IF (free_carrier_screening(i_frequency) > 0.0_dp) THEN
                   response_q(:) = response*q_nodes**2/ &
-                                  (q_nodes**2 + response*screening_k2(i_frequency))
+                                  (q_nodes**2 + response*free_carrier_screening(i_frequency))
                   head = measure*weights(i_direction)*fourpi*SUM(radial_phase*(response_q - 1.0_dp))
                   wing = -measure*weights(i_direction)*SUM(radial_phase*q_nodes*response_q)
                ELSE
@@ -992,11 +990,14 @@ CONTAINS
          DO i_frequency = 1, n_frequency
             response = head_response(n_angular + iq, i_frequency)
             IF (is_slab) THEN
-               mesh_values(1, i_frequency, iq) = -head_scale*twopi**2*response/(1.0_dp + twopi*length*response)
-               mesh_values(2:4, i_frequency, iq) = -directions(:, n_angular + iq)/(1.0_dp + twopi*length*response)
+               response = length/(length + twopi*response*length**2 + &
+                                  free_carrier_screening(i_frequency))
+               mesh_values(1, i_frequency, iq) = head_scale*twopi*(response - 1.0_dp)/length
+               mesh_values(2:4, i_frequency, iq) = -response*directions(:, n_angular + iq)
             ELSE
-               IF (screening_k2(i_frequency) > 0.0_dp) THEN
-                  response = response*length**2/(length**2 + response*screening_k2(i_frequency))
+               IF (free_carrier_screening(i_frequency) > 0.0_dp) THEN
+                  response = response*length**2/ &
+                             (length**2 + response*free_carrier_screening(i_frequency))
                END IF
                mesh_values(1, i_frequency, iq) = head_scale*fourpi*(response - 1.0_dp)/length**2
                mesh_values(2:4, i_frequency, iq) = -response*directions(:, n_angular + iq)/length

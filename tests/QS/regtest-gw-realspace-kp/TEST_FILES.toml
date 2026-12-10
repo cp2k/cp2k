@@ -65,4 +65,9 @@
   {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 7.765269},
   {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 4.760164}
 ]
+# 2D metal (the H of test 18 on a triangular lattice, PERIODIC XY) at 3000 K: static screening κ/q of the free carriers in 2D
+"21_RIRS_G0W0_PBE_2D_H_finite_temperature.inp"        = [
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 1.081},
+  {matcher = "RIRS_GW_2D_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 15.517931}
+]
 #EOF

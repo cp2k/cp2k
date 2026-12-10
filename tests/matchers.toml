@@ -1527,6 +1527,11 @@ class   = 'GenericMatcher'
 pattern = 'correction: Thomas-Fermi wave vector'
 column  = 7
 
+[RIRS_GW_2D_Thomas_Fermi_wave_vector]
+class   = 'GenericMatcher'
+pattern = 'correction: 2D Thomas-Fermi wave vector'
+column  = 8
+
 [RIRS_chemical_potential]
 class   = 'GenericMatcher'
 pattern = 'Chemical potential (eV):'
