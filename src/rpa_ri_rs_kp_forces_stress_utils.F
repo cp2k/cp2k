@@ -3005,7 +3005,7 @@ CONTAINS
          row_start(:, :), rows_of(:), selected_rows(:), value_start(:, :)
       REAL(KIND=dp) :: ao_GB, available_GB, center(3), cube_center(3), cube_radius, decay, &
          distance, field_max, lattice_GB, mesh_index(3), points(3, points_per_cube), &
-         points_selected(3, points_per_cube), start_time, term(3), threshold
+         points_selected(3, points_per_cube), start_time, term(3), thread_GB, threshold
       REAL(KIND=dp), ALLOCATABLE :: ao_gradients(:, :), ao_radius(:), ao_values(:), B_lattice(:), &
          B_sub(:, :), buffer(:, :, :), cell_phases(:, :), component_terms(:, :), cutoffs(:), &
          dE_dR_thread(:, :, :), envelopes(:, :), f(:, :), grad_f(:, :), grad_f_rows(:, :), &
@@ -3033,9 +3033,11 @@ CONTAINS
       threshold = 0.5_dp* &
                   settings%accuracy/(REAL(PRODUCT(INT(settings%counts, int_8)), dp)*settings%weight)
 
-      ! Rank groups of rows l: the smallest number of rank groups whose B(T) and AO values fit into
-      ! the memory share of a rank, next to one chunk of B(q) and its reduction. The AO values and
-      ! gradients of all rows (32 bytes per value) are counted on the rows of every rank.
+      ! Rank groups of rows l: the smallest number of rank groups whose B(T), AO values and arrays
+      ! of the threads fit into the memory share of a rank, next to one chunk of B(q) and its
+      ! reduction. The AO values and gradients of all rows (32 bytes per value) are counted on the
+      ! rows of every rank. Every thread holds f_l, ∇_g f_l, U_l of every RI atom, Ũ_l and the
+      ! components of K_l at the integration points of one cube for all rows l of its rank group.
       CALL lattice_rows_within_cutoff(bs_env, cells_d, cutoffs, entry_start, entry_cell)
       lattice_GB = 0.0_dp
       DO c = 1, bs_env%n_atom
@@ -3051,9 +3053,11 @@ CONTAINS
       ao_GB = 32.0_dp*REAL(SIZE(ao_values), dp)/1.0E9_dp
       CALL bs_env%para_env%sum(ao_GB)
       DEALLOCATE (row_start, rows_of, value_start, ao_values)
+      thread_GB = 8.0_dp*REAL(omp_get_max_threads(), dp)*REAL(points_per_cube, dp)* &
+                  REAL(bs_env%ri_rs%n_grid_points, dp)*REAL(2*bs_env%n_atom + 11, dp)/1.0E9_dp
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       n_rank_groups = MIN(bs_env%para_env%num_pe, &
-                          MAX(1, CEILING((lattice_GB + ao_GB)/ &
+                          MAX(1, CEILING((lattice_GB + ao_GB + thread_GB)/ &
                                          MAX(B_lattice_share*available_GB - &
                                              2.0_dp*message_chunk_GB, message_chunk_GB))))
       i_rank_group = MODULO(bs_env%para_env%mepos, n_rank_groups)
@@ -3072,6 +3076,8 @@ CONTAINS
          WRITE (bs_env%unit_nr, &
                 '(T2,A,T71,F10.2)') 'd_lP derivative by quadrature, AO values of all rows [GB]:', &
             ao_GB
+         WRITE (bs_env%unit_nr, '(T2,A,T71,F10.2)') &
+            'd_lP derivative by quadrature, thread arrays of all rows [GB]:', thread_GB
       END IF
       CALL ao_values_on_nonzero_rows(bs_env, active_cells, first_l, last_l, row_start, rows_of, &
                                      value_start, ao_values, ao_gradients)
