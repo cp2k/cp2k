@@ -10,7 +10,7 @@
 !>        Γ-point correction of periodic RI-RS GW.
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
-MODULE gw_ri_rs_small_cell_full_kp_lattice
+MODULE gw_ri_rs_kp_lattice
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc,&
@@ -69,7 +69,7 @@ MODULE gw_ri_rs_small_cell_full_kp_lattice
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_lattice'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_lattice'
 
    PUBLIC :: assemble_AA_contraction, &
              block_range, &
@@ -777,4 +777,4 @@ CONTAINS
 
    END SUBROUTINE block_range
 
-END MODULE gw_ri_rs_small_cell_full_kp_lattice
+END MODULE gw_ri_rs_kp_lattice

@@ -28,7 +28,7 @@ MODULE gw_ri_rs_chi_sigma_kernels
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
-   USE gw_tensor_large_cell_Gamma,      ONLY: delete_unnecessary_files
+   USE gw_tensor_Gamma,                 ONLY: delete_unnecessary_files
    USE gw_utils,                        ONLY: G_occ_vir
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&

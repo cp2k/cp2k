@@ -9,36 +9,36 @@
 !> \brief Fully periodic small-cell GW using RI-RS and explicit full k-point sampling.
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
-MODULE gw_ri_rs_small_cell_full_kp
-   USE gw_ri_rs_small_cell_full_kp_q0_corr, ONLY: gamma_point_correction
-   USE gw_ri_rs_small_cell_full_kp_types,   ONLY: gwkp_type
-   USE gw_ri_rs_small_cell_full_kp_utils,   ONLY: compute_Sigma_x,&
-                                                  compute_W0,&
-                                                  compute_chi,&
-                                                  compute_sigma_c_from_w_pq,&
-                                                  prepare_ri_rs,&
-                                                  release_gw_work
-   USE gw_utils,                            ONLY: analyt_conti_and_print,&
-                                                  de_init_bs_env
-   USE gw_utils_nevanlinna,                 ONLY: gw_qp_summary_type
-   USE input_constants,                     ONLY: evGW0
-   USE kinds,                               ONLY: dp
-   USE physcon,                             ONLY: evolt
-   USE post_scf_bandstructure_types,        ONLY: band_edges_type,&
-                                                  post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,        ONLY: get_VBM_CBM_bandgaps,&
-                                                  get_all_VBM_CBM_bandgaps,&
-                                                  write_band_edges
-   USE qs_environment_types,                ONLY: qs_environment_type
-   USE time_frequency_grids,                ONLY: transform_time_to_frequency
+MODULE gw_ri_rs_kp
+   USE gw_ri_rs_kp_q0_corr,             ONLY: gamma_point_correction
+   USE gw_ri_rs_kp_types,               ONLY: gwkp_type
+   USE gw_ri_rs_kp_utils,               ONLY: compute_Sigma_x,&
+                                              compute_W0,&
+                                              compute_chi,&
+                                              compute_sigma_c_from_w_pq,&
+                                              prepare_ri_rs,&
+                                              release_gw_work
+   USE gw_utils,                        ONLY: analyt_conti_and_print,&
+                                              de_init_bs_env
+   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
+   USE input_constants,                 ONLY: evGW0
+   USE kinds,                           ONLY: dp
+   USE physcon,                         ONLY: evolt
+   USE post_scf_bandstructure_types,    ONLY: band_edges_type,&
+                                              post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: get_VBM_CBM_bandgaps,&
+                                              get_all_VBM_CBM_bandgaps,&
+                                              write_band_edges
+   USE qs_environment_types,            ONLY: qs_environment_type
+   USE time_frequency_grids,            ONLY: transform_time_to_frequency
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp'
 
-   PUBLIC :: gw_calc_ri_rs_small_cell_full_kp
+   PUBLIC :: gw_calc_ri_rs_kp
 
 CONTAINS
 
@@ -110,11 +110,11 @@ CONTAINS
 !> \param qs_env Quickstep environment containing the converged SCF state.
 !> \param bs_env Band-structure settings, orbitals, and quasiparticle results.
 ! **************************************************************************************************
-   SUBROUTINE gw_calc_ri_rs_small_cell_full_kp(qs_env, bs_env)
+   SUBROUTINE gw_calc_ri_rs_kp(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_ri_rs_small_cell_full_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gw_calc_ri_rs_kp'
 
       INTEGER                                            :: handle
       TYPE(gwkp_type), POINTER                           :: gwkp_env
@@ -146,7 +146,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE gw_calc_ri_rs_small_cell_full_kp
+   END SUBROUTINE gw_calc_ri_rs_kp
 
 ! **************************************************************************************************
 !> \brief Iterate Σᶜ and the QP equation, Eqs. (11)-(13), with fixed W₀.
@@ -386,4 +386,4 @@ CONTAINS
 
    END SUBROUTINE compute_QP_energies
 
-END MODULE gw_ri_rs_small_cell_full_kp
+END MODULE gw_ri_rs_kp

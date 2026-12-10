@@ -254,11 +254,11 @@ list(
   grrm_utils.F
   gapw_1c_basis_set.F
   gw_ri_rs_chi_sigma_kernels.F
-  gw_ri_rs_small_cell_full_kp.F
-  gw_ri_rs_small_cell_full_kp_lattice.F
-  gw_ri_rs_small_cell_full_kp_q0_corr.F
-  gw_ri_rs_small_cell_full_kp_types.F
-  gw_ri_rs_small_cell_full_kp_utils.F
+  gw_ri_rs_kp.F
+  gw_ri_rs_kp_lattice.F
+  gw_ri_rs_kp_q0_corr.F
+  gw_ri_rs_kp_types.F
+  gw_ri_rs_kp_utils.F
   gw_auto_ri_generate_RI_basis.F
   gw_auto_ri_types.F
   gw_utils_compute_V_and_W.F
@@ -266,12 +266,12 @@ list(
   gw_utils_fm.F
   gw_utils_nevanlinna.F
   gw.F
-  gw_tensor_large_cell_gamma.F
-  gw_tensor_large_cell_gamma_static_cohsex.F
-  gw_tensor_small_cell_full_kp.F
+  gw_tensor_gamma.F
+  gw_tensor_gamma_static_cohsex.F
+  gw_tensor_kp.F
   gw_ri_rs_non_periodic.F
-  gw_ri_rs_large_cell_gamma.F
-  gw_ri_rs_large_cell_gamma_q0_corr.F
+  gw_ri_rs_gamma.F
+  gw_ri_rs_gamma_q0_corr.F
   ri_rs_grid_from_file.F
   ri_rs_grid_initialization.F
   ri_rs_grid_optimization.F

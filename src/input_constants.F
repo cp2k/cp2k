@@ -1213,14 +1213,14 @@ MODULE input_constants
                                                int_ldos_y = 20, &
                                                int_ldos_z = 21, &
                                                int_ldos_none = 22, &
-                                               tensor_small_cell_full_kp = 31, &
-                                               tensor_large_cell_Gamma = 32, &
+                                               tensor_kp = 31, &
+                                               tensor_Gamma = 32, &
                                                G0W0 = 35, &
                                                evGW0 = 36, &
                                                evGW = 37, &
                                                ri_rs_non_periodic = 38, &
-                                               ri_rs_large_cell_Gamma = 39, &
-                                               ri_rs_small_cell_full_kp = 41, &
+                                               ri_rs_Gamma = 39, &
+                                               ri_rs_kp = 41, &
                                                tensor_static_cohsex = 40
 
    INTEGER, PARAMETER, PUBLIC               :: cohsex_off = 0, &

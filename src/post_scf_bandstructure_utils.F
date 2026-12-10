@@ -69,9 +69,9 @@ MODULE post_scf_bandstructure_utils
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_prepare
    USE input_constants,                 ONLY: &
-        G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_large_cell_Gamma, &
-        ri_rs_non_periodic, ri_rs_small_cell_full_kp, smear_fermi_dirac, smear_gaussian, smear_mp, &
-        smear_mv, tensor_large_cell_Gamma, tensor_small_cell_full_kp, tensor_static_cohsex
+        G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_Gamma, ri_rs_kp, &
+        ri_rs_non_periodic, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv, tensor_Gamma, &
+        tensor_kp, tensor_static_cohsex
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -190,9 +190,9 @@ CONTAINS
       CALL set_heuristic_parameters(bs_env)
 
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_large_cell_Gamma, ri_rs_large_cell_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
 
-         CALL setup_kpoints_DOS_large_cell_Gamma(qs_env, bs_env, bs_env%kpoints_DOS)
+         CALL setup_kpoints_DOS_Gamma(qs_env, bs_env, bs_env%kpoints_DOS)
 
          CALL allocate_and_fill_fm_ks_fm_s(qs_env, bs_env)
 
@@ -200,11 +200,11 @@ CONTAINS
 
          CALL check_positive_definite_overlap_mat(bs_env, qs_env)
 
-      CASE (tensor_small_cell_full_kp, ri_rs_small_cell_full_kp)
+      CASE (tensor_kp, ri_rs_kp)
 
          CALL setup_kpoints_scf_desymm(qs_env, bs_env, bs_env%kpoints_scf_desymm, .TRUE.)
 
-         CALL setup_kpoints_DOS_small_cell_full_kp(bs_env, bs_env%kpoints_DOS)
+         CALL setup_kpoints_DOS_kp(bs_env, bs_env%kpoints_DOS)
 
          CALL allocate_and_fill_fm_ks_fm_s(qs_env, bs_env)
 
@@ -451,13 +451,13 @@ CONTAINS
 !> \param bs_env ...
 !> \param kpoints ...
 ! **************************************************************************************************
-   SUBROUTINE setup_kpoints_DOS_large_cell_Gamma(qs_env, bs_env, kpoints)
+   SUBROUTINE setup_kpoints_DOS_Gamma(qs_env, bs_env, kpoints)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_large_cell_Gamma'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_Gamma'
 
       INTEGER                                            :: handle, i_dim, i_kp_in_line, &
                                                             i_special_kp, ikk, n_kp_in_line, &
@@ -559,7 +559,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE setup_kpoints_DOS_large_cell_Gamma
+   END SUBROUTINE setup_kpoints_DOS_Gamma
 
 ! **************************************************************************************************
 !> \brief ...
@@ -595,7 +595,7 @@ CONTAINS
 
       DO i_dim = 1, 3
          IF (bs_env%periodic(i_dim) == 1) THEN
-            IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+            IF (bs_env%gw_implementation == ri_rs_kp) THEN
                CPASSERT(nkp_grid(i_dim) >= 1)
             ELSE
                CPASSERT(nkp_grid(i_dim) >= 4)
@@ -610,7 +610,7 @@ CONTAINS
 
       ALLOCATE (kpoints%xkp(1:3, nkp))
       CALL compute_xkp(kpoints%xkp, 1, nkp, nkp_grid)
-      IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+      IF (bs_env%gw_implementation == ri_rs_kp) THEN
          ! Preserve the actual SCF mesh, including MacDonald shifts on odd grids.
          kpoints%kp_shift = kpoints_scf%kp_shift
          DO i_dim = 1, 3
@@ -667,12 +667,12 @@ CONTAINS
 !> \param bs_env ...
 !> \param kpoints ...
 ! **************************************************************************************************
-   SUBROUTINE setup_kpoints_DOS_small_cell_full_kp(bs_env, kpoints)
+   SUBROUTINE setup_kpoints_DOS_kp(bs_env, kpoints)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_small_cell_full_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_kp'
 
       INTEGER                                            :: handle, i_kp_in_line, i_special_kp, ikk, &
                                                             n_kp_in_line, n_special_kp, nkp, &
@@ -740,7 +740,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE setup_kpoints_DOS_small_cell_full_kp
+   END SUBROUTINE setup_kpoints_DOS_kp
 
 ! **************************************************************************************************
 !> \brief ...
@@ -1245,14 +1245,14 @@ CONTAINS
       IF (dft_control%nimages == 1) THEN
          IF (bs_env%do_gw_ri_rs) THEN
             IF (bs_env%do_periodic) THEN
-               bs_env%gw_implementation = ri_rs_large_cell_Gamma
+               bs_env%gw_implementation = ri_rs_Gamma
             ELSE
                bs_env%gw_implementation = ri_rs_non_periodic
             END IF
          ELSE IF (bs_env%do_static_cohsex) THEN
             bs_env%gw_implementation = tensor_static_cohsex
          ELSE
-            bs_env%gw_implementation = tensor_large_cell_Gamma
+            bs_env%gw_implementation = tensor_Gamma
          END IF
       ELSE IF (dft_control%nimages > 1) THEN
          ! add_to_LDOS_2d collocates a single-cell density matrix with the task list of the SCF, which has
@@ -1263,11 +1263,11 @@ CONTAINS
                           "remove the section LDOS.")
          END IF
          IF (bs_env%do_gw_ri_rs) THEN
-            bs_env%gw_implementation = ri_rs_small_cell_full_kp
+            bs_env%gw_implementation = ri_rs_kp
          ELSE IF (bs_env%do_static_cohsex) THEN
             CPABORT("COHSEX Not Implemented for K-point Calculations")
          ELSE
-            bs_env%gw_implementation = tensor_small_cell_full_kp
+            bs_env%gw_implementation = tensor_kp
          END IF
       ELSE
          CPABORT("Wrong number of cells from DFT calculation.")
@@ -1290,8 +1290,8 @@ CONTAINS
             WRITE (u, FMT="(T2,A,T65,2I8)") "Number of unoccupied bands, alpha and beta", bs_env%n_vir(1:2)
          END IF
          WRITE (u, FMT="(T2,A,T73,I8)") "Number of Gaussian basis functions for MOs", n_ao
-         IF (bs_env%gw_implementation == tensor_small_cell_full_kp .OR. &
-             bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+         IF (bs_env%gw_implementation == tensor_kp .OR. &
+             bs_env%gw_implementation == ri_rs_kp) THEN
             WRITE (u, FMT="(T2,2A,T73,I8)") "Number of cells considered in the DFT ", &
                "calculation", bs_env%nimages_scf
          END IF
@@ -1480,8 +1480,8 @@ CONTAINS
 
       ! if we have done GW or a full kpoint SCF, we already have the band edges
       IF (bs_env%do_gw .OR. &
-          bs_env%gw_implementation == tensor_small_cell_full_kp .OR. &
-          bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+          bs_env%gw_implementation == tensor_kp .OR. &
+          bs_env%gw_implementation == ri_rs_kp) THEN
          band_edges_scf = bs_env%band_edges_scf
          band_edges_scf_guess = band_edges_scf
       ELSE
@@ -1686,8 +1686,8 @@ CONTAINS
          CPASSERT(bs_env%int_ldos_xyz == int_ldos_z)
       END IF
 
-      IF (bs_env%gw_implementation == tensor_small_cell_full_kp .OR. &
-          bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+      IF (bs_env%gw_implementation == tensor_kp .OR. &
+          bs_env%gw_implementation == ri_rs_kp) THEN
          CALL cp_cfm_create(cfm_ks_ikp, bs_env%cfm_ks_kp(1, 1)%matrix_struct)
          CALL cp_cfm_create(cfm_s_ikp, bs_env%cfm_ks_kp(1, 1)%matrix_struct)
       END IF
@@ -1702,7 +1702,7 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
 
             SELECT CASE (bs_env%gw_implementation)
-            CASE (tensor_large_cell_Gamma, ri_rs_large_cell_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+            CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
 
                ! 1. get H^KS_µν(k_i) from H^KS_µν(k=0)
                CALL cfm_ikp_from_fm_Gamma(cfm_ks_ikp, bs_env%fm_ks_Gamma(ispin), &
@@ -1719,7 +1719,7 @@ CONTAINS
 
                bs_env%eigenval_scf(:, ikp, ispin) = eigenval(:)
 
-            CASE (tensor_small_cell_full_kp, ri_rs_small_cell_full_kp)
+            CASE (tensor_kp, ri_rs_kp)
 
                ! 1. get H^KS_µν(k_i)
                CALL cp_cfm_to_cfm(bs_env%cfm_ks_kp(ikp, ispin), cfm_ks_ikp)
@@ -2299,7 +2299,7 @@ CONTAINS
 
       ! 1. get V^SOC_µν,σσ'(k_i)
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_large_cell_Gamma, ri_rs_large_cell_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
 
          ! 1. get V^SOC_µν,σσ'(k_i) from V^SOC_µν,σσ'(k=0)
          CALL cfm_ikp_from_cfm_spinor_Gamma(cfm_SOC_ikp_spinor, &
@@ -2307,7 +2307,7 @@ CONTAINS
                                             bs_env%fm_s_Gamma%matrix_struct, &
                                             ikp, qs_env, bs_env%kpoints_DOS, "ORB")
 
-      CASE (tensor_small_cell_full_kp, ri_rs_small_cell_full_kp)
+      CASE (tensor_kp, ri_rs_kp)
 
          ! 1. V^SOC_µν,σσ'(k_i) already there
          CALL cp_cfm_to_cfm(bs_env%cfm_SOC_spinor_ao(ikp), cfm_SOC_ikp_spinor)
@@ -2490,7 +2490,7 @@ CONTAINS
 
       ! 1. get V^SOC_µν,σσ'(k_i)
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_large_cell_Gamma, ri_rs_large_cell_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
 
          ! 1. get V^SOC_µν,σσ'(k_i) from V^SOC_µν,σσ'(k=0)
          CALL cfm_ikp_from_cfm_spinor_Gamma(cfm_SOC_ikp_spinor, &
@@ -2498,7 +2498,7 @@ CONTAINS
                                             bs_env%fm_s_Gamma%matrix_struct, &
                                             ikp, qs_env, bs_env%kpoints_DOS, "ORB")
 
-      CASE (tensor_small_cell_full_kp, ri_rs_small_cell_full_kp)
+      CASE (tensor_kp, ri_rs_kp)
 
          ! 1. V^SOC_µν,σσ'(k_i) already there
          CALL cp_cfm_to_cfm(bs_env%cfm_SOC_spinor_ao(ikp), cfm_SOC_ikp_spinor)
@@ -3722,12 +3722,12 @@ CONTAINS
       ! Calculate H^SOC_µν,σσ'(k) = sum_α V^SOC_µν^(α)(k)*Pauli-matrix^(α)_σσ'
       ! see Hartwigsen, Goedecker, Hutter, Eq.(18) (doi.org/10.1103/PhysRevB.58.3641)
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_large_cell_Gamma, ri_rs_large_cell_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
 
          ! H^SOC_µν,σσ' = sum_α V^SOC_µν^(α)*Pauli-matrix^(α)_σσ'
          CALL H_KS_spinor_Gamma(bs_env)
 
-      CASE (tensor_small_cell_full_kp, ri_rs_small_cell_full_kp)
+      CASE (tensor_kp, ri_rs_kp)
 
          ! V^SOC_µν^(α),R -> V^SOC_µν^(α)(k); then calculate spinor H^SOC_µν,σσ'(k) (see above)
          CALL H_KS_spinor_kp(qs_env, bs_env)

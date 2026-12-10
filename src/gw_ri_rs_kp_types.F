@@ -9,7 +9,7 @@
 !> \brief Work data of periodic RI-RS GW with full k-point sampling.
 !> \author Jan Wilhelm
 ! **************************************************************************************************
-MODULE gw_ri_rs_small_cell_full_kp_types
+MODULE gw_ri_rs_kp_types
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -20,7 +20,7 @@ MODULE gw_ri_rs_small_cell_full_kp_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_types'
 
    PUBLIC :: gamma_atom_projection_type, gamma_correction_type, gwkp_type, &
              ri_q_matrix_block_type, sigma_projection_type
@@ -92,4 +92,4 @@ MODULE gw_ri_rs_small_cell_full_kp_types
                                                    gamma_corr_cell_to_index(:, :, :) => NULL()
    END TYPE gwkp_type
 
-END MODULE gw_ri_rs_small_cell_full_kp_types
+END MODULE gw_ri_rs_kp_types

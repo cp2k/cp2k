@@ -12,7 +12,7 @@ MODULE ri_rs_grid_initialization
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE input_constants,                 ONLY: do_gapw_log,&
-                                              ri_rs_small_cell_full_kp
+                                              ri_rs_kp
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
                                               int_8
@@ -657,7 +657,7 @@ CONTAINS
       ratio = bs_env%ri_rs%grid_opt%rs_ao_ratio
       IF (ratio > 0.0_dp) RETURN
       ratio = 7.0_dp
-      IF (bs_env%gw_implementation /= ri_rs_small_cell_full_kp) RETURN
+      IF (bs_env%gw_implementation /= ri_rs_kp) RETURN
       basis_name = bs_env%basis_set_AO(ikind)%gto_basis_set%name
       CALL uppercase(basis_name)
       ! the default does not depend on the valence electron number: remove -qN from the name

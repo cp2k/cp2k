@@ -11,7 +11,7 @@
 !> \author Ritaj Tyagi
 !> \date Jan 2025
 ! **************************************************************************************************
-MODULE gw_tensor_large_cell_Gamma_static_cohsex
+MODULE gw_tensor_Gamma_static_cohsex
    USE atomic_kind_types,               ONLY: atomic_kind_type
    USE bibliography,                    ONLY: Hedin1965,&
                                               Hybertsen1986,&
@@ -51,7 +51,7 @@ MODULE gw_tensor_large_cell_Gamma_static_cohsex
                                               cp_print_key_unit_nr
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
    USE dbt_api,                         ONLY: dbt_type
-   USE gw_tensor_large_cell_Gamma,      ONLY: compute_Sigma_c_occ_vir,&
+   USE gw_tensor_Gamma,                 ONLY: compute_Sigma_c_occ_vir,&
                                               create_mat_for_Sigma_c,&
                                               delete_unnecessary_files,&
                                               destroy_mat_Sigma_c,&
@@ -104,9 +104,9 @@ MODULE gw_tensor_large_cell_Gamma_static_cohsex
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_large_cell_Gamma_static_cohsex'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_Gamma_static_cohsex'
 
-   PUBLIC :: gw_calc_tensor_large_cell_Gamma_static_cohsex
+   PUBLIC :: gw_calc_tensor_Gamma_static_cohsex
 
 CONTAINS
 
@@ -117,11 +117,11 @@ CONTAINS
 !> \par History
 !>    * 12.2024 created [Ritaj Tyagi]
 ! **************************************************************************************************
-   SUBROUTINE gw_calc_tensor_large_cell_Gamma_static_cohsex(qs_env, bs_env)
+   SUBROUTINE gw_calc_tensor_Gamma_static_cohsex(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_large_cell_Gamma_static_cohsex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_Gamma_static_cohsex'
 
       INTEGER                                            :: handle
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_c_Gamma, fm_Sigma_x_Gamma, &
@@ -170,7 +170,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE gw_calc_tensor_large_cell_Gamma_static_cohsex
+   END SUBROUTINE gw_calc_tensor_Gamma_static_cohsex
 
 ! **************************************************************************************************
 !> \brief Static screened Coulomb interaction at iω = 0:
@@ -849,4 +849,4 @@ CONTAINS
 
    END SUBROUTINE fm_write_formatted
 
-END MODULE gw_tensor_large_cell_Gamma_static_cohsex
+END MODULE gw_tensor_Gamma_static_cohsex
