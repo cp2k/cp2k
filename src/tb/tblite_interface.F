@@ -1955,12 +1955,14 @@ CONTAINS
 !> \param qs_env ...
 !> \param tb ...
 !> \param dft_control ...
+!> \param ks_matrix target Hamiltonian matrices
 ! **************************************************************************************************
-   SUBROUTINE tb_ham_add_coulomb(qs_env, tb, dft_control)
+   SUBROUTINE tb_ham_add_coulomb(qs_env, tb, dft_control, ks_matrix)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(tblite_type), POINTER                         :: tb
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
 
 #if defined(__TBLITE)
       INTEGER                                            :: i, im, ispin, ikind, iatom, jatom, &
@@ -1976,7 +1978,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE     :: vsh, vmp
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(dbcsr_iterator_type)                          :: iter
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, ks_matrix
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), POINTER :: n_list
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -1988,7 +1990,7 @@ CONTAINS
 
       nimg = dft_control%nimages
       CALL get_qs_env(qs_env=qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set, &
-                      matrix_s_kp=matrix_s, matrix_ks_kp=ks_matrix)
+                      matrix_s_kp=matrix_s)
       nspin = SIZE(ks_matrix, 1)
       ndip = MERGE(dip_n, 0, ASSOCIATED(tb%dipbra))
       nquad = MERGE(quad_n, 0, ASSOCIATED(tb%quadbra))
@@ -2068,6 +2070,7 @@ CONTAINS
       MARK_USED(qs_env)
       MARK_USED(tb)
       MARK_USED(dft_control)
+      MARK_USED(ks_matrix)
       CPABORT("Built without TBLITE")
 #endif
 

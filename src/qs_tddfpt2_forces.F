@@ -183,6 +183,10 @@ CONTAINS
 
       CALL get_qs_env(qs_env, dft_control=dft_control)
 
+      IF (dft_control%qs_control%xtb_control%do_tblite) THEN
+         CPABORT("TDDFPT forces with tblite are not implemented")
+      END IF
+
       CALL cite_reference(Hehn2022)
       CALL cite_reference(Hehn2024)
       IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) CALL cite_reference(Sertcan2024)
