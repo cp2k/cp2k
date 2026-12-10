@@ -665,12 +665,18 @@ CONTAINS
       CALL section_release(print_key)
 
       CALL create_mo_section(print_key, "MO_CUBES", "cube", [2, 2, 2], "STRIDE 1 1 1", high_print_level, "write_cube", &
-                             soc_description=" With DFT%SOC, the spinors are written instead of the MOs, at the "// &
-                             "k point of the highest occupied and at the k point of the lowest empty spinor "// &
-                             "(NHOMO and NLUMO count spinors). Each spinor gives four files "// &
-                             "<project>-SPINOR_K<k>_<j>_{N,X,Y,Z}.cube with the spinor density |ψ↑|² + |ψ↓|² and "// &
-                             "the spin magnetisation density ψ†σ_α ψ, α = x, y, z; spinors with the same energy "// &
-                             "(Kramers pairs) are written as their sum.")
+                             soc_description=" With DFT%SOC, the spinors are written in "// &
+                             "addition, at the k point of the highest occupied and at the k "// &
+                             "point of the lowest empty spinor (NHOMO and NLUMO count "// &
+                             "spinors). Each spinor gives four files "// &
+                             "<project>-SPINOR_K<k>_<j>_{N,X,Y,Z}.cube with the spinor density "// &
+                             "|ψ↑|² + |ψ↓|² and the spin magnetisation density ψ†σ_α ψ, α = x, "// &
+                             "y, z; spinors with the same energy (Kramers pairs) are written "// &
+                             "as their sum. The MO cubes are the same as without DFT%SOC: none "// &
+                             "with k points; without k points the orbitals without spin-orbit "// &
+                             "coupling (SOC%METHOD SELF_CONSISTENT: the orbitals of the "// &
+                             "Kohn-Sham matrix built from the spin-summed density of the "// &
+                             "spinors).")
       CALL keyword_create(keyword, __LOCATION__, name="APPEND", &
                           description="append the cube files when they already exist", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)

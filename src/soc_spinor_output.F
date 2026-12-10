@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Output of the spinors of DFT%SOC: spinor bands with spin texture along the k path of
 !>        DFT%PRINT%BAND_STRUCTURE, and cube files of the spinor density and spin magnetisation
-!>        density, written by DFT%PRINT%MO_CUBES instead of the MOs.
+!>        density, written by DFT%PRINT%MO_CUBES in addition to the MO cubes.
 !>
 !>        Spinor j at k point k, expanded in the SCF orbitals ψ_n(k,r) (module soc_total_energy):
 !>

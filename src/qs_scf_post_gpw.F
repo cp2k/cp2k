@@ -90,7 +90,7 @@ MODULE qs_scf_post_gpw
    USE input_constants,                 ONLY: &
         do_loc_both, do_loc_homo, do_loc_jacobi, do_loc_lumo, do_loc_mixed, do_loc_none, &
         moments_format_trajectory, ot_precond_full_all, ot_precond_full_all_covariant, &
-        radius_covalent, radius_user, ref_charge_atomic, ref_charge_mulliken, soc_method_none
+        radius_covalent, radius_user, ref_charge_atomic, ref_charge_mulliken
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_get_ivals,&
                                               section_get_lval,&
@@ -879,8 +879,6 @@ CONTAINS
 
       ! check for CUBES or openPMD (MOs and WANNIERS)
       mo_section = cube_or_openpmd(input, str_mo_cubes, str_mo_openpmd, logger)
-      ! with DFT%SOC, MO_CUBES writes the spinors (write_spinor_cubes), not the MOs
-      IF (dft_control%soc_method /= soc_method_none) mo_section%do_output = .FALSE.
 
       IF (loc_print_explicit) THEN
          do_wannier_cubes = BTEST(cp_print_key_should_output(logger%iter_info, loc_print_section, &
