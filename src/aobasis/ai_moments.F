@@ -30,15 +30,16 @@ MODULE ai_moments
 ! zetp      : Reciprocal of the sum of the exponents of orbital a and b.
 
    USE ai_cartesian_operators,          ONLY: apply_cartesian_1d,&
-                                              apply_cartesian_operator,&
                                               apply_cartesian_operator_pair,&
+                                              cartesian_ladder,&
                                               cartesian_ladder_map,&
                                               cartesian_polynomial_1d
    USE ai_os_rr,                        ONLY: os_rr_ovlp
    USE ai_overlap,                      ONLY: overlap_ab
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: pi
-   USE orbital_pointers,                ONLY: indco,&
+   USE orbital_pointers,                ONLY: coset,&
+                                              indco,&
                                               ncoset
 #include "../base/base_uses.f90"
 
@@ -48,7 +49,7 @@ MODULE ai_moments
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_moments'
 
-   PUBLIC :: expikr, moment, diff_momop, contract_expikr, dipole_force
+   PUBLIC :: expikr, moment, diff_momop, contract_expikr, contract_shell_pair, dipole_force
 
 CONTAINS
 
@@ -95,6 +96,8 @@ CONTAINS
       direct_block = iatom <= jatom
       IF (PRESENT(ordered)) direct_block = direct_block .OR. ordered
 
+      CPASSERT(ldsa == SIZE(sphi_a, 1) .AND. ldsb == SIZE(sphi_b, 1))
+      CPASSERT(ldwork == SIZE(work, 1))
       ALLOCATE (primitive(ncoa, ncob))
       #:for component in ['cos', 'sin']
          #:if component == 'cos'
@@ -102,27 +105,46 @@ CONTAINS
          #:else
             primitive(:, :) = AIMAG(expab(1:ncoa, 1:ncob))
          #:endif
-         CALL dgemm("N", "N", ncoa, nsgfb, ncob, &
-                    1.0_dp, primitive(1, 1), ncoa, &
-                    sphi_b(1, sgfb), ldsb, &
-                    0.0_dp, work(1, 1), ldwork)
-
-         IF (direct_block) THEN
-            CALL dgemm("T", "N", nsgfa, nsgfb, ncoa, &
-                       1.0_dp, sphi_a(1, sgfa), ldsa, &
-                       work(1, 1), ldwork, &
-                       1.0_dp, ${component}$_block(sgfa, sgfb), &
-                       SIZE(${component}$_block, 1))
-         ELSE
-            CALL dgemm("T", "N", nsgfb, nsgfa, ncoa, &
-                       1.0_dp, work(1, 1), ldwork, &
-                       sphi_a(1, sgfa), ldsa, &
-                       1.0_dp, ${component}$_block(sgfb, sgfa), &
-                       SIZE(${component}$_block, 1))
-         END IF
+         CALL contract_shell_pair(primitive, sphi_a, sphi_b, ncoa, ncob, nsgfa, nsgfb, sgfa, sgfb, &
+                                  work, ${component}$_block,.NOT. direct_block, 1.0_dp)
       #:endfor
 
    END SUBROUTINE contract_expikr
+
+! **************************************************************************************************
+!> \brief Accumulate a contracted primitive shell pair in a dense AO block.
+!> \param primitive Primitive integral matrix, with its full leading dimension.
+!> \param sphi_a Left contraction coefficients.
+!> \param sphi_b Right contraction coefficients.
+!> \param ncoa Number of primitive functions on the left.
+!> \param ncob Number of primitive functions on the right.
+!> \param nsgfa Number of contracted functions on the left.
+!> \param nsgfb Number of contracted functions on the right.
+!> \param sgfa First contracted function on the left.
+!> \param sgfb First contracted function on the right.
+!> \param work Scratch for the right contraction.
+!> \param block Full destination block, with its original leading dimension.
+!> \param transposed Write in the opposite shell order.
+!> \param scale Scale of the contribution, including the sign of a transposed antisymmetric block.
+! **************************************************************************************************
+   SUBROUTINE contract_shell_pair(primitive, sphi_a, sphi_b, ncoa, ncob, nsgfa, nsgfb, sgfa, sgfb, &
+                                  work, block, transposed, scale)
+      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: primitive, sphi_a, sphi_b
+      INTEGER, INTENT(IN)                                :: ncoa, ncob, nsgfa, nsgfb, sgfa, sgfb
+      REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: work, block
+      LOGICAL, INTENT(IN)                                :: transposed
+      REAL(dp), INTENT(IN)                               :: scale
+
+      CALL dgemm("N", "N", ncoa, nsgfb, ncob, 1.0_dp, primitive(1, 1), SIZE(primitive, 1), &
+                 sphi_b(1, sgfb), SIZE(sphi_b, 1), 0.0_dp, work(1, 1), SIZE(work, 1))
+      IF (transposed) THEN
+         CALL dgemm("T", "N", nsgfb, nsgfa, ncoa, scale, work(1, 1), SIZE(work, 1), &
+                    sphi_a(1, sgfa), SIZE(sphi_a, 1), 1.0_dp, block(sgfb, sgfa), SIZE(block, 1))
+      ELSE
+         CALL dgemm("T", "N", nsgfa, nsgfb, ncoa, scale, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
+                    work(1, 1), SIZE(work, 1), 1.0_dp, block(sgfa, sgfb), SIZE(block, 1))
+      END IF
+   END SUBROUTINE contract_shell_pair
 
 ! **************************************************************************************************
 !> \brief Evaluate primitive exp(i k.r) integrals through the complex overlap recurrence.
@@ -157,13 +179,13 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL, TARGET  :: dexpab(:, :, :), dexpba(:, :, :), &
                                                             momentab(:, :, :)
 
-      COMPLEX(KIND=dp)                                   :: prefactor, zrap(3), zrbp(3)
+      COMPLEX(KIND=dp)                                   :: common, prefactor, zrap(3), zrbp(3)
       COMPLEX(KIND=dp), ALLOCATABLE                      :: opr_rr(:, :, :), rr(:, :, :)
       COMPLEX(KIND=dp), POINTER                          :: opr_values(:, :, :)
       INTEGER                                            :: avec(3), bvec(3), coa, cob, ia, ib, &
                                                             idir, ipgf, jdir, jpgf, kdir, ldrr, &
                                                             lma, lmb, ma, mb, na, nb, op
-      LOGICAL                                            :: derivative, right
+      LOGICAL                                            :: bra_from_ket, derivative, right
       REAL(KIND=dp)                                      :: dab, exponent, f0, f1, f2, k2, kdp, &
                                                             origin(3), rab(3), rab2, zet, zetp
 
@@ -171,9 +193,10 @@ CONTAINS
       dab = NORM2(rab)
       rab2 = SUM(rab**2)
       k2 = SUM(kvec**2)
+      bra_from_ket = PRESENT(dexpab) .AND. PRESENT(dexpba)
       lma = la_max_set
       lmb = lb_max
-      IF (PRESENT(dexpab) .OR. PRESENT(momentab)) lma = lma + 1
+      IF ((PRESENT(dexpab) .AND. .NOT. bra_from_ket) .OR. PRESENT(momentab)) lma = lma + 1
       IF (PRESENT(dexpba)) lmb = lmb + 1
       ldrr = MAX(lma, lmb) + 1
       ALLOCATE (rr(0:ldrr - 1, 0:ldrr - 1, 3))
@@ -217,7 +240,7 @@ CONTAINS
             DO op = 1, 3
                SELECT CASE (op)
                CASE (1)
-                  IF (.NOT. PRESENT(dexpab)) CYCLE
+                  IF (.NOT. PRESENT(dexpab) .OR. bra_from_ket) CYCLE
                   opr_values => dexpab
                   exponent = zeta(ipgf)
                CASE (2)
@@ -243,8 +266,15 @@ CONTAINS
                      DO idir = 1, 3
                         jdir = MOD(idir, 3) + 1
                         kdir = MOD(idir + 1, 3) + 1
-                        opr_values(ia, ib, idir) = prefactor*opr_rr(avec(idir), bvec(idir), idir)* &
-                                                   rr(avec(jdir), bvec(jdir), jdir)*rr(avec(kdir), bvec(kdir), kdir)
+                        common = prefactor*rr(avec(jdir), bvec(jdir), jdir)*rr(avec(kdir), bvec(kdir), kdir)
+                        opr_values(ia, ib, idir) = common*opr_rr(avec(idir), bvec(idir), idir)
+                        IF (right .AND. bra_from_ket) THEN
+                           ! A common shift of the two Gaussian centers changes only the plane-wave phase.
+                           ! Use the full Cartesian table because expab is restricted to the requested shells.
+                           dexpab(ia, ib, idir) = common*(CMPLX(0.0_dp, kvec(idir), KIND=dp)* &
+                                                          rr(avec(idir), bvec(idir), idir) - &
+                                                          opr_rr(avec(idir), bvec(idir), idir))
+                        END IF
                      END DO
                   END DO
                END DO
@@ -342,117 +372,74 @@ CONTAINS
    END SUBROUTINE moment
 
 ! **************************************************************************************************
-!> \brief This returns the derivative of the moment integrals [a|\mu|b].
-!>       By default, it differentiates the primitive on the right:
-!>       [a|\mu|d/dR_bi] =  2*zetb*[a|\mu|b+1i] - Ni(b)[a|\mu|b-1i]
-!>       A weighted derivative combines the left and right primitive derivatives
-!>       using deltaR for the corresponding atom centers.
-!>       order indicates the max order of the moment operator to be calculated
-!>       1: dipole
-!>       2: quadrupole
-!>       ...
-!> \param la_max ...
-!> \param npgfa ...
-!> \param zeta ...
-!> \param rpgfa ...
-!> \param la_min ...
-!> \param lb_max ...
-!> \param npgfb ...
-!> \param zetb ...
-!> \param rpgfb ...
-!> \param lb_min ...
-!> \param order ...
-!> \param rac ...
-!> \param rbc ...
-!> \param difmab ...
-!> \param mab_ext optional precomputed moments with zero screened primitive blocks, including raised shells
-!> \param deltaR optional weights for the left and right primitive derivatives
-!> \param lambda optional atom selector for the factor (iatom == lambda) - (jatom == lambda)
-!> \param iatom atom associated with the left basis function
-!> \param jatom atom associated with the right basis function
-!> \note
+!> \brief Weighted center derivatives of Cartesian moments about a fixed origin.
+!> Translating both centers differentiates the monomial, so the left derivative
+!> is its lower-order moment minus the right derivative.
+!> \param la_max maximum left angular momentum
+!> \param npgfa number of left primitives
+!> \param lb_max maximum right angular momentum
+!> \param npgfb number of right primitives
+!> \param zetb right Gaussian exponents
+!> \param order maximum moment order
+!> \param mab moments of the raised shells, in cumulative Cartesian order
+!> \param weights_a left center displacement by axis
+!> \param weights_b right center displacement by axis
+!> \param difmab weighted derivative matrices
+!> \param overlap raised-shell zeroth moment, required for nonzero left weights
 ! **************************************************************************************************
-   SUBROUTINE diff_momop(la_max, npgfa, zeta, rpgfa, la_min, &
-                         lb_max, npgfb, zetb, rpgfb, lb_min, &
-                         order, rac, rbc, difmab, mab_ext, deltaR, lambda, iatom, jatom)
+   SUBROUTINE diff_momop(la_max, npgfa, lb_max, npgfb, zetb, order, mab, weights_a, weights_b, difmab, overlap)
+      INTEGER, INTENT(IN)                                :: la_max, npgfa, lb_max, npgfb, order
+      REAL(dp), INTENT(IN)                               :: zetb(:), mab(:, :, :), weights_a(3), weights_b(3)
+      REAL(dp), INTENT(OUT)                              :: difmab(:, :, :, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: overlap(:, :)
 
-      INTEGER, INTENT(IN)                                :: la_max, npgfa
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeta, rpgfa
-      INTEGER, INTENT(IN)                                :: la_min, lb_max, npgfb
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zetb, rpgfb
-      INTEGER, INTENT(IN)                                :: lb_min, order
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rac, rbc
-      REAL(KIND=dp), DIMENSION(:, :, :, :), INTENT(OUT)  :: difmab
-      REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
-         POINTER                                         :: mab_ext
-      REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: deltaR
-      INTEGER, INTENT(IN), OPTIONAL                      :: lambda, iatom, jatom
+      INTEGER                                            :: ia, ib, imom, ipgf, irow, it, jcol, jpgf, lower, &
+                                                            na, nb, nda, ndb, powers(3), power
+      INTEGER                                            :: map(4, ncoset(lb_max))
+      REAL(dp)                                           :: coefficient, ket_weight
 
-      INTEGER                                            :: ider, imom, lda, lda_min, ldb, ldb_min
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: difmab_tmp
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: mab
-
-      lda_min = MAX(0, la_min - 1)
-      ldb_min = MAX(0, lb_min - 1)
-      lda = ncoset(la_max)*npgfa
-      ldb = ncoset(lb_max)*npgfb
-      ALLOCATE (difmab_tmp(lda, ldb, 3))
-
-      IF (PRESENT(mab_ext)) THEN
-         mab => mab_ext
-      ELSE
-         ALLOCATE (mab(npgfa*ncoset(la_max + 1), npgfb*ncoset(lb_max + 1), &
-                       ncoset(order) - 1))
-         mab = 0.0_dp
-!     *** Calculate the primitive overlap integrals ***
-         CALL moment(la_max + 1, npgfa, zeta, rpgfa, lda_min, &
-                     lb_max + 1, npgfb, zetb, rpgfb, &
-                     order, rac, rbc, mab)
-
+      na = ncoset(la_max)
+      nb = ncoset(lb_max)
+      nda = ncoset(la_max + 1)
+      ndb = ncoset(lb_max + 1)
+      IF (ANY(ABS(weights_a) > 0.0_dp)) THEN
+         CPASSERT(PRESENT(overlap))
       END IF
-      DO imom = 1, ncoset(order) - 1
-         CALL apply_cartesian_operator(la_max, 0, npgfa, lb_max, 0, npgfb, mab(:, :, imom), &
-                                       difmab_tmp, right=.TRUE., derivative=.TRUE., exponents=zetb)
-         IF (PRESENT(deltaR)) THEN
-            CPASSERT(ASSOCIATED(deltaR))
-            CPASSERT(PRESENT(iatom) .AND. PRESENT(jatom))
-            DO ider = 1, 3
-               difmab(1:lda, 1:ldb, imom, ider) = &
-                  difmab_tmp(1:lda, 1:ldb, ider)*deltaR(ider, jatom)
+      DO it = 1, 3
+         ket_weight = weights_b(it) - weights_a(it)
+         IF (ABS(ket_weight) > 0.0_dp) CALL cartesian_ladder_map(lb_max, 0, it, map)
+         DO imom = 1, ncoset(order) - 1
+            powers = indco(:, imom + 1)
+            power = powers(it)
+            coefficient = weights_a(it)*REAL(power, dp)
+            powers(it) = MAX(0, power - 1)
+            lower = coset(powers(1), powers(2), powers(3)) - 1
+            DO jpgf = 0, npgfb - 1
+               ib = jpgf*nb
+               jcol = jpgf*ndb
+               DO ipgf = 0, npgfa - 1
+                  ia = ipgf*na
+                  irow = ipgf*nda
+                  ASSOCIATE (out => difmab(ia + 1:ia + na, ib + 1:ib + nb, imom, it))
+                     IF (ABS(ket_weight) > 0.0_dp) THEN
+                        CALL cartesian_ladder(mab(irow + 1:irow + na, jcol + 1:jcol + ndb, imom), &
+                                              out, map, .TRUE., zetb(jpgf + 1), 0.0_dp, .TRUE.)
+                        out = ket_weight*out
+                     ELSE
+                        out = 0.0_dp
+                     END IF
+                     IF (ABS(coefficient) > 0.0_dp) THEN
+                        IF (lower == 0) THEN
+                           out = out + coefficient*overlap(irow + 1:irow + na, jcol + 1:jcol + nb)
+                        ELSE
+                           out = out + coefficient*mab(irow + 1:irow + na, jcol + 1:jcol + nb, lower)
+                        END IF
+                     END IF
+                  END ASSOCIATE
+               END DO
             END DO
-
-            CALL apply_cartesian_operator(la_max, 0, npgfa, lb_max, 0, npgfb, mab(:, :, imom), &
-                                          difmab_tmp, right=.FALSE., derivative=.TRUE., exponents=zeta)
-            DO ider = 1, 3
-               difmab(1:lda, 1:ldb, imom, ider) = difmab(1:lda, 1:ldb, imom, ider) &
-                                                  + difmab_tmp(1:lda, 1:ldb, ider)*deltaR(ider, iatom)
-            END DO
-         ELSE
-            difmab(1:lda, 1:ldb, imom, :) = difmab_tmp(1:lda, 1:ldb, :)
-         END IF
+         END DO
       END DO
-
-      IF (PRESENT(lambda)) THEN
-         CPASSERT(.NOT. PRESENT(deltaR))
-         CPASSERT(PRESENT(iatom) .AND. PRESENT(jatom))
-         IF (iatom == lambda .AND. jatom == lambda) THEN
-            difmab = 0.0_dp
-         ELSE IF (iatom == lambda) THEN
-            ! The right-hand derivative is selected with a positive sign.
-         ELSE IF (jatom == lambda) THEN
-            difmab = -difmab
-         ELSE
-            difmab = 0.0_dp
-         END IF
-      END IF
-
-      IF (PRESENT(mab_ext)) THEN
-         NULLIFY (mab)
-      ELSE
-         DEALLOCATE (mab)
-      END IF
-      DEALLOCATE (difmab_tmp)
-
    END SUBROUTINE diff_momop
 
 ! **************************************************************************************************

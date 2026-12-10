@@ -13,7 +13,8 @@
 !> \author fschiff (06.2010)
 ! **************************************************************************************************
 MODULE qs_efield_berry
-   USE ai_moments,                      ONLY: expikr
+   USE ai_moments,                      ONLY: contract_expikr,&
+                                              expikr
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind,&
                                               get_atomic_kind_set
@@ -522,11 +523,10 @@ CONTAINS
                                     ra, rb, kvec, expab, dexpab(:, :, :, 1), dexpab(:, :, :, 2))
                         DO icenter = 1, 2
                            DO i = 1, 3
-                              CALL contract_all(dcost(i, icenter)%block, dsint(i, icenter)%block, &
-                                                ncoa, nsgfa(iset), sgfa, sphi_a, ldsa, &
-                                                ncob, nsgfb(jset), sgfb, sphi_b, ldsb, &
-                                                REAL(dexpab(1:ncoa, 1:ncob, i, icenter), KIND=dp), &
-                                                AIMAG(dexpab(1:ncoa, 1:ncob, i, icenter)), ncoa, work, ldab)
+                              CALL contract_expikr(dcost(i, icenter)%block, dsint(i, icenter)%block, &
+                                                   iatom, ncoa, nsgfa(iset), sgfa, sphi_a, ldsa, &
+                                                   jatom, ncob, nsgfb(jset), sgfb, sphi_b, ldsb, &
+                                                   dexpab(:, :, i, icenter), work, ldab, ordered=.TRUE.)
                            END DO
                         END DO
                      END DO
@@ -999,11 +999,10 @@ CONTAINS
                                  ra, rb, kvec, expab, dexpab(:, :, :, 1), dexpab(:, :, :, 2))
                      DO icenter = 1, 2
                         DO i = 1, 3
-                           CALL contract_all(dcost(i, icenter)%block, dsint(i, icenter)%block, &
-                                             ncoa, nsgfa(iset), sgfa, sphi_a, ldsa, &
-                                             ncob, nsgfb(jset), sgfb, sphi_b, ldsb, &
-                                             REAL(dexpab(1:ncoa, 1:ncob, i, icenter), KIND=dp), &
-                                             AIMAG(dexpab(1:ncoa, 1:ncob, i, icenter)), ncoa, work, ldab)
+                           CALL contract_expikr(dcost(i, icenter)%block, dsint(i, icenter)%block, &
+                                                iatom, ncoa, nsgfa(iset), sgfa, sphi_a, ldsa, &
+                                                jatom, ncob, nsgfb(jset), sgfb, sphi_b, ldsb, &
+                                                dexpab(:, :, i, icenter), work, ldab, ordered=.TRUE.)
                         END DO
                      END DO
                   END DO
@@ -1162,58 +1161,5 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE qs_dispfield_derivatives
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cos_block ...
-!> \param sin_block ...
-!> \param ncoa ...
-!> \param nsgfa ...
-!> \param sgfa ...
-!> \param sphi_a ...
-!> \param ldsa ...
-!> \param ncob ...
-!> \param nsgfb ...
-!> \param sgfb ...
-!> \param sphi_b ...
-!> \param ldsb ...
-!> \param cosab ...
-!> \param sinab ...
-!> \param ldab ...
-!> \param work ...
-!> \param ldwork ...
-! **************************************************************************************************
-   SUBROUTINE contract_all(cos_block, sin_block, &
-                           ncoa, nsgfa, sgfa, sphi_a, ldsa, &
-                           ncob, nsgfb, sgfb, sphi_b, ldsb, &
-                           cosab, sinab, ldab, work, ldwork)
-
-      REAL(dp), DIMENSION(:, :), POINTER                 :: cos_block, sin_block
-      INTEGER, INTENT(IN)                                :: ncoa, nsgfa, sgfa
-      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: sphi_a
-      INTEGER, INTENT(IN)                                :: ldsa, ncob, nsgfb, sgfb
-      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: sphi_b
-      INTEGER, INTENT(IN)                                :: ldsb
-      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: cosab, sinab
-      INTEGER, INTENT(IN)                                :: ldab
-      REAL(dp), DIMENSION(:, :)                          :: work
-      INTEGER, INTENT(IN)                                :: ldwork
-
-! Calculate cosine
-
-      CALL dgemm("N", "N", ncoa, nsgfb, ncob, 1.0_dp, cosab(1, 1), ldab, &
-                 sphi_b(1, sgfb), ldsb, 0.0_dp, work(1, 1), ldwork)
-
-      CALL dgemm("T", "N", nsgfa, nsgfb, ncoa, 1.0_dp, sphi_a(1, sgfa), ldsa, &
-                 work(1, 1), ldwork, 1.0_dp, cos_block(sgfa, sgfb), SIZE(cos_block, 1))
-
-      ! Calculate sine
-      CALL dgemm("N", "N", ncoa, nsgfb, ncob, 1.0_dp, sinab(1, 1), ldab, &
-                 sphi_b(1, sgfb), ldsb, 0.0_dp, work(1, 1), ldwork)
-
-      CALL dgemm("T", "N", nsgfa, nsgfb, ncoa, 1.0_dp, sphi_a(1, sgfa), ldsa, &
-                 work(1, 1), ldwork, 1.0_dp, sin_block(sgfa, sgfb), SIZE(sin_block, 1))
-
-   END SUBROUTINE contract_all
 
 END MODULE qs_efield_berry

@@ -13,6 +13,7 @@
 MODULE qs_operators_ao
    USE ai_angmom,                       ONLY: angmom
    USE ai_moments,                      ONLY: contract_expikr,&
+                                              contract_shell_pair,&
                                               expikr
    USE ai_overlap,                      ONLY: overlap_ab
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
@@ -452,36 +453,10 @@ CONTAINS
 
                DO i = 1, 3
 
-                  CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                             1.0_dp, intab(1, 1, i), SIZE(intab, 1), &
-                             sphi_b(1, sgfb), SIZE(sphi_b, 1), &
-                             0.0_dp, work(1, 1), SIZE(work, 1))
-
-                  IF (do_symmetric) THEN
-                     IF (iatom <= jatom) THEN
-
-                        CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                   1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                   work(1, 1), SIZE(work, 1), &
-                                   1.0_dp, integral(i)%block(sgfa, sgfb), &
-                                   SIZE(integral(i)%block, 1))
-
-                     ELSE
-
-                        CALL dgemm("T", "N", nsgfb(jset), nsgfa(iset), ncoa, &
-                                   alpha, work(1, 1), SIZE(work, 1), &
-                                   sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                   1.0_dp, integral(i)%block(sgfb, sgfa), &
-                                   SIZE(integral(i)%block, 1))
-
-                     END IF
-                  ELSE
-                     CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                work(1, 1), SIZE(work, 1), &
-                                1.0_dp, integral(i)%block(sgfa, sgfb), &
-                                SIZE(integral(i)%block, 1))
-                  END IF
+                  CALL contract_shell_pair(intab(:, :, i), sphi_a, sphi_b, ncoa, ncob, &
+                                           nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, integral(i)%block, &
+                                           do_symmetric .AND. iatom > jatom, &
+                                           MERGE(alpha, 1.0_dp, do_symmetric .AND. iatom > jatom))
 
                END DO
 
@@ -615,13 +590,8 @@ CONTAINS
          END IF
 
          IF (new_atom_b) THEN
-            !IF (iatom <= jatom) THEN
             irow = iatom
             icol = jatom
-            !ELSE
-            !   irow = jatom
-            !   icol = iatom
-            !END IF
 
             DO i = 1, 3
                NULLIFY (INTEGRAL(i)%block)
@@ -642,15 +612,8 @@ CONTAINS
 
                IF (set_radius_a(iset) + set_radius_b(jset) < dab) CYCLE
 
-               !IF(PRESENT(wancen)) THEN
-               !   rc = wancen
                rac = pbc(rc, ra, cell)
                rbc = rac + rab
-               !ELSE
-               !   rc(1:3) = rb(1:3)
-               !   rac(1:3) = -rab(1:3)
-               !   rbc(1:3) = 0.0_dp
-               !ENDIF
 
                ncob = npgfb(jset)*ncoset(lb_max(jset))
                sgfb = first_sgfb(1, jset)
@@ -664,28 +627,8 @@ CONTAINS
 
                DO i = 1, 3
 
-                  CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                             1.0_dp, intab(1, 1, i), SIZE(intab, 1), &
-                             sphi_b(1, sgfb), SIZE(sphi_b, 1), &
-                             0.0_dp, work(1, 1), SIZE(work, 1))
-
-                  !IF (iatom <= jatom) THEN
-
-                  CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                             1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                             work(1, 1), SIZE(work, 1), &
-                             1.0_dp, integral(i)%block(sgfa, sgfb), &
-                             SIZE(integral(i)%block, 1))
-
-                  !ELSE
-                  !
-                  !   CALL dgemm("T","N",nsgfb(jset),nsgfa(iset),ncoa,&
-                  !              -1.0_dp,work(1,1),SIZE(work,1),&
-                  !              sphi_a(1,sgfa),SIZE(sphi_a,1),&
-                  !              1.0_dp,integral(i)%block(sgfb,sgfa),&
-                  !              SIZE(integral(i)%block,1))
-                  !
-                  !ENDIF
+                  CALL contract_shell_pair(intab(:, :, i), sphi_a, sphi_b, ncoa, ncob, &
+                                           nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, integral(i)%block, .FALSE., 1.0_dp)
 
                END DO
 
@@ -699,19 +642,6 @@ CONTAINS
       ! *** Release work storage ***
 
       DEALLOCATE (intab, work, integral, basis_set_list)
-
-!   *** Print the spin orbit matrix, if requested ***
-
-      !IF (BTEST(cp_print_key_should_output(logger%iter_info,&
-      !     qs_env%input,"DFT%PRINT%AO_MATRICES/ANGULAR_MOMENTUM"),cp_p_file)) THEN
-      !   iw = cp_print_key_unit_nr(logger,qs_env%input,"DFT%PRINT%AO_MATRICES/ANGULAR_MOMENTUM",&
-      !        extension=".Log")
-      !   CALL cp_dbcsr_write_sparse_matrix(matrix(1)%matrix,4,6,qs_env,para_env,output_unit=iw)
-      !   CALL cp_dbcsr_write_sparse_matrix(matrix(2)%matrix,4,6,qs_env,para_env,output_unit=iw)
-      !   CALL cp_dbcsr_write_sparse_matrix(matrix(3)%matrix,4,6,qs_env,para_env,output_unit=iw)
-      !   CALL cp_print_key_finished_output(iw,logger,qs_env%input,&
-      !        "DFT%PRINT%AO_MATRICES/ANGULAR_MOMENTUM")
-      !END IF
 
       CALL timestop(handle)
 
