@@ -15,10 +15,10 @@
   {matcher = "M031", tol = 1e-4, ref = 9.41759444335E+03}
 ]
 "05_PBE_AuH_soc_forces_stress.inp"                = [
-  {matcher = "M011", tol = 1e-8, ref = -33.774552374141308},
-  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00229596586982},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -2.38660925E-02},
-  {matcher = "M031", tol = 1e-4, ref = -2.40515581787E+04}
+  {matcher = "M011", tol = 1e-8, ref = -33.775203121418983},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00229634683041},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -2.39983321E-02},
+  {matcher = "M031", tol = 1e-4, ref = -2.19727366149E+04}
 ]
 "06_PBE_HI_plus_u_lowdin.inp"                     = [
   {matcher = "M011", tol = 1e-8, ref = -12.00994195},

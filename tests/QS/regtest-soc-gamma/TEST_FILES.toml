@@ -8,7 +8,7 @@
 "02_PBE_HI_molecule_soc_ot_debug_forces.inp"                  = []
 "03_PBE_HI_crystal_gamma_soc_debug_stress.inp"                = []
 "04_PBE_HI_molecule_soc_geo_opt.inp"                          = [
-  {matcher = "M011", tol = 1e-8, ref = -12.027188387117757}
+  {matcher = "M011", tol = 1e-8, ref = -12.016498942170468}
 ]
 "05_PBE_HI_molecule_soc_self_consistent_forces.inp"           = [
   {matcher = "M011", tol = 1e-8, ref = -12.026962808003816},

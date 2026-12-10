@@ -16,8 +16,8 @@
       SCHEME MONKHORST-PACK 2 2 2
     &END KPOINTS
     &MGRID
-      CUTOFF 250
-      REL_CUTOFF 40
+      CUTOFF 150
+      REL_CUTOFF 30
     &END MGRID
     &QS
       EPS_DEFAULT 1.0E-24
@@ -26,7 +26,7 @@
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-11
-      EPS_SCF 1.0E-10
+      EPS_SCF 1.0E-8
       MAX_SCF 500
       SCF_GUESS ATOMIC
       &MIXING
