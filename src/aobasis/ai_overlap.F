@@ -20,11 +20,11 @@ MODULE ai_overlap
                                               apply_cartesian_operator_pair,&
                                               cartesian_ladder,&
                                               cartesian_ladder_map
-   USE ai_os_rr,                        ONLY: os_rr_ovlp
+   USE ai_os_rr,                        ONLY: os_rr_ovlp,&
+                                              os_rr_ovlp_1d
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: pi,&
-                                              twopi,&
-                                              z_one
+                                              twopi
    USE orbital_pointers,                ONLY: coset,&
                                               indco,&
                                               nco,&
@@ -40,8 +40,7 @@ MODULE ai_overlap
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_overlap'
 
 ! *** Public subroutines ***
-   PUBLIC :: overlap, overlap_ab, overlap_aab, overlap_ab_s, overlap_ab_sp, &
-             overlap_abb
+   PUBLIC :: overlap, overlap_ab, overlap_aab, overlap_abb, overlap_ab_periodic
 
 CONTAINS
 
@@ -748,168 +747,104 @@ CONTAINS
    END SUBROUTINE overlap_abb
 
 ! **************************************************************************************************
-
+!> \brief Spherical Gaussian overlap on a cubic lattice, summed over a finite
+!>        cube of images in real space or evaluated on the reciprocal lattice.
+!> \param la Angular momentum on center A
+!> \param zeta Exponent on center A
+!> \param lb Angular momentum on center B
+!> \param zetb Exponent on center B
+!> \param alat Lattice constant
+!> \param imax Image range on each axis (0 for the central cell, 1 for the
+!>             adjacent cells, larger values select the reciprocal sum)
+!> \param sab Spherical overlap block
 ! **************************************************************************************************
-!> \brief   Calculation of the two-center overlap integrals [a|b] over
-!>          Spherical Gaussian-type functions.
-!> \param la         Max L on center A
-!> \param zeta       Exponents on center A
-!> \param lb         Max L on center B
-!> \param zetb       Exponents on center B
-!> \param rab        Distance vector A-B
-!> \param sab        Final overlap integrals
-!> \date    01.03.2016
-!> \author  JGH
-! **************************************************************************************************
-   SUBROUTINE overlap_ab_s(la, zeta, lb, zetb, rab, sab)
-      INTEGER, INTENT(IN)                                :: la
-      REAL(KIND=dp), INTENT(IN)                          :: zeta
-      INTEGER, INTENT(IN)                                :: lb
-      REAL(KIND=dp), INTENT(IN)                          :: zetb
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rab
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: sab
-
-      REAL(KIND=dp), PARAMETER                           :: huge4 = HUGE(1._dp)/4._dp
-
-      INTEGER                                            :: nca, ncb, nsa, nsb
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cab
-      REAL(KIND=dp), DIMENSION(1)                        :: rpgf, za, zb
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: c2sa, c2sb
-
-      rpgf(1) = huge4
-      za(1) = zeta
-      zb(1) = zetb
-
-      nca = nco(la)
-      ncb = nco(lb)
-      ALLOCATE (cab(nca, ncb))
-      nsa = nso(la)
-      nsb = nso(lb)
-
-      CALL overlap_ab(la, la, 1, rpgf, za, lb, lb, 1, rpgf, zb, rab, cab)
-
-      c2sa => orbtramat(la)%c2s
-      c2sb => orbtramat(lb)%c2s
-      sab(1:nsa, 1:nsb) = MATMUL(c2sa(1:nsa, 1:nca), &
-                                 MATMUL(cab(1:nca, 1:ncb), TRANSPOSE(c2sb(1:nsb, 1:ncb))))
-
-      DEALLOCATE (cab)
-
-   END SUBROUTINE overlap_ab_s
-
-! **************************************************************************************************
-!> \brief   Calculation of the overlap integrals [a|b] over
-!>          cubic periodic Spherical Gaussian-type functions.
-!> \param la         Max L on center A
-!> \param zeta       Exponents on center A
-!> \param lb         Max L on center B
-!> \param zetb       Exponents on center B
-!> \param alat       Lattice constant
-!> \param sab        Final overlap integrals
-!> \date    01.03.2016
-!> \author  JGH
-! **************************************************************************************************
-   SUBROUTINE overlap_ab_sp(la, zeta, lb, zetb, alat, sab)
+   SUBROUTINE overlap_ab_periodic(la, zeta, lb, zetb, alat, imax, sab)
       INTEGER, INTENT(IN)                                :: la
       REAL(KIND=dp), INTENT(IN)                          :: zeta
       INTEGER, INTENT(IN)                                :: lb
       REAL(KIND=dp), INTENT(IN)                          :: zetb, alat
+      INTEGER, INTENT(IN)                                :: imax
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: sab
 
-      COMPLEX(KIND=dp)                                   :: zfg
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: fun, gun
-      INTEGER                                            :: ax, ay, az, bx, by, bz, i, ia, ib, l, &
-                                                            l1, l2, na, nb, nca, ncb, nmax, nsa, &
-                                                            nsb
-      REAL(KIND=dp)                                      :: oa, ob, ovol, zm
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: fexp, gexp, gval
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cab
-      REAL(KIND=dp), DIMENSION(0:3, 0:3)                 :: fgsum
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: c2sa, c2sb
+      INTEGER, PARAMETER                                 :: max_reciprocal_l = 3
 
-      nca = nco(la)
-      ncb = nco(lb)
-      ALLOCATE (cab(nca, ncb))
-      cab = 0.0_dp
-      nsa = nso(la)
-      nsb = nso(lb)
+      INTEGER                                            :: a(3), b(3), i, ia, ib, j, n, na, nb, nmax
+      REAL(KIND=dp) :: ca(0:max_reciprocal_l), cab(nco(la), nco(lb)), cb(0:max_reciprocal_l), &
+         decay, g, ga, gb, mu, norm, r, tab(0:la, 0:lb), weight, work(nco(la), nso(lb)), zet
 
-      zm = MIN(zeta, zetb)
-      nmax = NINT(1.81_dp*alat*SQRT(zm) + 1.0_dp)
-      ALLOCATE (fun(-nmax:nmax, 0:la), gun(-nmax:nmax, 0:lb), &
-                fexp(-nmax:nmax), gexp(-nmax:nmax), gval(-nmax:nmax))
+      IF (imax <= 1) THEN
+         BLOCK
+            REAL(KIND=dp) :: rr(0:la, 0:lb)
 
-      oa = 1._dp/zeta
-      ob = 1._dp/zetb
-      DO i = -nmax, nmax
-         gval(i) = twopi/alat*REAL(i, KIND=dp)
-         fexp(i) = SQRT(oa*pi)*EXP(-0.25_dp*oa*gval(i)**2)
-         gexp(i) = SQRT(ob*pi)*EXP(-0.25_dp*ob*gval(i)**2)
-      END DO
-      DO l = 0, la
-         IF (l == 0) THEN
-            fun(:, l) = z_one
-         ELSE IF (l == 1) THEN
-            fun(:, l) = CMPLX(0.0_dp, 0.5_dp*oa*gval(:), KIND=dp)
-         ELSE IF (l == 2) THEN
-            fun(:, l) = CMPLX(-(0.5_dp*oa*gval(:))**2, 0.0_dp, KIND=dp)
-            fun(:, l) = fun(:, l) + CMPLX(0.5_dp*oa, 0.0_dp, KIND=dp)
-         ELSE IF (l == 3) THEN
-            fun(:, l) = CMPLX(0.0_dp, -(0.5_dp*oa*gval(:))**3, KIND=dp)
-            fun(:, l) = fun(:, l) + CMPLX(0.0_dp, 0.75_dp*oa*oa*gval(:), KIND=dp)
-         ELSE
+            zet = zeta + zetb
+            mu = zeta*zetb/zet
+            norm = SQRT(pi/zet)
+            CALL os_rr_ovlp_1d(0.0_dp, la, 0.0_dp, lb, zet, rr)
+            tab = norm*rr
+            DO n = 1, imax
+               r = alat*REAL(n, dp)
+               CALL os_rr_ovlp_1d(zetb*r/zet, la, -zeta*r/zet, lb, zet, rr)
+               weight = 2.0_dp*norm*EXP(-mu*r*r)
+               ! The moments at -r differ by (-1)**(i+j).
+               DO j = 0, lb
+                  DO i = MODULO(j, 2), la, 2
+                     tab(i, j) = tab(i, j) + weight*rr(i, j)
+                  END DO
+               END DO
+            END DO
+         END BLOCK
+      ELSE
+         IF (MAX(la, lb) > max_reciprocal_l) THEN
             CPABORT("l value too high")
          END IF
-      END DO
-      DO l = 0, lb
-         IF (l == 0) THEN
-            gun(:, l) = z_one
-         ELSE IF (l == 1) THEN
-            gun(:, l) = CMPLX(0.0_dp, 0.5_dp*ob*gval(:), KIND=dp)
-         ELSE IF (l == 2) THEN
-            gun(:, l) = CMPLX(-(0.5_dp*ob*gval(:))**2, 0.0_dp, KIND=dp)
-            gun(:, l) = gun(:, l) + CMPLX(0.5_dp*ob, 0.0_dp, KIND=dp)
-         ELSE IF (l == 3) THEN
-            gun(:, l) = CMPLX(0.0_dp, -(0.5_dp*ob*gval(:))**3, KIND=dp)
-            gun(:, l) = gun(:, l) + CMPLX(0.0_dp, 0.75_dp*ob*ob*gval(:), KIND=dp)
-         ELSE
-            CPABORT("l value too high")
-         END IF
-      END DO
-
-      fgsum = 0.0_dp
-      DO l1 = 0, la
-         DO l2 = 0, lb
-            zfg = SUM(CONJG(fun(:, l1))*fexp(:)*gun(:, l2)*gexp(:))
-            fgsum(l1, l2) = REAL(zfg, KIND=dp)
-         END DO
-      END DO
-
-      na = ncoset(la - 1)
-      nb = ncoset(lb - 1)
-      DO ax = 0, la
-         DO ay = 0, la - ax
-            az = la - ax - ay
-            ia = coset(ax, ay, az) - na
-            DO bx = 0, lb
-               DO by = 0, lb - bx
-                  bz = lb - bx - by
-                  ib = coset(bx, by, bz) - nb
-                  cab(ia, ib) = fgsum(ax, bx)*fgsum(ay, by)*fgsum(az, bz)
+         nmax = NINT(1.81_dp*alat*SQRT(MIN(zeta, zetb)) + 1.0_dp)
+         ga = 0.5_dp/zeta
+         gb = 0.5_dp/zetb
+         norm = SQRT(pi/zeta)*SQRT(pi/zetb)
+         decay = 0.5_dp*(ga + gb)
+         tab = 0.0_dp
+         DO n = 0, nmax
+            g = (twopi/alat)*REAL(n, dp)
+            weight = EXP(-decay*g*g)
+            IF (n > 0) weight = 2.0_dp*weight
+            ! Remove i**l from the one-dimensional Fourier moments.
+            ca(0) = 1.0_dp
+            cb(0) = 1.0_dp
+            IF (la > 0) ca(1) = ga*g
+            IF (lb > 0) cb(1) = gb*g
+            DO i = 1, la - 1
+               ca(i + 1) = ga*(g*ca(i) - REAL(i, dp)*ca(i - 1))
+            END DO
+            DO j = 1, lb - 1
+               cb(j + 1) = gb*(g*cb(j) - REAL(j, dp)*cb(j - 1))
+            END DO
+            ! Only even total degree survives the +/-G sum. Conjugating A
+            ! leaves the real phase i**(j-i).
+            DO j = 0, lb
+               DO i = MODULO(j, 2), la, 2
+                  r = MERGE(weight, -weight, MODULO(j - i, 4) == 0)
+                  tab(i, j) = tab(i, j) + r*ca(i)*cb(j)
                END DO
             END DO
          END DO
+         tab = norm*tab
+      END IF
+
+      ! The same one-dimensional sum applies to each axis of the cube.
+      na = ncoset(la - 1)
+      nb = ncoset(lb - 1)
+      DO ib = 1, nco(lb)
+         b = indco(:, nb + ib)
+         DO ia = 1, nco(la)
+            a = indco(:, na + ia)
+            cab(ia, ib) = tab(a(1), b(1))*tab(a(2), b(2))*tab(a(3), b(3))
+         END DO
       END DO
 
-      c2sa => orbtramat(la)%c2s
-      c2sb => orbtramat(lb)%c2s
-      sab(1:nsa, 1:nsb) = MATMUL(c2sa(1:nsa, 1:nca), &
-                                 MATMUL(cab(1:nca, 1:ncb), TRANSPOSE(c2sb(1:nsb, 1:ncb))))
-      ovol = 1._dp/(alat**3)
-      sab(1:nsa, 1:nsb) = ovol*sab(1:nsa, 1:nsb)
+      work = MATMUL(cab, TRANSPOSE(orbtramat(lb)%c2s))
+      sab(1:nso(la), 1:nso(lb)) = MATMUL(orbtramat(la)%c2s, work)
+      IF (imax > 1) sab(1:nso(la), 1:nso(lb)) = sab(1:nso(la), 1:nso(lb))/alat**3
 
-      DEALLOCATE (cab, fun, gun, fexp, gexp, gval)
-
-   END SUBROUTINE overlap_ab_sp
+   END SUBROUTINE overlap_ab_periodic
 
 END MODULE ai_overlap
