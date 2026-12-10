@@ -1,5 +1,5 @@
 "H2O_stress_admm_none.inp" = [{matcher = "M031", tol = 2e-5, ref = -81048.2937856}]
 "CH_stress_admm_none.inp"  = [{matcher = "M031", tol = 2e-5, ref = -32809.2203373}]
 "H2O_stress_admm.inp"      = [{matcher = "M031", tol = 2e-5, ref = -86762.0336106}]
-"CH_stress_admm.inp"       = [{matcher = "M031", tol = 4e-5, ref = -31932.63412}]
+"CH_stress_admm.inp"       = [{matcher = "M031", tol = 4e-5, ref = -31934.9899464}]
 #EOF

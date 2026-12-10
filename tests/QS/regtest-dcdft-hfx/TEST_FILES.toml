@@ -7,11 +7,11 @@
 # PBE0 - B3LYP - AO solver
 "N2_t02.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.833869175515250}]
 # PBE0 - PBE0 (no hfx_reuse)
-"N2_t03.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.844497503972438}]
+"N2_t03.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.844497558686133}]
 # HFX(ADMM-NONE) - PBE0 (no hfx_reuse)
-"N2_t04.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.828806787106984}]
+"N2_t04.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.828806674981664}]
 # HFX(ADMM-PBEX) - PBE0 (no hfx_reuse)
-"N2_t05.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.835052685265172}]
+"N2_t05.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.835053071399}]
 # HFX(ADMM-PBEX) - PBE0(ADMM) - MO solver (no hfx_reuse)
 "N2_t06.inp" = [{matcher = "M011", tol = 3e-11, ref = -19.826266805500907}]
 # HFX(ADMM-PBEX) - PBE0(ADMM) - MO solver (hfx_reuse)

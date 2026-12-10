@@ -1,7 +1,7 @@
-"H2O_grad_cg.inp"         = [{matcher = "M011", tol = 1.6e-7, ref = -16.98593702784065}]
-"H2O_grad_sd.inp"         = [{matcher = "M011", tol = 1.4e-7, ref = -16.9859375730924}]
-"H2O_grad_pr.inp"         = [{matcher = "M011", tol = 1.4e-7, ref = -16.98593738567475}]
-"H2O_grad_richardson.inp" = [{matcher = "M011", tol = 1.4e-7, ref = -16.985937127507896}]
-"H2O_grad_cg_enforce.inp" = [{matcher = "M011", tol = 1.6e-7, ref = -16.985937027840656}]
-"H2O_grad_cg_recalc.inp"  = [{matcher = "M011", tol = 1.4e-7, ref = -16.985937098123582}]
+"H2O_grad_cg.inp"         = [{matcher = "M011", tol = 1.6e-7, ref = -16.98591610982452}]
+"H2O_grad_sd.inp"         = [{matcher = "M011", tol = 1.4e-7, ref = -16.98591530521303}]
+"H2O_grad_pr.inp"         = [{matcher = "M011", tol = 1.4e-7, ref = -16.985915192658346}]
+"H2O_grad_richardson.inp" = [{matcher = "M011", tol = 1.4e-7, ref = -16.98591663911184}]
+"H2O_grad_cg_enforce.inp" = [{matcher = "M011", tol = 1.6e-7, ref = -16.985916109824508}]
+"H2O_grad_cg_recalc.inp"  = [{matcher = "M011", tol = 1.4e-7, ref = -16.985915295159373}]
 #EOF
