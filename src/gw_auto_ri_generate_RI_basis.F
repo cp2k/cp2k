@@ -480,10 +480,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_AA_optimized_RI_basis'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :), density(:, :, :, :), &
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :), &
+                                                            density(:, :, :, :), &
                                                             density_owned(:, :, :, :, :)
-      INTEGER :: handle, iatom, ikind, iowned, max_nAO_kind, max_nRI_kind, n_owned, nAO_kind, natom, &
-         nkind, nkp, nRI_kind, RI_size_opt_AA_requested, root_rank
+      INTEGER :: handle, iatom, ikind, iowned, max_nAO_kind, max_nRI_kind, n_owned, nAO_kind, &
+         natom, nkind, nkp, nRI_kind, RI_size_opt_AA_requested, root_rank
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of_atom, sizes_opt_RI_AA
       REAL(KIND=dp)                                      :: target_norm
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval
@@ -2361,7 +2362,8 @@ CONTAINS
       INTEGER                                            :: handle, i, ispin, n_ao, n_ri, rank
       REAL(KIND=dp)                                      :: exchange_norm, transition_norm
       REAL(KIND=dp), ALLOCATABLE                         :: B_exchange(:, :), B_spin(:, :), &
-                                                            B_transition(:, :), Int_3c_metric(:, :, :)
+                                                            B_transition(:, :), &
+                                                            Int_3c_metric(:, :, :)
 
       CALL timeset(routineN, handle)
 
@@ -2468,9 +2470,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
 
       INTEGER                                            :: iq, n_ao, n_ri
-      REAL(KIND=dp), ALLOCATABLE                         :: D_left_im(:, :), D_left_re(:, :), &
-                                                            D_right_im(:, :), D_right_re(:, :), &
-                                                            I_D_im(:, :), I_D_re(:, :), weighted(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE :: D_left_im(:, :), D_left_re(:, :), D_right_im(:, :), &
+         D_right_re(:, :), I_D_im(:, :), I_D_re(:, :), weighted(:, :, :)
 
       n_ao = SIZE(Int_3c, 1)
       n_ri = SIZE(Int_3c, 3)
