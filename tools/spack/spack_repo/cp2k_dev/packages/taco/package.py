@@ -18,7 +18,7 @@ class Taco(Package):
 
     license("MIT", checked_by="nilsholle")
 
-    version("0.5.0", sha256="506613a2b83f3c03ad3d679031477c0a7495a14ca1f94767bc8274c5a3f24a52")
+    version("0.5.0", sha256="a3c1eb2974ac66256b1afc49a0a0e4df4a154779dfb1f1f48b84f6d50124ad90")
 
     depends_on("c", type="build")
     depends_on("rust@1.87:", type="build")
