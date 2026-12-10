@@ -410,6 +410,48 @@ CONTAINS
 
    END SUBROUTINE overlap_ab
 
+   #:def pair_overlap_tables(need_grad)
+      BLOCK
+         INTEGER :: axis, i, j
+         REAL(KIND=dp) :: a_fraction, b_fraction, f0, inv_zet, mu, prefactor, rap(3), rbp(3), shift, weight, zet
+
+         zet = a + b
+         inv_zet = 1.0_dp/zet
+         a_fraction = a*inv_zet
+         b_fraction = b*inv_zet
+         rap = b_fraction*rab
+         rbp = -a_fraction*rab
+         mu = a*b_fraction
+         prefactor = pi*inv_zet
+         f0 = prefactor*SQRT(prefactor)*EXP(-mu*rab2)
+         DO axis = 1, 3
+            CALL os_rr_ovlp_1d(rap(axis), lma, rbp(axis), lmb, zet, rr(:, :, axis))
+         END DO
+         IF (${need_grad}$) THEN
+            ! Differentiate the Gaussian prefactor and the normalized moments
+            ! with respect to A. Differentiating a moment only lowers its degree.
+            DO axis = 1, 3
+               shift = 2.0_dp*mu*rab(axis)
+               drr(0, 0, axis) = shift
+               DO i = 1, lma
+                  drr(i, 0, axis) = shift*rr(i, 0, axis) - b_fraction*REAL(i, dp)*rr(i - 1, 0, axis)
+               END DO
+               DO j = 1, lmb
+                  weight = a_fraction*REAL(j, dp)
+                  drr(0, j, axis) = shift*rr(0, j, axis) + weight*rr(0, j - 1, axis)
+                  DO i = 1, lma
+                     drr(i, j, axis) = shift*rr(i, j, axis) + weight*rr(i, j - 1, axis) &
+                                       - b_fraction*REAL(i, dp)*rr(i - 1, j, axis)
+                  END DO
+               END DO
+            END DO
+            drr(:, :, 1) = f0*drr(:, :, 1)
+         END IF
+         ! Attach the Gaussian prefactor to the first factor of the Cartesian product.
+         rr(:, :, 1) = f0*rr(:, :, 1)
+      END BLOCK
+   #:enddef
+
 ! **************************************************************************************************
 !> \brief   Calculation of the two-center overlap integrals [aa|b] over
 !>          Cartesian Gaussian-type functions.
@@ -428,7 +470,7 @@ CONTAINS
 !> \param npgfb      Number of primitives on center B
 !> \param rpgfb      Range of functions on B, used for screening
 !> \param zetb       Exponents on center B
-!> \param rab        Distance vector A-B
+!> \param rab        Displacement from center A to center B
 !> \param saab       Final overlap integrals
 !> \param daab       First derivatives with respect to the shared center of both A functions
 !> \param saba       Final overlap integrals; different order
@@ -457,13 +499,11 @@ CONTAINS
          INTENT(INOUT), OPTIONAL                         :: daba
 
       INTEGER                                            :: coa1, coa2, cob, i1pgf, i2pgf, ia1, ia2, &
-                                                            ib, jpgf, ldrr, lma, lmb, ma1, ma2, &
+                                                            ib, jpgf, lma, lmb, ma1, ma2, &
                                                             mb, na1, na2, nb, ofa1, ofa2, ofb
       INTEGER, DIMENSION(3)                              :: a2vec, avec, bvec
-      REAL(KIND=dp)                                      :: a, b, dum(3), f0, rab2, rpgfa, tab, &
-                                                            value, xhi, zet
+      REAL(KIND=dp)                                      :: a, b, dum(3), rab2, rpgfa, tab, value
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: drr, rr
-      REAL(KIND=dp), DIMENSION(3)                        :: rap, rbp
 
       ! Distance of the centers a and b
 
@@ -472,19 +512,12 @@ CONTAINS
 
       ! Maximum l for auxiliary integrals
       CPASSERT(PRESENT(saab) .OR. PRESENT(daab) .OR. PRESENT(saba) .OR. PRESENT(daba))
-      IF (PRESENT(saab) .OR. PRESENT(saba)) THEN
-         lma = la1_max + la2_max
-         lmb = lb_max
-      END IF
-      IF (PRESENT(daab) .OR. PRESENT(daba)) THEN
-         lma = la1_max + la2_max + 1
-         lmb = lb_max
-      END IF
-      ldrr = MAX(lma, lmb) + 1
+      lma = la1_max + la2_max
+      lmb = lb_max
 
       ! Allocate space for auxiliary integrals
-      ALLOCATE (rr(0:ldrr - 1, 0:ldrr - 1, 3))
-      IF (PRESENT(daab) .OR. PRESENT(daba)) ALLOCATE (drr(0:lma - 1, 0:lmb, 3))
+      ALLOCATE (rr(0:lma, 0:lmb, 3))
+      IF (PRESENT(daab) .OR. PRESENT(daba)) ALLOCATE (drr(0:lma, 0:lmb, 3))
 
       ! Number of integrals, check size of arrays
       ofa1 = ncoset(la1_min - 1)
@@ -522,6 +555,7 @@ CONTAINS
          ma2 = 0
          DO i2pgf = 1, npgfa2
             rpgfa = MIN(rpgfa1(i1pgf), rpgfa2(i2pgf))
+            a = zeta1(i1pgf) + zeta2(i2pgf)
             mb = 0
             DO jpgf = 1, npgfb
                ! Distance Screening
@@ -534,23 +568,8 @@ CONTAINS
                   CYCLE
                END IF
 
-               ! Calculate some prefactors
-               a = zeta1(i1pgf) + zeta2(i2pgf)
                b = zetb(jpgf)
-               zet = a + b
-               xhi = a*b/zet
-               rap = b*rab/zet
-               rbp = -a*rab/zet
-
-               ! [ss|s] integral
-               f0 = (pi/zet)**(1.5_dp)*EXP(-xhi*rab2)
-
-               ! Calculate the recurrence relation
-               CALL os_rr_ovlp(rap, lma, rbp, lmb, zet, ldrr, rr)
-               IF (PRESENT(daab) .OR. PRESENT(daba)) THEN
-                  CALL apply_cartesian_1d(rr, drr, la1_max + la2_max, lmb, .FALSE., .TRUE., a, &
-                                          [0.0_dp, 0.0_dp, 0.0_dp])
-               END IF
+               $:pair_overlap_tables("PRESENT(daab) .OR. PRESENT(daba)")
 
                DO cob = ofb + 1, ncoset(lb_max)
                   bvec = indco(:, cob)
@@ -563,15 +582,15 @@ CONTAINS
                         ia1 = ma1 + coa1 - ofa1
                         ! integrals
                         IF (PRESENT(saab) .OR. PRESENT(saba)) THEN
-                           value = f0*rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
+                           value = rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
                            IF (PRESENT(saab)) saab(ia1, ia2, ib) = value
                            IF (PRESENT(saba)) saba(ia1, ib, ia2) = value
                         END IF
                         ! first derivatives
                         IF (PRESENT(daab) .OR. PRESENT(daba)) THEN
-                           dum(1) = f0*drr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
-                           dum(2) = f0*rr(avec(1), bvec(1), 1)*drr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
-                           dum(3) = f0*rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*drr(avec(3), bvec(3), 3)
+                           dum(1) = drr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
+                           dum(2) = rr(avec(1), bvec(1), 1)*drr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
+                           dum(3) = rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*drr(avec(3), bvec(3), 3)
                            IF (PRESENT(daab)) daab(ia1, ia2, ib, 1:3) = dum
                            IF (PRESENT(daba)) daba(ia1, ib, ia2, 1:3) = dum
                         END IF
@@ -608,7 +627,7 @@ CONTAINS
 !> \param npgfb2     Number of primitives on center B (basis 2)
 !> \param rpgfb2     Range of functions on B, used for screening (basis 2)
 !> \param zetb2      Exponents on center B (basis 2)
-!> \param rab        Distance vector A-B
+!> \param rab        Displacement from center A to center B
 !> \param sabb       Final overlap integrals
 !> \param dabb       First derivatives with respect to center A
 !> \date    01.07.2014
@@ -631,12 +650,11 @@ CONTAINS
          INTENT(INOUT), OPTIONAL                         :: dabb
 
       INTEGER                                            :: coa, cob1, cob2, ia, ib1, ib2, ipgf, &
-                                                            j1pgf, j2pgf, ldrr, lma, lmb, ma, mb1, &
+                                                            j1pgf, j2pgf, lma, lmb, ma, mb1, &
                                                             mb2, na, nb1, nb2, ofa, ofb1, ofb2
       INTEGER, DIMENSION(3)                              :: avec, b2vec, bvec
-      REAL(KIND=dp)                                      :: a, b, f0, rab2, rpgfb, tab, xhi, zet
+      REAL(KIND=dp)                                      :: a, b, rab2, rpgfb, tab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: drr, rr
-      REAL(KIND=dp), DIMENSION(3)                        :: rap, rbp
 
       ! Distance of the centers a and b
 
@@ -645,19 +663,12 @@ CONTAINS
 
       ! Maximum l for auxiliary integrals
       CPASSERT(PRESENT(sabb) .OR. PRESENT(dabb))
-      IF (PRESENT(sabb)) THEN
-         lma = la_max
-         lmb = lb1_max + lb2_max
-      END IF
-      IF (PRESENT(dabb)) THEN
-         lma = la_max + 1
-         lmb = lb1_max + lb2_max
-      END IF
-      ldrr = MAX(lma, lmb) + 1
+      lma = la_max
+      lmb = lb1_max + lb2_max
 
       ! Allocate space for auxiliary integrals
-      ALLOCATE (rr(0:ldrr - 1, 0:ldrr - 1, 3))
-      IF (PRESENT(dabb)) ALLOCATE (drr(0:lma - 1, 0:lmb, 3))
+      ALLOCATE (rr(0:lma, 0:lmb, 3))
+      IF (PRESENT(dabb)) ALLOCATE (drr(0:lma, 0:lmb, 3))
 
       ! Number of integrals, check size of arrays
       ofa = ncoset(la_min - 1)
@@ -681,6 +692,7 @@ CONTAINS
       ! Loops over all pairs of primitive Gaussian-type functions
       ma = 0
       DO ipgf = 1, npgfa
+         a = zeta(ipgf)
          mb1 = 0
          DO j1pgf = 1, npgfb1
             mb2 = 0
@@ -694,23 +706,8 @@ CONTAINS
                   CYCLE
                END IF
 
-               ! Calculate some prefactors
-               a = zeta(ipgf)
                b = zetb1(j1pgf) + zetb2(j2pgf)
-               zet = a + b
-               xhi = a*b/zet
-               rap = b*rab/zet
-               rbp = -a*rab/zet
-
-               ! [s|s] integral
-               f0 = (pi/zet)**(1.5_dp)*EXP(-xhi*rab2)
-
-               ! Calculate the recurrence relation
-               CALL os_rr_ovlp(rap, lma, rbp, lmb, zet, ldrr, rr)
-               IF (PRESENT(dabb)) THEN
-                  CALL apply_cartesian_1d(rr, drr, la_max, lmb, .FALSE., .TRUE., a, &
-                                          [0.0_dp, 0.0_dp, 0.0_dp])
-               END IF
+               $:pair_overlap_tables("PRESENT(dabb)")
 
                DO cob2 = ofb2 + 1, ncoset(lb2_max)
                   b2vec = indco(:, cob2)
@@ -723,13 +720,13 @@ CONTAINS
                         ia = ma + coa - ofa
                         ! integrals
                         IF (PRESENT(sabb)) THEN
-                           sabb(ia, ib1, ib2) = f0*rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
+                           sabb(ia, ib1, ib2) = rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
                         END IF
                         ! first derivatives
                         IF (PRESENT(dabb)) THEN
-                           dabb(ia, ib1, ib2, 1) = f0*drr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
-                           dabb(ia, ib1, ib2, 2) = f0*rr(avec(1), bvec(1), 1)*drr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
-                           dabb(ia, ib1, ib2, 3) = f0*rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*drr(avec(3), bvec(3), 3)
+                           dabb(ia, ib1, ib2, 1) = drr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
+                           dabb(ia, ib1, ib2, 2) = rr(avec(1), bvec(1), 1)*drr(avec(2), bvec(2), 2)*rr(avec(3), bvec(3), 3)
+                           dabb(ia, ib1, ib2, 3) = rr(avec(1), bvec(1), 1)*rr(avec(2), bvec(2), 2)*drr(avec(3), bvec(3), 3)
                         END IF
                      END DO
                   END DO
@@ -770,7 +767,7 @@ CONTAINS
 
       INTEGER                                            :: a(3), b(3), i, ia, ib, j, n, na, nb, nmax
       REAL(KIND=dp) :: ca(0:max_reciprocal_l), cab(nco(la), nco(lb)), cb(0:max_reciprocal_l), &
-         decay, g, ga, gb, mu, norm, r, tab(0:la, 0:lb), weight, work(nco(la), nso(lb)), zet
+                       decay, g, ga, gb, mu, norm, r, tab(0:la, 0:lb), weight, work(nco(la), nso(lb)), zet
 
       IF (imax <= 1) THEN
          BLOCK
