@@ -148,6 +148,12 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! E^EXX: with 2 k-points along a_i the sum over R holds only R = 0 and the boundary cell -a_i
+      IF (ANY(MOD(bs_env%nkp_grid_chi_eps_W_orig, 2) == 0 .AND. &
+              bs_env%nkp_grid_chi_eps_W_orig < 4)) THEN
+         CPABORT("RI_RS_RPA: E^EXX needs >= 4 k-points per direction on even meshes")
+      END IF
+
       gwkp_env => bs_env%gwkp_env
       gwkp_env%rpa_derivative = calc_forces
 

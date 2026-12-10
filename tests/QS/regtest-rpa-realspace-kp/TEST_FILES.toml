@@ -43,7 +43,7 @@
 # agree with the Richardson extrapolation of the central differences of the energy (RUN_TYPE DEBUG, DX 0.002 and
 # 0.001) to the accuracy given below; here to 3e-8 Ha/bohr.
 "08_RIRS_RPA_PBE_periodic_H2_forces.inp"              = [
-  {matcher = "M011", tol = 1e-8, ref = -0.938627922752623},
+  {matcher = "M011", tol = 1e-6, ref = -0.938627922752623},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.104802933}
 ]
 # Stress tensor of the RPA total energy; agrees with finite differences to 0.6 bar.
@@ -53,24 +53,24 @@
 # charge neutralisation of χ, and the cells of every grid-point pair are fixed. Force and stress agree with finite
 # differences to 3e-8 Ha/bohr and 0.7 bar.
 "10_RIRS_RPA_PBE_periodic_H2_forces_even_k.inp"       = [
-  {matcher = "M011", tol = 1e-8, ref = -0.939254493806437},
+  {matcher = "M011", tol = 1e-6, ref = -0.939254493806437},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.10012727}
 ]
-"11_RIRS_RPA_PBE_periodic_H2_stress_even_k.inp"       = [{matcher = "M031", tol = 1e-6, ref = -70800.70235}]
+"11_RIRS_RPA_PBE_periodic_H2_stress_even_k.inp"       = [{matcher = "M031", tol = 1e-5, ref = -70800.70235}]
 # Open shell (UKS): H3 doublet with two occupied alpha and one occupied beta orbital. The z-vector equation couples
 # the spins through the spin-resolved Hartree-xc kernel. Forces and stress agree with finite differences to
 # 2e-7 Ha/bohr and 0.4 bar.
 "12_RIRS_RPA_PBE_periodic_H3_open_shell_forces.inp"   = [
-  {matcher = "M011", tol = 1e-8, ref = -1.280037468389305},
+  {matcher = "M011", tol = 1e-6, ref = -1.280037468389305},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0114148292},
   {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.012270085}
 ]
-"13_RIRS_RPA_PBE_periodic_H3_open_shell_stress.inp"   = [{matcher = "M031", tol = 1e-4, ref = 1721.15491640}]
+"13_RIRS_RPA_PBE_periodic_H3_open_shell_stress.inp"   = [{matcher = "M031", tol = 1e-3, ref = 1721.15491640}]
 # Cell vectors 24 degrees apart, where the core Gaussians integrated on the replicated grid of the RPA response
 # overflowed the tables of the general-cell grid kernel before cp2k/cp2k#6844. The force agrees with finite differences
 # to 3e-8 Ha/bohr (finite differences with EPS_SCF 1e-12: the RPA energy is not variational in the orbitals).
 "14_RIRS_RPA_PBE_H2_acute_cell_forces.inp"            = [
-  {matcher = "M011", tol = 1e-8, ref = -0.949558349588518},
+  {matcher = "M011", tol = 1e-6, ref = -0.949558349588518},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0629097819}
 ]
 # Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ leaves out

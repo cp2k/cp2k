@@ -937,7 +937,7 @@ CONTAINS
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
       REAL(KIND=dp) :: available_GB, batch_fraction, budget, chi_seconds(7), chi_started, &
          common_bytes, fft_bytes, green_bytes, input_bytes, live_bytes, n_pair_max, n_q_max, &
-         pair_bytes, panel_bytes, peak, previous_peak, projection_bytes, rows_bytes, &
+         n_q_of_rank, pair_bytes, panel_bytes, peak, previous_peak, projection_bytes, rows_bytes, &
          stage_started, tau, time_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: green_norms(:, :)
       TYPE(gw_pair_fft_work_type)                        :: fft_stencil_work
@@ -1036,14 +1036,14 @@ CONTAINS
       ! The step after χ(iτ) keeps χ(q,iω) of the q of the rank, adds K(q) (and for the RPA
       ! derivatives the eigenvectors of M(q) and V(q)) of every q of the rank, the work matrices
       ! of compute_metric_coulomb_factor, and W(q,iω) of the q in transit in compute_W0.
-      n_q_max = REAL(COUNT([(MODULO(iq, n_world) == gwkp_env%group_env%mepos .AND. needed(iq), &
-                             iq=1, bs_env%nkp_scf_desymm)]), dp)
+      n_q_of_rank = REAL(COUNT([(MODULO(iq, n_world) == gwkp_env%group_env%mepos .AND. needed(iq), &
+                                 iq=1, bs_env%nkp_scf_desymm)]), dp)
       n_ref = n_aux
       IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
-      peak = real_bytes*REAL(bs_env%num_time_freq_points, dp)*REAL(n_aux, dp)**2*(n_q_max + &
+      peak = real_bytes*REAL(bs_env%num_time_freq_points, dp)*REAL(n_aux, dp)**2*(n_q_of_rank + &
                                                                                   1.0_dp) + &
-             complex_bytes*REAL(n_aux, dp)**2*n_q_max*MERGE(3.0_dp, 1.0_dp, &
-                                                            gwkp_env%rpa_derivative) + &
+             complex_bytes*REAL(n_aux, dp)**2*n_q_of_rank*MERGE(3.0_dp, 1.0_dp, &
+                                                                gwkp_env%rpa_derivative) + &
              complex_bytes*(3.0_dp*REAL(n_aux, dp)**2 + 2.0_dp*REAL(n_ref, dp)**2)
       CALL gwkp_env%group_env%max(peak)
       IF (peak > budget) THEN
@@ -1750,11 +1750,6 @@ CONTAINS
       TYPE(ri_q_matrix_block_type), ALLOCATABLE          :: coulomb_q(:)
 
       CALL timeset(routineN, handle)
-
-      ! With 2 k-points along a_i the sum over R holds only R = 0 and the boundary cell R = -a_i.
-      IF (ANY(MOD(bs_env%nkp_grid_chi_eps_W_orig, 2) == 0 .AND. bs_env%nkp_grid_chi_eps_W_orig < 4)) THEN
-         CPABORT("RI_RS_RPA: E^EXX needs >= 4 k-points per direction on even meshes")
-      END IF
 
       IF (gwkp_env%rpa_derivative) THEN
          ! runs with forces or stress: E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)] with the Φ_PQ(q) of
