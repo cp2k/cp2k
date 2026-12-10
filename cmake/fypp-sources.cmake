@@ -47,12 +47,14 @@ function(ADD_FYPP_SOURCES OUTVAR)
     if("${f}" MATCHES ".F$")
       # append the output file to the list of outputs
       list(APPEND outfiles "${of}")
-      # now add the custom command to generate the output file
+      # Optional additional dependencies, e.g. shared Fypp include files. now
+      # add the custom command to generate the output file
       add_custom_command(
         OUTPUT "${of}"
         COMMAND ${Python_EXECUTABLE} ${FYPP_EXECUTABLE} ARGS ${fypp_flags}
                 "${f}" "${of}"
         MAIN_DEPENDENCY "${f}"
+        DEPENDS ${fypp_depends_${rf}}
         VERBATIM)
     elseif("${f}" MATCHES ".h$")
       # append the output file to the list of outputs

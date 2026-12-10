@@ -17,6 +17,13 @@ MODULE four_center_integral_interface
    USE cell_types,                      ONLY: cell_type,&
                                               pbc,&
                                               real_to_scaled
+   USE four_center_integral_derivatives,ONLY: eri4_hermite_batch_type,&
+                                              eri4_hermite_density_type,&
+                                              extract_hermite_derivatives,&
+                                              extract_hermite_eris,&
+                                              hermite_max_am,&
+                                              prepare_hermite_derivatives,&
+                                              prepare_hermite_eris
    USE four_center_integral_preparation,ONLY: min_image_gap_sq,&
                                               prepare_eri4_pair,&
                                               prepare_eri4_primitive,&
@@ -26,7 +33,8 @@ MODULE four_center_integral_interface
                                               eri4_pgf_image_type,&
                                               eri4_pgf_pair_type
    USE hfx_contraction_methods,         ONLY: contract
-   USE input_constants,                 ONLY: do_potential_mix_cl_trunc,&
+   USE input_constants,                 ONLY: do_potential_id,&
+                                              do_potential_mix_cl_trunc,&
                                               do_potential_short,&
                                               do_potential_truncated
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -43,10 +51,9 @@ MODULE four_center_integral_interface
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: four_center_integral_init, four_center_integral_cleanup, &
-             prepare_four_center_batch, evaluate_eri, &
-             evaluate_deriv_eri, &
-             evaluate_eri_screen
+   PUBLIC :: four_center_integral_init, four_center_integral_cleanup, prepare_four_center_batch, &
+             prepare_hermite_batch, evaluate_eri, evaluate_deriv_eri, evaluate_eri_screen, &
+             hermite_supported, prepare_hermite_energy_batch
 
 !> \brief Context owning the energy and first-derivative backend workspaces.
 !> \note Each thread owns its context. Pass it directly without intrinsic copying.
@@ -56,6 +63,8 @@ MODULE four_center_integral_interface
       TYPE(cp_libint_image_workspace_type), ALLOCATABLE :: image_workspace
       TYPE(eri_primitive_data_type), ALLOCATABLE :: products(:)
       TYPE(eri4_image_group_type), ALLOCATABLE :: image_groups(:)
+      TYPE(eri4_hermite_batch_type), ALLOCATABLE :: hermite
+      LOGICAL :: hermite_ready = .FALSE.
       INTEGER :: nproducts = 0, nimage_groups = 0
    END TYPE four_center_integral_context_type
 
@@ -74,15 +83,16 @@ CONTAINS
 !> \param potential_parameter physical radial operator
 !> \param m_max maximum radial order including any derivative increment
 !> \param do_periodic whether to enumerate periodic translations
-!> \param group_images whether the caller can consume unweighted sums over images
+!> \param group_images whether the caller can use Libint-contracted groups
+!> \param force_image_groups whether the caller needs the groups independently of Libint support
 ! **************************************************************************************************
    SUBROUTINE prepare_four_center_batch(context, list1, list2, nproducts, &
                                         log10_pmax, log10_eps_schwarz, neighbor_cells, &
-                                        cell, potential_parameter, m_max, do_periodic, group_images)
+                                        cell, potential_parameter, m_max, do_periodic, group_images, force_image_groups)
 
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
-      TYPE(eri4_pgf_pair_type)                           :: list1, list2
+      TYPE(eri4_pgf_pair_type), INTENT(IN)               :: list1, list2
       INTEGER, INTENT(OUT)                               :: nproducts
       REAL(dp), INTENT(IN)                               :: log10_pmax, log10_eps_schwarz
       TYPE(eri4_cell_type), DIMENSION(:), POINTER        :: neighbor_cells
@@ -90,12 +100,13 @@ CONTAINS
       TYPE(coulomb_operator_type)                        :: potential_parameter
       INTEGER, INTENT(IN)                                :: m_max
       LOGICAL, INTENT(IN)                                :: do_periodic, group_images
+      LOGICAL, INTENT(IN), OPTIONAL                      :: force_image_groups
 
       REAL(dp), PARAMETER                                :: r_cutoff_eps = 1.0E-12_dp
 
       INTEGER                                            :: first, i, j, k, k_max, nimages1, &
                                                             nimages2, tmp_i4
-      LOGICAL                                            :: has_r_cutoff
+      LOGICAL                                            :: collect_groups, has_r_cutoff
       REAL(dp) :: C11(3), EtaInv, min_img_delta, P(3), pgf_max_1, pgf_max_2, PQ(3), pq2, Q(3), R1, &
          R2, r_cutoff_sq, r_cutoff_sq_guard, rc(3), rcut_eff, rd(3), rpq2, S1234, S1234a, S1234b, &
          shift(3), temp(3), temp_CC(3), temp_DD(3), tmp_D(3), Zeta_C, Zeta_D
@@ -110,7 +121,10 @@ CONTAINS
       nproducts = 0
       context%nproducts = 0
       context%nimage_groups = 0
+      context%hermite_ready = .FALSE.
       IF (nimages1 == 0 .OR. nimages2 == 0) RETURN
+      collect_groups = libint_can_contract_images .AND. group_images
+      IF (PRESENT(force_image_groups)) collect_groups = collect_groups .OR. force_image_groups
       CALL prepare_eri4_product(list1, list2, m_max, product)
       EtaInv = list2%ZetaInv
       Zeta_C = list2%zeta
@@ -200,7 +214,8 @@ CONTAINS
                                            context%products(nproducts))
             END DO
 
-            IF (libint_can_contract_images .AND. group_images .AND. do_periodic .AND. nproducts > first) THEN
+            IF (collect_groups .AND. do_periodic .AND. nproducts > first) THEN
+               IF (.NOT. ALLOCATED(context%image_groups)) ALLOCATE (context%image_groups(16))
                IF (context%nimage_groups == SIZE(context%image_groups)) THEN
                   ALLOCATE (tmp_groups((3*context%nimage_groups + 2)/2))
                   tmp_groups(1:context%nimage_groups) = context%image_groups
@@ -219,6 +234,68 @@ CONTAINS
 
       context%nproducts = nproducts
    END SUBROUTINE prepare_four_center_batch
+
+! **************************************************************************************************
+!> \brief Check the angular and radial support shared by the Hermite kernels.
+!> \param upper maximum angular momentum at each center
+!> \param potential_type radial operator
+!> \return whether the shell-set quartet is supported
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION hermite_supported(upper, potential_type)
+      INTEGER, INTENT(IN)                                :: upper(4), potential_type
+
+      hermite_supported = MAXVAL(upper) <= hermite_max_am .AND. potential_type /= do_potential_id
+   END FUNCTION hermite_supported
+
+! **************************************************************************************************
+!> \brief Evaluate a prepared energy batch with Hermite.
+!> \param context prepared image quartets and output workspace
+!> \param lower minimum angular momentum at each center
+!> \param upper maximum angular momentum at each center
+! **************************************************************************************************
+   SUBROUTINE prepare_hermite_energy_batch(context, lower, upper)
+      TYPE(four_center_integral_context_type), &
+         INTENT(INOUT)                                   :: context
+      INTEGER, INTENT(IN)                                :: lower(4), upper(4)
+
+      CALL prepare_hermite_eris(context%hermite, context%products(:context%nproducts), context%image_groups, &
+                                context%nimage_groups, lower, upper)
+      context%hermite_ready = .TRUE.
+   END SUBROUTINE prepare_hermite_energy_batch
+
+! **************************************************************************************************
+!> \brief Evaluate the prepared Hermite batch for the selected angular range.
+!> \param context prepared image quartets and output workspace
+!> \param lower minimum angular momentum for each center
+!> \param upper maximum angular momentum for each center
+!> \param symmetric_strain select the all-s specialization
+!> \param cell simulation cell
+!> \param use_virial whether to include cell derivatives
+!> \param density transformed primitive density and screening budget
+!> \param virial density-weighted cell derivative
+!> \param all_s independent all-s force and strain derivatives
+!> \param direct_force contract Hermite forces with the density
+!> \param density_force accumulated density-weighted forces
+! **************************************************************************************************
+   SUBROUTINE prepare_hermite_batch(context, lower, upper, symmetric_strain, cell, use_virial, density, virial, all_s, &
+                                    direct_force, density_force)
+      TYPE(four_center_integral_context_type), &
+         INTENT(INOUT)                                   :: context
+      INTEGER, INTENT(IN)                                :: lower(4), upper(4)
+      LOGICAL, INTENT(IN)                                :: symmetric_strain
+      TYPE(cell_type), POINTER                           :: cell
+      LOGICAL, INTENT(IN)                                :: use_virial
+      TYPE(eri4_hermite_density_type), INTENT(INOUT)     :: density
+      REAL(dp), INTENT(INOUT)                            :: virial(3, 3)
+      REAL(dp), INTENT(OUT)                              :: all_s(15)
+      LOGICAL, INTENT(IN)                                :: direct_force
+      REAL(dp), INTENT(INOUT)                            :: density_force(12)
+
+      CALL prepare_hermite_derivatives(context%hermite, context%products(:context%nproducts), context%image_groups, &
+                                       context%nimage_groups, lower, upper, symmetric_strain, cell, &
+                                       use_virial, density, virial, all_s, direct_force, density_force)
+      context%hermite_ready = .NOT. (symmetric_strain .OR. direct_force)
+   END SUBROUTINE prepare_hermite_batch
 
 ! **************************************************************************************************
 !> \brief Initialize the four-center energy and first-derivative workspaces.
@@ -246,7 +323,10 @@ CONTAINS
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
 
-      IF (ALLOCATED(context%image_workspace)) DEALLOCATE (context%image_workspace, context%image_groups)
+      IF (ALLOCATED(context%image_workspace)) DEALLOCATE (context%image_workspace)
+      IF (ALLOCATED(context%image_groups)) DEALLOCATE (context%image_groups)
+      IF (ALLOCATED(context%hermite)) DEALLOCATE (context%hermite)
+      context%hermite_ready = .FALSE.
       CALL cp_libint_cleanup_eri(context%eri)
       CALL cp_libint_cleanup_eri1(context%deriv)
       DEALLOCATE (context%products)
@@ -341,86 +421,99 @@ CONTAINS
       REAL(dp), DIMENSION(ncod, nsod), INTENT(IN)        :: angular_d
       REAL(dp), INTENT(IN)                               :: weight_a(nl_a), weight_b(nl_b), &
                                                             weight_c(nl_c), weight_d(nl_d)
-      REAL(dp) :: work(ncoa*ncob*ncoc*ncod, 12), work2(ncoa, ncob, ncoc, ncod, 12), &
-         work_forces(ncoa*ncob*ncoc*ncod, 12)
+      REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod, 12)       :: work, work2, work_forces
       REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod)           :: buffer1, buffer2
       LOGICAL, INTENT(IN)                                :: use_virial
-      REAL(dp) :: work_virial(ncoa*ncob*ncoc*ncod, 12, 3), &
-         work2_virial(ncoa, ncob, ncoc, ncod, 12, 3)
+      REAL(dp) :: work_virial(ncoa*ncob*ncoc*ncod, 3, 3), work2_virial(ncoa*ncob*ncoc*ncod, 3, 3)
       REAL(dp), &
-         DIMENSION(nsgfa, nsgfb, nsgfc, nsgfd, 12, 3)    :: primitives_virial
+         DIMENSION(nsgfa, nsgfb, nsgfc, nsgfd, 3, 3)     :: primitives_virial
       TYPE(cell_type), POINTER                           :: cell
       REAL(dp)                                           :: tmp_max_all_virial
 
       INTEGER                                            :: angular_momenta(4), group_index, i, j, &
                                                             k, m, mysize, next_group, &
                                                             permutation(4)
-      REAL(dp)                                           :: scoord(12)
+      REAL(dp)                                           :: force_max, origin(3), relative(3, 3), &
+                                                            stress_max
 
       mysize = ncoa*ncob*ncoc*ncod
 
-      work = 0.0_dp
+      IF (context%hermite_ready) THEN
+         CALL extract_hermite_derivatives(context%hermite, [n_a, n_b, n_c, n_d], work2, force_max)
+      ELSE
+         work = 0.0_dp
 
-      IF (use_virial) THEN
-         work_virial = 0.0_dp
-      END IF
-
-      CALL get_eri_permutation(n_a, n_b, n_c, n_d, permutation)
-      angular_momenta = [n_a, n_b, n_c, n_d]
-      angular_momenta = angular_momenta(permutation)
-
-      i = 1
-      group_index = 1
-      next_group = 0
-      IF (.NOT. use_virial .AND. context%nimage_groups > 0) next_group = context%image_groups(1)%first
-      DO WHILE (i <= context%nproducts)
-         IF (i == next_group) THEN
-            ASSOCIATE (group => context%image_groups(group_index))
-               CALL cp_libint_get_image_derivs(context%deriv, context%image_workspace, angular_momenta, &
-                                               context%products(i:group%last), &
-                                               permutation, group%displacements, work_forces)
-               i = group%last
-            END ASSOCIATE
-            group_index = group_index + 1
-            next_group = 0
-            IF (group_index <= context%nimage_groups) next_group = context%image_groups(group_index)%first
-         ELSE
-            CALL cp_libint_set_params_eri_deriv(context%deriv, context%products(i), &
-                                                permutation, SUM(angular_momenta) + 1)
-            CALL cp_libint_get_derivs(angular_momenta(4), angular_momenta(3), angular_momenta(2), &
-                                      angular_momenta(1), context%deriv, work_forces)
-         END IF
-         DO k = 1, 12
-            DO j = 1, mysize
-               work(j, k) = work(j, k) + work_forces(j, k)
-            END DO
-         END DO
          IF (use_virial) THEN
-            DO j = 1, 4
-               CALL real_to_scaled(scoord(3*j - 2:3*j), context%products(i)%centers(:, permutation(j)), cell)
-            END DO
+            work_virial = 0.0_dp
+         END IF
+
+         CALL get_eri_permutation(n_a, n_b, n_c, n_d, permutation)
+         angular_momenta = [n_a, n_b, n_c, n_d]
+         angular_momenta = angular_momenta(permutation)
+
+         i = 1
+         group_index = 1
+         next_group = 0
+         IF (libint_can_contract_images .AND. .NOT. use_virial .AND. context%nimage_groups > 0) THEN
+            next_group = context%image_groups(1)%first
+         END IF
+         DO WHILE (i <= context%nproducts)
+            IF (i == next_group) THEN
+               ASSOCIATE (group => context%image_groups(group_index))
+                  CALL cp_libint_get_image_derivs(context%deriv, context%image_workspace, angular_momenta, &
+                                                  context%products(i:group%last), &
+                                                  permutation, group%displacements, work_forces)
+                  i = group%last
+               END ASSOCIATE
+               group_index = group_index + 1
+               next_group = 0
+               IF (group_index <= context%nimage_groups) next_group = context%image_groups(group_index)%first
+            ELSE
+               CALL cp_libint_set_params_eri_deriv(context%deriv, context%products(i), &
+                                                   permutation, SUM(angular_momenta) + 1)
+               CALL cp_libint_get_derivs(angular_momenta(4), angular_momenta(3), angular_momenta(2), &
+                                         angular_momenta(1), context%deriv, work_forces)
+            END IF
             DO k = 1, 12
                DO j = 1, mysize
-                  DO m = 1, 3
-                     work_virial(j, k, m) = work_virial(j, k, m) + work_forces(j, k)*scoord(INT((k - 1)/3)*3 + m)
-                  END DO
+                  work(j, k) = work(j, k) + work_forces(j, k)
                END DO
             END DO
-         END IF
-         i = i + 1
-      END DO
+            IF (use_virial) THEN
+               ! The four center derivatives sum to zero. Use the canonical second center as the origin.
+               ASSOCIATE (centers => context%products(i)%centers)
+                  origin = centers(:, permutation(2))
+                  CALL real_to_scaled(relative(:, 1), centers(:, permutation(1)) - origin, cell)
+                  CALL real_to_scaled(relative(:, 2), centers(:, permutation(3)) - origin, cell)
+                  CALL real_to_scaled(relative(:, 3), centers(:, permutation(4)) - origin, cell)
+               END ASSOCIATE
+               DO m = 1, 3
+                  DO k = 1, 3
+                     DO j = 1, mysize
+                        work_virial(j, k, m) = work_virial(j, k, m) + work_forces(j, k)*relative(m, 1) + &
+                                               work_forces(j, k + 6)*relative(m, 2) + work_forces(j, k + 9)*relative(m, 3)
+                     END DO
+                  END DO
+               END DO
+            END IF
+            i = i + 1
+         END DO
+
+         force_max = MAXVAL(ABS(work))
+         IF (use_virial) stress_max = MAXVAL(ABS(work_virial))
+      END IF
+      tmp_max_all = MAX(tmp_max_all, max_contraction*force_max)
+      IF (use_virial) tmp_max_all_virial = MAX(tmp_max_all_virial, max_contraction*stress_max)
       neris = neris + INT(context%nproducts, int_8)*12*mysize
 
-      tmp_max_all = MAX(tmp_max_all, max_contraction*MAXVAL(ABS(work)))
-      IF (use_virial) THEN
-         tmp_max_all_virial = MAX(tmp_max_all_virial, max_contraction*MAXVAL(ABS(work_virial)))
-      END IF
-
       IF (tmp_max_all >= eps_schwarz) THEN
-         CALL reorder_eri_block(work, work2, [ncoa, ncob, ncoc, ncod], permutation, 12, 1)
+         IF (.NOT. context%hermite_ready) THEN
+            CALL reorder_eri_block(work, work2, [ncoa, ncob, ncoc, ncod], permutation, 12, 1)
+         END IF
          DO i = 1, 12
+            IF (i >= 4 .AND. i <= 6) CYCLE
             CALL contract(ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod, &
-                          n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d, work2(1, 1, 1, 1, i), &
+                          n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d, work2(1, i), &
                           angular_a, angular_b, angular_c, angular_d, &
                           weight_a, weight_b, weight_c, weight_d, nsgfa, nsgfb, nsgfc, &
                           primitives(s_offset_a + 1, s_offset_b + 1, s_offset_c + 1, s_offset_d + 1, i), &
@@ -429,11 +522,13 @@ CONTAINS
       END IF
 
       IF (use_virial .AND. tmp_max_all_virial >= eps_schwarz) THEN
-         CALL reorder_eri_block(work_virial, work2_virial, [ncoa, ncob, ncoc, ncod], permutation, 12, 3)
-         DO i = 1, 12
+         IF (.NOT. context%hermite_ready) THEN
+            CALL reorder_eri_block(work_virial, work2_virial, [ncoa, ncob, ncoc, ncod], permutation, 3, 3)
+         END IF
+         DO i = 1, 3
             DO m = 1, 3
                CALL contract(ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod, &
-                             n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d, work2_virial(1, 1, 1, 1, i, m), &
+                             n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d, work2_virial(1, i, m), &
                              angular_a, angular_b, angular_c, angular_d, &
                              weight_a, weight_b, weight_c, weight_d, nsgfa, nsgfb, nsgfc, &
                              primitives_virial(s_offset_a + 1, s_offset_b + 1, s_offset_c + 1, s_offset_d + 1, i, m), &
@@ -616,20 +711,30 @@ CONTAINS
       INTEGER                                            :: angular_momenta(4), group_index, i, &
                                                             m_max, mysize, next_group, &
                                                             permutation(4)
+      REAL(dp)                                           :: eri_max
       REAL(dp), POINTER                                  :: p_work(:)
 
       IF (context%nproducts == 0) RETURN
       mysize = ncoa*ncob*ncoc*ncod
       m_max = n_a + n_b + n_c + n_d
-      CALL get_eri_permutation(n_a, n_b, n_c, n_d, permutation)
-      angular_momenta = [n_a, n_b, n_c, n_d]
-      angular_momenta = angular_momenta(permutation)
-      IF (m_max /= 0) THEN
+      IF (m_max == 0) THEN
+         work2 = 0.0_dp
+         DO i = 1, context%nproducts
+            work2(1, 1, 1, 1) = work2(1, 1, 1, 1) + context%products(i)%Fm(1)
+         END DO
+         tmp_max = MAX(tmp_max, ABS(work2(1, 1, 1, 1)))
+      ELSE IF (context%hermite_ready) THEN
+         CALL extract_hermite_eris(context%hermite, [n_a, n_b, n_c, n_d], mysize, work2, eri_max)
+         tmp_max = MAX(tmp_max, eri_max)
+      ELSE
+         CALL get_eri_permutation(n_a, n_b, n_c, n_d, permutation)
+         angular_momenta = [n_a, n_b, n_c, n_d]
+         angular_momenta = angular_momenta(permutation)
          IF (context%nproducts > 1) buffer1 = 0.0_dp
          i = 1
          group_index = 1
          next_group = 0
-         IF (context%nimage_groups > 0) next_group = context%image_groups(1)%first
+         IF (libint_can_contract_images .AND. context%nimage_groups > 0) next_group = context%image_groups(1)%first
          DO WHILE (i <= context%nproducts)
             IF (i == next_group) THEN
                ASSOCIATE (group => context%image_groups(group_index))
@@ -651,17 +756,13 @@ CONTAINS
          END DO
          IF (context%nproducts > 1) p_work => buffer1
          tmp_max = MAX(tmp_max, MAXVAL(ABS(p_work)))
-      ELSE
-         work2 = 0.0_dp
-         DO i = 1, context%nproducts
-            work2(1, 1, 1, 1) = work2(1, 1, 1, 1) + context%products(i)%Fm(1)
-         END DO
-         tmp_max = MAX(tmp_max, ABS(work2(1, 1, 1, 1)))
       END IF
       neris = neris + INT(context%nproducts, int_8)*mysize
       tmp_max = tmp_max*max_contraction
       IF (tmp_max < eps_schwarz) RETURN
-      IF (m_max /= 0) CALL reorder_eri_block(p_work, work2, [ncoa, ncob, ncoc, ncod], permutation, 1, 1)
+      IF (m_max /= 0 .AND. .NOT. context%hermite_ready) THEN
+         CALL reorder_eri_block(p_work, work2, [ncoa, ncob, ncoc, ncod], permutation, 1, 1)
+      END IF
 
       CALL contract(ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod, &
                     n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d, work2, &

@@ -1,0 +1,16 @@
+#!-------------------------------------------------------------------------------------------------!
+#!   CP2K: A general program to perform molecular dynamics simulations                             !
+#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!                                                                                                 !
+#!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
+#!-------------------------------------------------------------------------------------------------!
+
+#:set hermite_max_am = 3
+#! A shell set can contain any contiguous angular range through f.
+#:set angular_ranges = [(lo,hi) for lo in range(hermite_max_am+1) for hi in range(lo,hermite_max_am+1)]
+#:set projection_pair_ranges = [a + b for a in angular_ranges for b in angular_ranges]
+#:set shape_base = hermite_max_am+1
+#:set shape_index = lambda shape: sum(l*shape_base**i for i,l in enumerate(shape))
+#:set shape_name = lambda shape: ''.join(str(l) for l in shape)
+#:set cartesian_powers = lambda lo,hi: [(x,y,l-x-y) for l in range(lo,hi+1) for x in range(l,-1,-1) for y in range(l-x,-1,-1)]
+#:set projection_groups = [projection_pair_ranges[i::4] for i in range(4)]

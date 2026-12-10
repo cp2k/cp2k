@@ -9,6 +9,6 @@
 "h2o_f20.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -16.67208419511925}]
 "h2o_f21.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.01190248042301}]
 "h2o_f22.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.13094529504736}]
-"h2o_f23.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.1906694069288}]
-"h2o_f24.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.19750707130297}]
+"h2o_f23.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.19066940705776}]
+"h2o_f24.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.19750707113531}]
 #EOF

@@ -1,5 +1,5 @@
-"H2O_grad_admm_none.inp" = [{matcher = "M011", tol = 2e-8, ref = -16.84327845529059}]
-"CH_grad_admm_none.inp"  = [{matcher = "M011", tol = 2e-8, ref = -5.863118158456436}]
-"H2O_grad_admm.inp"      = [{matcher = "M011", tol = 2e-8, ref = -16.864299436264066}]
-"CH_grad_admm.inp"       = [{matcher = "M011", tol = 2e-8, ref = -5.86367639277996}]
+"H2O_grad_admm_none.inp" = [{matcher = "M011", tol = 2e-8, ref = -16.84327879455562}]
+"CH_grad_admm_none.inp"  = [{matcher = "M011", tol = 2e-8, ref = -5.863117664197791}]
+"H2O_grad_admm.inp"      = [{matcher = "M011", tol = 2e-8, ref = -16.864317109024523}]
+"CH_grad_admm.inp"       = [{matcher = "M011", tol = 2e-8, ref = -5.863674789704691}]
 #EOF
