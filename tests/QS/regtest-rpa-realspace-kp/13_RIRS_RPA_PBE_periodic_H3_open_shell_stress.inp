@@ -33,7 +33,7 @@
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-12
-      EPS_SCF 1.0E-10
+      EPS_SCF 1.0E-8
       MAX_SCF 500
       SCF_GUESS ATOMIC
       &MIXING
@@ -51,7 +51,7 @@
       &WF_CORRELATION
         &RI_RS_RPA
           EPS_FILTER 1.0E-10
-          NUM_TIME_FREQ_POINTS 10
+          NUM_TIME_FREQ_POINTS 6
           &RI_RS
             GRID_SELECT 1
             TIKHONOV 1.0E-8
