@@ -956,8 +956,7 @@ CONTAINS
          CALL dbcsr_create(matrix=matrices(i)%matrix, &
                            name=TRIM(matnames), &
                            dist=dbcsr_dist, matrix_type=symmetry_type, &
-                           row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                           mutable_work=.TRUE.)
+                           row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
          CALL cp_dbcsr_alloc_block_from_nbl(matrices(i)%matrix, sab_nl)
       END DO
 
@@ -1044,8 +1043,7 @@ CONTAINS
             CALL dbcsr_create(matrix=matrices(i, img)%matrix, &
                               name=TRIM(matnames), &
                               dist=dbcsr_dist, matrix_type=symmetry_type, &
-                              row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                              mutable_work=.TRUE.)
+                              row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
             CALL cp_dbcsr_alloc_block_from_nbl(matrices(i, img)%matrix, sab_nl)
          END DO
       END DO

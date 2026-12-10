@@ -299,8 +299,7 @@ CONTAINS
          CALL dbcsr_create(matrix=density_matrix0(ispin)%matrix, &
                            name="density_matrix0", &
                            dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &
-                           row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                           mutable_work=.TRUE.)
+                           row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
          CALL cp_dbcsr_alloc_block_from_nbl(density_matrix0(ispin)%matrix, sab_all)
          !
          !density_matrix_a
@@ -2354,8 +2353,7 @@ CONTAINS
       CALL dbcsr_create(matrix=op_mom_ao(1)%matrix, &
                         name="op_mom", &
                         dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &
-                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                        mutable_work=.TRUE.)
+                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
       CALL cp_dbcsr_alloc_block_from_nbl(op_mom_ao(1)%matrix, sab_all)
 
       DO idir2 = 1, 3
@@ -2380,8 +2378,7 @@ CONTAINS
       CALL dbcsr_create(matrix=op_p_ao(1)%matrix, &
                         name="op_p_ao", &
                         dist=dbcsr_dist, matrix_type=dbcsr_type_antisymmetric, &
-                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                        mutable_work=.TRUE.)
+                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
       CALL cp_dbcsr_alloc_block_from_nbl(op_p_ao(1)%matrix, sab_orb)
 
       DO idir = 2, 3
@@ -2769,8 +2766,7 @@ CONTAINS
       CALL dbcsr_create(matrix=op_mom_ao(1)%matrix, &
                         name="op_mom", &
                         dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &
-                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                        mutable_work=.TRUE.)
+                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
       CALL cp_dbcsr_alloc_block_from_nbl(op_mom_ao(1)%matrix, sab_all)
 
       DO idir2 = 1, 3
@@ -2795,8 +2791,7 @@ CONTAINS
       CALL dbcsr_create(matrix=op_p_ao(1)%matrix, &
                         name="op_p_ao", &
                         dist=dbcsr_dist, matrix_type=dbcsr_type_antisymmetric, &
-                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                        mutable_work=.TRUE.)
+                        row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
       CALL cp_dbcsr_alloc_block_from_nbl(op_p_ao(1)%matrix, sab_orb)
 
       DO idir = 2, 3

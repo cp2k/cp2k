@@ -246,7 +246,7 @@ CONTAINS
             dense_mat(:, izero) = 0._dp
          END DO
 !$OMP END DO
-         CALL dbcsr_iterator_readonly_start(iter, dbcsr_mat%matrix, dynamic=.TRUE.)
+         CALL dbcsr_iterator_readonly_start(iter, dbcsr_mat%matrix)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             CALL dbcsr_iterator_next_block(iter, irow, icol, block, transposed=transposed, &
                                            row_size=nrow, col_size=ncol, row_offset=row_start, col_offset=col_start)

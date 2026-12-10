@@ -323,8 +323,7 @@ CONTAINS
                   CALL dbcsr_create(matrix=p_xyz(1)%matrix, &
                                     name="p_xyz", &
                                     dist=dbcsr_dist, matrix_type=dbcsr_type_antisymmetric, &
-                                    row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes, &
-                                    mutable_work=.TRUE.)
+                                    row_blk_size=row_blk_sizes, col_blk_size=row_blk_sizes)
                   CALL cp_dbcsr_alloc_block_from_nbl(p_xyz(1)%matrix, sab_orb)
                   CALL dbcsr_set(p_xyz(1)%matrix, 0.0_dp)
                   DO i = 2, 3
