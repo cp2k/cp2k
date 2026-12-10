@@ -7,8 +7,8 @@
 
 ! **************************************************************************************************
 !> \brief Output of the spinors of DFT%SOC: spinor bands with spin texture along the k path of
-!>        DFT%PRINT%BAND_STRUCTURE and cube files of the spinor density and spin magnetisation
-!>        density, DFT%SOC%PRINT%SPINOR_CUBES.
+!>        DFT%PRINT%BAND_STRUCTURE, and cube files of the spinor density and spin magnetisation
+!>        density, written by DFT%PRINT%MO_CUBES instead of the MOs.
 !>
 !>        Spinor j at k point k, expanded in the SCF orbitals ψ_n(k,r) (module soc_total_energy):
 !>
@@ -51,10 +51,10 @@ MODULE soc_spinor_output
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
-   USE input_section_types,             ONLY: section_get_ivals,&
-                                              section_vals_get_subs_vals,&
-                                              section_vals_type,&
-                                              section_vals_val_get
+   USE input_section_types,             ONLY: section_get_ival,&
+                                              section_get_ivals,&
+                                              section_get_lval,&
+                                              section_get_rval
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -91,8 +91,9 @@ MODULE soc_spinor_output
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_spinor_output'
 
-   ! spinors closer in energy than this [Hartree] belong to one degenerate set
-   REAL(KIND=dp), PARAMETER, PRIVATE :: degenerate_spinor_energy_tolerance = 1.0E-8_dp
+   ! spinors closer in energy than this [Hartree] form one degenerate set: Kramers pairs come out
+   ! split by up to 2E-8 Hartree (Bi₂Te₃ slab), spin-orbit splittings of interest are larger
+   REAL(KIND=dp), PARAMETER, PRIVATE :: degenerate_spinor_energy_tolerance = 1.0E-6_dp
 
    PUBLIC :: add_spin_texture_of_local_coefficients, write_spinor_bands, write_spinor_cubes
 
@@ -128,8 +129,8 @@ CONTAINS
       IF (bs_data_unit <= 0) RETURN
 
       DO ikp = 1, nkp
-         WRITE (UNIT=bs_data_unit, FMT="(A,I0,T15,A,T24,3(1X,F14.8),3X,F14.8)") &
-            "#  Point ", ik_offset + ikp, "  Spinors:", xkp(1:3, ikp), path_weight
+         WRITE (UNIT=bs_data_unit, FMT="(A,I0,A,T24,3(1X,F14.8),3X,F14.8)") &
+            "#  Point ", ik_offset + ikp, ":", xkp(1:3, ikp), path_weight
          WRITE (UNIT=bs_data_unit, FMT="(A)") &
             "#   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z"
          j_first = 1
@@ -221,9 +222,10 @@ CONTAINS
    END FUNCTION last_of_degenerate_set
 
 ! **************************************************************************************************
-!> \brief DFT%SOC%PRINT%SPINOR_CUBES: cube files of the spinor density n(r) and of the spin
+!> \brief DFT%PRINT%MO_CUBES with DFT%SOC: cube files of the spinor density n(r) and of the spin
 !>        magnetisation density m_x(r), m_y(r), m_z(r) of the NHOMO highest occupied and the NLUMO
-!>        lowest empty spinors at k points of the SCF, each degenerate set in one file.
+!>        lowest empty spinors, at the k point of the highest occupied and at the k point of the
+!>        lowest empty spinor; a degenerate set is written as its sum.
 !> \param qs_env ...
 !> \param kpoints k points of the SCF with all orbitals C_μn(k)
 !> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group)
@@ -237,52 +239,31 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_spinor_cubes'
 
-      INTEGER                                            :: handle, i_written, ikp, ikp_homo, &
-                                                            ikp_lumo, j_first, j_last, n_ao, &
-                                                            nelectron, nhomo, nkp, nlumo
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kpoints_written
-      INTEGER, DIMENSION(:), POINTER                     :: kpoint_list
+      INTEGER                                            :: handle, ikp, j_first, j_last, &
+                                                            kp_homo_lumo(2), n_ao, nelectron, &
+                                                            nhomo, nlumo
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(section_vals_type), POINTER                   :: cube_section
 
       logger => cp_get_default_logger()
       IF (.NOT. BTEST(cp_print_key_should_output(logger%iter_info, qs_env%input, &
-                                                 "DFT%SOC%PRINT%SPINOR_CUBES"), cp_p_file)) RETURN
+                                                 "DFT%PRINT%MO_CUBES"), cp_p_file)) RETURN
+      IF (.NOT. section_get_lval(qs_env%input, "DFT%PRINT%MO_CUBES%WRITE_CUBE")) RETURN
 
       CALL timeset(routineN, handle)
 
-      cube_section => section_vals_get_subs_vals(qs_env%input, "DFT%SOC%PRINT%SPINOR_CUBES")
-      CALL section_vals_val_get(cube_section, "NHOMO", i_val=nhomo)
-      CALL section_vals_val_get(cube_section, "NLUMO", i_val=nlumo)
-      CALL section_vals_val_get(cube_section, "KPOINT_INDICES", i_vals=kpoint_list)
+      nhomo = section_get_ival(qs_env%input, "DFT%PRINT%MO_CUBES%NHOMO")
+      nlumo = section_get_ival(qs_env%input, "DFT%PRINT%MO_CUBES%NLUMO")
       n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
       nelectron = kpoints%kp_env(1)%kpoint_env%mos(1)%nelectron
-      nkp = SIZE(spinor_energies, 2)
       IF (nhomo < 0) nhomo = nelectron
       IF (nlumo < 0) nlumo = 2*n_ao - nelectron
 
-      IF (ALL(kpoint_list == 0)) THEN
-         ! default: the k points of the highest occupied and of the lowest empty spinor
-         ikp_homo = MAXLOC(spinor_energies(nelectron, :), DIM=1)
-         ikp_lumo = ikp_homo
-         IF (nelectron < 2*n_ao) ikp_lumo = MINLOC(spinor_energies(nelectron + 1, :), DIM=1)
-         IF (ikp_lumo == ikp_homo) THEN
-            ALLOCATE (kpoints_written(1))
-            kpoints_written(1) = ikp_homo
-         ELSE
-            ALLOCATE (kpoints_written(2))
-            kpoints_written(:) = [ikp_homo, ikp_lumo]
-         END IF
-      ELSE
-         ALLOCATE (kpoints_written(SIZE(kpoint_list)))
-         kpoints_written(:) = kpoint_list(:)
-      END IF
-      IF (ANY(kpoints_written < 1 .OR. kpoints_written > nkp)) THEN
-         CPABORT("DFT%SOC%PRINT%SPINOR_CUBES%KPOINT_INDICES: index outside the k points of the SCF")
-      END IF
+      ! the k points of the highest occupied and of the lowest empty spinor
+      kp_homo_lumo(:) = MAXLOC(spinor_energies(nelectron, :), DIM=1)
+      IF (nelectron < 2*n_ao) kp_homo_lumo(2) = MINLOC(spinor_energies(nelectron + 1, :), DIM=1)
 
-      DO i_written = 1, SIZE(kpoints_written)
-         ikp = kpoints_written(i_written)
+      DO ikp = 1, SIZE(spinor_energies, 2)
+         IF (ALL(kp_homo_lumo /= ikp)) CYCLE
          j_first = MAX(1, nelectron - nhomo + 1)
          DO WHILE (j_first > 1)
             IF (last_of_degenerate_set(spinor_energies(:, ikp), j_first - 1) < j_first) EXIT
@@ -326,13 +307,13 @@ CONTAINS
 
       CHARACTER(LEN=1), DIMENSION(4), PARAMETER :: component_name = ["N", "X", "Y", "Z"]
 
-      CHARACTER(LEN=default_string_length)               :: filename, title
+      CHARACTER(LEN=default_string_length)               :: file_position, filename, title
       INTEGER                                            :: i_component, iatom, ikind, ikp_local, &
                                                             n_ao, natom, output_unit, unit_nr
       INTEGER, DIMENSION(2)                              :: kp_range
       INTEGER, DIMENSION(:), POINTER                     :: stride
       LOGICAL                                            :: ikp_in_group, mpi_io
-      REAL(KIND=dp)                                      :: integral(4)
+      REAL(KIND=dp)                                      :: integral(4), max_file_size_mb
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: zcharge
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, down_down, &
@@ -368,7 +349,10 @@ CONTAINS
       CALL auxbas_pw_pool%create_pw(density_g)
       CALL get_kpoint_info(kpoints, kp_range=kp_range, wkp=wkp)
       n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
-      stride => section_get_ivals(qs_env%input, "DFT%SOC%PRINT%SPINOR_CUBES%STRIDE")
+      stride => section_get_ivals(qs_env%input, "DFT%PRINT%MO_CUBES%STRIDE")
+      max_file_size_mb = section_get_rval(qs_env%input, "DFT%PRINT%MO_CUBES%MAX_FILE_SIZE_MB")
+      file_position = "REWIND"
+      IF (section_get_lval(qs_env%input, "DFT%PRINT%MO_CUBES%APPEND")) file_position = "APPEND"
 
       ! spin blocks D^σσ'_nn'(k) of the set at the k point ikp, as in the module header
       ! D^↑↑ = D^BB, D^↓↓ = D^AA, D^↑↓ = -D^BA, D^↓↑ = -D^AB; 1/(2 w_k) cancels the factors
@@ -436,13 +420,13 @@ CONTAINS
             title = "SPIN MAGNETISATION "//component_name(i_component)//" "//TRIM(title)
          END IF
          mpi_io = .TRUE.
-         unit_nr = cp_print_key_unit_nr(logger, qs_env%input, "DFT%SOC%PRINT%SPINOR_CUBES", &
+         unit_nr = cp_print_key_unit_nr(logger, qs_env%input, "DFT%PRINT%MO_CUBES", &
                                         extension=".cube", middle_name=TRIM(filename), &
-                                        log_filename=.FALSE., mpi_io=mpi_io)
+                                        file_position=file_position, log_filename=.FALSE., mpi_io=mpi_io)
          CALL cp_pw_to_cube(density_r, unit_nr, TRIM(title), particles=particles, zeff=zcharge, &
-                            stride=stride, mpi_io=mpi_io)
+                            stride=stride, max_file_size_mb=max_file_size_mb, mpi_io=mpi_io)
          CALL cp_print_key_finished_output(unit_nr, logger, qs_env%input, &
-                                           "DFT%SOC%PRINT%SPINOR_CUBES", mpi_io=mpi_io)
+                                           "DFT%PRINT%MO_CUBES", mpi_io=mpi_io)
       END DO
 
       output_unit = cp_logger_get_default_io_unit()

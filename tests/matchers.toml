@@ -939,7 +939,7 @@ pattern = 'SOC\|\s+\d+\s+occupied\s+([-+0-9.]+)'
 column  = 1
 regex   = true
 
-# DFT%SOC%PRINT%SPINOR_CUBES: integrals of the spin magnetisation densities m_x, m_y of the last cube written
+# DFT%PRINT%MO_CUBES with DFT%SOC: integrals of the spin magnetisation densities m_x, m_y of the last cube written
 [SOC_spinor_cube_m_x_integral]
 class   = 'GenericMatcher'
 pattern = 'SOC|   Integrals of n, m_x, m_y, m_z'

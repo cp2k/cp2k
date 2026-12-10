@@ -28,6 +28,11 @@
           UNITS B_VECTOR
         &END KPOINT_SET
       &END BAND_STRUCTURE
+      &MO_CUBES
+        NHOMO 1
+        NLUMO 1
+        STRIDE 4
+      &END MO_CUBES
     &END PRINT
     &QS
       EPS_DEFAULT 1.0E-24
@@ -51,14 +56,6 @@
     &END SCF
     &SOC
       METHOD SELF_CONSISTENT
-      &PRINT
-        &SPINOR_CUBES
-          KPOINT_INDICES 1
-          NHOMO 1
-          NLUMO 1
-          STRIDE 4
-        &END SPINOR_CUBES
-      &END PRINT
     &END SOC
     &XC
       &XC_FUNCTIONAL PBE

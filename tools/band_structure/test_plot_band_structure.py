@@ -62,11 +62,11 @@ SAMPLE_SOC_BS = """# Set 1: 2 special points, 2 k-points, 2 spinors
 # <S> = hbar/2 <sigma>; degenerate spinors: average over the degenerate set.
 #  Special point 1   0.00000000   0.00000000   0.00000000  GAMMA
 #  Special point 2   0.10000000   0.03000000   0.00000000  P
-#  Point 1      Spinors:    0.00000000     0.00000000     0.00000000       0.50000000
+#  Point 1:                 0.00000000     0.00000000     0.00000000       0.50000000
 #   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z
        1     3.15500648     0.00000000   0.00000   0.00000   0.00000
        2     3.15500648     0.00000000   0.00000   0.00000   0.00000
-#  Point 2      Spinors:    0.10000000     0.03000000     0.00000000       0.50000000
+#  Point 2:                 0.10000000     0.03000000     0.00000000       0.50000000
 #   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z
        1     3.18100000     0.00000000  -0.28735   0.95782   0.00000
        2     3.18300000     0.00000000   0.28735  -0.95782   0.00000

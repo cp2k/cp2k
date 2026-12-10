@@ -3316,7 +3316,7 @@ CONTAINS
 
       NULLIFY (subsection)
       CALL section_create(subsection, __LOCATION__, name="PRINT", &
-                          description="Printing of the spinors.", n_keywords=0, n_subsections=2, repeats=.FALSE.)
+                          description="Printing of the spinors.", n_keywords=0, n_subsections=1, repeats=.FALSE.)
       NULLIFY (print_key)
       CALL cp_print_key_section_create(print_key, __LOCATION__, "SPINOR_ENERGIES", &
                                        description="Prints the spinor energies in eV at every k point of the "// &
@@ -3324,47 +3324,6 @@ CONTAINS
                                        print_level=high_print_level, filename="__STD_OUT__")
       CALL section_add_subsection(subsection, print_key)
       CALL section_release(print_key)
-
-      CALL cp_print_key_section_create(print_key, __LOCATION__, "SPINOR_CUBES", &
-                                       description="Writes cube files of spinors at k points of the "// &
-                                       "SCF: the spinor density |ψ↑|² + |ψ↓|² and the spin magnetisation "// &
-                                       "density ψ†σ_α ψ, α = x, y, z, in Cartesian axes, as "// &
-                                       "<project>-SPINOR_K<k>_<spinors>_{N,X,Y,Z}.cube. Spinors with the "// &
-                                       "same energy (Kramers pairs: at every k point in crystals with "// &
-                                       "inversion symmetry, at Γ and the other time-reversal invariant k "// &
-                                       "points in all crystals) are written together as the sum over the "// &
-                                       "degenerate set, which does not depend on how the solver mixes them. "// &
-                                       "The integrals of the four densities are printed to the output.", &
-                                       print_level=high_print_level, filename="")
-      CALL keyword_create(keyword, __LOCATION__, name="NHOMO", &
-                          description="Number of highest occupied spinors written at each selected "// &
-                          "k point; a degenerate set is always written completely; -1: all.", &
-                          usage="NHOMO 2", default_i_val=1)
-      CALL section_add_keyword(print_key, keyword)
-      CALL keyword_release(keyword)
-      CALL keyword_create(keyword, __LOCATION__, name="NLUMO", &
-                          description="Number of lowest empty spinors written at each selected "// &
-                          "k point; a degenerate set is always written completely; -1: all.", &
-                          usage="NLUMO 2", default_i_val=1)
-      CALL section_add_keyword(print_key, keyword)
-      CALL keyword_release(keyword)
-      CALL keyword_create(keyword, __LOCATION__, name="KPOINT_INDICES", &
-                          description="Indices of the SCF k points (numbering of SPINOR_ENERGIES) "// &
-                          "whose spinors are written. Default: the k point of the highest occupied "// &
-                          "spinor and the k point of the lowest empty spinor.", &
-                          usage="KPOINT_INDICES 1 5", n_var=-1, default_i_vals=[0], type_of_var=integer_t)
-      CALL section_add_keyword(print_key, keyword)
-      CALL keyword_release(keyword)
-      CALL keyword_create(keyword, __LOCATION__, name="STRIDE", &
-                          description="The stride (X,Y,Z) used to write the cube file "// &
-                          "(larger values result in smaller cube files). You can provide 3 numbers (for X,Y,Z) or"// &
-                          " 1 number valid for all components.", &
-                          usage="STRIDE 2 2 2", n_var=-1, default_i_vals=[2, 2, 2], type_of_var=integer_t)
-      CALL section_add_keyword(print_key, keyword)
-      CALL keyword_release(keyword)
-      CALL section_add_subsection(subsection, print_key)
-      CALL section_release(print_key)
-
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

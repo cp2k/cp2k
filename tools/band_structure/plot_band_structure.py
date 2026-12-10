@@ -61,7 +61,7 @@ _RE_SPECIAL_POINT = re.compile(
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)(?:\s+(.*))?$"
 )
 _RE_POINT_HEADER = re.compile(
-    r"^#\s*Point\s+(\d+)\s+(?:Spin\s+(\d+)|Spinors):\s*"
+    r"^#\s*Point\s+(\d+)\s*(?:Spin\s+(\d+))?:\s*"
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)\s+"
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)\s+"
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)\s+"
