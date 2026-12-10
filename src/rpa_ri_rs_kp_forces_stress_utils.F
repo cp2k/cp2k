@@ -38,9 +38,9 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE gw_ri_rs_kp_utils,               ONLY: &
         add_grid_pair_matrices_times_vectors, budget_after_reserve, build_green_pairs, &
         coulomb_factor_to_interaction, count_time_loop_k_points, exchange_singular_mesh_sum, &
-        execute_pair_fft, fft_panel_bytes, green_function_half_exponent, gw_pair_fft_work_type, &
-        hermitian_columns_from_real, k_to_grid_pairs, library_bytes, pair_exchange_width, &
-        prepare_pair_fft, project_auxiliary_q_to_fft_pairs, project_fft_pairs_to_chi, &
+        execute_pair_fft, fft_panel_bytes, gw_pair_fft_work_type, hermitian_columns_from_real, &
+        k_to_grid_pairs, library_bytes, pair_exchange_width, prepare_pair_fft, &
+        project_auxiliary_q_to_fft_pairs, project_fft_pairs_to_chi, &
         regularized_metric_inverse_adjoint, release_pair_fft, start_time_loop_progress, &
         transform_with_vectors, zero_q_index
    USE gw_utils_compute_integrals,      ONLY: build_3c_derivative_block_ctx,&
@@ -72,6 +72,7 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE orbital_pointers,                ONLY: ncoset,&
                                               nso
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_kp_compute_Z_lP,           ONLY: evaluate_mu_rl_R,&
                                               solve_adjoint_Z_lP_q

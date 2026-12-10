@@ -83,7 +83,7 @@ MODULE gw_utils
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
-        evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, &
+        evGW0, gw_ac_nevanlinna, gw_ac_pade, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, &
         ri_rs_Gamma_static_cohsex, ri_rs_d_lP_analytic, ri_rs_d_lP_numeric, ri_rs_kp, &
         ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, rtp_bse_kernel_ri_ao, &
         rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, &
@@ -103,6 +103,7 @@ MODULE gw_utils
                                               kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
+   USE mathconstants,                   ONLY: pi
    USE mathlib,                         ONLY: erfc_cutoff,&
                                               gcd
    USE message_passing,                 ONLY: mp_cart_type,&
@@ -121,7 +122,8 @@ MODULE gw_utils
                                               post_scf_bandstructure_type,&
                                               zero_temperature
    USE post_scf_bandstructure_utils,    ONLY: create_operator_kpoints,&
-                                              gw_flavour_label
+                                              gw_flavour_label,&
+                                              states_below_chemical_potential
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_env_part_release,&
@@ -157,8 +159,11 @@ MODULE gw_utils
    USE smearing_utils,                  ONLY: Smearkp,&
                                               Smearkp2
    USE time_frequency_grids,            ONLY: build_finite_temperature_minimax_grid,&
+                                              build_finite_temperature_sigma_grid,&
                                               build_minimax_time_frequency_grid,&
-                                              minimax_energy_range_kept_in_input
+                                              minimax_energy_range_kept_in_input,&
+                                              time_frequency_grid_release,&
+                                              time_frequency_grid_type
    USE util,                            ONLY: sort
 #include "base/base_uses.f90"
 
@@ -216,8 +221,9 @@ CONTAINS
 
       CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
 
-      ! RPA with the Fermi-Dirac smearing of the SCF: grand potential at the electronic temperature; AUTO_RI needs μ
-      IF (bs_env%gw_implementation == ri_rs_kp .AND. .NOT. bs_env%do_gw .AND. bs_env%do_smear) THEN
+      ! RPA and GW with the Fermi-Dirac smearing of the SCF: grand potential and self-energy at the electronic
+      ! temperature; AUTO_RI needs μ
+      IF (bs_env%gw_implementation == ri_rs_kp .AND. bs_env%do_smear) THEN
          CALL set_electronic_temperature_and_chemical_potential(bs_env)
       END IF
 
@@ -280,7 +286,7 @@ CONTAINS
       CASE (zero_temperature)
          CALL setup_time_and_frequency_minimax_grid(qs_env, bs_env)
       CASE (finite_temperature)
-         CALL setup_finite_temperature_rpa_grid(bs_env)
+         CALL setup_finite_temperature_time_frequency_grid(bs_env)
       END SELECT
 
       ! Γ-point W correction: [H, r^α] = −∂^α + [V_nl, r^α] needs the neighbor list sap_ppnl of the
@@ -349,7 +355,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_gw_input_parameters'
 
       INTEGER                                            :: handle
-      LOGICAL                                            :: cutoff_ri_explicit, do_evgw0
+      LOGICAL                                            :: cutoff_ri_explicit, do_evgw0, &
+                                                            freq_max_fit_explicit
       TYPE(section_vals_type), POINTER                   :: auto_ri_sec, chi_sec, cohsex_sec, &
                                                             evgw0_sec, grid_opt_sec, gw_sec, &
                                                             input, ri_rs_sec, rtbse_sec
@@ -396,8 +403,17 @@ CONTAINS
       CALL section_vals_val_get(gw_sec, "SIZE_LATTICE_SUM", i_val=bs_env%size_lattice_sum_V)
       CALL section_vals_val_get(gw_sec, "KPOINTS_W", i_vals=bs_env%nkp_grid_chi_eps_W_input)
       CALL section_vals_val_get(gw_sec, "HEDIN_SHIFT", l_val=bs_env%do_hedin_shift)
-      CALL section_vals_val_get(gw_sec, "FREQ_MAX_FIT", r_val=bs_env%freq_max_fit)
+      CALL section_vals_val_get(gw_sec, "FREQ_MAX_FIT", r_val=bs_env%freq_max_fit, &
+                                explicit=freq_max_fit_explicit)
       CALL section_vals_val_get(gw_sec, "ANALYTIC_CONTINUATION", i_val=bs_env%ac_method)
+      ! GW at the electronic temperature of SMEAR: Σ^c(iν) is known only at the Matsubara frequencies, with an
+      ! error of about 1e-4 from the transform of Σ^c(iτ). With the Nevanlinna continuation, the quasiparticle
+      ! energies of bcc Na at 3000 K jump by up to 0.2 eV between neighbouring k-points. Padé through the Matsubara
+      ! frequencies below 300 eV gives smooth bands that change by less than 10 meV from 28 to 32 time grid points.
+      IF (bs_env%gw_implementation == ri_rs_kp .AND. bs_env%do_smear) THEN
+         bs_env%ac_method = gw_ac_pade
+         IF (.NOT. freq_max_fit_explicit) bs_env%freq_max_fit = 300.0_dp/evolt
+      END IF
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
       CALL read_rirs_input(bs_env%ri_rs, ri_rs_sec)
@@ -3749,14 +3765,17 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_electronic_temperature_and_chemical_potential'
 
       INTEGER                                            :: handle, n_kp, u
-      REAL(KIND=dp)                                      :: kTS, mu
+      REAL(KIND=dp)                                      :: cbm, kTS, mu, vbm
       REAL(KIND=dp), ALLOCATABLE                         :: occupation(:, :, :), weights_k(:)
 
       CALL timeset(routineN, handle)
 
       IF (bs_env%smear_method /= smear_fermi_dirac) THEN
-         CALL cp_abort(__LOCATION__, "RI_RS_RPA with SMEAR needs METHOD FERMI_DIRAC (the RPA grand "// &
-                       "potential at the electronic temperature)")
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA and periodic RI-RS GW with SMEAR need METHOD FERMI_DIRAC "// &
+                       "(the RPA grand potential and the GW self-energy at the electronic temperature)")
+      END IF
+      IF (bs_env%do_gw .AND. bs_env%gw_flavour == evGW0) THEN
+         CALL cp_abort(__LOCATION__, "evGW0 at the electronic temperature of SMEAR is not implemented; use G0W0")
       END IF
       bs_env%temperature = finite_temperature
       bs_env%kT = bs_env%smear_width
@@ -3770,14 +3789,20 @@ CONTAINS
          CALL Smearkp2(occupation, mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, :), REAL(SUM(bs_env%n_electron), dp), &
                        weights_k, bs_env%kT, smear_fermi_dirac)
       END IF
+      ! In a gap wider than 72 k_BT the occupations at both band edges are below ε_mach for μ in the middle,
+      ! the electron count fixes μ only to some point of the gap, and G(±iτ), Σ(iν) and the orbital weights
+      ! of AUTO_RI depend on that point: μ is the middle of the gap as at T = 0 (SCF mesh and band path).
+      vbm = MAXVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf <= mu)
+      cbm = MINVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf > mu)
+      IF (cbm - vbm > -2.0_dp*LOG(EPSILON(1.0_dp))*bs_env%kT) mu = 0.5_dp*(vbm + cbm)
       bs_env%e_fermi(:) = mu
       DEALLOCATE (occupation, weights_k)
 
       u = bs_env%unit_nr
       IF (u > 0) THEN
          WRITE (u, '(T2,A)') ''
-         WRITE (u, '(T2,A,T61,F20.1)') 'RI-RS-RPA| Electronic temperature (K):', bs_env%kT*kelvin
-         WRITE (u, '(T2,A,T61,F20.6)') 'RI-RS-RPA| Chemical potential (eV):', mu*evolt
+         WRITE (u, '(T2,A,T61,F20.1)') 'Electronic temperature (K):', bs_env%kT*kelvin
+         WRITE (u, '(T2,A,T61,F20.6)') 'Chemical potential (eV):', mu*evolt
       END IF
 
       CALL timestop(handle)
@@ -3786,40 +3811,88 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Minimax time/frequency grid of build_finite_temperature_minimax_grid at k_B T for the span
-!>        ε_max - ε_min of the orbital energies.
+!>        ε_max - ε_min of the orbital energies. GW: the transform of Σ^c(±iτ) to the points of the analytic
+!>        continuation, the fermionic Matsubara frequencies closest to the T = 0 minimax frequencies of
+!>        [max(gap, πk_BT), span]; for T -> 0 they become the T = 0 points. The Padé continuation uses
+!>        those below FREQ_MAX_FIT. The poles of Σ^c lie within twice the span around μ.
 !> \param bs_env ...
 ! **************************************************************************************************
-   SUBROUTINE setup_finite_temperature_rpa_grid(bs_env)
+   SUBROUTINE setup_finite_temperature_time_frequency_grid(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_finite_temperature_rpa_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_finite_temperature_time_frequency_grid'
 
-      INTEGER                                            :: handle, n_kp, n_top, u
-      REAL(KIND=dp)                                      :: energy_span, fit_error, table_errors(2), &
-                                                            x_max
+      INTEGER                                            :: handle, j, n, n_kp, n_matsubara, n_top, u
+      INTEGER, ALLOCATABLE                               :: matsubara_index(:)
+      REAL(KIND=dp) :: cbm, energy_min, energy_span, fit_errors(2), largest_energy, &
+         sigma_fit_error, table_errors(2), unused_error, vbm, x_max
+      TYPE(time_frequency_grid_type)                     :: zero_temperature_grid
 
       CALL timeset(routineN, handle)
 
       n_kp = bs_env%nkp_scf_desymm
       n_top = MIN(bs_env%n_mo_retained, bs_env%n_ao)
       energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - MINVAL(bs_env%eigenval_scf(1, 1:n_kp, :))
-      CALL build_finite_temperature_minimax_grid(bs_env%num_time_freq_points, bs_env%kT, energy_span, &
-                                                 bs_env%time_frequency_grid, x_max, table_errors, fit_error)
+      ! the poles of Σ^c at ε_n ± Ω_s lie up to twice the span from μ
+      largest_energy = energy_span
+      IF (bs_env%do_gw) largest_energy = 2.0_dp*energy_span
+      CALL build_finite_temperature_minimax_grid(bs_env%num_time_freq_points, bs_env%kT, largest_energy, &
+                                                 bs_env%time_frequency_grid, x_max, table_errors, fit_errors)
+      IF (bs_env%do_gw) THEN
+         ! band edges as at T = 0: SCF mesh and band path
+         vbm = MAXVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf <= bs_env%e_fermi(1))
+         cbm = MINVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf > bs_env%e_fermi(1))
+         energy_min = MAX(cbm - vbm, pi*bs_env%kT)
+         CALL build_minimax_time_frequency_grid(bs_env%num_time_freq_points, energy_min, energy_span, &
+                                                bs_env%regularization_minimax, bs_env%num_points_per_magnitude, &
+                                                zero_temperature_grid, build_frequency=.TRUE., build_time=.FALSE., &
+                                                build_transforms=.FALSE., build_sine=.FALSE., time_scaling=2.0_dp, &
+                                                time_weight_scaling=1.0_dp, max_fit_error=unused_error, &
+                                                print_warning=.FALSE., unit_nr=0, prefer_external_backend=.FALSE.)
+         ! ν_n = (2n+1)πk_BT closest to ω_j; ω_j with the same closest ν_n give one point. Σ(iτ) on (-β/2, β/2)
+         ! determines Σ(iω) only at the ν_n: in between, the fit error of the transform is 1E-3 to 0.3 for ω < 10 k_BT
+         ALLOCATE (matsubara_index(bs_env%num_time_freq_points))
+         n_matsubara = 0
+         DO j = 1, bs_env%num_time_freq_points
+            n = MAX(0, NINT(0.5_dp*(zero_temperature_grid%frequency(j)/(pi*bs_env%kT) - 1.0_dp)))
+            IF (n_matsubara > 0) THEN
+               IF (n == matsubara_index(n_matsubara)) CYCLE
+            END IF
+            n_matsubara = n_matsubara + 1
+            matsubara_index(n_matsubara) = n
+         END DO
+         CALL time_frequency_grid_release(zero_temperature_grid)
+         CALL build_finite_temperature_sigma_grid(bs_env%time_frequency_grid%imaginary_time, bs_env%kT, &
+                                                  x_max, &
+                                                  matsubara_index(1:n_matsubara), &
+                                                  bs_env%time_frequency_grid_sigma, sigma_fit_error)
+         DEALLOCATE (matsubara_index)
+         bs_env%num_freq_points_pade = COUNT(bs_env%time_frequency_grid_sigma%frequency < bs_env%freq_max_fit)
+         bs_env%nparam_pade = MIN(bs_env%nparam_pade, bs_env%num_freq_points_pade)
+         bs_env%num_freq_points_fit = bs_env%num_freq_points_pade
+         ALLOCATE (bs_env%imag_freq_points_fit, &
+                   SOURCE=bs_env%time_frequency_grid_sigma%frequency(1:bs_env%num_freq_points_fit))
+      END IF
 
       u = bs_env%unit_nr
       IF (u > 0) THEN
-         WRITE (u, '(T2,A,T61,2ES10.2)') 'RI-RS-RPA| Orbital energy span/(k_B T), x_max of grid:', &
+         WRITE (u, '(T2,A,T61,2ES10.2)') 'Orbital energy span/(k_B T), x_max of grid:', &
             energy_span/bs_env%kT, x_max
-         WRITE (u, '(T2,A,T61,I20)') 'RI-RS-RPA| Time/frequency points at finite temperature:', &
+         WRITE (u, '(T2,A,T61,I20)') 'Time/frequency points at finite temperature:', &
             bs_env%num_time_freq_points
-         WRITE (u, '(T2,A,T51,3ES10.1)') 'RI-RS-RPA| Max. error of grids and cosine fit:', &
-            table_errors, fit_error
+         WRITE (u, '(T2,A,T41,4ES10.1)') 'Max. error of grids and cosine fits:', table_errors, fit_errors
+         IF (bs_env%do_gw) THEN
+            WRITE (u, '(T2,A,T61,F20.4)') 'Lower end of the continuation frequencies (eV):', energy_min*evolt
+            WRITE (u, '(T2,A,T61,I20)') 'Matsubara frequencies for the analytic continuation:', &
+               bs_env%num_freq_points_fit
+            WRITE (u, '(T2,A,T61,ES20.1)') 'Max. relative error of the fit Σ(iτ) -> Σ(iν):', sigma_fit_error
+         END IF
          WRITE (u, '(T2,A)') ''
       END IF
 
       CALL timestop(handle)
 
-   END SUBROUTINE setup_finite_temperature_rpa_grid
+   END SUBROUTINE setup_finite_temperature_time_frequency_grid
 
 ! **************************************************************************************************
 !> \brief ...
@@ -4096,7 +4169,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: fname
       CHARACTER(LEN=default_string_length)               :: gw_label
       INTEGER :: ac_used, first_mo, handle, i_central, i_mo, i_order, icycle, ikp_for_print, &
-         iunit, n_ac_pade, n_central, n_mo, n_orders, n_ranks, n_window, nkp
+         iunit, n_ac_pade, n_below, n_central, n_mo, n_orders, n_ranks, n_window, nkp
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count
       INTEGER, DIMENSION(max_pade_orders)                :: order_index
       LOGICAL                                            :: do_nevanlinna, is_bandstruc_kpoint, &
@@ -4114,6 +4187,7 @@ CONTAINS
       IF (PRESENT(i_iter)) icycle = i_iter
 
       n_mo = bs_env%n_ao
+      n_below = states_below_chemical_potential(bs_env, eigenval_scf, ispin)
       n_ranks = bs_env%para_env%num_pe
       ! Under MODULO(i_mo, n_ranks) ownership, rank zero starts at band n_ranks.
       first_mo = MODULO(bs_env%para_env%mepos - 1, n_ranks) + 1
@@ -4155,7 +4229,7 @@ CONTAINS
          ! Nevanlinna continuation through all imaginary frequencies, then the median over fit
          ! windows and the marks of unreliable (*) and multi-solution (m) levels
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF (n_mo - first_mo >= n_ranks) &
-         !$OMP SHARED(bs_env, first_mo, n_mo, n_ranks, ispin, Sigma_c_ikp_n_qp, z_value, m_value, &
+         !$OMP SHARED(bs_env, first_mo, n_mo, n_below, n_ranks, ispin, Sigma_c_ikp_n_qp, z_value, m_value, &
          !$OMP        Sigma_c_ikp_n_freq, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, multi_count) &
          !$OMP PRIVATE(ac_used, ac_pick, multi_i) REDUCTION(+:n_ac_pade) REDUCTION(MIN:pick_min)
          DO i_mo = first_mo, n_mo, n_ranks
@@ -4165,9 +4239,9 @@ CONTAINS
                                    Sigma_x_minus_vxc, &
                                    eigenval_G(:), eigenval_scf(:), &
                                    bs_env%do_hedin_shift, &
-                                   i_mo, bs_env%n_occ(ispin), bs_env%n_vir(ispin), &
+                                   i_mo, n_below, n_mo - n_below, &
                                    bs_env%nparam_pade, bs_env%num_freq_points_fit, &
-                                   ri_rpa_g0w0_crossing_newton, bs_env%n_occ(ispin), &
+                                   ri_rpa_g0w0_crossing_newton, n_below, &
                                    0.0_dp, .TRUE., .FALSE., 1, e_fermi_ext=bs_env%e_fermi(ispin), &
                                    ac_method=gw_ac_nevanlinna, ac_used=ac_used, ac_pick=ac_pick, &
                                    num_fit_points_pade=bs_env%num_freq_points_pade, &
@@ -4189,9 +4263,9 @@ CONTAINS
          multi(:) = (multi_count(:) > 0)
 
          CALL qp_median_over_windows(bs_env, Sigma_c_ikp_n_freq, Sigma_x_minus_vxc, &
-                                     eigenval_G, eigenval_scf, first_mo, ispin, Sigma_c_ikp_n_qp, unstable, &
-                                     multi, n_window)
-         CALL propagate_unstable_marks(unstable, multi, bs_env%n_occ(ispin))
+                                     eigenval_G, eigenval_scf, first_mo, ispin, n_below, Sigma_c_ikp_n_qp, &
+                                     unstable, multi, n_window)
+         CALL propagate_unstable_marks(unstable, multi, n_below)
          ! kept for the RT-BSE and LR-BSE reports; evGW0 keeps its last cycle's, as eigenval_GW does
          bs_env%gw_unreliable(:, ikp, ispin) = unstable(:)
          bs_env%gw_multi_solution(:, ikp, ispin) = multi(:)
@@ -4214,9 +4288,9 @@ CONTAINS
                                       Sigma_x_minus_vxc, &
                                       eigenval_G(:), eigenval_scf(:), &
                                       bs_env%do_hedin_shift, &
-                                      i_mo, bs_env%n_occ(ispin), bs_env%n_vir(ispin), &
+                                      i_mo, n_below, n_mo - n_below, &
                                       bs_env%nparam_pade - i_order + 1, bs_env%num_freq_points_fit, &
-                                      ri_rpa_g0w0_crossing_newton, bs_env%n_occ(ispin), &
+                                      ri_rpa_g0w0_crossing_newton, n_below, &
                                       0.0_dp, .TRUE., .FALSE., 1, e_fermi_ext=bs_env%e_fermi(ispin))
             END DO
          END DO
@@ -4232,7 +4306,7 @@ CONTAINS
 
       END IF
 
-      CALL correct_obvious_fitting_fails(Sigma_c_ikp_n_qp, ispin, bs_env)
+      CALL correct_obvious_fitting_fails(Sigma_c_ikp_n_qp, n_below, bs_env)
 
       bs_env%eigenval_GW(:, ikp, ispin) = eigenval_scf(:) + &
                                           Sigma_c_ikp_n_qp(:) + &
@@ -4300,8 +4374,8 @@ CONTAINS
          WRITE (iunit, "(A)") " "
 
          DO i_mo = 1, n_mo
-            IF (i_mo <= bs_env%n_occ(ispin)) occ_vir = 'occ'
-            IF (i_mo > bs_env%n_occ(ispin)) occ_vir = 'vir'
+            IF (i_mo <= n_below) occ_vir = 'occ'
+            IF (i_mo > n_below) occ_vir = 'vir'
             WRITE (iunit, "(I5,3A,I5,4F16.3,F17.3,A)") i_mo, ' (', occ_vir, ') ', ikp_for_print, &
                eigenval_scf(i_mo)*evolt, &
                Sigma_c_ikp_n_qp(i_mo)*evolt, &
@@ -4423,20 +4497,21 @@ CONTAINS
 !> \param eigenval_scf ...
 !> \param first_mo First band owned by this MPI rank.
 !> \param ispin ...
+!> \param n_below number of states below the chemical potential (continued from the lower half plane)
 !> \param Sigma_c_ikp_n_qp Σ^c at the quasiparticle energy; replaced by the window median
 !> \param unstable the window solutions of the level spread more than window_spread
 !> \param multi more than half of the windows find a second solution of comparable weight
 !> \param n_window number of fit windows, zero if none are available
 ! **************************************************************************************************
    SUBROUTINE qp_median_over_windows(bs_env, Sigma_c_ikp_n_freq, Sigma_x_minus_vxc, &
-                                     eigenval_G, eigenval_scf, first_mo, ispin, Sigma_c_ikp_n_qp, &
-                                     unstable, multi, n_window)
+                                     eigenval_G, eigenval_scf, first_mo, ispin, n_below, &
+                                     Sigma_c_ikp_n_qp, unstable, multi, n_window)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: Sigma_c_ikp_n_freq
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: Sigma_x_minus_vxc, eigenval_G, &
                                                             eigenval_scf
-      INTEGER, INTENT(IN)                                :: first_mo, ispin
+      INTEGER, INTENT(IN)                                :: first_mo, ispin, n_below
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: Sigma_c_ikp_n_qp
       LOGICAL, DIMENSION(:), INTENT(INOUT)               :: unstable, multi
       INTEGER, INTENT(OUT)                               :: n_window
@@ -4458,11 +4533,11 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n_mo = bs_env%n_ao
-      n_w = bs_env%num_time_freq_points
+      n_w = bs_env%num_freq_points_fit
       n_ranks = bs_env%para_env%num_pe
 
       ALLOCATE (order(n_w), window_size(n_w), w_sel(n_w))
-      w_sel(:) = bs_env%time_frequency_grid%frequency(1:n_w)
+      w_sel(:) = bs_env%imag_freq_points_fit(1:n_w)
       CALL sort(w_sel, n_w, order)
 
       n_window = 0
@@ -4491,22 +4566,22 @@ CONTAINS
       multi_count(:) = 0
 
       !$OMP PARALLEL DEFAULT(NONE) IF (n_mo - first_mo >= n_ranks) &
-      !$OMP SHARED(bs_env, first_mo, n_mo, n_ranks, ispin, window_grid, n_window, window_size, w_sel, &
+      !$OMP SHARED(bs_env, first_mo, n_mo, n_below, n_ranks, ispin, window_grid, n_window, window_size, w_sel, &
       !$OMP        z_dummy, m_dummy, sig_sel, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, q_win, multi_count) &
       !$OMP PRIVATE(fits, i_win, k_w, multi_i)
       ! Construct each thread's fits locally so their allocatable components start unallocated.
       ALLOCATE (fits(n_window))
       !$OMP DO SCHEDULE(STATIC)
       DO i_mo = first_mo, n_mo, n_ranks
-         CALL nevanlinna_create_windows(fits, window_grid, sig_sel(i_mo, :), i_mo <= bs_env%n_occ(ispin), window_size(1:n_window))
+         CALL nevanlinna_create_windows(fits, window_grid, sig_sel(i_mo, :), i_mo <= n_below, window_size(1:n_window))
          DO i_win = 1, n_window
             k_w = window_size(i_win)
             CALL continuation_pade(q_win(:, i_win), w_sel(1:k_w), z_dummy, m_dummy, sig_sel(:, 1:k_w), &
                                    Sigma_x_minus_vxc, eigenval_G, eigenval_scf, &
                                    bs_env%do_hedin_shift, &
-                                   i_mo, bs_env%n_occ(ispin), bs_env%n_vir(ispin), &
+                                   i_mo, n_below, bs_env%n_ao - n_below, &
                                    k_w, k_w, &
-                                   ri_rpa_g0w0_crossing_newton, bs_env%n_occ(ispin), &
+                                   ri_rpa_g0w0_crossing_newton, n_below, &
                                    0.0_dp, .TRUE., .FALSE., 1, e_fermi_ext=bs_env%e_fermi(ispin), &
                                    ac_method=gw_ac_nevanlinna, qp_start_eigenval=.TRUE., &
                                    qp_newton_max_step=bs_env%nevanlinna%qp_newton_max_step, &
@@ -4664,25 +4739,24 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param Sigma_c_ikp_n_qp ...
-!> \param ispin ...
+!> \param homo number of states below the chemical potential
 !> \param bs_env ...
 ! **************************************************************************************************
-   SUBROUTINE correct_obvious_fitting_fails(Sigma_c_ikp_n_qp, ispin, bs_env)
+   SUBROUTINE correct_obvious_fitting_fails(Sigma_c_ikp_n_qp, homo, bs_env)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_c_ikp_n_qp
-      INTEGER                                            :: ispin
+      INTEGER                                            :: homo
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'correct_obvious_fitting_fails'
 
-      INTEGER                                            :: handle, homo, i_mo, j_mo, &
-                                                            n_levels_scissor, n_mo
+      INTEGER                                            :: handle, i_mo, j_mo, n_levels_scissor, &
+                                                            n_mo
       LOGICAL                                            :: is_occ, is_vir
       REAL(KIND=dp)                                      :: sum_Sigma_c
 
       CALL timeset(routineN, handle)
 
       n_mo = bs_env%n_ao
-      homo = bs_env%n_occ(ispin)
 
       DO i_mo = 1, n_mo
 

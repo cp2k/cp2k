@@ -2592,7 +2592,10 @@ CONTAINS
                           "analytic continuation: in the file bandstructure_SCF_and_G0W0, GW levels with "// &
                           "unstable analytic continuation are marked with *, and GW levels with multiple "// &
                           "solutions of the quasiparticle equation are marked with m. PADE fits a Padé "// &
-                          "approximant to Σ(iω) below FREQ_MAX_FIT.", &
+                          "approximant to Σ(iω) below FREQ_MAX_FIT. GW at the electronic temperature "// &
+                          "of SMEAR always uses PADE, because the self-energy is then known only at the "// &
+                          "Matsubara frequencies and NEVANLINNA gives bands that are not smooth in k; "// &
+                          "FREQ_MAX_FIT is 300 eV unless it is given in the input.", &
                           usage="ANALYTIC_CONTINUATION PADE", &
                           enum_c_vals=s2a("NEVANLINNA", "PADE"), &
                           enum_i_vals=[gw_ac_nevanlinna, gw_ac_pade], &

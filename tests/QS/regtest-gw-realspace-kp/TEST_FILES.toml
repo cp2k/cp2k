@@ -1,48 +1,68 @@
 # Periodic full-k RI-RS GW: SCF mesh and a separate Gamma-X band path. Tests 09 and 10 use the
 # numerical d_lP computation, all others the analytic one (chosen automatically).
-"09_RIRS_G0W0_PBE_periodic_H2.inp"              = [
+"09_RIRS_G0W0_PBE_periodic_H2.inp"                    = [
   {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -4.167},
   {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 18.617},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 22.785},
   {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 22.877}
 ]
 # AUTO_RI trains on the shared SCF mesh before evaluating the separate band path.
-"10_RIRS_G0W0_PBE_periodic_AUTO_RI_H2.inp"      = [
+"10_RIRS_G0W0_PBE_periodic_AUTO_RI_H2.inp"            = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 10},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 22.794}
 ]
 # Odd (Gamma-centred) k mesh: Gamma is a mesh point of the Gamma correction.
-"11_RIRS_G0W0_PBE_periodic_H2_odd_k.inp"        = [
+"11_RIRS_G0W0_PBE_periodic_H2_odd_k.inp"              = [
   {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.198},
   {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 24.102},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.300},
   {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 34.300}
 ]
 # Odd 2D k mesh: Gamma is a mesh point of the 2D Gamma correction.
-"12_RIRS_G0W0_PBE_2D_AUTO_RI_H2_odd_k.inp"      = [
+"12_RIRS_G0W0_PBE_2D_AUTO_RI_H2_odd_k.inp"            = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 2},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 23.241},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 24.794}
 ]
 # Fast 2D Ewald smoke tests with GAPW and GPW.
-"13_RIRS_G0W0_PBE_2D_AUTO_RI_H2_GAPW.inp"       = [
+"13_RIRS_G0W0_PBE_2D_AUTO_RI_H2_GAPW.inp"             = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 2},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 23.094},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 24.008}
 ]
-"14_RIRS_G0W0_PBE_2D_AUTO_RI_H2_GPW.inp"        = [
+"14_RIRS_G0W0_PBE_2D_AUTO_RI_H2_GPW.inp"              = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 2},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 23.102},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 24.016}
 ]
 # Periodic ADMM with AUX_FIT = orbital basis: identical to PBE0 without ADMM.
-"16_RIRS_G0W0_PBE0_ADMM_periodic_H2.inp"        = [
+"16_RIRS_G0W0_PBE0_ADMM_periodic_H2.inp"              = [
   {matcher = "E_RIRS_HOMO", tol = 1e-03, ref = -10.299},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-03, ref = 34.303}
 ]
 # All-electron GAPW with a tabulated RI-RS grid (no grid optimisation), analytic d_lP, and an AO set with l_min = 1.
-"17_RIRS_G0W0_PBE_periodic_H2_all_electron.inp" = [
+"17_RIRS_G0W0_PBE_periodic_H2_all_electron.inp"       = [
   {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -15.379},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 19.997}
+]
+# Metal at the electronic temperature of SMEAR: Matsubara frequencies, Padé continuation, metallic head of W;
+# no band gap is printed for a metal, but the lowest G0W0 energy of the band that crosses the chemical potential
+"18_RIRS_G0W0_PBE_H_finite_temperature.inp"           = [
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.674},
+  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 3.730777},
+  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 2.326235}
+]
+# Insulator at the electronic temperature of SMEAR (300 K): chemical potential in the middle of the gap, no metallic
+# head of W; the G0W0 gap reproduces test 11 at T = 0 (34.300 eV) within 19 meV (Padé instead of Nevanlinna)
+"19_RIRS_G0W0_PBE_periodic_H2_finite_temperature.inp" = [
+  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.209},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.319},
+  {matcher = "RIRS_chemical_potential", tol = 1e-4, ref = 6.90214}
+]
+# Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 1000 K on an odd k-point mesh
+"20_RIRS_G0W0_PBE_H_finite_temperature_UKS.inp"       = [
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.230},
+  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 7.765269},
+  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 4.760164}
 ]
 #EOF
