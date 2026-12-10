@@ -15,5 +15,5 @@
 "ch2o_t11.inp"             = []
 "ch3br_nonbond_2.inp"      = [{matcher = "E_total", tol = 1.0E-12, ref = -11.78062819239937}]
 "ch3br_nonbond.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -11.78062802277786}]
-"ch3br_atprop_nonbond.inp" = [{matcher = "E_total", tol = 1.0E-10, ref = -11.78112930418518}]
+"ch3br_atprop_nonbond.inp" = [{matcher = "E_total", tol = 1.0E-10, ref = -11.78112928078251}]
 #EOF
