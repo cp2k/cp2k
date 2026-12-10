@@ -122,6 +122,7 @@ MODULE gw_ri_rs_kp_utils
              green_function_half_exponent, &
              add_grid_pair_matrices_times_vectors, &
              regularized_metric_inverse_adjoint, &
+             transform_with_vectors, &
              library_bytes, &
              fft_panel_bytes, &
              gw_pair_fft_work_type, &
@@ -1384,7 +1385,7 @@ CONTAINS
                ASSOCIATE (U => gwkp_env%metric_vectors(:, :, ilocal))
                   CALL regularized_metric_inverse(M_metric, bs_env%regularization_RI, M_inv, U, &
                                                   gwkp_env%metric_eigenvalues(:, ilocal))
-                  gwkp_env%coulomb_q(:, :, ilocal) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(V_sqrt, U))
+                  CALL transform_with_vectors(U, .TRUE., V_sqrt, gwkp_env%coulomb_q(:, :, ilocal))
                END ASSOCIATE
             ELSE
                CALL regularized_metric_inverse(M_metric, bs_env%regularization_RI, M_inv)
@@ -1419,9 +1420,12 @@ CONTAINS
 !>        Summed with the time dependence and the cosine transform of compute_chi, its square is
 !>        L0(iω) = v0ᴴ χ(q=0,iω) v0 and its overlap with the fitted pair densities is
 !>        X0(iω) = χ(q=0,iω) v0, both in the projection space Z(0)ᴴ ρ. On meshes that contain
-!>        q = 0 they are taken from χ_PQ(q=0,iω) itself, so that E_c depends on the orbitals only
-!>        through χ_PQ(q,iω), as the RPA derivatives require; otherwise (even k meshes) they are
-!>        summed over the orbitals with chi_zero_times_grid_vectors.
+!>        q = 0 they are taken at zero temperature from χ_PQ(q=0,iω) itself, so that E_c depends
+!>        on the orbitals only through χ_PQ(q,iω), as the RPA derivatives require. On even k
+!>        meshes and at finite temperature they are summed over the orbitals with
+!>        chi_zero_times_grid_vectors: at finite temperature χ_PQ(q=0,iω) also contains the pairs
+!>        i = a of the partially occupied bands, whose charge is the physical intraband response
+!>        and not a fitting error.
 !>
 !> \param bs_env q mesh of χ, imaginary-time grid with the cosine weights, number of RI functions,
 !>        para_env that owns the q points
@@ -1449,7 +1453,7 @@ CONTAINS
       ALLOCATE (X0(bs_env%n_RI, n_t), SOURCE=z_zero)
       ALLOCATE (gwkp_env%leak_l0(n_t), SOURCE=0.0_dp)
       iq_zero = zero_q_index(bs_env)
-      IF (iq_zero > 0) THEN
+      IF (iq_zero > 0 .AND. .NOT. bs_env%do_smear) THEN
          ! X0(iω) = χ_PQ(q=0,iω) v0 and L0(iω) = v0ᴴ X0(iω) on the owner of q = 0
          IF (MODULO(iq_zero, bs_env%para_env%num_pe) == bs_env%para_env%mepos) THEN
             ALLOCATE (chi(bs_env%n_RI, bs_env%n_RI))
@@ -1471,7 +1475,9 @@ CONTAINS
          ALLOCATE (g0(bs_env%ri_rs%n_grid_points, 1, 1), X_tau(bs_env%n_RI, n_t), L_tau(n_t))
          g0(:, 1, 1) = MATMUL(gwkp_env%Z_lP_zero(:, 2:, 1), v0)
          CALL chi_zero_times_grid_vectors(bs_env, gwkp_env, g0, T_tau)
-         X_tau(:, :) = MATMUL(CONJG(TRANSPOSE(gwkp_env%Z_lP_zero(:, 2:, 1))), T_tau(:, 1, :))
+         CALL ZGEMM("C", "N", bs_env%n_RI, n_t, bs_env%ri_rs%n_grid_points, z_one, &
+                    gwkp_env%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, T_tau(:, 1, :), &
+                    bs_env%ri_rs%n_grid_points, z_zero, X_tau, bs_env%n_RI)
          DO j_t = 1, n_t
             L_tau(j_t) = REAL(DOT_PRODUCT(g0(:, 1, 1), T_tau(:, 1, j_t)), dp)
          END DO
@@ -1532,8 +1538,7 @@ CONTAINS
                    virtual_sum(n_grid, n_occ))
          DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, bs_env%para_env%num_pe
             ikp_local = (ikp - 1)/bs_env%para_env%num_pe + 1
-            ASSOCIATE (psi_occ => gwkp_env%psi_lm_k(:, 1:n_occ, ikp_local, ispin), &
-                       psi_vir => gwkp_env%psi_lm_k(:, first_vir:n_ao, ikp_local, ispin))
+            ASSOCIATE (psi_occ => gwkp_env%psi_lm_k(:, 1:n_occ, ikp_local, ispin))
                DO t = 1, n_t
                   tau = bs_env%time_frequency_grid%imaginary_time(t)
                   occupied_factor(:) = 0.0_dp
@@ -1554,14 +1559,20 @@ CONTAINS
                      DO i = 1, n_occ
                         psi_vector(:, i) = CONJG(psi_occ(:, i))*vectors(:, v, MIN(t, n_t_vectors))
                      END DO
-                     pair_amplitude(:, :) = MATMUL(TRANSPOSE(psi_vector), psi_vir)
+                     CALL ZGEMM("T", "N", n_occ, n_vir, n_grid, z_one, psi_vector, n_grid, &
+                                gwkp_env%psi_lm_k(:, first_vir:n_ao, ikp_local, ispin), n_grid, &
+                                z_zero, pair_amplitude, n_occ)
                      DO a = 1, n_vir
                         pair_amplitude(:, a) = pair_amplitude(:, a)*occupied_factor(1:n_occ)* &
                                                virtual_factor(first_vir + a - 1)
                         IF (first_vir + a - 1 <= n_occ) pair_amplitude(first_vir + a - 1, &
                                                                        a) = z_zero
                      END DO
-                     virtual_sum(:, :) = MATMUL(CONJG(psi_vir), TRANSPOSE(pair_amplitude))
+                     ! conjugate of ψ_a(r_l) pair_amplitudeᴴ
+                     CALL ZGEMM("N", "C", n_grid, n_occ, n_vir, z_one, &
+                                gwkp_env%psi_lm_k(:, first_vir:n_ao, ikp_local, ispin), n_grid, &
+                                pair_amplitude, n_occ, z_zero, virtual_sum, n_grid)
+                     virtual_sum(:, :) = CONJG(virtual_sum)
                      products(:, v, t) = products(:, v, t) + SUM(psi_occ*virtual_sum, DIM=2)
                   END DO
                END DO
@@ -1576,6 +1587,41 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE chi_zero_times_grid_vectors
+
+! **************************************************************************************************
+!> \brief transformed = vectors · matrix · vectorsᴴ or, with dagger_first,
+!>        transformed = vectorsᴴ · matrix · vectors, with two ZGEMM
+!> \param vectors indexed (row, vector)
+!> \param dagger_first .TRUE.: vectorsᴴ · matrix · vectors
+!> \param matrix square, of the number of vectors (of rows if dagger_first)
+!> \param transformed square, of the number of rows (of vectors if dagger_first)
+! **************************************************************************************************
+   SUBROUTINE transform_with_vectors(vectors, dagger_first, matrix, transformed)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: vectors(:, :)
+      LOGICAL, INTENT(IN)                                :: dagger_first
+      COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: transformed(:, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: half(:, :)
+      INTEGER                                            :: n_rows, n_vectors
+
+      n_rows = SIZE(vectors, 1)
+      n_vectors = SIZE(vectors, 2)
+      ALLOCATE (half(n_rows, n_vectors))
+      IF (dagger_first) THEN
+         CALL ZGEMM("N", "N", n_rows, n_vectors, n_rows, z_one, matrix, n_rows, vectors, n_rows, &
+                    z_zero, half, n_rows)
+         CALL ZGEMM("C", "N", n_vectors, n_vectors, n_rows, z_one, vectors, n_rows, half, n_rows, &
+                    z_zero, transformed, n_vectors)
+      ELSE
+         CALL ZGEMM("N", "N", n_rows, n_vectors, n_vectors, z_one, vectors, n_rows, matrix, &
+                    n_vectors, z_zero, half, n_rows)
+         CALL ZGEMM("N", "C", n_rows, n_rows, n_vectors, z_one, half, n_rows, vectors, n_rows, &
+                    z_zero, transformed, n_rows)
+      END IF
+      DEALLOCATE (half)
+
+   END SUBROUTINE transform_with_vectors
 
 ! **************************************************************************************************
 !> \brief Index of q = 0 in the q mesh of χ, ε and W; 0 if it is not a mesh point (even k meshes).
@@ -1679,7 +1725,8 @@ CONTAINS
 !>        of compute_Sigma_x_from_V contracted with the occupied density matrix,
 !>        E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)², s the spin degeneracy,
 !>        plus the q → 0 limit of the Coulomb singularity (exchange_energy_singular_correction),
-!>        which is missing in V(q = 0) (no G = 0 term).
+!>        which is missing in V(q = 0) (no G = 0 term). In runs with forces or stress the sum over
+!>        the grid pairs is taken from compute_chi_z_adjoint, which has computed it for dE^EXX/dZ.
 !> \param bs_env Band-structure settings, orbitals, and RI-RS work data.
 !> \param gwkp_env RI-RS coefficients and the metric-Coulomb factor of compute_W0
 !> \param e_exx exact exchange energy per unit cell
@@ -1707,6 +1754,17 @@ CONTAINS
       ! With 2 k-points along a_i the sum over R holds only R = 0 and the boundary cell R = -a_i.
       IF (ANY(MOD(bs_env%nkp_grid_chi_eps_W_orig, 2) == 0 .AND. bs_env%nkp_grid_chi_eps_W_orig < 4)) THEN
          CPABORT("RI_RS_RPA: E^EXX needs >= 4 k-points per direction on even meshes")
+      END IF
+
+      IF (gwkp_env%rpa_derivative) THEN
+         ! runs with forces or stress: E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)] with the Φ_PQ(q) of
+         ! compute_chi_z_adjoint
+         e_exx = gwkp_env%e_exx_from_exchange_adjoint
+         IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A,T55,F26.10)') &
+            'RI-RS-RPA| E^EXX without q -> 0 correction:', e_exx
+         e_exx = e_exx + exchange_energy_singular_correction(bs_env)
+         CALL timestop(handle)
+         RETURN
       END IF
 
       CALL collect_band_bloch_orbitals(bs_env, gwkp_env%band_orbitals)
@@ -4821,7 +4879,8 @@ CONTAINS
             CALL zgerc(n_RI, n_RI, -z_one, chi_y, 1, c, 1, adjoint_inverse, n_RI)
             CALL regularized_metric_inverse_adjoint(lambda, bs_env%regularization_RI, &
                                                     adjoint_inverse, adjoint_metric)
-            adjoint_metric(:, :) = MATMUL(U, MATMUL(adjoint_metric, CONJG(TRANSPOSE(U))))
+            adjoint_inverse(:, :) = adjoint_metric
+            CALL transform_with_vectors(U, .FALSE., adjoint_inverse, adjoint_metric)
          END ASSOCIATE
          IF (iq_zero == 0) THEN
             CALL MOVE_ALLOC(adjoint_metric, gwkp_env%gamma_metric_zero)
@@ -4934,18 +4993,19 @@ CONTAINS
       ALLOCATE (y_tau(n_RI, n_t), vectors(n_grid, 2, n_t))
       ALLOCATE (gwkp_env%chi_zero_adjoint_g(n_grid), gwkp_env%chi_zero_adjoint_h(n_grid, n_t), &
                 gwkp_env%chi_zero_adjoint_beta(n_t))
-      ASSOCIATE (Z_zero => gwkp_env%Z_lP_zero(:, 2:, 1), &
+      ASSOCIATE (Z_q_zero => gwkp_env%Z_lP_zero(:, 2:, 1), &
                  c_jt => bs_env%time_frequency_grid%cosine_time_to_frequency)
          gwkp_env%chi_zero_adjoint_beta(:) = MATMUL(beta, c_jt)
          y_tau(:, :) = MATMUL(y, c_jt)
-         gwkp_env%chi_zero_adjoint_g(:) = MATMUL(Z_zero, gwkp_env%leak_charge_coefficients)
-         gwkp_env%chi_zero_adjoint_h(:, :) = MATMUL(Z_zero, y_tau)
+         gwkp_env%chi_zero_adjoint_g(:) = MATMUL(Z_q_zero, gwkp_env%leak_charge_coefficients)
+         CALL ZGEMM("N", "N", n_grid, n_t, n_RI, z_one, Z_q_zero, n_grid, y_tau, n_RI, z_zero, &
+                    gwkp_env%chi_zero_adjoint_h, n_grid)
          DO j_t = 1, n_t
             vectors(:, 1, j_t) = gwkp_env%chi_zero_adjoint_g
             vectors(:, 2, j_t) = gwkp_env%chi_zero_adjoint_h(:, j_t)
          END DO
          CALL chi_zero_times_grid_vectors(bs_env, gwkp_env, vectors, chi_vectors)
-         chi_y(:) = MATMUL(CONJG(TRANSPOSE(Z_zero)), SUM(chi_vectors(:, 2, :), DIM=2))
+         chi_y(:) = MATMUL(CONJG(TRANSPOSE(Z_q_zero)), SUM(chi_vectors(:, 2, :), DIM=2))
       END ASSOCIATE
       ALLOCATE (gwkp_env%chi_z_adjoint_zero(n_grid, n_RI), SOURCE=z_zero)
       ASSOCIATE (v0 => gwkp_env%leak_charge_coefficients)

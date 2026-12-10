@@ -42,7 +42,7 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
         hermitian_columns_from_real, k_to_grid_pairs, library_bytes, pair_exchange_width, &
         prepare_pair_fft, project_auxiliary_q_to_fft_pairs, project_fft_pairs_to_chi, &
         regularized_metric_inverse_adjoint, release_pair_fft, start_time_loop_progress, &
-        zero_q_index
+        transform_with_vectors, zero_q_index
    USE gw_utils_compute_integrals,      ONLY: build_3c_derivative_block_ctx,&
                                               build_3c_integral_block_ctx,&
                                               gw_3c_ctx_create,&
@@ -346,6 +346,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_and_coulomb'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gamma_M_ref(:, :, :), &
+                                                            gamma_times_U(:, :), &
                                                             gamma_V_ref(:, :, :), U_Pp(:, :)
       INTEGER                                            :: batch_end, batch_start, first_cell, &
                                                             handle, i_cell, i_q, n_batch, &
@@ -370,10 +371,20 @@ CONTAINS
          CALL assemble_AA_contraction(bs_env, U_Pp)
          ALLOCATE (gamma_M_ref(SIZE(U_Pp, 1), SIZE(U_Pp, 1), n_owned_q), &
                    gamma_V_ref(SIZE(U_Pp, 1), SIZE(U_Pp, 1), n_owned_q))
+         ! U Γ Uᵀ
+         n_ri_ref = SIZE(U_Pp, 1)
+         ALLOCATE (gamma_times_U(bs_env%n_RI, n_ri_ref))
          DO i_q = 1, n_owned_q
-            gamma_M_ref(:, :, i_q) = MATMUL(U_Pp, MATMUL(gamma_M(:, :, i_q), TRANSPOSE(U_Pp)))
-            gamma_V_ref(:, :, i_q) = MATMUL(U_Pp, MATMUL(gamma_V(:, :, i_q), TRANSPOSE(U_Pp)))
+            CALL ZGEMM("N", "T", bs_env%n_RI, n_ri_ref, bs_env%n_RI, z_one, gamma_M(:, :, i_q), &
+                       bs_env%n_RI, U_Pp, n_ri_ref, z_zero, gamma_times_U, bs_env%n_RI)
+            CALL ZGEMM("N", "N", n_ri_ref, n_ri_ref, bs_env%n_RI, z_one, U_Pp, n_ri_ref, &
+                       gamma_times_U, bs_env%n_RI, z_zero, gamma_M_ref(:, :, i_q), n_ri_ref)
+            CALL ZGEMM("N", "T", bs_env%n_RI, n_ri_ref, bs_env%n_RI, z_one, gamma_V(:, :, i_q), &
+                       bs_env%n_RI, U_Pp, n_ri_ref, z_zero, gamma_times_U, bs_env%n_RI)
+            CALL ZGEMM("N", "N", n_ri_ref, n_ri_ref, bs_env%n_RI, z_one, U_Pp, n_ri_ref, &
+                       gamma_times_U, bs_env%n_RI, z_zero, gamma_V_ref(:, :, i_q), n_ri_ref)
          END DO
+         DEALLOCATE (gamma_times_U)
       ELSE
          ALLOCATE (gamma_M_ref, SOURCE=gamma_M)
          ALLOCATE (gamma_V_ref, SOURCE=gamma_V)
@@ -2198,8 +2209,10 @@ CONTAINS
       n_weighted_q = SIZE(weighted_q)
       ! The MPI counts and displacements of the send buffer (rows of all ranks for one q) and of
       ! Y_rows (rows of this rank for all q) are default integers
-      IF (2*INT(n_grid, int_8)*INT(n_grid, int_8) > INT(HUGE(0), int_8) .OR. &
-          2*INT(n_grid, int_8)*INT(n_local, int_8)*INT(n_weighted_q, int_8) > &
+      IF (2*INT(n_grid, int_8)*INT(n_grid, int_8) > INT(HUGE(0), int_8)) THEN
+         CPABORT("RPA forces: Y(q) of one q point > 2^31 numbers (more than 32767 grid points)")
+      END IF
+      IF (2*INT(n_grid, int_8)*INT(n_local, int_8)*INT(n_weighted_q, int_8) > &
           INT(HUGE(0), int_8)) THEN
          CPABORT("RPA forces: Y(q) on the local grid rows > 2^31; use more ranks")
       END IF
@@ -3880,11 +3893,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_chi_z_adjoint'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_grid_q(:, :, :), G_grid_k(:, :, :), &
-                                                            interaction(:, :), &
-                                                            z_interaction(:, :, :)
-      INTEGER :: first_col, handle, i_batch, i_t, il, iq_local, ispin, last_col, n_cells, n_grid, &
-         n_pair_batches, n_q_local, n_q_needed, n_RI, nkp
+      COMPLEX(KIND=dp), ALLOCATABLE :: chi_grid_q(:, :, :), G_grid_k(:, :, :), interaction(:, :), &
+         interaction_metric_basis(:, :), z_interaction(:, :, :)
+      INTEGER :: first_col, handle, i_batch, i_t, ikp, il, iq_local, ispin, last_col, n_cells, &
+         n_grid, n_pair_batches, n_q_local, n_q_needed, n_RI, nkp
       INTEGER(KIND=int_8)                                :: n_pairs_total
       INTEGER, ALLOCATABLE                               :: full_cells(:, :), needed_q(:), &
                                                             q_counts(:)
@@ -3919,7 +3931,8 @@ CONTAINS
                     2.0_dp*real_bytes*REAL(n_RI, dp)**2*REAL(n_q_local, dp)
       n_pair_batches = rpa_derivative_pair_batches(bs_env, gwkp_env, fixed_bytes, 'dE_c/dZ_lP(q)')
       ALLOCATE (chi_z_adjoint(n_grid, n_RI, n_q_local), SOURCE=z_zero)
-      ALLOCATE (z_interaction(n_grid, n_RI, n_q_local), interaction(n_RI, n_RI))
+      ALLOCATE (z_interaction(n_grid, n_RI, n_q_local), interaction(n_RI, n_RI), &
+                interaction_metric_basis(n_RI, n_RI))
       ALLOCATE (green_norms(n_cells, 2), cell_active(n_cells))
       ! E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)], Φ_PQ = Zᴴ Φ Z with Φ_ll'(R) = -(s/2) D_ll'(R)²,
       ! D = G^occ(iτ = 0): R += Φ Z K, and dE^EXX/dK = Φ_PQ/N_k is added to gamma_K
@@ -4007,18 +4020,32 @@ CONTAINS
          DEALLOCATE (G_grid_k, chi_grid_q)
       END DO
       gwkp_env%k_points_total = 0
-      DO iq_local = 1, n_q_local
+      ! E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)] for compute_exchange_energy_ri_rs; -q is not solved and
+      ! counts in its partner q
+      gwkp_env%e_exx_from_exchange_adjoint = 0.0_dp
+      DO ikp = 1, nkp
+         IF (gwkp_env%q_slot(ikp) == 0) CYCLE
+         IF (MODULO(ikp, para_env%num_pe) /= para_env%mepos) CYCLE
+         iq_local = gwkp_env%q_slot(ikp)
+         CALL hermitian_columns_from_real(coulomb_interaction_q(iq_local)%values(:, :, 1), 1, &
+                                          n_RI, interaction_metric_basis)
          CALL hermitian_columns_from_real(exchange_chi_q(iq_local)%values(:, :, 1), 1, n_RI, &
                                           interaction)
+         gwkp_env%e_exx_from_exchange_adjoint = &
+            gwkp_env%e_exx_from_exchange_adjoint + &
+            MERGE(1.0_dp, 2.0_dp, gwkp_env%q_partner(ikp) == ikp)/REAL(nkp, dp)* &
+            REAL(SUM(interaction_metric_basis*TRANSPOSE(interaction)), dp)
          ASSOCIATE (U => gwkp_env%metric_vectors(:, :, iq_local))
+            CALL transform_with_vectors(U, .TRUE., interaction, interaction_metric_basis)
             gwkp_env%gamma_K(:, :, iq_local) = gwkp_env%gamma_K(:, :, iq_local) + &
-                                               MATMUL(CONJG(TRANSPOSE(U)), MATMUL(interaction, U))
+                                               interaction_metric_basis
          END ASSOCIATE
       END DO
+      CALL para_env%sum(gwkp_env%e_exx_from_exchange_adjoint)
 
       DEALLOCATE (full_cells, needed, needed_q, q_counts, green_norms, cell_active, &
                   coulomb_interaction_q, &
-                  exchange_chi_q, z_interaction, interaction)
+                  exchange_chi_q, z_interaction, interaction, interaction_metric_basis)
       ! dE_c/dχ_PQ(q,iτ) and ψ_nk(r_l) are last used here
       DEALLOCATE (gwkp_env%W_PQ_tau, gwkp_env%psi_lm_k)
 
@@ -4248,7 +4275,9 @@ CONTAINS
             DO j = 1, n_RI
                inverse_gamma_K(:, j) = f_lambda(:)*0.5_dp*(G_K(:, j) + CONJG(G_K(j, :)))
             END DO
-            adjoint_inverse(:, :) = MATMUL(V, inverse_gamma_K)
+            CALL ZGEMM("N", "N", n_RI, n_RI, n_RI, z_one, gwkp_env%coulomb_q(:, :, ilocal), n_RI, &
+                       inverse_gamma_K, n_RI, z_zero, &
+                       adjoint_inverse, n_RI)
             adjoint_inverse(:, :) = adjoint_inverse + CONJG(TRANSPOSE(adjoint_inverse))
             CALL regularized_metric_inverse_adjoint(lambda, bs_env%regularization_RI, &
                                                     adjoint_inverse, adjoint_metric)
@@ -4257,11 +4286,10 @@ CONTAINS
                   inverse_gamma_K(i, j) = inverse_gamma_K(i, j)*f_lambda(j)
                END DO
             END DO
-            gamma_V(:, :, ilocal) = MATMUL(U, MATMUL(inverse_gamma_K, CONJG(TRANSPOSE(U))))
-            gamma_M(:, :, ilocal) = MATMUL(U, &
-                                           MATMUL(adjoint_metric + inverse_gamma_K, &
-                                                  CONJG(TRANSPOSE(U)))) + &
-                                    gwkp_env%gamma_metric(:, :, ilocal)
+            CALL transform_with_vectors(U, .FALSE., inverse_gamma_K, gamma_V(:, :, ilocal))
+            adjoint_metric(:, :) = adjoint_metric + inverse_gamma_K
+            CALL transform_with_vectors(U, .FALSE., adjoint_metric, gamma_M(:, :, ilocal))
+            gamma_M(:, :, ilocal) = gamma_M(:, :, ilocal) + gwkp_env%gamma_metric(:, :, ilocal)
          END ASSOCIATE
       END DO
       CALL bs_env%para_env%sum(gwkp_env%leak_bloch_phase_gradient)

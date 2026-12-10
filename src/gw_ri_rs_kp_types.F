@@ -100,6 +100,9 @@ MODULE gw_ri_rs_kp_types
       REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
+      ! E^EXX per unit cell without the correction of the 1/q² singularity, (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)]
+      ! from compute_chi_z_adjoint (runs with forces or stress)
+      REAL(dp)                                  :: e_exx_from_exchange_adjoint = 0.0_dp
       TYPE(mp_para_env_type), POINTER           :: group_env => NULL()
       INTEGER                                   :: ngroups = 1, my_group = 0
       ! Progress of the χ and Σc time loops in the group of rank 0, counted in k points of G and Σ

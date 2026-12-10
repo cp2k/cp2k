@@ -1536,10 +1536,12 @@ CONTAINS
          DO iset = 1, basis%nset
             lmax = basis%lmax(iset)
             ncart = ncoset(lmax)
-            ALLOCATE (moments(0:lmax + 1, 3), primitive(ncart*basis%npgf(iset)), &
-                      primitive_p(ncart*basis%npgf(iset), 3))
+            ALLOCATE (moments(0:lmax + 1, 3), primitive(ncart*basis%npgf(iset)))
             primitive = z_zero
-            primitive_p = z_zero
+            IF (PRESENT(gradient_p)) THEN
+               ALLOCATE (primitive_p(ncart*basis%npgf(iset), 3))
+               primitive_p = z_zero
+            END IF
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
                DO idim = 1, 3
@@ -1578,7 +1580,8 @@ CONTAINS
                   END DO
                END IF
             END DO
-            DEALLOCATE (moments, primitive, primitive_p)
+            DEALLOCATE (moments, primitive)
+            IF (PRESENT(gradient_p)) DEALLOCATE (primitive_p)
          END DO
       END DO
    END SUBROUTINE gaussian_basis_fourier
@@ -1624,14 +1627,18 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: virial(3, 3)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
+      INTEGER, PARAMETER                                 :: batch_size = 128
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: fourier_basis(:), fourier_p(:, :), &
-                                                            gamma_f(:)
-      INTEGER                                            :: bounds(3), handle, iatom, idim, ikp, &
-                                                            ikp_local, ix, iy, iz, n_atom, n_bf
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: fourier_basis(:, :), fourier_p(:, :, :), &
+                                                            gamma_f(:, :)
+      INTEGER                                            :: bounds(3), first, handle, iatom, idim, &
+                                                            ikp, ikp_local, ix, iy, iz, j, n_atom, &
+                                                            n_batch, n_bf, n_waves
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
       REAL(KIND=dp)                                      :: cutoff, energy_p, p(3), p2, prefactor, &
-                                                            q(3), reciprocal(3, 3)
+                                                            q(3), reciprocal(3, 3), &
+                                                            virial_sum(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_sum(:, :), waves(:, :)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
@@ -1641,11 +1648,13 @@ CONTAINS
       CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds)
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
       CPASSERT(COUNT(cell%perd /= 0) == 3)
-      ALLOCATE (fourier_p(n_bf, 3))
       reciprocal = twopi*TRANSPOSE(cell%h_inv)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + &
                                  ewald_lmax_margin*basis_lmax(qs_kinds, basis_type))
-      ALLOCATE (fourier_basis(n_bf), gamma_f(n_bf))
+      ALLOCATE (fourier_basis(n_bf, batch_size), fourier_p(n_bf, 3, batch_size), &
+                gamma_f(n_bf, batch_size), dE_dR_sum(3, n_atom))
+      dE_dR_sum(:, :) = 0.0_dp
+      virial_sum(:, :) = 0.0_dp
       CPASSERT(SIZE(owned_k) == SIZE(gamma_k, 3) .AND. SIZE(weights) == SIZE(gamma_k, 3))
       DO ikp_local = 1, SIZE(owned_k)
          ikp = owned_k(ikp_local)
@@ -1655,53 +1664,74 @@ CONTAINS
          DO idim = 1, 3
             bounds(idim) = CEILING(cutoff*NORM2(cell%hmat(:, idim))/twopi + ABS(q(idim)))
          END DO
+         ! wave vectors p = q + G below the cutoff
+         ALLOCATE (waves(3, PRODUCT(2*bounds + 1)))
+         n_waves = 0
          DO ix = -bounds(1), bounds(1)
             DO iy = -bounds(2), bounds(2)
                DO iz = -bounds(3), bounds(3)
                   p = MATMUL(reciprocal, q + REAL([ix, iy, iz], dp))
-                  p2 = SUM(p*p)
-                  IF (p2 > cutoff**2) CYCLE
-                  IF (p2 <= 0.0_dp) THEN
-                     ! constant times 1/Ω: only the volume factor of the strain derivative
-                     IF (PRESENT(virial)) THEN
-                        CALL gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
-                                                    bf_start, bf_end, fourier_basis)
-                        gamma_f(:) = MATMUL(gamma_k(:, :, ikp_local), fourier_basis)
-                        energy_p = -weights(ikp_local)*pi/(cell%deth*omega**2)* &
-                                   REAL(DOT_PRODUCT(fourier_basis, gamma_f), dp)
-                        DO idim = 1, 3
-                           virial(idim, idim) = virial(idim, idim) + energy_p
-                        END DO
-                     END IF
-                     CYCLE
-                  END IF
-                  CALL gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
-                                              bf_start, bf_end, fourier_basis, gradient_p=fourier_p)
-                  prefactor = fourpi*EXP(-p2/(4.0_dp*omega**2))/(cell%deth*p2)
-                  gamma_f(:) = MATMUL(gamma_k(:, :, ikp_local), fourier_basis)
-                  IF (PRESENT(virial)) THEN
-                     energy_p = weights(ikp_local)*prefactor* &
-                                REAL(DOT_PRODUCT(fourier_basis, gamma_f), dp)
-                     DO idim = 1, 3
-                        virial(idim, idim) = virial(idim, idim) + energy_p
-                        ! d(c f^H Γ f)/dp_j = dc/dp_j f^H Γ f + 2 c Re[(Γ f)^H df/dp_j]
-                        virial(:, idim) = virial(:, idim) + p(:)*( &
-                                          -energy_p*p(idim)*(0.5_dp/omega**2 + 2.0_dp/p2) + &
-                                          2.0_dp*weights(ikp_local)*prefactor* &
-                                          REAL(DOT_PRODUCT(gamma_f, fourier_p(:, idim)), dp))
-                     END DO
-                  END IF
-                  DO iatom = 1, n_atom
-                     dE_dR(:, iatom) = dE_dR(:, iatom) - &
-                                       2.0_dp*weights(ikp_local)*prefactor*p* &
-                                       AIMAG(SUM(CONJG(gamma_f(bf_start(iatom):bf_end(iatom)))* &
-                                                 fourier_basis(bf_start(iatom):bf_end(iatom))))
-                  END DO
+                  IF (SUM(p*p) > cutoff**2) CYCLE
+                  n_waves = n_waves + 1
+                  waves(:, n_waves) = p
                END DO
             END DO
          END DO
+         ! batches of wave vectors: f(p) and df/dp of the batch, Γ f with one GEMM
+         DO first = 1, n_waves, batch_size
+            n_batch = MIN(batch_size, n_waves - first + 1)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
+!$OMP    SHARED(n_batch, first, waves, particles, qs_kinds, cell, basis_type, bf_start, bf_end, &
+!$OMP           fourier_basis, fourier_p) PRIVATE(j)
+            DO j = 1, n_batch
+               CALL gaussian_basis_fourier(waves(:, first + j - 1), particles, qs_kinds, cell, &
+                                           basis_type, bf_start, bf_end, fourier_basis(:, j), &
+                                           gradient_p=fourier_p(:, :, j))
+            END DO
+!$OMP END PARALLEL DO
+            CALL ZGEMM("N", "N", n_bf, n_batch, n_bf, z_one, gamma_k(:, :, ikp_local), n_bf, &
+                       fourier_basis, n_bf, z_zero, gamma_f, n_bf)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+: dE_dR_sum, virial_sum) &
+!$OMP    SHARED(n_batch, first, waves, weights, ikp_local, cell, omega, fourier_basis, &
+!$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end) &
+!$OMP    PRIVATE(j, p, p2, prefactor, energy_p, idim, iatom)
+            DO j = 1, n_batch
+               p = waves(:, first + j - 1)
+               p2 = SUM(p*p)
+               IF (p2 <= 0.0_dp) THEN
+                  ! constant times 1/Ω: only the volume factor of the strain derivative
+                  energy_p = -weights(ikp_local)*pi/(cell%deth*omega**2)* &
+                             REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
+                  DO idim = 1, 3
+                     virial_sum(idim, idim) = virial_sum(idim, idim) + energy_p
+                  END DO
+                  CYCLE
+               END IF
+               prefactor = fourpi*EXP(-p2/(4.0_dp*omega**2))/(cell%deth*p2)
+               energy_p = weights(ikp_local)*prefactor* &
+                          REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
+               DO idim = 1, 3
+                  virial_sum(idim, idim) = virial_sum(idim, idim) + energy_p
+                  ! d(c f^H Γ f)/dp_j = dc/dp_j f^H Γ f + 2 c Re[(Γ f)^H df/dp_j]
+                  virial_sum(:, idim) = virial_sum(:, idim) + p(:)*( &
+                                        -energy_p*p(idim)*(0.5_dp/omega**2 + 2.0_dp/p2) + &
+                                        2.0_dp*weights(ikp_local)*prefactor* &
+                                        REAL(DOT_PRODUCT(gamma_f(:, j), fourier_p(:, idim, j)), dp))
+               END DO
+               DO iatom = 1, n_atom
+                  dE_dR_sum(:, iatom) = dE_dR_sum(:, iatom) - &
+                                        2.0_dp*weights(ikp_local)*prefactor*p* &
+                                        AIMAG(SUM(CONJG(gamma_f(bf_start(iatom):bf_end(iatom), j))* &
+                                                  fourier_basis(bf_start(iatom):bf_end(iatom), j)))
+               END DO
+            END DO
+!$OMP END PARALLEL DO
+         END DO
+         DEALLOCATE (waves)
       END DO
-      DEALLOCATE (fourier_basis, gamma_f, fourier_p)
+      dE_dR(:, :) = dE_dR + dE_dR_sum
+      IF (PRESENT(virial)) virial(:, :) = virial + virial_sum
+      DEALLOCATE (fourier_basis, gamma_f, fourier_p, dE_dR_sum)
 
       CALL timestop(handle)
 
