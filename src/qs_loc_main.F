@@ -38,9 +38,14 @@ MODULE qs_loc_main
    USE cp_fm_types,                     ONLY: &
         cp_fm_create, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_init_random, cp_fm_release, &
         cp_fm_set_all, cp_fm_set_submatrix, cp_fm_to_fm, cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
+                                              cp_print_key_unit_nr
    USE input_constants,                 ONLY: &
         do_loc_cpo_atomic, do_loc_cpo_random, do_loc_cpo_restart, do_loc_cpo_space_nmo, &
-        do_loc_cpo_space_wan, op_loc_berry, op_loc_boys, op_loc_pipek, state_loc_list
+        do_loc_cpo_space_wan, do_loc_jacobi, do_loc_none, op_loc_berry, op_loc_boys, op_loc_pipek, &
+        state_loc_list
    USE input_section_types,             ONLY: section_get_lval,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -54,13 +59,16 @@ MODULE qs_loc_main
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: qs_kind_type
-   USE qs_loc_methods,                  ONLY: optimize_loc_berry,&
+   USE qs_loc_methods,                  ONLY: centers_spreads_berry,&
+                                              optimize_loc_berry,&
                                               optimize_loc_pipek,&
                                               qs_print_cubes
    USE qs_loc_types,                    ONLY: get_qs_loc_env,&
-                                              loc_coeff_index,&
                                               localized_wfn_control_type,&
                                               qs_loc_env_type
+   USE qs_localization_methods,         ONLY: jacobi_rotations_complex,&
+                                              rotate_orbitals_complex,&
+                                              zij_matrix_complex
    USE qs_mo_methods,                   ONLY: make_basis_simple,&
                                               make_basis_sm
    USE qs_mo_types,                     ONLY: get_mo_set,&
@@ -77,7 +85,7 @@ MODULE qs_loc_main
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_main'
 
 ! *** Public ***
-   PUBLIC :: qs_loc_driver
+   PUBLIC :: qs_loc_driver, qs_loc_driver_complex
 
 CONTAINS
 
@@ -103,9 +111,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_loc_driver'
 
-      INTEGER                                            :: dim_op, handle, i, icoeff, imo, imoloc, &
-                                                            j, lb, loc_method, nao, nmosub, &
-                                                            restricted, ub
+      INTEGER                                            :: dim_op, handle, i, imo, imoloc, j, lb, &
+                                                            loc_method, nao, nmosub, restricted, ub
       INTEGER, DIMENSION(:), POINTER                     :: ivec
       LOGICAL, SAVE                                      :: first_time = .TRUE.
       REAL(dp), DIMENSION(6)                             :: weights
@@ -154,8 +161,6 @@ CONTAINS
       END IF
 
       loc_method = localized_wfn_control%localization_method
-      ! in RTP moloc_coeff holds the real and imaginary parts of each spin
-      icoeff = loc_coeff_index(SIZE(moloc_coeff), SIZE(mos), myspin)
 
       nmosub = localized_wfn_control%nloc_states(myspin)
       IF (localized_wfn_control%operator_type == op_loc_berry) THEN
@@ -181,13 +186,13 @@ CONTAINS
       ELSE
          SELECT CASE (localized_wfn_control%operator_type)
          CASE (op_loc_berry)
-            CALL optimize_loc_berry(loc_method, qs_loc_env, moloc_coeff(icoeff), op_sm_set, &
+            CALL optimize_loc_berry(loc_method, qs_loc_env, moloc_coeff(myspin), op_sm_set, &
                                     op_fm_set, para_env, cell, weights, myspin, print_loc_section, &
                                     restricted=restricted)
          CASE (op_loc_boys)
             CPABORT("Boys localization not implemented")
          CASE (op_loc_pipek)
-            CALL optimize_loc_pipek(qs_env, loc_method, qs_loc_env, moloc_coeff(icoeff), &
+            CALL optimize_loc_pipek(qs_env, loc_method, qs_loc_env, moloc_coeff(myspin), &
                                     op_fm_set, myspin, print_loc_section)
          END SELECT
       END IF
@@ -219,14 +224,14 @@ CONTAINS
             ! Get the index in the full set
             imo = localized_wfn_control%loc_states(i, myspin)
 
-            CALL cp_fm_get_submatrix(moloc_coeff(icoeff), vecbuffer, 1, imoloc, &
+            CALL cp_fm_get_submatrix(moloc_coeff(myspin), vecbuffer, 1, imoloc, &
                                      nao, 1, transpose=.TRUE.)
             CALL cp_fm_set_submatrix(locorb, vecbuffer, 1, imo, nao, 1, transpose=.TRUE.)
          END DO
          DEALLOCATE (vecbuffer)
       ELSE
          nmosub = localized_wfn_control%nloc_states(myspin)
-         CALL cp_fm_to_fm(moloc_coeff(icoeff), locorb, nmosub, 1, lb)
+         CALL cp_fm_to_fm(moloc_coeff(myspin), locorb, nmosub, 1, lb)
       END IF
 
       ! Write cube files if required
@@ -238,6 +243,124 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE qs_loc_driver
+
+! **************************************************************************************************
+!> \brief Localization of the complex occupied orbitals of one spin, e.g. along RTP. The Berry phase
+!>        spread functional is minimized with complex Jacobi rotations.
+!> \param qs_loc_env provides the operators and the list of states, receives the centers
+!> \param print_loc_section ...
+!> \param ispin ...
+!> \param mo_re real part of the orbitals, the selected states are localized on output
+!> \param mo_im imaginary part of the orbitals, the selected states are localized on output
+!> \param rotation_re real part of the initial guess for the rotation of the selected states, e.g.
+!>                    the unit matrix, and the rotation to the localized orbitals on output
+!> \param rotation_im imaginary part of this rotation
+! **************************************************************************************************
+   SUBROUTINE qs_loc_driver_complex(qs_loc_env, print_loc_section, ispin, mo_re, mo_im, &
+                                    rotation_re, rotation_im)
+
+      TYPE(qs_loc_env_type), POINTER                     :: qs_loc_env
+      TYPE(section_vals_type), POINTER                   :: print_loc_section
+      INTEGER, INTENT(IN)                                :: ispin
+      TYPE(cp_fm_type), INTENT(IN)                       :: mo_re, mo_im, rotation_re, rotation_im
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_loc_driver_complex'
+
+      INTEGER                                            :: dim_op, handle, i, imo, j, nao, nmoloc, &
+                                                            output_unit, sweeps
+      REAL(dp), DIMENSION(6)                             :: weights
+      REAL(KIND=dp)                                      :: tolerance
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_fm_struct_type), POINTER                   :: v_struct, z_struct
+      TYPE(cp_fm_type)                                   :: vec_im, vec_re
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: zij
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: op_sm_set
+      TYPE(localized_wfn_control_type), POINTER          :: control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+
+      logger => cp_get_default_logger()
+      NULLIFY (cell, control, op_sm_set, para_env, v_struct, z_struct)
+      CALL get_qs_loc_env(qs_loc_env=qs_loc_env, localized_wfn_control=control, op_sm_set=op_sm_set, &
+                          cell=cell, weights=weights, dim_op=dim_op, para_env=para_env)
+      IF (control%operator_type /= op_loc_berry) THEN
+         CPABORT("The localization of complex orbitals requires LOCALIZE%OPERATOR BERRY")
+      END IF
+
+      ! The selected states
+      nmoloc = control%nloc_states(ispin)
+      CALL cp_fm_get_info(mo_re, nrow_global=nao)
+      CALL cp_fm_struct_create(v_struct, nrow_global=nao, ncol_global=nmoloc, &
+                               template_fmstruct=mo_re%matrix_struct)
+      CALL cp_fm_create(vec_re, v_struct)
+      CALL cp_fm_create(vec_im, v_struct)
+      CALL cp_fm_struct_release(v_struct)
+      DO i = 1, nmoloc
+         imo = control%loc_states(i, ispin)
+         CALL cp_fm_to_fm(mo_re, vec_re, 1, imo, i)
+         CALL cp_fm_to_fm(mo_im, vec_im, 1, imo, i)
+      END DO
+
+      CALL rotate_orbitals_complex(vec_re, vec_im, rotation_re, rotation_im)
+
+      CALL cp_fm_struct_create(z_struct, nrow_global=nmoloc, ncol_global=nmoloc, para_env=para_env, &
+                               context=mo_re%matrix_struct%context)
+      ALLOCATE (zij(2, dim_op))
+      DO i = 1, dim_op
+         DO j = 1, 2
+            CALL cp_fm_create(zij(j, i), z_struct)
+         END DO
+      END DO
+      CALL cp_fm_struct_release(z_struct)
+      CALL zij_matrix_complex(vec_re, vec_im, op_sm_set, zij)
+
+      output_unit = cp_print_key_unit_nr(logger, print_loc_section, "PROGRAM_RUN_INFO", &
+                                         extension=".locInfo")
+      IF (output_unit > 0) WRITE (output_unit, "(/,T2,A,I3)") &
+         "LOCALIZATION| Computing localization properties for COMPLEX OCCUPIED ORBITALS. Spin:", ispin
+      CALL centers_spreads_berry(qs_loc_env, nmoloc, cell, weights, ispin, print_loc_section, &
+                                 zij=zij, only_initial_out=.TRUE.)
+
+      SELECT CASE (control%localization_method)
+      CASE (do_loc_jacobi)
+         CALL jacobi_rotations_complex(weights, zij, vec_re, vec_im, rotation_re, rotation_im, para_env, &
+                                       control%max_iter, control%eps_localization, sweeps, tolerance)
+         IF (output_unit > 0) THEN
+            WRITE (output_unit, "(T4,A,I6,A,ES10.2)") &
+               "Complex Jacobi rotations: ", sweeps, " sweeps, largest gradient ", tolerance
+         END IF
+         IF (tolerance >= control%eps_localization) THEN
+            CPWARN("The localization of the complex orbitals is not converged")
+         END IF
+      CASE (do_loc_none)
+         IF (output_unit > 0) WRITE (output_unit, "(T4,A)") "No localization applied"
+      CASE DEFAULT
+         CPABORT("LOCALIZE%METHOD not available for complex orbitals, use JACOBI")
+      END SELECT
+
+      CALL centers_spreads_berry(qs_loc_env, nmoloc, cell, weights, ispin, print_loc_section, zij=zij)
+      CALL cp_print_key_finished_output(output_unit, logger, print_loc_section, "PROGRAM_RUN_INFO")
+
+      DO i = 1, nmoloc
+         imo = control%loc_states(i, ispin)
+         CALL cp_fm_to_fm(vec_re, mo_re, 1, i, imo)
+         CALL cp_fm_to_fm(vec_im, mo_im, 1, i, imo)
+      END DO
+
+      DO i = 1, dim_op
+         DO j = 1, 2
+            CALL cp_fm_release(zij(j, i))
+         END DO
+      END DO
+      DEALLOCATE (zij)
+      CALL cp_fm_release(vec_re)
+      CALL cp_fm_release(vec_im)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE qs_loc_driver_complex
 
 ! **************************************************************************************************
 !> \brief set up the calculation of localized orbitals
@@ -486,23 +609,19 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: print_loc_section
 
       CHARACTER(LEN=default_string_length)               :: my_pos
-      INTEGER                                            :: i, icoeff, ir, istate, j, jstate, n_rep, &
-                                                            ncubes, nmo
+      INTEGER                                            :: i, ir, istate, j, jstate, n_rep, ncubes, &
+                                                            nmo
       INTEGER, DIMENSION(:), POINTER                     :: bounds, list, list_cubes
       LOGICAL                                            :: append_cube, list_cubes_setup
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: centers
-      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(localized_wfn_control_type), POINTER          :: localized_wfn_control
       TYPE(section_vals_type), POINTER                   :: print_key
 
       list_cubes_setup = .FALSE.
-      NULLIFY (bounds, dft_control, list, list_cubes)
+      NULLIFY (bounds, list, list_cubes)
 
       CALL get_qs_loc_env(qs_loc_env=qs_loc_env, &
                           localized_wfn_control=localized_wfn_control)
-      ! in RTP moloc_coeff holds the real and imaginary parts of each spin
-      CALL get_qs_env(qs_env=qs_env, dft_control=dft_control)
-      icoeff = loc_coeff_index(SIZE(moloc_coeff), dft_control%nspins, ispin)
 
       ! Provides boundaries of MOs
       CALL section_vals_val_get(print_loc_section, "WANNIER_CUBES%CUBES_LU_BOUNDS", &
@@ -548,7 +667,7 @@ CONTAINS
       END IF
 
       ncubes = SIZE(list_cubes)
-      CALL cp_fm_get_info(moloc_coeff(icoeff), ncol_global=nmo)
+      CALL cp_fm_get_info(moloc_coeff(ispin), ncol_global=nmo)
       ncubes = MIN(ncubes, nmo)
       ALLOCATE (centers(6, ncubes))
       DO i = 1, ncubes
@@ -570,7 +689,7 @@ CONTAINS
          my_pos = "APPEND"
       END IF
 
-      CALL qs_print_cubes(qs_env, moloc_coeff(icoeff), ncubes, list_cubes, centers, &
+      CALL qs_print_cubes(qs_env, moloc_coeff(ispin), ncubes, list_cubes, centers, &
                           print_key, "loc"//TRIM(ADJUSTL(qs_loc_env%tag_mo)), &
                           ispin=ispin, file_position=my_pos)
 

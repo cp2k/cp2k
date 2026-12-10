@@ -14,7 +14,6 @@ MODULE rt_propagation_methods
                                               Kuhne2007,&
                                               cite_reference
    USE cell_types,                      ONLY: cell_type
-   USE cp_array_utils,                  ONLY: cp_1d_r_p_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_triangular_multiply
    USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
@@ -42,10 +41,10 @@ MODULE rt_propagation_methods
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
+                                              cp_fm_set_all,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_get_default_io_unit,&
                                               cp_logger_get_default_unit_nr,&
                                               cp_logger_type,&
                                               cp_to_string
@@ -57,19 +56,18 @@ MODULE rt_propagation_methods
                                               do_em,&
                                               do_pade,&
                                               do_taylor
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+   USE input_section_types,             ONLY: section_get_ival,&
+                                              section_get_lval,&
+                                              section_vals_get_subs_vals,&
                                               section_vals_type
    USE iterate_matrix,                  ONLY: matrix_sqrt_Newton_Schulz
    USE kinds,                           ONLY: dp
+   USE localized_moments,               ONLY: calculate_localized_moments
    USE ls_matrix_exp,                   ONLY: cp_complex_dbcsr_gemm_3
    USE mathlib,                         ONLY: binomial
+   USE molecular_dipoles,               ONLY: calculate_molecular_dipole
+   USE molecule_types,                  ONLY: molecule_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE particle_list_types,             ONLY: particle_list_type
-   USE pw_env_types,                    ONLY: pw_env_get,&
-                                              pw_env_type
-   USE pw_pool_types,                   ONLY: pw_pool_type
-   USE pw_types,                        ONLY: pw_c1d_gs_type,&
-                                              pw_r3d_rs_type
    USE qs_energy_init,                  ONLY: qs_energies_init
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -77,14 +75,13 @@ MODULE rt_propagation_methods
    USE qs_ks_methods,                   ONLY: qs_ks_update_qs_env
    USE qs_ks_types,                     ONLY: set_ks_env
    USE qs_loc_dipole,                   ONLY: loc_dipole
-   USE qs_loc_states,                   ONLY: get_localization_info
+   USE qs_loc_main,                     ONLY: qs_loc_driver_complex
+   USE qs_loc_molecules,                ONLY: wfc_to_molecule
    USE qs_loc_types,                    ONLY: qs_loc_env_create,&
                                               qs_loc_env_release,&
                                               qs_loc_env_type
    USE qs_loc_utils,                    ONLY: qs_loc_control_init,&
                                               qs_loc_init
-   USE qs_mo_types,                     ONLY: get_mo_set,&
-                                              mo_set_type
    USE rt_make_propagators,             ONLY: propagate_arnoldi,&
                                               propagate_bch,&
                                               propagate_exp,&
@@ -881,11 +878,14 @@ CONTAINS
    END SUBROUTINE put_data_to_history
 
 ! **************************************************************************************************
-!> \brief Computes Maximally localised Wannier functions and print properties according to
-!>        FORCE_EVAL%DFT%LOCALIZE, adapted from qs_scf_post_gpw::scf_post_calculation_gpw
+!> \brief Localizes a copy of the occupied complex orbitals along RTP or EMD and prints the
+!>        properties requested in DFT%LOCALIZE%PRINT. The propagated orbitals are not changed.
+!>        Available: Wannier centers and spreads, total and molecular dipoles, localized moments.
 !> \param qs_env QuickStep environment
 !> \param rtp Real time propagation environment
-!> \par History 03/2020 created [LS]
+!> \par History
+!>      03/2020 created [LS]
+!>      12/2026 localization of the complex orbitals instead of their real part
 !> \author Lukas Schreder
 ! **************************************************************************************************
    SUBROUTINE rtp_localize(qs_env, rtp)
@@ -895,132 +895,124 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rtp_localize'
 
-      INTEGER                                            :: handle, ispin, output_unit
-      INTEGER, DIMENSION(:, :, :), POINTER               :: marked_states
-      LOGICAL                                            :: do_homo, do_mo_cubes, do_wannier_cubes, &
-                                                            p_loc
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
-      TYPE(cp_1d_r_p_type), DIMENSION(:), POINTER        :: occupied_evals
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: mo_localized, occupied_orbs
+      INTEGER                                            :: handle, i, ispin, nloc, nspins
+      LOGICAL                                            :: do_mol_dipoles, do_moments, do_print
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: centers
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: mo_localized, mo_real
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
-      TYPE(particle_list_type), POINTER                  :: particles
-      TYPE(pw_c1d_gs_type)                               :: wf_g
-      TYPE(pw_env_type), POINTER                         :: pw_env
-      TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                               :: wf_r
+      TYPE(molecule_type), DIMENSION(:), POINTER         :: molecule_set
       TYPE(qs_loc_env_type), POINTER                     :: qs_loc_env
-      TYPE(section_vals_type), POINTER                   :: dft_section, input, loc_print_section, &
-                                                            loc_section, print_key
+      TYPE(section_vals_type), POINTER                   :: input, loc_print_section, loc_section
 
       CALL timeset(routineN, handle)
 
-      ! Localization of propagated orbitals requires MO coefficients
-      IF (rtp%linear_scaling) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-
-      NULLIFY (auxbas_pw_pool, dft_control, dft_section, input, loc_print_section, &
-               loc_section, logger, marked_states, mo_coeff, mo_eigenvalues, mos, &
-               occupied_evals, particles, print_key, pw_env, qs_loc_env)
-
+      NULLIFY (centers, dft_control, fm_struct, input, loc_print_section, loc_section, mo_coeff, &
+               molecule_set, qs_loc_env)
       logger => cp_get_default_logger()
-      output_unit = cp_logger_get_default_io_unit(logger)
 
-      IF (output_unit > 0) THEN
-         WRITE (unit=output_unit, fmt="(A)") "LOCALIZE| Localizing propagated orbitals"
-      END IF
-
-      ! get section properties
-      CALL get_qs_env(qs_env, dft_control=dft_control, input=input, pw_env=pw_env)
-      ! get propagated MO coeffs
-      CALL get_rtp(rtp, mos_new=mo_coeff)
-      dft_section => section_vals_get_subs_vals(input, "DFT")
-      loc_section => section_vals_get_subs_vals(dft_section, "LOCALIZE")
+      CALL get_qs_env(qs_env, dft_control=dft_control, input=input, molecule_set=molecule_set)
+      loc_section => section_vals_get_subs_vals(input, "DFT%LOCALIZE")
       loc_print_section => section_vals_get_subs_vals(loc_section, "PRINT")
+      do_mol_dipoles = print_requested("MOLECULAR_DIPOLES")
+      do_moments = print_requested("LOCALIZED_MOMENTS")
+      do_print = do_mol_dipoles .OR. do_moments .OR. print_requested("TOTAL_DIPOLE") .OR. &
+                 print_requested("WANNIER_CENTERS") .OR. print_requested("WANNIER_SPREADS")
 
-      ! what properties to print out
-      print_key => section_vals_get_subs_vals(loc_print_section, "MOLECULAR_DIPOLES")
-      p_loc = BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-
-      print_key => section_vals_get_subs_vals(loc_print_section, "TOTAL_DIPOLE")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "WANNIER_CENTERS")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "WANNIER_SPREADS")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "WANNIER_CUBES")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "MOLECULAR_STATES")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "MOLECULAR_MOMENTS")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "LOCALIZED_MOMENTS")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-      print_key => section_vals_get_subs_vals(loc_print_section, "WANNIER_STATES")
-      p_loc = p_loc &
-              .OR. BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)
-
-      do_wannier_cubes = BTEST(cp_print_key_should_output(logger%iter_info, loc_print_section, &
-                                                          "WANNIER_CUBES"), cp_p_file)
-
-      CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool)
-      CALL auxbas_pw_pool%create_pw(wf_r)
-      CALL auxbas_pw_pool%create_pw(wf_g)
-
-      IF (p_loc) THEN
-         ALLOCATE (occupied_evals(dft_control%nspins))
-         ALLOCATE (occupied_orbs(SIZE(mo_coeff)))
-         ALLOCATE (mo_localized(SIZE(mo_coeff)))
-         CALL get_qs_env(qs_env, mos=mos)
-         CALL get_rtp(rtp, mos_new=mo_coeff)
-         DO ispin = 1, SIZE(mo_coeff)
-            occupied_orbs(ispin) = mo_coeff(ispin)
-            CALL cp_fm_create(mo_localized(ispin), mo_coeff(ispin)%matrix_struct)
-            CALL cp_fm_to_fm(mo_coeff(ispin), mo_localized(ispin))
-         END DO
-
-         DO ispin = 1, dft_control%nspins
-            CALL get_mo_set(mos(ispin), eigenvalues=mo_eigenvalues)
-            occupied_evals(ispin)%array => mo_eigenvalues
-         END DO
-
-         do_homo = .TRUE.
+      ! the localization requires MO coefficients
+      IF (do_print .AND. .NOT. rtp%linear_scaling) THEN
          ALLOCATE (qs_loc_env)
          CALL qs_loc_env_create(qs_loc_env)
-         CALL qs_loc_control_init(qs_loc_env, loc_section, do_homo=do_homo)
-         CALL qs_loc_init(qs_env, qs_loc_env, loc_section, mo_localized, do_homo, do_mo_cubes)
-         CALL get_localization_info(qs_env, qs_loc_env, loc_section, mo_localized, wf_r, wf_g, &
-                                    particles, occupied_orbs, occupied_evals, marked_states)
-         CALL loc_dipole(input, dft_control, qs_loc_env, logger, qs_env)
+         CALL qs_loc_control_init(qs_loc_env, loc_section, do_homo=.TRUE.)
+         IF (qs_loc_env%do_localize) THEN
+            ! a restart file contains real orbitals
+            qs_loc_env%localized_wfn_control%loc_restart = .FALSE.
 
-         DO ispin = 1, SIZE(mo_localized)
-            CALL cp_fm_release(mo_localized(ispin))
-         END DO
-         DEALLOCATE (mo_localized)
-         DEALLOCATE (occupied_orbs)
-         DEALLOCATE (occupied_evals)
+            ! real and imaginary parts of each spin, (re_1, im_1, re_2, im_2)
+            CALL get_rtp(rtp, mos_new=mo_coeff)
+            nspins = dft_control%nspins
+            CPASSERT(SIZE(mo_coeff) == 2*nspins)
+            ALLOCATE (mo_localized(2*nspins), mo_real(nspins))
+            DO i = 1, 2*nspins
+               CALL cp_fm_create(mo_localized(i), mo_coeff(i)%matrix_struct)
+               CALL cp_fm_to_fm(mo_coeff(i), mo_localized(i))
+            END DO
+            DO ispin = 1, nspins
+               mo_real(ispin) = mo_localized(2*ispin - 1)
+            END DO
+
+            ! set up the operators and the list of states, do_mo_cubes: do not change the MOs of qs_env
+            CALL qs_loc_init(qs_env, qs_loc_env, loc_section, mo_real, do_homo=.TRUE., &
+                             do_mo_cubes=.TRUE.)
+            qs_loc_env%tag_mo = "HOMO"
+
+            ! The propagator acts on all MOs in the same way, also if the atoms move: the last rotation
+            ! applied to the new MOs gives the propagated localized orbitals, a good guess that keeps
+            ! their order
+            IF (.NOT. ASSOCIATED(rtp%loc_rotation)) THEN
+               ALLOCATE (rtp%loc_rotation(2*nspins))
+               DO ispin = 1, nspins
+                  nloc = qs_loc_env%localized_wfn_control%nloc_states(ispin)
+                  CALL cp_fm_struct_create(fm_struct, nrow_global=nloc, ncol_global=nloc, &
+                                           template_fmstruct=mo_coeff(2*ispin)%matrix_struct)
+                  CALL cp_fm_create(rtp%loc_rotation(2*ispin - 1), fm_struct)
+                  CALL cp_fm_create(rtp%loc_rotation(2*ispin), fm_struct)
+                  CALL cp_fm_struct_release(fm_struct)
+                  CALL cp_fm_set_all(rtp%loc_rotation(2*ispin - 1), 0.0_dp, 1.0_dp)
+                  CALL cp_fm_set_all(rtp%loc_rotation(2*ispin), 0.0_dp)
+               END DO
+            END IF
+
+            DO ispin = 1, nspins
+               CALL qs_loc_driver_complex(qs_loc_env, loc_print_section, ispin, &
+                                          mo_localized(2*ispin - 1), mo_localized(2*ispin), &
+                                          rtp%loc_rotation(2*ispin - 1), rtp%loc_rotation(2*ispin))
+               IF (do_mol_dipoles .OR. do_moments) THEN
+                  centers => qs_loc_env%localized_wfn_control%centers_set(ispin)%array
+                  CALL wfc_to_molecule(qs_loc_env, centers, molecule_set, ispin, nspins)
+               END IF
+            END DO
+
+            IF (do_mol_dipoles) THEN
+               CALL calculate_molecular_dipole(qs_env, qs_loc_env, loc_print_section, molecule_set)
+            END IF
+            IF (do_moments) THEN
+               CALL calculate_localized_moments( &
+                  qs_env, qs_loc_env, mo_localized, &
+                  section_get_ival(loc_print_section, "LOCALIZED_MOMENTS%MAX_MOMENT"), &
+                  section_get_lval(loc_print_section, "LOCALIZED_MOMENTS%MAGNETIC"), &
+                  section_get_lval(loc_print_section, "LOCALIZED_MOMENTS%VEL_REPRS"), &
+                  section_get_lval(loc_print_section, "LOCALIZED_MOMENTS%COM_NL"), loc_print_section)
+            END IF
+            CALL loc_dipole(input, dft_control, qs_loc_env, logger, qs_env)
+
+            DO i = 1, 2*nspins
+               CALL cp_fm_release(mo_localized(i))
+            END DO
+            DEALLOCATE (mo_localized, mo_real)
+         END IF
          CALL qs_loc_env_release(qs_loc_env)
          DEALLOCATE (qs_loc_env)
-         IF (ASSOCIATED(marked_states)) THEN
-            DEALLOCATE (marked_states)
-         END IF
       END IF
 
-      CALL auxbas_pw_pool%give_back_pw(wf_r)
-      CALL auxbas_pw_pool%give_back_pw(wf_g)
-
       CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief ...
+!> \param key print key of DFT%LOCALIZE%PRINT
+!> \return whether the print key is active in this iteration
+! **************************************************************************************************
+      FUNCTION print_requested(key) RESULT(requested)
+         CHARACTER(LEN=*), INTENT(IN)                       :: key
+         LOGICAL                                            :: requested
+
+         requested = BTEST(cp_print_key_should_output(logger%iter_info, loc_print_section, key), &
+                           cp_p_file)
+      END FUNCTION print_requested
 
    END SUBROUTINE rtp_localize
 

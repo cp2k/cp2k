@@ -6,7 +6,7 @@
 "wfn_mix_loc-0.inp"      = [{matcher = "E_total", tol = 1.0E-14, ref = -17.18852591875738}]
 "wfn_mix_loc-1.inp"      = [
   {matcher = "E_total", tol = 6e-13, ref = -16.86459883779028},
-  {matcher = "Spread_Berry", tol = 1e-8, ref = 13.6875039453}
+  {matcher = "Spread_Berry", tol = 1e-8, ref = 5.8611018895}
 ]
 "wfn_mix_loc-2.inp"      = []
 "wfn_mix_loc-3.inp"      = []
@@ -24,5 +24,11 @@
 "H2O-loc-wfn-2.inp"      = [{matcher = "E_total", tol = 1e-10, ref = -15.74758448212426}]
 "H2O-loc-wfn-3.inp"      = [{matcher = "E_total", tol = 1e-10, ref = -17.18852374194047}]
 # open-shell localization along RTP (Nalpha > Nbeta)
-"H2Op-rtp-loc-lsd.inp"   = [{matcher = "Spread_Berry", tol = 1e-8, ref = 9.6084918975}]
+"H2Op-rtp-loc-lsd.inp"   = [{matcher = "Spread_Berry", tol = 1e-8, ref = 3.8350422012}]
+# localization of the complex orbitals after a delta kick in a triclinic cell
+"H2O-rtp-loc-tri.inp"    = [{matcher = "Spread_Berry", tol = 1e-8, ref = 6.1957896912}]
+# the localization starts from the last rotation and keeps the order of the orbitals
+"H2O-rtp-loc-order.inp"  = [{matcher = "Spread_orbital_1", tol = 1e-6, ref = 1.60517367}]
+# localization along Ehrenfest dynamics
+"H2O-emd-loc.inp"        = [{matcher = "Spread_Berry", tol = 1e-8, ref = 7.0489480101}]
 #EOF

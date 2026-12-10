@@ -19,7 +19,6 @@ MODULE qs_localization_methods
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
-                                              cp_cfm_gemm,&
                                               cp_cfm_rot_cols,&
                                               cp_cfm_rot_rows,&
                                               cp_cfm_scale,&
@@ -29,8 +28,8 @@ MODULE qs_localization_methods
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: &
         cp_cfm_create, cp_cfm_get_element, cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_release, &
-        cp_cfm_set_all, cp_cfm_set_element, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, &
-        cp_cfm_type, cp_fm_to_cfm
+        cp_cfm_set_all, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, &
+        cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply
    USE cp_external_control,             ONLY: external_control
@@ -43,8 +42,7 @@ MODULE qs_localization_methods
                                               cp_fm_transpose,&
                                               cp_fm_triangular_multiply
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose
-   USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
-                                              cp_fm_syevd
+   USE cp_fm_diag,                      ONLY: cp_fm_syevd
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_get,&
                                               cp_fm_struct_release,&
@@ -64,6 +62,7 @@ MODULE qs_localization_methods
                                               twopi,&
                                               z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: diamat_all
    USE matrix_exp,                      ONLY: exp_pade_real,&
                                               get_nsquare_norder
    USE message_passing,                 ONLY: mp_para_env_type
@@ -72,7 +71,9 @@ MODULE qs_localization_methods
 
    IMPLICIT NONE
    PUBLIC :: initialize_weights, crazy_rotations, direct_mini, rotate_orbitals, approx_l1_norm_sd, &
-             jacobi_rotations, scdm_qrfact, zij_matrix, jacobi_cg_edf_ls, cardoso_souloumiac
+             jacobi_rotations, scdm_qrfact, zij_matrix, jacobi_cg_edf_ls, &
+             get_state_blocks, joint_diagonalization, jacobi_rotations_complex, &
+             rotate_orbitals_complex, zij_matrix_complex
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_localization_methods'
 
@@ -1391,24 +1392,6 @@ CONTAINS
       CALL cp_fm_to_fm(wf, vectors)
       CALL cp_fm_release(wf)
    END SUBROUTINE rotate_orbitals
-
-! **************************************************************************************************
-!> \brief ...
-!> \param rmat ...
-!> \param vectors ...
-! **************************************************************************************************
-   SUBROUTINE rotate_orbitals_cfm(rmat, vectors)
-      TYPE(cp_cfm_type), INTENT(IN)                      :: rmat, vectors
-
-      INTEGER                                            :: k, n
-      TYPE(cp_cfm_type)                                  :: wf
-
-      CALL cp_cfm_create(wf, vectors%matrix_struct)
-      CALL cp_cfm_get_info(vectors, nrow_global=n, ncol_global=k)
-      CALL parallel_gemm("N", "N", n, k, k, z_one, vectors, rmat, z_zero, wf)
-      CALL cp_cfm_to_cfm(wf, vectors)
-      CALL cp_cfm_release(wf)
-   END SUBROUTINE rotate_orbitals_cfm
 
 ! **************************************************************************************************
 !> \brief ...
@@ -3017,6 +3000,489 @@ CONTAINS
    END SUBROUTINE zij_matrix
 
 ! **************************************************************************************************
+!> \brief Matrices z_ij = <i|exp(iGr)|j> = (C^H cos(Gr) C)_ij + i (C^H sin(Gr) C)_ij of complex
+!>        orbitals C = vectors_re + i vectors_im. The AO matrices are real and symmetric.
+!> \param vectors_re real part of the orbitals
+!> \param vectors_im imaginary part of the orbitals
+!> \param op_sm_set AO matrices of cos(Gr) (1, :) and sin(Gr) (2, :)
+!> \param zij_fm_set real (1, :) and imaginary part (2, :) of z_ij
+! **************************************************************************************************
+   SUBROUTINE zij_matrix_complex(vectors_re, vectors_im, op_sm_set, zij_fm_set)
+
+      TYPE(cp_fm_type), INTENT(IN)                       :: vectors_re, vectors_im
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: op_sm_set
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: zij_fm_set
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'zij_matrix_complex'
+
+      INTEGER                                            :: handle, i, j, nao, nmoloc
+      REAL(KIND=dp)                                      :: sgn
+      TYPE(cp_fm_type)                                   :: opvec_im, opvec_re
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_fm_get_info(vectors_re, nrow_global=nao, ncol_global=nmoloc)
+      CALL cp_fm_create(opvec_re, vectors_re%matrix_struct)
+      CALL cp_fm_create(opvec_im, vectors_re%matrix_struct)
+
+      DO i = 1, SIZE(zij_fm_set, 2)
+         CALL cp_fm_set_all(zij_fm_set(1, i), 0.0_dp)
+         CALL cp_fm_set_all(zij_fm_set(2, i), 0.0_dp)
+         DO j = 1, 2
+            CALL cp_dbcsr_sm_fm_multiply(op_sm_set(j, i)%matrix, vectors_re, opvec_re, ncol=nmoloc)
+            CALL cp_dbcsr_sm_fm_multiply(op_sm_set(j, i)%matrix, vectors_im, opvec_im, ncol=nmoloc)
+            ! real part of C^H M C: contributes to Re(z) for the cosine, to Im(z) for the sine
+            CALL parallel_gemm("T", "N", nmoloc, nmoloc, nao, 1.0_dp, vectors_re, opvec_re, 1.0_dp, &
+                               zij_fm_set(j, i))
+            CALL parallel_gemm("T", "N", nmoloc, nmoloc, nao, 1.0_dp, vectors_im, opvec_im, 1.0_dp, &
+                               zij_fm_set(j, i))
+            ! imaginary part of C^H M C: contributes to Im(z) for the cosine, to -Re(z) for the sine
+            sgn = MERGE(1.0_dp, -1.0_dp, j == 1)
+            CALL parallel_gemm("T", "N", nmoloc, nmoloc, nao, sgn, vectors_re, opvec_im, 1.0_dp, &
+                               zij_fm_set(3 - j, i))
+            CALL parallel_gemm("T", "N", nmoloc, nmoloc, nao, -sgn, vectors_im, opvec_re, 1.0_dp, &
+                               zij_fm_set(3 - j, i))
+         END DO
+      END DO
+
+      CALL cp_fm_release(opvec_re)
+      CALL cp_fm_release(opvec_im)
+      CALL timestop(handle)
+
+   END SUBROUTINE zij_matrix_complex
+
+! **************************************************************************************************
+!> \brief Localization of complex orbitals with complex Jacobi rotations
+!> \param weights ...
+!> \param zij real (1, :) and imaginary part (2, :) of z_ij, transformed on output
+!> \param vectors_re real part of the orbitals, rotated on output
+!> \param vectors_im imaginary part of the orbitals, rotated on output
+!> \param rotation_re real part of a matrix that is multiplied with the rotation from the right
+!> \param rotation_im imaginary part of this matrix
+!> \param para_env ...
+!> \param max_iter ...
+!> \param eps_localization threshold for the largest gradient element
+!> \param sweeps ...
+!> \param tolerance largest gradient element found in the last sweep
+! **************************************************************************************************
+   SUBROUTINE jacobi_rotations_complex(weights, zij, vectors_re, vectors_im, rotation_re, rotation_im, &
+                                       para_env, max_iter, eps_localization, sweeps, tolerance)
+
+      REAL(KIND=dp), INTENT(IN)                          :: weights(:)
+      TYPE(cp_fm_type), INTENT(IN)                       :: zij(:, :), vectors_re, vectors_im, &
+                                                            rotation_re, rotation_im
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      INTEGER, INTENT(IN)                                :: max_iter
+      REAL(KIND=dp), INTENT(IN)                          :: eps_localization
+      INTEGER, INTENT(OUT)                               :: sweeps
+      REAL(KIND=dp), INTENT(OUT)                         :: tolerance
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'jacobi_rotations_complex'
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: zu
+      INTEGER                                            :: first, handle, idim, ip, nblock, ndim, &
+                                                            nstate
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: blocks
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: work_im, work_re
+      TYPE(cp_fm_type)                                   :: u_im, u_re
+
+      CALL timeset(routineN, handle)
+
+      ndim = SIZE(zij, 2)
+      CALL cp_fm_get_info(vectors_re, ncol_global=nstate)
+      ALLOCATE (blocks(2, 0:para_env%num_pe - 1))
+      CALL get_state_blocks(nstate, blocks)
+      nblock = MAX(1, MAXVAL(blocks(2, :)))
+      ALLOCATE (zu(nstate, nblock, ndim + 1), work_re(nstate, nblock), work_im(nstate, nblock))
+
+      ! column blocks of z_ij
+      DO idim = 1, ndim
+         DO ip = 0, para_env%num_pe - 1
+            first = blocks(1, ip)
+            IF (blocks(2, ip) == 0) CYCLE
+            CALL cp_fm_get_submatrix(zij(1, idim), work_re, 1, first, nstate, blocks(2, ip))
+            CALL cp_fm_get_submatrix(zij(2, idim), work_im, 1, first, nstate, blocks(2, ip))
+            IF (ip == para_env%mepos) zu(:, :, idim) = CMPLX(work_re, work_im, KIND=dp)
+         END DO
+      END DO
+
+      CALL joint_diagonalization(weights(1:ndim), zu, blocks, para_env, max_iter, eps_localization, &
+                                 sweeps, tolerance)
+
+      CALL cp_fm_create(u_re, zij(1, 1)%matrix_struct)
+      CALL cp_fm_create(u_im, zij(1, 1)%matrix_struct)
+      DO idim = 1, ndim + 1
+         DO ip = 0, para_env%num_pe - 1
+            first = blocks(1, ip)
+            IF (blocks(2, ip) == 0) CYCLE
+            IF (ip == para_env%mepos) THEN
+               work_re(:, :) = REAL(zu(:, :, idim), KIND=dp)
+               work_im(:, :) = AIMAG(zu(:, :, idim))
+            END IF
+            CALL para_env%bcast(work_re, ip)
+            CALL para_env%bcast(work_im, ip)
+            IF (idim <= ndim) THEN
+               CALL cp_fm_set_submatrix(zij(1, idim), work_re, 1, first, nstate, blocks(2, ip))
+               CALL cp_fm_set_submatrix(zij(2, idim), work_im, 1, first, nstate, blocks(2, ip))
+            ELSE
+               CALL cp_fm_set_submatrix(u_re, work_re, 1, first, nstate, blocks(2, ip))
+               CALL cp_fm_set_submatrix(u_im, work_im, 1, first, nstate, blocks(2, ip))
+            END IF
+         END DO
+      END DO
+
+      CALL rotate_orbitals_complex(vectors_re, vectors_im, u_re, u_im)
+      CALL rotate_orbitals_complex(rotation_re, rotation_im, u_re, u_im)
+      CALL cp_fm_release(u_re)
+      CALL cp_fm_release(u_im)
+
+      DEALLOCATE (blocks, zu, work_re, work_im)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE jacobi_rotations_complex
+
+! **************************************************************************************************
+!> \brief C <- C U for complex matrices given by their real and imaginary parts
+!> \param vectors_re real part of C
+!> \param vectors_im imaginary part of C
+!> \param u_re real part of U
+!> \param u_im imaginary part of U
+! **************************************************************************************************
+   SUBROUTINE rotate_orbitals_complex(vectors_re, vectors_im, u_re, u_im)
+      TYPE(cp_fm_type), INTENT(IN)                       :: vectors_re, vectors_im, u_re, u_im
+
+      INTEGER                                            :: k, n
+      TYPE(cp_fm_type)                                   :: new_im, new_re
+
+      CALL cp_fm_get_info(vectors_re, nrow_global=n, ncol_global=k)
+      CALL cp_fm_create(new_re, vectors_re%matrix_struct)
+      CALL cp_fm_create(new_im, vectors_re%matrix_struct)
+      CALL parallel_gemm("N", "N", n, k, k, 1.0_dp, vectors_re, u_re, 0.0_dp, new_re)
+      CALL parallel_gemm("N", "N", n, k, k, -1.0_dp, vectors_im, u_im, 1.0_dp, new_re)
+      CALL parallel_gemm("N", "N", n, k, k, 1.0_dp, vectors_re, u_im, 0.0_dp, new_im)
+      CALL parallel_gemm("N", "N", n, k, k, 1.0_dp, vectors_im, u_re, 1.0_dp, new_im)
+      CALL cp_fm_to_fm(new_re, vectors_re)
+      CALL cp_fm_to_fm(new_im, vectors_im)
+      CALL cp_fm_release(new_re)
+      CALL cp_fm_release(new_im)
+   END SUBROUTINE rotate_orbitals_complex
+
+! **************************************************************************************************
+!> \brief Distributes the states in contiguous blocks over the ranks
+!> \param nstate ...
+!> \param blocks first state (1, :) and number of states (2, :) of each rank, starting from rank 0
+! **************************************************************************************************
+   PURE SUBROUTINE get_state_blocks(nstate, blocks)
+      INTEGER, INTENT(IN)                                :: nstate
+      INTEGER, DIMENSION(:, 0:), INTENT(OUT)             :: blocks
+
+      INTEGER                                            :: ip, np
+
+      np = SIZE(blocks, 2)
+      DO ip = 0, np - 1
+         blocks(2, ip) = nstate/np
+         IF (ip < MOD(nstate, np)) blocks(2, ip) = blocks(2, ip) + 1
+         blocks(1, ip) = ip*(nstate/np) + MIN(ip, MOD(nstate, np)) + 1
+      END DO
+   END SUBROUTINE get_state_blocks
+
+! **************************************************************************************************
+!> \brief Unitary matrix U that maximizes sum_d w_d sum_i |(U^H Z_d U)_ii|^2 for a set of general
+!>        complex matrices Z_d, with Jacobi rotations (Cardoso and Souloumiac, SIAM J. Matrix Anal.
+!>        Appl. 17, 161 (1996)). Independent of the origin of the matrices.
+!>        Each rank holds a block of columns. In every step the ranks form pairs, and all rotations
+!>        within the states of a pair are done at the same time as those of the other pairs. After
+!>        num_pe - 1 steps (num_pe if odd) all pairs of states have been rotated.
+!> \param weights w_d
+!> \param zu columns of the states of this rank: Z_d on input and U^H Z_d U on output in
+!>           zu(:, :, d), U on output in zu(:, :, SIZE(weights) + 1). The second dimension has to be
+!>           the size of the largest block, but at least 1, on all ranks.
+!> \param blocks see get_state_blocks
+!> \param para_env ...
+!> \param max_iter maximum number of sweeps
+!> \param eps threshold for the largest gradient element, 4 |sum_d w_d z_ij^* (z_jj - z_ii)| if the
+!>            Z_d are symmetric, as for the rotations of real orbitals
+!> \param sweeps number of sweeps done
+!> \param tolerance largest gradient element found in the last sweep
+! **************************************************************************************************
+   SUBROUTINE joint_diagonalization(weights, zu, blocks, para_env, max_iter, eps, sweeps, tolerance)
+
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weights
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), &
+         CONTIGUOUS, INTENT(INOUT)                       :: zu
+      INTEGER, DIMENSION(:, 0:), INTENT(IN)              :: blocks
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      INTEGER, INTENT(IN)                                :: max_iter
+      REAL(KIND=dp), INTENT(IN)                          :: eps
+      INTEGER, INTENT(OUT)                               :: sweeps
+      REAL(KIND=dp), INTENT(OUT)                         :: tolerance
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'joint_diagonalization'
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: rows, rows_new
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: partner, rot, zpair
+      INTEGER                                            :: handle, i, idim, ip1, ip2, ipair, iperm, &
+                                                            me, my_first, my_pair, n, n1, n2, nb, &
+                                                            ndim, npair, nperm
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: list_pair
+      REAL(KIND=dp)                                      :: gradient
+
+      CALL timeset(routineN, handle)
+
+      n = SIZE(zu, 1)
+      nb = SIZE(zu, 2)
+      ndim = SIZE(weights)
+      me = para_env%mepos
+      npair = (para_env%num_pe + 1)/2
+      nperm = para_env%num_pe - MOD(para_env%num_pe + 1, 2)
+      ALLOCATE (list_pair(2, npair), rot(2*nb, 2*nb, npair), zpair(2*nb, 2*nb, ndim), &
+                partner(n, nb, ndim + 1), rows(2*nb, nb), rows_new(2*nb, nb))
+
+      zu(:, :, ndim + 1) = z_zero
+      DO i = 1, blocks(2, me)
+         zu(blocks(1, me) + i - 1, i, ndim + 1) = z_one
+      END DO
+
+      sweeps = 0
+      tolerance = HUGE(1.0_dp)
+      DO WHILE (tolerance >= eps .AND. sweeps < max_iter)
+         sweeps = sweeps + 1
+         tolerance = 0.0_dp
+         DO iperm = 1, nperm
+            CALL eberlein(iperm, para_env, list_pair)
+
+            ! rotations of the states of my pair of ranks (ip1 < ip2), computed by the first rank
+            rot(:, :, :) = z_zero
+            my_pair = 0
+            DO ipair = 1, npair
+               IF (ANY(list_pair(:, ipair) == me)) my_pair = ipair
+            END DO
+            CALL get_pair(my_pair)
+            IF (n2 > 0) THEN
+               CALL para_env%sendrecv(zu, ip1 + ip2 - me, partner, ip1 + ip2 - me)
+            END IF
+            IF (me == ip1) THEN
+               DO idim = 1, ndim
+                  CALL get_rows(zu(:, :, idim), zpair(:, 1:n1, idim), n1)
+                  IF (n2 > 0) CALL get_rows(partner(:, :, idim), zpair(:, n1 + 1:n1 + n2, idim), n2)
+               END DO
+               DO i = 1, n1 + n2
+                  rot(i, i, my_pair) = z_one
+               END DO
+               CALL jacobi_sweep(weights, zpair, rot(:, :, my_pair), n1 + n2, gradient)
+               tolerance = MAX(tolerance, gradient)
+            END IF
+            CALL para_env%sum(rot)
+
+            ! Z <- Z R and U <- U R for my columns
+            my_first = MERGE(1, n1 + 1, me == ip1)
+            DO idim = 1, ndim + 1
+               CALL rotate_block(zu(:, :, idim), partner(:, :, idim), rot(:, :, my_pair))
+            END DO
+
+            ! Z <- R^H Z, the rows of all pairs
+            DO ipair = 1, npair
+               CALL get_pair(ipair)
+               IF (n1 + n2 < 2) CYCLE
+               DO idim = 1, ndim
+                  CALL get_rows(zu(:, :, idim), rows, blocks(2, me))
+                  CALL zgemm("C", "N", n1 + n2, blocks(2, me), n1 + n2, z_one, rot(1, 1, ipair), &
+                             2*nb, rows(1, 1), 2*nb, z_zero, rows_new(1, 1), 2*nb)
+                  DO i = 1, blocks(2, me)
+                     zu(blocks(1, ip1):blocks(1, ip1) + n1 - 1, i, idim) = rows_new(1:n1, i)
+                     IF (n2 > 0) THEN
+                        zu(blocks(1, ip2):blocks(1, ip2) + n2 - 1, i, idim) = rows_new(n1 + 1:n1 + n2, i)
+                     END IF
+                  END DO
+               END DO
+            END DO
+         END DO
+         CALL para_env%max(tolerance)
+      END DO
+
+      DEALLOCATE (list_pair, partner, rot, rows, rows_new, zpair)
+
+      CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief sets the ranks ip1 < ip2 of a pair and their numbers of states, n2 = 0 without partner
+!> \param ipair ...
+! **************************************************************************************************
+      SUBROUTINE get_pair(ipair)
+         INTEGER, INTENT(IN)                                :: ipair
+
+         ip1 = MINVAL(list_pair(:, ipair))
+         ip2 = MAXVAL(list_pair(:, ipair))
+         n2 = 0
+         IF (ip1 < 0) THEN
+            ip1 = ip2
+         ELSE
+            n2 = blocks(2, ip2)
+         END IF
+         n1 = blocks(2, ip1)
+      END SUBROUTINE get_pair
+
+! **************************************************************************************************
+!> \brief selects the rows of the states of the current pair
+!> \param a ...
+!> \param b ...
+!> \param ncol ...
+! **************************************************************************************************
+      SUBROUTINE get_rows(a, b, ncol)
+         COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: a
+         COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: b
+         INTEGER, INTENT(IN)                                :: ncol
+
+         INTEGER                                            :: i
+
+         DO i = 1, ncol
+            b(1:n1, i) = a(blocks(1, ip1):blocks(1, ip1) + n1 - 1, i)
+            IF (n2 > 0) b(n1 + 1:n1 + n2, i) = a(blocks(1, ip2):blocks(1, ip2) + n2 - 1, i)
+         END DO
+      END SUBROUTINE get_rows
+
+! **************************************************************************************************
+!> \brief my columns of (a, b) R, or (b, a) R for the second rank of the pair
+!> \param a columns of this rank
+!> \param b columns of the partner
+!> \param r ...
+! **************************************************************************************************
+      SUBROUTINE rotate_block(a, b, r)
+         COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+            INTENT(INOUT)                                   :: a
+         COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+            INTENT(IN)                                      :: b, r
+
+         COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: c
+         INTEGER                                            :: nme, nother, other_first
+
+         nme = blocks(2, me)
+         nother = n1 + n2 - nme
+         other_first = MERGE(n1 + 1, 1, me == ip1)
+         IF (nme == 0) RETURN
+         ALLOCATE (c(n, nme))
+         CALL zgemm("N", "N", n, nme, nme, z_one, a(1, 1), n, r(my_first, my_first), 2*nb, &
+                    z_zero, c(1, 1), n)
+         IF (nother > 0) THEN
+            CALL zgemm("N", "N", n, nme, nother, z_one, b(1, 1), n, r(other_first, my_first), 2*nb, &
+                       z_one, c(1, 1), n)
+         END IF
+         a(:, 1:nme) = c
+      END SUBROUTINE rotate_block
+
+   END SUBROUTINE joint_diagonalization
+
+! **************************************************************************************************
+!> \brief One sweep of complex Jacobi rotations over all pairs of states
+!> \param weights ...
+!> \param z matrices Z_d, replaced by R^H Z_d R
+!> \param umat replaced by umat R
+!> \param n number of states, can be smaller than the dimension of the arrays
+!> \param gradient largest gradient element, for each pair before its rotation
+! **************************************************************************************************
+   SUBROUTINE jacobi_sweep(weights, z, umat, n, gradient)
+
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weights
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), &
+         CONTIGUOUS, INTENT(INOUT)                       :: z
+      COMPLEX(KIND=dp), DIMENSION(:, :), CONTIGUOUS, &
+         INTENT(INOUT)                                   :: umat
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(OUT)                         :: gradient
+
+      COMPLEX(KIND=dp)                                   :: s
+      COMPLEX(KIND=dp), DIMENSION(3)                     :: h
+      INTEGER                                            :: i, idim, j, k
+      REAL(KIND=dp)                                      :: c
+      REAL(KIND=dp), DIMENSION(3)                        :: evals, v
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: q
+
+      gradient = 0.0_dp
+      DO i = 1, n - 1
+         DO j = i + 1, n
+            ! The rotated sum_d w_d |z_ii - z_jj|^2 is v^T q v, with a unit vector v that is (0, 0, 1)
+            ! without rotation. The sum z_ii + z_jj is invariant.
+            q = 0.0_dp
+            DO idim = 1, SIZE(weights)
+               h(1) = z(i, j, idim) + z(j, i, idim)
+               h(2) = gaussi*(z(i, j, idim) - z(j, i, idim))
+               h(3) = z(i, i, idim) - z(j, j, idim)
+               DO k = 1, 3
+                  q(:, k) = q(:, k) + weights(idim)*REAL(h(:)*CONJG(h(k)), KIND=dp)
+               END DO
+            END DO
+            gradient = MAX(gradient, 2.0_dp*NORM2(q(1:2, 3)))
+            IF (NORM2(q(1:2, 3)) <= 1.0E-15_dp*q(3, 3) .AND. &
+                q(3, 3) >= MAXVAL([q(1, 1), q(2, 2)]) + ABS(q(1, 2))) CYCLE
+            CALL diamat_all(q, evals)
+            v(:) = q(:, 3)
+            IF (v(3) < 0.0_dp) v(:) = -v
+            c = SQRT(0.5_dp*(1.0_dp + v(3)))
+            s = CMPLX(v(1), v(2), KIND=dp)/(2.0_dp*c)
+            DO idim = 1, SIZE(weights)
+               CALL rotate_columns(z(:, :, idim), n, i, j, c, s)
+               CALL rotate_rows(z(:, :, idim), n, i, j, c, s)
+            END DO
+            CALL rotate_columns(umat, n, i, j, c, s)
+         END DO
+      END DO
+
+   END SUBROUTINE jacobi_sweep
+
+! **************************************************************************************************
+!> \brief a <- a R, with the columns (c, s) and (-s^*, c) of R in the space of i and j
+!> \param a ...
+!> \param n number of rows or columns to be rotated
+!> \param i ...
+!> \param j ...
+!> \param c ...
+!> \param s ...
+! **************************************************************************************************
+   PURE SUBROUTINE rotate_columns(a, n, i, j, c, s)
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: a
+      INTEGER, INTENT(IN)                                :: n, i, j
+      REAL(KIND=dp), INTENT(IN)                          :: c
+      COMPLEX(KIND=dp), INTENT(IN)                       :: s
+
+      COMPLEX(KIND=dp)                                   :: ai
+      INTEGER                                            :: k
+
+      DO k = 1, n
+         ai = a(k, i)
+         a(k, i) = c*ai + s*a(k, j)
+         a(k, j) = c*a(k, j) - CONJG(s)*ai
+      END DO
+   END SUBROUTINE rotate_columns
+
+! **************************************************************************************************
+!> \brief a <- R^H a, with R as in rotate_columns
+!> \param a ...
+!> \param n number of rows or columns to be rotated
+!> \param i ...
+!> \param j ...
+!> \param c ...
+!> \param s ...
+! **************************************************************************************************
+   PURE SUBROUTINE rotate_rows(a, n, i, j, c, s)
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: a
+      INTEGER, INTENT(IN)                                :: n, i, j
+      REAL(KIND=dp), INTENT(IN)                          :: c
+      COMPLEX(KIND=dp), INTENT(IN)                       :: s
+
+      COMPLEX(KIND=dp)                                   :: ai
+      INTEGER                                            :: k
+
+      DO k = 1, n
+         ai = a(i, k)
+         a(i, k) = c*ai + CONJG(s)*a(j, k)
+         a(j, k) = c*a(j, k) - s*ai
+      END DO
+   END SUBROUTINE rotate_rows
+
+! **************************************************************************************************
 !> \brief ...
 !> \param vectors ...
 ! **************************************************************************************************
@@ -3075,194 +3541,5 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE scdm_qrfact
-
-! **************************************************************************************************
-!> \brief Achieves minimisation of the spread functional by simultaneous diagonalisation with Jacobi
-!>        rotations as presented in Cardoso & Souloumiac, SIAM J. Matrix Anal. Appl., 17(1), 161.
-!>        Generalizes the Jacobi algorithm to complex matrices.
-!> \param weights array of weights for calculating the total spread
-!> \param zij spread operator matrices
-!> \param max_iter maximum number iterations
-!> \param eps_localization numerical tolerance
-!> \param sweeps counts number of sweeps required
-!> \param out_each how often to print info
-!> \param vectors complex vectors to be localized
-!> \par History
-!>      2020-04 created [LS]
-!> \author Lukas Schreder
-! **************************************************************************************************
-   SUBROUTINE cardoso_souloumiac(weights, zij, max_iter, eps_localization, sweeps, &
-                                 out_each, vectors)
-
-      REAL(KIND=dp), INTENT(IN)                          :: weights(:)
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: zij(:, :)
-      INTEGER, INTENT(IN)                                :: max_iter
-      REAL(KIND=dp), INTENT(IN)                          :: eps_localization
-      INTEGER                                            :: sweeps
-      INTEGER, INTENT(IN)                                :: out_each
-      TYPE(cp_cfm_type), POINTER                         :: vectors
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'cardoso_souloumiac'
-
-      COMPLEX(KIND=dp)                                   :: s
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: mii(:), mij(:), mji(:), mjj(:)
-      INTEGER                                            :: dim1, dim2, handle, idim, istate, jdim, &
-                                                            jstate, nstate, unit_nr
-      REAL(KIND=dp)                                      :: c, old_spread, spread, t1, t2, tolerance
-      TYPE(cp_cfm_type), POINTER                         :: c_rmat, c_zij(:)
-
-      CALL timeset(routineN, handle)
-
-      dim1 = SIZE(zij, 1)
-      dim2 = SIZE(zij, 2)
-
-      NULLIFY (c_rmat, c_zij)
-      ALLOCATE (c_rmat, c_zij(dim1*dim2), mii(dim1*dim2), mij(dim1*dim2), mji(dim1*dim2), mjj(dim1*dim2))
-      CALL cp_cfm_create(c_rmat, zij(1, 1)%matrix_struct)
-      CALL cp_cfm_set_all(c_rmat, (0.0_dp, 0.0_dp), (1.0_dp, 0.0_dp))  ! start with the identity transformation
-      DO idim = 1, dim2
-         DO jdim = 1, dim1
-            CALL cp_cfm_create(c_zij((idim - 1)*dim1 + jdim), zij(jdim, idim)%matrix_struct)
-            CALL cp_cfm_to_cfm(zij(jdim, idim), c_zij((idim - 1)*dim1 + jdim))
-         END DO
-      END DO
-
-      CALL cp_cfm_get_info(c_rmat, nrow_global=nstate)
-      tolerance = 1.0e10_dp
-      old_spread = 1.0e10_dp
-      sweeps = 0
-      unit_nr = -1
-      IF (c_rmat%matrix_struct%para_env%is_source()) THEN
-         unit_nr = cp_logger_get_default_unit_nr()
-         WRITE (unit_nr, "(T4,A )") " Localization by iterative Jacobi rotation using "// &
-            "Cardoso-Souloumiac angles"
-
-      END IF
-
-      ! Jacobi sweeps until converged
-      DO WHILE (tolerance >= eps_localization .AND. sweeps < max_iter)
-         sweeps = sweeps + 1
-         t1 = m_walltime()
-         DO jstate = 1, nstate
-            DO istate = jstate + 1, nstate
-               DO idim = 1, dim1*dim2
-                  CALL cp_cfm_get_element(c_zij(idim), istate, istate, mii(idim))
-                  CALL cp_cfm_get_element(c_zij(idim), istate, jstate, mij(idim))
-                  CALL cp_cfm_get_element(c_zij(idim), jstate, istate, mji(idim))
-                  CALL cp_cfm_get_element(c_zij(idim), jstate, jstate, mjj(idim))
-               END DO
-               CALL get_cardoso_angles(mii, mij, mji, mjj, c, s, vectors%matrix_struct)
-               DO idim = 1, dim1*dim2
-                  CALL cp_cfm_rot_cols(c_zij(idim), istate, jstate, c, REAL(s))
-                  CALL cp_cfm_rot_rows(c_zij(idim), istate, jstate, c, REAL(s))
-               END DO
-               CALL cp_cfm_rot_cols(c_rmat, istate, jstate, c, REAL(s))
-            END DO
-         END DO
-         CALL check_tolerance(c_zij, weights, spread)
-         CALL check_tolerance(c_zij, weights, tolerance)
-         tolerance = ABS(spread - old_spread)
-         old_spread = spread
-
-         t2 = m_walltime()
-         IF (unit_nr > 0 .AND. MODULO(sweeps, out_each) == 0) THEN
-            WRITE (unit_nr, "(T4,A,I7,A,E12.4,A,E12.4,A,F8.3)") &
-               "Iteration:", sweeps, "Functional", spread, "Tolerance:", tolerance, "Time:", t2 - t1
-            CALL m_flush(unit_nr)
-         END IF
-      END DO
-
-      DO idim = 1, dim2
-         ! back to an interlaced matrix
-         DO jdim = 1, dim1
-            CALL cp_cfm_to_cfm(c_zij((idim - 1)*dim1 + jdim), zij(jdim, idim))
-            CALL cp_cfm_release(c_zij((idim - 1)*dim1 + jdim))
-         END DO
-      END DO
-
-      CALL rotate_orbitals_cfm(c_rmat, vectors)
-
-      DEALLOCATE (c_zij, mii, mij, mji, mjj)
-      CALL cp_cfm_release(c_rmat)
-      DEALLOCATE (c_rmat)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE cardoso_souloumiac
-
-! **************************************************************************************************
-!> \brief calculates the Jacobi angles needed in serial Cardoso-Souloumiac diagonalisation
-!> \param mii ...
-!> \param mij ...
-!> \param mji ...
-!> \param mjj ...
-!> \param c ...
-!> \param s ...
-!> \param tmp_fm_struct ...
-!> \par History
-!>      2020-04 created [LS]
-!> \author Lukas Schreder
-! **************************************************************************************************
-   SUBROUTINE get_cardoso_angles(mii, mij, mji, mjj, c, s, tmp_fm_struct)
-
-      COMPLEX(KIND=dp), DIMENSION(:)                     :: mii, mij, mji, mjj
-      REAL(KIND=dp), INTENT(OUT)                         :: c
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: s
-      TYPE(cp_fm_struct_type), POINTER                   :: tmp_fm_struct
-
-      INTEGER                                            :: dim_m, i, i_max
-      REAL(KIND=dp)                                      :: r, x, y, z
-      REAL(KIND=dp), DIMENSION(3)                        :: evals
-      TYPE(cp_cfm_type), POINTER                         :: c_Gmat, hmat
-      TYPE(cp_fm_struct_type), POINTER                   :: G_fm_struct, h_fm_struct
-      TYPE(cp_fm_type), POINTER                          :: evects, Gmat
-
-      dim_m = SIZE(mii)
-
-      CALL cp_fm_struct_create(h_fm_struct, nrow_global=1, ncol_global=3, &
-                               template_fmstruct=tmp_fm_struct)
-      CALL cp_fm_struct_create(G_fm_struct, nrow_global=3, ncol_global=3, &
-                               template_fmstruct=tmp_fm_struct)
-      ALLOCATE (hmat, c_Gmat, Gmat, evects)
-      CALL cp_cfm_create(hmat, h_fm_struct)
-      CALL cp_cfm_create(c_Gmat, G_fm_struct)
-      CALL cp_cfm_set_all(c_Gmat, (0.0_dp, 0.0_dp), (0.0_dp, 0.0_dp))
-      CALL cp_fm_create(Gmat, G_fm_struct)
-      CALL cp_fm_create(evects, G_fm_struct)
-
-      DO i = 1, dim_m
-         CALL cp_cfm_set_element(hmat, 1, 1, (mii(i) - mjj(i)))
-         CALL cp_cfm_set_element(hmat, 1, 2, (mij(i) + mji(i)))
-         CALL cp_cfm_set_element(hmat, 1, 3, (0.0_dp, 1.0_dp)*(mji(i) - mij(i)))
-         CALL cp_cfm_gemm("C", "N", 3, 3, 1, (1.0_dp, 0.0_dp), hmat, hmat, (1.0_dp, 0.0_dp), c_Gmat)
-      END DO
-      CALL cp_cfm_to_fm(c_Gmat, Gmat)
-
-      ! find eigenvector with highest eigenvalue
-      CALL choose_eigv_solver(Gmat, evects, evals)
-      i_max = MAXLOC(evals, 1)
-      CALL cp_fm_get_element(evects, 1, i_max, x)
-      CALL cp_fm_get_element(evects, 2, i_max, y)
-      CALL cp_fm_get_element(evects, 3, i_max, z)
-      IF (x < 0) THEN
-         x = -x
-         y = -y
-         z = -z
-      END IF
-
-      ! calculate the angles
-      r = SQRT(x**2 + y**2 + z**2)  ! always 1
-      c = SQRT((x + r)/(2*r))  ! always real
-      s = (y - gaussi*z)/SQRT(2*r*(x + r)) ! always complex
-
-      CALL cp_fm_struct_release(h_fm_struct)
-      CALL cp_fm_struct_release(G_fm_struct)
-      CALL cp_cfm_release(hmat)
-      CALL cp_cfm_release(c_Gmat)
-      CALL cp_fm_release(Gmat)
-      CALL cp_fm_release(evects)
-      DEALLOCATE (hmat, c_Gmat, Gmat, evects)
-
-   END SUBROUTINE get_cardoso_angles
 
 END MODULE qs_localization_methods

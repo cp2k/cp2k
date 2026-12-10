@@ -1,5 +1,5 @@
-! Open-shell (doublet) RTP with localization along the propagation: each spin localizes its
-! own orbitals (Nalpha > Nbeta used to trigger an assertion, spin 2 used the imaginary part of alpha)
+! Open-shell (doublet) RTP with localization of the complex orbitals along the propagation.
+! Without perturbation the spreads of each spin must keep the values obtained after the SCF.
 &GLOBAL
   PRINT_LEVEL LOW
   PROJECT H2Op-rtp-loc-lsd

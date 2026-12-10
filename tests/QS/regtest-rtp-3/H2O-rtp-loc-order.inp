@@ -1,0 +1,80 @@
+! The localization along RTP starts from the rotation of the previous step, which keeps the order of
+! the localized orbitals. Started from the canonical orbitals in each step, the orbitals of the two
+! OH bonds are exchanged from step 3 on, and the test finds the spread of the other bond.
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O-rtp-loc-order
+  RUN_TYPE RT_PROPAGATION
+&END GLOBAL
+
+&MOTION
+  &MD
+    STEPS 5
+    TIMESTEP [au_t] 0.5
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    POTENTIAL_FILE_NAME POTENTIAL
+    &LOCALIZE
+      EPS_LOCALIZATION 1.0E-10
+      METHOD JACOBI
+      &PRINT
+        &WANNIER_SPREADS
+          FILENAME __STD_OUT__
+        &END WANNIER_SPREADS
+      &END PRINT
+    &END LOCALIZE
+    &MGRID
+      CUTOFF 150
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-12
+    &END QS
+    &REAL_TIME_PROPAGATION
+      APPLY_DELTA_PULSE
+      DELTA_PULSE_DIRECTION 0 1 1
+      DELTA_PULSE_SCALE 0.05
+      EPS_ITER 1.0E-9
+      EXP_ACCURACY 1.0E-10
+      INITIAL_WFN SCF_WFN
+      MAT_EXP ARNOLDI
+      MAX_ITER 20
+      PERIODIC .FALSE.
+      PROPAGATOR ETRS
+    &END REAL_TIME_PROPAGATION
+    &SCF
+      EPS_SCF 1.0E-8
+      MAX_SCF 50
+      SCF_GUESS ATOMIC
+      &DIAGONALIZATION
+        ALGORITHM STANDARD
+      &END DIAGONALIZATION
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL BLYP
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 8.0 8.0 8.0
+    &END CELL
+    &COORD
+      O   0.000000    0.000000   -0.065587 H2O
+      H   0.000000   -0.757136    0.520545 H2O
+      H   0.000000    0.757136    0.520545 H2O
+    &END COORD
+    &KIND H
+      BASIS_SET DZVP-GTH-BLYP
+      POTENTIAL GTH-BLYP-q1
+    &END KIND
+    &KIND O
+      BASIS_SET DZVP-GTH-BLYP
+      POTENTIAL GTH-BLYP-q6
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
