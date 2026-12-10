@@ -19,7 +19,8 @@ MODULE cp_dbcsr_csr
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
                                               int_8
-   USE message_passing,                 ONLY: mp_comm_null,&
+   USE message_passing,                 ONLY: mp_cart_type,&
+                                              mp_comm_null,&
                                               mp_comm_type
    USE util,                            ONLY: sort
 #include "../base/base_uses.f90"
@@ -49,8 +50,9 @@ MODULE cp_dbcsr_csr
 
    TYPE csr_mapping_data
       PRIVATE
-      TYPE(dbcsr_type) :: brd_mat = dbcsr_type()
-      INTEGER          :: node_first_row = 1
+      TYPE(dbcsr_type)   :: brd_mat = dbcsr_type()
+      TYPE(mp_cart_type) :: brd_comm = mp_cart_type()
+      INTEGER            :: node_first_row = 1
    END TYPE csr_mapping_data
 
    TYPE csr_data_area_type
@@ -177,7 +179,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'csr_create_template'
 
+      CHARACTER(LEN=default_string_length)               :: mat_name
       INTEGER                                            :: handle
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: cbs_b, cdist_b, rbs_b, rdist_b
+      INTEGER, DIMENSION(:), POINTER                     :: cbs, cdist, rbs, rdist
+      TYPE(dbcsr_distribution_type)                      :: dist_a, dist_b
 
       CALL timeset(routineN, handle)
 
@@ -201,7 +207,23 @@ CONTAINS
 
       IF (matrix_a%has_mapping) THEN
          matrix_b%dbcsr_mapping%node_first_row = matrix_a%dbcsr_mapping%node_first_row
-         CALL dbcsr_copy(matrix_b%dbcsr_mapping%brd_mat, matrix_a%dbcsr_mapping%brd_mat)
+         CALL matrix_b%dbcsr_mapping%brd_comm%from_dup(matrix_a%dbcsr_mapping%brd_comm)
+         CALL dbcsr_get_info(matrix_a%dbcsr_mapping%brd_mat, distribution=dist_a, &
+                             row_blk_size=rbs, col_blk_size=cbs, name=mat_name)
+         CALL dbcsr_distribution_get(dist_a, row_dist=rdist, col_dist=cdist)
+         ALLOCATE (rdist_b(SIZE(rdist)), cdist_b(SIZE(cdist)), rbs_b(SIZE(rbs)), cbs_b(SIZE(cbs)))
+         rdist_b(:) = rdist(:)
+         cdist_b(:) = cdist(:)
+         rbs_b(:) = rbs(:)
+         cbs_b(:) = cbs(:)
+         CALL dbcsr_distribution_new(dist_b, group=matrix_b%dbcsr_mapping%brd_comm%get_handle(), &
+                                     row_dist=rdist_b, col_dist=cdist_b, reuse_arrays=.TRUE.)
+         CALL dbcsr_create(matrix_b%dbcsr_mapping%brd_mat, name=mat_name, dist=dist_b, &
+                           matrix_type=dbcsr_type_no_symmetry, row_blk_size=rbs_b, &
+                           col_blk_size=cbs_b, reuse_arrays=.TRUE.)
+         CALL dbcsr_distribution_release(dist_b)
+         CALL dbcsr_complete_redistribute(matrix_a%dbcsr_mapping%brd_mat, &
+                                          matrix_b%dbcsr_mapping%brd_mat)
       END IF
 
       CALL timestop(handle)
@@ -230,6 +252,7 @@ CONTAINS
 
       IF (csr_mat%has_mapping) THEN
          CALL dbcsr_release(csr_mat%dbcsr_mapping%brd_mat)
+         CALL csr_mat%dbcsr_mapping%brd_comm%free()
       END IF
 
       IF (ASSOCIATED(csr_mat%nzval_local%r_dp)) DEALLOCATE (csr_mat%nzval_local%r_dp)
@@ -291,12 +314,14 @@ CONTAINS
          pos, r, r_end, r_start, row_offset, row_size, sp_first_row, sp_nrows_local
       INTEGER(KIND=int_8)                                :: nze_total
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nzerow_priv, nzerow_tmp, perm, row_pos
+      INTEGER, DIMENSION(2)                              :: cart_dims
       LOGICAL                                            :: equal_dist, floor_dist, found, use_sp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk_ptr, sp_ptr
       TYPE(dbcsr_distribution_type)                      :: dist_current
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type)                                   :: brd_mat, csr_sparsity_brd, &
                                                             csr_sparsity_nosym, dbcsr_mat_nosym
+      TYPE(mp_cart_type)                                 :: brd_comm
       TYPE(mp_comm_type)                                 :: mp_group
 
       IF (.NOT. dbcsr_valid_index(dbcsr_mat)) THEN
@@ -337,7 +362,10 @@ CONTAINS
          num_p = dbcsr_numnodes
       END IF
 
-      CALL dbcsr_create_brd(dbcsr_mat_nosym, brd_mat, equal_dist, floor_dist, num_p, &
+      cart_dims = [dbcsr_numnodes, 1]
+      CALL brd_comm%create(mp_group, 2, cart_dims)
+
+      CALL dbcsr_create_brd(dbcsr_mat_nosym, brd_mat, brd_comm, equal_dist, floor_dist, num_p, &
                             node_first_row, nrows_local)
 
       use_sp = PRESENT(csr_sparsity)
@@ -347,8 +375,8 @@ CONTAINS
          ELSE
             CALL dbcsr_copy(csr_sparsity_nosym, csr_sparsity)
          END IF
-         CALL dbcsr_create_brd(csr_sparsity_nosym, csr_sparsity_brd, equal_dist, floor_dist, &
-                               num_p, sp_first_row, sp_nrows_local)
+         CALL dbcsr_create_brd(csr_sparsity_nosym, csr_sparsity_brd, brd_comm, equal_dist, &
+                               floor_dist, num_p, sp_first_row, sp_nrows_local)
          CPASSERT(sp_first_row == node_first_row .AND. sp_nrows_local == nrows_local)
          CALL dbcsr_release(csr_sparsity_nosym)
       END IF
@@ -470,6 +498,7 @@ CONTAINS
       CALL dbcsr_release(dbcsr_mat_nosym)
 
       csr_mat%dbcsr_mapping%brd_mat = brd_mat
+      csr_mat%dbcsr_mapping%brd_comm = brd_comm
       csr_mat%dbcsr_mapping%node_first_row = node_first_row
       csr_mat%has_mapping = .TRUE.
       csr_mat%has_indices = .TRUE.
@@ -916,16 +945,18 @@ CONTAINS
 !> \brief Convert a non-symmetric DBCSR matrix into a block-row-distributed (BRD) DBCSR matrix
 !> \param dbcsr_mat ...
 !> \param brd_mat ...
+!> \param brd_comm ...
 !> \param equal_dist ...
 !> \param floor_dist ...
 !> \param numnodes ...
 !> \param node_first_row ...
 !> \param nrows_local ...
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_create_brd(dbcsr_mat, brd_mat, equal_dist, floor_dist, numnodes, &
+   SUBROUTINE dbcsr_create_brd(dbcsr_mat, brd_mat, brd_comm, equal_dist, floor_dist, numnodes, &
                                node_first_row, nrows_local)
       TYPE(dbcsr_type), INTENT(IN)                       :: dbcsr_mat
       TYPE(dbcsr_type), INTENT(OUT)                      :: brd_mat
+      TYPE(mp_cart_type), INTENT(IN)                     :: brd_comm
       LOGICAL, INTENT(IN)                                :: equal_dist, floor_dist
       INTEGER, INTENT(IN)                                :: numnodes
       INTEGER, INTENT(OUT)                               :: node_first_row, nrows_local
@@ -933,19 +964,17 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbcsr_create_brd'
 
       CHARACTER(LEN=default_string_length)               :: matrix_name
-      INTEGER :: end_ind, handle, i, k, l, m, mp_group_handle, mynode, nblkcols_total, &
-         nblkrows_total, nfullrows_local, nfullrows_total, node_size, numnodes_total, split_row, &
-         start_ind
+      INTEGER :: end_ind, handle, i, k, l, m, mynode, nblkcols_total, nblkrows_total, &
+         nfullrows_local, nfullrows_total, node_size, split_row, start_ind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rdist_tmp, row_blk_size_new_tmp
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: cdist, col_blk_size, rdist, &
                                                             row_blk_size, row_blk_size_new
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       REAL(KIND=dp)                                      :: chunk_size
       TYPE(dbcsr_distribution_type)                      :: dist_current, dist_new
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (row_blk_size, col_blk_size, rdist, cdist, row_blk_size_new, pgrid)
+      NULLIFY (row_blk_size, col_blk_size, rdist, cdist, row_blk_size_new)
       CALL dbcsr_get_info(dbcsr_mat, &
                           nblkrows_total=nblkrows_total, &
                           nblkcols_total=nblkcols_total, &
@@ -955,8 +984,7 @@ CONTAINS
                           name=matrix_name, &
                           distribution=dist_current)
 
-      CALL dbcsr_distribution_get(dist_current, group=mp_group_handle, &
-                                  mynode=mynode, numnodes=numnodes_total)
+      CALL dbcsr_distribution_get(dist_current, mynode=mynode)
 
       ALLOCATE (cdist(nblkcols_total))
       cdist(:) = 0
@@ -1028,12 +1056,7 @@ CONTAINS
       node_first_row = 1 + SUM(row_blk_size_new, MASK=(rdist < mynode))
       nrows_local = SUM(row_blk_size_new, MASK=(rdist == mynode))
 
-      ALLOCATE (pgrid(0:numnodes_total - 1, 0:0))
-      DO i = 0, numnodes_total - 1
-         pgrid(i, 0) = i
-      END DO
-
-      CALL dbcsr_distribution_new(dist_new, group=mp_group_handle, pgrid=pgrid, &
+      CALL dbcsr_distribution_new(dist_new, group=brd_comm%get_handle(), &
                                   row_dist=rdist, col_dist=cdist)
 
       CALL dbcsr_create(brd_mat, TRIM(matrix_name)//" row-block distributed", &
@@ -1041,7 +1064,7 @@ CONTAINS
       CALL dbcsr_complete_redistribute(dbcsr_mat, brd_mat)
 
       CALL dbcsr_distribution_release(dist_new)
-      DEALLOCATE (pgrid, rdist, cdist)
+      DEALLOCATE (rdist, cdist)
       IF (equal_dist) DEALLOCATE (row_blk_size_new)
 
       CALL timestop(handle)

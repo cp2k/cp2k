@@ -20,7 +20,8 @@ MODULE cp_blacs_env
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush
    USE mathlib,                         ONLY: gcd
-   USE message_passing,                 ONLY: mp_para_env_release,&
+   USE message_passing,                 ONLY: mp_cart_type,&
+                                              mp_para_env_release,&
                                               mp_para_env_type
 #include "../base/base_uses.f90"
 
@@ -55,6 +56,7 @@ MODULE cp_blacs_env
    TYPE, EXTENDS(cp_blacs_type) :: cp_blacs_env_type
       INTEGER :: my_pid = -1, n_pid = -1, ref_count = -1
       TYPE(mp_para_env_type), POINTER :: para_env => NULL()
+      TYPE(mp_cart_type) :: cart_comm = mp_cart_type()
       INTEGER, DIMENSION(:, :), POINTER :: blacs2mpi => NULL()
       INTEGER, DIMENSION(:, :), POINTER :: mpi2blacs => NULL()
       LOGICAL :: repeatable = .FALSE.
@@ -90,6 +92,7 @@ CONTAINS
 !> \param number_of_process_columns ...
 !> \param number_of_processes ...
 !> \param para_env ...
+!> \param cart_comm ...
 !> \param blacs2mpi ...
 !> \param mpi2blacs ...
 !> \date    19.06.2001
@@ -101,11 +104,12 @@ CONTAINS
    SUBROUTINE get_blacs_info(blacs_env, my_process_row, my_process_column, &
                              my_process_number, number_of_process_rows, &
                              number_of_process_columns, number_of_processes, &
-                             para_env, blacs2mpi, mpi2blacs)
+                             para_env, cart_comm, blacs2mpi, mpi2blacs)
       CLASS(cp_blacs_env_type), INTENT(IN)               :: blacs_env
       INTEGER, INTENT(OUT), OPTIONAL :: my_process_row, my_process_column, my_process_number, &
          number_of_process_rows, number_of_process_columns, number_of_processes
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env
+      TYPE(mp_cart_type), INTENT(OUT), OPTIONAL          :: cart_comm
       INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: blacs2mpi, mpi2blacs
 
       IF (PRESENT(my_process_row)) my_process_row = blacs_env%mepos(1)
@@ -115,6 +119,7 @@ CONTAINS
       IF (PRESENT(number_of_process_columns)) number_of_process_columns = blacs_env%num_pe(2)
       IF (PRESENT(number_of_processes)) number_of_processes = blacs_env%n_pid
       IF (PRESENT(para_env)) para_env => blacs_env%para_env
+      IF (PRESENT(cart_comm)) cart_comm = blacs_env%cart_comm
       IF (PRESENT(blacs2mpi)) blacs2mpi => blacs_env%blacs2mpi
       IF (PRESENT(mpi2blacs)) mpi2blacs => blacs_env%mpi2blacs
 
@@ -165,6 +170,7 @@ CONTAINS
          OPTIONAL                               :: grid_2d
 
       INTEGER                                            :: ipcol, iprow
+      INTEGER, DIMENSION(2)                              :: cart_dims
 #if defined(__parallel)
       INTEGER                                  :: gcd_max, ipe, jpe, &
                                                   my_blacs_grid_layout, &
@@ -246,6 +252,8 @@ CONTAINS
 
       CALL para_env%retain()
       blacs_env%para_env => para_env
+      cart_dims = blacs_env%num_pe
+      CALL blacs_env%cart_comm%create(para_env, 2, cart_dims)
 
       ! generate the mappings blacs2mpi and mpi2blacs
       ALLOCATE (blacs_env%blacs2mpi(0:blacs_env%num_pe(1) - 1, 0:blacs_env%num_pe(2) - 1))
@@ -311,6 +319,7 @@ CONTAINS
       CALL cp_fm_cusolver_context_destroy(blacs_env%cusolver_context)
 #endif
 
+      CALL blacs_env%cart_comm%free()
       CALL blacs_env%gridexit()
       CALL mp_para_env_release(blacs_env%para_env)
       DEALLOCATE (blacs_env%mpi2blacs)

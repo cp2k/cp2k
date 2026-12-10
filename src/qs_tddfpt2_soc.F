@@ -213,13 +213,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt_soc_rcs'
 
       CHARACTER(LEN=3)                                   :: mult
-      INTEGER                                            :: dipole_form, group, handle, iex, ii, &
-                                                            isg, istate, itp, jj, nactive, nao, &
-                                                            nex, npcols, nprows, nsg, ntot, ntp
+      INTEGER                                            :: dipole_form, handle, iex, ii, isg, &
+                                                            istate, itp, jj, nactive, nao, nex, &
+                                                            npcols, nprows, nsg, ntot, ntp
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: evects_sort
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, col_dist, row_blk_size, &
                                                             row_dist, row_dist_new
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       LOGICAL                                            :: print_ev, print_some, print_splitting, &
                                                             print_wn
       REAL(dp)                                           :: eps_filter, soc_gst, sqrt2, unit_scale
@@ -250,7 +249,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (logger, pgrid, row_dist, row_dist_new)
+      NULLIFY (logger, row_dist, row_dist_new)
       NULLIFY (col_dist, col_blk_size, row_blk_size, matrix_s)
       NULLIFY (gstp_struct, tddfpt_print_section, soc_print_section, soc_section)
 
@@ -308,17 +307,16 @@ CONTAINS
 
       !!Create the dbcsr structures for this calculations
       CALL get_qs_env(qs_env, dbcsr_dist=dbcsr_dist)
-      CALL dbcsr_distribution_get(dbcsr_dist, group=group, row_dist=row_dist, pgrid=pgrid, &
-                                  npcols=npcols, nprows=nprows)
+      CALL dbcsr_distribution_get(dbcsr_dist, row_dist=row_dist, npcols=npcols, nprows=nprows)
       ALLOCATE (col_dist(nex), row_dist_new(nex))                   ! Split for each excitation
       DO iex = 1, nex
          col_dist(iex) = MODULO(npcols - iex, npcols)
          row_dist_new(iex) = MODULO(nprows - iex, nprows)
       END DO
       ALLOCATE (coeffs_dist, prod_dist)
-      CALL dbcsr_distribution_new(coeffs_dist, group=group, pgrid=pgrid, row_dist=row_dist, &
+      CALL dbcsr_distribution_new(coeffs_dist, template=dbcsr_dist, row_dist=row_dist, &
                                   col_dist=col_dist)
-      CALL dbcsr_distribution_new(prod_dist, group=group, pgrid=pgrid, row_dist=row_dist_new, &
+      CALL dbcsr_distribution_new(prod_dist, template=dbcsr_dist, row_dist=row_dist_new, &
                                   col_dist=col_dist)
 
       !! Create the matrices

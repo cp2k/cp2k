@@ -122,11 +122,11 @@ CONTAINS
       CALL torus_blocks(s, starts, cell_index, para_env, sc)
       residuals = 0.0_dp
       ! Check the complete matrix, including missing blocks, before using one cell as representative.
-      CALL expand_blocks(hc, h, grid, starts, cell_index, para_env, reconstructed)
+      CALL expand_blocks(hc, h, grid, starts, cell_index, reconstructed)
       CALL matrix_difference(reconstructed, h, difference)
       CALL localizer_dbcsr_release(reconstructed)
       residuals(1) = difference
-      CALL expand_blocks(sc, s, grid, starts, cell_index, para_env, reconstructed)
+      CALL expand_blocks(sc, s, grid, starts, cell_index, reconstructed)
       CALL matrix_difference(reconstructed, s, difference)
       CALL localizer_dbcsr_release(reconstructed)
       residuals(1) = MAX(residuals(1), difference)
@@ -170,7 +170,7 @@ CONTAINS
       IF (MAXVAL(residuals) > tolerance .OR. .NOT. ALL(ieee_is_finite(residuals))) RETURN
       CALL para_env%sum(fk)
       CALL k_grid_to_cell_fft(fk, xkp, grid, cells, hc)
-      CALL expand_blocks(hc, h, grid, starts, cell_index, para_env, flattened)
+      CALL expand_blocks(hc, h, grid, starts, cell_index, flattened)
       CALL localizer_dbcsr_check(flattened, para_env, tolerance, valid, residuals(4))
       IF (.NOT. valid) THEN
          CALL localizer_dbcsr_release(flattened)
@@ -238,29 +238,28 @@ CONTAINS
 !> \param grid Torus dimensions
 !> \param starts Primitive AO starts
 !> \param cell_index Cell of each atomic block
-!> \param para_env Communicator
 !> \param matrix Newly allocated full torus matrix
 ! **************************************************************************************************
-   SUBROUTINE expand_blocks(blocks, template, grid, starts, cell_index, para_env, matrix)
+   SUBROUTINE expand_blocks(blocks, template, grid, starts, cell_index, matrix)
       COMPLEX(dp), INTENT(IN) :: blocks(:, :, :)
       TYPE(localizer_matrix_type), INTENT(IN) :: template
       INTEGER, INTENT(IN) :: grid(3), starts(:), cell_index(:)
-      TYPE(mp_para_env_type), POINTER :: para_env
       TYPE(localizer_matrix_type), INTENT(OUT) :: matrix
 
-      INTEGER :: row, col, i, j, c, d(3), t, u
-      INTEGER, POINTER :: sizes(:), rows(:), cols(:), pgrid(:, :)
+      INTEGER :: row, col, i, j, c, d(3), myprow, mypcol, t, u
+      INTEGER, POINTER :: sizes(:), rows(:), cols(:)
       TYPE(dbcsr_distribution_type) :: distribution
 
       CALL dbcsr_get_info(template%real_part, distribution=distribution, row_blk_size=sizes)
-      CALL dbcsr_distribution_get(distribution, row_dist=rows, col_dist=cols, pgrid=pgrid)
+      CALL dbcsr_distribution_get(distribution, row_dist=rows, col_dist=cols, &
+                                  myprow=myprow, mypcol=mypcol)
       CALL dbcsr_create(matrix%real_part, template=template%real_part)
       CALL dbcsr_create(matrix%imaginary_part, template=template%imaginary_part)
       DO row = 1, SIZE(starts)
          t = cell_index(row) - 1
          i = starts(row)
          DO col = 1, SIZE(starts)
-            IF (pgrid(rows(row), cols(col)) /= para_env%mepos) CYCLE
+            IF (rows(row) /= myprow .OR. cols(col) /= mypcol) CYCLE
             u = cell_index(col) - 1
             j = starts(col)
             d = MODULO([MODULO(u, grid(1)) - MODULO(t, grid(1)), &

@@ -156,7 +156,8 @@ CONTAINS
       TYPE(block_ind_type), ALLOCATABLE, &
          DIMENSION(:, :, :)                              :: t_3c_O_ind
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_sub, blacs_env_sub_mat_munu
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global, blacs_env_sub, &
+                                                            blacs_env_sub_mat_munu
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_matrix_L_kpoints, &
                                                             cfm_matrix_Minv_L_kpoints
       TYPE(cp_fm_type)                                   :: fm_matrix_PQ
@@ -540,7 +541,8 @@ CONTAINS
       ! decide if to do RI-RPA or RI-MP2
       IF (my_do_ri_rpa .OR. my_do_ri_sos_laplace_mp2) THEN
 
-         IF (do_im_time) CALL create_matrix_P(mat_P_global, qs_env, mp2_env, para_env)
+         NULLIFY (blacs_env_global)
+         IF (do_im_time) CALL create_matrix_P(mat_P_global, blacs_env_global, qs_env, mp2_env, para_env)
 
          IF (.NOT. ALLOCATED(BIb_C)) ALLOCATE (BIb_C(nspins))
          IF (.NOT. ALLOCATED(BIb_C_gw)) ALLOCATE (BIb_C_gw(nspins))
@@ -569,6 +571,7 @@ CONTAINS
                CALL dbcsr_release(mat_P_global%matrix)
                DEALLOCATE (mat_P_global%matrix)
             END IF
+            CALL cp_blacs_env_release(blacs_env_global)
 
             IF (calc_forces) CALL cp_fm_release(fm_matrix_PQ)
          END IF
@@ -1255,13 +1258,15 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param mat_P_global ...
+!> \param blacs_env_global ...
 !> \param qs_env ...
 !> \param mp2_env ...
 !> \param para_env ...
 ! **************************************************************************************************
-   SUBROUTINE create_matrix_P(mat_P_global, qs_env, mp2_env, para_env)
+   SUBROUTINE create_matrix_P(mat_P_global, blacs_env_global, qs_env, mp2_env, para_env)
 
       TYPE(dbcsr_p_type), INTENT(OUT)                    :: mat_P_global
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(mp2_type)                                     :: mp2_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -1270,7 +1275,6 @@ CONTAINS
 
       INTEGER                                            :: blacs_grid_layout, handle
       LOGICAL                                            :: blacs_repeatable
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
 
       CALL timeset(routineN, handle)
 
@@ -1286,7 +1290,6 @@ CONTAINS
                            do_kpoints=mp2_env%ri_rpa_im_time%do_im_time_kpoints)
 
       CALL dbcsr_reserve_all_blocks(mat_P_global%matrix)
-      CALL cp_blacs_env_release(blacs_env_global)
 
       CALL timestop(handle)
 

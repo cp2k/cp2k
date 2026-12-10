@@ -2696,14 +2696,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_2c_gpw_forces'
 
-      INTEGER :: atom_a, color, handle, i, i_RI, i_xyz, iatom, igrid_level, ikind, ipgf, iset, j, &
-         j_RI, jatom, lb_RI, n_RI, natom, ncoa, ncoms, nkind, nproc, nseta, o1, offset, pdims(2), &
-         sgfa, ub_RI
+      INTEGER :: atom_a, color, handle, i, i_RI, i_xyz, iatom, igrid_level, ikind, ipgf, iset, &
+         j_RI, jatom, lb_RI, n_RI, natom, ncoa, ncoms, nkind, nseta, o1, offset, pdims(2), sgfa, &
+         ub_RI
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, iproc_map, kind_of, &
                                                             sizes_RI
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, row_dist
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, npgfa, nsgfa
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, pgrid
+      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
       LOGICAL                                            :: found, one_proc_group
       REAL(dp)                                           :: cutoff_old, radius, relative_cutoff_old
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: e_cutoff_old, wf_vector
@@ -2719,6 +2719,7 @@ CONTAINS
          DIMENSION(:), TARGET                            :: basis_set_ri_aux
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      TYPE(mp_cart_type)                                 :: cart_comm
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_ext
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
@@ -2768,16 +2769,10 @@ CONTAINS
          col_dist(jatom) = MODULO(jatom, pdims(2))
       END DO
 
-      ALLOCATE (pgrid(0:pdims(1) - 1, 0:pdims(2) - 1))
-      nproc = 0
-      DO i = 0, pdims(1) - 1
-         DO j = 0, pdims(2) - 1
-            pgrid(i, j) = nproc
-            nproc = nproc + 1
-         END DO
-      END DO
+      CALL cart_comm%create(para_env, 2, pdims)
 
-      CALL dbcsr_distribution_new(dbcsr_dist, group=para_env%get_handle(), pgrid=pgrid, row_dist=row_dist, col_dist=col_dist)
+      CALL dbcsr_distribution_new(dbcsr_dist, group=cart_comm%get_handle(), &
+                                  row_dist=row_dist, col_dist=col_dist)
 
       !The temporary DBCSR integrals and derivatives matrices in this flat distribution
       CALL dbcsr_create(tmp_G_PQ, template=G_PQ, matrix_type=dbcsr_type_no_symmetry, dist=dbcsr_dist)
@@ -2796,11 +2791,7 @@ CONTAINS
       ELSE
          !Split the communicator accross the columns of the matrix
          ncoms = MIN(pdims(2), para_env%num_pe/mp2_env%mp2_num_proc)
-         DO i = 0, pdims(1) - 1
-            DO j = 0, pdims(2) - 1
-               IF (pgrid(i, j) == para_env%mepos) color = MODULO(j + 1, ncoms)
-            END DO
-         END DO
+         color = MODULO(cart_comm%mepos_cart(2) + 1, ncoms)
          CALL para_env_ext%from_split(para_env, color)
       END IF
 
@@ -2828,7 +2819,8 @@ CONTAINS
          IF (one_proc_group) THEN
             iproc_map = 0
             DO iatom = 1, natom
-               IF (pgrid(row_dist(iatom), col_dist(jatom)) == para_env%mepos) iproc_map(iatom) = 1
+               IF (row_dist(iatom) == cart_comm%mepos_cart(1) .AND. &
+                   col_dist(jatom) == cart_comm%mepos_cart(2)) iproc_map(iatom) = 1
             END DO
             IF (.NOT. ANY(iproc_map == 1)) CYCLE
          ELSE
@@ -2980,7 +2972,8 @@ CONTAINS
 
       CALL dbcsr_release(tmp_G_PQ)
       CALL dbcsr_distribution_release(dbcsr_dist)
-      DEALLOCATE (col_dist, row_dist, pgrid)
+      CALL cart_comm%free()
+      DEALLOCATE (col_dist, row_dist)
 
       CALL mp_para_env_release(para_env_ext)
 

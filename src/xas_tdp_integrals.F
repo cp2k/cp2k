@@ -135,11 +135,11 @@ CONTAINS
 
       INTEGER                                            :: A, b, group_handle, handle, i, iatom, &
                                                             ikind, jatom, katom, kkind, nblk, &
-                                                            nblk_3, nblk_per_thread, nkind
+                                                            nblk_3, nblk_per_thread, nkind, &
+                                                            npcols, nprows
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx1, idx2, idx3
       INTEGER, DIMENSION(3)                              :: pdims
       INTEGER, DIMENSION(:), POINTER                     :: col_dist, row_dist
-      INTEGER, DIMENSION(:, :), POINTER                  :: mat_pgrid
       LOGICAL                                            :: my_sort_bc, symmetric
       REAL(dp), DIMENSION(3)                             :: rab, rac, rbc
       TYPE(dbt_distribution_type)                        :: t_dist
@@ -148,7 +148,7 @@ CONTAINS
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: ab_iter, ac_iter
 
-      NULLIFY (ab_iter, ac_iter, col_dist, row_dist, mat_pgrid)
+      NULLIFY (ab_iter, ac_iter, col_dist, row_dist)
 
       CALL timeset(routineN, handle)
 
@@ -159,12 +159,12 @@ CONTAINS
       CPASSERT(symmetric)
 
       !get 2D distribution info from matrix_dist
-      CALL dbcsr_distribution_get(matrix_dist, pgrid=mat_pgrid, group=group_handle, &
+      CALL dbcsr_distribution_get(matrix_dist, group=group_handle, nprows=nprows, npcols=npcols, &
                                   row_dist=row_dist, col_dist=col_dist)
       CALL group%set_handle(group_handle)
 
       !create the corresponding tensor proc grid and dist
-      pdims(1) = SIZE(mat_pgrid, 1); pdims(2) = SIZE(mat_pgrid, 2); pdims(3) = 1
+      pdims(1) = nprows; pdims(2) = npcols; pdims(3) = 1
       CALL dbt_pgrid_create(group, pdims, t_pgrid)
 
       nblk_3 = SIZE(blk_size_3)

@@ -377,7 +377,7 @@ CONTAINS
       USE fft_tools, ONLY: finalize_fft, init_fft
       USE kinds, ONLY: dp
       USE mathconstants, ONLY: twopi
-      USE message_passing, ONLY: mp_para_env_type
+      USE message_passing, ONLY: mp_cart_type, mp_para_env_type
       USE offload_api, ONLY: offload_get_device_count, &
                              offload_set_chosen_device
       USE spectral_localizer_bloch, ONLY: localizer_flatten_bloch
@@ -390,14 +390,15 @@ CONTAINS
       INTEGER, PARAMETER :: grids(3, 3) = RESHAPE([1, 3, 1, 2, 3, 1, 3, 1, 1], [3, 3]), spins(3) = [2, 1, 1]
       REAL(dp), PARAMETER :: energy = 0.002_dp, scale = 1.7_dp
       TYPE(mp_para_env_type), POINTER :: para_env
+      TYPE(mp_cart_type) :: cart_comm
       TYPE(dbcsr_distribution_type) :: distribution
       TYPE(localizer_matrix_type) :: h, s, flat
-      INTEGER, CONTIGUOUS, POINTER :: process_grid(:, :), row_dist(:), col_dist(:), sizes(:)
+      INTEGER, CONTIGUOUS, POINTER :: row_dist(:), col_dist(:), sizes(:)
       COMPLEX(dp) :: transform(n, n), u(n, n), hdense(n, n), sdense(n, n), exact(n, n)
       COMPLEX(dp), ALLOCATABLE :: result(:, :)
       REAL(dp) :: energies(n), residuals(4), gap(2), metric_ratio, ref_gap, bloch_gap, phase, maximum_error
-      INTEGER :: band, grid(3), i, io, k, kr(3), m, nc, ncell, nr, nscalar, nsmall, nspin, &
-                 p, pnext, r(3), rnext, row, status, t, tnext
+      INTEGER :: band, cart_dims(2), grid(3), i, io, k, kr(3), m, nc, ncell, nr, nscalar, nsmall, &
+                 nspin, p, pnext, r(3), rnext, row, status, t, tnext
       CHARACTER(LEN=32) :: argument
 
       io = cp_logger_get_default_io_unit()
@@ -418,11 +419,12 @@ CONTAINS
             nc = para_env%num_pe
          END IF
       END DO
-      ALLOCATE (process_grid(0:nr - 1, 0:nc - 1), row_dist(nb), col_dist(nb), sizes(nb))
-      process_grid = RESHAPE([(i, i=0, para_env%num_pe - 1)], [nr, nc])
+      cart_dims = [nr, nc]
+      CALL cart_comm%create(para_env, 2, cart_dims)
+      ALLOCATE (row_dist(nb), col_dist(nb), sizes(nb))
       row_dist = [(MODULO(i - 1, nr), i=1, nb)]
       col_dist = [(MODULO(i - 1, nc), i=1, nb)]
-      CALL dbcsr_distribution_new(distribution, group=para_env%get_handle(), pgrid=process_grid, &
+      CALL dbcsr_distribution_new(distribution, group=cart_comm%get_handle(), &
                                   row_dist=row_dist, col_dist=col_dist)
       maximum_error = 0.0_dp
       ! Spin/cell ordering, a 2D grid and nonuniform atom blocks share one reference generator.
@@ -503,7 +505,8 @@ CONTAINS
       END DO
       IF (io > 0) WRITE (io, '(A,ES14.5)') 'Spectral flattening exact-matrix maximum error: ', maximum_error
       CALL dbcsr_distribution_release(distribution)
-      DEALLOCATE (process_grid, row_dist, col_dist, sizes)
+      CALL cart_comm%free()
+      DEALLOCATE (row_dist, col_dist, sizes)
       CALL dbcsr_finalize_lib()
       CALL finalize_fft('')
    CONTAINS
@@ -525,7 +528,8 @@ CONTAINS
             first = SUM(sizes(:row - 1)) + 1
             last = SUM(sizes(:row))
             DO col = 1, nb
-               IF (process_grid(row_dist(row), col_dist(col)) /= para_env%mepos) CYCLE
+               IF (row_dist(row) /= cart_comm%mepos_cart(1) .OR. &
+                   col_dist(col) /= cart_comm%mepos_cart(2)) CYCLE
                left = SUM(sizes(:col - 1)) + 1
                right = SUM(sizes(:col))
                CALL dbcsr_put_block(matrix%real_part, row, col, REAL(dense(first:last, left:right), dp))

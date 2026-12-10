@@ -721,13 +721,12 @@ CONTAINS
       INTEGER, PARAMETER                                 :: pair_ab = 3, pair_ia = 2, pair_ij = 1
 
       INTEGER :: col_block, group_handle, handle, i_pair, my_rank, n_atom_batch, n_block_p, &
-         n_RI_batch, npcol, nprow, owner_rank, p_block, q_block, rank, RI_first, row_block
+         n_RI_batch, owner_rank, p_block, q_block, rank, RI_first, row_block
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: cart_coords
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, col_sizes, row_dist, row_sizes
       INTEGER, DIMENSION(3)                              :: blk_index, blk_size, n_col_blocks, &
                                                             n_cols_pair, p_block_offset, &
                                                             q_block_of_pair
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       LOGICAL                                            :: found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: block_Pqp
       TYPE(cp_fm_struct_type), POINTER                   :: struct_batch
@@ -738,7 +737,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (col_dist, col_sizes, pgrid, row_dist, row_sizes, struct_batch)
+      NULLIFY (col_dist, col_sizes, row_dist, row_sizes, struct_batch)
       RI_first = bs_env%i_RI_start_from_atom(atom_first)
       n_RI_batch = bs_env%i_RI_end_from_atom(atom_last) - RI_first + 1
       n_atom_batch = atom_last - atom_first + 1
@@ -754,12 +753,9 @@ CONTAINS
       ASSOCIATE (cart => t_3c_mo%pgrid%mp_comm_2d)
          my_rank = cart%mepos
          group_handle = cart%get_handle()
-         nprow = cart%num_pe_cart(1)
-         npcol = cart%num_pe_cart(2)
-         ALLOCATE (cart_coords(2, 0:cart%num_pe - 1), pgrid(0:nprow - 1, 0:npcol - 1))
+         ALLOCATE (cart_coords(2, 0:cart%num_pe - 1))
          DO rank = 0, cart%num_pe - 1
             CALL cart%coords(rank, cart_coords(:, rank))
-            pgrid(cart_coords(1, rank), cart_coords(2, rank)) = rank
          END DO
       END ASSOCIATE
       ALLOCATE (row_dist(n_atom_batch), row_sizes(n_atom_batch))
@@ -777,7 +773,7 @@ CONTAINS
             ! the q range of the pair type times the p block
             col_sizes(col_block) = MERGE(n_occ, n_virt, i_pair == pair_ij)*sizes_p(p_block)
          END DO
-         CALL dbcsr_distribution_new(dist_group(i_pair), group=group_handle, pgrid=pgrid, &
+         CALL dbcsr_distribution_new(dist_group(i_pair), group=group_handle, &
                                      row_dist=row_dist, col_dist=col_dist)
          CALL dbcsr_create(mat_group(i_pair), name="(P|qp) batch, group", dist=dist_group(i_pair), &
                            matrix_type=dbcsr_type_no_symmetry, row_blk_size=row_sizes, col_blk_size=col_sizes)
@@ -787,7 +783,7 @@ CONTAINS
          CALL link_matrix_round_robin(dbcsr_dist, row_sizes, col_sizes, "(P|qp) batch", dist_global(i_pair), mat_global(i_pair))
          DEALLOCATE (col_dist, col_sizes)
       END DO
-      DEALLOCATE (pgrid, cart_coords, row_dist, row_sizes)
+      DEALLOCATE (cart_coords, row_dist, row_sizes)
 
       ! the local (P, q, p) blocks as (P, qp) blocks, q fastest, the column order of the slabs; the
       ! iterator needs the full thread team

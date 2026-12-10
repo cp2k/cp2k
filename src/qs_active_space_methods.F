@@ -2148,9 +2148,9 @@ CONTAINS
       END DO
       DEALLOCATE (mo_coeff_as, fm_mo_coeff_as)
       CALL release_neighbor_list_sets(sab_orb_sub)
-      CALL cp_blacs_env_release(blacs_env_sub)
       CALL dbcsr_release(mat_munu%matrix)
       DEALLOCATE (mat_munu%matrix)
+      CALL cp_blacs_env_release(blacs_env_sub)
       CALL pw_env_release(pw_env_sub)
       ! Return to the old qs_control
       dft_control%qs_control => qs_control_old

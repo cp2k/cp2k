@@ -12,6 +12,8 @@
 ! **************************************************************************************************
 MODULE post_scf_bandstructure_types
    USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_release,&
+                                              cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_release,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
@@ -308,6 +310,7 @@ MODULE post_scf_bandstructure_types
       LOGICAL                                      :: auto_memory_per_proc = .FALSE.
       TYPE(mp_para_env_type), POINTER              :: para_env => NULL(), &
                                                       para_env_tensor => NULL()
+      TYPE(cp_blacs_env_type), POINTER             :: blacs_env_tensor => NULL()
       REAL(KIND=dp)                                :: occupation_3c_int = -1.0_dp, &
                                                       max_dist_AO_atoms = -1.0_dp, &
                                                       safety_factor_memory = -1.0_dp
@@ -567,6 +570,7 @@ CONTAINS
 
       CALL release_dbcsr_p_type(bs_env%mat_ao_ao_tensor)
       CALL release_dbcsr_p_type(bs_env%mat_RI_RI_tensor)
+      IF (ASSOCIATED(bs_env%blacs_env_tensor)) CALL cp_blacs_env_release(bs_env%blacs_env_tensor)
 
       CALL safe_cfm_destroy_1d(bs_env%cfm_s_kp)
       CALL safe_cfm_destroy_2d(bs_env%cfm_ks_kp)

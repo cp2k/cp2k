@@ -29,7 +29,8 @@ PROGRAM qs_ot_complex_ref_unittest
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: default_output_unit
    USE mathlib,                         ONLY: diag_complex
-   USE message_passing,                 ONLY: mp_comm_self,&
+   USE message_passing,                 ONLY: mp_cart_type,&
+                                              mp_comm_self,&
                                               mp_comm_type,&
                                               mp_para_env_release,&
                                               mp_para_env_type,&
@@ -53,11 +54,11 @@ PROGRAM qs_ot_complex_ref_unittest
 
    INTEGER, PARAMETER                                 :: k = 2, n = 3
 
-   INTEGER                                            :: io_unit, mynode, nfail
-   INTEGER, DIMENSION(:), CONTIGUOUS, POINTER                     :: col_dist, col_k, row_dist, row_k, row_n
-   INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
+   INTEGER                                            :: cart_dims(2), io_unit, mynode, nfail
+   INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, col_k, row_dist, row_k, row_n
    TYPE(cp_logger_type), POINTER                      :: logger
-   TYPE(dbcsr_distribution_type)                     :: dist
+   TYPE(dbcsr_distribution_type)                      :: dist
+   TYPE(mp_cart_type)                                 :: cart_comm
    TYPE(mp_comm_type)                                 :: mp_comm
    TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -79,20 +80,22 @@ PROGRAM qs_ot_complex_ref_unittest
    ! Sparse matrix rotations and derivative pullbacks.
    CALL test_sparse_frechet_patterns(para_env, nfail)
 
-   ALLOCATE (pgrid(0:0, 0:0), row_dist(1), col_dist(1), row_n(1), row_k(1), col_k(1))
-   pgrid(:, :) = 0
+   cart_dims = [1, 1]
+   CALL cart_comm%create(mp_comm_self, 2, cart_dims)
+   ALLOCATE (row_dist(1), col_dist(1), row_n(1), row_k(1), col_k(1))
    row_dist(:) = 0
    col_dist(:) = 0
    row_n(:) = n
    row_k(:) = k
    col_k(:) = k
-   CALL dbcsr_distribution_new(dist, group=mp_comm_self%get_handle(), pgrid=pgrid, &
+   CALL dbcsr_distribution_new(dist, group=cart_comm%get_handle(), &
                                row_dist=row_dist, col_dist=col_dist)
    ! Both derivative fixtures use one block on MPI_COMM_SELF.
    CALL test_complex_ref_rotation(dist, row_n, row_k, col_k, para_env, nfail)
    CALL test_complex_strict_derivative(dist, row_n, row_k, col_k, para_env, nfail)
    CALL dbcsr_distribution_release(dist)
-   DEALLOCATE (pgrid, row_dist, col_dist, row_n, row_k, col_k)
+   CALL cart_comm%free()
+   DEALLOCATE (row_dist, col_dist, row_n, row_k, col_k)
 
    CALL dbcsr_finalize_lib()
    CALL remove_all_references()
@@ -525,22 +528,24 @@ CONTAINS
       INTEGER, INTENT(INOUT)                             :: nfail
 
       COMPLEX(KIND=dp)                                   :: expected, value
+      INTEGER                                            :: cart_dims(2)
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, col_size, row_dist, row_size
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: error
       REAL(KIND=dp), DIMENSION(2)                        :: evals
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_type)                                   :: inner_im, inner_re, outer_im, outer_re
+      TYPE(mp_cart_type)                                 :: cart_comm
 
-      ALLOCATE (pgrid(0:0, 0:0), row_dist(2), col_dist(2), row_size(2), col_size(2))
-      pgrid(:, :) = 0
+      cart_dims = [1, 1]
+      CALL cart_comm%create(mp_comm_self, 2, cart_dims)
+      ALLOCATE (row_dist(2), col_dist(2), row_size(2), col_size(2))
       row_dist(:) = 0
       col_dist(:) = 0
       row_size(:) = 1
       col_size(:) = 1
-      CALL dbcsr_distribution_new(dist, group=mp_comm_self%get_handle(), pgrid=pgrid, &
+      CALL dbcsr_distribution_new(dist, group=cart_comm%get_handle(), &
                                   row_dist=row_dist, col_dist=col_dist)
       CALL dbcsr_create(inner_re, 'frechet_sparse_re', dist, dbcsr_type_no_symmetry, row_size, col_size)
       CALL dbcsr_reserve_blocks(inner_re, rows=[1], cols=[2])
@@ -579,7 +584,8 @@ CONTAINS
       CALL dbcsr_release(inner_im)
       CALL dbcsr_release(inner_re)
       CALL dbcsr_distribution_release(dist)
-      DEALLOCATE (pgrid, row_dist, col_dist, row_size, col_size)
+      CALL cart_comm%free()
+      DEALLOCATE (row_dist, col_dist, row_size, col_size)
 
    END SUBROUTINE test_sparse_frechet_patterns
 

@@ -1065,14 +1065,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'contract_AOs_to_MOs'
 
-      INTEGER                                            :: bo(2), handle, i, ispin, jspin, &
-                                                            nblk_aos, nblk_mos(2), nblk_occ(2), &
-                                                            nblk_pqX(3), nblk_ri, nblk_virt(2), &
-                                                            nspins
+      INTEGER :: bo(2), handle, i, ispin, jspin, nblk_aos, nblk_mos(2), nblk_occ(2), nblk_pqX(3), &
+         nblk_ri, nblk_virt(2), npcols, nprows, nspins
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: ao_blk_size, ao_col_dist, ao_row_dist, &
                                                             mo_dist_3, ri_blk_size, ri_dist_3
       INTEGER, DIMENSION(3)                              :: pdims
-      INTEGER, DIMENSION(:, :), POINTER                  :: mat_pgrid
       TYPE(cp_1d_i_cp_type), ALLOCATABLE, DIMENSION(:)   :: mo_blk_size, mo_col_dist, mo_row_dist
       TYPE(dbcsr_distribution_type)                      :: mat_dist
       TYPE(dbcsr_distribution_type), POINTER             :: std_mat_dist
@@ -1082,7 +1079,7 @@ CONTAINS
       TYPE(dbt_type)                                     :: jq_X, pq_X, t_mo_coeffs
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      NULLIFY (ao_blk_size, ao_col_dist, ao_row_dist, mo_dist_3, ri_blk_size, ri_dist_3, mat_pgrid, &
+      NULLIFY (ao_blk_size, ao_col_dist, ao_row_dist, mo_dist_3, ri_blk_size, ri_dist_3, &
                para_env, std_mat_dist)
 
       CALL timeset(routineN, handle)
@@ -1127,16 +1124,16 @@ CONTAINS
 
          !Convert the fm mo_coeffs into a dbcsr matrix and then a tensor
          CALL get_qs_env(qs_env, dbcsr_dist=std_mat_dist)
-         CALL dbcsr_distribution_get(std_mat_dist, pgrid=mat_pgrid)
+         CALL dbcsr_distribution_get(std_mat_dist, nprows=nprows, npcols=npcols)
          ALLOCATE (ao_blk_size(nblk_aos), ri_blk_size(nblk_ri))
          CALL dbt_get_info(pq_X, blk_size_1=ao_blk_size, blk_size_3=ri_blk_size)
 
          !we opt for a cyclic dist for the MOs (since they should be rather dense anyways)
          ALLOCATE (ao_row_dist(nblk_aos), mo_col_dist(ispin)%array(nblk_mos(ispin)))
-         CALL dbt_default_distvec(nblk_aos, SIZE(mat_pgrid, 1), ao_blk_size, ao_row_dist)
-         CALL dbt_default_distvec(nblk_mos(ispin), SIZE(mat_pgrid, 2), mo_blk_size(ispin)%array, &
+         CALL dbt_default_distvec(nblk_aos, nprows, ao_blk_size, ao_row_dist)
+         CALL dbt_default_distvec(nblk_mos(ispin), npcols, mo_blk_size(ispin)%array, &
                                   mo_col_dist(ispin)%array)
-         CALL dbcsr_distribution_new(mat_dist, group=para_env%get_handle(), pgrid=mat_pgrid, &
+         CALL dbcsr_distribution_new(mat_dist, template=std_mat_dist, &
                                      row_dist=ao_row_dist, col_dist=mo_col_dist(ispin)%array)
 
          CALL dbcsr_create(dbcsr_mo_coeffs, name="MO coeffs", matrix_type="N", dist=mat_dist, &
@@ -1275,9 +1272,8 @@ CONTAINS
 
       INTEGER                                            :: bo(2), handle, i, ido_mo, ind(2), natom, &
                                                             nblk_aos, nblk_mos, nblk_ri, ndo_mo, &
-                                                            pdims_2d(2), proc_id
+                                                            npcols, nprows, pdims_2d(2), proc_id
       INTEGER, DIMENSION(:), POINTER                     :: ao_row_dist, mo_row_dist, ri_col_dist
-      INTEGER, DIMENSION(:, :), POINTER                  :: mat_pgrid
       LOGICAL                                            :: found
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: pblock
       TYPE(dbcsr_distribution_type), POINTER             :: std_mat_dist
@@ -1303,7 +1299,7 @@ CONTAINS
       CALL ri_all_blocks_mm(pI_Y, xas_tdp_env%ri_inv_ex)
 
       !get standaed 2d matrix proc grid
-      CALL dbcsr_distribution_get(std_mat_dist, pgrid=mat_pgrid)
+      CALL dbcsr_distribution_get(std_mat_dist, nprows=nprows, npcols=npcols)
 
       !Loop over donor MOs of this spin
       DO ido_mo = (ispin - 1)*ndo_mo + 1, ispin*ndo_mo
@@ -1319,7 +1315,7 @@ CONTAINS
          DEALLOCATE (ri_col_dist)
 
          !preapre (oI_Y) tensor and (pI|Y) tensor in proper dist and blk sizes
-         pdims_2d(1) = SIZE(mat_pgrid, 1); pdims_2d(2) = SIZE(mat_pgrid, 2)
+         pdims_2d(1) = nprows; pdims_2d(2) = npcols
          CALL dbt_pgrid_create(para_env, pdims_2d, t_pgrid)
 
          ALLOCATE (ri_col_dist(nblk_ri), ao_row_dist(nblk_aos), mo_row_dist(nblk_mos))
