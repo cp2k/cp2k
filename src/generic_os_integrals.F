@@ -17,7 +17,7 @@
 ! **************************************************************************************************
 MODULE generic_os_integrals
    USE ai_cartesian_operators,          ONLY: apply_cartesian_operator
-   USE ai_contraction_sphi,             ONLY: ab_contract,&
+   USE ai_contraction,                  ONLY: ab_contract,&
                                               abc_contract,&
                                               abcd_contract
    USE ai_operator_ra2m,                ONLY: operator_ra2m

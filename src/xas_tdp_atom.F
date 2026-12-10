@@ -13,7 +13,7 @@
 !>        orbital basis
 ! **************************************************************************************************
 MODULE xas_tdp_atom
-   USE ai_contraction_sphi,             ONLY: ab_contract
+   USE ai_contraction,                  ONLY: ab_contract
    USE atom_operators,                  ONLY: calculate_model_potential
    USE basis_set_types,                 ONLY: get_gto_basis_set,&
                                               gto_basis_set_p_type,&

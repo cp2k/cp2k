@@ -935,7 +935,6 @@ list(
   aobasis/ai_angmom.F
   aobasis/ai_cartesian_operators.F
   aobasis/ai_contraction.F
-  aobasis/ai_contraction_sphi.F
   aobasis/ai_coulomb.F
   aobasis/ai_coulomb_test.F
   aobasis/ai_elec_field.F
