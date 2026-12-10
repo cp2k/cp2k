@@ -2127,8 +2127,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Y(q) = B(q) Z(q)ᴴ + η diag(Re(B Zᴴ)_ll) of the q with w_q > 0, distributed over the ranks
 !>        by the rows l of get_local_l_range as D_ll'(R) in the energy. In rounds of one q per rank,
-!>        the owner of q forms the rows of one rank after the other and sends them; only the rows of
-!>        this rank are kept for all these q.
+!>        the owner of q forms the rows of one rank after the other and sends them in messages of
+!>        at most message_chunk_GB; only the rows of this rank are kept for all these q.
 !> \param bs_env post-SCF environment: basis sets, cell, k-point meshes, RI-RS grid (ri_rs) and
 !>        para_env
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P)
@@ -2148,14 +2148,14 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'Y_q_on_owned_rows'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: rows_ZBH(:, :)
-      INTEGER                                            :: first_l, handle, high, i_q, i_rank, &
-                                                            i_round, l, last_l, low, m, n_grid, &
-                                                            n_local, n_rounds, n_weighted_q, &
-                                                            num_pe, offset
+      INTEGER :: first_l, first_row, handle, high, i_q, i_rank, i_round, l, last_l, low, m, &
+         n_grid, n_local, n_received, n_rounds, n_rows, n_weighted_q, num_pe, offset, &
+         rows_per_message
+      INTEGER(KIND=int_8)                                :: imaginary_start, real_start
       INTEGER, ALLOCATABLE                               :: n_sent(:), recv_counts(:), &
                                                             recv_displs(:), send_counts(:), &
                                                             send_displs(:), sent_q(:, :)
-      REAL(KIND=dp), ALLOCATABLE                         :: send_buffer(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: recv_buffer(:), send_buffer(:)
 
       CALL timeset(routineN, handle)
 
@@ -2165,21 +2165,7 @@ CONTAINS
       n_local = last_l - first_l + 1
       CPASSERT(SIZE(B_lP_q, 2) == SIZE(Z_lP_q, 2))
       n_weighted_q = SIZE(weighted_q)
-      ! The MPI counts and displacements of the send buffer (rows of all ranks for one q) and of
-      ! Y_rows (rows of this rank for all q) are default integers
-      IF (2*INT(n_grid, int_8)*INT(n_grid, int_8) > INT(HUGE(0), int_8)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RI_RS_RPA forces and stress are limited to 32767 RI-RS grid points: "// &
-                       "twice the square of the number of grid points has to be below 2^31.")
-      END IF
-      IF (2*INT(n_grid, int_8)*INT(n_local, int_8)*INT(n_weighted_q, int_8) > &
-          INT(HUGE(0), int_8)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RI_RS_RPA forces and stress: twice the number of RI-RS grid points "// &
-                       "times the number of grid points of one MPI rank times the number of "// &
-                       "q points exceeds 2^31. Use more MPI ranks.")
-      END IF
-      ALLOCATE (Y_rows(2*n_grid*n_local*n_weighted_q))
+      ALLOCATE (Y_rows(2_int_8*n_grid*n_local*n_weighted_q))
 
       ! sent_q(round, rank): index m of the weighted q the rank sends in this round, 0 for none
       ALLOCATE (n_sent(0:num_pe - 1), SOURCE=0)
@@ -2196,45 +2182,72 @@ CONTAINS
          sent_q(n_sent(i_rank), i_rank) = m
       END DO
 
-      ALLOCATE (send_buffer(MERGE(2*n_grid*n_grid, 1, n_sent(bs_env%para_env%mepos) > 0)), &
+      ! One message holds at most rows_per_message rows l of every rank (message_chunk_GB), so
+      ! that the MPI counts and displacements stay default integers for any number of grid points
+      rows_per_message = MAX(1, INT(message_chunk_GB*1.0E9_dp/ &
+                                    (16.0_dp*REAL(n_grid, dp)*REAL(num_pe, dp))))
+      rows_per_message = MIN(rows_per_message, (n_grid + num_pe - 1)/num_pe)
+      ALLOCATE (send_buffer(2*n_grid*rows_per_message*num_pe), &
+                recv_buffer(2*n_grid*MIN(rows_per_message, MAX(1, n_local))*num_pe), &
                 send_counts(num_pe), send_displs(num_pe), recv_counts(num_pe), recv_displs(num_pe))
       DO i_round = 1, n_rounds
-         send_counts(:) = 0
-         send_displs(:) = 0
-         m = sent_q(i_round, bs_env%para_env%mepos)
-         IF (m > 0) THEN
-            i_q = FINDLOC(owned_q, weighted_q(m), DIM=1)
-            offset = 0
-            DO i_rank = 0, num_pe - 1
-               CALL get_local_l_range(n_grid, num_pe, i_rank, low, high)
-               send_displs(i_rank + 1) = offset
-               send_counts(i_rank + 1) = 2*n_grid*(high - low + 1)
-               IF (high < low) CYCLE
-               ! Z Bᴴ = (Yᵀ)*: its column l is row l of Y, complex conjugated
-               ALLOCATE (rows_ZBH(n_grid, high - low + 1))
-               CALL zgemm('N', 'C', n_grid, high - low + 1, SIZE(Z_lP_q, 2), z_one, &
-                          Z_lP_q(:, :, i_q), n_grid, B_lP_q(low:high, :, i_q), high - low + 1, &
-                          z_zero, rows_ZBH, n_grid)
-               DO l = low, high
-                  rows_ZBH(l, l - low + 1) = rows_ZBH(l, l - low + 1) + &
-                                             bs_env%ri_rs%tikhonov* &
-                                             REAL(rows_ZBH(l, l - low + 1), dp)
+         DO first_row = 1, (n_grid + num_pe - 1)/num_pe, rows_per_message
+            send_counts(:) = 0
+            send_displs(:) = 0
+            m = sent_q(i_round, bs_env%para_env%mepos)
+            IF (m > 0) THEN
+               i_q = FINDLOC(owned_q, weighted_q(m), DIM=1)
+               offset = 0
+               DO i_rank = 0, num_pe - 1
+                  CALL get_local_l_range(n_grid, num_pe, i_rank, low, high)
+                  low = low + first_row - 1
+                  high = MIN(high, low + rows_per_message - 1)
+                  n_rows = MAX(0, high - low + 1)
+                  send_displs(i_rank + 1) = offset
+                  send_counts(i_rank + 1) = 2*n_grid*n_rows
+                  IF (n_rows == 0) CYCLE
+                  ! Z Bᴴ = (Yᵀ)*: its column l is row l of Y, complex conjugated
+                  ALLOCATE (rows_ZBH(n_grid, n_rows))
+                  CALL zgemm('N', 'C', n_grid, n_rows, SIZE(Z_lP_q, 2), z_one, &
+                             Z_lP_q(:, :, i_q), n_grid, B_lP_q(low:high, :, i_q), n_rows, &
+                             z_zero, rows_ZBH, n_grid)
+                  DO l = low, high
+                     rows_ZBH(l, l - low + 1) = rows_ZBH(l, l - low + 1) + &
+                                                bs_env%ri_rs%tikhonov* &
+                                                REAL(rows_ZBH(l, l - low + 1), dp)
+                  END DO
+                  send_buffer(offset + 1:offset + n_grid*n_rows) = &
+                     RESHAPE(REAL(rows_ZBH, dp), [SIZE(rows_ZBH)])
+                  send_buffer(offset + n_grid*n_rows + 1:offset + 2*n_grid*n_rows) = &
+                     RESHAPE(-AIMAG(rows_ZBH), [SIZE(rows_ZBH)])
+                  offset = offset + 2*n_grid*n_rows
+                  DEALLOCATE (rows_ZBH)
                END DO
-               send_buffer(offset + 1:offset + &
-                           n_grid*(high - low + 1)) = RESHAPE(REAL(rows_ZBH, dp), [SIZE(rows_ZBH)])
-               send_buffer(offset + n_grid*(high - low + 1) + 1:offset + &
-                           2*n_grid*(high - low + 1)) = RESHAPE(-AIMAG(rows_ZBH), [SIZE(rows_ZBH)])
-               offset = offset + 2*n_grid*(high - low + 1)
-               DEALLOCATE (rows_ZBH)
+            END IF
+            ! Rows first_row, ... of this rank in this message
+            n_rows = MAX(0, MIN(rows_per_message, n_local - first_row + 1))
+            n_received = 0
+            DO i_rank = 0, num_pe - 1
+               m = sent_q(i_round, i_rank)
+               recv_counts(i_rank + 1) = MERGE(2*n_grid*n_rows, 0, m > 0)
+               recv_displs(i_rank + 1) = n_received
+               n_received = n_received + recv_counts(i_rank + 1)
             END DO
-         END IF
-         DO i_rank = 0, num_pe - 1
-            m = sent_q(i_round, i_rank)
-            recv_counts(i_rank + 1) = MERGE(2*n_grid*n_local, 0, m > 0)
-            recv_displs(i_rank + 1) = MERGE((2*m - 2)*n_grid*n_local, 0, m > 0)
+            CALL bs_env%para_env%alltoall(send_buffer, send_counts, send_displs, recv_buffer, &
+                                          recv_counts, recv_displs)
+            ! Re Y(q_m) of the received rows into column 2m - 1 of Y_rows, Im Y(q_m) into column 2m
+            DO i_rank = 0, num_pe - 1
+               m = sent_q(i_round, i_rank)
+               IF (m == 0 .OR. n_rows == 0) CYCLE
+               offset = recv_displs(i_rank + 1)
+               real_start = (2_int_8*m - 2)*n_grid*n_local + INT(n_grid, int_8)*(first_row - 1)
+               imaginary_start = real_start + INT(n_grid, int_8)*n_local
+               Y_rows(real_start + 1:real_start + n_grid*n_rows) = &
+                  recv_buffer(offset + 1:offset + n_grid*n_rows)
+               Y_rows(imaginary_start + 1:imaginary_start + n_grid*n_rows) = &
+                  recv_buffer(offset + n_grid*n_rows + 1:offset + 2*n_grid*n_rows)
+            END DO
          END DO
-         CALL bs_env%para_env%alltoall(send_buffer, send_counts, send_displs, Y_rows, recv_counts, &
-                                       recv_displs)
       END DO
 
       CALL timestop(handle)
