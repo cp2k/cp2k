@@ -4562,9 +4562,13 @@ CONTAINS
    END FUNCTION orbital_occupation
 
 ! **************************************************************************************************
-!> \brief Last band with an occupation f > 0 and first band with an empty part 1 - f > 0 at any k point:
-!>        G(-iτ) is a sum over the bands 1, ..., last_occupied and G(+iτ) over first_empty, ..., n_ao.
-!>        At T = 0: last_occupied = n_occ, first_empty = n_occ + 1.
+!> \brief Bands of G: G(-iτ) is a sum over the bands 1, ..., last_occupied and G(+iτ) over
+!>        first_empty, ..., n_ao. At T = 0: last_occupied = n_occ, first_empty = n_occ + 1. At the
+!>        electronic temperature, last_occupied is the last band whose weight f e^{τ(ε-μ)} in
+!>        G(-iτ) is above e^{-2 stabilize_exp} at any k point and time point (below this weight a
+!>        band is left out of G), first_empty the first band with such a weight
+!>        (1-f) e^{-τ(ε-μ)} in G(+iτ). The weights are monotonic in τ and are checked at the
+!>        smallest and the largest time point.
 !> \param bs_env ...
 !> \param eigenvalues ε_nk of spin ispin
 !> \param ispin ...
@@ -4577,22 +4581,26 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ispin
       INTEGER, INTENT(OUT)                               :: last_occupied, first_empty
 
-      INTEGER                                            :: n
+      INTEGER                                            :: i_tau, n
+      REAL(KIND=dp)                                      :: tau(2), xi(SIZE(eigenvalues, 2))
 
       SELECT CASE (bs_env%temperature)
       CASE (zero_temperature)
          last_occupied = bs_env%n_occ(ispin)
          first_empty = bs_env%n_occ(ispin) + 1
       CASE (finite_temperature)
+         tau(:) = [MINVAL(bs_env%time_frequency_grid%imaginary_time), &
+                   MAXVAL(bs_env%time_frequency_grid%imaginary_time)]
          last_occupied = 0
          first_empty = bs_env%n_ao + 1
          DO n = 1, bs_env%n_ao
-            IF (ANY(orbital_occupation(eigenvalues(n, :) - bs_env%e_fermi(ispin), bs_env%kT, &
-                                       bs_env%temperature) > 0.0_dp)) last_occupied = n
-         END DO
-         DO n = bs_env%n_ao, 1, -1
-            IF (ANY(orbital_occupation(bs_env%e_fermi(ispin) - eigenvalues(n, :), bs_env%kT, &
-                                       bs_env%temperature) > 0.0_dp)) first_empty = n
+            xi(:) = eigenvalues(n, :) - bs_env%e_fermi(ispin)
+            DO i_tau = 1, 2
+               IF (ANY(green_function_half_exponent(bs_env, xi, tau(i_tau)) < &
+                       bs_env%stabilize_exp)) last_occupied = n
+               IF (ANY(green_function_half_exponent(bs_env, -xi, tau(i_tau)) < &
+                       bs_env%stabilize_exp)) first_empty = MIN(first_empty, n)
+            END DO
          END DO
       END SELECT
 
