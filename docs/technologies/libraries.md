@@ -477,6 +477,7 @@ libGint - A library for the calculation of the Hartree Fock exchange on GPUs
 TACO is an open-source binary trajectory format that stores the positions, velocities and forces of
 each frame in a single compressed file. Trajectory output can be enabled by passing
 `-DCP2K_USE_TACO=ON` to CMake, which allows `MOTION%PRINT%...%FORMAT TACO`.
+More information: [TACO documentation](https://uni-ms.pages.git.nrw/ag-salinga/taco/).
 
 - TACO is used as a prebuilt C library, so no Rust toolchain is needed to build CP2K. Point
   `TACO_ROOT` (or `TACO_DIR`) at an installation prefix containing `include/taco_format_c.h` and
