@@ -119,7 +119,7 @@ CONTAINS
       gradient = 0.0_dp
 
       ! init the force environment
-      CALL get_qs_env(qs_env, force=force, subsys=subsys, atomic_kind_set=atomic_kind_set)
+      CALL get_qs_env(qs_env, force=force, subsys=subsys, atomic_kind_set=atomic_kind_set, para_env=para_env)
       IF (ASSOCIATED(force)) THEN
          qs_force => force
       ELSE

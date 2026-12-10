@@ -66,10 +66,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: ref_point
       INTEGER, INTENT(IN), OPTIONAL                      :: ifirst, ilast
 
-      INTEGER                                            :: akind, ia, iatom, ikind
+      INTEGER                                            :: akind, first_atom, ia, iatom, ikind, &
+                                                            last_atom, n_kinds
       LOGICAL                                            :: do_molecule
-      REAL(dp)                                           :: charge, mass, mass_low, mtot, ztot
+      REAL(dp)                                           :: mass, mass_max, weight
       REAL(dp), DIMENSION(3)                             :: center, ria
+      REAL(dp), DIMENSION(7)                             :: sums
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(cell_type), POINTER                           :: cell
       TYPE(distribution_1d_type), POINTER                :: local_particles
@@ -97,95 +99,56 @@ CONTAINS
       SELECT CASE (reference)
       CASE DEFAULT
          CPABORT("Type of reference point not implemented")
-      CASE (use_mom_ref_com)
-         rpoint = 0._dp
-         mtot = 0._dp
-         center(:) = 0._dp
+      CASE (use_mom_ref_com, use_mom_ref_coac)
+         sums = 0.0_dp
+         center = 0.0_dp
          IF (do_molecule) THEN
-            mass_low = -HUGE(mass_low)
-            ! fold the molecule around the heaviest atom in the molecule
+            ! Fold the molecule around its heaviest atom.
+            mass_max = -HUGE(mass_max)
             DO iatom = ifirst, ilast
-               atomic_kind => particle_set(iatom)%atomic_kind
-               CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-               IF (mass > mass_low) THEN
-                  mass_low = mass
+               CALL get_atomic_kind(particle_set(iatom)%atomic_kind, mass=mass)
+               IF (mass > mass_max) THEN
+                  mass_max = mass
                   center = particle_set(iatom)%r
                END IF
             END DO
-            DO iatom = ifirst, ilast
-               ria = particle_set(iatom)%r
-               ria = pbc(ria - center, cell) + center
-               atomic_kind => particle_set(iatom)%atomic_kind
-               CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-               rpoint(:) = rpoint(:) + mass*ria(:)
-               IF (PRESENT(drpoint)) drpoint = drpoint + mass*particle_set(iatom)%v
-               mtot = mtot + mass
-            END DO
+            n_kinds = 1
          ELSE
-            DO ikind = 1, SIZE(local_particles%n_el)
-               DO ia = 1, local_particles%n_el(ikind)
-                  iatom = local_particles%list(ikind)%array(ia)
-                  ria = particle_set(iatom)%r
-                  ria = pbc(ria, cell)
-                  atomic_kind => particle_set(iatom)%atomic_kind
-                  CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-                  rpoint(:) = rpoint(:) + mass*ria(:)
-                  IF (PRESENT(drpoint)) drpoint = drpoint + mass*particle_set(iatom)%v
-                  mtot = mtot + mass
-               END DO
-            END DO
-            CALL para_env%sum(rpoint)
-            CALL para_env%sum(mtot)
+            n_kinds = SIZE(local_particles%n_el)
          END IF
-         IF (ABS(mtot) > 0._dp) THEN
-            rpoint(:) = rpoint(:)/mtot
-            IF (PRESENT(drpoint)) drpoint = drpoint/mtot
-         END IF
-      CASE (use_mom_ref_coac)
-         rpoint = 0._dp
-         ztot = 0._dp
-         center(:) = 0._dp
-         IF (do_molecule) THEN
-            mass_low = -HUGE(mass_low)
-            ! fold the molecule around the heaviest atom in the molecule
-            DO iatom = ifirst, ilast
+
+         DO ikind = 1, n_kinds
+            IF (do_molecule) THEN
+               first_atom = ifirst
+               last_atom = ilast
+            ELSE
+               first_atom = 1
+               last_atom = local_particles%n_el(ikind)
+            END IF
+            DO ia = first_atom, last_atom
+               iatom = ia
+               IF (.NOT. do_molecule) iatom = local_particles%list(ikind)%array(ia)
                atomic_kind => particle_set(iatom)%atomic_kind
-               CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-               IF (mass > mass_low) THEN
-                  mass_low = mass
-                  center = particle_set(iatom)%r
-               END IF
-            END DO
-            DO iatom = ifirst, ilast
-               ria = particle_set(iatom)%r
-               ria = pbc(ria - center, cell) + center
-               atomic_kind => particle_set(iatom)%atomic_kind
-               CALL get_atomic_kind(atomic_kind, kind_number=akind)
-               CALL get_qs_kind(qs_kind_set(akind), core_charge=charge)
-               rpoint(:) = rpoint(:) + charge*ria(:)
-               IF (PRESENT(drpoint)) drpoint = drpoint + charge*particle_set(iatom)%v
-               ztot = ztot + charge
-            END DO
-         ELSE
-            DO ikind = 1, SIZE(local_particles%n_el)
-               DO ia = 1, local_particles%n_el(ikind)
-                  iatom = local_particles%list(ikind)%array(ia)
-                  ria = particle_set(iatom)%r
-                  ria = pbc(ria, cell)
-                  atomic_kind => particle_set(iatom)%atomic_kind
+               IF (reference == use_mom_ref_com) THEN
+                  CALL get_atomic_kind(atomic_kind, mass=weight)
+               ELSE IF (ASSOCIATED(qs_kind_set)) THEN
                   CALL get_atomic_kind(atomic_kind, kind_number=akind)
-                  CALL get_qs_kind(qs_kind_set(akind), core_charge=charge)
-                  rpoint(:) = rpoint(:) + charge*ria(:)
-                  IF (PRESENT(drpoint)) drpoint = drpoint + charge*particle_set(iatom)%v
-                  ztot = ztot + charge
-               END DO
+                  CALL get_qs_kind(qs_kind_set(akind), core_charge=weight)
+               ELSE
+                  CALL get_atomic_kind(atomic_kind, qeff=weight)
+               END IF
+               ria = pbc(particle_set(iatom)%r - center, cell) + center
+               sums(1:3) = sums(1:3) + weight*ria
+               sums(4) = sums(4) + weight
+               IF (PRESENT(drpoint)) sums(5:7) = sums(5:7) + weight*particle_set(iatom)%v
             END DO
-            CALL para_env%sum(rpoint)
-            CALL para_env%sum(ztot)
-         END IF
-         IF (ABS(ztot) > 0._dp) THEN
-            rpoint(:) = rpoint(:)/ztot
-            IF (PRESENT(drpoint)) drpoint = drpoint/ztot
+         END DO
+         IF (.NOT. do_molecule) CALL para_env%sum(sums)
+         rpoint = sums(1:3)
+         IF (PRESENT(drpoint)) drpoint = sums(5:7)
+         IF (ABS(sums(4)) > 0.0_dp) THEN
+            rpoint = rpoint/sums(4)
+            IF (PRESENT(drpoint)) drpoint = drpoint/sums(4)
          END IF
       CASE (use_mom_ref_user)
          rpoint = ref_point

@@ -14,6 +14,7 @@
 MODULE qs_moments
    USE ai_angmom,                       ONLY: angmom
    USE ai_moments,                      ONLY: contract_expikr,&
+                                              contract_shell_pair,&
                                               diff_momop,&
                                               expikr,&
                                               moment
@@ -45,6 +46,7 @@ MODULE qs_moments
         dbcsr_p_type, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
         dbcsr_type_symmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
+                                              dbcsr_dot_batch,&
                                               dbcsr_trace
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply,&
@@ -77,6 +79,7 @@ MODULE qs_moments
                                               section_vals_val_get
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
+                                              int_8,&
                                               max_line_length
    USE kpoint_k_r_trafo_simple,         ONLY: replicate_rs_matrices,&
                                               rs_to_kp
@@ -100,7 +103,8 @@ MODULE qs_moments
                                               z_zero
    USE mathlib,                         ONLY: geeig_right,&
                                               gemm_square
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE message_passing,                 ONLY: mp_comm_type,&
+                                              mp_para_env_type
    USE moments_utils,                   ONLY: get_reference_point
    USE orbital_pointers,                ONLY: current_maxl,&
                                               indco,&
@@ -213,7 +217,7 @@ CONTAINS
       my_neighbor_image = .FALSE.
       IF (PRESENT(neighbor_image)) my_neighbor_image = neighbor_image
 
-      nm = (6 + 11*nmoments + 6*nmoments**2 + nmoments**3)/6 - 1
+      nm = ncoset(nmoments) - 1
       CPASSERT(SIZE(moments) >= nm)
       component_start = 1
       IF (PRESENT(first_component)) component_start = first_component
@@ -378,28 +382,9 @@ CONTAINS
                   ! Contraction step
                   DO i = component_start, nm
 
-                     CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                                1.0_dp, mab(1, 1, i), SIZE(mab, 1), &
-                                sphi_b(1, sgfb), SIZE(sphi_b, 1), &
-                                0.0_dp, work(1, 1), SIZE(work, 1))
-
-                     IF (iatom <= jatom) THEN
-
-                        CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                   1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                   work(1, 1), SIZE(work, 1), &
-                                   1.0_dp, mint(i)%block(sgfa, sgfb), &
-                                   SIZE(mint(i)%block, 1))
-
-                     ELSE
-
-                        CALL dgemm("T", "N", nsgfb(jset), nsgfa(iset), ncoa, &
-                                   1.0_dp, work(1, 1), SIZE(work, 1), &
-                                   sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                   1.0_dp, mint(i)%block(sgfb, sgfa), &
-                                   SIZE(mint(i)%block, 1))
-
-                     END IF
+                     CALL contract_shell_pair(mab(:, :, i), sphi_a, sphi_b, ncoa, ncob, &
+                                              nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, &
+                                              mint(i)%block, iatom > jatom, 1.0_dp)
 
                   END DO
 
@@ -507,17 +492,20 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_moments_der_matrix'
 
-      INTEGER :: dimders, handle, i, iatom, icol, ider, ii, ikind, inode, ipgf, irow, iset, j, &
-         jatom, jkind, jpgf, jset, last_jatom, lda_min, M_dim, maxco, maxsgf, na, nb, ncoa, ncob, &
-         nda, ndb, nders, nkind, nm, nmom_build, nseta, nsetb, sgfa, sgfb
-      LOGICAL                                            :: accumulate_images, found, &
-                                                            my_minimum_image, my_neighbor_image, &
-                                                            my_ordered, new_atom_pair
-      REAL(KIND=dp)                                      :: dab, derivative_sign
+      INTEGER :: dimders, handle, i, iatom, icol, ider, ikind, inode, ipgf, irow, iset, jatom, &
+         jkind, jpgf, jset, last_jatom, lda_min, M_dim, maxco, maxsgf, na, nb, ncoa, ncob, nda, &
+         ndb, nkind, nm, nmom_build, nseta, nsetb, sgfa, sgfb
+      INTEGER(int_8)                                     :: moment_size, plane_size, raised_size
+      LOGICAL :: accumulate_images, found, my_minimum_image, my_neighbor_image, my_ordered, &
+         need_overlap, new_atom_pair, reverse_block, take_derivative
+      REAL(KIND=dp)                                      :: dab, derivative_sign, scale
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: mab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: difmab
-      REAL(KIND=dp), DIMENSION(3)                        :: half_cell, ra, rab, rac, rb, rbc, rc
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: raised_work(:)
+      REAL(KIND=dp), DIMENSION(3)                        :: half_cell, ra, rab, rac, rb, rbc, rc, &
+                                                            weights_a, weights_b
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: overlap_tmp
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: mab_tmp
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: mom_block
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:, :)   :: mom_block_der
@@ -537,8 +525,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      nders = 1                                    ! only first order derivatives
-      dimders = ncoset(nders) - 1
+      dimders = 3
 
       my_minimum_image = .FALSE.
       IF (PRESENT(minimum_image)) my_minimum_image = minimum_image
@@ -549,6 +536,9 @@ CONTAINS
       CPASSERT(.NOT. (PRESENT(deltaR) .AND. PRESENT(lambda)))
       IF (PRESENT(lambda) .OR. PRESENT(deltaR)) THEN
          CPASSERT(my_ordered)
+      END IF
+      IF (PRESENT(deltaR)) THEN
+         CPASSERT(ASSOCIATED(deltaR))
       END IF
       accumulate_images = my_ordered .AND. my_neighbor_image
       IF (PRESENT(deltaR) .OR. PRESENT(lambda)) accumulate_images = .FALSE.
@@ -589,7 +579,7 @@ CONTAINS
                            basis_type=basis_type)
 
       IF (nmoments > 0) THEN
-         nm = (6 + 11*nmoments + 6*nmoments**2 + nmoments**3)/6 - 1
+         nm = ncoset(nmoments) - 1
          CPASSERT(SIZE(moments) == nm)
          ! storage for integrals
          ALLOCATE (mab(maxco, maxco, nm))
@@ -617,7 +607,7 @@ CONTAINS
          END DO
       END IF
 
-      ALLOCATE (work(maxco, maxsgf))
+      ALLOCATE (work(maxco, maxsgf), raised_work(0))
       work(:, :) = 0.0_dp
 
       NULLIFY (basis_set_a, basis_set_b, basis_set_list)
@@ -686,6 +676,7 @@ CONTAINS
             ! Specialized derivative paths select one representative image, as in the former builders.
             IF (.NOT. accumulate_images .AND. .NOT. new_atom_pair) CYCLE
 
+            reverse_block = .NOT. my_ordered .AND. iatom > jatom
             IF (new_atom_pair) THEN
                last_jatom = jatom
 
@@ -725,6 +716,19 @@ CONTAINS
                   END DO
                END IF
             END IF
+
+            weights_a = 0.0_dp
+            weights_b = 1.0_dp
+            IF (PRESENT(lambda)) THEN
+               weights_b = REAL(MERGE(1, 0, iatom == lambda) - MERGE(1, 0, jatom == lambda), dp)
+            ELSE IF (PRESENT(deltaR)) THEN
+               weights_a = deltaR(:, iatom)
+               weights_b = deltaR(:, jatom)
+            END IF
+            take_derivative = nmoments_der > 0 .AND. (ANY(ABS(weights_a) > 0.0_dp) .OR. ANY(ABS(weights_b) > 0.0_dp))
+            IF (.NOT. take_derivative .AND. nmoments <= 0) CYCLE
+            need_overlap = take_derivative .AND. ANY(ABS(weights_a) > 0.0_dp)
+            scale = MERGE(-derivative_sign, derivative_sign, reverse_block)
 
             ! reference point
             IF (PRESENT(ref_point)) THEN
@@ -767,97 +771,59 @@ CONTAINS
                   ncob = npgfb(jset)*ncoset(lb_max(jset))
                   sgfb = first_sgfb(1, jset)
 
-                  NULLIFY (mab_tmp)
-                  ALLOCATE (mab_tmp(npgfa(iset)*ncoset(la_max(iset) + 1), &
-                                    npgfb(jset)*ncoset(lb_max(jset) + 1), ncoset(nmom_build) - 1))
-
-                  ! Calculate the primitive integrals (need l+1 for derivatives)
+                  nda = ncoset(la_max(iset) + 1)
+                  ndb = ncoset(lb_max(jset) + 1)
+                  plane_size = INT(npgfa(iset)*nda, int_8)*INT(npgfb(jset)*ndb, int_8)
+                  moment_size = plane_size*INT(ncoset(nmom_build) - 1, int_8)
+                  raised_size = moment_size + MERGE(plane_size, 0_int_8, need_overlap)
+                  NULLIFY (mab_tmp, overlap_tmp)
+                  IF (raised_size > SIZE(raised_work, KIND=int_8)) THEN
+                     DEALLOCATE (raised_work)
+                     ALLOCATE (raised_work(raised_size))
+                  END IF
+                  mab_tmp(1:npgfa(iset)*nda, 1:npgfb(jset)*ndb, 1:ncoset(nmom_build) - 1) => raised_work(:moment_size)
+                  IF (need_overlap) THEN
+                     overlap_tmp(1:npgfa(iset)*nda, 1:npgfb(jset)*ndb) => raised_work(moment_size + 1:raised_size)
+                  END IF
                   lda_min = MAX(0, la_min(iset) - 1)
                   CALL moment(la_max(iset) + 1, npgfa(iset), zeta(:, iset), &
                               rpgfa(:, iset), lda_min, &
                               lb_max(jset) + 1, npgfb(jset), zetb(:, jset), &
-                              rpgfb(:, jset), nmom_build, rac, rbc, mab_tmp)
+                              rpgfb(:, jset), nmom_build, rac, rbc, mab_tmp, overlap=overlap_tmp)
 
-                  IF (nmoments_der > 0) THEN
-                     CALL diff_momop(la_max(iset), npgfa(iset), zeta(:, iset), &
-                                     rpgfa(:, iset), la_min(iset), &
-                                     lb_max(jset), npgfb(jset), zetb(:, jset), &
-                                     rpgfb(:, jset), lb_min(jset), &
-                                     nmoments_der, rac, rbc, difmab, mab_ext=mab_tmp, &
-                                     lambda=lambda, deltaR=deltaR, iatom=iatom, jatom=jatom)
+                  IF (take_derivative) THEN
+                     CALL diff_momop(la_max(iset), npgfa(iset), lb_max(jset), npgfb(jset), zetb(:, jset), &
+                                     nmoments_der, mab_tmp, weights_a, weights_b, difmab, overlap=overlap_tmp)
                   END IF
 
                   IF (nmoments > 0) THEN
-                     ! copy subset of mab_tmp (l+1) to mab (l)
-                     mab = 0.0_dp
-                     DO ii = 1, nm
-                        na = 0
-                        nda = 0
-                        DO ipgf = 1, npgfa(iset)
-                           nb = 0
-                           ndb = 0
-                           DO jpgf = 1, npgfb(jset)
-                              DO j = 1, ncoset(lb_max(jset))
-                                 DO i = 1, ncoset(la_max(iset))
-                                    mab(i + na, j + nb, ii) = mab_tmp(i + nda, j + ndb, ii)
-                                 END DO ! i
-                              END DO ! j
-                              nb = nb + ncoset(lb_max(jset))
-                              ndb = ndb + ncoset(lb_max(jset) + 1)
-                           END DO ! jpgf
-                           na = na + ncoset(la_max(iset))
-                           nda = nda + ncoset(la_max(iset) + 1)
-                        END DO ! ipgf
+                     ! Each primitive keeps its unraised Cartesian functions in the same order.
+                     na = ncoset(la_max(iset))
+                     nb = ncoset(lb_max(jset))
+                     DO jpgf = 0, npgfb(jset) - 1
+                        DO ipgf = 0, npgfa(iset) - 1
+                           mab(ipgf*na + 1:(ipgf + 1)*na, jpgf*nb + 1:(jpgf + 1)*nb, :) = &
+                              mab_tmp(ipgf*nda + 1:ipgf*nda + na, jpgf*ndb + 1:jpgf*ndb + nb, :nm)
+                        END DO
                      END DO
                      ! Contraction step
                      DO i = 1, nm
 
-                        CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                                   1.0_dp, mab(1, 1, i), SIZE(mab, 1), &
-                                   sphi_b(1, sgfb), SIZE(sphi_b, 1), &
-                                   0.0_dp, work(1, 1), SIZE(work, 1))
-
-                        IF (my_ordered .OR. iatom <= jatom) THEN
-                           CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                      1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                      work(1, 1), SIZE(work, 1), &
-                                      1.0_dp, mom_block(i)%block(sgfa, sgfb), &
-                                      SIZE(mom_block(i)%block, 1))
-                        ELSE
-                           CALL dgemm("T", "N", nsgfb(jset), nsgfa(iset), ncoa, &
-                                      1.0_dp, work(1, 1), SIZE(work, 1), &
-                                      sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                      1.0_dp, mom_block(i)%block(sgfb, sgfa), &
-                                      SIZE(mom_block(i)%block, 1))
-                        END IF
+                        CALL contract_shell_pair(mab(:, :, i), sphi_a, sphi_b, ncoa, ncob, &
+                                                 nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, &
+                                                 mom_block(i)%block, reverse_block, 1.0_dp)
                      END DO
                   END IF
 
-                  IF (nmoments_der > 0) THEN
+                  IF (take_derivative) THEN
                      DO i = 1, M_dim
                         DO ider = 1, dimders
-                           CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                                      derivative_sign, difmab(1, 1, i, ider), SIZE(difmab, 1), &
-                                      sphi_b(1, sgfb), SIZE(sphi_b, 1), &
-                                      0._dp, work(1, 1), SIZE(work, 1))
-
-                           IF (my_ordered .OR. iatom <= jatom) THEN
-                              CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                         1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                         work(1, 1), SIZE(work, 1), &
-                                         1.0_dp, mom_block_der(i, ider)%block(sgfa, sgfb), &
-                                         SIZE(mom_block_der(i, ider)%block, 1))
-                           ELSE
-                              CALL dgemm("T", "N", nsgfb(jset), nsgfa(iset), ncoa, &
-                                         -1.0_dp, work(1, 1), SIZE(work, 1), &
-                                         sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                         1.0_dp, mom_block_der(i, ider)%block(sgfb, sgfa), &
-                                         SIZE(mom_block_der(i, ider)%block, 1))
-                           END IF
+                           CALL contract_shell_pair(difmab(:, :, i, ider), sphi_a, sphi_b, ncoa, ncob, &
+                                                    nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, &
+                                                    mom_block_der(i, ider)%block, reverse_block, scale)
                         END DO
                      END DO
                   END IF
-                  DEALLOCATE (mab_tmp)
                END DO
             END DO
          END ASSOCIATE
@@ -947,7 +913,7 @@ CONTAINS
 
       ! Allocate work storage
       CALL get_qs_kind_set(qs_kind_set=qs_kind_set, &
-                           maxco=maxco, maxsgf=maxsgf)
+                           maxco=maxco, maxsgf=maxsgf, basis_type=basis_type)
 
       ALLOCATE (mab(maxco, maxco, nm))
       mab(:, :, :) = 0.0_dp
@@ -1057,24 +1023,9 @@ CONTAINS
 
                   ! Contraction step
                   DO i = 1, nm
-                     CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                                1.0_dp, mab(1, 1, i), SIZE(mab, 1), &
-                                sphi_b(1, sgfb), SIZE(sphi_b, 1), &
-                                0.0_dp, work(1, 1), SIZE(work, 1))
-
-                     IF (iatom <= jatom) THEN
-                        CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                   1.0_dp, sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                   work(1, 1), SIZE(work, 1), &
-                                   1.0_dp, mint(i)%block(sgfa, sgfb), &
-                                   SIZE(mint(i)%block, 1))
-                     ELSE
-                        CALL dgemm("T", "N", nsgfb(jset), nsgfa(iset), ncoa, &
-                                   -1.0_dp, work(1, 1), SIZE(work, 1), &
-                                   sphi_a(1, sgfa), SIZE(sphi_a, 1), &
-                                   1.0_dp, mint(i)%block(sgfb, sgfa), &
-                                   SIZE(mint(i)%block, 1))
-                     END IF
+                     CALL contract_shell_pair(mab(:, :, i), sphi_a, sphi_b, ncoa, ncob, &
+                                              nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, &
+                                              mint(i)%block, iatom > jatom, MERGE(-1.0_dp, 1.0_dp, iatom > jatom))
 
                   END DO
 
@@ -1434,7 +1385,7 @@ CONTAINS
       ! restrict maximum moment available
       nmom = MIN(nmoments, 2)
 
-      nm = (6 + 11*nmom + 6*nmom**2 + nmom**3)/6 - 1
+      nm = ncoset(nmom) - 1
       ! rmom(:,1)=electronic
       ! rmom(:,2)=nuclear
       ! rmom(:,1)=total
@@ -1970,6 +1921,7 @@ CONTAINS
                                                             ikind, ispin, ix, iy, iz, l, nm, nmom, &
                                                             order
       LOGICAL                                            :: my_com_nl, my_velreprs, &
+                                                            quadrupole_velocity, &
                                                             use_periodic_images
       REAL(dp)                                           :: charge, dd, strace, trace
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: mmom, nlcom_rrv, nlcom_rrv_vrr, &
@@ -1999,6 +1951,7 @@ CONTAINS
 
       my_velreprs = .FALSE.
       IF (PRESENT(vel_reprs)) my_velreprs = vel_reprs
+      my_com_nl = .FALSE.
       IF (PRESENT(com_nl)) my_com_nl = com_nl
       IF (my_velreprs) CALL cite_reference(Mattiat2019)
 
@@ -2007,6 +1960,7 @@ CONTAINS
 
       ! only allow for moments up to maxl set by basis
       nmom = MIN(nmoments, current_maxl)
+      quadrupole_velocity = my_velreprs .AND. nmom >= 2
       ! electronic contribution
       NULLIFY (dft_control, rho, cell, particle_set, qs_kind_set, results, para_env, matrix_s, rho_ao, sab_all, sab_orb)
       CALL get_qs_env(qs_env, &
@@ -2043,11 +1997,11 @@ CONTAINS
       END IF
 
       NULLIFY (moments)
-      nm = (6 + 11*nmom + 6*nmom**2 + nmom**3)/6 - 1
+      nm = ncoset(nmom) - 1
       CALL dbcsr_allocate_matrix_set(moments, nm)
       DO i = 1, nm
          ALLOCATE (moments(i)%matrix)
-         IF (my_velreprs .AND. (nmom >= 2)) THEN
+         IF (quadrupole_velocity) THEN
             CALL dbcsr_create(moments(i)%matrix, template=matrix_s(1)%matrix, &
                               matrix_type=dbcsr_type_symmetric)
             CALL cp_dbcsr_alloc_block_from_nbl(moments(i)%matrix, sab_orb)
@@ -2058,7 +2012,7 @@ CONTAINS
       END DO
 
       ! calculate derivatives if quadrupole in vel. reprs. is requested
-      IF (my_velreprs .AND. (nmom >= 2)) THEN
+      IF (quadrupole_velocity) THEN
          NULLIFY (moments_der)
          CALL dbcsr_allocate_matrix_set(moments_der, 3, 3)
          DO i = 1, 3 ! x, y, z
@@ -2070,7 +2024,7 @@ CONTAINS
                CALL dbcsr_set(moments_der(i, idir)%matrix, 0.0_dp)
             END DO
          END DO
-         CALL build_local_moments_der_matrix(qs_env, moments_der, 1, 2, ref_point=rcc, moments=moments)
+         CALL build_local_moments_der_matrix(qs_env, moments_der, 1, nmom, ref_point=rcc, moments=moments)
       ELSE
          ! In non-periodic directions the moment must include the same images as the overlap.
          use_periodic_images = ANY(cell%perd /= 0) .AND. ANY(cell%perd == 0)
@@ -2085,36 +2039,14 @@ CONTAINS
       rmom = 0.0_dp
       rlab = ""
 
-      IF ((my_velreprs .AND. (nmoments >= 1)) .OR. magnetic) THEN
-         ! Allocate matrix to store the matrix product to be traced (dbcsr_dot only works for products of
-         ! symmetric matrices)
+      IF (quadrupole_velocity) THEN
          NULLIFY (tmp_ao)
          CALL dbcsr_init_p(tmp_ao)
          CALL dbcsr_create(tmp_ao, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry, name="tmp")
          CALL cp_dbcsr_alloc_block_from_nbl(tmp_ao, sab_all)
-         CALL dbcsr_set(tmp_ao, 0.0_dp)
       END IF
 
-      trace = 0.0_dp
-      DO ispin = 1, dft_control%nspins
-         CALL dbcsr_dot(rho_ao(ispin)%matrix, matrix_s(1)%matrix, trace)
-         rmom(1, 1) = rmom(1, 1) + trace
-      END DO
-
-      DO i = 1, SIZE(moments)
-         strace = 0._dp
-         DO ispin = 1, dft_control%nspins
-            IF (my_velreprs .AND. nmoments >= 2) THEN
-               CALL dbcsr_multiply("T", "N", 1.0_dp, rho_ao(ispin)%matrix, moments(i)%matrix, &
-                                   0.0_dp, tmp_ao)
-               CALL dbcsr_trace(tmp_ao, trace)
-            ELSE
-               CALL dbcsr_dot(rho_ao(ispin)%matrix, moments(i)%matrix, trace)
-            END IF
-            strace = strace + trace
-         END DO
-         rmom(i + 1, 1) = strace
-      END DO
+      CALL trace_moment_operators(rho_ao, [matrix_s(1), moments], rmom(:, 1))
 
       CALL dbcsr_deallocate_matrix_set(moments)
 
@@ -2150,41 +2082,23 @@ CONTAINS
 
       ! magnetic moments
       IF (magnetic) THEN
-         NULLIFY (magmom)
-         CALL dbcsr_allocate_matrix_set(magmom, 3)
-         DO i = 1, SIZE(magmom)
-            CALL dbcsr_init_p(magmom(i)%matrix)
-            CALL dbcsr_create(magmom(i)%matrix, template=matrix_s(1)%matrix, &
-                              matrix_type=dbcsr_type_antisymmetric)
-            CALL cp_dbcsr_alloc_block_from_nbl(magmom(i)%matrix, sab_orb)
-            CALL dbcsr_set(magmom(i)%matrix, 0.0_dp)
-         END DO
-
-         CALL build_local_magmom_matrix(qs_env, magmom, nmom, ref_point=rcc)
-
-         ALLOCATE (mmom(SIZE(magmom)))
-         mmom(:) = 0.0_dp
+         ALLOCATE (mmom(3), SOURCE=0.0_dp)
+         ! A real symmetric density has zero inner product with angular momentum.
          IF (qs_env%run_rtp) THEN
-            ! get imaginary part of the density in rho_ao (the real part is not needed since the trace of the product
-            ! of a symmetric (REAL(rho_ao)) and an anti-symmetric (L_AO) matrix is zero)
-            ! There may be other cases, where the imaginary part of the density is relevant
-            NULLIFY (rho_ao)
-            CALL qs_rho_get(rho, rho_ao_im=rho_ao)
-         END IF
-         ! if the density is purely real this is an expensive way to calculate zero
-         DO i = 1, SIZE(magmom)
-            strace = 0._dp
-            DO ispin = 1, dft_control%nspins
-               CALL dbcsr_set(tmp_ao, 0.0_dp)
-               CALL dbcsr_multiply("T", "N", 1.0_dp, rho_ao(ispin)%matrix, magmom(i)%matrix, &
-                                   0.0_dp, tmp_ao)
-               CALL dbcsr_trace(tmp_ao, trace)
-               strace = strace + trace
+            NULLIFY (magmom, rho_ao)
+            CALL dbcsr_allocate_matrix_set(magmom, 3)
+            DO i = 1, SIZE(magmom)
+               CALL dbcsr_init_p(magmom(i)%matrix)
+               CALL dbcsr_create(magmom(i)%matrix, template=matrix_s(1)%matrix, &
+                                 matrix_type=dbcsr_type_antisymmetric)
+               CALL cp_dbcsr_alloc_block_from_nbl(magmom(i)%matrix, sab_orb)
+               CALL dbcsr_set(magmom(i)%matrix, 0.0_dp)
             END DO
-            mmom(i) = strace
-         END DO
-
-         CALL dbcsr_deallocate_matrix_set(magmom)
+            CALL build_local_magmom_matrix(qs_env, magmom, nmom, ref_point=rcc)
+            CALL qs_rho_get(rho, rho_ao_im=rho_ao)
+            CALL trace_moment_operators(rho_ao, magmom, mmom)
+            CALL dbcsr_deallocate_matrix_set(magmom)
+         END IF
       END IF
 
       ! velocity representations
@@ -2196,35 +2110,21 @@ CONTAINS
             SELECT CASE (order)
 
             CASE (1) ! expectation value of momentum
-               NULLIFY (momentum)
-               CALL dbcsr_allocate_matrix_set(momentum, 3)
-               DO i = 1, 3
-                  CALL dbcsr_init_p(momentum(i)%matrix)
-                  CALL dbcsr_create(momentum(i)%matrix, template=matrix_s(1)%matrix, &
-                                    matrix_type=dbcsr_type_antisymmetric)
-                  CALL cp_dbcsr_alloc_block_from_nbl(momentum(i)%matrix, sab_orb)
-                  CALL dbcsr_set(momentum(i)%matrix, 0.0_dp)
-               END DO
-               CALL build_lin_mom_matrix(qs_env, momentum)
-
-               ! imaginary part of the density for RTP, real part gives 0 since momentum is antisymmetric
                IF (qs_env%run_rtp) THEN
-                  NULLIFY (rho_ao)
-                  CALL qs_rho_get(rho, rho_ao_im=rho_ao)
-                  DO idir = 1, SIZE(momentum)
-                     strace = 0._dp
-                     DO ispin = 1, dft_control%nspins
-                        CALL dbcsr_set(tmp_ao, 0.0_dp)
-                        CALL dbcsr_multiply("T", "N", 1.0_dp, rho_ao(ispin)%matrix, momentum(idir)%matrix, &
-                                            0.0_dp, tmp_ao)
-                        CALL dbcsr_trace(tmp_ao, trace)
-                        strace = strace + trace
-                     END DO
-                     rmom_vel(idir) = rmom_vel(idir) + strace
+                  NULLIFY (momentum, rho_ao)
+                  CALL dbcsr_allocate_matrix_set(momentum, 3)
+                  DO i = 1, SIZE(momentum)
+                     CALL dbcsr_init_p(momentum(i)%matrix)
+                     CALL dbcsr_create(momentum(i)%matrix, template=matrix_s(1)%matrix, &
+                                       matrix_type=dbcsr_type_antisymmetric)
+                     CALL cp_dbcsr_alloc_block_from_nbl(momentum(i)%matrix, sab_orb)
+                     CALL dbcsr_set(momentum(i)%matrix, 0.0_dp)
                   END DO
+                  CALL build_lin_mom_matrix(qs_env, momentum)
+                  CALL qs_rho_get(rho, rho_ao_im=rho_ao)
+                  CALL trace_moment_operators(rho_ao, momentum, rmom_vel(:3))
+                  CALL dbcsr_deallocate_matrix_set(momentum)
                END IF
-
-               CALL dbcsr_deallocate_matrix_set(momentum)
 
             CASE (2) ! expectation value of quadrupole moment in vel. reprs.
                ALLOCATE (qupole_der(9)) ! will contain the expectation values of r_\alpha * d/d r_\beta
@@ -2282,10 +2182,8 @@ CONTAINS
          END DO
       END IF
 
-      IF ((my_velreprs .AND. (nmoments >= 1)) .OR. magnetic) THEN
+      IF (quadrupole_velocity) THEN
          CALL dbcsr_deallocate_matrix(tmp_ao)
-      END IF
-      IF (my_velreprs .AND. (nmoments >= 2)) THEN
          CALL dbcsr_deallocate_matrix_set(moments_der)
       END IF
 
@@ -2321,7 +2219,7 @@ CONTAINS
             ALLOCATE (rmom_vel(21))
             rmom_vel(1:3) = nlcom_rv
          END IF
-         IF (my_velreprs .AND. (nmom >= 2)) THEN
+         IF (quadrupole_velocity) THEN
             rmom_vel(4:9) = nlcom_rrv
             rmom_vel(10:15) = nlcom_rvr
             rmom_vel(16:21) = nlcom_rrv_vrr
@@ -2358,6 +2256,30 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE qs_moment_locop
+
+! **************************************************************************************************
+!> \brief Sum Frobenius products over spin for operators with the same block symmetry as the density.
+!> \param rho_ao Spin-resolved density matrices.
+!> \param operators AO operators in output order.
+!> \param values Spin-summed expectation values.
+! **************************************************************************************************
+   SUBROUTINE trace_moment_operators(rho_ao, operators, values)
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: rho_ao(:), operators(:)
+      REAL(dp), INTENT(OUT)                              :: values(SIZE(operators))
+
+      INTEGER                                            :: ispin
+      TYPE(dbcsr_p_type)                                 :: density(SIZE(operators))
+      REAL(dp)                                           :: spin_values(SIZE(operators))
+      TYPE(mp_comm_type)                                 :: group
+
+      CALL dbcsr_get_info(rho_ao(1)%matrix, group=group)
+      values = 0.0_dp
+      DO ispin = 1, SIZE(rho_ao)
+         density = rho_ao(ispin)
+         CALL dbcsr_dot_batch(density, operators, spin_values, comm=group)
+         values(:) = values + spin_values
+      END DO
+   END SUBROUTINE trace_moment_operators
 
 ! **************************************************************************************************
 !> \brief ...
@@ -3036,9 +2958,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_moment_matrix_rs_img'
 
       INTEGER                                            :: handle, i_dir, iatom, ic, ikind, iset, &
-                                                            j, jatom, jkind, jset, ldsa, ldsb, &
-                                                            ldwork, ncoa, ncob, nimg, nkind, &
-                                                            nseta, nsetb, nsize, sgfa, sgfb
+                                                            j, jatom, jkind, jset, ldwork, ncoa, &
+                                                            ncob, nimg, nkind, nseta, nsetb, &
+                                                            nsize, sgfa, sgfb
       INTEGER, DIMENSION(3)                              :: icell
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -3151,9 +3073,6 @@ CONTAINS
             nseta = basis_set_a%nset
             nsetb = basis_set_b%nset
 
-            ldsa = SIZE(sphi_a, 1)
-            ldsb = SIZE(sphi_b, 1)
-
             NULLIFY (dblock)
 
             ra = pbc(particle_set(iatom)%r(:), cell)
@@ -3183,13 +3102,8 @@ CONTAINS
                      CALL dbcsr_get_block_p(matrix=moments_rs_img(i_dir, ic)%matrix, &
                                             row=iatom, col=jatom, BLOCK=dblock, found=found)
                      CPASSERT(found)
-                     CALL dgemm("N", "N", ncoa, nsgfb(jset), ncob, &
-                                1.0_dp, dipab(1, 1, i_dir), ldwork, &
-                                sphi_b(1, sgfb), ldsb, 0.0_dp, work(1, 1), ldwork)
-
-                     CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, &
-                                1.0_dp, sphi_a(1, sgfa), ldsa, &
-                                work(1, 1), ldwork, 1.0_dp, dblock(sgfa, sgfb), SIZE(dblock, 1))
+                     CALL contract_shell_pair(dipab(:, :, i_dir), sphi_a, sphi_b, ncoa, ncob, &
+                                              nsgfa(iset), nsgfb(jset), sgfa, sgfb, work, dblock, .FALSE., 1.0_dp)
                   END DO
                END DO
             END DO
