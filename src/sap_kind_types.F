@@ -52,10 +52,10 @@ MODULE sap_kind_types
          LOGICAL                                    :: sgf_soft_only = .FALSE.
          REAL(KIND=dp)                              :: maxac = 0.0_dp
          REAL(KIND=dp)                              :: maxach = 0.0_dp
+         REAL(KIND=dp)                              :: maxalk = 0.0_dp
          REAL(KIND=dp), DIMENSION(3)                :: rac = 0.0_dp
          ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: acint => NULL()
          ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: achint => NULL()
-         ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: alint => NULL()
          ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: alkint => NULL()
       END TYPE clist${type_suffix}$_type
 
@@ -123,9 +123,6 @@ CONTAINS
                         END IF
                         IF (ASSOCIATED(clist%achint)) THEN
                            DEALLOCATE (clist%achint)
-                        END IF
-                        IF (ASSOCIATED(clist%alint)) THEN
-                           DEALLOCATE (clist%alint)
                         END IF
                         IF (ASSOCIATED(clist%alkint)) THEN
                            DEALLOCATE (clist%alkint)

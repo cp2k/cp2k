@@ -81,11 +81,8 @@ CONTAINS
 !> \param force_b ...
 !> \param fs ...
 !> \param vab2 The derivative of the 3-center integrals according to the weighting factors.
-!> \param vab2_work ...
-!> \param deltaR DIMENSION(3, natoms), weighting factors of the derivatives for each atom and direction
-!> \param iatom ...
-!> \param jatom ...
-!> \param katom ...
+!> \param disp_a Left displacement relative to the potential center.
+!> \param disp_b Right displacement relative to the potential center.
 !> \date    May 2011
 !> \author  Juerg Hutter
 !> \version 1.0
@@ -94,7 +91,7 @@ CONTAINS
    SUBROUTINE os_3center(la_max_set, la_min_set, npgfa, rpgfa, zeta, &
                          lb_max_set, lb_min_set, npgfb, rpgfb, zetb, auxint, rpgfc, &
                          rab, dab, rac, dac, rbc, dbc, vab, s, pab, force_a, force_b, fs, &
-                         vab2, vab2_work, deltaR, iatom, jatom, katom)
+                         vab2, disp_a, disp_b)
       INTEGER, INTENT(IN)                                :: la_max_set, la_min_set, npgfa
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: rpgfa, zeta
       INTEGER, INTENT(IN)                                :: lb_max_set, lb_min_set, npgfb
@@ -107,16 +104,15 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: dac
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rbc
       REAL(KIND=dp), INTENT(IN)                          :: dbc
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: vab
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
+         OPTIONAL                                        :: vab
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pab
       REAL(KIND=dp), DIMENSION(3), INTENT(OUT), OPTIONAL :: force_a, force_b
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT), &
-         OPTIONAL                                        :: fs, vab2, vab2_work
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: deltaR
-      INTEGER, INTENT(IN), OPTIONAL                      :: iatom, jatom, katom
+         OPTIONAL                                        :: fs, vab2
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: disp_a, disp_b
 
       INTEGER :: a_first, a_last, b_first, b_last, da_max, db_max, i, ia, iap, iax, iay, iaz, ib, &
          ibm, ibx, iby, ibz, idir, ii(3), iim(3), ij, ipgf, ir, ir1, ir2, irm(3), irr(3), irx, &
@@ -160,8 +156,9 @@ CONTAINS
       END IF
 
       IF (PRESENT(vab2)) THEN
-         da_max = 1
-         db_max = 1
+         CPASSERT(PRESENT(disp_a) .AND. PRESENT(disp_b) .AND. PRESENT(fs))
+         IF (ANY(ABS(disp_a) > 0.0_dp)) da_max = 1
+         IF (ANY(ABS(disp_b) > 0.0_dp)) db_max = 1
       END IF
 
       la_max = la_max_set + da_max
@@ -172,7 +169,7 @@ CONTAINS
 
       mmax = la_max + lb_max
       ! Each first derivative raises A or B, never both in the same integral.
-      IF (calculate_force_a .AND. calculate_force_b) mmax = mmax - 1
+      IF (da_max == 1 .AND. db_max == 1) mmax = mmax - 1
 
       a_first = ncoset(la_min_set - 1) + 1
       a_last = ncoset(la_max_set)
@@ -443,11 +440,10 @@ CONTAINS
             END IF
 
 !       *** Store the primitive three-center overlap integrals ***
-            DO j = ncoset(lb_min_set - 1) + 1, ncoset(lb_max_set)
-               DO i = ncoset(la_min_set - 1) + 1, ncoset(la_max_set)
-                  vab(na + i, nb + j) = vab(na + i, nb + j) + s(i, j, 1)
-               END DO
-            END DO
+            IF (PRESENT(vab)) THEN
+               vab(na + a_first:na + a_last, nb + b_first:nb + b_last) = &
+                  vab(na + a_first:na + a_last, nb + b_first:nb + b_last) + s(a_first:a_last, b_first:b_last, 1)
+            END IF
 
 !       *** Calculate the requested derivatives with respect  ***
 !       *** to the nuclear coordinates of the atomic center a ***
@@ -459,14 +455,11 @@ CONTAINS
                END DO
             END IF
 
-            ! DFPT for APTs
-            IF (PRESENT(vab2_work)) THEN
-               DO j = ncoset(lb_min_set - 1) + 1, ncoset(lb_max_set)
-                  DO i = ncoset(la_min_set - 1) + 1, ncoset(la_max_set)
-                     vab2_work(na + i, nb + j, 1) = vab2_work(na + i, nb + j, 1) + fs(i, j, 2)
-                     vab2_work(na + i, nb + j, 2) = vab2_work(na + i, nb + j, 2) + fs(i, j, 3)
-                     vab2_work(na + i, nb + j, 3) = vab2_work(na + i, nb + j, 3) + fs(i, j, 4)
-                  END DO
+            IF (PRESENT(vab2) .AND. da_max == 1) THEN
+               DO idir = 1, 3
+                  vab2(na + a_first:na + a_last, nb + b_first:nb + b_last, idir) = &
+                     vab2(na + a_first:na + a_last, nb + b_first:nb + b_last, idir) + &
+                     disp_a(idir)*fs(a_first:a_last, b_first:b_last, idir + 1)
                END DO
             END IF
 
@@ -492,28 +485,11 @@ CONTAINS
                END DO
             END IF
 
-            ! DFPT for APTs
-            IF (PRESENT(vab2_work)) THEN
-               DO j = ncoset(lb_min_set - 1) + 1, ncoset(lb_max_set)
-                  DO i = ncoset(la_min_set - 1) + 1, ncoset(la_max_set)
-                     vab2_work(na + i, nb + j, 4) = vab2_work(na + i, nb + j, 4) + fs(i, j, 2)
-                     vab2_work(na + i, nb + j, 5) = vab2_work(na + i, nb + j, 5) + fs(i, j, 3)
-                     vab2_work(na + i, nb + j, 6) = vab2_work(na + i, nb + j, 6) + fs(i, j, 4)
-                  END DO
-               END DO
-
-               CPASSERT(PRESENT(iatom) .AND. PRESENT(jatom) .AND. PRESENT(katom))
-               CPASSERT(PRESENT(deltaR))
+            IF (PRESENT(vab2) .AND. db_max == 1) THEN
                DO idir = 1, 3
-                  DO j = ncoset(lb_min_set - 1) + 1, ncoset(lb_max_set)
-                     DO i = ncoset(la_min_set - 1) + 1, ncoset(la_max_set)
-                        vab2(na + i, nb + j, idir) = vab2(na + i, nb + j, idir) &
-                                                     + vab2_work(na + i, nb + j, idir)*deltaR(idir, iatom) &
-                                                     - vab2_work(na + i, nb + j, idir)*deltaR(idir, katom) &
-                                                     + vab2_work(na + i, nb + j, idir + 3)*deltaR(idir, jatom) &
-                                                     - vab2_work(na + i, nb + j, idir + 3)*deltaR(idir, katom)
-                     END DO
-                  END DO
+                  vab2(na + a_first:na + a_last, nb + b_first:nb + b_last, idir) = &
+                     vab2(na + a_first:na + a_last, nb + b_first:nb + b_last, idir) + &
+                     disp_b(idir)*fs(a_first:a_last, b_first:b_last, idir + 1)
                END DO
             END IF
 

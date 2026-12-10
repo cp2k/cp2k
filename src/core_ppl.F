@@ -17,6 +17,7 @@
 ! **************************************************************************************************
 MODULE core_ppl
 
+   USE ai_contraction,                  ONLY: force_trace
    USE ai_overlap_ppl,                  ONLY: ecploc_integral,&
                                               ppl_integral,&
                                               ppl_integral_ri
@@ -24,6 +25,7 @@ MODULE core_ppl
                                               get_atomic_kind_set
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
+   USE block_p_types,                   ONLY: block_p_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_get_block_p,&
                                               dbcsr_p_type
@@ -32,9 +34,7 @@ MODULE core_ppl
                                               sgp_potential_type
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE libgrpp_integrals,               ONLY: libgrpp_local_forces_ref,&
-                                              libgrpp_local_integrals,&
-                                              libgrpp_semilocal_forces_ref,&
+   USE libgrpp_integrals,               ONLY: libgrpp_semilocal_forces_ref,&
                                               libgrpp_semilocal_integrals
    USE lri_environment_types,           ONLY: lri_kind_type
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
@@ -122,8 +122,8 @@ CONTAINS
 
       INTEGER :: atom_a, handle, i, iatom, icol, ikind, img, irow, iset, jatom, jkind, jset, &
          katom, kkind, ldai, ldsab, maxco, maxder, maxl, maxlgto, maxlppl, maxnset, maxsgf, mepos, &
-         n_local, natom, ncoa, ncob, nexp_lpot, nexp_ppl, nkind, nloc, nseta, nsetb, nthread, &
-         sgfa, sgfb, slmax, slot
+         n_local, natom, ncoa, ncob, ncomp, nexp_lpot, nexp_ppl, nkind, nloc, nseta, nsetb, &
+         nthread, sgfa, sgfb, slmax, slot
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(0:10)                           :: npot
       INTEGER, DIMENSION(1:10)                           :: nrloc
@@ -135,27 +135,28 @@ CONTAINS
       INTEGER, DIMENSION(nexp_max)                       :: nct_ppl
       LOGICAL                                            :: do_dR, do_upf, doat, dokp, ecp_local, &
                                                             ecp_semi_local, found, have_upf, &
-                                                            libgrpp_local, lpotextended, &
-                                                            only_gaussians
-      REAL(KIND=dp)                                      :: alpha, atk0, atk1, dab, dac, dbc, f0, &
-                                                            ppl_radius
+                                                            lpotextended, only_gaussians
+      REAL(KIND=dp)                                      :: alpha, dab, dac, dbc, f0, ppl_radius
+      REAL(KIND=dp), ALLOCATABLE                         :: ppl_fwork(:, :, :), ppl_work(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: upf_v, work
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: hab2_w, ppl_fwork, ppl_work, upf_da, &
-                                                            upf_db
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: hab, pab
-      REAL(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :, :, :)                        :: hab2
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: center_block(:, :), hab(:, :, :, :, :), &
+                                                            pab(:, :, :, :), upf_da(:, :, :), &
+                                                            upf_db(:, :, :)
       REAL(KIND=dp), DIMENSION(1:10)                     :: aloc, bloc
       REAL(KIND=dp), DIMENSION(1:15, 0:10)               :: apot, bpot
-      REAL(KIND=dp), DIMENSION(3)                        :: force_a, force_b, rab, rac, rbc
+      REAL(KIND=dp), DIMENSION(3)                        :: disp_a, disp_b, force_a, force_b, rab, &
+                                                            rac, rbc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
+
+      PROCEDURE(ppl_integral), POINTER                   :: local_integral
+      REAL(KIND=dp), POINTER                             :: destination(:, :), value(:, :), density(:, :)
+      REAL(KIND=dp), POINTER                             :: response(:, :, :), upf_left(:, :, :), upf_right(:, :, :)
       REAL(KIND=dp), DIMENSION(4, nexp_max)              :: cval_ppl
       REAL(KIND=dp), DIMENSION(:), POINTER               :: a_local, alpha_lpot, c_local, cexp_ppl, &
                                                             set_radius_a, set_radius_b
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cval_lpot, h1_1block, h1_2block, &
-                                                            h1_3block, h_block, p_block, rpgfa, &
-                                                            rpgfb, sphi_a, sphi_b, zeta, zetb
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cval_lpot, p_block, rpgfa, rpgfb, sphi_a, sphi_b, zeta, zetb
       REAL(KIND=dp), DIMENSION(nexp_max)                 :: alpha_ppl
+      TYPE(block_p_type)                                 :: blocks(3)
       TYPE(gth_potential_type), POINTER                  :: gth_potential
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
@@ -179,8 +180,7 @@ CONTAINS
 
       MARK_USED(int_8)
 
-      ! Use internal integral routine for local ECP terms or use libgrrp
-      libgrpp_local = .FALSE.
+      ncomp = MERGE(3, 1, do_dR)
 
       IF (calculate_forces) THEN
          CALL timeset(routineN//"_forces", handle)
@@ -251,14 +251,14 @@ CONTAINS
 !$OMP SHARED  (ap_iterator, basis_set_list, calculate_forces, use_virial, &
 !$OMP          matrix_h, matrix_p, atomic_kind_set, qs_kind_set, particle_set, &
 !$OMP          sab_orb, sac_ppl, nthread, ncoset, nkind, cell_to_index, &
-!$OMP          ldsab,  maxnset, maxder, do_dR, deltaR, doat, libgrpp_local, &
+!$OMP          ldsab, maxnset, maxder, ncomp, do_dR, deltaR, doat, &
 !$OMP          maxlgto, nder, maxco, dokp, locks, natom, have_upf) &
 !$OMP PRIVATE (ikind, jkind, iatom, jatom, rab, basis_set_a, basis_set_b, &
 !$OMP          first_sgfa, la_max, la_min, npgfa, nsgfa, sphi_a, &
 !$OMP          zeta, first_sgfb, lb_max, lb_min, npgfb, nsetb, rpgfb, set_radius_b, sphi_b, &
-!$OMP          zetb, dab, irow, icol, h_block, found, iset, ncoa, lock_num, &
-!$OMP          sgfa, jset, ncob, sgfb, nsgfb, p_block, work, pab, hab, hab2, hab2_w, &
-!$OMP          atk0, atk1, h1_1block, h1_2block, h1_3block, kkind, nseta, &
+!$OMP          zetb, dab, irow, icol, blocks, found, iset, ncoa, lock_num, &
+!$OMP          sgfa, jset, ncob, sgfb, nsgfb, p_block, work, pab, hab, center_block, disp_a, disp_b, &
+!$OMP          value, density, response, upf_left, upf_right, kkind, nseta, &
 !$OMP          gth_potential, sgp_potential, alpha, cexp_ppl, lpotextended, &
 !$OMP          ppl_radius, nexp_lpot, nexp_ppl, alpha_ppl, alpha_lpot, nct_ppl, &
 !$OMP          nct_lpot, cval_ppl, cval_lpot, rac, dac, rbc, dbc, &
@@ -266,7 +266,7 @@ CONTAINS
 !$OMP          slot, f0, katom, ppl_work, cellind, img, ecp_local, ecp_semi_local, &
 !$OMP          nloc, nrloc, aloc, bloc, n_local, a_local, c_local, &
 !$OMP          slmax, npot, nrpot, apot, bpot, only_gaussians, &
-!$OMP          ldai, hash, hash1, hash2, iatom8, do_upf, upf_v, upf_da, upf_db) &
+!$OMP          ldai, hash, hash1, hash2, iatom8, do_upf, upf_v, upf_da, upf_db, local_integral, destination) &
 !$OMP REDUCTION (+ : pv_thread, force_thread, at_thread )
 
 !$OMP SINGLE
@@ -282,7 +282,8 @@ CONTAINS
       mepos = 0
 !$    mepos = omp_get_thread_num()
 
-      ALLOCATE (hab(ldsab, ldsab, maxnset, maxnset), work(ldsab, ldsab*maxder))
+      ALLOCATE (work(ldsab, ldsab), hab(ldsab, ldsab, ncomp, maxnset, maxnset))
+      IF (doat) ALLOCATE (center_block(ldsab, ldsab))
       IF (have_upf) THEN
          ALLOCATE (upf_v(ldsab, ldsab))
          IF (calculate_forces .OR. do_dR) ALLOCATE (upf_da(ldsab, ldsab, 3), upf_db(ldsab, ldsab, 3))
@@ -291,19 +292,19 @@ CONTAINS
       ALLOCATE (ppl_work(ldai, ldai, MAX(maxder, 2*maxlgto + 2*nder + 1)))
       IF (calculate_forces .OR. doat) THEN
          ALLOCATE (pab(maxco, maxco, maxnset, maxnset))
-         ldai = ncoset(maxlgto)
-         ALLOCATE (ppl_fwork(ldai, ldai, maxder))
       END IF
+      IF (calculate_forces .OR. do_dR) THEN
+         ldai = ncoset(maxlgto)
+         ALLOCATE (ppl_fwork(ldai, ldai, MAX(4, maxder)))
+      END IF
+
+      ! Disassociated pointers denote absent optional arguments to the integral kernels.
+      NULLIFY (value, response, density, upf_left, upf_right)
+      disp_a = 0.0_dp
+      disp_b = 0.0_dp
 
 !$OMP DO SCHEDULE(GUIDED)
       DO slot = 1, sab_orb(1)%nl_size
-         !SL
-         IF (do_dR) THEN
-            ALLOCATE (hab2(ldsab, ldsab, 4, maxnset, maxnset))
-            ALLOCATE (hab2_w(ldsab, ldsab, 6))
-            ALLOCATE (ppl_fwork(ldai, ldai, maxder))
-         END IF
-
          ikind = sab_orb(1)%nlist_task(slot)%ikind
          jkind = sab_orb(1)%nlist_task(slot)%jkind
          iatom = sab_orb(1)%nlist_task(slot)%iatom
@@ -315,9 +316,6 @@ CONTAINS
          IF (.NOT. ASSOCIATED(basis_set_a)) CYCLE
          basis_set_b => basis_set_list(jkind)%gto_basis_set
          IF (.NOT. ASSOCIATED(basis_set_b)) CYCLE
-
-!$       iatom8 = INT(iatom - 1, int_8)*INT(natom, int_8) + INT(jatom, int_8)
-!$       hash1 = INT(MOD(iatom8, INT(nlock, int_8)) + 1)
 
          ! basis ikind
          first_sgfa => basis_set_a%first_sgf
@@ -365,21 +363,12 @@ CONTAINS
             irow = jatom
             icol = iatom
          END IF
-         NULLIFY (h_block)
-
-         IF (do_dR) THEN
-            NULLIFY (h1_1block, h1_2block, h1_3block)
-
-            CALL dbcsr_get_block_p(matrix=matrix_h(1, img)%matrix, &
-                                   row=irow, col=icol, BLOCK=h1_1block, found=found)
-            CALL dbcsr_get_block_p(matrix=matrix_h(2, img)%matrix, &
-                                   row=irow, col=icol, BLOCK=h1_2block, found=found)
-            CALL dbcsr_get_block_p(matrix=matrix_h(3, img)%matrix, &
-                                   row=irow, col=icol, BLOCK=h1_3block, found=found)
-         END IF
-
-         CALL dbcsr_get_block_p(matrix_h(1, img)%matrix, irow, icol, h_block, found)
-         CPASSERT(found)
+!$       iatom8 = INT(irow - 1, int_8)*INT(natom, int_8) + INT(icol, int_8)
+!$       hash1 = INT(MOD(iatom8, INT(nlock, int_8)) + 1)
+         DO i = 1, ncomp
+            CALL dbcsr_get_block_p(matrix_h(i, img)%matrix, irow, icol, blocks(i)%block, found)
+            CPASSERT(found)
+         END DO
          IF (calculate_forces .OR. doat) THEN
             NULLIFY (p_block)
             CALL dbcsr_get_block_p(matrix_p(1, img)%matrix, irow, icol, p_block, found)
@@ -404,11 +393,12 @@ CONTAINS
                                                               TRANSPOSE(sphi_b(1:ncob, sgfb:sgfb + nsgfb(jset) - 1)))
                   END DO
                END DO
+            ELSE
+               pab = 0.0_dp
             END IF
          END IF
 
-         hab = 0._dp
-         IF (do_dr) hab2 = 0._dp
+         hab = 0.0_dp
 
          ! loop over all kinds for pseudopotential atoms
          DO kkind = 1, nkind
@@ -470,11 +460,18 @@ CONTAINS
                CYCLE
             END IF
 
+            local_integral => ppl_integral
+            IF (.NOT. only_gaussians) local_integral => ecploc_integral
             CALL nl_set_sub_iterator(ap_iterator, ikind, kkind, iatom, mepos=mepos)
 
             DO WHILE (nl_sub_iterate(ap_iterator, mepos=mepos) == 0)
 
                CALL get_iterator_info(ap_iterator, mepos=mepos, jatom=katom, r=rac)
+               IF (do_dR) THEN
+                  disp_a = deltaR(:, iatom) - deltaR(:, katom)
+                  disp_b = deltaR(:, jatom) - deltaR(:, katom)
+                  IF (.NOT. (ANY(ABS(disp_a) > 0.0_dp) .OR. ANY(ABS(disp_b) > 0.0_dp))) CYCLE
+               END IF
 
                dac = SQRT(SUM(rac*rac))
                rbc(:) = rac(:) - rab(:)
@@ -487,282 +484,132 @@ CONTAINS
                DO iset = 1, nseta
                   IF (set_radius_a(iset) + ppl_radius < dac) CYCLE
                   ncoa = npgfa(iset)*ncoset(la_max(iset))
-                  sgfa = first_sgfa(1, iset)
                   DO jset = 1, nsetb
                      IF (set_radius_b(jset) + ppl_radius < dbc) CYCLE
-                     ncob = npgfb(jset)*ncoset(lb_max(jset))
-                     sgfb = first_sgfb(1, jset)
                      IF (set_radius_a(iset) + set_radius_b(jset) < dab) CYCLE
-                     ! *** Calculate the GTH pseudo potential forces ***
-                     IF (doat) THEN
-                        atk0 = f0*SUM(hab(1:ncoa, 1:ncob, iset, jset)* &
-                                      pab(1:ncoa, 1:ncob, iset, jset))
+                     ncob = npgfb(jset)*ncoset(lb_max(jset))
+
+                     IF (do_dR) THEN
+                        IF (ecp_semi_local) CPABORT("Semilocal ECP displacement response is not implemented")
+                        response => hab(:, :, :, iset, jset)
+                     ELSE IF (doat) THEN
+                        center_block(:ncoa, :ncob) = 0.0_dp
+                        value => center_block
+                     ELSE
+                        value => hab(:, :, 1, iset, jset)
                      END IF
-                     IF (calculate_forces) THEN
+                     IF (calculate_forces) density => pab(:, :, iset, jset)
 
-                        force_a(:) = 0.0_dp
-                        force_b(:) = 0.0_dp
-
-                        IF (do_upf) THEN
-                           CALL upf_local_matrix(sgp_potential%upf_local, &
-                                                 la_max(iset), zeta(:npgfa(iset), iset), &
-                                                 lb_max(jset), zetb(:npgfb(jset), jset), rab, rac, &
-                                                 upf_v(:ncoa, :ncob), upf_da(:ncoa, :ncob, :), upf_db(:ncoa, :ncob, :))
-                           hab(:ncoa, :ncob, iset, jset) = hab(:ncoa, :ncob, iset, jset) + upf_v(:ncoa, :ncob)
-                           DO i = 1, 3
-                              force_a(i) = SUM(pab(:ncoa, :ncob, iset, jset)*upf_da(:ncoa, :ncob, i))
-                              force_b(i) = SUM(pab(:ncoa, :ncob, iset, jset)*upf_db(:ncoa, :ncob, i))
-                           END DO
-                        ELSE IF (only_gaussians) THEN
-                           CALL ppl_integral( &
-                              la_max(iset), la_min(iset), npgfa(iset), &
-                              rpgfa(:, iset), zeta(:, iset), &
-                              lb_max(jset), lb_min(jset), npgfb(jset), &
-                              rpgfb(:, jset), zetb(:, jset), &
-                              nexp_ppl, alpha_ppl, nct_ppl, cval_ppl, ppl_radius, &
-                              rab, dab, rac, dac, rbc, dbc, &
-                              hab(:, :, iset, jset), ppl_work, pab(:, :, iset, jset), &
-                              force_a, force_b, ppl_fwork)
-                        ELSE IF (libgrpp_local) THEN
-!$OMP CRITICAL(type1)
-                           CALL libgrpp_local_forces_ref(la_max(iset), la_min(iset), npgfa(iset), &
-                                                         rpgfa(:, iset), zeta(:, iset), &
-                                                         lb_max(jset), lb_min(jset), npgfb(jset), &
-                                                         rpgfb(:, jset), zetb(:, jset), &
-                                                         nexp_ppl, alpha_ppl, cval_ppl(1, :), nct_ppl, &
-                                                         ppl_radius, rab, dab, rac, dac, dbc, &
-                                                         hab(:, :, iset, jset), pab(:, :, iset, jset), &
-                                                         force_a, force_b)
-!$OMP END CRITICAL(type1)
-                        ELSE
-                           CALL ecploc_integral( &
-                              la_max(iset), la_min(iset), npgfa(iset), &
-                              rpgfa(:, iset), zeta(:, iset), &
-                              lb_max(jset), lb_min(jset), npgfb(jset), &
-                              rpgfb(:, jset), zetb(:, jset), &
-                              nexp_ppl, alpha_ppl, nct_ppl, cval_ppl, ppl_radius, &
-                              rab, dab, rac, dac, rbc, dbc, &
-                              hab(:, :, iset, jset), ppl_work, pab(:, :, iset, jset), &
-                              force_a, force_b, ppl_fwork)
+                     IF (do_upf) THEN
+                        IF (ALLOCATED(upf_da)) THEN
+                           upf_left => upf_da(:ncoa, :ncob, :)
+                           upf_right => upf_db(:ncoa, :ncob, :)
                         END IF
+                        CALL upf_local_matrix(sgp_potential%upf_local, &
+                                              la_max(iset), zeta(:npgfa(iset), iset), &
+                                              lb_max(jset), zetb(:npgfb(jset), jset), rab, rac, &
+                                              upf_v(:ncoa, :ncob), upf_left, upf_right)
+                        IF (do_dR) THEN
+                           DO i = 1, 3
+                              response(:ncoa, :ncob, i) = response(:ncoa, :ncob, i) + &
+                                                          upf_left(:, :, i)*disp_a(i) + upf_right(:, :, i)*disp_b(i)
+                           END DO
+                        ELSE
+                           value(:ncoa, :ncob) = value(:ncoa, :ncob) + upf_v(:ncoa, :ncob)
+                        END IF
+                        IF (calculate_forces) THEN
+                           CALL force_trace(force_a, upf_left, density, ncoa, ncob, 3)
+                           CALL force_trace(force_b, upf_right, density, ncoa, ncob, 3)
+                        END IF
+                     ELSE
+                        CALL local_integral( &
+                           la_max(iset), la_min(iset), npgfa(iset), &
+                           rpgfa(:, iset), zeta(:, iset), &
+                           lb_max(jset), lb_min(jset), npgfb(jset), &
+                           rpgfb(:, jset), zetb(:, jset), &
+                           nexp_ppl, alpha_ppl, nct_ppl, cval_ppl, ppl_radius, &
+                           rab, dab, rac, dac, rbc, dbc, value, ppl_work, density, force_a, force_b, ppl_fwork, &
+                           response, disp_a, disp_b)
+                     END IF
 
-                        IF (ecp_semi_local) THEN
-
+                     IF (ecp_semi_local) THEN
 !$OMP CRITICAL(type2)
+                        IF (calculate_forces) THEN
                            CALL libgrpp_semilocal_forces_ref(la_max(iset), la_min(iset), npgfa(iset), &
                                                              rpgfa(:, iset), zeta(:, iset), &
                                                              lb_max(jset), lb_min(jset), npgfb(jset), &
                                                              rpgfb(:, jset), zetb(:, jset), &
                                                              slmax, npot, bpot, apot, nrpot, &
-                                                             ppl_radius, rab, dab, rac, dac, dbc, &
-                                                             hab(:, :, iset, jset), pab(:, :, iset, jset), &
+                                                             ppl_radius, rab, dab, rac, dac, dbc, value, density, &
                                                              force_a, force_b)
-!$OMP END CRITICAL(type2)
-                        END IF
-                        ! *** The derivatives w.r.t. atomic center c are    ***
-                        ! *** calculated using the translational invariance ***
-                        ! *** of the first derivatives                      ***
-
-                        force_thread(1, iatom) = force_thread(1, iatom) + f0*force_a(1)
-                        force_thread(2, iatom) = force_thread(2, iatom) + f0*force_a(2)
-                        force_thread(3, iatom) = force_thread(3, iatom) + f0*force_a(3)
-                        force_thread(1, katom) = force_thread(1, katom) - f0*force_a(1)
-                        force_thread(2, katom) = force_thread(2, katom) - f0*force_a(2)
-                        force_thread(3, katom) = force_thread(3, katom) - f0*force_a(3)
-
-                        force_thread(1, jatom) = force_thread(1, jatom) + f0*force_b(1)
-                        force_thread(2, jatom) = force_thread(2, jatom) + f0*force_b(2)
-                        force_thread(3, jatom) = force_thread(3, jatom) + f0*force_b(3)
-                        force_thread(1, katom) = force_thread(1, katom) - f0*force_b(1)
-                        force_thread(2, katom) = force_thread(2, katom) - f0*force_b(2)
-                        force_thread(3, katom) = force_thread(3, katom) - f0*force_b(3)
-
-                        IF (use_virial) THEN
-                           CALL virial_pair_force(pv_thread, f0, force_a, rac)
-                           CALL virial_pair_force(pv_thread, f0, force_b, rbc)
-                        END IF
-                     ELSE IF (do_dR) THEN
-                        IF (do_upf) THEN
-                           CALL upf_local_matrix(sgp_potential%upf_local, &
-                                                 la_max(iset), zeta(:npgfa(iset), iset), &
-                                                 lb_max(jset), zetb(:npgfb(jset), jset), rab, rac, &
-                                                 upf_v(:ncoa, :ncob), upf_da(:ncoa, :ncob, :), upf_db(:ncoa, :ncob, :))
-                           hab(:ncoa, :ncob, iset, jset) = hab(:ncoa, :ncob, iset, jset) + upf_v(:ncoa, :ncob)
-                           DO i = 1, 3
-                              hab2(:ncoa, :ncob, i, iset, jset) = hab2(:ncoa, :ncob, i, iset, jset) &
-                                                                  + upf_da(:ncoa, :ncob, i)*(deltaR(i, iatom) - deltaR(i, katom)) &
-                                                                  + upf_db(:ncoa, :ncob, i)*(deltaR(i, jatom) - deltaR(i, katom))
-                           END DO
                         ELSE
-                           hab2_w = 0._dp
-                           CALL ppl_integral( &
-                              la_max(iset), la_min(iset), npgfa(iset), &
-                              rpgfa(:, iset), zeta(:, iset), &
-                              lb_max(jset), lb_min(jset), npgfb(jset), &
-                              rpgfb(:, jset), zetb(:, jset), &
-                              nexp_ppl, alpha_ppl, nct_ppl, cval_ppl, ppl_radius, &
-                              rab, dab, rac, dac, rbc, dbc, &
-                              vab=hab(:, :, iset, jset), s=ppl_work, &
-                              hab2=hab2(:, :, :, iset, jset), hab2_work=hab2_w, fs=ppl_fwork, &
-                              deltaR=deltaR, iatom=iatom, jatom=jatom, katom=katom)
-                        END IF
-                        IF (ecp_semi_local) THEN
-                           ! semi local ECP part
-                           CPABORT("Option not implemented")
-                        END IF
-                     ELSE
-                        IF (do_upf) THEN
-                           CALL upf_local_matrix(sgp_potential%upf_local, &
-                                                 la_max(iset), zeta(:npgfa(iset), iset), &
-                                                 lb_max(jset), zetb(:npgfb(jset), jset), rab, rac, &
-                                                 upf_v(:ncoa, :ncob))
-                           hab(:ncoa, :ncob, iset, jset) = hab(:ncoa, :ncob, iset, jset) + upf_v(:ncoa, :ncob)
-                        ELSE IF (only_gaussians) THEN
-                           !If the local part of the pseudo-potential only has Gaussian functions
-                           !we can use CP2K native code, that can run without libgrpp installation
-                           CALL ppl_integral( &
-                              la_max(iset), la_min(iset), npgfa(iset), &
-                              rpgfa(:, iset), zeta(:, iset), &
-                              lb_max(jset), lb_min(jset), npgfb(jset), &
-                              rpgfb(:, jset), zetb(:, jset), &
-                              nexp_ppl, alpha_ppl, nct_ppl, cval_ppl, ppl_radius, &
-                              rab, dab, rac, dac, rbc, dbc, hab(:, :, iset, jset), ppl_work)
-
-                        ELSE IF (libgrpp_local) THEN
-                           !If the local part of the potential is more complex, we need libgrpp
-!$OMP CRITICAL(type1)
-                           CALL libgrpp_local_integrals(la_max(iset), la_min(iset), npgfa(iset), &
-                                                        rpgfa(:, iset), zeta(:, iset), &
-                                                        lb_max(jset), lb_min(jset), npgfb(jset), &
-                                                        rpgfb(:, jset), zetb(:, jset), &
-                                                        nexp_ppl, alpha_ppl, cval_ppl(1, :), nct_ppl, &
-                                                        ppl_radius, rab, dab, rac, dac, dbc, &
-                                                        hab(:, :, iset, jset))
-!$OMP END CRITICAL(type1)
-                        ELSE
-                           CALL ecploc_integral( &
-                              la_max(iset), la_min(iset), npgfa(iset), &
-                              rpgfa(:, iset), zeta(:, iset), &
-                              lb_max(jset), lb_min(jset), npgfb(jset), &
-                              rpgfb(:, jset), zetb(:, jset), &
-                              nexp_ppl, alpha_ppl, nct_ppl, cval_ppl, ppl_radius, &
-                              rab, dab, rac, dac, rbc, dbc, hab(:, :, iset, jset), ppl_work)
-                        END IF
-
-                        IF (ecp_semi_local) THEN
-                           ! semi local ECP part
-!$OMP CRITICAL(type2)
                            CALL libgrpp_semilocal_integrals(la_max(iset), la_min(iset), npgfa(iset), &
                                                             rpgfa(:, iset), zeta(:, iset), &
                                                             lb_max(jset), lb_min(jset), npgfb(jset), &
                                                             rpgfb(:, jset), zetb(:, jset), &
                                                             slmax, npot, bpot, apot, nrpot, &
-                                                            ppl_radius, rab, dab, rac, dac, dbc, &
-                                                            hab(:, :, iset, jset))
+                                                            ppl_radius, rab, dab, rac, dac, dbc, value)
+                        END IF
 !$OMP END CRITICAL(type2)
+                     END IF
+                     IF (calculate_forces) THEN
+                        ! The potential-center derivative follows from translational invariance.
+                        force_thread(:, iatom) = force_thread(:, iatom) + f0*force_a
+                        force_thread(:, jatom) = force_thread(:, jatom) + f0*force_b
+                        force_thread(:, katom) = force_thread(:, katom) - f0*(force_a + force_b)
+                        IF (use_virial) THEN
+                           CALL virial_pair_force(pv_thread, f0, force_a, rac)
+                           CALL virial_pair_force(pv_thread, f0, force_b, rbc)
                         END IF
                      END IF
-                     ! calculate atomic contributions
                      IF (doat) THEN
-                        atk1 = f0*SUM(hab(1:ncoa, 1:ncob, iset, jset)* &
-                                      pab(1:ncoa, 1:ncob, iset, jset))
-                        at_thread(katom) = at_thread(katom) + (atk1 - atk0)
+                        at_thread(katom) = at_thread(katom) + f0*SUM(center_block(:ncoa, :ncob)*pab(:ncoa, :ncob, iset, jset))
+                        hab(:ncoa, :ncob, 1, iset, jset) = hab(:ncoa, :ncob, 1, iset, jset) + center_block(:ncoa, :ncob)
                      END IF
                   END DO
                END DO
             END DO
          END DO
 
-         ! *** Contract PPL integrals
-         IF (.NOT. do_dR) THEN
          DO iset = 1, nseta
             ncoa = npgfa(iset)*ncoset(la_max(iset))
             sgfa = first_sgfa(1, iset)
             DO jset = 1, nsetb
                ncob = npgfb(jset)*ncoset(lb_max(jset))
                sgfb = first_sgfb(1, jset)
-
-!$             hash2 = MOD((iset - 1)*nsetb + jset, nlock) + 1
+!$             IF (iatom <= jatom) THEN
+!$                hash2 = MOD((iset - 1)*nsetb + jset, nlock) + 1
+!$             ELSE
+!$                hash2 = MOD((jset - 1)*nseta + iset, nlock) + 1
+!$             END IF
 !$             hash = MOD(hash1 + hash2, nlock) + 1
-
-               work(1:ncoa, 1:nsgfb(jset)) = MATMUL(hab(1:ncoa, 1:ncob, iset, jset), &
-                                                    sphi_b(1:ncob, sgfb:sgfb + nsgfb(jset) - 1))
-!$             CALL omp_set_lock(locks(hash))
-               IF (iatom <= jatom) THEN
-                  h_block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) = &
-                     h_block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) + &
-                     MATMUL(TRANSPOSE(sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1)), work(1:ncoa, 1:nsgfb(jset)))
-               ELSE
-                  h_block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) = &
-                     h_block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) + &
-                     MATMUL(TRANSPOSE(work(1:ncoa, 1:nsgfb(jset))), sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1))
-               END IF
-!$             CALL omp_unset_lock(locks(hash))
-
+               DO i = 1, ncomp
+                  work(:ncoa, :nsgfb(jset)) = MATMUL(hab(:ncoa, :ncob, i, iset, jset), &
+                                                     sphi_b(:ncob, sgfb:sgfb + nsgfb(jset) - 1))
+                  destination => blocks(i)%block
+!$                CALL omp_set_lock(locks(hash))
+                  IF (iatom <= jatom) THEN
+                     CALL dgemm("T", "N", nsgfa(iset), nsgfb(jset), ncoa, 1.0_dp, &
+                                sphi_a(1, sgfa), SIZE(sphi_a, 1), work(1, 1), SIZE(work, 1), &
+                                1.0_dp, destination(sgfa, sgfb), SIZE(destination, 1))
+                  ELSE
+                     CALL dgemm("T", "N", nsgfb(jset), nsgfa(iset), ncoa, 1.0_dp, &
+                                work(1, 1), SIZE(work, 1), sphi_a(1, sgfa), SIZE(sphi_a, 1), &
+                                1.0_dp, destination(sgfb, sgfa), SIZE(destination, 1))
+                  END IF
+!$                CALL omp_unset_lock(locks(hash))
+               END DO
             END DO
          END DO
-         ELSE  ! do_dr == .true.
-         DO iset = 1, nseta
-            ncoa = npgfa(iset)*ncoset(la_max(iset))
-            sgfa = first_sgfa(1, iset)
-            DO jset = 1, nsetb
-               ncob = npgfb(jset)*ncoset(lb_max(jset))
-               sgfb = first_sgfb(1, jset)
-               work(1:ncoa, 1:nsgfb(jset)) = MATMUL(hab2(1:ncoa, 1:ncob, 1, iset, jset), &
-                                                    sphi_b(1:ncob, sgfb:sgfb + nsgfb(jset) - 1))
-
-!$OMP CRITICAL(h1_1block_critical)
-               IF (iatom <= jatom) THEN
-                  h1_1block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) = &
-                     h1_1block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) + &
-                     MATMUL(TRANSPOSE(sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1)), work(1:ncoa, 1:nsgfb(jset)))
-
-               ELSE
-                  h1_1block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) = &
-                     h1_1block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) + &
-                     MATMUL(TRANSPOSE(work(1:ncoa, 1:nsgfb(jset))), sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1))
-               END IF
-!$OMP END CRITICAL(h1_1block_critical)
-               work(1:ncoa, 1:nsgfb(jset)) = MATMUL(hab2(1:ncoa, 1:ncob, 2, iset, jset), &
-                                                    sphi_b(1:ncob, sgfb:sgfb + nsgfb(jset) - 1))
-
-!$OMP CRITICAL(h1_2block_critical)
-               IF (iatom <= jatom) THEN
-                  h1_2block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) = &
-                     h1_2block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) + &
-                     MATMUL(TRANSPOSE(sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1)), work(1:ncoa, 1:nsgfb(jset)))
-
-               ELSE
-                  h1_2block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) = &
-                     h1_2block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) + &
-                     MATMUL(TRANSPOSE(work(1:ncoa, 1:nsgfb(jset))), sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1))
-               END IF
-!$OMP END CRITICAL(h1_2block_critical)
-               work(1:ncoa, 1:nsgfb(jset)) = MATMUL(hab2(1:ncoa, 1:ncob, 3, iset, jset), &
-                                                    sphi_b(1:ncob, sgfb:sgfb + nsgfb(jset) - 1))
-!$OMP CRITICAL(h1_3block_critical)
-               IF (iatom <= jatom) THEN
-                  h1_3block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) = &
-                     h1_3block(sgfa:sgfa + nsgfa(iset) - 1, sgfb:sgfb + nsgfb(jset) - 1) + &
-                     MATMUL(TRANSPOSE(sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1)), work(1:ncoa, 1:nsgfb(jset)))
-
-               ELSE
-                  h1_3block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) = &
-                     h1_3block(sgfb:sgfb + nsgfb(jset) - 1, sgfa:sgfa + nsgfa(iset) - 1) + &
-                     MATMUL(TRANSPOSE(work(1:ncoa, 1:nsgfb(jset))), sphi_a(1:ncoa, sgfa:sgfa + nsgfa(iset) - 1))
-               END IF
-!$OMP END CRITICAL(h1_3block_critical)
-            END DO
-         END DO
-         END IF
-         IF (do_dR) DEALLOCATE (hab2, ppl_fwork, hab2_w)
       END DO ! slot
 
-      DEALLOCATE (hab, work, ppl_work)
+      DEALLOCATE (work, ppl_work, hab)
+      IF (ALLOCATED(center_block)) DEALLOCATE (center_block)
+      IF (ALLOCATED(ppl_fwork)) DEALLOCATE (ppl_fwork)
       IF (ALLOCATED(upf_v)) DEALLOCATE (upf_v)
       IF (ALLOCATED(upf_da)) DEALLOCATE (upf_da, upf_db)
       IF (calculate_forces .OR. doat) THEN
-         DEALLOCATE (pab, ppl_fwork)
+         DEALLOCATE (pab)
       END IF
 
 !$OMP DO

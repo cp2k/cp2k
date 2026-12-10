@@ -84,12 +84,9 @@ CONTAINS
 !> \param force_a ...
 !> \param force_b ...
 !> \param fs ...
-!> \param hab2 The derivative of the ppl integrals according to the weighting factors deltaR
-!> \param hab2_work ...
-!> \param deltaR Weighting factors for the derivatives wrt. nuclear positions
-!> \param iatom ...
-!> \param jatom ...
-!> \param katom ...
+!> \param hab2 Weighted displacement response.
+!> \param disp_a Left displacement relative to the potential center.
+!> \param disp_b Right displacement relative to the potential center.
 !> \date    May 2011
 !> \author  Juerg Hutter
 !> \version 1.0
@@ -98,7 +95,7 @@ CONTAINS
    SUBROUTINE ppl_integral(la_max_set, la_min_set, npgfa, rpgfa, zeta, &
                            lb_max_set, lb_min_set, npgfb, rpgfb, zetb, nexp_ppl, alpha_ppl, nct_ppl, cexp_ppl, rpgfc, &
                            rab, dab, rac, dac, rbc, dbc, vab, s, pab, force_a, force_b, fs, &
-                           hab2, hab2_work, deltaR, iatom, jatom, katom)
+                           hab2, disp_a, disp_b)
       INTEGER, INTENT(IN)                                :: la_max_set, la_min_set, npgfa
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: rpgfa, zeta
       INTEGER, INTENT(IN)                                :: lb_max_set, lb_min_set, npgfb
@@ -114,16 +111,15 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: dac
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rbc
       REAL(KIND=dp), INTENT(IN)                          :: dbc
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: vab
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
+         OPTIONAL                                        :: vab
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pab
       REAL(KIND=dp), DIMENSION(3), INTENT(OUT), OPTIONAL :: force_a, force_b
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT), &
-         OPTIONAL                                        :: fs, hab2, hab2_work
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: deltaR
-      INTEGER, INTENT(IN), OPTIONAL                      :: iatom, jatom, katom
+         OPTIONAL                                        :: fs, hab2
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: disp_a, disp_b
 
       INTEGER                                            :: iexp, ij, ipgf, jpgf, mmax, nexp
       REAL(KIND=dp)                                      :: rho, sab, t, zetc
@@ -138,7 +134,7 @@ CONTAINS
          force_a(:) = 0.0_dp
          force_b(:) = 0.0_dp
       ELSE IF (PRESENT(hab2)) THEN
-         mmax = la_max_set + lb_max_set + 2
+         mmax = la_max_set + lb_max_set + 1
       ELSE
          mmax = la_max_set + lb_max_set
       END IF
@@ -175,8 +171,7 @@ CONTAINS
       CALL os_3center(la_max_set, la_min_set, npgfa, rpgfa, zeta, &
                       lb_max_set, lb_min_set, npgfb, rpgfb, zetb, auxint, rpgfc, &
                       rab, dab, rac, dac, rbc, dbc, vab, s, pab, force_a, force_b, fs, &
-                      vab2=hab2, vab2_work=hab2_work, &
-                      deltaR=deltaR, iatom=iatom, jatom=jatom, katom=katom)
+                      vab2=hab2, disp_a=disp_a, disp_b=disp_b)
 
       DEALLOCATE (auxint)
 
@@ -217,12 +212,9 @@ CONTAINS
 !> \param force_a ...
 !> \param force_b ...
 !> \param fs ...
-!> \param hab2 The derivative of the ppl integrals according to the weighting factors deltaR
-!> \param hab2_work ...
-!> \param deltaR Weighting factors for the derivatives wrt. nuclear positions
-!> \param iatom ...
-!> \param jatom ...
-!> \param katom ...
+!> \param hab2 Weighted displacement response.
+!> \param disp_a Left displacement relative to the potential center.
+!> \param disp_b Right displacement relative to the potential center.
 !> \date    2025
 !> \author  Juerg Hutter
 !> \version 1.0
@@ -231,8 +223,7 @@ CONTAINS
                               lb_max_set, lb_min_set, npgfb, rpgfb, zetb, &
                               nexp_ppl, alpha_ppl, nct_ppl, cexp_ppl, rpgfc, &
                               rab, dab, rac, dac, rbc, dbc, vab, s, pab, &
-                              force_a, force_b, fs, hab2, hab2_work, &
-                              deltaR, iatom, jatom, katom)
+                              force_a, force_b, fs, hab2, disp_a, disp_b)
       INTEGER, INTENT(IN)                                :: la_max_set, la_min_set, npgfa
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: rpgfa, zeta
       INTEGER, INTENT(IN)                                :: lb_max_set, lb_min_set, npgfb
@@ -248,16 +239,15 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: dac
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rbc
       REAL(KIND=dp), INTENT(IN)                          :: dbc
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: vab
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
+         OPTIONAL                                        :: vab
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pab
       REAL(KIND=dp), DIMENSION(3), INTENT(OUT), OPTIONAL :: force_a, force_b
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT), &
-         OPTIONAL                                        :: fs, hab2, hab2_work
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: deltaR
-      INTEGER, INTENT(IN), OPTIONAL                      :: iatom, jatom, katom
+         OPTIONAL                                        :: fs, hab2
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: disp_a, disp_b
 
       INTEGER                                            :: iexp, ij, ipgf, jpgf, mmax, nexp
       REAL(KIND=dp)                                      :: rho, sab, t, zetc
@@ -268,11 +258,11 @@ CONTAINS
          CPASSERT(PRESENT(force_a))
          CPASSERT(PRESENT(force_b))
          CPASSERT(PRESENT(fs))
-         mmax = la_max_set + lb_max_set + 2
+         mmax = la_max_set + lb_max_set + 1
          force_a(:) = 0.0_dp
          force_b(:) = 0.0_dp
       ELSE IF (PRESENT(hab2)) THEN
-         mmax = la_max_set + lb_max_set + 2
+         mmax = la_max_set + lb_max_set + 1
       ELSE
          mmax = la_max_set + lb_max_set
       END IF
@@ -309,8 +299,7 @@ CONTAINS
       CALL os_3center(la_max_set, la_min_set, npgfa, rpgfa, zeta, &
                       lb_max_set, lb_min_set, npgfb, rpgfb, zetb, auxint, rpgfc, &
                       rab, dab, rac, dac, rbc, dbc, vab, s, pab, force_a, force_b, fs, &
-                      vab2=hab2, vab2_work=hab2_work, &
-                      deltaR=deltaR, iatom=iatom, jatom=jatom, katom=katom)
+                      vab2=hab2, disp_a=disp_a, disp_b=disp_b)
 
       DEALLOCATE (auxint)
 
