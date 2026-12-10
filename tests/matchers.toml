@@ -953,7 +953,7 @@ column  = 10
 # DFT%PRINT%BAND_STRUCTURE with DFT%SOC: spin texture ⟨σ_x⟩ of the last empty spinor of the last k point
 [SOC_spinor_band_spin_x]
 class   = 'GenericMatcher'
-pattern = '^\s+\d+\s+-?\d+\.\d{8}\s+0\.00000000\s+(-?\d+\.\d{5})\s+-?\d+\.\d{5}\s+-?\d+\.\d{5}$'
+pattern = '^\s+\d+\s+-?\d+\.\d{8}\s+0\.00000000\s+(-?\d+\.\d{5})\s+-?\d+\.\d{5}\s+-?\d+\.\d{5}'
 column  = 1
 regex   = true
 

@@ -102,7 +102,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Writes the spinor energies, occupations and the spin texture ⟨σ_x⟩, ⟨σ_y⟩, ⟨σ_z⟩ of
 !>        the k points of one batch of DFT%PRINT%BAND_STRUCTURE, in the format of the bands
-!>        without spin-orbit coupling; the spin texture is averaged over degenerate sets.
+!>        without spin-orbit coupling; the spin texture is averaged over degenerate sets, which
+!>        are marked at the end of the line.
 !> \param kpoint k points of the batch
 !> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the batch
 !> \param spin_texture ⟨σ_α⟩_j(k), indexed (α, j, k) for all k points of the batch
@@ -121,6 +122,7 @@ CONTAINS
                                                             ik_offset
       REAL(KIND=dp), INTENT(IN)                          :: path_weight
 
+      CHARACTER(LEN=64)                                  :: degenerate_note
       INTEGER                                            :: ikp, j, j_first, j_last, nkp
       REAL(KIND=dp)                                      :: spin_texture_of_set(3)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp
@@ -138,10 +140,13 @@ CONTAINS
             j_last = last_of_degenerate_set(spinor_energies(:, ikp), j_first)
             spin_texture_of_set(:) = SUM(spin_texture(:, j_first:j_last, ikp), DIM=2)/ &
                                      REAL(j_last - j_first + 1, dp)
+            degenerate_note = ""
+            IF (j_last > j_first) WRITE (degenerate_note, "(A,I0,A,I0,A)") &
+               "   degenerate bands ", j_first, "-", j_last, ", spin texture averaged"
             DO j = j_first, MIN(j_last, n_printed)
-               WRITE (UNIT=bs_data_unit, FMT="(T2,I7,2(1X,F14.8),3(1X,F9.5))") &
+               WRITE (UNIT=bs_data_unit, FMT="(T2,I7,2(1X,F14.8),3(1X,F9.5),A)") &
                   j, spinor_energies(j, ikp)*evolt, MERGE(1.0_dp, 0.0_dp, j <= n_occupied), &
-                  spin_texture_of_set
+                  spin_texture_of_set, TRIM(degenerate_note)
             END DO
             j_first = j_last + 1
          END DO

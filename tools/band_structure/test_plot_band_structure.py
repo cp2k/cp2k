@@ -64,8 +64,8 @@ SAMPLE_SOC_BS = """# Set 1: 2 special points, 2 k-points, 2 spinors
 #  Special point 2   0.10000000   0.03000000   0.00000000  P
 #  Point 1:                 0.00000000     0.00000000     0.00000000       0.50000000
 #   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z
-       1     3.15500648     0.00000000   0.00000   0.00000   0.00000
-       2     3.15500648     0.00000000   0.00000   0.00000   0.00000
+       1     3.15500648     0.00000000   0.00000   0.00000   0.00000   degenerate bands 1-2, spin texture averaged
+       2     3.15500648     0.00000000   0.00000   0.00000   0.00000   degenerate bands 1-2, spin texture averaged
 #  Point 2:                 0.10000000     0.03000000     0.00000000       0.50000000
 #   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z
        1     3.18100000     0.00000000  -0.28735   0.95782   0.00000
@@ -197,6 +197,8 @@ class TestBandStructureTool(unittest.TestCase):
             pts = bs.sets[0].points_by_spin[1]
             self.assertEqual(len(pts), 2)
             self.assertIsNone(pts[1].unfold_weight)
+            assert pts[0].spin_texture is not None
+            self.assertEqual(pts[0].spin_texture.shape, (2, 3))
             assert pts[1].spin_texture is not None
             self.assertTrue(
                 np.allclose(pts[1].spin_texture[0], [-0.28735, 0.95782, 0.0])

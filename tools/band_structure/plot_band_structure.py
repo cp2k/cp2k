@@ -309,7 +309,11 @@ def parse_bs_file(path: Path) -> BandStructure:
                 row_s = lines[i].strip()
                 if not row_s or row_s.startswith("#"):
                     break
-                rows.append([float(tok) for tok in row_s.split()])
+                # with SOC, degenerate bands end with a text note after the numbers
+                tokens = row_s.split()
+                if spinors:
+                    tokens = tokens[:6]
+                rows.append([float(tok) for tok in tokens])
                 i += 1
 
             arr = np.asarray(rows, dtype=np.float64)
