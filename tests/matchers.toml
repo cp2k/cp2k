@@ -939,6 +939,24 @@ pattern = 'SOC\|\s+\d+\s+occupied\s+([-+0-9.]+)'
 column  = 1
 regex   = true
 
+# DFT%PRINT%MO_CUBES with DFT%SOC: integrals of the spin magnetisation densities m_x, m_y of the last cube written
+[SOC_spinor_cube_m_x_integral]
+class   = 'GenericMatcher'
+pattern = 'SOC|   Integrals of n, m_x, m_y, m_z'
+column  = 9
+
+[SOC_spinor_cube_m_y_integral]
+class   = 'GenericMatcher'
+pattern = 'SOC|   Integrals of n, m_x, m_y, m_z'
+column  = 10
+
+# DFT%PRINT%BAND_STRUCTURE with DFT%SOC: spin texture ⟨σ_x⟩ of the last empty spinor of the last k point
+[SOC_spinor_band_spin_x]
+class   = 'GenericMatcher'
+pattern = '^\s+\d+\s+-?\d+\.\d{8}\s+0\.00000000\s+(-?\d+\.\d{5})\s+-?\d+\.\d{5}\s+-?\d+\.\d{5}'
+column  = 1
+regex   = true
+
 [M081]
 class   = 'GenericMatcher'
 pattern = 'HOMO SCF Cycle:     4'

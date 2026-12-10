@@ -22,6 +22,7 @@ MODULE qs_band_structure
    USE cp_parser_methods,               ONLY: read_float_object
    USE dft_plus_u,                      ONLY: plus_u_kp_prepare,&
                                               tensorial_kp_projectors
+   USE input_constants,                 ONLY: soc_method_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -61,6 +62,9 @@ MODULE qs_band_structure
                                               do_general_diag_kp
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE scf_control_types,               ONLY: scf_control_type
+   USE soc_spinor_output,               ONLY: write_spinor_bands
+   USE soc_total_energy,                ONLY: abort_if_soc_settings_not_implemented,&
+                                              spinors_of_scf_orbitals
    USE string_utilities,                ONLY: uppercase
 
 !$ USE omp_lib, ONLY: omp_get_max_threads
@@ -76,6 +80,11 @@ MODULE qs_band_structure
    INTEGER(KIND=int_8), PARAMETER :: bs_batch_mem_bytes = 384_int_8*1024_int_8**2
    ! Approximate number of complex nao x nao solver work matrices per k-point group worker.
    INTEGER(KIND=int_8), PARAMETER :: bs_solver_work_matrices = 5_int_8
+   ! DFT%SOC, per k point: P(k), W(k) and M^x, M^y, M^z, complex n_AO x n_AO matrices
+   INTEGER(KIND=int_8), PARAMETER :: bs_soc_matrices_per_k = 5_int_8
+   ! DFT%SOC, one k point at a time: 2n_AO x 2n_AO Hamiltonian, eigenvectors and heevd work
+   ! (4 + 4 + 8 n_AO x n_AO matrices), after the diagonalisation of the scalar bands
+   INTEGER(KIND=int_8), PARAMETER :: bs_soc_work_matrices = 16_int_8
    INTEGER(KIND=int_8), PARAMETER :: complex_dp_bytes = 16_int_8
 
    PUBLIC :: calculate_band_structure, calculate_kp_orbitals, calculate_kpoints_for_bs, &
@@ -126,14 +135,15 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: filename
       CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                       :: spname
-      INTEGER                                            :: batch_size, bs_data_unit, i_rep, ib1, &
-                                                            ib2, min_ngr, n_rep, nadd, ngr_b, &
-                                                            npoints, unit_nr
-      LOGICAL                                            :: do_unfold, need_shalf
+      INTEGER :: batch_size, bs_data_unit, i_rep, ib1, ib2, min_ngr, n_ao, n_bands, n_rep, nadd, &
+         nadd_kp, nelectron, ngr_b, nmo, npoints, unit_nr
+      LOGICAL                                            :: do_soc, do_unfold, need_shalf
       REAL(KIND=dp)                                      :: path_weight, t1, t2
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kpgeneral, kspecial
+      REAL(KIND=dp), ALLOCATABLE                         :: spin_texture(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kpgeneral, kspecial, spinor_energies
       REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoint, scf_kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: bs_input, kpset, u_input
@@ -147,7 +157,19 @@ CONTAINS
       CALL section_vals_get(u_input, explicit=do_unfold)
       unit_nr = cp_logger_get_default_io_unit()
       NULLIFY (scf_kpoints)
-      CALL get_qs_env(qs_env, para_env=para_env, cell=cell, kpoints=scf_kpoints)
+      CALL get_qs_env(qs_env, para_env=para_env, cell=cell, kpoints=scf_kpoints, &
+                      dft_control=dft_control)
+      CALL get_mo_set(qs_env%mos(1), nao=n_ao, nmo=nmo, nelectron=nelectron)
+      ! DFT%SOC: all n_AO orbitals of every k point are the basis of the spinors; twice as many
+      ! spinors are written as bands without spin-orbit coupling
+      do_soc = dft_control%soc_method /= soc_method_none
+      nadd_kp = MERGE(n_ao, nadd, do_soc)
+      n_bands = MIN(n_ao, nmo + nadd)
+      IF (do_soc) THEN
+         n_bands = 2*n_bands
+         CALL abort_if_soc_settings_not_implemented(qs_env, calc_forces=.FALSE.)
+         IF (do_unfold) CPABORT("DFT%PRINT%BAND_STRUCTURE%UNFOLDING is not implemented with DFT%SOC.")
+      END IF
 
       IF (unit_nr > 0) THEN
          WRITE (unit_nr, FMT="(/,T2,A)") "KPOINTS| Band Structure Calculation"
@@ -179,7 +201,8 @@ CONTAINS
             CALL bs_build_kpath(kpset, i_rep, cart_hmat, unit_nr, kspecial, spname, kpgeneral)
             npoints = SIZE(kpgeneral, 2)
             path_weight = 1.0_dp/REAL(npoints, KIND=dp)
-            CALL bs_choose_batch_layout(qs_env, nadd, npoints, need_shalf, batch_size, min_ngr)
+            CALL bs_choose_batch_layout(qs_env, nadd_kp, npoints, need_shalf, do_soc, batch_size, &
+                                        min_ngr)
             IF (batch_size < npoints .AND. unit_nr > 0) THEN
                WRITE (unit_nr, FMT="(T2,A,I0,A,I0,A,I0,A,I0,A)") &
                   "KPOINTS| Set ", i_rep, ": batching ", npoints, " k-points in chunks of <= ", &
@@ -189,13 +212,24 @@ CONTAINS
                ib2 = MIN(npoints, ib1 + batch_size - 1)
                ngr_b = bs_batch_group_size(para_env%num_pe, min_ngr, ib2 - ib1 + 1)
                NULLIFY (kpoint)
-               CALL calculate_kp_orbitals(qs_env, kpoint, "GENERAL", nadd, &
+               ! DFT%SOC: the n_AO x n_AO matrices of the spinors take the layout of P(k)
+               CALL calculate_kp_orbitals(qs_env, kpoint, "GENERAL", nadd_kp, &
                                           kpgeneral=kpgeneral(1:3, ib1:ib2), &
-                                          group_size_ext=ngr_b, alloc_dm=.FALSE.)
+                                          group_size_ext=ngr_b, alloc_dm=do_soc)
                IF (ib1 == 1) THEN
-                  CALL bs_write_set_header(kpoint, i_rep, kspecial, spname, npoints, unit_nr, bs_data_unit)
+                  CALL bs_write_set_header(i_rep, kspecial, spname, npoints, n_bands, do_soc, &
+                                           unit_nr, bs_data_unit)
                END IF
-               CALL bs_write_standard_set(qs_env, kpoint, bs_data_unit, ib1 - 1, path_weight)
+               IF (do_soc) THEN
+                  ! spinors of one k point after the other, released after their spin texture
+                  CALL spinors_of_scf_orbitals(qs_env, kpoint, spinor_energies=spinor_energies, &
+                                               spin_texture=spin_texture)
+                  CALL write_spinor_bands(kpoint, spinor_energies, spin_texture, nelectron, &
+                                          n_bands, bs_data_unit, ib1 - 1, path_weight)
+                  DEALLOCATE (spinor_energies, spin_texture)
+               ELSE
+                  CALL bs_write_standard_set(qs_env, kpoint, bs_data_unit, ib1 - 1, path_weight)
+               END IF
                CALL kpoint_release(kpoint)
             END DO
             DEALLOCATE (kspecial, spname, kpgeneral)
@@ -308,31 +342,40 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Write the header of one k-point set (its special points) to the band structure file
-!> \param kpoint k-points of the set with their MOs
 !> \param i_rep index of the k-point set
 !> \param kspecial (3, n_ptr) special points in b-vector units
 !> \param spname (n_ptr) special point names
 !> \param npoints number of k-points of the set
+!> \param n_bands number of bands written per k point
+!> \param do_soc bands are spinors of DFT%SOC
 !> \param unit_nr default output unit
 !> \param bs_data_unit band structure data unit
 ! **************************************************************************************************
-   SUBROUTINE bs_write_set_header(kpoint, i_rep, kspecial, spname, npoints, unit_nr, bs_data_unit)
-      TYPE(kpoint_type), POINTER                         :: kpoint
+   SUBROUTINE bs_write_set_header(i_rep, kspecial, spname, npoints, n_bands, do_soc, unit_nr, &
+                                  bs_data_unit)
       INTEGER, INTENT(IN)                                :: i_rep
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: kspecial
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), INTENT(IN)                        :: spname
-      INTEGER, INTENT(IN)                                :: npoints, unit_nr, bs_data_unit
+      INTEGER, INTENT(IN)                                :: npoints, n_bands
+      LOGICAL, INTENT(IN)                                :: do_soc
+      INTEGER, INTENT(IN)                                :: unit_nr, bs_data_unit
 
-      INTEGER                                            :: ip, nmo
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      INTEGER                                            :: ip
 
       ! on the default output unit the special points are already listed by bs_build_kpath
       IF (bs_data_unit > 0 .AND. (bs_data_unit /= unit_nr)) THEN
-         kp => kpoint%kp_env(1)%kpoint_env
-         CALL get_mo_set(kp%mos(1), nmo=nmo)
-         WRITE (UNIT=bs_data_unit, FMT="(4(A,I0),A)") &
-            "# Set ", i_rep, ": ", SIZE(kspecial, 2), " special points, ", npoints, " k-points, ", nmo, " bands"
+         IF (do_soc) THEN
+            WRITE (UNIT=bs_data_unit, FMT="(4(A,I0),A)") "# Set ", i_rep, ": ", SIZE(kspecial, 2), &
+               " special points, ", npoints, " k-points, ", n_bands, " spinors"
+            WRITE (UNIT=bs_data_unit, FMT="(A)") &
+               "# Spinors with spin-orbit coupling (DFT%SOC). Spin x, y, z: <sigma_x>, <sigma_y>, "// &
+               "<sigma_z> in Cartesian axes,", &
+               "# <S> = hbar/2 <sigma>; degenerate spinors: average over the degenerate set."
+         ELSE
+            WRITE (UNIT=bs_data_unit, FMT="(4(A,I0),A)") "# Set ", i_rep, ": ", SIZE(kspecial, 2), &
+               " special points, ", npoints, " k-points, ", n_bands, " bands"
+         END IF
          DO ip = 1, SIZE(kspecial, 2)
             WRITE (UNIT=bs_data_unit, FMT="(A,I0,T20,T24,3(1X,F14.8),2X,A)") &
                "#  Special point ", ip, kspecial(1:3, ip), ADJUSTL(TRIM(spname(ip)))
@@ -449,7 +492,7 @@ CONTAINS
             WRITE (unit_nr, FMT="(T2,A,I0,A,I0,A,I0,A)") "UNFOLD_BAND| Set ", i_rep, ": ", &
                npoints, " path points -> ", nfold, " unique supercell K-points"
          END IF
-         CALL bs_choose_batch_layout(qs_env, nadd, nfold, .TRUE., batch_size, min_ngr)
+         CALL bs_choose_batch_layout(qs_env, nadd, nfold, .TRUE., .FALSE., batch_size, min_ngr)
          IF (batch_size < nfold .AND. unit_nr > 0) THEN
             WRITE (unit_nr, FMT="(T2,A,I0,A,I0,A,I0,A,I0,A)") &
                "UNFOLD_BAND| Set ", i_rep, ": batching ", nfold, " K-points in chunks of <= ", &
@@ -466,7 +509,8 @@ CONTAINS
             IF (ib1 == 1) THEN
                kp => kpoint%kp_env(1)%kpoint_env
                CALL get_mo_set(kp%mos(1), nmo=nmo)
-               CALL bs_write_set_header(kpoint, i_rep, kspecial, spname, npoints, unit_nr, bs_data_unit)
+               CALL bs_write_set_header(i_rep, kspecial, spname, npoints, nmo, .FALSE., unit_nr, &
+                                        bs_data_unit)
                ALLOCATE (wall(npoints, nmo, 0:uf%n_groups, nspins))
                ALLOCATE (eigval_all(nmo, nfold, nspins), occnum_all(nmo, nfold, nspins))
                wall = 0.0_dp
@@ -497,19 +541,22 @@ CONTAINS
 !> \param nadd number of added MOs/bands
 !> \param nkp_total total number of k-points in the set
 !> \param need_shalf whether S(K)^{1/2} is stored per k-point (unfolding or Loewdin DFT+U)
+!> \param do_soc DFT%SOC: adds the memory of the spinor Hamiltonian and its eigenvectors
 !> \param batch_size maximum number of k-points processed in one batch
 !> \param min_ngr minimum MPI ranks per k-point group
 ! **************************************************************************************************
-   SUBROUTINE bs_choose_batch_layout(qs_env, nadd, nkp_total, need_shalf, batch_size, min_ngr)
+   SUBROUTINE bs_choose_batch_layout(qs_env, nadd, nkp_total, need_shalf, do_soc, batch_size, &
+                                     min_ngr)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: nadd, nkp_total
-      LOGICAL, INTENT(IN)                                :: need_shalf
+      LOGICAL, INTENT(IN)                                :: need_shalf, do_soc
       INTEGER, INTENT(OUT)                               :: batch_size, min_ngr
 
       INTEGER :: igr, kplocal_max, max_batch, nao, nbatches, ngr, nkp_grp, nmo, nmo_eff, npe, &
          nspins, omp_threads, scf_group_size, user_min_ngr
       INTEGER(KIND=int_8)                                :: budget_group, min_group_bytes, nao8, &
-                                                            nmo8, per_k_bytes, work_bytes
+                                                            nmo8, per_k_bytes, soc_work_bytes, &
+                                                            threaded_work_bytes, work_bytes
       LOGICAL                                            :: pgs_explicit
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -539,6 +586,14 @@ CONTAINS
       work_bytes = bs_solver_work_matrices*nao8*nao8*complex_dp_bytes
       per_k_bytes = (INT(nspins, KIND=int_8)*nao8*nmo8 + &
                      MERGE(nao8*nao8, 0_int_8, need_shalf))*complex_dp_bytes
+      soc_work_bytes = 0_int_8
+      IF (do_soc) THEN
+         per_k_bytes = per_k_bytes + bs_soc_matrices_per_k*nao8*nao8*complex_dp_bytes
+         soc_work_bytes = bs_soc_work_matrices*nao8*nao8*complex_dp_bytes
+      END IF
+      ! the spinors of DFT%SOC are computed serially after the diagonalisation
+      threaded_work_bytes = MAX(work_bytes*INT(omp_threads, KIND=int_8), soc_work_bytes)
+      work_bytes = MAX(work_bytes, soc_work_bytes)
       min_group_bytes = work_bytes + per_k_bytes
 
       ngr = npe
@@ -556,9 +611,9 @@ CONTAINS
          IF (ngr == 1 .AND. omp_threads > 1) THEN
             ! For 1-rank groups kp_diag_local_phase spawns MIN(omp_threads, kplocal) OpenMP
             ! workers; stay at kplocal = 1 unless multi-worker workspaces also fit in budget.
-            IF (work_bytes*INT(omp_threads, KIND=int_8) + per_k_bytes <= budget_group) THEN
+            IF (threaded_work_bytes + per_k_bytes <= budget_group) THEN
                kplocal_max = INT(MIN(INT(nkp_total, KIND=int_8), &
-                                     MAX(1_int_8, (budget_group - work_bytes*INT(omp_threads, KIND=int_8))/per_k_bytes)))
+                                     MAX(1_int_8, (budget_group - threaded_work_bytes)/per_k_bytes)))
             END IF
          ELSE IF (work_bytes + per_k_bytes <= budget_group) THEN
             kplocal_max = INT(MIN(INT(nkp_total, KIND=int_8), &

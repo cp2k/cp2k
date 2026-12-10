@@ -664,7 +664,19 @@ CONTAINS
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
-      CALL create_mo_section(print_key, "MO_CUBES", "cube", [2, 2, 2], "STRIDE 1 1 1", high_print_level, "write_cube")
+      CALL create_mo_section(print_key, "MO_CUBES", "cube", [2, 2, 2], "STRIDE 1 1 1", high_print_level, "write_cube", &
+                             soc_description=" With DFT%SOC, the spinors are written in "// &
+                             "addition, at the k point of the highest occupied and at the k "// &
+                             "point of the lowest empty spinor (NHOMO and NLUMO count "// &
+                             "spinors). Each spinor gives four files "// &
+                             "<project>-SPINOR_K<k>_<j>_{N,X,Y,Z}.cube with the spinor density "// &
+                             "|ψ↑|² + |ψ↓|² and the spin magnetisation density ψ†σ_α ψ, α = x, "// &
+                             "y, z; spinors with the same energy (Kramers pairs) are written "// &
+                             "as their sum. The MO cubes are the same as without DFT%SOC: none "// &
+                             "with k points; without k points the orbitals without spin-orbit "// &
+                             "coupling (SOC%METHOD SELF_CONSISTENT: the orbitals of the "// &
+                             "Kohn-Sham matrix built from the spin-summed density of the "// &
+                             "spinors).")
       CALL keyword_create(keyword, __LOCATION__, name="APPEND", &
                           description="append the cube files when they already exist", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
@@ -679,7 +691,7 @@ CONTAINS
       CALL section_release(print_key)
 
       CALL create_mo_section( &
-         print_key, "MO_OPENPMD", "openPMD", [1, 1, 1], "STRIDE 2 2 2", debug_print_level + 1, "write_openpmd")
+         print_key, "MO_OPENPMD", "openPMD", [1, 1, 1], "STRIDE 2 2 2", debug_print_level + 1, "write_openpmd", "")
       CALL add_generic_openpmd_arguments(print_key)
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
@@ -2504,7 +2516,9 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="BAND_STRUCTURE", &
-                          description="Specifies the k-points used in band structure calculation.", &
+                          description="Specifies the k-points used in band structure calculation. "// &
+                          "With DFT%SOC, the bands are the spinors with spin-orbit coupling, twice as many "// &
+                          "as without, each with its spin texture ⟨σ_x⟩, ⟨σ_y⟩, ⟨σ_z⟩.", &
                           n_keywords=0, n_subsections=0, repeats=.FALSE.)
 
       NULLIFY (keyword)
@@ -2567,10 +2581,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief creates the input section for dealing with homo lumos, including dumping cubes
 !> \param print_key ...
+!> \param soc_description what the section writes with DFT%SOC, appended to the description
 ! **************************************************************************************************
    SUBROUTINE create_mo_section( &
       print_key, section_name, description, stride_default, stride_usage, &
-      print_level, do_write_keyname)
+      print_level, do_write_keyname, soc_description)
 
       TYPE(section_type), POINTER                        :: print_key
       CHARACTER(LEN=*), INTENT(IN)                       :: section_name, description
@@ -2578,6 +2593,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: stride_usage
       INTEGER, INTENT(IN)                                :: print_level
       CHARACTER(LEN=*), INTENT(IN)                       :: do_write_keyname
+      CHARACTER(LEN=*), INTENT(IN)                       :: soc_description
 
       TYPE(keyword_type), POINTER                        :: keyword
 
@@ -2589,7 +2605,7 @@ CONTAINS
                                        " files."// &
                                        " It can be used during a Real Time calculation to print the MOs."// &
                                        " In this case, the density corresponding to the time dependent MO is printed"// &
-                                       " instead of the wave-function.", &
+                                       " instead of the wave-function."//soc_description, &
                                        print_level=print_level, filename="")
 
       CALL keyword_create(keyword, __LOCATION__, name="stride", &
