@@ -53,8 +53,8 @@ Usage: $(basename "$0") [OPTIONS]
 
 Generate CMake options from the toolchain configuration and build CP2K.
 On Linux, CP2K is built and installed with tools/make_cp2k/build_cp2k.sh which
-requires Ninja (install_cp2k_toolchain.sh --with-ninja=install) and creates the
-scripts <prefix>/bin/launch and <prefix>/bin/run_tests.
+requires Ninja (installed by default by install_cp2k_toolchain.sh) and creates
+the scripts <prefix>/bin/launch and <prefix>/bin/run_tests.
 
 Options:
   -h, --help            Show this help message and exit
