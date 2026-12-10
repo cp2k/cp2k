@@ -64,7 +64,7 @@
 #          (4) tools/make_cp2k/{check_conventions,run_regtests,test_coverage,
 #              test_performance,build_gromacs,build_ase}.sh:
 #              Optional checks, tests, and builds as requested by the flags
-#              (test_performance.sh also creates the run_benchmarks script for psmp)
+#              (the run_benchmarks script for psmp is created in step 3)
 #
 #          The step scripts are executed (not sourced) and read their settings
 #          only from the configuration files passed as arguments. Thus each step

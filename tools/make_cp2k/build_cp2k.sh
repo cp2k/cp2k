@@ -11,12 +11,12 @@
 #    and build_deps.sh), the settings are taken from these files and the Spack
 #    environment with the CP2K dependencies is activated (step 3 of make_cp2k.sh).
 #    After the installation, the environment of the CP2K binaries is set up
-#    (launch and run_tests scripts) and the settings provided by the CP2K build
-#    are written to CONFIG_PATH/build.conf.
+#    (launch, run_tests, and for psmp run_benchmarks scripts) and the settings
+#    provided by the CP2K build are written to CONFIG_PATH/build.conf.
 #  - Without configuration files, CP2K is configured, built, and installed with
-#    the settings given by the flags. After the installation, the launch and
-#    run_tests scripts are created which source the setup file, e.g. for a
-#    toolchain build:
+#    the settings given by the flags. After the installation, the launch,
+#    run_tests, and for psmp run_benchmarks scripts are created which source
+#    the setup file, e.g. for a toolchain build:
 #
 #      build_cp2k.sh --setup /opt/cp2k-toolchain/install/setup \
 #                    --preset native-gnu-x86_64 --install_prefix /opt/cp2k \
@@ -54,7 +54,7 @@ print_usage() {
   echo " -fow, --fail_on_warnings  : Fail if the CMake configuration step issues any warning"
   echo " -ni, --no_install         : Skip the installation step and only link the data folder to"
   echo "                             <install_prefix>/share/cp2k/data (binaries remain in <build_dir>/bin"
-  echo "                             and the scripts launch and run_tests are not created)"
+  echo "                             and the scripts launch, run_tests, and run_benchmarks are not created)"
   echo " -nwd, --no_werror_dev     : Do not treat CMake developer warnings as errors (default: -Werror=dev)"
   echo " -q, --quiet               : Write the build output only to <build_dir>/ninja.log and print only"
   echo "                             the end of the log if the build fails"
@@ -608,6 +608,160 @@ ${CP2K_ROOT}/tests/do_regtest.py ${TESTOPTS} \$* ${INSTALL_PREFIX}/bin ${VERSION
 ***
 } > "${INSTALL_PREFIX}"/bin/run_tests
 chmod 750 "${INSTALL_PREFIX}"/bin/run_tests
+
+# Create shortcut for launching the CP2K benchmarks (only for psmp)
+if [[ "${VERSION}" == "psmp" ]]; then
+  if [[ "${IN_CONTAINER}" == "yes" ]]; then
+    BENCHMARK_OUTPUT_DIR="/workspace/artifacts"
+  else
+    BENCHMARK_OUTPUT_DIR="${INSTALL_PREFIX}/performance_tests"
+  fi
+  cat << *** > "${INSTALL_PREFIX}"/bin/run_benchmarks
+#!/bin/bash -e
+
+# Usage: run_benchmarks [PROFILE]
+#
+# The benchmark profile openmp (default) runs each benchmark with 32 MPI ranks and with
+# 32 OpenMP threads, whereas the profile cuda runs each benchmark with 2 MPI ranks and
+# 3 OpenMP threads per rank using one GPU.
+
+BENCHMARK_PROFILE=\${1:-openmp}
+case "\${BENCHMARK_PROFILE,,}" in
+  default | openmp)
+    BENCHMARK_PROFILE="openmp"
+    REQUIRED_PROCS=32
+    ;;
+  cuda*)
+    BENCHMARK_PROFILE="cuda"
+    REQUIRED_PROCS=6
+    ;;
+  *)
+    echo "ERROR: Unknown benchmark profile \${BENCHMARK_PROFILE} specified (choose openmp or cuda)"
+    exit 1
+    ;;
+esac
+
+MAX_PROCS=\$(nproc --all)
+if ((MAX_PROCS < REQUIRED_PROCS)); then
+  echo -e "\nWARNING: \${REQUIRED_PROCS} CPU cores are needed for the benchmark profile \${BENCHMARK_PROFILE}, but only \${MAX_PROCS} seem to be available"
+fi
+
+run_benchmark_input() {
+  set +e
+  local omp_threads="\$1"
+  local mpi_ranks="\$2"
+  local input="\$3"
+  local output="\$4"
+  printf "Running %s with %s threads and %s ranks... " \
+    "\${input}" "\${omp_threads}" "\${mpi_ranks}"
+  if OMP_NUM_THREADS="\${omp_threads}" mpiexec -n "\${mpi_ranks}" cp2k.psmp "\${input}" >"\${output}" 2>&1; then
+    echo "done."
+  else
+    echo "failed."
+    echo
+    [[ -f "\${output}" ]] && tail -n 100 "\${output}"
+    echo
+    echo "Summary: Running \${input} failed."
+    echo "Status: FAILED"
+    exit 0
+  fi
+  set -e
+}
+
+echo -e "\n============== CP2K Binary Flags ============="
+CP2K_FLAGS=\$(cp2k.psmp --version | grep cp2kflags)
+echo "\${CP2K_FLAGS}"
+
+# Skip the Skala benchmarks if CP2K was built without Skala
+skip_input() {
+  if [[ "\$1" == skala_* ]] && [[ ! " \${CP2K_FLAGS} " =~ " skala " ]]; then
+    echo -e "Skipping \$1 which requires a CP2K build with Skala.\n"
+    return 0
+  fi
+  return 1
+}
+
+if [[ -x ${CP2K_ROOT}/tools/regtesting/check_inputs.py ]]; then
+  echo -e "\n========== Checking Benchmark Inputs ========="
+  if ! ${CP2K_ROOT}/tools/regtesting/check_inputs.py ${INSTALL_PREFIX}/bin/cp2k.psmp ${CP2K_ROOT}/benchmarks; then
+    echo -e "\nSummary: Some benchmark inputs could not be parsed."
+    echo -e "Status: FAILED\n"
+    exit 0
+  fi
+fi
+
+echo -e "\n========== Running Performance Test =========="
+OUTPUT_DIR=${BENCHMARK_OUTPUT_DIR}
+mkdir -p \${OUTPUT_DIR}
+TIME_START=\$(date +%s)
+
+BENCHMARKS=(
+  "${CP2K_ROOT}/benchmarks/QS/H2O-64.inp"
+  "${CP2K_ROOT}/benchmarks/QS/H2O-64_nonortho.inp"
+  "${CP2K_ROOT}/benchmarks/QS_reference/w64PBE.inp"
+  "${CP2K_ROOT}/benchmarks/QS_reference/w64SCAN.inp"
+  "${CP2K_ROOT}/benchmarks/QS_reference/w64GAPW-SVP.inp"
+  "${CP2K_ROOT}/benchmarks/QS_reference/skala_native_gapw.inp"
+  "${CP2K_ROOT}/benchmarks/QS_reference/skala_native_gpw.inp"
+  "${CP2K_ROOT}/benchmarks/QS_kp/ZnO.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/H2O-hyb.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/GW_PBE_4benzene.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/RI-HFX_H2O-32.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/RI-MP2_ammonia.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/diag_cu144_broy.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/bench_dftb.inp"
+  "${CP2K_ROOT}/benchmarks/QS_single_node/dbcsr.inp"
+  "${CP2K_ROOT}/benchmarks/QMMM/MQAE/MQAE_single_node.inp"
+)
+
+if [[ "\${BENCHMARK_PROFILE}" == "openmp" ]]; then
+  echo 'Plot: name="total_timings_32omp", title="Total Timings with 32 OpenMP Threads", ylabel="time [s]"'
+  echo 'Plot: name="total_timings_32mpi", title="Total Timings with 32 MPI Ranks", ylabel="time [s]"'
+  echo ""
+  for INPUT in "\${BENCHMARKS[@]}"; do
+    INPUT_BASENAME=\$(basename "\${INPUT}")
+    skip_input "\${INPUT_BASENAME}" && continue
+    LABEL=\${INPUT_BASENAME%.*}
+    OUTPUT_MPI="\${OUTPUT_DIR}/\${LABEL}_32mpi.out"
+    OUTPUT_OMP="\${OUTPUT_DIR}/\${LABEL}_32omp.out"
+    cd "\$(dirname "\${INPUT}")"
+    run_benchmark_input 1 32 "\${INPUT_BASENAME}" "\${OUTPUT_MPI}"
+    run_benchmark_input 32 1 "\${INPUT_BASENAME}" "\${OUTPUT_OMP}"
+    echo ""
+    ${CP2K_ROOT}/tools/docker/scripts/plot_performance.py \\
+      "\${LABEL} with 32 OpenMP Threads" "\${LABEL}" "32omp" "\${OUTPUT_OMP}" \\
+      "\${LABEL} with 32 MPI Ranks" "\${LABEL}" "32mpi" "\${OUTPUT_MPI}"
+    echo ""
+  done
+else
+  echo 'Plot: name="total_timings_6cpu_1gpu", title="Total Timings with 6 CPU Cores and 1 GPU", ylabel="time [s]"'
+  echo ""
+  export CUDA_VISIBLE_DEVICES=0
+  for INPUT in "\${BENCHMARKS[@]}"; do
+    INPUT_BASENAME=\$(basename "\${INPUT}")
+    if [[ "\${INPUT_BASENAME}" == @(H2O-hyb.inp|skala_native_gapw.inp) ]]; then
+      continue # Has no GPU acceleration, yet.
+    fi
+    skip_input "\${INPUT_BASENAME}" && continue
+    LABEL=\${INPUT_BASENAME%.*}
+    OUTPUT="\${OUTPUT_DIR}/\${LABEL}_6cpu_1gpu.out"
+    cd "\$(dirname "\${INPUT}")"
+    run_benchmark_input 3 2 "\${INPUT_BASENAME}" "\${OUTPUT}"
+    echo ""
+    ${CP2K_ROOT}/tools/docker/scripts/plot_performance.py \\
+      "\${LABEL} with 6 CPU Cores and 1 GPU" "\${LABEL}" "6cpu_1gpu" "\${OUTPUT}"
+    echo ""
+  done
+fi
+
+TIME_END=\$(date +%s)
+DURATION=\$(printf "%i" \$(((TIME_END - TIME_START) / 60)))
+
+echo -e "\nSummary: Performance test took \${DURATION} minutes."
+echo -e "Status: OK\n"
+***
+  chmod 750 "${INSTALL_PREFIX}"/bin/run_benchmarks
+fi
 
 # Write the settings provided by the CP2K build
 if ((${#CONFIG_FILES[@]} > 0)); then

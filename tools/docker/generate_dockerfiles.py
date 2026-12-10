@@ -433,14 +433,14 @@ RUN ./test_build.sh "{profile}" "{version}" 2>&1 | tee report.log
 
 # ======================================================================================
 def performance(profile: str) -> str:
-    return install_cp2k(profile=profile, version="psmp") + rf"""
+    benchmark_profile = "cuda" if "_cuda_" in profile else "openmp"
+    return install_cp2k(profile=profile, version="psmp", install=True) + rf"""
 # Run performance test for {profile}.
 COPY ./benchmarks ./benchmarks
 COPY ./tools/regtesting ./tools/regtesting
-COPY ./tools/docker/scripts/test_performance.sh  \
-     ./tools/docker/scripts/plot_performance.py  \
-     ./
-RUN ./test_performance.sh "{profile}" 2>&1 | tee report.log
+COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
+RUN /opt/cp2k/install/bin/launch run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
+    grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
 """ + print_cached_report()
 
 
@@ -1174,6 +1174,7 @@ COPY ./benchmarks/QS_reference ./benchmarks/QS_reference
 COPY ./benchmarks/QS_kp ./benchmarks/QS_kp
 COPY ./benchmarks/QS_single_node ./benchmarks/QS_single_node
 COPY ./benchmarks/QMMM/MQAE ./benchmarks/QMMM/MQAE
+COPY ./tools/regtesting ./tools/regtesting
 RUN mkdir -p ./tools/docker/scripts
 COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 
