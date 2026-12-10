@@ -79,10 +79,10 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE ri_rs_kp_compute_d_lP_analytic,  ONLY: &
         block_flops, contracted_ri_coefficients, crystal_space_group, decoded_block, &
         distinct_orbit_blocks, function_ranges_of_l_blocks, message_chunk_GB, nsgf_ri, &
-        rank_group_size_for_ri_columns, reference_ri_sets_of_block, &
-        reference_ri_sets_of_rank_in_group, rotate_solid_harmonic_index, &
-        screening_fraction_derivative, unique_block, unique_blocks_of_rank, &
-        unique_blocks_of_rank_group
+        order_ao_products_by_rows_needing_them, rank_group_size_for_ri_columns, &
+        reference_ri_sets_of_block, reference_ri_sets_of_rank_in_group, &
+        rotate_solid_harmonic_index, screening_fraction_derivative, unique_block, &
+        unique_blocks_of_rank, unique_blocks_of_rank_group
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: auxiliary_potential_bound,&
                                               compute_d_lP_cutoffs,&
                                               contract_selected_potentials,&
@@ -96,7 +96,6 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE ri_rs_utils,                     ONLY: evaluate_ao_basis_on_points,&
                                               get_local_l_range,&
                                               write_ri_rs_progress
-   USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -1826,21 +1825,19 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
       REAL(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET     :: pair_weight(:)
 
-      INTEGER :: a, atom_1, atom_2, atom_l, b, first_function, first_of_segment, first_row, i, &
-         i_class, i_keep, ip, is, j, js, k, l, last_function, last_of_segment, mu, n_ab, n_keep, &
-         n_mu, n_needed, n_nu, n_products, n_rows, n_segment_rows, n_sh1, n_sh2, n_u1, n_u2, nu, &
-         row, value_a, value_b
-      INTEGER, ALLOCATABLE :: keep_mu(:), keep_nu(:), l_blocks_1(:, :), l_blocks_2(:, :), &
-         last_needed(:), pair_key(:), pair_order(:), product_end(:), row_key(:), row_order(:), &
-         rows_needing(:)
+      INTEGER :: a, atom_1, atom_2, atom_l, b, first_of_segment, first_row, i, i_class, i_keep, &
+         is, j, js, k, l, last_of_segment, mu, n_ab, n_keep, n_mu, n_needed, n_nu, n_products, &
+         n_rows, n_segment_rows, n_sh1, n_sh2, n_u1, n_u2, row, value_a, value_b
+      INTEGER, ALLOCATABLE                               :: keep_mu(:), keep_nu(:), &
+                                                            l_blocks_1(:, :), l_blocks_2(:, :), &
+                                                            last_needed(:), row_order(:)
       LOGICAL                                            :: rotation
       REAL(KIND=dp)                                      :: term_1(3), term_2(3), term_a(3), &
                                                             term_b(3)
       REAL(KIND=dp), ALLOCATABLE :: ao_pair(:, :), B_ref(:, :), B_rotated(:, :), contracted(:, :), &
          gradients_1(:, :, :), gradients_2(:, :, :), gradients_a(:, :, :), gradients_b(:, :, :), &
-         kept_integrals(:, :), kept_weight(:, :), l_block_pair_bound(:), norm_1(:, :), &
-         norm_2(:, :), sph_rot(:, :, :), sph_rot_adjoint(:, :, :), values_1(:, :), values_2(:, :), &
-         values_a(:, :), values_b(:, :)
+         kept_integrals(:, :), kept_weight(:, :), l_block_pair_bound(:), sph_rot(:, :, :), &
+         sph_rot_adjoint(:, :, :), values_1(:, :), values_2(:, :), values_a(:, :), values_b(:, :)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block_columns, weight
       TYPE(gto_basis_set_type), POINTER                  :: basis_1, basis_2, basis_c
 
@@ -1888,11 +1885,9 @@ CONTAINS
                                  l_blocks_2(1, js):l_blocks_2(2, js)))
          END DO
       END DO
-      ALLOCATE (keep_mu(n_ab), keep_nu(n_ab), kept_integrals(n_ab, n_ref), &
-                kept_weight(n_ab, n_ref), B_ref(max_rows_per_batch, n_ref), &
-                B_rotated(max_rows_per_batch, n_ref), ao_pair(n_ab, max_rows_per_batch), &
-                contracted(n_ab, max_rows_per_batch), rows_needing(n_sh1*n_sh2), &
-                pair_key(n_sh1*n_sh2), pair_order(n_sh1*n_sh2), product_end(n_sh1*n_sh2))
+      ALLOCATE (kept_integrals(n_ab, n_ref), kept_weight(n_ab, n_ref), &
+                B_ref(max_rows_per_batch, n_ref), B_rotated(max_rows_per_batch, n_ref), &
+                ao_pair(n_ab, max_rows_per_batch), contracted(n_ab, max_rows_per_batch))
 
       ! The selected rows are ordered by the segments (image cells i, j of a and b) of the pair
       first_of_segment = 1
@@ -1949,69 +1944,15 @@ CONTAINS
             gradients_2(:, :, :) = gradients_a
          END IF
          ! Pairs of l blocks needed at each row of the segment: |ϕ'_s1| |ϕ'_s2| times the bound of
-         ! the integrals and their derivatives above pair_screening_fraction times the threshold, as
-         ! in contract_block of the analytic d_lP, with the norms over the functions of an l block
-         ! of the AO values and AO gradients at the row
-         ALLOCATE (norm_1(n_segment_rows, n_sh1), norm_2(n_segment_rows, n_sh2), &
-                   last_needed(n_segment_rows), row_key(n_segment_rows), row_order(n_segment_rows))
-         DO k = 1, n_segment_rows
-            DO is = 1, n_sh1
-               first_function = l_blocks_1(1, is)
-               last_function = l_blocks_1(2, is)
-               norm_1(k, is) = NORM2([NORM2(values_1(k, first_function:last_function)), &
-                                      NORM2(gradients_1(k, :, first_function:last_function))])
-            END DO
-            DO is = 1, n_sh2
-               first_function = l_blocks_2(1, is)
-               last_function = l_blocks_2(2, is)
-               norm_2(k, is) = NORM2([NORM2(values_2(k, first_function:last_function)), &
-                                      NORM2(gradients_2(k, :, first_function:last_function))])
-            END DO
-         END DO
-         rows_needing(:) = 0
-         DO ip = 1, n_sh1*n_sh2
-            is = MOD(ip - 1, n_sh1) + 1
-            js = (ip - 1)/n_sh1 + 1
-            DO k = 1, n_segment_rows
-               IF (norm_1(k, is)*norm_2(k, js)*l_block_pair_bound(ip) > pair_screening_fraction* &
-                   threshold) THEN
-                  rows_needing(ip) = rows_needing(ip) + 1
-               END IF
-            END DO
-         END DO
-         ! Products ordered by pairs of l blocks, the pairs needed at most rows first; each row
-         ! contracts the products 1 ... last_needed(row)
-         pair_key(:) = -rows_needing
-         CALL sort(pair_key, n_sh1*n_sh2, pair_order)
-         n_keep = 0
-         DO k = 1, COUNT(rows_needing > 0)
-            ip = pair_order(k)
-            is = MOD(ip - 1, n_sh1) + 1
-            js = (ip - 1)/n_sh1 + 1
-            DO nu = l_blocks_2(1, js), l_blocks_2(2, js)
-               DO mu = l_blocks_1(1, is), l_blocks_1(2, is)
-                  n_keep = n_keep + 1
-                  keep_mu(n_keep) = mu
-                  keep_nu(n_keep) = nu
-               END DO
-            END DO
-            product_end(ip) = n_keep
-         END DO
-         last_needed(:) = 0
-         DO ip = 1, n_sh1*n_sh2
-            IF (rows_needing(ip) == 0) CYCLE
-            is = MOD(ip - 1, n_sh1) + 1
-            js = (ip - 1)/n_sh1 + 1
-            DO k = 1, n_segment_rows
-               IF (norm_1(k, is)*norm_2(k, js)*l_block_pair_bound(ip) > pair_screening_fraction* &
-                   threshold) THEN
-                  last_needed(k) = MAX(last_needed(k), product_end(ip))
-               END IF
-            END DO
-         END DO
-         row_key(:) = -last_needed
-         CALL sort(row_key, n_segment_rows, row_order)
-         n_needed = COUNT(last_needed > 0)
+         ! the integrals and their derivatives above pair_screening_fraction times the threshold,
+         ! with the norms over the AO values and AO gradients of an l block at the row. Products
+         ! ordered by pairs of l blocks, the pairs needed at most rows first; each row contracts
+         ! the products 1 ... last_needed(row)
+         CALL order_ao_products_by_rows_needing_them(values_1, values_2, l_blocks_1, l_blocks_2, &
+                                                     l_block_pair_bound, &
+                                                     pair_screening_fraction*threshold, n_keep, &
+                                                     keep_mu, keep_nu, last_needed, row_order, &
+                                                     n_needed, gradients_1, gradients_2)
          DO k = 1, n_ref
             kept_integrals(1:n_keep, &
                            k) = block_columns(keep_mu(1:n_keep) + (keep_nu(1:n_keep) - 1)*n_u1, k)
@@ -2097,7 +2038,7 @@ CONTAINS
             END DO
          END DO
          DEALLOCATE (values_a, values_b, gradients_a, gradients_b, values_1, values_2, &
-                     gradients_1, gradients_2, norm_1, norm_2, last_needed, row_key, row_order)
+                     gradients_1, gradients_2, last_needed, row_order)
          first_of_segment = last_of_segment + 1
       END DO
 

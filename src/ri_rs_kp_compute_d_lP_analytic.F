@@ -104,6 +104,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
              function_ranges_of_l_blocks, &
              message_chunk_GB, &
              nsgf_ri, &
+             order_ao_products_by_rows_needing_them, &
              rank_group_size_for_ri_columns, &
              reference_ri_sets_of_block, &
              reference_ri_sets_of_rank_in_group, &
@@ -2548,7 +2549,8 @@ CONTAINS
 !> \brief Order of the AO products μ' ν' and of the grid rows for the contraction of one segment
 !> (contract_block_at_segment). A pair of angular-momentum blocks (one of each atom of the unique block) is needed
 !> at a grid row if fac |ϕ'_1(r_l)| |ϕ'_2(r_l)| times the bound of its integrals is above the threshold, with the
-!> norms |ϕ'| over the functions of an angular-momentum block (invariant under the rotation). The products are
+!> norms |ϕ'| over the functions of an angular-momentum block (invariant under the rotation); with the AO gradients
+!> present, the norms are over the AO values and the AO gradients (derivative of d_lP). The products are
 !> ordered by pairs of angular-momentum blocks, the pairs needed at most rows first, so that each row contracts the
 !> products 1, ..., last_product_needed_at_row(row); the rows are ordered by decreasing last_product_needed_at_row.
 !> \param ao_values_unique_1 AO values of the first atom of the unique block, indexed (row, function).
@@ -2564,11 +2566,14 @@ CONTAINS
 !> \param last_product_needed_at_row Last kept product needed at every row, zero if the row needs none.
 !> \param rows_most_products_first Rows in the order of decreasing last_product_needed_at_row.
 !> \param n_rows_with_products Number of rows that need one product or more.
+!> \param ao_gradients_unique_1 ∇ϕ of the first atom of the unique block, indexed (row, x/y/z, function).
+!> \param ao_gradients_unique_2 ∇ϕ of the second atom of the unique block, indexed (row, x/y/z, function).
 ! **************************************************************************************************
    SUBROUTINE order_ao_products_by_rows_needing_them(ao_values_unique_1, ao_values_unique_2, l_block_range_1, &
                                                      l_block_range_2, l_block_pair_bound, threshold, n_products_kept, &
                                                      mu_of_product, nu_of_product, last_product_needed_at_row, &
-                                                     rows_most_products_first, n_rows_with_products)
+                                                     rows_most_products_first, n_rows_with_products, &
+                                                     ao_gradients_unique_1, ao_gradients_unique_2)
       REAL(dp), INTENT(IN)                               :: ao_values_unique_1(:, :), &
                                                             ao_values_unique_2(:, :)
       INTEGER, INTENT(IN)                                :: l_block_range_1(:, :), &
@@ -2579,6 +2584,8 @@ CONTAINS
                                                             last_product_needed_at_row(:), &
                                                             rows_most_products_first(:)
       INTEGER, INTENT(OUT)                               :: n_rows_with_products
+      REAL(dp), INTENT(IN), OPTIONAL                     :: ao_gradients_unique_1(:, :, :), &
+                                                            ao_gradients_unique_2(:, :, :)
 
       INTEGER :: i_l_block_1, i_l_block_2, i_l_block_pair, i_order, i_row, mu, n_l_block_pairs, &
          n_l_blocks_1, n_l_blocks_2, n_rows, nu
@@ -2607,6 +2614,22 @@ CONTAINS
          norm_2(:, i_l_block_2) = NORM2(ao_values_unique_2(:, l_block_range_2(1, i_l_block_2): &
                                                            l_block_range_2(2, i_l_block_2)), DIM=2)
       END DO
+      IF (PRESENT(ao_gradients_unique_1) .AND. PRESENT(ao_gradients_unique_2)) THEN
+         DO i_l_block_1 = 1, n_l_blocks_1
+            DO i_row = 1, n_rows
+               norm_1(i_row, i_l_block_1) = NORM2([norm_1(i_row, i_l_block_1), &
+                                                   NORM2(ao_gradients_unique_1(i_row, :, l_block_range_1(1, i_l_block_1): &
+                                                                               l_block_range_1(2, i_l_block_1)))])
+            END DO
+         END DO
+         DO i_l_block_2 = 1, n_l_blocks_2
+            DO i_row = 1, n_rows
+               norm_2(i_row, i_l_block_2) = NORM2([norm_2(i_row, i_l_block_2), &
+                                                   NORM2(ao_gradients_unique_2(i_row, :, l_block_range_2(1, i_l_block_2): &
+                                                                               l_block_range_2(2, i_l_block_2)))])
+            END DO
+         END DO
+      END IF
       DO i_l_block_2 = 1, n_l_blocks_2
          DO i_l_block_1 = 1, n_l_blocks_1
             i_l_block_pair = i_l_block_1 + (i_l_block_2 - 1)*n_l_blocks_1
