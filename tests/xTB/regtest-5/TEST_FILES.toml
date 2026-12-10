@@ -5,8 +5,8 @@
 #      for details see cp2k/tools/do_regtest
 "AdeThyvdW.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -58.89501835837819}]
 "Ru_geo.inp"     = [{matcher = "E_total", tol = 5.0E-09, ref = -7.00532200279651}]
-"ice.inp"        = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27816420905585}]
-"ice2.inp"       = [{matcher = "E_total", tol = 1.0E-10, ref = -46.278164208737650}]
+"ice.inp"        = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27816383760690}]
+"ice2.inp"       = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27816383728870}]
 "ef_stress1.inp" = []
 "ef_stress2.inp" = []
 "ef_stress3.inp" = []

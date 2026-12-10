@@ -37,7 +37,8 @@ MODULE qs_dispersion_d3
    USE qs_dispersion_types,             ONLY: dftd3_pp,&
                                               qs_atom_dispersion_type,&
                                               qs_dispersion_type
-   USE qs_dispersion_utils,             ONLY: cellhash
+   USE qs_dispersion_utils,             ONLY: cellhash,&
+                                              dispersion_smooth_cutoff
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
@@ -96,11 +97,11 @@ CONTAINS
          floating_c, ghost_a, ghost_b, ghost_c, is000, use_virial
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: dodisp, exclude
       REAL(KIND=dp) :: a1, a2, alp6, alp8, ang, c6, c8, c9, cc6ab, cc6bc, cc6ca, cnum, dc6a, dc6b, &
-         dc8a, dc8b, dcc6aba, dcc6abb, dcc6bcb, dcc6bcc, dcc6caa, dcc6cac, de6, de8, de91, de921, &
-         de922, dea, dfdab6, dfdab8, dfdabc, dr, drk, e6, e6tot, e8, e8tot, e9, e9tot, elrc6, &
-         elrc8, elrc9, eps_cn, esrb, f0ab, fac, fac0, fdab6, fdab8, fdabc, gsrb, kgc8, nab, nabc, &
-         r0, r0ab, r2ab, r2abc, r2bc, r2ca, r6, r8, rabc, rc2, rcc, rcut, rs6, rs8, s1, s2, s3, &
-         s6, s8, s8i, s9, srbe, ssrb, t1srb, t2srb
+         dc8a, dc8b, dcc6aba, dcc6abb, dcc6bcb, dcc6bcc, dcc6caa, dcc6cac, dcut, de6, de8, de91, &
+         de921, de922, dea, dfdab6, dfdab8, dfdabc, dr, drk, dswdr, e6, e6tot, e8, e8tot, e9, &
+         e9tot, elrc6, elrc8, elrc9, eps_cn, esrb, f0ab, fac, fac0, fdab6, fdab8, fdabc, gsrb, &
+         kgc8, nab, nabc, r0, r0ab, r2ab, r2abc, r2bc, r2ca, r6, r8, rabc, rc2, rcc, rcut, rs6, &
+         rs8, s1, s2, s3, s6, s8, s8i, s9, srbe, ssrb, sw, t1srb, t2srb
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: atom2mol, c6d2, cnkind, cnumbers, &
                                                             cnumfix, radd2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: rcpbc
@@ -376,6 +377,7 @@ CONTAINS
                   END IF
                END IF
                ! damping
+               dcut = 0.0_dp
                IF (idmp == 1) THEN
                   ! zero
                   CALL damping_d3(dr, dispersion_env%r0ab(za, zb), rs6, alp6, rcut, fdab6, dfdab6)
@@ -388,6 +390,12 @@ CONTAINS
                   f0ab = a1*r0ab + a2
                   fdab6 = 1.0_dp/(r6 + f0ab**6)
                   fdab8 = 1.0_dp/(r8 + f0ab**8)
+                  IF (dr > rcut - dispersion_env%d3_bj_cutoff_width) THEN
+                     CALL dispersion_smooth_cutoff(dr, rcut, dispersion_env%d3_bj_cutoff_width, sw, dswdr)
+                     ! E = sw * E_pair. The same weight also scales the CN derivatives below.
+                     dcut = -dswdr*fac*(s6*c6*fdab6 + s8i*c8*fdab8)
+                     fac = fac*sw
+                  END IF
                   e6 = s6*fac*c6*fdab6
                   e8 = s8i*fac*c8*fdab8
                ELSE
@@ -424,7 +432,7 @@ CONTAINS
                   ELSE
                      CPABORT("Unknown DFT-D3 damping function:")
                   END IF
-                  fdij(:) = (de6 + de8)*rij(:)/dr*fac
+                  fdij(:) = ((de6 + de8)*fac + dcut)*rij(:)/dr
                   IF (dispersion_env%srb .AND. dr < 30.0d0) THEN
                      fdij(:) = fdij(:) + srbe*gsrb*dispersion_env%r0ab(za, zb)**t2srb*rij(:)/dr
                   END IF
