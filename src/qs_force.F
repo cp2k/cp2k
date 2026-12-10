@@ -366,6 +366,8 @@ CONTAINS
             ! the RPA total energy does not contain E^xc (nor its diagonal term of the stress)
             energy%total = energy%total - energy%exc + energy%mp2
             energy%exc = 0.0_dp
+         CASE DEFAULT
+            CPABORT("Unknown MP2 method")
          END SELECT
 
          IF ((qs_env%mp2_env%method == ri_mp2_method_gpw .OR. qs_env%mp2_env%method == ri_mp2_laplace .OR. &

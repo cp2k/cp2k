@@ -125,7 +125,8 @@ CONTAINS
    END SUBROUTINE run_ri_rs_rpa
 
 ! **************************************************************************************************
-!> \brief RPA with periodic RI-RS and full k-point sampling, the GW stages without Σᶜ and QP equation.
+!> \brief RPA with periodic RI-RS and full k-point sampling: the GW stages without Σᶜ and without
+!>        the quasiparticle equation.
 !>        E_c^RPA = 1/(2π N_k) Σ_q ∫_0^∞ dω Tr[ln ε(q,iω) - ε(q,iω) + I] is summed in compute_W0,
 !>        E^EXX from compute_exchange_energy_ri_rs.
 !>        No q = 0 head correction of ε is applied to E_c^RPA.

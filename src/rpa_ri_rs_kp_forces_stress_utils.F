@@ -412,7 +412,7 @@ CONTAINS
       DO batch_start = 1, n_metric_cells, n_batch
          batch_end = MIN(batch_start + n_batch - 1, n_metric_cells)
          CALL q_to_lattice_adjoint(bs_env, gamma_M_ref, owned_q, q_weights, &
-                                   metric_cells(:, batch_start:batch_end), 1.0_dp, gamma_lattice, &
+                                   metric_cells(:, batch_start:batch_end), gamma_lattice, &
                                    first_cell)
          CALL forces_stress_from_metric_lattice_sum(bs_env, metric_cells(:, &
                                                                          batch_start:batch_end), &
@@ -641,8 +641,8 @@ CONTAINS
    END FUNCTION image_position
 
 ! **************************************************************************************************
-!> \brief lattice(:, :, c) = Re Σ_q w_q values(q)* p(q_sign q, T_c), summed over all ranks, with the
-!>        phases p of cell_to_k_transform; the transform F(q) = Σ_T p(q_sign q, T) F(T) then gives
+!> \brief lattice(:, :, c) = Re Σ_q w_q values(q)* p(q, T_c), summed over all ranks, with the
+!>        phases p of cell_to_k_transform; the transform F(q) = Σ_T p(q, T) F(T) then gives
 !>        Re Σ_q w_q values(q)* dF(q) = Σ_T Σ lattice(T) dF(T) for real dF(T). The cells are
 !>        distributed over the ranks in consecutive ranges (get_local_l_range); every rank receives
 !>        the sum for its cells only.
@@ -652,18 +652,16 @@ CONTAINS
 !> \param owned_q indices of the owned q points; N_k + 1 is q = 0 on even k meshes
 !> \param q_weights w_q of the owned q points
 !> \param cells integer cell vectors T, indexed (3, cell)
-!> \param q_sign +1 or -1, as in the forward transform
 !> \param lattice result for the cells of this rank, indexed as values_q with the cell as last index
 !> \param first_cell lattice(:, :, k) belongs to cell first_cell + k - 1
 ! **************************************************************************************************
-   SUBROUTINE q_to_lattice_adjoint(bs_env, values_q, owned_q, q_weights, cells, q_sign, lattice, &
+   SUBROUTINE q_to_lattice_adjoint(bs_env, values_q, owned_q, q_weights, cells, lattice, &
                                    first_cell)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: values_q(:, :, :)
       INTEGER, INTENT(IN)                                :: owned_q(:)
       REAL(KIND=dp), INTENT(IN)                          :: q_weights(:)
       INTEGER, INTENT(IN)                                :: cells(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: q_sign
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: lattice(:, :, :)
       INTEGER, INTENT(OUT)                               :: first_cell
 
@@ -678,7 +676,7 @@ CONTAINS
       n_cell = SIZE(cells, 2)
       ALLOCATE (lattice_all(SIZE(values_q, 1), SIZE(values_q, 2), n_cell), SOURCE=0.0_dp)
       IF (SIZE(owned_q) > 0) THEN
-         CALL cell_phases_of_q(bs_env, owned_q, cells, q_sign, phases)
+         CALL cell_phases_of_q(bs_env, owned_q, cells, phases)
          DO i_q = 1, SIZE(owned_q)
             DO i_cell = 1, n_cell
                lattice_all(:, :, i_cell) = lattice_all(:, :, i_cell) + &
@@ -779,7 +777,9 @@ CONTAINS
       ! The rows l' of all rows l of this rank are one dimension of the DGEMM with Y_rows
       ! (Y_q_on_owned_rows)
       IF (INT(n_grid, int_8)*INT(n_local, int_8) > INT(HUGE(0), int_8)) THEN
-         CPABORT("RPA forces: Y on the grid rows of a rank > 2^31; use more ranks")
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA forces and stress: the number of RI-RS grid points times the "// &
+                       "number of grid points of one MPI rank exceeds 2^31. Use more MPI ranks.")
       END IF
       ALLOCATE (Y_lattice(n_grid, n_local, n_batch), g_lattice(n_grid, n_local, n_batch))
       DO first_shift = 1, n_translations, n_batch
@@ -970,7 +970,7 @@ CONTAINS
       INTEGER :: a, b, block(9), c, handle, i, i_pair, i_shift_P, i_unique_block, j, l, &
          max_ao_per_atom, n_active_cells, n_ao, n_block, n_grid, n_owned_unique_blocks, n_pairs, &
          n_ranks_per_rank_group, n_rows, n_segments, n_shifts_nu, n_shifts_P, next_progress, &
-         rank_in_rank_group, thread, value_offset
+         rank_in_rank_group, row, thread, value_offset
       INTEGER(KIND=int_8)                                :: n_done, n_done_now, n_rows_orbit
       INTEGER(KIND=int_8), ALLOCATABLE                   :: owned_unique_block_indices(:), &
                                                             unique_block_indices(:)
@@ -1026,7 +1026,7 @@ CONTAINS
       !$OMP        n_shifts_nu, n_shifts_P, pairs, cutoffs) PRIVATE(A, b, c, i, i_pair, i_shift_P, &
       !$OMP        j, n_block, n_rows, n_segments, position_a, position_b, segment_image, &
       !$OMP        segment_n_rows, segment_center, segment_radius, block_list, center, &
-      !$OMP        pair_center, pair_radius, l)
+      !$OMP        pair_center, pair_radius, l, row)
       ALLOCATE (position_a(n_grid), position_b(n_grid), segment_image(2, n_active_cells), &
                 segment_n_rows(n_active_cells), segment_center(3, n_active_cells), &
                 segment_radius(n_active_cells), block_list(4, bs_env%n_atom*n_shifts_P))
@@ -1050,13 +1050,15 @@ CONTAINS
             segment_n_rows(n_segments) = n_rows
             center(:) = 0.0_dp
             DO l = 1, n_rows
-               center(:) = center + bs_env%ri_rs%grid_points(:, rows_of(row_start(a, i) + position_a(l) - 1))
+               row = rows_of(row_start(a, i) + position_a(l) - 1)
+               center(:) = center + bs_env%ri_rs%grid_points(:, row)
             END DO
             center(:) = center/REAL(n_rows, dp)
             segment_radius(n_segments) = 0.0_dp
             DO l = 1, n_rows
-               segment_radius(n_segments) = MAX(segment_radius(n_segments), NORM2(center - &
-                                                         bs_env%ri_rs%grid_points(:, rows_of(row_start(a, i) + position_a(l) - 1))))
+               row = rows_of(row_start(a, i) + position_a(l) - 1)
+               segment_radius(n_segments) = MAX(segment_radius(n_segments), &
+                                                NORM2(center - bs_env%ri_rs%grid_points(:, row)))
             END DO
             segment_center(:, n_segments) = center - &
                                             MATMUL(bs_env%hmat, REAL(cells_active(:, i), dp))
@@ -1109,7 +1111,8 @@ CONTAINS
             j = j + 1
          END DO
          IF (j > SIZE(bs_env%gwkp_env%d_lP_derivative_blocks)) EXIT
-         is_derivative_block(i) = bs_env%gwkp_env%d_lP_derivative_blocks(j) == unique_block_indices(i)
+         is_derivative_block(i) = &
+            bs_env%gwkp_env%d_lP_derivative_blocks(j) == unique_block_indices(i)
       END DO
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(bs_env, space_group, &
       !$OMP        unique_block_indices, flops, pairs, nu_lookup, nu_lower, n_shifts_nu, &
@@ -1138,7 +1141,7 @@ CONTAINS
       CALL reference_ri_sets_of_rank_in_group(bs_env, n_ranks_per_rank_group, rank_in_rank_group, &
                                               kind_flops, own_sets, own_functions, col_offset, &
                                               set_share)
-      ! N_k B_lp(T)(T) = Re Σ_m w_m B_lp(q_m)* p_m(T) of every row l and of the cells T with
+      ! N_k B_lp(T) = Re Σ_m w_m B_lp(q_m)* p_m(T) of every row l and of the cells T with
       ! different phases is formed once for all blocks: the time of the blocks does not grow with
       ! the k mesh
       CALL B_lattice_of_own_ri_columns(bs_env, B_lP_q, owned_q, weighted_q, class_phases, &
@@ -2027,7 +2030,7 @@ CONTAINS
             END DO
             DO k = 1, n_rows
                row = first_of_segment - 1 + row_order(first_row + k - 1)
-               ! B(T)(T) = s(T) B(T)(class) + B(T)(constant), cells_with_equal_phases
+               ! B(T) = s(T) B(class) + B(constant), cells_with_equal_phases
                i_class = phase_class(selected_rows(3, row))
                B_ref(k, :) = SIGN(1.0_dp, REAL(i_class, dp))* &
                              B_lattice(columns_before + 1:columns_before + n_ref, ABS(i_class), &
@@ -2224,11 +2227,16 @@ CONTAINS
       ! The MPI counts and displacements of the send buffer (rows of all ranks for one q) and of
       ! Y_rows (rows of this rank for all q) are default integers
       IF (2*INT(n_grid, int_8)*INT(n_grid, int_8) > INT(HUGE(0), int_8)) THEN
-         CPABORT("RPA forces: Y(q) of one q > 2^31 numbers (> 32767 grid points)")
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA forces and stress are limited to 32767 RI-RS grid points: "// &
+                       "twice the square of the number of grid points has to be below 2^31.")
       END IF
       IF (2*INT(n_grid, int_8)*INT(n_local, int_8)*INT(n_weighted_q, int_8) > &
           INT(HUGE(0), int_8)) THEN
-         CPABORT("RPA forces: Y(q) on the local grid rows > 2^31; use more ranks")
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA forces and stress: twice the number of RI-RS grid points "// &
+                       "times the number of grid points of one MPI rank times the number of "// &
+                       "q points exceeds 2^31. Use more MPI ranks.")
       END IF
       ALLOCATE (Y_rows(2*n_grid*n_local*n_weighted_q))
 
@@ -2479,7 +2487,9 @@ CONTAINS
          ! value_start and the indices of ao_values are default integers
          IF (SUM(MATMUL(INT(bs_env%i_ao_end_from_atom - bs_env%i_ao_start_from_atom + 1, int_8), &
                         INT(n_rows, int_8))) > INT(HUGE(0), int_8)) THEN
-            CPABORT("RPA forces: AO values on the grid rows exceed 2^31 elements")
+            CALL cp_abort(__LOCATION__, &
+                          "RI_RS_RPA forces and stress: the values of the atomic orbitals at "// &
+                          "the RI-RS grid points are more than 2^31 numbers.")
          END IF
          ALLOCATE (row_start(bs_env%n_atom, n_cells + 1), value_start(bs_env%n_atom, n_cells))
          k = 1
@@ -2533,8 +2543,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Cells T whose weighted phases p_m(T) of all q_m are equal up to one sign s(T) = ±1 (cells
 !>        that differ by a lattice vector of the supercell of the k mesh; on an even, shifted
-!>        Monkhorst-Pack mesh such cells have opposite phases): B_lp(T)(T) = Re Σ_m w_m B_lp(q_m)*
-!>        p_m(T) = s(T) B_lp(T)(class) + B_lp(T)(constant), where the constant part holds the q_m
+!>        Monkhorst-Pack mesh such cells have opposite phases): B_lp(T) = Re Σ_m w_m B_lp(q_m)*
+!>        p_m(T) = s(T) B_lp(class) + B_lp(constant), where the constant part holds the q_m
 !>        whose phase is the same for all T (q = 0) and is the last class.
 !> \param cell_phases weighted phases, indexed (2m, T) (weighted_cell_phases)
 !> \param phase_class class of every cell T times its sign s(T)
@@ -2612,7 +2622,7 @@ CONTAINS
       INTEGER                                            :: m
       REAL(KIND=dp)                                      :: weight
 
-      CALL cell_phases_of_q(bs_env, weighted_q, cells, 1.0_dp, phases)
+      CALL cell_phases_of_q(bs_env, weighted_q, cells, phases)
       ALLOCATE (cell_phases(2*SIZE(weighted_q), SIZE(cells, 2)))
       DO m = 1, SIZE(weighted_q)
          weight = MERGE(2.0_dp, 1.0_dp, q_partner(weighted_q(m)) > weighted_q(m))
@@ -2623,19 +2633,17 @@ CONTAINS
    END SUBROUTINE weighted_cell_phases
 
 ! **************************************************************************************************
-!> \brief Phases p(q_sign q, T) of cell_to_k_transform for q points of the mesh of χ and, on even k
+!> \brief Phases p(q, T) of cell_to_k_transform for q points of the mesh of χ and, on even k
 !>        meshes where q = 0 is not a mesh point, for q = 0 as the q point N_k + 1 (p = 1).
 !> \param bs_env post-SCF environment: basis sets, cell, k-point meshes, RI-RS grid (ri_rs) and
 !>        para_env
 !> \param q_indices ascending indices of the q points
 !> \param cells integer cell vectors T, indexed (3, cell)
-!> \param q_sign +1 or -1
 !> \param phases indexed (cell, q)
 ! **************************************************************************************************
-   SUBROUTINE cell_phases_of_q(bs_env, q_indices, cells, q_sign, phases)
+   SUBROUTINE cell_phases_of_q(bs_env, q_indices, cells, phases)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: q_indices(:), cells(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: q_sign
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: phases(:, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: phases_mesh(:, :)
@@ -2646,7 +2654,7 @@ CONTAINS
       phases(:, n_mesh + 1:) = z_one
       IF (n_mesh == 0) RETURN
       CALL cell_phases_at_k_points(bs_env, cells, &
-                                   q_sign*bs_env%kpoints_chi_eps_W%xkp(:, q_indices(1:n_mesh)), &
+                                   bs_env%kpoints_chi_eps_W%xkp(:, q_indices(1:n_mesh)), &
                                    phases_mesh)
       phases(:, 1:n_mesh) = phases_mesh
 
@@ -2912,7 +2920,10 @@ CONTAINS
                  INT(entry_start(last_l + 1, c) - entry_start(first_l, c), int_8)
       END DO
       IF (first >= HUGE(0)) THEN
-         CPABORT("RPA forces: B(T) on the rows of a rank > 2^31; use more ranks")
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA forces and stress: the lattice sum of the fit coefficients "// &
+                       "for the RI-RS grid points of one MPI rank has more than 2^31 "// &
+                       "numbers. Use more MPI ranks.")
       END IF
       ALLOCATE (B_lattice(first))
 
@@ -4283,7 +4294,7 @@ CONTAINS
       DO ilocal = 1, n_q_solved
          ASSOCIATE (U => gwkp_env%metric_vectors(:, :, ilocal), &
                     lambda => gwkp_env%metric_eigenvalues(:, ilocal), &
-                    V => gwkp_env%coulomb_q(:, :, ilocal), G_K => gwkp_env%gamma_K(:, :, ilocal))
+                    G_K => gwkp_env%gamma_K(:, :, ilocal))
             f_lambda(:) = regularized_inverse_eigenvalues(lambda, bs_env%regularization_RI)
             ! M^+ Γ_K, then V M^+ Γ_K + Γ_K M^+ V and Γ^V = M^+ Γ_K M^+ in the eigenbasis of M(q)
             DO j = 1, n_RI

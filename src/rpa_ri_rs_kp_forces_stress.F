@@ -307,7 +307,8 @@ CONTAINS
          bs_env%ri_rs%use_grid_and_ri_of_first_geometry = first_geometry%available
          IF (bs_env%ri_rs%use_grid_and_ri_of_first_geometry) THEN
             bs_env%ri_rs%atomic_grids = first_geometry%atomic_grids
-            ALLOCATE (bs_env%ri_rs%fractional_grid_first_geometry, SOURCE=first_geometry%fractional_grid)
+            ALLOCATE (bs_env%ri_rs%fractional_grid_first_geometry, &
+                      SOURCE=first_geometry%fractional_grid)
             bs_env%ri_rs%d_lP_by_quadrature = first_geometry%d_lP_by_quadrature
             ! allocated with AUTO_RI
             IF (ALLOCATED(first_geometry%U_Pp_atom)) THEN
@@ -364,7 +365,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Writes <PROJECT>-RI_RS_RPA.restart: the RI-RS grid points relative to their atoms in bohr
 !>        and as fractional coordinates, the computation of d_lP, whether the run computes forces
-!>        or stress (screening of d_lP) and the AUTO_RI contraction of the first geometry of the run.
+!>        or stress (screening of d_lP) and the AUTO_RI contraction of the first geometry of the
+!>        run.
 !> \param first_geometry RI-RS grid, computation of d_lP and AUTO_RI contraction
 !> \param particle_set atoms of the run, for the element of each atom
 ! **************************************************************************************************

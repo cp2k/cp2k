@@ -1725,8 +1725,9 @@ CONTAINS
                DO iatom = 1, n_atom
                   dE_dR_thread(:, iatom) = dE_dR_thread(:, iatom) - &
                                            2.0_dp*weights(ikp_local)*prefactor*p* &
-                                           AIMAG(SUM(CONJG(gamma_f(bf_start(iatom):bf_end(iatom), j))* &
-                                                     fourier_basis(bf_start(iatom):bf_end(iatom), j)))
+                                           AIMAG(DOT_PRODUCT( &
+                                                 gamma_f(bf_start(iatom):bf_end(iatom), j), &
+                                                 fourier_basis(bf_start(iatom):bf_end(iatom), j)))
                END DO
             END DO
 !$OMP END DO

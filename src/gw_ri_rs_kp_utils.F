@@ -1860,10 +1860,12 @@ CONTAINS
       a_singular = -twopi*bs_env%spin_degeneracy*(occupation_sum/REAL(bs_env%nkp_scf_desymm, dp))/cell_volume
       CALL exchange_singular_mesh_sum(bs_env, alpha, mesh_sum, gamma_on_mesh)
 
-      correction = a_singular*(2.0_dp*pi**1.5_dp/(SQRT(alpha)*twopi**3/cell_volume) - mesh_sum/REAL(n_q, dp))
+      correction = a_singular*(2.0_dp*pi**1.5_dp/(SQRT(alpha)*twopi**3/cell_volume) - &
+                               mesh_sum/REAL(n_q, dp))
 
       IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T55,F26.10)') 'RI-RS-RPA| E^EXX correction of the 1/q^2 singularity:', correction
+         WRITE (bs_env%unit_nr, '(T2,A,T55,F26.10)') &
+            'RI-RS-RPA| E^EXX correction of the 1/q^2 singularity:', correction
          IF (gamma_on_mesh) WRITE (bs_env%unit_nr, '(T2,A)') &
             'RI-RS-RPA| Gamma-centred q mesh: the q^0 term at q = 0 is missing (error ~ 1/N_k)'
       END IF
@@ -4614,7 +4616,10 @@ CONTAINS
       ! The MPI counts and displacements and the 1D views of one point below are default INTEGER.
       IF (INT(n_pairs_local, int_8)*para_env%num_pe > HUGE(0) .OR. &
           INT(n_grid, int_8)*n_vectors > HUGE(0)) THEN
-         CPABORT("RPA forces: grid pairs or vectors exceed the INTEGER range")
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA forces and stress: the pairs of RI-RS grid points of one MPI "// &
+                       "rank times the number of ranks, or the grid points times the number of "// &
+                       "vectors, exceed 2^31.")
       END IF
       CPASSERT(SIZE(fft_pairs, 3) == SUM(counts))
       CPASSERT(SIZE(vectors, 3) == counts(para_env%mepos))
