@@ -2210,7 +2210,7 @@ CONTAINS
       ! The MPI counts and displacements of the send buffer (rows of all ranks for one q) and of
       ! Y_rows (rows of this rank for all q) are default integers
       IF (2*INT(n_grid, int_8)*INT(n_grid, int_8) > INT(HUGE(0), int_8)) THEN
-         CPABORT("RPA forces: Y(q) of one q point > 2^31 numbers (more than 32767 grid points)")
+         CPABORT("RPA forces: Y(q) of one q > 2^31 numbers (> 32767 grid points)")
       END IF
       IF (2*INT(n_grid, int_8)*INT(n_local, int_8)*INT(n_weighted_q, int_8) > &
           INT(HUGE(0), int_8)) THEN

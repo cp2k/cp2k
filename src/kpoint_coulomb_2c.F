@@ -1638,7 +1638,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: cutoff, energy_p, p(3), p2, prefactor, &
                                                             q(3), reciprocal(3, 3), &
                                                             virial_sum(3, 3)
-      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_sum(:, :), waves(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_sum(:, :), dE_dR_thread(:, :), &
+                                                            waves(:, :)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
@@ -1691,10 +1692,13 @@ CONTAINS
 !$OMP END PARALLEL DO
             CALL ZGEMM("N", "N", n_bf, n_batch, n_bf, z_one, gamma_k(:, :, ikp_local), n_bf, &
                        fourier_basis, n_bf, z_zero, gamma_f, n_bf)
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+: dE_dR_sum, virial_sum) &
+!$OMP PARALLEL DEFAULT(NONE) REDUCTION(+: virial_sum) &
 !$OMP    SHARED(n_batch, first, waves, weights, ikp_local, cell, omega, fourier_basis, &
-!$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end) &
-!$OMP    PRIVATE(j, p, p2, prefactor, energy_p, idim, iatom)
+!$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end, dE_dR_sum) &
+!$OMP    PRIVATE(j, p, p2, prefactor, energy_p, idim, iatom, dE_dR_thread)
+            ALLOCATE (dE_dR_thread(3, n_atom))
+            dE_dR_thread(:, :) = 0.0_dp
+!$OMP DO SCHEDULE(STATIC)
             DO j = 1, n_batch
                p = waves(:, first + j - 1)
                p2 = SUM(p*p)
@@ -1719,13 +1723,18 @@ CONTAINS
                                         REAL(DOT_PRODUCT(gamma_f(:, j), fourier_p(:, idim, j)), dp))
                END DO
                DO iatom = 1, n_atom
-                  dE_dR_sum(:, iatom) = dE_dR_sum(:, iatom) - &
-                                        2.0_dp*weights(ikp_local)*prefactor*p* &
-                                        AIMAG(SUM(CONJG(gamma_f(bf_start(iatom):bf_end(iatom), j))* &
-                                                  fourier_basis(bf_start(iatom):bf_end(iatom), j)))
+                  dE_dR_thread(:, iatom) = dE_dR_thread(:, iatom) - &
+                                           2.0_dp*weights(ikp_local)*prefactor*p* &
+                                           AIMAG(SUM(CONJG(gamma_f(bf_start(iatom):bf_end(iatom), j))* &
+                                                     fourier_basis(bf_start(iatom):bf_end(iatom), j)))
                END DO
             END DO
-!$OMP END PARALLEL DO
+!$OMP END DO
+!$OMP CRITICAL(ewald_reciprocal_force_sum)
+            dE_dR_sum(:, :) = dE_dR_sum + dE_dR_thread
+!$OMP END CRITICAL(ewald_reciprocal_force_sum)
+            DEALLOCATE (dE_dR_thread)
+!$OMP END PARALLEL
          END DO
          DEALLOCATE (waves)
       END DO

@@ -445,7 +445,7 @@ CONTAINS
          DO iatom = 1, bs_env%n_atom
             IF (bs_env%auto_ri%sizes_ref_RI(iatom) /= &
                 bs_env%basis_set_RI(kind_of_atom(iatom))%gto_basis_set%nsgf) THEN
-               CPABORT("AUTO_RI contraction of the first geometry: other RI reference basis")
+               CPABORT("AUTO_RI contraction: other RI reference basis")
             END IF
          END DO
          CALL initialize_auto_ri_integrals(bs_env)

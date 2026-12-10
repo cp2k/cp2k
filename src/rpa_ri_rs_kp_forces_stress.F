@@ -443,7 +443,7 @@ CONTAINS
          DO i_atom = 1, n_atom
             READ (unit_nr, *) label, n_grid_of_atom(i_atom), element
             IF (TRIM(element) /= TRIM(particle_set(i_atom)%atomic_kind%element_symbol)) THEN
-               CPABORT("RI_RS_RPA restart file "//file_name//": other elements or order of atoms")
+               CPABORT("RI_RS_RPA restart file "//file_name//": other elements or order")
             END IF
             ALLOCATE (first_geometry%atomic_grids(i_atom)%raw_points(3, n_grid_of_atom(i_atom)))
             READ (unit_nr, *) first_geometry%atomic_grids(i_atom)%raw_points
