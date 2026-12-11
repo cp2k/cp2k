@@ -221,14 +221,14 @@ CONTAINS
       INTEGER                                            :: ik
 
       IF (ASSOCIATED(state%bloch%kpoints)) THEN
-         kweights = state%bloch%weights
+         ALLOCATE (kweights, SOURCE=state%bloch%weights)
          ALLOCATE (frames(SIZE(kweights)))
          DO ik = 1, SIZE(frames)
             frames(ik)%frame => state%bloch%frames(ik)%ao
          END DO
          augmentation => state%bloch%augmentation
       ELSE
-         kweights = [1.0_dp]
+         ALLOCATE (kweights(1), SOURCE=1.0_dp)
          ALLOCATE (frames(1))
          frames(1)%frame => state%frame%ao
          augmentation => state%augmentation
