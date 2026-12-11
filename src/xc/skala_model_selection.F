@@ -264,9 +264,8 @@ CONTAINS
 !>        (.fun path or model name) keeps the base FUNCTIONAL as its reference, since GauXC
 !>        ships models such as pbe.fun that expect that functional's damping; users loading
 !>        the official SKALA checkpoint by path can set REFERENCE_FUNCTIONAL SKALA explicitly.
-!>        Conventional GauXC also uses the base FUNCTIONAL. A GauXC backend without an explicit
-!>        FUNCTIONAL is ambiguous (the input default is not treated as an identification) and
-!>        returns "none" so the dispersion setup aborts instead of using a guessed reference.
+!>        Conventional GauXC uses its actual FUNCTIONAL, including the PBE default. Only a
+!>        custom model without an explicit FUNCTIONAL has an ambiguous dispersion reference.
 !>        found is false when no backend is active.
 !> \param xc_section ...
 !> \param ref_name ...
@@ -285,11 +284,10 @@ CONTAINS
          ref_name = ""
       ELSE IF (descriptor_uses_skala_checkpoint(desc)) THEN
          ref_name = "SKALA"
-      ELSE IF (desc%base_functional_explicit) THEN
+      ELSE IF (desc%kind == skala_backend_gauxc_conventional .OR. desc%base_functional_explicit) THEN
          ref_name = ADJUSTL(desc%base_functional)
       ELSE
-         ! GauXC conventional or custom model without an explicit FUNCTIONAL: the model
-         ! metadata is not read, so no unambiguous D3 reference functional is available.
+         ! A custom model's dispersion reference cannot be inferred from its name.
          ref_name = "none"
       END IF
 

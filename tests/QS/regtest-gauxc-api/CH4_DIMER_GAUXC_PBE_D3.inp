@@ -27,7 +27,6 @@
         DISPERSION_FUNCTIONAL PAIR_POTENTIAL
         &PAIR_POTENTIAL
           PARAMETER_FILE_NAME dftd3.dat
-          REFERENCE_FUNCTIONAL PBE
           TYPE DFTD3(BJ)
           &PRINT_DFTD
           &END PRINT_DFTD
@@ -35,7 +34,7 @@
       &END VDW_POTENTIAL
       &XC_FUNCTIONAL
         &GAUXC
-          FUNCTIONAL PBE
+          ! Conventional GauXC defaults to PBE for both XC and D3(BJ).
         &END GAUXC
       &END XC_FUNCTIONAL
     &END XC
