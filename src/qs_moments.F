@@ -89,7 +89,6 @@ MODULE qs_moments
                                               rskp_transform_release
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
-                                              kpoint_env_p_type,&
                                               kpoint_env_type,&
                                               kpoint_release,&
                                               kpoint_type,&
@@ -3762,7 +3761,7 @@ CONTAINS
       TYPE(cp_fm_type), POINTER                          :: fm_mo_coeff_source
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv, overlap_deriv_xyz
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
+      TYPE(kpoint_env_type), DIMENSION(:), POINTER       :: kp_env
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_kp
@@ -3809,7 +3808,7 @@ CONTAINS
       CALL dbcsr_get_info(overlap_deriv(1, 1)%matrix, nfullrows_total=nao)
       ALLOCATE (nmo_spin(nspin), source=0)
       IF (kp_range(2) >= kp_range(1)) THEN
-         kp => kp_env(1)%kpoint_env
+         kp => kp_env(1)
          mos_kp => kp%mos
          CPASSERT(ASSOCIATED(mos_kp))
          DO ispin = 1, nspin
@@ -3837,7 +3836,7 @@ CONTAINS
          my_kpgrp = (ikp >= kp_range(1) .AND. ikp <= kp_range(2))
          IF (my_kpgrp) THEN
             ikp_local = ikp - kp_range(1) + 1
-            kp => kp_env(ikp_local)%kpoint_env
+            kp => kp_env(ikp_local)
             mos_kp => kp%mos
          ELSE
             NULLIFY (kp, mos_kp)

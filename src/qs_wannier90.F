@@ -1057,7 +1057,7 @@ CONTAINS
                                         berry_matrix(i)%sinmat, bvec, ordered=ordered_berry, ordered_kpoints=berry_kpoint)
       END DO
       ! work matrices for MOs (all group)
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       CALL get_mo_set(kp%mos(ispin), nmo=nmo)
       IF (ordered_berry .AND. nmo /= nscalar) THEN
          CPABORT("WANNIER90: unexpected orbital count in export.")
@@ -1122,7 +1122,7 @@ CONTAINS
          ALLOCATE (scalar_values(2*nmo), spinor_values(2*nmo, num_kpts))
          ALLOCATE (spinor_coeff(2*nmo, num_bands, num_kpts), scalar_overlap(nmo, nmo))
          DO ik = 1, num_kpts
-            kp => kpoint%kp_env(ik)%kpoint_env
+            kp => kpoint%kp_env(ik)
             CALL cp_cfm_copy_general(kp%mos(1)%cmo_coeff, fmk1_cfm, para_env)
             CALL get_mo_set(kp%mos(1), eigenvalues=eigenvalues)
             scalar_values(1:nmo) = eigenvalues(1:nmo)
@@ -1166,7 +1166,7 @@ CONTAINS
          IF (iw > 0) WRITE (iw, '(T2,A,I0)') "TOPOLOGY| Scalar bands in SOC second variation: ", nmo
       END IF
       ! Eigenvalues determine the projection windows and the sampled spectral gaps.
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       CALL get_mo_set(kp%mos(ispin), nmo=nmo)
       CPASSERT(nmo >= nscalar)
       ALLOCATE (eigval(MERGE(2*nmo, nmo, do_soc)))
@@ -1187,7 +1187,7 @@ CONTAINS
             eigval(:) = spinor_values(:, ik)
          ELSE IF (my_kpgrp) THEN
             ikpgr = ik - kp_range(1) + 1
-            kp => kpoint%kp_env(ikpgr)%kpoint_env
+            kp => kpoint%kp_env(ikpgr)
             CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
             eigval(1:nmo) = eigenvalues(1:nmo)
          ELSE
@@ -1304,7 +1304,7 @@ CONTAINS
          my_kpgrp = (ik >= kpoint%kp_range(1) .AND. ik <= kpoint%kp_range(2))
          IF (my_kpgrp) THEN
             ikk = ik - kpoint%kp_range(1) + 1
-            kp => kpoint%kp_env(ikk)%kpoint_env
+            kp => kpoint%kp_env(ikk)
             cmo_coeff_source => kp%mos(ispin)%cmo_coeff
          ELSE
             NULLIFY (cmo_coeff_source, kp)
@@ -1317,7 +1317,7 @@ CONTAINS
             mygrp = (ik2 >= kpoint%kp_range(1) .AND. ik2 <= kpoint%kp_range(2))
             IF (mygrp) THEN
                ikk = ik2 - kpoint%kp_range(1) + 1
-               kp => kpoint%kp_env(ikk)%kpoint_env
+               kp => kpoint%kp_env(ikk)
                cmo_coeff_source => kp%mos(ispin)%cmo_coeff
             ELSE
                NULLIFY (cmo_coeff_source, kp)
@@ -1429,7 +1429,7 @@ CONTAINS
             END IF
          END IF
          DO ik = 1, num_kpts
-            kp => kpoint%kp_env(ik)%kpoint_env
+            kp => kpoint%kp_env(ik)
             CALL cp_cfm_copy_general(kp%mos(spin_channel)%cmo_coeff, fmk1_cfm, para_env)
             CALL cp_cfm_get_submatrix(fmk1_cfm, export_scalar)
             IF (do_soc) THEN
@@ -1689,7 +1689,7 @@ CONTAINS
       IF (.NOT. ASSOCIATED(kpoint%kp_env)) RETURN
       IF (SIZE(kpoint%kp_env) == 0) RETURN
       first_spin = 1
-      last_spin = SIZE(kpoint%kp_env(1)%kpoint_env%mos)
+      last_spin = SIZE(kpoint%kp_env(1)%mos)
       IF (PRESENT(spin_channel)) THEN
          CPASSERT(spin_channel >= 1 .AND. spin_channel <= last_spin)
          first_spin = spin_channel
@@ -1792,7 +1792,7 @@ CONTAINS
       IF (.NOT. ok) RETURN
       nsymmetry = COUNT(sym_index > 0)
 
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       IF (.NOT. ASSOCIATED(kp%mos(ispin)%cmo_coeff)) THEN
          reason = "Wannier90 export k-point MOs are not complex-valued"
          DEALLOCATE (source_kpoint, sym_index)
@@ -1800,7 +1800,7 @@ CONTAINS
       END IF
       CALL get_mo_set(kp%mos(ispin), nao=nao, nmo=nmo)
 
-      kp_source => qs_kpoint%kp_env(1)%kpoint_env
+      kp_source => qs_kpoint%kp_env(1)
       IF (.NOT. ASSOCIATED(kp_source%mos(ispin)%cmo_coeff)) THEN
          reason = "SCF MOs are real-valued; complex symmetry phases cannot be reconstructed"
          DEALLOCATE (source_kpoint, sym_index)
@@ -1837,7 +1837,7 @@ CONTAINS
          min_gap_spin = 0
          DO ikred = source_kp_range(1), source_kp_range(2)
             ikpgr = ikred - source_kp_range(1) + 1
-            kp_source => qs_kpoint%kp_env(ikpgr)%kpoint_env
+            kp_source => qs_kpoint%kp_env(ikpgr)
             CALL get_mo_set(kp_source%mos(ispin), eigenvalues=eigenvalues)
             band_gap = ABS(eigenvalues(nmo + 1) - eigenvalues(nmo))
             IF (band_gap < local_min_band_gap) THEN
@@ -1890,7 +1890,7 @@ CONTAINS
          NULLIFY (source_cfm)
          IF (my_source_kpgrp) THEN
             ikpgr = ikred - source_kp_range(1) + 1
-            kp_source => qs_kpoint%kp_env(ikpgr)%kpoint_env
+            kp_source => qs_kpoint%kp_env(ikpgr)
             source_cfm => kp_source%mos(ispin)%cmo_coeff
             CALL get_mo_set(kp_source%mos(ispin), eigenvalues=eigenvalues, &
                             occupation_numbers=occupation)
@@ -2055,7 +2055,7 @@ CONTAINS
 
          IF (my_kpgrp) THEN
             ikpgr = ik - kp_range(1) + 1
-            kp => kpoint%kp_env(ikpgr)%kpoint_env
+            kp => kpoint%kp_env(ikpgr)
             CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues, &
                             occupation_numbers=occupation)
             eigenvalues(1:nmo) = eigenvalues_buffer(1:nmo)
@@ -2107,7 +2107,7 @@ CONTAINS
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       CALL get_kpoint_info(kpoint, nkp=nkp, kp_range=kp_range)
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       CALL get_mo_set(kp%mos(ispin), nao=nao, nmo=nmo)
       ALLOCATE (mo(nao, nmo, nkp), &
                 eigenvalue_snapshot(nmo, nkp), owner_weight(nkp))
@@ -2116,7 +2116,7 @@ CONTAINS
       owner_weight(:) = 0.0_dp
       DO ik = kp_range(1), kp_range(2)
          ikpgr = ik - kp_range(1) + 1
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
          CALL cp_cfm_get_submatrix(kp%mos(ispin)%cmo_coeff, mo(:, :, ik))
          CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
          eigenvalue_snapshot(1:nmo, ik) = eigenvalues(1:nmo)
@@ -2158,7 +2158,7 @@ CONTAINS
       nmo = SIZE(eigenvalue_snapshot, 1)
       DO ik = kp_range(1), kp_range(2)
          ikpgr = ik - kp_range(1) + 1
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
          CALL cp_cfm_set_submatrix(kp%mos(ispin)%cmo_coeff, mo(:, :, ik))
          CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
          eigenvalues(1:nmo) = eigenvalue_snapshot(1:nmo, ik)
@@ -2220,7 +2220,7 @@ CONTAINS
       NULLIFY (matrix_struct_work)
 
       CALL get_kpoint_info(kpoint, nkp=nkp, kp_range=kp_range)
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       CALL get_mo_set(kp%mos(ispin), nao=nao, nmo=nmo)
       CPASSERT(SIZE(reference_mo, 1) == nao)
       CPASSERT(SIZE(reference_mo, 2) == nmo)
@@ -2237,7 +2237,7 @@ CONTAINS
          NULLIFY (candidate_source)
          IF (my_kpgrp) THEN
             ikpgr = ik - kp_range(1) + 1
-            kp => kpoint%kp_env(ikpgr)%kpoint_env
+            kp => kpoint%kp_env(ikpgr)
             candidate_source => kp%mos(ispin)%cmo_coeff
             CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
             eigenvalue_buffer(1:nmo) = eigenvalues(1:nmo)
@@ -2336,8 +2336,8 @@ CONTAINS
 
       CALL build_wannier90_scf_mapping(kpoint, qs_kpoint, source_kpoint, sym_index, ok, reason)
       IF (.NOT. ok) RETURN
-      kp => kpoint%kp_env(1)%kpoint_env
-      kp_source => qs_kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
+      kp_source => qs_kpoint%kp_env(1)
       IF (.NOT. ASSOCIATED(kp%mos(ispin)%cmo_coeff) .OR. &
           .NOT. ASSOCIATED(kp_source%mos(ispin)%cmo_coeff)) THEN
          DEALLOCATE (source_kpoint, sym_index)
@@ -2380,7 +2380,7 @@ CONTAINS
          NULLIFY (source_cfm)
          IF (my_kpgrp) THEN
             ikpgr = ik - kp_range(1) + 1
-            kp => kpoint%kp_env(ikpgr)%kpoint_env
+            kp => kpoint%kp_env(ikpgr)
             source_cfm => kp%mos(ispin)%cmo_coeff
          END IF
          CALL wannier90_copy_cfm_general(source_cfm, ref_cfm, para_env)
@@ -2390,7 +2390,7 @@ CONTAINS
          NULLIFY (source_cfm)
          IF (my_kpgrp) THEN
             ikpgr = ikred - source_kp_range(1) + 1
-            kp_source => qs_kpoint%kp_env(ikpgr)%kpoint_env
+            kp_source => qs_kpoint%kp_env(ikpgr)
             source_cfm => kp_source%mos(ispin)%cmo_coeff
             CALL get_mo_set(kp_source%mos(ispin), eigenvalues=eigenvalues)
             eigenvalues_buffer(1:nmo) = eigenvalues(1:nmo)
@@ -2806,7 +2806,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
 
       NULLIFY (matrix_struct, cell_to_index, source_cfm)
-      CALL get_mo_set(kpoint%kp_env(1)%kpoint_env%mos(ispin), nao=nao, nmo=nmo)
+      CALL get_mo_set(kpoint%kp_env(1)%mos(ispin), nao=nao, nmo=nmo)
       nk = SIZE(kpoint%xkp, 2)
       CALL get_kpoint_info(kpoint, cell_to_index=cell_to_index)
       CALL cp_fm_struct_create(matrix_struct, nrow_global=nao, ncol_global=nmo, &
@@ -2822,7 +2822,7 @@ CONTAINS
       DO ik = 1, nk
          IF (ik >= kpoint%kp_range(1) .AND. ik <= kpoint%kp_range(2)) THEN
             iklocal = ik - kpoint%kp_range(1) + 1
-            source_cfm => kpoint%kp_env(iklocal)%kpoint_env%mos(ispin)%cmo_coeff
+            source_cfm => kpoint%kp_env(iklocal)%mos(ispin)%cmo_coeff
          ELSE
             NULLIFY (source_cfm)
          END IF

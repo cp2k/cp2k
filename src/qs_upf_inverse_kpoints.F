@@ -145,7 +145,7 @@ CONTAINS
                 real_part(frame%nao, frame%nao), imaginary(frame%nao, frame%nao))
       density = CMPLX(0.0_dp, 0.0_dp, dp)
       DO local = 1, SIZE(frame%kpoints%kp_env)
-         kp => frame%kpoints%kp_env(local)%kpoint_env
+         kp => frame%kpoints%kp_env(local)
          ik = frame%kp_range(1) + local - 1
          CPASSERT(kp%nkpoint == ik)
          CPASSERT(spin >= 1 .AND. spin <= SIZE(kp%pmat, 2))
@@ -304,7 +304,7 @@ CONTAINS
       ALLOCATE (operators(SIZE(frame%kpoints%kp_env)))
       DO local = 1, SIZE(operators)
          ik = frame%kp_range(1) + local - 1
-         layout => frame%kpoints%kp_env(local)%kpoint_env%pmat(1, 1)%matrix_struct
+         layout => frame%kpoints%kp_env(local)%pmat(1, 1)%matrix_struct
          CPASSERT(ASSOCIATED(layout%para_env, frame%kpoints%para_env_kp))
          CALL cp_cfm_create(operators(local), layout)
          operators(local)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)

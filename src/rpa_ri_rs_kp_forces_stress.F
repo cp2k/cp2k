@@ -229,7 +229,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, dft_control=dft_control, qs_kind_set=qs_kind_set, kpoints=kpoints)
       ! the Z-vector equation of kpoint_z_vector_solver works in the basis of all SCF orbitals
-      CALL get_mo_set(kpoints%kp_env(1)%kpoint_env%mos(1), nmo=n_mo)
+      CALL get_mo_set(kpoints%kp_env(1)%mos(1), nmo=n_mo)
       IF (n_mo < bs_env%n_ao) THEN
          CPABORT("RI_RS_RPA forces and stress need SCF%ADDED_MOS -1 (all orbitals)")
       END IF
@@ -620,7 +620,7 @@ CONTAINS
             IF (ikp_scf < kp_range(1) .OR. ikp_scf > kp_range(2)) CYCLE
             ! P⁰(k) = C^SCF(k)ᴴ [S C Θ Cᴴ S] C^SCF(k) in the k-point group of the SCF k point
             ikp_local = ikp_scf - kp_range(1) + 1
-            ASSOCIATE (c_scf => kpoints%kp_env(ikp_local)%kpoint_env%mos(ispin)%cmo_coeff)
+            ASSOCIATE (c_scf => kpoints%kp_env(ikp_local)%mos(ispin)%cmo_coeff)
                CALL cp_cfm_create(ao_matrix, unrelaxed(ikp_local, ispin)%matrix_struct)
                CALL cp_cfm_create(ao_matrix_times_c_scf, unrelaxed(ikp_local, ispin)%matrix_struct)
                CALL cp_cfm_set_submatrix(ao_matrix, ao_matrices(:, :, 1))

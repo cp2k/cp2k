@@ -136,11 +136,11 @@ CONTAINS
             CPASSERT(ASSOCIATED(matrices(ik, row)%matrix_struct))
             compatible = ASSOCIATED(matrices(ik, row)%matrix_struct%para_env, kpoints%para_env_kp)
             compatible = compatible .AND. matrices(ik, row)%matrix_struct%nrow_global == &
-               kpoints%kp_env(ik)%kpoint_env%pmat(1, 1)%matrix_struct%nrow_global
+               kpoints%kp_env(ik)%pmat(1, 1)%matrix_struct%nrow_global
             compatible = compatible .AND. matrices(ik, row)%matrix_struct%ncol_global == &
-               kpoints%kp_env(ik)%kpoint_env%pmat(1, 1)%matrix_struct%ncol_global
+               kpoints%kp_env(ik)%pmat(1, 1)%matrix_struct%ncol_global
             compatible = compatible .AND. native_layout(matrices(ik, row)%matrix_struct, &
-                                                        kpoints%kp_env(ik)%kpoint_env%pmat(1, 1)%matrix_struct)
+                                                        kpoints%kp_env(ik)%pmat(1, 1)%matrix_struct)
             CPASSERT(compatible)
             IF (kpoints%use_real_wfn) THEN
                imaginary = MAXVAL(ABS(AIMAG(matrices(ik, row)%local_data)))
@@ -1019,7 +1019,7 @@ CONTAINS
       ALLOCATE (output(nk, nrows, nc))
       DO ikp = 1, nk
          DO ispin = 1, nrows
-            cache => kpoint_operator_cache(ctx%kpoints%kp_env(ikp)%kpoint_env, slot, ispin)
+            cache => kpoint_operator_cache(ctx%kpoints%kp_env(ikp), slot, ispin)
             DO ic = 1, nc
                output(ikp, ispin, ic)%matrix => cache(ic)
             END DO
@@ -1171,7 +1171,7 @@ CONTAINS
       CALL kpoint_operator_ensure_group(ctx)
       matrix_struct => ctx%fmlocal%matrix_struct
       DO ikp = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          reuse = .FALSE.
          IF (ASSOCIATED(kp%ot_hmat)) THEN
             IF (ALL(SHAPE(kp%ot_hmat) == [ncomp, nspin])) THEN
@@ -1240,7 +1240,7 @@ CONTAINS
             ALLOCATE (destinations(SIZE(kpoints%kp_env), nrows, ncomp))
             DO ik = 1, SIZE(kpoints%kp_env)
                DO ispin = 1, nrows
-                  cache => kpoint_operator_cache(kpoints%kp_env(ik)%kpoint_env, slot, ispin)
+                  cache => kpoint_operator_cache(kpoints%kp_env(ik), slot, ispin)
                   DO component = 1, ncomp
                      destinations(ik, ispin, component)%matrix => cache(component)
                   END DO

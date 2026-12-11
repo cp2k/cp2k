@@ -1372,7 +1372,7 @@ CONTAINS
          n_electron_scf(:) = 0.0_dp
          DO ikp = kp_range(1), kp_range(2)
             DO ispin = 1, 2
-               CALL get_mo_set(mo_set=kpoints%kp_env(ikp - kp_range(1) + 1)%kpoint_env%mos(ispin), &
+               CALL get_mo_set(mo_set=kpoints%kp_env(ikp - kp_range(1) + 1)%mos(ispin), &
                                occupation_numbers=occupation)
                n_electron_scf(ispin) = n_electron_scf(ispin) + wkp(ikp)*SUM(occupation)
             END DO

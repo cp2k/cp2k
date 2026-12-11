@@ -74,8 +74,7 @@ MODULE kpoint_types
       TYPE(cp_cfm_type), ALLOCATABLE :: matrices(:, :)
       INTEGER :: matrix_row = 0
    END TYPE kpoint_native_operator_type
-   PUBLIC :: kpoint_env_type, kpoint_env_p_type
-   PUBLIC :: kpoint_env_create, get_kpoint_env
+   PUBLIC :: kpoint_env_type, get_kpoint_env
    PUBLIC :: kind_rotmat_type
    PUBLIC :: kpoint_sym_type
    PUBLIC :: kpoint_sym_create, find_kpoint_rotation_slot
@@ -136,10 +135,6 @@ MODULE kpoint_types
       REAL(dp), ALLOCATABLE                             :: lowdin_sqrt(:)
       TYPE(local_gemm_ctxt_type)                        :: hubbard_gemm
    END TYPE kpoint_env_type
-
-   TYPE kpoint_env_p_type
-      TYPE(kpoint_env_type), POINTER                    :: kpoint_env => NULL()
-   END TYPE kpoint_env_p_type
 
 ! **************************************************************************************************
 !> \brief Rotation matrices for basis sets
@@ -210,7 +205,8 @@ MODULE kpoint_types
 !> \param kp_range     kpoints distribution for local processor
 !> \param blacs_env    BLACS env for the kpoint group
 !> \param opmats       Operator matrices
-!> \param kp_env       Information for each kpoint
+!> \param kp_env       Owned orbital-basis state for each local k-point
+!> \param kp_aux_env   Owned ADMM auxiliary-basis state for each local k-point
 !> \param mpools       FM matrix pools for kpoint groups
 !> \author JGH
 ! **************************************************************************************************
@@ -249,11 +245,9 @@ MODULE kpoint_types
       TYPE(neighbor_list_set_p_type), &
          DIMENSION(:), POINTER                :: sab_nl => Null(), &
                                                  sab_nl_nosym => Null()
-      ! environment
-      TYPE(kpoint_env_p_type), DIMENSION(:), &
-         POINTER                              :: kp_env => Null()
-      TYPE(kpoint_env_p_type), DIMENSION(:), &
-         POINTER                              :: kp_aux_env => Null()
+      ! Owned group-local states, indexed relative to kp_range(1).
+      TYPE(kpoint_env_type), POINTER          :: kp_env(:) => NULL()
+      TYPE(kpoint_env_type), POINTER          :: kp_aux_env(:) => NULL()
       ! symmetry
       TYPE(kpoint_sym_p_type), DIMENSION(:), &
          POINTER                              :: kp_sym => Null()
@@ -385,19 +379,8 @@ CONTAINS
          IF (ASSOCIATED(kpoint%cell_to_index)) DEALLOCATE (kpoint%cell_to_index)
          IF (ASSOCIATED(kpoint%index_to_cell)) DEALLOCATE (kpoint%index_to_cell)
 
-         IF (ASSOCIATED(kpoint%kp_env)) THEN
-            DO ik = 1, SIZE(kpoint%kp_env)
-               CALL kpoint_env_release(kpoint%kp_env(ik)%kpoint_env)
-            END DO
-            DEALLOCATE (kpoint%kp_env)
-         END IF
-
-         IF (ASSOCIATED(kpoint%kp_aux_env)) THEN
-            DO ik = 1, SIZE(kpoint%kp_aux_env)
-               CALL kpoint_env_release(kpoint%kp_aux_env(ik)%kpoint_env)
-            END DO
-            DEALLOCATE (kpoint%kp_aux_env)
-         END IF
+         CALL kpoint_env_release(kpoint%kp_env)
+         CALL kpoint_env_release(kpoint%kp_aux_env)
 
          IF (ASSOCIATED(kpoint%kp_sym)) THEN
             DO ik = 1, SIZE(kpoint%kp_sym)
@@ -564,21 +547,8 @@ CONTAINS
          NULLIFY (kpoint%index_to_cell)
       END IF
 
-      IF (ASSOCIATED(kpoint%kp_env)) THEN
-         DO ik = 1, SIZE(kpoint%kp_env)
-            CALL kpoint_env_release(kpoint%kp_env(ik)%kpoint_env)
-         END DO
-         DEALLOCATE (kpoint%kp_env)
-         NULLIFY (kpoint%kp_env)
-      END IF
-
-      IF (ASSOCIATED(kpoint%kp_aux_env)) THEN
-         DO ik = 1, SIZE(kpoint%kp_aux_env)
-            CALL kpoint_env_release(kpoint%kp_aux_env(ik)%kpoint_env)
-         END DO
-         DEALLOCATE (kpoint%kp_aux_env)
-         NULLIFY (kpoint%kp_aux_env)
-      END IF
+      CALL kpoint_env_release(kpoint%kp_env)
+      CALL kpoint_env_release(kpoint%kp_aux_env)
 
       IF (ASSOCIATED(kpoint%kp_sym)) THEN
          DO ik = 1, SIZE(kpoint%kp_sym)
@@ -705,7 +675,7 @@ CONTAINS
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env_all
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_kp, para_env_inter_kp
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env
-      TYPE(kpoint_env_p_type), DIMENSION(:), OPTIONAL, &
+      TYPE(kpoint_env_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: kp_env, kp_aux_env
       TYPE(qs_matrix_pools_type), OPTIONAL, POINTER      :: mpools
       LOGICAL, OPTIONAL                                  :: iogrp
@@ -785,8 +755,6 @@ CONTAINS
 !> \param para_env_kp   parallel environment of the kpoint calculation
 !> \param para_env_inter_kp   parallel environment between kpoints
 !> \param blacs_env     BLACS env for the kpoint group
-!> \param kp_env        Information for each kpoint
-!> \param kp_aux_env ...
 !> \param mpools        FM matrix pools for kpoint groups
 !> \param iogrp         this kpoint group has the IO processor
 !> \param nkp_groups    number of kpoint groups
@@ -804,7 +772,7 @@ CONTAINS
    SUBROUTINE set_kpoint_info(kpoint, kp_scheme, nkp_grid, kp_shift, symmetry, verbose, &
                               full_grid, use_real_wfn, eps_geo, parallel_group_size, kp_range, nkp, xkp, wkp, &
                               para_env, blacs_env_all, para_env_kp, para_env_inter_kp, blacs_env, &
-                              kp_env, kp_aux_env, mpools, iogrp, nkp_groups, kp_dist, cell_to_index, index_to_cell, &
+                              mpools, iogrp, nkp_groups, kp_dist, cell_to_index, index_to_cell, &
                               sab_nl, sab_nl_nosym, inversion_symmetry_only, symmetry_backend, &
                               symmetry_reduction_method, gamma_centered)
       TYPE(kpoint_type), INTENT(INOUT)                   :: kpoint
@@ -823,8 +791,6 @@ CONTAINS
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env_all
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_kp, para_env_inter_kp
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env
-      TYPE(kpoint_env_p_type), DIMENSION(:), OPTIONAL, &
-         POINTER                                         :: kp_env, kp_aux_env
       TYPE(qs_matrix_pools_type), OPTIONAL, POINTER      :: mpools
       LOGICAL, OPTIONAL                                  :: iogrp
       INTEGER, OPTIONAL                                  :: nkp_groups
@@ -869,8 +835,6 @@ CONTAINS
       IF (PRESENT(nkp_groups)) kpoint%nkp_groups = nkp_groups
       IF (PRESENT(kp_dist)) kpoint%kp_dist => kp_dist
 
-      IF (PRESENT(kp_env)) kpoint%kp_env => kp_env
-      IF (PRESENT(kp_env)) kpoint%kp_aux_env => kp_aux_env
       IF (PRESENT(mpools)) kpoint%mpools => mpools
       IF (PRESENT(sab_nl)) kpoint%sab_nl => sab_nl
       IF (PRESENT(sab_nl_nosym)) kpoint%sab_nl_nosym => sab_nl_nosym
@@ -1201,43 +1165,20 @@ CONTAINS
    END SUBROUTINE write_kpoint_info
 
 ! **************************************************************************************************
-!> \brief Create a single kpoint environment
-!> \param kp_env  Single kpoint environment
+!> \brief Release the states owned by a k-point group.
+!> \param env Local k-point states and their owned resources.
 !> \author JGH
 ! **************************************************************************************************
-   SUBROUTINE kpoint_env_create(kp_env)
+   SUBROUTINE kpoint_env_release(env)
+      TYPE(kpoint_env_type), INTENT(INOUT), POINTER      :: env(:)
+
+      INTEGER                                            :: ik, is
       TYPE(kpoint_env_type), POINTER                     :: kp_env
 
-      CPASSERT(.NOT. ASSOCIATED(kp_env))
+      IF (.NOT. ASSOCIATED(env)) RETURN
 
-      ALLOCATE (kp_env)
-
-      kp_env%nkpoint = 0
-      kp_env%wkp = 0.0_dp
-      kp_env%xkp = 0.0_dp
-      kp_env%is_local = .FALSE.
-
-      NULLIFY (kp_env%mos)
-      NULLIFY (kp_env%pmat)
-      NULLIFY (kp_env%wmat)
-      NULLIFY (kp_env%ot_hmat)
-      NULLIFY (kp_env%ot_smat)
-      NULLIFY (kp_env%ot_tmat)
-
-   END SUBROUTINE kpoint_env_create
-
-! **************************************************************************************************
-!> \brief Release a single kpoint environment
-!> \param kp_env  Single kpoint environment
-!> \author JGH
-! **************************************************************************************************
-   SUBROUTINE kpoint_env_release(kp_env)
-      TYPE(kpoint_env_type), POINTER                     :: kp_env
-
-      INTEGER                                            :: is
-
-      IF (ASSOCIATED(kp_env)) THEN
-
+      DO ik = 1, SIZE(env)
+         kp_env => env(ik)
          IF (ASSOCIATED(kp_env%mos)) THEN
             DO is = 1, SIZE(kp_env%mos)
                CALL deallocate_mo_set(kp_env%mos(is))
@@ -1263,10 +1204,9 @@ CONTAINS
          CALL cp_cfm_release(kp_env%hubbard_cwork)
          CALL cp_cfm_release(kp_env%lowdin_evec)
          CALL kp_env%hubbard_gemm%destroy()
+      END DO
 
-         DEALLOCATE (kp_env)
-
-      END IF
+      DEALLOCATE (env)
 
    END SUBROUTINE kpoint_env_release
 

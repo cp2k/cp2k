@@ -174,7 +174,7 @@ CONTAINS
 
       nmo = 0
       IF (SIZE(kpoints%kp_env) > 0) THEN
-         mos_kp => kpoints%kp_env(1)%kpoint_env%mos
+         mos_kp => kpoints%kp_env(1)%mos
          CALL get_mo_set(mo_set=mos_kp(1), nmo=nmo)
       END IF
       CALL para_env_inter_kp%max(nmo)
@@ -386,7 +386,7 @@ CONTAINS
 
             IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
                ikp_loc = ikp - kp_range(1) + 1
-               kp => kpoints%kp_env(ikp_loc)%kpoint_env
+               kp => kpoints%kp_env(ikp_loc)
                mos_kp => kp%mos
 
                CALL get_mo_set(mos_kp(ispin), &

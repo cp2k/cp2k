@@ -312,10 +312,7 @@ CONTAINS
          IF (.NOT. ASSOCIATED(kpoints%kp_env)) THEN
             CALL cp_abort(__LOCATION__, "Missing Gamma-point environment for active space module")
          END IF
-         IF (.NOT. ASSOCIATED(kpoints%kp_env(1)%kpoint_env)) THEN
-            CALL cp_abort(__LOCATION__, "Missing Gamma-point environment for active space module")
-         END IF
-         IF (.NOT. ASSOCIATED(kpoints%kp_env(1)%kpoint_env%mos)) THEN
+         IF (.NOT. ASSOCIATED(kpoints%kp_env(1)%mos)) THEN
             CALL cp_abort(__LOCATION__, "Missing Gamma-point MOs for active space module")
          END IF
       END IF
@@ -471,7 +468,7 @@ CONTAINS
          CPABORT("Unknown orbital selection method")
       CASE (casci_canonical)
          IF (do_kpoints) THEN
-            mos => kpoints%kp_env(1)%kpoint_env%mos(:)
+            mos => kpoints%kp_env(1)%mos(:)
          ELSE
             CALL get_qs_env(qs_env, mos=mos)
          END IF
@@ -705,7 +702,7 @@ CONTAINS
             END DO
 
             IF (do_kpoints) THEN
-               mos => kpoints%kp_env(1)%kpoint_env%mos(:)
+               mos => kpoints%kp_env(1)%mos(:)
             ELSE
                CALL get_qs_env(qs_env, mos=mos)
             END IF

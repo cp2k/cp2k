@@ -258,8 +258,8 @@ CONTAINS
 
       nhomo = section_get_ival(qs_env%input, "DFT%PRINT%MO_CUBES%NHOMO")
       nlumo = section_get_ival(qs_env%input, "DFT%PRINT%MO_CUBES%NLUMO")
-      n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
-      nelectron = kpoints%kp_env(1)%kpoint_env%mos(1)%nelectron
+      n_ao = kpoints%kp_env(1)%mos(1)%nao
+      nelectron = kpoints%kp_env(1)%mos(1)%nelectron
       IF (nhomo < 0) nhomo = nelectron
       IF (nlumo < 0) nlumo = 2*n_ao - nelectron
 
@@ -353,7 +353,7 @@ CONTAINS
       CALL auxbas_pw_pool%create_pw(density_r)
       CALL auxbas_pw_pool%create_pw(density_g)
       CALL get_kpoint_info(kpoints, kp_range=kp_range, wkp=wkp)
-      n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
+      n_ao = kpoints%kp_env(1)%mos(1)%nao
       stride => section_get_ivals(qs_env%input, "DFT%PRINT%MO_CUBES%STRIDE")
       max_file_size_mb = section_get_rval(qs_env%input, "DFT%PRINT%MO_CUBES%MAX_FILE_SIZE_MB")
       file_position = "REWIND"
@@ -370,7 +370,7 @@ CONTAINS
                             CMPLX(0.5_dp/wkp(ikp), 0.0_dp, KIND=dp), &
                             spinor_coeff(ikp_local), spinor_coeff(ikp_local), z_zero, &
                             density_matrix_spinor, a_first_col=j_first, b_first_col=j_first)
-         ao_square_struct => kpoints%kp_env(ikp_local)%kpoint_env%pmat(1, 1)%matrix_struct
+         ao_square_struct => kpoints%kp_env(ikp_local)%pmat(1, 1)%matrix_struct
          CALL cp_cfm_create(up_up, ao_square_struct)
          CALL cp_cfm_create(up_down, ao_square_struct)
          CALL cp_cfm_create(down_up, ao_square_struct)

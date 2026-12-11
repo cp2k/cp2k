@@ -68,7 +68,6 @@ MODULE qs_tddfpt2_methods
                                               rskp_transform_prepare,&
                                               rskp_transform_release
    USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_env_p_type,&
                                               kpoint_env_type,&
                                               kpoint_type
    USE lri_environment_methods,         ONLY: lri_print_stat
@@ -1031,7 +1030,7 @@ CONTAINS
       TYPE(cp_fm_type)                                   :: fm_operator_imag, fm_operator_real
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
+      TYPE(kpoint_env_type), DIMENSION(:), POINTER       :: kp_env
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_kp
@@ -1072,7 +1071,7 @@ CONTAINS
       nao_spin = 0
       nkp_local = MAX(0, kp_range(2) - kp_range(1) + 1)
       IF (nkp_local > 0) THEN
-         kp => kp_env(1)%kpoint_env
+         kp => kp_env(1)
          mos_kp => kp%mos
          CPASSERT(ASSOCIATED(mos_kp))
          CPASSERT(SIZE(mos_kp) == nspins)
@@ -1128,7 +1127,7 @@ CONTAINS
          my_kpgrp = (ikp >= kp_range(1) .AND. ikp <= kp_range(2))
          IF (my_kpgrp) THEN
             ikp_local = ikp - kp_range(1) + 1
-            kp => kp_env(ikp_local)%kpoint_env
+            kp => kp_env(ikp_local)
             mos_kp => kp%mos
          ELSE
             NULLIFY (kp, mos_kp)

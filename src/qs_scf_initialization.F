@@ -738,7 +738,7 @@ CONTAINS
          END IF
          DO ik = 1, SIZE(kpoints%kp_env)
             CALL mpools_get(kpoints%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
-            mos_k => kpoints%kp_env(ik)%kpoint_env%mos
+            mos_k => kpoints%kp_env(ik)%mos
             ikk = kpoints%kp_range(1) + ik - 1
             CPASSERT(ASSOCIATED(mos_k))
             DO ispin = 1, SIZE(mos_k)

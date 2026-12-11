@@ -94,8 +94,7 @@ CONTAINS
       END IF
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikpoint_local)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
          CPASSERT(ASSOCIATED(kp%ot_hmat))
          CPASSERT(ASSOCIATED(kp%ot_smat))
@@ -172,8 +171,8 @@ CONTAINS
       TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
       TYPE(cp_fm_struct_type), POINTER                   :: active_struct, square_struct
       TYPE(kpoint_env_type), POINTER                     :: kp
-      REAL(KIND=dp), DIMENSION(SIZE(kpoints%kp_env(1)%&
-         kpoint_env%mos))                                :: mu
+      REAL(KIND=dp), &
+         DIMENSION(SIZE(kpoints%kp_env(1)%mos))          :: mu
 
       NULLIFY (active_struct, cmo_coeff, eigenvalues_re, kp, &
                square_struct)
@@ -191,8 +190,7 @@ CONTAINS
       mu(:) = -HUGE(0.0_dp)
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikpoint_local)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
          CPASSERT(ASSOCIATED(kp%ot_hmat))
          CPASSERT(SIZE(kp%ot_hmat, 1) >= 2)
@@ -252,7 +250,7 @@ CONTAINS
          ! Fixed occupations remain unchanged; use the global HOMO as the zero-temperature label.
          CALL kpoints%para_env_inter_kp%max(mu)
          DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-            kpoints%kp_env(ikpoint_local)%kpoint_env%mos(:)%mu = mu(:)
+            kpoints%kp_env(ikpoint_local)%mos(:)%mu = mu(:)
          END DO
       END IF
 
@@ -310,7 +308,7 @@ CONTAINS
       CALL qs_rho_update_rho(rho, qs_env=qs_env)
       CALL qs_ks_did_change(qs_env%ks_env, rho_changed=.TRUE.)
 
-      mos => kpoints%kp_env(1)%kpoint_env%mos
+      mos => kpoints%kp_env(1)%mos
       CPASSERT(ASSOCIATED(mos))
       CALL sum_kTS_and_efermi_over_spins(energy, mos)
 
@@ -344,8 +342,7 @@ CONTAINS
       IF (PRESENT(require_full_space)) full_space = require_full_space
       coefficient_norm = HUGE(1.0_dp)
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikpoint_local)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
          DO ispin = 1, SIZE(kp%mos)
             CALL get_mo_set(kp%mos(ispin), homo=nocc, cmo_coeff=cmo_coeff, &
@@ -396,8 +393,7 @@ CONTAINS
       CPASSERT(nspin >= 1)
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikpoint_local)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
          CPASSERT(SIZE(kp%mos) >= nspin)
          IF (ASSOCIATED(kp%mos(1)%cmo_coeff)) THEN
@@ -447,8 +443,7 @@ CONTAINS
       CPASSERT(ASSOCIATED(kpoints%kp_env))
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikpoint_local)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
          DO ispin = 1, SIZE(kp%mos)
             CALL get_mo_set(kp%mos(ispin), maxocc=maxocc, nelectron=nelectron, &

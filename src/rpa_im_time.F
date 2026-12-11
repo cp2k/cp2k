@@ -858,7 +858,7 @@ CONTAINS
       CPASSERT(sector == propagator_sector_occupied .OR. sector == propagator_sector_virtual)
       CPASSERT(kpoint%use_real_wfn .EQV. .FALSE.)
 
-      kp => kpoint%kp_env(ikpgr)%kpoint_env
+      kp => kpoint%kp_env(ikpgr)
       nspin = SIZE(kp%mos)
       CPASSERT(ispin >= 1 .AND. ispin <= nspin)
       mo_set => kp%mos(ispin)
@@ -971,8 +971,8 @@ CONTAINS
       END DO
 
       ! Reusable complex AO scratch for the k-point density source.
-      CALL get_mo_set(kpoints%kp_env(1)%kpoint_env%mos(1), nao=nao)
-      CALL cp_cfm_create(cfm_density, kpoints%kp_env(1)%kpoint_env%mos(1)%cmo_coeff%matrix_struct, &
+      CALL get_mo_set(kpoints%kp_env(1)%mos(1), nao=nao)
+      CALL cp_cfm_create(cfm_density, kpoints%kp_env(1)%mos(1)%cmo_coeff%matrix_struct, &
                          nrow=nao, ncol=nao)
 
       ! overwrite the cell indices in kpoints
@@ -1071,8 +1071,8 @@ CONTAINS
       CALL dbcsr_set(mat_dm_global_work(1)%matrix, 0.0_dp)
 
       ! Reusable complex AO scratch for the k-point density source.
-      CALL get_mo_set(kpoints_G%kp_env(1)%kpoint_env%mos(1), nao=nao)
-      CALL cp_cfm_create(cfm_density, kpoints_G%kp_env(1)%kpoint_env%mos(1)%cmo_coeff%matrix_struct, &
+      CALL get_mo_set(kpoints_G%kp_env(1)%mos(1), nao=nao)
+      CALL cp_cfm_create(cfm_density, kpoints_G%kp_env(1)%mos(1)%cmo_coeff%matrix_struct, &
                          nrow=nao, ncol=nao)
 
       CALL density_matrix_from_kp_to_mic(kpoints_G, cfm_density, mat_dm_global_work, qs_env, ispin, tau, e_fermi, sector)
@@ -1156,7 +1156,7 @@ CONTAINS
 
       DO ik = 1, SIZE(kpoints_G%kp_env)
 
-         kp => kpoints_G%kp_env(ik)%kpoint_env
+         kp => kpoints_G%kp_env(ik)
          ik_global = kp%nkpoint
          CALL build_kpoint_density_matrix_rpa(kpoints_G, ik, ispin, tau, e_fermi, sector, density)
          CALL cp_cfm_get_info(density, local_data=cfm_data)
@@ -1263,7 +1263,7 @@ CONTAINS
 
       DO ik = 1, SIZE(kpoints%kp_env)
 
-         kp => kpoints%kp_env(ik)%kpoint_env
+         kp => kpoints%kp_env(ik)
          ik_global = kp%nkpoint
          CALL build_kpoint_density_matrix_rpa(kpoints, ik, ispin, tau, e_fermi, sector, density)
          CALL cp_cfm_to_fm(density, fm_mat_re, fm_mat_im)

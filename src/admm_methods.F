@@ -400,7 +400,7 @@ CONTAINS
       !need to get the KP Pmat from the RS ones (happens at first SCF step, for example)
       maxval_mos = 0.0_dp
       DO ikp = 1, kplocal
-         CALL get_kpoint_env(kpoints%kp_env(ikp)%kpoint_env, mos=mos_kp)
+         CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
          DO ispin = 1, nspins
             IF (use_real_wfn) THEN
                maxval_mos = MAX(maxval_mos, MAXVAL(ABS(mos_kp(ispin)%mo_coeff%local_data)))
@@ -455,8 +455,8 @@ CONTAINS
 
                nmo = admm_env%nmo(ispin)
                !! Each kpoint group has now information on a kpoint for which to calculate the MOS_aux
-               CALL get_kpoint_env(kpoints%kp_env(ikp)%kpoint_env, mos=mos_kp)
-               CALL get_kpoint_env(kpoints%kp_aux_env(ikp)%kpoint_env, mos=mos_aux_fit_kp)
+               CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
+               CALL get_kpoint_env(kpoints%kp_aux_env(ikp), mos=mos_aux_fit_kp)
                mos => mos_kp
                mos_aux_fit => mos_aux_fit_kp
 
@@ -464,7 +464,7 @@ CONTAINS
                CALL get_mo_set(mos_aux_fit(ispin), mo_coeff=mo_coeff_aux_fit, &
                                occupation_numbers=occ_num_aux)
 
-               kp => kpoints%kp_aux_env(ikp)%kpoint_env
+               kp => kpoints%kp_aux_env(ikp)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, 1.0_dp, kp%amat, &
                                   mo_coeff, 0.0_dp, mo_coeff_aux_fit)
 
@@ -475,22 +475,22 @@ CONTAINS
                   CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, 1.0_dp, kp%amat, &
                                      work_orb_orb, 0.0_dp, work_aux_orb)
                   CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, work_aux_orb, &
-                                     kp%amat, 0.0_dp, kpoints%kp_aux_env(ikp)%kpoint_env%pmat(1, ispin))
+                                     kp%amat, 0.0_dp, kpoints%kp_aux_env(ikp)%pmat(1, ispin))
                END IF
 
             ELSE !complex wfn
 
                nmo = admm_env%nmo(ispin)
-               CALL get_kpoint_env(kpoints%kp_env(ikp)%kpoint_env, mos=mos_kp)
+               CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
 
                !project
-               kp => kpoints%kp_aux_env(ikp)%kpoint_env
+               kp => kpoints%kp_aux_env(ikp)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, &
                                   z_one, kp%camat, mos_kp(ispin)%cmo_coeff, z_zero, &
                                   kp%mos(ispin)%cmo_coeff)
 
                !write result back to KP MOs
-               CALL get_kpoint_env(kpoints%kp_aux_env(ikp)%kpoint_env, mos=mos_aux_fit_kp)
+               CALL get_kpoint_env(kpoints%kp_aux_env(ikp), mos=mos_aux_fit_kp)
                CALL get_mo_set(mos_kp(ispin), occupation_numbers=occ_num)
                CALL get_mo_set(mos_aux_fit_kp(ispin), occupation_numbers=occ_num_aux)
                occ_num_aux(:) = occ_num(:)
@@ -501,8 +501,8 @@ CONTAINS
                   CALL parallel_gemm('N', 'C', nao_aux_fit, nao_aux_fit, nao_orb, z_one, cwork_aux_orb, &
                                      kp%camat, z_zero, cwork_aux_aux)
 
-                  CALL cp_cfm_to_fm(cwork_aux_aux, mtargetr=kpoints%kp_aux_env(ikp)%kpoint_env%pmat(1, ispin), &
-                                    mtargeti=kpoints%kp_aux_env(ikp)%kpoint_env%pmat(2, ispin))
+                  CALL cp_cfm_to_fm(cwork_aux_aux, mtargetr=kpoints%kp_aux_env(ikp)%pmat(1, ispin), &
+                                    mtargeti=kpoints%kp_aux_env(ikp)%pmat(2, ispin))
                END IF
             END IF
 
@@ -2151,7 +2151,7 @@ CONTAINS
                IF (ikp >= 1 .AND. ikp <= kplocal) CALL cp_fm_to_cfm(work_aux_aux, work_aux_aux2, cK)
             END IF
             IF (ikp < 1 .OR. ikp > kplocal) CYCLE
-            kp => kpoints%kp_aux_env(ikp)%kpoint_env
+            kp => kpoints%kp_aux_env(ikp)
             IF (use_real_wfn) THEN
 
                !! K*A
@@ -2864,7 +2864,7 @@ CONTAINS
                IF (ikp >= 1 .AND. ikp <= kplocal) CALL cp_fm_to_cfm(work_aux_aux, work_aux_aux2, ckmatrix)
             END IF
             IF (ikp < 1 .OR. ikp > kplocal) CYCLE
-            kp => kpoints%kp_aux_env(ikp)%kpoint_env
+            kp => kpoints%kp_aux_env(ikp)
 
             IF (use_real_wfn) THEN
 
@@ -2881,7 +2881,7 @@ CONTAINS
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, 1.0_dp, work_aux_aux3, &
                                   kp%amat, 0.0_dp, work_aux_orb) ! S^-1 * K * A
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, 1.0_dp, work_aux_orb, &
-                                  kpoints%kp_env(ikp)%kpoint_env%pmat(1, ispin), 0.0_dp, &
+                                  kpoints%kp_env(ikp)%pmat(1, ispin), 0.0_dp, &
                                   fm_skap(ikp, 1, ispin)) ! S^-1 * K * A * P
                CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, fm_skap(ikp, 1, ispin), &
                                   kp%amat, 0.0_dp, fm_skapa(ikp, 1, ispin))
@@ -2908,8 +2908,8 @@ CONTAINS
                CALL cp_cfm_uplo_to_full(cS_inv, cwork_aux_aux)
 
                !Take the ORB density matrix from the kp_env
-               CALL cp_fm_to_cfm(kpoints%kp_env(ikp)%kpoint_env%pmat(1, ispin), &
-                                 kpoints%kp_env(ikp)%kpoint_env%pmat(2, ispin), &
+               CALL cp_fm_to_cfm(kpoints%kp_env(ikp)%pmat(1, ispin), &
+                                 kpoints%kp_env(ikp)%pmat(2, ispin), &
                                  cpmatrix)
 
                !Do the same thing as in the real case
@@ -3784,7 +3784,7 @@ CONTAINS
          END DO
 
          IF (ikp > kplocal) CYCLE
-         kp => kpoints%kp_aux_env(ikp)%kpoint_env
+         kp => kpoints%kp_aux_env(ikp)
 
          !Allocate local KP matrices
          CALL cp_fm_release(kp%amat)

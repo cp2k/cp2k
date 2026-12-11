@@ -258,7 +258,7 @@ CONTAINS
                                      cmat=h_k, &
                                      matrix_row=ispin, slot=kpoint_slot_ks)
             IF (ikpgr <= kplocal) THEN
-               kp => kpoint%kp_env(ikpgr)%kpoint_env
+               kp => kpoint%kp_env(ikpgr)
                CALL get_mo_set(kp%mos(ispin), nmo=nmo, &
                                occupation_numbers=occupation)
                CALL cp_cfm_get_info(kp%mos(ispin)%cmo_coeff, nrow_global=nao)
