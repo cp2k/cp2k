@@ -715,8 +715,9 @@ CONTAINS
                   CALL set_mo_occupation(mo_set=mo_array(ispin), &
                                          smear=qs_env%scf_control%smear)
 
-                  CALL copy_fm_to_dbcsr(mo_array(ispin)%mo_coeff, &
-                                        mo_array(ispin)%mo_coeff_b) !fm->dbcsr
+                  IF (ASSOCIATED(mo_array(ispin)%mo_coeff_b)) THEN
+                     CALL copy_fm_to_dbcsr(mo_array(ispin)%mo_coeff, mo_array(ispin)%mo_coeff_b)
+                  END IF
 
                   CALL calculate_density_matrix(mo_array(ispin), &
                                                 p_rmpv(ispin)%matrix)
@@ -1091,8 +1092,9 @@ CONTAINS
 
                CALL set_mo_occupation(mo_set=mo_array(ispin), &
                                       smear=qs_env%scf_control%smear)
-               CALL copy_fm_to_dbcsr(mo_array(ispin)%mo_coeff, &
-                                     mo_array(ispin)%mo_coeff_b)
+               IF (ASSOCIATED(mo_array(ispin)%mo_coeff_b)) THEN
+                  CALL copy_fm_to_dbcsr(mo_array(ispin)%mo_coeff, mo_array(ispin)%mo_coeff_b)
+               END IF
 
                CALL calculate_density_matrix(mo_array(ispin), &
                                              p_rmpv(ispin)%matrix)
