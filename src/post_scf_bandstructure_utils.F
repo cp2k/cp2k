@@ -1288,7 +1288,9 @@ CONTAINS
       IF (scf_control%smear%do_smear .AND. scf_control%smear%method == smear_fermi_dirac) THEN
          bs_env%temperature = scf_control%smear%electronic_temperature
       END IF
-      IF (bs_env%temperature < 0.0_dp) CPABORT("Negative ELECTRONIC_TEMPERATURE in SCF%SMEAR")
+      IF (bs_env%temperature < 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, "Negative ELECTRONIC_TEMPERATURE in SCF%SMEAR")
+      END IF
       IF (bs_env%gw_implementation == ri_rs_kp .AND. scf_control%smear%do_smear .AND. &
           bs_env%temperature == 0.0_dp) THEN
          CALL cp_abort(__LOCATION__, "RI_RS_RPA and periodic RI-RS GW with SMEAR need "// &
