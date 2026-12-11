@@ -139,6 +139,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_sbe_env'
 
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: trial_work
       INTEGER                                            :: handle, i, info, kset_local
       LOGICAL                                            :: do_hfx
       TYPE(cell_type), POINTER                           :: cell
@@ -249,14 +250,16 @@ CONTAINS
       ! Get the lwork by workspace query
       ALLOCATE (sbe_env%eigrwork(3*sbe_env%n_ao - 2), source=0.0_dp)
       ! Execute the workspace query
+      ALLOCATE (trial_work(1), source=CMPLX(0.0, 0.0, KIND=dp))
       CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%ham_zero_kp(1, :, :), &
                  sbe_env%n_ao, sbe_env%overlap_kp(:, :), sbe_env%n_ao, &
-                 sbe_env%eigvals(1, :), sbe_env%eigvals(1, :), -1, sbe_env%eigrwork, info)
+                 sbe_env%eigvals(1, :), trial_work, -1, sbe_env%eigrwork, info)
       IF (info /= 0) THEN
          CPABORT("Could not get preffered size of LWORK for ZHEGV.")
       END IF
-      sbe_env%lwork = INT(sbe_env%eigvals(1, 1))
+      sbe_env%lwork = INT(trial_work(1))
       ALLOCATE (sbe_env%eigwork(sbe_env%lwork), source=CMPLX(0.0, 0.0, KIND=dp))
+      DEALLOCATE (trial_work)
       ! Allocate damping term - per spin+kpoint basis
       ALLOCATE (sbe_env%damping(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%damping_work(2, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
