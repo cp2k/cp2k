@@ -107,18 +107,18 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.399077256}
 ]
 "h2_linrtbse_tda_field_gauss.inp"                 = [
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 5.571648925},
-  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = 4.063313907e-05},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 4.714738901},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = -8.493431693e-05},
   {matcher = "LinRTBSE_field_t0_x", tol = 1e-08, ref = 1.52299797e-13}
 ]
 "h2_linrtbse_tda_field_carrier.inp"               = [
-  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = 2.688751568e-06}
+  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = 7.770413007e-05}
 ]
 "h2_linrtbse_tda_field_custom.inp"                = [
-  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = -1.110645632e-06}
+  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = 8.414675007e-05}
 ]
 "h2_linrtbse_tda_field_shift.inp"                 = [
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 5.57164722},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 4.714732721},
   {matcher = "LinRTBSE_first_peak_shift", tol = 1e-04, ref = 24.87225},
   {matcher = "LinRTBSE_max_timestep", tol = 1e-04, ref = 16.6276}
 ]

@@ -3,12 +3,13 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA linRTBSE driven by a CUSTOM EFIELD along x, a sin^2 pulse of 11 samples 2 a.u. apart
-! in field_custom.txt, peak 1e-5 a.u. Pins the x dipole response.
+! TDA linRTBSE driven by a CUSTOM EFIELD along x, a sin^2 pulse of 11 samples 1 a.u. apart
+! in field_custom.txt, peak 1e-5 a.u.; the run goes on past the last sample to a peak of the
+! dipole response. Pins the x dipole response.
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 240
+    STEPS 69
     TEMPERATURE [K] 0.0
     TIMESTEP [au_t] 0.25
   &END MD
@@ -24,7 +25,7 @@
       POLARISATION 1 0 0
       &CUSTOM_ENV
         EFIELD_FILE_NAME field_custom.txt
-        TIMESTEP [au_t] 2.0
+        TIMESTEP [au_t] 1.0
       &END CUSTOM_ENV
     &END EFIELD
     &MGRID

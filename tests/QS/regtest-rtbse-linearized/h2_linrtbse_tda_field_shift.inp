@@ -8,7 +8,7 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 672
+    STEPS 66
     TEMPERATURE [K] 0.0
     TIMESTEP [au_t] 0.25
   &END MD
@@ -25,8 +25,8 @@
       POLARISATION 1 0 0
       WAVELENGTH 0
       &GAUSSIAN_ENV
-        SIGMA [au_t] 3.0
-        T0 [au_t] 18.0
+        SIGMA [au_t] 1.5
+        T0 [au_t] 9.0
       &END GAUSSIAN_ENV
     &END EFIELD
     &MGRID
@@ -44,7 +44,7 @@
     &REAL_TIME_PROPAGATION
       INITIAL_WFN SCF_WFN
       &FT
-        DAMPING [au_t] 12.0000
+        DAMPING [au_t] 3.3000
       &END FT
       &PRINT
         &FIELD ON

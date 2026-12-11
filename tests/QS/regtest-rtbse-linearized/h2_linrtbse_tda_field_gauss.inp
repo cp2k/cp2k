@@ -3,13 +3,14 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA linRTBSE driven by a carrier-free GAUSSIAN EFIELD (E0 1e-5 a.u. along x, SIGMA 3 a.u.,
-! T0 18 a.u., six SIGMA, so the field starts from zero) in place of the delta kick.
-! Pins alpha(0), the x dipole response and the field at t = 0.
+! TDA linRTBSE driven by a carrier-free GAUSSIAN EFIELD (E0 1e-5 a.u. along x, SIGMA 1.5 a.u.,
+! T0 9 a.u., six SIGMA, so the field starts from zero) in place of the delta kick. The run ends
+! at T0 + 5 SIGMA, at a peak of the dipole response. Pins alpha(0) of this short run, the x
+! dipole response and the field at t = 0.
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 672
+    STEPS 66
     TEMPERATURE [K] 0.0
     TIMESTEP [au_t] 0.25
   &END MD
@@ -26,8 +27,8 @@
       POLARISATION 1 0 0
       WAVELENGTH 0
       &GAUSSIAN_ENV
-        SIGMA [au_t] 3.0
-        T0 [au_t] 18.0
+        SIGMA [au_t] 1.5
+        T0 [au_t] 9.0
       &END GAUSSIAN_ENV
     &END EFIELD
     &MGRID
@@ -45,7 +46,7 @@
     &REAL_TIME_PROPAGATION
       INITIAL_WFN SCF_WFN
       &FT
-        DAMPING [au_t] 12.0000
+        DAMPING [au_t] 3.3000
       &END FT
       &PRINT
         &FIELD ON

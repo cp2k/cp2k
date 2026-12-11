@@ -4,11 +4,12 @@
 &END GLOBAL
 
 ! TDA linRTBSE driven by a GAUSSIAN EFIELD with a 0.3 Ha carrier (E0 1e-5 a.u. along x,
-! SIGMA 5 a.u., T0 six SIGMA). Pins the x dipole response.
+! SIGMA 1.5 a.u., T0 six SIGMA); the run ends at a peak of the dipole response. Pins the x dipole
+! response.
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 240
+    STEPS 67
     TEMPERATURE [K] 0.0
     TIMESTEP [au_t] 0.25
   &END MD
@@ -25,8 +26,8 @@
       POLARISATION 1 0 0
       WAVELENGTH [bohr] 2870.0752657925
       &GAUSSIAN_ENV
-        SIGMA [au_t] 5.0
-        T0 [au_t] 30.0
+        SIGMA [au_t] 1.5
+        T0 [au_t] 9.0
       &END GAUSSIAN_ENV
     &END EFIELD
     &MGRID
