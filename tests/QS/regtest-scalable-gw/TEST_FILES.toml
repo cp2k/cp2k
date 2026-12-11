@@ -1,3 +1,5 @@
+# Keep the restart producers before their consumers. 06 reuses the wavefunction
+# and GW matrices from 01, and both 05 and 10 reuse those from 04.
 "01_G0W0_periodic_H2O.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 13.204}]
 
 "02_G0W0_IH_SOC_LDOS.inp" = [
