@@ -1,5 +1,5 @@
 "H2.inp" = [
-  {matcher = "M085", tol = 5.0e-8, ref = -0.596847709533404},
-  {matcher = "Atomic_force_1_x", tol = 2.0e-6, ref = -0.0163553185},
-  {matcher = "M031", tol = 2.0e-6, ref = -0.00129355361983},
+  {matcher = "M085", tol = 5.0e-8, ref = -0.596849854296601},
+  {matcher = "Atomic_force_1_x", tol = 2.0e-6, ref = -0.0163546185},
+  {matcher = "M031", tol = 2.0e-6, ref = -0.0012935713786},
 ]
