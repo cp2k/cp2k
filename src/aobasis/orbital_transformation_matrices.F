@@ -21,7 +21,7 @@ MODULE orbital_transformation_matrices
                                               fac,&
                                               pi
    USE mathlib,                         ONLY: binomial
-   USE orbital_pointers,                ONLY: co,&
+   USE orbital_pointers,                ONLY: coset,&
                                               nco,&
                                               ncoset,&
                                               nso,&
@@ -73,7 +73,7 @@ CONTAINS
 
       INTEGER                                            :: expo, i, ic, ic1, ic2, is, j, k, l, lx, &
                                                             lx1, lx2, ly, ly1, ly2, lz, lz1, lz2, &
-                                                            m, ma, nc, ns
+                                                            m, ma, nc, ns, offset
       REAL(KIND=dp)                                      :: s, s1, s2
 
 !$    IF (omp_get_level() > 0) &
@@ -111,6 +111,7 @@ CONTAINS
       ! Loop over all angular momentum quantum numbers l
 
       DO l = 0, maxl
+         offset = ncoset(l - 1)
 
          ! Build the orbital transformation matrix for the transformation
          ! from Cartesian to spherical orbitals (c2s, formula 15)
@@ -118,7 +119,7 @@ CONTAINS
          DO lx = 0, l
             DO ly = 0, l - lx
                lz = l - lx - ly
-               ic = co(lx, ly, lz)
+               ic = coset(lx, ly, lz) - offset
                DO m = -l, l
                   is = l + m + 1
                   ma = ABS(m)
@@ -161,13 +162,13 @@ CONTAINS
          DO lx1 = 0, l
             DO ly1 = 0, l - lx1
                lz1 = l - lx1 - ly1
-               ic1 = co(lx1, ly1, lz1)
+               ic1 = coset(lx1, ly1, lz1) - offset
                s1 = SQRT((fac(lx1)*fac(ly1)*fac(lz1))/ &
                          (fac(2*lx1)*fac(2*ly1)*fac(2*lz1)))
                DO lx2 = 0, l
                   DO ly2 = 0, l - lx2
                      lz2 = l - lx2 - ly2
-                     ic2 = co(lx2, ly2, lz2)
+                     ic2 = coset(lx2, ly2, lz2) - offset
                      lx = lx1 + lx2
                      ly = ly1 + ly2
                      lz = lz1 + lz2
@@ -195,7 +196,7 @@ CONTAINS
          DO lx = 0, l
             DO ly = 0, l - lx
                lz = l - lx - ly
-               ic = co(lx, ly, lz)
+               ic = coset(lx, ly, lz) - offset
                DO m = -l, l
                   is = l + m + 1
                   s1 = SQRT(dfac(2*lx - 1)*dfac(2*ly - 1)*dfac(2*lz - 1))
@@ -598,7 +599,7 @@ CONTAINS
       CHARACTER(12)                                      :: symbol
       CHARACTER(LEN=78)                                  :: string
       INTEGER                                            :: from, i, ic, is, jc, lx, ly, lz, m, nc, &
-                                                            to
+                                                            offset, to
 
       ! Write headline
 
@@ -607,6 +608,7 @@ CONTAINS
       ! Write the matrix in the defined format
 
       nc = nco(l)
+      offset = ncoset(l - 1)
 
       DO ic = 1, nc, 3
          from = ic
@@ -615,7 +617,7 @@ CONTAINS
          DO lx = l, 0, -1
             DO ly = l - lx, 0, -1
                lz = l - lx - ly
-               jc = co(lx, ly, lz)
+               jc = coset(lx, ly, lz) - offset
                IF ((jc >= from) .AND. (jc <= to)) THEN
                   symbol = cgf_symbol(1, [lx, ly, lz])
                   WRITE (UNIT=string(i:), FMT="(A18)") TRIM(symbol(3:12))
