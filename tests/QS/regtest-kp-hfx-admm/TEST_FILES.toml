@@ -1,8 +1,13 @@
+"H2-screen-debug.inp" = []
+"H2-2D-debug.inp"     = []
+"C-2D.inp"            = [
+  {matcher = "M011", tol = 2.0E-10, ref = -10.861936516513021},
+  {matcher = "M031", tol = 1.0E-05, ref = -1.67972275220E+05}
+]
 "h2o.inp"             = [
   {matcher = "M011", tol = 1.0E-10, ref = -17.228329129795000},
   {matcher = "M031", tol = 1.0E-06, ref = 4.76459308420E+03}
 ]
-"H2-screen-debug.inp" = []
 "Li-gapw.inp"         = [
   {matcher = "M011", tol = 1.0E-10, ref = -14.848358884806098},
   {matcher = "M031", tol = 1.0E-06, ref = -4.35525442474E+04}

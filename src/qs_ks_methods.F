@@ -226,8 +226,8 @@ CONTAINS
       INTEGER :: ace_rebuild_frequency, atom_a, gapw_representation, handle, iatom, ikind, img, &
          ispin, natom, nimages, nspins, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
-      LOGICAL :: ace_active, do_adiabatic_rescaling, do_ddapc, do_hfx, do_kpoints, do_ppl, dokp, &
-         gapw, gapw_all_all_electron, gapw_all_pseudopotentials, gapw_mixed_core_representations, &
+      LOGICAL :: ace_active, do_adiabatic_rescaling, do_ddapc, do_hfx, do_kpoints, do_ppl, gapw, &
+         gapw_all_all_electron, gapw_all_pseudopotentials, gapw_mixed_core_representations, &
          gapw_xc, gauxc_model_none, just_energy_xc, lrigpw, my_print, &
          native_direct_valence_atom_composite, native_gapw_all_electron_atom_composite, &
          native_gapw_atom_composite_reference, native_gapw_atom_composite_requested, &
@@ -387,7 +387,6 @@ CONTAINS
       CPASSERT(ASSOCIATED(rho))
       CPASSERT(ASSOCIATED(pw_env))
       CPASSERT(SIZE(ks_matrix, 1) > 0)
-      dokp = (nimages > 1)
 
       ! Setup the possible usage of DDAPC charges
       do_ddapc = dft_control%qs_control%ddapc_restraint .OR. &
@@ -631,7 +630,7 @@ CONTAINS
             IF (qs_env%run_rtp) THEN
                CALL rtp_admm_calc_rho_aux(qs_env)
             ELSE
-               IF (dokp) THEN
+               IF (do_kpoints) THEN
                   CALL admm_mo_calc_rho_aux_kp(qs_env)
                ELSE
                   CALL admm_mo_calc_rho_aux(qs_env)
@@ -1119,7 +1118,7 @@ CONTAINS
       END IF
 
       IF (do_hfx) THEN
-         IF (dokp) THEN
+         IF (do_kpoints) THEN
             IF (ace_active) THEN
                CPABORT("ACE-HFX for k-points is not implemented yet")
             ELSE
@@ -1470,7 +1469,7 @@ CONTAINS
 
       ! ADMM overlap forces
       IF (calculate_forces .AND. dft_control%do_admm) THEN
-         IF (dokp) THEN
+         IF (do_kpoints) THEN
             CALL calc_admm_ovlp_forces_kp(qs_env)
          ELSE
             CALL calc_admm_ovlp_forces(qs_env)

@@ -381,11 +381,12 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: nkp_grid(:)
       LOGICAL :: dftb_kpoint_sym_restricted, do_active_space, do_admm_rpa, do_bse, do_debug_fdiff, &
          do_debug_forces, do_debug_stress_tensor, do_dftb_scc, do_dftb_scc_high_l, do_ec_hfx, &
-         do_et, do_exx, do_gw, do_hfx, do_kpoints, do_linear_response, do_mp2, do_ri_mp2, &
-         do_ri_rpa, do_ri_sos_mp2, do_tddfpt, do_tddfpt_unsupported_kpoints, do_wfc_low_scaling, &
-         do_wfc_low_scaling_kpoints, do_xtb_tblite, final_kpoint_reinit, is_identical, is_semi, &
-         kpoint_explicit, kpoint_verbose, mp2_present, my_qmmm, ot_energies, owned_kpoints, &
-         qmmm_decoupl, same_except_frac, use_real_wfn, use_ref_cell
+         do_et, do_exx, do_gw, do_hfx, do_kpoints, do_linear_response, do_mp2, do_ri_hfx, &
+         do_ri_mp2, do_ri_rpa, do_ri_sos_mp2, do_tddfpt, do_tddfpt_unsupported_kpoints, &
+         do_wfc_low_scaling, do_wfc_low_scaling_kpoints, do_xtb_tblite, final_kpoint_reinit, &
+         is_identical, is_semi, kpoint_explicit, kpoint_verbose, mp2_present, my_qmmm, &
+         ot_energies, owned_kpoints, qmmm_decoupl, same_except_frac, slab_hfx, use_real_wfn, &
+         use_ref_cell
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rtmat
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: my_cell, my_cell_ref
@@ -511,6 +512,11 @@ CONTAINS
          do_hfx = .FALSE.
          hfx_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF")
          CALL section_vals_get(hfx_section, explicit=do_hfx)
+         slab_hfx = .FALSE.
+         IF (do_hfx .AND. COUNT(my_cell%perd /= 0) == 2) THEN
+            CALL section_vals_val_get(hfx_section, "RI%_SECTION_PARAMETERS_", l_val=do_ri_hfx)
+            slab_hfx = .NOT. do_ri_hfx
+         END IF
          do_exx = .FALSE.
          rpa_hfx_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%WF_CORRELATION%RI_RPA%HF")
          CALL section_vals_get(rpa_hfx_section, explicit=do_exx)
@@ -601,7 +607,7 @@ CONTAINS
                                                           do_mp2 .OR. do_ri_mp2 .OR. do_ri_sos_mp2, &
                                                           do_ri_rpa .AND. .NOT. do_gw, do_bse, &
                                                           do_wfc_low_scaling, do_wfc_low_scaling_kpoints, &
-                                                          do_xtb_tblite, .FALSE.)
+                                                          do_xtb_tblite, .FALSE., slab_hfx)
          CALL kpoint_initialize(kpoints, particle_set, my_cell)
       END IF
 
@@ -621,7 +627,7 @@ CONTAINS
                                                           do_mp2 .OR. do_ri_mp2 .OR. do_ri_sos_mp2, &
                                                           do_ri_rpa .AND. .NOT. do_gw, do_bse, &
                                                           do_wfc_low_scaling, do_wfc_low_scaling_kpoints, &
-                                                          do_xtb_tblite, do_dftb_scc_high_l, &
+                                                          do_xtb_tblite, do_dftb_scc_high_l, slab_hfx, &
                                                           restricted=dftb_kpoint_sym_restricted)
          final_kpoint_reinit = dftb_kpoint_sym_restricted .OR. kpoint_verbose
          IF (final_kpoint_reinit) THEN
@@ -858,6 +864,7 @@ CONTAINS
 !> \param do_wfc_low_scaling_kpoints ...
 !> \param do_xtb_tblite ...
 !> \param do_dftb_scc_high_l ...
+!> \param slab_hfx four-center exchange in a two-dimensional cell
 !> \param restricted ...
 ! **************************************************************************************************
    SUBROUTINE restrict_unsupported_atomic_kpoint_symmetry(kpoints, method_id, do_gw, &
@@ -865,12 +872,12 @@ CONTAINS
                                                           do_debug_fdiff, &
                                                           do_mp2, do_rpa, do_bse, do_wfc_low_scaling, &
                                                           do_wfc_low_scaling_kpoints, do_xtb_tblite, &
-                                                          do_dftb_scc_high_l, restricted)
+                                                          do_dftb_scc_high_l, slab_hfx, restricted)
       TYPE(kpoint_type), POINTER                         :: kpoints
       INTEGER, INTENT(IN)                                :: method_id
       LOGICAL, INTENT(IN) :: do_gw, do_tddfpt, do_active_space, do_linear_response, &
          do_debug_fdiff, do_mp2, do_rpa, do_bse, do_wfc_low_scaling, do_wfc_low_scaling_kpoints, &
-         do_xtb_tblite, do_dftb_scc_high_l
+         do_xtb_tblite, do_dftb_scc_high_l, slab_hfx
       LOGICAL, INTENT(OUT), OPTIONAL                     :: restricted
 
       CHARACTER(LEN=default_string_length)               :: kp_scheme, reason
@@ -916,6 +923,8 @@ CONTAINS
                                                          do_mp2, do_rpa, do_bse, do_wfc_low_scaling, &
                                                          do_wfc_low_scaling_kpoints, do_xtb_tblite, &
                                                          do_dftb_scc_high_l)
+      ! The 3D space group can wrap atoms across the nonperiodic boundary.
+      IF (slab_hfx) reason = "2D four-center HFX"
       IF (LEN_TRIM(reason) == 0) RETURN
 
       CALL cp_warn(__LOCATION__, &

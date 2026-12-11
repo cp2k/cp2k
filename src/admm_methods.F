@@ -790,13 +790,13 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_mo_merge_ks_matrix'
 
       INTEGER                                            :: handle
+      LOGICAL                                            :: do_kpoints
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(dft_control_type), POINTER                    :: dft_control
 
       CALL timeset(routineN, handle)
       NULLIFY (admm_env)
 
-      CALL get_qs_env(qs_env, admm_env=admm_env, dft_control=dft_control)
+      CALL get_qs_env(qs_env, admm_env=admm_env, do_kpoints=do_kpoints)
 
       SELECT CASE (admm_env%purification_method)
       CASE (do_admm_purify_cauchy)
@@ -806,7 +806,7 @@ CONTAINS
          CALL merge_ks_matrix_cauchy_subspace(qs_env)
 
       CASE (do_admm_purify_none)
-         IF (dft_control%nimages > 1) THEN
+         IF (do_kpoints) THEN
             CALL merge_ks_matrix_none_kp(qs_env)
          ELSE
             CALL merge_ks_matrix_none(qs_env)

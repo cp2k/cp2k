@@ -2023,7 +2023,8 @@ CONTAINS
          m(3), max_shell, nkp(3), nseta, nsetb, perd(3), total_number_of_cells, ub, ub_max
       INTEGER, DIMENSION(:), POINTER                     :: la_max, lb_max, npgfa, npgfb
       LOGICAL                                            :: do_kpoints, image_cell_found, &
-                                                            nothing_more_to_add
+                                                            nothing_more_to_add, slab_kp, &
+                                                            use_cutoff
       REAL(dp) :: cross_product(3), dist_min, distance(14), eps, l_min, normal(3, 6), P(3, 14), &
          plane_vector(3, 2), point_in_plane(3), r(3), R1, R_max, R_max_stress, s(3), x, y, z, Zeta1
       REAL(dp), DIMENSION(:, :), POINTER                 :: zeta, zetb
@@ -2035,23 +2036,22 @@ CONTAINS
       nkp = 1
       IF (PRESENT(nkp_grid)) nkp = nkp_grid
       do_kpoints = ANY(nkp > 1)
+      perd = x_data%periodic_parameter%perd
+      slab_kp = PRESENT(nkp_grid) .AND. .NOT. x_data%do_hfx_ri .AND. COUNT(perd /= 0) == 2
+      use_cutoff = ANY(x_data%potential_parameter%potential_type == &
+                       [do_potential_truncated, do_potential_mix_cl_trunc, do_potential_short])
 
       ! ** Check some settings
       IF (i_thread == 1) THEN
-         IF (x_data%potential_parameter%potential_type /= do_potential_truncated .AND. &
-             x_data%potential_parameter%potential_type /= do_potential_short .AND. &
-             x_data%potential_parameter%potential_type /= do_potential_mix_cl_trunc .AND. &
-             x_data%potential_parameter%potential_type /= do_potential_id) THEN
+         IF (.NOT. use_cutoff .AND. x_data%potential_parameter%potential_type /= do_potential_id) THEN
             CALL cp_warn(__LOCATION__, &
                          "Periodic Hartree Fock calculation requested without use "// &
                          "of a truncated or shortrange potential. This may lead to unphysical total energies. "// &
                          "Use a truncated  potential to avoid possible problems.")
-         ELSE IF (x_data%potential_parameter%potential_type /= do_potential_id) THEN
-            !If k-points, use the Born-von Karman super cell as reference
-            l_min = MIN(REAL(nkp(1), dp)*plane_distance(1, 0, 0, cell), &
-                        REAL(nkp(2), dp)*plane_distance(0, 1, 0, cell), &
-                        REAL(nkp(3), dp)*plane_distance(0, 0, 1, cell))
-            l_min = 0.5_dp*l_min
+         ELSE IF (use_cutoff) THEN
+            ! The vacuum direction does not limit the Born-von Karman supercell.
+            s = [plane_distance(1, 0, 0, cell), plane_distance(0, 1, 0, cell), plane_distance(0, 0, 1, cell)]
+            l_min = 0.5_dp*MINVAL(REAL(nkp, dp)*s, MASK=.NOT. slab_kp .OR. perd /= 0)
             IF (x_data%potential_parameter%cutoff_radius >= l_min) THEN
                IF (.NOT. do_kpoints) THEN
                   WRITE (error_msg, "(A,F6.3,A,F6.3,A)") &
@@ -2077,8 +2077,7 @@ CONTAINS
          END IF
       END IF
 
-      SELECT CASE (x_data%potential_parameter%potential_type)
-      CASE (do_potential_truncated, do_potential_mix_cl_trunc, do_potential_short)
+      IF (use_cutoff) THEN
          R_max = 0.0_dp
          eps = x_data%screening_parameter%eps_schwarz
          IF (PRESENT(nkp_grid) .AND. .NOT. x_data%do_hfx_ri .AND. x_data%explicit_sr_cutoff) THEN
@@ -2110,6 +2109,24 @@ CONTAINS
          END DO
 
          R_max = 2.0_dp*R_max + x_data%potential_parameter%cutoff_radius
+      END IF
+
+      IF (use_cutoff .AND. slab_kp .AND. pbc_shells == do_hfx_auto_shells) THEN
+         ! A wrapped pair spans at most half a cell in each periodic direction.
+         ! Bound translations by the reciprocal plane spacings. The 3D corner
+         ! and face tests below can miss in-plane images along a slab edge.
+         s = 0.5_dp + R_max*NORM2(cell%h_inv, DIM=2)
+         m = FLOOR(s + 64.0_dp*EPSILON(1.0_dp)*s)*perd
+         ALLOCATE (x_data%neighbor_cells(PRODUCT(2*m + 1)))
+         DO i = -m(1), m(1)
+         DO j = -m(2), m(2)
+         DO k = -m(3), m(3)
+            total_number_of_cells = total_number_of_cells + 1
+            x_data%neighbor_cells(total_number_of_cells)%cell = REAL([i, j, k], dp)
+         END DO
+         END DO
+         END DO
+      ELSE IF (use_cutoff) THEN
          nothing_more_to_add = .FALSE.
          max_shell = 0
          total_number_of_cells = 0
@@ -2172,8 +2189,6 @@ CONTAINS
             END DO
 
             DEALLOCATE (tmp_neighbor_cells)
-
-            perd(1:3) = x_data%periodic_parameter%perd(1:3)
 
             DO ishell = -max_shell*perd(1), max_shell*perd(1)
             DO jshell = -max_shell*perd(2), max_shell*perd(2)
@@ -2368,7 +2383,7 @@ CONTAINS
                i = i + 1
             END DO
          END IF
-      CASE DEFAULT
+      ELSE
          total_number_of_cells = 0
          IF (pbc_shells == -1) pbc_shells = 0
          DO i = 0, pbc_shells
@@ -2383,7 +2398,7 @@ CONTAINS
             CALL next_image_cell_perd(m, x_data%periodic_parameter%perd)
             i = i + 1
          END DO
-      END SELECT
+      END IF
 
       ! ** Transform into real coord
       DO i = 1, SIZE(x_data%neighbor_cells)
