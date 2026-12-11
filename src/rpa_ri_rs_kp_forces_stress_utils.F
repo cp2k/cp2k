@@ -39,10 +39,11 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
         add_grid_pair_matrices_times_vectors, budget_after_reserve, build_green_pairs, &
         coulomb_factor_to_interaction, count_time_loop_k_points, exchange_singular_mesh_sum, &
         exchange_singular_occupation_sum, execute_pair_fft, fft_panel_bytes, &
-        gw_pair_fft_work_type, hermitian_columns_from_real, k_to_grid_pairs, library_bytes, &
-        pair_exchange_width, prepare_pair_fft, project_auxiliary_q_to_fft_pairs, &
-        project_fft_pairs_to_chi, regularized_metric_inverse_adjoint, release_pair_fft, &
-        start_time_loop_progress, transform_with_vectors, zero_q_index
+        gw_pair_fft_work_type, hermitian_columns_from_real, intraband_pair_weight, &
+        k_to_grid_pairs, library_bytes, pair_exchange_width, prepare_pair_fft, &
+        project_auxiliary_q_to_fft_pairs, project_fft_pairs_to_chi, &
+        regularized_metric_inverse_adjoint, release_pair_fft, start_time_loop_progress, &
+        transform_with_vectors, zero_q_index
    USE gw_utils_compute_integrals,      ONLY: build_3c_derivative_block_ctx,&
                                               build_3c_integral_block_ctx,&
                                               gw_3c_ctx_create,&
@@ -3640,7 +3641,9 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: full_cells(:, :), k_counts(:), k_order(:)
       LOGICAL, ALLOCATABLE                               :: all_k(:), cell_active(:)
       REAL(KIND=dp)                                      :: batch_fraction, fixed_bytes, tau
-      REAL(KIND=dp), ALLOCATABLE                         :: green_norms(:, :), W_R(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: green_derivative(:, :), &
+                                                            green_factor(:, :), green_norms(:, :), &
+                                                            W_R(:, :, :)
       TYPE(gw_pair_fft_work_type)                        :: fft_work
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ri_q_matrix_block_type), ALLOCATABLE          :: minus_coulomb_q(:)
@@ -3669,6 +3672,7 @@ CONTAINS
       ALLOCATE (theta(n_ao, n_ao, nkp_local, bs_env%n_spin), SOURCE=z_zero)
       ALLOCATE (theta_energy(n_ao, n_ao, nkp_local, bs_env%n_spin), SOURCE=z_zero)
       ALLOCATE (xi(n_grid, n_ao, nkp_local, bs_env%n_spin), SOURCE=z_zero)
+      ALLOCATE (green_factor(n_ao, nkp_local), green_derivative(n_ao, nkp_local))
       ALLOCATE (green_norms(n_cells, 2), cell_active(n_cells))
       CALL owned_mo_coefficients(bs_env, bs_env%cfm_mo_coeff_kp(1:nkp, :), mo_coeff)
       ! E^EXX = Σ_R Σ_ll' V_ll'(R) Φ_l'l(R) with Φ = -(s/2) D², D = G^occ(iτ = 0), and V the grid
@@ -3737,8 +3741,10 @@ CONTAINS
                      CALL add_chi_zero_adjoint_times_green(bs_env, gwkp_env, i_t, ispin, &
                                                            i_component == 1, J_psi)
                   END IF
-                  CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, tau, i_component == 2, &
-                                               J_psi, mo_coeff, &
+                  CALL green_function_factors(bs_env, gwkp_env, ispin, tau, i_component == 2, &
+                                              green_factor, green_derivative)
+                  CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, green_factor, &
+                                               green_derivative, J_psi, mo_coeff, &
                                                theta, theta_energy, xi)
                   CALL count_time_loop_k_points(bs_env, INT(nkp, int_8))
                END DO
@@ -3759,14 +3765,16 @@ CONTAINS
             J_psi(:, :, :) = z_zero
             CALL add_grid_pair_matrices_times_vectors(values_k, para_env, fft_work, k_counts, &
                                                       gwkp_env%psi_lm_k(:, :, :, ispin), J_psi)
+            CALL green_function_factors(bs_env, gwkp_env, ispin, 0.0_dp, .TRUE., green_factor, &
+                                        green_derivative)
             ! the one-body operator belongs to no grid pair, it is added once
             IF (i_batch == 1) THEN
-               CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, 0.0_dp, .TRUE., J_psi, &
-                                            mo_coeff, &
+               CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, green_factor, &
+                                            green_derivative, J_psi, mo_coeff, &
                                             theta, theta_energy, xi, one_body_mo)
             ELSE
-               CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, 0.0_dp, .TRUE., J_psi, &
-                                            mo_coeff, &
+               CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, green_factor, &
+                                            green_derivative, J_psi, mo_coeff, &
                                             theta, theta_energy, xi)
             END IF
             CALL count_time_loop_k_points(bs_env, INT(nkp, int_8))
@@ -3781,10 +3789,12 @@ CONTAINS
       END IF
       CALL add_exchange_singular_orbital_energy_derivative(bs_env, theta, theta_energy)
       IF (ALLOCATED(gwkp_env%intraband_fit_adjoint)) THEN
-         CALL add_intraband_density_derivative(bs_env, gwkp_env, J_psi, mo_coeff, theta, &
+         CALL add_intraband_density_derivative(bs_env, gwkp_env, J_psi, green_factor, &
+                                               green_derivative, mo_coeff, theta, &
                                                theta_energy, xi)
       END IF
 
+      DEALLOCATE (green_factor, green_derivative)
       DEALLOCATE (full_cells, all_k, k_order, k_counts, minus_coulomb_q, J_psi, mo_coeff, &
                   green_norms, &
                   cell_active)
@@ -3802,71 +3812,57 @@ CONTAINS
 !>          Θ_pq(k) += (s/N_k) g_pq J_pq(k),   Θ̃_pq(k) += (s/N_k) (εg)_pq J_pq(k),
 !>          Ξ_lμ(k) += (s/N_k) Σ_n [J ψ_nk]_l* g_n C_μnk,
 !>
-!>        J ψ_nk = A G ψ_nk on the grid, with the divided differences g_pq, (εg)_pq of
-!>        green_divided_differences.
+!>        J ψ_nk = A G ψ_nk on the grid. g_n is the factor of orbital n (green_function_factors, or
+!>        the weight of the intraband pairs of intraband_pair_weight), and g_pq, (εg)_pq are its
+!>        divided differences (divided_differences).
 !>
-!> \param bs_env SCF mesh, occupations, Fermi level, spin degeneracy s and para_env that owns the k
-!>        points
+!> \param bs_env SCF mesh, spin degeneracy s and para_env that owns the k points
 !> \param gwkp_env ψ_nk(r_l) and ε_nk of the SCF mesh
 !> \param ispin spin of the orbitals
-!> \param tau imaginary time τ of g_n(τ)
-!> \param occupied g_n of the occupied orbitals
+!> \param factor g_n, indexed (n, local k)
+!> \param factor_derivative dg_n/dε_n, indexed (n, local k)
 !> \param J_psi A G ψ_nk on the grid, indexed (l, n, local k)
 !> \param mo_coeff C_μnk, indexed (μ, n, local k, spin)
 !> \param theta Θ_pq(k), indexed (p, q, local k, spin)
 !> \param theta_energy Θ̃_pq(k), same layout as theta
 !> \param xi Ξ_lμ(k), indexed (l, μ, local k, spin)
 !> \param one_body_mo ⟨ψ_pk|O|ψ_qk⟩, indexed (p, q, local k, spin)
-!> \param intraband g_n = f_n (1 - f_n) of the density of the pairs n = m instead of g_n(τ)
 ! **************************************************************************************************
-   SUBROUTINE accumulate_theta_and_xi(bs_env, gwkp_env, ispin, tau, occupied, J_psi, mo_coeff, &
-                                      theta, theta_energy, xi, one_body_mo, intraband)
+   SUBROUTINE accumulate_theta_and_xi(bs_env, gwkp_env, ispin, factor, factor_derivative, J_psi, &
+                                      mo_coeff, theta, theta_energy, xi, one_body_mo)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
       INTEGER, INTENT(IN)                                :: ispin
-      REAL(KIND=dp), INTENT(IN)                          :: tau
-      LOGICAL, INTENT(IN)                                :: occupied
+      REAL(KIND=dp), INTENT(IN)                          :: factor(:, :), factor_derivative(:, :)
       COMPLEX(KIND=dp), INTENT(IN)                       :: J_psi(:, :, :), mo_coeff(:, :, :, :)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: theta(:, :, :, :), &
                                                             theta_energy(:, :, :, :), &
                                                             xi(:, :, :, :)
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: one_body_mo(:, :, :, :)
-      LOGICAL, INTENT(IN), OPTIONAL                      :: intraband
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: J_pq(:, :), scaled_J_psi(:, :)
       INTEGER                                            :: ikp, ikp_local, n, n_ao, n_grid, n_rank, &
                                                             nkp
-      LOGICAL                                            :: intraband_weight
       REAL(KIND=dp)                                      :: weight
-      REAL(KIND=dp), ALLOCATABLE                         :: divided(:, :), divided_energy(:, :), &
-                                                            green_factor(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: divided(:, :), divided_energy(:, :)
 
       n_ao = bs_env%n_ao
       n_grid = bs_env%ri_rs%n_grid_points
       nkp = bs_env%nkp_scf_desymm
       n_rank = bs_env%para_env%num_pe
       weight = bs_env%spin_degeneracy/REAL(nkp, dp)
-      intraband_weight = .FALSE.
-      IF (PRESENT(intraband)) intraband_weight = intraband
       ALLOCATE (J_pq(n_ao, n_ao), scaled_J_psi(n_grid, n_ao), divided(n_ao, n_ao), &
-                divided_energy(n_ao, n_ao), &
-                green_factor(n_ao))
+                divided_energy(n_ao, n_ao))
       DO ikp = bs_env%para_env%mepos + 1, nkp, n_rank
          ikp_local = (ikp - 1)/n_rank + 1
          CALL zgemm('C', 'N', n_ao, n_ao, n_grid, z_one, &
                     gwkp_env%psi_lm_k(:, :, ikp_local, ispin), n_grid, &
                     J_psi(:, :, ikp_local), n_grid, z_zero, J_pq, n_ao)
          IF (PRESENT(one_body_mo)) J_pq(:, :) = J_pq + one_body_mo(:, :, ikp_local, ispin)
-         IF (intraband_weight) THEN
-            CALL intraband_divided_differences(bs_env, gwkp_env%eigenvalues_G(:, ikp, ispin), &
-                                               ispin, green_factor, divided, divided_energy)
-         ELSE
-            CALL green_divided_differences(bs_env, gwkp_env%eigenvalues_G(:, ikp, ispin), ispin, &
-                                           tau, occupied, &
-                                           green_factor, divided, divided_energy)
-         END IF
+         CALL divided_differences(gwkp_env%eigenvalues_G(:, ikp, ispin), factor(:, ikp_local), &
+                                  factor_derivative(:, ikp_local), divided, divided_energy)
          DO n = 1, n_ao
-            scaled_J_psi(:, n) = CONJG(J_psi(:, n, ikp_local))*weight*green_factor(n)
+            scaled_J_psi(:, n) = CONJG(J_psi(:, n, ikp_local))*weight*factor(n, ikp_local)
          END DO
          CALL zgemm('N', 'T', n_grid, n_ao, n_ao, z_one, scaled_J_psi, n_grid, &
                     mo_coeff(:, :, ikp_local, ispin), &
@@ -3875,65 +3871,75 @@ CONTAINS
          theta_energy(:, :, ikp_local, ispin) = theta_energy(:, :, ikp_local, ispin) + &
                                                 weight*divided_energy*J_pq
       END DO
-      DEALLOCATE (J_pq, scaled_J_psi, divided, divided_energy, green_factor)
+      DEALLOCATE (J_pq, scaled_J_psi, divided, divided_energy)
 
    END SUBROUTINE accumulate_theta_and_xi
 
 ! **************************************************************************************************
-!> \brief Finite temperature: adds to Θ, Θ̃ and Ξ the derivative of E_c through the density of the
-!>        pairs n = m and their number (compute_charge_leak_q0),
+!> \brief Finite temperature: adds to Θ, Θ̃ and Ξ the derivative of E_c through the density ρ and
+!>        the number N of the intraband pairs n = m (compute_charge_leak_q0),
 !>
 !>          dE_c = 2 Re(aᴴ dŶ) + b dN,   Ŷ = Z(0)ᴴ ρ,
+!>
 !>          ρ_l = (s/N_k) Σ_kn f_nk (1 - f_nk) |ψ_nk(r_l)|²,   N = (s/N_k) Σ_kn f_nk (1 - f_nk),
 !>
-!>        with a, b of chi_adjoint_to_time. At fixed Z(0), dE_c = Σ_l h_l dρ_l + b dN, h = 2 Re(Z(0) a):
-!>        ρ is the diagonal of a Green's function with g_n = f(1 - f), so h ψ_nk enters
-!>        accumulate_theta_and_xi like A G ψ_nk; N depends only on the orbital energies,
-!>        Θ_nn(k) += (s/N_k) b f'(1 - 2f), Θ̃_nn(k) += ε_nk times that. The Z(0) part is added in
-!>        compute_chi_z_adjoint.
-!> \param bs_env SCF mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the k points
+!>        with a, b of chi_adjoint_to_time. At fixed Z(0), dE_c = Σ_l h_l dρ_l + b dN with
+!>        h = 2 Re(Z(0) a). ρ is built like the diagonal of a Green's function with the factor
+!>        w_n = f_n (1 - f_n) instead of g_n(τ), so h ψ_nk enters accumulate_theta_and_xi like
+!>        A G ψ_nk. N depends only on the orbital energies:
+!>
+!>          Θ_nn(k) += (s/N_k) b dw_n/dε_n,   Θ̃_nn(k) += ε_nk (s/N_k) b dw_n/dε_n.
+!>
+!>        The part through Z(0) is added in compute_chi_z_adjoint.
+!> \param bs_env SCF mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the
+!>        k points
 !> \param gwkp_env Z(0), ψ_nk(r_l), ε_nk, intraband_fit_adjoint a, intraband_count_adjoint b
 !> \param J_psi work array, indexed (l, n, local k)
+!> \param weight work array for w_n, indexed (n, local k)
+!> \param weight_derivative work array for dw_n/dε_n, indexed (n, local k)
 !> \param mo_coeff C_μnk, indexed (μ, n, local k, spin)
 !> \param theta Θ_pq(k), indexed (p, q, local k, spin)
 !> \param theta_energy Θ̃_pq(k), same layout as theta
 !> \param xi Ξ_lμ(k), indexed (l, μ, local k, spin)
 ! **************************************************************************************************
-   SUBROUTINE add_intraband_density_derivative(bs_env, gwkp_env, J_psi, mo_coeff, theta, &
-                                               theta_energy, xi)
+   SUBROUTINE add_intraband_density_derivative(bs_env, gwkp_env, J_psi, weight, weight_derivative, &
+                                               mo_coeff, theta, theta_energy, xi)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: J_psi(:, :, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: weight(:, :), weight_derivative(:, :)
       COMPLEX(KIND=dp), INTENT(IN)                       :: mo_coeff(:, :, :, :)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: theta(:, :, :, :), &
                                                             theta_energy(:, :, :, :), &
                                                             xi(:, :, :, :)
 
       INTEGER                                            :: ikp, ikp_local, ispin, n, n_rank
-      REAL(KIND=dp)                                      :: derivative, energy, occupation
+      REAL(KIND=dp)                                      :: count_factor
       REAL(KIND=dp), ALLOCATABLE                         :: h(:)
 
       n_rank = bs_env%para_env%num_pe
+      ! (s/N_k) b
+      count_factor = bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)* &
+                     gwkp_env%intraband_count_adjoint
       ALLOCATE (h(bs_env%ri_rs%n_grid_points))
       h(:) = 2.0_dp*REAL(MATMUL(gwkp_env%Z_lP_zero(:, 2:, 1), gwkp_env%intraband_fit_adjoint), dp)
       DO ispin = 1, bs_env%n_spin
          DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, n_rank
             ikp_local = (ikp - 1)/n_rank + 1
+            CALL intraband_pair_weight(gwkp_env%eigenvalues_G(:, ikp, ispin) - &
+                                       bs_env%e_fermi(ispin), bs_env%kT, weight(:, ikp_local), &
+                                       weight_derivative(:, ikp_local))
             DO n = 1, bs_env%n_ao
                J_psi(:, n, ikp_local) = h*gwkp_env%psi_lm_k(:, n, ikp_local, ispin)
-               energy = gwkp_env%eigenvalues_G(n, ikp, ispin) - bs_env%e_fermi(ispin)
-               occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
-               derivative = -bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)* &
-                            gwkp_env%intraband_count_adjoint*occupation* &
-                            orbital_occupation(-energy, bs_env%kT, bs_env%temperature)* &
-                            (1.0_dp - 2.0_dp*occupation)/bs_env%kT
-               theta(n, n, ikp_local, ispin) = theta(n, n, ikp_local, ispin) + derivative
-               theta_energy(n, n, ikp_local, ispin) = theta_energy(n, n, ikp_local, ispin) + &
-                                                      gwkp_env%eigenvalues_G(n, ikp, ispin)*derivative
+               theta(n, n, ikp_local, ispin) = theta(n, n, ikp_local, ispin) + &
+                                               count_factor*weight_derivative(n, ikp_local)
+               theta_energy(n, n, ikp_local, ispin) = &
+                  theta_energy(n, n, ikp_local, ispin) + gwkp_env%eigenvalues_G(n, ikp, ispin)* &
+                  count_factor*weight_derivative(n, ikp_local)
             END DO
          END DO
-         CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, 0.0_dp, .TRUE., J_psi, mo_coeff, &
-                                      theta, theta_energy, xi, intraband=.TRUE.)
+         CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, weight, weight_derivative, J_psi, &
+                                      mo_coeff, theta, theta_energy, xi)
       END DO
       DEALLOCATE (h)
 
@@ -4228,85 +4234,59 @@ CONTAINS
    END SUBROUTINE add_chi_zero_adjoint_times_green
 
 ! **************************************************************************************************
-!> \brief Divided differences g_pq = (g_p - g_q)/(ε_p - ε_q) and (ε_p g_p - ε_q g_q)/(ε_p - ε_q) of
-!>        the Green's function factor g_n(τ) = exp(-τ|ε_n - ε_F|) of the occupied (or empty)
-!>        orbitals, g_n = 0 for the others; for ε_p = ε_q the derivatives dg/dε and g + ε dg/dε.
-!>        At the electronic temperature k_B T, all orbitals have g_n(τ) = f_n e^{τ(ε_n-μ)}
+!> \brief Green's function factor g_n(τ) = exp(-τ|ε_n - ε_F|) of the occupied (or empty) orbitals,
+!>        g_n = 0 for the others, and its derivative dg_n/dε_n, for the k points owned by this
+!>        rank. At the electronic temperature k_B T, all orbitals have g_n(τ) = f_n e^{τ(ε_n-μ)}
 !>        (occupied part) and (1 - f_n) e^{-τ(ε_n-μ)} (empty part), at fixed μ.
-!> \param bs_env number of occupied orbitals n_occ, Fermi level, largest exponent stabilize_exp
-!> \param eps ε_n of one k point and spin (Hartree), indexed (n)
+!> \param bs_env number of occupied orbitals n_occ, Fermi level, largest exponent stabilize_exp,
+!>        para_env that owns the k points
+!> \param gwkp_env ε_nk of the SCF mesh (Hartree)
 !> \param ispin spin of the orbitals
 !> \param tau imaginary time τ (1/Hartree)
 !> \param occupied g of the occupied orbitals
-!> \param green_factor g_n, indexed (n)
-!> \param divided g_pq, indexed (p, q)
-!> \param divided_energy the same for ε g, indexed (p, q)
+!> \param green_factor g_n, indexed (n, local k)
+!> \param green_derivative dg_n/dε_n, indexed (n, local k)
 ! **************************************************************************************************
-   SUBROUTINE green_divided_differences(bs_env, eps, ispin, tau, occupied, green_factor, divided, &
-                                        divided_energy)
+   SUBROUTINE green_function_factors(bs_env, gwkp_env, ispin, tau, occupied, green_factor, &
+                                     green_derivative)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: eps(:)
+      TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
       INTEGER, INTENT(IN)                                :: ispin
       REAL(KIND=dp), INTENT(IN)                          :: tau
       LOGICAL, INTENT(IN)                                :: occupied
-      REAL(KIND=dp), INTENT(OUT)                         :: green_factor(:), divided(:, :), &
-                                                            divided_energy(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: green_factor(:, :), &
+                                                            green_derivative(:, :)
 
-      INTEGER                                            :: n, n_ao
-      REAL(KIND=dp)                                      :: energy, half_exponent, other_part
-      REAL(KIND=dp), ALLOCATABLE                         :: df(:)
+      INTEGER                                            :: ikp, ikp_local, n, n_rank
+      REAL(KIND=dp)                                      :: empty_part_per_kT, energy, &
+                                                            half_exponent, occupied_sign
 
-      n_ao = bs_env%n_ao
-      ALLOCATE (df(n_ao), SOURCE=0.0_dp)
-      green_factor(:) = 0.0_dp
-      DO n = 1, n_ao
-         IF (bs_env%temperature == zero_temperature .AND. &
-             ((n <= bs_env%n_occ(ispin)) .NEQV. occupied)) CYCLE
-         ! y = ε_n - μ (occupied) or μ - ε_n (empty); g_n = f(y) e^{τy}
-         energy = MERGE(1.0_dp, -1.0_dp, occupied)*(eps(n) - bs_env%e_fermi(ispin))
-         half_exponent = green_function_half_exponent(bs_env, energy, tau)
-         IF (half_exponent >= bs_env%stabilize_exp) CYCLE
-         green_factor(n) = EXP(-2.0_dp*half_exponent)
-         ! dg/dε = ±[τ - (1 - f(y))/k_BT] g, f' = -f (1 - f)/k_BT; at T = 0 ±τ g
-         other_part = 0.0_dp
-         IF (bs_env%temperature == finite_temperature) THEN
-            other_part = orbital_occupation(-energy, bs_env%kT, bs_env%temperature)/bs_env%kT
-         END IF
-         df(n) = MERGE(1.0_dp, -1.0_dp, occupied)*(tau - other_part)*green_factor(n)
+      n_rank = bs_env%para_env%num_pe
+      ! energy = ε_n - μ (occupied) or μ - ε_n (empty); g_n = f(energy) e^{τ energy}
+      occupied_sign = MERGE(1.0_dp, -1.0_dp, occupied)
+      green_factor(:, :) = 0.0_dp
+      green_derivative(:, :) = 0.0_dp
+      DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, n_rank
+         ikp_local = (ikp - 1)/n_rank + 1
+         DO n = 1, bs_env%n_ao
+            IF (bs_env%temperature == zero_temperature .AND. &
+                ((n <= bs_env%n_occ(ispin)) .NEQV. occupied)) CYCLE
+            energy = occupied_sign*(gwkp_env%eigenvalues_G(n, ikp, ispin) - bs_env%e_fermi(ispin))
+            half_exponent = green_function_half_exponent(bs_env, energy, tau)
+            IF (half_exponent >= bs_env%stabilize_exp) CYCLE
+            green_factor(n, ikp_local) = EXP(-2.0_dp*half_exponent)
+            ! dg/dε = ±[τ - (1 - f(energy))/k_BT] g with f' = -f (1 - f)/k_BT; at T = 0 ±τ g
+            empty_part_per_kT = 0.0_dp
+            IF (bs_env%temperature == finite_temperature) THEN
+               empty_part_per_kT = orbital_occupation(-energy, bs_env%kT, bs_env%temperature)/ &
+                                   bs_env%kT
+            END IF
+            green_derivative(n, ikp_local) = occupied_sign*(tau - empty_part_per_kT)* &
+                                             green_factor(n, ikp_local)
+         END DO
       END DO
-      CALL divided_differences(eps, green_factor, df, divided, divided_energy)
-      DEALLOCATE (df)
 
-   END SUBROUTINE green_divided_differences
-
-! **************************************************************************************************
-!> \brief green_divided_differences for the weight g_n = f_n (1 - f_n) of the density of the pairs
-!>        n = m (compute_charge_leak_q0), dg/dε = f'(1 - 2f), f' = -f (1 - f)/k_BT, at fixed μ.
-!> \param bs_env Fermi level, k_B T
-!> \param eps ε_n of one k point and spin (Hartree), indexed (n)
-!> \param ispin spin of the orbitals
-!> \param green_factor g_n, indexed (n)
-!> \param divided g_pq, indexed (p, q)
-!> \param divided_energy (εg)_pq, indexed (p, q)
-! **************************************************************************************************
-   SUBROUTINE intraband_divided_differences(bs_env, eps, ispin, green_factor, divided, divided_energy)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: eps(:)
-      INTEGER, INTENT(IN)                                :: ispin
-      REAL(KIND=dp), INTENT(OUT)                         :: green_factor(:), divided(:, :), &
-                                                            divided_energy(:, :)
-
-      REAL(KIND=dp), ALLOCATABLE                         :: df(:), occupation(:)
-
-      ALLOCATE (occupation(SIZE(eps)), df(SIZE(eps)))
-      occupation(:) = orbital_occupation(eps - bs_env%e_fermi(ispin), bs_env%kT, bs_env%temperature)
-      green_factor(:) = occupation*orbital_occupation(bs_env%e_fermi(ispin) - eps, bs_env%kT, &
-                                                      bs_env%temperature)
-      df(:) = -green_factor*(1.0_dp - 2.0_dp*occupation)/bs_env%kT
-      CALL divided_differences(eps, green_factor, df, divided, divided_energy)
-      DEALLOCATE (occupation, df)
-
-   END SUBROUTINE intraband_divided_differences
+   END SUBROUTINE green_function_factors
 
 ! **************************************************************************************************
 !> \brief Divided differences g_pq = (g_p - g_q)/(ε_p - ε_q) and (εg)_pq of a function g(ε) of the
@@ -4505,7 +4485,7 @@ CONTAINS
 
       REAL(KIND=dp), PARAMETER :: k_factor = 2.0_dp*pi**1.5_dp/twopi**3
 
-      INTEGER                                            :: ikp, ispin, n, n_rank
+      INTEGER                                            :: ikp, ikp_local, ispin, n, n_rank
       LOGICAL                                            :: gamma_on_mesh
       REAL(KIND=dp)                                      :: alpha, cell_volume, derivative, energy, &
                                                             mesh_sum, occupation, prefactor
@@ -4525,11 +4505,10 @@ CONTAINS
                occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
                derivative = -prefactor*2.0_dp*occupation**2* &
                             orbital_occupation(-energy, bs_env%kT, bs_env%temperature)/bs_env%kT
-               ASSOCIATE (ikp_local => (ikp - 1)/n_rank + 1)
-                  theta(n, n, ikp_local, ispin) = theta(n, n, ikp_local, ispin) + derivative
-                  theta_energy(n, n, ikp_local, ispin) = theta_energy(n, n, ikp_local, ispin) + &
-                                                         bs_env%eigenval_scf(n, ikp, ispin)*derivative
-               END ASSOCIATE
+               ikp_local = (ikp - 1)/n_rank + 1
+               theta(n, n, ikp_local, ispin) = theta(n, n, ikp_local, ispin) + derivative
+               theta_energy(n, n, ikp_local, ispin) = theta_energy(n, n, ikp_local, ispin) + &
+                                                      bs_env%eigenval_scf(n, ikp, ispin)*derivative
             END DO
          END DO
       END DO

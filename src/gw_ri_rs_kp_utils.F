@@ -112,6 +112,7 @@ MODULE gw_ri_rs_kp_utils
              release_pair_fft, &
              k_to_grid_pairs, &
              exchange_singular_mesh_sum, exchange_singular_occupation_sum, &
+             intraband_pair_weight, &
              start_time_loop_progress, &
              count_time_loop_k_points, &
              build_green_pairs, &
@@ -1329,7 +1330,8 @@ CONTAINS
       ! The pair densities enter χ as Z^H ρ = M d. Neutralise the fitted coefficients d, which are
       ! continuous in q: X0 = Σ (Z(0)^H ρ) m* becomes M(0)^-1 X0 = Σ d m*, and M(q) M(0)^-1 X0 at q.
       ! Carrying X0 itself to q would let M(q)^-1 amplify its O(q) mismatch in ill-conditioned metrics.
-      CALL compute_charge_leak_q0(bs_env, gwkp_env, MATMUL(M_inv, charge_hat), 1.0_dp/charge_norm, X0)
+      CALL compute_charge_leak_q0(bs_env, gwkp_env, MATMUL(M_inv, charge_hat), 1.0_dp/charge_norm, &
+                                  X0)
       ALLOCATE (X_coef(n_RI, SIZE(X0, 2)))
       X_coef(:, :) = MATMUL(M_inv, X0)
       IF (gwkp_env%rpa_derivative) THEN
@@ -1420,24 +1422,33 @@ CONTAINS
 !>
 !>          m_nm(k) = Σ_l g_l* ψ_nk(r_l)* ψ_mk(r_l),   g = Z(0) v0,  v0 = M(0)⁻¹ c/|c|,
 !>
-!>        whose exact value is δ_nm t, t = 1/|c|. Summed with the time dependence and the cosine
-!>        transform of compute_chi over all pairs, |m|² gives L0(iω) = v0ᴴ χ(q=0,iω) v0 and the
-!>        overlap with the fitted pair densities X0(iω) = χ(q=0,iω) v0, both in the projection space
-!>        Z(0)ᴴ ρ. On meshes that contain q = 0 they are taken from χ_PQ(q=0,iω) itself, so that E_c
-!>        depends on the orbitals only through χ_PQ(q,iω), as the RPA derivatives require; otherwise
-!>        (even k meshes) they are summed over the orbitals with chi_zero_times_grid_vectors.
-!>        At finite temperature χ(q=0) contains the pairs n = m with the weight f(1-f) g_j,
-!>        g_j = Σ_t c_jt; only the fit error m_nn - t of their charge is removed:
+!>        whose exact value is δ_nm t, t = 1/|c|. Summed with the time dependence and the
+!>        cosine transform of compute_chi over all pairs, |m|² gives L0(iω) = v0ᴴ χ(q=0,iω) v0
+!>        and the overlap with the fitted pair densities X0(iω) = χ(q=0,iω) v0, both in the
+!>        projection space Z(0)ᴴ ρ. On meshes that contain q = 0 they are taken from χ_PQ(q=0,iω)
+!>        itself, so that E_c depends on the orbitals only through χ_PQ(q,iω), as the RPA
+!>        derivatives require; otherwise (even k meshes) they are summed over the orbitals with
+!>        chi_zero_times_grid_vectors.
 !>
-!>          X0 -> X0 - t g_j Ŷ,   L0 -> L0 - 2 t g_j Re(v0ᴴ Ŷ) + t² g_j N,   Ŷ = Z(0)ᴴ ρ,
+!>        At finite temperature, χ(q=0) also contains the pairs n = m of a partially occupied band
+!>        with itself (intraband pairs), with the weight f_nk (1 - f_nk) at every time point, i.e.
+!>        f_nk (1 - f_nk) S_j at frequency point j, S_j = Σ_t c_jt the sum of the cosine weights.
+!>        The exact charge t of these pairs is physical; only the fit error m_nn - t of their
+!>        charge is removed:
+!>
+!>          X0_j ← X0_j - t S_j Ŷ,   L0_j ← L0_j - 2 t S_j Re(v0ᴴ Ŷ) + t² S_j N,   Ŷ = Z(0)ᴴ ρ,
+!>
+!>        with the density of the intraband pairs on the RI-RS grid and their number,
+!>
 !>          ρ_l = (s/N_k) Σ_kn f_nk (1 - f_nk) |ψ_nk(r_l)|²,   N = (s/N_k) Σ_kn f_nk (1 - f_nk).
 !>
 !> \param bs_env q mesh of χ, imaginary-time grid with the cosine weights, number of RI functions,
 !>        para_env that owns the q points
-!> \param gwkp_env χ_PQ(q,iω) of the owned q points or Z_lP(q=0) and ψ_nk(r_l) of the SCF mesh;
-!>        leak_l0 = L0(iω) is set here, and for the RPA derivatives at finite temperature ρ and t
+!> \param gwkp_env χ_PQ(q,iω) of the owned q points or Z_lP(q=0) and ψ_nk(r_l) of the SCF
+!>        mesh; leak_l0 = L0(iω) is set here, and for the RPA derivatives at finite temperature
+!>        ρ and t
 !> \param v0 M(0)⁻¹ c/|c|
-!> \param exact_pair_charge t = 1/|c|, the charge of |ψ_nk|² in units of |c|
+!> \param exact_pair_charge t = 1/|c|, the exact charge of |ψ_nk|² in units of |c|
 !> \param X0 X0(iω), indexed (RI function, frequency point)
 ! **************************************************************************************************
    SUBROUTINE compute_charge_leak_q0(bs_env, gwkp_env, v0, exact_pair_charge, X0)
@@ -1452,8 +1463,9 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi(:, :), g0(:, :, :), T_tau(:, :, :), &
                                                             X_tau(:, :), Y_fit(:)
       INTEGER                                            :: handle, iq_zero, j_t, j_w, n_t
-      REAL(KIND=dp)                                      :: g_j, n_intraband
-      REAL(KIND=dp), ALLOCATABLE                         :: intraband_density(:), L_tau(:)
+      REAL(KIND=dp)                                      :: n_intraband
+      REAL(KIND=dp), ALLOCATABLE                         :: cosine_weight_sum(:), &
+                                                            intraband_density(:), L_tau(:)
 
       CALL timeset(routineN, handle)
 
@@ -1498,11 +1510,15 @@ CONTAINS
          ALLOCATE (Y_fit(bs_env%n_RI))
          Y_fit(:) = MATMUL(CONJG(TRANSPOSE(gwkp_env%Z_lP_zero(:, 2:, 1))), &
                            CMPLX(intraband_density, 0.0_dp, dp))
+         ! S_j = Σ_t c_jt
+         ALLOCATE (cosine_weight_sum(n_t))
+         cosine_weight_sum(:) = SUM(bs_env%time_frequency_grid%cosine_time_to_frequency, DIM=2)
          DO j_w = 1, n_t
-            g_j = SUM(bs_env%time_frequency_grid%cosine_time_to_frequency(j_w, :))
-            X0(:, j_w) = X0(:, j_w) - exact_pair_charge*g_j*Y_fit
-            gwkp_env%leak_l0(j_w) = gwkp_env%leak_l0(j_w) + g_j*exact_pair_charge* &
-                                    (exact_pair_charge*n_intraband - 2.0_dp*REAL(DOT_PRODUCT(v0, Y_fit), dp))
+            X0(:, j_w) = X0(:, j_w) - exact_pair_charge*cosine_weight_sum(j_w)*Y_fit
+            gwkp_env%leak_l0(j_w) = gwkp_env%leak_l0(j_w) + &
+                                    cosine_weight_sum(j_w)*exact_pair_charge* &
+                                    (exact_pair_charge*n_intraband - &
+                                     2.0_dp*REAL(DOT_PRODUCT(v0, Y_fit), dp))
          END DO
          IF (gwkp_env%rpa_derivative) THEN
             CALL MOVE_ALLOC(intraband_density, gwkp_env%intraband_density)
@@ -1510,7 +1526,7 @@ CONTAINS
          ELSE
             DEALLOCATE (intraband_density)
          END IF
-         DEALLOCATE (Y_fit)
+         DEALLOCATE (cosine_weight_sum, Y_fit)
       END IF
 
       CALL timestop(handle)
@@ -1518,11 +1534,15 @@ CONTAINS
    END SUBROUTINE compute_charge_leak_q0
 
 ! **************************************************************************************************
-!> \brief Density of the pairs n = m of χ(q=0) at finite temperature on the RI-RS grid and their
-!>        number,
+!> \brief Density of the intraband pairs n = m of χ(q=0) at finite temperature on the RI-RS grid
+!>        and their number,
+!>
 !>          ρ_l = (s/N_k) Σ_σ Σ_kn f_nk (1 - f_nk) |ψ_nk(r_l)|²,
+!>
 !>          N = (s/N_k) Σ_σ Σ_kn f_nk (1 - f_nk).
-!> \param bs_env SCF mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the k points
+!>
+!> \param bs_env SCF mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the
+!>        k points
 !> \param gwkp_env ψ_nk(r_l) and ε_nk of the SCF mesh k points owned by this rank, MOD(k-1,P)
 !> \param density ρ_l, summed over all ranks
 !> \param n_intraband N
@@ -1534,7 +1554,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: n_intraband
 
       INTEGER                                            :: ikp, ikp_local, ispin, n
-      REAL(KIND=dp)                                      :: energy, weight
+      REAL(KIND=dp)                                      :: derivative, weight
 
       ALLOCATE (density(bs_env%ri_rs%n_grid_points), SOURCE=0.0_dp)
       n_intraband = 0.0_dp
@@ -1542,9 +1562,8 @@ CONTAINS
          DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, bs_env%para_env%num_pe
             ikp_local = (ikp - 1)/bs_env%para_env%num_pe + 1
             DO n = 1, bs_env%n_ao
-               energy = gwkp_env%eigenvalues_G(n, ikp, ispin) - bs_env%e_fermi(ispin)
-               weight = orbital_occupation(energy, bs_env%kT, bs_env%temperature)* &
-                        orbital_occupation(-energy, bs_env%kT, bs_env%temperature)
+               CALL intraband_pair_weight(gwkp_env%eigenvalues_G(n, ikp, ispin) - &
+                                          bs_env%e_fermi(ispin), bs_env%kT, weight, derivative)
                IF (weight == 0.0_dp) CYCLE
                density(:) = density + weight*ABS(gwkp_env%psi_lm_k(:, n, ikp_local, ispin))**2
                n_intraband = n_intraband + weight
@@ -1557,6 +1576,29 @@ CONTAINS
       n_intraband = bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)*n_intraband
 
    END SUBROUTINE intraband_density_on_grid
+
+! **************************************************************************************************
+!> \brief Weight w = f (1 - f) of an intraband pair n = m in χ(q=0) at finite temperature and its
+!>        derivative with respect to the orbital energy at fixed μ,
+!>
+!>          dw/dε = f' (1 - 2f),   f' = -f (1 - f)/k_BT.
+!>
+!> \param energy ε - μ
+!> \param kT k_B T
+!> \param weight w
+!> \param derivative dw/dε
+! **************************************************************************************************
+   ELEMENTAL SUBROUTINE intraband_pair_weight(energy, kT, weight, derivative)
+      REAL(KIND=dp), INTENT(IN)                          :: energy, kT
+      REAL(KIND=dp), INTENT(OUT)                         :: weight, derivative
+
+      REAL(KIND=dp)                                      :: occupation
+
+      occupation = orbital_occupation(energy, kT, finite_temperature)
+      weight = occupation*orbital_occupation(-energy, kT, finite_temperature)
+      derivative = -weight*(1.0_dp - 2.0_dp*occupation)/kT
+
+   END SUBROUTINE intraband_pair_weight
 
 ! **************************************************************************************************
 !> \brief products(:, v, t) = χ(q=0,iτ_t) vectors(:, v, t) on the RI-RS grid, with
@@ -1943,8 +1985,11 @@ CONTAINS
 
       occupation_sum = 0.0_dp
       DO ispin = 1, bs_env%n_spin
-         occupation_sum = occupation_sum + SUM(orbital_occupation(bs_env%eigenval_scf(:, 1:bs_env%nkp_scf_desymm, ispin) &
-                                                                  - bs_env%e_fermi(ispin), bs_env%kT, bs_env%temperature)**2)
+         ASSOCIATE (eigenvalues => bs_env%eigenval_scf(:, 1:bs_env%nkp_scf_desymm, ispin))
+            occupation_sum = occupation_sum + &
+                             SUM(orbital_occupation(eigenvalues - bs_env%e_fermi(ispin), &
+                                                    bs_env%kT, bs_env%temperature)**2)
+         END ASSOCIATE
       END DO
       occupation_sum = bs_env%spin_degeneracy*occupation_sum/REAL(bs_env%nkp_scf_desymm, dp)
 
@@ -4837,10 +4882,13 @@ CONTAINS
 !> dE_c/dχ(q,iτ_t) = Σ_j c_jt dE_c/dχ(q,iω_j) with the cosine weights c_jt of χ(iτ) -> χ(iω).
 !> If q = 0 is a mesh point, the adjoint of χ(0) is added to A(0); otherwise (even k meshes)
 !> chi_zero_adjoint_without_mesh_point stores it for the k sum of compute_charge_leak_q0.
-!> At finite temperature, dE_c = (1/N_k) Σ_j [β_j dL0_j - 2 Re(y_jᴴ dX0_j)] (A without 1/N_k)
-!> through the pairs n = m of compute_charge_leak_q0 gives dE_c = 2 Re(aᴴ dŶ) + b dN with
-!> a = (t/N_k) Σ_j g_j (y_j - β_j v0) and b = (t²/N_k) Σ_j g_j β_j, stored as intraband_fit_adjoint
-!> and intraband_count_adjoint.
+!> At finite temperature, the intraband pairs n = m of compute_charge_leak_q0 change L0_j and
+!> X0_j through their density Ŷ = Z(0)ᴴ ρ and their number N. With
+!> dE_c = (1/N_k) Σ_j [β_j dL0_j - 2 Re(y_jᴴ dX0_j)] (A without 1/N_k) this gives
+!>
+!>   dE_c = 2 Re(aᴴ dŶ) + b dN,   a = (t/N_k) Σ_j S_j (y_j - β_j v0),   b = (t²/N_k) Σ_j S_j β_j,
+!>
+!> S_j = Σ_t c_jt, stored as intraband_fit_adjoint (a) and intraband_count_adjoint (b).
 !> \param bs_env q mesh, cosine weights c_jt of the time-frequency grid, regularization of M
 !> \param gwkp_env W_PQ_tau: A(q,iω_j) of the solved owned q on input, dE_c/dχ(q,iτ_t) on output;
 !>        q_partner, q_slot
@@ -4857,7 +4905,7 @@ CONTAINS
       INTEGER                                            :: handle, ikp, ikp_local, iq_zero, j_w, &
                                                             n_RI, n_w, nkp, num_pe
       REAL(KIND=dp)                                      :: multiplicity
-      REAL(KIND=dp), ALLOCATABLE                         :: beta(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: beta(:), cosine_weight_sum(:)
 
       CALL timeset(routineN, handle)
 
@@ -4870,7 +4918,12 @@ CONTAINS
       ALLOCATE (y(n_RI, n_w), y_prime(n_RI, n_w), y_metric(n_RI, n_w), A_e(n_RI), D_M_A_e(n_RI), &
                 A(n_RI, n_RI), SOURCE=z_zero)
       ALLOCATE (beta(n_w), SOURCE=0.0_dp)
-      IF (ALLOCATED(gwkp_env%intraband_density)) ALLOCATE (gwkp_env%intraband_fit_adjoint(n_RI), SOURCE=z_zero)
+      IF (ALLOCATED(gwkp_env%intraband_density)) THEN
+         ALLOCATE (gwkp_env%intraband_fit_adjoint(n_RI), SOURCE=z_zero)
+         ! S_j = Σ_t c_jt of compute_charge_leak_q0
+         ALLOCATE (cosine_weight_sum(n_w))
+         cosine_weight_sum(:) = SUM(bs_env%time_frequency_grid%cosine_time_to_frequency, DIM=2)
+      END IF
       DO ikp = 1, nkp
          IF (MODULO(ikp, num_pe) /= bs_env%para_env%mepos .OR. gwkp_env%q_slot(ikp) == 0) CYCLE
          ikp_local = gwkp_env%q_slot(ikp)
@@ -4914,10 +4967,10 @@ CONTAINS
                y(:, j_w) = MATMUL(U, y_metric(:, j_w)* &
                                   regularized_inverse_eigenvalues(lambda, bs_env%regularization_RI))
                IF (ALLOCATED(gwkp_env%intraband_fit_adjoint)) THEN
-                  gwkp_env%intraband_fit_adjoint(:) = gwkp_env%intraband_fit_adjoint + &
-                                                      gwkp_env%exact_pair_charge/REAL(nkp, dp)* &
-                                                      SUM(bs_env%time_frequency_grid%cosine_time_to_frequency(j_w, :))* &
-                                                      (y(:, j_w) - beta(j_w)*gwkp_env%leak_charge_coefficients)
+                  gwkp_env%intraband_fit_adjoint(:) = &
+                     gwkp_env%intraband_fit_adjoint + &
+                     gwkp_env%exact_pair_charge/REAL(nkp, dp)*cosine_weight_sum(j_w)* &
+                     (y(:, j_w) - beta(j_w)*gwkp_env%leak_charge_coefficients)
                END IF
                x0(:) = MATMUL(CONJG(TRANSPOSE(U)), gwkp_env%leak_x_zero(:, j_w))
                CALL zgerc(n_RI, n_RI, CMPLX(beta(j_w), 0.0_dp, dp), c, 1, x0, 1, adjoint_inverse, &
@@ -4975,7 +5028,8 @@ CONTAINS
       IF (ALLOCATED(gwkp_env%intraband_fit_adjoint)) THEN
          IF (iq_zero > 0) CALL bs_env%para_env%sum(gwkp_env%intraband_fit_adjoint)
          gwkp_env%intraband_count_adjoint = gwkp_env%exact_pair_charge**2/REAL(nkp, dp)* &
-                                            SUM(beta*SUM(bs_env%time_frequency_grid%cosine_time_to_frequency, DIM=2))
+                                            SUM(beta*cosine_weight_sum)
+         DEALLOCATE (cosine_weight_sum)
       END IF
 
       DEALLOCATE (A, A_e, D_M_A_e, beta, y, y_prime, y_metric, gwkp_env%leak_charge_coefficients, &

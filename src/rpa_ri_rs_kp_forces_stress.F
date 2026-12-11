@@ -44,11 +44,12 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
-   USE kpoint_z_vector_solver,          ONLY: add_chemical_potential_change,&
-                                              forces_from_relaxed_density_matrix_kp,&
+   USE kpoint_z_vector_solver,          ONLY: forces_from_relaxed_density_matrix_kp,&
+                                              keep_electron_number_fixed,&
                                               orbital_basis_matrices_create,&
                                               orbital_basis_matrices_release,&
-                                              relaxed_density_matrix_kp_from_z_vector
+                                              relaxed_density_matrix_kp_from_z_vector,&
+                                              scf_electronic_temperature
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
@@ -178,8 +179,16 @@ CONTAINS
                                                       fs%theta, fs%theta_energy, unrelaxed, &
                                                       unrelaxed_energy_weighted)
       DEALLOCATE (fs)
-      ! at k_B T, E_c^RPA, E^EXX and E^xc depend on ε_pk - μ, μ on ε_pk via the number of electrons
-      CALL add_chemical_potential_change(qs_env, kpoints, unrelaxed, unrelaxed_energy_weighted)
+      !    With smearing, E_c^RPA, E^EXX and E^xc depend on ε_p(k) - μ, and μ depends on all ε_p(k)
+      !    through the fixed number of electrons. The energies do not change when all ε_p(k) and μ
+      !    are shifted together, so ∂E/∂μ = -s Σ_k w_k Σ_p P⁰_pp(k), and the change of μ gives
+      !
+      !      P⁰_pp(k) ← P⁰_pp(k) - f'_p(k) c,   W⁰_pp(k) ← W⁰_pp(k) - ε_p(k) f'_p(k) c,
+      !
+      !      c = Σ_k w_k Σ_p P⁰_pp(k) / Σ_k w_k Σ_p f'_p(k),   f'_p = df_p/dε_p
+      !
+      CALL keep_electron_number_fixed(kpoints, scf_electronic_temperature(qs_env), unrelaxed, &
+                                      unrelaxed_energy_weighted)
 
       ! 8. Z-vector equation, relaxed density matrices P_pq(k) and W_pq(k) (Eqs. 51-55) and the
       !    force and stress

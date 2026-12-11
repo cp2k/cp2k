@@ -98,9 +98,10 @@ MODULE gw_ri_rs_kp_types
                                                    chi_zero_adjoint_h(:, :), &
                                                    chi_z_adjoint_zero(:, :), gamma_metric_zero(:, :)
       REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
-      ! Finite temperature: density ρ_l = (s/N_k) Σ_kn f(1-f) |ψ_nk(r_l)|² of the pairs n = m of χ(q=0)
-      ! and their exact charge t = 1/|c| in the charge neutralisation; dE_c = 2 Re(aᴴ dŶ) + b dN with
-      ! Ŷ = Z(0)ᴴ ρ (intraband_fit_adjoint a) and N = (s/N_k) Σ_kn f(1-f) (intraband_count_adjoint b)
+      ! Finite temperature, intraband pairs n = m of χ(q=0) (compute_charge_leak_q0): their
+      ! density ρ_l on the RI-RS grid, their exact charge t, and the derivatives of E_c with
+      ! respect to their fitted density Z(0)ᴴ ρ (intraband_fit_adjoint) and to their number
+      ! (intraband_count_adjoint)
       REAL(dp), ALLOCATABLE                     :: intraband_density(:)
       COMPLEX(dp), ALLOCATABLE                  :: intraband_fit_adjoint(:)
       REAL(dp)                                  :: exact_pair_charge = 0.0_dp, &
