@@ -20,11 +20,15 @@ MODULE ai_os_rr
 
    ! *** Public subroutines ***
 
-   PUBLIC :: os_rr_ovlp, os_rr_ovlp3, os_rr_coul, os_rr_radial, os_rr_coulomb3
+   PUBLIC :: os_rr_ovlp, os_rr_ovlp_1d, os_rr_ovlp3, os_rr_coul, os_rr_radial, os_rr_coulomb3
 
    INTERFACE os_rr_ovlp
       MODULE PROCEDURE os_rr_ovlp_real, os_rr_ovlp_complex
    END INTERFACE os_rr_ovlp
+
+   INTERFACE os_rr_ovlp_1d
+      MODULE PROCEDURE os_rr_ovlp_1d_real, os_rr_ovlp_1d_complex
+   END INTERFACE os_rr_ovlp_1d
 
    INTERFACE os_rr_ovlp3
       MODULE PROCEDURE os_rr_ovlp3_real, os_rr_ovlp3_complex

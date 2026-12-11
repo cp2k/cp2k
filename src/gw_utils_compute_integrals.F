@@ -10,7 +10,7 @@
 ! **************************************************************************************************
 MODULE gw_utils_compute_integrals
    USE OMP_LIB,                         ONLY: omp_get_thread_num
-   USE ai_contraction_sphi,             ONLY: abc_contract_xsmm
+   USE ai_contraction,                  ONLY: abc_contract_xsmm
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
    USE basis_set_types,                 ONLY: get_gto_basis_set,&

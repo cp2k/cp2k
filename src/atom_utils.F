@@ -15,8 +15,7 @@
 MODULE atom_utils
    USE ai_onecenter,                    ONLY: sg_overlap,&
                                               sto_overlap
-   USE ai_overlap,                      ONLY: overlap_ab_s,&
-                                              overlap_ab_sp
+   USE ai_overlap,                      ONLY: overlap_ab_periodic
    USE ao_util,                         ONLY: exp_radius
    USE atom_types,                      ONLY: &
         CGTO_BASIS, GTO_BASIS, NUM_BASIS, STO_BASIS, atom_basis_type, atom_gthpot_type, &
@@ -2505,15 +2504,13 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: rad
       REAL(KIND=dp), INTENT(OUT)                         :: cnum
 
-      INTEGER                                            :: ia, ib, imax, info, ix, iy, iz, ja, jb, &
-                                                            ka, kb, l, la, lb, lwork, na, nb, &
-                                                            nbas, nna, nnb
+      INTEGER                                            :: ia, ib, imax, info, ja, jb, ka, kb, l, &
+                                                            la, lb, lwork, na, nb, nbas, nna, nnb
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: ibptr
       REAL(KIND=dp)                                      :: r1, r2, reps, rmax
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: weig, work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: smat
       REAL(KIND=dp), DIMENSION(2*lmat+1, 2*lmat+1)       :: sab
-      REAL(KIND=dp), DIMENSION(3)                        :: rab
       REAL(KIND=dp), DIMENSION(:), POINTER               :: zeta, zetb
 
       ! Number of spherical Gaussian orbitals with angular momentum lmat: nso(lmat) = 2*lmat+1
@@ -2558,47 +2555,18 @@ CONTAINS
                         rmax = MAX(2._dp*r1, 2._dp*r2)
                         imax = INT(rmax/rad) + 1
                      END IF
-                     IF (imax > 1) THEN
-                        CALL overlap_ab_sp(la, zeta(ia), lb, zetb(ib), rad, sab)
-                        IF (basis%basis_type == GTO_BASIS) THEN
-                           ja = ibptr(ia, la)
-                           jb = ibptr(ib, lb)
-                           smat(ja:ja + nna - 1, jb:jb + nnb - 1) = smat(ja:ja + nna - 1, jb:jb + nnb - 1) + sab(1:nna, 1:nnb)
-                        ELSE IF (basis%basis_type == CGTO_BASIS) THEN
-                           DO ka = 1, basis%nbas(la)
-                              DO kb = 1, basis%nbas(lb)
-                                 ja = ibptr(ka, la)
-                                 jb = ibptr(kb, lb)
-                                 smat(ja:ja + nna - 1, jb:jb + nnb - 1) = smat(ja:ja + nna - 1, jb:jb + nnb - 1) + &
-                                                                         sab(1:nna, 1:nnb)*basis%cm(ia, ka, la)*basis%cm(ib, kb, lb)
-                              END DO
-                           END DO
-                        END IF
-                     ELSE
-                        DO ix = -imax, imax
-                           rab(1) = rad*ix
-                           DO iy = -imax, imax
-                              rab(2) = rad*iy
-                              DO iz = -imax, imax
-                                 rab(3) = rad*iz
-                                 CALL overlap_ab_s(la, zeta(ia), lb, zetb(ib), rab, sab)
-                                 IF (basis%basis_type == GTO_BASIS) THEN
-                                    ja = ibptr(ia, la)
-                                    jb = ibptr(ib, lb)
-                                    smat(ja:ja + nna - 1, jb:jb + nnb - 1) = smat(ja:ja + nna - 1, jb:jb + nnb - 1) &
-                                                                             + sab(1:nna, 1:nnb)
-                                 ELSE IF (basis%basis_type == CGTO_BASIS) THEN
-                                    DO ka = 1, basis%nbas(la)
-                                       DO kb = 1, basis%nbas(lb)
-                                          ja = ibptr(ka, la)
-                                          jb = ibptr(kb, lb)
-                                          smat(ja:ja + nna - 1, jb:jb + nnb - 1) = &
-                                             smat(ja:ja + nna - 1, jb:jb + nnb - 1) + &
-                                             sab(1:nna, 1:nnb)*basis%cm(ia, ka, la)*basis%cm(ib, kb, lb)
-                                       END DO
-                                    END DO
-                                 END IF
-                              END DO
+                     CALL overlap_ab_periodic(la, zeta(ia), lb, zetb(ib), rad, imax, sab)
+                     IF (basis%basis_type == GTO_BASIS) THEN
+                        ja = ibptr(ia, la)
+                        jb = ibptr(ib, lb)
+                        smat(ja:ja + nna - 1, jb:jb + nnb - 1) = smat(ja:ja + nna - 1, jb:jb + nnb - 1) + sab(1:nna, 1:nnb)
+                     ELSE IF (basis%basis_type == CGTO_BASIS) THEN
+                        DO ka = 1, basis%nbas(la)
+                           DO kb = 1, basis%nbas(lb)
+                              ja = ibptr(ka, la)
+                              jb = ibptr(kb, lb)
+                              smat(ja:ja + nna - 1, jb:jb + nnb - 1) = smat(ja:ja + nna - 1, jb:jb + nnb - 1) + &
+                                                                       sab(1:nna, 1:nnb)*basis%cm(ia, ka, la)*basis%cm(ib, kb, lb)
                            END DO
                         END DO
                      END IF

@@ -11,7 +11,7 @@
 !>      09.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
 MODULE gw_auto_ri_generate_RI_basis
-   USE ai_contraction_sphi,             ONLY: ab_contract,&
+   USE ai_contraction,                  ONLY: ab_contract,&
                                               abc_contract
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set

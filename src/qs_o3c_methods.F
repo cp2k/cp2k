@@ -11,7 +11,7 @@
 !>      - 11.2018 fixed OMP race condition in contract3_o3c routine (A.Bussy)
 ! **************************************************************************************************
 MODULE qs_o3c_methods
-   USE ai_contraction_sphi,             ONLY: abc_contract
+   USE ai_contraction,                  ONLY: abc_contract
    USE ai_overlap3,                     ONLY: overlap3
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
