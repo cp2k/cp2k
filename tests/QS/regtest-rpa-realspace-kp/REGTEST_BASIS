@@ -14,6 +14,18 @@ H RI-RIRS-KP-TEST
 8.7 0 0 0 1 0 0
 10.0 0 0 0 0 1 0
 16.0 0 0 0 0 0 1
+# H: softer s functions, for the quadrature of d_lP with few integration points.
+H RIRS-KP-TEST-SOFT
+1
+1 0 0 2 2
+0.7 1.0 0.0
+2.0 0.0 1.0
+H RI-RIRS-KP-TEST-SOFT
+1
+1 0 0 3 3
+1.4 1 0 0
+2.7 0 1 0
+4.0 0 0 1
 # He: s and p AO functions; reference RI basis with s, p and d functions for AUTO_RI.
 He RIRS-KP-TEST-SP
 2
