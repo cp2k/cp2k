@@ -9,7 +9,8 @@
 !> \brief Full Klopman-Ohno Ewald summation for native xTB.
 !>        For harmonic shell hardness h, gamma = 1/r + R - (a_i+a_j)^2 S3/8,
 !>        a_i=1/h_i. R decays as r^-5; S3 is the generalized Ewald sum of r^-3.
-!>        Uses the finite-part convention and 40 bohr residual translation box of tblite.
+!>        Uses the finite-part convention of tblite. The residual is summed in a sphere
+!>        with a smooth cutoff so that its energy and derivatives are periodic.
 !>        See J. Chem. Theory Comput. 2025, 21, 1615-1625, doi:10.1021/acs.jctc.4c01234.
 !>        The ordinary 1/r contribution is supplied by the existing SPME path.
 ! **************************************************************************************************
@@ -17,14 +18,15 @@ MODULE xtb_ewald
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: euler,&
                                               pi
-   USE mathlib,                         ONLY: expint
+   USE mathlib,                         ONLY: expint,&
+                                              pswitch
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ewald'
-   REAL(dp), PARAMETER :: ko_cutoff = 40.0_dp
+   REAL(dp), PARAMETER :: ko_switch = 40.0_dp, ko_cutoff = ko_switch + 1.0_dp
    REAL(dp), PARAMETER :: s3_constant = 0.5_dp*(LOG(pi) - 2.0_dp + euler + 2.0_dp*LOG(2.0_dp))
 
 !> Geometry cache owned by a QS environment, never shared between force evaluations.
@@ -35,7 +37,7 @@ MODULE xtb_ewald
       REAL(dp) :: alpha = -1.0_dp, volume = 0.0_dp, k0 = 0.0_dp
       REAL(dp) :: h(3, 3) = 0.0_dp
       INTEGER, ALLOCATABLE :: nshell(:), rows(:)
-      REAL(dp), ALLOCATABLE :: xyz(:, :), hardness(:, :)
+      REAL(dp), ALLOCATABLE :: input_xyz(:, :), xyz(:, :), hardness(:, :)
       REAL(dp), ALLOCATABLE :: strans(:, :), dtrans(:, :)
       REAL(dp), ALLOCATABLE :: vec(:, :), weight(:), strain(:, :, :)
       REAL(dp), ALLOCATABLE :: blocks(:, :, :, :)
@@ -53,7 +55,7 @@ CONTAINS
       TYPE(xtb_ewald_type), INTENT(INOUT)                :: cache
 
       IF (ALLOCATED(cache%xyz)) THEN
-         DEALLOCATE (cache%xyz, cache%hardness, cache%nshell, cache%rows, cache%blocks)
+         DEALLOCATE (cache%input_xyz, cache%xyz, cache%hardness, cache%nshell, cache%rows, cache%blocks)
          DEALLOCATE (cache%strans, cache%dtrans, cache%vec, cache%weight, cache%strain)
       END IF
       cache%rank = -1
@@ -82,10 +84,9 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: rank, nproc
 
       INTEGER                                            :: b, c, handle, iat, ig, iloc, jat, jg, &
-                                                            ms, nat, ng, nr, padding(3)
-      REAL(dp)                                           :: cutoff, fmax(3), fmin(3), frac(3), g2, &
-                                                            pref, rec(3, 3), rec_inv(3, 3), &
-                                                            volume, w, x
+                                                            ms, nat, ng, nr
+      REAL(dp)                                           :: cutoff, g2, pref, rec(3, 3), &
+                                                            rec_inv(3, 3), volume, w, x
       REAL(dp), ALLOCATABLE                              :: trans(:, :)
 
       CALL timeset('update_xtb_ewald', handle)
@@ -98,7 +99,7 @@ CONTAINS
          IF (SIZE(cache%xyz, 2) == nat .AND. SIZE(cache%hardness, 2) == ms) THEN
             IF (ALL(cache%h == h) .AND. cache%alpha == alpha .AND. &
                 cache%rank == rank .AND. cache%nproc == nproc) THEN
-               IF (ALL(cache%xyz == xyz) .AND. ALL(cache%hardness == hardness) .AND. &
+               IF (ALL(cache%input_xyz == xyz) .AND. ALL(cache%hardness == hardness) .AND. &
                    ALL(cache%nshell == nshell)) THEN
                   CALL timestop(handle)
                   RETURN
@@ -112,9 +113,12 @@ CONTAINS
                    + h(1, 3)*(h(2, 1)*h(3, 2) - h(2, 2)*h(3, 1)))
       CPASSERT(volume > 0.0_dp)
       nr = MAX(0, (nat + nproc - 1 - rank)/nproc)
-      ALLOCATE (cache%xyz(3, nat), cache%hardness(nat, ms), cache%nshell(nat), cache%rows(nr))
+      ALLOCATE (cache%input_xyz(3, nat), cache%xyz(3, nat), cache%hardness(nat, ms), cache%nshell(nat), cache%rows(nr))
       ALLOCATE (cache%blocks(MAXVAL(nshell), MAXVAL(nshell), nat, nr))
-      cache%xyz(:, :) = xyz
+      cache%input_xyz(:, :) = xyz
+      DO iat = 1, nat
+         cache%xyz(:, iat) = xyz(:, iat) - MATMUL(h, ANINT(MATMUL(h_inv, xyz(:, iat))))
+      END DO
       cache%hardness(:, :) = hardness
       cache%nshell(:) = nshell
       cache%h(:, :) = h
@@ -126,18 +130,11 @@ CONTAINS
       DO iloc = 1, nr
          cache%rows(iloc) = rank + 1 + (iloc - 1)*nproc
       END DO
+      ! Wrapped pair displacements span at most one cell in each fractional direction.
+      ! The translation boxes therefore include every image inside the respective sphere.
       CALL lattice_box(h, h_inv, ko_cutoff, cache%strans)
-      ! Extend the screened real-space box when input images span more than one cell.
-      fmin(:) = HUGE(1.0_dp)
-      fmax(:) = -HUGE(1.0_dp)
-      DO iat = 1, nat
-         frac(:) = MATMUL(h_inv, xyz(:, iat))
-         fmin(:) = MIN(fmin, frac)
-         fmax(:) = MAX(fmax, frac)
-      END DO
-      padding(:) = MAX(0, CEILING(fmax - fmin) - 1)
       cutoff = SQRT(-LOG(EPSILON(1.0_dp)))/alpha
-      CALL lattice_box(h, h_inv, cutoff, cache%dtrans, padding)
+      CALL lattice_box(h, h_inv, cutoff, cache%dtrans)
       rec(:, :) = 2.0_dp*pi*TRANSPOSE(h_inv)
       rec_inv(:, :) = TRANSPOSE(h)/(2.0_dp*pi)
       cutoff = 2.0_dp*alpha*SQRT(-LOG(EPSILON(1.0_dp)) + MAX(0.0_dp, LOG(2.0_dp*pi/volume)))
@@ -340,9 +337,9 @@ CONTAINS
 
       INTEGER                                            :: b, c, ish, it, jsh
       LOGICAL                                            :: deriv, stress
-      REAL(dp)                                           :: alpha, dg3(3), ds3(3, 3), dval, ef, ex, &
-                                                            gam2, invr, invsqrtpi, r(3), r2, &
-                                                            rij(3), rr, s, s3, val, x
+      REAL(dp)                                           :: alpha, dg3(3), ds3(3, 3), dsw, dval, ef, &
+                                                            ex, gam2, invr, invsqrtpi, r(3), r2, &
+                                                            rij(3), rr, s, s3, sw, val, x
 
       block(:, :) = 0.0_dp
       deriv = PRESENT(dg)
@@ -384,16 +381,23 @@ CONTAINS
             DO it = 1, SIZE(cache%strans, 2)
                r(:) = rij + cache%strans(:, it)
                r2 = SUM(r*r)
-               IF (r2 < 1.0e-20_dp) CYCLE
-               invr = 1.0_dp/SQRT(r2)
+               IF (r2 < 1.0e-20_dp .OR. r2 >= ko_cutoff**2) CYCLE
+               rr = SQRT(r2)
+               invr = 1.0_dp/rr
                x = gam2/r2
                s = SQRT(1.0_dp + x)
                ! Stable forms of (1+x)^(-1/2)-1+x/2 and its radial derivative.
                val = invr*x*x*(s + 2.0_dp)/(2.0_dp*s*(s + 1.0_dp)**2)
-               block(ish, jsh) = block(ish, jsh) + val
+               sw = 1.0_dp
+               IF (rr > ko_switch) sw = pswitch(rr, ko_switch, ko_cutoff, 0)
+               block(ish, jsh) = block(ish, jsh) + sw*val
                IF (deriv .OR. stress) THEN
                   dval = -invr**3*x*x*(3.0_dp*s**3 + 6.0_dp*s*s + 4.0_dp*s + 2.0_dp) &
                          /(2.0_dp*s**3*(s + 1.0_dp)**2)
+                  IF (rr > ko_switch) THEN
+                     dsw = pswitch(rr, ko_switch, ko_cutoff, 1)
+                     dval = sw*dval + dsw*invr*val
+                  END IF
                   IF (deriv) dg(:, ish, jsh) = dg(:, ish, jsh) + dval*r
                   IF (stress) THEN
                      DO b = 1, 3
@@ -412,19 +416,16 @@ CONTAINS
 !> \param h_inv ...
 !> \param cutoff ...
 !> \param trans ...
-!> \param padding ...
 ! **************************************************************************************************
-   SUBROUTINE lattice_box(h, h_inv, cutoff, trans, padding)
+   SUBROUTINE lattice_box(h, h_inv, cutoff, trans)
       REAL(dp), INTENT(IN)                               :: h(3, 3), h_inv(3, 3), cutoff
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: trans(:, :)
-      INTEGER, INTENT(IN), OPTIONAL                      :: padding(3)
 
       INTEGER                                            :: b, i, j, k, n, rep(3)
 
       DO b = 1, 3
          rep(b) = CEILING(cutoff*SQRT(SUM(h_inv(b, :)**2)))
       END DO
-      IF (PRESENT(padding)) rep(:) = rep + padding
       ALLOCATE (trans(3, PRODUCT(2*rep + 1)))
       trans(:, 1) = 0.0_dp
       n = 1

@@ -3,18 +3,18 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"H2O-32-xtb-ls-1.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -46.1400946288079}]
-"H2O-32-xtb-ls-2.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -46.14955434341413}]
-"H2O-32-xtb-ls-3.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184248848002}]
-"H2O-32-xtb-ls-4.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184137002397}]
-"H2O-32-xtb-ls-5.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184222233234}]
-"H2O-32-xtb-ls-6.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184137002397}]
-"H2O-32-xtb-ls-7.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184220161586}]
-"H2O-32-xtb-ls-8.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184222519059}]
-"H2O-xtb-tc2-1.inp"       = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184313846532}]
-"H2O-xtb-tc2-2.inp"       = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184313845998}]
-"H2O-32-xtb-trs4.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -46.1495543736064}]
-"H2O-32-xtb-trs4-dyn.inp" = [{matcher = "M011", tol = 1.0E-12, ref = -46.1495543736064}]
+"H2O-32-xtb-ls-1.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -46.14009597212132}]
+"H2O-32-xtb-ls-2.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -46.14955569134656}]
+"H2O-32-xtb-ls-3.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184705046044}]
+"H2O-32-xtb-ls-4.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184593200872}]
+"H2O-32-xtb-ls-5.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184678431434}]
+"H2O-32-xtb-ls-6.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184593200872}]
+"H2O-32-xtb-ls-7.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184676359793}]
+"H2O-32-xtb-ls-8.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184678717266}]
+"H2O-xtb-tc2-1.inp"       = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184770104478}]
+"H2O-xtb-tc2-2.inp"       = [{matcher = "M011", tol = 1.0E-12, ref = -92.31184770103941}]
+"H2O-32-xtb-trs4.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = -46.149555721540835}]
+"H2O-32-xtb-trs4-dyn.inp" = [{matcher = "M011", tol = 1.0E-12, ref = -46.149555721540835}]
 "h2o_vib.inp"             = [
   {matcher = "Vib_freq", tol = 8.0E-06, ref = 1465.6104041},
   {matcher = "Vib_frc_const", tol = 1.0E-04, ref = 0.087927}
