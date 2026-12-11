@@ -34,9 +34,10 @@
       CORE_STATES 6
       VALENCE_STATES 2
       &TDDFPT
-        CONVERGENCE 1.0E-8
+        CONVERGENCE 1.0E-10
         KERNEL FULL
-        NSTATES 3
+        ! Both members of the lowest degenerate pair enter the RIXS spectrum.
+        NSTATES 2
       &END TDDFPT
       &XAS_TDP
         GRID O 60 120
