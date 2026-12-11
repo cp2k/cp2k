@@ -1517,6 +1517,31 @@ class   = 'GenericMatcher'
 pattern = 'G0W0 conduction band minimum'
 column  = 6
 
+[RIRS_GW_plasma_frequency]
+class   = 'GenericMatcher'
+pattern = 'correction: plasma frequency'
+column  = 6
+
+[RIRS_GW_Thomas_Fermi_wave_vector]
+class   = 'GenericMatcher'
+pattern = 'correction: Thomas-Fermi wave vector'
+column  = 7
+
+[RIRS_GW_2D_Thomas_Fermi_wave_vector]
+class   = 'GenericMatcher'
+pattern = 'correction: 2D Thomas-Fermi wave vector'
+column  = 8
+
+[RIRS_chemical_potential]
+class   = 'GenericMatcher'
+pattern = 'Chemical potential (eV):'
+column  = 4
+
+[E_G0W0_metallic_band_minimum]
+class   = 'GenericMatcher'
+pattern = 'G0W0 metallic band minimum'
+column  = 6
+
 [E_molecule_G0W0_HOMO]
 class   = 'GenericMatcher'
 pattern = 'G0W0 HOMO (eV):'

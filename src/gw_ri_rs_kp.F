@@ -28,6 +28,7 @@ MODULE gw_ri_rs_kp
                                               post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_VBM_CBM_bandgaps,&
                                               get_all_VBM_CBM_bandgaps,&
+                                              states_below_chemical_potential,&
                                               write_band_edges
    USE qs_environment_types,            ONLY: qs_environment_type
    USE time_frequency_grids,            ONLY: transform_time_to_frequency
@@ -338,7 +339,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: Sigma_c_ikp_n_freq(:, :)
-      INTEGER                                            :: handle, ikp, ispin
+      INTEGER                                            :: handle, ikp, ispin, n_below
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
       TYPE(gw_qp_summary_type)                           :: qp_summary
@@ -366,9 +367,13 @@ CONTAINS
             Sigma_x_ikp_n(:) = sigma_x_bands(:, ikp, ispin)
             Sigma_c_ikp_n_time(:, :, :) = sigma_c_bands(:, ikp, :, :, ispin)
 
-            ! 2. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ)
+            ! 2. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ); for k_B T > 0, we use
+            !    fermionic Matsubara frequencies iω and the integral runs over (-β/2, β/2). States
+            !    below μ are continued from -iω.
             CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_ikp_n_time, Sigma_c_ikp_n_freq)
-            Sigma_c_ikp_n_freq(1:bs_env%n_occ(ispin), :) = CONJG(Sigma_c_ikp_n_freq(1:bs_env%n_occ(ispin), :))
+            n_below = states_below_chemical_potential(bs_env, bs_env%eigenval_scf(:, ikp, ispin), &
+                                                      ispin)
+            Sigma_c_ikp_n_freq(1:n_below, :) = CONJG(Sigma_c_ikp_n_freq(1:n_below, :))
 
             ! 3. Analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
             !    ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)

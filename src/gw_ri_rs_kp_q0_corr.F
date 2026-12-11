@@ -79,7 +79,14 @@ MODULE gw_ri_rs_kp_q0_corr
                                               mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE physcon,                         ONLY: angstrom,&
+                                              evolt
+   USE post_scf_bandstructure_types,    ONLY: finite_temperature,&
+                                              post_scf_bandstructure_type,&
+                                              zero_temperature
+   USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent,&
+                                              occupied_and_empty_band_range,&
+                                              orbital_occupation
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
@@ -195,17 +202,22 @@ CONTAINS
                                                             q_direction_complex(3), &
                                                             schur_contribution, schur_denom
       COMPLEX(KIND=dp), ALLOCATABLE :: dipole(:, :, :, :, :), eps_P_cartesian(:, :), &
-         F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), metric_ref_zero(:, :), &
-         metric_rows(:, :), metric_zero(:, :), pi_cartesian(:, :), response_cartesian(:, :), &
-         schur_cartesian(:, :), time_head(:, :, :), time_response(:, :, :), V_sqrt_zero(:, :)
+         F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), intraband_head(:, :, :), &
+         metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), pi_cartesian(:, :), &
+         response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
+         time_response(:, :, :), V_sqrt_zero(:, :)
       INTEGER                                            :: first_row, handle, i_cartesian, &
-                                                            i_direction, iq, j_cartesian, j_w, &
-                                                            n_angular, n_directions, n_grid
+                                                            i_direction, ikp, iq, ispin, &
+                                                            j_cartesian, j_w, n_angular, &
+                                                            n_directions, n_grid
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :)
+      INTEGER, DIMENSION(2)                              :: first_empty, last_occupied
       LOGICAL                                            :: is_slab
-      REAL(KIND=dp)                                      :: q_norm, slab_b(3, 2), volume
+      REAL(KIND=dp)                                      :: q_norm, slab_b(3, 2), thomas_fermi_k2, &
+                                                            volume
       REAL(KIND=dp), ALLOCATABLE :: angular_directions(:, :), angular_radii(:), &
-         angular_weights(:), directions(:, :), head_response(:, :), q_mesh(:, :), shell_weights(:)
+         angular_weights(:), directions(:, :), free_carrier_screening(:), head_response(:, :), &
+         q_mesh(:, :), shell_weights(:), xi(:)
       TYPE(cp_fm_type), ALLOCATABLE                      :: fm_metric(:)
 
       CALL timeset(routineN, handle)
@@ -264,11 +276,53 @@ CONTAINS
       ! In 3D the two factors of the Γ-point correction are equal, F_external = F_density.
       IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
+      ! Bands 1, ..., last_occupied enter G(-iτ), bands first_empty, ..., n_mo G(+iτ); at T = 0
+      ! n_occ and n_occ + 1.
+      DO ispin = 1, bs_env%n_spin
+         CALL occupied_and_empty_band_range(bs_env, gwkp_env%eigenvalues_G(:, :, ispin), ispin, &
+                                            last_occupied(ispin), first_empty(ispin))
+      END DO
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
       CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
                                        bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), gwkp_env%eigenvalues_G, &
-                                       bs_env%n_occ(1:bs_env%n_spin), dipole)
+                                       last_occupied(1:bs_env%n_spin), &
+                                       first_empty(1:bs_env%n_spin), volume, dipole, intraband_head)
+      ! Static screening of the free carriers at the electronic temperature (Thomas-Fermi, Debye),
+      !
+      !   3D: ε_00(q, ω = 0) = ... + k²/q²,  k² = 4π s/V Σ_k w_k Σ_n (-∂f_nk/∂ε)
+      !   2D: ε_00(q, ω = 0) = ... + κ/q,    κ  = 2π s/A Σ_k w_k Σ_n (-∂f_nk/∂ε)
+      !
+      thomas_fermi_k2 = 0.0_dp
+      IF (bs_env%temperature == finite_temperature) THEN
+         ALLOCATE (xi(bs_env%n_ao))
+         DO ispin = 1, bs_env%n_spin
+            DO ikp = 1, bs_env%nkp_scf_desymm
+               xi(:) = gwkp_env%eigenvalues_G(:, ikp, ispin) - bs_env%e_fermi(ispin)
+               thomas_fermi_k2 = thomas_fermi_k2 + bs_env%kpoints_scf_desymm%wkp(ikp)/bs_env%kT* &
+                                 SUM(orbital_occupation(xi, bs_env%kT, bs_env%temperature)* &
+                                     orbital_occupation(-xi, bs_env%kT, bs_env%temperature))
+            END DO
+         END DO
+         thomas_fermi_k2 = fourpi*bs_env%spin_degeneracy*thomas_fermi_k2/volume
+         DEALLOCATE (xi)
+      END IF
+      ! k² in 3D, κ = k²/2 in 2D (volume is the area of a slab), at ω = 0 only
+      ALLOCATE (free_carrier_screening(bs_env%num_time_freq_points), SOURCE=0.0_dp)
+      WHERE (bs_env%time_frequency_grid%frequency == 0.0_dp) &
+         free_carrier_screening = MERGE(0.5_dp, 1.0_dp, is_slab)*thomas_fermi_k2
+      IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature .AND. is_slab) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
+            'Γ-point correction: 2D Thomas-Fermi wave vector (1/Å)', 0.5_dp*thomas_fermi_k2/angstrom
+      ELSE IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
+            'Γ-point correction: Thomas-Fermi wave vector (1/Å)', SQRT(thomas_fermi_k2)/angstrom
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') 'Γ-point correction: plasma frequency (eV)', &
+            SQRT(fourpi*REAL(intraband_head(1, 1, bs_env%num_time_freq_points) + &
+                             intraband_head(2, 2, bs_env%num_time_freq_points) + &
+                             intraband_head(3, 3, bs_env%num_time_freq_points), dp)/3.0_dp)* &
+            bs_env%time_frequency_grid%frequency(bs_env%num_time_freq_points)*evolt
+      END IF
 
       ALLOCATE (eps_P_cartesian(bs_env%n_RI, 3), pi_cartesian(3, 3), &
                 response_cartesian(bs_env%n_RI, 3), schur_cartesian(3, 3), &
@@ -276,13 +330,16 @@ CONTAINS
       ALLOCATE (gwkp_env%gamma_correction%wing_cartesian(bs_env%ri_rs%n_grid_points, 3, &
                                                          bs_env%num_time_freq_points))
       n_grid = bs_env%ri_rs%n_grid_points
-      CALL accumulate_time_state(bs_env, gwkp_env%psi_lm_k, dipole, volume, first_row, &
-                                 time_response, time_head)
+      CALL accumulate_time_state(bs_env, gwkp_env%psi_lm_k, dipole, volume, last_occupied, &
+                                 first_empty, first_row, time_response, time_head)
       CALL metric_grid_rows(gwkp_env%Z_lP_zero(:, 2:, 1), F_zero, first_row, SIZE(time_response, 1), metric_rows)
       DO j_w = 1, bs_env%num_time_freq_points
          CALL gamma_ao_time_response(bs_env, time_response(:, :n_grid, :), time_response(:, n_grid + 1:, :), &
                                      time_head, metric_rows, first_row, j_w, &
                                      eps_P_cartesian, pi_cartesian, response_cartesian)
+         ! pairs (n,m) with |ε_m - ε_n| ≤ k_BT, including the intraband Drude term, summed
+         ! analytically in frequency for ω_j > 0
+         pi_cartesian(:, :) = pi_cartesian + intraband_head(:, :, j_w)
          CALL zgemm('C', 'N', 3, 3, bs_env%n_RI, CMPLX(fourpi, 0.0_dp, dp), &
                     eps_P_cartesian, bs_env%n_RI, response_cartesian, bs_env%n_RI, &
                     z_zero, schur_cartesian, 3)
@@ -323,8 +380,10 @@ CONTAINS
       END DO
 
       CALL gamma_corr_cell_integrals(bs_env, directions, angular_weights, angular_radii, q_mesh, &
-                                     shell_weights, head_response, gwkp_env%gamma_correction)
-      DEALLOCATE (angular_radii, angular_weights, directions, head_response, q_mesh, shell_weights)
+                                     shell_weights, head_response, free_carrier_screening, &
+                                     gwkp_env%gamma_correction)
+      DEALLOCATE (angular_radii, angular_weights, directions, free_carrier_screening, &
+                  head_response, intraband_head, q_mesh, shell_weights)
       DEALLOCATE (time_response, time_head, metric_rows)
       DEALLOCATE (F_external)
 
@@ -810,8 +869,9 @@ CONTAINS
 !> on the grid is wing_cartesian(ω) times that coefficient.
 !> 3D: ε⁻¹_00(d,ω) does not depend on |q|, so Wc_00 = 4π(ε⁻¹_00-1)/q² and Wc_l0 = -4π ε⁻¹_00 t_l·d/q
 !>     have time-independent radial moments.
-!> 2D: with A(d,ω)=d†[α-E†B⁻¹E]d and v=2π/q, Wc_00=-4π²A/(1+2πqA) and Wc_l0=-2π t_l·d/(1+2πqA)
-!>     are integrated radially by Gauss-Legendre.
+!> 2D: with A(d,ω)=d†[α-E†B⁻¹E]d, v=2π/q and ε_00(q,ω) = 1 + 2πqA + κ/q, Wc_00=2π(ε⁻¹_00-1)/q
+!>     and Wc_l0=-2π t_l·d ε⁻¹_00 are integrated radially by Gauss-Legendre. With free carriers
+!>     ε⁻¹_00 → q/κ, so W_00 stays finite at q = 0.
 !> \param bs_env ...
 !> \param directions unit directions d of the angular rule, then q/|q| of the mesh points
 !> \param weights weights of the angular rule
@@ -819,19 +879,21 @@ CONTAINS
 !> \param q_mesh Cartesian q of the mesh points
 !> \param shell_weights weights of the mesh points in the value at q = 0
 !> \param head_response ε⁻¹_00(d,ω) in 3D, A(d,ω) in 2D, for all directions
+!> \param free_carrier_screening static screening of free carriers at the electronic temperature,
+!>        3D: k² in ε⁻¹_00(q,ω) = q²/(q²/ε⁻¹_00(d,ω) + k²), integrated radially by Gauss-Legendre;
+!>        2D: κ
 !> \param model Γ-point correction per real-space cell
 ! **************************************************************************************************
    SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_mesh, shell_weights, &
-                                        head_response, model)
+                                        head_response, free_carrier_screening, model)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: directions(:, :), weights(:), radii(:), &
-                                                            q_mesh(:, :), shell_weights(:), &
-                                                            head_response(:, :)
+      REAL(KIND=dp), INTENT(IN) :: directions(:, :), weights(:), radii(:), q_mesh(:, :), &
+         shell_weights(:), head_response(:, :), free_carrier_screening(:)
       TYPE(gamma_correction_type), INTENT(INOUT)         :: model
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_cell_integrals'
 
-      COMPLEX(KIND=dp)                                   :: f0, f1, head, integral, wing
+      COMPLEX(KIND=dp)                                   :: f0, f1, head, wing
       COMPLEX(KIND=dp), ALLOCATABLE                      :: head_frequency(:, :), &
                                                             mesh_cells(:, :, :), &
                                                             mesh_values(:, :, :), radial_phase(:), &
@@ -843,7 +905,8 @@ CONTAINS
       LOGICAL                                            :: is_slab
       REAL(KIND=dp)                                      :: area, b(3, 2), head_scale, length, &
                                                             measure, projection, rcart(3), response
-      REAL(KIND=dp), ALLOCATABLE                         :: nodes(:), q_nodes(:), rule(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: nodes(:), q_nodes(:), response_q(:), &
+                                                            rule(:)
 
       CALL timeset(routineN, handle)
 
@@ -861,10 +924,17 @@ CONTAINS
          measure = area/twopi**2
          ! Along d, exp(-iqR) runs through up to N/2 periods, as along an edge of the zone.
          n_radial = MAX(32, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
-         ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial))
+         ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial), &
+                   response_q(n_radial))
          CALL gauss_legendre(n_radial, nodes, rule)
       ELSE
          measure = bs_env%ri_rs%cell%deth*fourpi/twopi**3
+         IF (ANY(free_carrier_screening > 0.0_dp)) THEN
+            n_radial = MAX(32, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
+            ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial), &
+                      response_q(n_radial))
+            CALL gauss_legendre(n_radial, nodes, rule)
+         END IF
       END IF
       ALLOCATE (head_frequency(n_cells, n_frequency), SOURCE=z_zero)
       ALLOCATE (model%wing_cell_frequency(3, n_frequency, n_cells), SOURCE=z_zero)
@@ -878,14 +948,25 @@ CONTAINS
                radial_phase(:) = 0.5_dp*length*rule*q_nodes*EXP(-gaussi*q_nodes*projection)
             ELSE
                CALL radial_phase_moments(projection, length, f0, f1)
+               IF (ALLOCATED(nodes)) THEN
+                  q_nodes(:) = 0.5_dp*length*(nodes + 1.0_dp)
+                  radial_phase(:) = 0.5_dp*length*rule*EXP(-gaussi*q_nodes*projection)
+               END IF
             END IF
             DO i_frequency = 1, n_frequency
                response = head_response(i_direction, i_frequency)
                IF (is_slab) THEN
-                  integral = measure*weights(i_direction)* &
-                             SUM(radial_phase/(1.0_dp + twopi*q_nodes*response))
-                  head = -twopi**2*response*integral
-                  wing = -integral
+                  ! ε⁻¹_00(q) = 1/(1 + 2πqA + κ/q)
+                  response_q(:) = q_nodes/(q_nodes + twopi*response*q_nodes**2 + &
+                                           free_carrier_screening(i_frequency))
+                  head = measure*weights(i_direction)*twopi* &
+                         SUM(radial_phase/q_nodes*(response_q - 1.0_dp))
+                  wing = -measure*weights(i_direction)*SUM(radial_phase*response_q)
+               ELSE IF (free_carrier_screening(i_frequency) > 0.0_dp) THEN
+                  response_q(:) = response*q_nodes**2/ &
+                                  (q_nodes**2 + response*free_carrier_screening(i_frequency))
+                  head = measure*weights(i_direction)*fourpi*SUM(radial_phase*(response_q - 1.0_dp))
+                  wing = -measure*weights(i_direction)*SUM(radial_phase*q_nodes*response_q)
                ELSE
                   head = measure*weights(i_direction)*fourpi*(response - 1.0_dp)*f0
                   wing = -measure*weights(i_direction)*response*f1
@@ -909,9 +990,15 @@ CONTAINS
          DO i_frequency = 1, n_frequency
             response = head_response(n_angular + iq, i_frequency)
             IF (is_slab) THEN
-               mesh_values(1, i_frequency, iq) = -head_scale*twopi**2*response/(1.0_dp + twopi*length*response)
-               mesh_values(2:4, i_frequency, iq) = -directions(:, n_angular + iq)/(1.0_dp + twopi*length*response)
+               response = length/(length + twopi*response*length**2 + &
+                                  free_carrier_screening(i_frequency))
+               mesh_values(1, i_frequency, iq) = head_scale*twopi*(response - 1.0_dp)/length
+               mesh_values(2:4, i_frequency, iq) = -response*directions(:, n_angular + iq)
             ELSE
+               IF (free_carrier_screening(i_frequency) > 0.0_dp) THEN
+                  response = response*length**2/ &
+                             (length**2 + response*free_carrier_screening(i_frequency))
+               END IF
                mesh_values(1, i_frequency, iq) = head_scale*fourpi*(response - 1.0_dp)/length**2
                mesh_values(2:4, i_frequency, iq) = -response*directions(:, n_angular + iq)/length
             END IF
@@ -933,7 +1020,8 @@ CONTAINS
       model%head_cell_tau(:, :) = MATMUL(head_frequency, &
                                          TRANSPOSE(bs_env%time_frequency_grid%cosine_frequency_to_time))
       DEALLOCATE (cells, head_frequency, mesh_cells, mesh_values, shell_average)
-      IF (is_slab) DEALLOCATE (nodes, rule, q_nodes, radial_phase)
+      IF (ALLOCATED(nodes)) DEALLOCATE (nodes, rule, q_nodes, radial_phase)
+      IF (ALLOCATED(response_q)) DEALLOCATE (response_q)
 
       CALL timestop(handle)
 
@@ -1070,14 +1158,18 @@ CONTAINS
 !> \param psi ...
 !> \param dipole ...
 !> \param volume ...
+!> \param last_occupied last band of G(-iτ) per spin
+!> \param first_empty first band of G(+iτ) per spin
 !> \param first_row First owned grid row.
 !> \param response_tau Owned grid rows of B(τ) followed by the three columns of E(τ).
 !> \param head_tau P(τ).
 ! **************************************************************************************************
-   SUBROUTINE accumulate_time_state(bs_env, psi, dipole, volume, first_row, response_tau, head_tau)
+   SUBROUTINE accumulate_time_state(bs_env, psi, dipole, volume, last_occupied, first_empty, &
+                                    first_row, response_tau, head_tau)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: psi(:, :, :, :), dipole(:, :, :, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: volume
+      INTEGER, INTENT(IN)                                :: last_occupied(:), first_empty(:)
       INTEGER, INTENT(OUT)                               :: first_row
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), TARGET :: response_tau(:, :, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: head_tau(:, :, :)
@@ -1134,9 +1226,9 @@ CONTAINS
 
             CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
             n_mo = bs_env%n_mo_retained
-            n_occ = MAXVAL(bs_env%n_occ(:bs_env%n_spin))
-            dipole_elements(:) = 3.0_dp*REAL(bs_env%n_occ(:bs_env%n_spin), dp)* &
-                                 REAL(n_mo - bs_env%n_occ(:bs_env%n_spin), dp)
+            n_occ = MAXVAL(last_occupied(:bs_env%n_spin))
+            dipole_elements(:) = 3.0_dp*REAL(last_occupied(:bs_env%n_spin), dp)* &
+                                 REAL(n_mo - first_empty(:bs_env%n_spin) + 1, dp)
             broadcast_bytes = complex_bytes*(REAL(n_grid, dp)*REAL(n_mo, dp)*REAL(bs_env%n_spin, dp) + SUM(dipole_elements))
             bytes_per_row = complex_bytes*REAL(n_grid + 3, dp)*REAL(n_time, dp)
             final_bytes = bytes_per_row*REAL(1 + (n_grid - 1)/n_rank, dp)
@@ -1182,20 +1274,22 @@ CONTAINS
       END IF
       CALL block_range(n_grid, row_rank, group_size, first_group_row, n_rows)
       ALLOCATE (partial(n_rows, n_grid + 3, n_time), head_tau(3, 3, n_time), SOURCE=z_zero)
-      CALL validate_time_transform(bs_env)
+      ! at the electronic temperature, the transform error is reported by
+      ! build_finite_temperature_minimax_grid
+      IF (bs_env%temperature == zero_temperature) CALL validate_time_transform(bs_env)
       DO spin = 1, bs_env%n_spin
-         no = bs_env%n_occ(spin)
-         nv = bs_env%n_mo_retained - no
+         no = last_occupied(spin)
+         nv = bs_env%n_mo_retained - first_empty(spin) + 1
          CPASSERT(nv >= 0)
          IF (no == 0 .OR. nv == 0) CYCLE
-         ALLOCATE (orbitals(n_grid, no + nv), gamma_corr(no, nv, 3))
+         ALLOCATE (orbitals(n_grid, bs_env%n_mo_retained), gamma_corr(no, nv, 3))
          DO k = 1, n_k
             owner = MODULO(k - 1, n_rank)
             IF (rank_slot(owner)/group_size /= group) CYCLE
             IF (rank == owner) THEN
                local_k = (k - 1)/n_rank + 1
                CPASSERT(local_k <= SIZE(psi, 3))
-               orbitals(:, :) = psi(:, 1:no + nv, local_k, spin)
+               orbitals(:, :) = psi(:, 1:bs_env%n_mo_retained, local_k, spin)
                DO c = 1, 3
                   gamma_corr(:, :, c) = -gaussi*dipole(spin, local_k, c, 1:no, 1:nv)/SQRT(volume)
                END DO
@@ -1204,8 +1298,9 @@ CONTAINS
                CALL k_comm%bcast(orbitals, MODULO(rank_slot(owner), group_size))
                CALL k_comm%bcast(gamma_corr, MODULO(rank_slot(owner), group_size))
             END IF
-            CALL accumulate_k_time_rows(bs_env, orbitals, gamma_corr, k, spin, owner, &
-                                        first_group_row, partial, head_tau)
+            CALL accumulate_k_time_rows(bs_env, orbitals, gamma_corr, k, spin, no, &
+                                        first_empty(spin), owner, first_group_row, partial, &
+                                        head_tau)
          END DO
          DEALLOCATE (orbitals, gamma_corr)
       END DO
@@ -1268,62 +1363,63 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Weight only owned orbital rows in Green and Γ-point correction products; accumulate the tiny head once.
-!> Gocc_ll'=sum_i [ψ_li exp((ε_i-m)τ)] conjg(ψ_l'i), and analogously for Gvir.
-!> The wing uses both fully weighted local factors: conjg(ψ_li) ψ_la d_ia exp(-Δ_ia τ).
+!> Gocc_ll'=sum_i [ψ_li exp(-2h_i)] conjg(ψ_l'i) over the bands i of G(-iτ), and analogously for
+!> Gvir, exp(-2h_i) = f_i exp(τ(ε_i-μ)) and (1-f_a) exp(-τ(ε_a-μ)) (green_function_half_exponent).
+!> The wing uses both fully weighted local factors: conjg(ψ_li) ψ_la d_ia exp(-2h_i-2h_a).
 !> Global orbitals remain unweighted, avoiding a replicated time-weighted orbital array.
 !> \param bs_env ...
-!> \param orbitals ...
+!> \param orbitals all bands at the RI-RS grid points
 !> \param gamma_corr Transition moments entering the Γ-point correction.
 !> \param k ...
 !> \param spin ...
+!> \param no last band of G(-iτ)
+!> \param first_empty first band of G(+iτ)
 !> \param owner ...
 !> \param first_row ...
 !> \param response_tau Group-local rows of the body and wing contributions.
 !> \param head_tau ...
 ! **************************************************************************************************
-   SUBROUTINE accumulate_k_time_rows(bs_env, orbitals, gamma_corr, k, spin, owner, &
-                                     first_row, response_tau, head_tau)
+   SUBROUTINE accumulate_k_time_rows(bs_env, orbitals, gamma_corr, k, spin, no, first_empty, &
+                                     owner, first_row, response_tau, head_tau)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :), gamma_corr(:, :, :)
-      INTEGER, INTENT(IN)                                :: k, spin, owner, first_row
+      INTEGER, INTENT(IN)                                :: k, spin, no, first_empty, owner, &
+                                                            first_row
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: response_tau(:, :, :), head_tau(:, :, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: block(:, :), go(:, :), gv(:, :), &
                                                             scaled(:, :)
-      INTEGER                                            :: a, c, d, first, i, last, ng, no, nr, nv, &
-                                                            t
-      REAL(KIND=dp)                                      :: head_weight, mid, tau, weight
-      REAL(KIND=dp), ALLOCATABLE                         :: occ_factor(:), vir_factor(:)
+      INTEGER                                            :: a, c, d, first, i, last, ng, nr, nv, t
+      REAL(KIND=dp)                                      :: head_weight, tau, weight
+      REAL(KIND=dp), ALLOCATABLE                         :: occ_factor(:), vir_factor(:), xi(:)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
       gwkp_env => bs_env%gwkp_env
 
-      no = bs_env%n_occ(spin)
-      nv = bs_env%n_mo_retained - no
-      CPASSERT(nv >= 0)
+      nv = bs_env%n_mo_retained - first_empty + 1
       ng = bs_env%ri_rs%n_grid_points
       nr = SIZE(response_tau, 1)
       first = first_row
       last = first + nr - 1
-      mid = 0.5_dp*(gwkp_env%eigenvalues_G(no, k, spin) + gwkp_env%eigenvalues_G(no + 1, k, spin))
       weight = bs_env%spin_degeneracy*bs_env%kpoints_scf_desymm%wkp(k)
-      ALLOCATE (occ_factor(no), vir_factor(nv), scaled(nr, no + nv))
+      ALLOCATE (xi(bs_env%n_mo_retained), occ_factor(no), vir_factor(nv), scaled(nr, no + nv))
+      xi(:) = gwkp_env%eigenvalues_G(1:bs_env%n_mo_retained, k, spin) - bs_env%e_fermi(spin)
       ALLOCATE (go(nr, ng), gv(nr, ng), block(nr, no))
       DO t = 1, bs_env%num_time_freq_points
          tau = bs_env%time_frequency_grid%imaginary_time(t)
+         occ_factor(:) = EXP(-green_function_half_exponent(bs_env, xi(1:no), tau))
+         vir_factor(:) = EXP(-green_function_half_exponent(bs_env, -xi(first_empty:), tau))
          DO i = 1, no
-            occ_factor(i) = EXP(0.5_dp*(gwkp_env%eigenvalues_G(i, k, spin) - mid)*tau)
             scaled(:, i) = orbitals(first:last, i)*occ_factor(i)**2
          END DO
          DO a = 1, nv
-            vir_factor(a) = EXP(-0.5_dp*(gwkp_env%eigenvalues_G(no + a, k, spin) - mid)*tau)
-            scaled(:, no + a) = orbitals(first:last, no + a)*vir_factor(a)**2
+            scaled(:, no + a) = orbitals(first:last, first_empty + a - 1)*vir_factor(a)**2
          END DO
          IF (nr > 0) THEN
             CALL zgemm('N', 'C', nr, ng, no, z_one, scaled, nr, &
                        orbitals, ng, z_zero, go, nr)
             CALL zgemm('N', 'C', nr, ng, nv, z_one, scaled(1, no + 1), nr, &
-                       orbitals(:, no + 1:), ng, z_zero, gv, nr)
+                       orbitals(:, first_empty:), ng, z_zero, gv, nr)
             response_tau(:, :ng, t) = response_tau(:, :ng, t) + weight*CONJG(go)*gv
             DO c = 1, 3
                CALL zgemm('N', 'T', nr, no, nv, z_one, scaled(1, no + 1), nr, &
@@ -1346,7 +1442,7 @@ CONTAINS
             END DO
          END IF
       END DO
-      DEALLOCATE (occ_factor, vir_factor, scaled, go, gv, block)
+      DEALLOCATE (occ_factor, vir_factor, scaled, go, gv, block, xi)
    END SUBROUTINE accumulate_k_time_rows
 
 ! **************************************************************************************************
@@ -1767,34 +1863,61 @@ CONTAINS
 !> \brief Interband Γ-point correction moments in the same SCF MO gauge as the GW body.
 !> The SCF Hamiltonian contains the nonlocal pseudopotential; its k derivative
 !> therefore includes the nonlocal contribution without a separate commutator.
+!> At the electronic temperature, the pairs (n,m) with |ε_m - ε_n| ≤ k_BT, including n = m, are not
+!> transformed from imaginary time: their dipoles p/(ε_m - ε_n) are large or undefined, while their
+!> contribution to the head is finite. Their head is summed analytically at the frequencies
+!> ω_j > 0,
+!>
+!>   s w_k/V Σ_nm P^a*_nm P^b_nm (f_n - f_m)/((ε_m-ε_n)((ε_m-ε_n)² + ω_j²)),
+!>
+!> with the limit (-∂f/∂ε)/ω_j² for ε_m = ε_n (Drude), P^a_nm = <m|∂H/∂k_a - ε_m ∂S/∂k_a|n>. Their
+!> wings carry the factor f_n - f_m, which vanishes linearly in ε_m - ε_n, and are left out.
+!> At ω_j = 0 these pairs are left out as well: the Thomas-Fermi term of gamma_point_correction
+!> counts every state n with the overlap |<n,k+q|n,k>|² = 1, while to order q² this overlap is
+!>
+!>   1 - Σ_{m≠n} |q P_nm|²/(ε_m-ε_n)²   (the states m at k+q are complete).
+!>
+!> The static term of the pair, (f_n - f_m)/(ε_m-ε_n)³ P^a*_nm P^b_nm, and this reduction of the
+!> overlap of n and m, (∂f_n/∂ε + ∂f_m/∂ε)/(2(ε_m-ε_n)²) P^a*_nm P^b_nm, cancel up to the fraction
+!> ((ε_m-ε_n)/k_BT)²/12 of the static term; alone it would diverge as 1/(ε_m-ε_n)².
+!>
 !> \param bs_env ...
 !> \param gwkp_env Γ-point correction AO operators, released after their contraction.
 !> \param kpoints ...
 !> \param mo_coeff ...
 !> \param eigenvalues ...
-!> \param nocc_spin ...
+!> \param last_occupied last band of G(-iτ) per spin
+!> \param first_empty first band of G(+iτ) per spin
+!> \param volume V of the cell, area of a slab
 !> \param dipole ...
+!> \param intraband_head head of the pairs with |ε_m - ε_n| ≤ k_BT at the frequencies ω_j > 0,
+!>        zero at T = 0
 ! **************************************************************************************************
-   SUBROUTINE gw_gamma_transition_moments(bs_env, gwkp_env, kpoints, mo_coeff, eigenvalues, nocc_spin, &
-                                          dipole)
+   SUBROUTINE gw_gamma_transition_moments(bs_env, gwkp_env, kpoints, mo_coeff, eigenvalues, &
+                                          last_occupied, first_empty, volume, dipole, &
+                                          intraband_head)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: mo_coeff
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenvalues
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: nocc_spin
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: last_occupied, first_empty
+      REAL(KIND=dp), INTENT(IN)                          :: volume
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :, :, :), INTENT(OUT)           :: dipole
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :), INTENT(OUT)                 :: intraband_head
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_gamma_transition_moments'
       REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: bloch(:, :, :, :), coeff_owned(:, :, :, :), &
-         operators_k(:, :, :), projected_d(:, :), projected_h(:, :), projected_s(:, :), &
-         recv_buffer(:)
+      COMPLEX(KIND=dp)                                   :: velocity, velocity_product(3, 3)
+      COMPLEX(KIND=dp), ALLOCATABLE :: analytic_pair_velocity(:, :), bloch(:, :, :, :), &
+         coeff_owned(:, :, :, :), operators_k(:, :, :), projected_d(:, :), projected_h(:, :), &
+         projected_s(:, :), recv_buffer(:)
       INTEGER :: first_col, first_k, first_rank_col, handle, i_dir, i_k, i_k_local, i_mo_a, &
-         i_mo_i, i_rank, i_spin, ib, n_ao, n_batch, n_col, n_img, n_k, n_k_local, n_mat, n_mo, &
-         n_mo_matrix, n_rank_col, n_row_matrix, n_spin, n_virt, nocc
+         i_mo_i, i_pair, i_rank, i_spin, ib, j_w, n_analytic, n_ao, n_batch, n_col, n_img, n_k, &
+         n_k_local, n_mat, n_mo, n_mo_matrix, n_rank_col, n_row_matrix, n_spin, n_virt, nocc
       INTEGER, ALLOCATABLE                               :: nmo_spin(:), recv_counts(:), &
                                                             recv_displs(:), send_counts(:), &
                                                             send_displs(:)
@@ -1802,7 +1925,8 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: valid_layout
-      REAL(KIND=dp)                                      :: energy_diff, hmat(3, 3)
+      REAL(KIND=dp) :: analytic_pair_energy, energy_a, energy_diff, energy_i, hmat(3, 3), &
+         k_weight, mu, occupation_a, occupation_i, omega, pair_weight
       REAL(KIND=dp), ALLOCATABLE :: cell_cartesian(:, :), d_cols(:, :, :, :), h_cols(:, :, :, :), &
          phase_angle(:, :), phase_cos(:, :), phase_sin(:, :), s_cols(:, :, :, :), weight_im(:, :), &
          weight_re(:, :)
@@ -1822,7 +1946,8 @@ CONTAINS
       CPASSERT(SIZE(mo_coeff, 1) >= n_k .AND. SIZE(mo_coeff, 2) == n_spin)
       valid_layout = SIZE(eigenvalues, 2) >= n_k .AND. SIZE(eigenvalues, 3) == n_spin
       CPASSERT(valid_layout)
-      CPASSERT(SIZE(nocc_spin) == n_spin)
+      valid_layout = SIZE(last_occupied) == n_spin .AND. SIZE(first_empty) == n_spin
+      CPASSERT(valid_layout)
       ALLOCATE (nmo_spin(n_spin))
       DO i_spin = 1, n_spin
          CALL cp_cfm_get_info(mo_coeff(1, i_spin), nrow_global=n_row_matrix, ncol_global=n_mo_matrix)
@@ -1831,7 +1956,13 @@ CONTAINS
          CPASSERT(valid_layout)
          nmo_spin(i_spin) = n_mo_matrix
       END DO
-      CPASSERT(ALL(nocc_spin >= 0 .AND. nocc_spin <= nmo_spin))
+      valid_layout = ALL(last_occupied >= 0 .AND. last_occupied <= nmo_spin .AND. first_empty >= 1)
+      CPASSERT(valid_layout)
+      ! pairs closer than analytic_pair_energy are summed analytically in frequency (finite T) or
+      ! are degenerate and have no dipole (T = 0)
+      analytic_pair_energy = MERGE(bs_env%kT, eps_degenerate, &
+                                   bs_env%temperature == finite_temperature)
+      ALLOCATE (intraband_head(3, 3, bs_env%num_time_freq_points), SOURCE=z_zero)
 
       ! Each rank receives all rows and images of its AO columns; no rank holds all images.
       n_img = SIZE(index_to_cell, 2)
@@ -1853,7 +1984,8 @@ CONTAINS
       phase_angle(:, :) = twopi*MATMUL(TRANSPOSE(REAL(index_to_cell, dp)), kpoints%xkp(:, 1:n_k))
 
       n_k_local = (n_k + para_env%num_pe - 1 - para_env%mepos)/para_env%num_pe
-      ALLOCATE (dipole(n_spin, n_k_local, 3, MAXVAL(nocc_spin), MAXVAL(nmo_spin - nocc_spin)), source=z_zero)
+      ALLOCATE (dipole(n_spin, n_k_local, 3, MAXVAL(last_occupied), &
+                       MAXVAL(nmo_spin - first_empty + 1)), source=z_zero)
       ! Each rank works only on its own k points, with their MO coefficients redistributed to it.
       CALL owned_mo_coefficients(bs_env, mo_coeff(1:n_k, :), coeff_owned)
       ! Per direction α: ∂S/∂k_α, the moment d_α and ∂H/∂k_α of each spin.
@@ -1908,32 +2040,84 @@ CONTAINS
          i_k_local = (first_k - 1)/para_env%num_pe + 1
          DO i_spin = 1, n_spin
             n_mo = nmo_spin(i_spin)
-            nocc = nocc_spin(i_spin)
-            n_virt = n_mo - nocc
+            nocc = last_occupied(i_spin)
+            n_virt = n_mo - first_empty(i_spin) + 1
             IF (nocc == 0 .OR. n_virt == 0) CYCLE
-            ALLOCATE (projected_h(n_virt, nocc), projected_s(n_virt, nocc), projected_d(n_virt, nocc))
+            ALLOCATE (projected_h(n_virt, nocc), projected_s(n_virt, nocc), &
+                      projected_d(n_virt, nocc))
+            ! P^α_nm of the pairs that are summed analytically in frequency, in the order of the
+            ! loops over n and m
+            n_analytic = 0
+            DO i_mo_i = 1, nocc
+               n_analytic = n_analytic + &
+                            COUNT(ABS(eigenvalues(first_empty(i_spin):n_mo, i_k, i_spin) - &
+                                      eigenvalues(i_mo_i, i_k, i_spin)) <= analytic_pair_energy)
+            END DO
+            ALLOCATE (analytic_pair_velocity(3, n_analytic), SOURCE=z_zero)
             DO i_dir = 1, 3
                IF (periodic(i_dir) == 0) CYCLE
                CALL project_virtual_occupied(operators_k(:, :, 3*(1 + i_spin) + i_dir), &
-                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, projected_h)
+                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, &
+                                             first_empty(i_spin), projected_h)
                CALL project_virtual_occupied(operators_k(:, :, i_dir), &
-                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, projected_s)
+                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, &
+                                             first_empty(i_spin), projected_s)
                CALL project_virtual_occupied(operators_k(:, :, 3 + i_dir), &
-                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, projected_d)
+                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, &
+                                             first_empty(i_spin), projected_d)
+               i_pair = 0
                DO i_mo_i = 1, nocc
                   DO i_mo_a = 1, n_virt
-                     energy_diff = eigenvalues(nocc + i_mo_a, i_k, i_spin) - eigenvalues(i_mo_i, i_k, i_spin)
-                     IF (ABS(energy_diff) <= eps_degenerate) CYCLE
-                     dipole(i_spin, i_k_local, i_dir, i_mo_i, i_mo_a) = &
-                        (-gaussi*projected_h(i_mo_a, i_mo_i) + &
-                         gaussi*eigenvalues(nocc + i_mo_a, i_k, i_spin)* &
-                         projected_s(i_mo_a, i_mo_i))/energy_diff + projected_d(i_mo_a, i_mo_i)
+                     energy_a = eigenvalues(first_empty(i_spin) + i_mo_a - 1, i_k, i_spin)
+                     energy_diff = energy_a - eigenvalues(i_mo_i, i_k, i_spin)
+                     velocity = projected_h(i_mo_a, i_mo_i) - energy_a*projected_s(i_mo_a, i_mo_i)
+                     IF (ABS(energy_diff) <= analytic_pair_energy) THEN
+                        i_pair = i_pair + 1
+                        analytic_pair_velocity(i_dir, i_pair) = velocity
+                     ELSE
+                        dipole(i_spin, i_k_local, i_dir, i_mo_i, i_mo_a) = &
+                           projected_d(i_mo_a, i_mo_i) - gaussi*velocity/energy_diff
+                     END IF
                   END DO
                END DO
             END DO
-            DEALLOCATE (projected_h, projected_s, projected_d)
+            IF (bs_env%temperature == finite_temperature) THEN
+               mu = bs_env%e_fermi(i_spin)
+               k_weight = bs_env%spin_degeneracy*kpoints%wkp(i_k)/volume
+               i_pair = 0
+               DO i_mo_i = 1, nocc
+                  DO i_mo_a = 1, n_virt
+                     energy_a = eigenvalues(first_empty(i_spin) + i_mo_a - 1, i_k, i_spin)
+                     energy_i = eigenvalues(i_mo_i, i_k, i_spin)
+                     energy_diff = energy_a - energy_i
+                     IF (ABS(energy_diff) > analytic_pair_energy) CYCLE
+                     i_pair = i_pair + 1
+                     occupation_i = orbital_occupation(energy_i - mu, bs_env%kT, bs_env%temperature)
+                     occupation_a = orbital_occupation(energy_a - mu, bs_env%kT, bs_env%temperature)
+                     DO i_dir = 1, 3
+                        velocity_product(:, i_dir) = CONJG(analytic_pair_velocity(:, i_pair))* &
+                                                     analytic_pair_velocity(i_dir, i_pair)
+                     END DO
+                     DO j_w = 1, bs_env%num_time_freq_points
+                        omega = bs_env%time_frequency_grid%frequency(j_w)
+                        IF (omega == 0.0_dp) CYCLE
+                        IF (ABS(energy_diff) <= eps_degenerate) THEN
+                           ! -∂f/∂ε = f(1-f)/k_BT
+                           pair_weight = occupation_i*(1.0_dp - occupation_i)/(bs_env%kT*omega**2)
+                        ELSE
+                           pair_weight = (occupation_i - occupation_a)/ &
+                                         (energy_diff*(energy_diff**2 + omega**2))
+                        END IF
+                        intraband_head(:, :, j_w) = intraband_head(:, :, j_w) + &
+                                                    k_weight*pair_weight*velocity_product
+                     END DO
+                  END DO
+               END DO
+            END IF
+            DEALLOCATE (projected_h, projected_s, projected_d, analytic_pair_velocity)
          END DO
       END DO
+      CALL para_env%sum(intraband_head)
       DEALLOCATE (bloch, cell_cartesian, coeff_owned, d_cols, h_cols, nmo_spin, operators_k, phase_angle, phase_cos, &
                   phase_sin, recv_buffer, recv_counts, recv_displs, s_cols, send_counts, send_displs, &
                   weight_im, weight_re)
@@ -2292,27 +2476,30 @@ CONTAINS
    END SUBROUTINE bloch_sum_columns
 
 ! **************************************************************************************************
-!> \brief Project an AO operator between virtual and occupied MOs, C_virt^H X C_occ.
+!> \brief Project an AO operator between virtual and occupied MOs, C_virt^H X C_occ, with the
+!>        occupied bands 1, ..., nocc and the virtual bands first_virtual, ..., n_mo (they overlap
+!>        at finite T).
 !> \param operator_ao ...
-!> \param coeff MO coefficients, occupied first
+!> \param coeff MO coefficients in ascending order of energy
 !> \param nocc ...
+!> \param first_virtual ...
 !> \param projected ...
 ! **************************************************************************************************
-   SUBROUTINE project_virtual_occupied(operator_ao, coeff, nocc, projected)
+   SUBROUTINE project_virtual_occupied(operator_ao, coeff, nocc, first_virtual, projected)
       COMPLEX(dp), INTENT(IN)                            :: operator_ao(:, :), coeff(:, :)
-      INTEGER, INTENT(IN)                                :: nocc
+      INTEGER, INTENT(IN)                                :: nocc, first_virtual
       COMPLEX(dp), INTENT(OUT)                           :: projected(:, :)
 
       COMPLEX(dp), ALLOCATABLE                           :: work(:, :)
       INTEGER                                            :: n_ao, n_virt
 
       n_ao = SIZE(operator_ao, 1)
-      n_virt = SIZE(coeff, 2) - nocc
+      n_virt = SIZE(coeff, 2) - first_virtual + 1
       ALLOCATE (work(n_ao, nocc))
       CALL zgemm('N', 'N', n_ao, nocc, n_ao, z_one, operator_ao, n_ao, coeff, SIZE(coeff, 1), &
                  z_zero, work, n_ao)
-      CALL zgemm('C', 'N', n_virt, nocc, n_ao, z_one, coeff(:, nocc + 1:), SIZE(coeff, 1), work, n_ao, &
-                 z_zero, projected, n_virt)
+      CALL zgemm('C', 'N', n_virt, nocc, n_ao, z_one, coeff(:, first_virtual:), SIZE(coeff, 1), &
+                 work, n_ao, z_zero, projected, n_virt)
       DEALLOCATE (work)
    END SUBROUTINE project_virtual_occupied
 

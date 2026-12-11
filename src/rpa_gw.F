@@ -4327,7 +4327,9 @@ CONTAINS
          vec_omega_fit_gw_sign(jquad) = ABS(vec_omega_fit_gw(jquad))*sign_occ_virt
       END DO
 
-      IF (do_gw_im_time) THEN
+      IF (PRESENT(e_fermi_ext)) THEN
+         e_fermi = e_fermi_ext
+      ELSE IF (do_gw_im_time) THEN
          ! for cubic-scaling GW, we have one Green's function for occ and virt states
          ! with the Fermi level in the middle of homo and lumo
          e_fermi = 0.5_dp*(Eigenval(homo) + Eigenval(homo + 1))
@@ -4340,8 +4342,6 @@ CONTAINS
             e_fermi = MINVAL(Eigenval(homo + 1:homo + gw_corr_lev_vir)) - fermi_level_offset
          END IF
       END IF
-
-      IF (PRESENT(e_fermi_ext)) e_fermi = e_fermi_ext
 
       n_level_gw_ref = n_level_gw + homo - gw_corr_lev_occ
 

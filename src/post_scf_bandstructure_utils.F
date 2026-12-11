@@ -154,7 +154,8 @@ MODULE post_scf_bandstructure_utils
              MIC_contribution_from_ikp, compute_xkp, kpoint_init_cell_index_simple, &
              rsmat_to_kp, create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
              get_all_VBM_CBM_bandgaps, diagonalize_ks_matrix, gw_flavour_label, write_band_edges, &
-             orbital_occupation, occupied_and_empty_band_range
+             orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
+             green_function_half_exponent
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
 
@@ -1252,13 +1253,6 @@ CONTAINS
                   'falling back to a T=0 bisection.'
             END IF
          END SELECT
-      END IF
-      ! GW takes the occupied bands of each spin channel from the SCF and works with a fixed moment; the
-      ! RI-RS RPA at the electronic temperature of SMEAR has one chemical potential for both spin channels
-      IF (scf_control%smear%fixed_mag_mom > 0.0_dp .AND. bs_env%do_smear .AND. .NOT. bs_env%do_gw) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RI_RS_RPA with SMEAR uses one chemical potential for both spin channels and "// &
-                       "needs a free magnetic moment (FIXED_MAGNETIC_MOMENT < 0).")
       END IF
       ! get para_env from qs_env (bs_env%para_env is identical to para_env in qs_env)
       CALL get_qs_env(qs_env, para_env=para_env)
@@ -3218,8 +3212,10 @@ CONTAINS
       CHARACTER(LEN=18), DIMENSION(3), PARAMETER :: &
          channel_name = ["Alpha channel     ", "Beta channel      ", "Both spin channels"]
 
-      INTEGER                                            :: handle, homo, i_channel, n_channel, &
-                                                            n_electron, n_mo, u
+      INTEGER                                            :: handle, homo, i_channel, i_mo, i_spin, &
+                                                            n_channel, n_electron, n_mo, u
+      LOGICAL                                            :: is_metal
+      REAL(KIND=dp)                                      :: metallic_band_minimum
       TYPE(band_edges_type)                              :: edges
 
       CALL timeset(routineN, handle)
@@ -3254,13 +3250,37 @@ CONTAINS
             edges = band_edges
          END IF
 
+         ! at the electronic temperature of SMEAR, a band whose SCF energies lie on both sides of
+         ! the chemical potential μ makes the system a metal: it has no band edges and no band gap;
+         ! printed instead is the lowest energy of the bands that cross μ (Γ point of the lowest
+         ! band for the alkali metals)
+         is_metal = .FALSE.
+         metallic_band_minimum = HUGE(1.0_dp)
+         IF (bs_env%temperature == finite_temperature) THEN
+            DO i_spin = 1, bs_env%n_spin
+               IF (i_channel <= n_channel .AND. i_spin /= i_channel) CYCLE
+               DO i_mo = 1, n_mo
+                  IF (MINVAL(bs_env%eigenval_scf(i_mo, :, i_spin)) < bs_env%e_fermi(i_spin) .AND. &
+                      MAXVAL(bs_env%eigenval_scf(i_mo, :, i_spin)) > bs_env%e_fermi(i_spin)) THEN
+                     is_metal = .TRUE.
+                     IF (PRESENT(eigenval_no_soc)) metallic_band_minimum = &
+                        MIN(metallic_band_minimum, MINVAL(eigenval_no_soc(i_mo, :, i_spin)))
+                  END IF
+               END DO
+            END DO
+         END IF
+
          IF (u > 0) THEN
             WRITE (u, '(T2,A)') ''
             IF (n_channel == 2) THEN
                WRITE (u, '(T2,2A,I0,3A)') TRIM(channel_name(i_channel)), ' (', &
                   n_electron, ' electrons', TRIM(per_unit_cell), '):'
             END IF
-            IF (bs_env%do_periodic) THEN
+            IF (is_metal) THEN
+               ! the calls with SOC pass no band energies: no line for a metal
+               IF (PRESENT(eigenval_no_soc)) WRITE (u, print_format) scf_gw_soc, TRIM(spin), &
+                  ' metallic band minimum (eV):', metallic_band_minimum*evolt
+            ELSE IF (bs_env%do_periodic) THEN
                WRITE (u, print_format) scf_gw_soc, TRIM(spin), ' valence band maximum (eV):', edges%VBM*evolt
                WRITE (u, print_format) scf_gw_soc, TRIM(spin), ' conduction band minimum (eV):', edges%CBM*evolt
                WRITE (u, print_format) scf_gw_soc, TRIM(spin), ' indirect band gap (eV):', edges%IDBG*evolt
@@ -4542,9 +4562,13 @@ CONTAINS
    END FUNCTION orbital_occupation
 
 ! **************************************************************************************************
-!> \brief Last band with an occupation f > 0 and first band with an empty part 1 - f > 0 at any k point:
-!>        G(-iτ) is a sum over the bands 1, ..., last_occupied and G(+iτ) over first_empty, ..., n_ao.
-!>        At T = 0: last_occupied = n_occ, first_empty = n_occ + 1.
+!> \brief Bands of G: G(-iτ) is a sum over the bands 1, ..., last_occupied and G(+iτ) over
+!>        first_empty, ..., n_ao. At T = 0: last_occupied = n_occ, first_empty = n_occ + 1. At the
+!>        electronic temperature, last_occupied is the last band whose weight f e^{τ(ε-μ)} in
+!>        G(-iτ) is above e^{-2 stabilize_exp} at any k point and time point (below this weight a
+!>        band is left out of G), first_empty the first band with such a weight
+!>        (1-f) e^{-τ(ε-μ)} in G(+iτ). The weights are monotonic in τ and are checked at the
+!>        smallest and the largest time point.
 !> \param bs_env ...
 !> \param eigenvalues ε_nk of spin ispin
 !> \param ispin ...
@@ -4557,25 +4581,79 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ispin
       INTEGER, INTENT(OUT)                               :: last_occupied, first_empty
 
-      INTEGER                                            :: n
+      INTEGER                                            :: i_tau, n
+      REAL(KIND=dp)                                      :: tau(2), xi(SIZE(eigenvalues, 2))
 
       SELECT CASE (bs_env%temperature)
       CASE (zero_temperature)
          last_occupied = bs_env%n_occ(ispin)
          first_empty = bs_env%n_occ(ispin) + 1
       CASE (finite_temperature)
+         tau(:) = [MINVAL(bs_env%time_frequency_grid%imaginary_time), &
+                   MAXVAL(bs_env%time_frequency_grid%imaginary_time)]
          last_occupied = 0
          first_empty = bs_env%n_ao + 1
          DO n = 1, bs_env%n_ao
-            IF (ANY(orbital_occupation(eigenvalues(n, :) - bs_env%e_fermi(ispin), bs_env%kT, &
-                                       bs_env%temperature) > 0.0_dp)) last_occupied = n
-         END DO
-         DO n = bs_env%n_ao, 1, -1
-            IF (ANY(orbital_occupation(bs_env%e_fermi(ispin) - eigenvalues(n, :), bs_env%kT, &
-                                       bs_env%temperature) > 0.0_dp)) first_empty = n
+            xi(:) = eigenvalues(n, :) - bs_env%e_fermi(ispin)
+            DO i_tau = 1, 2
+               IF (ANY(green_function_half_exponent(bs_env, xi, tau(i_tau)) < &
+                       bs_env%stabilize_exp)) last_occupied = n
+               IF (ANY(green_function_half_exponent(bs_env, -xi, tau(i_tau)) < &
+                       bs_env%stabilize_exp)) first_empty = MIN(first_empty, n)
+            END DO
          END DO
       END SELECT
 
    END SUBROUTINE occupied_and_empty_band_range
+
+! **************************************************************************************************
+!> \brief Number of states below the chemical potential at one k point: n_occ at T = 0, the number
+!>        of ε_nk < μ at the electronic temperature k_B T. These states are continued analytically
+!>        from the lower, the others from the upper half of the complex frequency plane.
+!> \param bs_env ...
+!> \param eigenvalues ε_nk of one k point and spin, in ascending order
+!> \param ispin ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION states_below_chemical_potential(bs_env, eigenvalues, ispin) RESULT(n_below)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:)
+      INTEGER, INTENT(IN)                                :: ispin
+      INTEGER                                            :: n_below
+
+      SELECT CASE (bs_env%temperature)
+      CASE (zero_temperature)
+         n_below = bs_env%n_occ(ispin)
+      CASE (finite_temperature)
+         n_below = COUNT(eigenvalues < bs_env%e_fermi(ispin))
+      END SELECT
+
+   END FUNCTION states_below_chemical_potential
+
+! **************************************************************************************************
+!> \brief Half exponent h of the weight of a band in G at the electronic temperature of bs_env:
+!>        e^{-2h} = f(y) e^{τy} with y = ε - μ for G(-iτ) (occupied part) and y = μ - ε for G(+iτ)
+!>        (empty part, 1 - f(ε-μ) = f(μ-ε)); at T = 0 h = |τ(ε-μ)|/2 for the states with y < 0.
+!>        Written as -[τy + ln f(y)]/2 without overflow, and HUGE/4 for f = 0.
+!> \param bs_env ...
+!> \param energy y
+!> \param tau ...
+!> \return h
+! **************************************************************************************************
+   ELEMENTAL FUNCTION green_function_half_exponent(bs_env, energy, tau) RESULT(half_exponent)
+      TYPE(post_scf_bandstructure_type), INTENT(IN)      :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: energy, tau
+      REAL(KIND=dp)                                      :: half_exponent
+
+      REAL(KIND=dp)                                      :: occupation
+
+      occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
+      IF (occupation > 0.0_dp) THEN
+         half_exponent = -0.5_dp*(tau*energy + LOG(occupation))
+      ELSE
+         half_exponent = 0.25_dp*HUGE(1.0_dp)
+      END IF
+
+   END FUNCTION green_function_half_exponent
 
 END MODULE post_scf_bandstructure_utils

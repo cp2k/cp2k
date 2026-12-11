@@ -82,7 +82,8 @@ MODULE gw_ri_rs_kp_utils
                                               mp_waitall
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: occupied_and_empty_band_range,&
+   USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent,&
+                                              occupied_and_empty_band_range,&
                                               orbital_occupation
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
@@ -119,7 +120,6 @@ MODULE gw_ri_rs_kp_utils
              project_auxiliary_q_to_fft_pairs, &
              coulomb_factor_to_interaction, &
              hermitian_columns_from_real, &
-             green_function_half_exponent, &
              add_grid_pair_matrices_times_vectors, &
              regularized_metric_inverse_adjoint, &
              transform_with_vectors, &
@@ -4548,32 +4548,6 @@ CONTAINS
          A_columns(Q + 1:n, j) = CMPLX(A_real(Q, Q + 1:n), -A_real(Q + 1:n, Q), KIND=dp)
       END DO
    END SUBROUTINE hermitian_columns_from_real
-
-! **************************************************************************************************
-!> \brief Half exponent h of the weight of a band in G at the electronic temperature of bs_env:
-!>        e^{-2h} = f(y) e^{τy} with y = ε - μ for G(-iτ) (occupied part) and y = μ - ε for G(+iτ)
-!>        (empty part, 1 - f(ε-μ) = f(μ-ε)); at T = 0 h = |τ(ε-μ)|/2 for the states on the side of y < 0.
-!>        Written as -[τy + ln f(y)]/2 without overflow, and HUGE/4 for f = 0.
-!> \param bs_env ...
-!> \param energy y
-!> \param tau ...
-!> \return h
-! **************************************************************************************************
-   ELEMENTAL FUNCTION green_function_half_exponent(bs_env, energy, tau) RESULT(half_exponent)
-      TYPE(post_scf_bandstructure_type), INTENT(IN)      :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: energy, tau
-      REAL(KIND=dp)                                      :: half_exponent
-
-      REAL(KIND=dp)                                      :: occupation
-
-      occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
-      IF (occupation > 0.0_dp) THEN
-         half_exponent = -0.5_dp*(tau*energy + LOG(occupation))
-      ELSE
-         half_exponent = 0.25_dp*HUGE(1.0_dp)
-      END IF
-
-   END FUNCTION green_function_half_exponent
 
 ! **************************************************************************************************
 !> \brief Products H(p) Y(p) of the Hermitian grid matrices H_ll'(p) of the k or q points p from
