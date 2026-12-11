@@ -53,5 +53,9 @@
 
 # Self-consistent PAW one-center energy for unequally weighted complex k points.
 "Fe_PAW_GPW_kpoints.inp" = [
-  {matcher = "M011", tol = 1e-10, ref = -1211.555492132482414},
+  {matcher = "M011", tol = 1e-10, ref = -1216.510278842639082},
+]
+
+"Fe_PAW_GAPW_XC_kpoints.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1218.166924297176593},
 ]

@@ -33,6 +33,7 @@ MODULE qs_upf_inverse_scf_xc
                                               qs_upf_inverse_atom_grid_ref_type,&
                                               qs_upf_inverse_atom_grid_response
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_matrix_gather
+   USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_augmentation_type,&
                                               qs_upf_inverse_scf_type,&
                                               qs_upf_inverse_type
@@ -68,10 +69,10 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: energy
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: potential(:)
 
-      COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :)
       INTEGER                                            :: nao, nk, np, ns, spin
       REAL(dp), ALLOCATABLE                              :: adjoint(:, :, :, :), core(:, :), &
-                                                            core_gradient(:, :, :)
+                                                            core_gradient(:, :, :), kweights(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), POINTER                        :: density_ao(:, :)
       TYPE(mp_comm_type)                                 :: comm
@@ -89,7 +90,7 @@ CONTAINS
           section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO") /= xc_rho_no_smooth) THEN
          CPABORT("Inverse mixed XC currently requires XC_DERIV PW and XC_SMOOTH_RHO NONE")
       END IF
-      CALL frame_refs(state, frames, augmentation)
+      CALL frame_refs(state, frames, augmentation, kweights)
       nk = SIZE(frames)
       nao = SIZE(frames(1)%frame%coefficients, 2)
       ns = SIZE(density)
@@ -97,16 +98,23 @@ CONTAINS
       np = SIZE(state%atom_grid%weights)
       IF (ALLOCATED(state%xc_matrices)) DEALLOCATE (state%xc_matrices)
       ALLOCATE (state%xc_matrices(nao, nao, nk, ns))
-      CALL qs_rho_get(rho, rho_ao_kp=density_ao)
-      DO spin = 1, ns
-         CALL qs_upf_inverse_matrix_gather(state%frame%ao, density_ao(spin, 1)%matrix, gamma)
-         state%xc_matrices(:, :, 1, spin) = gamma
-      END DO
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         DO spin = 1, ns
+            CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
+            state%xc_matrices(:, :, :, spin) = matrix
+         END DO
+      ELSE
+         CALL qs_rho_get(rho, rho_ao_kp=density_ao)
+         DO spin = 1, ns
+            CALL qs_upf_inverse_matrix_gather(state%frame%ao, density_ao(spin, 1)%matrix, gamma)
+            state%xc_matrices(:, :, 1, spin) = gamma
+         END DO
+      END IF
       state%xc_grid => density(1)%pw_grid
       CALL qs_upf_inverse_xc_pw_fields(density, state%xc_fields)
       ALLOCATE (core(np, ns), core_gradient(np, 3, ns))
       CALL core_fields(ks_env, state, core, core_gradient)
-      CALL qs_upf_inverse_xc_grid_evaluate(frames, augmentation, state%xc_matrices, [1.0_dp], &
+      CALL qs_upf_inverse_xc_grid_evaluate(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc_fields, &
                                            state%xc_grid, cell, core, core_gradient, xc_section, ns == 2, &
                                            comm, state%xc, energy, adjoint)
@@ -147,8 +155,8 @@ CONTAINS
       INTEGER                                            :: axis, ik, nk, np, ns, other
       REAL(dp)                                           :: strain(3, 3)
       REAL(dp), ALLOCATABLE                              :: core(:, :), core_gradient(:, :, :), &
-                                                            fields(:, :, :, :), points(:, :), &
-                                                            weights(:)
+                                                            fields(:, :, :, :), kweights(:), &
+                                                            points(:, :), weights(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_comm_type)                                 :: comm
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -162,7 +170,7 @@ CONTAINS
       CALL comm%set_handle(para_env%get_handle())
       CPASSERT(ASSOCIATED(state))
       IF (.NOT. ASSOCIATED(state%xc_grid)) RETURN
-      CALL frame_refs(state, frames, augmentation)
+      CALL frame_refs(state, frames, augmentation, kweights)
       frame => frames(1)%frame
       nk = SIZE(frames)
       np = SIZE(state%atom_grid%weights)
@@ -190,7 +198,7 @@ CONTAINS
          END DO
       END IF
       CALL core_fields(ks_env, state, core, core_gradient, points, atom_response, cell_response)
-      CALL qs_upf_inverse_xc_grid_response(frames, augmentation, state%xc_matrices, [1.0_dp], &
+      CALL qs_upf_inverse_xc_grid_response(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc, state%xc_fields, &
                                            fields, state%xc_grid, cell, points, weights, atom_response, cell_response, &
                                            reduced_k_response, coefficients, core, core_gradient, comm, response)
@@ -201,16 +209,30 @@ CONTAINS
 !> \param state ...
 !> \param frames ...
 !> \param augmentation ...
+!> \param kweights Normalized weights in the same order as the frames.
 ! **************************************************************************************************
-   SUBROUTINE frame_refs(state, frames, augmentation)
+   SUBROUTINE frame_refs(state, frames, augmentation, kweights)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
       TYPE(qs_upf_inverse_frame_ref_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), POINTER    :: augmentation
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: kweights(:)
 
-      ALLOCATE (frames(1))
-      frames(1)%frame => state%frame%ao
-      augmentation => state%augmentation
+      INTEGER                                            :: ik
+
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         kweights = state%bloch%weights
+         ALLOCATE (frames(SIZE(kweights)))
+         DO ik = 1, SIZE(frames)
+            frames(ik)%frame => state%bloch%frames(ik)%ao
+         END DO
+         augmentation => state%bloch%augmentation
+      ELSE
+         kweights = [1.0_dp]
+         ALLOCATE (frames(1))
+         frames(1)%frame => state%frame%ao
+         augmentation => state%augmentation
+      END IF
    END SUBROUTINE frame_refs
 
 ! **************************************************************************************************
