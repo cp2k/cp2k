@@ -43,6 +43,17 @@
 !>        with ∂H_μν(k)/∂R_A at fixed density matrix (forces_from_relaxed_density_matrix_kp).
 !>        The stress is the same expression with the derivative with respect to the strain.
 !>
+!>        SCF with Fermi-Dirac smearing at k_B T: the occupations f_p(k) = 1/(e^{(ε_p(k)-μ)/k_BT} + 1)
+!>        of the SCF orbitals are fractional, and μ follows from the fixed number of electrons. A
+!>        change δH_pq(k) of the Kohn-Sham matrix in the basis of the SCF orbitals changes the
+!>        density matrix by
+!>
+!>          δP_pq(k) = F_pq(k) δH_pq(k),         F_pq = (f_p - f_q)/(ε_p - ε_q)    (p ≠ q),
+!>          δP_pp(k) = f'_p(k) [δH_pp(k) - δμ],  δμ = Σ_k w_k Σ_p f'_p δH_pp / Σ_k w_k Σ_p f'_p,
+!>
+!>        f' = df/dε; F_pq = f' for ε_p = ε_q. At T = 0, F_ai = -1/(ε_a - ε_i) for a empty and i
+!>        occupied and F_pq = 0 otherwise.
+!>
 !>        Indices: μ, ν atomic orbitals; R cells; p, q all SCF orbitals; i, j occupied and a, b
 !>        empty SCF orbitals; k points k of the SCF with weights w_k; s = 2 (spin-restricted) or 1.
 !>        The spin index of the orbitals and matrices is not written; with two spin channels (UKS)
@@ -54,8 +65,7 @@
 MODULE kpoint_z_vector_solver
    USE atomic_kind_types,               ONLY: atomic_kind_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add,&
-                                              cp_cfm_trace,&
-                                              cp_cfm_transpose
+                                              cp_cfm_trace
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
@@ -93,7 +103,8 @@ MODULE kpoint_z_vector_solver
                                               hartree_local_release,&
                                               hartree_local_type
    USE input_constants,                 ONLY: do_method_gapw,&
-                                              plus_u_mulliken
+                                              plus_u_mulliken,&
+                                              smear_fermi_dirac
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: dp
@@ -143,6 +154,7 @@ MODULE kpoint_z_vector_solver
    USE qs_local_rho_types,              ONLY: local_rho_set_create,&
                                               local_rho_set_release,&
                                               local_rho_type
+   USE qs_mo_types,                     ONLY: mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_oce_methods,                  ONLY: build_oce_matrices
    USE qs_oce_types,                    ONLY: allocate_oce_set,&
@@ -158,6 +170,8 @@ MODULE kpoint_z_vector_solver
                                               qs_rho_type
    USE qs_vxc,                          ONLY: qs_vxc_create
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
+   USE scf_control_types,               ONLY: scf_control_type
+   USE smearing_utils,                  ONLY: smearing_separate_spin
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
@@ -169,7 +183,8 @@ MODULE kpoint_z_vector_solver
    PUBLIC :: relaxed_density_matrix_kp_from_z_vector, forces_from_relaxed_density_matrix_kp, &
              bloch_matrices_from_orbital_basis, density_matrix_rs_from_bloch_matrices, &
              ao_matrix_rs_in_orbital_basis, orbital_basis_matrices_create, &
-             orbital_basis_matrices_release, ao_matrix_on_all_ranks_create
+             orbital_basis_matrices_release, ao_matrix_on_all_ranks_create, &
+             add_chemical_potential_change
 
    INTEGER, PARAMETER :: max_z_iterations = 100
    REAL(KIND=dp), PARAMETER :: eps_z_residual = 1.0E-10_dp
@@ -225,10 +240,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'relaxed_density_matrix_kp_from_z_vector'
 
       INTEGER                                            :: handle
+      REAL(KIND=dp)                                      :: kT
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: kernel_matrix, z_vector
 
       CALL timeset(routineN, handle)
 
+      kT = scf_electronic_temperature(qs_env)
       CALL orbital_basis_matrices_create(qs_env, kpoints, kernel_matrix)
       CALL orbital_basis_matrices_create(qs_env, kpoints, z_vector)
       CALL orbital_basis_matrices_create(qs_env, kpoints, relaxed_density_matrix)
@@ -241,13 +258,14 @@ CONTAINS
       CALL hxc_kernel_in_orbital_basis(qs_env, kpoints, kernel_env, unrelaxed_density_matrix, &
                                        kernel_matrix)
 
-      ! 2. Z-vector equation for Z_ai(k), a empty, i occupied
+      ! 2. Z-vector equation: Z is the change δP of the density matrix (module header) caused by
+      !    δH = K^Hxc[P⁰ + Z],
       !
-      !      (ε_a(k) - ε_i(k)) Z_ai(k) + K^Hxc_ai(k)[Z] = -K^Hxc_ai(k)[P⁰]
+      !      Z_pq(k) = F_pq(k) K^Hxc_pq(k)[P⁰ + Z],
       !
-      !    with Z_ia(k) = Z*_ai(k) and Z_ij(k) = Z_ab(k) = 0
+      !    at T = 0 (ε_a(k) - ε_i(k)) Z_ai(k) + K^Hxc_ai(k)[Z] = -K^Hxc_ai(k)[P⁰], Z_ij = Z_ab = 0
       !
-      CALL solve_z_vector_equation(qs_env, kpoints, kernel_env, kernel_matrix, z_vector, &
+      CALL solve_z_vector_equation(qs_env, kpoints, kernel_env, kT, kernel_matrix, z_vector, &
                                    z_vector_converged)
 
       ! 3. relaxed density matrix = unrelaxed density matrix + response Z of the SCF orbitals
@@ -264,14 +282,12 @@ CONTAINS
       CALL hxc_kernel_in_orbital_basis(qs_env, kpoints, kernel_env, relaxed_density_matrix, &
                                        kernel_matrix)
 
-      ! 5. relaxed energy-weighted density matrix, for computing the overlap forces later
+      ! 5. relaxed energy-weighted density matrix, for computing the overlap forces later; with
+      !    f_p ≤ f_q (at T = 0: W_ij = W⁰_ij + K^Hxc_ij[P], W_ai = W⁰_ai + ε_i Z_ai, W_ab = W⁰_ab)
       !
-      !      W_ij(k) = W⁰_ij(k) + K^Hxc_ij(k)[P]
-      !      W_ai(k) = W⁰_ai(k) + ε_i(k) Z_ai(k)
-      !      W_ia(k) = W⁰_ia(k) + ε_i(k) Z_ia(k)
-      !      W_ab(k) = W⁰_ab(k)
+      !      W_pq(k) = W⁰_pq(k) + f_p(k) K^Hxc_pq(k)[P] + ε_q(k) Z_pq(k)
       !
-      CALL energy_weighted_density_matrix_from_z_vector(kpoints, &
+      CALL energy_weighted_density_matrix_from_z_vector(kpoints, kT, &
                                                         unrelaxed_energy_weighted_density_matrix, &
                                                         kernel_matrix, z_vector, &
                                                         energy_weighted_density_matrix)
@@ -483,30 +499,33 @@ CONTAINS
    END SUBROUTINE forces_from_relaxed_density_matrix_kp
 
 ! **************************************************************************************************
-!> \brief Solves the Z-vector equation for Z_ai(k), a empty, i occupied,
+!> \brief Solves the Z-vector equation of relaxed_density_matrix_kp_from_z_vector,
 !>
-!>          (ε_a(k) - ε_i(k)) Z_ai(k) + K^Hxc_ai(k)[Z] = -K^Hxc_ai(k)[P⁰]
+!>          Z_pq(k) = F_pq(k) K^Hxc_pq(k)[P⁰ + Z],
 !>
-!>        with Z_ia(k) = Z*_ai(k) and Z_ij(k) = Z_ab(k) = 0. K^Hxc_ai(k)[Z] is the change of the
-!>        Kohn-Sham matrix when the density matrix changes by Z_pq(k) (Hartree-xc kernel, equations
-!>        in relaxed_density_matrix_kp_from_z_vector); P⁰_pq(k) is the unrelaxed density matrix.
-!>        Solved by conjugate gradients with the preconditioner 1/(ε_a(k) - ε_i(k)) and the inner
-!>        product Σ_k w_k Re Σ_ai x*_ai(k) y_ai(k), in which the left-hand side is a symmetric
-!>        operator on Z_ai(k).
+!>        with F_pq(k) of the module header (at T = 0: (ε_a(k) - ε_i(k)) Z_ai(k) + K^Hxc_ai(k)[Z] =
+!>        -K^Hxc_ai(k)[P⁰], Z_ij(k) = Z_ab(k) = 0). With the positive semidefinite operator
+!>        G = -F (minus_density_response), the equation reads G⁻¹ Z + K^Hxc[Z] = -K^Hxc[P⁰] on the
+!>        range of G, and it is solved by conjugate gradients for Hermitian Z_pq(k) with the
+!>        preconditioner G and the inner product Σ_k w_k Re Σ_pq x*_pq(k) y_pq(k). G⁻¹ is never
+!>        formed: G⁻¹ of the search direction is updated with the same recursion as the direction.
+!>        Converged when ⟨r, G r⟩^½ of the residual r is below eps_z_residual times its start value.
 !>
 !> \param qs_env ...
 !> \param kpoints ...
 !> \param kernel_env xc kernel f_xc(r,r') of the SCF, kept between its applications
+!> \param kT k_B T of the SCF, 0 without smearing
 !> \param kernel_unrelaxed_density_matrix K^Hxc_pq(k)[P⁰]
 !> \param z_vector Z_pq(k)
 !> \param z_vector_converged whether the relative residual eps_z_residual was reached
 ! **************************************************************************************************
-   SUBROUTINE solve_z_vector_equation(qs_env, kpoints, kernel_env, &
+   SUBROUTINE solve_z_vector_equation(qs_env, kpoints, kernel_env, kT, &
                                       kernel_unrelaxed_density_matrix, z_vector, &
                                       z_vector_converged)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kernel_env
+      REAL(KIND=dp), INTENT(IN)                          :: kT
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN) :: kernel_unrelaxed_density_matrix
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT)  :: z_vector
       LOGICAL, INTENT(OUT)                               :: z_vector_converged
@@ -515,71 +534,58 @@ CONTAINS
 
       INTEGER                                            :: handle, i_iter, u
       REAL(KIND=dp)                                      :: alpha, beta, r_dot_z, r_dot_z_new, &
-                                                            residual_norm, rhs_norm
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: direction, direction_plus_adjoint, &
+                                                            rhs_norm
+      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: direction, direction_g_inverse, &
                                                             kernel_matrix, lhs_direction, &
-                                                            preconditioned, residual, solution
+                                                            preconditioned, residual
 
       CALL timeset(routineN, handle)
 
       CALL orbital_basis_matrices_create(qs_env, kpoints, direction)
-      CALL orbital_basis_matrices_create(qs_env, kpoints, direction_plus_adjoint)
+      CALL orbital_basis_matrices_create(qs_env, kpoints, direction_g_inverse)
       CALL orbital_basis_matrices_create(qs_env, kpoints, kernel_matrix)
       CALL orbital_basis_matrices_create(qs_env, kpoints, lhs_direction)
       CALL orbital_basis_matrices_create(qs_env, kpoints, preconditioned)
       CALL orbital_basis_matrices_create(qs_env, kpoints, residual)
-      CALL orbital_basis_matrices_create(qs_env, kpoints, solution)
 
-      ! start Z_ai(k) = 0: residual r_ai(k) = -K^Hxc_ai(k)[P⁰],
-      ! direction d_ai(k) = r_ai(k)/(ε_a(k) - ε_i(k))
-      CALL empty_occupied_block_times_energy_difference_power(kpoints, &
-                                                              kernel_unrelaxed_density_matrix, &
-                                                              0, preconditioned)
-      CALL add_scaled_matrices(-1.0_dp, preconditioned, 1.0_dp, residual)
-      CALL empty_occupied_block_times_energy_difference_power(kpoints, residual, -1, preconditioned)
+      ! start Z = 0: residual r = -K^Hxc[P⁰], direction d = G r, G⁻¹ d = r
+      CALL add_scaled_matrices(-1.0_dp, kernel_unrelaxed_density_matrix, 1.0_dp, residual)
+      CALL minus_density_response(kpoints, kT, residual, preconditioned)
       CALL add_scaled_matrices(1.0_dp, preconditioned, 1.0_dp, direction)
-      rhs_norm = SQRT(weighted_inner_product(kpoints, residual, residual))
+      CALL add_scaled_matrices(1.0_dp, residual, 1.0_dp, direction_g_inverse)
       r_dot_z = weighted_inner_product(kpoints, residual, preconditioned)
+      rhs_norm = SQRT(r_dot_z)
 
       u = cp_logger_get_default_io_unit()
       IF (u > 0) WRITE (u, '(T2,A,T66,ES15.4)') 'Z-VECTOR| Norm of the right-hand side', rhs_norm
       DO i_iter = 1, max_z_iterations
          IF (rhs_norm == 0.0_dp) EXIT
-         ! left-hand side of the direction, with the Hermitian matrix d_pq(k) + d*_qp(k):
-         ! q_ai(k) = (ε_a(k) - ε_i(k)) d_ai(k) + K^Hxc_ai(k)[d + dᴴ]
-         CALL matrix_plus_adjoint(direction, direction_plus_adjoint)
-         CALL hxc_kernel_in_orbital_basis(qs_env, kpoints, kernel_env, direction_plus_adjoint, &
-                                          kernel_matrix)
-         CALL empty_occupied_block_times_energy_difference_power(kpoints, kernel_matrix, 0, &
-                                                                 lhs_direction)
-         CALL empty_occupied_block_times_energy_difference_power(kpoints, direction, 1, &
-                                                                 kernel_matrix)
+         ! left-hand side of the direction: q = G⁻¹ d + K^Hxc[d]
+         CALL hxc_kernel_in_orbital_basis(qs_env, kpoints, kernel_env, direction, kernel_matrix)
+         CALL add_scaled_matrices(1.0_dp, direction_g_inverse, 0.0_dp, lhs_direction)
          CALL add_scaled_matrices(1.0_dp, kernel_matrix, 1.0_dp, lhs_direction)
          alpha = r_dot_z/weighted_inner_product(kpoints, direction, lhs_direction)
-         CALL add_scaled_matrices(alpha, direction, 1.0_dp, solution)
+         CALL add_scaled_matrices(alpha, direction, 1.0_dp, z_vector)
          CALL add_scaled_matrices(-alpha, lhs_direction, 1.0_dp, residual)
-         residual_norm = SQRT(weighted_inner_product(kpoints, residual, residual))
-         IF (u > 0) WRITE (u, '(T2,A,I4,T66,ES15.4)') 'Z-VECTOR| Iteration, relative residual', &
-            i_iter, residual_norm/rhs_norm
-         IF (residual_norm < eps_z_residual*rhs_norm) EXIT
-         CALL empty_occupied_block_times_energy_difference_power(kpoints, residual, -1, &
-                                                                 preconditioned)
+         CALL minus_density_response(kpoints, kT, residual, preconditioned)
          r_dot_z_new = weighted_inner_product(kpoints, residual, preconditioned)
+         IF (u > 0) WRITE (u, '(T2,A,I4,T66,ES15.4)') 'Z-VECTOR| Iteration, relative residual', &
+            i_iter, SQRT(MAX(r_dot_z_new, 0.0_dp))/rhs_norm
+         IF (SQRT(MAX(r_dot_z_new, 0.0_dp)) < eps_z_residual*rhs_norm) EXIT
          beta = r_dot_z_new/r_dot_z
          r_dot_z = r_dot_z_new
-         ! d_ai(k) ← r_ai(k)/(ε_a(k) - ε_i(k)) + β d_ai(k)
+         ! d ← G r + β d,  G⁻¹ d ← r + β G⁻¹ d
          CALL add_scaled_matrices(1.0_dp, preconditioned, beta, direction)
+         CALL add_scaled_matrices(1.0_dp, residual, beta, direction_g_inverse)
       END DO
       z_vector_converged = i_iter <= max_z_iterations
-      CALL matrix_plus_adjoint(solution, z_vector)
 
       CALL orbital_basis_matrices_release(direction)
-      CALL orbital_basis_matrices_release(direction_plus_adjoint)
+      CALL orbital_basis_matrices_release(direction_g_inverse)
       CALL orbital_basis_matrices_release(kernel_matrix)
       CALL orbital_basis_matrices_release(lhs_direction)
       CALL orbital_basis_matrices_release(preconditioned)
       CALL orbital_basis_matrices_release(residual)
-      CALL orbital_basis_matrices_release(solution)
 
       CALL timestop(handle)
 
@@ -870,12 +876,16 @@ CONTAINS
    END SUBROUTINE ao_matrix_rs_in_orbital_basis
 
 ! **************************************************************************************************
-!> \brief Relaxed energy-weighted density matrix W_pq(k) (i, j occupied; a, b empty),
+!> \brief Relaxed energy-weighted density matrix W_pq(k): with the divided difference
+!>        (ε_p f_p - ε_q f_q)/(ε_p - ε_q) = f_p + ε_q F_pq of ε f and Z_pq = F_pq K^Hxc_pq[P],
 !>
-!>          W_ij(k) = W⁰_ij(k) + K^Hxc_ij(k)[P],   W_ab(k) = W⁰_ab(k),
-!>          W_ai(k) = W⁰_ai(k) + ε_i(k) Z_ai(k),   W_ia(k) = W⁰_ia(k) + ε_i(k) Z_ia(k).
+!>          W_pq(k) = W⁰_pq(k) + f_p(k) K^Hxc_pq(k)[P] + ε_q(k) Z_pq(k),
+!>
+!>        written with f_p ≤ f_q. At T = 0: W_ij = W⁰_ij + K^Hxc_ij[P], W_ab = W⁰_ab,
+!>        W_ai = W⁰_ai + ε_i Z_ai, W_ia = W⁰_ia + ε_i Z_ia (i, j occupied; a, b empty).
 !>
 !> \param kpoints k points with the orbital energies ε_p(k) of the SCF
+!> \param kT k_B T of the SCF, 0 without smearing
 !> \param unrelaxed_energy_weighted_density_matrix W⁰_pq(k), indexed (k point of the k-point
 !>        group, spin)
 !> \param kernel_relaxed_density_matrix K^Hxc_pq(k)[P], same indices
@@ -883,24 +893,26 @@ CONTAINS
 !> \param energy_weighted_density_matrix W_pq(k), same indices
 ! **************************************************************************************************
    SUBROUTINE energy_weighted_density_matrix_from_z_vector( &
-      kpoints, unrelaxed_energy_weighted_density_matrix, kernel_relaxed_density_matrix, z_vector, &
-      energy_weighted_density_matrix)
+      kpoints, kT, unrelaxed_energy_weighted_density_matrix, kernel_relaxed_density_matrix, &
+      z_vector, energy_weighted_density_matrix)
       TYPE(kpoint_type), POINTER                         :: kpoints
+      REAL(KIND=dp), INTENT(IN)                          :: kT
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN) :: unrelaxed_energy_weighted_density_matrix, &
          kernel_relaxed_density_matrix, z_vector
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT)  :: energy_weighted_density_matrix
 
-      INTEGER                                            :: i_col, i_row, ikp_local, ispin, n_occ, &
+      INTEGER                                            :: i_col, i_row, ikp_local, ispin, &
                                                             ncol_local, nrow_local, p, q
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp), ALLOCATABLE                         :: empty_part(:), occupation(:)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(kpoint_env_type), POINTER                     :: kp
 
       DO ispin = 1, SIZE(z_vector, 2)
          DO ikp_local = 1, SIZE(z_vector, 1)
-            kp => kpoints%kp_env(ikp_local)
-            eigenvalues => kp%mos(ispin)%eigenvalues
-            n_occ = NINT(kp%mos(ispin)%nelectron/kp%mos(ispin)%maxocc)
+            ASSOCIATE (mos => kpoints%kp_env(ikp_local)%mos(ispin))
+               eigenvalues => mos%eigenvalues
+               CALL scf_orbital_occupations(mos, kT, occupation, empty_part)
+            END ASSOCIATE
             CALL cp_cfm_get_info(z_vector(ikp_local, ispin), nrow_local=nrow_local, &
                                  ncol_local=ncol_local, &
                                  row_indices=row_indices, col_indices=col_indices)
@@ -913,12 +925,11 @@ CONTAINS
                   q = col_indices(i_col)
                   DO i_row = 1, nrow_local
                      p = row_indices(i_row)
-                     IF (p <= n_occ .AND. q <= n_occ) THEN
-                        w_relaxed(i_row, i_col) = w_relaxed(i_row, i_col) + kernel(i_row, i_col)
-                     ELSE IF (p <= n_occ .OR. q <= n_occ) THEN
-                        w_relaxed(i_row, i_col) = w_relaxed(i_row, i_col) + &
-                                                  eigenvalues(MIN(p, q))*z(i_row, i_col)
-                     END IF
+                     w_relaxed(i_row, i_col) = w_relaxed(i_row, i_col) + &
+                                               MIN(occupation(p), occupation(q))* &
+                                               kernel(i_row, i_col) + &
+                                               eigenvalues(MERGE(q, p, occupation(p) <= &
+                                                                 occupation(q)))*z(i_row, i_col)
                   END DO
                END DO
             END ASSOCIATE
@@ -928,70 +939,285 @@ CONTAINS
    END SUBROUTINE energy_weighted_density_matrix_from_z_vector
 
 ! **************************************************************************************************
-!> \brief y_ai(k) = (ε_a(k) - ε_i(k))^power x_ai(k) for a empty and i occupied,
-!>        y_pq(k) = 0 for all other p, q.
-!> \param kpoints k points with the orbital energies ε_p(k) of the SCF
+!> \brief y = G x with G = -F, minus the change of the density matrix by a change x of the
+!>        Kohn-Sham matrix (module header):
+!>
+!>          y_pq(k) = -F_pq(k) x_pq(k)                (p ≠ q),
+!>          y_pp(k) = -f'_p(k) [x_pp(k) - c],    c = Σ_k w_k Σ_p f'_p x_pp / Σ_k w_k Σ_p f'_p,
+!>
+!>        c: the change δμ of the chemical potential at fixed number of electrons, summed over
+!>        the spins (one μ for both). At T = 0, y_ai = x_ai/(ε_a - ε_i), y_ia = x_ia/(ε_a - ε_i)
+!>        and y_pq = 0 otherwise. G is symmetric and positive semidefinite in the inner product of
+!>        weighted_inner_product.
+!> \param kpoints k points with the orbital energies ε_p(k) and the chemical potential of the SCF
+!> \param kT k_B T of the SCF, 0 without smearing
 !> \param x x_pq(k), indexed (k point of the k-point group, spin)
-!> \param power ...
 !> \param y y_pq(k), same indices
 ! **************************************************************************************************
-   SUBROUTINE empty_occupied_block_times_energy_difference_power(kpoints, x, power, y)
+   SUBROUTINE minus_density_response(kpoints, kT, x, y)
       TYPE(kpoint_type), POINTER                         :: kpoints
+      REAL(KIND=dp), INTENT(IN)                          :: kT
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: x
-      INTEGER, INTENT(IN)                                :: power
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT)  :: y
 
-      INTEGER                                            :: a, i, i_col, i_row, ikp_local, ispin, &
-                                                            n_occ, ncol_local, nrow_local
+      INTEGER                                            :: i_col, i_row, ikp_local, ispin, &
+                                                            ncol_local, nrow_local, p, q
+      INTEGER, DIMENSION(2)                              :: kp_range
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp)                                      :: energy_difference
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      REAL(KIND=dp)                                      :: weighted_sums(2)
+      REAL(KIND=dp), ALLOCATABLE                         :: empty_part(:), occupation(:)
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
 
+      CALL get_kpoint_info(kpoints, kp_range=kp_range, wkp=wkp)
+      ! weighted_sums = [Σ_k w_k Σ_p f'_p x_pp, Σ_k w_k Σ_p f'_p] over the diagonal elements
+      weighted_sums(:) = 0.0_dp
       DO ispin = 1, SIZE(x, 2)
          DO ikp_local = 1, SIZE(x, 1)
-            kp => kpoints%kp_env(ikp_local)
-            eigenvalues => kp%mos(ispin)%eigenvalues
-            n_occ = NINT(kp%mos(ispin)%nelectron/kp%mos(ispin)%maxocc)
+            ASSOCIATE (mos => kpoints%kp_env(ikp_local)%mos(ispin))
+               eigenvalues => mos%eigenvalues
+               CALL scf_orbital_occupations(mos, kT, occupation, empty_part)
+            END ASSOCIATE
             CALL cp_cfm_get_info(x(ikp_local, ispin), nrow_local=nrow_local, &
                                  ncol_local=ncol_local, &
                                  row_indices=row_indices, col_indices=col_indices)
-            y(ikp_local, ispin)%local_data(:, :) = z_zero
+            ASSOCIATE (x_local => x(ikp_local, ispin)%local_data, &
+                       y_local => y(ikp_local, ispin)%local_data)
+               DO i_col = 1, ncol_local
+                  q = col_indices(i_col)
+                  DO i_row = 1, nrow_local
+                     p = row_indices(i_row)
+                     y_local(i_row, i_col) = -occupation_divided_difference( &
+                                             eigenvalues(p), eigenvalues(q), occupation(p), &
+                                             occupation(q), empty_part(q), kT)*x_local(i_row, i_col)
+                     IF (p == q) THEN
+                        weighted_sums(:) = weighted_sums + wkp(kp_range(1) + ikp_local - 1)* &
+                                           [-REAL(y_local(i_row, i_col), dp), &
+                                            occupation_derivative(occupation(p), empty_part(p), kT)]
+                     END IF
+                  END DO
+               END DO
+            END ASSOCIATE
+         END DO
+      END DO
+      CALL kpoints%para_env%sum(weighted_sums)
+      IF (weighted_sums(2) == 0.0_dp) RETURN
+      ! y_pp = -f'_p x_pp + f'_p c
+      DO ispin = 1, SIZE(x, 2)
+         DO ikp_local = 1, SIZE(x, 1)
+            CALL scf_orbital_occupations(kpoints%kp_env(ikp_local)%mos(ispin), kT, &
+                                         occupation, empty_part)
+            CALL cp_cfm_get_info(x(ikp_local, ispin), nrow_local=nrow_local, &
+                                 ncol_local=ncol_local, &
+                                 row_indices=row_indices, col_indices=col_indices)
             DO i_col = 1, ncol_local
-               i = col_indices(i_col)
-               IF (i > n_occ) CYCLE
+               q = col_indices(i_col)
                DO i_row = 1, nrow_local
-                  a = row_indices(i_row)
-                  IF (a <= n_occ) CYCLE
-                  energy_difference = eigenvalues(a) - eigenvalues(i)
+                  IF (row_indices(i_row) /= q) CYCLE
                   y(ikp_local, ispin)%local_data(i_row, i_col) = &
-                     energy_difference**power*x(ikp_local, ispin)%local_data(i_row, i_col)
+                     y(ikp_local, ispin)%local_data(i_row, i_col) + &
+                     occupation_derivative(occupation(q), empty_part(q), kT)* &
+                     weighted_sums(1)/weighted_sums(2)
                END DO
             END DO
          END DO
       END DO
 
-   END SUBROUTINE empty_occupied_block_times_energy_difference_power
+   END SUBROUTINE minus_density_response
 
 ! **************************************************************************************************
-!> \brief y_pq(k) = x_pq(k) + x*_qp(k)
-!> \param x indexed (k point of the k-point group, spin)
-!> \param y same indices
+!> \brief Energy ΔE that depends on the orbital energies through ε_p(k) - μ, with the chemical
+!>        potential μ of the SCF at fixed number of electrons (e.g. Fermi-Dirac occupations or
+!>        Green's functions at k_B T): adds the change of ΔE via δμ to the unrelaxed density
+!>        matrices of the module header. ΔE does not change when all ε_p(k) and μ are shifted
+!>        together, so ∂ΔE/∂μ = -s Σ_k w_k Σ_p P⁰_pp(k), and with δμ of the module header
+!>
+!>          P⁰_pp(k) ← P⁰_pp(k) - f'_p(k) c,   W⁰_pp(k) ← W⁰_pp(k) - ε_p(k) f'_p(k) c,
+!>          c = Σ_k w_k Σ_p P⁰_pp(k) / Σ_k w_k Σ_p f'_p(k),
+!>
+!>        summed over the spins. Without smearing nothing is changed.
+!> \param qs_env Quickstep environment of the converged SCF, with the smearing of the SCF
+!> \param kpoints k points with the orbital energies ε_p(k) and the chemical potential of the SCF
+!> \param unrelaxed_density_matrix P⁰_pq(k), indexed (k point of the k-point group, spin)
+!> \param unrelaxed_energy_weighted_density_matrix W⁰_pq(k), same indices
 ! **************************************************************************************************
-   SUBROUTINE matrix_plus_adjoint(x, y)
-      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: x
-      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT)  :: y
+   SUBROUTINE add_chemical_potential_change(qs_env, kpoints, unrelaxed_density_matrix, &
+                                            unrelaxed_energy_weighted_density_matrix)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT) :: unrelaxed_density_matrix, &
+         unrelaxed_energy_weighted_density_matrix
 
-      INTEGER                                            :: ikp_local, ispin
+      INTEGER                                            :: i_col, i_row, i_sweep, ikp_local, ispin, &
+                                                            ncol_local, nrow_local, p
+      INTEGER, DIMENSION(2)                              :: kp_range
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp)                                      :: kT, shift, weighted_sums(2)
+      REAL(KIND=dp), ALLOCATABLE                         :: empty_part(:), occupation(:)
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
 
-      DO ispin = 1, SIZE(x, 2)
-         DO ikp_local = 1, SIZE(x, 1)
-            CALL cp_cfm_transpose(x(ikp_local, ispin), 'C', y(ikp_local, ispin))
-            CALL cp_cfm_scale_and_add(z_one, y(ikp_local, ispin), z_one, x(ikp_local, ispin))
+      kT = scf_electronic_temperature(qs_env)
+      IF (kT == 0.0_dp) RETURN
+      CALL get_kpoint_info(kpoints, kp_range=kp_range, wkp=wkp)
+      ! sweep 1: weighted_sums = [Σ_k w_k Σ_p P⁰_pp, Σ_k w_k Σ_p f'_p]; sweep 2: the change
+      weighted_sums(:) = 0.0_dp
+      DO i_sweep = 1, 2
+         DO ispin = 1, SIZE(unrelaxed_density_matrix, 2)
+            DO ikp_local = 1, SIZE(unrelaxed_density_matrix, 1)
+               ASSOCIATE (mos => kpoints%kp_env(ikp_local)%mos(ispin))
+                  eigenvalues => mos%eigenvalues
+                  CALL scf_orbital_occupations(mos, kT, occupation, empty_part)
+               END ASSOCIATE
+               CALL cp_cfm_get_info(unrelaxed_density_matrix(ikp_local, ispin), &
+                                    nrow_local=nrow_local, ncol_local=ncol_local, &
+                                    row_indices=row_indices, col_indices=col_indices)
+               ASSOCIATE (p0 => unrelaxed_density_matrix(ikp_local, ispin)%local_data, &
+                          w0 => unrelaxed_energy_weighted_density_matrix(ikp_local, ispin)%local_data)
+                  DO i_col = 1, ncol_local
+                     p = col_indices(i_col)
+                     DO i_row = 1, nrow_local
+                        IF (row_indices(i_row) /= p) CYCLE
+                        IF (i_sweep == 1) THEN
+                           weighted_sums(:) = weighted_sums + wkp(kp_range(1) + ikp_local - 1)* &
+                                              [REAL(p0(i_row, i_col), dp), &
+                                               occupation_derivative(occupation(p), &
+                                                                     empty_part(p), kT)]
+                        ELSE
+                           shift = -occupation_derivative(occupation(p), empty_part(p), kT)* &
+                                   weighted_sums(1)/weighted_sums(2)
+                           p0(i_row, i_col) = p0(i_row, i_col) + shift
+                           w0(i_row, i_col) = w0(i_row, i_col) + eigenvalues(p)*shift
+                        END IF
+                     END DO
+                  END DO
+               END ASSOCIATE
+            END DO
          END DO
+         IF (i_sweep == 1) CALL kpoints%para_env%sum(weighted_sums)
+         IF (weighted_sums(2) == 0.0_dp) RETURN
       END DO
 
-   END SUBROUTINE matrix_plus_adjoint
+   END SUBROUTINE add_chemical_potential_change
+
+! **************************************************************************************************
+!> \brief k_B T of the Fermi-Dirac smearing of the SCF, 0 without smearing. Stops for smearing
+!>        methods other than Fermi-Dirac and for two chemical potentials (UKS with a fixed
+!>        magnetic moment), for which the formulas of the module header do not hold.
+!> \param qs_env ...
+!> \return k_B T
+! **************************************************************************************************
+   FUNCTION scf_electronic_temperature(qs_env) RESULT(kT)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      REAL(KIND=dp)                                      :: kT
+
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(scf_control_type), POINTER                    :: scf_control
+
+      CALL get_qs_env(qs_env, scf_control=scf_control, dft_control=dft_control)
+      kT = 0.0_dp
+      IF (.NOT. scf_control%smear%do_smear) RETURN
+      IF (scf_control%smear%method /= smear_fermi_dirac) THEN
+         CPABORT("Z-vector equation with smearing: only SMEAR%METHOD FERMI_DIRAC is implemented")
+      END IF
+      IF (dft_control%nspins == 2 .AND. &
+          smearing_separate_spin(scf_control%smear%fixed_mag_mom)) THEN
+         CALL cp_abort(__LOCATION__, "Z-vector equation with smearing: only one chemical "// &
+                       "potential for both spins is implemented (FIXED_MAGNETIC_MOMENT < -1)")
+      END IF
+      kT = scf_control%smear%electronic_temperature
+
+   END FUNCTION scf_electronic_temperature
+
+! **************************************************************************************************
+!> \brief Occupations f_p = 1/(e^{(ε_p-μ)/k_BT} + 1) of the SCF orbitals of one k point and spin,
+!>        normalised to 1, and the empty parts 1 - f_p, both without cancellation. At T = 0, f_p
+!>        is 1 for the occupied and 0 for the empty orbitals.
+!> \param mos orbitals of the k point and spin, with ε_p and μ
+!> \param kT k_B T of the SCF, 0 without smearing
+!> \param occupation f_p, indexed (p)
+!> \param empty_part 1 - f_p, indexed (p)
+! **************************************************************************************************
+   SUBROUTINE scf_orbital_occupations(mos, kT, occupation, empty_part)
+      TYPE(mo_set_type), INTENT(IN)                      :: mos
+      REAL(KIND=dp), INTENT(IN)                          :: kT
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: occupation(:), empty_part(:)
+
+      INTEGER                                            :: n_occ, p
+      REAL(KIND=dp)                                      :: x
+
+      IF (ALLOCATED(occupation)) DEALLOCATE (occupation, empty_part)
+      ALLOCATE (occupation(mos%nmo), empty_part(mos%nmo))
+      IF (kT == 0.0_dp) THEN
+         n_occ = NINT(mos%nelectron/mos%maxocc)
+         occupation(:) = MERGE(1.0_dp, 0.0_dp, [(p <= n_occ, p=1, mos%nmo)])
+      ELSE
+         DO p = 1, mos%nmo
+            ! e^{-|x|} does not overflow
+            x = (mos%eigenvalues(p) - mos%mu)/kT
+            occupation(p) = MERGE(1.0_dp, EXP(-x), x <= 0.0_dp)/(1.0_dp + EXP(-ABS(x)))
+         END DO
+      END IF
+      ! empty part of x is the occupation of -x
+      DO p = 1, mos%nmo
+         IF (kT == 0.0_dp) THEN
+            empty_part(p) = 1.0_dp - occupation(p)
+         ELSE
+            x = (mos%mu - mos%eigenvalues(p))/kT
+            empty_part(p) = MERGE(1.0_dp, EXP(-x), x <= 0.0_dp)/(1.0_dp + EXP(-ABS(x)))
+         END IF
+      END DO
+
+   END SUBROUTINE scf_orbital_occupations
+
+! **************************************************************************************************
+!> \brief f' = df/dε = -f (1 - f)/k_BT of the Fermi-Dirac occupation, 0 at T = 0.
+!> \param occupation f
+!> \param empty_part 1 - f
+!> \param kT ...
+!> \return f'
+! **************************************************************************************************
+   ELEMENTAL FUNCTION occupation_derivative(occupation, empty_part, kT) RESULT(derivative)
+      REAL(KIND=dp), INTENT(IN)                          :: occupation, empty_part, kT
+      REAL(KIND=dp)                                      :: derivative
+
+      derivative = 0.0_dp
+      IF (kT > 0.0_dp) derivative = -occupation*empty_part/kT
+
+   END FUNCTION occupation_derivative
+
+! **************************************************************************************************
+!> \brief Divided difference F_pq = (f_p - f_q)/(ε_p - ε_q) of the occupations, f' for ε_p = ε_q.
+!>        Near-degenerate orbitals use f_p - f_q = -f_p (1 - f_q) (e^y - 1), y = (ε_p - ε_q)/k_BT,
+!>        which has no cancellation.
+!> \param e_p ε_p
+!> \param e_q ε_q
+!> \param f_p occupation of p
+!> \param f_q occupation of q
+!> \param empty_q 1 - f_q
+!> \param kT k_B T, 0 without smearing
+!> \return F_pq
+! **************************************************************************************************
+   ELEMENTAL FUNCTION occupation_divided_difference(e_p, e_q, f_p, f_q, empty_q, kT) RESULT(divided)
+      REAL(KIND=dp), INTENT(IN)                          :: e_p, e_q, f_p, f_q, empty_q, kT
+      REAL(KIND=dp)                                      :: divided
+
+      REAL(KIND=dp)                                      :: y
+
+      IF (kT == 0.0_dp) THEN
+         divided = 0.0_dp
+         IF (f_p /= f_q) divided = (f_p - f_q)/(e_p - e_q)
+      ELSE
+         y = (e_p - e_q)/kT
+         IF (ABS(y) > 0.5_dp) THEN
+            divided = (f_p - f_q)/(e_p - e_q)
+         ELSE IF (ABS(y) > 1.0E-3_dp) THEN
+            divided = -f_p*empty_q*(EXP(y) - 1.0_dp)/(e_p - e_q)
+         ELSE
+            ! (e^y - 1)/y to y^3, error below 1E-14
+            divided = -f_p*empty_q*(1.0_dp + y/2.0_dp + y**2/6.0_dp + y**3/24.0_dp)/kT
+         END IF
+      END IF
+
+   END FUNCTION occupation_divided_difference
 
 ! **************************************************************************************************
 !> \brief y_pq(k) ← beta y_pq(k) + alpha x_pq(k)

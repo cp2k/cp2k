@@ -26,7 +26,7 @@
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"               = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727403207},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049966746}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049857179}
 ]
 # 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
@@ -73,11 +73,11 @@
   {matcher = "M011", tol = 1e-6, ref = -0.949558349588518},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0629097819}
 ]
-# Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ leaves out
-# the pairs i = a of the partially occupied bands (intraband response).
+# Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ removes only
+# the fit error of the charge of the pairs i = a of the partially occupied bands (intraband response), whose exact charge is 1.
 "15_RIRS_RPA_PBE_H_finite_temperature_odd_k.inp"         = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2691047964},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0956889496}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0956708828}
 ]
 # RI-RS grid and AUTO_RI contraction read from the restart file of 01 (which runs first) in a cell 3.3 % larger than
 # in 01; the grid points keep their distance vectors to the atoms
@@ -91,4 +91,12 @@
   {matcher = "M011", tol = 1e-6, ref = -0.8848586375},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0980985198}
 ]
+# Metallic H3 chain (closed shell, Fermi-Dirac smearing at 5000 K) on an odd k mesh: forces and stress include the
+# derivative of the occupation numbers and of the chemical potential. Forces and stress agree with finite differences to
+# 4e-8 Ha/bohr and 0.2 bar (with TIKHONOV 1.0E-8 the analytic values scatter by up to 5e-6 Ha/bohr from run to run).
+"18_RIRS_RPA_PBE_H3_finite_temperature_forces.inp"       = [
+  {matcher = "M011", tol = 1e-6, ref = -1.244387246657513},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0406294169}
+]
+"19_RIRS_RPA_PBE_H3_finite_temperature_stress.inp"       = [{matcher = "M031", tol = 1e-3, ref = -29976.0511295}]
 #EOF

@@ -98,6 +98,13 @@ MODULE gw_ri_rs_kp_types
                                                    chi_zero_adjoint_h(:, :), &
                                                    chi_z_adjoint_zero(:, :), gamma_metric_zero(:, :)
       REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
+      ! Finite temperature: density ρ_l = (s/N_k) Σ_kn f(1-f) |ψ_nk(r_l)|² of the pairs n = m of χ(q=0)
+      ! and their exact charge t = 1/|c| in the charge neutralisation; dE_c = 2 Re(aᴴ dŶ) + b dN with
+      ! Ŷ = Z(0)ᴴ ρ (intraband_fit_adjoint a) and N = (s/N_k) Σ_kn f(1-f) (intraband_count_adjoint b)
+      REAL(dp), ALLOCATABLE                     :: intraband_density(:)
+      COMPLEX(dp), ALLOCATABLE                  :: intraband_fit_adjoint(:)
+      REAL(dp)                                  :: exact_pair_charge = 0.0_dp, &
+                                                   intraband_count_adjoint = 0.0_dp
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
       ! E^EXX per unit cell without the correction of the 1/q² singularity,

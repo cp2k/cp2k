@@ -44,7 +44,8 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
-   USE kpoint_z_vector_solver,          ONLY: forces_from_relaxed_density_matrix_kp,&
+   USE kpoint_z_vector_solver,          ONLY: add_chemical_potential_change,&
+                                              forces_from_relaxed_density_matrix_kp,&
                                               orbital_basis_matrices_create,&
                                               orbital_basis_matrices_release,&
                                               relaxed_density_matrix_kp_from_z_vector
@@ -177,6 +178,8 @@ CONTAINS
                                                       fs%theta, fs%theta_energy, unrelaxed, &
                                                       unrelaxed_energy_weighted)
       DEALLOCATE (fs)
+      ! at k_B T, E_c^RPA, E^EXX and E^xc depend on ε_pk - μ, μ on ε_pk via the number of electrons
+      CALL add_chemical_potential_change(qs_env, kpoints, unrelaxed, unrelaxed_energy_weighted)
 
       ! 8. Z-vector equation, relaxed density matrices P_pq(k) and W_pq(k) (Eqs. 51-55) and the
       !    force and stress
@@ -210,9 +213,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Stops if the SCF uses a method for which the RI_RS_RPA forces and stress are not
 !>        implemented, or has fewer orbitals than basis functions. The forces are the derivative
-!>        of the energy at zero electronic temperature with a semilocal functional: no derivative
-!>        of the occupations, of the core correction density, of ADMM, of exact exchange in the
-!>        SCF or of the DFT+U energy.
+!>        of the energy with a semilocal functional: no derivative of the core correction density,
+!>        of ADMM, of exact exchange in the SCF or of the DFT+U energy.
 !> \param qs_env Quickstep environment of the converged SCF
 !> \param bs_env Band-structure environment, tells whether the occupations are smeared
 ! **************************************************************************************************
@@ -243,9 +245,6 @@ CONTAINS
       IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented with GAPW")
       END IF
-      IF (bs_env%do_smear) THEN
-         CPABORT("RI_RS_RPA forces and stress are not implemented with smearing")
-      END IF
       IF (has_nlcc(qs_kind_set)) THEN
          CPABORT("RI_RS_RPA forces and stress: pseudopotentials with NLCC not implemented")
       END IF
@@ -260,8 +259,8 @@ CONTAINS
       IF (hybrid_functional) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented for hybrid functionals")
       END IF
-      ! E_c^RPA and the Z-vector contain 1/(ε_a - ε_i)
-      IF (bs_env%band_edges_scf%IDBG < 0.1_dp/evolt) THEN
+      ! without smearing, E_c^RPA and the Z-vector contain 1/(ε_a - ε_i)
+      IF (.NOT. bs_env%do_smear .AND. bs_env%band_edges_scf%IDBG < 0.1_dp/evolt) THEN
          CALL cp_warn(__LOCATION__, &
                       "The SCF band gap on the k mesh is below 0.1 eV: RI_RS_RPA forces and "// &
                       "stress are numerically unstable for such small gaps.")
