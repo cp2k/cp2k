@@ -26,8 +26,7 @@ MODULE shg_integrals_test
    USE gaunt_coefficients,              ONLY: real_gaunt_coefficients
    USE generic_os_integrals,            ONLY: int_operators_r12_ab_os,&
                                               int_overlap_ab_os,&
-                                              int_overlap_aba_os,&
-                                              int_overlap_abb_os,&
+                                              int_overlap_abc_2center_os,&
                                               int_ra2m_ab_os
    USE generic_shg_integrals,           ONLY: int_operators_r12_ab_shg,&
                                               int_overlap_ab_shg,&
@@ -735,8 +734,8 @@ CONTAINS
                                            scon_obb, scona_mix, oba_index, fba_index, &
                                            cg_coeff, cg_none0_list, ncg_none0, &
                                            calc_derivatives)
-                  CALL int_overlap_aba_os(saba_os, dsaba_os, rab(:, iab), oba, obb, fba, &
-                                          calc_derivatives, debug=.FALSE., dmax=dummy)
+                  CALL int_overlap_abc_2center_os(saba_os, dsaba_os, rab(:, iab), oba, obb, fba, &
+                                                  c_on_a=.TRUE., calculate_forces=calc_derivatives, debug=.FALSE., dmax=dummy)
                   CALL calculate_deviation_abx(saba_shg, saba_os, dsaba_shg, dsaba_os, dtemp, ddtemp)
                   dmax_overlap_aba = MAX(dmax_overlap_aba, dtemp)
                   ddmax_overlap_aba = MAX(ddmax_overlap_aba, ddtemp)
@@ -752,8 +751,8 @@ CONTAINS
                                            scon_oba, sconb_mix, obb_index, fbb_index, &
                                            cg_coeff, cg_none0_list, ncg_none0, &
                                            calc_derivatives)
-                  CALL int_overlap_abb_os(sabb_os, dsabb_os, rab(:, iab), oba, obb, fbb, &
-                                          calc_derivatives, debug=.FALSE., dmax=dummy)
+                  CALL int_overlap_abc_2center_os(sabb_os, dsabb_os, rab(:, iab), oba, obb, fbb, &
+                                                  c_on_a=.FALSE., calculate_forces=calc_derivatives, debug=.FALSE., dmax=dummy)
                   CALL calculate_deviation_abx(sabb_shg, sabb_os, dsabb_shg, dsabb_os, dtemp, ddtemp)
                   dmax_overlap_abb = MAX(dmax_overlap_abb, dtemp)
                   ddmax_overlap_abb = MAX(ddmax_overlap_abb, ddtemp)
