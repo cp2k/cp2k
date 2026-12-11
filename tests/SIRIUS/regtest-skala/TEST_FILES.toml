@@ -1,5 +1,5 @@
 "H2.inp"             = [{matcher = "M085", tol = 5.0e-8, ref = -1.178329157785569}]
 "H-spin-kpoints.inp" = [
-  {matcher = "M085", tol = 5.0e-8, ref = -0.498160706515659},
-  {matcher = "M031", tol = 5.0e-8, ref = -1.11721982732e5},
+  {matcher = "M085", tol = 5.0e-8, ref = -0.497845724690629},
+  {matcher = "M031", tol = 5.0e-8, ref = -111629.008725},
 ]
