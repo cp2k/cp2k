@@ -46,7 +46,7 @@ MODULE smearing_utils
 
    ! Unified interface (method as parameter)
    PUBLIC :: SmearOcc, SmearFixed, SmearFixedDeriv, SmearFixedDerivMV
-   PUBLIC :: Smearkp, Smearkp2
+   PUBLIC :: Smearkp
    PUBLIC :: fermi_dirac_occupation
    PUBLIC :: smearing_response_weight
    PUBLIC :: smearing_separate_spin, smearing_spin_targets
@@ -200,14 +200,14 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief   k-point version of SmearOcc (module-private).
-!>          Computes occupations and kTS for a 2D array of eigenvalues
-!>          (nmo x nkp) weighted by k-point weights.
+!>          Computes occupations and kTS for eigenvalues (nmo x nkp x nspin) weighted by
+!>          k-point weights; nel and kTS are summed over the spin channels.
 !>          Falls back to a step function when sigma < 1e-14.
 !>
-!> \param f       occupations (nmo x nkp, output)
+!> \param f       occupations (nmo x nkp x nspin, output)
 !> \param nel     total number of electrons (output)
 !> \param kTS     smearing correction (output)
-!> \param e       eigenvalues (nmo x nkp, input)
+!> \param e       eigenvalues (nmo x nkp x nspin, input)
 !> \param mu      chemical potential (input)
 !> \param wk      k-point weights (input)
 !> \param sigma   smearing width (input)
@@ -216,70 +216,79 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE Smear2(f, nel, kTS, e, mu, wk, sigma, maxocc, method)
 
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: f
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)     :: f
       REAL(KIND=dp), INTENT(OUT)                         :: nel, kTS
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: e
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: e
       REAL(KIND=dp), INTENT(IN)                          :: mu
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wk
       REAL(KIND=dp), INTENT(IN)                          :: sigma, maxocc
       INTEGER, INTENT(IN)                                :: method
 
-      INTEGER                                            :: ik, is, nkp, nmo
-      REAL(KIND=dp)                                      :: entropy_term, expu2, expx2, fermi, u, x
+      INTEGER                                            :: ik, is, ispin, nkp, nmo, nspin
+      REAL(KIND=dp)                                      :: entropy_term, expu2, expx2, fermi, &
+                                                            kTS_spin, nel_spin, u, x
 
       nmo = SIZE(e, 1)
       nkp = SIZE(e, 2)
-      kTS = 0.0_dp
-
-      IF (sigma > 1.0e-14_dp) THEN
-         DO ik = 1, nkp
-            DO is = 1, nmo
-               SELECT CASE (method)
-               CASE (smear_fermi_dirac)
-                  CALL fermi_dirac_occupation(e(is, ik) - mu, sigma, fermi, entropy_term)
-                  f(is, ik) = maxocc*fermi
-                  kTS = kTS + sigma*maxocc*entropy_term*wk(ik)
-
-               CASE (smear_gaussian)
-                  x = (e(is, ik) - mu)/sigma
-                  expx2 = EXP(-x*x)
-                  f(is, ik) = maxocc*0.5_dp*ERFC(x)
-                  kTS = kTS - (sigma/(2.0_dp*rootpi))*maxocc*expx2*wk(ik)
-
-               CASE (smear_mp)
-                  x = (e(is, ik) - mu)/sigma
-                  expx2 = EXP(-x*x)
-                  f(is, ik) = maxocc*(0.5_dp*ERFC(x) - x/(2.0_dp*rootpi)*expx2)
-                  kTS = kTS + (sigma/(4.0_dp*rootpi))*maxocc*(2.0_dp*x*x - 1.0_dp)*expx2*wk(ik)
-
-               CASE (smear_mv)
-                  x = (e(is, ik) - mu)/sigma
-                  u = x + sqrthalf
-                  expu2 = EXP(-u*u)
-                  f(is, ik) = maxocc*(0.5_dp*ERFC(u) + expu2/(sqrt2*rootpi))
-                  kTS = kTS - (sigma/(sqrt2*rootpi))*maxocc*u*expu2*wk(ik)
-
-               CASE DEFAULT
-                  CPABORT("Smear2: unknown smearing method")
-               END SELECT
-            END DO
-         END DO
-      ELSE
-         ! Zero-width limit: step function
-         DO ik = 1, nkp
-            DO is = 1, nmo
-               IF (e(is, ik) <= mu) THEN
-                  f(is, ik) = maxocc
-               ELSE
-                  f(is, ik) = 0.0_dp
-               END IF
-            END DO
-         END DO
-      END IF
-
+      nspin = SIZE(e, 3)
       nel = 0.0_dp
-      DO ik = 1, nkp
-         nel = nel + accurate_sum(f(1:nmo, ik))*wk(ik)
+      kTS = 0.0_dp
+      DO ispin = 1, nspin
+         kTS_spin = 0.0_dp
+
+         IF (sigma > 1.0e-14_dp) THEN
+            DO ik = 1, nkp
+               DO is = 1, nmo
+                  SELECT CASE (method)
+                  CASE (smear_fermi_dirac)
+                     CALL fermi_dirac_occupation(e(is, ik, ispin) - mu, sigma, fermi, entropy_term)
+                     f(is, ik, ispin) = maxocc*fermi
+                     kTS_spin = kTS_spin + sigma*maxocc*entropy_term*wk(ik)
+
+                  CASE (smear_gaussian)
+                     x = (e(is, ik, ispin) - mu)/sigma
+                     expx2 = EXP(-x*x)
+                     f(is, ik, ispin) = maxocc*0.5_dp*ERFC(x)
+                     kTS_spin = kTS_spin - (sigma/(2.0_dp*rootpi))*maxocc*expx2*wk(ik)
+
+                  CASE (smear_mp)
+                     x = (e(is, ik, ispin) - mu)/sigma
+                     expx2 = EXP(-x*x)
+                     f(is, ik, ispin) = maxocc*(0.5_dp*ERFC(x) - x/(2.0_dp*rootpi)*expx2)
+                     kTS_spin = kTS_spin + (sigma/(4.0_dp*rootpi))*maxocc*(2.0_dp*x*x - 1.0_dp)* &
+                                expx2*wk(ik)
+
+                  CASE (smear_mv)
+                     x = (e(is, ik, ispin) - mu)/sigma
+                     u = x + sqrthalf
+                     expu2 = EXP(-u*u)
+                     f(is, ik, ispin) = maxocc*(0.5_dp*ERFC(u) + expu2/(sqrt2*rootpi))
+                     kTS_spin = kTS_spin - (sigma/(sqrt2*rootpi))*maxocc*u*expu2*wk(ik)
+
+                  CASE DEFAULT
+                     CPABORT("Smear2: unknown smearing method")
+                  END SELECT
+               END DO
+            END DO
+         ELSE
+            ! Zero-width limit: step function
+            DO ik = 1, nkp
+               DO is = 1, nmo
+                  IF (e(is, ik, ispin) <= mu) THEN
+                     f(is, ik, ispin) = maxocc
+                  ELSE
+                     f(is, ik, ispin) = 0.0_dp
+                  END IF
+               END DO
+            END DO
+         END IF
+
+         nel_spin = 0.0_dp
+         DO ik = 1, nkp
+            nel_spin = nel_spin + accurate_sum(f(1:nmo, ik, ispin))*wk(ik)
+         END DO
+         nel = nel + nel_spin
+         kTS = kTS + kTS_spin
       END DO
 
    END SUBROUTINE Smear2
@@ -472,8 +481,10 @@ CONTAINS
    END SUBROUTINE SmearFixed
 
 ! **************************************************************************************************
-!> \brief   Bisection search for mu given a target electron count (k-point case,
-!>          single spin channel or spin-degenerate).
+!> \brief   Bisection search for mu given a target electron count (k-point case) with one
+!>          chemical potential for all spin channels in e: one channel (maxocc 2 without
+!>          spin polarisation, or one spin of separately occupied spins) or both spins
+!>          (maxocc 1).
 !>          Initial bracket width is max(10*sigma, 0.5) for Gaussian/MP/MV,
 !>          or sigma*ln[(1-eps)/eps] for Fermi-Dirac, reflecting the different
 !>          tail decay rates.
@@ -481,11 +492,11 @@ CONTAINS
 !>          For MP-1 and MV: Gaussian bisection + Newton refinement
 !>          (dos Santos & Marzari, PRB 2023).
 !>
-!> \param f       occupations (nmo x nkp, output)
+!> \param f       occupations (nmo x nkp x nspin, output)
 !> \param mu      chemical potential (output)
-!> \param kTS     smearing correction (output)
-!> \param e       eigenvalues (nmo x nkp, input)
-!> \param nel     target number of electrons (input)
+!> \param kTS     smearing correction, summed over the spin channels (output)
+!> \param e       eigenvalues (nmo x nkp x nspin, input)
+!> \param nel     target number of electrons, summed over the spin channels (input)
 !> \param wk      k-point weights (input)
 !> \param sigma   smearing width (input)
 !> \param maxocc  maximum occupation (input)
@@ -493,9 +504,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE Smearkp(f, mu, kTS, e, nel, wk, sigma, maxocc, method)
 
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: f
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)     :: f
       REAL(KIND=dp), INTENT(OUT)                         :: mu, kTS
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: e
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: e
       REAL(KIND=dp), INTENT(IN)                          :: nel
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wk
       REAL(KIND=dp), INTENT(IN)                          :: sigma, maxocc
@@ -503,8 +514,8 @@ CONTAINS
 
       REAL(KIND=dp), PARAMETER                           :: epsocc = 1.0e-12_dp
 
-      INTEGER                                            :: bisect_method, iback, ik, is, iter, nkp, &
-                                                            nmo
+      INTEGER                                            :: bisect_method, iback, ik, is, ispin, &
+                                                            iter, nkp, nmo, nspin
       REAL(KIND=dp)                                      :: de, dNdmu, expu2, expx2, mu_best, &
                                                             mu_max, mu_min, N_now, N_trial, &
                                                             res_best, res_now, res_trial, step, &
@@ -512,6 +523,7 @@ CONTAINS
 
       nmo = SIZE(e, 1)
       nkp = SIZE(e, 2)
+      nspin = SIZE(e, 3)
 
       CALL cite_smearing(method)
 
@@ -575,20 +587,23 @@ CONTAINS
             res_now = ABS(N_now - nel)
             IF (res_now < nel*epsocc) EXIT
 
-            ! Compute dN/dmu = sum_{ik} wk * g_i(k)  inline
+            ! dN/dmu = sum_{spin, k, i} wk * g_i(k)
             dNdmu = 0.0_dp
-            DO ik = 1, nkp
-               DO is = 1, nmo
-                  x = (e(is, ik) - mu)/sigma
-                  SELECT CASE (method)
-                  CASE (smear_mp)
-                     expx2 = EXP(-x*x)
-                     dNdmu = dNdmu + maxocc*(3.0_dp - 2.0_dp*x*x)/(2.0_dp*sigma*rootpi)*expx2*wk(ik)
-                  CASE (smear_mv)
-                     u = x + sqrthalf
-                     expu2 = EXP(-u*u)
-                     dNdmu = dNdmu + maxocc*(2.0_dp + sqrt2*x)/(sigma*rootpi)*expu2*wk(ik)
-                  END SELECT
+            DO ispin = 1, nspin
+               DO ik = 1, nkp
+                  DO is = 1, nmo
+                     x = (e(is, ik, ispin) - mu)/sigma
+                     SELECT CASE (method)
+                     CASE (smear_mp)
+                        expx2 = EXP(-x*x)
+                        dNdmu = dNdmu + maxocc*(3.0_dp - 2.0_dp*x*x)/(2.0_dp*sigma*rootpi)* &
+                                expx2*wk(ik)
+                     CASE (smear_mv)
+                        u = x + sqrthalf
+                        expu2 = EXP(-u*u)
+                        dNdmu = dNdmu + maxocc*(2.0_dp + sqrt2*x)/(sigma*rootpi)*expu2*wk(ik)
+                     END SELECT
+                  END DO
                END DO
             END DO
 
@@ -625,166 +640,6 @@ CONTAINS
       END SELECT
 
    END SUBROUTINE Smearkp
-
-! **************************************************************************************************
-!> \brief   Bisection search for mu (k-point, spin-polarised with a shared
-!>          chemical potential across both spin channels).
-!>          Asserts that the third dimension of f and e is exactly 2.
-!>
-!>          For MP-1 and MV: Gaussian bisection + Newton refinement.
-!>
-!> \param f       occupations (nmo x nkp x 2, output)
-!> \param mu      chemical potential (output)
-!> \param kTS     smearing correction (output)
-!> \param e       eigenvalues (nmo x nkp x 2, input)
-!> \param nel     target total number of electrons (input)
-!> \param wk      k-point weights (input)
-!> \param sigma   smearing width (input)
-!> \param method  smearing method selector (input)
-! **************************************************************************************************
-   SUBROUTINE Smearkp2(f, mu, kTS, e, nel, wk, sigma, method)
-
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)     :: f
-      REAL(KIND=dp), INTENT(OUT)                         :: mu, kTS
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: e
-      REAL(KIND=dp), INTENT(IN)                          :: nel
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wk
-      REAL(KIND=dp), INTENT(IN)                          :: sigma
-      INTEGER, INTENT(IN)                                :: method
-
-      REAL(KIND=dp), PARAMETER                           :: epsocc = 1.0e-12_dp
-
-      INTEGER                                            :: bisect_method, iback, ik, is, ispin, &
-                                                            iter, nkp, nmo
-      REAL(KIND=dp) :: de, dNdmu, expu2, expx2, kTSa, kTSb, mu_best, mu_max, mu_min, N_now, &
-         N_trial, na, nb, res_best, res_now, res_trial, step, step_try, u, x
-
-      CPASSERT(SIZE(f, 3) == 2 .AND. SIZE(e, 3) == 2)
-
-      nmo = SIZE(e, 1)
-      nkp = SIZE(e, 2)
-
-      CALL cite_smearing(method)
-
-      SELECT CASE (method)
-      CASE (smear_mp, smear_mv)
-         bisect_method = smear_gaussian
-      CASE DEFAULT
-         bisect_method = method
-      END SELECT
-
-      SELECT CASE (bisect_method)
-      CASE (smear_fermi_dirac)
-         de = sigma*LOG((1.0_dp - epsocc)/epsocc)
-      CASE DEFAULT
-         de = 10.0_dp*sigma
-      END SELECT
-      de = MAX(de, 0.5_dp)
-      ! Keep the empty endpoint exact instead of bisecting to the lowest eigenvalue.
-      IF (nel == 0.0_dp) THEN
-         f = 0.0_dp
-         kTS = 0.0_dp
-         mu = MINVAL(e) - de
-         RETURN
-      END IF
-
-      ! Bisection with bisect_method
-      mu_min = MINVAL(e) - de
-      mu_max = MAXVAL(e) + de
-      iter = 0
-      DO WHILE (mu_max - mu_min > EPSILON(mu)*MAX(1.0_dp, ABS(mu_max), ABS(mu_min)))
-         iter = iter + 1
-         mu = (mu_max + mu_min)/2.0_dp
-         CALL Smear2(f(:, :, 1), na, kTSa, e(:, :, 1), mu, wk, sigma, 1.0_dp, bisect_method)
-         CALL Smear2(f(:, :, 2), nb, kTSb, e(:, :, 2), mu, wk, sigma, 1.0_dp, bisect_method)
-         N_now = na + nb
-
-         IF (ABS(N_now - nel) < nel*epsocc) EXIT
-
-         IF (N_now <= nel) THEN
-            mu_min = mu
-         ELSE
-            mu_max = mu
-         END IF
-
-         IF (iter > BISECT_MAX_ITER) THEN
-            CPWARN("Smearkp2: maximum bisection iterations reached")
-            EXIT
-         END IF
-      END DO
-      mu = (mu_max + mu_min)/2.0_dp
-
-      ! Damped Newton refinement for non-monotonic methods.  Accept only
-      ! residual-reducing steps and limit the displacement from the local
-      ! Gaussian solution to avoid jumping to a remote MP/MV root.
-      SELECT CASE (method)
-      CASE (smear_mp, smear_mv)
-         CALL Smear2(f(:, :, 1), na, kTSa, e(:, :, 1), mu, wk, sigma, 1.0_dp, method)
-         CALL Smear2(f(:, :, 2), nb, kTSb, e(:, :, 2), mu, wk, sigma, 1.0_dp, method)
-         N_now = na + nb
-         res_best = ABS(N_now - nel)
-         mu_best = mu
-         DO iter = 1, NEWTON_MAX_ITER
-            res_now = ABS(N_now - nel)
-            IF (res_now < nel*epsocc) EXIT
-
-            ! dN/dmu across both spin channels (maxocc=1 per spin)
-            dNdmu = 0.0_dp
-            DO ispin = 1, 2
-               DO ik = 1, nkp
-                  DO is = 1, nmo
-                     x = (e(is, ik, ispin) - mu)/sigma
-                     SELECT CASE (method)
-                     CASE (smear_mp)
-                        expx2 = EXP(-x*x)
-                        dNdmu = dNdmu + (3.0_dp - 2.0_dp*x*x)/(2.0_dp*sigma*rootpi)*expx2*wk(ik)
-                     CASE (smear_mv)
-                        u = x + sqrthalf
-                        expu2 = EXP(-u*u)
-                        dNdmu = dNdmu + (2.0_dp + sqrt2*x)/(sigma*rootpi)*expu2*wk(ik)
-                     END SELECT
-                  END DO
-               END DO
-            END DO
-
-            IF (ABS(dNdmu) < EPSILON(dNdmu)) EXIT
-            step = (nel - N_now)/dNdmu
-            step = SIGN(MIN(ABS(step), MPMV_MAX_NEWTON_STEP*sigma), step)
-            step_try = step
-            DO iback = 1, NEWTON_MAX_BACKTRACK
-               CALL Smear2(f(:, :, 1), na, kTSa, e(:, :, 1), mu + step_try, wk, sigma, 1.0_dp, method)
-               CALL Smear2(f(:, :, 2), nb, kTSb, e(:, :, 2), mu + step_try, wk, sigma, 1.0_dp, method)
-               N_trial = na + nb
-               res_trial = ABS(N_trial - nel)
-               IF (res_trial < res_now) THEN
-                  mu = mu + step_try
-                  N_now = N_trial
-                  IF (res_trial < res_best) THEN
-                     res_best = res_trial
-                     mu_best = mu
-                  END IF
-                  EXIT
-               END IF
-               step_try = 0.5_dp*step_try
-            END DO
-            IF (iback > NEWTON_MAX_BACKTRACK) EXIT
-         END DO
-         mu = mu_best
-      END SELECT
-
-      ! Final evaluation with the actual method
-      CALL Smear2(f(:, :, 1), na, kTSa, e(:, :, 1), mu, wk, sigma, 1.0_dp, method)
-      CALL Smear2(f(:, :, 2), nb, kTSb, e(:, :, 2), mu, wk, sigma, 1.0_dp, method)
-      N_now = na + nb
-      kTS = kTSa + kTSb
-      SELECT CASE (method)
-      CASE (smear_mp, smear_mv)
-         IF (ABS(N_now - nel) >= nel*epsocc) THEN
-            CPWARN("Smearkp2: MP/MV smearing did not reach the requested electron count")
-         END IF
-      END SELECT
-
-   END SUBROUTINE Smearkp2
 
 ! **************************************************************************************************
 !> \brief   Fermi-Dirac occupation f = 1/(e^x + 1), x = (ε - μ)/k_BT, of a state with energy ε
