@@ -14,7 +14,7 @@
 !>        (kpoint_z_vector_solver, called from rpa_ri_rs_kp_forces_stress).
 ! **************************************************************************************************
 MODULE rpa_ri_rs_kp_forces_stress_utils
-   USE ai_contraction_sphi,             ONLY: ab_contract
+   USE ai_contraction,                  ONLY: ab_contract
    USE basis_set_types,                 ONLY: get_gto_basis_set,&
                                               gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
