@@ -63,9 +63,10 @@ MODULE qs_scf_initialization
         diag_block_krylov, diag_filter_matrix, diag_ot, diag_standard, diag_update_method_adiis, &
         direct_p_mix, external_density_guess, gfn2xtb, kerker_mix, modified_broy_mix, &
         multisec_mix, new_pulay_mix, no_mix, ot2cdft, outer_scf_none, plus_u_lowdin, &
-        plus_u_tensorial, pulay_mix, restart_guess, smeagol_runtype_emtransport, &
+        plus_u_tensorial, pulay_mix, restart_guess, sic_eo, smeagol_runtype_emtransport, &
         wfi_frozen_method_nr, wfi_ps_method_nr, wfi_use_guess_method_nr
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
@@ -644,7 +645,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_ensure_mos'
 
       INTEGER                                            :: handle, ispin, nmo, nmo_mat
-      LOGICAL                                            :: do_kpoints, need_sparse_coeff
+      LOGICAL                                            :: do_kpoints, need_global_coeff, &
+                                                            need_sparse_coeff
       TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER     :: ao_mo_fm_pools
       TYPE(cp_fm_type), POINTER                          :: mo_coeff, mo_coeff_last
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mo_derivs
@@ -653,6 +655,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_last_converged
+      TYPE(section_vals_type), POINTER                   :: wfn_mix_section
       TYPE(xas_environment_type), POINTER                :: xas_env
 
       CALL timeset(routineN, handle)
@@ -677,11 +680,19 @@ CONTAINS
          IF (qs_env%do_rixs) CPABORT("RIXS not implemented with kpoints")
       END IF
 
-      ! Standard k-point diagonalization owns dense group-local coefficients.
-      ! Its real-space initial guess uses the global FM coefficients directly.
+      ! Standard k-point diagonalization keeps its coefficients in the k-point groups.
       need_sparse_coeff = .NOT. do_kpoints .OR. scf_control%use_ot .OR. &
                           .NOT. scf_control%use_diag .OR. scf_control%diagonalization%method /= diag_standard
-      CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
+      ! These consumers still use the global orbital matrices.
+      need_global_coeff = need_sparse_coeff .OR. scf_control%diagonalization%mom .OR. &
+                          dft_control%switch_surf_dip .OR. dft_control%hairy_probes .OR. &
+                          dft_control%qs_control%cdft .OR. dft_control%sic_method_id == sic_eo .OR. &
+                          ASSOCIATED(qs_env%et_coupling)
+      IF (.NOT. need_global_coeff .AND. (dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb)) THEN
+         wfn_mix_section => section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%WFN_MIX")
+         CALL section_vals_get(wfn_mix_section, explicit=need_global_coeff)
+      END IF
+      IF (need_global_coeff) CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
       IF (dft_control%switch_surf_dip) THEN
          CALL get_qs_env(qs_env, mos_last_converged=mos_last_converged)
       END IF
@@ -693,10 +704,12 @@ CONTAINS
       CPASSERT(ASSOCIATED(mos))
       DO ispin = 1, SIZE(mos)
          CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff, mo_coeff_b=mo_coeff_b)
-         IF (.NOT. ASSOCIATED(mo_coeff)) THEN
+         IF (need_global_coeff .AND. .NOT. ASSOCIATED(mo_coeff)) THEN
             CALL init_mo_set(mos(ispin), &
                              fm_pool=ao_mo_fm_pools(ispin)%pool, &
                              name="qs_env%mo"//TRIM(ADJUSTL(cp_to_string(ispin))))
+         ELSE IF (.NOT. ASSOCIATED(mos(ispin)%occupation_numbers)) THEN
+            CALL init_mo_set(mos(ispin))
          END IF
          IF (need_sparse_coeff .AND. .NOT. ASSOCIATED(mo_coeff_b)) THEN
             CALL cp_fm_get_info(mos(ispin)%mo_coeff, ncol_global=nmo)
