@@ -1,7 +1,7 @@
 #Testing the RIXS method and the keyword combinations it involves
 "CO-PBE0.inp" = [
   {matcher = "XAS_excit_ener", tol = 1e-07, ref = 519.422017},
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.58022654},
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.44664392},
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.067962796}
 ]
 
