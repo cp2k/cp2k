@@ -19,13 +19,16 @@ MODULE qs_environment_methods
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_distribution_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_dist2d_to_dist
+   USE cryssym,                         ONLY: crys_sym_grid_type,&
+                                              crys_sym_lattice_rotations
    USE distribution_2d_types,           ONLY: distribution_2d_release,&
                                               distribution_2d_type
    USE distribution_methods,            ONLY: distribute_molecules_2d
    USE ewald_environment_types,         ONLY: ewald_environment_type
    USE ewald_pw_methods,                ONLY: ewald_pw_grid_update
    USE ewald_pw_types,                  ONLY: ewald_pw_type
-   USE input_constants,                 ONLY: do_ppl_grid
+   USE input_constants,                 ONLY: do_ppl_grid,&
+                                              uspp_method_inverse
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
    USE molecule_kind_types,             ONLY: molecule_kind_type
@@ -36,6 +39,7 @@ MODULE qs_environment_methods
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_release,&
                                               pw_env_type
+   USE pw_grid_types,                   ONLY: pw_grid_type
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
@@ -64,9 +68,72 @@ MODULE qs_environment_methods
 
    PUBLIC :: qs_env_rebuild_pw_env, &
              qs_env_setup, &
+             qs_env_symmetry_grids, &
              qs_env_time_update
 !***
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Return the active real and reciprocal quadratures of an original UPF calculation.
+!> \param qs_env Initialized Quickstep environment
+!> \param grids Grid dimensions and cutoff shapes, unallocated without a physical UPF kind
+!> \param rotations Reference group for the original UPF angular quadrature
+! **************************************************************************************************
+   SUBROUTINE qs_env_symmetry_grids(qs_env, grids, rotations)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(crys_sym_grid_type), ALLOCATABLE, INTENT(OUT) :: grids(:)
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: rotations(:, :, :)
+
+      INTEGER                                            :: kind, level, ngrid
+      LOGICAL                                            :: has_paw, has_uspp, interpolate_xc
+      TYPE(cell_type), POINTER                           :: cell, cell_ref
+      TYPE(dft_control_type), POINTER                    :: control
+      TYPE(pw_env_type), POINTER                         :: pw_env
+      TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+
+      CALL get_qs_env(qs_env, qs_kind_set=kinds, pw_env=pw_env, cell=cell, cell_ref=cell_ref, dft_control=control)
+      has_uspp = .FALSE.
+      has_paw = .FALSE.
+      DO kind = 1, SIZE(kinds)
+         IF (kinds(kind)%ghost) CYCLE
+         IF (.NOT. ASSOCIATED(kinds(kind)%sgp_potential)) CYCLE
+         IF (.NOT. ALLOCATED(kinds(kind)%sgp_potential%upf_data)) CYCLE
+         has_uspp = has_uspp .OR. kinds(kind)%sgp_potential%upf_data%is_ultrasoft
+         has_paw = has_paw .OR. kinds(kind)%sgp_potential%upf_data%is_paw
+      END DO
+      IF (.NOT. (has_uspp .OR. has_paw)) RETURN
+      ! The atomic XC background is sampled with a separable stencil on the native grid.
+      interpolate_xc = control%qs_control%gapw .OR. control%qs_control%gapw_xc
+      CPASSERT(ASSOCIATED(pw_env))
+      CPASSERT(ASSOCIATED(pw_env%pw_pools))
+      ngrid = SIZE(pw_env%pw_pools)
+      IF (ASSOCIATED(pw_env%xc_pw_pool)) ngrid = ngrid + 1
+      IF (ASSOCIATED(pw_env%vdw_pw_pool)) ngrid = ngrid + 1
+      ALLOCATE (grids(ngrid))
+      DO level = 1, SIZE(pw_env%pw_pools)
+         grid => pw_env%pw_pools(level)%pool%pw_grid
+         grids(level) = crys_sym_grid_type(grid%npts, grid%spherical, interpolate_xc)
+      END DO
+      level = SIZE(pw_env%pw_pools)
+      IF (ASSOCIATED(pw_env%xc_pw_pool)) THEN
+         level = level + 1
+         grid => pw_env%xc_pw_pool%pw_grid
+         grids(level) = crys_sym_grid_type(grid%npts, grid%spherical, interpolate_xc)
+      END IF
+      IF (ASSOCIATED(pw_env%vdw_pw_pool)) THEN
+         grid => pw_env%vdw_pw_pool%pw_grid
+         grids(level + 1) = crys_sym_grid_type(grid%npts, grid%spherical)
+      END IF
+      ! Only the general inverse uses the average of rotated Lebedev projector grids.
+      IF (control%qs_control%uspp_method == uspp_method_inverse) THEN
+         IF (ALL(control%qs_control%upf_angular_reference_cell == 0.0_dp)) THEN
+            control%qs_control%upf_angular_reference_cell = cell%hmat
+            IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
+         END IF
+         CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
+      END IF
+   END SUBROUTINE qs_env_symmetry_grids
 
 ! **************************************************************************************************
 !> \brief initializes various components of the qs_env, that need only

@@ -16,8 +16,10 @@ MODULE qs_upf_inverse_gaussian
                                               dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE kinds,                           ONLY: dp
+   USE kpoint_methods,                  ONLY: kpoint_star_create
    USE kpoint_transform,                ONLY: kp_transform_plan_create
-   USE kpoint_types,                    ONLY: kpoint_type
+   USE kpoint_types,                    ONLY: kpoint_star_type,&
+                                              kpoint_type
    USE mathconstants,                   ONLY: twopi
    USE mathlib,                         ONLY: invmat
    USE particle_types,                  ONLY: particle_type
@@ -44,18 +46,21 @@ CONTAINS
 !> \brief Own native image sparsity and phases in the original-coordinate Gaussian AO basis.
 !> \param ks_env Native overlap images, bases and neighbor lists at the current geometry.
 !> \param map Owned image occupations and phase map, rebuilt after geometry changes.
+!> \param star Full mesh contributions to the original-coordinate image transform
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_gaussian_prepare(ks_env, map)
+   SUBROUTINE qs_upf_inverse_gaussian_prepare(ks_env, map, star)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_gaussian_type), INTENT(OUT)    :: map
+      TYPE(kpoint_star_type), INTENT(IN), OPTIONAL       :: star
 
       CHARACTER(LEN=1)                                   :: symmetry
       INTEGER                                            :: a, b, ENTRY, image, info, native_cell(3)
       INTEGER, POINTER                                   :: sizes(:)
       REAL(dp)                                           :: image_error, inverse_lattice(3, 3), &
-                                                            rab(3), tolerance
+                                                            rab(3)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), POINTER                        :: overlap(:, :)
+      TYPE(kpoint_star_type)                             :: current_star
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_iterator_p_type), POINTER       :: iterator(:)
       TYPE(neighbor_list_set_p_type), POINTER            :: sab(:)
@@ -75,9 +80,6 @@ CONTAINS
          CALL dbcsr_set(map%density(image)%matrix, 0.0_dp)
       END DO
       CPASSERT(ASSOCIATED(kpoints))
-      IF (kpoints%symmetry .OR. .NOT. kpoints%full_grid) THEN
-         CPABORT("USPP Gaussian integrals require an unreduced mesh")
-      END IF
       CALL kp_transform_plan_create(map%plan, sab, kpoints%cell_to_index, SIZE(overlap, 2), &
                                     block_template=overlap(1, 1)%matrix)
       CPASSERT(map%plan%symmetric)
@@ -101,12 +103,14 @@ CONTAINS
       END DO
       CALL neighbor_list_iterator_release(iterator)
       CPASSERT(ENTRY == map%plan%nentry)
-      ALLOCATE (map%reduced_k(3, kpoints%nkp), map%weights(kpoints%nkp))
-      map%reduced_k(:, :) = kpoints%xkp
-      map%weights(:) = kpoints%wkp
-      CPASSERT(ALL(map%weights >= 0.0_dp))
-      tolerance = 128.0_dp*EPSILON(1.0_dp)*SIZE(map%weights)
-      CPASSERT(ABS(SUM(map%weights) - 1.0_dp) <= tolerance)
+      IF (PRESENT(star)) THEN
+         map%reduced_k = star%vectors
+         map%weights = star%weights
+      ELSE
+         CALL kpoint_star_create(kpoints, sizes, current_star)
+         CALL MOVE_ALLOC(current_star%vectors, map%reduced_k)
+         CALL MOVE_ALLOC(current_star%weights, map%weights)
+      END IF
    END SUBROUTINE qs_upf_inverse_gaussian_prepare
 
 ! **************************************************************************************************

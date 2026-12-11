@@ -34,6 +34,7 @@ MODULE qs_upf_inverse_scf
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
+   USE kpoint_methods,                  ONLY: kpoint_star_operator
    USE kpoint_transitional,             ONLY: set_1d_pointer,&
                                               set_2d_pointer
    USE kpoint_types,                    ONLY: kpoint_native_operator_clear
@@ -108,6 +109,7 @@ MODULE qs_upf_inverse_scf
 
    IMPLICIT NONE
    PRIVATE
+   PUBLIC :: qs_upf_inverse_scf_weighted_images
    PUBLIC :: qs_upf_inverse_scf_prepare, qs_upf_inverse_scf_active
    PUBLIC :: qs_upf_inverse_scf_collocate, qs_upf_inverse_scf_integrate, qs_upf_inverse_scf_core
    PUBLIC :: qs_upf_inverse_scf_initialize, qs_upf_inverse_scf_reset
@@ -116,6 +118,34 @@ MODULE qs_upf_inverse_scf
    PUBLIC :: qs_upf_inverse_scf_core_response
    PUBLIC :: qs_upf_inverse_scf_response
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Transform the native energy-weighted Bloch density into the ordinary image storage.
+!>        Expand the same physical star used by the UPF force functional, then apply the
+!>        original-coordinate image phases without changing any accepted density owner.
+!> \param ks_env Prepared original-UPF environment with native W(k) already evaluated.
+!> \param matrices Image-indexed energy-weighted density matrices for each spin.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_scf_weighted_images(ks_env, matrices)
+      TYPE(qs_ks_env_type), INTENT(IN), TARGET           :: ks_env
+      TYPE(dbcsr_p_type), INTENT(INOUT)                  :: matrices(:, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: weighted(:, :, :)
+      INTEGER                                            :: image, spin
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+
+      CALL get_ks_env(ks_env, upf_inverse=state)
+      CPASSERT(ASSOCIATED(state))
+      CPASSERT(ASSOCIATED(state%bloch%kpoints))
+      CPASSERT(SIZE(matrices, 2) == SIZE(state%bloch%gaussian%density))
+      DO spin = 1, SIZE(matrices, 1)
+         CALL qs_upf_inverse_kpoints_density(state%bloch, spin, weighted, energy_weighted=.TRUE.)
+         CALL gaussian_images(state%bloch%gaussian, weighted)
+         DO image = 1, SIZE(state%bloch%gaussian%density)
+            CALL dbcsr_copy(matrices(spin, image)%matrix, state%bloch%gaussian%density(image)%matrix)
+         END DO
+      END DO
+   END SUBROUTINE qs_upf_inverse_scf_weighted_images
 
 ! **************************************************************************************************
 !> \brief Explicitly install one inverse frame, its charge metric, and core operator in native KS.
@@ -973,11 +1003,13 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: slot
       COMPLEX(dp), INTENT(IN)                            :: dense(:, :, :)
 
+      COMPLEX(dp), ALLOCATABLE                           :: reduced(:, :, :)
       INTEGER                                            :: col, ik, local, row
       TYPE(cp_cfm_type), ALLOCATABLE                     :: native(:, :)
       TYPE(cp_fm_struct_type), POINTER                   :: layout
 
       CPASSERT(SIZE(source, 1) == 1)
+      CALL kpoint_star_operator(state%bloch%star, dense, reduced)
       ALLOCATE (native(SIZE(state%bloch%kpoints%kp_env), 1))
       DO local = 1, SIZE(native, 1)
          ik = state%bloch%kp_range(1) + local - 1
@@ -986,7 +1018,7 @@ CONTAINS
          native(local, 1)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
          DO col = 1, SIZE(layout%col_indices)
             DO row = 1, SIZE(layout%row_indices)
-               native(local, 1)%local_data(row, col) = dense(layout%row_indices(row), layout%col_indices(col), ik)
+               native(local, 1)%local_data(row, col) = reduced(layout%row_indices(row), layout%col_indices(col), ik)
             END DO
          END DO
       END DO
@@ -1005,6 +1037,7 @@ CONTAINS
       TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
       TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
 
+      COMPLEX(dp), ALLOCATABLE                           :: reduced(:, :, :)
       INTEGER                                            :: col, ik, local, row, spin
       TYPE(cp_cfm_type), ALLOCATABLE                     :: native(:, :)
       TYPE(cp_fm_struct_type), POINTER                   :: layout
@@ -1012,6 +1045,7 @@ CONTAINS
       CPASSERT(SIZE(source, 1) == SIZE(state%ks_k, 4))
       ALLOCATE (native(SIZE(state%bloch%kpoints%kp_env), SIZE(source, 1)))
       DO spin = 1, SIZE(source, 1)
+         CALL kpoint_star_operator(state%bloch%star, state%ks_k(:, :, :, spin), reduced)
          DO local = 1, SIZE(native, 1)
             ik = state%bloch%kp_range(1) + local - 1
             layout => state%bloch%kpoints%kp_env(local)%pmat(1, spin)%matrix_struct
@@ -1020,7 +1054,7 @@ CONTAINS
             DO col = 1, SIZE(layout%col_indices)
                DO row = 1, SIZE(layout%row_indices)
                   native(local, spin)%local_data(row, col) = &
-                     state%ks_k(layout%row_indices(row), layout%col_indices(col), ik, spin)
+                     reduced(layout%row_indices(row), layout%col_indices(col), ik)
                END DO
             END DO
          END DO
