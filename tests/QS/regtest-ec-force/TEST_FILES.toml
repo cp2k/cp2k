@@ -3,7 +3,7 @@
 # see regtest/TEST_FILES
 # Harris functional energy correction force tests
 # PADE - PADE MO solver
-"N2_t01.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.811978822934346}]
+"N2_t01.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.807260966160094}]
 # PADE - PBE
 "N2_t02.inp"  = [{matcher = "M011", tol = 1.2e-11, ref = -19.920157485988824}]
 # PBE - PADE

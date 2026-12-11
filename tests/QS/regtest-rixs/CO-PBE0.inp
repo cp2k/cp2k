@@ -34,8 +34,8 @@
       CORE_STATES 6
       VALENCE_STATES 2
       &TDDFPT
+        CONVERGENCE 1.0E-8
         KERNEL FULL
-        MAX_ITER 5
         NSTATES 3
       &END TDDFPT
       &XAS_TDP
