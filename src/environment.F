@@ -757,8 +757,8 @@ CONTAINS
          SReclaimable_avr, SReclaimable_max, SReclaimable_min
       INTEGER, DIMENSION(:), POINTER                     :: i_force_eval
       LOGICAL                                            :: ata, direct_explicit, do_echo_all_hosts, &
-                                                            do_echo_cpu_affinity, explicit, flag, &
-                                                            report_maxloc, trace, trace_master
+                                                            explicit, flag, report_maxloc, trace, &
+                                                            trace_master
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum1, enum2
       TYPE(keyword_type), POINTER                        :: keyword
@@ -814,9 +814,7 @@ CONTAINS
          NULLIFY (trace_routines)
       END IF
       CALL section_vals_val_get(global_section, "FLUSH_SHOULD_FLUSH", l_val=flush_should_flush)
-      CALL section_vals_val_get(global_section, "ECHO_ALL_HOSTS", l_val=do_echo_all_hosts, &
-                                explicit=do_echo_cpu_affinity)
-      do_echo_cpu_affinity = do_echo_cpu_affinity .AND. do_echo_all_hosts
+      CALL section_vals_val_get(global_section, "ECHO_ALL_HOSTS", l_val=do_echo_all_hosts)
       report_maxloc = section_get_lval(global_section, "TIMINGS%REPORT_MAXLOC")
       global_timings_level = section_get_ival(global_section, "TIMINGS%TIMINGS_LEVEL")
       do_echo_all_hosts = do_echo_all_hosts .OR. report_maxloc
@@ -991,7 +989,8 @@ CONTAINS
       ELSE ! no echo
          CALL echo_all_process_host(para_env, 0, node_count)
       END IF
-      IF (do_echo_cpu_affinity) CALL echo_cpu_affinity(para_env, output_unit, globenv)
+      CALL section_vals_val_get(global_section, "ECHO_ALL_HOSTS", l_val=do_echo_all_hosts, explicit=explicit)
+      IF (explicit .AND. do_echo_all_hosts) CALL echo_cpu_affinity(para_env, output_unit, globenv)
 
       num_threads = 1
 !$    num_threads = omp_get_max_threads()
