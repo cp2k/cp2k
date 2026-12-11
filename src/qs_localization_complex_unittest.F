@@ -37,7 +37,7 @@ PROGRAM qs_localization_complex_unittest
 
    CALL RANDOM_SEED(SIZE=i)
    ALLOCATE (seed(i))
-   seed = [(137*id + 11, id=1, i)]
+   seed(:) = [(137*id + 11, id=1, i)]
    CALL RANDOM_SEED(PUT=seed)
 
    ! 1. Unitary diagonal matrices, hidden by a random unitary matrix, are recovered
