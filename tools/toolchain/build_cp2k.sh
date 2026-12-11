@@ -239,11 +239,33 @@ fi
 # without such an option, e.g. compilers, MPI, math libraries, FFTW, ScaLAPACK, DBCSR, Eigen, GSL,
 # pugixml, fmt, GMP, SpFFT (via SIRIUS), and libwignernj (mandatory), are not listed. MiMiC (mcl)
 # is handled separately.
-TOOLCHAIN_CMAKE_OPTIONS="ace:ACE cosma:COSMA cusolvermp:CUSOLVER_MP deepmd:DEEPMD dftd4:DFTD4
-  elpa:ELPA gauxc:GAUXC greenx:GREENX hdf5:HDF5 libfci:LIBFCI libgint:LIBGINT libint:LIBINT2
-  libsmeagol:LIBSMEAGOL libtorch:LIBTORCH libvdwxc:LIBVDWXC libvori:VORI libxc:LIBXC libxs:LIBXS
-  libxsmm:LIBXSMM plumed:PLUMED sirius:SIRIUS skala_ftorch:SKALA_FTORCH spglib:SPGLIB spla:SPLA
-  tblite:TBLITE trexio:TREXIO"
+TOOLCHAIN_CMAKE_OPTIONS="
+  ace:ACE
+  cosma:COSMA
+  cusolvermp:CUSOLVER_MP
+  deepmd:DEEPMD
+  dftd4:DFTD4
+  elpa:ELPA
+  gauxc:GAUXC
+  greenx:GREENX
+  hdf5:HDF5
+  libfci:LIBFCI
+  libgint:LIBGINT
+  libint:LIBINT2
+  libsmeagol:LIBSMEAGOL
+  libtorch:LIBTORCH
+  libvdwxc:LIBVDWXC
+  libvori:VORI
+  libxc:LIBXC
+  libxs:LIBXS
+  libxsmm:LIBXSMM
+  plumed:PLUMED
+  sirius:SIRIUS
+  skala_ftorch:SKALA_FTORCH
+  spglib:SPGLIB
+  spla:SPLA
+  tblite:TBLITE
+  trexio:TREXIO"
 if [ -n "$(grep -- "--install-all" "${TOOLCHAIN_ROOTDIR}/toolchain_settings")" ]; then
   CMAKE_OPTIONS+=" -DCP2K_USE_EVERYTHING=ON -DCP2K_USE_DLAF=OFF -DCP2K_USE_PEXSI=OFF -DCP2K_USE_OPENPMD=OFF"
   # If MPI is disabled, set "CP2K_USE_MPI" to "OFF"
