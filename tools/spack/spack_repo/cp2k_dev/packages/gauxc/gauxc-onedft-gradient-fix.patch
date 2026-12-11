@@ -1,0 +1,7 @@
+--- a/cmake/gauxc-config.cmake.in
++++ b/cmake/gauxc-config.cmake.in
+@@ -25,3 +25,4 @@
+ set( GAUXC_HAS_HDF5       @GAUXC_HAS_HDF5@      )
+ set( GAUXC_BLAS_IS_LP64   @GAUXC_BLAS_IS_LP64@  )
++set( GAUXC_HAS_ONEDFT_GRADIENT_FIX @GAUXC_HAS_ONEDFT@ )
+ set( GAUXC_HAS_ONEDFT     @GAUXC_HAS_ONEDFT@    )
