@@ -13,6 +13,12 @@ the computation of excitation energies ([Strand2019], [](#Iannuzzi2005)) or exci
 ([](#Hehn2022)) of spin-conserving excitations and [](#HernandezSegura2025) for spin-flip
 excited-state energies and gradients.
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## Brief theory recap
 
 The implementation in CP2K is based on the Tamm-Dancoff approximation (TDA), which describes each

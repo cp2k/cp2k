@@ -1027,7 +1027,8 @@ CONTAINS
                           "For available DFT-D4 functionals and parameters see: "// &
                           "<https://github.com/dftd4/dftd4/blob/main/src/dftd4/param.f90>. "// &
                           "For available D3 and D3(BJ) parameters see: "// &
-                          "<https://www.chemie.uni-bonn.de/grimme/de/software/dft-d3>. "// &
+                          "<https://www.chemie.uni-bonn.de/grimme/de/software/dft-d3> and "// &
+                          "<https://github.com/dftd3/simple-dftd3/blob/main/assets/parameters.toml>. "// &
                           "For Skala with D3(BJ), SKALA selects the B3LYP D3(BJ) parameters.", &
                           usage="REFERENCE_FUNCTIONAL <functional>", &
                           type_of_var=char_t)
@@ -1131,9 +1132,9 @@ CONTAINS
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="SHORT_RANGE_CORRECTION_PARAMETERS", &
-                          description="Parameters for the short-range bond correction to the DFT-D3 model. "// &
-                          "s*(za*zb)^t1*EXP(-g*dr*r0ab^t2), parameters: s, g, t1, t2 "// &
-                          "Defaults: s=0.08, g=10.0, t1=0.5, t2=-1.0 ", &
+                          description="Parameters for the short-range bond correction to the DFT-D3 model, "// &
+                          "specifically $s$, $g$, $t_1$, $t_2$ in $s*(z_a*z_b)^{t_1}*\exp{(-g*dr*r0ab^{t_2})}$. "// &
+                          "Defaults are $s=0.08$, $g=10.0$, $t_1=0.5$, $t_2=-1.0$. ", &
                           usage="SHORT_RANGE_CORRECTION_PARAMETERS", default_r_vals=[0.08_dp, 10.0_dp, 0.5_dp, -1.0_dp], &
                           n_var=4, type_of_var=real_t)
       CALL section_add_keyword(subsection, keyword)

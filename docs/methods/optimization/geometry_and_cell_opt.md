@@ -23,6 +23,12 @@ Some keywords, such as `OPTIMIZER`, `MAX_ITER`, `MAX_DR`, `RMS_DR`, `MAX_FORCE`,
 below unless the variable-cell case needs an additional setting.
 ```
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## GEO_OPT or CELL_OPT?
 
 Use fixed-cell `GEO_OPT` when the lattice vectors are known, intentionally fixed, or irrelevant to
@@ -48,6 +54,11 @@ The notion "optimization at 0 K" is really a misnomer in this regard.
 ```
 
 ## Basic setup
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`geometry_optimisation`](https://github.com/cp2k/cp2k-examples/tree/master/geometry_optimisation)
+```
 
 Every optimization needs a force-evaluation method in [FORCE_EVAL](#CP2K_INPUT.FORCE_EVAL). For a
 fixed-cell optimization, set `RUN_TYPE GEO_OPT` and provide a [GEO_OPT](#CP2K_INPUT.MOTION.GEO_OPT)
@@ -181,11 +192,12 @@ The [OPTIMIZER](#CP2K_INPUT.MOTION.GEO_OPT.OPTIMIZER) keyword selects the algori
 the geometry and, for `CELL_OPT`, the cell. The most useful optimizer-specific controls are the
 trust radius for quasi-Newton methods and the line-search settings for conjugate gradients.
 
-- `BFGS` is the default and is usually efficient for small and medium-sized systems. It normally
-  updates the inverse Hessian directly (`BFGS/METHOD INVERSE`), avoiding a full diagonalization at
-  every step. Use `METHOD DIRECT` to update the Hessian instead. If `USE_RAT_FUN_OPT` is enabled and
-  `METHOD` is omitted, CP2K selects `DIRECT` automatically. If the optimization takes overly large
-  steps, oscillates, or becomes unstable, the
+- `BFGS` is the default and is usually efficient for small and medium-sized systems. Previously only
+  the direct Hessian update is implemented; starting from release 2027.1 a new formulation that can
+  update the inverse Hessian and avoid a full diagonalization at every step is available, which is
+  now the default [METHOD](#CP2K_INPUT.MOTION.GEO_OPT.BFGS.METHOD) (`INVERSE`). If `USE_RAT_FUN_OPT`
+  is enabled and `METHOD` is omitted, CP2K selects `DIRECT` automatically. If the optimization takes
+  overly large steps, oscillates, or becomes unstable, the
   [TRUST_RADIUS](#CP2K_INPUT.MOTION.GEO_OPT.BFGS.TRUST_RADIUS) in the `BFGS` subsection is often the
   first parameter to reduce. A smaller trust radius makes the optimization more conservative; an
   excessively small value can make convergence slow. The number of required iterations can often be
@@ -403,12 +415,54 @@ Density functional theory (DFT) is an electronic-structure (wavefunction) method
 optimization. This section elaborate on the relevant aspects, assuming basic knowledge about the
 method which can be found at [](../dft/index).
 
+### Dispersion correction
+
+Depending on the exchange-correlation functional, there is usually absence or severe underestimation
+of long-range electronic-correlation effects. Dispersion corrections are commonly applied to capture
+the London-dispersion interactions. For chemical structures with prominent non-covalent interactions
+such as van der Waals heterostructures, molecular clusters, and surface adsorption models, the usage
+of a suitable dispersion correction can determine the accuracy of numerical results like interlayer
+spacing, interaction energy, adsorption/desorption kinetics, and many other macroscopic observables.
+Dispersion correction affects the potential energy surface and thus the optimization result; in the
+worst case its absence may cause an optimization task to miss local minima entirely.
+
+The [XC/VDW_POTENTIAL](#CP2K_INPUT.FORCE_EVAL.DFT.XC.VDW_POTENTIAL) section is used to set up the
+dispersion correction in CP2K, with two types of potentials available:
+
+- [PAIR_POTENTIAL](#CP2K_INPUT.FORCE_EVAL.DFT.XC.VDW_POTENTIAL.PAIR_POTENTIAL) including DFT-D2
+  (both the original and the $\omega\mathrm{B97XD}$-specific damping), DFT-D3 (both zero-damping and
+  Becke-Johnson damping), and DFT-D4 (native implementation or from `tblite`/`dftd4` libraries);
+- [NON_LOCAL](#CP2K_INPUT.FORCE_EVAL.DFT.XC.VDW_POTENTIAL.NON_LOCAL) potentials including DRSLL,
+  LMKLL and rVV10.
+
+For more discussions, see [](#Caldeweyher2020) and [](#Tran2013).
+
+### Poisson solver
+
+A reasonable choice of [Poisson solver](../dft/electrostatics/index) in the section
+[POISSON](#CP2K_INPUT.FORCE_EVAL.DFT.POISSON) and the corresponding periodic cell is also vital for
+geometry optimizations. There are three special considerations to note.
+
+- The `MT` (Martyna-Tuckerman) solver requires sufficient vacuum space on the nonperiodic direction;
+  specifically, at most half of the length of the cell vector is allowed to have nonzero electron
+  density and the remaining half must be vacuum to accommodate compensating electrostatic potential.
+  If it is not possible to guarantee that no stray atoms or molecules will enter the vacuum, or if
+  the slab structure is so thick that extending the vacuum space will result in a huge cell with
+  high computational cost, then MT would not be a good choice.
+- The `WAVELET` solver requires a cubic cell with a centered structure and sufficient surrounding
+  vacuum buffer, so that the electron density converges to 0 near the boundary of the cell on the
+  nonperiodic direction. Use [a section](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.CENTER_COORDINATES)
+  to center the coordinates if necessary.
+- The `PERIODIC` solver for 3D periodicity may need the surface dipole correction for asymmetric
+  slab system on the perpendicular direction, as requested with keywords starting with
+  [SURF_DIP](#CP2K_INPUT.FORCE_EVAL.DFT.SURFACE_DIPOLE_CORRECTION).
+
 ### SCF quality
 
-Every optimization step requires an electronic-structure calculation, and the force quality depends
-on the SCF convergence, grid settings, basis set, pseudopotentials, and method-specific thresholds.
-For `CELL_OPT`, the stress tensor and pressure must also be accurate enough for reliable cell
-updates. (The SCF convergence for each iteration is not to be confused with the convergence of
+Every optimization step requires one or more electronic-structure calculation, and the force quality
+depends on the SCF convergence, grid settings, basis set, pseudopotentials, and method-specific
+thresholds. For `CELL_OPT`, the stress tensor and pressure must also be accurate enough for reliable
+cell updates. (The SCF convergence for each iteration is not to be confused with the convergence of
 geometry in terms of stepsize, gradient and pressure across iterations in the optimization process.)
 
 Optimization is driven by forces, and `CELL_OPT` is additionally driven by stress, rather than by
@@ -436,6 +490,7 @@ It is recommended for better stability to set up a reference cell in the section
 with the dimension of the reference cell larger than the expected upper bound within
 reach during the whole variable-cell optimization process, which will be kept constant
 so that the number of grid points is held fixed and the change in energy more smooth.
+See [](#McGrath2005) for further discussions on the use of a reference cell.
 ```
 
 ### Extrapolation
@@ -516,11 +571,17 @@ the [MOTION/PRINT](#CP2K_INPUT.MOTION.PRINT) section.
   this section is non-zero, backup restart files from previous optimization steps will also be
   preserved as `project-1.restart.bak-*`.
 
-In addition, the BFGS optimizer makes use of Hessian restart files; relevant options are available
-in the `BFGS` subsection of the active optimization driver. Expensive Quickstep electronic-structure
-calculations also produce wavefunction restart files from SCF iterations. Restart files will be
-convenient and time-saving for many continuation or follow-up calculations; see [](../restarting)
-for details of the usage.
+In addition, expensive Quickstep electronic-structure calculations also produce wavefunction restart
+files from SCF iterations. Restart files will be convenient and time-saving for many continuation or
+follow-up calculations; see [](../restarting) for details of the usage of motion and wavefunction
+restart files.
+
+The BFGS optimizer makes use of its own binary Hessian restart file. The dedicated subsection
+[RESTART](#CP2K_INPUT.MOTION.GEO_OPT.BFGS.RESTART) of `BFGS` prints such a file and the keyword
+[RESTART_HESSIAN](#CP2K_INPUT.MOTION.GEO_OPT.BFGS.RESTART_HESSIAN) reads the file specified by
+[RESTART_FILE_NAME](#CP2K_INPUT.MOTION.GEO_OPT.BFGS.RESTART_FILE_NAME). Note that this binary
+Hessian file is not the same as what a vibrational analysis task can generate from the section
+`VIBRATIONAL_ANALYSIS/PRINT/HESSIAN`.
 
 ## Practical checklist
 

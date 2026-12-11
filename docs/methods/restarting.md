@@ -14,6 +14,12 @@ new calculations. This guide explains how to produce and utilize two major types
 Other specialized functionalities may also define their custom restart files, which are not covered
 by this guide. Refer to the dedicated documentation and input section for those cases.
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## Prerequisites
 
 ### File forms

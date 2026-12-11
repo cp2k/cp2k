@@ -31,14 +31,6 @@ Therefore, they are only interesting for large to very large systems (hundreds o
 still consume a lot of resources. For smaller system, the standard MP2 and RPA implementations are
 recomended (they also have gradients implemented).
 
-```{youtube} Mi0hm54x9dA
----
-url_parameters: ?start=300
-align: center
-privacy_mode:
----
-```
-
 ## Simple examples
 
 We cover two simple examples of low-scaling post-HF calculations: SOS-MP2 water MD, and titania
@@ -47,10 +39,14 @@ and the parameters to pay attention to. They are also relatively afforable (alth
 input might require a few nodes on an HPC). To maintain a resonable cost, the systems are small and
 with low quality basis sets. In practice, such small systems should be simulated with the standard
 quartic scaling implementation. Moreover, it is never recommended to run post-HF calculations with
-double-zeta quality basis sets. All files required to run these examples can be found
-[here](https://github.com/cp2k/cp2k-examples/tree/master/post_hartree_fock).
+double-zeta quality basis sets.
 
 ### SOS-MP2 liquid water
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`post_hartree_fock/SOS-MP2_water`](https://github.com/cp2k/cp2k-examples/tree/master/post_hartree_fock/SOS-MP2_water)
+```
 
 This example is a short 3 steps MD liquid water calculation (32 molecules). The RI-MP2 optimized
 cc-TZ and RI_TZ basis sets are used. Whenever available, one should use pre-optimized RI basis sets
@@ -170,6 +166,11 @@ point is innapropriate, a warning is issued.
 ```
 
 ### RPA bulk titania
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`post_hartree_fock/RPA_TiO2`](https://github.com/cp2k/cp2k-examples/tree/master/post_hartree_fock/RPA_TiO2)
+```
 
 This second example is 2 steps of a cell optimization of titania at the RPA@PBE0 level (72 atoms).
 All low-scaling post-HF methods implemented in CP2K can be used with the ADMM (ADMM2 flavor)
@@ -340,3 +341,13 @@ There are a few importnat input parameters for low-scaling post-HF calculations:
   shorter ranged RI metric will generally be more efficient, while a longer ranged metric (e.g. TC
   with a cutoff radius of 1.5 Angstrom) can be more accurate. See [](#Bussy2023) for a full
   discussion.
+
+## Video
+
+```{youtube} Mi0hm54x9dA
+---
+url_parameters: ?start=300
+align: center
+privacy_mode:
+---
+```

@@ -5,7 +5,8 @@ sub set of atoms in the simulation cell, with the rest of the atoms undergoing B
 molecular dynamics. We assume the reader has already got the basic knowhow of performing molecular
 dynamics using CP2K.
 
-To be able to perform this calculation, you must have CP2K version 2.5 or above.
+To be able to perform this calculation, you must have CP2K version 2.5 or above. The calculations
+below were carried out using CP2K version 2.5.
 
 We will use a simple 64 atoms face centred cubic bulk Si as an example. The system will start from a
 relaxed ground state structure (i.e. a geometry optimisation calculation has first been performed
@@ -14,9 +15,10 @@ kick-starts the molecular dynamics. The initial atomic velocities are set to be 
 atoms in the system will be performing NVT Langevin dynamics, while the rest will be performing NVE
 Born-Oppenheimer dynamics.
 
-The example files can be downloaded from
-[here](https://github.com/cp2k/cp2k-examples/tree/master/langevin_regions). The calculation were
-carried out using CP2K version 2.5.
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`langevin_regions`](https://github.com/cp2k/cp2k-examples/tree/master/langevin_regions)
+```
 
 ## Input Flags
 

@@ -240,6 +240,11 @@ are listed with corresponding oscillator strengths, for each excited core level.
 
 ### Tetrahedral NaAlO$_2$ (K-edge, periodic)
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`x-ray/sodal`](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/sodal)
+```
+
 This example is about crystalline sodium aluminate and illustrates how large periodic structures can
 be efficiently simulated.
 
@@ -389,10 +394,14 @@ is no need for extra RI basis function for the projection of the density.
 This input file would generate a spectrum such as the one visible on figure 4 of [](#Bussy2021).
 This is a much larger calculation than the first example though and would require a few hours on
 20-30 processors (mostly to converge the SCF). In you are interested in reproducing this result,
-input, geometry and pcseg-2/admm-2 basis sets are available
-[here](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/sodal).
+input, geometry and pcseg-2/admm-2 basis sets are available in the link above.
 
 ### TiCl$_4$ molecule (L-edge + SOC)
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`x-ray/TiCl4`](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/TiCl4)
+```
 
 This example covers L-edge spectroscopy with the addition of spin-orbit coupling.
 
@@ -510,8 +519,7 @@ and triplet excitation via the ZORA SOC Hamiltionian.
 Note that this calculation is meant to be a benchmark calculation, hence the overall larger
 [GRID](#CP2K_INPUT.FORCE_EVAL.DFT.XAS_TDP.GRID) and
 [CUTOFF](#CP2K_INPUT.FORCE_EVAL.DFT.MGRID.CUTOFF) values. The result can be seen in [](#Bussy2021),
-figure 1 a). The calculation takes about 10 minutes on 4 cores. All necessary files are available
-[here](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/TiCl4).
+figure 1 a). The calculation takes about 10 minutes on 4 cores.
 
 In the output file, the donor state identification yields overlaps that are greater than one. This
 is due to the degenerate nature of 2p states. The candidate Kohn-Sham orbital is projected on 3 STOs

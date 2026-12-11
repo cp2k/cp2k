@@ -1,5 +1,8 @@
 # Libraries
 
+```{contents} Table of Contents
+```
+
 ## BLAS and LAPACK (required, base functionality)
 
 BLAS and LAPACK should be installed. Using vendor-provided libraries can make a very significant
@@ -316,6 +319,8 @@ of each atom.
 - LibVori also enables support for the BQB file format for compressed trajectories, please see
   <https://brehm-research.de/bqb> for more information as well as the `bqbtool` to inspect BQB
   files.
+- See also input section
+  [&FORCE_EVAL/&DFT/&PRINT/&VORONOI](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.VORONOI).
 
 ## Torch (PyTorch C++ library)
 
@@ -363,6 +368,7 @@ DeePMD-kit provides Deep Potential models. Support for its C interface can be en
 - DeePMD-kit C interface can be downloaded from
   <https://docs.deepmodeling.com/projects/deepmd/en/master/install/install-from-c-library.html>
 - For more information see <https://github.com/deepmodeling/deepmd-kit>.
+- See [](../methods/machine_learning/deepmd) for more details of the usage.
 
 ## ACE (atomic cluster expansion ML potentials)
 
@@ -374,6 +380,7 @@ potentials support can be enabled by passing `-DCP2K_USE_ACE=ON` to CMake.
   all three libraries (libpace, libyaml-cpp-pace and libcnpy). Access to ML-PACE/ace
   ML-PACE/ace-evaluator and yaml-cpp/include from the library is also needed (see toolchain for
   example).
+- See [](../methods/machine_learning/ace) for more details of the usage.
 
 ## DFTD4 (dispersion correction)
 
@@ -387,6 +394,8 @@ and release tarballs are available at <https://github.com/dftd4/dftd4>.
   code down to version 3; due to compatibility issues in development, these have since been dropped
   in [pull request #5641](https://github.com/cp2k/cp2k/pull/5641).
 - DFTD4 is also part of the [TBLITE](#tblite-semiempirical-method) package as noted below.
+- See also input keywords under `&FORCE_EVAL/&DFT/&XC/&VDW_POTENTIAL/&PAIR_POTENTIAL` section like
+  [D4_REFERENCE_CODE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.VDW_POTENTIAL.PAIR_POTENTIAL.D4_REFERENCE_CODE).
 - Pass `-DCP2K_USE_DFTD4=ON` to CMake.
 
 ## libsmeagol (electron transport calculation with current-induced forces)
@@ -398,6 +407,7 @@ Green Functions (NEGF) method. The library can be downloaded from
 - libsmeagol depends on an MPI library and can only be linked with MPI parallel CP2K binaries.
 - During the installation, the directories `$(LIBSMEAGOL_DIR)/lib` and `$(LIBGRPP_DIR)/obj` are
   created.
+- See also [&FORCE_EVAL/&DFT/&SMEAGOL](#CP2K_INPUT.FORCE_EVAL.DFT.SMEAGOL) input section.
 - Pass `-DCP2K_USE_LIBSMEAGOL=ON` to CMake.
 
 ## TREXIO (unified computational chemistry format)
@@ -407,6 +417,8 @@ TREXIO is an open-source file format and library. Support can be enabled by pass
 
 - TREXIO library can be downloaded from <https://github.com/trex-coe/trexio>
 - For more information see <https://trex-coe.github.io/trexio/index.html>.
+- See [](../methods/electronic_structure/molecular_orbitals.md#trexio-hdf5-file) for more details of
+  the usage.
 
 ## LibFCI (full-CI active-space solver)
 
@@ -435,6 +447,7 @@ TBLITE is a lightweight tight-binding framework that provides the GFN2-xTB metho
 - The source code and release tarballs are available at <https://github.com/tblite/tblite>.
 - For more information see <https://tblite.readthedocs.io>.
 - Pass `-DCP2K_USE_TBLITE=ON` to CMake.
+- See [](../methods/semiempiricals/xtb.md#input-section-for-tblite) for more details of the usage.
 
 ## openPMD (structured output)
 
@@ -442,17 +455,19 @@ openPMD - Open-source data standard and library. Support for openPMD can be enab
 `-DCP2K_USE_OPENPMD=ON`. CMake is the only supported way of enabling openPMD, use of `-D__OPENPMD`
 as part of DFLAGS may or may not work.
 
-- openPMD-api may be downloaded from <https://github.com/openPMD/openPMD-api/>, a equal to or
-  greater than 0.16.1 is required.
+- openPMD-api may be downloaded from <https://github.com/openPMD/openPMD-api/>. A version equal to
+  or greater than 0.16.1 (determined by `OPENPMDAPI_VERSION_GE`) is required.
+- openPMD-api must be built against MPI, determined by `openPMD_HAVE_MPI`.
 - For more information see <https://openpmd-api.readthedocs.io>.
-- The version of openPMD-api, determined by OPENPMDAPI_VERSION_GE, must be 0.16.1 or greater.
-- openPMD-api must be built against MPI, determined by openPMD_HAVE_MPI.
+- See [](../methods/electronic_structure/molecular_orbitals.md#mo-openpmd-file) for more details of
+  the usage.
 
-## HDF5
+## HDF5 (file format and data model)
 
 - Pass `-DCP2K_USE_HDF5=ON` to CMake to enable HDF5 support.
 - HDF5 is a hard dependency for SIRIUS and TREXIO, but can also be used by itself to allow
   read/write functionalities of QCSchema files in the active space module.
+- For more information see <https://support.hdfgroup.org/documentation/hdf5/latest/index.html>.
 
 ## MIMIC (multiscale simulations)
 
@@ -461,13 +476,15 @@ MiMiC - Multiscale simulation framework
 - Its interface is realized through the MCL library, which can be downloaded from
   <https://gitlab.com/mimic-project/>
 - For more information about the framework and supported programs see <https://mimic-project.org>
+- See [&GLOBAL/RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) option `MIMIC`
 - Pass `-DCP2K_USE_MIMIC=ON` to CMake
 
-## libGint
+## libGint (HFX on GPU)
 
 libGint - A library for the calculation of the Hartree Fock exchange on GPUs
 
 - Compared to a regular XF calculation, the changes needed in the input file are :
-- &FORCE_EVAL &DFT &XC &HF HFX_LIBRARY libGint
-- &FORCE_EVAL &DFT &XC &HF &MEMORY MAX_MEMORY X
-- pass `-DCP2K_USE_LIBGINT=ON` to CMake.
+  - [&FORCE_EVAL/&DFT/&XC/&HF/HFX_LIBRARY](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.HFX_LIBRARY) `libGint`
+  - [&FORCE_EVAL/&DFT/&XC/&HF/&MEMORY/MAX_MEMORY](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.MEMORY.MAX_MEMORY)
+- Pass `-DCP2K_USE_LIBGINT=ON` to CMake.
+- For more information see <https://github.com/marcelloPuligheddu/libGint>.

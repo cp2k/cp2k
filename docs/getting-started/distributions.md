@@ -6,6 +6,12 @@ The easiest way to get started with CP2K is to install it from a distribution.
 The pre-compiled package from distributions may not performs as well as package
 built from source, as it usually adopts a conservative compilation strategy to
 ensure broad compatibility.
+
+Before using a distribution, check whether it has adapted to the exclusive CMake
+build system since 2026.1 release. The tags at the beginning of the repository
+[`README.md`](https://github.com/cp2k/cp2k/blob/master/README.md) can show the
+latest release from selected distributions. Alternatively, see
+[repology.org link](https://repology.org/project/cp2k/versions).
 ```
 
 ## Arch

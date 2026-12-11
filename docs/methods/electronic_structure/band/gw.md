@@ -7,6 +7,12 @@ CP2K. We also provide input and output files of *GW* calculations performed with
 theory of this tutorial is taken from \[[](#Golze2019)\] and many useful details on *GW* can be
 found in this review.
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## 1. The band gap problem of DFT
 
 When considering a solid under periodic boundary conditions, the Kohn-Sham (KS) equations read
@@ -100,6 +106,11 @@ In the following, we will discuss details and usage of these *GW* implementation
 
 ## 3. *GW* for molecules
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`gw/1_H2O_GW100`](https://github.com/cp2k/cp2k-examples/tree/master/gw/1_H2O_GW100)
+```
+
 For starting a *G*<sub>0</sub>*W*<sub>0</sub>, ev*GW*<sub>0</sub> or ev*GW* calculation for a
 molecule, one needs to set the [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) to `ENERGY`. The section
 [DFT/XC/WF_CORRELATION/RI_RPA/GW](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW) should be
@@ -141,8 +152,8 @@ implementation in CP2K, we recommend starting by reproducing the HOMO and LUMO
 *G*<sub>0</sub>*W*<sub>0</sub>@PBE quasiparticle energies of the H<sub>2</sub>O molecule from the
 GW100 test set. The reference values are $\varepsilon_\text{HOMO}^{G_0W_0\text{@PBE}}$ = -11.97 eV
 and $\varepsilon_\text{LUMO}^{G_0W_0\text{@PBE}}$ = 2.37 eV; CP2K input and output files for the
-*G*<sub>0</sub>*W*<sub>0</sub>@PBE calculation of the H<sub>2</sub>O molecule are available
-[here](https://github.com/cp2k/cp2k-examples/tree/master/gw/1_H2O_GW100).
+*G*<sub>0</sub>*W*<sub>0</sub>@PBE calculation of the H<sub>2</sub>O molecule are available in the
+link above.
 
 The following settings from DFT will also have an influence on *GW* quasiparticle energies:
 
@@ -163,6 +174,16 @@ The following settings from DFT will also have an influence on *GW* quasiparticl
   As for `RI_AUX` basis set, we recommend the corresponding RIFIT basis sets, for example
   [`aug-cc-pVDZ-RIFIT`](https://www.basissetexchange.org/basis/aug-cc-pvdz-rifit/format/cp2k/?version=1&elements=1,6,8).
 
+### 3.1 Scaling
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`gw/2_Nanographene_206_atoms_N^4_scaling`](https://github.com/cp2k/cp2k-examples/tree/master/gw/2_Nanographene_206_atoms_N%5E4_scaling)
+```
+
+Input and output of a large-scale *GW* calculation on a nanographene with over 200 atoms is used as
+an example for the explanation of the scaling.
+
 The computational effort of the *GW* calculation increases with *N*<sup>4</sup> in system size *N*.
 The memory requirement increases with *N*<sup>3</sup>. For running large-scale calculations, we
 recommend starting with a small molecule. After successfully completing the *GW* calculation for the
@@ -176,9 +197,6 @@ larger molecules can then be estimated using the *N*<sup>4</sup> scaling for com
 ```
 
 When facing out-of-memory, please increase the number of nodes of your calculation.
-
-Input and output of a large-scale *GW* calculation on a nanographene with 200 atoms is available
-[here](https://github.com/cp2k/cp2k-examples/tree/master/gw/2_Nanographene_206_atoms_N%5E4_scaling).
 
 ## 4. *GW* band structures of solids with *k*-point sampling
 

@@ -11,8 +11,12 @@ This tutorial is structured as follows:
 - CP2K input file overview
 
 Along the RTP run, the time dependent dipole moment is sampled and it is then Fourier transformed to
-produce the absorption spectrum in the frequency domain. An example script is provided
-[here](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/delta_kick_analyse).
+produce the absorption spectrum in the frequency domain.
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`x-ray/delta_kick_analyse`](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/delta_kick_analyse)
+```
 
 ## Theory Overview
 

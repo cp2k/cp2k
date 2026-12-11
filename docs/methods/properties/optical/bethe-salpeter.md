@@ -8,6 +8,12 @@ in Sec. [1](#header-theory), in Sec. [2](#header-input) the BSE input keywords a
 further references on BSE, see \[[](#Blase2018), [](#Blase2020), [](#Bruneval2015),
 [](#Sander2015)\].
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 (header-theory)=
 
 ## 1. Theory and implementation of BSE
@@ -422,23 +428,26 @@ conditions in a Γ-only approach and with full *k*-point sampling is work in pro
 
 ### 3.1 Input file
 
-In this section, we provide a minimal example of a BSE calculation on H<sub>2</sub>. For the
-calculation you need the input file BSE_H2.inp and the aug-cc-pVDZ basis
-([Download](https://github.com/cp2k/cp2k-examples/tree/master/bethe-salpeter/H2)).
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`bethe-salpeter/H2`](https://github.com/cp2k/cp2k-examples/tree/master/bethe-salpeter/H2)
+```
+
+In this section, we provide a minimal example of a BSE calculation on H<sub>2</sub>. The geometry
+for H<sub>2</sub> was taken from \[[](#vanSetten2015)\].
+
+For the calculation you need the input file `BSE_H2.inp`. The basis sets `aug-cc-pVDZ` and
+`aug-cc-pVDZ-RIFIT` in the file `BASIS-aug` are obtained from the Basis Set Exchange Library pages
+[`aug-cc-pVDZ`](https://www.basissetexchange.org/basis/aug-cc-pvdz/format/cp2k/?version=1&elements=1),
+[`aug-cc-pVDZ-RIFIT`](https://www.basissetexchange.org/basis/aug-cc-pvdz-rifit/format/cp2k/?version=1&elements=1).
 
 Please copy both files into your working directory and run CP2K by
 
-```none
+```shell
 mpirun -n 1 cp2k.psmp BSE_H2.inp
 ```
 
-which requires 5 GB RAM and takes roughly 45 seconds on 1 core. You can find the input and output
-file [here](https://github.com/cp2k/cp2k-examples/tree/master/bethe-salpeter/H2). We use the basis
-sets `aug-cc-pVDZ` and `aug-cc-pVDZ-RIFIT` from the file `BASIS-aug`. These basis sets can be
-obtained from the Basis Set Exchange Library as
-[`aug-cc-pVDZ`](https://www.basissetexchange.org/basis/aug-cc-pvdz/format/cp2k/?version=1&elements=1),
-[`aug-cc-pVDZ-RIFIT`](https://www.basissetexchange.org/basis/aug-cc-pvdz-rifit/format/cp2k/?version=1&elements=1).
-The geometry for H<sub>2</sub> was taken from \[[](#vanSetten2015)\].
+which requires 5 GB RAM and takes roughly 45 seconds on 1 core.
 
 (header-output)=
 
@@ -572,12 +581,18 @@ comparing to the output of the exciton descriptor section.
 
 ### 3.3 Large scale calculations
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`bethe-salpeter/Nanographene`](https://github.com/cp2k/cp2k-examples/tree/master/bethe-salpeter/Nanographene)
+```
+
 Going to larger systems is a challenge for a *GW*+BSE-calculation, since the memory consumption
 increases with $N_\mathrm{occ}^2 N_\mathrm{empty}^2$. The used $N_\mathrm{occ}$, $N_\mathrm{empty}$
 and the required memory of a calculation are printed in the output file to estimate the memory
-consumption. [Here](https://github.com/cp2k/cp2k-examples/tree/master/bethe-salpeter/Nanographene),
-you can find a sample output of a BSE@evGW0@PBE calculation on a nanographene with 206 atoms, which
-has a peak memory requirement of 2.5 TB RAM:
+consumption.
+
+A sample output of a BSE@evGW0@PBE calculation on a nanographene with 206 atoms is provided in the
+link, which has a peak memory requirement of 2.5 TB RAM:
 
 ```none
 BSE| Cutoff occupied orbitals [eV]                                       80.000

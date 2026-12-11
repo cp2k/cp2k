@@ -13,6 +13,12 @@ GFN2-xTB.
 In this tutorial after a brief theory recap, there is an example on how to run GFN2-xTB simulation
 with tblite and later there is an example on how to run GFN1-xTB with the native implementation.
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## Brief theory recap
 
 The semi-empirical GFN1-xTB energy expression comprises contributions due to electronic (EL),

@@ -20,24 +20,11 @@ Keywords from one section are not accepted by the other, apart from the shared `
 `LWD_KERNEL`, and `SKALA_RUNTIME` belong to `GAUXC`. Both sections use the same `USE_GPU` keyword to
 select GPU or host execution.
 
-## Contents
-
-- [Choosing between GAUXC and native SKALA](#choosing-between-gauxc-and-native-skala)
-- [Standard input examples](#standard-input-examples)
-- [Performance recommendations](#performance-recommendations)
-- [Models and environment variables](#models-and-environment-variables)
-- [GPU and execution spaces](#gpu-and-execution-spaces)
-- [GAUXC: molecular quadrature](#gauxc-molecular-quadrature)
-  - [Periodic reference calculations](#periodic-reference-calculations)
-  - [Skala runtime and gradients](#skala-runtime-and-gradients)
-  - [GAPW density representations](#gapw-density-representations)
-  - [Forces, stress and limitations](#forces-stress-and-limitations)
-- [CP2K-native SKALA](#cp2k-native-skala)
-  - [CPU, CUDA and MPI](#cpu-cuda-and-mpi)
-  - [Atom and GAPW density partitions](#atom-and-gapw-density-partitions)
-  - [Current scope](#current-scope)
-- [Troubleshooting](#troubleshooting)
-- [See Also](#see-also)
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
 
 ## Choosing between GAUXC and native SKALA
 
