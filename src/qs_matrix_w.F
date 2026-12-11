@@ -22,9 +22,7 @@ MODULE qs_matrix_w
                                               dbcsr_set
    USE cp_fm_pool_types,                ONLY: cp_fm_pool_type,&
                                               fm_pool_get_el_struct
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
@@ -86,7 +84,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_matrix_w'
 
-      INTEGER                                            :: handle, is, ispin, nao, nspin
+      INTEGER                                            :: handle, is, ispin, nspin
       LOGICAL                                            :: do_kpoints, has_unit_metric, symmetrize
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_s, matrix_w, &
                                                             mo_derivs, rho_ao
@@ -107,8 +105,8 @@ CONTAINS
          IF (do_kpoints) THEN
             BLOCK
                TYPE(cp_fm_type), DIMENSION(2)                   :: fmwork
+               TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
                TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_fmstruct
-               TYPE(cp_fm_type), POINTER                          :: mo_coeff
                TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, &
                                                                      matrix_w_kp
                TYPE(kpoint_type), POINTER                         :: kpoints
@@ -120,18 +118,14 @@ CONTAINS
                                matrix_ks_kp=matrix_ks_kp, &
                                matrix_metric_kp=matrix_s_kp, &
                                sab_orb=sab_nl, &
-                               mos=mos, &
                                kpoints=kpoints, &
                                scf_control=scf_control)
 
-               CALL get_mo_set(mos(1), mo_coeff=mo_coeff, nao=nao)
-               CALL cp_fm_struct_create(fmstruct=ao_ao_fmstruct, nrow_global=nao, ncol_global=nao, &
-                                        template_fmstruct=mo_coeff%matrix_struct)
-
+               CALL mpools_get(qs_env%mpools, ao_ao_fm_pool=ao_ao_fm_pool)
+               ao_ao_fmstruct => fm_pool_get_el_struct(ao_ao_fm_pool)
                DO is = 1, SIZE(fmwork)
                   CALL cp_fm_create(fmwork(is), matrix_struct=ao_ao_fmstruct)
                END DO
-               CALL cp_fm_struct_release(ao_ao_fmstruct)
 
                ! energy weighted density matrices in k-space
                IF (scf_control%use_ot) THEN
