@@ -207,7 +207,7 @@ void benchmark_multiply(const int M, const int N, const int K, const int m,
     dbm_distribution_t *const dist_shared = matrix_c->dist;
     dbm_create(&matrix_d, dist_shared, matrix_c->name, matrix_c->nrows,
                matrix_c->ncols, matrix_c->row_sizes, matrix_c->col_sizes);
-    dbm_copy(matrix_d, matrix_c, false);
+    dbm_copy(matrix_d, matrix_c, NULL, false);
   }
 
   int64_t flop = 0;

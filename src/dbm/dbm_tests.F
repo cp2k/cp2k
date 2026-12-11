@@ -8,10 +8,11 @@
 MODULE dbm_tests
    USE OMP_LIB,                         ONLY: omp_get_wtime
    USE dbm_api,                         ONLY: &
-        dbm_checksum, dbm_copy, dbm_create, dbm_create_from_template, dbm_distribution_new, &
-        dbm_distribution_obj, dbm_distribution_release, dbm_get_col_block_sizes, &
-        dbm_get_row_block_sizes, dbm_get_stored_coordinates, dbm_multiply, dbm_put_block, &
-        dbm_release, dbm_type
+        dbm_add, dbm_checksum, dbm_copy, dbm_create, dbm_create_from_template, &
+        dbm_distribution_get, dbm_distribution_is_equal, dbm_distribution_new, &
+        dbm_distribution_obj, dbm_distribution_release, dbm_get_block_p, dbm_get_col_block_sizes, &
+        dbm_get_name, dbm_get_row_block_sizes, dbm_get_stored_coordinates, dbm_is_created, &
+        dbm_maxabs, dbm_multiply, dbm_put_block, dbm_release, dbm_set, dbm_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_flush
@@ -162,6 +163,8 @@ CONTAINS
             "min/max block sizes", bmin, bmax, "transposed?", trs(1:2)
       END IF
 
+      CALL run_api_tests(cart_group)
+
       CALL run_multiply_test(matrix_a, matrix_b, matrix_c, &
                              transa=trs(1), transb=trs(2), &
                              alpha=alpha, beta=beta, &
@@ -179,6 +182,119 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE dbm_run_tests
+
+! **************************************************************************************************
+!> \brief Unit tests for DBM distribution queries, dbm_is_created, dbm_copy, dbm_set, and dbm_add.
+!> \param cart_group ...
+!> \author Ole Schuett
+! **************************************************************************************************
+   SUBROUTINE run_api_tests(cart_group)
+      TYPE(mp_cart_type), INTENT(IN)                     :: cart_group
+
+      INTEGER                                            :: group_handle, i, j, mynode, mypcol, &
+                                                            myprow, ncols, npcols, nprows, nrows, &
+                                                            numnodes, owner, pcol_group, prow_group
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, col_dist_out, col_sizes, &
+                                                            row_dist, row_dist_diff, row_dist_out, &
+                                                            row_sizes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: blk_in
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk_out
+      TYPE(dbm_distribution_obj)                         :: dist_1, dist_2, dist_3
+      TYPE(dbm_type)                                     :: mat_a, mat_b
+      TYPE(mp_comm_type)                                 :: pcol_comm, prow_comm
+
+      ALLOCATE (row_dist(4), col_dist(3), row_dist_diff(5), row_sizes(4), col_sizes(3))
+      DO i = 1, 4
+         row_dist(i) = MOD(i - 1, cart_group%num_pe_cart(1))
+         row_sizes(i) = 2
+      END DO
+      DO j = 1, 3
+         col_dist(j) = MOD(j - 1, cart_group%num_pe_cart(2))
+         col_sizes(j) = 3
+      END DO
+      DO i = 1, 5
+         row_dist_diff(i) = MOD(i - 1, cart_group%num_pe_cart(1))
+      END DO
+
+      CALL dbm_distribution_new(dist_1, cart_group, row_dist, col_dist)
+      CALL dbm_distribution_new(dist_2, cart_group, row_dist, col_dist)
+      CALL dbm_distribution_new(dist_3, cart_group, row_dist_diff, col_dist)
+
+      ! Test dbm_distribution_is_equal
+      CPASSERT(dbm_distribution_is_equal(dist_1, dist_1))
+      CPASSERT(dbm_distribution_is_equal(dist_1, dist_2))
+      CPASSERT(.NOT. dbm_distribution_is_equal(dist_1, dist_3))
+
+      ! Test dbm_distribution_get
+      CALL dbm_distribution_get(dist_1, row_dist=row_dist_out, col_dist=col_dist_out, &
+                                nrows=nrows, ncols=ncols, group=group_handle, &
+                                mynode=mynode, numnodes=numnodes, nprows=nprows, npcols=npcols, &
+                                myprow=myprow, mypcol=mypcol, &
+                                prow_group=prow_group, pcol_group=pcol_group)
+      CPASSERT(nrows == 4 .AND. ncols == 3)
+      CPASSERT(ALL(row_dist_out == row_dist) .AND. ALL(col_dist_out == col_dist))
+      CPASSERT(group_handle == cart_group%get_handle())
+      CPASSERT(mynode == cart_group%mepos .AND. numnodes == cart_group%num_pe)
+      CPASSERT(nprows == cart_group%num_pe_cart(1) .AND. npcols == cart_group%num_pe_cart(2))
+      CPASSERT(myprow == cart_group%mepos_cart(1) .AND. mypcol == cart_group%mepos_cart(2))
+      CALL prow_comm%set_handle(prow_group)
+      CALL pcol_comm%set_handle(pcol_group)
+      CPASSERT(prow_comm%num_pe == npcols .AND. pcol_comm%num_pe == nprows)
+
+      ! Test dbm_is_created
+      CPASSERT(.NOT. dbm_is_created(mat_a))
+      CALL dbm_create(mat_a, "mat_a", dist_1, row_sizes, col_sizes)
+      CALL dbm_create(mat_b, "mat_b", dist_2, row_sizes, col_sizes)
+      CPASSERT(dbm_is_created(mat_a) .AND. dbm_is_created(mat_b))
+
+      ALLOCATE (blk_in(2, 3))
+      blk_in(:, :) = 1.0_dp
+      DO i = 1, 4
+         DO j = 1, 3
+            CALL dbm_get_stored_coordinates(mat_a, i, j, owner)
+            IF (owner == mynode) CALL dbm_put_block(mat_a, i, j, blk_in)
+         END DO
+      END DO
+
+      ! Test dbm_set
+      CALL dbm_set(mat_a, 2.0_dp)
+      CPASSERT(ABS(dbm_maxabs(mat_a) - 2.0_dp) < 1.0E-14_dp)
+
+      ! Test dbm_copy with name and distinct equal distributions
+      CALL dbm_copy(mat_b, mat_a, name="renamed_b")
+      CPASSERT(TRIM(dbm_get_name(mat_b)) == "renamed_b")
+      CPASSERT(ABS(dbm_maxabs(mat_b) - 2.0_dp) < 1.0E-14_dp)
+      CALL dbm_copy(mat_b, mat_b, name="self_renamed")
+      CPASSERT(TRIM(dbm_get_name(mat_b)) == "self_renamed")
+
+      ! Test dbm_add with alpha, beta, aliasing, and beta=0
+      CALL dbm_set(mat_b, 3.0_dp)
+      CALL dbm_add(mat_a, mat_b, alpha=1.5_dp, beta=-0.5_dp)
+      DO i = 1, 4
+         DO j = 1, 3
+            CALL dbm_get_stored_coordinates(mat_a, i, j, owner)
+            IF (owner == mynode) THEN
+               CALL dbm_get_block_p(mat_a, i, j, blk_out)
+               CPASSERT(ASSOCIATED(blk_out))
+               CPASSERT(ALL(ABS(blk_out - 1.5_dp) < 1.0E-14_dp))
+            END IF
+         END DO
+      END DO
+      CALL dbm_add(mat_a, mat_a, alpha=2.0_dp, beta=1.0_dp)
+      CPASSERT(ABS(dbm_maxabs(mat_a) - 4.5_dp) < 1.0E-14_dp)
+      CALL dbm_add(mat_a, mat_b, alpha=0.5_dp, beta=0.0_dp)
+      CPASSERT(ABS(dbm_maxabs(mat_a) - 2.25_dp) < 1.0E-14_dp)
+      CALL dbm_set(mat_a, 0.0_dp)
+      CPASSERT(dbm_maxabs(mat_a) == 0.0_dp)
+
+      CALL dbm_release(mat_a)
+      CALL dbm_release(mat_b)
+      CPASSERT(.NOT. dbm_is_created(mat_a))
+      CALL dbm_distribution_release(dist_1)
+      CALL dbm_distribution_release(dist_2)
+      CALL dbm_distribution_release(dist_3)
+      DEALLOCATE (blk_in, row_dist, col_dist, row_dist_diff, row_sizes, col_sizes)
+   END SUBROUTINE run_api_tests
 
 ! **************************************************************************************************
 !> \brief Runs the multiplication test.

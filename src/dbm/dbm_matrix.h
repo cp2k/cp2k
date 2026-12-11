@@ -54,12 +54,13 @@ void dbm_release(dbm_matrix_t *matrix);
 /*******************************************************************************
  * \brief Copies content of matrix_b into matrix_a.
  *        Matrices must have the same row/col block sizes and distribution.
+ *        If name is non-NULL, matrix_a is renamed to name.
  *        If keep_sparsity is true, only existing blocks of matrix_a are
  *        updated (and blocks absent from matrix_b are zeroed).
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
-              const bool keep_sparsity);
+              const char name[], const bool keep_sparsity);
 
 /*******************************************************************************
  * \brief Copies content of matrix into redist.
@@ -127,16 +128,23 @@ void dbm_reserve_blocks_template(dbm_matrix_t *matrix,
 void dbm_scale(dbm_matrix_t *matrix, const double alpha);
 
 /*******************************************************************************
+ * \brief Sets all elements of existing blocks in the given matrix to alpha.
+ * \author Ole Schuett
+ ******************************************************************************/
+void dbm_set(dbm_matrix_t *matrix, const double alpha);
+
+/*******************************************************************************
  * \brief Sets all blocks in the given matrix to zero.
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_zero(dbm_matrix_t *matrix);
 
 /*******************************************************************************
- * \brief Adds matrix_b to matrix_a.
+ * \brief Computes matrix_a = alpha * matrix_a + beta * matrix_b.
  * \author Ole Schuett
  ******************************************************************************/
-void dbm_add(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b);
+void dbm_add(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
+             const double alpha, const double beta);
 
 /*******************************************************************************
  * \brief Creates an iterator for the blocks of the given matrix.

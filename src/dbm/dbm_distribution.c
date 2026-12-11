@@ -152,6 +152,102 @@ void dbm_distribution_release(dbm_distribution_t *dist) {
 }
 
 /*******************************************************************************
+ * \brief Returns whether two distributions are structurally identical.
+ * \author Ole Schuett
+ ******************************************************************************/
+bool dbm_distribution_is_equal(const dbm_distribution_t *dist_a,
+                               const dbm_distribution_t *dist_b) {
+  cp_assert(dist_a != NULL && dist_b != NULL);
+  cp_assert(dist_a->ref_count > 0 && dist_b->ref_count > 0);
+  if (dist_a == dist_b) {
+    return true;
+  }
+  if (dist_a->nranks != dist_b->nranks || dist_a->my_rank != dist_b->my_rank ||
+      dist_a->rows.length != dist_b->rows.length ||
+      dist_a->cols.length != dist_b->cols.length ||
+      dist_a->rows.nranks != dist_b->rows.nranks ||
+      dist_a->cols.nranks != dist_b->cols.nranks ||
+      dist_a->rows.my_rank != dist_b->rows.my_rank ||
+      dist_a->cols.my_rank != dist_b->cols.my_rank ||
+      dist_a->rows.nshards != dist_b->rows.nshards ||
+      dist_a->cols.nshards != dist_b->cols.nshards ||
+      !cp_mpi_comms_are_similar(dist_a->comm, dist_b->comm)) {
+    return false;
+  }
+  for (int prow = 0; prow < dist_a->rows.nranks; prow++) {
+    for (int pcol = 0; pcol < dist_a->cols.nranks; pcol++) {
+      const int coords[2] = {prow, pcol};
+      if (cp_mpi_cart_rank(dist_a->comm, coords) !=
+          cp_mpi_cart_rank(dist_b->comm, coords)) {
+        return false;
+      }
+    }
+  }
+  if (dist_a->rows.length > 0 &&
+      memcmp(dist_a->rows.index2coord, dist_b->rows.index2coord,
+             (size_t)dist_a->rows.length * sizeof(int)) != 0) {
+    return false;
+  }
+  if (dist_a->cols.length > 0 &&
+      memcmp(dist_a->cols.index2coord, dist_b->cols.index2coord,
+             (size_t)dist_a->cols.length * sizeof(int)) != 0) {
+    return false;
+  }
+  return true;
+}
+
+/*******************************************************************************
+ * \brief Returns metadata of the given distribution. Any output may be NULL.
+ * \author Ole Schuett
+ ******************************************************************************/
+void dbm_distribution_get(const dbm_distribution_t *dist, int *nrows,
+                          int *ncols, const int **row_dist,
+                          const int **col_dist, int *fortran_comm, int *my_rank,
+                          int *nranks, int *nprows, int *npcols, int *my_prow,
+                          int *my_pcol, int *prow_comm, int *pcol_comm) {
+  cp_assert(dist->ref_count > 0);
+  if (nrows != NULL) {
+    *nrows = dist->rows.length;
+  }
+  if (ncols != NULL) {
+    *ncols = dist->cols.length;
+  }
+  if (row_dist != NULL) {
+    *row_dist = dist->rows.index2coord;
+  }
+  if (col_dist != NULL) {
+    *col_dist = dist->cols.index2coord;
+  }
+  if (fortran_comm != NULL) {
+    *fortran_comm = cp_mpi_comm_c2f(dist->comm);
+  }
+  if (my_rank != NULL) {
+    *my_rank = dist->my_rank;
+  }
+  if (nranks != NULL) {
+    *nranks = dist->nranks;
+  }
+  if (nprows != NULL) {
+    *nprows = dist->rows.nranks;
+  }
+  if (npcols != NULL) {
+    *npcols = dist->cols.nranks;
+  }
+  if (my_prow != NULL) {
+    *my_prow = dist->rows.my_rank;
+  }
+  if (my_pcol != NULL) {
+    *my_pcol = dist->cols.my_rank;
+  }
+  if (prow_comm != NULL) {
+    *prow_comm = cp_mpi_comm_c2f(dist->cols.comm);
+  }
+  if (pcol_comm != NULL) {
+    *pcol_comm = cp_mpi_comm_c2f(dist->rows.comm);
+  }
+}
+
+/*******************************************************************************
  * \brief Returns the rows of the given distribution.
  * \author Ole Schuett
  ******************************************************************************/
