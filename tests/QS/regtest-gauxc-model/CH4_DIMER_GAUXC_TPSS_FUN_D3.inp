@@ -35,7 +35,9 @@
       &XC_FUNCTIONAL
         &GAUXC
           FUNCTIONAL TPSS
+          GRID FINE
           MODEL tpss.fun
+          PRUNING_SCHEME ROBUST
           USE_GPU HOST
         &END GAUXC
       &END XC_FUNCTIONAL

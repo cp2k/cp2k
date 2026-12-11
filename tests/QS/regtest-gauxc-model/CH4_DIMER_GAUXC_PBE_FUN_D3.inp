@@ -35,7 +35,9 @@
       &XC_FUNCTIONAL
         &GAUXC
           FUNCTIONAL PBE
+          GRID FINE
           MODEL pbe.fun
+          PRUNING_SCHEME ROBUST
           USE_GPU HOST
         &END GAUXC
       &END XC_FUNCTIONAL
