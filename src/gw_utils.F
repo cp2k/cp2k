@@ -118,9 +118,7 @@ MODULE gw_utils
    USE physcon,                         ONLY: angstrom,&
                                               evolt,&
                                               kelvin
-   USE post_scf_bandstructure_types,    ONLY: finite_temperature,&
-                                              post_scf_bandstructure_type,&
-                                              zero_temperature
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: create_operator_kpoints,&
                                               gw_flavour_label,&
                                               states_below_chemical_potential
@@ -213,6 +211,8 @@ CONTAINS
 
       CALL get_parameters_from_qs_env(qs_env, bs_env)
 
+      CALL set_electronic_temperature_and_chemical_potential(qs_env, bs_env)
+
       CALL read_gw_input_parameters(qs_env, bs_env, bs_sec, rpa_sec)
 
       CALL print_header_and_input_parameters(bs_env)
@@ -220,12 +220,6 @@ CONTAINS
       CALL set_heuristic_parameters(bs_env, qs_env)
 
       CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
-
-      ! RPA and GW with the Fermi-Dirac smearing of the SCF: grand potential and self-energy at the
-      ! electronic temperature; AUTO_RI needs μ
-      IF (bs_env%gw_implementation == ri_rs_kp .AND. bs_env%do_smear) THEN
-         CALL set_electronic_temperature_and_chemical_potential(qs_env, bs_env)
-      END IF
 
       IF (bs_env%auto_ri%enabled) CALL generate_auto_ri_basis(qs_env, bs_env)
 
@@ -282,12 +276,11 @@ CONTAINS
 
       END SELECT
 
-      SELECT CASE (bs_env%temperature)
-      CASE (zero_temperature)
+      IF (bs_env%temperature == 0.0_dp) THEN
          CALL setup_time_and_frequency_minimax_grid(qs_env, bs_env)
-      CASE (finite_temperature)
+      ELSE
          CALL setup_finite_temperature_time_frequency_grid(bs_env)
-      END SELECT
+      END IF
 
       ! Γ-point W correction: [H, r^α] = −∂^α + [V_nl, r^α] needs the neighbor list sap_ppnl of the
       ! nonlocal pseudopotential, which is released below
@@ -644,7 +637,8 @@ CONTAINS
       END IF
       IF (.NOT. do_evgw0) bs_env%evgw0_n_iter = 1
       ! Σ^c at finite electronic temperature is known only at the Matsubara frequencies: Padé
-      IF (bs_env%do_gw .AND. bs_env%gw_implementation == ri_rs_kp .AND. bs_env%do_smear) THEN
+      IF (bs_env%do_gw .AND. bs_env%gw_implementation == ri_rs_kp .AND. &
+          bs_env%temperature > 0.0_dp) THEN
          IF (do_evgw0) CPABORT("evGW0 with SMEAR is not implemented; use G0W0")
          CALL section_vals_val_get(gw_sec, "ANALYTIC_CONTINUATION", explicit=explicit)
          IF (explicit .AND. bs_env%ac_method /= gw_ac_pade) THEN
@@ -3756,9 +3750,82 @@ CONTAINS
    END SUBROUTINE heuristic_RI_regularization
 
 ! **************************************************************************************************
-!> \brief RPA at the electronic temperature k_B T of the Fermi-Dirac smearing of the SCF: k_B T and the
-!>        chemical potential μ from the electron count with the occupations f_nk = 1/(e^{(ε_nk-μ)/k_BT} + 1)
-!>        of all bands of the k mesh. Gaussian and Methfessel-Paxton smearing have no temperature.
+!> \brief RPA and GW at zero electronic temperature when the indirect band gap of the SCF on the
+!>        k mesh is larger than 0.5 eV: the smearing of the SCF then only helps the SCF to converge,
+!>        and the algorithms at T = 0 are more robust than those at the electronic temperature.
+!>        With N = number of electrons / maximum occupation of a state and ε_1(k) <= ε_2(k) <= ...
+!>        the energies of all spin channels at k,
+!>
+!>          E_gap = min_k ε_N+1(k) - max_k ε_N(k);
+!>
+!>        a non-integer N (a partly filled band) or overlapping bands (E_gap <= 0) are a metal.
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE zero_temperature_for_large_scf_gap(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      REAL(KIND=dp), PARAMETER :: max_gap_finite_temperature = 0.5_dp
+
+      INTEGER                                            :: ikp, n_filled, n_kp, n_states, u
+      INTEGER, ALLOCATABLE                               :: order(:)
+      LOGICAL                                            :: is_metal
+      REAL(KIND=dp)                                      :: cbm, gap, n_filled_real, vbm
+      REAL(KIND=dp), ALLOCATABLE                         :: energies(:)
+
+      n_kp = bs_env%nkp_scf_desymm
+      n_states = bs_env%n_ao*bs_env%n_spin
+      n_filled_real = REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp)/bs_env%spin_degeneracy
+      n_filled = NINT(n_filled_real)
+      is_metal = ABS(n_filled_real - REAL(n_filled, dp)) > 0.01_dp .OR. n_filled >= n_states
+
+      gap = 0.0_dp
+      IF (.NOT. is_metal) THEN
+         ALLOCATE (energies(n_states), order(n_states))
+         vbm = -HUGE(1.0_dp)
+         cbm = HUGE(1.0_dp)
+         DO ikp = 1, n_kp
+            energies(:) = RESHAPE(bs_env%eigenval_scf(:, ikp, 1:bs_env%n_spin), [n_states])
+            CALL sort(energies, n_states, order)
+            vbm = MAX(vbm, energies(n_filled))
+            cbm = MIN(cbm, energies(n_filled + 1))
+         END DO
+         gap = cbm - vbm
+         is_metal = gap <= 0.0_dp
+         DEALLOCATE (energies, order)
+      END IF
+
+      IF (gap*evolt > max_gap_finite_temperature) bs_env%temperature = 0.0_dp
+
+      u = bs_env%unit_nr
+      IF (u > 0) THEN
+         WRITE (u, '(T2,A)') ''
+         IF (is_metal) THEN
+            WRITE (u, '(T2,A)') 'Partly filled or overlapping bands in the SCF (metal): '// &
+               'RPA and GW at the'
+            WRITE (u, '(T2,A)') 'electronic temperature of the Fermi-Dirac smearing of the SCF.'
+         ELSE
+            WRITE (u, '(T2,A,T61,F20.3)') 'Indirect band gap of the SCF on the k mesh (eV):', &
+               gap*evolt
+            IF (bs_env%temperature == 0.0_dp) THEN
+               WRITE (u, '(T2,A)') 'Band gap of the SCF above 0.5 eV: RPA and GW at zero '// &
+                  'electronic temperature,'
+               WRITE (u, '(T2,A)') 'not at the temperature of the Fermi-Dirac smearing of the SCF.'
+            ELSE
+               WRITE (u, '(T2,A)') 'Band gap of the SCF below 0.5 eV: RPA and GW at the '// &
+                  'electronic temperature'
+               WRITE (u, '(T2,A)') 'of the Fermi-Dirac smearing of the SCF.'
+            END IF
+         END IF
+      END IF
+
+   END SUBROUTINE zero_temperature_for_large_scf_gap
+
+! **************************************************************************************************
+!> \brief RPA and GW (grand potential, self-energy) at the electronic temperature k_B T of the
+!>        Fermi-Dirac smearing of the SCF for a metal or a band gap of the SCF below 0.5 eV (T = 0
+!>        otherwise, and for an SCF without Fermi-Dirac smearing), and the chemical potential μ
+!>        from the electron count with the occupations f_nk = 1/(e^{(ε_nk-μ)/k_BT} + 1) of all
+!>        bands of the k mesh.
 !> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -3773,7 +3840,15 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: occupation(:, :, :), weights_k(:)
       TYPE(scf_control_type), POINTER                    :: scf_control
 
+      IF (bs_env%temperature == 0.0_dp) RETURN
+
       CALL timeset(routineN, handle)
+
+      CALL zero_temperature_for_large_scf_gap(bs_env)
+      IF (bs_env%temperature == 0.0_dp) THEN
+         CALL timestop(handle)
+         RETURN
+      END IF
 
       CALL get_qs_env(qs_env, scf_control=scf_control)
       IF (scf_control%smear%fixed_mag_mom > 0.0_dp) THEN
@@ -3781,33 +3856,26 @@ CONTAINS
                        "chemical potential for both spin channels and need a free magnetic "// &
                        "moment (FIXED_MAGNETIC_MOMENT < 0)")
       END IF
-      IF (bs_env%smear_method /= smear_fermi_dirac) THEN
-         CALL cp_abort(__LOCATION__, "RI_RS_RPA and periodic RI-RS GW with SMEAR need METHOD "// &
-                       "FERMI_DIRAC (the RPA grand potential and the GW self-energy at the "// &
-                       "electronic temperature)")
-      END IF
-      bs_env%temperature = finite_temperature
-      bs_env%kT = bs_env%smear_width
       n_kp = bs_env%nkp_scf_desymm
       ALLOCATE (weights_k(n_kp), SOURCE=1.0_dp/REAL(n_kp, dp))
       ALLOCATE (occupation(bs_env%n_ao, n_kp, bs_env%n_spin))
       CALL Smearkp(occupation, mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, :), &
-                   REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp), weights_k, bs_env%kT, &
-                   bs_env%spin_degeneracy, smear_fermi_dirac)
+                   REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp), weights_k, &
+                   bs_env%temperature, bs_env%spin_degeneracy, smear_fermi_dirac)
       ! In a gap wider than 72 k_BT the occupations at both band edges are below ε_mach for μ in the
       ! middle, the electron count fixes μ only to some point of the gap, and G(±iτ), Σ(iν) and the
       ! orbital weights of AUTO_RI depend on that point: μ is the middle of the gap as at T = 0 (SCF
       ! mesh and band path).
       vbm = MAXVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf <= mu)
       cbm = MINVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf > mu)
-      IF (cbm - vbm > -2.0_dp*LOG(EPSILON(1.0_dp))*bs_env%kT) mu = 0.5_dp*(vbm + cbm)
+      IF (cbm - vbm > -2.0_dp*LOG(EPSILON(1.0_dp))*bs_env%temperature) mu = 0.5_dp*(vbm + cbm)
       bs_env%e_fermi(:) = mu
       DEALLOCATE (occupation, weights_k)
 
       u = bs_env%unit_nr
       IF (u > 0) THEN
          WRITE (u, '(T2,A)') ''
-         WRITE (u, '(T2,A,T61,F20.1)') 'Electronic temperature (K):', bs_env%kT*kelvin
+         WRITE (u, '(T2,A,T61,F20.1)') 'Electronic temperature (K):', bs_env%temperature*kelvin
          WRITE (u, '(T2,A,T61,F20.6)') 'Chemical potential (eV):', mu*evolt
       END IF
 
@@ -3844,14 +3912,14 @@ CONTAINS
       ! the poles of Σ^c at ε_n ± Ω_s lie up to twice the span from μ
       largest_energy = energy_span
       IF (bs_env%do_gw) largest_energy = 2.0_dp*energy_span
-      CALL build_finite_temperature_minimax_grid(bs_env%num_time_freq_points, bs_env%kT, &
+      CALL build_finite_temperature_minimax_grid(bs_env%num_time_freq_points, bs_env%temperature, &
                                                  largest_energy, bs_env%time_frequency_grid, &
                                                  x_max, table_errors, fit_errors)
       IF (bs_env%do_gw) THEN
          ! band edges as at T = 0: SCF mesh and band path
          vbm = MAXVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf <= bs_env%e_fermi(1))
          cbm = MINVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf > bs_env%e_fermi(1))
-         energy_min = MAX(cbm - vbm, pi*bs_env%kT)
+         energy_min = MAX(cbm - vbm, pi*bs_env%temperature)
          CALL build_minimax_time_frequency_grid(bs_env%num_time_freq_points, energy_min, &
                                                 energy_span, bs_env%regularization_minimax, &
                                                 bs_env%num_points_per_magnitude, &
@@ -3867,7 +3935,7 @@ CONTAINS
          ALLOCATE (matsubara_index(bs_env%num_time_freq_points))
          n_matsubara = 0
          DO i_omega = 1, bs_env%num_time_freq_points
-            omega_over_pi_kT = zero_temperature_grid%frequency(i_omega)/(pi*bs_env%kT)
+            omega_over_pi_kT = zero_temperature_grid%frequency(i_omega)/(pi*bs_env%temperature)
             n_nearest = MAX(0, NINT(0.5_dp*(omega_over_pi_kT - 1.0_dp)))
             IF (n_matsubara > 0) THEN
                IF (n_nearest == matsubara_index(n_matsubara)) CYCLE
@@ -3877,7 +3945,7 @@ CONTAINS
          END DO
          CALL time_frequency_grid_release(zero_temperature_grid)
          CALL build_finite_temperature_sigma_grid(bs_env%time_frequency_grid%imaginary_time, &
-                                                  bs_env%kT, x_max, &
+                                                  bs_env%temperature, x_max, &
                                                   matsubara_index(1:n_matsubara), &
                                                   bs_env%time_frequency_grid_sigma, sigma_fit_error)
          DEALLOCATE (matsubara_index)
@@ -3895,7 +3963,7 @@ CONTAINS
       u = bs_env%unit_nr
       IF (u > 0) THEN
          WRITE (u, '(T2,A,T61,2ES10.2)') 'Orbital energy span/(k_B T), x_max of grid:', &
-            energy_span/bs_env%kT, x_max
+            energy_span/bs_env%temperature, x_max
          WRITE (u, '(T2,A,T61,I20)') 'Time/frequency points at finite temperature:', &
             bs_env%num_time_freq_points
          WRITE (u, '(T2,A,T41,4ES10.1)') 'Max. error of grids and cosine fits:', table_errors, &

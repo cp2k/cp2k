@@ -71,9 +71,7 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
                                               omp_get_thread_num
    USE orbital_pointers,                ONLY: ncoset,&
                                               nso
-   USE post_scf_bandstructure_types,    ONLY: finite_temperature,&
-                                              post_scf_bandstructure_type,&
-                                              zero_temperature
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
@@ -3927,7 +3925,7 @@ CONTAINS
          DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, n_rank
             ikp_local = (ikp - 1)/n_rank + 1
             CALL f_one_minus_f_and_derivative(gwkp_env%eigenvalues_G(:, ikp, ispin) - &
-                                              bs_env%e_fermi(ispin), bs_env%kT, &
+                                              bs_env%e_fermi(ispin), bs_env%temperature, &
                                               weight(:, ikp_local), &
                                               weight_derivative(:, ikp_local))
             DO n = 1, bs_env%n_ao
@@ -4270,7 +4268,7 @@ CONTAINS
       DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, n_rank
          ikp_local = (ikp - 1)/n_rank + 1
          DO n = 1, bs_env%n_ao
-            IF (bs_env%temperature == zero_temperature .AND. &
+            IF (bs_env%temperature == 0.0_dp .AND. &
                 ((n <= bs_env%n_occ(ispin)) .NEQV. occupied)) CYCLE
             energy = occupied_sign*(gwkp_env%eigenvalues_G(n, ikp, ispin) - bs_env%e_fermi(ispin))
             half_exponent = green_function_half_exponent(bs_env, energy, tau)
@@ -4278,9 +4276,9 @@ CONTAINS
             green_factor(n, ikp_local) = EXP(-2.0_dp*half_exponent)
             ! dg/dε = ±[τ - (1 - f(energy))/k_BT] g with f' = -f (1 - f)/k_BT; at T = 0 ±τ g
             empty_part_per_kT = 0.0_dp
-            IF (bs_env%temperature == finite_temperature) THEN
-               empty_part_per_kT = orbital_occupation(-energy, bs_env%kT, bs_env%temperature)/ &
-                                   bs_env%kT
+            IF (bs_env%temperature > 0.0_dp) THEN
+               empty_part_per_kT = orbital_occupation(-energy, bs_env%temperature)/ &
+                                   bs_env%temperature
             END IF
             green_derivative(n, ikp_local) = occupied_sign*(tau - empty_part_per_kT)* &
                                              green_factor(n, ikp_local)
@@ -4491,7 +4489,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: alpha, cell_volume, derivative, energy, &
                                                             mesh_sum, occupation, prefactor
 
-      IF (bs_env%temperature == zero_temperature) RETURN
+      IF (bs_env%temperature == 0.0_dp) RETURN
       cell_volume = ABS(det_3x3(bs_env%hmat))
       CALL exchange_singular_mesh_sum(bs_env, alpha, mesh_sum, gamma_on_mesh)
       ! (C/a) (-2π/Ω) (s/N_k)
@@ -4503,9 +4501,9 @@ CONTAINS
          DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, n_rank
             DO n = 1, bs_env%n_ao
                energy = bs_env%eigenval_scf(n, ikp, ispin) - bs_env%e_fermi(ispin)
-               occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
+               occupation = orbital_occupation(energy, bs_env%temperature)
                derivative = -prefactor*2.0_dp*occupation**2* &
-                            orbital_occupation(-energy, bs_env%kT, bs_env%temperature)/bs_env%kT
+                            orbital_occupation(-energy, bs_env%temperature)/bs_env%temperature
                ikp_local = (ikp - 1)/n_rank + 1
                theta(n, n, ikp_local, ispin) = theta(n, n, ikp_local, ispin) + derivative
                theta_energy(n, n, ikp_local, ispin) = theta_energy(n, n, ikp_local, ispin) + &

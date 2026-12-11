@@ -81,8 +81,7 @@ MODULE gw_ri_rs_kp_utils
                                               mp_request_type,&
                                               mp_waitall
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: finite_temperature,&
-                                              post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
@@ -1505,7 +1504,7 @@ CONTAINS
          gwkp_env%leak_l0(:) = MATMUL(bs_env%time_frequency_grid%cosine_time_to_frequency, L_tau)
          DEALLOCATE (g0, L_tau, T_tau, X_tau)
       END IF
-      IF (bs_env%temperature == finite_temperature) THEN
+      IF (bs_env%temperature > 0.0_dp) THEN
          CALL density_f_one_minus_f_on_grid(bs_env, gwkp_env, density_f_one_minus_f, &
                                             sum_f_one_minus_f)
          ALLOCATE (Y_fit(bs_env%n_RI))
@@ -1563,8 +1562,8 @@ CONTAINS
             ikp_local = (ikp - 1)/bs_env%para_env%num_pe + 1
             DO n = 1, bs_env%n_ao
                CALL f_one_minus_f_and_derivative(gwkp_env%eigenvalues_G(n, ikp, ispin) - &
-                                                 bs_env%e_fermi(ispin), bs_env%kT, weight, &
-                                                 derivative)
+                                                 bs_env%e_fermi(ispin), bs_env%temperature, &
+                                                 weight, derivative)
                IF (weight == 0.0_dp) CYCLE
                density(:) = density + weight*ABS(gwkp_env%psi_lm_k(:, n, ikp_local, ispin))**2
                sum_f_one_minus_f = sum_f_one_minus_f + weight
@@ -1595,8 +1594,8 @@ CONTAINS
 
       REAL(KIND=dp)                                      :: occupation
 
-      occupation = orbital_occupation(energy, kT, finite_temperature)
-      weight = occupation*orbital_occupation(-energy, kT, finite_temperature)
+      occupation = orbital_occupation(energy, kT)
+      weight = occupation*orbital_occupation(-energy, kT)
       derivative = -weight*(1.0_dp - 2.0_dp*occupation)/kT
 
    END SUBROUTINE f_one_minus_f_and_derivative
@@ -1989,7 +1988,7 @@ CONTAINS
          ASSOCIATE (eigenvalues => bs_env%eigenval_scf(:, 1:bs_env%nkp_scf_desymm, ispin))
             occupation_sum = occupation_sum + &
                              SUM(orbital_occupation(eigenvalues - bs_env%e_fermi(ispin), &
-                                                    bs_env%kT, bs_env%temperature)**2)
+                                                    bs_env%temperature)**2)
          END ASSOCIATE
       END DO
       occupation_sum = bs_env%spin_degeneracy*occupation_sum/REAL(bs_env%nkp_scf_desymm, dp)

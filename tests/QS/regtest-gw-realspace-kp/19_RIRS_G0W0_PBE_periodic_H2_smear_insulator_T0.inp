@@ -1,6 +1,6 @@
 &GLOBAL
   PRINT_LEVEL MEDIUM
-  PROJECT periodic-h2-k3-finite-temperature
+  PROJECT periodic-h2-k3-smear-insulator
   RUN_TYPE ENERGY
 &END GLOBAL
 

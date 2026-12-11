@@ -1532,11 +1532,6 @@ class   = 'GenericMatcher'
 pattern = 'correction: 2D Thomas-Fermi wave vector'
 column  = 8
 
-[RIRS_chemical_potential]
-class   = 'GenericMatcher'
-pattern = 'Chemical potential (eV):'
-column  = 4
-
 [E_G0W0_metallic_band_minimum]
 class   = 'GenericMatcher'
 pattern = 'G0W0 metallic band minimum'
