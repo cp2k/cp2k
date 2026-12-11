@@ -197,11 +197,34 @@ Before relying on the backend on a new architecture, build it there from the sto
 the GPU and CPU paths in-code and abort on divergence. Repeat a stress-requesting input (NPT) and a
 few MPI-rank counts with `VALIDATE` set for the systems you care about.
 
+## AML Python Package
+
+The AML is a Python package to automatically build the reference set for the training of Neural
+Network Potentials in an automated and data-driven fashion. The code is freely available under the
+GNU GPL license at: <https://github.com/MarsalekGroup/aml>.
+
+Among other things, one can use it to convert CP2K output to the RuNNer/n2p2 format:
+
+```python
+import numpy as np
+import aml
+
+fn_positions =  'cp2k-pos-1.xyz'
+fn_forces =  'cp2k-frc-1.xyz'
+
+cell = np.array([[A,0,0],[0,B,0],[0,0,C]])
+frames = aml.read_frames_cp2k(fn_positions=fn_positions,
+                              fn_forces=fn_forces,
+                              cell=cell)
+structures = aml.Structures.from_frames(frames)
+
+structures.to_file('input.data', label_prop='reference')
+```
+
 ## References
 
 For background on the method and the existing implementation, the following links might be helpful
 
-- <https://www.cp2k.org/tools:aml>
 - <https://doi.org/10.1063/5.0160326>
 - [](#Behler2007)
 - [](#Behler2011)

@@ -49,6 +49,7 @@ technologies/eigensolvers/index
 technologies/accelerators/index
 technologies/libraries
 technologies/python
+technologies/tools
 ```
 
 ```{toctree}

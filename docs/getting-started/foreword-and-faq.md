@@ -179,8 +179,8 @@ one form or another, that offer supplementary utilities and can be readily integ
 computation and pre- and post-processing workflow. See for instance:
 
 - The aforementioned [](#Iannuzzi2026) that mentions in section 11.1.3 a number of such tools;
-- The list of [tools for simplifying your life with CP2K](https://www.cp2k.org/tools) on cp2k.org;
-- And the `technologies` section of this manual.
+- The pages under the `technologies` section of this manual, such as [](../technologies/libraries),
+  [](../technologies/tools) and [](../technologies/python).
 
 ## Where can I reach out to the community for asking questions, making contributions, etc.?
 
