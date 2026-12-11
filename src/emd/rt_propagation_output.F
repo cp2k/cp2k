@@ -577,11 +577,9 @@ CONTAINS
                                                             lrow, nao, newdim, nmo, nspin, re
       LOGICAL                                            :: double_col, double_row
       REAL(KIND=dp)                                      :: alpha, max_alpha
-      TYPE(cp_fm_struct_type), POINTER                   :: newstruct, newstruct1, tmp_fm_struct
+      TYPE(cp_fm_struct_type), POINTER                   :: newstruct, newstruct1
       TYPE(cp_fm_type)                                   :: work, work1, work2
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_new
-
-      NULLIFY (tmp_fm_struct)
 
       CALL timeset(routineN, handle)
 
@@ -624,14 +622,9 @@ CONTAINS
 
          CALL cp_fm_release(work)
 
-         CALL cp_fm_struct_create(tmp_fm_struct, nrow_global=nmo, ncol_global=nmo, &
-                                  para_env=delta_mos(re)%matrix_struct%para_env, &
-                                  context=delta_mos(re)%matrix_struct%context)
-         CALL cp_fm_struct_double(newstruct1, &
-                                  tmp_fm_struct, &
-                                  delta_mos(re)%matrix_struct%context, &
-                                  double_col, &
-                                  double_row)
+         ! same distribution of the columns as work1, the blocks of a square matrix can be smaller
+         CALL cp_fm_struct_create(newstruct1, template_fmstruct=newstruct, nrow_global=nmo, &
+                                  square_blocks=.FALSE.)
 
          CALL cp_fm_create(work, matrix_struct=newstruct1)
          CALL cp_fm_create(work2, matrix_struct=newstruct1)
@@ -654,7 +647,6 @@ CONTAINS
          CALL cp_fm_release(work)
          CALL cp_fm_release(work1)
          CALL cp_fm_release(work2)
-         CALL cp_fm_struct_release(tmp_fm_struct)
          CALL cp_fm_struct_release(newstruct)
          CALL cp_fm_struct_release(newstruct1)
 

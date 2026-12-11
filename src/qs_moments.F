@@ -55,14 +55,12 @@ MODULE qs_moments
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_double,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_copy_general,&
                                               cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
-                                              cp_fm_set_all,&
                                               cp_fm_type
    USE cp_parser_methods,               ONLY: read_float_object
    USE cp_result_methods,               ONLY: cp_results_erase,&
@@ -1802,12 +1800,12 @@ CONTAINS
    END SUBROUTINE op_orbbas
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param cosmat ...
-!> \param sinmat ...
+!> \brief Matrix elements C^H (cosmat + i sinmat) C of the complex MOs along RTP
+!> \param cosmat real symmetric AO matrix
+!> \param sinmat real symmetric AO matrix
 !> \param mos ...
-!> \param op_fm_set ...
-!> \param mos_new ...
+!> \param op_fm_set real (1, :) and imaginary part (2, :) for each spin
+!> \param mos_new real (2*ispin - 1) and imaginary part (2*ispin) of the MOs
 ! **************************************************************************************************
    SUBROUTINE op_orbbas_rtp(cosmat, sinmat, mos, op_fm_set, mos_new)
 
@@ -1816,76 +1814,30 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: op_fm_set
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_new
 
-      INTEGER                                            :: i, icol, lcol, nao, newdim, nmo
-      LOGICAL                                            :: double_col, double_row
-      TYPE(cp_fm_struct_type), POINTER                   :: newstruct, newstruct1
-      TYPE(cp_fm_type)                                   :: work, work1, work2
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff
+      INTEGER                                            :: i, nao, nmo
+      TYPE(cp_fm_type)                                   :: work_im, work_re
 
       DO i = 1, SIZE(op_fm_set, 2) ! spin
-         CALL get_mo_set(mo_set=mos(i), nao=nao, mo_coeff=mo_coeff, nmo=nmo)
-         CALL cp_fm_get_info(mos_new(2*i), ncol_local=lcol, ncol_global=nmo)
-         double_col = .TRUE.
-         double_row = .FALSE.
-         CALL cp_fm_struct_double(newstruct, &
-                                  mos_new(2*i)%matrix_struct, &
-                                  mos_new(2*i)%matrix_struct%context, &
-                                  double_col, &
-                                  double_row)
+         CALL get_mo_set(mo_set=mos(i), nao=nao)
+         CALL cp_fm_get_info(mos_new(2*i), ncol_global=nmo)
+         ASSOCIATE (mo_re => mos_new(2*i - 1), mo_im => mos_new(2*i))
+            CALL cp_fm_create(work_re, mo_re%matrix_struct)
+            CALL cp_fm_create(work_im, mo_re%matrix_struct)
 
-         CALL cp_fm_create(work, matrix_struct=newstruct)
-         CALL cp_fm_create(work1, matrix_struct=newstruct)
-         CALL cp_fm_create(work2, matrix_struct=newstruct)
-         CALL cp_fm_get_info(work, ncol_global=newdim)
+            ! (cosmat + i sinmat) C
+            CALL cp_dbcsr_sm_fm_multiply(cosmat, mo_re, work_re, ncol=nmo)
+            CALL cp_dbcsr_sm_fm_multiply(sinmat, mo_im, work_re, ncol=nmo, alpha=-1.0_dp, beta=1.0_dp)
+            CALL cp_dbcsr_sm_fm_multiply(cosmat, mo_im, work_im, ncol=nmo)
+            CALL cp_dbcsr_sm_fm_multiply(sinmat, mo_re, work_im, ncol=nmo, alpha=1.0_dp, beta=1.0_dp)
 
-         CALL cp_fm_set_all(work, 0.0_dp, 0.0_dp)
-         DO icol = 1, lcol
-            work%local_data(:, icol) = mos_new(2*i - 1)%local_data(:, icol)
-            work%local_data(:, icol + lcol) = mos_new(2*i)%local_data(:, icol)
-         END DO
+            CALL parallel_gemm("T", "N", nmo, nmo, nao, 1.0_dp, mo_re, work_re, 0.0_dp, op_fm_set(1, i))
+            CALL parallel_gemm("T", "N", nmo, nmo, nao, 1.0_dp, mo_im, work_im, 1.0_dp, op_fm_set(1, i))
+            CALL parallel_gemm("T", "N", nmo, nmo, nao, 1.0_dp, mo_re, work_im, 0.0_dp, op_fm_set(2, i))
+            CALL parallel_gemm("T", "N", nmo, nmo, nao, -1.0_dp, mo_im, work_re, 1.0_dp, op_fm_set(2, i))
 
-         CALL cp_dbcsr_sm_fm_multiply(cosmat, work, work1, ncol=newdim)
-         CALL cp_dbcsr_sm_fm_multiply(sinmat, work, work2, ncol=newdim)
-
-         DO icol = 1, lcol
-            work%local_data(:, icol) = work1%local_data(:, icol) - work2%local_data(:, icol + lcol)
-            work%local_data(:, icol + lcol) = work1%local_data(:, icol + lcol) + work2%local_data(:, icol)
-         END DO
-
-         CALL cp_fm_release(work1)
-         CALL cp_fm_release(work2)
-
-         CALL cp_fm_struct_double(newstruct1, &
-                                  op_fm_set(1, i)%matrix_struct, &
-                                  op_fm_set(1, i)%matrix_struct%context, &
-                                  double_col, &
-                                  double_row)
-
-         CALL cp_fm_create(work1, matrix_struct=newstruct1)
-
-         CALL parallel_gemm("T", "N", nmo, newdim, nao, 1.0_dp, mos_new(2*i - 1), &
-                            work, 0.0_dp, work1)
-
-         DO icol = 1, lcol
-            op_fm_set(1, i)%local_data(:, icol) = work1%local_data(:, icol)
-            op_fm_set(2, i)%local_data(:, icol) = work1%local_data(:, icol + lcol)
-         END DO
-
-         CALL parallel_gemm("T", "N", nmo, newdim, nao, 1.0_dp, mos_new(2*i), &
-                            work, 0.0_dp, work1)
-
-         DO icol = 1, lcol
-            op_fm_set(1, i)%local_data(:, icol) = &
-               op_fm_set(1, i)%local_data(:, icol) + work1%local_data(:, icol + lcol)
-            op_fm_set(2, i)%local_data(:, icol) = &
-               op_fm_set(2, i)%local_data(:, icol) - work1%local_data(:, icol)
-         END DO
-
-         CALL cp_fm_release(work)
-         CALL cp_fm_release(work1)
-         CALL cp_fm_struct_release(newstruct)
-         CALL cp_fm_struct_release(newstruct1)
-
+            CALL cp_fm_release(work_re)
+            CALL cp_fm_release(work_im)
+         END ASSOCIATE
       END DO
 
    END SUBROUTINE op_orbbas_rtp
