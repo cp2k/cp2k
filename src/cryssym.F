@@ -40,8 +40,8 @@ MODULE cryssym
 
    !> Uniform quadrature, reciprocal cutoff shape and optional tensor-product interpolation.
    TYPE crys_sym_grid_type
-      INTEGER                                     :: npts(3)
-      LOGICAL                                     :: spherical
+      INTEGER                                     :: npts(3) = 0
+      LOGICAL                                     :: spherical = .FALSE.
       LOGICAL                                     :: tensor_interpolation = .FALSE.
    END TYPE crys_sym_grid_type
 
