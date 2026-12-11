@@ -104,8 +104,8 @@ MODULE qs_vxc_atom
                                               skala_gapw_density_partition_soft_only
    USE skala_model_selection,           ONLY: get_gauxc_section,&
                                               get_skala_native_section,&
-                                              xc_section_uses_gauxc_model,&
-                                              xc_section_uses_native_skala_grid
+                                              xc_section_uses_native_skala_grid,&
+                                              xc_section_uses_skala_model
    USE spherical_harmonics,             ONLY: y_lm
    USE util,                            ONLY: get_limit
    USE virial_types,                    ONLY: virial_type
@@ -537,7 +537,7 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(my_xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", &
                                 i_val=myfun)
-      skala_atom_grid = xc_section_uses_gauxc_model(my_xc_section)
+      skala_atom_grid = xc_section_uses_skala_model(my_xc_section)
       gapw_representation = skala_gapw_cp2k_default
       atom_composite_diagnostic = .FALSE.
       atom_composite_reference = .FALSE.

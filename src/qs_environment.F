@@ -213,7 +213,7 @@ MODULE qs_environment
                                               se_taper_type
    USE semi_empirical_utils,            ONLY: se_cutoff_compatible
    USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid,&
-                                              xc_section_uses_skala_model
+                                              xc_section_uses_skala_checkpoint
    USE tblite_interface,                ONLY: tb_get_basis,&
                                               tb_init_geometry,&
                                               tb_init_wf,&
@@ -323,7 +323,7 @@ CONTAINS
       IF (option == xc_vdw_fun_nonloc) THEN
          CALL cp_abort(__LOCATION__, "GAPW low spin ROKS does not support nonlocal vdW functionals.")
       END IF
-      IF (dft_control%use_gauxc) THEN
+      IF (dft_control%use_model_backend) THEN
          IF (xc_section_uses_native_skala_grid(xc_section)) THEN
             CALL cp_abort(__LOCATION__, &
                           "GAPW low spin ROKS requires the molecular GauXC grid, not native Skala grids.")
@@ -2021,13 +2021,13 @@ CONTAINS
             CALL qs_dispersion_nonloc_init(dispersion_env, para_env)
          END IF
          IF (dispersion_env%type == xc_vdw_fun_none .AND. &
-             xc_section_uses_skala_model(xc_section)) THEN
+             xc_section_uses_skala_checkpoint(xc_section)) THEN
             CALL cp_warn(__LOCATION__, &
-                         "SKALA versions 1.0 and 1.1 were optimized together with a D3(BJ) "// &
-                         "dispersion correction, but no dispersion correction is active. "// &
-                         "Add one, e.g. VDW_POTENTIAL/POTENTIAL_TYPE PAIR_POTENTIAL with "// &
-                         "PAIR_POTENTIAL/TYPE DFTD3(BJ), REFERENCE_FUNCTIONAL SKALA, and "// &
-                         "PARAMETER_FILE_NAME dftd3.dat.")
+                         "SKALA models were optimized with a D3(BJ) dispersion "// &
+                         "correction, but no dispersion correction is active. Add "// &
+                         "VDW_POTENTIAL with PAIR_POTENTIAL/TYPE DFTD3(BJ) and "// &
+                         "PARAMETER_FILE_NAME dftd3.dat; REFERENCE_FUNCTIONAL defaults "// &
+                         "to SKALA. Zero-damping DFTD3 is not supported.")
          END IF
          CALL set_qs_env(qs_env, dispersion_env=dispersion_env)
       ELSE IF (dft_control%qs_control%method_id == do_method_dftb) THEN

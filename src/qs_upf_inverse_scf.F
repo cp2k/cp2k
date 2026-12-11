@@ -154,7 +154,7 @@ CONTAINS
       IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc) .OR. control%qs_control%gapw) THEN
          CPABORT("Inverse SCF GAPW reconstruction is not assembled")
       END IF
-      IF (control%qs_control%gapw_xc .AND. control%use_gauxc) THEN
+      IF (control%qs_control%gapw_xc .AND. control%use_model_backend) THEN
          CPABORT("Augmented UPF GAPW_XC requires the native grid XC evaluator")
       END IF
       IF (control%use_kinetic_energy_density) THEN

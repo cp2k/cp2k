@@ -1,0 +1,2 @@
+"CH4_DIMER_GAUXC_PBE_FUN_D3.inp"  = [{matcher = "M033", tol = 1e-14, ref = -0.00355123782078}]
+"CH4_DIMER_GAUXC_TPSS_FUN_D3.inp" = [{matcher = "M033", tol = 1e-14, ref = -0.00428803786834}]

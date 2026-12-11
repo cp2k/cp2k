@@ -290,7 +290,7 @@ CONTAINS
          ELSE
             CALL skala_info(functional, lsd, reference, shortform, needs, max_deriv)
             ! Note: SKALA functional routes through apply_gauxc in qs_ks_methods.F
-            ! when USE_GAUXC = .TRUE. (requires dft_control%use_gauxc to be set)
+            ! when a model backend is active (dft_control%use_model_backend)
          END IF
       CASE ("SKALA_NATIVE")
          CALL skala_info(functional, lsd, reference, shortform, needs, max_deriv)

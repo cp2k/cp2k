@@ -370,6 +370,7 @@ QS/regtest-cdft-4-1
 QS/regtest-ps-implicit-2-3
 QS/regtest-skala-native-gapw-ae-kp                          skala
 QS/regtest-gauxc-api                                        gauxc
+QS/regtest-gauxc-model                                      gauxc gauxc_host gauxc_onedft
 QS/regtest-double-hybrid-grad-numer-meta                    libxc
 QMMM/QS/regtest-image
 QS/regtest-mp2-lr-stress                                    libint

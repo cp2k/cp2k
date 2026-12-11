@@ -44,12 +44,12 @@ MODULE xc_gauxc_functional
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
-   USE skala_model_selection,           ONLY: find_single_functional_subsection,&
-                                              model_is_skala,&
-                                              model_key_is_none,&
-                                              resolve_skala_execution_target,&
-                                              resolve_skala_model_path,&
-                                              skala_execution_target_type
+   USE skala_model_selection,           ONLY: &
+        describe_skala_backend, describe_skala_functional_section, &
+        find_single_functional_subsection, resolve_skala_execution_target, &
+        resolve_skala_model_path, skala_backend_descriptor_type, skala_backend_gauxc_conventional, &
+        skala_backend_gauxc_model, skala_backend_native, skala_backend_needs, &
+        skala_backend_needs_type, skala_execution_target_type
    USE string_utilities,                ONLY: uppercase
    USE xc_gauxc_cache,                  ONLY: cp_gauxc_cache_params,&
                                               cp_gauxc_cache_type,&
@@ -1318,54 +1318,42 @@ CONTAINS
       TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
       INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
-      CHARACTER(LEN=default_path_length)                 :: model_name
-      CHARACTER(LEN=default_string_length)               :: xc_fun_name
-      LOGICAL                                            :: model_is_none
+      INTEGER                                            :: kind
+      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_backend_needs_type)                     :: backend_needs
 
-      IF (functional%section%name == "SKALA_NATIVE") THEN
-         CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
-         IF (PRESENT(reference)) reference = "CP2K-native SKALA TorchScript model "//TRIM(model_name)
+      desc = describe_skala_functional_section(functional)
+      kind = desc%kind
+      IF (kind == skala_backend_native) THEN
+         IF (PRESENT(reference)) reference = "CP2K-native SKALA TorchScript model "//TRIM(desc%model_name)
          IF (PRESENT(shortform)) shortform = "SKALA (native)"
-         IF (PRESENT(needs)) THEN
-            IF (lsd) THEN
-               needs%rho_spin = .TRUE.
-               needs%drho_spin = .TRUE.
-               needs%tau_spin = .TRUE.
-            ELSE
-               needs%rho = .TRUE.
-               needs%drho = .TRUE.
-               needs%tau = .TRUE.
-            END IF
-         END IF
-         IF (PRESENT(max_deriv)) max_deriv = 1
-         RETURN
+      ELSE IF (desc%is_model) THEN
+         IF (PRESENT(reference)) reference = "Functional computed by GauXC Skala model "//TRIM(desc%model_name)
+         IF (PRESENT(shortform)) shortform = "GAUXC Skala"
+      ELSE
+         IF (PRESENT(reference)) reference = "Functional computed by GauXC (underlying: "// &
+                                             TRIM(desc%base_functional)//")"
+         IF (PRESENT(shortform)) shortform = "GAUXC ("//TRIM(desc%base_functional)//")"
       END IF
 
-      CALL section_vals_val_get(functional, "FUNCTIONAL", c_val=xc_fun_name)
-      CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
-      model_is_none = model_key_is_none(model_name, xc_fun_name)
-
-      IF (PRESENT(reference)) THEN
-         IF (model_is_none) THEN
-            reference = "Functional computed by GauXC (underlying: "//TRIM(xc_fun_name)//")"
-         ELSE
-            reference = "Functional computed by GauXC Skala model "//TRIM(model_name)
-         END IF
-      END IF
-      IF (PRESENT(shortform)) THEN
-         IF (model_is_none) THEN
-            shortform = "GAUXC ("//TRIM(xc_fun_name)//")"
-         ELSE
-            shortform = "GAUXC Skala"
-         END IF
-      END IF
+      backend_needs = skala_backend_needs(kind)
       IF (PRESENT(needs)) THEN
-         needs%rho = .TRUE.
          IF (lsd) THEN
-            needs%rho_spin = .TRUE.
+            IF (backend_needs%rho) needs%rho_spin = .TRUE.
+            IF (backend_needs%drho) needs%drho_spin = .TRUE.
+            IF (backend_needs%tau) needs%tau_spin = .TRUE.
+            IF (backend_needs%scalar_always) THEN
+               IF (backend_needs%rho) needs%rho = .TRUE.
+               IF (backend_needs%drho) needs%drho = .TRUE.
+               IF (backend_needs%tau) needs%tau = .TRUE.
+            END IF
+         ELSE
+            IF (backend_needs%rho) needs%rho = .TRUE.
+            IF (backend_needs%drho) needs%drho = .TRUE.
+            IF (backend_needs%tau) needs%tau = .TRUE.
          END IF
       END IF
-      IF (PRESENT(max_deriv)) max_deriv = 1
+      IF (PRESENT(max_deriv)) max_deriv = backend_needs%max_deriv
 
    END SUBROUTINE skala_info
 
@@ -1403,15 +1391,14 @@ CONTAINS
       CHARACTER(LEN=default_string_length) :: gradient_runtime, gradient_runtime_key, grid_key, &
          int_exec_space_key, lb_exec_space_key, lwd_kernel_key, pruning_key, skala_runtime, &
          skala_runtime_key
-      INTEGER                                            :: assembly_handle, density_handle, &
-                                                            gpu_mode, ikind, img, nimages
+      INTEGER                                            :: assembly_handle, density_handle, ikind, &
+                                                            img, nimages
       LOGICAL :: all_all_electron, all_pseudopotentials, backend_has_gpu, do_kpoints, &
          external_density, gapw_method, gapw_paw_pseudopotentials, gapw_pseudopotentials, &
          grid_explicit, has_paw_pseudopotentials, has_pseudopotentials, have_zeta, &
          int_space_explicit, is_periodic, lb_space_explicit, low_spin_scope, molecular_virial, &
          molecular_virial_debug, need_xc_gradient, periodic_reference, pruning_explicit, &
-         replicated, replicated_scalar, replicated_zeta, reuse_kind, use_cuda, use_skala_model, &
-         write_hdf5_output
+         replicated, replicated_scalar, replicated_zeta, reuse_kind, use_cuda, write_hdf5_output
       REAL(KIND=dp)                                      :: exc_value, force_numerical_gradient_dx, &
                                                             molecular_virial_debug_dx
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -1432,6 +1419,7 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho, rho_use, rho_xc
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(section_vals_type), POINTER                   :: gauxc_functional_section
+      TYPE(skala_backend_descriptor_type)                :: backend_desc
       TYPE(skala_execution_target_type)                  :: execution_target
 
       external_density = PRESENT(rho_ao_external)
@@ -1548,14 +1536,13 @@ CONTAINS
       END IF
 
       gauxc_functional_section => get_gauxc_functional(xc_section)
-      CALL section_vals_val_get( &
-         gauxc_functional_section, &
-         "FUNCTIONAL", &
-         c_val=params%xc_fun_name)
-      CALL section_vals_val_get( &
-         gauxc_functional_section, &
-         "MODEL", &
-         c_val=model_name)
+      backend_desc = describe_skala_backend(xc_section)
+      IF (backend_desc%kind /= skala_backend_gauxc_model .AND. &
+          backend_desc%kind /= skala_backend_gauxc_conventional) THEN
+         CPABORT("GauXC requires an active XC_FUNCTIONAL%GAUXC section.")
+      END IF
+      params%xc_fun_name = backend_desc%base_functional
+      model_name = backend_desc%model_name
       CALL section_vals_val_get( &
          gauxc_functional_section, &
          "GRID", &
@@ -1594,16 +1581,12 @@ CONTAINS
          gauxc_functional_section, &
          "MOLECULAR_VIRIAL_DEBUG_DX", &
          r_val=molecular_virial_debug_dx)
-      CALL section_vals_val_get( &
-         gauxc_functional_section, &
-         "USE_GPU", &
-         i_val=gpu_mode)
       backend_has_gpu = .FALSE.
 #if defined(GAUXC_HAS_DEVICE) && defined(__LIBTORCH_CUDA)
       backend_has_gpu = .TRUE.
 #endif
-      CALL resolve_skala_execution_target(gpu_mode, backend_has_gpu, "GAUXC", execution_target, &
-                                          qs_env%skala)
+      CALL resolve_skala_execution_target(backend_desc%gpu_mode, backend_has_gpu, "GAUXC", &
+                                          execution_target, qs_env%skala)
       use_cuda = execution_target%use_cuda
       CALL section_vals_val_get( &
          gauxc_functional_section, &
@@ -1666,24 +1649,23 @@ CONTAINS
       CALL uppercase(lb_exec_space_key)
       int_exec_space_key = ADJUSTL(params%int_exec_space)
       CALL uppercase(int_exec_space_key)
-      params%use_gauxc_model = .NOT. model_key_is_none(model_name, params%xc_fun_name)
-      use_skala_model = model_is_skala(model_name)
+      params%use_model = backend_desc%is_model
       lwd_kernel_key = ADJUSTL(params%lwd_kernel)
       CALL uppercase(lwd_kernel_key)
       IF (TRIM(lwd_kernel_key) == "AUTO") THEN
          params%lwd_kernel = "DEFAULT"
 #if defined(GAUXC_HAS_CUTLASS)
-         IF (use_skala_model .AND. TRIM(int_exec_space_key) == "DEVICE") THEN
+         IF (params%use_model .AND. TRIM(int_exec_space_key) == "DEVICE") THEN
             params%lwd_kernel = "SCHEME1-CUTLASS"
          END IF
 #endif
       END IF
       params%model_eval_name = model_name
-      IF (.NOT. params%use_gauxc_model) THEN
+      IF (.NOT. params%use_model) THEN
          ! MODEL NONE and MODEL equal to FUNCTIONAL select conventional GauXC.
          params%model_eval_name = "NONE"
       END IF
-      IF (gapw_pseudopotentials .AND. params%use_gauxc_model .AND. .NOT. dft_control%qs_control%gapw_xc .AND. &
+      IF (gapw_pseudopotentials .AND. params%use_model .AND. .NOT. dft_control%qs_control%gapw_xc .AND. &
           .NOT. gapw_paw_pseudopotentials .AND. para_env%mepos == 0 .AND. ASSOCIATED(scf_env)) THEN
          IF (scf_env%iter_count == 1) THEN
             CALL cp_warn( &
@@ -1726,10 +1708,7 @@ CONTAINS
          IF (TRIM(int_exec_space_key) /= "HOST" .OR. TRIM(lb_exec_space_key) /= "HOST") THEN
             CPABORT("GAPW low spin ROKS GauXC currently requires HOST execution.")
          END IF
-         IF (params%use_gauxc_model .AND. .NOT. use_skala_model) THEN
-            CPABORT("GAPW low spin ROKS GauXC supports only the SKALA model or conventional XC.")
-         END IF
-         IF (use_skala_model .AND. TRIM(skala_runtime_key) == "MPI") THEN
+         IF (params%use_model .AND. TRIM(skala_runtime_key) == "MPI") THEN
             CPABORT("GAPW low spin ROKS Skala requires SKALA_RUNTIME AUTO or SELF.")
          END IF
       END IF
@@ -1751,7 +1730,7 @@ CONTAINS
                        "quadrature does not receive the frozen core density. Use the native "// &
                        "SKALA implementation (SKALA_NATIVE) for NLCC calculations.")
       END IF
-      IF (params%use_gauxc_model) THEN
+      IF (params%use_model) THEN
          IF (.NOT. grid_explicit) params%grid_type = "SUPERFINE"
          IF (.NOT. pruning_explicit) params%pruning_scheme = "UNPRUNED"
 
@@ -1759,30 +1738,28 @@ CONTAINS
          pruning_key = ADJUSTL(params%pruning_scheme)
          CALL uppercase(grid_key)
          CALL uppercase(pruning_key)
-         IF (use_skala_model .AND. need_xc_gradient .AND. &
+         IF (need_xc_gradient .AND. &
              (TRIM(grid_key) /= "SUPERFINE" .OR. TRIM(pruning_key) /= "UNPRUNED")) THEN
             CALL cp_warn( &
                __LOCATION__, &
                "GauXC Skala nuclear gradients are sensitive to the GauXC molecular grid. "// &
                "Use GRID SUPERFINE and PRUNING_SCHEME UNPRUNED for quantitative force checks.")
          END IF
-         IF (use_skala_model) THEN
-            CALL resolve_skala_model_path(model_name, TRIM(params%int_exec_space) == "DEVICE", &
-                                          resolved_model)
-            params%model_eval_name = resolved_model
-         END IF
+         CALL resolve_skala_model_path(model_name, TRIM(params%int_exec_space) == "DEVICE", &
+                                       resolved_model)
+         params%model_eval_name = resolved_model
       END IF
       SELECT CASE (TRIM(skala_runtime_key))
       CASE ("AUTO")
-         params%use_self_runtime = use_skala_model .AND. para_env%num_pe > 1 .AND. params%nspins > 1
+         params%use_self_runtime = params%use_model .AND. para_env%num_pe > 1 .AND. params%nspins > 1
       CASE ("MPI")
          params%use_self_runtime = .FALSE.
       CASE ("SELF")
-         params%use_self_runtime = use_skala_model .AND. para_env%num_pe > 1
+         params%use_self_runtime = params%use_model .AND. para_env%num_pe > 1
       CASE DEFAULT
          CALL cp_abort(__LOCATION__, "Unknown GAUXC%SKALA_RUNTIME value.")
       END SELECT
-      IF (.NOT. use_skala_model) params%use_self_runtime = .FALSE.
+      IF (.NOT. params%use_model) params%use_self_runtime = .FALSE.
       params%gradient_runtime = gradient_runtime_key
       params%gapw_method = gapw_method
       params%need_xc_gradient = need_xc_gradient

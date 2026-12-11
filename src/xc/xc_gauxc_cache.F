@@ -52,7 +52,7 @@ MODULE xc_gauxc_cache
       LOGICAL                                      :: use_self_runtime = .FALSE.
       LOGICAL                                      :: use_gradient_self_runtime = .FALSE.
       LOGICAL                                      :: use_fd_gradient = .FALSE.
-      LOGICAL                                      :: use_gauxc_model = .FALSE.
+      LOGICAL                                      :: use_model = .FALSE.
       INTEGER                                      :: nimages = -1
       INTEGER                                      :: nkind = -1
       CHARACTER(LEN=default_string_length), ALLOCATABLE :: kind_basis_names(:)
@@ -265,7 +265,7 @@ CONTAINS
       cache%need_xc_gradient = params%need_xc_gradient
       cache%gapw_method = params%gapw_method
       cache%force_fd_gradient = params%force_fd_gradient
-      cache%use_gauxc_model = params%use_gauxc_model
+      cache%use_model = params%use_model
       cache%use_gradient_mpi_runtime = params%use_gradient_mpi_runtime
       cache%use_gradient_self_runtime = params%use_gradient_self_runtime
       cache%use_self_runtime = params%use_self_runtime
@@ -318,7 +318,7 @@ CONTAINS
       INTEGER                                            :: gradient_error
 
       CALL gauxc_resolve_gradient_policy( &
-         params%need_xc_gradient, params%gapw_method, cache%max_l(), params%use_gauxc_model, &
+         params%need_xc_gradient, params%gapw_method, cache%max_l(), params%use_model, &
          para_env%num_pe, params%use_self_runtime, TRIM(params%gradient_runtime), &
          params%force_fd_gradient, params%use_fd_gradient, params%use_gradient_mpi_runtime, &
          params%use_gradient_self_runtime, gradient_error)
@@ -530,7 +530,7 @@ CONTAINS
       IF (cache%gradient_runtime /= params%gradient_runtime) RETURN
       IF (cache%gapw_method .NEQV. params%gapw_method) RETURN
       IF (cache%force_fd_gradient .NEQV. params%force_fd_gradient) RETURN
-      IF (cache%use_gauxc_model .NEQV. params%use_gauxc_model) RETURN
+      IF (cache%use_model .NEQV. params%use_model) RETURN
       IF (cache%mpi_comm /= para_env%get_handle()) RETURN
       IF (cache%nimages /= params%nimages) RETURN
       IF (cache%nkind /= params%nkind) RETURN

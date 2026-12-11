@@ -36,6 +36,7 @@ MODULE skala_env_types
    TYPE :: skala_execution_target_type
       LOGICAL                                            :: use_cuda = .FALSE.
       INTEGER                                            :: device = -1
+      INTEGER                                            :: device_count = -1
    END TYPE skala_execution_target_type
 
    TYPE :: skala_gpw_layout_cache_type
