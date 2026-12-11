@@ -16,13 +16,13 @@ MODULE upf_projector_integrals
    USE ISO_C_BINDING,                   ONLY: C_DOUBLE,&
                                               C_INT
    USE ai_cartesian_operators,          ONLY: cartesian_ladder,&
-                                              cartesian_ladder_map
+                                              cartesian_ladder_map,&
+                                              cartesian_translate
    USE kinds,                           ONLY: dp
    USE libgrpp,                         ONLY: libgrpp_init
    USE mathconstants,                   ONLY: dfac,&
                                               fourpi,&
                                               maxfac
-   USE mathlib,                         ONLY: binomial
    USE orbital_pointers,                ONLY: coset,&
                                               indco,&
                                               init_orbital_pointers,&
@@ -228,15 +228,14 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: integrals(:, :, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: moment_origin(3)
 
-      INTEGER                                            :: a(3), axis, b(3), degree, i, ip, j, k, &
-                                                            l, lambda, na, nb, nc, nh, nr, offset, &
-                                                            p, s, t
-      LOGICAL                                            :: derivative
-      REAL(KIND=dp)                                      :: alpha, direction(3), distance, factor, &
+      INTEGER                                            :: axis, degree, i, ip, j, k, l, lambda, &
+                                                            na, nb, nc, nh, nr, offset, p, s
+      LOGICAL                                            :: derivative, translate
+      REAL(KIND=dp)                                      :: alpha, direction(3), distance, &
                                                             origin(3)
       INTEGER, ALLOCATABLE                               :: ladder_map(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), cartesian(:, :), centered(:, :), envelope(:), &
-                         harmonics(:), monomials(:), radial(:, :, :), radial_power(:), radial_work(:), scratch(:, :, :), shift(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), centered(:, :), envelope(:), harmonics(:), &
+                                    monomials(:), radial(:, :, :), radial_power(:), radial_work(:), scratch(:, :, :)
 
       degree = la + nder
       CPASSERT(la >= 0 .AND. nder >= 0)
@@ -269,31 +268,19 @@ CONTAINS
                                     harmonics(lambda*lambda + 1:(lambda + 1)**2))
          END DO
       END DO
-      ALLOCATE (shift(nc, nc))
-      shift = 0.0_dp
-      DO t = 1, nc
-         a = indco(:, t)
-         DO s = 1, nc
-            b = indco(:, s)
-            IF (ANY(b > a)) CYCLE
-            factor = 1.0_dp
-            DO axis = 1, 3
-               factor = factor*binomial(a(axis), b(axis))*rac(axis)**(a(axis) - b(axis))
-            END DO
-            shift(t, s) = factor
+      translate = degree > 0 .AND. ANY(ABS(rac) > 0.0_dp)
+      IF (translate .OR. nder > 0) THEN
+         ALLOCATE (ladder_map(4, nc, 3))
+         DO axis = 1, 3
+            CALL cartesian_ladder_map(degree, 0, axis, ladder_map(:, :, axis))
          END DO
-      END DO
+      END IF
       ALLOCATE (radial(0:degree, nb, 0:nh), radial_work(nr), radial_power(nr), envelope(nr))
-      ALLOCATE (centered(nc, projectors%nproj), cartesian(nc, projectors%nproj))
+      ALLOCATE (centered(nc, projectors%nproj))
       derivative = .NOT. PRESENT(moment_origin)
       origin = 0.0_dp
       IF (PRESENT(moment_origin)) origin = moment_origin
-      IF (nder > 0) THEN
-         ALLOCATE (ladder_map(4, ncoset(degree - 1), 3), scratch(ncoset(degree - 1), projectors%nproj, nder - 1))
-         DO axis = 1, 3
-            CALL cartesian_ladder_map(degree - 1, 0, axis, ladder_map(:, :, axis))
-         END DO
-      END IF
+      IF (nder > 0) ALLOCATE (scratch(ncoset(degree - 1), projectors%nproj, nder - 1))
       DO ip = 1, SIZE(zeta)
          alpha = zeta(ip)
          envelope(:) = EXP(-alpha*(projectors%r - distance)**2)
@@ -310,7 +297,6 @@ CONTAINS
                radial_power(:) = radial_power*projectors%r
             END DO
          END DO
-         centered = 0.0_dp
          DO p = 1, projectors%nproj
             i = projectors%radial_index(p)
             j = projectors%angular_index(p)
@@ -319,10 +305,14 @@ CONTAINS
                centered(s, p) = fourpi*DOT_PRODUCT(angular(s, j, :), radial(k, i, :))
             END DO
          END DO
-         cartesian(:, :) = MATMUL(shift, centered)
+         IF (translate) THEN
+            DO axis = 1, 3
+               CALL cartesian_translate(centered, degree, ladder_map(:, :, axis), rac(axis), .FALSE.)
+            END DO
+         END IF
          offset = (ip - 1)*na
-         integrals(offset + 1:offset + na, :, 1) = cartesian(:na, :)
-         IF (nder > 0) CALL store_components(cartesian, [0, 0, 0], 0, 1)
+         integrals(offset + 1:offset + na, :, 1) = centered(:na, :)
+         IF (nder > 0) CALL store_components(centered, [0, 0, 0], 0, 1)
       END DO
 
    CONTAINS

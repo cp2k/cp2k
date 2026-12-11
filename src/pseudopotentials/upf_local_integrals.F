@@ -13,12 +13,12 @@
 ! **************************************************************************************************
 MODULE upf_local_integrals
    USE ai_cartesian_operators,          ONLY: cartesian_ladder,&
-                                              cartesian_ladder_map
+                                              cartesian_ladder_map,&
+                                              cartesian_translate
    USE bessel_lib,                      ONLY: bessel0
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: fourpi,&
                                               pi
-   USE mathlib,                         ONLY: binomial
    USE orbital_pointers,                ONLY: coset,&
                                               indco,&
                                               ncoset
@@ -178,13 +178,11 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: da(:, :, :), db(:, :, :)
 
       INTEGER                                            :: a, aa, axis, b, bb, da_max, db_max, &
-                                                            degree, i, ia, ib, ix, iy, iz, j, k, &
-                                                            na, nb, pa(3), pb(3)
-      INTEGER, ALLOCATABLE                               :: map_a(:, :, :), map_b(:, :, :)
-      REAL(KIND=dp)                                      :: center(3), p, pref, shift_a(3), &
-                                                            shift_b(3), value
-      REAL(KIND=dp), ALLOCATABLE                         :: moments(:, :, :), &
-                                                            polynomial(:, :, :, :), work(:, :)
+                                                            degree, ia, ib, na, nb, ncol, nrow, &
+                                                            powers(3)
+      INTEGER, ALLOCATABLE                               :: ladder_map(:, :, :), product_index(:, :)
+      REAL(KIND=dp)                                      :: p, pref, rab2, shift_a(3), shift_b(3)
+      REAL(KIND=dp), ALLOCATABLE                         :: moments(:, :, :), work(:, :)
 
       CPASSERT(la >= 0 .AND. lb >= 0)
       CPASSERT(ALL(alpha > 0.0_dp) .AND. ALL(beta > 0.0_dp))
@@ -200,76 +198,62 @@ CONTAINS
          CPASSERT(ALL(SHAPE(da) == [SIZE(v, 1), SIZE(v, 2), 3]))
          da = 0.0_dp
          da_max = la + 1
-         ALLOCATE (map_a(4, na, 3))
-         DO axis = 1, 3
-            CALL cartesian_ladder_map(la, 0, axis, map_a(:, :, axis))
-         END DO
       END IF
       IF (PRESENT(db)) THEN
          CPASSERT(ALL(SHAPE(db) == [SIZE(v, 1), SIZE(v, 2), 3]))
          db = 0.0_dp
          db_max = lb + 1
-         ALLOCATE (map_b(4, nb, 3))
-         DO axis = 1, 3
-            CALL cartesian_ladder_map(lb, 0, axis, map_b(:, :, axis))
-         END DO
       END IF
-      ALLOCATE (moments(ncoset(degree), 1, 1), polynomial(0:da_max, 0:db_max, 0:degree, 3))
-      ALLOCATE (work(ncoset(da_max), ncoset(db_max)))
+      nrow = ncoset(da_max)
+      ncol = ncoset(db_max)
+      ALLOCATE (moments(ncoset(degree), 1, 1), work(nrow, ncol), product_index(nrow, ncol))
+      ALLOCATE (ladder_map(4, MAX(nrow, ncol), 3))
+      DO axis = 1, 3
+         CALL cartesian_ladder_map(MAX(da_max, db_max), 0, axis, ladder_map(:, :, axis))
+      END DO
+      DO b = 1, ncol
+         DO a = 1, nrow
+            powers = indco(:, a) + indco(:, b)
+            ! Only the unused corner raised on both sides can exceed degree.
+            product_index(a, b) = 1
+            IF (SUM(powers) <= degree) product_index(a, b) = coset(powers(1), powers(2), powers(3))
+         END DO
+      END DO
+
+      rab2 = SUM(rab**2)
       v = 0.0_dp
       DO ib = 1, SIZE(beta)
          DO ia = 1, SIZE(alpha)
             p = alpha(ia) + beta(ib)
             shift_a = beta(ib)*rab/p
             shift_b = -alpha(ia)*rab/p
-            center = rac - shift_a
-            pref = EXP(-alpha(ia)*beta(ib)/p*SUM(rab**2))
+            pref = EXP(-alpha(ia)*beta(ib)/p*rab2)
             IF (pref == 0.0_dp) CYCLE
-            CALL upf_projector_overlap(local%radial, degree, [p], center, 0, moments)
-            polynomial = 0.0_dp
+            CALL upf_projector_overlap(local%radial, degree, [p], rac - shift_a, 0, moments)
+            DO b = 1, ncol
+               work(:, b) = moments(product_index(:, b), 1, 1)
+            END DO
+
+            ! Start with the powers on both sides centered at the Gaussian
+            ! product center P, then translate each side from P to A or B.
             DO axis = 1, 3
-               DO a = 0, da_max
-                  DO b = 0, MIN(db_max, degree - a)
-                     DO i = 0, a
-                        DO j = 0, b
-                           polynomial(a, b, i + j, axis) = polynomial(a, b, i + j, axis) &
-                                                       + binomial(a, i)*binomial(b, j)*shift_a(axis)**(a - i)*shift_b(axis)**(b - j)
-                        END DO
-                     END DO
-                  END DO
-               END DO
+               CALL cartesian_translate(work, da_max, ladder_map(:, :, axis), shift_a(axis), .FALSE.)
+               CALL cartesian_translate(work, db_max, ladder_map(:, :, axis), shift_b(axis), .TRUE.)
             END DO
-            DO b = 1, ncoset(db_max)
-               pb = indco(:, b)
-               DO a = 1, ncoset(da_max)
-                  pa = indco(:, a)
-                  IF (SUM(pa + pb) > degree) CYCLE
-                  value = 0.0_dp
-                  DO iz = 0, pa(3) + pb(3)
-                     DO iy = 0, pa(2) + pb(2)
-                        DO ix = 0, pa(1) + pb(1)
-                           k = coset(ix, iy, iz)
-                           value = value + polynomial(pa(1), pb(1), ix, 1)*polynomial(pa(2), pb(2), iy, 2) &
-                                   *polynomial(pa(3), pb(3), iz, 3)*moments(k, 1, 1)
-                        END DO
-                     END DO
-                  END DO
-                  work(a, b) = pref*value
-               END DO
-            END DO
+            work(:, :) = pref*work
             aa = (ia - 1)*na
             bb = (ib - 1)*nb
             v(aa + 1:aa + na, bb + 1:bb + nb) = work(:na, :nb)
             IF (PRESENT(da)) THEN
                DO axis = 1, 3
                   CALL cartesian_ladder(work(:, :nb), da(aa + 1:aa + na, bb + 1:bb + nb, axis), &
-                                        map_a(:, :, axis), .TRUE., alpha(ia), 0.0_dp, .FALSE.)
+                                        ladder_map(:, :na, axis), .TRUE., alpha(ia), 0.0_dp, .FALSE.)
                END DO
             END IF
             IF (PRESENT(db)) THEN
                DO axis = 1, 3
                   CALL cartesian_ladder(work(:na, :), db(aa + 1:aa + na, bb + 1:bb + nb, axis), &
-                                        map_b(:, :, axis), .TRUE., beta(ib), 0.0_dp, .TRUE.)
+                                        ladder_map(:, :nb, axis), .TRUE., beta(ib), 0.0_dp, .TRUE.)
                END DO
             END IF
          END DO
