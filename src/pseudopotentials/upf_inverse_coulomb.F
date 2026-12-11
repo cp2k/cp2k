@@ -1455,13 +1455,13 @@ CONTAINS
       EXTERNAL dgemm
 
       derive = PRESENT(response)
-      distance = SQRT(SUM(d**2))
+      distance = NORM2(d)
       ez = d/distance
       reference = 0.0_dp
       axis = MINLOC(ABS(ez), DIM=1)
       reference(axis) = 1.0_dp
       ex = reference - ez(axis)*ez
-      length = SQRT(SUM(ex**2))
+      length = NORM2(ex)
       IF (derive) THEN
          dt = DOT_PRODUCT(d, dd)/distance
          dez = (dd - ez*dt)/distance
