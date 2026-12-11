@@ -45,9 +45,11 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE kpoint_z_vector_solver,          ONLY: forces_from_relaxed_density_matrix_kp,&
+                                              keep_electron_number_fixed,&
                                               orbital_basis_matrices_create,&
                                               orbital_basis_matrices_release,&
-                                              relaxed_density_matrix_kp_from_z_vector
+                                              relaxed_density_matrix_kp_from_z_vector,&
+                                              scf_electronic_temperature
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
@@ -55,7 +57,8 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
+                                              zero_temperature
    USE post_scf_bandstructure_utils,    ONLY: rsmat_to_kp
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
@@ -177,6 +180,16 @@ CONTAINS
                                                       fs%theta, fs%theta_energy, unrelaxed, &
                                                       unrelaxed_energy_weighted)
       DEALLOCATE (fs)
+      !    With smearing, E_c^RPA, E^EXX and E^xc depend on ε_p(k) - μ, and μ depends on all ε_p(k)
+      !    through the fixed number of electrons. The energies do not change when all ε_p(k) and μ
+      !    are shifted together, so ∂E/∂μ = -s Σ_k w_k Σ_p P⁰_pp(k), and the change of μ gives
+      !
+      !      P⁰_pp(k) ← P⁰_pp(k) - f'_p(k) c,   W⁰_pp(k) ← W⁰_pp(k) - ε_p(k) f'_p(k) c,
+      !
+      !      c = Σ_k w_k Σ_p P⁰_pp(k) / Σ_k w_k Σ_p f'_p(k),   f'_p = df_p/dε_p
+      !
+      CALL keep_electron_number_fixed(kpoints, scf_electronic_temperature(qs_env), unrelaxed, &
+                                      unrelaxed_energy_weighted)
 
       ! 8. Z-vector equation, relaxed density matrices P_pq(k) and W_pq(k) (Eqs. 51-55) and the
       !    force and stress
@@ -210,9 +223,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Stops if the SCF uses a method for which the RI_RS_RPA forces and stress are not
 !>        implemented, or has fewer orbitals than basis functions. The forces are the derivative
-!>        of the energy at zero electronic temperature with a semilocal functional: no derivative
-!>        of the occupations, of the core correction density, of ADMM, of exact exchange in the
-!>        SCF or of the DFT+U energy.
+!>        of the energy with a semilocal functional: no derivative of the core correction density,
+!>        of ADMM, of exact exchange in the SCF or of the DFT+U energy.
 !> \param qs_env Quickstep environment of the converged SCF
 !> \param bs_env Band-structure environment, tells whether the occupations are smeared
 ! **************************************************************************************************
@@ -243,9 +255,6 @@ CONTAINS
       IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented with GAPW")
       END IF
-      IF (bs_env%do_smear) THEN
-         CPABORT("RI_RS_RPA forces and stress are not implemented with smearing")
-      END IF
       IF (has_nlcc(qs_kind_set)) THEN
          CPABORT("RI_RS_RPA forces and stress: pseudopotentials with NLCC not implemented")
       END IF
@@ -260,8 +269,9 @@ CONTAINS
       IF (hybrid_functional) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented for hybrid functionals")
       END IF
-      ! E_c^RPA and the Z-vector contain 1/(ε_a - ε_i)
-      IF (bs_env%band_edges_scf%IDBG < 0.1_dp/evolt) THEN
+      ! without smearing, E_c^RPA and the Z-vector contain 1/(ε_a - ε_i)
+      IF (bs_env%temperature == zero_temperature .AND. &
+          bs_env%band_edges_scf%IDBG < 0.1_dp/evolt) THEN
          CALL cp_warn(__LOCATION__, &
                       "The SCF band gap on the k mesh is below 0.1 eV: RI_RS_RPA forces and "// &
                       "stress are numerically unstable for such small gaps.")

@@ -47,6 +47,7 @@ MODULE smearing_utils
    ! Unified interface (method as parameter)
    PUBLIC :: SmearOcc, SmearFixed, SmearFixedDeriv, SmearFixedDerivMV
    PUBLIC :: Smearkp, Smearkp2
+   PUBLIC :: fermi_dirac_occupation
    PUBLIC :: smearing_response_weight
    PUBLIC :: smearing_separate_spin, smearing_spin_targets
    PRIVATE :: cite_smearing
@@ -146,9 +147,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: festate
 
       INTEGER                                            :: i, Nstate
-      REAL(KIND=dp)                                      :: arg, expu2, expx2, occupation, term1, &
-                                                            term2, tmp, tmp2, tmp3, tmp4, tmplog, &
-                                                            u, x
+      REAL(KIND=dp)                                      :: entropy_term, expu2, expx2, fermi, &
+                                                            occupation, u, x
 
       Nstate = SIZE(e)
       kTS = 0.0_dp
@@ -166,27 +166,9 @@ CONTAINS
 
          SELECT CASE (method)
          CASE (smear_fermi_dirac)
-            IF (e(i) > mu) THEN
-               arg = -(e(i) - mu)/sigma
-               tmp = EXP(arg)
-               tmp4 = tmp + 1.0_dp
-               tmp2 = tmp/tmp4
-               tmp3 = 1.0_dp/tmp4
-               tmplog = -LOG(tmp4)
-               term1 = tmp2*(arg + tmplog)
-               term2 = tmp3*tmplog
-            ELSE
-               arg = (e(i) - mu)/sigma
-               tmp = EXP(arg)
-               tmp4 = tmp + 1.0_dp
-               tmp2 = 1.0_dp/tmp4
-               tmp3 = tmp/tmp4
-               tmplog = -LOG(tmp4)
-               term1 = tmp2*tmplog
-               term2 = tmp3*(arg + tmplog)
-            END IF
-            f(i) = occupation*tmp2
-            kTS = kTS + sigma*occupation*(term1 + term2)
+            CALL fermi_dirac_occupation(e(i) - mu, sigma, fermi, entropy_term)
+            f(i) = occupation*fermi
+            kTS = kTS + sigma*occupation*entropy_term
 
          CASE (smear_gaussian)
             x = (e(i) - mu)/sigma
@@ -243,8 +225,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: method
 
       INTEGER                                            :: ik, is, nkp, nmo
-      REAL(KIND=dp)                                      :: arg, expu2, expx2, term1, term2, tmp, &
-                                                            tmp2, tmp3, tmp4, tmplog, u, x
+      REAL(KIND=dp)                                      :: entropy_term, expu2, expx2, fermi, u, x
 
       nmo = SIZE(e, 1)
       nkp = SIZE(e, 2)
@@ -255,27 +236,9 @@ CONTAINS
             DO is = 1, nmo
                SELECT CASE (method)
                CASE (smear_fermi_dirac)
-                  IF (e(is, ik) > mu) THEN
-                     arg = -(e(is, ik) - mu)/sigma
-                     tmp = EXP(arg)
-                     tmp4 = tmp + 1.0_dp
-                     tmp2 = tmp/tmp4
-                     tmp3 = 1.0_dp/tmp4
-                     tmplog = -LOG(tmp4)
-                     term1 = tmp2*(arg + tmplog)
-                     term2 = tmp3*tmplog
-                  ELSE
-                     arg = (e(is, ik) - mu)/sigma
-                     tmp = EXP(arg)
-                     tmp4 = tmp + 1.0_dp
-                     tmp2 = 1.0_dp/tmp4
-                     tmp3 = tmp/tmp4
-                     tmplog = -LOG(tmp4)
-                     term1 = tmp2*tmplog
-                     term2 = tmp3*(arg + tmplog)
-                  END IF
-                  f(is, ik) = maxocc*tmp2
-                  kTS = kTS + sigma*maxocc*(term1 + term2)*wk(ik)
+                  CALL fermi_dirac_occupation(e(is, ik) - mu, sigma, fermi, entropy_term)
+                  f(is, ik) = maxocc*fermi
+                  kTS = kTS + sigma*maxocc*entropy_term*wk(ik)
 
                CASE (smear_gaussian)
                   x = (e(is, ik) - mu)/sigma
@@ -822,6 +785,46 @@ CONTAINS
       END SELECT
 
    END SUBROUTINE Smearkp2
+
+! **************************************************************************************************
+!> \brief   Fermi-Dirac occupation f = 1/(e^x + 1), x = (ε - μ)/k_BT, of a state with energy ε
+!>          and the entropy term f ln f + (1 - f) ln(1 - f), both without overflow of e^x for
+!>          either sign of x. The smearing correction of the free energy is k_BT times this term.
+!>
+!> \param energy        ε - μ (input)
+!> \param kT            k_BT, positive (input)
+!> \param occupation    f, between 0 and 1 (output)
+!> \param entropy_term  f ln f + (1 - f) ln(1 - f) (output)
+! **************************************************************************************************
+   ELEMENTAL SUBROUTINE fermi_dirac_occupation(energy, kT, occupation, entropy_term)
+
+      REAL(KIND=dp), INTENT(IN)                          :: energy, kT
+      REAL(KIND=dp), INTENT(OUT)                         :: occupation, entropy_term
+
+      REAL(KIND=dp)                                      :: arg, denominator, empty_part, &
+                                                            exponential, log_larger_part
+
+      IF (energy > 0.0_dp) THEN
+         ! e^{-x} ≤ 1, f = e^{-x}/(1 + e^{-x}), ln(1 - f) = -ln(1 + e^{-x})
+         arg = -energy/kT
+         exponential = EXP(arg)
+         denominator = exponential + 1.0_dp
+         occupation = exponential/denominator
+         empty_part = 1.0_dp/denominator
+         log_larger_part = -LOG(denominator)
+         entropy_term = occupation*(arg + log_larger_part) + empty_part*log_larger_part
+      ELSE
+         ! e^{x} ≤ 1, f = 1/(1 + e^{x}), ln f = -ln(1 + e^{x})
+         arg = energy/kT
+         exponential = EXP(arg)
+         denominator = exponential + 1.0_dp
+         occupation = 1.0_dp/denominator
+         empty_part = exponential/denominator
+         log_larger_part = -LOG(denominator)
+         entropy_term = occupation*log_larger_part + empty_part*(arg + log_larger_part)
+      END IF
+
+   END SUBROUTINE fermi_dirac_occupation
 
 ! **************************************************************************************************
 !> \brief   Computes the smearing weight vector g_i = -df_i/de_i with mu held

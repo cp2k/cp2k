@@ -98,6 +98,15 @@ MODULE gw_ri_rs_kp_types
                                                    chi_zero_adjoint_h(:, :), &
                                                    chi_z_adjoint_zero(:, :), gamma_metric_zero(:, :)
       REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
+      ! Finite temperature, terms n = m of χ(q=0) (compute_charge_leak_q0):
+      ! ρ_l = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk) |ψ_nk(r_l)|²
+      REAL(dp), ALLOCATABLE                     :: density_f_one_minus_f(:)
+      ! dE_c/dŶ_P with Ŷ_P = Σ_l Z*_lP(q=0) ρ_l
+      COMPLEX(dp), ALLOCATABLE                  :: dE_c_d_fitted_density(:)
+      ! dE_c/dN with N = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk)
+      REAL(dp)                                  :: dE_c_d_sum_f_one_minus_f = 0.0_dp
+      ! t = 1/|c|, the exact value of the charge Σ_P c*_P ⟨P|ψ_nk ψ*_nk⟩ in units of |c|
+      REAL(dp)                                  :: exact_pair_charge = 0.0_dp
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
       ! E^EXX per unit cell without the correction of the 1/q² singularity,

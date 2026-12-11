@@ -134,7 +134,8 @@ MODULE post_scf_bandstructure_utils
                                               get_atom_index_from_basis_function_index
    USE scf_control_types,               ONLY: scf_control_type
    USE smearing_utils,                  ONLY: Smearkp,&
-                                              Smearkp2
+                                              Smearkp2,&
+                                              fermi_dirac_occupation
    USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential,&
                                               remove_soc_from_high_empty_levels
    USE soc_pseudopotential_utils,       ONLY: add_cfm_submat,&
@@ -4547,16 +4548,13 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: temperature
       REAL(KIND=dp)                                      :: occupation
 
+      REAL(KIND=dp)                                      :: entropy_term
+
       SELECT CASE (temperature)
       CASE (zero_temperature)
          occupation = MERGE(1.0_dp, 0.0_dp, energy < 0.0_dp)
       CASE (finite_temperature)
-         ! no overflow of e^{(ε-μ)/k_BT} for either sign of ε - μ
-         IF (energy <= 0.0_dp) THEN
-            occupation = 1.0_dp/(1.0_dp + EXP(energy/kT))
-         ELSE
-            occupation = EXP(-energy/kT)/(1.0_dp + EXP(-energy/kT))
-         END IF
+         CALL fermi_dirac_occupation(energy, kT, occupation, entropy_term)
       END SELECT
 
    END FUNCTION orbital_occupation
