@@ -181,8 +181,7 @@ CONTAINS
 
       full_ewald = use_xtb_full_ewald(xtb_control, cell)
       IF (full_ewald) THEN
-         CALL build_xtb_ewald(qs_env, charges0, gchrg0, .FALSE.)
-         CALL build_xtb_ewald(qs_env, charges1, gchrg1, .FALSE.)
+         CALL build_xtb_ewald(qs_env, charges0, gchrg0, .FALSE., charges1, gchrg1)
       ELSE
          ! short range contribution (gamma)
          ! loop over all atom pairs (sab_xtbe)
