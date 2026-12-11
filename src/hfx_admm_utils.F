@@ -328,7 +328,7 @@ CONTAINS
 
                CALL mpools_get(kpoints%mpools_aux_fit, ao_mo_fm_pools=ao_mo_fm_pools_aux_fit)
                DO ik = 1, SIZE(kpoints%kp_aux_env)
-                  mos_aux_fit_kp => kpoints%kp_aux_env(ik)%kpoint_env%mos
+                  mos_aux_fit_kp => kpoints%kp_aux_env(ik)%mos
                   ikk = kpoints%kp_range(1) + ik - 1
                   DO ispin = 1, SIZE(mos_aux_fit_kp)
                      ! No sparse matrix representation of k-point MO vectors.

@@ -86,9 +86,13 @@ MODULE kpoint_methods
                                               kp_transform_plan_create,&
                                               kp_transform_plan_type,&
                                               rskp_transform
-   USE kpoint_types,                    ONLY: &
-        find_kpoint_rotation_slot, get_kpoint_info, kind_rotmat_type, kpoint_env_create, &
-        kpoint_env_p_type, kpoint_env_type, kpoint_sym_create, kpoint_sym_type, kpoint_type
+   USE kpoint_types,                    ONLY: find_kpoint_rotation_slot,&
+                                              get_kpoint_info,&
+                                              kind_rotmat_type,&
+                                              kpoint_env_type,&
+                                              kpoint_sym_create,&
+                                              kpoint_sym_type,&
+                                              kpoint_type
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               LOCAL_GEMM_PU_HOST,&
                                               local_gemm_ctxt_type
@@ -792,24 +796,21 @@ CONTAINS
    CONTAINS
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param env ...
+!> \brief Allocate and initialize the states owned by this k-point group.
+!> \param env Owned local states for the orbital or ADMM basis.
 ! **************************************************************************************************
       SUBROUTINE create_local_environments(env)
-         TYPE(kpoint_env_p_type), INTENT(OUT), POINTER      :: env(:)
+         TYPE(kpoint_env_type), INTENT(OUT), POINTER        :: env(:)
 
          INTEGER                                            :: ik, ikk
-         TYPE(kpoint_env_type), POINTER                     :: kp
 
          ALLOCATE (env(nkp_loc))
          DO ik = 1, nkp_loc
             ikk = kpoint%kp_range(1) + ik - 1
-            CALL kpoint_env_create(env(ik)%kpoint_env)
-            kp => env(ik)%kpoint_env
-            kp%nkpoint = ikk
-            kp%wkp = kpoint%wkp(ikk)
-            kp%xkp(1:3) = kpoint%xkp(1:3, ikk)
-            kp%is_local = (kpoint%para_env_kp%num_pe == 1)
+            env(ik)%nkpoint = ikk
+            env(ik)%wkp = kpoint%wkp(ikk)
+            env(ik)%xkp(:) = kpoint%xkp(1:3, ikk)
+            env(ik)%is_local = (kpoint%para_env_kp%num_pe == 1)
          END DO
       END SUBROUTINE create_local_environments
 
@@ -886,9 +887,9 @@ CONTAINS
          ! Allocate one MO set per spin; its coefficient matrix owns the scalar type.
          DO ik = 1, nkp_loc
             IF (aux_fit) THEN
-               kp => kpoint%kp_aux_env(ik)%kpoint_env
+               kp => kpoint%kp_aux_env(ik)
             ELSE
-               kp => kpoint%kp_env(ik)%kpoint_env
+               kp => kpoint%kp_env(ik)
             END IF
             ALLOCATE (kp%mos(nspin))
             DO is = 1, nspin
@@ -952,9 +953,9 @@ CONTAINS
             CALL cp_fm_get_info(fmlocal, matrix_struct=matrix_struct)
             DO ik = 1, nkp_loc
                IF (aux_fit) THEN
-                  kp => kpoint%kp_aux_env(ik)%kpoint_env
+                  kp => kpoint%kp_aux_env(ik)
                ELSE
-                  kp => kpoint%kp_env(ik)%kpoint_env
+                  kp => kpoint%kp_env(ik)
                END IF
                ! density matrix
                CALL cp_fm_release(kp%pmat)
@@ -1000,7 +1001,7 @@ CONTAINS
 
       DO ik = 1, SIZE(kpoint%kp_env)
          CALL mpools_get(kpoint%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
-         moskp => kpoint%kp_env(ik)%kpoint_env%mos
+         moskp => kpoint%kp_env(ik)%mos
          CPASSERT(ASSOCIATED(moskp))
          DO ispin = 1, SIZE(moskp)
             IF (ASSOCIATED(moskp(ispin)%mo_coeff) .OR. &
@@ -1191,7 +1192,7 @@ CONTAINS
 
       ! first collect all the eigenvalues
       CALL get_kpoint_info(kpoint, nkp=nkp)
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       nspin = SIZE(kp%mos)
       my_separate_spin_occupations = smearing_separate_spin(smear%fixed_mag_mom)
       IF (PRESENT(separate_spin_occupations)) THEN
@@ -1218,7 +1219,7 @@ CONTAINS
       kplocal = kp_range(2) - kp_range(1) + 1
       DO ikpgr = 1, kplocal
          ik = kp_range(1) + ikpgr - 1
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
          DO ispin = 1, nspin
             mo_set => kp%mos(ispin)
             CALL get_mo_set(mo_set, eigenvalues=eigenvalues)
@@ -1272,7 +1273,7 @@ CONTAINS
 
          DO ikpgr = 1, kplocal
             ik = kp_range(1) + ikpgr - 1
-            kp => kpoint%kp_env(ikpgr)%kpoint_env
+            kp => kpoint%kp_env(ikpgr)
             DO ispin = 1, nspin
                mo_set => kp%mos(ispin)
                CALL get_mo_set(mo_set, eigenvalues=eigenvalues, occupation_numbers=occupation)
@@ -1377,7 +1378,7 @@ CONTAINS
          END IF
          DO ikpgr = 1, kplocal
             ik = kp_range(1) + ikpgr - 1
-            kp => kpoint%kp_env(ikpgr)%kpoint_env
+            kp => kpoint%kp_env(ikpgr)
             DO ispin = 1, nspin
                mo_set => kp%mos(ispin)
                CALL get_mo_set(mo_set, eigenvalues=eigenvalues, occupation_numbers=occupation)
@@ -1532,9 +1533,9 @@ CONTAINS
       IF (PRESENT(for_aux_fit)) aux_fit = for_aux_fit
       IF (aux_fit) THEN
          CPASSERT(ASSOCIATED(kpoint%kp_aux_env))
-         kp => kpoint%kp_aux_env(1)%kpoint_env
+         kp => kpoint%kp_aux_env(1)
       ELSE
-         kp => kpoint%kp_env(1)%kpoint_env
+         kp => kpoint%kp_env(1)
       END IF
       CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo)
       IF (kpoint%use_real_wfn) THEN
@@ -1680,9 +1681,9 @@ CONTAINS
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       IF (aux_fit) THEN
-         kp => kpoint%kp_aux_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_aux_env(ikpgr)
       ELSE
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
       END IF
       CALL get_mo_set(kp%mos(ispin), occupation_numbers=occupation, eigenvalues=eigenvalues)
       IF (wtype) THEN
@@ -1767,7 +1768,7 @@ CONTAINS
       pmat_diag = 0.0_dp
 
       ! work matrix
-      CALL cp_fm_get_info(kpoint%kp_env(1)%kpoint_env%pmat(1, 1), &
+      CALL cp_fm_get_info(kpoint%kp_env(1)%pmat(1, 1), &
                           matrix_struct=matrix_struct, nrow_global=nao)
       IF (kpoint%use_real_wfn) THEN
          CALL cp_fm_create(f1work, matrix_struct, nrow=nao, ncol=nao)
@@ -1782,7 +1783,7 @@ CONTAINS
       CALL get_kpoint_info(kpoint, kp_range=kp_range)
       kplocal = kp_range(2) - kp_range(1) + 1
       DO ikpgr = 1, kplocal
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
          DO ispin = 1, nspin
             IF (kpoint%use_real_wfn) THEN
                pmat => kp%pmat(1, ispin)
@@ -1937,9 +1938,9 @@ CONTAINS
       END IF
       ! initialize real space density matrices
       IF (aux_fit) THEN
-         kp => kpoint%kp_aux_env(1)%kpoint_env
+         kp => kpoint%kp_aux_env(1)
       ELSE
-         kp => kpoint%kp_env(1)%kpoint_env
+         kp => kpoint%kp_env(1)
       END IF
       nspin = SIZE(kp%mos)
       nc = SIZE(kp%pmat, 1)
@@ -1954,9 +1955,9 @@ CONTAINS
       DO ispin = 1, nspin
          DO ikp = 1, kplocal
             IF (aux_fit) THEN
-               kp => kpoint%kp_aux_env(ikp)%kpoint_env
+               kp => kpoint%kp_aux_env(ikp)
             ELSE
-               kp => kpoint%kp_env(ikp)%kpoint_env
+               kp => kpoint%kp_env(ikp)
             END IF
             DO ic = 1, nc
                IF (PRESENT(pmat_ext)) THEN

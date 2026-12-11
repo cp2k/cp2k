@@ -1174,7 +1174,7 @@ CONTAINS
 
             DO ispin = 1, nspins
 
-               ev => kpoints_Sigma%kp_env(ikp)%kpoint_env%mos(ispin)%eigenvalues
+               ev => kpoints_Sigma%kp_env(ikp)%mos(ispin)%eigenvalues
 
                Eigenval_kp(:, ikp, ispin) = ev(:)
 
@@ -1294,7 +1294,7 @@ CONTAINS
 
       CALL get_kpoint_info(kpoints, nkp=nkp)
 
-      matrix_struct => kpoints%kp_env(1)%kpoint_env%wmat(1, 1)%matrix_struct
+      matrix_struct => kpoints%kp_env(1)%wmat(1, 1)%matrix_struct
 
       CALL cp_cfm_create(cksmat, matrix_struct)
       CALL cp_cfm_create(csmat, matrix_struct)
@@ -1316,11 +1316,11 @@ CONTAINS
 
          DO ikp = 1, nkp
 
-            CALL copy_dbcsr_to_fm(mat_ks_kp(ikp, 1)%matrix, kpoints%kp_env(ikp)%kpoint_env%wmat(1, ispin))
-            CALL cp_cfm_scale_and_add_fm(z_zero, cksmat, z_one, kpoints%kp_env(ikp)%kpoint_env%wmat(1, ispin))
+            CALL copy_dbcsr_to_fm(mat_ks_kp(ikp, 1)%matrix, kpoints%kp_env(ikp)%wmat(1, ispin))
+            CALL cp_cfm_scale_and_add_fm(z_zero, cksmat, z_one, kpoints%kp_env(ikp)%wmat(1, ispin))
 
-            CALL copy_dbcsr_to_fm(mat_ks_kp(ikp, 2)%matrix, kpoints%kp_env(ikp)%kpoint_env%wmat(2, ispin))
-            CALL cp_cfm_scale_and_add_fm(z_one, cksmat, gaussi, kpoints%kp_env(ikp)%kpoint_env%wmat(2, ispin))
+            CALL copy_dbcsr_to_fm(mat_ks_kp(ikp, 2)%matrix, kpoints%kp_env(ikp)%wmat(2, ispin))
+            CALL cp_cfm_scale_and_add_fm(z_one, cksmat, gaussi, kpoints%kp_env(ikp)%wmat(2, ispin))
 
             CALL copy_dbcsr_to_fm(mat_s_kp(ikp, 1)%matrix, fm_work)
             CALL cp_cfm_scale_and_add_fm(z_zero, csmat, z_one, fm_work)
@@ -1328,7 +1328,7 @@ CONTAINS
             CALL copy_dbcsr_to_fm(mat_s_kp(ikp, 2)%matrix, fm_work)
             CALL cp_cfm_scale_and_add_fm(z_one, csmat, gaussi, fm_work)
 
-            kp => kpoints%kp_env(ikp)%kpoint_env
+            kp => kpoints%kp_env(ikp)
 
             CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
 

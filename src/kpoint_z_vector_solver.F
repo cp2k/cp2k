@@ -643,7 +643,7 @@ CONTAINS
          CALL plus_u_kp_kernel(qs_env, density_matrix_k, potential_response)
          DO ispin = 1, dft_control%nspins
             DO ikp_local = 1, SIZE(matrix_mo, 1)
-               kp => kpoints%kp_env(ikp_local)%kpoint_env
+               kp => kpoints%kp_env(ikp_local)
                n_ao = kp%mos(ispin)%nao
                CALL cp_cfm_create(hubbard_times_coeff, matrix_mo(ikp_local, ispin)%matrix_struct, &
                                   set_zero=.TRUE.)
@@ -695,7 +695,7 @@ CONTAINS
       ALLOCATE (matrix_k(nkp_local, 2, nspins))
       DO ispin = 1, nspins
          DO ikp_local = 1, nkp_local
-            kp => kpoints%kp_env(ikp_local)%kpoint_env
+            kp => kpoints%kp_env(ikp_local)
             n_ao = kp%mos(ispin)%nao
             spin_degeneracy = CMPLX(kp%mos(ispin)%maxocc, 0.0_dp, KIND=dp)
             CALL cp_cfm_create(work, matrix_mo(ikp_local, ispin)%matrix_struct)
@@ -855,7 +855,7 @@ CONTAINS
 
       ! A_pq(k) = Σ_μν C*_μp(k) A_μν(k) C_νq(k)
       DO ikp_local = 1, nkp_local
-         kp => kpoints%kp_env(ikp_local)%kpoint_env
+         kp => kpoints%kp_env(ikp_local)
          n_ao = kp%mos(ispin)%nao
          CALL cp_cfm_create(work, matrix_mo(ikp_local)%matrix_struct)
          CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, matrix_mo(ikp_local), &
@@ -898,7 +898,7 @@ CONTAINS
 
       DO ispin = 1, SIZE(z_vector, 2)
          DO ikp_local = 1, SIZE(z_vector, 1)
-            kp => kpoints%kp_env(ikp_local)%kpoint_env
+            kp => kpoints%kp_env(ikp_local)
             eigenvalues => kp%mos(ispin)%eigenvalues
             n_occ = NINT(kp%mos(ispin)%nelectron/kp%mos(ispin)%maxocc)
             CALL cp_cfm_get_info(z_vector(ikp_local, ispin), nrow_local=nrow_local, &
@@ -950,7 +950,7 @@ CONTAINS
 
       DO ispin = 1, SIZE(x, 2)
          DO ikp_local = 1, SIZE(x, 1)
-            kp => kpoints%kp_env(ikp_local)%kpoint_env
+            kp => kpoints%kp_env(ikp_local)
             eigenvalues => kp%mos(ispin)%eigenvalues
             n_occ = NINT(kp%mos(ispin)%nelectron/kp%mos(ispin)%maxocc)
             CALL cp_cfm_get_info(x(ikp_local, ispin), nrow_local=nrow_local, &
@@ -1071,7 +1071,7 @@ CONTAINS
       ALLOCATE (matrices(kp_range(2) - kp_range(1) + 1, dft_control%nspins))
       DO ispin = 1, dft_control%nspins
          DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
-            kp => kpoints%kp_env(ikp_local)%kpoint_env
+            kp => kpoints%kp_env(ikp_local)
             CALL cp_cfm_create(matrices(ikp_local, ispin), kp%pmat(1, ispin)%matrix_struct, &
                                set_zero=.TRUE.)
          END DO
@@ -1111,7 +1111,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
 
       NULLIFY (fm_struct)
-      n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
+      n_ao = kpoints%kp_env(1)%mos(1)%nao
       CALL cp_fm_struct_create(fm_struct, context=kpoints%blacs_env_all, &
                                para_env=kpoints%para_env, &
                                nrow_global=n_ao, ncol_global=n_ao)

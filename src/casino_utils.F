@@ -58,7 +58,7 @@ MODULE casino_utils
    USE kpoint_types,                    ONLY: get_kpoint_env,&
                                               get_kpoint_info,&
                                               kpoint_create,&
-                                              kpoint_env_p_type,&
+                                              kpoint_env_type,&
                                               kpoint_release,&
                                               kpoint_type
    USE mathconstants,                   ONLY: pi,&
@@ -137,7 +137,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gth_potential_type), POINTER                  :: gth_potential
       TYPE(gto_basis_set_type), POINTER                  :: basis_set
-      TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
+      TYPE(kpoint_env_type), DIMENSION(:), POINTER       :: kp_env
       TYPE(kpoint_type), POINTER                         :: casino_kpoints, kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_kp
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_inter_kp
@@ -302,7 +302,7 @@ CONTAINS
 
       IF (do_kpoints) THEN
          CALL get_kpoint_info(casino_kpoints, kp_env=kp_env, kp_range=kp_range, nkp=nkp)
-         CALL get_kpoint_env(kp_env(1)%kpoint_env, mos=mos_kp)
+         CALL get_kpoint_env(kp_env(1), mos=mos_kp)
          DO ispin = 1, nspins
             CALL get_mo_set(mos_kp(ispin), nmo=nmo)
             IF (nmo < ao_num) THEN
@@ -329,7 +329,7 @@ CONTAINS
                col_offset = (ikp - 1)*nmo + (ispin - 1)*nmo_spin(1)*nkp
                IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
                   ikp_loc = ikp - kp_range(1) + 1
-                  CALL get_kpoint_env(kp_env(ikp_loc)%kpoint_env, mos=mos_kp)
+                  CALL get_kpoint_env(kp_env(ikp_loc), mos=mos_kp)
                   IF (use_real_wfn) THEN
                      IF (mos_kp(ispin)%use_mo_coeff_b) THEN
                         CALL copy_dbcsr_to_fm(mos_kp(ispin)%mo_coeff_b, mos_kp(ispin)%mo_coeff)

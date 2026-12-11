@@ -476,7 +476,7 @@ CONTAINS
       fractional_occupation = .FALSE.
       IF (kpoints%nkp /= 0) THEN
          DO ik = 1, SIZE(kpoints%kp_env)
-            mos => kpoints%kp_env(ik)%kpoint_env%mos
+            mos => kpoints%kp_env(ik)%mos
             CPASSERT(ASSOCIATED(mos))
             DO ispin = 1, nspins
                mo_set => mos(ispin)
@@ -521,8 +521,8 @@ CONTAINS
 
       IF (kpoints%nkp /= 0) THEN
          DO ik = 1, SIZE(kpoints%kp_env)
-            mos => kpoints%kp_env(ik)%kpoint_env%mos
-            wkp = kpoints%kp_env(ik)%kpoint_env%wkp
+            mos => kpoints%kp_env(ik)%mos
+            wkp = kpoints%kp_env(ik)%wkp
             DO ispin = 1, nspins
                mo_set => mos(ispin)
                occupation_numbers => mo_set%occupation_numbers

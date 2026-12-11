@@ -862,7 +862,7 @@ CONTAINS
       nworkers = 1
       IF (use_local_kpoints) nworkers = MIN(omp_threads, kplocal)
       IF (.NOT. use_real_wfn .OR. do_diis) THEN
-         kp => kpoints%kp_env(1)%kpoint_env
+         kp => kpoints%kp_env(1)
          IF (use_real_wfn) THEN
             CALL get_mo_set(kp%mos(1), mo_coeff=mo_coeff)
             CALL cp_fm_get_info(mo_coeff, matrix_struct=mo_struct)
@@ -971,7 +971,7 @@ CONTAINS
                                                 matrix_row=ispin)
                      CALL kpoint_operator_finish(op_ctx, ikp, ispin, kpoint_slot_ks, cwork)
                      IF (ikp <= kplocal .AND. ASSOCIATED(adiis_u)) THEN
-                        CALL plus_u_kp_apply(kpoints%kp_env(ikp)%kpoint_env, adiis_u(:, ispin), cmat=cwork)
+                        CALL plus_u_kp_apply(kpoints%kp_env(ikp), adiis_u(:, ispin), cmat=cwork)
                      END IF
                   END IF
                   IF (ikp > kplocal) CYCLE
@@ -985,7 +985,7 @@ CONTAINS
                   CALL harvest_operators(ikp, ispin)
                   IF (ikp > kplocal) CYCLE
                END IF
-               kp => kpoints%kp_env(ikp)%kpoint_env
+               kp => kpoints%kp_env(ikp)
                IF (use_real_wfn) THEN
                   CALL get_mo_set(kp%mos(ispin), mo_coeff=mo_coeff, eigenvalues=eigenvalues)
                   IF (use_adiis) CALL shift_candidate_real(rksmat, rsmat, kp%mos(ispin), &
@@ -1056,7 +1056,7 @@ CONTAINS
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, fm_re=rksmat)
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_s, fm_re=rsmat)
             IF (round <= kplocal .AND. ASSOCIATED(effective_u)) THEN
-               CALL plus_u_kp_apply(kpoints%kp_env(round)%kpoint_env, effective_u(:, spin), rmat=rksmat)
+               CALL plus_u_kp_apply(kpoints%kp_env(round), effective_u(:, spin), rmat=rksmat)
             END IF
             IF (round <= kplocal .AND. do_diis) THEN
                CALL cp_cfm_scale_and_add_fm(z_zero, cksmat, z_one, rksmat)
@@ -1065,7 +1065,7 @@ CONTAINS
          ELSE
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, cksmat)
             IF (round <= kplocal .AND. ASSOCIATED(effective_u)) THEN
-               CALL plus_u_kp_apply(kpoints%kp_env(round)%kpoint_env, effective_u(:, spin), cmat=cksmat)
+               CALL plus_u_kp_apply(kpoints%kp_env(round), effective_u(:, spin), cmat=cksmat)
             END IF
             IF (.NOT. cache_smat .OR. (.NOT. reuse_smat .AND. spin == 1)) THEN
                CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_s, csmat)
@@ -1073,7 +1073,7 @@ CONTAINS
          END IF
 
          IF (round > kplocal) RETURN
-         kp => kpoints%kp_env(round)%kpoint_env
+         kp => kpoints%kp_env(round)
          IF (cache_smat) THEN
             IF (.NOT. reuse_smat .AND. spin == 1) THEN
                CALL cp_cfm_to_cfm(csmat, kpoints%scf_smat(round))
@@ -1156,7 +1156,7 @@ CONTAINS
             END IF
             DO j = 1, nbatch
                ikp = first + j - 1
-               kp => kpoints%kp_env(ikp)%kpoint_env
+               kp => kpoints%kp_env(ikp)
                IF (build_h) THEN
                   IF (PRESENT(coeffs)) THEN
                      work%csmat_base%local_data(:, :) = operators(:, :, j, 1)
@@ -1552,7 +1552,7 @@ CONTAINS
          CALL cp_cfm_create(cksmat, matrix_struct)
          CALL cp_cfm_create(csmat, matrix_struct)
          CALL cp_cfm_create(cwork, matrix_struct)
-         kp => kpoints%kp_env(1)%kpoint_env
+         kp => kpoints%kp_env(1)
          mo_struct => kp%mos(1)%cmo_coeff%matrix_struct
          CALL cp_cfm_create(cmos, mo_struct)
       END IF
@@ -1584,7 +1584,7 @@ CONTAINS
             ! Each kpoint group has now information on a kpoint to be diagonalized
             ! General eigensolver Hermite or Symmetric
             IF (ikp > kplocal) CYCLE
-            kp => kpoints%kp_env(ikp)%kpoint_env
+            kp => kpoints%kp_env(ikp)
             IF (use_real_wfn) THEN
                CALL get_mo_set(kp%mos(ispin), mo_coeff=mo_coeff, eigenvalues=eigenvalues)
                CALL cp_fm_geeig(rksmat, rsmat, mo_coeff, eigenvalues, fmlocal)
@@ -2170,7 +2170,7 @@ CONTAINS
 
       scf_env%iter_delta = 0.0_dp
       DO ikp = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          CPASSERT(ASSOCIATED(kp%ot_hmat) .AND. ASSOCIATED(kp%ot_smat))
          IF (SIZE(kp%ot_smat) >= 2) THEN
             CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
@@ -3048,7 +3048,7 @@ CONTAINS
             CALL kpoint_operator_get(op_ctx, local_kpoint, ispin, matrix_ks_kp, &
                                      cmat=cksmat, matrix_row=ispin, slot=kpoint_slot_ks)
             IF (local_kpoint > kplocal) CYCLE
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             CALL cp_cfm_to_cfm(csmat_base, csmat)
 
             IF (scf_env%iter_count == 1 .AND. .NOT. kp%mos_prefilled) THEN
@@ -3195,7 +3195,7 @@ CONTAINS
       CALL kp_diag_setup(qs_env, kpoints, nspin, matrix_ks_kp, matrix_s_kp, fmwork, op_ctx, &
                          matrix_struct)
 
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       mo_struct => kp%mos(1)%cmo_coeff%matrix_struct
       CALL kp_diag_workspaces_create(workspace, 1, matrix_struct, mo_struct, &
                                      use_local_kpoints, scf_env%cholesky_method == cholesky_off, &
@@ -3214,7 +3214,7 @@ CONTAINS
          ! cold-starts every unprefilled channel in place, like the rounds
          ! path below. Later steps refine
          DO ikp = 1, kplocal
-            kp => kpoints%kp_env(ikp)%kpoint_env
+            kp => kpoints%kp_env(ikp)
             ik = kp_range(1) + ikp - 1
             CALL kpoint_operator_evaluate(op_ctx, 1, kpoint_slot_s, ik, &
                                           workspace(1)%csmat_base)
@@ -3247,7 +3247,7 @@ CONTAINS
                CALL kpoint_operator_get(op_ctx, local_kpoint, ispin, matrix_ks_kp, &
                                         cmat=workspace(1)%cksmat, matrix_row=ispin, slot=kpoint_slot_ks)
                IF (local_kpoint > kplocal) CYCLE
-               kp => kpoints%kp_env(local_kpoint)%kpoint_env
+               kp => kpoints%kp_env(local_kpoint)
 
                IF (scf_env%iter_count == 1 .AND. .NOT. kp%mos_prefilled) THEN
                   ! first SCF step cold-starts by a direct diagonalization,
@@ -3582,7 +3582,7 @@ CONTAINS
                                         mat_re=matrix_h_re, mat_im=matrix_h_im, matrix_row=ispin, slot=kpoint_slot_ks)
             END IF
             IF (local_kpoint <= kplocal) THEN
-               kp => kpoints%kp_env(local_kpoint)%kpoint_env
+               kp => kpoints%kp_env(local_kpoint)
                channel = (local_kpoint - 1)*nspin + ispin
                IF (prec_type == ot_precond_full_all .OR. prec_type == ot_precond_full_single_inverse) THEN
                   ! Davidson iterates the full MO set, so its active space is all nmo
@@ -3724,7 +3724,7 @@ CONTAINS
          ! Each kpoint group has now information on a kpoint to be diagonalized
          ! Eigensolver Hermite or Symmetric
          IF (ikp > kplocal) CYCLE
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          save_spectrum = ALLOCATED(kp%lowdin_sqrt)
          IF (PRESENT(lowdin_forces)) save_spectrum = lowdin_forces
          CALL cp_cfm_release(kp%lowdin_evec)

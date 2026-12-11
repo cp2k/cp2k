@@ -883,7 +883,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      mo_set => kpoints%kp_env(1)%kpoint_env%mos(1)
+      mo_set => kpoints%kp_env(1)%mos(1)
       CALL get_mo_set(mo_set, nmo=nmo)
 
       nspins = SIZE(matrix_sigma_x_minus_vxc, 1)
@@ -915,7 +915,7 @@ CONTAINS
       ! Transform matrix_sigma_x_minus_vxc to MO basis
       DO ikp = 1, nkp
 
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
 
          DO ispin = 1, nspins
 
@@ -966,7 +966,7 @@ CONTAINS
       CALL para_env%sum(vec_Sigma_x_minus_vxc_gw_im)
       ! also adjust in the case of kpoints too big gw_corr_lev_occ and gw_corr_lev_virt
       DO ispin = 1, nspins
-         CALL get_mo_set(mo_set=kpoints%kp_env(1)%kpoint_env%mos(ispin), &
+         CALL get_mo_set(mo_set=kpoints%kp_env(1)%mos(ispin), &
                          homo=homo, nao=dimen)
          ! If SVD is used to invert overlap matrix (for CHOLESKY OFF), some MOs are removed
          ! Therefore, setting the number of gw_corr_lev_virt simply to dimen - homo leads to index problems

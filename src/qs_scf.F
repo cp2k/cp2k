@@ -1277,7 +1277,7 @@ CONTAINS
       END IF
 
       DO ik = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ik)%kpoint_env
+         kp => kpoints%kp_env(ik)
          IF (ASSOCIATED(kp%mos)) THEN
             DO ispin = 1, SIZE(kp%mos)
                CALL deallocate_mo_set(kp%mos(ispin))
@@ -2101,8 +2101,7 @@ CONTAINS
       IF (local_init) ALLOCATE (local_s(2, SIZE(kpoints%kp_env)*nspin_ot), local_c(SIZE(kpoints%kp_env)*nspin_ot))
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(ikpoint_local)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
          CPASSERT(ASSOCIATED(kp%ot_smat))
          CPASSERT(nspin_ot <= SIZE(kp%mos))
@@ -2317,7 +2316,7 @@ CONTAINS
       END IF
       ALLOCATE (scf_env%ot_preconditioner(n_ot_channels))
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             ot_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot)
@@ -2334,7 +2333,7 @@ CONTAINS
          nlocal = SIZE(kpoints%kp_env)*nspin_ot
          ALLOCATE (local_c(2, nlocal), local_h(2, nlocal), local_s(2, nlocal))
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             DO ispin = 1, nspin_ot
                ot_channel = qs_ot_channel_index(ispin, kp%nkpoint, nspin_ot)
                local_channel = ot_channel - first_channel + 1
@@ -2361,8 +2360,7 @@ CONTAINS
       END IF
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
-         CPASSERT(ASSOCIATED(kp))
+         kp => kpoints%kp_env(local_kpoint)
          CPASSERT(ASSOCIATED(kp%ot_hmat))
          CPASSERT(ASSOCIATED(kp%ot_smat))
          CPASSERT(SIZE(kp%ot_smat) >= 2)

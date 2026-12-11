@@ -410,7 +410,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, dft_control=dft_control)
       nspins = dft_control%nspins
-      kp => kpoint%kp_env(1)%kpoint_env
+      kp => kpoint%kp_env(1)
       CALL get_mo_set(kp%mos(1), nmo=nmo)
       CALL get_kpoint_info(kpoint, nkp=nkp, kp_range=kp_range, xkp=xkp)
 
@@ -420,7 +420,7 @@ CONTAINS
          DO ispin = 1, nspins
             IF (my_kpgrp) THEN
                ikpgr = ik - kp_range(1) + 1
-               kp => kpoint%kp_env(ikpgr)%kpoint_env
+               kp => kpoint%kp_env(ikpgr)
                CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues, occupation_numbers=occupation_numbers)
                eigval(1:nmo) = eigenvalues(1:nmo)
                occnum(1:nmo) = occupation_numbers(1:nmo)
@@ -507,7 +507,7 @@ CONTAINS
                                        kpgeneral=kpfolded(1:3, ib1:ib2), &
                                        group_size_ext=ngr_b, alloc_dm=.FALSE.)
             IF (ib1 == 1) THEN
-               kp => kpoint%kp_env(1)%kpoint_env
+               kp => kpoint%kp_env(1)
                CALL get_mo_set(kp%mos(1), nmo=nmo)
                CALL bs_write_set_header(i_rep, kspecial, spname, npoints, nmo, .FALSE., unit_nr, &
                                         bs_data_unit)
@@ -715,7 +715,7 @@ CONTAINS
          ELSE
             CALL diag_kp_smat(matrix_s, kpoint, scf_env%scf_work1)
             DO ik = 1, SIZE(kpoint%kp_env)
-               CALL plus_u_kp_prepare(kpoint%kp_env(ik)%kpoint_env, scf_kpoints, .FALSE.)
+               CALL plus_u_kp_prepare(kpoint%kp_env(ik), scf_kpoints, .FALSE.)
             END DO
          END IF
       END IF

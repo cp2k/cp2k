@@ -146,7 +146,7 @@ CONTAINS
                END DO
                IF (file_version == native_version) CALL kpoint_density_state_write(kpoints, ires)
                ! Append the optional thermodynamic record after the complete v1 or v2 payload.
-               mos => kpoints%kp_env(1)%kpoint_env%mos
+               mos => kpoints%kp_env(1)%mos
                IF (ires > 0) WRITE (ires) (mos(ispin)%kTS, mos(ispin)%mu, ispin=1, nspin)
 
                CALL cp_print_key_finished_output(ires, logger, dft_section, TRIM(keys(ikey)))
@@ -519,8 +519,8 @@ CONTAINS
          CALL para_env%bcast(kts_mu)
          DO ikp = 1, SIZE(kpoints%kp_env)
             DO ispin = 1, nspin
-               kpoints%kp_env(ikp)%kpoint_env%mos(ispin)%kTS = kts_mu(1, ispin)
-               kpoints%kp_env(ikp)%kpoint_env%mos(ispin)%mu = kts_mu(2, ispin)
+               kpoints%kp_env(ikp)%mos(ispin)%kTS = kts_mu(1, ispin)
+               kpoints%kp_env(ikp)%mos(ispin)%mu = kts_mu(2, ispin)
             END DO
          END DO
 

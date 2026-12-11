@@ -982,7 +982,7 @@ CONTAINS
       ALLOCATE (native(SIZE(state%bloch%kpoints%kp_env), 1))
       DO local = 1, SIZE(native, 1)
          ik = state%bloch%kp_range(1) + local - 1
-         layout => state%bloch%kpoints%kp_env(local)%kpoint_env%pmat(1, 1)%matrix_struct
+         layout => state%bloch%kpoints%kp_env(local)%pmat(1, 1)%matrix_struct
          CALL cp_cfm_create(native(local, 1), layout)
          native(local, 1)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
          DO col = 1, SIZE(layout%col_indices)
@@ -1015,7 +1015,7 @@ CONTAINS
       DO spin = 1, SIZE(source, 1)
          DO local = 1, SIZE(native, 1)
             ik = state%bloch%kp_range(1) + local - 1
-            layout => state%bloch%kpoints%kp_env(local)%kpoint_env%pmat(1, spin)%matrix_struct
+            layout => state%bloch%kpoints%kp_env(local)%pmat(1, spin)%matrix_struct
             CALL cp_cfm_create(native(local, spin), layout)
             native(local, spin)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
             DO col = 1, SIZE(layout%col_indices)

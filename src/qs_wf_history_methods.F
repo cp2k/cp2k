@@ -316,7 +316,7 @@ CONTAINS
             IF (wf_history%store_wf_kp) THEN
                CALL get_kpoint_info(kpoints, kp_range=kp_range, use_real_wfn=use_real_wfn)
                kplocal = kp_range(2) - kp_range(1) + 1
-               nspin_kp = SIZE(kpoints%kp_env(1)%kpoint_env%mos)
+               nspin_kp = SIZE(kpoints%kp_env(1)%mos)
 
                CALL wfi_store_kp_pbc_shift(snapshot, cell, particle_set)
 
@@ -341,7 +341,7 @@ CONTAINS
                   ALLOCATE (snapshot%mo_state_kp(kplocal, nspin_kp))
                END IF
                DO ikp = 1, kplocal
-                  kp => kpoints%kp_env(ikp)%kpoint_env
+                  kp => kpoints%kp_env(ikp)
                   DO ispin = 1, nspin_kp
                      IF (use_real_wfn) THEN
                         CALL get_mo_set(kp%mos(ispin), mo_coeff=mo_coeff)
@@ -1345,7 +1345,7 @@ CONTAINS
       END IF
       IF (use_pbc_phase_ref) CALL wfi_compute_kp_pbc_shift(qs_env, pbc_shift_cur)
 
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       nspin = SIZE(kp%mos)
       CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo, cmo_coeff=mo_coeff)
 
@@ -1381,7 +1381,7 @@ CONTAINS
       eval_thresh = 1.0E-12_dp
 
       DO ikp = 1, kplocal
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          DO ispin = 1, nspin
             IF (reload_snapshot_wf) THEN
                CALL cp_cfm_to_cfm(t1_state%wf_kp_cfm(ikp, ispin), cmos_new)
@@ -1443,7 +1443,7 @@ CONTAINS
             CPASSERT(SIZE(t1_state%mo_state_kp, 1) == kplocal)
             CPASSERT(SIZE(t1_state%mo_state_kp, 2) == nspin)
             DO ikp = 1, kplocal
-               kp => kpoints%kp_env(ikp)%kpoint_env
+               kp => kpoints%kp_env(ikp)
                DO ispin = 1, nspin
                   CALL wfs_restore_mo_state(t1_state%mo_state_kp(ikp, ispin), kp%mos(ispin))
                END DO
@@ -1629,7 +1629,7 @@ CONTAINS
          RETURN
       END IF
 
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       nspin = SIZE(kp%mos)
       CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo, cmo_coeff=mo_coeff)
 
@@ -1674,7 +1674,7 @@ CONTAINS
       END IF
 
       DO ikp = 1, kplocal
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          DO ispin = 1, nspin
             CALL cp_cfm_to_cfm(t1_state%wf_kp_cfm(ikp, ispin), cmos_new)
             CALL cp_cfm_scale(alpha_coeff, cmos_new)
@@ -1696,7 +1696,7 @@ CONTAINS
          END IF
 
          DO ikp = 1, kplocal
-            kp => kpoints%kp_env(ikp)%kpoint_env
+            kp => kpoints%kp_env(ikp)
             DO ispin = 1, nspin
                ik = kp_range(1) + ikp - 1
                CALL cp_cfm_to_cfm(t1_state%wf_kp_cfm(ikp, ispin), cmos_1)
@@ -1818,7 +1818,7 @@ CONTAINS
          END IF
       END IF
 
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       nspin = SIZE(kp%mos)
       CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo, cmo_coeff=mo_coeff)
 
@@ -1857,7 +1857,7 @@ CONTAINS
 
       t1_state => wfi_get_snapshot(wf_history, wf_index=1)
       DO ikp = 1, kplocal
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          DO ispin = 1, nspin
             CALL cp_cfm_set_all(kp%mos(ispin)%cmo_coeff, z_zero)
          END DO
@@ -1866,7 +1866,7 @@ CONTAINS
       DO i = 1, nvec
          t0_state => wfi_get_snapshot(wf_history, wf_index=i)
          DO ikp = 1, kplocal
-            kp => kpoints%kp_env(ikp)%kpoint_env
+            kp => kpoints%kp_env(ikp)
             ik = kp_range(1) + ikp - 1
             DO ispin = 1, nspin
                CALL cp_cfm_to_cfm(t1_state%wf_kp_cfm(ikp, ispin), cmos_1)

@@ -718,7 +718,7 @@ CONTAINS
       IF (disable_diis) scf_control%eps_diis = saved_eps_diis
 
       CALL get_qs_env(qs_env=qs_env, energy=energy)
-      mos => kpoints%kp_env(1)%kpoint_env%mos
+      mos => kpoints%kp_env(1)%mos
       CALL sum_kTS_and_efermi_over_spins(energy, mos)
 
       CALL timestop(handle)
@@ -809,7 +809,7 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "K-point OT driver supports OT%ALGORITHM STRICT or IRAC.")
       END IF
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       restricted_roks = dft_control%restricted
       nspin_ot = MERGE(1, SIZE(kp%mos), restricted_roks)
       nspin_energy = MERGE(SIZE(kp%mos), nspin_ot, restricted_roks)
@@ -867,7 +867,7 @@ CONTAINS
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
          ! Mermin SD trials still use the auxiliary-energy gradient in take_step.
          IF (.NOT. need_gradient .AND. .NOT. local_ot_env(1)%settings%do_ener) CYCLE
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          CPASSERT(ASSOCIATED(kp%ot_hmat))
          CPASSERT(SIZE(kp%ot_hmat, 1) >= 2)
@@ -1072,7 +1072,7 @@ CONTAINS
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
          IF (.NOT. need_gradient) CYCLE
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -1171,7 +1171,7 @@ CONTAINS
       IF (local_orbitals) THEN
          ALLOCATE (local_s(2, nlocal_channels), local_c(nlocal_channels))
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             CPASSERT(ASSOCIATED(kp%ot_smat))
             CPASSERT(SIZE(kp%ot_smat) >= 2)
             DO ispin = 1, nspin_ot
@@ -1185,7 +1185,7 @@ CONTAINS
       END IF
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          CPASSERT(ASSOCIATED(kp%ot_smat))
          CPASSERT(SIZE(kp%ot_smat) >= 2)
@@ -1327,7 +1327,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       CPASSERT(kpoints%para_env_kp%num_pe == 1)
       kplocal = SIZE(kpoints%kp_env)
-      nspin = SIZE(kpoints%kp_env(1)%kpoint_env%mos)
+      nspin = SIZE(kpoints%kp_env(1)%mos)
       nspin_ot = MERGE(1, nspin, restricted_roks)
       nworkers = 1
 !$    nworkers = MIN(omp_get_max_threads(), kplocal*nspin)
@@ -1336,7 +1336,7 @@ CONTAINS
       max_nmo = 0
       ! Matrix structures retain communication contexts; create them before entering OpenMP.
       DO ikp = 1, kplocal
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          DO ispin = 1, nspin
             spin = MERGE(1, ispin, restricted_roks)
             local_channel = qs_ot_channel_index(spin, ikp, nspin_ot)
@@ -1364,7 +1364,7 @@ CONTAINS
          DO ispin = 1, nspin
             thread = 1
 !$          thread = omp_get_thread_num() + 1
-            kp => kpoints%kp_env(ikp)%kpoint_env
+            kp => kpoints%kp_env(ikp)
             spin = MERGE(1, ispin, restricted_roks)
             hc_re => hc(1, ispin, ikp)
             hc_im => hc(2, ispin, ikp)
@@ -1815,7 +1815,7 @@ CONTAINS
       DO local_kpoint = 1, nlocal_kpoints
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index( &
-                            ispin, kpoints%kp_env(local_kpoint)%kpoint_env%nkpoint, nspin_ot) - &
+                            ispin, kpoints%kp_env(local_kpoint)%nkpoint, nspin_ot) - &
                             first_channel + 1
             CALL cp_fm_create(operator_re(local_kpoint, ispin), &
                               local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
@@ -1832,7 +1832,7 @@ CONTAINS
       DO response_mode = 1, nmode
          ALLOCATE (density_kp(nlocal_kpoints, 2, nspin_ot))
          DO local_kpoint = 1, nlocal_kpoints
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
             DO ispin = 1, nspin_ot
                local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -1921,7 +1921,7 @@ CONTAINS
             END DO
          END DO
          DO local_kpoint = 1, nlocal_kpoints
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
             DO ispin = 1, nspin_ot
                local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2112,7 +2112,7 @@ CONTAINS
       CPASSERT(sigma > EPSILON(sigma))
       CPASSERT(ASSOCIATED(para_env_inter_kp))
       CALL get_kpoint_info(kpoints, nkp=nkpoint)
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       CALL get_mo_set(kp%mos(1), nelectron=nelectron, nmo=nmo)
       ne_a = nelectron
       ne_b = 0
@@ -2127,7 +2127,7 @@ CONTAINS
       mus(:) = 0.0_dp
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          CPASSERT(ikpoint >= kp_range(1) .AND. ikpoint <= kp_range(2))
          DO ispin = 1, nspin_energy
@@ -2228,7 +2228,7 @@ CONTAINS
       preconditioner_shift(:) = 0.0_dp
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_energy
             group = MERGE(ispin, 1, ngroups == nspin_energy)
@@ -2261,7 +2261,7 @@ CONTAINS
 
       IF (local_ot_env(1)%settings%occupation_preconditioner) THEN
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
             DO ispin = 1, nspin_energy
                group = MERGE(ispin, 1, ngroups == nspin_energy)
@@ -2290,7 +2290,7 @@ CONTAINS
       END IF
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_energy
             group = MERGE(ispin, 1, ngroups == nspin_energy)
@@ -2517,7 +2517,7 @@ CONTAINS
       response_cross = 0.0_dp
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             group = MERGE(ispin, 1, ngroups == nspin_ot)
@@ -2702,7 +2702,7 @@ CONTAINS
       rotation_norm(:) = 0.0_dp
       rotation_count(:) = 0.0_dp
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             rotation_group = MERGE(ispin, 1, nrotation_groups == nspin_ot)
@@ -2732,7 +2732,7 @@ CONTAINS
       energy_shift(:) = 0.0_dp
       energy_count(:) = 0.0_dp
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             rotation_group = MERGE(ispin, 1, nrotation_groups == nspin_ot)
@@ -2778,7 +2778,7 @@ CONTAINS
       CALL para_env_inter_kp%sum(energy_shift)
       CALL para_env_inter_kp%sum(energy_count)
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2801,7 +2801,7 @@ CONTAINS
       gradient_secant_failure = 0
       IF (shadow_pending .AND. ABS(local_ot_env(1)%ds_min) > SQRT(EPSILON(1.0_dp))) THEN
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
             DO ispin = 1, nspin_ot
                local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2843,7 +2843,7 @@ CONTAINS
       ! before the candidate can be reused.
       energy_weighted_sum(:) = 0.0_dp
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2865,7 +2865,7 @@ CONTAINS
 
       response_curvature_total = 0.0_dp
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2891,7 +2891,7 @@ CONTAINS
       IF (shadow_pending) THEN
          shadow_energy_weighted_sum(:) = 0.0_dp
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
             DO ispin = 1, nspin_ot
                local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2914,7 +2914,7 @@ CONTAINS
          shadow_curvature_total = 0.0_dp
          projected_gradient(:) = 0.0_dp
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)%kpoint_env
+            kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
             DO ispin = 1, nspin_ot
                local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -2987,7 +2987,7 @@ CONTAINS
       hxc_response_overlap(:) = 0.0_dp
       failure = 0
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)%kpoint_env
+         kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
          CPASSERT(ASSOCIATED(kp%ot_smat))
          CPASSERT(SIZE(kp%ot_smat) >= 2)
@@ -3104,7 +3104,7 @@ CONTAINS
                rotation_norm(:) = 0.0_dp
                rotation_count(:) = 0.0_dp
                DO local_kpoint = 1, SIZE(kpoints%kp_env)
-                  kp => kpoints%kp_env(local_kpoint)%kpoint_env
+                  kp => kpoints%kp_env(local_kpoint)
                   ikpoint = kp%nkpoint
                   DO ispin = 1, nspin_ot
                      rotation_group = MERGE(ispin, 1, nrotation_groups == nspin_ot)
@@ -3161,7 +3161,7 @@ CONTAINS
                                    rotation_trust_spectral/unscaled_rotation_norm)
                END IF
                DO local_kpoint = 1, SIZE(kpoints%kp_env)
-                  kp => kpoints%kp_env(local_kpoint)%kpoint_env
+                  kp => kpoints%kp_env(local_kpoint)
                   ikpoint = kp%nkpoint
                   DO ispin = 1, nspin_ot
                      local_channel = &

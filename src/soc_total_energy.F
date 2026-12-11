@@ -471,7 +471,7 @@ CONTAINS
       energy%soc = 0.0_dp
       DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
          ikp = kp_range(1) + ikp_local - 1
-         eigenvalues => kpoints%kp_env(ikp_local)%kpoint_env%mos(1)%eigenvalues
+         eigenvalues => kpoints%kp_env(ikp_local)%mos(1)%eigenvalues
          ! orbitals removed by the canonical orthogonalisation have Y_nn(k) = 0
          CALL cp_cfm_get_diag(density_matrix(ikp_local, 1), diagonal)
          IF (kpoints%para_env_kp%mepos /= 0) CYCLE
@@ -666,7 +666,7 @@ CONTAINS
       IF (do_kpoints) THEN
          ! the k points of the SCF
          CALL get_qs_env(qs_env, kpoints=kpoints)
-         CALL get_mo_set(kpoints%kp_env(1)%kpoint_env%mos(1), nmo=n_mo)
+         CALL get_mo_set(kpoints%kp_env(1)%mos(1), nmo=n_mo)
          IF (n_mo < n_ao) THEN
             CALL cp_abort(__LOCATION__, "DFT%SOC with k points needs all orbitals of the SCF: "// &
                           "set SCF%ADDED_MOS -1.")
@@ -684,7 +684,7 @@ CONTAINS
          CALL kpoint_env_initialize(kpoints, para_env, blacs_env)
          CALL kpoint_initialize_mos(kpoints, mos, added_mos=n_ao)
          CALL kpoint_initialize_mo_set(kpoints)
-         kp => kpoints%kp_env(1)%kpoint_env
+         kp => kpoints%kp_env(1)
 
          CALL ao_matrix_on_all_ranks_create(kpoints, fm_mo)
          CALL get_mo_set(mos(1), nmo=n_mo, mo_coeff=mo_coeff, eigenvalues=eigenvalues)
@@ -754,7 +754,7 @@ CONTAINS
 
       CALL get_kpoint_info(kpoints, nkp=nkp, kp_range=kp_range)
       nkp_local = kp_range(2) - kp_range(1) + 1
-      n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
+      n_ao = kpoints%kp_env(1)%mos(1)%nao
 
       ! 1. spin-orbit part of the pseudopotentials in the basis of the SCF orbitals
       !
@@ -766,7 +766,7 @@ CONTAINS
       DO i_dim = 1, 3
          DO ikp_local = 1, nkp_local
             CALL cp_cfm_create(soc_matrix_mo(ikp_local, i_dim), &
-                               kpoints%kp_env(ikp_local)%kpoint_env%pmat(1, 1)%matrix_struct)
+                               kpoints%kp_env(ikp_local)%pmat(1, 1)%matrix_struct)
          END DO
          CALL ao_matrix_rs_in_orbital_basis(qs_env, kpoints, soc_matrix_rs, i_dim, 1, &
                                             soc_matrix_mo(:, i_dim))
@@ -789,7 +789,7 @@ CONTAINS
       END IF
       DO ikp_local = 1, nkp_local
          ikp = kp_range(1) + ikp_local - 1
-         kp => kpoints%kp_env(ikp_local)%kpoint_env
+         kp => kpoints%kp_env(ikp_local)
          eigenvalues => kp%mos(1)%eigenvalues
          CALL cp_cfm_get_info(soc_matrix_mo(ikp_local, 1), nrow_local=nrow_local, &
                               ncol_local=ncol_local, &
@@ -883,7 +883,7 @@ CONTAINS
       IF (kpoints%para_env_kp%mepos == 0) THEN
          DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
             ikp = kp_range(1) + ikp_local - 1
-            eigenvalues => kpoints%kp_env(ikp_local)%kpoint_env%mos(1)%eigenvalues
+            eigenvalues => kpoints%kp_env(ikp_local)%mos(1)%eigenvalues
             band_energy_change = band_energy_change + wkp(ikp)* &
                                  (SUM(spinor_energies(1:nelectron, ikp)) - &
                                   2.0_dp*SUM(eigenvalues(1:nelectron/2)))
@@ -1028,7 +1028,7 @@ CONTAINS
 
       CALL get_kpoint_info(kpoints, kp_range=kp_range)
       DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
-         kp => kpoints%kp_env(ikp_local)%kpoint_env
+         kp => kpoints%kp_env(ikp_local)
          n_ao = kp%mos(1)%nao
          CALL spinor_density_matrix(kp, spinor_coeff(ikp_local), density_matrix_spinor, &
                                     kp_range(1) + ikp_local - 1, spinor_energies)
@@ -1085,7 +1085,7 @@ CONTAINS
          kpoints, spinor_coeff, unrelaxed_energy_weighted_density_matrix(:, 1), spinor_energies)
       CALL get_kpoint_info(kpoints, kp_range=kp_range)
       DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
-         kp => kpoints%kp_env(ikp_local)%kpoint_env
+         kp => kpoints%kp_env(ikp_local)
          CALL get_mo_set(kp%mos(1), nao=n_ao, nelectron=nelectron)
          n_occ = nelectron/2
          ALLOCATE (minus_occupation(n_ao), SOURCE=0.0_dp)
@@ -1234,7 +1234,7 @@ CONTAINS
       ! multiplies with
       ALLOCATE (spin_density_matrix(nkp_local, 3))
       DO ikp_local = 1, nkp_local
-         kp => kpoints%kp_env(ikp_local)%kpoint_env
+         kp => kpoints%kp_env(ikp_local)
          n_ao = kp%mos(1)%nao
          factor = CMPLX(0.0_dp, -1.0_dp/kp%mos(1)%maxocc, KIND=dp)
          CALL spinor_density_matrix(kp, spinor_coeff(ikp_local), density_matrix_spinor, &

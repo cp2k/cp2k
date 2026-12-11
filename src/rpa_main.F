@@ -2518,7 +2518,7 @@ CONTAINS
       CALL get_qs_env(qs_env, &
                       kpoints=kpoint)
 
-      mo_set => kpoint%kp_env(1)%kpoint_env%mos(1)
+      mo_set => kpoint%kp_env(1)%mos(1)
       CALL get_mo_set(mo_set, nmo=nmo)
 
       CALL get_kpoint_info(kpoint, kp_range=kp_range)
@@ -2530,7 +2530,7 @@ CONTAINS
       e_lumo = 1000.0_dp
 
       DO ikpgr = 1, kplocal
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
          nspin = SIZE(kp%mos)
          DO ispin = 1, nspin
             mo_set => kp%mos(ispin)

@@ -671,7 +671,7 @@ CONTAINS
                       scf_control=scf_control, do_kpoints=do_kpoints)
 
       ! Refused under k-points. The k-point MO sets are separate mo_set_type
-      ! objects: kpoint_env_create copies nelectron/maxocc/n_el_f out of
+      ! objects: kpoint_initialize_mos copies nelectron/maxocc/n_el_f out of
       ! qs_env%mos ONCE, when the k-point environment is built, and
       ! kpoint_set_mo_occupation then reads the electron count back off
       ! kp%mos(1), never off qs_env%mos. Mutating qs_env%mos here therefore

@@ -218,7 +218,7 @@ CONTAINS
          END IF
          IF (ikp < 1 .OR. ikp > kplocal) CYCLE
 
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          CALL get_kpoint_env(kp, wkp=wkp, mos=mos)
          CALL get_mo_set(mo_set=mos(1), occupation_numbers=occa)
          CALL get_mo_set(mo_set=mos(2), occupation_numbers=occb)
@@ -263,7 +263,7 @@ CONTAINS
 
       ikp = 1
       IF (ikp <= kplocal) THEN
-         kp => kpoints%kp_env(ikp)%kpoint_env
+         kp => kpoints%kp_env(ikp)
          CALL get_kpoint_env(kp, mos=mos)
          CALL get_mo_set(mo_set=mos(1), occupation_numbers=occa)
          CALL get_mo_set(mo_set=mos(2), occupation_numbers=occb)

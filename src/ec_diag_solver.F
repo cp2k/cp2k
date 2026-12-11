@@ -253,7 +253,7 @@ CONTAINS
                                     ec_env%sab_orb, fmwork, overlap_rs=matrix_s)
 
       ec_env%ekTS = 0.0_dp
-      mos => ec_env%kpoints%kp_env(1)%kpoint_env%mos
+      mos => ec_env%kpoints%kp_env(1)%mos
       DO ispin = 1, SIZE(mos)
          ec_env%ekTS = ec_env%ekTS + mos(ispin)%kTS
       END DO

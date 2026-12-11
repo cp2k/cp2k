@@ -647,7 +647,7 @@ CONTAINS
          IF (ik < kp_range(1) .OR. ik > kp_range(2)) CYCLE
          ik_glob = k_offset + ik
          ikpgr = ik - kp_range(1) + 1
-         kp => kpoint%kp_env(ikpgr)%kpoint_env
+         kp => kpoint%kp_env(ikpgr)
          CALL unfolding_unfolded_kspace(uf, xkp(1:3, ik), fqs)
          DO ispin = 1, nspins
             CALL unfolding_kp_weights(uf, kp, ispin, fqs, wmat, psub)

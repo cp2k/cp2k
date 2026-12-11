@@ -224,7 +224,7 @@ CONTAINS
          ! ADDED_MOS + SMEARING: qs_scf_initialization refuses OT with added
          ! MOs unless complex k points and OT%ENERGIES are both active).
          ! Under k-points NONE of the tiers below work.  qs_env%mos is only a
-         ! template -- kpoint_env_create sizes the k-point MO sets from it and
+         ! template -- kpoint_initialize_mos sizes the k-point MO sets from it and
          ! then restores its nmo, its coefficients are never filled, and
          ! nothing writes mu into it.  energy%efermi is likewise never
          ! assigned on the k-point path.  So tier 1 reads zero, tier 2 reads
@@ -247,8 +247,7 @@ CONTAINS
          nfound = 0
          IF (ASSOCIATED(kpoints%kp_env)) THEN
             DO ik = 1, SIZE(kpoints%kp_env)
-               kp => kpoints%kp_env(ik)%kpoint_env
-               IF (.NOT. ASSOCIATED(kp)) CYCLE
+               kp => kpoints%kp_env(ik)
                IF (.NOT. ASSOCIATED(kp%mos)) CYCLE
                DO ispin = 1, SIZE(kp%mos)
                   IF (.NOT. IEEE_IS_FINITE(kp%mos(ispin)%mu)) CYCLE

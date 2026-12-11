@@ -64,7 +64,7 @@ MODULE trexio_utils
    USE kpoint_methods, ONLY: kpoint_env_initialize, kpoint_init_cell_index, &
                              kpoint_initialize, kpoint_initialize_mo_set, &
                              kpoint_initialize_mos
-   USE kpoint_types, ONLY: kpoint_env_p_type, &
+   USE kpoint_types, ONLY: kpoint_env_type, &
                            get_kpoint_info, get_kpoint_env, kpoint_create, kpoint_release
    USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
    USE qs_scf_diagonalization, ONLY: do_general_diag_kp
@@ -162,7 +162,7 @@ CONTAINS
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_kp
-      TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
+      TYPE(kpoint_env_type), DIMENSION(:), POINTER       :: kp_env
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_inter_kp
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -802,7 +802,7 @@ CONTAINS
       mo_num = 0
       IF (do_kpoints) THEN
          CALL get_kpoint_info(trexio_kpoints, kp_env=kp_env, nkp=nkp, use_real_wfn=use_real_wfn)
-         CALL get_kpoint_env(kp_env(1)%kpoint_env, mos=mos_kp)
+         CALL get_kpoint_env(kp_env(1), mos=mos_kp)
          DO ispin = 1, nspins
             CALL get_mo_set(mos_kp(ispin), nmo=nmo)
             nmo_spin(ispin) = nmo
@@ -863,7 +863,7 @@ CONTAINS
                IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
                   ikp_loc = ikp - kp_range(1) + 1
                   ! get the mo set for this kpoint
-                  CALL get_kpoint_env(kp_env(ikp_loc)%kpoint_env, mos=mos_kp)
+                  CALL get_kpoint_env(kp_env(ikp_loc), mos=mos_kp)
 
                   IF (use_real_wfn) THEN
                      IF (mos_kp(ispin)%use_mo_coeff_b) THEN

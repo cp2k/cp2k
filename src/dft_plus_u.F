@@ -1079,7 +1079,7 @@ CONTAINS
          kpoints%lowdin_orbitals(:) = PACK([(i, i=1, nao)], selected)
          nq = SIZE(kpoints%lowdin_orbitals)
          DO ik = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(ik)%kpoint_env
+            kp => kpoints%kp_env(ik)
             CALL plus_u_kp_prepare(kp, kpoints, kpoints%use_real_wfn)
          END DO
       END IF
@@ -1151,7 +1151,7 @@ CONTAINS
       DO ik = 1, MAXVAL(grid%kp_dist(2, :) - grid%kp_dist(1, :) + 1)
          CALL kpoint_operator_get(ctx, ik, 1, matrix_s, cmat=smat, matrix_row=1, slot=kpoint_slot_s)
          IF (ik > SIZE(grid%kp_env)) CYCLE
-         CALL plus_u_kp_prepare(grid%kp_env(ik)%kpoint_env, state, grid%use_real_wfn, smat, metric)
+         CALL plus_u_kp_prepare(grid%kp_env(ik), state, grid%use_real_wfn, smat, metric)
       END DO
       CALL kpoint_operator_context_release(ctx)
       CALL cp_cfm_release(smat)
@@ -1166,7 +1166,7 @@ CONTAINS
 !> \param metric Optional local contributions to the tensorial subspace metric.
 ! **************************************************************************************************
    SUBROUTINE plus_u_kp_prepare(kp, state, use_real_wfn, smat, metric)
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(kpoint_env_type), INTENT(INOUT)               :: kp
       TYPE(kpoint_type), POINTER                         :: state
       LOGICAL, INTENT(IN)                                :: use_real_wfn
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: smat
@@ -1297,7 +1297,7 @@ CONTAINS
          ! accepted densities use their full Bloch matrices, never this sparse reconstruction.
          CALL qs_rho_get(rho, rho_ao_kp=density)
          CALL kpoint_operator_context_create(ctx, kpoints, fmwork, SIZE(density, 1))
-         kp => kpoints%kp_env(1)%kpoint_env
+         kp => kpoints%kp_env(1)
          IF (kpoints%use_real_wfn) THEN
             CALL cp_fm_create(pmat, kp%pmat(1, 1)%matrix_struct)
          ELSE
@@ -1314,7 +1314,7 @@ CONTAINS
                   CALL kpoint_operator_get(ctx, ik, ispin, density, cmat=cpmat, matrix_row=ispin)
                END IF
                IF (ik > kplocal) CYCLE
-               kp => kpoints%kp_env(ik)%kpoint_env
+               kp => kpoints%kp_env(ik)
                IF (kpoints%use_real_wfn) THEN
                   CALL plus_u_kp_accumulate(kp, kpoints%hubbard_q_new(:, ispin), pmat=pmat)
                ELSE
@@ -1383,7 +1383,7 @@ CONTAINS
       CALL timeset("plus_u_kp_population", handle)
       nspin = SIZE(q, 2)
       kplocal = SIZE(kpoints%kp_env)
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       nworkers = 1
 !$    IF (kpoints%para_env_kp%num_pe == 1) nworkers = MIN(omp_get_max_threads(), kplocal)
       ALLOCATE (work(nworkers))
@@ -1398,7 +1398,7 @@ CONTAINS
       DO ik = 1, kplocal
          thread = 1
 !$       thread = omp_get_thread_num() + 1
-         kp => kpoints%kp_env(ik)%kpoint_env
+         kp => kpoints%kp_env(ik)
          DO ispin = 1, nspin
             IF (PRESENT(density)) THEN
                CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(thread))
@@ -1463,7 +1463,7 @@ CONTAINS
 !> \param cmat Complex Hamiltonian (exclusive with rmat).
 ! **************************************************************************************************
    SUBROUTINE plus_u_kp_apply(kp, v, rmat, cmat)
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(kpoint_env_type), INTENT(INOUT)               :: kp
       REAL(KIND=dp), INTENT(IN)                          :: v(:)
       TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: rmat
       TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL         :: cmat
@@ -1669,7 +1669,7 @@ CONTAINS
 !$    IF (kpoints%para_env_kp%num_pe == 1) &
 !$       nworkers = MIN(omp_get_max_threads(), SIZE(kpoints%kp_env)*SIZE(v, 2))
       ALLOCATE (work(3, nworkers), gemm(nworkers))
-      kp => kpoints%kp_env(1)%kpoint_env
+      kp => kpoints%kp_env(1)
       DO thread = 1, nworkers
          DO iw = 1, 2
             CALL cp_cfm_create(work(iw, thread), kp%pmat(1, 1)%matrix_struct)
@@ -1683,7 +1683,7 @@ CONTAINS
          DO ik = 1, SIZE(kpoints%kp_env)
             thread = 1
 !$          thread = omp_get_thread_num() + 1
-            kp => kpoints%kp_env(ik)%kpoint_env
+            kp => kpoints%kp_env(ik)
             pmat => kp%pmat(:, ispin)
             IF (PRESENT(density)) pmat => density(ik, :, ispin)
             IF (PRESENT(w_matrix)) THEN

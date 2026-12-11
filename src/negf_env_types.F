@@ -43,7 +43,7 @@ MODULE negf_env_types
                                               dp
    USE kpoint_types,                    ONLY: get_kpoint_env,&
                                               get_kpoint_info,&
-                                              kpoint_env_p_type,&
+                                              kpoint_env_type,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_type
    USE negf_atom_map,                   ONLY: negf_atom_map_type,&
@@ -1575,7 +1575,7 @@ CONTAINS
       LOGICAL                                            :: do_kpoints
       REAL(KIND=dp)                                      :: my_homo_energy
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
+      TYPE(kpoint_env_type), DIMENSION(:), POINTER       :: kp_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_kp
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_kp
@@ -1593,7 +1593,7 @@ CONTAINS
             kplocal = kp_range(2) - kp_range(1) + 1
 
             DO ikpgr = 1, kplocal
-               CALL get_kpoint_env(kp_env(ikpgr)%kpoint_env, nkpoint=ikpoint, mos=mos_kp)
+               CALL get_kpoint_env(kp_env(ikpgr), nkpoint=ikpoint, mos=mos_kp)
 
                IF (ikpoint == gamma_point) THEN
                   CALL get_mo_set(mos_kp(1), homo=homo, eigenvalues=eigenvalues) ! mu=fermi_level

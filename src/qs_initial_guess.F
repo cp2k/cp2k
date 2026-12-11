@@ -520,7 +520,7 @@ CONTAINS
       ! The energy of SCF step 1 is that of the restarted density: it needs the -TS of its occupations
       IF (density_guess == restart_guess .OR. density_guess == history_guess) THEN
          IF (do_kpoints) THEN
-            mos => kpoints%kp_env(1)%kpoint_env%mos
+            mos => kpoints%kp_env(1)%mos
          ELSE
             mos => mo_array
          END IF
