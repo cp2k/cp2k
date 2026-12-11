@@ -106,6 +106,8 @@ MODULE gw_auto_ri_generate_RI_basis
    ! Target eigenvalues that agree to this relative tolerance belong to one degenerate multiplet
    ! (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
    REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-6_dp
+   ! Third index of the k-summed AA density matrices of the periodic AUTO_RI target
+   INTEGER, PARAMETER :: d_empty_energy_weighted = 2, d_frontier = 4, d_occ = 3, d_occ_energy_weighted = 1
 
    PUBLIC :: create_auto_ri_reference_pool, generate_auto_ri_basis
 
@@ -478,9 +480,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_AA_optimized_RI_basis'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :)
-      INTEGER :: handle, iatom, ikind, max_nAO_kind, max_nRI_kind, nAO_kind, natom, nkind, nkp, &
-         nRI_kind, RI_size_opt_AA_requested, root_rank
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :), &
+                                                            density(:, :, :, :), &
+                                                            density_owned(:, :, :, :, :)
+      INTEGER :: handle, iatom, ikind, iowned, max_nAO_kind, max_nRI_kind, n_owned, nAO_kind, &
+         natom, nkind, nkp, nRI_kind, RI_size_opt_AA_requested, root_rank
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of_atom, sizes_opt_RI_AA
       REAL(KIND=dp)                                      :: target_norm
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval
@@ -530,35 +534,55 @@ CONTAINS
          CALL owned_mo_coefficients(bs_env, bs_env%cfm_mo_coeff_kp(:nkp, :), coefficients)
       END IF
 
+      IF (bs_env%do_periodic) THEN
+         ! Sum the AA density matrices of every atom over k onto the rank that owns the atom first, so
+         ! that the owners then form their targets and solve Eq. (6) at the same time
+         n_owned = COUNT([(MODULO(iatom - 1, bs_env%para_env%num_pe) == bs_env%para_env%mepos, iatom=1, natom)])
+         ALLOCATE (density_owned(max_nAO_kind, max_nAO_kind, 4, bs_env%n_spin, MAX(n_owned, 1)))
+         iowned = 0
+         DO iatom = 1, natom
+            root_rank = MODULO(iatom - 1, bs_env%para_env%num_pe)
+            CALL sum_AA_density_matrices_over_k(bs_env, iatom, root_rank, coefficients, density)
+            IF (root_rank == bs_env%para_env%mepos) THEN
+               iowned = iowned + 1
+               density_owned(1:bs_env%sizes_AO(iatom), 1:bs_env%sizes_AO(iatom), :, :, iowned) = density
+            END IF
+            DEALLOCATE (density)
+         END DO
+         DEALLOCATE (coefficients)
+      END IF
+
       bs_env%auto_ri%sizes_opt_RI = 0
+      iowned = 0
       DO iatom = 1, natom
          root_rank = MODULO(iatom - 1, bs_env%para_env%num_pe)
          ikind = kind_of_atom(iatom)
          nRI_kind = bs_env%basis_set_RI(ikind)%gto_basis_set%nsgf
          nAO_kind = bs_env%sizes_AO(iatom)
-         ALLOCATE (M_PQ(nRI_kind, nRI_kind))
-         M_PQ(:, :) = M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind)
-         ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
          IF (bs_env%do_periodic) THEN
-            CALL compute_B_ij_AA_kaveraged(bs_env, iatom, root_rank, coefficients, &
+            IF (root_rank /= bs_env%para_env%mepos) CYCLE
+            iowned = iowned + 1
+            ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
+            CALL compute_B_ij_AA_kaveraged(bs_env, density_owned(1:nAO_kind, 1:nAO_kind, :, :, iowned), &
                                            Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
-                                           M_PQ, B_PQ, target_norm, X_Pi)
-         ELSE
-            CALL compute_B_PQ_AA(bs_env, iatom, root_rank, &
-                                 Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
-                                 M_PQ, B_PQ, target_norm)
-         END IF
-         DEALLOCATE (M_PQ)
-         IF (root_rank /= bs_env%para_env%mepos) THEN
-            IF (ALLOCATED(B_PQ)) DEALLOCATE (B_PQ)
-            CYCLE
-         END IF
-         ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
-         IF (bs_env%do_periodic) THEN
+                                           M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), B_PQ, target_norm, X_Pi)
+            ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
             CALL solve_AA_eigenproblem_periodic(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
                                                 X_Pi, B_PQ, target_norm, U_Pp_A_atom, eigenval)
             DEALLOCATE (X_Pi)
          ELSE
+            ALLOCATE (M_PQ(nRI_kind, nRI_kind))
+            M_PQ(:, :) = M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind)
+            ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
+            CALL compute_B_PQ_AA(bs_env, iatom, root_rank, &
+                                 Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
+                                 M_PQ, B_PQ, target_norm)
+            DEALLOCATE (M_PQ)
+            IF (root_rank /= bs_env%para_env%mepos) THEN
+               IF (ALLOCATED(B_PQ)) DEALLOCATE (B_PQ)
+               CYCLE
+            END IF
+            ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
             CALL solve_AA_eigenproblem(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
                                        B_PQ, target_norm, U_Pp_A_atom, eigenval)
          END IF
@@ -567,7 +591,7 @@ CONTAINS
          U_Pp_A(1:SIZE(U_Pp_A_atom, 1), 1:SIZE(U_Pp_A_atom, 2), iatom) = U_Pp_A_atom
          DEALLOCATE (U_Pp_A_atom, eigenval, B_PQ)
       END DO
-      IF (ALLOCATED(coefficients)) DEALLOCATE (coefficients)
+      IF (ALLOCATED(density_owned)) DEALLOCATE (density_owned)
       CALL bs_env%para_env%sum(bs_env%auto_ri%sizes_opt_RI)
       CALL bs_env%para_env%sum(U_Pp_A)
       CALL bs_env%para_env%sum(eigenval_AA)
@@ -2197,6 +2221,89 @@ CONTAINS
    END SUBROUTINE store_AA_basis
 
 ! **************************************************************************************************
+!> \brief Sums the four AA density matrices of one atom A over the SCF k mesh (definitions at
+!>        compute_B_ij_AA_kaveraged); each rank adds its own k points, the sum lands on the rank that owns A.
+!> \param bs_env ...
+!> \param iatom ...
+!> \param root_rank rank that owns the atom
+!> \param coefficients MO coefficients for the cyclically owned SCF k points
+!> \param density density matrices (μ, ν, d_occ_energy_weighted/d_empty_energy_weighted/d_occ/d_frontier, spin),
+!>        valid on root_rank
+! **************************************************************************************************
+   SUBROUTINE sum_AA_density_matrices_over_k(bs_env, iatom, root_rank, coefficients, density)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: iatom, root_rank
+      COMPLEX(KIND=dp), INTENT(IN)                       :: coefficients(:, :, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), TARGET :: density(:, :, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_AA_density_matrices_over_k'
+
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: density_buffer(:, :)
+      INTEGER                                            :: first, handle, ikp, ikp_local, ispin, &
+                                                            last, my_rank, n_ao, n_rank, nstates
+      REAL(KIND=dp)                                      :: CBM, E_F, VBM, weight
+      REAL(KIND=dp), ALLOCATABLE                         :: occupation(:), weights(:)
+
+      CALL timeset(routineN, handle)
+
+      CPASSERT(ALLOCATED(bs_env%eigenval_scf))
+      CPASSERT(ASSOCIATED(bs_env%kpoints_scf_desymm))
+      CPASSERT(SIZE(bs_env%eigenval_scf, 2) >= bs_env%nkp_scf_desymm)
+
+      n_ao = bs_env%sizes_AO(iatom)
+      nstates = bs_env%n_mo_retained
+      CPASSERT(nstates > 0 .AND. nstates <= SIZE(bs_env%eigenval_scf, 1))
+      CPASSERT(nstates <= SIZE(coefficients, 2))
+      CPASSERT(ALL(bs_env%n_occ(1:bs_env%n_spin) > 0))
+      CPASSERT(ALL(bs_env%n_occ(1:bs_env%n_spin) < nstates))
+      first = 1 + SUM(bs_env%sizes_AO(:iatom - 1))
+      last = first + n_ao - 1
+      my_rank = bs_env%para_env%mepos
+      n_rank = bs_env%para_env%num_pe
+      ALLOCATE (density(n_ao, n_ao, 4, bs_env%n_spin), SOURCE=z_zero)
+      ALLOCATE (occupation(nstates), weights(nstates))
+
+      DO ispin = 1, bs_env%n_spin
+         SELECT CASE (bs_env%temperature)
+         CASE (zero_temperature)
+            VBM = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), 1:bs_env%nkp_scf_desymm, ispin))
+            CBM = MINVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin) + 1, 1:bs_env%nkp_scf_desymm, ispin))
+            IF (.NOT. ieee_is_finite(VBM) .OR. .NOT. ieee_is_finite(CBM) .OR. CBM <= VBM) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Periodic AUTO_RI k-averaged training requires a finite positive gap; "// &
+                             "metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC")
+            END IF
+            E_F = 0.5_dp*(VBM + CBM)
+         CASE (finite_temperature)
+            ! occupations f_nk at the chemical potential μ and energy denominators bounded by the lowest
+            ! fermionic Matsubara frequency πk_BT
+            E_F = bs_env%e_fermi(ispin)
+            VBM = E_F
+            CBM = E_F
+         END SELECT
+
+         DO ikp_local = 1, SIZE(coefficients, 3)
+            ikp = (ikp_local - 1)*n_rank + my_rank + 1
+            occupation(:) = orbital_occupation(bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F, bs_env%kT, &
+                                               bs_env%temperature)
+            weights(:) = 1.0_dp/SQRT((bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F)**2 + (pi*bs_env%kT)**2)
+            weight = bs_env%kpoints_scf_desymm%wkp(ikp)
+            CALL accumulate_AA_density_matrices( &
+               coefficients(first:last, :nstates, ikp_local, ispin), bs_env%eigenval_scf(1:nstates, ikp, ispin), &
+               weights, occupation, weight, VBM, CBM, bs_env%auto_ri%energy_window_below_homo, &
+               bs_env%auto_ri%energy_window_above_lumo, density(:, :, d_occ_energy_weighted, ispin), &
+               density(:, :, d_empty_energy_weighted, ispin), density(:, :, d_occ, ispin), &
+               density(:, :, d_frontier, ispin))
+         END DO
+      END DO
+      density_buffer(1:n_ao, 1:4*n_ao*bs_env%n_spin) => density
+      IF (n_rank > 1) CALL bs_env%para_env%sum(density_buffer, root_rank)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE sum_AA_density_matrices_over_k
+
+! **************************************************************************************************
 !> \brief Computes the matrix B_ij of atom A that is diagonalised in Eq. (6), with k-points.
 !>
 !> μ, ν: AOs of atom A; P, Q: reference RI functions of atom A; M_PQ = (P|Q): RI metric of Eq. (1).
@@ -2233,130 +2340,63 @@ CONTAINS
 !> with two density matrices contains the sum over all pairs k, k' of the two orbitals.
 !> Transforming the integrals to J first avoids cancellation in X^T B_PQ X.
 !> B_ij is fitted on atom A only; it is not a q-resolved GW error norm.
+!> Called only on the rank that owns atom A, so that all owners work at the same time.
 !> \param bs_env ...
-!> \param iatom ...
-!> \param root_rank ...
-!> \param coefficients MO coefficients for the cyclically owned SCF k points
+!> \param density density matrices of atom A summed over k, from sum_AA_density_matrices_over_k
 !> \param Int_3c ...
 !> \param M_PQ ...
 !> \param B_ij matrix diagonalised in Eq. (6), in the RI functions i, j with unit metric
 !> \param target_norm number of terms in B_ij (1 or 2)
 !> \param X_Pi transformation to RI functions with unit metric, X^T M X = I
 ! **************************************************************************************************
-   SUBROUTINE compute_B_ij_AA_kaveraged(bs_env, iatom, root_rank, coefficients, Int_3c, M_PQ, &
-                                        B_ij, target_norm, X_Pi)
+   SUBROUTINE compute_B_ij_AA_kaveraged(bs_env, density, Int_3c, M_PQ, B_ij, target_norm, X_Pi)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER, INTENT(IN)                                :: iatom, root_rank
-      COMPLEX(KIND=dp), INTENT(IN)                       :: coefficients(:, :, :, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: density(:, :, :, :)
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), M_PQ(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_ij(:, :)
       REAL(KIND=dp), INTENT(OUT)                         :: target_norm
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_ij_AA_kaveraged'
-      INTEGER, PARAMETER                                 :: d_empty_energy_weighted = 2, &
-                                                            d_frontier = 4, d_occ = 3, &
-                                                            d_occ_energy_weighted = 1
 
-      COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: density(:, :, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: density_buffer(:, :)
-      INTEGER                                            :: first, handle, i, ikp, ikp_local, ispin, &
-                                                            last, my_rank, n_ao, n_rank, n_ri, &
-                                                            nstates, rank
-      LOGICAL                                            :: on_owner
-      REAL(KIND=dp)                                      :: CBM, E_F, exchange_norm, &
-                                                            transition_norm, VBM, weight
+      INTEGER                                            :: handle, i, ispin, n_ao, n_ri, rank
+      REAL(KIND=dp)                                      :: exchange_norm, transition_norm
       REAL(KIND=dp), ALLOCATABLE                         :: B_exchange(:, :), B_spin(:, :), &
                                                             B_transition(:, :), &
-                                                            Int_3c_metric(:, :, :), occupation(:), &
-                                                            weights(:)
+                                                            Int_3c_metric(:, :, :)
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(ALLOCATED(bs_env%eigenval_scf))
-      CPASSERT(ASSOCIATED(bs_env%kpoints_scf_desymm))
-      CPASSERT(SIZE(bs_env%eigenval_scf, 2) >= bs_env%nkp_scf_desymm)
-
-      n_ao = bs_env%sizes_AO(iatom)
-      n_ri = bs_env%auto_ri%sizes_ref_RI(iatom)
-      nstates = bs_env%n_mo_retained
-      CPASSERT(nstates > 0 .AND. nstates <= SIZE(bs_env%eigenval_scf, 1))
-      CPASSERT(nstates <= SIZE(coefficients, 2))
-      CPASSERT(ALL(bs_env%n_occ(1:bs_env%n_spin) > 0))
-      CPASSERT(ALL(bs_env%n_occ(1:bs_env%n_spin) < nstates))
-      first = 1 + SUM(bs_env%sizes_AO(:iatom - 1))
-      last = first + n_ao - 1
-      my_rank = bs_env%para_env%mepos
-      n_rank = bs_env%para_env%num_pe
-      on_owner = my_rank == root_rank
-      IF (on_owner) THEN
-         CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
-         ALLOCATE (Int_3c_metric(n_ao, n_ao, rank))
-         Int_3c_metric(:, :, :) = RESHAPE(MATMUL(RESHAPE(Int_3c, [n_ao*n_ao, n_ri]), X_Pi), [n_ao, n_ao, rank])
-         ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), B_transition(rank, rank), SOURCE=0.0_dp)
-      END IF
-      ALLOCATE (density(n_ao, n_ao, 4), occupation(nstates), weights(nstates))
-      density_buffer(1:n_ao, 1:4*n_ao) => density
+      n_ao = SIZE(Int_3c, 1)
+      n_ri = SIZE(Int_3c, 3)
+      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
+      ALLOCATE (Int_3c_metric(n_ao, n_ao, rank))
+      Int_3c_metric(:, :, :) = RESHAPE(MATMUL(RESHAPE(Int_3c, [n_ao*n_ao, n_ri]), X_Pi), [n_ao, n_ao, rank])
+      ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), B_transition(rank, rank), SOURCE=0.0_dp)
 
       DO ispin = 1, bs_env%n_spin
-         density(:, :, :) = z_zero
-         SELECT CASE (bs_env%temperature)
-         CASE (zero_temperature)
-            VBM = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), 1:bs_env%nkp_scf_desymm, ispin))
-            CBM = MINVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin) + 1, 1:bs_env%nkp_scf_desymm, ispin))
-            IF (.NOT. ieee_is_finite(VBM) .OR. .NOT. ieee_is_finite(CBM) .OR. CBM <= VBM) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "Periodic AUTO_RI k-averaged training requires a finite positive gap; "// &
-                             "metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC")
-            END IF
-            E_F = 0.5_dp*(VBM + CBM)
-         CASE (finite_temperature)
-            ! occupations f_nk at the chemical potential μ and energy denominators bounded by the lowest
-            ! fermionic Matsubara frequency πk_BT
-            E_F = bs_env%e_fermi(ispin)
-            VBM = E_F
-            CBM = E_F
-         END SELECT
-
-         DO ikp_local = 1, SIZE(coefficients, 3)
-            ikp = (ikp_local - 1)*n_rank + my_rank + 1
-            occupation(:) = orbital_occupation(bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F, bs_env%kT, &
-                                               bs_env%temperature)
-            weights(:) = 1.0_dp/SQRT((bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F)**2 + (pi*bs_env%kT)**2)
-            weight = bs_env%kpoints_scf_desymm%wkp(ikp)
-            CALL accumulate_AA_density_matrices( &
-               coefficients(first:last, :nstates, ikp_local, ispin), bs_env%eigenval_scf(1:nstates, ikp, ispin), &
-               weights, occupation, weight, VBM, CBM, bs_env%auto_ri%energy_window_below_homo, &
-               bs_env%auto_ri%energy_window_above_lumo, density(:, :, d_occ_energy_weighted), &
-               density(:, :, d_empty_energy_weighted), density(:, :, d_occ), density(:, :, d_frontier))
-         END DO
-         ! Complete the k sum of the four density matrices on the rank that owns atom A
-         IF (n_rank > 1) CALL bs_env%para_env%sum(density_buffer, root_rank)
-         IF (on_owner) THEN
-            ! GW and RI-RS RPA:
-            ! B_transition_ij = Σ_spin Re Tr[J_i D_empty_energy_weighted J_j D_occ_energy_weighted]
-            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty_energy_weighted), &
-                                       density(:, :, d_occ_energy_weighted), B_spin)
-            B_transition(:, :) = B_transition + B_spin
-            IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
-               ! RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
-               CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_occ), density(:, :, d_occ), B_spin)
-            ELSE
-               ! GW: B_exchange_ij = Σ_spin Re Tr[J_i D_frontier J_j D_occ]
-               CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier), density(:, :, d_occ), B_spin)
-            END IF
-            B_exchange(:, :) = B_exchange + B_spin
+         ! GW and RI-RS RPA:
+         ! B_transition_ij = Σ_spin Re Tr[J_i D_empty_energy_weighted J_j D_occ_energy_weighted]
+         CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty_energy_weighted, ispin), &
+                                    density(:, :, d_occ_energy_weighted, ispin), B_spin)
+         B_transition(:, :) = B_transition + B_spin
+         IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
+            ! RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
+            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_occ, ispin), density(:, :, d_occ, ispin), B_spin)
+         ELSE
+            ! GW: B_exchange_ij = Σ_spin Re Tr[J_i D_frontier J_j D_occ]
+            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier, ispin), density(:, :, d_occ, ispin), &
+                                       B_spin)
          END IF
+         B_exchange(:, :) = B_exchange + B_spin
       END DO
 
-      IF (on_owner) THEN
-         transition_norm = SUM([(B_transition(i, i), i=1, rank)])
-         exchange_norm = SUM([(B_exchange(i, i), i=1, rank)])
-         ! B_ij = B_transition_ij/transition_norm + B_exchange_ij/exchange_norm
-         CALL normalize_transition_and_exchange_targets(B_transition, B_exchange, &
-                                                        transition_norm, exchange_norm, target_norm)
-         B_ij(:, :) = B_transition
-      END IF
+      transition_norm = SUM([(B_transition(i, i), i=1, rank)])
+      exchange_norm = SUM([(B_exchange(i, i), i=1, rank)])
+      ! B_ij = B_transition_ij/transition_norm + B_exchange_ij/exchange_norm
+      CALL normalize_transition_and_exchange_targets(B_transition, B_exchange, &
+                                                     transition_norm, exchange_norm, target_norm)
+      B_ij(:, :) = B_transition
       CALL timestop(handle)
 
    END SUBROUTINE compute_B_ij_AA_kaveraged
@@ -2417,7 +2457,8 @@ CONTAINS
    END SUBROUTINE accumulate_AA_density_matrices
 
 ! **************************************************************************************************
-!> \brief Computes B_PQ = Re Tr[J_P D_right J_Q D_left] with J_μν,P = Int_3c(μ,ν,P).
+!> \brief Computes B_PQ = Re Tr[J_P D_right J_Q D_left] with J_μν,P = Int_3c(μ,ν,P), with real matrix
+!>        products: Re[D_right J_Q D_left] = Re D_right J_Q Re D_left - Im D_right J_Q Im D_left.
 !> \param Int_3c three-center integrals J_μν,P of one atom
 !> \param D_right density matrix between J_P and J_Q
 !> \param D_left density matrix after J_Q
@@ -2428,16 +2469,26 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(IN)                       :: D_right(:, :), D_left(:, :)
       REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: weighted(:, :)
-      INTEGER                                            :: ip, iq
+      INTEGER                                            :: iq, n_ao, n_ri
+      REAL(KIND=dp), ALLOCATABLE :: D_left_im(:, :), D_left_re(:, :), D_right_im(:, :), &
+         D_right_re(:, :), I_D_im(:, :), I_D_re(:, :), weighted(:, :, :)
 
-      ALLOCATE (weighted(SIZE(D_left, 1), SIZE(D_left, 2)))
-      DO iq = 1, SIZE(Int_3c, 3)
-         weighted(:, :) = MATMUL(D_right, MATMUL(Int_3c(:, :, iq), D_left))
-         DO ip = 1, SIZE(Int_3c, 3)
-            B_PQ(ip, iq) = REAL(SUM(Int_3c(:, :, ip)*TRANSPOSE(weighted)), KIND=dp)
-         END DO
+      n_ao = SIZE(Int_3c, 1)
+      n_ri = SIZE(Int_3c, 3)
+      ALLOCATE (D_right_re(n_ao, n_ao), D_right_im(n_ao, n_ao), D_left_re(n_ao, n_ao), D_left_im(n_ao, n_ao))
+      D_right_re(:, :) = REAL(D_right, KIND=dp)
+      D_right_im(:, :) = AIMAG(D_right)
+      D_left_re(:, :) = REAL(D_left, KIND=dp)
+      D_left_im(:, :) = AIMAG(D_left)
+      ALLOCATE (I_D_re(n_ao, n_ao), I_D_im(n_ao, n_ao), weighted(n_ao, n_ao, n_ri))
+      DO iq = 1, n_ri
+         CALL dgemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, Int_3c(:, :, iq), n_ao, D_left_re, n_ao, 0.0_dp, I_D_re, n_ao)
+         CALL dgemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, Int_3c(:, :, iq), n_ao, D_left_im, n_ao, 0.0_dp, I_D_im, n_ao)
+         ! weighted(:, :, Q) = (Re[D_right J_Q D_left])^T
+         CALL dgemm('T', 'T', n_ao, n_ao, n_ao, 1.0_dp, I_D_re, n_ao, D_right_re, n_ao, 0.0_dp, weighted(:, :, iq), n_ao)
+         CALL dgemm('T', 'T', n_ao, n_ao, n_ao, -1.0_dp, I_D_im, n_ao, D_right_im, n_ao, 1.0_dp, weighted(:, :, iq), n_ao)
       END DO
+      CALL dgemm('T', 'N', n_ri, n_ri, n_ao*n_ao, 1.0_dp, Int_3c, n_ao*n_ao, weighted, n_ao*n_ao, 0.0_dp, B_PQ, n_ri)
       B_PQ = 0.5_dp*(B_PQ + TRANSPOSE(B_PQ))
 
    END SUBROUTINE contract_B_PQ_density
