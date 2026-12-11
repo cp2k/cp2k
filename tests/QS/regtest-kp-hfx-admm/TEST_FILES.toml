@@ -1,0 +1,17 @@
+"h2o.inp"             = [
+  {matcher = "M011", tol = 1.0E-10, ref = -17.228329129795000},
+  {matcher = "M031", tol = 1.0E-06, ref = 4.76459308420E+03}
+]
+"H2-screen-debug.inp" = []
+"Li-gapw.inp"         = [
+  {matcher = "M011", tol = 1.0E-10, ref = -14.848358884806098},
+  {matcher = "M031", tol = 1.0E-06, ref = -4.35525442474E+04}
+]
+"Li-gapw-hse.inp"     = [
+  {matcher = "M011", tol = 1.0E-10, ref = -14.844867802592747},
+  {matcher = "M031", tol = 1.0E-06, ref = -3.44818651072E+04}
+]
+"Li-gapw-uks.inp"     = [
+  {matcher = "M011", tol = 1.0E-10, ref = -14.996649109305094},
+  {matcher = "M031", tol = 1.0E-06, ref = -5.43558084482E+04}
+]

@@ -49,6 +49,7 @@ MODULE hfx_types
                                               four_center_integral_init
    USE four_center_integral_preparation,ONLY: prepare_eri4_contraction
    USE four_center_integral_types,      ONLY: eri4_contraction_type,&
+                                              eri4_pgf_image_type,&
                                               hfx_cell_type => eri4_cell_type,&
                                               hfx_pgf_list => eri4_pgf_pair_type,&
                                               hfx_screen_coeff_type => eri4_screen_coeff_type
@@ -76,6 +77,7 @@ MODULE hfx_types
    USE mathlib,                         ONLY: erfc_cutoff
    USE message_passing,                 ONLY: mp_cart_type,&
                                               mp_para_env_type
+   USE orbital_pointers,                ONLY: ncoset
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: a_bohr
@@ -95,23 +97,19 @@ MODULE hfx_types
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: hfx_type, hfx_create, hfx_release, &
-             hfx_set_distr_energy, &
-             hfx_set_distr_forces, &
-             hfx_cell_type, hfx_distribution, &
-             hfx_potential_type, hfx_screening_type, &
-             hfx_memory_type, hfx_load_balance_type, hfx_general_type, &
-             hfx_container_type, hfx_cache_type, hfx_real_cache_type, &
-             hfx_basis_type, parse_memory_section, &
-             hfx_init_container, &
-             hfx_basis_info_type, hfx_screen_coeff_type, &
-             hfx_reset_memory_usage_counter, pair_list_type, pair_list_element_type, &
-             pair_set_list_type, hfx_p_kind, hfx_2D_map, hfx_pgf_list, &
-             hfx_block_range_type, &
-             alloc_containers, dealloc_containers, hfx_task_list_type, &
-             hfx_create_neighbor_cells, hfx_create_basis_types, hfx_release_basis_types, &
-             hfx_ri_type, hfx_compression_type, block_ind_type, hfx_ri_init, hfx_ri_release, &
-             compare_hfx_sections
+   PUBLIC :: hfx_type, hfx_create, hfx_release, hfx_set_distr_energy, hfx_set_distr_forces, &
+             hfx_cell_type, hfx_distribution, hfx_potential_type, hfx_screening_type, &
+             hfx_memory_type, hfx_load_balance_type, hfx_general_type, hfx_container_type, &
+             hfx_cache_type, hfx_real_cache_type, hfx_basis_type, hfx_kp_neighbors_type, &
+             hfx_kp_atom_image_type, hfx_kp_shell_pair_type, hfx_kp_primitive_pair_type, &
+             kp_eri_cache_type, kp_eri_row_type, kp_eri_page_type, kp_eri_record_type, &
+             parse_memory_section, hfx_init_eri_storage, hfx_init_container, hfx_basis_info_type, &
+             hfx_screen_coeff_type, hfx_cache_bytes, hfx_reset_memory_usage_counter, &
+             pair_list_type, pair_list_element_type, pair_set_list_type, hfx_p_kind, hfx_2D_map, &
+             hfx_pgf_list, hfx_block_range_type, alloc_containers, dealloc_containers, &
+             hfx_task_list_type, hfx_create_neighbor_cells, hfx_create_basis_types, &
+             hfx_release_basis_types, hfx_ri_type, hfx_compression_type, block_ind_type, &
+             hfx_ri_init, hfx_ri_release, compare_hfx_sections
 
 #define CACHE_SIZE 1024
 #define BITS_MAX_VAL 6
@@ -246,7 +244,6 @@ MODULE hfx_types
       TYPE(hfx_container_node), POINTER        :: first => NULL(), current => NULL()
       INTEGER                                  :: element_counter = 0
       INTEGER(int_8)                           :: file_counter = 0
-      CHARACTER(LEN=5)                         :: desc = ""
       INTEGER                                  :: unit = -1
       CHARACTER(default_path_length)           :: filename = ""
    END TYPE hfx_container_type
@@ -265,6 +262,7 @@ MODULE hfx_types
       INTEGER, DIMENSION(:, :), POINTER         :: nl => NULL()
       INTEGER, DIMENSION(:, :), POINTER         :: nsgfl => NULL()
       INTEGER, DIMENSION(:), POINTER           :: nshell => NULL()
+      REAL(dp), ALLOCATABLE                    :: max_contraction(:)
       TYPE(eri4_contraction_type), ALLOCATABLE       :: contraction(:, :)
       REAL(dp), DIMENSION(:, :, :), POINTER   :: gcc => NULL()
       REAL(dp), DIMENSION(:), POINTER          :: set_radius => NULL()
@@ -274,6 +272,7 @@ MODULE hfx_types
 
 ! **************************************************************************************************
    TYPE hfx_basis_info_type
+      INTEGER                                  :: max_pgf = 0, max_sgf_set = 0
       INTEGER                                  :: max_set = 0
       INTEGER                                  :: max_sgf = 0
       INTEGER                                  :: max_am = 0
@@ -312,11 +311,6 @@ MODULE hfx_types
          POINTER        :: integral_containers => NULL()
       TYPE(hfx_cache_type), DIMENSION(:, :), &
          POINTER            :: integral_caches => NULL()
-      TYPE(hfx_container_type), POINTER :: maxval_container_disk => NULL()
-      TYPE(hfx_cache_type)     :: maxval_cache_disk = hfx_cache_type()
-      TYPE(hfx_cache_type)      :: integral_caches_disk(64) = hfx_cache_type()
-      TYPE(hfx_container_type), POINTER, &
-         DIMENSION(:)  :: integral_containers_disk => NULL()
    END TYPE hfx_compression_type
 
    TYPE :: block_ind_type
@@ -436,6 +430,58 @@ MODULE hfx_types
    END TYPE hfx_ri_type
 
 ! **************************************************************************************************
+!> \brief One Gaussian product in the frame of the first atom and its contraction-weighted Schwarz norm.
+   TYPE hfx_kp_primitive_pair_type
+      REAL(dp) :: norm = 0.0_dp, deriv = 0.0_dp
+      TYPE(hfx_pgf_list) :: exponents = hfx_pgf_list()
+      TYPE(eri4_pgf_image_type) :: image = eri4_pgf_image_type()
+   END TYPE hfx_kp_primitive_pair_type
+
+   TYPE hfx_kp_shell_pair_type
+      INTEGER :: i = 0, j = 0, nprim = 0
+      REAL(dp) :: deriv = 0.0_dp, center(3) = 0.0_dp, radius = 0.0_dp, norm = 0.0_dp
+      TYPE(hfx_kp_primitive_pair_type), ALLOCATABLE :: pgf(:)
+   END TYPE hfx_kp_shell_pair_type
+
+   TYPE hfx_kp_atom_image_type
+      INTEGER :: atom = 0, lattice(3) = 0, nshell = 0
+      LOGICAL :: bra = .FALSE.
+      REAL(dp) :: deriv = 0.0_dp, center(3) = 0.0_dp, radius = 0.0_dp, norm = 0.0_dp
+      TYPE(hfx_kp_shell_pair_type), ALLOCATABLE :: shell(:)
+   END TYPE hfx_kp_atom_image_type
+
+   TYPE hfx_kp_neighbors_type
+      TYPE(hfx_kp_atom_image_type), ALLOCATABLE :: image(:)
+   END TYPE hfx_kp_neighbors_type
+
+   ! Offsets in the current density and exchange arrays, never pointers into a previous SCF step.
+   TYPE kp_eri_record_type
+      INTEGER :: n(4) = 0, density_offset = 0, density_ld = 0, exchange_offset = 0
+   END TYPE kp_eri_record_type
+
+   TYPE kp_eri_page_type
+      TYPE(kp_eri_record_type), ALLOCATABLE :: record(:)
+      REAL(dp), ALLOCATABLE :: value(:)
+      INTEGER :: nrecord = 0, nvalue = 0
+      TYPE(kp_eri_page_type), ALLOCATABLE :: next
+   END TYPE kp_eri_page_type
+
+   ! One writer per local AC block, independent of the OpenMP schedule.
+   ! resume is the first uncached (AB image, CD image, bra shell pair, ket shell pair).
+   ! Zero means that replay exhausts all contributions to this AC block.
+   TYPE kp_eri_row_type
+      TYPE(kp_eri_page_type) :: first = kp_eri_page_type()
+      INTEGER :: pair = 0, resume(4) = 0
+   END TYPE kp_eri_row_type
+
+   TYPE kp_eri_cache_type
+      TYPE(kp_eri_row_type), ALLOCATABLE :: row(:)
+      INTEGER, ALLOCATABLE :: layout(:, :)
+      INTEGER :: max_memory = 0
+      INTEGER(int_8) :: bytes_left = 0_int_8, budget = 0_int_8
+   END TYPE kp_eri_cache_type
+
+! **************************************************************************************************
 !> \brief stores some data used in construction of Kohn-Sham matrix
 !> \param potential_parameter stores information on the potential (1/r, erfc(wr)/r
 !> \param screening_parameter stores screening infos such as epsilon
@@ -447,6 +493,8 @@ MODULE hfx_types
 !> \param maxval_cache cache for maxvals in decompressed form
 !> \param integral_containers 64 containers for compressed integrals
 !> \param integral_caches 64 caches for decompressed integrals
+!> \param kp_eri rank-local contracted shell integrals for the current image layout
+!> \param kp_neighbors screened Gaussian pairs for periodic four-center k-point exchange
 !> \param neighbor_cells manages handling of periodic cells
 !> \param distribution_energy stores information on parallelization of energy
 !> \param distribution_forces stores information on parallelization of forces
@@ -471,6 +519,10 @@ MODULE hfx_types
 !> \author Manuel Guidon
 ! **************************************************************************************************
    TYPE hfx_type
+      ! Geometry shared by SCF steps of this HF replica. Only the first thread owns it.
+      TYPE(hfx_kp_neighbors_type), ALLOCATABLE :: kp_neighbors(:)
+      TYPE(kp_eri_cache_type), ALLOCATABLE :: kp_eri
+      LOGICAL :: explicit_sr_cutoff = .FALSE.
       TYPE(hfx_potential_type)                 :: potential_parameter = hfx_potential_type()
       TYPE(hfx_screening_type)                 :: screening_parameter = hfx_screening_type()
       TYPE(hfx_memory_type)                    :: memory_parameter = hfx_memory_type()
@@ -478,11 +530,12 @@ MODULE hfx_types
       TYPE(hfx_load_balance_type)              :: load_balance_parameter = hfx_load_balance_type()
       TYPE(hfx_general_type)                   :: general_parameter = hfx_general_type()
 
-      TYPE(hfx_compression_type) :: store_ints = hfx_compression_type()
-      TYPE(hfx_compression_type) :: store_forces = hfx_compression_type()
+      TYPE(hfx_compression_type), ALLOCATABLE :: store_ints, store_forces, store_disk
+      INTEGER                                  :: storage_id = 0
 
       TYPE(hfx_cell_type), DIMENSION(:), &
          POINTER                       :: neighbor_cells => NULL()
+      REAL(dp)                                  :: neighbor_cell_hmat(3, 3) = 0.0_dp
       TYPE(hfx_distribution), DIMENSION(:), &
          POINTER         :: distribution_energy => NULL()
       TYPE(hfx_distribution), DIMENSION(:), &
@@ -548,7 +601,7 @@ CONTAINS
 !> \param orb_basis ...
 !> \param ri_basis ...
 !> \param nelectron_total ...
-!> \param nkp_grid ...
+!> \param nkp_grid mesh for an explicit k-point calculation, absent for Gamma-only HFX
 !> \par History
 !>      09.2007 created [Manuel Guidon]
 !>      01.2024 pushed basis set decision outside of routine, keeps default as
@@ -579,14 +632,14 @@ CONTAINS
       CHARACTER(LEN=512)                                 :: error_msg
       CHARACTER(LEN=default_path_length)                 :: char_val
       CHARACTER(LEN=default_string_length)               :: orb_basis_type, ri_basis_type
-      INTEGER :: handle, i, i_thread, iatom, ikind, int_val, irep, jkind, max_set, n_rep_hf, &
-         n_threads, natom, natom_a, natom_b, nkind, nseta, nsetb, pbc_shells, storage_id
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom2kind, kind_of
-      LOGICAL                                            :: do_ri, explicit, logic_val
+      INTEGER :: handle, i, i_thread, ikind, int_val, irep, jkind, max_set, n_rep_hf, n_threads, &
+         natom, natom_a, natom_b, nkind, nseta, nsetb, pbc_shells
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind
+      LOGICAL                                            :: do_ri, explicit, four_center_kp, &
+                                                            logic_val, screen_p
       REAL(dp)                                           :: real_val
       TYPE(hfx_type), POINTER                            :: actual_x_data
-      TYPE(section_vals_type), POINTER                   :: hf_pbc_section, hf_sub_section, &
-                                                            hfx_ri_section
+      TYPE(section_vals_type), POINTER                   :: hf_sub_section, hfx_ri_section
 
       CALL timeset(routineN, handle)
 
@@ -635,17 +688,20 @@ CONTAINS
 
             hfx_ri_section => section_vals_get_subs_vals(hfx_section, "RI")
             CALL section_vals_val_get(hfx_ri_section, "_SECTION_PARAMETERS_", l_val=actual_x_data%do_hfx_ri)
+            four_center_kp = PRESENT(nkp_grid) .AND. .NOT. actual_x_data%do_hfx_ri
 
             !! MEMORY section
             hf_sub_section => section_vals_get_subs_vals(hfx_section, "MEMORY", i_rep_section=irep)
-            CALL parse_memory_section(actual_x_data%memory_parameter, hf_sub_section, storage_id, i_thread, &
-                                      n_threads, para_env, irep, skip_disk=.FALSE., skip_in_core_forces=.FALSE.)
+            CALL parse_memory_section(actual_x_data%memory_parameter, hf_sub_section, &
+                                      skip_disk=.FALSE., skip_in_core_forces=.FALSE.)
+            actual_x_data%storage_id = (irep - 1)*para_env%num_pe*n_threads + para_env%mepos*n_threads + i_thread - 1
 
             !! PERIODIC section
             hf_sub_section => section_vals_get_subs_vals(hfx_section, "PERIODIC", i_rep_section=irep)
             CALL section_vals_val_get(hf_sub_section, "NUMBER_OF_SHELLS", i_val=int_val)
             actual_x_data%periodic_parameter%number_of_shells = int_val
             actual_x_data%periodic_parameter%mode = int_val
+            actual_x_data%periodic_parameter%number_of_shells_from_input = int_val
             CALL get_cell(cell=cell, periodic=actual_x_data%periodic_parameter%perd)
             IF (SUM(actual_x_data%periodic_parameter%perd) == 0) THEN
                actual_x_data%periodic_parameter%do_periodic = .FALSE.
@@ -702,8 +758,8 @@ CONTAINS
                CALL erfc_cutoff(actual_x_data%screening_parameter%eps_schwarz, &
                                 actual_x_data%potential_parameter%omega, &
                                 actual_x_data%potential_parameter%cutoff_radius)
-               CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", explicit=explicit)
-               IF (explicit) THEN
+               CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", explicit=actual_x_data%explicit_sr_cutoff)
+               IF (actual_x_data%explicit_sr_cutoff) THEN
                   CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", r_val=real_val)
                   IF (real_val < actual_x_data%potential_parameter%cutoff_radius .AND. &
                       i_thread == 1 .AND. irep == 1) THEN
@@ -850,16 +906,16 @@ CONTAINS
 !! **        stop
 !! *************************************************************************************************************************
 
-            IF (actual_x_data%periodic_parameter%do_periodic) THEN
-               hf_pbc_section => section_vals_get_subs_vals(hfx_section, "PERIODIC", i_rep_section=irep)
-               CALL section_vals_val_get(hf_pbc_section, "NUMBER_OF_SHELLS", i_val=pbc_shells)
-               actual_x_data%periodic_parameter%number_of_shells_from_input = pbc_shells
-               ALLOCATE (actual_x_data%neighbor_cells(1))
-               CALL hfx_create_neighbor_cells(actual_x_data, pbc_shells, cell, i_thread, nkp_grid=nkp_grid)
-            ELSE
-               ALLOCATE (actual_x_data%neighbor_cells(1))
-               ! ** Initialize this guy to enable non periodic stress regtests
-               actual_x_data%periodic_parameter%R_max_stress = 1.0_dp
+            ! Four-center k-point exchange shares the first thread's image list.
+            IF (.NOT. four_center_kp .OR. i_thread == 1) THEN
+               IF (actual_x_data%periodic_parameter%do_periodic) THEN
+                  pbc_shells = actual_x_data%periodic_parameter%mode
+                  CALL hfx_create_neighbor_cells(actual_x_data, pbc_shells, cell, i_thread, nkp_grid=nkp_grid)
+               ELSE
+                  ALLOCATE (actual_x_data%neighbor_cells(1))
+                  ! Nonperiodic stress calculations use a unit cell extent.
+                  actual_x_data%periodic_parameter%R_max_stress = 1.0_dp
+               END IF
             END IF
 
             nkind = SIZE(qs_kind_set, 1)
@@ -882,12 +938,20 @@ CONTAINS
                ALLOCATE (actual_x_data%atomic_pair_list_forces(natom, natom))
             END IF
 
-            IF (actual_x_data%screening_parameter%do_initial_p_screening .OR. &
-                actual_x_data%screening_parameter%do_p_screening_forces) THEN
-               !! ** This guy is allocated on the master thread only
+            ! K-point forces use the current image densities. Only initial-P screening needs a shell table.
+            IF (four_center_kp) THEN
+               screen_p = actual_x_data%screening_parameter%do_initial_p_screening .AND. i_thread == 1
+            ELSE
+               screen_p = actual_x_data%screening_parameter%do_initial_p_screening .OR. &
+                          actual_x_data%screening_parameter%do_p_screening_forces
+            END IF
+            IF (screen_p) THEN
                IF (i_thread == 1) THEN
-                  ALLOCATE (actual_x_data%pmax_atom(natom, natom))
                   ALLOCATE (actual_x_data%initial_p(nkind*(nkind + 1)/2))
+                  IF (.NOT. four_center_kp) THEN
+                     ALLOCATE (actual_x_data%pmax_atom(natom, natom), actual_x_data%pmax_atom_forces(natom, natom))
+                     ALLOCATE (actual_x_data%initial_p_forces(SIZE(actual_x_data%initial_p)))
+                  END IF
                   i = 1
                   DO ikind = 1, nkind
                      CALL get_atomic_kind(atomic_kind_set(ikind), natom=natom_a)
@@ -896,80 +960,24 @@ CONTAINS
                         CALL get_atomic_kind(atomic_kind_set(jkind), natom=natom_b)
                         nsetb = actual_x_data%basis_parameter(jkind)%nset
                         ALLOCATE (actual_x_data%initial_p(i)%p_kind(nseta, nsetb, natom_a, natom_b))
-                        actual_x_data%memory_parameter%size_p_screen = &
-                           actual_x_data%memory_parameter%size_p_screen + nseta*nsetb*natom_a*natom_b
+                        IF (.NOT. four_center_kp) THEN
+                           ALLOCATE (actual_x_data%initial_p_forces(i)%p_kind(nseta, nsetb, natom_a, natom_b))
+                        END IF
+                        actual_x_data%memory_parameter%size_p_screen = actual_x_data%memory_parameter%size_p_screen + &
+                                                                       SIZE(actual_x_data%initial_p(i)%p_kind, KIND=int_8)
                         i = i + 1
                      END DO
                   END DO
-
-                  ALLOCATE (actual_x_data%pmax_atom_forces(natom, natom))
-                  ALLOCATE (actual_x_data%initial_p_forces(nkind*(nkind + 1)/2))
-                  i = 1
-                  DO ikind = 1, nkind
-                     CALL get_atomic_kind(atomic_kind_set(ikind), natom=natom_a)
-                     nseta = actual_x_data%basis_parameter(ikind)%nset
-                     DO jkind = ikind, nkind
-                        CALL get_atomic_kind(atomic_kind_set(jkind), natom=natom_b)
-                        nsetb = actual_x_data%basis_parameter(jkind)%nset
-                        ALLOCATE (actual_x_data%initial_p_forces(i)%p_kind(nseta, nsetb, natom_a, natom_b))
-                        actual_x_data%memory_parameter%size_p_screen = &
-                           actual_x_data%memory_parameter%size_p_screen + nseta*nsetb*natom_a*natom_b
-                        i = i + 1
-                     END DO
-                  END DO
+                  IF (.NOT. four_center_kp) THEN
+                     actual_x_data%memory_parameter%size_p_screen = 2*actual_x_data%memory_parameter%size_p_screen
+                  END IF
                END IF
-               ALLOCATE (actual_x_data%map_atom_to_kind_atom(natom))
-               CALL get_atomic_kind_set(atomic_kind_set, kind_of=kind_of)
-
-               ALLOCATE (atom2kind(nkind))
-               atom2kind = 0
-               DO iatom = 1, natom
-                  ikind = kind_of(iatom)
-                  atom2kind(ikind) = atom2kind(ikind) + 1
-                  actual_x_data%map_atom_to_kind_atom(iatom) = atom2kind(ikind)
-               END DO
-               DEALLOCATE (kind_of, atom2kind)
+               CALL get_atomic_kind_set(atomic_kind_set, atom_of_kind=atom_of_kind)
+               ALLOCATE (actual_x_data%map_atom_to_kind_atom(natom), SOURCE=atom_of_kind)
+               DEALLOCATE (atom_of_kind)
             END IF
 
             CALL four_center_integral_init(actual_x_data%eri4_context, actual_x_data%basis_info%max_am)
-
-            CALL alloc_containers(actual_x_data%store_ints, 1)
-            CALL alloc_containers(actual_x_data%store_forces, 1)
-
-            actual_x_data%store_ints%maxval_cache_disk%element_counter = 1
-            ALLOCATE (actual_x_data%store_ints%maxval_container_disk)
-            ALLOCATE (actual_x_data%store_ints%maxval_container_disk%first)
-            actual_x_data%store_ints%maxval_container_disk%first%prev => NULL()
-            actual_x_data%store_ints%maxval_container_disk%first%next => NULL()
-            actual_x_data%store_ints%maxval_container_disk%current => actual_x_data%store_ints%maxval_container_disk%first
-            actual_x_data%store_ints%maxval_container_disk%current%data = 0
-            actual_x_data%store_ints%maxval_container_disk%element_counter = 1
-            actual_x_data%store_ints%maxval_container_disk%file_counter = 1
-            actual_x_data%store_ints%maxval_container_disk%desc = 'Max_'
-            actual_x_data%store_ints%maxval_container_disk%unit = -1
-            WRITE (actual_x_data%store_ints%maxval_container_disk%filename, '(A,I0,A,A,A)') &
-               TRIM(actual_x_data%memory_parameter%storage_location), &
-               storage_id, "_", actual_x_data%store_ints%maxval_container_disk%desc, "6"
-            CALL compress(actual_x_data%store_ints%maxval_container_disk%filename, .TRUE.)
-            ALLOCATE (actual_x_data%store_ints%integral_containers_disk(64))
-            DO i = 1, 64
-               actual_x_data%store_ints%integral_caches_disk(i)%element_counter = 1
-               actual_x_data%store_ints%integral_caches_disk(i)%data = 0
-               ALLOCATE (actual_x_data%store_ints%integral_containers_disk(i)%first)
-               actual_x_data%store_ints%integral_containers_disk(i)%first%prev => NULL()
-               actual_x_data%store_ints%integral_containers_disk(i)%first%next => NULL()
-               actual_x_data%store_ints%integral_containers_disk(i)%current => &
-                  actual_x_data%store_ints%integral_containers_disk(i)%first
-               actual_x_data%store_ints%integral_containers_disk(i)%current%data = 0
-               actual_x_data%store_ints%integral_containers_disk(i)%element_counter = 1
-               actual_x_data%store_ints%integral_containers_disk(i)%file_counter = 1
-               actual_x_data%store_ints%integral_containers_disk(i)%desc = 'Int_'
-               actual_x_data%store_ints%integral_containers_disk(i)%unit = -1
-               WRITE (actual_x_data%store_ints%integral_containers_disk(i)%filename, '(A,I0,A,A,I0)') &
-                  TRIM(actual_x_data%memory_parameter%storage_location), &
-                  storage_id, "_", actual_x_data%store_ints%integral_containers_disk(i)%desc, i
-               CALL compress(actual_x_data%store_ints%integral_containers_disk(i)%filename, .TRUE.)
-            END DO
 
             actual_x_data%b_first_load_balance_energy = .TRUE.
             actual_x_data%b_first_load_balance_forces = .TRUE.
@@ -1012,7 +1020,7 @@ CONTAINS
 
       DO irep = 1, n_rep_hf
          actual_x_data => x_data(irep, 1)
-         CALL hfx_print_info(actual_x_data, hfx_section, irep)
+         CALL hfx_print_info(actual_x_data, hfx_section, irep, PRESENT(nkp_grid))
       END DO
 
       CALL timestop(handle)
@@ -1672,7 +1680,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_create_basis_types'
 
-      INTEGER                                            :: handle, i, ikind, iset, j, max_set, &
+      INTEGER                                            :: first, handle, i, ikind, iset, j, nc, &
                                                             nkind, nl_count, nset
       INTEGER, DIMENSION(:), POINTER                     :: nshell
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_a
@@ -1683,16 +1691,11 @@ CONTAINS
       nkind = SIZE(qs_kind_set, 1)
       !
       ALLOCATE (basis_parameter(nkind))
-      max_set = 0
+      CALL get_qs_kind_set(qs_kind_set, maxsgf=basis_info%max_sgf, maxsgf_set=basis_info%max_sgf_set, &
+                           maxnset=basis_info%max_set, maxlgto=basis_info%max_am, basis_type=basis_type)
+      basis_info%max_pgf = 0
       DO ikind = 1, nkind
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis_a, basis_type=basis_type)
-         CALL get_qs_kind_set(qs_kind_set, &
-                              maxsgf=basis_info%max_sgf, &
-                              maxnset=basis_info%max_set, &
-                              maxlgto=basis_info%max_am, &
-                              basis_type=basis_type)
-         IF (basis_info%max_set < max_set) CPABORT("UNEXPECTED MAX_SET")
-         max_set = MAX(max_set, basis_info%max_set)
          CALL get_gto_basis_set(gto_basis_set=orb_basis_a, &
                                 lmax=basis_parameter(ikind)%lmax, &
                                 lmin=basis_parameter(ikind)%lmin, &
@@ -1710,13 +1713,19 @@ CONTAINS
                                 pgf_radius=basis_parameter(ikind)%pgf_radius, &
                                 kind_radius=basis_parameter(ikind)%kind_radius)
          CALL prepare_eri4_contraction(orb_basis_a, basis_parameter(ikind)%contraction)
-      END DO
-      DO ikind = 1, nkind
-         ALLOCATE (basis_parameter(ikind)%nsgfl(0:basis_info%max_am, max_set))
+         ALLOCATE (basis_parameter(ikind)%nsgfl(0:basis_info%max_am, basis_info%max_set))
          basis_parameter(ikind)%nsgfl = 0
          nset = basis_parameter(ikind)%nset
          nshell => basis_parameter(ikind)%nshell
+         ALLOCATE (basis_parameter(ikind)%max_contraction(nset))
          DO iset = 1, nset
+            ASSOCIATE (basis => basis_parameter(ikind))
+               basis_info%max_pgf = MAX(basis_info%max_pgf, basis%npgf(iset))
+               nc = basis%npgf(iset)*ncoset(basis%lmax(iset))
+               first = basis%first_sgf(1, iset)
+               ! Largest column 1-norm of the Cartesian-to-spherical contraction for this shell set.
+               basis%max_contraction(iset) = MAXVAL([(SUM(ABS(basis%sphi(1:nc, j))), j=first, first + basis%nsgf(iset) - 1)])
+            END ASSOCIATE
             DO i = 0, basis_info%max_am
                nl_count = 0
                DO j = 1, nshell(iset)
@@ -1747,6 +1756,7 @@ CONTAINS
       DO i = 1, SIZE(basis_parameter)
          IF (ASSOCIATED(basis_parameter(i)%nsgfl)) DEALLOCATE (basis_parameter(i)%nsgfl)
          ! gfortran may skip allocatable components when deallocating the pointer array.
+         IF (ALLOCATED(basis_parameter(i)%max_contraction)) DEALLOCATE (basis_parameter(i)%max_contraction)
          IF (ALLOCATED(basis_parameter(i)%contraction)) DEALLOCATE (basis_parameter(i)%contraction)
       END DO
       DEALLOCATE (basis_parameter)
@@ -1758,35 +1768,19 @@ CONTAINS
 !> \brief - Parses the memory section
 !> \param memory_parameter ...
 !> \param hf_sub_section ...
-!> \param storage_id ...
-!> \param i_thread ...
-!> \param n_threads ...
-!> \param para_env ...
-!> \param irep ...
 !> \param skip_disk ...
 !> \param skip_in_core_forces ...
 ! **************************************************************************************************
-   SUBROUTINE parse_memory_section(memory_parameter, hf_sub_section, storage_id, &
-                                   i_thread, n_threads, para_env, irep, skip_disk, skip_in_core_forces)
+   SUBROUTINE parse_memory_section(memory_parameter, hf_sub_section, skip_disk, skip_in_core_forces)
       TYPE(hfx_memory_type)                              :: memory_parameter
       TYPE(section_vals_type), POINTER                   :: hf_sub_section
-      INTEGER, INTENT(OUT), OPTIONAL                     :: storage_id
-      INTEGER, INTENT(IN), OPTIONAL                      :: i_thread, n_threads
-      TYPE(mp_para_env_type), OPTIONAL                   :: para_env
-      INTEGER, INTENT(IN), OPTIONAL                      :: irep
       LOGICAL, INTENT(IN)                                :: skip_disk, skip_in_core_forces
 
       CHARACTER(LEN=512)                                 :: error_msg
       CHARACTER(LEN=default_path_length)                 :: char_val, filename, orig_wd
       INTEGER                                            :: int_val, stat
-      LOGICAL                                            :: check, logic_val
+      LOGICAL                                            :: logic_val
       REAL(dp)                                           :: real_val
-
-      check = (PRESENT(storage_id) .EQV. PRESENT(i_thread)) .AND. &
-              (PRESENT(storage_id) .EQV. PRESENT(n_threads)) .AND. &
-              (PRESENT(storage_id) .EQV. PRESENT(para_env)) .AND. &
-              (PRESENT(storage_id) .EQV. PRESENT(irep))
-      CPASSERT(check)
 
       ! Memory Storage
       CALL section_vals_val_get(hf_sub_section, "MAX_MEMORY", i_val=int_val)
@@ -1847,10 +1841,35 @@ CONTAINS
       ELSE
          memory_parameter%do_disk_storage = .FALSE.
       END IF
-      IF (PRESENT(storage_id)) THEN
-         storage_id = (irep - 1)*para_env%num_pe*n_threads + para_env%mepos*n_threads + i_thread - 1
-      END IF
    END SUBROUTINE parse_memory_section
+
+! **************************************************************************************************
+!> \brief Initialize the calling thread's compressed ERI streams on first use by Gamma HFX.
+!> \param hfx data for this HF replica and thread
+! **************************************************************************************************
+   SUBROUTINE hfx_init_eri_storage(hfx)
+      TYPE(hfx_type), INTENT(INOUT)                      :: hfx
+
+      INTEGER                                            :: i
+
+      IF (ALLOCATED(hfx%store_ints)) RETURN
+      ALLOCATE (hfx%store_ints, hfx%store_forces)
+      CALL alloc_containers(hfx%store_ints, 1)
+      CALL alloc_containers(hfx%store_forces, 1)
+
+      IF (hfx%memory_parameter%do_disk_storage) THEN
+         ALLOCATE (hfx%store_disk)
+         ASSOCIATE (disk => hfx%store_disk, path => hfx%memory_parameter%storage_location)
+            CALL alloc_containers(disk, 1)
+            disk%maxval_container(1)%file_counter = 1
+            WRITE (disk%maxval_container(1)%filename, '(A,I0,A,I0)') TRIM(path), hfx%storage_id, "_Max_", BITS_MAX_VAL
+            DO i = 1, SIZE(disk%integral_containers, 1)
+               disk%integral_containers(i, 1)%file_counter = 1
+               WRITE (disk%integral_containers(i, 1)%filename, '(A,I0,A,I0)') TRIM(path), hfx%storage_id, "_Int_", i
+            END DO
+         END ASSOCIATE
+      END IF
+   END SUBROUTINE hfx_init_eri_storage
 
 ! **************************************************************************************************
 !> \brief - This routine deallocates all data structures
@@ -1874,7 +1893,9 @@ CONTAINS
       DO i_thread = 1, n_threads
          DO irep = 1, n_rep_hf
             actual_x_data => x_data(irep, i_thread)
-            DEALLOCATE (actual_x_data%neighbor_cells)
+            IF (ALLOCATED(actual_x_data%kp_eri)) DEALLOCATE (actual_x_data%kp_eri)
+            IF (ALLOCATED(actual_x_data%kp_neighbors)) DEALLOCATE (actual_x_data%kp_neighbors)
+            IF (ASSOCIATED(actual_x_data%neighbor_cells)) DEALLOCATE (actual_x_data%neighbor_cells)
             DEALLOCATE (actual_x_data%distribution_energy)
             DEALLOCATE (actual_x_data%distribution_forces)
 
@@ -1890,23 +1911,19 @@ CONTAINS
                DEALLOCATE (actual_x_data%atomic_pair_list_forces)
             END IF
 
-            IF (actual_x_data%screening_parameter%do_initial_p_screening .OR. &
-                actual_x_data%screening_parameter%do_p_screening_forces) THEN
-               IF (i_thread == 1) THEN
-                  DEALLOCATE (actual_x_data%pmax_atom)
-                  DO i = 1, SIZE(actual_x_data%initial_p)
-                     DEALLOCATE (actual_x_data%initial_p(i)%p_kind)
-                  END DO
-                  DEALLOCATE (actual_x_data%initial_p)
-
-                  DEALLOCATE (actual_x_data%pmax_atom_forces)
-                  DO i = 1, SIZE(actual_x_data%initial_p_forces)
-                     DEALLOCATE (actual_x_data%initial_p_forces(i)%p_kind)
-                  END DO
-                  DEALLOCATE (actual_x_data%initial_p_forces)
-               END IF
-               DEALLOCATE (actual_x_data%map_atom_to_kind_atom)
+            IF (ASSOCIATED(actual_x_data%initial_p)) THEN
+               DO i = 1, SIZE(actual_x_data%initial_p)
+                  DEALLOCATE (actual_x_data%initial_p(i)%p_kind)
+               END DO
+               DEALLOCATE (actual_x_data%initial_p)
             END IF
+            IF (ASSOCIATED(actual_x_data%initial_p_forces)) THEN
+               DO i = 1, SIZE(actual_x_data%initial_p_forces)
+                  DEALLOCATE (actual_x_data%initial_p_forces(i)%p_kind)
+               END DO
+               DEALLOCATE (actual_x_data%initial_p_forces, actual_x_data%pmax_atom, actual_x_data%pmax_atom_forces)
+            END IF
+            IF (ASSOCIATED(actual_x_data%map_atom_to_kind_atom)) DEALLOCATE (actual_x_data%map_atom_to_kind_atom)
             IF (i_thread == 1) THEN
                DEALLOCATE (actual_x_data%is_assoc_atomic_block)
                DEALLOCATE (actual_x_data%atomic_block_offset)
@@ -1919,30 +1936,23 @@ CONTAINS
 
             CALL four_center_integral_cleanup(actual_x_data%eri4_context)
 
-            !! Deallocate containers
-            CALL dealloc_containers(actual_x_data%store_ints, actual_x_data%memory_parameter%actual_memory_usage)
-            CALL dealloc_containers(actual_x_data%store_forces, actual_x_data%memory_parameter%actual_memory_usage)
-
-            !! Deallocate containers
-            CALL hfx_init_container(actual_x_data%store_ints%maxval_container_disk, &
-                                    actual_x_data%memory_parameter%actual_memory_usage_disk, &
-                                    .FALSE.)
-            IF (actual_x_data%memory_parameter%do_disk_storage) THEN
-               CALL close_file(unit_number=actual_x_data%store_ints%maxval_container_disk%unit, file_status="DELETE")
-            END IF
-            DEALLOCATE (actual_x_data%store_ints%maxval_container_disk%first)
-            DEALLOCATE (actual_x_data%store_ints%maxval_container_disk)
-
-            DO i = 1, 64
-               CALL hfx_init_container(actual_x_data%store_ints%integral_containers_disk(i), &
-                                       actual_x_data%memory_parameter%actual_memory_usage_disk, &
-                                       .FALSE.)
-               IF (actual_x_data%memory_parameter%do_disk_storage) THEN
-                  CALL close_file(unit_number=actual_x_data%store_ints%integral_containers_disk(i)%unit, file_status="DELETE")
+            IF (ALLOCATED(actual_x_data%store_ints)) THEN
+               IF (ASSOCIATED(actual_x_data%store_ints%maxval_container)) THEN
+                  CALL dealloc_containers(actual_x_data%store_ints, actual_x_data%memory_parameter%actual_memory_usage)
                END IF
-               DEALLOCATE (actual_x_data%store_ints%integral_containers_disk(i)%first)
-            END DO
-            DEALLOCATE (actual_x_data%store_ints%integral_containers_disk)
+               CALL dealloc_containers(actual_x_data%store_forces, actual_x_data%memory_parameter%actual_memory_usage)
+               DEALLOCATE (actual_x_data%store_ints, actual_x_data%store_forces)
+            END IF
+            IF (ALLOCATED(actual_x_data%store_disk)) THEN
+               ASSOCIATE (disk => actual_x_data%store_disk)
+                  CALL close_file(unit_number=disk%maxval_container(1)%unit, file_status="DELETE")
+                  DO i = 1, SIZE(disk%integral_containers, 1)
+                     CALL close_file(unit_number=disk%integral_containers(i, 1)%unit, file_status="DELETE")
+                  END DO
+                  CALL dealloc_containers(disk, actual_x_data%memory_parameter%actual_memory_usage_disk)
+               END ASSOCIATE
+               DEALLOCATE (actual_x_data%store_disk)
+            END IF
 
             ! ** screening functions
             IF (actual_x_data%screen_funct_is_initialized) THEN
@@ -2014,11 +2024,12 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: la_max, lb_max, npgfa, npgfb
       LOGICAL                                            :: do_kpoints, image_cell_found, &
                                                             nothing_more_to_add
-      REAL(dp) :: cross_product(3), dist_min, distance(14), l_min, normal(3, 6), P(3, 14), &
+      REAL(dp) :: cross_product(3), dist_min, distance(14), eps, l_min, normal(3, 6), P(3, 14), &
          plane_vector(3, 2), point_in_plane(3), r(3), R1, R_max, R_max_stress, s(3), x, y, z, Zeta1
       REAL(dp), DIMENSION(:, :), POINTER                 :: zeta, zetb
       TYPE(hfx_cell_type), ALLOCATABLE, DIMENSION(:)     :: tmp_neighbor_cells
 
+      IF (ASSOCIATED(x_data%neighbor_cells)) DEALLOCATE (x_data%neighbor_cells)
       total_number_of_cells = 0
 
       nkp = 1
@@ -2069,6 +2080,10 @@ CONTAINS
       SELECT CASE (x_data%potential_parameter%potential_type)
       CASE (do_potential_truncated, do_potential_mix_cl_trunc, do_potential_short)
          R_max = 0.0_dp
+         eps = x_data%screening_parameter%eps_schwarz
+         IF (PRESENT(nkp_grid) .AND. .NOT. x_data%do_hfx_ri .AND. x_data%explicit_sr_cutoff) THEN
+            eps = MAX(TINY(0.0_dp), MIN(eps, x_data%screening_parameter%eps_schwarz_forces))
+         END IF
          DO ikind = 1, SIZE(x_data%basis_parameter)
             la_max => x_data%basis_parameter(ikind)%lmax
             zeta => x_data%basis_parameter(ikind)%zet
@@ -2085,7 +2100,7 @@ CONTAINS
                         DO jpgf = 1, npgfb(jset)
                            Zeta1 = zeta(ipgf, iset) + zetb(jpgf, jset)
                            R1 = 1.0_dp/SQRT(Zeta1)*mul_fact(la_max(iset) + lb_max(jset))* &
-                                SQRT(-LOG(x_data%screening_parameter%eps_schwarz))
+                                SQRT(-LOG(eps))
                            R_max = MAX(R1, R_max)
                         END DO
                      END DO
@@ -2099,7 +2114,6 @@ CONTAINS
          max_shell = 0
          total_number_of_cells = 0
          ub = 1
-         DEALLOCATE (x_data%neighbor_cells)
          ALLOCATE (x_data%neighbor_cells(1))
          x_data%neighbor_cells(1)%cell = 0.0_dp
          x_data%neighbor_cells(1)%cell_r = 0.0_dp
@@ -2360,8 +2374,6 @@ CONTAINS
          DO i = 0, pbc_shells
             total_number_of_cells = total_number_of_cells + count_cells_perd(i, x_data%periodic_parameter%perd)
          END DO
-         DEALLOCATE (x_data%neighbor_cells)
-
          ALLOCATE (x_data%neighbor_cells(total_number_of_cells))
 
          m = 0
@@ -2388,6 +2400,7 @@ CONTAINS
       END DO
       R_max_stress = R_max_stress + ABS(MAXVAL(cell%hmat(:, :)))
       x_data%periodic_parameter%R_max_stress = R_max_stress
+      x_data%neighbor_cell_hmat = cell%hmat
 
    END SUBROUTINE hfx_create_neighbor_cells
 
@@ -2555,31 +2568,33 @@ CONTAINS
    END SUBROUTINE hfx_set_distr_forces
 
 ! **************************************************************************************************
-!> \brief - resets the maximum memory usage for a HFX calculation subtracting
-!>          all relevant buffers from the input MAX_MEM value and add 10% of
-!>          safety margin
-!> \param memory_parameter Memory information
-!> \param subtr_size_mb size of buffers in MiB
+!> \brief Bytes available for ERI storage on this rank after the backend's workspace reservation.
+!> \param memory_parameter HFX memory settings
+!> \param workspace_bytes reserved bytes
+!> \return remaining cache budget in bytes
+! **************************************************************************************************
+   PURE FUNCTION hfx_cache_bytes(memory_parameter, workspace_bytes) RESULT(bytes)
+      TYPE(hfx_memory_type), INTENT(IN)                  :: memory_parameter
+      INTEGER(int_8), INTENT(IN)                         :: workspace_bytes
+      INTEGER(int_8)                                     :: bytes
+
+      bytes = MAX(0_int_8, INT(memory_parameter%max_memory, int_8)*1024**2 - workspace_bytes)
+   END FUNCTION hfx_cache_bytes
+
+! **************************************************************************************************
+!> \brief Reset the compressed ERI budget, measured in 64-bit words.
+!> \param memory_parameter memory settings and counters
+!> \param subtr_size_mb reserved workspace in MiB
 !> \par History
 !>      02.2009 created [Manuel Guidon]
 !> \author Manuel Guidon
 ! **************************************************************************************************
    SUBROUTINE hfx_reset_memory_usage_counter(memory_parameter, subtr_size_mb)
-
-      TYPE(hfx_memory_type)                              :: memory_parameter
+      TYPE(hfx_memory_type), INTENT(INOUT)               :: memory_parameter
       INTEGER(int_8), INTENT(IN)                         :: subtr_size_mb
 
-      INTEGER(int_8)                                     :: max_memory
-
-      max_memory = memory_parameter%max_memory
-      max_memory = max_memory - subtr_size_mb
-      IF (max_memory <= 0) THEN
-         memory_parameter%do_all_on_the_fly = .TRUE.
-         memory_parameter%max_compression_counter = 0
-      ELSE
-         memory_parameter%do_all_on_the_fly = .FALSE.
-         memory_parameter%max_compression_counter = max_memory*1024_int_8*128_int_8
-      END IF
+      memory_parameter%max_compression_counter = hfx_cache_bytes(memory_parameter, subtr_size_mb*1024**2)/8
+      memory_parameter%do_all_on_the_fly = memory_parameter%max_compression_counter == 0
    END SUBROUTINE hfx_reset_memory_usage_counter
 
 ! **************************************************************************************************
@@ -2734,11 +2749,13 @@ CONTAINS
 !> \param x_data ...
 !> \param hfx_section ...
 !> \param i_rep ...
+!> \param do_kpoints exchange is built on an explicit k-point mesh
 ! **************************************************************************************************
-   SUBROUTINE hfx_print_info(x_data, hfx_section, i_rep)
+   SUBROUTINE hfx_print_info(x_data, hfx_section, i_rep, do_kpoints)
       TYPE(hfx_type), POINTER                            :: x_data
       TYPE(section_vals_type), POINTER                   :: hfx_section
       INTEGER, INTENT(IN)                                :: i_rep
+      LOGICAL, INTENT(IN)                                :: do_kpoints
 
       INTEGER                                            :: iw
       REAL(dp)                                           :: rc_ang
@@ -2816,6 +2833,8 @@ CONTAINS
       END IF
       IF (x_data%do_hfx_ri) THEN
          CALL hfx_print_ri_info(x_data%ri_data, hfx_section)
+      ELSE IF (do_kpoints) THEN
+         IF (iw > 0) WRITE (iw, '(T3,A,T73,ES8.1,/)') "HFX_INFO| EPS_SCHWARZ:", x_data%screening_parameter%eps_schwarz
       ELSE
          CALL hfx_print_std_info(x_data, hfx_section)
       END IF

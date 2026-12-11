@@ -302,6 +302,7 @@ list(
   hfx_derivatives.F
   hfx_energy_potential.F
   hfx_exx.F
+  hfx_four_center_kp.F
   hfx_helpers.F
   hfx_load_balance_methods.F
   hfx_pair_list_methods.F

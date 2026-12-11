@@ -33,19 +33,20 @@ MODULE four_center_integral_interface
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE libint_wrapper,                  ONLY: &
-        cp_libint_cleanup_eri, cp_libint_cleanup_eri1, cp_libint_get_derivs, cp_libint_get_eris, &
-        cp_libint_get_image_derivs, cp_libint_get_image_eris, cp_libint_image_workspace_type, &
-        cp_libint_init_eri, cp_libint_init_eri1, cp_libint_set_contrdepth, &
-        cp_libint_set_params_eri, cp_libint_set_params_eri_deriv, cp_libint_t, &
+        cp_libint_cleanup_eri, cp_libint_cleanup_eri1, cp_libint_eri_work_bytes, &
+        cp_libint_get_derivs, cp_libint_get_eris, cp_libint_get_image_derivs, &
+        cp_libint_get_image_eris, cp_libint_image_workspace_type, cp_libint_init_eri, &
+        cp_libint_init_eri1, cp_libint_set_contrdepth, cp_libint_set_params_eri, cp_libint_t, &
         eri_primitive_data_type, get_eri_permutation, libint_can_contract_images, reorder_eri_block
-   USE orbital_pointers,                ONLY: nco
+   USE orbital_pointers,                ONLY: nco,&
+                                              ncoset
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: four_center_integral_init, four_center_integral_cleanup, &
-             prepare_four_center_batch, evaluate_eri, &
-             evaluate_deriv_eri, &
+   PUBLIC :: four_center_integral_init, four_center_integral_cleanup, four_center_work_bytes, &
+             prepare_four_center_batch, prepare_four_center_image, evaluate_eri, &
+             evaluate_deriv_eri, contract_image_derivatives, &
              evaluate_eri_screen
 
 !> \brief Context owning the energy and first-derivative backend workspaces.
@@ -221,6 +222,128 @@ CONTAINS
    END SUBROUTINE prepare_four_center_batch
 
 ! **************************************************************************************************
+!> \brief Prepare a screened pair of Gaussian products whose ket geometry is relative to C.
+!> \param context thread-local integral workspace
+!> \param bra primitive exponents on A and B
+!> \param ket primitive exponents on C and D
+!> \param ab product data relative to A
+!> \param cd product data relative to C
+!> \param rc displacement from A to C
+!> \param pq2 squared distance between the translated product centers
+!> \param potential_parameter radial operator
+!> \param max_l maximum radial order
+! **************************************************************************************************
+   SUBROUTINE prepare_four_center_image(context, bra, ket, ab, cd, rc, pq2, potential_parameter, max_l)
+      TYPE(four_center_integral_context_type), &
+         INTENT(INOUT)                                   :: context
+      TYPE(eri4_pgf_pair_type), INTENT(IN)               :: bra, ket
+      TYPE(eri4_pgf_image_type), INTENT(IN)              :: ab, cd
+      REAL(dp), INTENT(IN)                               :: rc(3), pq2
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
+      INTEGER, INTENT(IN)                                :: max_l
+
+      TYPE(eri4_pgf_image_type)                          :: shifted
+      TYPE(eri_primitive_data_type)                      :: product
+
+      shifted%ra = rc
+      shifted%rb = rc + cd%rb
+      shifted%P = rc + cd%P
+      CALL prepare_eri4_product(bra, ket, max_l, product)
+      CALL prepare_eri4_primitive(product, ab, shifted, EXP(ab%S1234 + cd%S1234), pq2, potential_parameter, context%products(1))
+      context%nproducts = 1
+      context%nimage_groups = 0
+   END SUBROUTINE prepare_four_center_image
+
+! **************************************************************************************************
+!> \brief Contract the first derivatives of a single image product with two Cartesian densities.
+!> \param context thread-local integral engine with one prepared image quartet
+!> \param lmin lowest angular momentum on each center
+!> \param lmax highest angular momentum on each center
+!> \param pgf primitive indices in the four shell sets
+!> \param pac AC density in the primitive Cartesian basis by spin
+!> \param pbd BD density in the primitive Cartesian basis by spin
+!> \param bound shell contraction bound, including the density if requested
+!> \param eps threshold on contracted derivatives
+!> \param gradient accumulated Cartesian derivatives in the original A,B,C,D order
+!> \param work contiguous thread-local storage for twelve derivatives and one density product
+! **************************************************************************************************
+   SUBROUTINE contract_image_derivatives(context, lmin, lmax, pgf, pac, pbd, bound, eps, gradient, work)
+      TYPE(four_center_integral_context_type), &
+         INTENT(INOUT)                                   :: context
+      INTEGER, INTENT(IN)                                :: lmin(4), lmax(4), pgf(4)
+      REAL(dp), INTENT(IN)                               :: pac(:, :, :), pbd(:, :, :), bound, eps
+      REAL(dp), INTENT(INOUT)                            :: gradient(3, 4)
+      REAL(dp), CONTIGUOUS, INTENT(OUT), TARGET          :: work(:)
+
+      INTEGER                                            :: axis, center, extent(4), l(4), la, lb, &
+                                                            lc, ld, p(4), primitive(4), size_block
+      REAL(dp), CONTIGUOUS, POINTER                      :: deriv(:, :), weight(:)
+
+      CPASSERT(context%nproducts == 1)
+      primitive = (pgf - 1)*ncoset(lmax)
+      DO la = lmin(1), lmax(1)
+         DO lb = lmin(2), lmax(2)
+            DO lc = lmin(3), lmax(3)
+               DO ld = lmin(4), lmax(4)
+                  l = [la, lb, lc, ld]
+                  CALL get_eri_permutation(la, lb, lc, ld, p)
+                  extent = nco(l(p))
+                  size_block = PRODUCT(extent)
+                  deriv(1:size_block, 1:12) => work(1:12*size_block)
+                  weight => work(12*size_block + 1:13*size_block)
+                  CALL pack_density_product(pac, pbd, p, extent, primitive + ncoset(l - 1), weight)
+                  IF (ALL(weight == 0.0_dp)) CYCLE
+                  CALL cp_libint_get_derivs(context%deriv, l(p), context%products(1), p, deriv)
+                  IF (bound*MAXVAL(ABS(deriv)) < eps) CYCLE
+                  DO center = 1, 4
+                     DO axis = 1, 3
+                        gradient(axis, p(center)) = gradient(axis, p(center)) + &
+                                                    DOT_PRODUCT(weight, deriv(:, 3*(center - 1) + axis))
+                     END DO
+                  END DO
+               END DO
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE contract_image_derivatives
+
+! **************************************************************************************************
+!> \brief Pack the spin-summed density product in the order of the Libint angular quartet.
+!> \param pac first Cartesian density block
+!> \param pbd second Cartesian density block
+!> \param p original center index for each Libint center
+!> \param extent angular shell sizes in Libint order
+!> \param offset first Cartesian index minus one on each original center
+!> \param weight density weights shared by all twelve derivatives
+! **************************************************************************************************
+   PURE SUBROUTINE pack_density_product(pac, pbd, p, extent, offset, weight)
+      REAL(dp), INTENT(IN)                               :: pac(:, :, :), pbd(:, :, :)
+      INTEGER, INTENT(IN)                                :: p(4), extent(4), offset(4)
+      REAL(dp), INTENT(OUT)                              :: weight(:)
+
+      INTEGER                                            :: i, idx(4), j, k, m, n, spin
+
+      weight = 0.0_dp
+      DO spin = 1, SIZE(pac, 3)
+         n = 0
+         DO i = 1, extent(1)
+            idx(p(1)) = offset(p(1)) + i
+            DO j = 1, extent(2)
+               idx(p(2)) = offset(p(2)) + j
+               DO k = 1, extent(3)
+                  idx(p(3)) = offset(p(3)) + k
+                  DO m = 1, extent(4)
+                     idx(p(4)) = offset(p(4)) + m
+                     n = n + 1
+                     weight(n) = weight(n) + pac(idx(1), idx(3), spin)*pbd(idx(2), idx(4), spin)
+                  END DO
+               END DO
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE pack_density_product
+
+! **************************************************************************************************
 !> \brief Initialize the four-center energy and first-derivative workspaces.
 !> \param context owning context; global backend initialization is provided by init_cp2k
 !> \param max_am maximum angular momentum on any center
@@ -237,6 +360,26 @@ CONTAINS
       ALLOCATE (context%products(128))
       IF (libint_can_contract_images) ALLOCATE (context%image_workspace, context%image_groups(16))
    END SUBROUTINE four_center_integral_init
+
+! **************************************************************************************************
+!> \brief Account for the dynamic storage owned by one thread's four-center integral context.
+!> \param context integral context
+!> \param max_am angular momentum used at initialization
+!> \return workspace size in bytes
+! **************************************************************************************************
+   FUNCTION four_center_work_bytes(context, max_am) RESULT(bytes)
+      TYPE(four_center_integral_context_type), &
+         INTENT(IN)                                      :: context
+      INTEGER, INTENT(IN)                                :: max_am
+      INTEGER(int_8)                                     :: bytes
+
+      bytes = cp_libint_eri_work_bytes(max_am, context%image_workspace)
+      bytes = bytes + SIZE(context%products, KIND=int_8)*(STORAGE_SIZE(context%products)/8)
+      IF (ALLOCATED(context%image_groups)) THEN
+         bytes = bytes + SIZE(context%image_groups, KIND=int_8)*(STORAGE_SIZE(context%image_groups)/8)
+      END IF
+      IF (ALLOCATED(context%image_workspace)) bytes = bytes + STORAGE_SIZE(context%image_workspace)/8
+   END FUNCTION four_center_work_bytes
 
 ! **************************************************************************************************
 !> \brief Release the workspaces of an owning four-center context.
@@ -385,10 +528,7 @@ CONTAINS
             next_group = 0
             IF (group_index <= context%nimage_groups) next_group = context%image_groups(group_index)%first
          ELSE
-            CALL cp_libint_set_params_eri_deriv(context%deriv, context%products(i), &
-                                                permutation, SUM(angular_momenta) + 1)
-            CALL cp_libint_get_derivs(angular_momenta(4), angular_momenta(3), angular_momenta(2), &
-                                      angular_momenta(1), context%deriv, work_forces)
+            CALL cp_libint_get_derivs(context%deriv, angular_momenta, context%products(i), permutation, work_forces)
          END IF
          DO k = 1, 12
             DO j = 1, mysize

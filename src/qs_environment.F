@@ -375,7 +375,8 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: ikind, method_id, nelectron_total, &
-                                                            nkind, nkp_grid(3), tddfpt_kernel
+                                                            nkind, tddfpt_kernel
+      INTEGER, ALLOCATABLE                               :: nkp_grid(:)
       LOGICAL :: dftb_kpoint_sym_restricted, do_active_space, do_admm_rpa, do_bse, do_debug_fdiff, &
          do_debug_forces, do_debug_stress_tensor, do_dftb_scc, do_dftb_scc_high_l, do_ec_hfx, &
          do_et, do_exx, do_gw, do_hfx, do_kpoints, do_linear_response, do_mp2, do_ri_mp2, &
@@ -668,9 +669,10 @@ CONTAINS
       CALL section_vals_get(hfx_section, explicit=do_hfx)
       CALL get_qs_env(qs_env, dft_control=dft_control, scf_control=scf_control, nelectron_total=nelectron_total)
       IF (do_hfx) THEN
-         ! Retrieve particle_set and atomic_kind_set (needed for both kinds of initialization)
-         nkp_grid = 1
-         IF (do_kpoints) CALL get_kpoint_info(kpoints, nkp_grid=nkp_grid)
+         IF (do_kpoints) THEN
+            ALLOCATE (nkp_grid, SOURCE=kpoints%nkp_grid)
+            IF (kpoints%kp_scheme == "GAMMA") nkp_grid(:) = 1
+         END IF
          IF (dft_control%do_admm) THEN
             basis_type = 'AUX_FIT'
          ELSE

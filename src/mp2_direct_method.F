@@ -429,7 +429,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cost_RS, cost_RS_temp, ee_buffer1, &
                                                             ee_buffer2, ee_work2, &
                                                             primitive_integrals
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: BIb_RS_mat_rec, C_beta_T, max_contraction
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: BIb_RS_mat_rec, C_beta_T
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: BIb, BIb_RS_mat_rec_big, zero_mat_big
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: BI1, MNRS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: shm_pmax_block, zeta, zetb, zetc, zetd
@@ -467,7 +467,7 @@ CONTAINS
       CALL prepare_integral_calc(cell, qs_env, mp2_env, para_env, mp2_potential_parameter, actual_x_data, &
                                  do_periodic, basis_parameter, max_set, particle_set, natom, kind_of, &
                                  nsgf_max, primitive_integrals, ee_work2, ee_buffer1, ee_buffer2, &
-                                 nspins, max_contraction, max_pgf, pgf_list_ij, &
+                                 nspins, max_pgf, pgf_list_ij, &
                                  pgf_list_kl, nimages, eps_schwarz, log10_eps_schwarz, &
                                  screen_coeffs_set, screen_coeffs_kind, screen_coeffs_pgf, &
                                  radii_pgf)
@@ -730,10 +730,10 @@ CONTAINS
 
                      MNRS = 0.D+00
 
-                     max_contraction_val = max_contraction(iset, iatom)* &
-                                           max_contraction(jset, jatom)* &
-                                           max_contraction(kset, katom)* &
-                                           max_contraction(lset, latom)*pmax_entry
+                     max_contraction_val = basis_parameter(ikind)%max_contraction(iset)* &
+                                           basis_parameter(jkind)%max_contraction(jset)* &
+                                           basis_parameter(kkind)%max_contraction(kset)* &
+                                           basis_parameter(lkind)%max_contraction(lset)*pmax_entry
                      tmp_R_1 => radii_pgf(:, :, jset, iset, jkind, ikind)
                      tmp_R_2 => radii_pgf(:, :, lset, kset, lkind, kkind)
                      tmp_screen_pgf1 => screen_coeffs_pgf(:, :, jset, iset, jkind, ikind)
@@ -1051,7 +1051,7 @@ CONTAINS
       DEALLOCATE (pgf_list_ij)
       DEALLOCATE (pgf_list_kl)
 
-      DEALLOCATE (max_contraction, kind_of)
+      DEALLOCATE (kind_of)
 
       DEALLOCATE (ee_work2, ee_buffer1, ee_buffer2)
 

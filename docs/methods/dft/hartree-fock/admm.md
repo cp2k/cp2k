@@ -72,6 +72,69 @@ keyword selects the exchange functional used for the ADMM correction. It should 
 consistently with the exchange part of the main exchange-correlation setup; `PBEX` is a common
 choice for PBE-based hybrid calculations.
 
+## K-Point Calculations
+
+Four-center HFX with ADMM supports GPW and GAPW, RKS and collinear UKS, and analytical forces and
+stress. It requires Libint, `PERIODIC XYZ`, automatic HFX image shells, and a single `&HF` section
+with `POTENTIAL_TYPE TRUNCATED` or `SHORTRANGE`. For ADMM, select `METHOD BASIS_PROJECTION` with
+purification `NONE`, and leave charge constraints disabled.
+
+Regular `GAMMA`, `MONKHORST-PACK`, and `MACDONALD` meshes closed under time reversal are supported,
+including half-grid shifts, full grids, and time-reversal reduction. The following fragment can be
+merged into an existing hybrid input. Choose and converge `CUTOFF_RADIUS` for the cell and k-point
+mesh.
+
+```text
+&DFT
+  &AUXILIARY_DENSITY_MATRIX_METHOD
+    METHOD BASIS_PROJECTION
+    ADMM_PURIFICATION_METHOD NONE
+  &END AUXILIARY_DENSITY_MATRIX_METHOD
+  &KPOINTS
+    SCHEME MONKHORST-PACK 4 4 4
+    WAVEFUNCTIONS COMPLEX
+  &END KPOINTS
+  &XC
+    &HF
+      FRACTION 0.25
+      &INTERACTION_POTENTIAL
+        POTENTIAL_TYPE TRUNCATED
+        CUTOFF_RADIUS 6.0
+      &END INTERACTION_POTENTIAL
+    &END HF
+  &END XC
+&END DFT
+```
+
+Exchange is assembled from real-space image density matrices using screened periodic integrals.
+`HF%MEMORY%MAX_MEMORY` sets the per-MPI-rank memory budget for scalar ERI caching. Integrals that do
+not fit are evaluated directly. Forces and stress use derivatives evaluated on demand, and geometry
+changes rebuild the screening data and cache.
+
+`EPS_SCHWARZ` controls scalar integral screening. Forces and stress use `EPS_SCHWARZ_FORCES` from
+image selection through derivative contraction. With `SCREEN_P_FORCES TRUE` (the default), the
+bounds include the current spin-resolved image densities before Libint evaluates derivatives. Scalar
+ERIs can be reused as the density changes during SCF.
+
+For `SHORTRANGE`, `CUTOFF_RADIUS` sets the screening range between Gaussian products. The spatial
+test includes the extent of each product. An explicit range gives energy, forces and stress the same
+product extents, using the tighter of the two Schwarz thresholds.
+
+````{tip}
+Always prefer pure OpenMP for this implementation, using `cp2k.ssmp` or a single MPI rank with
+`cp2k.psmp`. MPI scaling is currently limited by load imbalance and replicated data handling. For
+very dense k-point meshes, select ScaLAPACK matrix multiplication to avoid COSMA overhead from many
+small matrix products, even with a single MPI rank.
+
+```text
+&GLOBAL
+  &FM
+    TYPE_OF_MATRIX_MULTIPLICATION SCALAPACK
+  &END FM
+&END GLOBAL
+```
+````
+
 ## Practical Checks
 
 When using ADMM:

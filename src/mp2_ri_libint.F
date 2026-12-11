@@ -354,7 +354,7 @@ CONTAINS
          rc(3), rd(3)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ee_buffer1, ee_buffer2, ee_work2, &
                                                             primitive_integrals
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: L_block, L_full_matrix, max_contraction
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: L_block, L_full_matrix
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: BI1, MNRS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: shm_pmax_block, zeta, zetb, zetc, zetd
       TYPE(cell_type), POINTER                           :: cell
@@ -391,7 +391,7 @@ CONTAINS
       CALL prepare_integral_calc(cell, qs_env, mp2_env, para_env, mp2_potential_parameter, actual_x_data, &
                                  do_periodic, basis_parameter, max_set, particle_set, natom, kind_of, &
                                  nsgf_max, primitive_integrals, ee_work2, ee_buffer1, ee_buffer2, &
-                                 nspins, max_contraction, max_pgf, pgf_list_ij, &
+                                 nspins, max_pgf, pgf_list_ij, &
                                  pgf_list_kl, nimages, eps_schwarz, log10_eps_schwarz, &
                                  screen_coeffs_set, screen_coeffs_kind, screen_coeffs_pgf, &
                                  radii_pgf, RI_basis_parameter, RI_basis_info)
@@ -681,7 +681,7 @@ CONTAINS
 
                   MNRS = 0.0_dp
 
-                  max_contraction_val = max_contraction(kset, katom)*max_contraction(lset, latom)
+                  max_contraction_val = basis_parameter(kkind)%max_contraction(kset)*basis_parameter(lkind)%max_contraction(lset)
 
                   CALL coulomb4(actual_x_data%eri4_context, ra, rb, rc, rd, npgfa(iset), npgfb(jset), npgfc(kset), npgfd(lset), &
                                 la_min(iset), la_max(iset), lb_min(jset), lb_max(jset), &
@@ -763,7 +763,7 @@ CONTAINS
       DEALLOCATE (pgf_list_ij)
       DEALLOCATE (pgf_list_kl)
 
-      DEALLOCATE (max_contraction, kind_of)
+      DEALLOCATE (kind_of)
 
       DEALLOCATE (ee_work2, ee_buffer1, ee_buffer2)
 
@@ -793,7 +793,6 @@ CONTAINS
 !> \param ee_buffer1 ...
 !> \param ee_buffer2 ...
 !> \param nspins ...
-!> \param max_contraction ...
 !> \param max_pgf ...
 !> \param pgf_list_ij ...
 !> \param pgf_list_kl ...
@@ -810,7 +809,7 @@ CONTAINS
    SUBROUTINE prepare_integral_calc(cell, qs_env, mp2_env, para_env, mp2_potential_parameter, actual_x_data, &
                                     do_periodic, basis_parameter, max_set, particle_set, natom, kind_of, &
                                     nsgf_max, primitive_integrals, ee_work2, ee_buffer1, ee_buffer2, &
-                                    nspins, max_contraction, max_pgf, pgf_list_ij, &
+                                    nspins, max_pgf, pgf_list_ij, &
                                     pgf_list_kl, nimages, eps_schwarz, log10_eps_schwarz, &
                                     screen_coeffs_set, screen_coeffs_kind, screen_coeffs_pgf, &
                                     radii_pgf, RI_basis_parameter, RI_basis_info)
@@ -831,10 +830,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: primitive_integrals, ee_work2, &
                                                             ee_buffer1, ee_buffer2
-      INTEGER, INTENT(OUT)                               :: nspins
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: max_contraction
-      INTEGER, INTENT(OUT)                               :: max_pgf
+      INTEGER, INTENT(OUT)                               :: nspins, max_pgf
       TYPE(hfx_pgf_list), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: pgf_list_ij, pgf_list_kl
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: nimages
@@ -938,7 +934,7 @@ CONTAINS
 
       nspins = dft_control%nspins
 
-      CALL get_max_contraction(max_contraction, max_set, natom, max_pgf, kind_of, basis_parameter)
+      max_pgf = basis_info%max_pgf
 
       ! ** Allocate buffers for pgf_lists
       nneighbors = SIZE(actual_x_data%neighbor_cells)
@@ -1024,53 +1020,5 @@ CONTAINS
       END DO
 
    END SUBROUTINE get_ncos_and_ncsgf
-
-! **************************************************************************************************
-!> \brief ...
-!> \param max_contraction ...
-!> \param max_set ...
-!> \param natom ...
-!> \param max_pgf ...
-!> \param kind_of ...
-!> \param basis_parameter ...
-! **************************************************************************************************
-   SUBROUTINE get_max_contraction(max_contraction, max_set, natom, max_pgf, kind_of, basis_parameter)
-
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: max_contraction
-      INTEGER, INTENT(IN)                                :: max_set, natom
-      INTEGER, INTENT(OUT)                               :: max_pgf
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: kind_of
-      TYPE(hfx_basis_type), DIMENSION(:), POINTER        :: basis_parameter
-
-      INTEGER                                            :: i, jatom, jkind, jset, ncob, nsetb, sgfb
-      INTEGER, DIMENSION(:), POINTER                     :: lb_max, npgfb, nsgfb
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfb
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sphi_b
-
-      ALLOCATE (max_contraction(max_set, natom))
-
-      max_contraction = 0.0_dp
-      max_pgf = 0
-      DO jatom = 1, natom
-         jkind = kind_of(jatom)
-         lb_max => basis_parameter(jkind)%lmax
-         nsetb = basis_parameter(jkind)%nset
-         npgfb => basis_parameter(jkind)%npgf
-         first_sgfb => basis_parameter(jkind)%first_sgf
-         sphi_b => basis_parameter(jkind)%sphi
-         nsgfb => basis_parameter(jkind)%nsgf
-         DO jset = 1, nsetb
-            ! takes the primitive to contracted transformation into account
-            ncob = npgfb(jset)*ncoset(lb_max(jset))
-            sgfb = first_sgfb(1, jset)
-            ! if the primitives are assumed to be all of max_val2, max_val2*p2s_b becomes
-            ! the maximum value after multiplication with sphi_b
-            max_contraction(jset, jatom) = MAXVAL([(SUM(ABS(sphi_b(1:ncob, i))), i=sgfb, sgfb + nsgfb(jset) - 1)])
-            max_pgf = MAX(max_pgf, npgfb(jset))
-         END DO
-      END DO
-
-   END SUBROUTINE get_max_contraction
 
 END MODULE mp2_ri_libint
