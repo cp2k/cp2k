@@ -114,12 +114,16 @@ CONTAINS
 !> \param charges ...
 !> \param gchrg Local potential and negative Cartesian derivatives, reduced by the caller
 !> \param use_virial ...
+!> \param charges2 Optional second set of shell charges
+!> \param gchrg2 Optional potential and negative derivatives for charges2
 ! **************************************************************************************************
-   SUBROUTINE build_xtb_ewald(qs_env, charges, gchrg, use_virial)
+   SUBROUTINE build_xtb_ewald(qs_env, charges, gchrg, use_virial, charges2, gchrg2)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(dp), INTENT(IN)                               :: charges(:, :)
       REAL(dp), INTENT(INOUT)                            :: gchrg(:, :, :)
       LOGICAL, INTENT(IN)                                :: use_virial
+      REAL(dp), INTENT(IN), OPTIONAL                     :: charges2(:, :)
+      REAL(dp), INTENT(INOUT), OPTIONAL                  :: gchrg2(:, :, :)
 
       INTEGER                                            :: handle, iat, ikind, nat, natorb, ni
       INTEGER, ALLOCATABLE                               :: kind_of(:), nshell(:)
@@ -159,10 +163,10 @@ CONTAINS
       CALL update_xtb_ewald(qs_env%xtb_ewald_cache, cell%hmat, cell%h_inv, xyz, hardness, &
                             nshell, alpha, para_env%mepos, para_env%num_pe)
       IF (use_virial) THEN
-         CALL apply_xtb_ewald(qs_env%xtb_ewald_cache, charges, gchrg, sigma)
+         CALL apply_xtb_ewald(qs_env%xtb_ewald_cache, charges, gchrg, sigma, charges2, gchrg2)
          virial%pv_virial(:, :) = virial%pv_virial(:, :) - sigma
       ELSE
-         CALL apply_xtb_ewald(qs_env%xtb_ewald_cache, charges, gchrg)
+         CALL apply_xtb_ewald(qs_env%xtb_ewald_cache, charges, gchrg, charges2=charges2, gchrg2=gchrg2)
       END IF
       DEALLOCATE (xyz, hardness, nshell, kind_of)
       CALL timestop(handle)
