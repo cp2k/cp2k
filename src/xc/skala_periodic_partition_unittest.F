@@ -16,23 +16,28 @@ PROGRAM skala_periodic_partition_unittest
                                               skala_periodic_partition_type
 
    IMPLICIT NONE
-   TYPE(cell_type), POINTER :: cell, perturbed
+   TYPE(cell_type), POINTER :: cell, perturbed, basis_cell
    TYPE(skala_periodic_partition_type) :: layout
    REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), point(3), shifted(3)
    REAL(dp) :: value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
-   REAL(dp) :: unity_error, derivative_error, translation_error
+   REAL(dp) :: unity_error, derivative_error, translation_error, invariance_error
    REAL(dp), ALLOCATABLE :: cutoff_radius
    REAL(dp), PARAMETER :: h = 2.e-6_dp
-   INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample
+   INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample, variant, unimodular(3, 3, 4)
 
    CALL cp2k_init()
-   ALLOCATE (cell, perturbed)
+   ALLOCATE (cell, perturbed, basis_cell)
    hmat = RESHAPE([4.0_dp, 0.1_dp, 0.2_dp, 0.7_dp, 5.0_dp, 0.3_dp, -0.2_dp, 0.4_dp, 6.0_dp], [3, 3])
    atoms(:, 1) = [0.2_dp, 0.3_dp, -0.1_dp]
    atoms(:, 2) = [1.8_dp, 2.2_dp, 1.3_dp]
    unity_error = 0.0_dp
    derivative_error = 0.0_dp
    translation_error = 0.0_dp
+   invariance_error = 0.0_dp
+   unimodular(:, :, 1) = RESHAPE([1, 0, 0, 0, 1, 1, 0, 0, 1], [3, 3])
+   unimodular(:, :, 2) = RESHAPE([1, 0, 0, 1, 1, 0, 0, 0, 1], [3, 3])
+   unimodular(:, :, 3) = RESHAPE([1, 1, 0, 0, 1, 0, 0, 0, 1], [3, 3])
+   unimodular(:, :, 4) = RESHAPE([-1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3])
    DO mask = 0, 8
       periodicity = [MERGE(1, 0, BTEST(mask, 0)), MERGE(1, 0, BTEST(mask, 1)), MERGE(1, 0, BTEST(mask, 2))]
       IF (mask == 8) THEN
@@ -44,13 +49,13 @@ PROGRAM skala_periodic_partition_unittest
       cell%h_inv = inv_3x3(hmat)
       cell%perd = periodicity
       perturbed%perd = periodicity
-      CALL build_periodic_atom_image_layout(atoms, cell, 1, periodicity, layout, TARGET, cutoff_radius)
+      CALL build_periodic_atom_image_layout(atoms, cell, 1, layout, TARGET, cutoff_radius)
       DO sample = 1, 3
          point = [1.1_dp, 1.3_dp, 1.7_dp]
          IF (sample == 2) point = MATMUL(hmat, [0.5_dp, 0.2_dp, 0.1_dp])
          IF (sample == 3) point = MATMUL(hmat, [1.5_dp, 0.2_dp, 0.1_dp]) + atoms(:, 1)
          CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, datom, dstrain)
-         CALL periodic_atom_image_partition(point, atoms, cell, 1, direct, image_periodicity=periodicity)
+         CALL periodic_atom_image_partition(point, atoms, cell, 1, direct)
          IF (ABS(direct - value) > 2.e-14_dp) ERROR STOP 'Cached partition changed the value'
          IF (mask == 0) THEN
             mu = (NORM2(point - atoms(:, 1)) - NORM2(point - atoms(:, 2)))/NORM2(atoms(:, 1) - atoms(:, 2))
@@ -66,7 +71,7 @@ PROGRAM skala_periodic_partition_unittest
                DO k = -3*periodicity(2), 3*periodicity(2)
                   DO j = -3*periodicity(1), 3*periodicity(1)
                      shifted = point - MATMUL(hmat, REAL([j, k, l], dp))
-                     CALL periodic_atom_image_partition(shifted, atoms, cell, a, direct, image_periodicity=periodicity)
+                     CALL periodic_atom_image_partition(shifted, atoms, cell, a, direct)
                      total = total + direct
                   END DO
                END DO
@@ -75,15 +80,15 @@ PROGRAM skala_periodic_partition_unittest
          unity_error = MAX(unity_error, ABS(total - 1.0_dp))
          trial = atoms
          trial(:, 2) = atoms(:, 2) + MATMUL(hmat, REAL([1, -1, 2]*periodicity, dp))
-         CALL periodic_atom_image_partition(point, trial, cell, 1, direct, image_periodicity=periodicity)
+         CALL periodic_atom_image_partition(point, trial, cell, 1, direct)
          translation_error = MAX(translation_error, ABS(direct - value))
          DO a = 1, 2
             DO d = 1, 3
                trial = atoms
                trial(d, a) = atoms(d, a) + h
-               CALL periodic_atom_image_partition(point, trial, cell, 1, plus, image_periodicity=periodicity)
+               CALL periodic_atom_image_partition(point, trial, cell, 1, plus)
                trial(d, a) = atoms(d, a) - h
-               CALL periodic_atom_image_partition(point, trial, cell, 1, minus, image_periodicity=periodicity)
+               CALL periodic_atom_image_partition(point, trial, cell, 1, minus)
                derivative_error = MAX(derivative_error, ABS((plus - minus)/(2*h) - datom(d, a)))
             END DO
          END DO
@@ -92,22 +97,54 @@ PROGRAM skala_periodic_partition_unittest
                perturbed%hmat = hmat
                perturbed%hmat(d, :) = hmat(d, :) + h*hmat(j, :)
                perturbed%h_inv = inv_3x3(perturbed%hmat)
-               CALL periodic_atom_image_partition(point, atoms, perturbed, 1, plus, image_periodicity=periodicity)
+               CALL periodic_atom_image_partition(point, atoms, perturbed, 1, plus)
                perturbed%hmat(d, :) = hmat(d, :) - h*hmat(j, :)
                perturbed%h_inv = inv_3x3(perturbed%hmat)
-               CALL periodic_atom_image_partition(point, atoms, perturbed, 1, minus, image_periodicity=periodicity)
+               CALL periodic_atom_image_partition(point, atoms, perturbed, 1, minus)
                derivative_error = MAX(derivative_error, ABS((plus - minus)/(2*h) - dstrain(d, j)))
             END DO
+         END DO
+      END DO
+   END DO
+   ! Basis invariance of the Cartesian window for 3D, slab and wire periodicity.
+   DO mask = 0, 2
+      SELECT CASE (mask)
+      CASE (0)
+         periodicity = [1, 1, 1]
+      CASE (1)
+         periodicity = [1, 1, 0]
+      CASE (2)
+         periodicity = [1, 0, 0]
+      END SELECT
+      cell%perd = periodicity
+      basis_cell%perd = periodicity
+      DO sample = 1, 3
+         point = [1.1_dp, 1.3_dp, 1.7_dp]
+         IF (sample == 2) point = MATMUL(hmat, [0.5_dp, 0.2_dp, 0.1_dp])
+         IF (sample == 3) point = MATMUL(hmat, [1.5_dp, 0.2_dp, 0.1_dp]) + atoms(:, 1)
+         cell%hmat = hmat
+         cell%h_inv = inv_3x3(hmat)
+         CALL periodic_atom_image_partition(point, atoms, cell, 1, direct)
+         DO variant = 1, 4
+            IF (mask == 0 .AND. variant == 4) CYCLE
+            IF (mask == 1 .AND. variant == 1) CYCLE
+            IF (mask == 2 .AND. variant /= 4) CYCLE
+            basis_cell%hmat = MATMUL(hmat, REAL(unimodular(:, :, variant), dp))
+            basis_cell%h_inv = inv_3x3(basis_cell%hmat)
+            CALL periodic_atom_image_partition(point, atoms, basis_cell, 1, plus)
+            invariance_error = MAX(invariance_error, ABS(plus - direct))
          END DO
       END DO
    END DO
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION UNITY ERROR ', unity_error
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION TRANSLATION ERROR ', translation_error
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION ATOM/STRAIN ERROR ', derivative_error
+   WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION BASIS INVARIANCE ERROR ', invariance_error
    IF (unity_error > 2.e-13_dp) ERROR STOP 'Periodic atom-image weights do not sum to one'
    IF (translation_error > 2.e-13_dp) ERROR STOP 'Moving an atom by a lattice vector changed its image family'
    IF (derivative_error > 3.e-8_dp) ERROR STOP 'Periodic partition derivatives fail finite differences'
-   DEALLOCATE (cell, perturbed, cutoff_radius)
+   IF (invariance_error > 2.e-13_dp) ERROR STOP 'Periodic partition is not invariant under a basis change'
+   DEALLOCATE (cell, perturbed, basis_cell, cutoff_radius)
    CALL cp2k_finalize()
 CONTAINS
 
@@ -118,20 +155,17 @@ CONTAINS
 !> \param cell ...
 !> \param target_atom ...
 !> \param weight ...
-!> \param image_periodicity ...
 ! **************************************************************************************************
-   SUBROUTINE periodic_atom_image_partition(grid_point, atom_coords, cell, target_atom, weight, &
-                                            image_periodicity)
+   SUBROUTINE periodic_atom_image_partition(grid_point, atom_coords, cell, target_atom, weight)
       REAL(dp), INTENT(IN)                               :: grid_point(3), atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: target_atom
       REAL(dp), INTENT(OUT)                              :: weight
-      INTEGER, INTENT(IN), OPTIONAL                      :: image_periodicity(3)
 
       INTEGER                                            :: target
       TYPE(skala_periodic_partition_type)                :: layout
 
-      CALL build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, layout, TARGET, cutoff_radius)
+      CALL build_periodic_atom_image_layout(atom_coords, cell, target_atom, layout, TARGET, cutoff_radius)
       CALL periodic_atom_image_partition_from_layout(grid_point, layout, TARGET, weight)
    END SUBROUTINE periodic_atom_image_partition
 

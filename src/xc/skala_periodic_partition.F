@@ -9,8 +9,12 @@
 !> \brief Smooth atom-image weights normalized over translated, equivalent environments.
 ! **************************************************************************************************
 MODULE skala_periodic_partition
-   USE cell_types,                      ONLY: cell_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              image_bounds_from_matrices
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: fourpi,&
+                                              pi
+   USE mathlib,                         ONLY: det_3x3
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -18,14 +22,25 @@ MODULE skala_periodic_partition
    INTEGER, PARAMETER :: image_shell = 1
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
-      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0, extent(3) = 0
+      INTEGER :: natom = 0, periodicity(3) = 0, extent(3) = 0
       REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp, cutoff_radius = 0.0_dp
+      REAL(dp) :: condition_bound = 0.0_dp
+      REAL(dp) :: radius_strain(3, 3) = 0.0_dp
+      LOGICAL :: radius_scales = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
-      REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
-      INTEGER, ALLOCATABLE :: owner(:, :), active_neighbors(:)
+      REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :), cutoff_radius_deriv(:, :)
+      INTEGER, ALLOCATABLE :: owner(:, :), atom_count(:)
    END TYPE skala_periodic_partition_type
+
+   TYPE, PUBLIC :: skala_partition_workspace_type
+      INTEGER, ALLOCATABLE :: owner(:)
+      LOGICAL, ALLOCATABLE :: active(:)
+      REAL(dp), ALLOCATABLE :: q(:), centers(:, :)
+   END TYPE skala_partition_workspace_type
+
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
+   PUBLIC :: skala_periodic_window_radius
 CONTAINS
 
 ! **************************************************************************************************
@@ -33,60 +48,133 @@ CONTAINS
 !> \param atom_coords Base-atom coordinates.
 !> \param cell Simulation cell.
 !> \param target_atom Reference-cell atom whose weight will be evaluated.
-!> \param image_periodicity Optional periodic directions, including auxiliary-grid periodicity.
 !> \param layout Periodized compact Becke geometry.
 !> \param target_image Reference-atom index in the layout.
-!> \param cutoff_radius Optional Cartesian support radius in bohr, fixed under strain.
+!> \param cutoff_radius Optional Cartesian support radius in bohr. Held fixed under strain unless
+!>        radius_scales is set.
+!> \param radius_scales Optional: treat cutoff_radius as a volume-derived radius that scales with
+!>        V^(1/3) under strain (basis invariant). Requires cutoff_radius and uses cell%perd only.
+!> \param auxiliary_index_periodic Optional: for the isolated (fractional-window) fallback, treat the
+!>        auxiliary grid as index-periodic in all directions (a PW representation detail, not
+!>        physical periodicity). Must not be combined with cutoff_radius.
 ! **************************************************************************************************
-   SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, &
-                                               layout, target_image, cutoff_radius)
+   SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, layout, target_image, &
+                                               cutoff_radius, radius_scales, auxiliary_index_periodic)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: target_atom
-      INTEGER, INTENT(IN), OPTIONAL                      :: image_periodicity(3)
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
+      LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales, auxiliary_index_periodic
 
-      INTEGER                                            :: a, b, base(3), extent(3), i, j, k, n, &
-                                                            shift(3)
-      REAL(dp)                                           :: cutoff, delta(3), distance, gradient(3), &
-                                                            offset(3)
+      INTEGER                                            :: a, b, base(3), extent(3), i, idir, j, k, &
+                                                            lower(3), m, n, ncapacity, nneighbor, &
+                                                            nper, shift(3), upper(3)
+      REAL(dp)                                           :: cutoff, delta(3), distance, &
+                                                            fractional(3), gradient(3), normal(3), &
+                                                            offset(3), vec1(3), vec2(3)
 
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
       CPASSERT(SIZE(atom_coords, 1) == 3 .AND. layout%natom > 0)
       CPASSERT(target_atom >= 1 .AND. target_atom <= layout%natom)
+      IF (PRESENT(radius_scales)) THEN
+         CPASSERT(PRESENT(cutoff_radius))
+      END IF
       layout%periodicity = cell%perd
-      IF (PRESENT(image_periodicity)) layout%periodicity = image_periodicity
+      IF (PRESENT(auxiliary_index_periodic)) THEN
+         IF (auxiliary_index_periodic) THEN
+            CPASSERT(.NOT. PRESENT(cutoff_radius))
+            layout%periodicity = 1
+         END IF
+      END IF
       CPASSERT(ALL(layout%periodicity == 0 .OR. layout%periodicity == 1))
       layout%cell = cell%hmat
       layout%inverse = cell%h_inv
       ALLOCATE (layout%atoms(3, layout%natom))
       layout%atoms(:, :) = atom_coords
+      layout%condition_bound = MAX(1.0_dp, SUM(ABS(layout%cell))*SUM(ABS(layout%inverse)))
       extent = (image_shell + 1)*layout%periodicity
+      ALLOCATE (layout%atom_count(layout%natom))
       IF (PRESENT(cutoff_radius)) THEN
          CPASSERT(cutoff_radius > 0.0_dp .AND. cutoff_radius < SQRT(HUGE(1.0_dp)))
          layout%cutoff_radius = cutoff_radius
-         ! Bound the fractional components of a Cartesian ball around the nearest integer image.
-         extent = FLOOR(cutoff_radius*SQRT(SUM(layout%inverse**2, DIM=2)) + 0.5_dp)*layout%periodicity
+         IF (PRESENT(radius_scales)) layout%radius_scales = radius_scales
+         IF (layout%radius_scales) THEN
+            ! d(log radius)/d(strain): isotropic in the periodic subspace.
+            layout%radius_strain = 0.0_dp
+            CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
+            SELECT CASE (nper)
+            CASE (3)
+               DO idir = 1, 3
+                  layout%radius_strain(idir, idir) = 1.0_dp/3.0_dp
+               END DO
+            CASE (2)
+               normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
+               normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
+               normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
+               normal = normal/MAX(NORM2(normal), 1.e-30_dp)
+               DO j = 1, 3
+                  DO i = 1, 3
+                     layout%radius_strain(i, j) = 0.5_dp*(MERGE(1.0_dp, 0.0_dp, i == j) - &
+                                                          normal(i)*normal(j))
+                  END DO
+               END DO
+            CASE (1)
+               vec1 = vec1/MAX(NORM2(vec1), 1.e-30_dp)
+               DO j = 1, 3
+                  DO i = 1, 3
+                     layout%radius_strain(i, j) = vec1(i)*vec1(j)
+                  END DO
+               END DO
+            END SELECT
+         END IF
+         DO a = 1, layout%natom
+            ncapacity = 0
+            DO b = 1, layout%natom
+               fractional = MATMUL(layout%inverse, atom_coords(:, a) - atom_coords(:, b))
+               CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
+                                               fractional, cutoff_radius, &
+                                               lower=lower, upper=upper, &
+                                               condition_bound=layout%condition_bound)
+               ncapacity = ncapacity + MAX(0, upper(1) - lower(1) + 1)* &
+                           MAX(0, upper(2) - lower(2) + 1)*MAX(0, upper(3) - lower(3) + 1)
+            END DO
+            layout%atom_count(a) = ncapacity
+         END DO
+         extent = 0
+      ELSE
+         ncapacity = layout%natom*PRODUCT(2*extent + 1)
+         layout%atom_count(:) = ncapacity
       END IF
       layout%extent = extent
-      layout%nneighbor = layout%natom*PRODUCT(2*extent + 1)
-      ALLOCATE (layout%offset(3, layout%nneighbor, layout%natom), &
-                layout%inverse_distance(layout%nneighbor, layout%natom), &
-                layout%cutoff(layout%nneighbor, layout%natom), &
-                layout%cutoff_gradient(3, layout%nneighbor, layout%natom), &
-                layout%owner(layout%nneighbor, layout%natom), layout%active_neighbors(layout%natom))
+      nneighbor = MAXVAL(layout%atom_count)
+      ALLOCATE (layout%offset(3, nneighbor, layout%natom), &
+                layout%inverse_distance(nneighbor, layout%natom), &
+                layout%cutoff(nneighbor, layout%natom), &
+                layout%cutoff_gradient(3, nneighbor, layout%natom), &
+                layout%cutoff_radius_deriv(nneighbor, layout%natom), &
+                layout%owner(nneighbor, layout%natom))
       DO a = 1, layout%natom
          n = 0
          DO b = 1, layout%natom
             delta(:) = atom_coords(:, a) - atom_coords(:, b)
-            base = NINT(MATMUL(layout%inverse, delta))*layout%periodicity
-            DO k = -extent(3), extent(3)
-               DO j = -extent(2), extent(2)
-                  DO i = -extent(1), extent(1)
-                     shift = base + [i, j, k]
+            IF (PRESENT(cutoff_radius)) THEN
+               fractional = MATMUL(layout%inverse, delta)
+               CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
+                                               fractional, cutoff_radius, &
+                                               lower=lower, upper=upper, &
+                                               condition_bound=layout%condition_bound)
+            ELSE
+               base = NINT(MATMUL(layout%inverse, delta))*layout%periodicity
+               lower = base - extent
+               upper = base + extent
+            END IF
+            DO k = lower(3), upper(3)
+               DO j = lower(2), upper(2)
+                  DO i = lower(1), upper(1)
+                     shift = [i, j, k]
                      IF (a == b .AND. ALL(shift == 0)) CYCLE
                      offset = atom_coords(:, b) - atom_coords(:, a) + MATMUL(layout%cell, REAL(shift, dp))
                      distance = NORM2(offset)
@@ -99,12 +187,26 @@ CONTAINS
                      layout%offset(:, n, a) = offset
                      layout%cutoff(n, a) = cutoff
                      layout%cutoff_gradient(:, n, a) = gradient
+                     IF (layout%radius_scales) THEN
+                        layout%cutoff_radius_deriv(n, a) = &
+                           cutoff_window_log_derivative(layout, distance)
+                     ELSE
+                        layout%cutoff_radius_deriv(n, a) = 0.0_dp
+                     END IF
                      layout%inverse_distance(n, a) = 1.0_dp/distance
                   END DO
                END DO
             END DO
          END DO
-         layout%active_neighbors(a) = n
+         layout%atom_count(a) = n
+         DO m = n + 1, nneighbor
+            layout%owner(m, a) = 1
+            layout%offset(:, m, a) = 0.0_dp
+            layout%cutoff(m, a) = 0.0_dp
+            layout%cutoff_gradient(:, m, a) = 0.0_dp
+            layout%cutoff_radius_deriv(m, a) = 0.0_dp
+            layout%inverse_distance(m, a) = 0.0_dp
+         END DO
       END DO
       target_image = target_atom
    END SUBROUTINE build_periodic_atom_image_layout
@@ -117,25 +219,30 @@ CONTAINS
 !> \param weight Normalized reference-image weight.
 !> \param dweight_datom Optional base-atom derivative at fixed grid point and cell.
 !> \param dweight_dstrain Optional cell response at fixed grid point and base-atom coordinates.
+!> \param workspace Optional reusable per-thread scratch space.
 ! **************************************************************************************************
    SUBROUTINE periodic_atom_image_partition_from_layout(grid_point, layout, target_image, &
-                                                        weight, dweight_datom, dweight_dstrain)
+                                                        weight, dweight_datom, dweight_dstrain, &
+                                                        workspace)
       REAL(dp), INTENT(IN)                               :: grid_point(3)
       TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
       INTEGER, INTENT(IN)                                :: target_image
       REAL(dp), INTENT(OUT)                              :: weight
       REAL(dp), INTENT(OUT), OPTIONAL                    :: dweight_datom(:, :), &
                                                             dweight_dstrain(:, :)
+      TYPE(skala_partition_workspace_type), &
+         INTENT(INOUT), OPTIONAL, TARGET                 :: workspace
 
-      INTEGER                                            :: a, base(3), extent(3), i, j, k, n, &
-                                                            shift(3), TARGET
+      INTEGER                                            :: a, base(3), capacity, extent(3), i, j, &
+                                                            k, n, shift(3), TARGET, total
       LOGICAL                                            :: zero
-      REAL(dp)                                           :: coefficient, moment(3, 3), &
-                                                            q(layout%nneighbor), &
-                                                            datom(3, layout%natom), &
-                                                            centers(3, layout%nneighbor)
-      LOGICAL                                            :: active(layout%nneighbor)
-      INTEGER                                            :: owner(layout%nneighbor)
+      REAL(dp)                                           :: coefficient, fractional(3), moment(3, 3)
+      TYPE(skala_partition_workspace_type), &
+         ALLOCATABLE, TARGET                             :: local_ws
+      TYPE(skala_partition_workspace_type), POINTER      :: ws
+      REAL(dp)                                           :: datom(3, layout%natom)
+      INTEGER                                            :: image_upper(3, layout%natom), &
+                                                            image_lower(3, layout%natom)
 
       CPASSERT(target_image >= 1 .AND. target_image <= layout%natom)
       CPASSERT(PRESENT(dweight_datom) .EQV. PRESENT(dweight_dstrain))
@@ -149,45 +256,83 @@ CONTAINS
       weight = 0.0_dp
       CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE.)
       IF (zero) RETURN
-      extent = layout%extent
+      NULLIFY (ws)
+      IF (PRESENT(workspace)) THEN
+         ws => workspace
+      ELSE
+         ALLOCATE (local_ws)
+         ws => local_ws
+      END IF
+      total = 0
+      IF (layout%cutoff_radius > 0.0_dp) THEN
+         DO a = 1, layout%natom
+            fractional = MATMUL(layout%inverse, grid_point - layout%atoms(:, a))
+            CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
+                                            fractional, layout%cutoff_radius, &
+                                            lower=image_lower(:, a), upper=image_upper(:, a), &
+                                            condition_bound=layout%condition_bound)
+            total = total + MAX(0, image_upper(1, a) - image_lower(1, a) + 1)* &
+                    MAX(0, image_upper(2, a) - image_lower(2, a) + 1)* &
+                    MAX(0, image_upper(3, a) - image_lower(3, a) + 1)
+         END DO
+      ELSE
+         extent = layout%extent
+         DO a = 1, layout%natom
+            base = NINT(MATMUL(layout%inverse, grid_point - layout%atoms(:, a)))*layout%periodicity
+            image_lower(:, a) = base - extent
+            image_upper(:, a) = base + extent
+            total = total + PRODUCT(2*extent + 1)
+         END DO
+      END IF
+      capacity = 0
+      IF (ALLOCATED(ws%owner)) capacity = SIZE(ws%owner)
+      IF (capacity < total) THEN
+         IF (ALLOCATED(ws%owner)) DEALLOCATE (ws%owner, ws%active, ws%q, ws%centers)
+         capacity = MAX(total, 2*capacity)
+         ALLOCATE (ws%owner(capacity), ws%active(capacity), ws%q(capacity), &
+                   ws%centers(3, capacity))
+      END IF
       n = 0
       TARGET = 0
       DO a = 1, layout%natom
-         base = NINT(MATMUL(layout%inverse, grid_point - layout%atoms(:, a)))*layout%periodicity
-         DO k = -extent(3), extent(3)
-            DO j = -extent(2), extent(2)
-               DO i = -extent(1), extent(1)
+         DO k = image_lower(3, a), image_upper(3, a)
+            DO j = image_lower(2, a), image_upper(2, a)
+               DO i = image_lower(1, a), image_upper(1, a)
                   n = n + 1
-                  shift = base + [i, j, k]
-                  owner(n) = a
-                  centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
-                  CALL seed_value(layout, a, grid_point - centers(:, n), q(n), zero, .FALSE.)
-                  active(n) = .NOT. zero
+                  shift = [i, j, k]
+                  ws%owner(n) = a
+                  ws%centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
+                  CALL seed_value(layout, a, grid_point - ws%centers(:, n), ws%q(n), zero, .FALSE.)
+                  ws%active(n) = .NOT. zero
                   IF (a == target_image .AND. ALL(shift == 0)) TARGET = n
                END DO
             END DO
          END DO
       END DO
+      CPASSERT(n == total)
       CPASSERT(TARGET > 0)
-      IF (MAXVAL(q) < 1.e-200_dp) THEN
-         DO n = 1, layout%nneighbor
-            q(n) = -HUGE(1.0_dp)
-            IF (.NOT. active(n)) CYCLE
-            CALL seed_value(layout, owner(n), grid_point - centers(:, n), q(n), zero, .TRUE.)
+      IF (MAXVAL(ws%q(1:total)) < 1.e-200_dp) THEN
+         DO n = 1, total
+            ws%q(n) = -HUGE(1.0_dp)
+            IF (.NOT. ws%active(n)) CYCLE
+            CALL seed_value(layout, ws%owner(n), grid_point - ws%centers(:, n), ws%q(n), zero, .TRUE.)
          END DO
-         q = EXP(q - MAXVAL(q))
+         ws%q(1:total) = EXP(ws%q(1:total) - MAXVAL(ws%q(1:total)))
       END IF
-      CPASSERT(SUM(q) > 0.0_dp)
-      q = q/SUM(q)
-      weight = q(TARGET)
-      IF (.NOT. PRESENT(dweight_datom)) RETURN
+      CPASSERT(SUM(ws%q(1:total)) > 0.0_dp)
+      ws%q(1:total) = ws%q(1:total)/SUM(ws%q(1:total))
+      weight = ws%q(TARGET)
+      IF (.NOT. PRESENT(dweight_datom)) THEN
+         IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
+         RETURN
+      END IF
       datom = 0.0_dp
       moment = 0.0_dp
-      DO n = 1, layout%nneighbor
-         coefficient = -weight*q(n)
+      DO n = 1, total
+         coefficient = -weight*ws%q(n)
          IF (n == TARGET) coefficient = coefficient + weight
          IF (coefficient == 0.0_dp) CYCLE
-         CALL seed_reverse(layout, owner(n), centers(:, n), grid_point, coefficient, datom, moment)
+         CALL seed_reverse(layout, ws%owner(n), ws%centers(:, n), grid_point, coefficient, datom, moment)
       END DO
       dweight_datom = datom
       dweight_dstrain = moment
@@ -196,6 +341,7 @@ CONTAINS
             dweight_dstrain(:, j) = dweight_dstrain(:, j) - datom(:, a)*layout%atoms(j, a)
          END DO
       END DO
+      IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
    END SUBROUTINE periodic_atom_image_partition_from_layout
 
 ! **************************************************************************************************
@@ -257,6 +403,29 @@ CONTAINS
    END SUBROUTINE compact_window
 
 ! **************************************************************************************************
+!> \brief Logarithmic radius response of the Cartesian compact window.
+!> \param layout Cell geometry and periodic directions.
+!> \param r Cartesian distance from the window center.
+!> \return d(log window)/d(log radius).
+! **************************************************************************************************
+   PURE FUNCTION cutoff_window_log_derivative(layout, r) RESULT(value)
+      TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
+      REAL(dp), INTENT(IN)                               :: r
+      REAL(dp)                                           :: value
+
+      REAL(dp)                                           :: d, q, qp, z
+
+      value = 0.0_dp
+      IF (layout%cutoff_radius <= 0.0_dp) RETURN
+      d = 0.5_dp*layout%cutoff_radius
+      z = 2.0_dp*r/layout%cutoff_radius - 1.0_dp
+      IF (z <= 0.0_dp .OR. z >= 1.0_dp) RETURN
+      q = (1.0_dp - z)**3*(1.0_dp + 3.0_dp*z + 6.0_dp*z**2)
+      qp = -30.0_dp*z**2*(1.0_dp - z)**2
+      value = -qp*r/(d*q)
+   END FUNCTION cutoff_window_log_derivative
+
+! **************************************************************************************************
 !> \brief Threefold Becke polynomial and its derivative.
 !> \param mu Normalized difference of distances to the two centers.
 !> \param value Pair weight.
@@ -312,7 +481,7 @@ CONTAINS
       q = c
       IF (logarithmic) q = LOG(c)
       ri = NORM2(x)
-      DO k = 1, layout%active_neighbors(atom)
+      DO k = 1, layout%atom_count(atom)
          rj = NORM2(x - layout%offset(:, k, atom))
          mu = (ri - rj)*layout%inverse_distance(k, atom)
          CALL pair_switch(mu, s)
@@ -348,8 +517,8 @@ CONTAINS
 
       INTEGER                                            :: b, d, k
       REAL(dp)                                           :: c, dc(3), ds, e(3), factor, gi(3), &
-                                                            gj(3), mu, neighbor(3), pair, ri, rj, &
-                                                            s, u(3), v(3), x(3), y(3)
+                                                            gj(3), iso, mu, neighbor(3), pair, ri, &
+                                                            rj, s, u(3), v(3), x(3), y(3)
 
       x = point - center
       CALL compact_window(layout, x, c, dc)
@@ -367,8 +536,12 @@ CONTAINS
          END DO
       END IF
       ri = NORM2(x)
+      IF (layout%radius_scales) THEN
+         iso = coefficient*cutoff_window_log_derivative(layout, ri)
+         moment = moment + iso*layout%radius_strain
+      END IF
       u = x/MAX(ri, 1.e-30_dp)
-      DO k = 1, layout%active_neighbors(atom)
+      DO k = 1, layout%atom_count(atom)
          b = layout%owner(k, atom)
          y = x - layout%offset(:, k, atom)
          rj = NORM2(y)
@@ -386,6 +559,11 @@ CONTAINS
                moment(:, d) = moment(:, d) + gi*layout%offset(d, k, atom)
             END DO
          END IF
+         IF (layout%radius_scales) THEN
+            iso = coefficient*(s - 1.0_dp)/pair*layout%cutoff(k, atom)* &
+                  layout%cutoff_radius_deriv(k, atom)
+            moment = moment + iso*layout%radius_strain
+         END IF
          factor = coefficient*layout%cutoff(k, atom)*ds/pair*layout%inverse_distance(k, atom)
          e = -layout%offset(:, k, atom)*layout%inverse_distance(k, atom)
          gi = factor*(-u - mu*e)
@@ -398,4 +576,64 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE seed_reverse
+
+! **************************************************************************************************
+!> \brief Number of periodic directions and the first two periodic cell vectors.
+!> \param cell Current cell.
+!> \param nper Number of periodic directions (0..3).
+!> \param vec1 First periodic cell vector (zero if none).
+!> \param vec2 Second periodic cell vector (zero if fewer than two).
+! **************************************************************************************************
+   PURE SUBROUTINE periodic_subspace_vectors(cell, nper, vec1, vec2)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      INTEGER, INTENT(OUT)                               :: nper
+      REAL(dp), INTENT(OUT)                              :: vec1(3), vec2(3)
+
+      INTEGER                                            :: i1, i2, idir
+
+      nper = COUNT(cell%perd == 1)
+      vec1 = 0.0_dp
+      vec2 = 0.0_dp
+      i1 = 0
+      i2 = 0
+      DO idir = 1, 3
+         IF (cell%perd(idir) == 1) THEN
+            IF (i1 == 0) THEN
+               i1 = idir
+            ELSE
+               i2 = idir
+            END IF
+         END IF
+      END DO
+      IF (i1 > 0) vec1 = cell%hmat(:, i1)
+      IF (i2 > 0) vec2 = cell%hmat(:, i2)
+   END SUBROUTINE periodic_subspace_vectors
+
+! **************************************************************************************************
+!> \brief Basis-invariant Cartesian window radius from the periodic-subspace Wigner-Seitz measure.
+!> \param cell Current cell.
+!> \return Outer compact-window radius in bohr (3 x the periodic-subspace WS radius).
+! **************************************************************************************************
+   PURE FUNCTION skala_periodic_window_radius(cell) RESULT(radius)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(dp)                                           :: radius
+
+      INTEGER                                            :: nper
+      REAL(dp)                                           :: normal(3), vec1(3), vec2(3)
+
+      radius = 0.0_dp
+      CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
+      SELECT CASE (nper)
+      CASE (3)
+         radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
+      CASE (2)
+         normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
+         normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
+         normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
+         radius = 3.0_dp*SQRT(NORM2(normal)/pi)
+      CASE (1)
+         radius = 3.0_dp*0.5_dp*NORM2(vec1)
+      END SELECT
+   END FUNCTION skala_periodic_window_radius
+
 END MODULE skala_periodic_partition

@@ -81,13 +81,15 @@ MODULE cell_types
              cell_p_type
 
    ! Public subroutines
-   PUBLIC :: cell_clone, &
+   PUBLIC :: atom_grid_image_bounds, &
+             cell_clone, &
              cell_copy, &
              cell_transform_input_cartesian, &
              cell_transform_input_reciprocal, &
              cell_release, &
              cell_retain, &
              get_cell, &
+             image_bounds_from_matrices, &
              minimum_image_weights, &
              parse_cell_line
 
@@ -741,5 +743,70 @@ CONTAINS
 
    END SUBROUTINE pbc_cp2k_plumed_getset_cell
 #endif
+
+! **************************************************************************************************
+!> \brief Conservatively bound periodic images that can intersect a Cartesian support sphere.
+!> \param cell current cell and periodicity
+!> \param fractional target-minus-source displacement in lattice coordinates
+!> \param cutoff current, density-dependent Cartesian support radius
+!> \param image_shell original enclosing image shell
+!> \param lower inclusive lower image indices
+!> \param upper inclusive upper image indices (may be smaller than lower)
+! **************************************************************************************************
+   PURE SUBROUTINE atom_grid_image_bounds(cell, fractional, cutoff, image_shell, lower, upper)
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
+      REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
+      INTEGER, INTENT(IN)                                :: image_shell(3)
+      INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
+
+      CALL image_bounds_from_matrices(cell%hmat, cell%h_inv, cell%perd, fractional, cutoff, &
+                                      image_shell, lower, upper)
+   END SUBROUTINE atom_grid_image_bounds
+
+! **************************************************************************************************
+!> \brief Matrix form of atom_grid_image_bounds for callers that do not hold a cell_type.
+!> \param hmat cell matrix
+!> \param h_inv inverse cell matrix
+!> \param perd periodic directions (0 or 1)
+!> \param fractional target-minus-source displacement in lattice coordinates
+!> \param cutoff Cartesian support radius
+!> \param image_shell optional enclosing image shell; omit to skip clipping
+!> \param lower inclusive lower image indices
+!> \param upper inclusive upper image indices
+!> \param condition_bound optional precomputed cell condition bound
+! **************************************************************************************************
+   PURE SUBROUTINE image_bounds_from_matrices(hmat, h_inv, perd, fractional, cutoff, image_shell, &
+                                              lower, upper, condition_bound)
+      REAL(dp), INTENT(IN)                               :: hmat(3, 3), h_inv(3, 3)
+      INTEGER, INTENT(IN)                                :: perd(3)
+      REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
+      INTEGER, INTENT(IN), OPTIONAL                      :: image_shell(3)
+      INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: condition_bound
+
+      INTEGER                                            :: center, idir
+      REAL(dp)                                           :: bound, padding, radius
+
+      IF (PRESENT(condition_bound)) THEN
+         bound = condition_bound
+      ELSE
+         bound = MAX(1.0_dp, SUM(ABS(hmat))*SUM(ABS(h_inv)))
+      END IF
+      lower = 0
+      upper = 0
+      DO idir = 1, 3
+         IF (perd(idir) == 0) CYCLE
+         radius = cutoff*NORM2(h_inv(idir, :))
+         padding = 128.0_dp*EPSILON(1.0_dp)*bound* &
+                   MAX(1.0_dp, MAXVAL(ABS(fractional)), radius)
+         lower(idir) = CEILING(fractional(idir) - radius - padding)
+         upper(idir) = FLOOR(fractional(idir) + radius + padding)
+         IF (PRESENT(image_shell)) THEN
+            center = NINT(fractional(idir))
+            lower(idir) = MAX(center - image_shell(idir), lower(idir))
+            upper(idir) = MIN(center + image_shell(idir), upper(idir))
+         END IF
+      END DO
+   END SUBROUTINE image_bounds_from_matrices
 
 END MODULE cell_types

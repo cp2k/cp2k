@@ -12,6 +12,7 @@ MODULE qs_upf_inverse_atom_grid
    USE qs_grid_atom,                    ONLY: grid_atom_type
    USE skala_periodic_partition,        ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
+                                              skala_partition_workspace_type,&
                                               skala_periodic_partition_type
 #include "./base/base_uses.f90"
 
@@ -61,6 +62,7 @@ CONTAINS
       INTEGER                                            :: atom, ia, ir, kind, nlocal, row, TARGET
       REAL(dp)                                           :: radius, taper, u, weight
       TYPE(grid_atom_type), POINTER                      :: grid
+      TYPE(skala_partition_workspace_type)               :: partition_ws
 
       CPASSERT(ASSOCIATED(cell))
       CPASSERT(SIZE(atom_coords, 1) == 3)
@@ -108,7 +110,8 @@ CONTAINS
                                           grid%sin_pol(ia)*grid%sin_azi(ia), grid%cos_pol(ia)]
                state%base_weights(nlocal) = grid%weight(ia, ir)*taper
                CALL periodic_atom_image_partition_from_layout(state%points(:, nlocal), &
-                                                              state%layout, atom, weight)
+                                                              state%layout, atom, weight, &
+                                                              workspace=partition_ws)
                state%weights(nlocal) = state%base_weights(nlocal)*weight
             END DO
          END DO
@@ -134,6 +137,7 @@ CONTAINS
       INTEGER                                            :: atom, row
       REAL(dp)                                           :: dstrain(3, 3), strain(3, 3), weight, &
                                                             datom(3, state%natom)
+      TYPE(skala_partition_workspace_type)               :: partition_ws
 
       CPASSERT(ALL(SHAPE(atom_response) == [3, state%natom]))
       CPASSERT(ALL(SHAPE(points_response) == SHAPE(state%points)))
@@ -142,7 +146,8 @@ CONTAINS
       DO row = 1, SIZE(state%atoms)
          atom = state%atoms(row)
          points_response(:, row) = atom_response(:, atom)
-         CALL periodic_atom_image_partition_from_layout(state%points(:, row), state%layout, atom, weight, datom, dstrain)
+         CALL periodic_atom_image_partition_from_layout(state%points(:, row), state%layout, atom, weight, &
+                                                        datom, dstrain, workspace=partition_ws)
          ! Translation invariance gives the point derivative as minus the sum of atom derivatives.
          weights_response(row) = state%base_weights(row)*(SUM(dstrain*strain) + SUM(datom*atom_response) - &
                                                           DOT_PRODUCT(SUM(datom, DIM=2), points_response(:, row)))
