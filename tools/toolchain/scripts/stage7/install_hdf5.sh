@@ -60,19 +60,21 @@ case "$with_hdf5" in
   *)
     echo "==================== Linking HDF5 to user paths ===================="
     pkg_install_dir="${with_hdf5}"
-    HDF5_LIBDIR="${pkg_install_dir}/lib"
-    [ -d "${pkg_install_dir}/lib64" ] && HDF5_LIBDIR="${pkg_install_dir}/lib64"
-    check_dir "${HDF5_LIBDIR}"
     check_dir "${pkg_install_dir}/include"
     ;;
 esac
 if [ "${with_hdf5}" != "__DONTUSE__" ]; then
   if [ "${with_hdf5}" != "__SYSTEM__" ]; then
+    HDF5_LIBDIR="${pkg_install_dir}/lib"
+    if compgen -G "${pkg_install_dir}/lib64/libhdf5.*" > /dev/null; then
+      HDF5_LIBDIR="${pkg_install_dir}/lib64"
+    fi
+    check_dir "${HDF5_LIBDIR}"
     cat << EOF > "${BUILDDIR}/setup_hdf5"
-prepend_path LD_LIBRARY_PATH "${pkg_install_dir}/lib"
-prepend_path LD_RUN_PATH "${pkg_install_dir}/lib"
-prepend_path LIBRARY_PATH "${pkg_install_dir}/lib"
-prepend_path PKG_CONFIG_PATH "${pkg_install_dir}/lib/pkgconfig"
+prepend_path LD_LIBRARY_PATH "${HDF5_LIBDIR}"
+prepend_path LD_RUN_PATH "${HDF5_LIBDIR}"
+prepend_path LIBRARY_PATH "${HDF5_LIBDIR}"
+prepend_path PKG_CONFIG_PATH "${HDF5_LIBDIR}/pkgconfig"
 prepend_path CMAKE_PREFIX_PATH "${pkg_install_dir}"
 EOF
   fi
