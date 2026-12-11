@@ -25,7 +25,6 @@ MODULE qs_ao_translations
                                               dbcsr_put_block,&
                                               dbcsr_type_no_symmetry
    USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -55,9 +54,9 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: periodic_grid(3)
 
       INTEGER                                            :: axis, ia, ib, iset, it, jset, ka, kb, &
-                                                            ld, lower(3), na, nb, nx, ny, nz, sa, &
-                                                            sb, upper(3)
-      INTEGER, POINTER                                   :: col_dist(:), pgrid(:, :), row_dist(:)
+                                                            ld, lower(3), mypcol, myprow, na, nb, &
+                                                            nx, ny, nz, sa, sb, upper(3)
+      INTEGER, POINTER                                   :: col_dist(:), row_dist(:)
       LOGICAL                                            :: do_kpoints
       REAL(dp)                                           :: distance, h(3, 3), hinv(3, 3), &
                                                             offset(3), rab(3), radius, reach(3), &
@@ -68,12 +67,11 @@ CONTAINS
       TYPE(dbcsr_p_type), POINTER                        :: matrix_s(:, :)
       TYPE(gto_basis_set_p_type), ALLOCATABLE            :: bases(:)
       TYPE(gto_basis_set_type), POINTER                  :: a, b
-      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
 
       CALL get_qs_env(qs_env, cell=cell, do_kpoints=do_kpoints, matrix_s_kp=matrix_s, &
-                      para_env=para_env, particle_set=particles, qs_kind_set=kinds)
+                      particle_set=particles, qs_kind_set=kinds)
       h = 0.0_dp
       hinv = 0.0_dp
       reach = 0.0_dp
@@ -94,7 +92,8 @@ CONTAINS
       ld = get_memory_usage(kinds, 'ORB')
       ALLOCATE (integrals(ld, ld), work(ld, ld), translations(SIZE(shifts, 2)))
       CALL dbcsr_get_info(matrix_s(1, 1)%matrix, distribution=distribution)
-      CALL dbcsr_distribution_get(distribution, pgrid=pgrid, row_dist=row_dist, col_dist=col_dist)
+      CALL dbcsr_distribution_get(distribution, myprow=myprow, mypcol=mypcol, &
+                                  row_dist=row_dist, col_dist=col_dist)
       DO it = 1, SIZE(shifts, 2)
          ALLOCATE (translations(it)%matrix)
          CALL dbcsr_create(translations(it)%matrix, template=matrix_s(1, 1)%matrix, &
@@ -104,7 +103,7 @@ CONTAINS
             a => bases(ka)%gto_basis_set
             IF (.NOT. ASSOCIATED(a)) CYCLE
             DO ib = 1, SIZE(particles)
-               IF (pgrid(row_dist(ia), col_dist(ib)) /= para_env%mepos) CYCLE
+               IF (row_dist(ia) /= myprow .OR. col_dist(ib) /= mypcol) CYCLE
                kb = particles(ib)%atomic_kind%kind_number
                b => bases(kb)%gto_basis_set
                IF (.NOT. ASSOCIATED(b)) CYCLE

@@ -25,7 +25,6 @@ MODULE gw_utils
                                               pbc,&
                                               scaled_to_real
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
-                                              cp_blacs_env_release,&
                                               cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
                                               cp_cfm_create,&
@@ -2072,7 +2071,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'allocate_matrices'
 
       INTEGER                                            :: handle, i_t
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env, blacs_env_tensor
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct, fm_struct_RI_global
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -2103,20 +2102,18 @@ CONTAINS
 
       IF (.NOT. bs_env%do_gw_ri_rs) THEN
          ! create blacs_env for subgroups of tensor operations
-         NULLIFY (blacs_env_tensor)
-         CALL cp_blacs_env_create(blacs_env=blacs_env_tensor, para_env=bs_env%para_env_tensor)
+         NULLIFY (bs_env%blacs_env_tensor)
+         CALL cp_blacs_env_create(blacs_env=bs_env%blacs_env_tensor, para_env=bs_env%para_env_tensor)
 
          ! allocate dbcsr matrices in the tensor subgroup; actually, one only needs a small
          ! subset of blocks in the tensor subgroup, however, all atomic blocks are allocated.
          ! One might think of creating a dbcsr matrix with only the blocks that are needed
          ! in the tensor subgroup
          CALL create_mat_munu(bs_env%mat_ao_ao_tensor, qs_env, bs_env%eps_atom_grid_2d_mat, &
-                              blacs_env_tensor, do_ri_aux_basis=.FALSE.)
+                              bs_env%blacs_env_tensor, do_ri_aux_basis=.FALSE.)
 
          CALL create_mat_munu(bs_env%mat_RI_RI_tensor, qs_env, bs_env%eps_atom_grid_2d_mat, &
-                              blacs_env_tensor, do_ri_aux_basis=.TRUE.)
-
-         CALL cp_blacs_env_release(blacs_env_tensor)
+                              bs_env%blacs_env_tensor, do_ri_aux_basis=.TRUE.)
       END IF
 
       CALL create_mat_munu(bs_env%mat_RI_RI, qs_env, bs_env%eps_atom_grid_2d_mat, &

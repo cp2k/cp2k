@@ -354,11 +354,12 @@ CONTAINS
 !> \param silent ...
 !> \param multip ...
 !> \param charge ...
+!> \param blacs_env_ext ...
 !> \author Creation (22.05.2000,MK)
 ! **************************************************************************************************
    SUBROUTINE qs_init(qs_env, para_env, root_section, globenv, cp_subsys, kpoint_env, &
                       qmmm, qmmm_env_qm, force_env_section, subsys_section, &
-                      use_motion_section, silent, multip, charge)
+                      use_motion_section, silent, multip, charge, blacs_env_ext)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -372,6 +373,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_motion_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
       INTEGER, INTENT(IN), OPTIONAL                      :: multip, charge
+      TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env_ext
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: ikind, method_id, nelectron_total, &
@@ -467,14 +469,18 @@ CONTAINS
                          particle_set=particle_set)
 
       CALL set_ks_env(ks_env, para_env=para_env)
-      IF (PRESENT(globenv)) THEN
-         CALL cp_blacs_env_create(blacs_env, para_env, globenv%blacs_grid_layout, &
-                                  globenv%blacs_repeatable)
+      IF (PRESENT(blacs_env_ext)) THEN
+         CALL set_ks_env(ks_env, blacs_env=blacs_env_ext)
       ELSE
-         CALL cp_blacs_env_create(blacs_env, para_env)
+         IF (PRESENT(globenv)) THEN
+            CALL cp_blacs_env_create(blacs_env, para_env, globenv%blacs_grid_layout, &
+                                     globenv%blacs_repeatable)
+         ELSE
+            CALL cp_blacs_env_create(blacs_env, para_env)
+         END IF
+         CALL set_ks_env(ks_env, blacs_env=blacs_env)
+         CALL cp_blacs_env_release(blacs_env)
       END IF
-      CALL set_ks_env(ks_env, blacs_env=blacs_env)
-      CALL cp_blacs_env_release(blacs_env)
 
       !   *** Setup the grids for the G-space Interpolation if any
       CALL cp_ddapc_ewald_create(qs_env%cp_ddapc_ewald, qmmm_decoupl, my_cell, &

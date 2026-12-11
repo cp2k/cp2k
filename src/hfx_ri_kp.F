@@ -867,6 +867,7 @@ CONTAINS
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:, :) :: rho_ao_t, rho_ao_t_sub, t_2c_der_metric, &
          t_2c_der_metric_sub, t_3c_apc, t_3c_apc_sub, t_3c_der_AO, t_3c_der_AO_sub, t_3c_der_RI, &
          t_3c_der_RI_sub
+      TYPE(mp_cart_type)                                 :: cart_comm_sub
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
@@ -948,7 +949,8 @@ CONTAINS
                 t_2c_metric(natom), t_2c_binv(natom))
       CALL get_subgroup_2c_derivs(t_2c_inv, t_2c_bint, t_2c_metric, mat_2c_pot, t_2c_work, rho_ao_t, &
                                   rho_ao_t_sub, t_2c_der_metric, t_2c_der_metric_sub, mat_der_pot, &
-                                  mat_der_pot_sub, group_size, ngroups, para_env, para_env_sub, ri_data)
+                                  mat_der_pot_sub, group_size, ngroups, para_env, para_env_sub, &
+                                  cart_comm_sub, ri_data)
       CALL dbt_create(t_2c_work(1), t_2c_R) !nRI x nRI
       CALL dbt_create(t_2c_work(5), t_2c_R_split) !nRI x nRI with split blocks
 
@@ -1370,6 +1372,10 @@ CONTAINS
       END IF
 
       !End of subgroup parallelization
+      IF (ASSOCIATED(dbcsr_template)) THEN
+         CALL dbcsr_release(dbcsr_template)
+         DEALLOCATE (dbcsr_template)
+      END IF
       CALL cp_blacs_env_release(blacs_env_sub)
       CALL para_env_sub%free()
       DEALLOCATE (para_env_sub)
@@ -1379,10 +1385,6 @@ CONTAINS
       ri_data%dbcsr_time = ri_data%dbcsr_time + t2 - t1
 
       !clean-up
-      IF (ASSOCIATED(dbcsr_template)) THEN
-         CALL dbcsr_release(dbcsr_template)
-         DEALLOCATE (dbcsr_template)
-      END IF
       CALL dbt_destroy(t_2c_R)
       CALL dbt_destroy(t_2c_R_split)
       CALL dbt_destroy(t_2c_work(1))
@@ -1429,6 +1431,7 @@ CONTAINS
             CALL dbcsr_release(mat_der_pot_sub(i_img, i_xyz))
          END DO
       END DO
+      CALL cart_comm_sub%free()
 
       CALL timestop(handle)
 
@@ -2068,14 +2071,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_ext_2c_int'
 
-      INTEGER :: group, handle, handle2, i_img, i_RI, iatom, iblk, ikind, img_tot, j_img, j_RI, &
-         jatom, jblk, jkind, n_dependent, natom, nblks_RI, nimg, nkind
+      INTEGER :: handle, handle2, i_img, i_RI, iatom, iblk, ikind, img_tot, j_img, j_RI, jatom, &
+         jblk, jkind, n_dependent, natom, nblks_RI, nimg, nkind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: dist1, dist2
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: present_atoms_i, present_atoms_j
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, col_dist_ext, ri_blk_size_ext, &
                                                             row_dist, row_dist_ext
       INTEGER, DIMENSION(3)                              :: cell_b, cell_i, cell_j, cell_tot
-      INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell, pgrid
+      INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: do_inverse_prv, found, my_offd, &
                                                             skip_inverse_prv, use_template
@@ -2101,7 +2104,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       NULLIFY (qs_kind_set, nl_2c, nl_iterator, cell, kpoints, cell_to_index, index_to_cell, dist_2d, &
-               para_env, pblock, blacs_env, particle_set, col_dist, row_dist, pgrid, &
+               para_env, pblock, blacs_env, particle_set, col_dist, row_dist, &
                col_dist_ext, row_dist_ext)
 
       CALL timeset(routineN, handle)
@@ -2187,11 +2190,12 @@ CONTAINS
          IF (ASSOCIATED(dbcsr_template)) use_template = .TRUE.
       END IF
 
+      CALL dbcsr_get_info(mat_orig(1), distribution=dbcsr_dist)
+      CALL dbcsr_distribution_get(dbcsr_dist, row_dist=row_dist, col_dist=col_dist)
+
       IF (use_template) THEN
          CALL dbcsr_create(work, template=dbcsr_template)
       ELSE
-         CALL dbcsr_get_info(mat_orig(1), distribution=dbcsr_dist)
-         CALL dbcsr_distribution_get(dbcsr_dist, row_dist=row_dist, col_dist=col_dist, group=group, pgrid=pgrid)
          ALLOCATE (row_dist_ext(ri_data%ncell_RI*natom), col_dist_ext(ri_data%ncell_RI*natom))
          ALLOCATE (ri_blk_size_ext(ri_data%ncell_RI*natom))
          DO i_RI = 1, ri_data%ncell_RI
@@ -2200,7 +2204,7 @@ CONTAINS
             RI_blk_size_ext((i_RI - 1)*natom + 1:i_RI*natom) = ri_data%bsizes_RI(:)
          END DO
 
-         CALL dbcsr_distribution_new(dbcsr_dist_ext, group=group, pgrid=pgrid, &
+         CALL dbcsr_distribution_new(dbcsr_dist_ext, template=dbcsr_dist, &
                                      row_dist=row_dist_ext, col_dist=col_dist_ext)
          CALL dbcsr_create(work, dist=dbcsr_dist_ext, name="RI_ext", matrix_type=dbcsr_type_no_symmetry, &
                            row_blk_size=RI_blk_size_ext, col_blk_size=RI_blk_size_ext)
@@ -2269,7 +2273,7 @@ CONTAINS
             END DO
          END DO
 
-         CALL dbcsr_distribution_new(dbcsr_dist_ext, group=group, pgrid=pgrid, &
+         CALL dbcsr_distribution_new(dbcsr_dist_ext, template=dbcsr_dist, &
                                      row_dist=row_dist_ext, col_dist=col_dist_ext)
          CALL dbcsr_create(work_tight, dist=dbcsr_dist_ext, name="RI_ext", matrix_type=dbcsr_type_no_symmetry, &
                            row_blk_size=RI_blk_size_ext, col_blk_size=RI_blk_size_ext)
@@ -2400,16 +2404,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_kp_exchange_integrals'
 
-      INTEGER :: b, batch_size, cell_p(3), cell_x(3), first, g, group, handle, hi(3), i, iatom, &
-         img, j, jatom, k, last, lo(3), nAO, natom, nblocks, nG, nimg, nRI, p, p_atom, pcoord(3), &
+      INTEGER :: b, batch_size, cell_p(3), cell_x(3), first, g, handle, hi(3), i, iatom, img, j, &
+         jatom, k, last, lo(3), nAO, natom, nblocks, nG, nimg, nRI, p, p_atom, pcoord(3), &
          pdims(3), q, q_atom, slot
       INTEGER(int_8)                                     :: nflop
       INTEGER, ALLOCATABLE :: ao_pairs(:, :), cell_index(:, :, :), cells_G(:, :), dist1(:), &
          dist2(:), dist3(:), idx_to_atom(:), indices(:), pairs(:, :), sizes_G_split(:), &
          sizes_RI_split(:), sizes_stack(:), stack_dist(:)
       INTEGER, CONTIGUOUS, POINTER :: blocks(:, :), cell_to_index(:, :, :), col_dist(:), &
-         col_ext(:), grid(:, :), index_to_cell(:, :), row_dist(:), row_ext(:), sizes_G(:), &
-         sizes_RI(:)
+         col_ext(:), index_to_cell(:, :), row_dist(:), row_ext(:), sizes_G(:), sizes_RI(:)
       LOGICAL                                            :: found
       LOGICAL, ALLOCATABLE                               :: needed(:, :), valid_images(:, :)
       REAL(dp), POINTER                                  :: block(:, :)
@@ -2422,7 +2425,7 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      NULLIFY (block, blocks, cell_to_index, col_dist, col_ext, grid, index_to_cell, kp, &
+      NULLIFY (block, blocks, cell_to_index, col_dist, col_ext, index_to_cell, kp, &
                para_env, row_dist, row_ext, sizes_G, sizes_RI)
 
       CALL timeset(routineN, handle)
@@ -2490,11 +2493,11 @@ CONTAINS
       ! V(P^x,Q^q) uses exactly the original finite set of potential images q-x.
       ! Repeating the original atomic distribution keeps every inserted block local.
       CALL dbcsr_get_info(ri_data%kp_mat_2c_pot(1, 1), distribution=matrix_dist)
-      CALL dbcsr_distribution_get(matrix_dist, row_dist=row_dist, col_dist=col_dist, group=group, pgrid=grid)
+      CALL dbcsr_distribution_get(matrix_dist, row_dist=row_dist, col_dist=col_dist)
       ALLOCATE (row_ext(nG*natom), col_ext(ri_data%ncell_RI*natom))
       row_ext(:) = RESHAPE(SPREAD(row_dist, 2, nG), [nG*natom])
       col_ext(:) = RESHAPE(SPREAD(col_dist, 2, ri_data%ncell_RI), [ri_data%ncell_RI*natom])
-      CALL dbcsr_distribution_new(extended_dist, group=group, pgrid=grid, row_dist=row_ext, col_dist=col_ext)
+      CALL dbcsr_distribution_new(extended_dist, template=matrix_dist, row_dist=row_ext, col_dist=col_ext)
       CALL dbcsr_create(potential, dist=extended_dist, name="V_G_RI", matrix_type=dbcsr_type_no_symmetry, &
                         row_blk_size=sizes_G, col_blk_size=sizes_RI)
       CALL dbcsr_distribution_release(extended_dist)
@@ -3464,12 +3467,14 @@ CONTAINS
 !> \param ngroups ...
 !> \param para_env ...
 !> \param para_env_sub ...
+!> \param cart_comm_sub ...
 !> \param ri_data ...
 !> \note Main MPI group tensors are deleted within this routine, for memory optimization
 ! **************************************************************************************************
    SUBROUTINE get_subgroup_2c_derivs(t_2c_inv, t_2c_bint, t_2c_metric, mat_2c_pot, t_2c_work, rho_ao_t, &
                                      rho_ao_t_sub, t_2c_der_metric, t_2c_der_metric_sub, mat_der_pot, &
-                                     mat_der_pot_sub, group_size, ngroups, para_env, para_env_sub, ri_data)
+                                     mat_der_pot_sub, group_size, ngroups, para_env, para_env_sub, &
+                                     cart_comm_sub, ri_data)
       TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: t_2c_inv, t_2c_bint, t_2c_metric
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: mat_2c_pot
       TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: t_2c_work
@@ -3478,19 +3483,18 @@ CONTAINS
       TYPE(dbcsr_type), DIMENSION(:, :), INTENT(INOUT)   :: mat_der_pot, mat_der_pot_sub
       INTEGER, INTENT(IN)                                :: group_size, ngroups
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
+      TYPE(mp_cart_type), INTENT(OUT)                    :: cart_comm_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_2c_derivs'
 
-      INTEGER                                            :: handle, i, i_img, i_RI, i_spin, i_xyz, &
-                                                            iatom, iproc, j, natom, nblks, nimg, &
-                                                            nspins
+      INTEGER                                            :: handle, i_img, i_RI, i_spin, i_xyz, &
+                                                            iatom, natom, nblks, nimg, nspins
       INTEGER(int_8)                                     :: nze
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bsizes_RI_ext, bsizes_RI_ext_split, &
                                                             dist1, dist2
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, RI_blk_size, row_dist
       INTEGER, DIMENSION(2)                              :: pdims_2d
-      INTEGER, DIMENSION(:, :), POINTER                  :: dbcsr_pgrid
       REAL(dp)                                           :: occ
       TYPE(dbcsr_distribution_type)                      :: dbcsr_dist_sub
       TYPE(dbt_pgrid_type)                               :: pgrid_2d
@@ -3577,14 +3581,7 @@ CONTAINS
                             name="(RI | RI)")
       CALL dbt_create(ri_data%kp_mat_2c_pot(1, 1), work)
 
-      ALLOCATE (dbcsr_pgrid(0:pdims_2d(1) - 1, 0:pdims_2d(2) - 1))
-      iproc = 0
-      DO i = 0, pdims_2d(1) - 1
-         DO j = 0, pdims_2d(2) - 1
-            dbcsr_pgrid(i, j) = iproc
-            iproc = iproc + 1
-         END DO
-      END DO
+      CALL cart_comm_sub%from_dup(pgrid_2d%mp_comm_2d)
 
       !We need to have the same exact 2d block dist as the tensors
       ALLOCATE (col_dist(natom), row_dist(natom))
@@ -3594,7 +3591,7 @@ CONTAINS
       ALLOCATE (RI_blk_size(natom))
       RI_blk_size(:) = ri_data%bsizes_RI(:)
 
-      CALL dbcsr_distribution_new(dbcsr_dist_sub, group=para_env_sub%get_handle(), pgrid=dbcsr_pgrid, &
+      CALL dbcsr_distribution_new(dbcsr_dist_sub, group=cart_comm_sub%get_handle(), &
                                   row_dist=row_dist, col_dist=col_dist)
       CALL dbcsr_create(mat_2c_pot(1), dist=dbcsr_dist_sub, name="sub", matrix_type=dbcsr_type_no_symmetry, &
                         row_blk_size=RI_blk_size, col_blk_size=RI_blk_size)
@@ -3632,7 +3629,7 @@ CONTAINS
       CALL dbt_destroy(work_sub)
       CALL dbt_pgrid_destroy(pgrid_2d)
       CALL dbcsr_distribution_release(dbcsr_dist_sub)
-      DEALLOCATE (col_dist, row_dist, RI_blk_size, dbcsr_pgrid)
+      DEALLOCATE (col_dist, row_dist, RI_blk_size)
 
       CALL timestop(handle)
 

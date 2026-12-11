@@ -636,7 +636,6 @@ CONTAINS
                                                             jnb, natom, nnb, npcols, nprows, ntot, &
                                                             source, tag
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, nsgf, row_dist
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       LOGICAL                                            :: found_risinv, found_whole
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_neighbor
       REAL(dp)                                           :: ri(3), rij(3), rj(3)
@@ -654,7 +653,7 @@ CONTAINS
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: recv_req, send_req
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      NULLIFY (pgrid, dbcsr_dist, row_dist, col_dist, nsgf, particle_set, block_whole, block_risinv)
+      NULLIFY (dbcsr_dist, row_dist, col_dist, nsgf, particle_set, block_whole, block_risinv)
       NULLIFY (cell, para_env, blacs_env)
 
       CALL timeset(routineN, handle)
@@ -675,7 +674,7 @@ CONTAINS
       END DO
 
       !Create the ri_sinv_dbcsr matrix based on some arbitrary dbcsr_dist
-      CALL dbcsr_distribution_get(dbcsr_dist, group=group_handle, pgrid=pgrid, nprows=nprows, npcols=npcols)
+      CALL dbcsr_distribution_get(dbcsr_dist, group=group_handle, nprows=nprows, npcols=npcols)
       CALL group%set_handle(group_handle)
 
       ALLOCATE (row_dist(nnb), col_dist(nnb))
@@ -684,7 +683,7 @@ CONTAINS
          col_dist(inb) = MODULO(npcols - inb, npcols)
       END DO
 
-      CALL dbcsr_distribution_new(sinv_dist, group=group_handle, pgrid=pgrid, row_dist=row_dist, &
+      CALL dbcsr_distribution_new(sinv_dist, template=dbcsr_dist, row_dist=row_dist, &
                                   col_dist=col_dist)
 
       CALL dbcsr_create(matrix=ri_sinv_dbcsr, name="RI_SINV", matrix_type=dbcsr_type_symmetric, &

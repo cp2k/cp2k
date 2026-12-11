@@ -386,19 +386,17 @@ CONTAINS
 !> \param npcols ...
 !> \param myprow ...
 !> \param mypcol ...
-!> \param pgrid ...
 !> \param subgroups_defined ...
 !> \param prow_group ...
 !> \param pcol_group ...
 ! **************************************************************************************************
    SUBROUTINE dbcsr_distribution_get(dist, row_dist, col_dist, nrows, ncols, &
                                      group, mynode, numnodes, nprows, npcols, myprow, mypcol, &
-                                     pgrid, subgroups_defined, prow_group, pcol_group)
+                                     subgroups_defined, prow_group, pcol_group)
       TYPE(dbcsr_distribution_type), INTENT(IN)          :: dist
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: row_dist, col_dist
       INTEGER, INTENT(OUT), OPTIONAL                     :: nrows, ncols, group, mynode, numnodes, &
                                                             nprows, npcols, myprow, mypcol
-      INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: pgrid
       LOGICAL, INTENT(OUT), OPTIONAL                     :: subgroups_defined
       INTEGER, INTENT(OUT), OPTIONAL                     :: prow_group, pcol_group
 
@@ -406,7 +404,7 @@ CONTAINS
          CALL dbcsr_distribution_get_prv(dist%dbcsr, row_dist=row_dist, col_dist=col_dist, &
                                          nrows=nrows, ncols=ncols, group=group, mynode=mynode, &
                                          numnodes=numnodes, nprows=nprows, npcols=npcols, &
-                                         myprow=myprow, mypcol=mypcol, pgrid=pgrid, &
+                                         myprow=myprow, mypcol=mypcol, &
                                          subgroups_defined=subgroups_defined, &
                                          prow_group=prow_group, pcol_group=pcol_group)
       ELSE
@@ -433,17 +431,15 @@ CONTAINS
 !> \param dist ...
 !> \param template ...
 !> \param group ...
-!> \param pgrid ...
 !> \param row_dist ...
 !> \param col_dist ...
 !> \param reuse_arrays ...
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_distribution_new(dist, template, group, pgrid, row_dist, col_dist, reuse_arrays)
+   SUBROUTINE dbcsr_distribution_new(dist, template, group, row_dist, col_dist, reuse_arrays)
       TYPE(dbcsr_distribution_type), INTENT(OUT)         :: dist
       TYPE(dbcsr_distribution_type), INTENT(IN), &
          OPTIONAL                                        :: template
       INTEGER, INTENT(IN), OPTIONAL                      :: group
-      INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: pgrid
       INTEGER, CONTIGUOUS, DIMENSION(:), INTENT(INOUT), &
          POINTER                                         :: row_dist, col_dist
       LOGICAL, INTENT(IN), OPTIONAL                      :: reuse_arrays
@@ -452,10 +448,11 @@ CONTAINS
 
       IF (USE_DBCSR_BACKEND) THEN
          IF (PRESENT(template)) THEN
-            CALL dbcsr_distribution_new_prv(dist%dbcsr, template%dbcsr, group, pgrid, &
-                                            row_dist, col_dist, reuse_arrays)
+            CALL dbcsr_distribution_new_prv(dist%dbcsr, template%dbcsr, group=group, &
+                                            row_dist=row_dist, col_dist=col_dist, &
+                                            reuse_arrays=reuse_arrays)
          ELSE
-            CALL dbcsr_distribution_new_prv(dist%dbcsr, group=group, pgrid=pgrid, &
+            CALL dbcsr_distribution_new_prv(dist%dbcsr, group=group, &
                                             row_dist=row_dist, col_dist=col_dist, &
                                             reuse_arrays=reuse_arrays)
          END IF

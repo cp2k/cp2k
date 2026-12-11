@@ -378,22 +378,22 @@ CONTAINS
       USE kpoint_k_r_trafo_simple, ONLY: replicate_rs_matrices
       USE kpoint_types, ONLY: kpoint_type
       USE machine, ONLY: default_output_unit
-      USE message_passing, ONLY: mp_para_env_release, mp_para_env_type
+      USE message_passing, ONLY: mp_cart_type, mp_para_env_release, mp_para_env_type
       USE qs_neighbor_list_types, ONLY: add_neighbor_list, add_neighbor_node, &
                                         allocate_neighbor_list_set, deallocate_neighbor_list_set, neighbor_list_p_type
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
 
       CHARACTER                                          :: matrix_type
-      INTEGER                                            :: atom, image(3), img, io, mode, neighbor, &
-                                                            orientation, owner
-      INTEGER, CONTIGUOUS, POINTER                       :: col_dist(:), process_grid(:, :), &
-                                                            row_dist(:), sizes(:)
+      INTEGER                                            :: atom, cart_dims(2), image(3), img, io, &
+                                                            mode, neighbor, orientation, owner
+      INTEGER, CONTIGUOUS, POINTER                       :: col_dist(:), row_dist(:), sizes(:)
       REAL(dp)                                           :: expanded(1, 5, 5, 3), expected(5, 5, 3), &
                                                             sign, values(2, 3)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_distribution_type)                      :: distribution
       TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
       TYPE(kpoint_type), POINTER                         :: points
+      TYPE(mp_cart_type)                                 :: cart_comm
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_p_type)                         :: neighbors
 
@@ -406,8 +406,9 @@ CONTAINS
                             close_global_unit_on_dealloc=.FALSE.)
       CALL cp_add_default_logger(logger)
       CALL dbcsr_init_lib(comm%get_handle(), io)
-      ALLOCATE (process_grid(0:comm%num_pe - 1, 0:0), row_dist(2), col_dist(2), sizes(2))
-      process_grid(:, 0) = [(img, img=0, comm%num_pe - 1)]
+      cart_dims = [comm%num_pe, 1]
+      CALL cart_comm%create(comm, 2, cart_dims)
+      ALLOCATE (row_dist(2), col_dist(2), sizes(2))
       col_dist = 0
       sizes = [2, 3]
       ALLOCATE (points, source(1, 3))
@@ -423,7 +424,7 @@ CONTAINS
          DO orientation = 1, 2
             owner = MODULO(orientation - 1, comm%num_pe)
             row_dist = [owner, MODULO(owner + 1, comm%num_pe)]
-            CALL dbcsr_distribution_new(distribution, group=comm%get_handle(), pgrid=process_grid, &
+            CALL dbcsr_distribution_new(distribution, group=cart_comm%get_handle(), &
                                         row_dist=row_dist, col_dist=col_dist)
             atom = orientation
             neighbor = 3 - orientation
@@ -459,7 +460,8 @@ CONTAINS
       END DO
       DEALLOCATE (points%cell_to_index, points%sab_nl)
       DEALLOCATE (points, source)
-      DEALLOCATE (process_grid, row_dist, col_dist, sizes)
+      CALL cart_comm%free()
+      DEALLOCATE (row_dist, col_dist, sizes)
       CALL dbcsr_finalize_lib()
       CALL cp_rm_default_logger()
       CALL cp_logger_release(logger)

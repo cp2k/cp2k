@@ -19,7 +19,8 @@ MODULE qs_fb_distribution_methods
                                               cp_print_key_unit_nr
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE message_passing,                 ONLY: mp_cart_type,&
+                                              mp_para_env_type
    USE particle_types,                  ONLY: particle_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -453,10 +454,11 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(OUT)                 :: common_set_ids
       INTEGER, INTENT(OUT)                               :: n_common_sets
 
-      INTEGER                                            :: icol, nblkcols_tot, nprows, pcol, prow
+      INTEGER                                            :: group_handle, icol, nblkcols_tot, &
+                                                            nprows, pcol, prow, rank
       INTEGER, DIMENSION(:), POINTER                     :: col_dist
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       TYPE(dbcsr_distribution_type)                      :: dbcsr_dist
+      TYPE(mp_cart_type)                                 :: cart_comm
 
       CALL dbcsr_get_info(dbcsr_mat, nblkcols_total=nblkcols_tot)
       CPASSERT(natoms <= nblkcols_tot)
@@ -464,7 +466,8 @@ CONTAINS
       CPASSERT(SIZE(common_set_ids) >= natoms)
 
       CALL dbcsr_get_info(dbcsr_mat, distribution=dbcsr_dist, proc_col_dist=col_dist)
-      CALL dbcsr_distribution_get(dbcsr_dist, pgrid=pgrid, nprows=nprows, npcols=n_common_sets)
+      CALL dbcsr_distribution_get(dbcsr_dist, group=group_handle, nprows=nprows, npcols=n_common_sets)
+      CALL cart_comm%set_handle(group_handle, 2)
 
       DO icol = 1, natoms
          IF (ASSOCIATED(preferred_procs_set(icol)%list)) THEN
@@ -475,7 +478,8 @@ CONTAINS
          ! dbcsr prow and pcol counts from 0
          DO prow = 0, nprows - 1
             ! here, we count processes from 1, so +1 from mpirank
-            preferred_procs_set(icol)%list(prow + 1) = pgrid(prow, pcol) + 1
+            CALL cart_comm%rank_cart([prow, pcol], rank)
+            preferred_procs_set(icol)%list(prow + 1) = rank + 1
          END DO
          preferred_procs_set(icol)%nprocs = nprows
       END DO

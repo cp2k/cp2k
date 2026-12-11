@@ -12,6 +12,7 @@
 !> \author JGH
 ! **************************************************************************************************
 MODULE qs_gamma2kp
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_p_type
@@ -68,6 +69,7 @@ CONTAINS
 
       INTEGER                                            :: iatom, ispin, xc_func
       LOGICAL                                            :: without_xc_terms
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_subsys_type), POINTER                      :: cp_subsys
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoint
@@ -81,6 +83,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, &
                       para_env=para_env, &
+                      blacs_env=blacs_env, &
                       input=force_env_section, &
                       cp_subsys=cp_subsys)
 
@@ -109,7 +112,7 @@ CONTAINS
       CALL qs_env_create(qs_env_kp)
       CALL qs_init(qs_env_kp, para_env, cp_subsys=cp_subsys, kpoint_env=kpoint, &
                    force_env_section=force_env_section, subsys_section=subsys_section, &
-                   use_motion_section=.FALSE., silent=.TRUE.)
+                   use_motion_section=.FALSE., silent=.TRUE., blacs_env_ext=blacs_env)
 
       CALL get_qs_env(qs_env_kp, scf_control=scf_control)
       scf_control%density_guess = atomic_guess

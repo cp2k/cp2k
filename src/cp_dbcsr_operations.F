@@ -44,7 +44,8 @@ MODULE cp_dbcsr_operations
                                               int_8
    USE mathlib,                         ONLY: gcd,&
                                               lcm
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE message_passing,                 ONLY: mp_cart_type,&
+                                              mp_para_env_type
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
 #include "base/base_uses.f90"
@@ -299,15 +300,11 @@ CONTAINS
                                                             nrow_block, nrow_global, row
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, first_row, last_col, last_row
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dbcsr_block, fm_block
       TYPE(dbcsr_distribution_type)                      :: bc_dist
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
-
-      ! Create processor grid
-      pgrid => fm%matrix_struct%context%blacs2mpi
 
       ! Create a block-cyclic distribution compatible with the FM matrix.
       nrow_block = fm%matrix_struct%nrow_block
@@ -318,12 +315,17 @@ CONTAINS
          CPASSERT(ncol >= 0 .AND. ncol <= ncol_global)
          ncol_global = ncol
       END IF
-      NULLIFY (col_blk_size, row_blk_size)
-      CALL dbcsr_create_dist_block_cyclic(bc_dist, &
-                                          nrows=nrow_global, ncolumns=ncol_global, & ! Actual full matrix size
-                                          nrow_block=nrow_block, ncol_block=ncol_block, & ! BLACS parameters
-                                          group_handle=fm%matrix_struct%para_env%get_handle(), pgrid=pgrid, &
-                                          row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size) ! block-cyclic row/col sizes
+      ASSOCIATE (context => fm%matrix_struct%context)
+         CPASSERT(ALL(context%cart_comm%mepos_cart == context%mepos))
+         NULLIFY (col_blk_size, row_blk_size)
+         CALL dbcsr_create_dist_block_cyclic(bc_dist, &
+                                             nrows=nrow_global, ncolumns=ncol_global, & ! Actual full matrix size
+                                             nrow_block=nrow_block, ncol_block=ncol_block, & ! BLACS parameters
+                                             group_handle=context%cart_comm%get_handle(), &
+                                             nprows=context%num_pe(1), &
+                                             npcols=context%num_pe(2), &
+                                             row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size) ! block-cyclic row/col sizes
+      END ASSOCIATE
 
       ! Create the block-cyclic DBCSR matrix
       CALL dbcsr_create(bc_mat, "Block-cyclic ", bc_dist, &
@@ -373,9 +375,9 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: name
       INTEGER                                            :: group_handle, handle, my_ncol, &
                                                             ncol_block, nfullcols_total, &
-                                                            nfullrows_total, nrow_block
+                                                            nfullrows_total, npcols, nprows, &
+                                                            nrow_block
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       LOGICAL                                            :: validate_plan
       TYPE(dbcsr_distribution_type)                      :: bc_dist, dist
       TYPE(dbcsr_fm_copy_plan_type)                      :: local_plan
@@ -422,11 +424,11 @@ CONTAINS
 
       ! Convert DBCSR to a block-cyclic
       NULLIFY (col_blk_size, row_blk_size)
-      CALL dbcsr_distribution_get(dist, group=group_handle, pgrid=pgrid)
+      CALL dbcsr_distribution_get(dist, group=group_handle, nprows=nprows, npcols=npcols)
       CALL dbcsr_create_dist_block_cyclic(bc_dist, &
                                           nrows=nfullrows_total, ncolumns=nfullcols_total, &
                                           nrow_block=nrow_block, ncol_block=ncol_block, &
-                                          group_handle=group_handle, pgrid=pgrid, &
+                                          group_handle=group_handle, nprows=nprows, npcols=npcols, &
                                           row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size)
 
       CALL dbcsr_create(bc_mat, "Block-cyclic"//name, bc_dist, &
@@ -840,17 +842,18 @@ CONTAINS
       TYPE(dbcsr_distribution_type), INTENT(OUT)         :: dist
 
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, row_dist
-      INTEGER, CONTIGUOUS, DIMENSION(:, :), POINTER      :: col_dist_data, pgrid, row_dist_data
+      INTEGER, CONTIGUOUS, DIMENSION(:, :), POINTER      :: col_dist_data, row_dist_data
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(distribution_2d_type), POINTER                :: dist2d_p
-      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(mp_cart_type)                                 :: cart_comm
 
       dist2d_p => dist2d
       CALL distribution_2d_get(dist2d_p, &
                                row_distribution=row_dist_data, &
                                col_distribution=col_dist_data, &
                                blacs_env=blacs_env)
-      CALL blacs_env%get(para_env=para_env, blacs2mpi=pgrid)
+      CALL blacs_env%get(cart_comm=cart_comm)
+      CPASSERT(ALL(cart_comm%mepos_cart == blacs_env%mepos))
 
       ! map to 1D arrays
       row_dist => row_dist_data(:, 1)
@@ -859,7 +862,7 @@ CONTAINS
       !col_cluster => col_dist_data(:, 2)
 
       CALL dbcsr_distribution_new(dist, &
-                                  group=para_env%get_handle(), pgrid=pgrid, &
+                                  group=cart_comm%get_handle(), &
                                   row_dist=row_dist, &
                                   col_dist=col_dist)
 
@@ -1551,22 +1554,22 @@ CONTAINS
 !> \param[in] nrow_block      size of row blocks
 !> \param[in] ncol_block      size of column blocks
 !> \param group_handle ...
-!> \param pgrid ...
+!> \param nprows ...
+!> \param npcols ...
 !> \param[out] row_blk_sizes  row block sizes
 !> \param[out] col_blk_sizes  column block sizes
 ! **************************************************************************************************
    SUBROUTINE dbcsr_create_dist_block_cyclic(dist, nrows, ncolumns, &
-                                             nrow_block, ncol_block, group_handle, pgrid, row_blk_sizes, col_blk_sizes)
+                                             nrow_block, ncol_block, group_handle, nprows, npcols, &
+                                             row_blk_sizes, col_blk_sizes)
       TYPE(dbcsr_distribution_type), INTENT(OUT)         :: dist
       INTEGER, INTENT(IN)                                :: nrows, ncolumns, nrow_block, ncol_block, &
-                                                            group_handle
-      INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
+                                                            group_handle, nprows, npcols
       INTEGER, DIMENSION(:), INTENT(OUT), POINTER        :: row_blk_sizes, col_blk_sizes
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_create_dist_block_cyclic'
 
-      INTEGER                                            :: nblkcols, nblkrows, npcols, nprows, &
-                                                            pdim, sz
+      INTEGER                                            :: nblkcols, nblkrows, pdim, sz
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: cd_data, rd_data
 
       ! Row sizes
@@ -1602,12 +1605,10 @@ CONTAINS
             ncolumns, ncol_block, nblkcols
       END IF
       ! Calculate process row distribution
-      nprows = SIZE(pgrid, 1)
       DO pdim = 0, MIN(nprows - 1, nblkrows - 1)
          rd_data(1 + pdim:nblkrows:nprows) = pdim
       END DO
       ! Calculate process column distribution
-      npcols = SIZE(pgrid, 2)
       DO pdim = 0, MIN(npcols - 1, nblkcols - 1)
          cd_data(1 + pdim:nblkcols:npcols) = pdim
       END DO
@@ -1620,7 +1621,7 @@ CONTAINS
       END IF
       !
       CALL dbcsr_distribution_new(dist, &
-                                  group=group_handle, pgrid=pgrid, &
+                                  group=group_handle, &
                                   row_dist=rd_data, &
                                   col_dist=cd_data, &
                                   reuse_arrays=.TRUE.)
