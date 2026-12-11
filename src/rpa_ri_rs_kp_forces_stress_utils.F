@@ -38,12 +38,11 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE gw_ri_rs_kp_utils,               ONLY: &
         add_grid_pair_matrices_times_vectors, budget_after_reserve, build_green_pairs, &
         coulomb_factor_to_interaction, count_time_loop_k_points, exchange_singular_mesh_sum, &
-        exchange_singular_occupation_sum, execute_pair_fft, fft_panel_bytes, &
-        gw_pair_fft_work_type, hermitian_columns_from_real, intraband_pair_weight, &
-        k_to_grid_pairs, library_bytes, pair_exchange_width, prepare_pair_fft, &
-        project_auxiliary_q_to_fft_pairs, project_fft_pairs_to_chi, &
+        execute_pair_fft, f_one_minus_f_and_derivative, fft_panel_bytes, gw_pair_fft_work_type, &
+        hermitian_columns_from_real, k_to_grid_pairs, library_bytes, pair_exchange_width, &
+        prepare_pair_fft, project_auxiliary_q_to_fft_pairs, project_fft_pairs_to_chi, &
         regularized_metric_inverse_adjoint, release_pair_fft, start_time_loop_progress, &
-        transform_with_vectors, zero_q_index
+        sum_of_squared_occupations, transform_with_vectors, zero_q_index
    USE gw_utils_compute_integrals,      ONLY: build_3c_derivative_block_ctx,&
                                               build_3c_integral_block_ctx,&
                                               gw_3c_ctx_create,&
@@ -3788,10 +3787,10 @@ CONTAINS
                      gwkp_env%chi_zero_adjoint_beta)
       END IF
       CALL add_exchange_singular_orbital_energy_derivative(bs_env, theta, theta_energy)
-      IF (ALLOCATED(gwkp_env%intraband_fit_adjoint)) THEN
-         CALL add_intraband_density_derivative(bs_env, gwkp_env, J_psi, green_factor, &
-                                               green_derivative, mo_coeff, theta, &
-                                               theta_energy, xi)
+      IF (ALLOCATED(gwkp_env%dE_c_d_fitted_density)) THEN
+         CALL add_density_f_one_minus_f_derivative(bs_env, gwkp_env, J_psi, green_factor, &
+                                                   green_derivative, mo_coeff, theta, &
+                                                   theta_energy, xi)
       END IF
 
       DEALLOCATE (green_factor, green_derivative)
@@ -3813,7 +3812,7 @@ CONTAINS
 !>          Ξ_lμ(k) += (s/N_k) Σ_n [J ψ_nk]_l* g_n C_μnk,
 !>
 !>        J ψ_nk = A G ψ_nk on the grid. g_n is the factor of orbital n (green_function_factors, or
-!>        the weight of the intraband pairs of intraband_pair_weight), and g_pq, (εg)_pq are its
+!>        the weight f_n (1 - f_n) of f_one_minus_f_and_derivative), and g_pq, (εg)_pq are its
 !>        divided differences (divided_differences).
 !>
 !> \param bs_env SCF mesh, spin degeneracy s and para_env that owns the k points
@@ -3876,8 +3875,8 @@ CONTAINS
    END SUBROUTINE accumulate_theta_and_xi
 
 ! **************************************************************************************************
-!> \brief Finite temperature: adds to Θ, Θ̃ and Ξ the derivative of E_c through the density ρ and
-!>        the number N of the intraband pairs n = m (compute_charge_leak_q0),
+!> \brief Finite temperature: adds to Θ, Θ̃ and Ξ the derivative of E_c through ρ and N of the
+!>        terms n = m of χ(q=0) (compute_charge_leak_q0),
 !>
 !>          dE_c = 2 Re(aᴴ dŶ) + b dN,   Ŷ = Z(0)ᴴ ρ,
 !>
@@ -3893,7 +3892,7 @@ CONTAINS
 !>        The part through Z(0) is added in compute_chi_z_adjoint.
 !> \param bs_env SCF mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the
 !>        k points
-!> \param gwkp_env Z(0), ψ_nk(r_l), ε_nk, intraband_fit_adjoint a, intraband_count_adjoint b
+!> \param gwkp_env Z(0), ψ_nk(r_l), ε_nk, dE_c_d_fitted_density a, dE_c_d_sum_f_one_minus_f b
 !> \param J_psi work array, indexed (l, n, local k)
 !> \param weight work array for w_n, indexed (n, local k)
 !> \param weight_derivative work array for dw_n/dε_n, indexed (n, local k)
@@ -3902,8 +3901,9 @@ CONTAINS
 !> \param theta_energy Θ̃_pq(k), same layout as theta
 !> \param xi Ξ_lμ(k), indexed (l, μ, local k, spin)
 ! **************************************************************************************************
-   SUBROUTINE add_intraband_density_derivative(bs_env, gwkp_env, J_psi, weight, weight_derivative, &
-                                               mo_coeff, theta, theta_energy, xi)
+   SUBROUTINE add_density_f_one_minus_f_derivative(bs_env, gwkp_env, J_psi, weight, &
+                                                   weight_derivative, mo_coeff, theta, &
+                                                   theta_energy, xi)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: J_psi(:, :, :)
@@ -3920,15 +3920,16 @@ CONTAINS
       n_rank = bs_env%para_env%num_pe
       ! (s/N_k) b
       count_factor = bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)* &
-                     gwkp_env%intraband_count_adjoint
+                     gwkp_env%dE_c_d_sum_f_one_minus_f
       ALLOCATE (h(bs_env%ri_rs%n_grid_points))
-      h(:) = 2.0_dp*REAL(MATMUL(gwkp_env%Z_lP_zero(:, 2:, 1), gwkp_env%intraband_fit_adjoint), dp)
+      h(:) = 2.0_dp*REAL(MATMUL(gwkp_env%Z_lP_zero(:, 2:, 1), gwkp_env%dE_c_d_fitted_density), dp)
       DO ispin = 1, bs_env%n_spin
          DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, n_rank
             ikp_local = (ikp - 1)/n_rank + 1
-            CALL intraband_pair_weight(gwkp_env%eigenvalues_G(:, ikp, ispin) - &
-                                       bs_env%e_fermi(ispin), bs_env%kT, weight(:, ikp_local), &
-                                       weight_derivative(:, ikp_local))
+            CALL f_one_minus_f_and_derivative(gwkp_env%eigenvalues_G(:, ikp, ispin) - &
+                                              bs_env%e_fermi(ispin), bs_env%kT, &
+                                              weight(:, ikp_local), &
+                                              weight_derivative(:, ikp_local))
             DO n = 1, bs_env%n_ao
                J_psi(:, n, ikp_local) = h*gwkp_env%psi_lm_k(:, n, ikp_local, ispin)
                theta(n, n, ikp_local, ispin) = theta(n, n, ikp_local, ispin) + &
@@ -3943,7 +3944,7 @@ CONTAINS
       END DO
       DEALLOCATE (h)
 
-   END SUBROUTINE add_intraband_density_derivative
+   END SUBROUTINE add_density_f_one_minus_f_derivative
 
 ! **************************************************************************************************
 !> \brief Right-hand side of the adjoint RI-RS equations in imaginary time:
@@ -4119,21 +4120,21 @@ CONTAINS
                   exchange_chi_q, z_interaction, interaction, interaction_metric_basis)
       ! dE_c/dχ_PQ(q,iτ) and ψ_nk(r_l) are last used here
       DEALLOCATE (gwkp_env%W_PQ_tau, gwkp_env%psi_lm_k)
-      ! Finite temperature: 2 Re(aᴴ dŶ), Ŷ = Z(0)ᴴ ρ, of add_intraband_density_derivative at fixed
-      ! ρ is (1/N_k) 2 Re Σ_lP R_lP(0)* dZ_lP(0) with R(0) = N_k ρ aᴴ
-      IF (ALLOCATED(gwkp_env%intraband_fit_adjoint)) THEN
+      ! Finite temperature: 2 Re(aᴴ dŶ), Ŷ = Z(0)ᴴ ρ, of add_density_f_one_minus_f_derivative at
+      ! fixed ρ is (1/N_k) 2 Re Σ_lP R_lP(0)* dZ_lP(0) with R(0) = N_k ρ aᴴ
+      IF (ALLOCATED(gwkp_env%dE_c_d_fitted_density)) THEN
          iq_zero = zero_q_index(bs_env)
          IF (iq_zero == 0) THEN
             CALL zgerc(n_grid, n_RI, CMPLX(REAL(nkp, dp), 0.0_dp, dp), &
-                       CMPLX(gwkp_env%intraband_density, 0.0_dp, dp), 1, &
-                       gwkp_env%intraband_fit_adjoint, 1, gwkp_env%chi_z_adjoint_zero, n_grid)
+                       CMPLX(gwkp_env%density_f_one_minus_f, 0.0_dp, dp), 1, &
+                       gwkp_env%dE_c_d_fitted_density, 1, gwkp_env%chi_z_adjoint_zero, n_grid)
          ELSE IF (MODULO(iq_zero, para_env%num_pe) == para_env%mepos) THEN
             CALL zgerc(n_grid, n_RI, CMPLX(REAL(nkp, dp), 0.0_dp, dp), &
-                       CMPLX(gwkp_env%intraband_density, 0.0_dp, dp), 1, &
-                       gwkp_env%intraband_fit_adjoint, 1, &
+                       CMPLX(gwkp_env%density_f_one_minus_f, 0.0_dp, dp), 1, &
+                       gwkp_env%dE_c_d_fitted_density, 1, &
                        chi_z_adjoint(:, :, gwkp_env%q_slot(iq_zero)), n_grid)
          END IF
-         DEALLOCATE (gwkp_env%intraband_density, gwkp_env%intraband_fit_adjoint)
+         DEALLOCATE (gwkp_env%density_f_one_minus_f, gwkp_env%dE_c_d_fitted_density)
       END IF
 
       CALL timestop(handle)
@@ -4451,7 +4452,7 @@ CONTAINS
 
       n_q = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
       cell_volume = ABS(det_3x3(bs_env%hmat))
-      a_singular = -twopi*exchange_singular_occupation_sum(bs_env)/cell_volume
+      a_singular = -twopi*sum_of_squared_occupations(bs_env)/cell_volume
       CALL exchange_singular_mesh_sum(bs_env, alpha, mesh_sum, gamma_on_mesh, d_alpha, d_mesh_sum)
 
       ! -dC/dε_ij = δ_ij (C - a K Ω/√α) - a [-K Ω/(2 α^1.5) dα/dε_ij - dS/dε_ij/N_q]

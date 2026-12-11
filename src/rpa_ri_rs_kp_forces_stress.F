@@ -57,7 +57,8 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
+                                              zero_temperature
    USE post_scf_bandstructure_utils,    ONLY: rsmat_to_kp
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
@@ -269,7 +270,8 @@ CONTAINS
          CPABORT("RI_RS_RPA forces and stress are not implemented for hybrid functionals")
       END IF
       ! without smearing, E_c^RPA and the Z-vector contain 1/(ε_a - ε_i)
-      IF (.NOT. bs_env%do_smear .AND. bs_env%band_edges_scf%IDBG < 0.1_dp/evolt) THEN
+      IF (bs_env%temperature == zero_temperature .AND. &
+          bs_env%band_edges_scf%IDBG < 0.1_dp/evolt) THEN
          CALL cp_warn(__LOCATION__, &
                       "The SCF band gap on the k mesh is below 0.1 eV: RI_RS_RPA forces and "// &
                       "stress are numerically unstable for such small gaps.")

@@ -47,9 +47,9 @@ MODULE smearing_utils
    ! Unified interface (method as parameter)
    PUBLIC :: SmearOcc, SmearFixed, SmearFixedDeriv, SmearFixedDerivMV
    PUBLIC :: Smearkp, Smearkp2
+   PUBLIC :: fermi_dirac_occupation
    PUBLIC :: smearing_response_weight
    PUBLIC :: smearing_separate_spin, smearing_spin_targets
-   PUBLIC :: fermi_dirac_occupation
    PRIVATE :: cite_smearing
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smearing_utils'
@@ -113,46 +113,6 @@ CONTAINS
          CALL cite_reference(dosSantos2023)
       END SELECT
    END SUBROUTINE cite_smearing
-
-! **************************************************************************************************
-!> \brief   Fermi-Dirac occupation f = 1/(e^x + 1), x = (ε - μ)/k_BT, of a state with energy ε
-!>          and the entropy term f ln f + (1 - f) ln(1 - f), both without overflow of e^x for
-!>          either sign of x. The smearing correction of the free energy is k_BT times this term.
-!>
-!> \param energy        ε - μ (input)
-!> \param kT            k_BT, positive (input)
-!> \param occupation    f, between 0 and 1 (output)
-!> \param entropy_term  f ln f + (1 - f) ln(1 - f) (output)
-! **************************************************************************************************
-   ELEMENTAL SUBROUTINE fermi_dirac_occupation(energy, kT, occupation, entropy_term)
-
-      REAL(KIND=dp), INTENT(IN)                          :: energy, kT
-      REAL(KIND=dp), INTENT(OUT)                         :: occupation, entropy_term
-
-      REAL(KIND=dp)                                      :: arg, denominator, empty_part, &
-                                                            exponential, log_larger_part
-
-      IF (energy > 0.0_dp) THEN
-         ! e^{-x} ≤ 1, f = e^{-x}/(1 + e^{-x}), ln(1 - f) = -ln(1 + e^{-x})
-         arg = -energy/kT
-         exponential = EXP(arg)
-         denominator = exponential + 1.0_dp
-         occupation = exponential/denominator
-         empty_part = 1.0_dp/denominator
-         log_larger_part = -LOG(denominator)
-         entropy_term = occupation*(arg + log_larger_part) + empty_part*log_larger_part
-      ELSE
-         ! e^{x} ≤ 1, f = 1/(1 + e^{x}), ln f = -ln(1 + e^{x})
-         arg = energy/kT
-         exponential = EXP(arg)
-         denominator = exponential + 1.0_dp
-         occupation = 1.0_dp/denominator
-         empty_part = exponential/denominator
-         log_larger_part = -LOG(denominator)
-         entropy_term = occupation*log_larger_part + empty_part*(arg + log_larger_part)
-      END IF
-
-   END SUBROUTINE fermi_dirac_occupation
 
 ! **************************************************************************************************
 !> \brief   Returns occupations and smearing correction for a given set of
@@ -825,6 +785,46 @@ CONTAINS
       END SELECT
 
    END SUBROUTINE Smearkp2
+
+! **************************************************************************************************
+!> \brief   Fermi-Dirac occupation f = 1/(e^x + 1), x = (ε - μ)/k_BT, of a state with energy ε
+!>          and the entropy term f ln f + (1 - f) ln(1 - f), both without overflow of e^x for
+!>          either sign of x. The smearing correction of the free energy is k_BT times this term.
+!>
+!> \param energy        ε - μ (input)
+!> \param kT            k_BT, positive (input)
+!> \param occupation    f, between 0 and 1 (output)
+!> \param entropy_term  f ln f + (1 - f) ln(1 - f) (output)
+! **************************************************************************************************
+   ELEMENTAL SUBROUTINE fermi_dirac_occupation(energy, kT, occupation, entropy_term)
+
+      REAL(KIND=dp), INTENT(IN)                          :: energy, kT
+      REAL(KIND=dp), INTENT(OUT)                         :: occupation, entropy_term
+
+      REAL(KIND=dp)                                      :: arg, denominator, empty_part, &
+                                                            exponential, log_larger_part
+
+      IF (energy > 0.0_dp) THEN
+         ! e^{-x} ≤ 1, f = e^{-x}/(1 + e^{-x}), ln(1 - f) = -ln(1 + e^{-x})
+         arg = -energy/kT
+         exponential = EXP(arg)
+         denominator = exponential + 1.0_dp
+         occupation = exponential/denominator
+         empty_part = 1.0_dp/denominator
+         log_larger_part = -LOG(denominator)
+         entropy_term = occupation*(arg + log_larger_part) + empty_part*log_larger_part
+      ELSE
+         ! e^{x} ≤ 1, f = 1/(1 + e^{x}), ln f = -ln(1 + e^{x})
+         arg = energy/kT
+         exponential = EXP(arg)
+         denominator = exponential + 1.0_dp
+         occupation = 1.0_dp/denominator
+         empty_part = exponential/denominator
+         log_larger_part = -LOG(denominator)
+         entropy_term = occupation*log_larger_part + empty_part*(arg + log_larger_part)
+      END IF
+
+   END SUBROUTINE fermi_dirac_occupation
 
 ! **************************************************************************************************
 !> \brief   Computes the smearing weight vector g_i = -df_i/de_i with mu held

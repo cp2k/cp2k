@@ -287,7 +287,7 @@ CONTAINS
       !
       !    (at T = 0: W_ij = W⁰_ij + K^Hxc_ij[P], W_ai = W⁰_ai + ε_i Z_ai, W_ab = W⁰_ab)
       !
-      CALL energy_weighted_density_matrix_from_z_vector(kpoints, kT, &
+      CALL energy_weighted_density_matrix_from_z_vector(kpoints, &
                                                         unrelaxed_energy_weighted_density_matrix, &
                                                         kernel_matrix, z_vector, &
                                                         energy_weighted_density_matrix)
@@ -896,7 +896,6 @@ CONTAINS
 !>        W_ia = W⁰_ia + ε_i Z_ia (i, j occupied; a, b empty).
 !>
 !> \param kpoints k points with the orbital energies ε_p(k) of the SCF
-!> \param kT k_B T of the SCF, 0 without smearing
 !> \param unrelaxed_energy_weighted_density_matrix W⁰_pq(k), indexed (k point of the k-point
 !>        group, spin)
 !> \param kernel_relaxed_density_matrix K^Hxc_pq(k)[P], same indices
@@ -904,10 +903,9 @@ CONTAINS
 !> \param energy_weighted_density_matrix W_pq(k), same indices
 ! **************************************************************************************************
    SUBROUTINE energy_weighted_density_matrix_from_z_vector( &
-      kpoints, kT, unrelaxed_energy_weighted_density_matrix, kernel_relaxed_density_matrix, &
+      kpoints, unrelaxed_energy_weighted_density_matrix, kernel_relaxed_density_matrix, &
       z_vector, energy_weighted_density_matrix)
       TYPE(kpoint_type), POINTER                         :: kpoints
-      REAL(KIND=dp), INTENT(IN)                          :: kT
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN) :: unrelaxed_energy_weighted_density_matrix, &
          kernel_relaxed_density_matrix, z_vector
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT)  :: energy_weighted_density_matrix
