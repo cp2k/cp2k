@@ -53,7 +53,7 @@ MODULE upf_inverse_coulomb
    END TYPE pair_map_type
 
    TYPE harmonic_work_type
-      INTEGER :: max_degree
+      INTEGER :: max_degree = 0
       INTEGER, ALLOCATABLE :: first_term(:), powers(:, :)
       REAL(dp), ALLOCATABLE :: coefficients(:)
       REAL(dp), ALLOCATABLE :: values(:), response(:)
