@@ -118,7 +118,9 @@ void fft_gpu_init(void) {
   for (int thread_id = 0; thread_id < number_of_gpu_threads; thread_id++) {
     init_thread_data(&gpu_data[thread_id]);
   }
+#if defined(__OFFLOAD_UNIFIED_MEMORY)
   direct_host_access = offload_direct_host_access();
+#endif
   is_initialized = true;
 #else
 // Nothing to initialize
@@ -789,7 +791,7 @@ static void fft_gpu_r2c_2d(const int direction, const int n[2], const int m,
 static void fft_gpu_3d(const int direction, const int nx, const int ny,
                        const int nz, const int number_of_ffts,
                        const bool transpose_in, const bool transpose_out,
-                       double *data_in, double *data_out) {
+                       const double *data_in, double *data_out) {
   fft_key_t key;
   get_key_3d(direction == OFFLOAD_FFT_FORWARD, (const int[]){nx, ny, nz},
              number_of_ffts, transpose_in, transpose_out, fft_team_size(),
