@@ -105,7 +105,7 @@ MODULE sbe_types
       COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: damping, & ! dim 1 : rows, dim 2 : cols
                                                             overlap_kp, &
                                                             inv_overlap_kp
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE  :: damping_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE  :: damping_work, & ! dim 1 : rows, dim 2 : cols, dim 3 : work index
                                                             densmat_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
                                                             ham_zero_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
                                                             ham_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
@@ -247,8 +247,8 @@ CONTAINS
       ALLOCATE (sbe_env%eigvals(sbe_env%n_spin, sbe_env%n_ao), source=0.0_dp)
       ALLOCATE (sbe_env%eigvectors(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate work for diagonalization routines
-      ! Get the lwork by workspace query
       ALLOCATE (sbe_env%eigrwork(3*sbe_env%n_ao - 2), source=0.0_dp)
+      ! Get the lwork by workspace query
       ! Execute the workspace query
       ALLOCATE (trial_work(1), source=CMPLX(0.0, 0.0, KIND=dp))
       CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%ham_zero_kp(1, :, :), &
@@ -262,7 +262,7 @@ CONTAINS
       DEALLOCATE (trial_work)
       ! Allocate damping term - per spin+kpoint basis
       ALLOCATE (sbe_env%damping(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
-      ALLOCATE (sbe_env%damping_work(2, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%damping_work(sbe_env%n_ao, sbe_env%n_ao, 2), source=CMPLX(0.0, 0.0, KIND=dp))
 
       ! Allocate occupation numbers
       ALLOCATE (sbe_env%occ_numbers(sbe_env%n_spin, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
