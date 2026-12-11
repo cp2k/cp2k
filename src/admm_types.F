@@ -212,7 +212,7 @@ CONTAINS
 !> \param para_env The parallel env
 !> \param natoms ...
 !> \param nao_aux_fit ...
-!> \param blacs_env_ext ...
+!> \param blacs_env_ext BLACS context when the MO sets only carry metadata.
 !> \par History
 !>      05.2008 created [Manuel Guidon]
 !> \author Manuel Guidon
@@ -238,9 +238,13 @@ CONTAINS
       ALLOCATE (admm_env)
 
       nspins = SIZE(mos)
-      CALL get_mo_set(mos(1), mo_coeff=mo_coeff, nmo=nmo, nao=nao_orb)
-      blacs_env => mo_coeff%matrix_struct%context
-      IF (PRESENT(blacs_env_ext)) blacs_env => blacs_env_ext
+      CALL get_mo_set(mos(1), nao=nao_orb)
+      IF (PRESENT(blacs_env_ext)) THEN
+         blacs_env => blacs_env_ext
+      ELSE
+         CALL get_mo_set(mos(1), mo_coeff=mo_coeff)
+         blacs_env => mo_coeff%matrix_struct%context
+      END IF
 
       admm_env%nmo = 0
       admm_env%nao_aux_fit = nao_aux_fit
@@ -314,7 +318,7 @@ CONTAINS
       ALLOCATE (admm_env%P_tilde(nspins))
 
       DO ispin = 1, nspins
-         CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff, nmo=nmo)
+         CALL get_mo_set(mos(ispin), nmo=nmo)
          admm_env%nmo(ispin) = nmo
          CALL cp_fm_struct_create(fm_struct_aux_nmo, &
                                   context=blacs_env, &
