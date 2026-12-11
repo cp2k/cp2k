@@ -151,7 +151,6 @@ MODULE qs_scf_loop_utils
                                               smear_type
    USE smeagol_interface,               ONLY: run_smeagol_emtrans
    USE smearing_utils,                  ONLY: Smearkp,&
-                                              Smearkp2,&
                                               smearing_response_weight,&
                                               smearing_separate_spin,&
                                               smearing_spin_targets
@@ -2143,21 +2142,21 @@ CONTAINS
 
       IF (nspin_energy == 1) THEN
          nel = REAL(nelectron, KIND=dp)
-         CALL Smearkp(trial_occupation(:, :, 1), mus(1), trial_kTS, &
-                      trial_eigenvalues(:, :, 1), nel, wkp, sigma, 2.0_dp, smear%method)
+         CALL Smearkp(trial_occupation(:, :, 1:1), mus(1), trial_kTS, &
+                      trial_eigenvalues(:, :, 1:1), nel, wkp, sigma, 2.0_dp, smear%method)
       ELSE IF (restricted_roks .OR. smearing_separate_spin(smear%fixed_mag_mom)) THEN
          nel = spin_targets(1)
-         CALL Smearkp(trial_occupation(:, :, 1), mus(1), kTS, &
-                      trial_eigenvalues(:, :, 1), nel, wkp, sigma, 1.0_dp, smear%method)
+         CALL Smearkp(trial_occupation(:, :, 1:1), mus(1), kTS, &
+                      trial_eigenvalues(:, :, 1:1), nel, wkp, sigma, 1.0_dp, smear%method)
          trial_kTS = kTS
          nel = spin_targets(2)
-         CALL Smearkp(trial_occupation(:, :, 2), mus(2), kTS, &
-                      trial_eigenvalues(:, :, 2), nel, wkp, sigma, 1.0_dp, smear%method)
+         CALL Smearkp(trial_occupation(:, :, 2:2), mus(2), kTS, &
+                      trial_eigenvalues(:, :, 2:2), nel, wkp, sigma, 1.0_dp, smear%method)
          trial_kTS = trial_kTS + kTS
       ELSE
          nel = REAL(ne_a + ne_b, KIND=dp)
-         CALL Smearkp2(trial_occupation, mu, trial_kTS, trial_eigenvalues, nel, wkp, &
-                       sigma, smear%method)
+         CALL Smearkp(trial_occupation, mu, trial_kTS, trial_eigenvalues, nel, wkp, &
+                      sigma, 1.0_dp, smear%method)
          mus(1:2) = mu
       END IF
       trial_mu(:) = mus(1:nspin_energy)

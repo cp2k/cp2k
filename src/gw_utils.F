@@ -157,8 +157,7 @@ MODULE gw_utils
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE scf_control_types,               ONLY: scf_control_type
-   USE smearing_utils,                  ONLY: Smearkp,&
-                                              Smearkp2
+   USE smearing_utils,                  ONLY: Smearkp
    USE time_frequency_grids,            ONLY: build_finite_temperature_minimax_grid,&
                                               build_finite_temperature_sigma_grid,&
                                               build_minimax_time_frequency_grid,&
@@ -3792,13 +3791,9 @@ CONTAINS
       n_kp = bs_env%nkp_scf_desymm
       ALLOCATE (weights_k(n_kp), SOURCE=1.0_dp/REAL(n_kp, dp))
       ALLOCATE (occupation(bs_env%n_ao, n_kp, bs_env%n_spin))
-      IF (bs_env%n_spin == 1) THEN
-         CALL Smearkp(occupation(:, :, 1), mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, 1), REAL(bs_env%n_electron(1), dp), &
-                      weights_k, bs_env%kT, 2.0_dp, smear_fermi_dirac)
-      ELSE
-         CALL Smearkp2(occupation, mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, :), REAL(SUM(bs_env%n_electron), dp), &
-                       weights_k, bs_env%kT, smear_fermi_dirac)
-      END IF
+      CALL Smearkp(occupation, mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, :), &
+                   REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp), weights_k, bs_env%kT, &
+                   bs_env%spin_degeneracy, smear_fermi_dirac)
       ! In a gap wider than 72 k_BT the occupations at both band edges are below ε_mach for μ in the
       ! middle, the electron count fixes μ only to some point of the gap, and G(±iτ), Σ(iν) and the
       ! orbital weights of AUTO_RI depend on that point: μ is the middle of the gap as at T = 0 (SCF

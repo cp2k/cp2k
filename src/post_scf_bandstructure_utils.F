@@ -134,7 +134,6 @@ MODULE post_scf_bandstructure_utils
                                               get_atom_index_from_basis_function_index
    USE scf_control_types,               ONLY: scf_control_type
    USE smearing_utils,                  ONLY: Smearkp,&
-                                              Smearkp2,&
                                               fermi_dirac_occupation
    USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential,&
                                               remove_soc_from_high_empty_levels
@@ -1232,8 +1231,8 @@ CONTAINS
       END IF
       bs_env%eps_eigval_mat_s = scf_control%eps_eigval
       ! reuse the ground-state SCF's &SMEAR settings (if any) for the metal-capable Fermi
-      ! level search (get_fermi_level_1c/2c); SMEAR_ENERGY_WINDOW and SMEAR_LIST are not
-      ! supported by Smearkp/Smearkp2, so fall back to the T=0 bisection for those
+      ! level search (get_fermi_level); SMEAR_ENERGY_WINDOW and SMEAR_LIST are not
+      ! supported by Smearkp, so fall back to the T=0 bisection for those
       bs_env%do_smear = .FALSE.
       bs_env%smear_method = smear_fermi_dirac
       bs_env%smear_width = 0.0_dp
@@ -1500,10 +1499,10 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: DOS_G0W0_SOC, DOS_GW, DOS_GW_SOC, DOS_scf, &
          DOS_scf_SOC, eigenval, eigenval_spinor, eigenval_spinor_G0W0, eigenval_spinor_GW, &
          eigenval_spinor_no_SOC
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: eigenval_spinor_all_G0W0, &
-         eigenval_spinor_all_gw, eigenval_spinor_all_scf, PDOS_G0W0_SOC, PDOS_GW, PDOS_GW_SOC, &
-         PDOS_scf, PDOS_scf_SOC, proj_mo_on_kind
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: LDOS_GW_2d, LDOS_scf_2d, LDOS_scf_2d_SOC
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: PDOS_G0W0_SOC, PDOS_GW, PDOS_GW_SOC, &
+                                                            PDOS_scf, PDOS_scf_SOC, proj_mo_on_kind
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :) :: eigenval_spinor_all_G0W0, &
+         eigenval_spinor_all_gw, eigenval_spinor_all_scf, LDOS_GW_2d, LDOS_scf_2d, LDOS_scf_2d_SOC
       TYPE(band_edges_type) :: band_edges_G0W0, band_edges_G0W0_SOC, band_edges_GW, &
          band_edges_GW_SOC, band_edges_scf, band_edges_scf_guess, band_edges_scf_SOC
       TYPE(cp_cfm_type) :: cfm_ks_ikp, cfm_ks_ikp_spinor, cfm_mos_ikp_spinor, cfm_s_ikp, &
@@ -1588,14 +1587,14 @@ CONTAINS
       END IF
 
       ! collect the SOC spinor eigenvalues of every DOS k-point (band-structure-path
-      ! k-points are included but carry wkp=0, see get_fermi_level_1c) to later obtain
-      ! the SCF+SOC (and, if requested, GW+SOC) Fermi level from get_fermi_level_1c
+      ! k-points are included but carry wkp=0, see get_fermi_level) to later obtain
+      ! the SCF+SOC (and, if requested, GW+SOC) Fermi level from get_fermi_level
       IF (bs_env%do_soc) THEN
-         ALLOCATE (eigenval_spinor_all_scf(2*n_ao, bs_env%nkp_bs_and_DOS))
+         ALLOCATE (eigenval_spinor_all_scf(2*n_ao, bs_env%nkp_bs_and_DOS, 1))
          IF (bs_env%do_gw) THEN
-            ALLOCATE (eigenval_spinor_all_gw(2*n_ao, bs_env%nkp_bs_and_DOS))
+            ALLOCATE (eigenval_spinor_all_gw(2*n_ao, bs_env%nkp_bs_and_DOS, 1))
             IF (bs_env%gw_flavour == evGW0) THEN
-               ALLOCATE (eigenval_spinor_all_G0W0(2*n_ao, bs_env%nkp_bs_and_DOS))
+               ALLOCATE (eigenval_spinor_all_G0W0(2*n_ao, bs_env%nkp_bs_and_DOS, 1))
             END IF
          END IF
       END IF
@@ -1841,7 +1840,7 @@ CONTAINS
             CALL SOC_ev(bs_env, qs_env, ikp, bs_env%eigenval_scf, &
                         E_min, cfm_mos_ikp, DOS_scf_SOC, PDOS_scf_SOC, &
                         band_edges_scf_SOC, eigenval_spinor, cfm_spinor_wf_ikp)
-            eigenval_spinor_all_scf(:, ikp) = eigenval_spinor
+            eigenval_spinor_all_scf(:, ikp, 1) = eigenval_spinor
             IF (.NOT. bs_env%do_gw .AND. print_ikp) THEN
                CALL write_SOC_eigenvalues(eigenval_spinor, ikp_for_file, ikp, bs_env)
             ELSE IF (bs_env%do_gw .AND. print_ikp) THEN
@@ -1866,7 +1865,7 @@ CONTAINS
                   CALL SOC_ev(bs_env, qs_env, ikp, bs_env%eigenval_G0W0, &
                               E_min, cfm_mos_ikp, DOS_G0W0_SOC, PDOS_G0W0_SOC, &
                               band_edges_G0W0_SOC, eigenval_spinor_G0W0, cfm_spinor_wf_ikp)
-                  eigenval_spinor_all_G0W0(:, ikp) = eigenval_spinor_G0W0
+                  eigenval_spinor_all_G0W0(:, ikp, 1) = eigenval_spinor_G0W0
                   IF (print_ikp) THEN
                      CALL write_SOC_eigenvalues(eigenval_spinor, ikp_for_file, ikp, bs_env, &
                                                 eigenval_spinor_G0W0, &
@@ -1878,7 +1877,7 @@ CONTAINS
                CALL SOC_ev(bs_env, qs_env, ikp, bs_env%eigenval_GW, &
                            E_min, cfm_mos_ikp, DOS_GW_SOC, PDOS_GW_SOC, &
                            band_edges_GW_SOC, eigenval_spinor_GW, cfm_spinor_wf_ikp)
-               eigenval_spinor_all_gw(:, ikp) = eigenval_spinor_GW
+               eigenval_spinor_all_gw(:, ikp, 1) = eigenval_spinor_GW
                IF (print_ikp) THEN
                   ! Write SCF+SOC and final GW+SOC eigenvalues.
                   CALL write_SOC_eigenvalues(eigenval_spinor, ikp_for_file, ikp, bs_env, &
@@ -1901,37 +1900,32 @@ CONTAINS
 
       band_edges_scf%IDBG = band_edges_scf%CBM - band_edges_scf%VBM
 
-      SELECT CASE (bs_env%n_spin)
-      CASE (1)
-         CALL get_fermi_level_1c(bs_env, bs_env%eigenval_scf(:, :, 1), &
-                                 REAL(bs_env%n_electron(1), KIND=dp), &
-                                 bs_env%spin_degeneracy, band_edges_scf%VBM, &
-                                 band_edges_scf%CBM, band_edges_scf%E_fermi)
-      CASE (2)
-         CALL get_fermi_level_2c(bs_env, bs_env%eigenval_scf(:, :, 1:2), &
-                                 REAL(bs_env%n_electron(1) + bs_env%n_electron(2), KIND=dp), &
-                                 band_edges_scf%VBM, band_edges_scf%CBM, band_edges_scf%E_fermi)
-      END SELECT
+      CALL get_fermi_level(bs_env, bs_env%eigenval_scf(:, :, 1:bs_env%n_spin), &
+                           REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), KIND=dp), &
+                           bs_env%spin_degeneracy, band_edges_scf%VBM, &
+                           band_edges_scf%CBM, band_edges_scf%E_fermi)
 
       IF (bs_env%do_soc) THEN
          band_edges_scf_SOC%IDBG = band_edges_scf_SOC%CBM - band_edges_scf_SOC%VBM
          ! SOC merges both spins into 2*n_ao spinor states, each holding at most one
          ! electron (maxocc=1); homo_spinor = n_occ(1)+n_occ(n_spin) is the total spinor
          ! electron count, same quantity SOC_ev uses to locate the occupied/unoccupied edge
-         CALL get_fermi_level_1c(bs_env, eigenval_spinor_all_scf, &
-                                 n_el_spinor, 1.0_dp, &
-                                 band_edges_scf_SOC%VBM, band_edges_scf_SOC%CBM, band_edges_scf_SOC%E_fermi)
+         CALL get_fermi_level(bs_env, eigenval_spinor_all_scf, &
+                              n_el_spinor, 1.0_dp, &
+                              band_edges_scf_SOC%VBM, band_edges_scf_SOC%CBM, &
+                              band_edges_scf_SOC%E_fermi)
 
          IF (bs_env%do_gw) THEN
             band_edges_GW_SOC%IDBG = band_edges_GW_SOC%CBM - band_edges_GW_SOC%VBM
-            CALL get_fermi_level_1c(bs_env, eigenval_spinor_all_gw, &
-                                    n_el_spinor, 1.0_dp, &
-                                    band_edges_GW_SOC%VBM, band_edges_GW_SOC%CBM, band_edges_GW_SOC%E_fermi)
+            CALL get_fermi_level(bs_env, eigenval_spinor_all_gw, &
+                                 n_el_spinor, 1.0_dp, &
+                                 band_edges_GW_SOC%VBM, band_edges_GW_SOC%CBM, &
+                                 band_edges_GW_SOC%E_fermi)
             IF (bs_env%gw_flavour == evGW0) THEN
                band_edges_G0W0_SOC%IDBG = band_edges_G0W0_SOC%CBM - band_edges_G0W0_SOC%VBM
-               CALL get_fermi_level_1c(bs_env, eigenval_spinor_all_G0W0, &
-                                       n_el_spinor, 1.0_dp, band_edges_G0W0_SOC%VBM, &
-                                       band_edges_G0W0_SOC%CBM, band_edges_G0W0_SOC%E_fermi)
+               CALL get_fermi_level(bs_env, eigenval_spinor_all_G0W0, &
+                                    n_el_spinor, 1.0_dp, band_edges_G0W0_SOC%VBM, &
+                                    band_edges_G0W0_SOC%CBM, band_edges_G0W0_SOC%E_fermi)
             END IF
 
          END IF
@@ -4174,28 +4168,23 @@ CONTAINS
          band_edges%DBG = MIN(band_edges%DBG, E_CBM_at_ikp - E_VBM_at_ikp)
 
       END DO
-      SELECT CASE (bs_env%n_spin)
-      CASE (1)
-         CALL get_fermi_level_1c(bs_env, ev(:, :, 1), &
-                                 REAL(bs_env%n_electron(1), KIND=dp), &
-                                 bs_env%spin_degeneracy, band_edges%VBM, band_edges%CBM, band_edges%E_fermi)
-      CASE (2)
-         CALL get_fermi_level_2c(bs_env, ev(:, :, 1:2), &
-                                 REAL(bs_env%n_electron(1) + bs_env%n_electron(2), KIND=dp), &
-                                 band_edges%VBM, band_edges%CBM, band_edges%E_fermi)
-      END SELECT
+      CALL get_fermi_level(bs_env, ev(:, :, 1:bs_env%n_spin), &
+                           REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), KIND=dp), &
+                           bs_env%spin_degeneracy, band_edges%VBM, band_edges%CBM, &
+                           band_edges%E_fermi)
 
       CALL timestop(handle)
 
    END SUBROUTINE get_VBM_CBM_bandgaps
 
 ! **************************************************************************************************
-!> \brief Fermi level (chemical potential) for one set of band energies on the (weighted)
-!>        DOS k-point mesh bs_env%kpoints_DOS (band-structure-path k-points carry wkp=0 and
-!>        therefore do not contribute). Used both for a single spin-degenerate channel
-!>        (n_spin=1, maxocc=bs_env%spin_degeneracy=2) and for the spin-orbit-coupled spinor
-!>        space, where the two spins are already merged into one set of 2*n_ao states, each
-!>        holding at most one electron (maxocc=1).
+!> \brief Fermi level (chemical potential) for band energies on the (weighted) DOS k-point mesh
+!>        bs_env%kpoints_DOS (band-structure-path k-points carry wkp=0 and therefore do not
+!>        contribute), with one chemical potential for all spin channels in eigenval: one
+!>        spin-degenerate channel (n_spin=1, maxocc=bs_env%spin_degeneracy=2), two spin
+!>        channels (n_spin=2, maxocc=1) or the spin-orbit-coupled spinor space, where the two
+!>        spins are already merged into one set of 2*n_ao states, each holding at most one
+!>        electron (maxocc=1).
 !>        IMPORTANT: Smearkp's T=0 bisection does *not* converge to the gap midpoint for a
 !>        real (flat) gap: N(mu) is exactly n_el for every mu in [VBM,CBM), so the bisection
 !>        exits on its very first probe, wherever that lands inside the gap, not at the
@@ -4204,52 +4193,17 @@ CONTAINS
 !>        E_fermi = VBM (highest occupied eigenvalue), matching the convention ABINIT uses
 !>        for its fixed-occupation-number case (occopt<3), rather than the gap midpoint.
 !> \param bs_env ...
-!> \param eigenval band energies (n_states, n_kpoints)
-!> \param n_el target (weighted) number of occupied states
+!> \param eigenval band energies (n_states, n_kpoints, n_spin_channels)
+!> \param n_el target (weighted) number of occupied states, summed over the spin channels
 !> \param maxocc maximum occupation per state
 !> \param VBM valence band maximum, used as E_fermi when bs_env%do_smear = .FALSE.
 !> \param CBM conduction band minimum, used only to detect a wide gap
 !> \param e_fermi ...
 ! **************************************************************************************************
-   SUBROUTINE get_fermi_level_1c(bs_env, eigenval, n_el, maxocc, VBM, CBM, e_fermi)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), DIMENSION(:, :)                     :: eigenval
-      REAL(KIND=dp)                                      :: n_el, maxocc, VBM, CBM, e_fermi
-
-      REAL(KIND=dp), PARAMETER                           :: gap_smear_ratio = 20.0_dp
-
-      REAL(KIND=dp)                                      :: kTS
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: f_occ
-
-      IF (bs_env%do_smear .AND. .NOT. (CBM > VBM .AND. &
-                                       CBM - VBM > gap_smear_ratio*bs_env%smear_width)) THEN
-         ALLOCATE (f_occ(SIZE(eigenval, 1), SIZE(eigenval, 2)))
-         CALL Smearkp(f_occ, e_fermi, kTS, eigenval, n_el, &
-                      bs_env%kpoints_DOS%wkp(1:SIZE(eigenval, 2)), &
-                      bs_env%smear_width, maxocc, bs_env%smear_method)
-         DEALLOCATE (f_occ)
-      ELSE
-         e_fermi = VBM
-      END IF
-
-   END SUBROUTINE get_fermi_level_1c
-
-! **************************************************************************************************
-!> \brief Fermi level (chemical potential) shared across two spin channels with independent
-!>        band energies but the same chemical potential (standard spin-polarized DFT); see
-!>        get_fermi_level_1c for the k-point weighting and for why Smearkp2 is only used
-!>        when bs_env%do_smear is active (E_fermi = VBM otherwise).
-!> \param bs_env ...
-!> \param eigenval band energies (n_states, n_kpoints, 2)
-!> \param n_el target (weighted) total number of occupied states, summed over both spins
-!> \param VBM valence band maximum, used as E_fermi when bs_env%do_smear = .FALSE.
-!> \param CBM conduction band minimum, used only to detect a wide gap
-!> \param e_fermi ...
-! **************************************************************************************************
-   SUBROUTINE get_fermi_level_2c(bs_env, eigenval, n_el, VBM, CBM, e_fermi)
+   SUBROUTINE get_fermi_level(bs_env, eigenval, n_el, maxocc, VBM, CBM, e_fermi)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), DIMENSION(:, :, :)                  :: eigenval
-      REAL(KIND=dp)                                      :: n_el, VBM, CBM, e_fermi
+      REAL(KIND=dp)                                      :: n_el, maxocc, VBM, CBM, e_fermi
 
       REAL(KIND=dp), PARAMETER                           :: gap_smear_ratio = 20.0_dp
 
@@ -4258,16 +4212,16 @@ CONTAINS
 
       IF (bs_env%do_smear .AND. .NOT. (CBM > VBM .AND. &
                                        CBM - VBM > gap_smear_ratio*bs_env%smear_width)) THEN
-         ALLOCATE (f_occ(SIZE(eigenval, 1), SIZE(eigenval, 2), 2))
-         CALL Smearkp2(f_occ, e_fermi, kTS, eigenval, n_el, &
-                       bs_env%kpoints_DOS%wkp(1:SIZE(eigenval, 2)), &
-                       bs_env%smear_width, bs_env%smear_method)
+         ALLOCATE (f_occ(SIZE(eigenval, 1), SIZE(eigenval, 2), SIZE(eigenval, 3)))
+         CALL Smearkp(f_occ, e_fermi, kTS, eigenval, n_el, &
+                      bs_env%kpoints_DOS%wkp(1:SIZE(eigenval, 2)), &
+                      bs_env%smear_width, maxocc, bs_env%smear_method)
          DEALLOCATE (f_occ)
       ELSE
          e_fermi = VBM
       END IF
 
-   END SUBROUTINE get_fermi_level_2c
+   END SUBROUTINE get_fermi_level
 
 ! **************************************************************************************************
 !> \brief Name of the GW flavour that was requested, for printing

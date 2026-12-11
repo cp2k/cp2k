@@ -16,7 +16,6 @@ PROGRAM kpoint_smearing_unittest
    USE reference_manager,               ONLY: remove_all_references
    USE scf_control_types,               ONLY: smear_type
    USE smearing_utils,                  ONLY: Smearkp,&
-                                              Smearkp2,&
                                               smearing_response_weight,&
                                               smearing_separate_spin,&
                                               smearing_spin_targets
@@ -111,7 +110,7 @@ CONTAINS
       INTEGER, DIMENSION(5)                              :: methods
       REAL(KIND=dp)                                      :: kTS, mu, sigma
       REAL(KIND=dp), DIMENSION(2)                        :: weight
-      REAL(KIND=dp), DIMENSION(3, 2)                     :: eigenvalue, occupation
+      REAL(KIND=dp), DIMENSION(3, 2)                     :: eigenvalue
       REAL(KIND=dp), DIMENSION(3, 2, 2)                  :: spin_eigenvalue, spin_occupation
 
       methods = [smear_gaussian, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv]
@@ -123,11 +122,14 @@ CONTAINS
       DO imethod = 1, SIZE(methods)
          method = methods(imethod)
          sigma = MERGE(0.0_dp, 0.1_dp, imethod == 1)
-         CALL Smearkp(occupation, mu, kTS, eigenvalue, 0.0_dp, weight, sigma, 1.0_dp, method)
-         IF (ANY(occupation /= 0.0_dp) .OR. kTS /= 0.0_dp .OR. mu >= MINVAL(eigenvalue)) THEN
+         CALL Smearkp(spin_occupation(:, :, 1:1), mu, kTS, spin_eigenvalue(:, :, 1:1), 0.0_dp, &
+                      weight, sigma, 1.0_dp, method)
+         IF (ANY(spin_occupation(:, :, 1) /= 0.0_dp) .OR. kTS /= 0.0_dp .OR. &
+             mu >= MINVAL(eigenvalue)) THEN
             ERROR STOP "Empty k-point spin channel acquired an occupation"
          END IF
-         CALL Smearkp2(spin_occupation, mu, kTS, spin_eigenvalue, 0.0_dp, weight, sigma, method)
+         CALL Smearkp(spin_occupation, mu, kTS, spin_eigenvalue, 0.0_dp, weight, sigma, 1.0_dp, &
+                      method)
          IF (ANY(spin_occupation /= 0.0_dp) .OR. kTS /= 0.0_dp .OR. mu >= MINVAL(spin_eigenvalue)) THEN
             ERROR STOP "Empty k-point system acquired a spin occupation"
          END IF
@@ -148,13 +150,15 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(nkpoint)                  :: kpoint_weight
       REAL(KIND=dp), DIMENSION(nstate*nkpoint)           :: fd_response, flat_direction, &
                                                             flat_response, predicted_response
-      REAL(KIND=dp), DIMENSION(nstate, nkpoint) :: direction, eigenvalue, eigenvalue_minus, &
-         eigenvalue_plus, occupation, occupation_minus, occupation_plus, response
+      REAL(KIND=dp), DIMENSION(nstate, nkpoint)          :: direction, response
+      REAL(KIND=dp), DIMENSION(nstate, nkpoint, 1)       :: eigenvalue, eigenvalue_minus, &
+                                                            eigenvalue_plus, occupation, &
+                                                            occupation_minus, occupation_plus
 
       methods(:) = [smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv]
       kpoint_weight(:) = [0.4_dp, 0.6_dp]
-      eigenvalue(:, 1) = [-0.38_dp, -0.14_dp, 0.02_dp, 0.23_dp, 0.52_dp]
-      eigenvalue(:, 2) = [-0.31_dp, -0.08_dp, 0.07_dp, 0.28_dp, 0.61_dp]
+      eigenvalue(:, 1, 1) = [-0.38_dp, -0.14_dp, 0.02_dp, 0.23_dp, 0.52_dp]
+      eigenvalue(:, 2, 1) = [-0.31_dp, -0.08_dp, 0.07_dp, 0.28_dp, 0.61_dp]
       direction(:, 1) = [0.13_dp, -0.07_dp, 0.11_dp, -0.04_dp, 0.09_dp]
       direction(:, 2) = [-0.08_dp, 0.05_dp, -0.12_dp, 0.06_dp, -0.03_dp]
       flat_direction(:) = RESHAPE(direction, [nstate*nkpoint])
@@ -164,7 +168,8 @@ CONTAINS
                       methods(imethod))
          DO ikpoint = 1, nkpoint
             CALL smearing_response_weight( &
-               response(:, ikpoint), occupation(:, ikpoint), eigenvalue(:, ikpoint), mu, sigma, &
+               response(:, ikpoint), occupation(:, ikpoint, 1), eigenvalue(:, ikpoint, 1), mu, &
+               sigma, &
                maxocc, nstate, methods(imethod))
             response(:, ikpoint) = kpoint_weight(ikpoint)*response(:, ikpoint)
          END DO
@@ -178,16 +183,16 @@ CONTAINS
          END IF
          flat_response = RESHAPE(response, [nstate*nkpoint])
 
-         eigenvalue_plus(:, :) = eigenvalue + fd_step*direction
-         eigenvalue_minus(:, :) = eigenvalue - fd_step*direction
+         eigenvalue_plus(:, :, 1) = eigenvalue(:, :, 1) + fd_step*direction
+         eigenvalue_minus(:, :, 1) = eigenvalue(:, :, 1) - fd_step*direction
          CALL Smearkp(occupation_plus, mu, kTS, eigenvalue_plus, TARGET, kpoint_weight, sigma, &
                       maxocc, methods(imethod))
          CALL Smearkp(occupation_minus, mu, kTS, eigenvalue_minus, TARGET, kpoint_weight, sigma, &
                       maxocc, methods(imethod))
          DO ikpoint = 1, nkpoint
             fd_response((ikpoint - 1)*nstate + 1:ikpoint*nstate) = &
-               kpoint_weight(ikpoint)*(occupation_plus(:, ikpoint) - &
-                                       occupation_minus(:, ikpoint))/(2.0_dp*fd_step)
+               kpoint_weight(ikpoint)*(occupation_plus(:, ikpoint, 1) - &
+                                       occupation_minus(:, ikpoint, 1))/(2.0_dp*fd_step)
          END DO
          predicted_response = -flat_response* &
                               (flat_direction - DOT_PRODUCT(flat_response, flat_direction)/response_sum)

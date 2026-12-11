@@ -124,7 +124,6 @@ MODULE kpoint_methods
                                               neighbor_list_set_p_type
    USE scf_control_types,               ONLY: smear_type
    USE smearing_utils,                  ONLY: Smearkp,&
-                                              Smearkp2,&
                                               smearing_separate_spin,&
                                               smearing_spin_targets
    USE util,                            ONLY: get_limit,&
@@ -1296,22 +1295,22 @@ CONTAINS
                ! finite electronic temperature
                IF (nspin == 1) THEN
                   nel = REAL(nelectron, KIND=dp)
-                  CALL Smearkp(wocc(:, :, 1), mus(1), kTS, weig(:, :, 1), nel, wkp, &
+                  CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                                smear%electronic_temperature, 2.0_dp, smear_fermi_dirac)
                   kTS_spin(1) = kTS
                ELSE IF (my_separate_spin_occupations) THEN
                   nel = spin_targets(1)
-                  CALL Smearkp(wocc(:, :, 1), mus(1), kTS, weig(:, :, 1), nel, wkp, &
+                  CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                                smear%electronic_temperature, 1.0_dp, smear_fermi_dirac)
                   kTS_spin(1) = kTS
                   nel = spin_targets(2)
-                  CALL Smearkp(wocc(:, :, 2), mus(2), kTS, weig(:, :, 2), nel, wkp, &
+                  CALL Smearkp(wocc(:, :, 2:2), mus(2), kTS, weig(:, :, 2:2), nel, wkp, &
                                smear%electronic_temperature, 1.0_dp, smear_fermi_dirac)
                   kTS_spin(2) = kTS
                ELSE
                   nel = REAL(ne_a, KIND=dp) + REAL(ne_b, KIND=dp)
-                  CALL Smearkp2(wocc(:, :, :), mu, kTS, weig(:, :, :), nel, wkp, &
-                                smear%electronic_temperature, smear_fermi_dirac)
+                  CALL Smearkp(wocc(:, :, :), mu, kTS, weig(:, :, :), nel, wkp, &
+                               smear%electronic_temperature, 1.0_dp, smear_fermi_dirac)
                   kTS = kTS/2._dp
                   kTS_spin(1:2) = kTS
                   mus(1:2) = mu
@@ -1319,22 +1318,22 @@ CONTAINS
             CASE (smear_gaussian, smear_mp, smear_mv)
                IF (nspin == 1) THEN
                   nel = REAL(nelectron, KIND=dp)
-                  CALL Smearkp(wocc(:, :, 1), mus(1), kTS, weig(:, :, 1), nel, wkp, &
+                  CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                                smear%smearing_width, 2.0_dp, smear%method)
                   kTS_spin(1) = kTS
                ELSE IF (my_separate_spin_occupations) THEN
                   nel = spin_targets(1)
-                  CALL Smearkp(wocc(:, :, 1), mus(1), kTS, weig(:, :, 1), nel, wkp, &
+                  CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                                smear%smearing_width, 1.0_dp, smear%method)
                   kTS_spin(1) = kTS
                   nel = spin_targets(2)
-                  CALL Smearkp(wocc(:, :, 2), mus(2), kTS, weig(:, :, 2), nel, wkp, &
+                  CALL Smearkp(wocc(:, :, 2:2), mus(2), kTS, weig(:, :, 2:2), nel, wkp, &
                                smear%smearing_width, 1.0_dp, smear%method)
                   kTS_spin(2) = kTS
                ELSE
                   nel = REAL(ne_a, KIND=dp) + REAL(ne_b, KIND=dp)
-                  CALL Smearkp2(wocc(:, :, :), mu, kTS, weig(:, :, :), nel, wkp, &
-                                smear%smearing_width, smear%method)
+                  CALL Smearkp(wocc(:, :, :), mu, kTS, weig(:, :, :), nel, wkp, &
+                               smear%smearing_width, 1.0_dp, smear%method)
                   kTS = kTS/2._dp
                   kTS_spin(1:2) = kTS
                   mus(1:2) = mu
@@ -1346,16 +1345,16 @@ CONTAINS
             ! fixed occupations (2/1)
             IF (nspin == 1) THEN
                nel = REAL(nelectron, KIND=dp)
-               CALL Smearkp(wocc(:, :, 1), mus(1), kTS, weig(:, :, 1), nel, wkp, &
+               CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                             0.0_dp, 2.0_dp, smear_gaussian)
                kTS_spin(1) = kTS
             ELSE
                nel = REAL(ne_a, KIND=dp)
-               CALL Smearkp(wocc(:, :, 1), mus(1), kTS, weig(:, :, 1), nel, wkp, &
+               CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                             0.0_dp, 1.0_dp, smear_gaussian)
                kTS_spin(1) = kTS
                nel = REAL(ne_b, KIND=dp)
-               CALL Smearkp(wocc(:, :, 2), mus(2), kTS, weig(:, :, 2), nel, wkp, &
+               CALL Smearkp(wocc(:, :, 2:2), mus(2), kTS, weig(:, :, 2:2), nel, wkp, &
                             0.0_dp, 1.0_dp, smear_gaussian)
                kTS_spin(2) = kTS
             END IF
