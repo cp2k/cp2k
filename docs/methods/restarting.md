@@ -219,7 +219,6 @@ motion restart file are already centered) and keep the same origin for all calcu
 energies are compared. The size of the effect decreases with increasing
 [CUTOFF](#CP2K_INPUT.FORCE_EVAL.DFT.MGRID.CUTOFF).
 
-
 ## Wavefunction restart
 
 A **wavefunction restart** file is used by tasks with the Quickstep module for the force method,
