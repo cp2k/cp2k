@@ -32,6 +32,7 @@ MODULE qs_initial_guess
                                               cp_dbcsr_sm_fm_multiply,&
                                               cp_fm_to_dbcsr_row_template
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose
+   USE cp_fm_pool_types,                ONLY: cp_fm_pool_p_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_get,&
                                               cp_fm_struct_release,&
@@ -75,6 +76,7 @@ MODULE qs_initial_guess
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
                                               qs_kind_type
+   USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_mo_io,                        ONLY: read_mo_set_from_restart,&
                                               wfn_restart_file_name
    USE qs_mo_methods,                   ONLY: make_basis_lowdin,&
@@ -82,6 +84,7 @@ MODULE qs_initial_guess
                                               make_basis_sm
    USE qs_mo_occupation,                ONLY: set_mo_occupation
    USE qs_mo_types,                     ONLY: get_mo_set,&
+                                              init_mo_set,&
                                               mo_set_restrict,&
                                               mo_set_type,&
                                               reassign_allocated_mos
@@ -150,7 +153,7 @@ CONTAINS
                                                             sort_kind
       LOGICAL :: cneo_potential_present, did_guess, do_hfx_ri_mo, do_kpoints, do_std_diag, exist, &
          has_unit_metric, natom_mismatch, need_mos, need_wm, ofgpw, owns_ortho, print_history_log, &
-         print_log
+         print_log, temporary_coeff
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: buff, buff2
       REAL(dp), DIMENSION(:, :), POINTER                 :: pdata
       REAL(KIND=dp)                                      :: checksum, eps, length, maxocc, occ, &
@@ -159,6 +162,7 @@ CONTAINS
       TYPE(atom_matrix_type), DIMENSION(:), POINTER      :: pmat
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
+      TYPE(cp_fm_pool_p_type), POINTER                   :: ao_mo_fm_pools(:)
       TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_struct, ao_mo_struct
       TYPE(cp_fm_type)                                   :: sv
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: work1
@@ -526,6 +530,18 @@ CONTAINS
          END IF
          CALL get_qs_env(qs_env, energy=energy)
          CALL sum_kTS_and_efermi_over_spins(energy, mos)
+      END IF
+
+      ! These guesses build a real-space density from temporary global orbitals.
+      ! Inspect the effective guess after handling restart fallback.
+      temporary_coeff = .NOT. ASSOCIATED(mo_array(1)%mo_coeff) .AND. &
+                        (density_guess == random_guess .OR. density_guess == eht_guess .OR. &
+                         (need_mos .AND. (density_guess == atomic_guess .OR. density_guess == mopac_guess)))
+      IF (temporary_coeff) THEN
+         CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
+         DO ispin = 1, nspin
+            CALL init_mo_set(mo_array(ispin), fm_pool=ao_mo_fm_pools(ispin)%pool, name="scf_guess_mo")
+         END DO
       END IF
 
       IF (density_guess == random_guess) THEN
@@ -1125,6 +1141,14 @@ CONTAINS
 
       IF (.NOT. did_guess) THEN
          CPABORT("An invalid keyword for the initial density guess was specified")
+      END IF
+
+      IF (temporary_coeff) THEN
+         DO ispin = 1, nspin
+            CALL cp_fm_release(mo_array(ispin)%mo_coeff)
+            DEALLOCATE (mo_array(ispin)%mo_coeff)
+            NULLIFY (mo_array(ispin)%mo_coeff)
+         END DO
       END IF
 
       CALL timestop(handle)
