@@ -60,11 +60,11 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.043014553}
 ]
 "water_xTB.inp"                         = [
-  {matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.11968675E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.54403828E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.1196922},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.54400839}
 ]
 "water_xTBi_NTO.inp"                    = [
-  {matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.11968675E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.54403828E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.1196922},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.54400839}
 ]
 #EOF

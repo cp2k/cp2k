@@ -147,8 +147,6 @@ CONTAINS
       hardness(:, :) = 0.0_dp
       nshell(:) = 0
       DO iat = 1, nat
-         ! Preserve the input images, as in the CP2K/tblite interface. Folding atoms would
-         ! introduce jumps in the finite residual sum at cell boundaries.
          xyz(:, iat) = particle_set(iat)%r(:)
          ikind = kind_of(iat)
          CALL get_qs_kind(qs_kind_set(ikind), xtb_parameter=param)
