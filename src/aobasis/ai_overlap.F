@@ -85,8 +85,8 @@ CONTAINS
          INTENT(INOUT)                                   :: s
 
       INTEGER :: ax, axis, ay, az, bx, by, bz, cda, coa, cob, da, da_max, first, first_b, i, ipgf, &
-         j, jk, jpgf, jstart, k, la_max, la_start, last, last_b, lb_max, lb_start, ldrr, na, nb, &
-         parent, power(3)
+                 j, jk, jpgf, jstart, k, la_max, la_start, last, last_b, lb_max, lb_start, ldrr, na, nb, &
+                 parent, power(3)
       INTEGER, ALLOCATABLE                               :: derivative_map(:, :, :)
       REAL(KIND=dp)                                      :: f0, zetp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: rr
@@ -258,10 +258,10 @@ CONTAINS
          OPTIONAL, TARGET                                :: rr_work
 
       INTEGER, PARAMETER :: component(2, 1) = RESHAPE([1, 1], [2, 1]), &
-         pairs(2, 6) = RESHAPE([1, 1, 1, 2, 1, 3, 2, 2, 2, 3, 3, 3], [2, 6])
+                            pairs(2, 6) = RESHAPE([1, 1, 1, 2, 1, 3, 2, 2, 2, 3, 3, 3], [2, 6])
 
       INTEGER :: avec(3), bvec(3), coa, cob, ia, ib, icomp, idir, ipgf, jdir, jpgf, kdir, ldrr, &
-         lma, lmb, ma, mb, na, nb, ofa, ofb, map_b(4, lb_max + 1, 1), map_a(4, la_max + 1, 1)
+                 lma, lmb, ma, mb, na, nb, ofa, ofb, map_b(4, lb_max + 1, 1), map_a(4, la_max + 1, 1)
       REAL(KIND=dp)                                      :: a, b, f0, factor(3), rab2, sval(3), tab, &
                                                             xhi, zet
       REAL(KIND=dp), ALLOCATABLE                         :: drr_a(:, :, :), drr_ab(:, :, :)
