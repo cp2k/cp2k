@@ -495,7 +495,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="ECHO_ALL_HOSTS", &
-                          description="Echo a list of hostname and pid for all MPI processes.", &
+                          description="Echo a list of hostname and pid for all MPI processes."// &
+                          " When explicitly enabled, also list the startup OpenMP thread groups"// &
+                          " and their allowed logical CPUs, physical cores (socket:core), and NUMA nodes."// &
+                          " These allowed CPU sets are a startup snapshot, not a permanent binding guarantee.", &
                           usage="ECHO_ALL_HOSTS NO", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -624,7 +627,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REPORT_MAXLOC", &
                           description="Report the rank with the slowest maximum self timing."// &
                           " Can be used to debug hard- or software."// &
-                          " Also enables ECHO_ALL_HOSTS to link rank to hostname.", &
+                          " Also lists hostnames and pids to link ranks to hosts.", &
                           usage="REPORT_MAXLOC on", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(print_key, keyword)
