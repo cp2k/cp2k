@@ -58,6 +58,7 @@ MODULE rt_propagation_methods
                                               do_taylor
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_get_lval,&
+                                              section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type
    USE iterate_matrix,                  ONLY: matrix_sqrt_Newton_Schulz
@@ -82,6 +83,8 @@ MODULE rt_propagation_methods
                                               qs_loc_env_type
    USE qs_loc_utils,                    ONLY: qs_loc_control_init,&
                                               qs_loc_init
+   USE qs_mo_types,                     ONLY: get_mo_set,&
+                                              mo_set_type
    USE rt_make_propagators,             ONLY: propagate_arnoldi,&
                                               propagate_bch,&
                                               propagate_exp,&
@@ -895,7 +898,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rtp_localize'
 
-      INTEGER                                            :: handle, i, ispin, nloc, nspins
+      INTEGER                                            :: handle, i, ispin, nel_loc, nelectron, nloc, &
+                                                            nspins
       LOGICAL                                            :: do_mol_dipoles, do_moments, do_print
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: centers
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -904,16 +908,17 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(molecule_type), DIMENSION(:), POINTER         :: molecule_set
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(qs_loc_env_type), POINTER                     :: qs_loc_env
       TYPE(section_vals_type), POINTER                   :: input, loc_print_section, loc_section
 
       CALL timeset(routineN, handle)
 
       NULLIFY (centers, dft_control, fm_struct, input, loc_print_section, loc_section, mo_coeff, &
-               molecule_set, qs_loc_env)
+               molecule_set, mos, qs_loc_env)
       logger => cp_get_default_logger()
 
-      CALL get_qs_env(qs_env, dft_control=dft_control, input=input, molecule_set=molecule_set)
+      CALL get_qs_env(qs_env, dft_control=dft_control, input=input, molecule_set=molecule_set, mos=mos)
       loc_section => section_vals_get_subs_vals(input, "DFT%LOCALIZE")
       loc_print_section => section_vals_get_subs_vals(loc_section, "PRINT")
       do_mol_dipoles = print_requested("MOLECULAR_DIPOLES")
@@ -963,6 +968,25 @@ CONTAINS
                   CALL cp_fm_set_all(rtp%loc_rotation(2*ispin - 1), 0.0_dp, 1.0_dp)
                   CALL cp_fm_set_all(rtp%loc_rotation(2*ispin), 0.0_dp)
                END DO
+
+               ! The dipoles and moments count 3-nspins electrons for each localized orbital. Occupied
+               ! states that are not localized (fractional occupation, occupation swap, LIST) are missing.
+               IF (key_explicit("MOLECULAR_DIPOLES") .OR. key_explicit("LOCALIZED_MOMENTS") .OR. &
+                   key_explicit("TOTAL_DIPOLE")) THEN
+                  DO ispin = 1, nspins
+                     CALL get_mo_set(mos(ispin), nelectron=nelectron)
+                     nloc = qs_loc_env%localized_wfn_control%nloc_states(ispin)
+                     nel_loc = (3 - nspins)*nloc
+                     IF (nel_loc /= nelectron) THEN
+                        CALL cp_warn(__LOCATION__, &
+                                     "The localized orbitals of spin "//TRIM(cp_to_string(ispin))// &
+                                     " hold "//TRIM(cp_to_string(nel_loc))//" of the "// &
+                                     TRIM(cp_to_string(nelectron))//" electrons, because not all occupied states are "// &
+                                     "localized (fractional occupation, occupation swap or LIST). The dipoles and "// &
+                                     "moments from the localized orbitals are not those of the electron density.")
+                     END IF
+                  END DO
+               END IF
             END IF
 
             DO ispin = 1, nspins
@@ -1013,6 +1037,18 @@ CONTAINS
          requested = BTEST(cp_print_key_should_output(logger%iter_info, loc_print_section, key), &
                            cp_p_file)
       END FUNCTION print_requested
+
+! **************************************************************************************************
+!> \brief ...
+!> \param key print key of DFT%LOCALIZE%PRINT
+!> \return whether the print key is given in the input
+! **************************************************************************************************
+      FUNCTION key_explicit(key) RESULT(explicit)
+         CHARACTER(LEN=*), INTENT(IN)                       :: key
+         LOGICAL                                            :: explicit
+
+         CALL section_vals_get(section_vals_get_subs_vals(loc_print_section, key), explicit=explicit)
+      END FUNCTION key_explicit
 
    END SUBROUTINE rtp_localize
 
