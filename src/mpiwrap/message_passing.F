@@ -111,12 +111,13 @@ MODULE message_passing
    INTEGER, PARAMETER, PUBLIC :: file_amode_excl = MPI_MODE_EXCL
    INTEGER, PARAMETER, PUBLIC :: file_amode_append = MPI_MODE_APPEND
 #else
+#include "mpiwrap/cp_mpi_serial.h"
    LOGICAL, PARAMETER :: cp2k_is_parallel = .FALSE.
    INTEGER, PARAMETER, PUBLIC :: mp_any_tag = -1
    INTEGER, PARAMETER, PUBLIC :: mp_any_source = -2
-   MPI_COMM_TYPE, PARAMETER :: mp_comm_null_handle = -3
+   MPI_COMM_TYPE, PARAMETER :: mp_comm_null_handle = CP_MPI_SERIAL_COMM_NULL
    MPI_COMM_TYPE, PARAMETER :: mp_comm_self_handle = -11
-   MPI_COMM_TYPE, PARAMETER :: mp_comm_world_handle = -12
+   MPI_COMM_TYPE, PARAMETER :: mp_comm_world_handle = CP_MPI_SERIAL_COMM_WORLD
    MPI_REQUEST_TYPE, PARAMETER :: mp_request_null_handle = -4
    MPI_WIN_TYPE, PARAMETER :: mp_win_null_handle = -5
    MPI_FILE_TYPE, PARAMETER :: mp_file_null_handle = -6
@@ -840,7 +841,7 @@ MODULE message_passing
 
 #if !defined(__parallel)
    ! This communicator is to be used in serial mode to emulate a valid communicator which is not a compiler constant
-   INTEGER, PARAMETER, PRIVATE :: mp_comm_default_handle = 1
+   INTEGER, PARAMETER, PRIVATE :: mp_comm_default_handle = CP_MPI_SERIAL_COMM_DEFAULT
    TYPE(mp_comm_type), PARAMETER, PRIVATE :: mp_comm_default = mp_comm_type(mp_comm_default_handle)
 #endif
 

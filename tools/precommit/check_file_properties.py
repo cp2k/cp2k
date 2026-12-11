@@ -146,6 +146,7 @@ BSD_PATHS = (
     "src/base/cp_assert.h",
     "src/base/openmp_trace.c",
     "src/mpiwrap/cp_mpi.",
+    "src/mpiwrap/cp_mpi_serial.h",
     "src/offload/",
     "src/grid/",
     "src/dbm/",
