@@ -657,7 +657,7 @@ CONTAINS
          IF (dft_control%qs_control%do_ls_scf) THEN
             CPABORT("DFT%KPOINTS are not implemented with QS/LS_SCF; use a real-space supercell instead.")
          END IF
-         CALL kpoint_env_initialize(kpoints, para_env, blacs_env, with_aux_fit=dft_control%do_admm)
+         CALL kpoint_env_initialize(kpoints, para_env, blacs_env)
          CALL kpoint_initialize_mos(kpoints, qs_env%mos)
          CALL get_qs_env(qs_env=qs_env, wf_history=wf_history)
          CALL wfi_create_for_kp(wf_history)

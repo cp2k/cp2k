@@ -44,7 +44,6 @@ MODULE hfx_admm_utils
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_m_by_n_from_row_template,&
                                               dbcsr_allocate_matrix_set
-   USE cp_fm_pool_types,                ONLY: cp_fm_pool_p_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -86,7 +85,8 @@ MODULE hfx_admm_utils
    USE integral_library_types,          ONLY: cutoff_screen_factor
    USE kinds,                           ONLY: default_string_length,&
                                               dp
-   USE kpoint_methods,                  ONLY: kpoint_initialize_mos
+   USE kpoint_methods,                  ONLY: kpoint_initialize_mo_set,&
+                                              kpoint_initialize_mos
    USE kpoint_transitional,             ONLY: kpoint_transitional_release,&
                                               set_2d_pointer
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -113,7 +113,6 @@ MODULE hfx_admm_utils
                                               qs_kind_type
    USE qs_ks_types,                     ONLY: qs_ks_env_type
    USE qs_local_rho_types,              ONLY: local_rho_set_create
-   USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_mo_types,                     ONLY: allocate_mo_set,&
                                               get_mo_set,&
                                               init_mo_set,&
@@ -172,6 +171,7 @@ CONTAINS
       INTEGER                                            :: handle, ispin, n_rep_hf, nao_aux_fit, &
                                                             natoms, nelectron, nmo
       LOGICAL                                            :: calc_forces, do_kpoints, &
+                                                            rebuild_kpoint_admm, &
                                                             s_mstruct_changed, use_virial
       REAL(dp)                                           :: maxocc
       TYPE(admm_type), POINTER                           :: admm_env
@@ -181,6 +181,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_aux_fit_kp
       TYPE(dbcsr_type), POINTER                          :: mo_coeff_b
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_aux_fit
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -192,7 +193,7 @@ CONTAINS
 
       NULLIFY (admm_env, hfx_sections, mos, mos_aux_fit, para_env, virial, &
                mo_coeff_aux_fit, xc_section, ks_env, dft_control, input, &
-               qs_kind_set, mo_coeff_b, aux_fit_fm_struct, blacs_env)
+               qs_kind_set, mo_coeff_b, aux_fit_fm_struct, blacs_env, kpoints)
 
       CALL get_qs_env(qs_env, &
                       mos=mos, &
@@ -204,6 +205,7 @@ CONTAINS
                       dft_control=dft_control, &
                       input=input, &
                       virial=virial, &
+                      kpoints=kpoints, &
                       do_kpoints=do_kpoints)
 
       calc_forces = .FALSE.
@@ -292,18 +294,12 @@ CONTAINS
 
          IF (do_kpoints) THEN
             BLOCK
-               TYPE(kpoint_type), POINTER :: kpoints
-               TYPE(mo_set_type), DIMENSION(:), POINTER              :: mos_aux_fit_kp
-               TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER        :: ao_mo_fm_pools_aux_fit
                TYPE(cp_fm_struct_type), POINTER                      :: ao_ao_fm_struct
-               INTEGER                                               :: ik, ikk, is
+               INTEGER                                               :: is
                INTEGER, PARAMETER                                    :: nwork1 = 4
                LOGICAL                                               :: use_real_wfn
                CHARACTER(LEN=default_string_length)                  :: kp_scheme
 
-               NULLIFY (ao_mo_fm_pools_aux_fit, mos_aux_fit_kp)
-
-               CALL get_qs_env(qs_env=qs_env, kpoints=kpoints)
                CALL get_kpoint_info(kpoints, use_real_wfn=use_real_wfn, kp_scheme=kp_scheme)
 
                ! The ADMM exchange correction is folded back to real space on the Born-von Karman
@@ -324,25 +320,6 @@ CONTAINS
                   IF (use_real_wfn) CPABORT("Only KP-HFX ADMM2 is implemented with REAL wavefunctions")
                END IF
 
-               CALL kpoint_initialize_mos(kpoints, admm_env%mos_aux_fit, for_aux_fit=.TRUE.)
-
-               CALL mpools_get(kpoints%mpools_aux_fit, ao_mo_fm_pools=ao_mo_fm_pools_aux_fit)
-               DO ik = 1, SIZE(kpoints%kp_aux_env)
-                  mos_aux_fit_kp => kpoints%kp_aux_env(ik)%mos
-                  ikk = kpoints%kp_range(1) + ik - 1
-                  DO ispin = 1, SIZE(mos_aux_fit_kp)
-                     ! No sparse matrix representation of k-point MO vectors.
-                     CPASSERT(.NOT. ASSOCIATED(mos_aux_fit_kp(ispin)%mo_coeff_b))
-                     IF (ASSOCIATED(mos_aux_fit_kp(ispin)%mo_coeff) .OR. &
-                         ASSOCIATED(mos_aux_fit_kp(ispin)%cmo_coeff)) CYCLE
-                     CALL init_mo_set(mos_aux_fit_kp(ispin), &
-                                      fm_pool=ao_mo_fm_pools_aux_fit(ispin)%pool, &
-                                      name="kpoints_"//TRIM(ADJUSTL(cp_to_string(ikk)))// &
-                                      "%mo_aux_fit"//TRIM(ADJUSTL(cp_to_string(ispin))), &
-                                      complex_coeff=.NOT. use_real_wfn)
-                  END DO
-               END DO
-
                ALLOCATE (admm_env%scf_work_aux_fit(nwork1))
 
                ! create an ao_ao parallel matrix structure
@@ -356,10 +333,6 @@ CONTAINS
                                     name="SCF-WORK_MATRIX-AUX-"//TRIM(ADJUSTL(cp_to_string(is))))
                END DO
                CALL cp_fm_struct_release(ao_ao_fm_struct)
-
-               ! Create and populate the internal ADMM overlap matrices at each KP
-               CALL kpoint_calc_admm_matrices(qs_env, calc_forces)
-
             END BLOCK
          END IF
 
@@ -368,7 +341,16 @@ CONTAINS
          CALL admm_update_s_mstruct(admm_env, qs_env, "AUX_FIT")
          CALL admm_alloc_ks_matrices(admm_env, qs_env)
          IF (admm_env%do_gapw) CALL update_admm_gapw(qs_env)
-         IF (do_kpoints) CALL kpoint_calc_admm_matrices(qs_env, calc_forces)
+      END IF
+
+      IF (do_kpoints) THEN
+         ! Rebuilding the k-point mesh releases its auxiliary state and matrix pools.
+         rebuild_kpoint_admm = .NOT. ASSOCIATED(kpoints%mpools_aux_fit)
+         IF (rebuild_kpoint_admm) THEN
+            CALL kpoint_initialize_mos(kpoints, admm_env%mos_aux_fit, for_aux_fit=.TRUE.)
+            CALL kpoint_initialize_mo_set(kpoints, for_aux_fit=.TRUE.)
+         END IF
+         IF (rebuild_kpoint_admm .OR. s_mstruct_changed) CALL kpoint_calc_admm_matrices(qs_env, calc_forces)
       END IF
 
       IF (admm_env%do_gapw .AND. dft_control%do_admm_dm) THEN
