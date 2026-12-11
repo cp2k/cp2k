@@ -47,7 +47,7 @@ MODULE skala_model_selection
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
-             xc_section_uses_skala_model
+             xc_section_uses_skala_checkpoint, xc_section_uses_skala_model
 
 !> \brief Single identification of the active SKALA/GauXC backend and selected model.
 !>        All backend/model predicates derive from a descriptor of this type so the
@@ -56,12 +56,14 @@ MODULE skala_model_selection
 !>        \var is_model true when a SKALA/OneDFT model (not a conventional functional) is evaluated
 !>        \var model_name the raw MODEL keyword value
 !>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
+!>        \var base_functional_explicit whether GauXC FUNCTIONAL was set explicitly by the user
 !>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
    TYPE, PUBLIC :: skala_backend_descriptor_type
       INTEGER :: kind = skala_backend_none
       LOGICAL :: is_model = .FALSE.
       CHARACTER(LEN=default_path_length) :: model_name = ""
       CHARACTER(LEN=default_string_length) :: base_functional = ""
+      LOGICAL :: base_functional_explicit = .FALSE.
       INTEGER :: gpu_mode = do_gpu_auto
    END TYPE skala_backend_descriptor_type
 
@@ -230,6 +232,7 @@ CONTAINS
       desc%is_model = .FALSE.
       desc%model_name = ""
       desc%base_functional = ""
+      desc%base_functional_explicit = .FALSE.
 
       IF (ASSOCIATED(native_section)) THEN
          desc%kind = skala_backend_native
@@ -242,7 +245,8 @@ CONTAINS
 
       IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
 
-      CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional)
+      CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional, &
+                                explicit=desc%base_functional_explicit)
       CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
       CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
       desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
@@ -256,8 +260,14 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Return the dispersion reference functional for the active SKALA/GauXC backend.
-!>        Any SKALA/OneDFT model (native or any active GauXC MODEL) uses SKALA; conventional
-!>        GauXC falls back to its base FUNCTIONAL. found is false when no backend is active.
+!>        The native backend and the literal MODEL SKALA use SKALA. A custom GauXC model
+!>        (.fun path or model name) keeps the base FUNCTIONAL as its reference, since GauXC
+!>        ships models such as pbe.fun that expect that functional's damping; users loading
+!>        the official SKALA checkpoint by path can set REFERENCE_FUNCTIONAL SKALA explicitly.
+!>        Conventional GauXC also uses the base FUNCTIONAL. A GauXC backend without an explicit
+!>        FUNCTIONAL is ambiguous (the input default is not treated as an identification) and
+!>        returns "none" so the dispersion setup aborts instead of using a guessed reference.
+!>        found is false when no backend is active.
 !> \param xc_section ...
 !> \param ref_name ...
 !> \param found ...
@@ -273,13 +283,64 @@ CONTAINS
       found = (desc%kind /= skala_backend_none)
       IF (.NOT. found) THEN
          ref_name = ""
-      ELSE IF (desc%is_model) THEN
+      ELSE IF (descriptor_uses_skala_checkpoint(desc)) THEN
          ref_name = "SKALA"
-      ELSE
+      ELSE IF (desc%base_functional_explicit) THEN
          ref_name = ADJUSTL(desc%base_functional)
+      ELSE
+         ! GauXC conventional or custom model without an explicit FUNCTIONAL: the model
+         ! metadata is not read, so no unambiguous D3 reference functional is available.
+         ref_name = "none"
       END IF
 
    END SUBROUTINE skala_dispersion_reference
+
+! **************************************************************************************************
+!> \brief Return true when a descriptor selects the SKALA checkpoint (native or literal MODEL SKALA).
+!>        Custom .fun paths and model names are generic OneDFT models, not the SKALA checkpoint.
+!> \param desc backend descriptor
+!> \return ...
+! **************************************************************************************************
+   FUNCTION descriptor_uses_skala_checkpoint(desc) RESULT(is_skala)
+      TYPE(skala_backend_descriptor_type), INTENT(IN)    :: desc
+      LOGICAL                                            :: is_skala
+
+      is_skala = desc%kind == skala_backend_native .OR. &
+                 (desc%kind == skala_backend_gauxc_model .AND. model_key_is_skala(desc%model_name))
+
+   END FUNCTION descriptor_uses_skala_checkpoint
+
+! **************************************************************************************************
+!> \brief Return true if a MODEL keyword value is the literal SKALA keyword.
+!>        Only MODEL SKALA selects the built-in SKALA model; custom .fun paths and model
+!>        names are treated as generic OneDFT models.
+!> \param model_name the MODEL keyword value
+!> \return ...
+! **************************************************************************************************
+   FUNCTION model_key_is_skala(model_name) RESULT(is_skala)
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_name
+      LOGICAL                                            :: is_skala
+
+      CHARACTER(LEN=default_path_length)                 :: model_key
+
+      model_key = model_key_upper(model_name)
+      is_skala = (TRIM(model_key) == "SKALA")
+
+   END FUNCTION model_key_is_skala
+
+! **************************************************************************************************
+!> \brief Uppercase and left-adjust a MODEL/FUNCTIONAL keyword value for comparisons.
+!> \param key_value raw keyword value
+!> \return adjusted uppercase value
+! **************************************************************************************************
+   FUNCTION model_key_upper(key_value) RESULT(key)
+      CHARACTER(LEN=*), INTENT(IN)                       :: key_value
+      CHARACTER(LEN=default_path_length)                 :: key
+
+      key = ADJUSTL(key_value)
+      CALL uppercase(key)
+
+   END FUNCTION model_key_upper
 
 ! **************************************************************************************************
 !> \brief Return the backend kind from describe_skala_backend.
@@ -359,6 +420,23 @@ CONTAINS
    END FUNCTION xc_section_uses_native_skala_grid
 
 ! **************************************************************************************************
+!> \brief Return true if the XC section selects the SKALA checkpoint (native or MODEL SKALA).
+!>        Custom OneDFT models and conventional GauXC do not qualify.
+!> \param xc_section ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION xc_section_uses_skala_checkpoint(xc_section) RESULT(uses_skala_checkpoint)
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
+      LOGICAL                                            :: uses_skala_checkpoint
+
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      desc = describe_skala_backend(xc_section)
+      uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
+
+   END FUNCTION xc_section_uses_skala_checkpoint
+
+! **************************************************************************************************
 !> \brief Return true if the XC section requests a SKALA/OneDFT model.
 !>        This is true for the native backend (always a SKALA model) and for any active
 !>        GauXC MODEL (including custom .fun paths), but false for conventional GauXC
@@ -389,10 +467,8 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: model_key, xc_key
 
-      model_key = ADJUSTL(model_name)
-      xc_key = ADJUSTL(xc_name)
-      CALL uppercase(model_key)
-      CALL uppercase(xc_key)
+      model_key = model_key_upper(model_name)
+      xc_key = model_key_upper(xc_name)
       none_selected = (TRIM(model_key) == "" .OR. TRIM(model_key) == "NONE" .OR. &
                        TRIM(model_key) == TRIM(xc_key))
 
@@ -410,8 +486,7 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: model_key
 
-      model_key = ADJUSTL(model_name)
-      CALL uppercase(model_key)
+      model_key = model_key_upper(model_name)
       IF (LEN_TRIM(model_key) == 0 .OR. TRIM(model_key) == "NONE") THEN
          CPABORT(TRIM(context)//" requires MODEL SKALA or a TorchScript model path")
       END IF

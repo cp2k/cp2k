@@ -148,11 +148,17 @@ path is rejected by the input parser; for such paths use `MODEL SKALA` with the 
 or `SKALA_CUDA_MODEL` (GPU) environment variables (resolved up to the path-length limit), or a short
 relative path/symlink.
 
-Any Skala/OneDFT model - the native backend (which always runs a model), the literal `MODEL SKALA`,
-or a custom `.fun`/model name - uses `SKALA` as the default `D3(BJ)` reference functional and emits
-the "no dispersion correction is active" warning when no dispersion is set up. Conventional GauXC
-(`MODEL NONE`, or `MODEL` equal to `FUNCTIONAL`) instead uses that `FUNCTIONAL` as the D3 reference
-and emits no Skala warning. In all cases the dispersion correction must be requested explicitly via
+The native backend (which always runs a model) and the literal `MODEL SKALA` use `SKALA` as the
+default `D3(BJ)` reference functional. A custom `.fun`/model name instead keeps its base
+`FUNCTIONAL` as the D3 reference, because GauXC ships models such as `pbe.fun` that expect that
+functional's damping; to use the official SKALA checkpoint by path, set `REFERENCE_FUNCTIONAL SKALA`
+explicitly. Conventional GauXC (`MODEL NONE`, or `MODEL` equal to `FUNCTIONAL`) also uses that
+`FUNCTIONAL` as the D3 reference. For a GauXC backend that is not `MODEL SKALA`, `FUNCTIONAL` must
+be set explicitly when a dispersion reference is needed: the input default `PBE` is not treated as a
+functional identification, and the dispersion setup aborts with an explicit error if neither
+`FUNCTIONAL` nor `REFERENCE_FUNCTIONAL` is provided. The native backend and `MODEL SKALA` emit the
+"no dispersion correction is active" warning when no dispersion is set up; custom OneDFT models and
+conventional GauXC do not. In all cases the dispersion correction must be requested explicitly via
 `VDW_POTENTIAL`; it is never enabled automatically. SKALA is only defined for `D3(BJ)`: use
 `PAIR_POTENTIAL/TYPE DFTD3(BJ)` with `PARAMETER_FILE_NAME dftd3.dat` (zero-damping `DFTD3` is not
 supported and aborts).

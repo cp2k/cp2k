@@ -234,13 +234,7 @@ CONTAINS
                CALL section_vals_val_get(pp_section, "REFERENCE_FUNCTIONAL", explicit=exfun)
                IF (.NOT. exfun) THEN
                   CALL xc_functional_to_d_name(xc_functional_name, dispersion_env%ref_functional)
-                  IF (dispersion_env%ref_functional == "none") THEN
-                     CALL cp_abort(__LOCATION__, &
-                                   "D2 vdW: XC_FUNCTIONAL not supported. "// &
-                                   "Set REFERENCE_FUNCTIONAL explicitly. "// &
-                                   "Go to https://www.chemie.uni-bonn.de/grimme/de/software/dft-d3/ "// &
-                                   "for a full list of supported functionals")
-                  END IF
+                  CALL require_dispersion_reference(dispersion_env%ref_functional, "D2")
                ELSE
                   CALL section_vals_val_get(vdw_section, &
                                             "PAIR_POTENTIAL%REFERENCE_FUNCTIONAL", &
@@ -288,13 +282,7 @@ CONTAINS
                CALL section_vals_val_get(pp_section, "REFERENCE_FUNCTIONAL", explicit=exfun)
                IF (.NOT. exfun) THEN
                   CALL xc_functional_to_d_name(xc_functional_name, dispersion_env%ref_functional)
-                  IF (dispersion_env%ref_functional == "none") THEN
-                     CALL cp_abort(__LOCATION__, &
-                                   "D3 vdW: XC_FUNCTIONAL not supported. "// &
-                                   "Set REFERENCE_FUNCTIONAL explicitly. "// &
-                                   "Go to https://www.chemie.uni-bonn.de/grimme/de/software/dft-d3/ for a full "// &
-                                   "list of supported functionals")
-                  END IF
+                  CALL require_dispersion_reference(dispersion_env%ref_functional, "D3")
                ELSE
                   CALL section_vals_val_get(vdw_section, &
                                             "PAIR_POTENTIAL%REFERENCE_FUNCTIONAL", &
@@ -371,9 +359,7 @@ CONTAINS
                                             "PAIR_POTENTIAL%REFERENCE_FUNCTIONAL", &
                                             c_val=dispersion_env%ref_functional)
                END IF
-               IF (TRIM(ADJUSTL(dispersion_env%ref_functional)) == "none") THEN
-                  CPABORT("D4: XC_FUNCTIONAL not supported. Set REFERENCE_FUNCTIONAL explicitly.")
-               END IF
+               CALL require_dispersion_reference(dispersion_env%ref_functional, "D4")
             ELSE
                CALL section_vals_val_get(pp_section, "D4_SCALING", r_vals=scal)
                dispersion_env%s6 = scal(1)
@@ -569,6 +555,29 @@ CONTAINS
       END IF
 
    END SUBROUTINE qs_write_dispersion
+
+! **************************************************************************************************
+!> \brief Abort when no dispersion reference functional could be determined.
+!>        Shared by the D2, D3 and D4 setup so the check and message live in one place.
+!> \param ref_functional the resolved reference functional (may be "none")
+!> \param method dispersion method label (D2, D3 or D4)
+! **************************************************************************************************
+   SUBROUTINE require_dispersion_reference(ref_functional, method)
+      CHARACTER(LEN=*), INTENT(IN)                       :: ref_functional, method
+
+      CHARACTER(LEN=default_string_length)               :: functional
+
+      functional = ref_functional
+      CALL uppercase(functional)
+      IF (TRIM(ADJUSTL(functional)) == "NONE") THEN
+         CALL cp_abort(__LOCATION__, &
+                       TRIM(method)//" vdW: cannot determine the reference functional. "// &
+                       "Set REFERENCE_FUNCTIONAL explicitly (for GAUXC set FUNCTIONAL explicitly). "// &
+                       "See https://www.chemie.uni-bonn.de/grimme/de/software/dft-d3/ "// &
+                       "for the supported functionals.")
+      END IF
+
+   END SUBROUTINE require_dispersion_reference
 
 ! **************************************************************************************************
 !> \brief ...

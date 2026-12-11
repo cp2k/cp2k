@@ -213,7 +213,7 @@ MODULE qs_environment
                                               se_taper_type
    USE semi_empirical_utils,            ONLY: se_cutoff_compatible
    USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid,&
-                                              xc_section_uses_skala_model
+                                              xc_section_uses_skala_checkpoint
    USE tblite_interface,                ONLY: tb_get_basis,&
                                               tb_init_geometry,&
                                               tb_init_wf,&
@@ -2021,13 +2021,13 @@ CONTAINS
             CALL qs_dispersion_nonloc_init(dispersion_env, para_env)
          END IF
          IF (dispersion_env%type == xc_vdw_fun_none .AND. &
-             xc_section_uses_skala_model(xc_section)) THEN
+             xc_section_uses_skala_checkpoint(xc_section)) THEN
             CALL cp_warn(__LOCATION__, &
-                         "SKALA/OneDFT models were optimized with a D3(BJ) dispersion "// &
-                         "correction, but no dispersion correction is active. SKALA requires "// &
-                         "DFTD3(BJ) (zero-damping DFTD3 is not supported). Add VDW_POTENTIAL "// &
-                         "with PAIR_POTENTIAL/TYPE DFTD3(BJ) and PARAMETER_FILE_NAME "// &
-                         "dftd3.dat; REFERENCE_FUNCTIONAL defaults to SKALA.")
+                         "SKALA models were optimized with a D3(BJ) dispersion "// &
+                         "correction, but no dispersion correction is active. Add "// &
+                         "VDW_POTENTIAL with PAIR_POTENTIAL/TYPE DFTD3(BJ) and "// &
+                         "PARAMETER_FILE_NAME dftd3.dat; REFERENCE_FUNCTIONAL defaults "// &
+                         "to SKALA. Zero-damping DFTD3 is not supported.")
          END IF
          CALL set_qs_env(qs_env, dispersion_env=dispersion_env)
       ELSE IF (dft_control%qs_control%method_id == do_method_dftb) THEN
