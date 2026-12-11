@@ -65,9 +65,14 @@ load_config() {
 
 # Print the number of available CPU cores. The CPU affinity (e.g. of a container or a batch job)
 # is respected, but not the OpenMP settings, since OMP_NUM_THREADS and OMP_THREAD_LIMIT would
-# otherwise limit the result of nproc and thus the number of parallel build processes
+# otherwise limit the result of nproc and thus the number of parallel build processes.
+# macOS provides nproc only with GNU coreutils (e.g. from Homebrew).
 get_num_cores() {
-  env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc
+  if command -v nproc &> /dev/null; then
+    env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc
+  else
+    sysctl -n hw.ncpu
+  fi
 }
 
 # Activate the Spack environment with the CP2K dependencies
@@ -92,5 +97,12 @@ set_cmake_werror_flags() {
   CMAKE_WERROR_FLAGS=(-Werror=dev)
   if [[ "$(printf '%s\n' 4.5 "${cmake_version}" | sort -V | head -n 1)" == "4.5" ]]; then
     CMAKE_WERROR_FLAGS+=(-Wno-non-target-directive)
+  fi
+  # On macOS (case-insensitive file system), find_dependency(BLAS) and find_dependency(LAPACK)
+  # called by dependencies (e.g. PEXSI, greenX) pick up FindBlas.cmake and FindLapack.cmake of
+  # CP2K which triggers a CMake author warning about the case mismatch of the module names.
+  # This warning has no dedicated category and is thus kept as a warning only
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    CMAKE_WERROR_FLAGS+=(-Wno-error=author)
   fi
 }

@@ -109,6 +109,21 @@ static void parse_double3x3(const char key[], FILE *fp, double mat[3][3]) {
 }
 
 /*******************************************************************************
+ * \brief Allocates an array of n elements on the heap or aborts. Arrays are not
+ *        placed on the stack as variable-length arrays (VLAs), because their
+ *        size depends on the input and the stack is limited, e.g. on macOS.
+ * \author Matthias Krack
+ ******************************************************************************/
+static void *alloc_array(const size_t n, const size_t elem_size) {
+  void *array = malloc((n > 0 ? n : 1) * elem_size);
+  if (array == NULL) {
+    fprintf(stderr, "Error: Could not allocate array.\n");
+    abort();
+  }
+  return array;
+}
+
+/*******************************************************************************
  * \brief Creates mock basis set using the identity as decontraction matrix.
  * \author Ole Schuett
  ******************************************************************************/
@@ -116,24 +131,25 @@ static void create_dummy_basis_set(const int size, const int lmin,
                                    const int lmax, const double zet,
                                    grid_basis_set **basis_set) {
 
-  double sphi_mutable[size][size];
+  double *sphi_storage = alloc_array((size_t)size * size, sizeof(double));
   for (int i = 0; i < size; i++) {
     for (int j = 0; j < size; j++) {
-      sphi_mutable[i][j] = (i == j) ? 1.0 : 0.0; // identity matrix
+      sphi_storage[(size_t)i * size + j] = (i == j) ? 1.0 : 0.0; // identity
     }
   }
-  const double (*sphi)[size] = (const double (*)[size])sphi_mutable;
+  const double (*sphi)[size] = (const double (*)[size])sphi_storage;
 
-  const int npgf = size / ncoset(lmax);
+  // Not const: GCC re-evaluates the initializer of a const VLA bound (see n1)
+  int npgf = size / ncoset(lmax);
   cp_assert(size == npgf * ncoset(lmax));
 
   const int first_sgf[1] = {1};
 
-  double zet_array_mutable[1][npgf];
+  double *zet_storage = alloc_array(npgf, sizeof(double));
   for (int i = 0; i < npgf; i++) {
-    zet_array_mutable[0][i] = zet;
+    zet_storage[i] = zet;
   }
-  const double (*zet_array)[npgf] = (const double (*)[npgf])zet_array_mutable;
+  const double (*zet_array)[npgf] = (const double (*)[npgf])zet_storage;
 
   grid_create_basis_set(/*nset=*/1,
                         /*nsgf=*/size,
@@ -146,6 +162,8 @@ static void create_dummy_basis_set(const int size, const int lmin,
                         /*first_sgf=*/first_sgf,
                         /*sphi=*/sphi,
                         /*zet=*/zet_array, basis_set);
+  free(sphi_storage);
+  free(zet_storage);
 }
 
 /*******************************************************************************
@@ -240,7 +258,7 @@ static void create_dummy_task_list(
   const int nkinds = 2;
   const int nblocks = dummy_nblocks(cycles, cycles_per_block);
 
-  int block_offsets[nblocks];
+  int *block_offsets = alloc_array(nblocks, sizeof(int));
   for (int i = 0; i < nblocks; i++) {
     block_offsets[i] = i * block_size;
   }
@@ -253,11 +271,17 @@ static void create_dummy_task_list(
   cp_assert(o1 == (ipgf - 1) * ncoset(la_max));
   cp_assert(o2 == (jpgf - 1) * ncoset(lb_max));
 
-  int level_list[ntasks], iatom_list[ntasks], jatom_list[ntasks];
-  int iset_list[ntasks], jset_list[ntasks], ipgf_list[ntasks],
-      jpgf_list[ntasks];
-  int border_mask_list[ntasks], block_num_list[ntasks];
-  double radius_list[ntasks], rab_list_mutable[ntasks][3];
+  int *level_list = alloc_array(ntasks, sizeof(int));
+  int *iatom_list = alloc_array(ntasks, sizeof(int));
+  int *jatom_list = alloc_array(ntasks, sizeof(int));
+  int *iset_list = alloc_array(ntasks, sizeof(int));
+  int *jset_list = alloc_array(ntasks, sizeof(int));
+  int *ipgf_list = alloc_array(ntasks, sizeof(int));
+  int *jpgf_list = alloc_array(ntasks, sizeof(int));
+  int *border_mask_list = alloc_array(ntasks, sizeof(int));
+  int *block_num_list = alloc_array(ntasks, sizeof(int));
+  double *radius_list = alloc_array(ntasks, sizeof(double));
+  double (*rab_list_mutable)[3] = alloc_array(ntasks, 3 * sizeof(double));
   for (int i = 0; i < cycles; i++) {
     level_list[i] = 1;
     iatom_list[i] = 1;
@@ -281,6 +305,19 @@ static void create_dummy_task_list(
       jatom_list, iset_list, jset_list, ipgf_list, jpgf_list, border_mask_list,
       block_num_list, radius_list, rab_list, npts_global, npts_local,
       shift_local, border_width, dh, dh_inv, task_list);
+
+  free(block_offsets);
+  free(level_list);
+  free(iatom_list);
+  free(jatom_list);
+  free(iset_list);
+  free(jset_list);
+  free(ipgf_list);
+  free(jpgf_list);
+  free(border_mask_list);
+  free(block_num_list);
+  free(radius_list);
+  free(rab_list_mutable);
 }
 
 /*******************************************************************************
@@ -327,8 +364,11 @@ static bool replay_task(FILE *fp, const char *filename, const int cycles,
   const double radius = parse_double("radius", fp);
   const int o1 = parse_int("o1", fp);
   const int o2 = parse_int("o2", fp);
-  const int n1 = parse_int("n1", fp);
-  const int n2 = parse_int("n2", fp);
+  // Not const: GCC (at least Homebrew GCC 14 and 16 on macOS) evaluates the
+  // initializer of a const int again where it is used as a VLA bound, i.e. it
+  // would call parse_int again and thus read the following lines of the file.
+  int n1 = parse_int("n1", fp);
+  int n2 = parse_int("n2", fp);
   const size_t n12 = (size_t)n1 * (size_t)n2;
 
   double *pab_storage = malloc(n12 * sizeof(double));
@@ -635,8 +675,8 @@ static bool replay_task_list(FILE *fp, const char *filename, const int cycles,
 
   // Arguments of the call, its results, and the replay.
   offload_buffer *pab_blocks = NULL;
-  offload_buffer *grids[nlevels];
-  double *grids_ref[nlevels];
+  offload_buffer **grids = alloc_array(nlevels, sizeof(offload_buffer *));
+  double **grids_ref = alloc_array(nlevels, sizeof(double *));
   for (int level = 0; level < nlevels; level++) {
     grids[level] = NULL;
     grids_ref[level] = NULL;
@@ -738,6 +778,8 @@ static bool replay_task_list(FILE *fp, const char *filename, const int cycles,
     offload_free_buffer(grids[level]);
     free(grids_ref[level]);
   }
+  free(grids);
+  free(grids_ref);
   if (pab_blocks != NULL) {
     offload_free_buffer(pab_blocks);
   }

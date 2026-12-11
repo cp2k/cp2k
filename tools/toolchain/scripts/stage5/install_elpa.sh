@@ -91,8 +91,14 @@ case "${with_elpa}" in
         echo "Installing from scratch into ${pkg_install_dir}/${TARGET}"
 
         gnu_ldflags="-Wl,--allow-multiple-definition -Wl,--enable-new-dtags"
+        elpa_cpp="cpp -E"
+        elpa_fortran_cpp="cpp -P -traditional -Wall -Werror"
         if [ "$(uname)" = "Darwin" ]; then
           gnu_ldflags=""
+          # Apple's /usr/bin/cpp fails with "cc: error: no input files" on
+          # ELPA's "cpp ... <file> -o <out>" calls, thus use the GNU preprocessor.
+          elpa_cpp="${CC} -E"
+          elpa_fortran_cpp="${CC} -E -x c -P -traditional -Wall -Werror"
           config_flags="${config_flags} --enable-affinity-checking=no"
         fi
 
@@ -116,15 +122,15 @@ case "${with_elpa}" in
           FC=${MPIFC} \
           CC=${MPICC} \
           CXX=${MPICXX} \
-          CPP="cpp -E" \
+          CPP="${elpa_cpp}" \
           FCFLAGS="${FCFLAGS} ${MATH_CFLAGS} ${SCALAPACK_CFLAGS} ${AVX_flag} ${FMA_flag} ${SSE4_flag} ${AVX512_flags} -fno-lto" \
           CFLAGS="${CFLAGS} ${MATH_CFLAGS} ${SCALAPACK_CFLAGS} ${AVX_flag} ${FMA_flag} ${SSE4_flag} ${AVX512_flags} -fno-lto" \
           CXXFLAGS="${CXXFLAGS} ${MATH_CFLAGS} ${SCALAPACK_CFLAGS} ${AVX_flag} ${FMA_flag} ${SSE4_flag} ${AVX512_flags} -fno-lto" \
           LDFLAGS="${gnu_ldflags} ${MATH_LDFLAGS} ${SCALAPACK_LDFLAGS} ${cray_ldflags} -lstdc++" \
           LIBS="${SCALAPACK_LIBS} ${MATH_LIBS}" \
           > configure.log 2>&1 || tail_excerpt configure.log
-        make -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-        make install > install.log 2>&1 || tail_excerpt install.log
+        make -j $(get_nprocs) FORTRAN_CPP="${elpa_fortran_cpp}" > make.log 2>&1 || tail_excerpt make.log
+        make install FORTRAN_CPP="${elpa_fortran_cpp}" > install.log 2>&1 || tail_excerpt install.log
         cd ..
       done
       cd ..

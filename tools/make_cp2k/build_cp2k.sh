@@ -211,6 +211,20 @@ fi
 
 ### Build CP2K ###
 
+# On macOS, the CP2K binaries cannot rely on LD_LIBRARY_PATH (ignored) or DYLD_LIBRARY_PATH (removed
+# by the System Integrity Protection when a system binary like /bin/bash starts) to find libcp2k.
+# Thus, they get a run path to the CP2K library folder instead. The bundled fypp is used, since
+# CMake runs fypp with the Python found by FindPython which may lack the module of a system fypp
+# (e.g. from Homebrew).
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  IS_DARWIN="yes"
+  CMAKE_DARWIN_ARGS=(-DCMAKE_INSTALL_RPATH="@loader_path/../lib"
+    -DFYPP_EXECUTABLE="${CP2K_ROOT}/tools/build_utils/fypp")
+else
+  IS_DARWIN="no"
+  CMAKE_DARWIN_ARGS=()
+fi
+
 # This file records the CMake arguments of the last successful configuration step of a build with
 # configuration files (make_cp2k.sh) and allows to decide if that configuration can be reused
 CMAKE_CONFIG_STAMP="${CMAKE_BUILD_PATH}/make_cp2k_cmake_args.txt"
@@ -224,6 +238,7 @@ if ((${#CONFIG_FILES[@]} == 0)); then
   cmake -S "${CP2K_ROOT}" -B "${CMAKE_BUILD_PATH}" --fresh \
     -GNinja \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
+    "${CMAKE_DARWIN_ARGS[@]}" \
     "${CMAKE_ARGV[@]}" \
     "${CMAKE_WERROR_FLAGS[@]}" |&
     tee "${CMAKE_BUILD_PATH}/cmake.log"
@@ -238,6 +253,21 @@ if ((${#CONFIG_FILES[@]} == 0)); then
   fi
 else
   # Assemble the CMake configuration arguments for a build with configuration files
+  # The CP2K binaries find their libraries via LD_LIBRARY_PATH on Linux, which is ignored on macOS.
+  # On macOS, CMake would also prefer other compilers like flang (e.g. from Homebrew) to gfortran,
+  # thus the GNU compilers checked by make_cp2k.sh are selected explicitly.
+  # Some Spack packages have install names relative to the run path (@rpath), thus the binaries get
+  # also a run path to the Spack view. CMAKE_INSTALL_RPATH_USE_LINK_PATH does not add it, since the
+  # Spack view is located within the CP2K source tree.
+  if [[ "${IS_DARWIN}" == "yes" ]]; then
+    CMAKE_PLATFORM_ARGS=("${CMAKE_DARWIN_ARGS[@]}"
+      -DCMAKE_INSTALL_RPATH="@loader_path/../lib;${SPACK_ROOT}/opt/spack/view/lib"
+      -DCMAKE_C_COMPILER="$(command -v gcc)"
+      -DCMAKE_CXX_COMPILER="$(command -v g++)"
+      -DCMAKE_Fortran_COMPILER="$(command -v gfortran)")
+  else
+    CMAKE_PLATFORM_ARGS=(-DCMAKE_SKIP_RPATH="ON")
+  fi
   case "${CP2K_VERSION}" in
     pdbg | psmp | sdbg | ssmp)
       # shellcheck disable=SC2206 # word splitting of the feature flags is intended
@@ -249,7 +279,7 @@ else
         -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
         -DCMAKE_INSTALL_LIBDIR="lib"
         -DCMAKE_INSTALL_MESSAGE="${INSTALL_MESSAGE}"
-        -DCMAKE_SKIP_RPATH="ON"
+        "${CMAKE_PLATFORM_ARGS[@]}"
         -DCMAKE_VERBOSE_MAKEFILE="${VERBOSE_MAKEFILE}"
         ${CMAKE_FEATURE_FLAGS}
         ${CMAKE_CUDA_FLAGS}
@@ -272,7 +302,7 @@ else
         -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
         -DCMAKE_INSTALL_LIBDIR="lib"
         -DCMAKE_INSTALL_MESSAGE="${INSTALL_MESSAGE}"
-        -DCMAKE_SKIP_RPATH="ON"
+        "${CMAKE_PLATFORM_ARGS[@]}"
         -DCMAKE_VERBOSE_MAKEFILE="${VERBOSE_MAKEFILE}"
         -DCP2K_BLAS_VENDOR="OpenBLAS"
         -DCP2K_BLAS_INCLUDE_DIRS="${OPENBLAS_INCLUDE_DIR}"
@@ -286,15 +316,20 @@ else
       exit 1
       ;;
   esac
-  # Reuse an existing CMake configuration only if it was successfully generated with the same arguments.
-  # Otherwise, e.g. after a failed configuration step or a build without configuration files like a
-  # toolchain build, the CMake configuration step is performed from scratch.
+  # Reuse an existing CMake configuration only if it was successfully generated with the same arguments
+  # after the last build of the CP2K dependencies. Otherwise, e.g. after a failed configuration step,
+  # a build without configuration files like a toolchain build, or rebuilt dependencies (the cached
+  # library paths of CMake would still refer to the previous installations of the dependencies),
+  # the CMake configuration step is performed from scratch.
+  DEPS_MARKER="${SPACK_BUILD_PATH:-}/BUILD_DEPENDENCIES_COMPLETED"
   if [[ -f "${CMAKE_BUILD_PATH}/build.ninja" ]] && [[ -f "${CMAKE_CONFIG_STAMP}" ]] &&
-    [[ "$(< "${CMAKE_CONFIG_STAMP}")" == "$(printf "%s\n" "${CMAKE_CONFIG_ARGS[@]}")" ]]; then
+    [[ "$(< "${CMAKE_CONFIG_STAMP}")" == "$(printf "%s\n" "${CMAKE_CONFIG_ARGS[@]}")" ]] &&
+    ! [[ -n "${SPACK_BUILD_PATH:-}" && "${DEPS_MARKER}" -nt "${CMAKE_CONFIG_STAMP}" ]]; then
     echo -e "\n*** Reusing the CMake configuration in ${CMAKE_BUILD_PATH} ***"
   else
     if [[ -d "${CMAKE_BUILD_PATH}" ]]; then
       echo -e "\nINFO: The CMake configuration in ${CMAKE_BUILD_PATH} is missing, incomplete, or outdated"
+      echo -e "      (e.g. the CP2K dependencies were rebuilt after it was generated)"
       echo -e "      and will be regenerated from scratch"
     fi
     echo -e "\n*** Configuring CP2K ***\n"
@@ -470,31 +505,33 @@ if ((${#CONFIG_FILES[@]} > 0)); then
   fi
 
   # Add CP2K lib folder to the LD_LIBRARY_PATH
-  export LD_LIBRARY_PATH="${INSTALL_PREFIX}/lib:${LD_LIBRARY_PATH}"
+  export LD_LIBRARY_PATH="${INSTALL_PREFIX}/lib:${LD_LIBRARY_PATH:-}"
 
   # Assemble search paths for libraries
   search_paths="${SPACK_ROOT}/opt/spack/view ${INSTALL_PREFIX}/lib"
 
-  # Retrieve paths to all libraries needed by the CP2k binary
-  for library in $(readelf -d "${INSTALL_PREFIX}/bin/cp2k.${VERSION}" "${INSTALL_PREFIX}"/lib/libcp2k.* | awk '/NEEDED/{print $5}' | tr -d '[]' | sort | uniq); do
-    # Search for missing library path
-    if ! ldconfig -p | grep -qE "/${library}$"; then
-      # shellcheck disable=SC2086
-      library_with_path=$(find -L ${search_paths} -name "${library}" | tail -n 1)
-      if [[ -n "${library_with_path}" ]]; then
-        library_path="$(dirname "${library_with_path}")"
-        case ":${LD_LIBRARY_PATH}:" in
-          *":${library_path}:"*)
-            ((VERBOSE > 1)) && echo "The library path ${library_path} is already present ... skipping"
-            ;;
-          *)
-            LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${library_path}"
-            ((VERBOSE > 0)) && echo "The library path ${library_path} was appended to LD_LIBRARY_PATH"
-            ;;
-        esac
+  # Retrieve paths to all libraries needed by the CP2k binary (not needed on macOS which
+  # has neither readelf nor ldconfig, since the binaries use run paths and absolute install names)
+  [[ "${IS_DARWIN}" == "yes" ]] ||
+    for library in $(readelf -d "${INSTALL_PREFIX}/bin/cp2k.${VERSION}" "${INSTALL_PREFIX}"/lib/libcp2k.* | awk '/NEEDED/{print $5}' | tr -d '[]' | sort | uniq); do
+      # Search for missing library path
+      if ! ldconfig -p | grep -qE "/${library}$"; then
+        # shellcheck disable=SC2086
+        library_with_path=$(find -L ${search_paths} -name "${library}" | tail -n 1)
+        if [[ -n "${library_with_path}" ]]; then
+          library_path="$(dirname "${library_with_path}")"
+          case ":${LD_LIBRARY_PATH}:" in
+            *":${library_path}:"*)
+              ((VERBOSE > 1)) && echo "The library path ${library_path} is already present ... skipping"
+              ;;
+            *)
+              LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${library_path}"
+              ((VERBOSE > 0)) && echo "The library path ${library_path} was appended to LD_LIBRARY_PATH"
+              ;;
+          esac
+        fi
       fi
-    fi
-  done
+    done
   export LD_LIBRARY_PATH
   echo -e "\nLD_LIBRARY_PATH = \"${LD_LIBRARY_PATH}\""
 
@@ -570,7 +607,9 @@ export LAUNCH_SCRIPT
 {
   cat << ***
 #!/bin/bash
-ulimit -c 0 -s unlimited
+ulimit -c 0
+# macOS does not allow an unlimited stack size (hard limit of about 64 MB)
+ulimit -s unlimited 2> /dev/null || ulimit -s hard
 export ASAN_OPTIONS="detect_leaks=1"
 export LSAN_OPTIONS="suppressions=${INSTALL_PREFIX}/bin/lsan.supp"
 ${SETUP_LINE}
@@ -596,8 +635,10 @@ if [[ "${VERSION}" =~ ^(s|p)dbg$ ]] || [[ "${CMAKE_PRESET}" == "asan" ]]; then
   echo "ASAN_OPTIONS = \${ASAN_OPTIONS}"
   echo "LSAN_OPTIONS = \${LSAN_OPTIONS}"
 fi
-ldd -- ${INSTALL_PREFIX}/bin/cp2k.${VERSION} 2>&1 | grep -E 'not ' | sort | uniq
-if [[ "${VERSION}" =~ ^p ]] && ((\$(df --output=avail -m /dev/shm 2> /dev/null | tail -n 1 || echo 0) < 1024)); then
+if command -v ldd > /dev/null; then
+  ldd -- ${INSTALL_PREFIX}/bin/cp2k.${VERSION} 2>&1 | grep -E 'not ' | sort | uniq
+fi
+if [[ "${VERSION}" =~ ^p ]] && [[ -d /dev/shm ]] && ((\$(df --output=avail -m /dev/shm 2> /dev/null | tail -n 1 || echo 0) < 1024)); then
   echo "WARNING: Less than 1 GB shared memory is available for the MPI communication."
   echo "         Use --shm-size=1g for a container run with docker or podman"
 fi
@@ -626,7 +667,7 @@ if [[ "${VERSION}" == "psmp" ]]; then
 # 3 OpenMP threads per rank using one GPU.
 
 BENCHMARK_PROFILE=\${1:-openmp}
-case "\${BENCHMARK_PROFILE,,}" in
+case "\$(echo "\${BENCHMARK_PROFILE}" | tr '[:upper:]' '[:lower:]')" in
   default | openmp)
     BENCHMARK_PROFILE="openmp"
     REQUIRED_PROCS=32
@@ -641,7 +682,7 @@ case "\${BENCHMARK_PROFILE,,}" in
     ;;
 esac
 
-MAX_PROCS=\$(nproc --all)
+MAX_PROCS=\$(nproc --all 2> /dev/null || sysctl -n hw.ncpu)
 if ((MAX_PROCS < REQUIRED_PROCS)); then
   echo -e "\nWARNING: \${REQUIRED_PROCS} CPU cores are needed for the benchmark profile \${BENCHMARK_PROFILE}, but only \${MAX_PROCS} seem to be available"
 fi
@@ -739,7 +780,7 @@ else
   export CUDA_VISIBLE_DEVICES=0
   for INPUT in "\${BENCHMARKS[@]}"; do
     INPUT_BASENAME=\$(basename "\${INPUT}")
-    if [[ "\${INPUT_BASENAME}" == @(H2O-hyb.inp|skala_native_gapw.inp) ]]; then
+    if [[ "\${INPUT_BASENAME}" == "H2O-hyb.inp" ]] || [[ "\${INPUT_BASENAME}" == "skala_native_gapw.inp" ]]; then
       continue # Has no GPU acceleration, yet.
     fi
     skip_input "\${INPUT_BASENAME}" && continue

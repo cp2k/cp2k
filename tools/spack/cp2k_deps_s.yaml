@@ -90,6 +90,15 @@ spack:
         - "+openmp"
         - "+skala skala_version=1.1"
 
+    # The GMP code path of greenX requires the C++ interface of GMP (gmpxx)
+    gmp:
+      require:
+        - "+cxx"
+
+    greenx:
+      require:
+        - "+gmp"
+
     hdf5:
       require:
         - "+fortran"
@@ -133,7 +142,7 @@ spack:
 
   repos:
     builtin:
-      commit: 852af93548689ecc6a27fe971c923e68eb613e81 # 2026-12-10
+      commit: 2029ccf7eb29080b31d07b6761a457c3433be55f # 2026-12-11
 
   specs:
     # Build tools

@@ -10,7 +10,10 @@
    src/elpa.F90 \
 --- a/src/solve_tridi/merge_systems_template.F90
 +++ b/src/solve_tridi/merge_systems_template.F90
-@@ -809,4 +809,6 @@
+@@ -806,7 +806,9 @@
+                            l_rqs, mpi_comm_cols_self, p_col, l_col, l_col_out)
+         endif
+ 
 -        write(error_unit,*) "Returing early from merge_systems (na1==1 .or. na1==2)"
 +        if (wantDebug) then
 +          write(error_unit,*) "Returing early from merge_systems (na1==1 .or. na1==2)"
