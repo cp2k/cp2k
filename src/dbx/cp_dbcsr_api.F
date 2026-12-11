@@ -41,8 +41,10 @@ MODULE cp_dbcsr_api
         dbcsr_type_symmetric, dbcsr_valid_index_prv => dbcsr_valid_index, &
         dbcsr_verify_matrix_prv => dbcsr_verify_matrix, dbcsr_work_create_prv => dbcsr_work_create
    USE dbm_api,                         ONLY: &
-        dbm_add, dbm_clear, dbm_copy, dbm_create, dbm_distribution_new, dbm_distribution_obj, &
-        dbm_iterator, dbm_redistribute, dbm_scale, dbm_transpose, dbm_type, dbm_zero
+        dbm_add, dbm_clear, dbm_copy, dbm_create, dbm_create_from_template, dbm_distribution_get, &
+        dbm_distribution_hold, dbm_distribution_new, dbm_distribution_obj, &
+        dbm_distribution_release, dbm_get_name, dbm_is_created, dbm_iterator, dbm_redistribute, &
+        dbm_scale, dbm_set, dbm_transpose, dbm_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE message_passing,                 ONLY: mp_comm_type
@@ -220,8 +222,7 @@ CONTAINS
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_add_prv(matrix_a%dbcsr, matrix_b%dbcsr, alpha_scalar, beta_scalar)
       ELSE
-         IF (alpha_scalar /= 1.0_dp .OR. beta_scalar /= 1.0_dp) CPABORT("Not yet implemented for DBM.")
-         CALL dbm_add(matrix_a%dbm, matrix_b%dbm)
+         CALL dbm_add(matrix_a%dbm, matrix_b%dbm, alpha=alpha_scalar, beta=beta_scalar)
       END IF
    END SUBROUTINE dbcsr_add
 
@@ -272,10 +273,15 @@ CONTAINS
          CALL dbcsr_copy_prv(matrix_b%dbcsr, matrix_a%dbcsr, name=name, &
                              keep_sparsity=keep_sparsity)
       ELSE
-         IF (PRESENT(name)) THEN
-            CPABORT("Not yet implemented for DBM.")
+         IF (.NOT. dbm_is_created(matrix_b%dbm)) THEN
+            IF (PRESENT(name)) THEN
+               CALL dbm_create_from_template(matrix_b%dbm, name=name, template=matrix_a%dbm)
+            ELSE
+               CALL dbm_create_from_template(matrix_b%dbm, name=dbm_get_name(matrix_a%dbm), &
+                                             template=matrix_a%dbm)
+            END IF
          END IF
-         CALL dbm_copy(matrix_b%dbm, matrix_a%dbm, keep_sparsity=keep_sparsity)
+         CALL dbm_copy(matrix_b%dbm, matrix_a%dbm, name=name, keep_sparsity=keep_sparsity)
       END IF
    END SUBROUTINE dbcsr_copy
 
@@ -408,7 +414,12 @@ CONTAINS
                                          subgroups_defined=subgroups_defined, &
                                          prow_group=prow_group, pcol_group=pcol_group)
       ELSE
-         CPABORT("Not yet implemented for DBM.")
+         CALL dbm_distribution_get(dist%dbm, row_dist=row_dist, col_dist=col_dist, &
+                                   nrows=nrows, ncols=ncols, group=group, mynode=mynode, &
+                                   numnodes=numnodes, nprows=nprows, npcols=npcols, &
+                                   myprow=myprow, mypcol=mypcol, &
+                                   prow_group=prow_group, pcol_group=pcol_group)
+         IF (PRESENT(subgroups_defined)) subgroups_defined = .TRUE.
       END IF
    END SUBROUTINE dbcsr_distribution_get
 
@@ -422,7 +433,7 @@ CONTAINS
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_distribution_hold_prv(dist%dbcsr)
       ELSE
-         CPABORT("Not yet implemented for DBM.")
+         CALL dbm_distribution_hold(dist%dbm)
       END IF
    END SUBROUTINE dbcsr_distribution_hold
 
@@ -444,6 +455,7 @@ CONTAINS
          POINTER                                         :: row_dist, col_dist
       LOGICAL, INTENT(IN), OPTIONAL                      :: reuse_arrays
 
+      INTEGER                                            :: my_group
       TYPE(mp_comm_type)                                 :: mp_comm
 
       IF (USE_DBCSR_BACKEND) THEN
@@ -457,11 +469,16 @@ CONTAINS
                                             reuse_arrays=reuse_arrays)
          END IF
       ELSE
-         IF (.NOT. PRESENT(group)) THEN
-            CPABORT("Not yet implemented for DBM.")
+         IF (PRESENT(template)) THEN
+            CALL dbm_distribution_get(template%dbm, group=my_group)
+            IF (PRESENT(group)) my_group = group
+            CALL mp_comm%set_handle(my_group)
+         ELSE
+            CPASSERT(PRESENT(group))
+            CALL mp_comm%set_handle(group)
          END IF
-         CALL mp_comm%set_handle(group)
-         CALL dbm_distribution_new(dist%dbm, mp_comm, row_dist_block=row_dist, col_dist_block=col_dist)
+         CALL dbm_distribution_new(dist%dbm, mp_comm, row_dist_block=row_dist, &
+                                   col_dist_block=col_dist)
          IF (PRESENT(reuse_arrays)) THEN
             IF (reuse_arrays) DEALLOCATE (row_dist, col_dist)
          END IF
@@ -478,7 +495,7 @@ CONTAINS
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_distribution_release_prv(dist%dbcsr)
       ELSE
-         CPABORT("Not yet implemented for DBM.")
+         CALL dbm_distribution_release(dist%dbm)
       END IF
    END SUBROUTINE dbcsr_distribution_release
 
@@ -983,11 +1000,7 @@ CONTAINS
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_set_prv(matrix%dbcsr, alpha)
       ELSE
-         IF (alpha == 0.0_dp) THEN
-            CALL dbm_zero(matrix%dbm)
-         ELSE
-            CPABORT("Not yet implemented for DBM.")
-         END IF
+         CALL dbm_set(matrix%dbm, alpha)
       END IF
    END SUBROUTINE dbcsr_set
 
@@ -1019,7 +1032,7 @@ CONTAINS
       IF (USE_DBCSR_BACKEND) THEN
          valid_index = dbcsr_valid_index_prv(matrix%dbcsr)
       ELSE
-         valid_index = .TRUE. ! Does not apply to DBM.
+         valid_index = dbm_is_created(matrix%dbm)
       END IF
    END FUNCTION dbcsr_valid_index
 

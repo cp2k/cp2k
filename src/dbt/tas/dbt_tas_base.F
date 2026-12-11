@@ -13,7 +13,7 @@
 MODULE dbt_tas_base
    USE dbm_api,                         ONLY: &
         dbm_clear, dbm_copy, dbm_create, dbm_create_from_template, dbm_distribution_col_dist, &
-        dbm_distribution_hold, dbm_distribution_is_same, dbm_distribution_new, &
+        dbm_distribution_hold, dbm_distribution_is_equal, dbm_distribution_new, &
         dbm_distribution_obj, dbm_distribution_release, dbm_distribution_row_dist, dbm_filter, &
         dbm_finalize, dbm_get_block_p, dbm_get_col_block_sizes, dbm_get_distribution, &
         dbm_get_local_cols, dbm_get_local_rows, dbm_get_name, dbm_get_num_blocks, dbm_get_nze, &
@@ -808,7 +808,7 @@ CONTAINS
    END SUBROUTINE dbt_tas_copy_distribution
 
 ! **************************************************************************************************
-!> \brief Check whether two TAS distributions share their DBM distribution.
+!> \brief Check whether two TAS distributions have identical local mappings and DBM distributions.
 !> \param dist_a ...
 !> \param dist_b ...
 !> \return Whether DBM blocks can be reused without translating their TAS indices.
@@ -817,9 +817,11 @@ CONTAINS
       TYPE(dbt_tas_distribution_type), INTENT(IN)        :: dist_a, dist_b
       LOGICAL                                            :: res
 
-      ! Copying a TAS distribution preserves its split direction and local index mapping
-      ! along with the DBM distribution handle.
-      res = dbm_distribution_is_same(dist_a%dbm_dist, dist_b%dbm_dist)
+      res = .FALSE.
+      IF (dist_a%info%split_rowcol /= dist_b%info%split_rowcol) RETURN
+      IF (SIZE(dist_a%local_rowcols) /= SIZE(dist_b%local_rowcols)) RETURN
+      IF (.NOT. dbm_distribution_is_equal(dist_a%dbm_dist, dist_b%dbm_dist)) RETURN
+      res = ALL(dist_a%local_rowcols == dist_b%local_rowcols)
    END FUNCTION dbt_tas_distribution_is_same
 
 ! **************************************************************************************************

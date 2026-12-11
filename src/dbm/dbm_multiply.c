@@ -505,7 +505,7 @@ void dbm_multiply(const bool transa, const bool transb, const double alpha,
     dbm_distribution_t *const dist_shared = matrix_c->dist;
     dbm_create(&matrix_d, dist_shared, matrix_c->name, matrix_c->nrows,
                matrix_c->ncols, matrix_c->row_sizes, matrix_c->col_sizes);
-    dbm_copy(matrix_d, matrix_c, false);
+    dbm_copy(matrix_d, matrix_c, NULL, false);
     tick = omp_get_wtime(); // validation is not a phase
   }
 

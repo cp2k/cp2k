@@ -85,12 +85,13 @@ void dbm_release(dbm_matrix_t *matrix) {
 /*******************************************************************************
  * \brief Copies content of matrix_b into matrix_a.
  *        Matrices must have the same row/col block sizes and distribution.
+ *        If name is non-NULL, matrix_a is renamed to name.
  *        If keep_sparsity is true, only existing blocks of matrix_a are
  *        updated (and blocks absent from matrix_b are zeroed).
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
-              const bool keep_sparsity) {
+              const char name[], const bool keep_sparsity) {
   cp_assert(omp_get_num_threads() == 1);
 
   cp_assert(matrix_b->nrows == matrix_a->nrows);
@@ -101,7 +102,16 @@ void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
   for (int i = 0; i < matrix_b->ncols; i++) {
     cp_assert(matrix_b->col_sizes[i] == matrix_a->col_sizes[i]);
   }
-  cp_assert(matrix_a->dist == matrix_b->dist);
+  cp_assert(dbm_distribution_is_equal(matrix_a->dist, matrix_b->dist));
+
+  if (name != NULL && name != matrix_a->name) {
+    const size_t size = (strlen(name) + 1) * sizeof(char);
+    char *const new_name = malloc(size);
+    cp_assert(new_name != NULL);
+    memcpy(new_name, name, size);
+    free(matrix_a->name);
+    matrix_a->name = new_name;
+  }
 
   if (matrix_a == matrix_b) {
     return;
@@ -513,7 +523,7 @@ void dbm_reserve_blocks(dbm_matrix_t *matrix, const int nblocks,
 void dbm_reserve_blocks_template(dbm_matrix_t *matrix,
                                  const dbm_matrix_t *matrix_template) {
   cp_assert(omp_get_num_threads() == 1);
-  cp_assert(matrix->dist == matrix_template->dist);
+  cp_assert(dbm_distribution_is_equal(matrix->dist, matrix_template->dist));
   if (matrix == matrix_template) {
     return;
   }
@@ -562,6 +572,26 @@ void dbm_scale(dbm_matrix_t *matrix, const double alpha) {
 }
 
 /*******************************************************************************
+ * \brief Sets all elements of existing blocks in the given matrix to alpha.
+ * \author Ole Schuett
+ ******************************************************************************/
+void dbm_set(dbm_matrix_t *matrix, const double alpha) {
+  cp_assert(omp_get_num_threads() == 1);
+  if (alpha == 0.0) {
+    dbm_zero(matrix);
+    return;
+  }
+
+#pragma omp parallel for DBM_OMP_SCHEDULE
+  for (int ishard = 0; ishard < dbm_get_num_shards(matrix); ishard++) {
+    dbm_shard_t *const shard = &matrix->shards[ishard];
+    for (int i = 0; i < shard->data_size; i++) {
+      shard->data[i] = alpha;
+    }
+  }
+}
+
+/*******************************************************************************
  * \brief Sets all blocks in the given matrix to zero.
  * \author Ole Schuett
  ******************************************************************************/
@@ -578,12 +608,23 @@ void dbm_zero(dbm_matrix_t *matrix) {
 }
 
 /*******************************************************************************
- * \brief Adds matrix_b to matrix_a.
+ * \brief Computes matrix_a = alpha * matrix_a + beta * matrix_b.
  * \author Ole Schuett
  ******************************************************************************/
-void dbm_add(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b) {
+void dbm_add(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
+             const double alpha, const double beta) {
   cp_assert(omp_get_num_threads() == 1);
-  cp_assert(matrix_a->dist == matrix_b->dist);
+  cp_assert(dbm_distribution_is_equal(matrix_a->dist, matrix_b->dist));
+
+  if (matrix_a == matrix_b) {
+    dbm_scale(matrix_a, alpha + beta);
+    return;
+  }
+
+  dbm_scale(matrix_a, alpha);
+  if (beta == 0.0) {
+    return;
+  }
 
 #pragma omp parallel for DBM_OMP_SCHEDULE
   for (int ishard = 0; ishard < dbm_get_num_shards(matrix_b); ishard++) {
@@ -601,7 +642,7 @@ void dbm_add(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b) {
       double *const data_a = &shard_a->data[blk_a->offset];
       const double *const data_b = &shard_b->data[blk_b.offset];
       for (int i = 0; i < block_size; i++) {
-        data_a[i] += data_b[i];
+        data_a[i] += beta * data_b[i];
       }
     }
   }
@@ -744,7 +785,7 @@ double dbm_maxeps(const dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b) {
   double epsilon = 0;
 
   cp_assert(omp_get_num_threads() == 1);
-  cp_assert(matrix_a->dist == matrix_b->dist);
+  cp_assert(dbm_distribution_is_equal(matrix_a->dist, matrix_b->dist));
   cp_assert(num_shards == dbm_get_num_shards(matrix_b));
 
   // Handles asymmetric sparsity: blocks in A but not B are compared against

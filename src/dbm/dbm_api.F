@@ -7,7 +7,7 @@
 
 MODULE dbm_api
    USE ISO_C_BINDING, ONLY: C_ASSOCIATED, C_BOOL, C_CHAR, C_DOUBLE, C_F_POINTER, C_FUNLOC, C_FUNPTR, &
-                            C_INT, C_INT64_T, C_NULL_CHAR, C_NULL_PTR, C_PTR
+                            C_INT, C_INT64_T, C_LOC, C_NULL_CHAR, C_NULL_PTR, C_PTR
    USE kinds, ONLY: default_string_length, &
                     dp, &
                     int_8
@@ -49,6 +49,7 @@ MODULE dbm_api
                                dbcsr_get_info, &
                                dbcsr_maxabs, &
                                dbcsr_scale, &
+                               dbcsr_set, &
                                dbcsr_zero
    USE dbcsr_transformations, ONLY: dbcsr_redistribute, &
                                     dbcsr_transposed
@@ -77,7 +78,8 @@ MODULE dbm_api
    PUBLIC :: dbm_distribution_new
    PUBLIC :: dbm_distribution_hold
    PUBLIC :: dbm_distribution_release
-   PUBLIC :: dbm_distribution_is_same
+   PUBLIC :: dbm_distribution_is_equal
+   PUBLIC :: dbm_distribution_get
    PUBLIC :: dbm_distribution_col_dist
    PUBLIC :: dbm_distribution_row_dist
 
@@ -89,11 +91,13 @@ MODULE dbm_api
    PUBLIC :: dbm_iterator_next_block
 
    PUBLIC :: dbm_type
+   PUBLIC :: dbm_is_created
    PUBLIC :: dbm_release
    PUBLIC :: dbm_create
    PUBLIC :: dbm_create_from_template
    PUBLIC :: dbm_clear
    PUBLIC :: dbm_scale
+   PUBLIC :: dbm_set
    PUBLIC :: dbm_get_block_p
    PUBLIC :: dbm_put_block
    PUBLIC :: dbm_reserve_blocks
@@ -350,6 +354,19 @@ CONTAINS
    END SUBROUTINE dbm_finalize
 
 ! **************************************************************************************************
+!> \brief Returns whether the given matrix has been created.
+!> \param matrix ...
+!> \return ...
+!> \author Ole Schuett
+! **************************************************************************************************
+   PURE FUNCTION dbm_is_created(matrix) RESULT(res)
+      TYPE(dbm_type), INTENT(IN)                         :: matrix
+      LOGICAL                                            :: res
+
+      res = C_ASSOCIATED(matrix%c_ptr)
+   END FUNCTION dbm_is_created
+
+! **************************************************************************************************
 !> \brief Releases a matrix and all its ressources.
 !> \param matrix ...
 !> \author Ole Schuett
@@ -376,28 +393,35 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Copies content of matrix_b into matrix_a.
 !>        Matrices must have the same row/col block sizes and distribution.
+!>        If name is present, matrix_a is renamed to name.
 !>        If keep_sparsity is true, only existing blocks of matrix_a are updated (and blocks
 !>        absent from matrix_b are zeroed).
 !> \param matrix_a ...
 !> \param matrix_b ...
+!> \param name ...
 !> \param keep_sparsity ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-   SUBROUTINE dbm_copy(matrix_a, matrix_b, keep_sparsity)
+   SUBROUTINE dbm_copy(matrix_a, matrix_b, name, keep_sparsity)
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix_a
       TYPE(dbm_type), INTENT(IN)                         :: matrix_b
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
       LOGICAL, INTENT(IN), OPTIONAL                      :: keep_sparsity
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_copy'
 
-      INTEGER                                            :: handle
+      CHARACTER(KIND=C_CHAR, LEN=1), ALLOCATABLE, &
+         DIMENSION(:), TARGET                            :: name_c
+      INTEGER                                            :: handle, i
       LOGICAL                                            :: my_keep_sparsity
+      TYPE(C_PTR)                                        :: name_ptr
       INTERFACE
-         SUBROUTINE dbm_copy_c(matrix_a, matrix_b, keep_sparsity) &
+         SUBROUTINE dbm_copy_c(matrix_a, matrix_b, name, keep_sparsity) &
             BIND(C, name="dbm_copy")
             IMPORT :: C_PTR, C_BOOL
             TYPE(C_PTR), VALUE                               :: matrix_a
             TYPE(C_PTR), VALUE                               :: matrix_b
+            TYPE(C_PTR), VALUE                               :: name
             LOGICAL(KIND=C_BOOL), VALUE                      :: keep_sparsity
          END SUBROUTINE dbm_copy_c
       END INTERFACE
@@ -405,11 +429,23 @@ CONTAINS
       CALL timeset(routineN, handle)
       my_keep_sparsity = .FALSE.
       IF (PRESENT(keep_sparsity)) my_keep_sparsity = keep_sparsity
+      IF (PRESENT(name)) THEN
+         ALLOCATE (name_c(LEN_TRIM(name) + 1))
+         DO i = 1, LEN_TRIM(name)
+            name_c(i) = name(i:i)
+         END DO
+         name_c(LEN_TRIM(name) + 1) = C_NULL_CHAR
+         name_ptr = C_LOC(name_c)
+      ELSE
+         name_ptr = C_NULL_PTR
+      END IF
       CALL dbm_copy_c(matrix_a=matrix_a%c_ptr, matrix_b=matrix_b%c_ptr, &
+                      name=name_ptr, &
                       keep_sparsity=LOGICAL(my_keep_sparsity, C_BOOL))
+      IF (ALLOCATED(name_c)) DEALLOCATE (name_c)
 
 #if defined(DBM_VALIDATE_AGAINST_DBCSR)
-      CALL dbcsr_copy(matrix_a%dbcsr, matrix_b%dbcsr, keep_sparsity=keep_sparsity)
+      CALL dbcsr_copy(matrix_a%dbcsr, matrix_b%dbcsr, name=name, keep_sparsity=keep_sparsity)
       CALL validate(matrix_a)
 #endif
       CALL timestop(handle)
@@ -752,6 +788,38 @@ CONTAINS
    END SUBROUTINE dbm_scale
 
 ! **************************************************************************************************
+!> \brief Sets all elements of existing blocks in the given matrix to alpha.
+!> \param matrix ...
+!> \param alpha ...
+!> \author Ole Schuett
+! **************************************************************************************************
+   SUBROUTINE dbm_set(matrix, alpha)
+      TYPE(dbm_type), INTENT(INOUT)                      :: matrix
+      REAL(dp), INTENT(IN)                               :: alpha
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_set'
+
+      INTEGER                                            :: handle
+      INTERFACE
+         SUBROUTINE dbm_set_c(matrix, alpha) &
+            BIND(C, name="dbm_set")
+            IMPORT :: C_PTR, C_DOUBLE
+            TYPE(C_PTR), VALUE                               :: matrix
+            REAL(KIND=C_DOUBLE), VALUE                       :: alpha
+         END SUBROUTINE dbm_set_c
+      END INTERFACE
+
+      CALL timeset(routineN, handle)
+      CALL dbm_set_c(matrix=matrix%c_ptr, alpha=alpha)
+
+#if defined(DBM_VALIDATE_AGAINST_DBCSR)
+      CALL dbcsr_set(matrix%dbcsr, alpha)
+      CALL validate(matrix)
+#endif
+      CALL timestop(handle)
+   END SUBROUTINE dbm_set
+
+! **************************************************************************************************
 !> \brief Sets all blocks in the given matrix to zero.
 !> \param matrix ...
 !> \author Ole Schuett
@@ -781,34 +849,45 @@ CONTAINS
    END SUBROUTINE dbm_zero
 
 ! **************************************************************************************************
-!> \brief Adds matrix_b to matrix_a.
+!> \brief Computes matrix_a = alpha * matrix_a + beta * matrix_b.
 !> \param matrix_a ...
 !> \param matrix_b ...
+!> \param alpha ...
+!> \param beta ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-   SUBROUTINE dbm_add(matrix_a, matrix_b)
+   SUBROUTINE dbm_add(matrix_a, matrix_b, alpha, beta)
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix_a
       TYPE(dbm_type), INTENT(IN)                         :: matrix_b
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: alpha, beta
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_add'
 
       INTEGER                                            :: handle
+      REAL(KIND=dp)                                      :: my_alpha, my_beta
       INTERFACE
-         SUBROUTINE dbm_add_c(matrix_a, matrix_b) &
+         SUBROUTINE dbm_add_c(matrix_a, matrix_b, alpha, beta) &
             BIND(C, name="dbm_add")
             IMPORT :: C_PTR, C_DOUBLE
             TYPE(C_PTR), VALUE                               :: matrix_a
             TYPE(C_PTR), VALUE                               :: matrix_b
+            REAL(KIND=C_DOUBLE), VALUE                       :: alpha
+            REAL(KIND=C_DOUBLE), VALUE                       :: beta
          END SUBROUTINE dbm_add_c
       END INTERFACE
 
       CALL timeset(routineN, handle)
+      my_alpha = 1.0_dp
+      IF (PRESENT(alpha)) my_alpha = alpha
+      my_beta = 1.0_dp
+      IF (PRESENT(beta)) my_beta = beta
       CALL validate(matrix_a)
       CALL validate(matrix_b)
-      CALL dbm_add_c(matrix_a=matrix_a%c_ptr, matrix_b=matrix_b%c_ptr)
+      CALL dbm_add_c(matrix_a=matrix_a%c_ptr, matrix_b=matrix_b%c_ptr, &
+                     alpha=my_alpha, beta=my_beta)
 
 #if defined(DBM_VALIDATE_AGAINST_DBCSR)
-      CALL dbcsr_add(matrix_a%dbcsr, matrix_b%dbcsr)
+      CALL dbcsr_add(matrix_a%dbcsr, matrix_b%dbcsr, alpha_scalar=my_alpha, beta_scalar=my_beta)
       CALL validate(matrix_a)
 #endif
       CALL timestop(handle)
@@ -1381,17 +1460,28 @@ CONTAINS
    END FUNCTION dbm_get_distribution
 
 ! **************************************************************************************************
-!> \brief Returns whether two handles refer to the same distribution object.
+!> \brief Returns whether two distributions are structurally identical.
 !> \param dist_a ...
 !> \param dist_b ...
 !> \return ...
+!> \author Ole Schuett
 ! **************************************************************************************************
-   PURE FUNCTION dbm_distribution_is_same(dist_a, dist_b) RESULT(res)
+   FUNCTION dbm_distribution_is_equal(dist_a, dist_b) RESULT(res)
       TYPE(dbm_distribution_obj), INTENT(IN)             :: dist_a, dist_b
       LOGICAL                                            :: res
 
-      res = C_ASSOCIATED(dist_a%c_ptr, dist_b%c_ptr)
-   END FUNCTION dbm_distribution_is_same
+      INTERFACE
+         FUNCTION dbm_distribution_is_equal_c(dist_a, dist_b) RESULT(res) &
+            BIND(C, name="dbm_distribution_is_equal")
+            IMPORT :: C_PTR, C_BOOL
+            TYPE(C_PTR), VALUE                        :: dist_a
+            TYPE(C_PTR), VALUE                        :: dist_b
+            LOGICAL(KIND=C_BOOL)                      :: res
+         END FUNCTION dbm_distribution_is_equal_c
+      END INTERFACE
+
+      res = LOGICAL(dbm_distribution_is_equal_c(dist_a%c_ptr, dist_b%c_ptr))
+   END FUNCTION dbm_distribution_is_equal
 
 ! **************************************************************************************************
 !> \brief Creates a new two dimensional distribution.
@@ -1410,7 +1500,7 @@ CONTAINS
       INTERFACE
          SUBROUTINE dbm_distribution_new_c(dist, fortran_comm, nrows, ncols, row_dist, col_dist) &
             BIND(C, name="dbm_distribution_new")
-            IMPORT :: C_PTR, C_CHAR, C_INT
+            IMPORT :: C_PTR, C_INT
             TYPE(C_PTR)                               :: dist
             INTEGER(KIND=C_INT), VALUE                :: fortran_comm
             INTEGER(KIND=C_INT), VALUE                :: nrows
@@ -1433,6 +1523,81 @@ CONTAINS
       CALL dbcsr_distribution_new_wrapper(dist, mp_comm, row_dist_block, col_dist_block)
 #endif
    END SUBROUTINE dbm_distribution_new
+
+! **************************************************************************************************
+!> \brief Returns metadata of the given distribution.
+!> \param dist ...
+!> \param row_dist ...
+!> \param col_dist ...
+!> \param nrows ...
+!> \param ncols ...
+!> \param group ...
+!> \param mynode ...
+!> \param numnodes ...
+!> \param nprows ...
+!> \param npcols ...
+!> \param myprow ...
+!> \param mypcol ...
+!> \param prow_group ...
+!> \param pcol_group ...
+!> \author Ole Schuett
+! **************************************************************************************************
+   SUBROUTINE dbm_distribution_get(dist, row_dist, col_dist, nrows, ncols, &
+                                   group, mynode, numnodes, nprows, npcols, myprow, mypcol, &
+                                   prow_group, pcol_group)
+      TYPE(dbm_distribution_obj), INTENT(IN)             :: dist
+      INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: row_dist, col_dist
+      INTEGER, INTENT(OUT), OPTIONAL                     :: nrows, ncols, group, mynode, numnodes, &
+                                                            nprows, npcols, myprow, mypcol, &
+                                                            prow_group, pcol_group
+
+      INTEGER(KIND=C_INT) :: my_group, my_mynode, my_mypcol, my_myprow, my_ncols, my_npcols, &
+         my_nprows, my_nrows, my_numnodes, my_pcol_group, my_prow_group
+      TYPE(C_PTR)                                        :: col_dist_c, row_dist_c
+      INTERFACE
+         SUBROUTINE dbm_distribution_get_c(dist, nrows, ncols, row_dist, col_dist, fortran_comm, &
+                                           my_rank, nranks, nprows, npcols, my_prow, my_pcol, &
+                                           prow_comm, pcol_comm) &
+            BIND(C, name="dbm_distribution_get")
+            IMPORT :: C_PTR, C_INT
+            TYPE(C_PTR), VALUE                        :: dist
+            INTEGER(KIND=C_INT)                       :: nrows
+            INTEGER(KIND=C_INT)                       :: ncols
+            TYPE(C_PTR)                               :: row_dist
+            TYPE(C_PTR)                               :: col_dist
+            INTEGER(KIND=C_INT)                       :: fortran_comm
+            INTEGER(KIND=C_INT)                       :: my_rank
+            INTEGER(KIND=C_INT)                       :: nranks
+            INTEGER(KIND=C_INT)                       :: nprows
+            INTEGER(KIND=C_INT)                       :: npcols
+            INTEGER(KIND=C_INT)                       :: my_prow
+            INTEGER(KIND=C_INT)                       :: my_pcol
+            INTEGER(KIND=C_INT)                       :: prow_comm
+            INTEGER(KIND=C_INT)                       :: pcol_comm
+         END SUBROUTINE dbm_distribution_get_c
+      END INTERFACE
+
+      CALL dbm_distribution_get_c(dist=dist%c_ptr, nrows=my_nrows, ncols=my_ncols, &
+                                  row_dist=row_dist_c, col_dist=col_dist_c, &
+                                  fortran_comm=my_group, my_rank=my_mynode, nranks=my_numnodes, &
+                                  nprows=my_nprows, npcols=my_npcols, my_prow=my_myprow, &
+                                  my_pcol=my_mypcol, prow_comm=my_prow_group, &
+                                  pcol_comm=my_pcol_group)
+
+      IF (PRESENT(nrows)) nrows = my_nrows
+      IF (PRESENT(ncols)) ncols = my_ncols
+      IF (PRESENT(row_dist)) CALL C_F_POINTER(row_dist_c, row_dist, shape=[my_nrows])
+      IF (PRESENT(col_dist)) CALL C_F_POINTER(col_dist_c, col_dist, shape=[my_ncols])
+      IF (PRESENT(group)) group = my_group
+      IF (PRESENT(mynode)) mynode = my_mynode
+      IF (PRESENT(numnodes)) numnodes = my_numnodes
+      IF (PRESENT(nprows)) nprows = my_nprows
+      IF (PRESENT(npcols)) npcols = my_npcols
+      IF (PRESENT(myprow)) myprow = my_myprow
+      IF (PRESENT(mypcol)) mypcol = my_mypcol
+      IF (PRESENT(prow_group)) prow_group = my_prow_group
+      IF (PRESENT(pcol_group)) pcol_group = my_pcol_group
+   END SUBROUTINE dbm_distribution_get
 
 ! **************************************************************************************************
 !> \brief Helper for creating a new DBCSR distribution. Only needed for DBM_VALIDATE_AGAINST_DBCSR.

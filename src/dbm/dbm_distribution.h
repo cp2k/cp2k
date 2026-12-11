@@ -8,6 +8,7 @@
 #define DBM_DISTRIBUTION_H
 
 #include "../mpiwrap/cp_mpi.h"
+#include <stdbool.h>
 
 /*******************************************************************************
  * \brief Internal struct for storing a one dimensional distribution.
@@ -56,6 +57,23 @@ void dbm_distribution_hold(dbm_distribution_t *dist);
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_distribution_release(dbm_distribution_t *dist);
+
+/*******************************************************************************
+ * \brief Returns whether two distributions are structurally identical.
+ * \author Ole Schuett
+ ******************************************************************************/
+bool dbm_distribution_is_equal(const dbm_distribution_t *dist_a,
+                               const dbm_distribution_t *dist_b);
+
+/*******************************************************************************
+ * \brief Returns metadata of the given distribution. Any output may be NULL.
+ * \author Ole Schuett
+ ******************************************************************************/
+void dbm_distribution_get(const dbm_distribution_t *dist, int *nrows,
+                          int *ncols, const int **row_dist,
+                          const int **col_dist, int *fortran_comm, int *my_rank,
+                          int *nranks, int *nprows, int *npcols, int *my_prow,
+                          int *my_pcol, int *prow_comm, int *pcol_comm);
 
 /*******************************************************************************
  * \brief Returns the rows of the given distribution.
