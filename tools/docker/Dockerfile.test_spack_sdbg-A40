@@ -67,7 +67,9 @@ COPY ./tools/spack ./tools/spack
 COPY ./tools/docker ./tools/docker
 COPY ./make_cp2k.sh .
 COPY ./tools/make_cp2k ./tools/make_cp2k
-RUN ./make_cp2k.sh -bd_only -cv sdbg -gpu A40 -gv 13 -j${NUM_PROCS} -mpi no -np ${NUM_PACKAGES} -ue 
+# Keep downloaded source archives out of the dependency layer.
+RUN ./make_cp2k.sh -bd_only -cv sdbg -gpu A40 -gv 13 -j${NUM_PROCS} -mpi no -np ${NUM_PACKAGES} -ue  \
+    && ./spack/spack/bin/spack clean --downloads
 
 ###### Stage 2: Build CP2K ######
 
