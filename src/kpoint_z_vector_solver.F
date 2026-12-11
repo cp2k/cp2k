@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Z-vector equation with k-points (GPW or GAPW, LDA and GGA functionals): forces and stress
 !>        of an energy that is not variational in the SCF orbitals. Designed for general use
-!>        (currently used by DFT%SOC with METHOD PERTURBATIVE).
+!>        (currently used by DFT%SOC with METHOD PERTURBATIVE and by RI_RS_RPA).
 !>
 !>        A converged SCF gives the orbitals ψ_p(k,r) = Σ_μ C_μp(k) φ_μ(k,r) and orbital energies
 !>        ε_p(k). An energy ΔE (e.g. the spin-orbit coupling energy) is computed from C_μp(k) and
@@ -45,8 +45,8 @@
 !>
 !>        Indices: μ, ν atomic orbitals; R cells; p, q all SCF orbitals; i, j occupied and a, b
 !>        empty SCF orbitals; k points k of the SCF with weights w_k; s = 2 (spin-restricted) or 1.
-!>        The spin index of the orbitals and matrices is not written. The code for two spin
-!>        channels (UKS) is written but not tested yet: it aborts.
+!>        The spin index of the orbitals and matrices is not written; with two spin channels (UKS)
+!>        the Hartree-xc kernel couples them.
 !>        Storage: matrices with indices p, q are stored for the k points of the k-point group of
 !>        kpoint_type, in the matrix layout of the group, as the orbitals C_μp(k).
 !> \author Jan Wilhelm
@@ -226,14 +226,8 @@ CONTAINS
 
       INTEGER                                            :: handle
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: kernel_matrix, z_vector
-      TYPE(dft_control_type), POINTER                    :: dft_control
 
       CALL timeset(routineN, handle)
-
-      CALL get_qs_env(qs_env, dft_control=dft_control)
-      IF (dft_control%nspins /= 1) THEN
-         CPABORT("The Z-vector equation with k-points is not tested for two spin channels (UKS)")
-      END IF
 
       CALL orbital_basis_matrices_create(qs_env, kpoints, kernel_matrix)
       CALL orbital_basis_matrices_create(qs_env, kpoints, z_vector)

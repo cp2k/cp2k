@@ -22,6 +22,7 @@ MODULE gw_ri_rs_kp_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_types'
 
+   PUBLIC :: rpa_forces_stress_type
    PUBLIC :: gamma_atom_projection_type, gamma_correction_type, gwkp_type, &
              ri_q_matrix_block_type, sigma_projection_type
 
@@ -68,8 +69,40 @@ MODULE gw_ri_rs_kp_types
       ! X(q,iω) = M(q) (s/N_k) Σ_k,ia d_ia m_ia* w_ia(iω) per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
       COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :), leak_x(:, :, :)
       REAL(dp), ALLOCATABLE                     :: leak_l0(:)
+      ! RPA forces and stress: W_PQ_tau then holds dE_c/dχ_PQ(q,iτ) instead of Wᶜ
+      LOGICAL                                   :: rpa_derivative = .FALSE.
+      ! Blocks (a 0, b S'|c T') of the analytic d_lP of this rank that enter its derivative
+      INTEGER(KIND=int_8), ALLOCATABLE          :: d_lP_derivative_blocks(:)
+      ! RI metric M(q) = U λ Uᴴ of the owned q, and v0 = M(0)⁻¹ c/|c| (unit charge)
+      COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
+                                                   leak_charge_coefficients(:)
+      REAL(dp), ALLOCATABLE                     :: metric_eigenvalues(:, :)
+      ! Per owned q, in the eigenbasis of M(q): V(q) (coulomb_q), dE_c/dK(q) for K = M⁻¹ V M⁻¹
+      ! (gamma_K); dE_c/dM(q) through the charge neutralisation (gamma_metric). Charge direction
+      ! c/|c|, X0(iω), M(0)⁻¹ X0(iω) and χ_PQ(0,iω) of the charge neutralisation.
+      COMPLEX(dp), ALLOCATABLE                  :: coulomb_q(:, :, :), gamma_K(:, :, :), &
+                                                   gamma_metric(:, :, :), &
+                                                   leak_charge_direction(:), leak_x_zero(:, :), &
+                                                   leak_x_coefficients(:, :), chi_zero(:, :, :)
+      ! Bloch phases exp(i q·τ_A(P)) of the atom A(P) of RI function P per owned q, and
+      ! dE_c/d(fractional τ_A) through these phases
+      COMPLEX(dp), ALLOCATABLE                  :: leak_bloch_phases(:, :)
+      INTEGER, ALLOCATABLE                      :: ri_function_atom(:)
+      REAL(dp), ALLOCATABLE                     :: leak_bloch_phase_gradient(:, :)
+      ! M(0) = U λ Uᴴ on every rank
+      COMPLEX(dp), ALLOCATABLE                  :: metric_zero_vectors(:, :)
+      REAL(dp), ALLOCATABLE                     :: metric_zero_eigenvalues(:)
+      ! Even k meshes (q = 0 is not a mesh point): dE_c/dχ_PQ(0,iτ_t) on the grid is
+      ! g (β_t g - h_t)ᴴ - h_t gᴴ; dE_c/dZ(0) (chi_z_adjoint_zero) and dE_c/dM(0)
+      COMPLEX(dp), ALLOCATABLE                  :: chi_zero_adjoint_g(:), &
+                                                   chi_zero_adjoint_h(:, :), &
+                                                   chi_z_adjoint_zero(:, :), gamma_metric_zero(:, :)
+      REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
+      ! E^EXX per unit cell without the correction of the 1/q² singularity,
+      ! (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)], from compute_chi_z_adjoint (runs with forces or stress)
+      REAL(dp)                                  :: e_exx_from_exchange_adjoint = 0.0_dp
       TYPE(mp_para_env_type), POINTER           :: group_env => NULL()
       INTEGER                                   :: ngroups = 1, my_group = 0
       ! Progress of the χ and Σc time loops in the group of rank 0, counted in k points of G and Σ
@@ -91,5 +124,21 @@ MODULE gw_ri_rs_kp_types
       INTEGER, POINTER                          :: gamma_corr_index_to_cell(:, :) => NULL(), &
                                                    gamma_corr_cell_to_index(:, :, :) => NULL()
    END TYPE gwkp_type
+
+   ! RI_RS_RPA forces and stress: intermediates of add_rpa_ri_rs_forces_and_stress. Every array is
+   ! allocated by the routine that computes it and released by the last routine that reads it.
+   TYPE rpa_forces_stress_type
+      ! dE/dR_A and strain derivative of E = E^EXX + E_c^RPA - E^xc
+      REAL(dp), ALLOCATABLE                     :: dE_dR(:, :)
+      REAL(dp)                                  :: virial(3, 3) = 0.0_dp
+      ! -⟨ψ_pk|v^xc|ψ_qk⟩, unrelaxed density matrices Θ_pq(k), Θ̃_pq(k), dE/dϕ_μ(r_l) and the
+      ! orbital coefficients C_μn(k), all for the k points of this rank and every spin
+      COMPLEX(dp), ALLOCATABLE                  :: minus_xc_mo(:, :, :, :), theta(:, :, :, :), &
+                                                   theta_energy(:, :, :, :), xi(:, :, :, :), &
+                                                   mo_coeff(:, :, :, :)
+      ! dE_c/dZ_lP(q), dE/dM_PQ(q), dE/dV_PQ(q) for the q points of this rank
+      COMPLEX(dp), ALLOCATABLE                  :: chi_z_adjoint(:, :, :), gamma_M(:, :, :), &
+                                                   gamma_V(:, :, :)
+   END TYPE rpa_forces_stress_type
 
 END MODULE gw_ri_rs_kp_types

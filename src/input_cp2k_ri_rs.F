@@ -369,7 +369,8 @@ CONTAINS
          "N_\mathrm{AO}^A$, where $\alpha$ is RS_AO_RATIO and $N_\mathrm{AO}^A$ is the number of "// &
          "AO basis functions of atom A. A negative value is the default and sets $\alpha=7$, except "// &
          "for periodic RPA and GW with k-points and the augmented MOLOPT basis sets, where "// &
-         "$\alpha$ ranges from 7 to 14: the smaller the basis set, the larger $\alpha$.", &
+         "$\alpha$ ranges from 7 to 14: the smaller the basis set, the larger $\alpha$. "// &
+         "For RI_RS_RPA forces and stress, the default is $\alpha=16$.", &
          usage="RS_AO_RATIO 7", default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -425,7 +426,7 @@ CONTAINS
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
                           "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
-                          n_keywords=7, n_subsections=2, repeats=.FALSE.)
+                          n_keywords=8, n_subsections=2, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
@@ -439,6 +440,23 @@ CONTAINS
       CALL add_minimax_keywords(section)
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
+
+      CALL keyword_create(keyword, __LOCATION__, name="RESTART_FILE_NAME", &
+                          description="Every RI_RS_RPA run writes the file "// &
+                          "<PROJECT>-RI_RS_RPA.restart after its first geometry. It holds the "// &
+                          "RI-RS grid points relative to their atoms and as fractional "// &
+                          "coordinates, the evaluation of $d_{\ell P}$ and the AUTO_RI "// &
+                          "contraction of the RI basis. A run that reads it skips the grid "// &
+                          "optimization and the AUTO_RI selection and treats its first "// &
+                          "geometry as the later geometries of the run that wrote the file. "// &
+                          "A restarted geometry or cell optimization or molecular dynamics "// &
+                          "run and all points of an equation of state then lie on one energy "// &
+                          "surface, to which the forces and the stress belong. The file has "// &
+                          "to come from the same atoms in the same order with the same basis "// &
+                          "sets.", &
+                          usage="RESTART_FILE_NAME Si-RI_RS_RPA.restart", default_lc_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
 
       NULLIFY (subsection)
       CALL create_ri_rs_section(subsection)

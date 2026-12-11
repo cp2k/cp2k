@@ -45,7 +45,8 @@ MODULE post_scf_bandstructure_utils
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
+                                              dbcsr_deallocate_matrix_set,&
+                                              dbcsr_fm_copy_plan_type
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_fm_diag,                      ONLY: cp_fm_geeig_canon,&
@@ -187,7 +188,7 @@ CONTAINS
 
       CALL get_parameters_from_qs_env(qs_env, bs_env)
 
-      CALL set_heuristic_parameters(bs_env)
+      CALL set_heuristic_parameters(bs_env, PRESENT(rpa_sec))
 
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
@@ -972,17 +973,21 @@ CONTAINS
    END SUBROUTINE create_operator_kpoints
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param mat_rs ...
-!> \param ispin ...
-!> \param xkp ...
-!> \param cell_to_index_scf ...
-!> \param sab_nl ...
-!> \param bs_env ...
-!> \param cfm_kp ...
-!> \param imag_rs_mat ...
+!> \brief Bloch sum M_μν(k) of the real-space image matrices M_μν(R) at one k point
+!>        (rskp_transform), as a complex full matrix
+!> \param mat_rs image matrices M_μν(R), indexed (spin, image)
+!> \param ispin spin of M
+!> \param xkp k point in reciprocal fractional coordinates
+!> \param cell_to_index_scf image index of every cell R
+!> \param sab_nl neighbour list of the sparsity pattern of M
+!> \param bs_env band-structure environment (work matrices fm_work_mo)
+!> \param cfm_kp M_μν(k)
+!> \param imag_rs_mat M_μν(R) is the imaginary part of a Hermitian matrix (default .FALSE.)
+!> \param copy_plans DBCSR -> fm routing of the real and imaginary part, reused by a caller that
+!>        loops over k points
 ! **************************************************************************************************
-   SUBROUTINE rsmat_to_kp(mat_rs, ispin, xkp, cell_to_index_scf, sab_nl, bs_env, cfm_kp, imag_rs_mat)
+   SUBROUTINE rsmat_to_kp(mat_rs, ispin, xkp, cell_to_index_scf, sab_nl, bs_env, cfm_kp, &
+                          imag_rs_mat, copy_plans)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_rs
       INTEGER                                            :: ispin
       REAL(KIND=dp), DIMENSION(3)                        :: xkp
@@ -992,6 +997,8 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(cp_cfm_type)                                  :: cfm_kp
       LOGICAL, OPTIONAL                                  :: imag_rs_mat
+      TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT), &
+         OPTIONAL                                        :: copy_plans(2)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rsmat_to_kp'
 
@@ -1021,8 +1028,13 @@ CONTAINS
       CALL rskp_transform(rmatrix=rmat, cmatrix=cmat, rsmat=mat_rs, ispin=ispin, &
                           xkp=xkp, cell_to_index=cell_to_index_scf, sab_nl=sab_nl)
 
-      CALL copy_dbcsr_to_fm(rmat, bs_env%fm_work_mo(1))
-      CALL copy_dbcsr_to_fm(cmat, bs_env%fm_work_mo(2))
+      IF (PRESENT(copy_plans)) THEN
+         CALL copy_dbcsr_to_fm(rmat, bs_env%fm_work_mo(1), copy_plans(1), check_plan=.TRUE.)
+         CALL copy_dbcsr_to_fm(cmat, bs_env%fm_work_mo(2), copy_plans(2), check_plan=.TRUE.)
+      ELSE
+         CALL copy_dbcsr_to_fm(rmat, bs_env%fm_work_mo(1))
+         CALL copy_dbcsr_to_fm(cmat, bs_env%fm_work_mo(2))
+      END IF
       CALL cp_fm_to_cfm(bs_env%fm_work_mo(1), bs_env%fm_work_mo(2), cfm_kp)
 
       CALL dbcsr_deallocate_matrix(rmat)
@@ -1356,11 +1368,13 @@ CONTAINS
    END SUBROUTINE n_electron_per_spin_from_scf
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
+!> \brief Sets numerical parameters of the band-structure environment that are not in the input
+!> \param bs_env band-structure environment
+!> \param do_ri_rs_rpa the setup is for RI-RS RPA
 ! **************************************************************************************************
-   SUBROUTINE set_heuristic_parameters(bs_env)
+   SUBROUTINE set_heuristic_parameters(bs_env, do_ri_rs_rpa)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
 
@@ -1369,6 +1383,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       bs_env%n_bins_max_for_printing = 5000
+
+      ! RPA sums over all virtual MOs: an AO combination removed by the SCF threshold EPS_EIGVAL
+      ! (e.g. 1E-7) appears or vanishes when an overlap eigenvalue crosses the threshold as the
+      ! cell changes, which makes E_c jump; 1E-12 removes only numerically singular combinations
+      IF (do_ri_rs_rpa) bs_env%eps_eigval_mat_s = 1.0E-12_dp
+
+      ! RPA: with the AO radius of EPS_FILTER, grid points that cross it when the cell changes give
+      ! steps of 1E-7 Ha in E_c (Si cc-pVTZ: stress 100 bar off the finite difference, 5 bar now)
+      IF (do_ri_rs_rpa) bs_env%ri_rs%ao_radius_factor = 1.0E-2_dp
 
       CALL timestop(handle)
 
