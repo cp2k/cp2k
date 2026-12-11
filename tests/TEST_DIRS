@@ -39,6 +39,7 @@ QS/regtest-hfx                                              libint
 QS/regtest-debug-6                                          libint
 QS/regtest-gpw-8
 QS/regtest-scalable-gw                                      libint
+QS/regtest-scalable-gw-kpoints                              libint
 Fist/regtest-opt
 QS/regtest-gapw_xc                                          libint
 xTB/regtest-gfn0-m1                                         libdftd4
