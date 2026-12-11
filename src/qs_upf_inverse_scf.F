@@ -154,9 +154,6 @@ CONTAINS
       IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc) .OR. control%qs_control%gapw) THEN
          CPABORT("Inverse SCF GAPW reconstruction is not assembled")
       END IF
-      IF (control%qs_control%gapw_xc .AND. do_kpoints) THEN
-         CPABORT("Augmented UPF GAPW_XC requires a Gamma-point calculation")
-      END IF
       IF (control%qs_control%gapw_xc .AND. control%use_gauxc) THEN
          CPABORT("Augmented UPF GAPW_XC requires the native grid XC evaluator")
       END IF
@@ -229,6 +226,7 @@ CONTAINS
          CALL set_2d_pointer(state%metric, metric_k)
          state%enabled = .TRUE.
          CALL set_ks_env(ks_env, upf_inverse=state)
+         CALL qs_upf_inverse_core_collocate(ks_env)
          CALL register_bloch(state, metric_k, kpoint_slot_s, state%metric_k)
          CALL qs_upf_inverse_scf_core(ks_env)
          CALL kpoint_density_state_initialize(state%bloch%kpoints, control%qs_control%uspp_method)
@@ -548,6 +546,7 @@ CONTAINS
             CALL direct_operator(state, gaussian)
             dense(:, :, :) = dense + gaussian
          END IF
+         IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
          state%ks_k(:, :, :, spin) = state%core_k + dense
          CALL get_ks_env(ks_env, matrix_ks_kp=source)
          CALL register_bloch_spin(state, source)

@@ -1,0 +1,2 @@
+@SET QS_METHOD GAPW_XC
+@INCLUDE Fe_PAW_GPW_kpoints.inp
