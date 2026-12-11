@@ -304,7 +304,6 @@ PROGRAM cp2k
             WRITE (UNIT=output_unit, FMT="(/,(T2,A))") &
                TRIM(command)//" [-c|--check] [-e|--echo] [-h|--help]", &
                REPEAT(" ", l)//" [-i] <input_file>", &
-               REPEAT(" ", l)//" [-mpi-mapping|--mpi-mapping] <method>", &
                REPEAT(" ", l)//" [-o] <output_file>", &
                REPEAT(" ", l)//" [-r|-run] [-s|--shell] [--xml]"
             WRITE (UNIT=output_unit, FMT="(/,T2,A,/,/,T2,A,/,/,T2,A,/,/,(T3,A))") &
@@ -321,7 +320,6 @@ PROGRAM cp2k
                "                       The input is also checked, but only a failure is reported", &
                "--help, -h           : writes this message", &
                "--license            : prints the CP2K license", &
-               "--mpi-mapping        : applies a given MPI reordering to CP2K", &
                "--run, -r            : forces a CP2K run regardless of other specified flags", &
                "--shell, -s          : start interactive shell mode", &
                "--version, -v        : prints the CP2K version and the revision number", &
