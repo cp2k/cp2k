@@ -14,6 +14,8 @@ PROGRAM qs_localization_complex_unittest
    USE message_passing,                 ONLY: mp_para_env_type,&
                                               mp_world_finalize,&
                                               mp_world_init
+   USE parallel_rng_types,              ONLY: UNIFORM,&
+                                              rng_stream_type
    USE qs_localization_methods,         ONLY: get_state_blocks,&
                                               joint_diagonalization
 
@@ -27,23 +29,21 @@ PROGRAM qs_localization_complex_unittest
    COMPLEX(KIND=dp), DIMENSION(n, n)                  :: u, v
    COMPLEX(KIND=dp), DIMENSION(n, n, nd)              :: z, z0
    INTEGER                                            :: i, id, sweeps
-   INTEGER, ALLOCATABLE, DIMENSION(:)                 :: seed
    REAL(KIND=dp)                                      :: f, f0, f_real, tol
    REAL(KIND=dp), DIMENSION(n, n)                     :: a, b
    TYPE(mp_para_env_type), POINTER                    :: para_env
+   TYPE(rng_stream_type)                              :: rng
 
    ALLOCATE (para_env)
    CALL mp_world_init(para_env)
 
-   CALL RANDOM_SEED(SIZE=i)
-   ALLOCATE (seed(i))
-   seed(:) = [(137*id + 11, id=1, i)]
-   CALL RANDOM_SEED(PUT=seed)
+   ! the default seed gives the same numbers on all ranks
+   rng = rng_stream_type(name="qs_localization_complex_unittest", distribution_type=UNIFORM)
 
    ! 1. Unitary diagonal matrices, hidden by a random unitary matrix, are recovered
    CALL random_unitary(v)
    DO id = 1, nd
-      CALL RANDOM_NUMBER(a)
+      CALL rng%fill(a)
       z0(:, :, id) = 0.0_dp
       DO i = 1, n
          z0(i, i, id) = EXP(CMPLX(0.0_dp, 6.0_dp*a(i, 1), KIND=dp))
@@ -57,8 +57,8 @@ PROGRAM qs_localization_complex_unittest
 
    ! 2. Matrices without a common eigenbasis: stationary point above the starting value
    DO id = 1, nd
-      CALL RANDOM_NUMBER(a)
-      CALL RANDOM_NUMBER(b)
+      CALL rng%fill(a)
+      CALL rng%fill(b)
       z0(:, :, id) = CMPLX(a - 0.5_dp, b - 0.5_dp, KIND=dp)
    END DO
    z = z0
@@ -69,8 +69,8 @@ PROGRAM qs_localization_complex_unittest
 
    ! 3. Symmetric matrices (real orbitals): the rotation is real
    DO id = 1, nd
-      CALL RANDOM_NUMBER(a)
-      CALL RANDOM_NUMBER(b)
+      CALL rng%fill(a)
+      CALL rng%fill(b)
       z0(:, :, id) = 0.1_dp*CMPLX(a + TRANSPOSE(a), b + TRANSPOSE(b), KIND=dp)
       DO i = 1, n
          z0(i, i, id) = EXP(CMPLX(0.0_dp, 6.0_dp*a(i, 1), KIND=dp))
@@ -83,7 +83,7 @@ PROGRAM qs_localization_complex_unittest
    f_real = functional(z)
 
    ! 4. The same orbitals with the phases of a stationary state, exp(-i e_k t): same functional
-   CALL RANDOM_NUMBER(a)
+   CALL rng%fill(a)
    DO i = 1, n
       z0(i, :, :) = z0(i, :, :)*EXP(CMPLX(0.0_dp, 6.0_dp*a(i, 1), KIND=dp))
       z0(:, i, :) = z0(:, i, :)*EXP(CMPLX(0.0_dp, -6.0_dp*a(i, 1), KIND=dp))
@@ -187,8 +187,8 @@ CONTAINS
       INTEGER                                            :: i, j, k
       REAL(KIND=dp), DIMENSION(n, n)                     :: a, b
 
-      CALL RANDOM_NUMBER(a)
-      CALL RANDOM_NUMBER(b)
+      CALL rng%fill(a)
+      CALL rng%fill(b)
       v = CMPLX(a - 0.5_dp, b - 0.5_dp, KIND=dp)
       DO i = 1, n
          DO k = 1, 2
