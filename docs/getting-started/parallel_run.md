@@ -7,8 +7,8 @@ input example, see [Run a First Calculation](first-calculation.md).
 For `cp2k.psmp` and `cp2k.ssmp`, an unset `OMP_NUM_THREADS` leaves the thread count to the OpenMP
 runtime. Its default is implementation dependent and may depend on the CPUs available to the
 process; it is not necessarily one or the number of cores allocated to each MPI rank. Set it
-explicitly to match the intended resources per rank, together with the appropriate MPI or
-scheduler binding options.
+explicitly to match the intended resources per rank, together with the appropriate MPI or scheduler
+binding options.
 
 ## CPU Binding
 

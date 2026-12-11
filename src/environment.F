@@ -381,10 +381,13 @@ CONTAINS
       CALL format_cpu_affinity(no_masks, para_env%mepos, unknown, unknown, unknown, report, widths)
       IF (ALLOCATED(globenv%cpu_affinity_masks)) THEN
          ncpu = SIZE(globenv%cpu_affinity_masks, 1)
-         ALLOCATE (selected(ncpu), sockets(ncpu), cores(ncpu), nodes(ncpu), STAT=stat)
+         ALLOCATE (selected(ncpu), STAT=stat)
+         IF (stat == 0) ALLOCATE (sockets(ncpu), STAT=stat)
+         IF (stat == 0) ALLOCATE (cores(ncpu), STAT=stat)
+         IF (stat == 0) ALLOCATE (nodes(ncpu), STAT=stat)
          IF (stat == 0) THEN
-            selected = MERGE(1_C_INT, 0_C_INT, &
-                             ANY(globenv%cpu_affinity_masks(:, :globenv%cpu_affinity_nthreads) == 1, DIM=2))
+            selected(:) = MERGE(1_C_INT, 0_C_INT, &
+                                ANY(globenv%cpu_affinity_masks(:, :globenv%cpu_affinity_nthreads) == 1, DIM=2))
             CALL m_get_cpu_topology(selected, INT(ncpu, C_INT), sockets, cores, nodes)
             CALL format_cpu_affinity(globenv%cpu_affinity_masks(:, :globenv%cpu_affinity_nthreads), &
                                      para_env%mepos, sockets, cores, nodes, report, widths)

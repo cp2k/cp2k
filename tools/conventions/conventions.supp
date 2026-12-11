@@ -8,6 +8,8 @@ base_hooks.F: Found WRITE statement with hardcoded unit in "cp_hint" https://cp2
 base_hooks.F: Found WRITE statement with hardcoded unit in "cp_warn" https://cp2k.org/conv#c012
 cp2k.F: Found OPEN statement in procedure "cp2k" https://cp2k.org/conv#c203
 cp2k.F: Found WRITE statement with hardcoded unit in "cp2k" https://cp2k.org/conv#c012
+# OMP_NUM_THREADS is queried only for a startup warning, without changing thread counts.
+cp2k.F: Found CALL GET_ENVIRONMENT_VARIABLE in procedure "cp2k" https://cp2k.org/conv#c107
 cp_dbcsr_operations.F: Found CALL cp_fm_gemm in procedure "cp_dbcsr_plus_fm_fm_t" https://cp2k.org/conv#c101
 cp_dbcsr_operations.F: Found WRITE statement with hardcoded unit in "cp_dbcsr_plus_fm_fm_t" https://cp2k.org/conv#c012
 cp_dbcsr_operations.F: Found WRITE statement with hardcoded unit in "create_bl_distribution" https://cp2k.org/conv#c012
