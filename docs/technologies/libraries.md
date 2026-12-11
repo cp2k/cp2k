@@ -147,6 +147,10 @@ Hartree--Fock exchange and related methods.
 - Avoid compiling Libint with extensive debug information unless it is specifically required, since
   this can increase the library size substantially.
 
+## LIBHERIC (alternative ERI calculation for HFX)
+
+- Pass `-DCP2K_USE_LIBHERIC=ON` to CMake to enable libheric.
+
 ## LIBXS (improved performance for matrix multiplication)
 
 LIBXS is a C library for memory operations, numerics, synchronization, and more. It is originally

@@ -109,6 +109,7 @@ option(CP2K_USE_HDF5 "Enable HDF5 support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBFCI "Enable LibFCI active-space solver support"
        ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBINT2 "Enable Libint2 support" ${CP2K_USE_EVERYTHING})
+option(CP2K_USE_LIBHERIC "Enable libheric support" OFF)
 option(CP2K_USE_LIBTORCH "Enable LibTorch support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBXC "Enable LibXC support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_GAUXC "Enable GauXC support" ${CP2K_USE_EVERYTHING})
@@ -845,6 +846,14 @@ if(CP2K_USE_LIBINT2)
   endif()
 endif()
 
+# libheric
+if(CP2K_USE_LIBHERIC)
+  find_package(libheric 0.2 REQUIRED CONFIG)
+  get_target_property(CP2K_LIBHERIC_LINK_LIBRARIES libheric::libheric LOCATION)
+  get_target_property(CP2K_LIBHERIC_INCLUDE_DIRS libheric::libheric
+                      INTERFACE_INCLUDE_DIRECTORIES)
+endif()
+
 if(CP2K_USE_LIBGINT)
   find_package(LibGint REQUIRED)
 endif()
@@ -1232,6 +1241,12 @@ if(CP2K_USE_LIBINT2)
           "    - Libraries: ${CP2K_LIBINT2_LINK_LIBRARIES}\n")
 endif()
 
+if(CP2K_USE_LIBHERIC)
+  message("  - libheric\n"
+          "    - Include directories: ${CP2K_LIBHERIC_INCLUDE_DIRS}\n"
+          "    - Libraries: ${CP2K_LIBHERIC_LINK_LIBRARIES}\n")
+endif()
+
 if(CP2K_USE_LIBGINT)
   message("  - LibGint\n"
           "    - include directories: ${CP2K_LIBGINT_INCLUDE_DIRS}\n"
@@ -1357,6 +1372,10 @@ endif()
 
 if(NOT CP2K_USE_LIBINT2)
   message("  - Libint2")
+endif()
+
+if(NOT CP2K_USE_LIBHERIC)
+  message("  - libheric")
 endif()
 
 if(NOT CP2K_USE_LIBGINT)
