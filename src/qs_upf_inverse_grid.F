@@ -39,11 +39,14 @@ MODULE qs_upf_inverse_grid
                                               qs_upf_inverse_augmentation_fourier_integrate,&
                                               qs_upf_inverse_augmentation_fourier_response,&
                                               qs_upf_inverse_augmentation_integrate,&
-                                              qs_upf_inverse_augmentation_type
+                                              qs_upf_inverse_augmentation_type,&
+                                              qs_upf_inverse_kinetic_collocate,&
+                                              qs_upf_inverse_kinetic_operator
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_grid_type
    USE qs_uspp_types,                   ONLY: qs_uspp_type
    USE upf_inverse,                     ONLY: upf_inverse_basis,&
-                                              upf_inverse_fields_init
+                                              upf_inverse_fields_init,&
+                                              upf_inverse_kinetic_type
    USE upf_inverse_quadrature,          ONLY: upf_inverse_pair,&
                                               upf_inverse_pair_response,&
                                               upf_inverse_semilocal_pair,&
@@ -342,9 +345,10 @@ CONTAINS
 !>        Tau remains smooth; supplying charge augmentation does not supply kinetic augmentation.
 !> \param fourier_charge Optional native Fourier Q map, instead of point Q; default is false.
 !>        Its zero mode equals the reference radial q; a supplied-q metric retains the explicit defect.
+!> \param kinetic Optional valence kinetic energy density kernels by atomic kind.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_collocate(frame, density_real, density, gradient, tau, density_imag, &
-                                            projector_density, augmentation, fourier_charge)
+                                            projector_density, augmentation, fourier_charge, kinetic)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       TYPE(dbcsr_type), INTENT(IN)                       :: density_real
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: density, gradient(3), tau
@@ -353,11 +357,14 @@ CONTAINS
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT), OPTIONAL                         :: augmentation
       LOGICAL, INTENT(IN), OPTIONAL                      :: fourier_charge
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
 
       COMPLEX(dp), ALLOCATABLE                           :: p(:, :)
 
       CALL qs_upf_inverse_matrix_gather(frame%ao, density_real, p, density_imag)
-      CALL qs_upf_inverse_grid_collocate_dense(frame, p, density, gradient, tau, projector_density, augmentation, fourier_charge)
+      CALL qs_upf_inverse_grid_collocate_dense(frame, p, density, gradient, tau, &
+                                               projector_density, augmentation, fourier_charge, kinetic)
    END SUBROUTINE qs_upf_inverse_grid_collocate
 
 ! **************************************************************************************************
@@ -367,13 +374,14 @@ CONTAINS
 !> \param p Hermitian AO density in the inverse variables.
 !> \param density ...
 !> \param gradient ...
-!> \param tau Smooth kinetic density only.
+!> \param tau Smooth kinetic density and any supplied valence augmentation.
 !> \param projector_density ...
 !> \param augmentation ...
 !> \param fourier_charge ...
+!> \param kinetic Optional kind-indexed USPP valence kinetic kernels.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_collocate_dense(frame, p, density, gradient, tau, &
-                                                  projector_density, augmentation, fourier_charge)
+                                                  projector_density, augmentation, fourier_charge, kinetic)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       COMPLEX(dp), INTENT(IN)                            :: p(:, :)
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: density, gradient(3), tau
@@ -381,11 +389,13 @@ CONTAINS
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT), OPTIONAL                         :: augmentation
       LOGICAL, INTENT(IN), OPTIONAL                      :: fourier_charge
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
 
       COMPLEX(dp), ALLOCATABLE                           :: projected(:, :)
       INTEGER                                            :: axis, n, nproj
       LOGICAL                                            :: use_fourier
-      REAL(dp), ALLOCATABLE                              :: dn(:, :), rho(:), t(:)
+      REAL(dp), ALLOCATABLE                              :: dn(:, :), rho(:), t(:), t_aug(:)
 
       CPASSERT((frame%ao%atom_local .OR. frame%ao%inverse%ready))
       use_fourier = .FALSE.
@@ -416,6 +426,11 @@ CONTAINS
          END IF
       END IF
       CALL unpack_grid(frame, rho, density)
+      IF (PRESENT(kinetic)) THEN
+         ALLOCATE (t_aug(n))
+         CALL qs_upf_inverse_kinetic_collocate(frame%ao, kinetic, frame%ao%points, p, t_aug)
+         t(:) = t + t_aug
+      END IF
       CALL unpack_grid(frame, t, tau)
       DO axis = 1, 3
          CALL unpack_grid(frame, dn(:, axis), gradient(axis))
@@ -439,9 +454,10 @@ CONTAINS
 !>        Missing charge or kinetic augmentation must not be inferred from the other kernel.
 !> \param augmentation Optional original charge/gradient adjoint on the same native point rows.
 !> \param fourier_charge Select the native Fourier adjoint of the same density map; default is false.
+!> \param kinetic Optional kind-indexed USPP valence kinetic kernels.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_integrate(frame, vdensity, vgradient, vtau, template, &
-                                            operator_real, operator_imag, projector_operator, augmentation, fourier_charge)
+                                            operator_real, operator_imag, projector_operator, augmentation, fourier_charge, kinetic)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: vdensity, vgradient(3), vtau
       TYPE(dbcsr_type), INTENT(IN)                       :: template
@@ -450,11 +466,13 @@ CONTAINS
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT), OPTIONAL                         :: augmentation
       LOGICAL, INTENT(IN), OPTIONAL                      :: fourier_charge
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
 
       COMPLEX(dp), ALLOCATABLE                           :: h(:, :)
 
       CALL qs_upf_inverse_grid_integrate_dense(frame, vdensity, vgradient, vtau, h, &
-                                               projector_operator, augmentation, fourier_charge)
+                                               projector_operator, augmentation, fourier_charge, kinetic)
       CALL qs_upf_inverse_matrix_scatter(frame%ao, h, template, operator_real, operator_imag)
    END SUBROUTINE qs_upf_inverse_grid_integrate
 
@@ -468,9 +486,10 @@ CONTAINS
 !> \param projector_operator ...
 !> \param augmentation ...
 !> \param fourier_charge ...
+!> \param kinetic Optional kind-indexed USPP valence kinetic kernels.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_integrate_dense(frame, vdensity, vgradient, vtau, h, &
-                                                  projector_operator, augmentation, fourier_charge)
+                                                  projector_operator, augmentation, fourier_charge, kinetic)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: vdensity, vgradient(3), vtau
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: h(:, :)
@@ -478,8 +497,10 @@ CONTAINS
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT), OPTIONAL                         :: augmentation
       LOGICAL, INTENT(IN), OPTIONAL                      :: fourier_charge
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
 
-      COMPLEX(dp), ALLOCATABLE                           :: projected(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: kinetic_operator(:, :), projected(:, :)
       INTEGER                                            :: axis, n, nao, nproj
       LOGICAL                                            :: use_fourier
       REAL(dp), ALLOCATABLE                              :: dg(:, :), dn(:), dt(:)
@@ -503,6 +524,12 @@ CONTAINS
       ELSE
          CALL upf_inverse_semilocal_pair(frame%ao%soft, frame%ao%soft, frame%ao%soft_gradient, frame%ao%soft_gradient, &
                                          frame%ao%weights, dn, dg, dt, h, frame%ao%point_comm)
+      END IF
+      IF (PRESENT(kinetic)) THEN
+         ALLOCATE (kinetic_operator(nao, nao))
+         CALL qs_upf_inverse_kinetic_operator(frame%ao, kinetic, frame%ao%points, frame%ao%weights, dt, &
+                                              kinetic_operator, frame%ao%point_comm)
+         h(:, :) = h + kinetic_operator
       END IF
       IF (PRESENT(augmentation)) THEN
          nproj = SIZE(frame%ao%coefficients, 1)
@@ -594,11 +621,12 @@ CONTAINS
 !> \param metric_response New metric response in the same inverse AO variables.
 !> \param projector_operator Optional original geometry-independent operator, e.g. Dion.
 !> \param dw Optional geometry derivative of the inverse projector coefficients used in the operator response.
+!> \param kinetic Optional kind-indexed USPP valence kinetic kernels.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_response(frame, augmentation, projector_metric, vdensity, vgradient, vtau, &
                                            atom_response, cell_response, reduced_k_response, vdensity_response, &
                                            vgradient_response, vtau_response, operator_response, metric_response, &
-                                           projector_operator, dw)
+                                           projector_operator, dw, kinetic)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT)                                   :: augmentation
@@ -613,9 +641,12 @@ CONTAINS
                                                             metric_response(:, :)
       COMPLEX(dp), INTENT(IN), OPTIONAL                  :: projector_operator(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT), OPTIONAL    :: dw(:, :)
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
 
       COMPLEX(dp), ALLOCATABLE :: coefficients_response(:, :), gradient_response(:, :, :), &
-         projected(:, :), projected_response(:, :), soft_response(:, :)
+         kinetic_operator(:, :), kinetic_response(:, :), projected(:, :), &
+         projected_response(:, :), soft_response(:, :)
       INTEGER                                            :: atom, axis, center, info, n, nao, np, &
                                                             nproj, p, row
       REAL(dp)                                           :: cell_inverse(3, 3), inverse_dh(3, 3), &
@@ -691,6 +722,13 @@ CONTAINS
                                              frame%ao%soft_gradient, frame%ao%soft_gradient, frame%ao%weights, dn, dg, dt, &
                                              soft_response, soft_response, gradient_response, gradient_response, &
                                              weights_response, dvn, dvg, dvt, operator_response, frame%ao%point_comm)
+      END IF
+      IF (PRESENT(kinetic)) THEN
+         ALLOCATE (kinetic_operator(nao, nao), kinetic_response(nao, nao))
+         CALL qs_upf_inverse_kinetic_operator(frame%ao, kinetic, frame%ao%points, frame%ao%weights, dt, &
+                                              kinetic_operator, frame%ao%point_comm, kinetic_response, points_response, &
+                                              atom_response, cell_response, coefficients_response, weights_response, dvt)
+         operator_response(:, :) = operator_response + kinetic_response
       END IF
       CALL qs_upf_inverse_augmentation_fourier_integrate(frame%ao, augmentation, vdensity, vgradient, projected)
       CALL qs_upf_inverse_augmentation_fourier_response(frame%ao, augmentation, vdensity, vgradient, atom_response, &

@@ -58,6 +58,7 @@ MODULE qs_vxc
                                               qs_ks_env_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
+   USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_kinetic
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE qs_upf_inverse_scf_xc,           ONLY: qs_upf_inverse_scf_xc_evaluate
    USE skala_env_types,                 ONLY: skala_gpw_state_type
@@ -251,6 +252,9 @@ CONTAINS
       END IF
       IF (PRESENT(edisp)) edisp = 0.0_dp
       native_skala_grid = xc_section_uses_native_skala_grid(xc_section)
+      IF (native_skala_grid .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+         CPABORT("Native Skala XC is not implemented for augmented UPF in this evaluator")
+      END IF
       defer_native_skala_to_atom_composite = .FALSE.
       IF (PRESENT(native_skala_defer_to_atom_composite)) THEN
          defer_native_skala_to_atom_composite = native_skala_defer_to_atom_composite
@@ -621,7 +625,8 @@ CONTAINS
             END IF
          END IF
 
-         ! NLCC augments rho and grad(rho); tau remains valence-only.
+         ! Add the fixed partial core fields only during XC evaluation.
+         IF (ASSOCIATED(tau)) CALL qs_upf_inverse_core_kinetic(ks_env, tau, 1.0_dp)
          IF (ASSOCIATED(rho_nlcc_use)) THEN
             factor = 1.0_dp
             DO ispin = 1, mspin
@@ -673,9 +678,9 @@ CONTAINS
             END IF
             CALL get_ks_env(ks_env, energy=inverse_energy)
             IF (my_just_energy) THEN
-               CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1)
+               CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1, kinetic=tau)
             ELSE
-               CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1, my_vxc_rho)
+               CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1, my_vxc_rho, tau, my_vxc_tau)
             END IF
          END IF
 
@@ -748,6 +753,9 @@ CONTAINS
                   CALL pw_axpy(rho_nlcc_g_use, rho_smooth_model_g(ispin), 1.0_dp)
                END IF
             END DO
+            IF (.NOT. qs_upf_inverse_scf_active(ks_env)) THEN
+               CALL qs_upf_inverse_core_kinetic(ks_env, tau_smooth_model_r, 1.0_dp)
+            END IF
             CALL diagnose_gapw_composite_direction( &
                rho_r, rho_g, tau, rho_smooth_model_r, rho_smooth_model_g, &
                tau_smooth_model_r, my_vxc_rho, my_vxc_tau, xc_section, weights_use, &
@@ -789,7 +797,8 @@ CONTAINS
             DEALLOCATE (rhonl, drhonl)
          END IF
 
-         ! remove the nlcc densities (keep stuff in original state)
+         ! Restore the valence fields.
+         IF (ASSOCIATED(tau)) CALL qs_upf_inverse_core_kinetic(ks_env, tau, -1.0_dp)
          IF (ASSOCIATED(rho_nlcc_use)) THEN
             factor = -1.0_dp
             DO ispin = 1, mspin
@@ -1391,6 +1400,9 @@ CONTAINS
             END DO
          END IF
          NULLIFY (vxc_rho, vxc_tau)
+         IF (ASSOCIATED(tau_r) .AND. .NOT. qs_upf_inverse_scf_active(ks_env)) THEN
+            CALL qs_upf_inverse_core_kinetic(ks_env, tau_r, 1.0_dp)
+         END IF
          CALL xc_vxc_pw_create(vxc_rho=vxc_rho, vxc_tau=vxc_tau, rho_r=rho_r, &
                                rho_g=rho_g, tau=tau_r, exc=excint, &
                                xc_section=xc_section, &
@@ -1398,6 +1410,9 @@ CONTAINS
                                compute_virial=.FALSE., &
                                virial_xc=vdum, &
                                exc_r=exc_r)
+         IF (ASSOCIATED(tau_r) .AND. .NOT. qs_upf_inverse_scf_active(ks_env)) THEN
+            CALL qs_upf_inverse_core_kinetic(ks_env, tau_r, -1.0_dp)
+         END IF
          ! calclulate non-local vdW functional
          ! only if this XC_SECTION has it
          ! if yes, we use the dispersion_env from ks_env

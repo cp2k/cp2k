@@ -43,10 +43,12 @@ CONTAINS
 !>        Remove the folded-potential operator measure before adding native functional volume terms.
 !> \param qs_env Native converged environment with prepared P and energy-weighted W.
 !> \param potential Folded native spin potentials, including their native dvol factor.
+!> \param kinetic_potential Optional unweighted XC potentials conjugate to the valence kinetic density.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_force(qs_env, potential)
+   SUBROUTINE qs_upf_inverse_force(qs_env, potential, kinetic_potential)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: potential(:)
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic_potential(:)
 
       INTEGER                                            :: atom, axis, index, kind, nk, nspin, &
                                                             other, spin
@@ -60,7 +62,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), POINTER                       :: atoms(:)
       TYPE(pw_r3d_rs_type), ALLOCATABLE                  :: vdensity(:), vgradient(:, :), vtau(:)
-      TYPE(pw_r3d_rs_type), POINTER                      :: density(:)
+      TYPE(pw_r3d_rs_type), POINTER                      :: density(:), kinetic_density(:)
       TYPE(qs_force_type), POINTER                       :: force(:)
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho
@@ -86,6 +88,10 @@ CONTAINS
          vdensity(spin)%array = potential(spin)%array/potential(spin)%pw_grid%dvol
          CALL vtau(spin)%create(potential(spin)%pw_grid)
          vtau(spin)%array = 0.0_dp
+         IF (PRESENT(kinetic_potential)) THEN
+            CPASSERT(ASSOCIATED(kinetic_potential(spin)%pw_grid, potential(spin)%pw_grid))
+            vtau(spin)%array = kinetic_potential(spin)%array
+         END IF
          DO axis = 1, 3
             CALL vgradient(axis, spin)%create(potential(spin)%pw_grid)
             vgradient(axis, spin)%array = 0.0_dp
@@ -111,11 +117,15 @@ CONTAINS
          IF (ANY(cell%perd == 0)) THEN
             CPABORT("Inverse analytic stress requires periodic electrostatics in all directions")
          END IF
-         CALL qs_rho_get(rho, rho_r=density)
+         CALL qs_rho_get(rho, rho_r=density, tau_r=kinetic_density)
          CPASSERT(SIZE(density) == nspin)
          field_measure = 0.0_dp
          DO spin = 1, nspin
             field_measure = field_measure + pw_integral_ab(vdensity(spin), density(spin))
+            IF (PRESENT(kinetic_potential)) THEN
+               CPASSERT(ASSOCIATED(kinetic_density))
+               field_measure = field_measure + pw_integral_ab(vtau(spin), kinetic_density(spin))
+            END IF
          END DO
          DO axis = 1, 3
             DO other = 1, 3

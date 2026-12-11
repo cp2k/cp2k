@@ -51,6 +51,7 @@ list(
   atoms_input.F
   atom_types.F
   pseudopotentials/upf_types.F
+  pseudopotentials/paw_core_kinetic.F
   pseudopotentials/paw_dataset.F
   pseudopotentials/paw_onecenter.F
   pseudopotentials/paw_types.F

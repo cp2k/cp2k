@@ -123,7 +123,8 @@ MODULE qs_ks_methods
    USE qs_ks_atom,                      ONLY: update_ks_atom
    USE qs_ks_qmmm_methods,              ONLY: qmmm_calculate_energy,&
                                               qmmm_modify_hartree_pot
-   USE qs_ks_types,                     ONLY: qs_ks_env_type,&
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type,&
                                               set_ks_env
    USE qs_ks_utils,                     ONLY: &
         calc_v_sic_rspace, calculate_zmp_potential, check_sum_energies, compute_matrix_vxc, &
@@ -982,6 +983,13 @@ CONTAINS
                IF (qs_upf_inverse_scf_active(ks_env)) THEN
                   CPABORT("Inverse USPP GaussXC AO operators are not implemented")
                END IF
+               BLOCK
+                  TYPE(pw_c1d_gs_type), POINTER :: core_tau_g
+                  CALL get_ks_env(ks_env, rho_nlcc_tau_g=core_tau_g)
+                  IF (ASSOCIATED(core_tau_g)) THEN
+                     CPABORT("Explicit UPF core tau requires native Quickstep XC evaluation")
+                  END IF
+               END BLOCK
                use_gauxc_matrix = .TRUE.
                CALL apply_gauxc(qs_env, xc_section, calculate_forces)
                IF (gapw_xc .OR. (gapw .AND. gauxc_gapw_has_paw_pseudopotentials(qs_kind_set))) THEN
@@ -1152,12 +1160,18 @@ CONTAINS
           .NOT. native_direct_valence_atom_composite) THEN
          IF (qs_upf_inverse_scf_active(ks_env)) THEN
             CALL qs_upf_inverse_core_force(qs_env, v_rspace_new)
+            IF (ASSOCIATED(v_tau_rspace)) CALL qs_upf_inverse_core_force(qs_env, v_tau_rspace, kinetic=.TRUE.)
          ELSE
             DO ispin = 1, nspins
                CALL integrate_rho_nlcc(v_rspace_new(ispin), qs_env)
                IF (dft_control%do_admm) CALL integrate_rho_nlcc(v_rspace_new_aux_fit(ispin), qs_env)
             END DO
          END IF
+      END IF
+
+      IF (calculate_forces .AND. .NOT. qs_upf_inverse_scf_active(ks_env)) THEN
+         IF (ASSOCIATED(v_tau_rspace)) CALL qs_upf_inverse_core_force(qs_env, v_tau_rspace, kinetic=.TRUE.)
+         IF (ASSOCIATED(v_tau_rspace_aux_fit)) CALL qs_upf_inverse_core_force(qs_env, v_tau_rspace_aux_fit, kinetic=.TRUE.)
       END IF
 
       ! calculate KG correction

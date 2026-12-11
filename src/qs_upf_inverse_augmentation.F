@@ -28,6 +28,8 @@ MODULE qs_upf_inverse_augmentation
                                               qs_ks_env_type
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_type
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_augmentation_type
+   USE upf_inverse,                     ONLY: upf_inverse_kinetic_evaluate,&
+                                              upf_inverse_kinetic_type
    USE uspp_augmentation,               ONLY: uspp_augmentation_collocate_atom,&
                                               uspp_augmentation_fourier,&
                                               uspp_augmentation_init,&
@@ -47,6 +49,8 @@ MODULE qs_upf_inverse_augmentation
    PUBLIC :: qs_upf_inverse_augmentation_fourier_collocate, &
              qs_upf_inverse_augmentation_fourier_integrate
    PUBLIC :: qs_upf_inverse_augmentation_fourier_response
+
+   PUBLIC :: qs_upf_inverse_kinetic_collocate, qs_upf_inverse_kinetic_operator
 
 CONTAINS
 
@@ -712,5 +716,224 @@ CONTAINS
 
       augmentation = empty
    END SUBROUTINE qs_upf_inverse_augmentation_release
+
+! **************************************************************************************************
+!> \brief Periodic valence kinetic augmentation.
+!>        Same-center kernels have no Bloch phase. Coupled inverse coefficients retain all k data.
+!> \param frame Original defining inverse with the common finite image list.
+!> \param kinetic Kind-indexed partial-wave kernels for ultrasoft datasets.
+!> \param points Cartesian evaluation points, without partition weights.
+!> \param matrix Hermitian AO occupations for one spin and k point, without mesh weights.
+!> \param density Periodic kinetic augmentation, overwritten with factor one half.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_kinetic_collocate(frame, kinetic, points, matrix, density)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      TYPE(upf_inverse_kinetic_type), INTENT(IN)         :: kinetic(:)
+      REAL(dp), INTENT(IN)                               :: points(:, :)
+      COMPLEX(dp), INTENT(IN)                            :: matrix(:, :)
+      REAL(dp), INTENT(OUT)                              :: density(:)
+
+      COMPLEX(dp), ALLOCATABLE                           :: projected(:, :)
+      INTEGER                                            :: atom, center, first, ikind, image, last, &
+                                                            n, nao, np, point
+      REAL(dp)                                           :: lower(3), position(3), radius, upper(3)
+      REAL(dp), ALLOCATABLE                              :: kernel(:, :)
+
+      nao = SIZE(frame%coefficients, 2)
+      np = SIZE(points, 2)
+      CPASSERT(frame%atom_local .OR. frame%inverse%ready)
+      CPASSERT(SIZE(points, 1) == 3)
+      CPASSERT(ALL(SHAPE(matrix) == [nao, nao]) .AND. SIZE(density) == np)
+      density = 0.0_dp
+      lower = MINVAL(points, DIM=2)
+      upper = MAXVAL(points, DIM=2)
+      DO center = 1, SIZE(frame%center_atoms)
+         ikind = frame%center_kinds(center)
+         CPASSERT(ikind >= 1 .AND. ikind <= SIZE(kinetic))
+         IF (kinetic(ikind)%delta%nproj == 0) CYCLE
+         radius = kinetic(ikind)%delta%radius
+         CALL kinetic_center_indices(frame, kinetic(ikind), center, points, atom, first, last)
+         n = last - first + 1
+         ALLOCATE (projected(n, n), kernel(n, n))
+         projected(:, :) = MATMUL(frame%coefficients(first:last, :), &
+                                  MATMUL(matrix, CONJG(TRANSPOSE(frame%coefficients(first:last, :)))))
+         DO image = 1, SIZE(frame%images, 2)
+            position = frame%positions(:, atom) + MATMUL(frame%cell, REAL(frame%images(:, image), dp))
+            IF (.NOT. qs_upf_inverse_augmentation_has_support(position, radius, lower, upper)) CYCLE
+            DO point = 1, np
+               IF (SUM((points(:, point) - position)**2) >= radius**2) CYCLE
+               CALL upf_inverse_kinetic_evaluate(kinetic(ikind), points(:, point) - position, kernel)
+               density(point) = density(point) + REAL(SUM(projected*kernel), dp)
+            END DO
+         END DO
+         DEALLOCATE (projected, kernel)
+      END DO
+   END SUBROUTINE qs_upf_inverse_kinetic_collocate
+
+! **************************************************************************************************
+!> \brief Exact AO transpose of the same finite periodic kinetic-augmentation image sum.
+!> \param frame Projectors and their coefficients in the current orbital representation.
+!> \param kinetic Original kind-indexed kernels.
+!> \param points Cartesian quadrature points.
+!> \param weights Evaluation measure, including any partition, applied once.
+!> \param potential Unweighted potential conjugate to the kinetic density.
+!> \param ao_operator Hermitian AO operator without spin or mesh weights.
+!> \param comm Optional communicator distributing point rows. Replicated points omit it.
+!> \param ao_response Optional derivative of the same adjoint, requiring all response inputs.
+!> \param point_response Cartesian motion of evaluation points.
+!> \param atom_response Cartesian motion of original atoms.
+!> \param cell_response Lattice response, including translated image centers.
+!> \param coefficients_response Complete coupled inverse response dW.
+!> \param weights_response Response of the integration measure.
+!> \param potential_response Response of the unweighted kinetic potential.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_kinetic_operator(frame, kinetic, points, weights, potential, ao_operator, comm, &
+                                              ao_response, point_response, atom_response, cell_response, &
+                                              coefficients_response, weights_response, potential_response)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      TYPE(upf_inverse_kinetic_type), INTENT(IN)         :: kinetic(:)
+      REAL(dp), INTENT(IN)                               :: points(:, :), weights(:), potential(:)
+      COMPLEX(dp), INTENT(OUT)                           :: ao_operator(:, :)
+      TYPE(mp_comm_type), INTENT(IN), OPTIONAL           :: comm
+      COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: ao_response(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
+                                                            atom_response(:, :), &
+                                                            cell_response(3, 3)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: coefficients_response(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: weights_response(:), &
+                                                            potential_response(:)
+
+      INTEGER                                            :: atom, center, first, ikind, image, last, &
+                                                            n, nao, np, point
+      LOGICAL                                            :: derive
+      REAL(dp)                                           :: lower(3), position(3), &
+                                                            position_response(3), radius, upper(3)
+      REAL(dp), ALLOCATABLE                              :: kernel(:, :), kernel_gradient(:, :, :), &
+                                                            OPERATOR(:, :), operator_response(:, :)
+
+      nao = SIZE(frame%coefficients, 2)
+      np = SIZE(points, 2)
+      CPASSERT(frame%atom_local .OR. frame%inverse%ready)
+      CPASSERT(SIZE(points, 1) == 3)
+      CPASSERT(SIZE(weights) == np .AND. SIZE(potential) == np)
+      CPASSERT(ALL(SHAPE(ao_operator) == [nao, nao]))
+      derive = PRESENT(ao_response)
+      CPASSERT(derive .EQV. PRESENT(point_response))
+      CPASSERT(derive .EQV. PRESENT(atom_response))
+      CPASSERT(derive .EQV. PRESENT(cell_response))
+      CPASSERT(derive .EQV. PRESENT(coefficients_response))
+      CPASSERT(derive .EQV. PRESENT(weights_response))
+      CPASSERT(derive .EQV. PRESENT(potential_response))
+      IF (derive) THEN
+         CPASSERT(ALL(SHAPE(ao_response) == [nao, nao]))
+         CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
+         CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
+         CPASSERT(ALL(SHAPE(coefficients_response) == SHAPE(frame%coefficients)))
+         CPASSERT(SIZE(weights_response) == np .AND. SIZE(potential_response) == np)
+         ao_response = CMPLX(0.0_dp, 0.0_dp, dp)
+      END IF
+      ao_operator = CMPLX(0.0_dp, 0.0_dp, dp)
+      lower = MINVAL(points, DIM=2)
+      upper = MAXVAL(points, DIM=2)
+      DO center = 1, SIZE(frame%center_atoms)
+         ikind = frame%center_kinds(center)
+         CPASSERT(ikind >= 1 .AND. ikind <= SIZE(kinetic))
+         IF (kinetic(ikind)%delta%nproj == 0) CYCLE
+         radius = kinetic(ikind)%delta%radius
+         CALL kinetic_center_indices(frame, kinetic(ikind), center, points, atom, first, last)
+         n = last - first + 1
+         ALLOCATE (kernel(n, n), OPERATOR(n, n))
+         OPERATOR = 0.0_dp
+         IF (derive) THEN
+            ALLOCATE (kernel_gradient(n, n, 3), operator_response(n, n))
+            operator_response = 0.0_dp
+         END IF
+         DO image = 1, SIZE(frame%images, 2)
+            position = frame%positions(:, atom) + MATMUL(frame%cell, REAL(frame%images(:, image), dp))
+            IF (.NOT. qs_upf_inverse_augmentation_has_support(position, radius, lower, upper)) CYCLE
+            IF (derive) position_response = atom_response(:, atom) + &
+                                            MATMUL(cell_response, REAL(frame%images(:, image), dp))
+            DO point = 1, np
+               IF (SUM((points(:, point) - position)**2) >= radius**2) CYCLE
+               IF (derive) THEN
+                  CALL upf_inverse_kinetic_evaluate(kinetic(ikind), points(:, point) - position, kernel, kernel_gradient)
+                  operator_response(:, :) = operator_response + &
+                                    (weights_response(point)*potential(point) + weights(point)*potential_response(point))*kernel + &
+                                            weights(point)*potential(point)*( &
+                                            kernel_gradient(:, :, 1)*(point_response(1, point) - position_response(1)) + &
+                                            kernel_gradient(:, :, 2)*(point_response(2, point) - position_response(2)) + &
+                                            kernel_gradient(:, :, 3)*(point_response(3, point) - position_response(3)))
+               ELSE
+                  CALL upf_inverse_kinetic_evaluate(kinetic(ikind), points(:, point) - position, kernel)
+               END IF
+               OPERATOR(:, :) = OPERATOR + weights(point)*potential(point)*kernel
+            END DO
+         END DO
+         ao_operator = ao_operator + MATMUL(CONJG(TRANSPOSE(frame%coefficients(first:last, :))), &
+                                            MATMUL(OPERATOR, frame%coefficients(first:last, :)))
+         IF (derive) THEN
+            ao_response = ao_response + &
+                          MATMUL(CONJG(TRANSPOSE(coefficients_response(first:last, :))), &
+                                 MATMUL(OPERATOR, frame%coefficients(first:last, :))) + &
+                          MATMUL(CONJG(TRANSPOSE(frame%coefficients(first:last, :))), &
+                                 MATMUL(OPERATOR, coefficients_response(first:last, :))) + &
+                          MATMUL(CONJG(TRANSPOSE(frame%coefficients(first:last, :))), &
+                                 MATMUL(operator_response, frame%coefficients(first:last, :)))
+            DEALLOCATE (kernel_gradient, operator_response)
+         END IF
+         DEALLOCATE (kernel, OPERATOR)
+      END DO
+      IF (PRESENT(comm)) CALL comm%sum(ao_operator)
+      IF (PRESENT(comm) .AND. derive) CALL comm%sum(ao_response)
+   END SUBROUTINE qs_upf_inverse_kinetic_operator
+
+! **************************************************************************************************
+!> \brief Check the selected original projector block shared by kinetic density and its AO transpose.
+!> \param frame Projectors and their coefficients in the current orbital representation.
+!> \param kinetic Radial kinetic energy density kernels for this atomic kind.
+!> \param center Periodic image of the atom.
+!> \param points Cartesian quadrature points.
+!> \param atom Atom index in the reference cell.
+!> \param first First projector of the atom.
+!> \param last Last projector of the atom.
+! **************************************************************************************************
+   SUBROUTINE kinetic_center_indices(frame, kinetic, center, points, atom, first, last)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      TYPE(upf_inverse_kinetic_type), INTENT(IN)         :: kinetic
+      INTEGER, INTENT(IN)                                :: center
+      REAL(dp), INTENT(IN)                               :: points(:, :)
+      INTEGER, INTENT(OUT)                               :: atom, first, last
+
+      CPASSERT(center >= 1 .AND. center <= SIZE(frame%center_atoms))
+      CPASSERT(SIZE(points, 1) == 3)
+      atom = frame%center_atoms(center)
+      CPASSERT(atom >= 1 .AND. atom <= SIZE(frame%positions, 2))
+      first = frame%projector_first(center)
+      last = frame%projector_last(center)
+      CPASSERT(first >= 1 .AND. last <= SIZE(frame%coefficients, 1))
+      CPASSERT(last - first + 1 == kinetic%delta%nproj)
+   END SUBROUTINE kinetic_center_indices
+
+! **************************************************************************************************
+!> \brief Exclude only images whose compact radial support cannot intersect the point bounds.
+!>        Empty local point sets remain empty. Retain a roundoff margin at box boundaries.
+!> \param position Image center in Cartesian coordinates.
+!> \param radius Radius of the compact augmentation kernel.
+!> \param lower Componentwise lower point bounds.
+!> \param upper Componentwise upper point bounds.
+!> \return Whether this image may contribute at a local point.
+! **************************************************************************************************
+   FUNCTION qs_upf_inverse_augmentation_has_support(position, radius, lower, upper) RESULT(active)
+      REAL(dp), INTENT(IN)                               :: position(3), radius, lower(3), upper(3)
+      LOGICAL                                            :: active
+
+      REAL(dp)                                           :: margin
+
+      active = .FALSE.
+      IF (ANY(lower > upper)) RETURN
+      margin = 64.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, radius, MAXVAL(ABS(position)), &
+                                           MAXVAL(ABS(lower)), MAXVAL(ABS(upper)))
+      active = ALL(position >= lower - radius - margin .AND. position <= upper + radius + margin)
+   END FUNCTION qs_upf_inverse_augmentation_has_support
 
 END MODULE qs_upf_inverse_augmentation

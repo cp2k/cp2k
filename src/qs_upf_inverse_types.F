@@ -27,9 +27,11 @@ MODULE qs_upf_inverse_types
                                               paw_potential_type
    USE pw_grid_types,                   ONLY: PW_MODE_LOCAL,&
                                               pw_grid_type
+   USE pw_types,                        ONLY: pw_c1d_gs_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
    USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_type
    USE upf_inverse,                     ONLY: upf_inverse_atomic_type,&
+                                              upf_inverse_kinetic_type,&
                                               upf_inverse_type
    USE upf_projector_integrals,         ONLY: upf_projector_type
    USE upf_radial_fields,               ONLY: upf_radial_fields_type
@@ -102,7 +104,7 @@ MODULE qs_upf_inverse_types
       COMPLEX(dp), ALLOCATABLE :: soft(:, :, :), gradient(:, :, :, :), operators(:, :, :, :)
       REAL(dp), ALLOCATABLE :: density(:, :), density_gradient(:, :, :), energy_density(:), &
                                vdensity(:, :), vgradient(:, :, :), background_vdensity(:, :), &
-                               background_vgradient(:, :, :)
+                               background_vgradient(:, :, :), vtau(:, :), background_vtau(:, :)
    END TYPE qs_upf_inverse_xc_type
 
    TYPE qs_upf_inverse_scf_type
@@ -124,7 +126,9 @@ MODULE qs_upf_inverse_types
       TYPE(qs_upf_inverse_atom_grid_type) :: atom_grid
       TYPE(qs_upf_inverse_xc_type) :: xc
       TYPE(pw_grid_type), POINTER :: xc_grid => NULL()
-      TYPE(upf_radial_fields_type), ALLOCATABLE :: core_cache(:)
+      TYPE(pw_c1d_gs_type) :: core_tau_g
+      TYPE(upf_inverse_kinetic_type), ALLOCATABLE :: kinetic_cache(:)
+      TYPE(upf_radial_fields_type), ALLOCATABLE :: core_cache(:), core_tau_cache(:)
       INTEGER, ALLOCATABLE :: core_images(:, :)
       REAL(dp), ALLOCATABLE :: xc_fields(:, :, :, :)
       COMPLEX(dp), ALLOCATABLE :: xc_matrices(:, :, :, :)
@@ -154,6 +158,7 @@ CONTAINS
          CALL kpoint_native_density_clear(state%bloch%kpoints)
          CALL kpoint_clear_scf_smat(state%bloch%kpoints)
       END IF
+      IF (ASSOCIATED(state%core_tau_g%pw_grid)) CALL state%core_tau_g%release()
       CALL kpoint_transitional_release(state%metric)
       CALL qs_upf_inverse_gaussian_release(state%bloch%gaussian)
       IF (ASSOCIATED(state%direct_density)) CALL dbcsr_deallocate_matrix_set(state%direct_density)

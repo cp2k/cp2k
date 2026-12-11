@@ -25,6 +25,7 @@ MODULE paw_types
       REAL(dp), ALLOCATABLE :: r(:), wr(:), wa(:), directions(:, :), harmonics(:, :), angular_gradient(:, :, :)
       ! Final dimension: 1 is AE, 2 is compensated PS. Radial arrays contain true densities.
       REAL(dp), ALLOCATABLE :: radial(:, :, :, :), radial_gradient(:, :, :, :), core(:, :), core_gradient(:, :)
+      REAL(dp), ALLOCATABLE :: kinetic_radial(:, :, :, :), core_tau(:, :)
    END TYPE paw_xc_type
 
    TYPE paw_potential_type
