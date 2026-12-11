@@ -146,7 +146,7 @@ CONTAINS
                                                             timestep_walltime, &
                                                             timestep_walltime_start
       REAL(KIND=dp), DIMENSION(2)                        :: enum_re
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_phase_restored
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(global_environment_type), POINTER             :: globenv
@@ -265,7 +265,7 @@ CONTAINS
       ! Setup the time based on the starting step
       ! dt equals the continued run's: enforced before the SCF, or inherited under AUTO_TIMESTEP
       rtbse_env%sim_time = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
-      NULLIFY (rho_lab)
+      NULLIFY (rho_phase_restored)
       ! Output 0 time moments and field
       IF (.NOT. rtbse_env%restart_extracted) THEN
          CALL update_output_field(rtbse_env)
@@ -275,8 +275,8 @@ CONTAINS
                " RTBSE| Field at t = 0 [a.u.]", rtbse_env%field(1:3)
          END IF
          CALL output_field(rtbse_env, append_opt=.FALSE.)
-         CALL build_rho_lab(rtbse_env, rtbse_env%rho, rtbse_env%sim_time, rho_lab)
-         CALL output_moments(rtbse_env, rho_lab)
+         CALL build_rho_phase_restored(rtbse_env, rtbse_env%rho, rtbse_env%sim_time, rho_phase_restored)
+         CALL output_moments(rtbse_env, rho_phase_restored)
       END IF
 
       ! Do not apply the delta kick if we are doing a restart calculation
@@ -335,15 +335,15 @@ CONTAINS
          CALL update_output_field(rtbse_env)
          CALL output_field(rtbse_env)
          ! rho is the rotating-frame density at physical time t_phys = (i+1)*dt.
-         ! Build a lab-frame copy once and feed it to all observable/restart sinks.
+         ! Build its phase-restored copy once and feed it to all observable/restart sinks.
          t_phys = REAL(i + 1, dp)*rtbse_env%sim_dt
-         CALL build_rho_lab(rtbse_env, rtbse_env%rho, t_phys, rho_lab)
+         CALL build_rho_phase_restored(rtbse_env, rtbse_env%rho, t_phys, rho_phase_restored)
          ! If needed, print out the density matrix in MO basis
-         CALL output_mos_contravariant(rtbse_env, rho_lab, rtbse_env%rho_section)
+         CALL output_mos_contravariant(rtbse_env, rho_phase_restored, rtbse_env%rho_section)
          ! Also handles outputting to memory
-         CALL output_moments(rtbse_env, rho_lab)
+         CALL output_moments(rtbse_env, rho_phase_restored)
          ! Output restart files, so that a restart resumes at the newest complete set the marker <base>.info names
-         CALL output_restart_linearized(rtbse_env, rho_lab)
+         CALL output_restart_linearized(rtbse_env, rho_phase_restored)
          longest_iteration = MAX(longest_iteration, m_walltime() - timestep_walltime_start)
          IF (should_stop) EXIT
       END DO
@@ -2373,27 +2373,28 @@ CONTAINS
    END SUBROUTINE rotate_rho_phase
 
 ! **************************************************************************************************
-!> \brief Build a lab-frame copy of the (possibly rotating-frame) density rho for I/O.
-!>        With the first-peak shift (omega_shift > 0) it copies rho into rho_new_last, the
-!>        lab-frame copy, multiplies OV by exp(+i Ω_0 t) and VO by exp(-i Ω_0 t), and points
-!>        rho_lab at it; otherwise rho_lab points at rho_in.
+!> \brief Builds, for I/O, rho_in with the phase of the rotating frame restored: with the first-peak shift
+!>        Ω_0 = omega_shift > 0 it copies rho_in into rho_new_last, multiplies OV by exp(+i Ω_0 t_phys) and
+!>        VO by exp(-i Ω_0 t_phys) and points rho_phase_restored at it; otherwise rho_phase_restored points
+!>        at rho_in.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_in Rotating-frame density (per spin)
 !> \param t_phys Physical time associated with rho_in
-!> \param rho_lab On exit, points to a per-spin cfm array holding rho in the lab frame.
+!> \param rho_phase_restored On exit, points to a per-spin cfm array holding rho_in with its phase restored
+!> \author Maximilian Graml (07.26)
 ! **************************************************************************************************
-   SUBROUTINE build_rho_lab(rtbse_env, rho_in, t_phys, rho_lab)
+   SUBROUTINE build_rho_phase_restored(rtbse_env, rho_in, t_phys, rho_phase_restored)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_in
       REAL(KIND=dp), INTENT(IN)                          :: t_phys
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_phase_restored
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_rho_lab'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_rho_phase_restored'
 
       INTEGER                                            :: handle, i
 
       IF (rtbse_env%omega_shift <= 0.0_dp) THEN
-         rho_lab => rho_in
+         rho_phase_restored => rho_in
          RETURN
       END IF
 
@@ -2405,10 +2406,10 @@ CONTAINS
          ! (sign derived from [h_shifted, rho_tilde]_OV = (-eps_ai + Ω_0) rho_tilde_OV).
          CALL rotate_rho_phase(rtbse_env, rtbse_env%rho_new_last(i), i, rtbse_env%omega_shift*t_phys)
       END DO
-      rho_lab => rtbse_env%rho_new_last
+      rho_phase_restored => rtbse_env%rho_new_last
 
       CALL timestop(handle)
-   END SUBROUTINE build_rho_lab
+   END SUBROUTINE build_rho_phase_restored
 
 ! **************************************************************************************************
 !> \brief Bridges the restart density from the active-MO basis of the run that wrote it into this
