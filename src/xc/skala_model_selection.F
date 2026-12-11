@@ -42,8 +42,7 @@ MODULE skala_model_selection
              gauxc_model_none_selected, get_gauxc_section, get_skala_native_section, &
              model_key_is_none, require_skala_model_key, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
-             skala_backend_descriptor_type, skala_backend_kind, &
-             skala_backend_needs, skala_backend_needs_type, &
+             skala_backend_kind, skala_backend_needs, &
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
