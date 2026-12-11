@@ -27,7 +27,7 @@
       &END OT
     &END SCF
     &XC
-      &XC_FUNCTIONAL PBE
+      &XC_FUNCTIONAL ${XC-PBE}
       &END XC_FUNCTIONAL
     &END XC
   &END DFT

@@ -19,6 +19,7 @@ MODULE qs_matrix_w
                                               cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
+                                              dbcsr_scale,&
                                               dbcsr_set
    USE cp_fm_pool_types,                ONLY: cp_fm_pool_type,&
                                               fm_pool_get_el_struct
@@ -196,6 +197,12 @@ CONTAINS
                   IF (scf_control%use_ot) THEN
                      CALL calculate_w_matrix_ot(mo_set, mo_derivs(ispin)%matrix, &
                                                 matrix_w(ispin)%matrix, matrix_s(1)%matrix, symmetrize)
+                  ELSE IF (qs_upf_inverse_scf_active(qs_env%ks_env) .AND. mo_set%homo == mo_set%nao .AND. &
+                           ALL(mo_set%occupation_numbers == mo_set%maxocc)) THEN
+                     ! With a fully occupied basis the density can converge before the DIIS eigenvalues.
+                     ! Form W = P H P / f from the physical Hamiltonian and the common occupation f.
+                     CALL calculate_w_matrix(mo_set, matrix_ks(ispin)%matrix, rho_ao(ispin)%matrix, matrix_w(ispin)%matrix)
+                     CALL dbcsr_scale(matrix_w(ispin)%matrix, 1.0_dp/mo_set%maxocc)
                   ELSE
                      CALL calculate_w_matrix(mo_set, matrix_w(ispin)%matrix)
                   END IF

@@ -29,10 +29,13 @@ MODULE qs_upf_inverse_xc
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_evaluate
    USE qs_upf_inverse_augmentation,     ONLY: qs_upf_inverse_augmentation_collocate,&
                                               qs_upf_inverse_augmentation_integrate,&
-                                              qs_upf_inverse_augmentation_response
+                                              qs_upf_inverse_augmentation_response,&
+                                              qs_upf_inverse_kinetic_collocate,&
+                                              qs_upf_inverse_kinetic_operator
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_augmentation_type,&
                                               qs_upf_inverse_type,&
                                               qs_upf_inverse_xc_type
+   USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
    USE upf_inverse_quadrature,          ONLY: upf_inverse_semilocal_pair,&
                                               upf_inverse_semilocal_response,&
                                               upf_inverse_smooth_density
@@ -86,10 +89,13 @@ CONTAINS
 !> \param comm Communicator distributing the evaluation points.
 !> \param state New local fields and potentials plus globally reduced direct AO operators.
 !> \param energy Globally reduced residual energy.
+!> \param kinetic Optional USPP valence kinetic kernels.
+!> \param background_tau Interpolated kinetic density, including the prescribed core.
+!> \param core_tau Prescribed kinetic density evaluated on the atom quadrature.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_evaluate(frames, augmentation, matrices, kweights, points, weights, &
                                          background_density, background_gradient, core_density, core_gradient, &
-                                         xc_section, lsd, comm, state, energy)
+                                         xc_section, lsd, comm, state, energy, kinetic, background_tau, core_tau)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), INTENT(IN) :: augmentation
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
@@ -100,11 +106,15 @@ CONTAINS
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
       TYPE(qs_upf_inverse_xc_type), INTENT(OUT)          :: state
       REAL(dp), INTENT(OUT)                              :: energy
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: background_tau(:, :), core_tau(:, :)
 
-      COMPLEX(dp), ALLOCATABLE                           :: projected(:, :), qoperator(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: projected(:, :), qoperator(:, :), &
+                                                            t_operator(:, :)
       INTEGER                                            :: ik, nao, nk, np, nproj, nspin, spin
       REAL(dp), ALLOCATABLE                              :: ebackground(:), gradient(:, :), rho(:), &
-                                                            tau(:), zero(:)
+                                                            tau(:), tau_aug(:), total_tau(:, :)
       TYPE(qs_upf_inverse_type), POINTER                 :: frame
 
       nk = SIZE(frames)
@@ -126,8 +136,11 @@ CONTAINS
                 state%density_gradient(np, 3, nspin), state%energy_density(np), &
                 state%vdensity(np, nspin), state%vgradient(np, 3, nspin), &
                 state%background_vdensity(np, nspin), state%background_vgradient(np, 3, nspin), &
-                rho(np), gradient(np, 3), tau(np), zero(np), ebackground(np))
-      zero = 0.0_dp
+                state%vtau(np, nspin), state%background_vtau(np, nspin), &
+                rho(np), gradient(np, 3), tau(np), ebackground(np))
+      CPASSERT(PRESENT(background_tau) .EQV. PRESENT(core_tau))
+      IF (PRESENT(core_tau)) ALLOCATE (total_tau, SOURCE=core_tau)
+      IF (PRESENT(kinetic)) ALLOCATE (tau_aug(np), t_operator(nao, nao))
       state%density(:, :) = core_density
       state%density_gradient(:, :, :) = core_gradient
       DO ik = 1, nk
@@ -146,16 +159,25 @@ CONTAINS
             CALL qs_upf_inverse_augmentation_collocate(frame, augmentation, projected, rho, gradient, points)
             state%density(:, spin) = state%density(:, spin) + kweights(ik)*rho
             state%density_gradient(:, :, spin) = state%density_gradient(:, :, spin) + kweights(ik)*gradient
+            IF (PRESENT(core_tau)) THEN
+               IF (PRESENT(kinetic)) THEN
+                  CALL qs_upf_inverse_kinetic_collocate(frame, kinetic, points, matrices(:, :, ik, spin), tau_aug)
+                  tau(:) = tau + tau_aug
+               END IF
+               total_tau(:, spin) = total_tau(:, spin) + kweights(ik)*tau
+            END IF
          END DO
          DEALLOCATE (projected)
       END DO
       CALL evaluate_xc_fields(xc_section, lsd, state%density, state%density_gradient, &
-                              state%energy_density, state%vdensity, state%vgradient)
+                              state%energy_density, state%vdensity, state%vgradient, state%vtau, total_tau)
       CALL evaluate_xc_fields(xc_section, lsd, background_density, background_gradient, &
-                              ebackground, state%background_vdensity, state%background_vgradient)
+                              ebackground, state%background_vdensity, state%background_vgradient, &
+                              state%background_vtau, background_tau)
       state%energy_density(:) = state%energy_density - ebackground
       state%background_vdensity = -state%background_vdensity
       state%background_vgradient = -state%background_vgradient
+      state%background_vtau = -state%background_vtau
       energy = SUM(weights*state%energy_density)
       CALL comm%sum(energy)
       DO ik = 1, nk
@@ -165,12 +187,16 @@ CONTAINS
          DO spin = 1, nspin
             CALL upf_inverse_semilocal_pair(state%soft(:, :, ik), state%soft(:, :, ik), &
                                             state%gradient(:, :, :, ik), state%gradient(:, :, :, ik), weights, &
-                                            state%vdensity(:, spin), state%vgradient(:, :, spin), zero, &
+                                            state%vdensity(:, spin), state%vgradient(:, :, spin), state%vtau(:, spin), &
                                             state%operators(:, :, ik, spin), comm)
             CALL qs_upf_inverse_augmentation_integrate(frame, augmentation, state%vdensity(:, spin), &
                                                        state%vgradient(:, :, spin), qoperator, points, weights, comm)
             state%operators(:, :, ik, spin) = state%operators(:, :, ik, spin) + &
                                               MATMUL(CONJG(TRANSPOSE(frame%coefficients)), MATMUL(qoperator, frame%coefficients))
+            IF (PRESENT(kinetic)) THEN
+               CALL qs_upf_inverse_kinetic_operator(frame, kinetic, points, weights, state%vtau(:, spin), t_operator, comm)
+               state%operators(:, :, ik, spin) = state%operators(:, :, ik, spin) + t_operator
+            END IF
             state%operators(:, :, ik, spin) = 0.5_dp*(state%operators(:, :, ik, spin) + &
                                                       CONJG(TRANSPOSE(state%operators(:, :, ik, spin))))
          END DO
@@ -201,11 +227,15 @@ CONTAINS
 !> \param core_gradient_response Matching frozen-core gradient response.
 !> \param comm ...
 !> \param response Globally reduced XC energy response.
+!> \param kinetic Optional USPP valence kinetic kernels.
+!> \param background_tau_response Variation of the interpolated kinetic density.
+!> \param core_tau_response Variation of the fixed core field on the moving atom quadrature.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_response(frames, augmentation, matrices, kweights, points, weights, state, &
                                          point_response, weights_response, atom_response, cell_response, &
                                          reduced_k_response, coefficients_response, background_response, &
-                                         background_gradient_response, core_response, core_gradient_response, comm, response)
+                                         background_gradient_response, core_response, core_gradient_response, &
+                                         comm, response, kinetic, background_tau_response, core_tau_response)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), INTENT(IN) :: augmentation
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
@@ -218,9 +248,14 @@ CONTAINS
          core_response(:, :), core_gradient_response(:, :, :)
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
       REAL(dp), INTENT(OUT)                              :: response
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: background_tau_response(:, :), &
+                                                            core_tau_response(:, :)
 
       COMPLEX(dp), ALLOCATABLE :: dgradient(:, :, :), dqoperator(:, :), dsoft(:, :), &
-         gradient(:, :, :), matrix(:, :), qoperator(:, :), soft(:, :)
+         gradient(:, :, :), matrix(:, :), qoperator(:, :), soft(:, :), t_operator(:, :), &
+         t_response(:, :)
       INTEGER                                            :: ik, nao, np, nproj, spin
       REAL(dp), ALLOCATABLE                              :: zero(:), zeros(:, :)
       TYPE(qs_upf_inverse_type), POINTER                 :: frame
@@ -236,6 +271,8 @@ CONTAINS
       CPASSERT(ALL(SHAPE(reduced_k_response) == [3, SIZE(frames)]))
       ALLOCATE (soft(np, nao), gradient(np, nao, 3), dsoft(np, nao), dgradient(np, nao, 3), &
                 matrix(nao, nao), zero(np), zeros(np, 3))
+      IF (PRESENT(kinetic)) ALLOCATE (t_operator(nao, nao), t_response(nao, nao))
+      CPASSERT(PRESENT(background_tau_response) .EQV. PRESENT(core_tau_response))
       zero = 0.0_dp
       zeros = 0.0_dp
       response = SUM(weights_response*state%energy_density)
@@ -244,6 +281,10 @@ CONTAINS
                                             SUM(state%vgradient(:, :, spin)*core_gradient_response(:, :, spin), DIM=2) + &
                                             state%background_vdensity(:, spin)*background_response(:, spin) + &
                                        SUM(state%background_vgradient(:, :, spin)*background_gradient_response(:, :, spin), DIM=2)))
+         IF (PRESENT(core_tau_response)) THEN
+            response = response + SUM(weights*(state%vtau(:, spin)*core_tau_response(:, spin) + &
+                                               state%background_vtau(:, spin)*background_tau_response(:, spin)))
+         END IF
       END DO
       CALL comm%sum(response)
       DO ik = 1, SIZE(frames)
@@ -255,7 +296,8 @@ CONTAINS
          DO spin = 1, SIZE(matrices, 4)
             CALL upf_inverse_semilocal_response(state%soft(:, :, ik), state%soft(:, :, ik), &
                                                 state%gradient(:, :, :, ik), state%gradient(:, :, :, ik), weights, &
-                                   state%vdensity(:, spin), state%vgradient(:, :, spin), zero, dsoft, dsoft, dgradient, dgradient, &
+                                                state%vdensity(:, spin), state%vgradient(:, :, spin), state%vtau(:, spin), &
+                                                dsoft, dsoft, dgradient, dgradient, &
                                                 zero, zero, zeros, zero, matrix, comm)
             CALL qs_upf_inverse_augmentation_integrate(frame, augmentation, state%vdensity(:, spin), &
                                                        state%vgradient(:, :, spin), qoperator, points, weights, comm)
@@ -266,6 +308,12 @@ CONTAINS
                            MATMUL(CONJG(TRANSPOSE(coefficients_response(:, :, ik))), MATMUL(qoperator, frame%coefficients)) + &
                            MATMUL(CONJG(TRANSPOSE(frame%coefficients)), MATMUL(dqoperator, frame%coefficients)) + &
                            MATMUL(CONJG(TRANSPOSE(frame%coefficients)), MATMUL(qoperator, coefficients_response(:, :, ik)))
+            IF (PRESENT(kinetic)) THEN
+               CALL qs_upf_inverse_kinetic_operator(frame, kinetic, points, weights, state%vtau(:, spin), t_operator, comm, &
+                                                    t_response, point_response, atom_response, cell_response, &
+                                                    coefficients_response(:, :, ik), zero, zero)
+               matrix(:, :) = matrix + t_response
+            END IF
             response = response + kweights(ik)*REAL(SUM(matrices(:, :, ik, spin)*TRANSPOSE(matrix)), dp)
          END DO
          DEALLOCATE (qoperator, dqoperator)
@@ -273,7 +321,7 @@ CONTAINS
    END SUBROUTINE qs_upf_inverse_xc_response
 
 ! **************************************************************************************************
-!> \brief Native LDA/GGA XC evaluation with unweighted Cartesian density covectors.
+!> \brief Native semilocal XC evaluation with unweighted Cartesian covectors.
 !> \param xc_section ...
 !> \param lsd ...
 !> \param density ...
@@ -281,13 +329,18 @@ CONTAINS
 !> \param energy_density ...
 !> \param vdensity ...
 !> \param vgradient ...
+!> \param kinetic_potential Unweighted covector conjugate to the kinetic density.
+!> \param kinetic Optional spin kinetic density.
 ! **************************************************************************************************
-   SUBROUTINE evaluate_xc_fields(xc_section, lsd, density, gradient, energy_density, vdensity, vgradient)
+   SUBROUTINE evaluate_xc_fields(xc_section, lsd, density, gradient, energy_density, vdensity, vgradient, &
+                                 kinetic_potential, kinetic)
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN)                                :: lsd
       REAL(dp), INTENT(IN)                               :: density(:, :), gradient(:, :, :)
       REAL(dp), INTENT(OUT)                              :: energy_density(:), vdensity(:, :), &
-                                                            vgradient(:, :, :)
+                                                            vgradient(:, :, :), &
+                                                            kinetic_potential(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: kinetic(:, :)
 
       INTEGER                                            :: bounds(2, 3), np, nspin, spin
       REAL(dp)                                           :: energy
@@ -306,20 +359,28 @@ CONTAINS
       CPASSERT((nspin == 1 .AND. .NOT. lsd) .OR. (nspin == 2 .AND. lsd))
       functional => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       needs = xc_functionals_get_needs(functional, lsd=lsd, calc_potential=.TRUE.)
-      IF (needs%tau .OR. needs%tau_spin .OR. needs%laplace_rho .OR. needs%laplace_rho_spin) THEN
-         CPABORT("Inverse mixed-quadrature XC needs independent kinetic or Laplacian augmentation")
+      IF (needs%laplace_rho .OR. needs%laplace_rho_spin) THEN
+         CPABORT("Laplacian-dependent XC is not implemented for the mixed UPF quadrature")
+      END IF
+      IF (needs%tau .OR. needs%tau_spin) THEN
+         CPASSERT(PRESENT(kinetic))
+         CPASSERT(ALL(SHAPE(kinetic) == SHAPE(density)))
       END IF
       energy_density = 0.0_dp
       vdensity = 0.0_dp
       vgradient = 0.0_dp
+      kinetic_potential = 0.0_dp
       IF (np == 0) RETURN
       bounds(1, :) = 1
       bounds(2, :) = [np, 1, 1]
       ALLOCATE (rho(np, 1, nspin), drho(4, np, 1, nspin), tau(np, 1, nspin), weights(np, 1))
       ALLOCATE (vxc(np, 1, nspin), vxg(3, np, 1, nspin))
-      NULLIFY (vtau, derivative)
+      ALLOCATE (vtau(np, 1, nspin))
+      NULLIFY (derivative)
       rho(:, 1, :) = density
       tau = 0.0_dp
+      vtau = 0.0_dp
+      IF (PRESENT(kinetic)) tau(:, 1, :) = kinetic
       weights = 1.0_dp
       vxc = 0.0_dp
       vxg = 0.0_dp
@@ -340,12 +401,13 @@ CONTAINS
          energy_density = derivative(:, 1, 1)
       END IF
       vdensity = vxc(:, 1, :)
+      kinetic_potential = vtau(:, 1, :)
       DO spin = 1, nspin
          vgradient(:, :, spin) = TRANSPOSE(vxg(:, :, 1, spin))
       END DO
       CALL xc_dset_release(derivatives)
       CALL xc_rho_set_release(fields)
-      DEALLOCATE (vxc, vxg)
+      DEALLOCATE (vxc, vxg, vtau)
    END SUBROUTINE evaluate_xc_fields
 
 ! **************************************************************************************************
@@ -370,10 +432,12 @@ CONTAINS
 !> \param grid_adjoint Globally reduced negative background descriptor transpose including atom weights.
 !>                     Fold gradient covectors with the native spectral transpose and divide by the
 !>                     PW volume element before integrating an unweighted scalar potential.
+!> \param kinetic Optional USPP valence kinetic kernels.
+!> \param core_tau Prescribed kinetic density on the atom quadrature.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_grid_evaluate(frames, augmentation, matrices, kweights, points, weights, &
                                               fields, grid, cell, core_density, core_gradient, xc_section, &
-                                              lsd, comm, state, energy, grid_adjoint)
+                                              lsd, comm, state, energy, grid_adjoint, kinetic, core_tau)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), INTENT(IN) :: augmentation
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
@@ -389,30 +453,39 @@ CONTAINS
       TYPE(qs_upf_inverse_xc_type), INTENT(OUT)          :: state
       REAL(dp), INTENT(OUT)                              :: energy
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: grid_adjoint(:, :, :, :)
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: core_tau(:, :)
 
-      INTEGER                                            :: axis, np, ns, spin
+      INTEGER                                            :: axis, np, ns, spin, stride
       REAL(dp), ALLOCATABLE                              :: background(:, :), covectors(:, :), &
-                                                            gradient(:, :, :), values(:, :)
+                                                            gradient(:, :, :), tau(:, :), &
+                                                            values(:, :)
 
       np = SIZE(points, 2)
       ns = SIZE(matrices, 4)
-      CPASSERT(SIZE(fields, 4) == 4*ns)
-      ALLOCATE (values(np, 4*ns), covectors(np, 4*ns), background(np, ns), gradient(np, 3, ns))
+      stride = 4
+      IF (PRESENT(core_tau)) stride = 5
+      CPASSERT(SIZE(fields, 4) == stride*ns)
+      IF (PRESENT(core_tau)) ALLOCATE (tau(np, ns))
+      ALLOCATE (values(np, stride*ns), covectors(np, stride*ns), background(np, ns), gradient(np, 3, ns))
       CALL interpolate_native_grid_batch(fields, grid, cell, points, values)
       DO spin = 1, ns
-         background(:, spin) = values(:, 4*spin - 3)
+         background(:, spin) = values(:, stride*(spin - 1) + 1)
          DO axis = 1, 3
-            gradient(:, axis, spin) = values(:, 4*spin - 3 + axis)
+            gradient(:, axis, spin) = values(:, stride*(spin - 1) + 1 + axis)
          END DO
+         IF (PRESENT(core_tau)) tau(:, spin) = values(:, stride*spin)
       END DO
       CALL qs_upf_inverse_xc_evaluate(frames, augmentation, matrices, kweights, points, weights, &
                                       background, gradient, core_density, core_gradient, xc_section, &
-                                      lsd, comm, state, energy)
+                                      lsd, comm, state, energy, kinetic, tau, core_tau)
       DO spin = 1, ns
-         covectors(:, 4*spin - 3) = weights*state%background_vdensity(:, spin)
+         covectors(:, stride*(spin - 1) + 1) = weights*state%background_vdensity(:, spin)
          DO axis = 1, 3
-            covectors(:, 4*spin - 3 + axis) = weights*state%background_vgradient(:, axis, spin)
+            covectors(:, stride*(spin - 1) + 1 + axis) = weights*state%background_vgradient(:, axis, spin)
          END DO
+         IF (PRESENT(core_tau)) covectors(:, stride*spin) = weights*state%background_vtau(:, spin)
       END DO
       ALLOCATE (grid_adjoint(SIZE(fields, 1), SIZE(fields, 2), SIZE(fields, 3), SIZE(fields, 4)))
       grid_adjoint = 0.0_dp
@@ -443,11 +516,13 @@ CONTAINS
 !> \param core_gradient_response ...
 !> \param comm ...
 !> \param response ...
+!> \param kinetic Optional USPP valence kinetic kernels.
+!> \param core_tau Variation of the prescribed kinetic density on the atom quadrature.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_grid_response(frames, augmentation, matrices, kweights, points, weights, state, &
                                               fields, fields_response, grid, cell, point_response, weights_response, &
                                               atom_response, cell_response, reduced_k_response, coefficients_response, &
-                                              core_response, core_gradient_response, comm, response)
+                                              core_response, core_gradient_response, comm, response, kinetic, core_tau)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), INTENT(IN) :: augmentation
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
@@ -463,32 +538,39 @@ CONTAINS
       REAL(dp), INTENT(IN) :: core_response(:, :), core_gradient_response(:, :, :)
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
       REAL(dp), INTENT(OUT)                              :: response
+      TYPE(upf_inverse_kinetic_type), INTENT(IN), &
+         OPTIONAL                                        :: kinetic(:)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: core_tau(:, :)
 
-      INTEGER                                            :: axis, np, ns, spin
+      INTEGER                                            :: axis, np, ns, spin, stride
       REAL(dp)                                           :: lattice_error, lattice_tolerance
       REAL(dp), ALLOCATABLE                              :: background(:, :), gradient(:, :, :), &
-                                                            values(:, :)
+                                                            tau(:, :), values(:, :)
 
       np = SIZE(points, 2)
       ns = SIZE(matrices, 4)
-      CPASSERT(SIZE(fields, 4) == 4*ns)
+      stride = 4
+      IF (PRESENT(core_tau)) stride = 5
+      CPASSERT(SIZE(fields, 4) == stride*ns)
+      IF (PRESENT(core_tau)) ALLOCATE (tau(np, ns))
       CPASSERT(ALL(cell%perd == 1))
       lattice_error = MAXVAL(ABS(grid%dh*SPREAD(REAL(grid%npts, dp), 1, 3) - cell%hmat))
       lattice_tolerance = 128.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(cell%hmat)))
       CPASSERT(lattice_error < lattice_tolerance)
-      ALLOCATE (values(np, 4*ns), background(np, ns), gradient(np, 3, ns))
+      ALLOCATE (values(np, stride*ns), background(np, ns), gradient(np, 3, ns))
       CALL native_grid_batch_response(fields, fields_response, grid, cell, points, &
                                       point_response, cell_response, values)
       DO spin = 1, ns
-         background(:, spin) = values(:, 4*spin - 3)
+         background(:, spin) = values(:, stride*(spin - 1) + 1)
          DO axis = 1, 3
-            gradient(:, axis, spin) = values(:, 4*spin - 3 + axis)
+            gradient(:, axis, spin) = values(:, stride*(spin - 1) + 1 + axis)
          END DO
+         IF (PRESENT(core_tau)) tau(:, spin) = values(:, stride*spin)
       END DO
       CALL qs_upf_inverse_xc_response(frames, augmentation, matrices, kweights, points, weights, state, &
                                       point_response, weights_response, atom_response, cell_response, &
                                       reduced_k_response, coefficients_response, background, gradient, &
-                                      core_response, core_gradient_response, comm, response)
+                                      core_response, core_gradient_response, comm, response, kinetic, tau, core_tau)
    END SUBROUTINE qs_upf_inverse_xc_grid_response
 
 ! **************************************************************************************************
@@ -496,12 +578,15 @@ CONTAINS
 !> \param density Native spin densities, including any prescribed frozen core.
 !> \param fields Replicated descriptors (x,y,z,4*spin), ordered as density,gx,gy,gz.
 !>               The gradient is the native Fourier derivative of the supplied grid density.
+!> \param kinetic Optional native spin kinetic-density fields.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_xc_pw_fields(density, fields)
+   SUBROUTINE qs_upf_inverse_xc_pw_fields(density, fields, kinetic)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: density(:)
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: fields(:, :, :, :)
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic(:)
 
-      INTEGER                                            :: axis, bounds(2, 3), orders(3), spin
+      INTEGER                                            :: axis, bounds(2, 3), orders(3), spin, &
+                                                            stride
       TYPE(pw_c1d_gs_type)                               :: density_g, derivative_g
       TYPE(pw_grid_type), POINTER                        :: grid
       TYPE(pw_r3d_rs_type)                               :: work_r
@@ -510,7 +595,12 @@ CONTAINS
       grid => density(1)%pw_grid
       CPASSERT(ASSOCIATED(grid))
       bounds = grid%bounds_local - SPREAD(grid%bounds(1, :) - 1, 1, 2)
-      ALLOCATE (fields(grid%npts(1), grid%npts(2), grid%npts(3), 4*SIZE(density)))
+      stride = 4
+      IF (PRESENT(kinetic)) THEN
+         CPASSERT(SIZE(kinetic) == SIZE(density))
+         stride = 5
+      END IF
+      ALLOCATE (fields(grid%npts(1), grid%npts(2), grid%npts(3), stride*SIZE(density)))
       fields = 0.0_dp
       CALL density_g%create(grid)
       CALL derivative_g%create(grid)
@@ -518,7 +608,7 @@ CONTAINS
       DO spin = 1, SIZE(density)
          CPASSERT(ASSOCIATED(density(spin)%pw_grid, grid))
          fields(bounds(1, 1):bounds(2, 1), bounds(1, 2):bounds(2, 2), &
-                bounds(1, 3):bounds(2, 3), 4*spin - 3) = density(spin)%array
+                bounds(1, 3):bounds(2, 3), stride*(spin - 1) + 1) = density(spin)%array
          CALL pw_transfer(density(spin), density_g)
          DO axis = 1, 3
             derivative_g%array(:) = density_g%array
@@ -527,8 +617,13 @@ CONTAINS
             CALL pw_derive(derivative_g, orders)
             CALL pw_transfer(derivative_g, work_r)
             fields(bounds(1, 1):bounds(2, 1), bounds(1, 2):bounds(2, 2), &
-                   bounds(1, 3):bounds(2, 3), 4*spin - 3 + axis) = work_r%array
+                   bounds(1, 3):bounds(2, 3), stride*(spin - 1) + 1 + axis) = work_r%array
          END DO
+         IF (PRESENT(kinetic)) THEN
+            CPASSERT(ASSOCIATED(kinetic(spin)%pw_grid, grid))
+            fields(bounds(1, 1):bounds(2, 1), bounds(1, 2):bounds(2, 2), &
+                   bounds(1, 3):bounds(2, 3), stride*spin) = kinetic(spin)%array
+         END IF
       END DO
       IF (grid%para%mode /= PW_MODE_LOCAL) CALL grid%para%group%sum(fields)
       CALL density_g%release()
@@ -541,12 +636,15 @@ CONTAINS
 !> \param fields Globally assembled Euclidean covectors from the atomic interpolation transpose.
 !> \param potential Created native spin potentials, with the same grid as the source density.
 !>                  Contains (lambda_n - div(lambda_g))/dvol on each owned native row.
+!> \param kinetic_potential Optional native spin potentials for the kinetic density.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_xc_pw_adjoint(fields, potential)
+   SUBROUTINE qs_upf_inverse_xc_pw_adjoint(fields, potential, kinetic_potential)
       REAL(dp), INTENT(IN)                               :: fields(:, :, :, :)
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: potential(:)
+      TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: kinetic_potential(:)
 
-      INTEGER                                            :: axis, bounds(2, 3), orders(3), spin
+      INTEGER                                            :: axis, bounds(2, 3), orders(3), spin, &
+                                                            stride
       TYPE(pw_c1d_gs_type)                               :: derivative_g
       TYPE(pw_grid_type), POINTER                        :: grid
       TYPE(pw_r3d_rs_type)                               :: derivative_r, work_r
@@ -554,7 +652,12 @@ CONTAINS
       CPASSERT(SIZE(potential) > 0)
       grid => potential(1)%pw_grid
       CPASSERT(ASSOCIATED(grid))
-      CPASSERT(ALL(SHAPE(fields) == [grid%npts, 4*SIZE(potential)]))
+      stride = 4
+      IF (PRESENT(kinetic_potential)) THEN
+         CPASSERT(SIZE(kinetic_potential) == SIZE(potential))
+         stride = 5
+      END IF
+      CPASSERT(ALL(SHAPE(fields) == [grid%npts, stride*SIZE(potential)]))
       CPASSERT(grid%dvol > 0.0_dp)
       bounds = grid%bounds_local - SPREAD(grid%bounds(1, :) - 1, 1, 2)
       CALL derivative_g%create(grid)
@@ -563,10 +666,10 @@ CONTAINS
       DO spin = 1, SIZE(potential)
          CPASSERT(ASSOCIATED(potential(spin)%pw_grid, grid))
          potential(spin)%array(:, :, :) = fields(bounds(1, 1):bounds(2, 1), bounds(1, 2):bounds(2, 2), &
-                                                 bounds(1, 3):bounds(2, 3), 4*spin - 3)
+                                                 bounds(1, 3):bounds(2, 3), stride*(spin - 1) + 1)
          DO axis = 1, 3
             work_r%array(:, :, :) = fields(bounds(1, 1):bounds(2, 1), bounds(1, 2):bounds(2, 2), &
-                                           bounds(1, 3):bounds(2, 3), 4*spin - 3 + axis)
+                                           bounds(1, 3):bounds(2, 3), stride*(spin - 1) + 1 + axis)
             CALL pw_transfer(work_r, derivative_g)
             orders = 0
             orders(axis) = 1
@@ -575,6 +678,11 @@ CONTAINS
             potential(spin)%array(:, :, :) = potential(spin)%array - derivative_r%array
          END DO
          potential(spin)%array(:, :, :) = potential(spin)%array/grid%dvol
+         IF (PRESENT(kinetic_potential)) THEN
+            CPASSERT(ASSOCIATED(kinetic_potential(spin)%pw_grid, grid))
+            kinetic_potential(spin)%array(:, :, :) = fields(bounds(1, 1):bounds(2, 1), bounds(1, 2):bounds(2, 2), &
+                                                            bounds(1, 3):bounds(2, 3), stride*spin)/grid%dvol
+         END IF
       END DO
       CALL derivative_g%release()
       CALL work_r%release()

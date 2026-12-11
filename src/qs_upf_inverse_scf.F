@@ -42,6 +42,7 @@ MODULE qs_upf_inverse_scf
    USE mathlib,                         ONLY: invmat
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
+   USE paw_xc,                          ONLY: paw_xc_kinetic_init
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_grid_types,                   ONLY: pw_grid_type
@@ -100,10 +101,12 @@ MODULE qs_upf_inverse_scf
    USE qs_uspp_types,                   ONLY: qs_uspp_init,&
                                               qs_uspp_release,&
                                               qs_uspp_type
-   USE upf_inverse,                     ONLY: upf_inverse_fields_init
+   USE upf_inverse,                     ONLY: upf_inverse_fields_init,&
+                                              upf_inverse_kinetic_init
    USE upf_local_integrals,             ONLY: upf_local_fourier,&
                                               upf_local_init
    USE upf_radial_fields,               ONLY: upf_radial_fields_type
+   USE upf_types,                       ONLY: upf_nlcc_kinetic
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -134,9 +137,12 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
 
+      CHARACTER(LEN=256)                                 :: core_reason
       COMPLEX(dp), ALLOCATABLE                           :: gaussian_metric(:, :, :)
       INTEGER                                            :: ikind, img
-      LOGICAL                                            :: do_kpoints, has_paw
+      LOGICAL                                            :: core_available, do_kpoints, has_paw, &
+                                                            has_uspp
+      REAL(dp), ALLOCATABLE                              :: core_tau(:)
       TYPE(cp_cfm_type), ALLOCATABLE                     :: native_metric(:)
       TYPE(dbcsr_p_type), POINTER                        :: kinetic(:), metric(:), metric_k(:, :), &
                                                             overlap(:), overlap_k(:, :)
@@ -157,9 +163,6 @@ CONTAINS
       IF (control%qs_control%gapw_xc .AND. control%use_model_backend) THEN
          CPABORT("Augmented UPF GAPW_XC requires the native grid XC evaluator")
       END IF
-      IF (control%use_kinetic_energy_density) THEN
-         CPABORT("Missing inverse kinetic augmentation for tau XC")
-      END IF
       IF (control%drho_by_collocation) THEN
          CPABORT("Inverse SCF needs spectral XC gradients")
       END IF
@@ -168,6 +171,7 @@ CONTAINS
          CPABORT("Unsupported inverse SCF density consumer")
       END IF
       has_paw = .FALSE.
+      has_uspp = .FALSE.
       DO ikind = 1, SIZE(kinds)
          IF (kinds(ikind)%ghost) CYCLE
          CPASSERT(ASSOCIATED(kinds(ikind)%sgp_potential))
@@ -177,6 +181,7 @@ CONTAINS
             CPABORT("Mixed NC and augmented UPF potentials are not implemented")
          END IF
          has_paw = has_paw .OR. kinds(ikind)%sgp_potential%upf_data%is_paw
+         has_uspp = has_uspp .OR. .NOT. kinds(ikind)%sgp_potential%upf_data%is_paw
       END DO
       ALLOCATE (state)
       IF (PRESENT(direct)) state%native_gaussian = direct
@@ -192,9 +197,24 @@ CONTAINS
                IF (.NOT. pot%upf_data%is_paw) CYCLE
                CALL qs_upf_inverse_paw_init(pot%upf_data, pot%upf_projectors, kinds(ikind)%ngrid_ang, &
                                             state%paw(ikind))
+               IF (control%use_kinetic_energy_density) THEN
+                  CALL paw_xc_kinetic_init(pot%upf_data, state%paw(ikind)%xcgrid)
+               END IF
             END ASSOCIATE
          END DO
          CALL deallocate_lebedev_grids()
+      END IF
+      IF (has_uspp .AND. control%use_kinetic_energy_density) THEN
+         ALLOCATE (state%kinetic_cache(SIZE(kinds)))
+         DO ikind = 1, SIZE(kinds)
+            IF (kinds(ikind)%ghost) CYCLE
+            ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+               IF (pot%is_paw) CYCLE
+               CALL upf_nlcc_kinetic(pot, core_tau, core_available, core_reason)
+               IF (.NOT. core_available) CPABORT(TRIM(core_reason))
+               CALL upf_inverse_kinetic_init(pot, state%kinetic_cache(ikind))
+            END ASSOCIATE
+         END DO
       END IF
       IF (do_kpoints) THEN
          CALL qs_upf_inverse_kpoints_prepare(ks_env, grid, images, state%bloch, info, atom_local, direct)
@@ -452,16 +472,17 @@ CONTAINS
       INTEGER                                            :: axis, spin
       REAL(dp), POINTER                                  :: total(:)
       TYPE(dbcsr_p_type), POINTER                        :: density(:, :)
-      TYPE(pw_c1d_gs_type), POINTER                      :: rho_g(:)
+      TYPE(pw_c1d_gs_type), POINTER                      :: rho_g(:), tau_g(:)
       TYPE(pw_r3d_rs_type)                               :: gaussian_rho, gradient(3), tau
-      TYPE(pw_r3d_rs_type), POINTER                      :: rho_r(:)
+      TYPE(pw_r3d_rs_type), POINTER                      :: rho_r(:), tau_r(:)
       TYPE(qs_ks_env_type), POINTER                      :: native_ks
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL get_ks_env(ks_env, upf_inverse=state)
       CPASSERT(ASSOCIATED(state))
       CALL check_geometry(ks_env, state)
-      CALL qs_rho_get(rho_struct, rho_ao_kp=density, rho_r=rho_r, rho_g=rho_g, tot_rho_r=total)
+      CALL qs_rho_get(rho_struct, rho_ao_kp=density, rho_r=rho_r, rho_g=rho_g, tot_rho_r=total, tau_r=tau_r, tau_g=tau_g)
+      CPASSERT(ASSOCIATED(tau_r) .EQV. ASSOCIATED(tau_g))
       IF (.NOT. ASSOCIATED(state%bloch%kpoints)) THEN
          CPASSERT(SIZE(density, 2) == 1)
       END IF
@@ -473,10 +494,11 @@ CONTAINS
       END DO
       DO spin = 1, SIZE(density, 1)
          IF (ASSOCIATED(state%bloch%kpoints)) THEN
-            CALL qs_upf_inverse_kpoints_collocate(state%bloch, spin, rho_r(spin), gradient, tau)
+            CALL qs_upf_inverse_kpoints_collocate(state%bloch, spin, rho_r(spin), gradient, tau, state%kinetic_cache)
          ELSE
             CALL qs_upf_inverse_grid_collocate(state%frame, density(spin, 1)%matrix, rho_r(spin), gradient, tau, &
-                                               augmentation=state%augmentation, fourier_charge=.TRUE.)
+                                               augmentation=state%augmentation, fourier_charge=.TRUE., &
+                                               kinetic=state%kinetic_cache)
          END IF
          IF (state%native_gaussian) THEN
             IF (ASSOCIATED(state%bloch%kpoints)) THEN
@@ -489,12 +511,22 @@ CONTAINS
             CALL calculate_rho_elec(matrix_p_kp=state%direct_density, rho=gaussian_rho, rho_gspace=rho_g(spin), &
                                     ks_env=native_ks, soft_valid=.FALSE.)
             rho_r(spin)%array = rho_r(spin)%array + gaussian_rho%array
+            IF (ASSOCIATED(tau_r)) THEN
+               CALL calculate_rho_elec(matrix_p_kp=state%direct_density, rho=gaussian_rho, rho_gspace=tau_g(spin), &
+                                       ks_env=native_ks, soft_valid=.FALSE., compute_tau=.TRUE.)
+               tau%array = tau%array + gaussian_rho%array
+            END IF
+         END IF
+         IF (ASSOCIATED(tau_r)) THEN
+            tau_r(spin)%array = tau%array
+            CALL pw_transfer(tau_r(spin), tau_g(spin))
          END IF
          CALL pw_transfer(rho_r(spin), rho_g(spin))
          total(spin) = pw_integrate_function(rho_r(spin), isign=-1)
       END DO
       CALL qs_rho_set(rho_struct, rho_r_valid=.TRUE., rho_g_valid=.TRUE.)
       IF (state%native_gaussian) CALL gaussian_rho%release()
+      IF (ASSOCIATED(tau_r)) CALL qs_rho_set(rho_struct, tau_r_valid=.TRUE., tau_g_valid=.TRUE.)
       CALL tau%release()
       DO axis = 1, 3
          CALL gradient(axis)%release()
@@ -509,20 +541,22 @@ CONTAINS
 !> \param hamiltonian Native spin Hamiltonian, incremented.
 !> \param weighted Whether potential already contains the native dvol factor.
 !> \param spin ...
+!> \param kinetic_potential Optional unweighted XC potentials conjugate to the valence kinetic density.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_integrate(ks_env, potential, hamiltonian, weighted, spin)
+   SUBROUTINE qs_upf_inverse_scf_integrate(ks_env, potential, hamiltonian, weighted, spin, kinetic_potential)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: potential
       TYPE(dbcsr_type), INTENT(INOUT)                    :: hamiltonian
       LOGICAL, INTENT(IN)                                :: weighted
       INTEGER, INTENT(IN), OPTIONAL                      :: spin
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic_potential(:)
 
       COMPLEX(dp), ALLOCATABLE                           :: dense(:, :, :), gaussian(:, :, :)
       INTEGER                                            :: axis
       TYPE(cp_cfm_type), ALLOCATABLE                     :: native(:)
       TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
       TYPE(dbcsr_type)                                   :: imaginary, real_part
-      TYPE(pw_r3d_rs_type)                               :: unweighted, zero_tau, zeros(3)
+      TYPE(pw_r3d_rs_type)                               :: unweighted, vtau, zeros(3)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL get_ks_env(ks_env, upf_inverse=state)
@@ -531,18 +565,29 @@ CONTAINS
       CALL unweighted%create(potential%pw_grid)
       unweighted%array = potential%array
       IF (weighted) CALL pw_scale(unweighted, 1.0_dp/potential%pw_grid%dvol)
-      CALL zero_tau%create(potential%pw_grid)
-      zero_tau%array = 0.0_dp
+      CALL vtau%create(potential%pw_grid)
+      vtau%array = 0.0_dp
+      IF (PRESENT(kinetic_potential)) THEN
+         CPASSERT(PRESENT(spin))
+         CPASSERT(ASSOCIATED(kinetic_potential(spin)%pw_grid, potential%pw_grid))
+         vtau%array = kinetic_potential(spin)%array
+      END IF
       DO axis = 1, 3
          CALL zeros(axis)%create(potential%pw_grid)
          zeros(axis)%array = 0.0_dp
       END DO
+      IF (state%native_gaussian) THEN
+         IF (PRESENT(kinetic_potential)) THEN
+            CALL direct_integrate(ks_env, state, unweighted, vtau)
+         ELSE
+            CALL direct_integrate(ks_env, state, unweighted)
+         END IF
+      END IF
       IF (ASSOCIATED(state%bloch%kpoints)) THEN
          CPASSERT(PRESENT(spin))
-         CALL qs_upf_inverse_kpoints_integrate(state%bloch, unweighted, zeros, zero_tau, native, dense)
+         CALL qs_upf_inverse_kpoints_integrate(state%bloch, unweighted, zeros, vtau, native, dense, state%kinetic_cache)
          CALL qs_upf_inverse_kpoints_release_operators(native)
          IF (state%native_gaussian) THEN
-            CALL direct_integrate(ks_env, state, unweighted)
             CALL direct_operator(state, gaussian)
             dense(:, :, :) = dense + gaussian
          END IF
@@ -551,11 +596,11 @@ CONTAINS
          CALL get_ks_env(ks_env, matrix_ks_kp=source)
          CALL register_bloch_spin(state, source)
       ELSE
-         CALL qs_upf_inverse_grid_integrate(state%frame, unweighted, zeros, zero_tau, hamiltonian, &
-                                            real_part, imaginary, augmentation=state%augmentation, fourier_charge=.TRUE.)
+         CALL qs_upf_inverse_grid_integrate(state%frame, unweighted, zeros, vtau, hamiltonian, &
+                                            real_part, imaginary, augmentation=state%augmentation, fourier_charge=.TRUE., &
+                                            kinetic=state%kinetic_cache)
          CALL check_real(state, real_part, imaginary)
          IF (state%native_gaussian) THEN
-            CALL direct_integrate(ks_env, state, unweighted)
             CALL dbcsr_add(real_part, state%direct_potential(1)%matrix, 1.0_dp, 1.0_dp)
          END IF
          CALL dbcsr_add(hamiltonian, real_part, 1.0_dp, 1.0_dp)
@@ -572,7 +617,7 @@ CONTAINS
          END IF
       END IF
       CALL unweighted%release()
-      CALL zero_tau%release()
+      CALL vtau%release()
       DO axis = 1, 3
          CALL zeros(axis)%release()
       END DO
@@ -652,7 +697,7 @@ CONTAINS
 !> \param ks_env Converged native inverse SCF state and prepared energy-weighted densities.
 !> \param vdensity Unweighted primitive spin potentials conjugate to density.
 !> \param vgradient Unweighted primitive spin potentials conjugate to Cartesian gradients.
-!> \param vtau Unweighted primitive spin potentials conjugate to smooth kinetic density.
+!> \param vtau Unweighted primitive spin potentials conjugate to valence kinetic density.
 !> \param atom_response Cartesian response of all native atoms.
 !> \param cell_response Lattice-vector response, with fixed fractional grid rows.
 !> \param reduced_k_response Response of all actual reduced k vectors, or one column at Gamma.
@@ -763,11 +808,13 @@ CONTAINS
                CALL qs_upf_inverse_grid_response(state%bloch%frames(ik), state%bloch%augmentation, &
                                                  state%bloch%frames(ik)%ao%radial_q, &
                                                  vdensity(axis), vgradient(:, axis), vtau(axis), atom_response, cell_response, &
-                                                 reduced_k_response(:, ik), zero, zeros, zero, matrix, metric_part)
+                                                 reduced_k_response(:, ik), zero, zeros, zero, matrix, metric_part, &
+                                                 kinetic=state%kinetic_cache)
             ELSE
                CALL qs_upf_inverse_grid_response(state%frame, state%augmentation, state%frame%ao%radial_q, &
                                                  vdensity(axis), vgradient(:, axis), vtau(axis), atom_response, cell_response, &
-                                                 reduced_k_response(:, ik), zero, zeros, zero, matrix, metric_part)
+                                                 reduced_k_response(:, ik), zero, zeros, zero, matrix, metric_part, &
+                                                 kinetic=state%kinetic_cache)
             END IF
             response = response + weight*REAL(SUM(density(:, :, ik)*TRANSPOSE(core(:, :, ik) + matrix)), dp)
             metric_response = metric_response - weight*REAL(SUM(energy_weighted(:, :, ik)*TRANSPOSE(metric(:, :, ik))), dp)
@@ -1194,8 +1241,11 @@ CONTAINS
              .NOT. kinds(ikind)%sgp_potential%upf_data%is_paw) THEN
             CPABORT("Mixed NC and augmented UPF potentials are not implemented")
          END IF
-         CALL upf_inverse_fields_init(kinds(ikind)%sgp_potential%upf_data, beta, delta, &
-                                      control%qs_control%uspp_method == uspp_method_direct)
+         ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+            ! DIRECT uses the wave-difference support for kinetic augmentation only.
+            CALL upf_inverse_fields_init(pot, beta, delta, control%qs_control%uspp_method == uspp_method_direct .AND. &
+                                         (.NOT. control%use_kinetic_energy_density .OR. pot%is_paw))
+         END ASSOCIATE
          radial_radius(ikind) = MAX(beta%radius, delta%radius)
       END DO
       IF (ANY(cell%perd == 0)) CPABORT("Augmented UPF requires a fully periodic cell")
@@ -1327,11 +1377,13 @@ CONTAINS
 !> \param ks_env Quickstep environment owning the grid task lists.
 !> \param state DIRECT matrix workspace for the result.
 !> \param potential Scalar potential before multiplication by the integration measure.
+!> \param vtau Unweighted potential conjugate to the Gaussian kinetic energy density.
 ! **************************************************************************************************
-   SUBROUTINE direct_integrate(ks_env, state, potential)
+   SUBROUTINE direct_integrate(ks_env, state, potential, vtau)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_scf_type), INTENT(INOUT)       :: state
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: potential
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: vtau
 
       INTEGER                                            :: i
 
@@ -1339,6 +1391,10 @@ CONTAINS
          CALL dbcsr_set(state%direct_potential(i)%matrix, 0.0_dp)
       END DO
       CALL integrate_v_rspace(potential, hmat_kp=state%direct_potential, calculate_forces=.FALSE., ks_env_external=ks_env)
+      IF (PRESENT(vtau)) THEN
+         CALL integrate_v_rspace(vtau, hmat_kp=state%direct_potential, calculate_forces=.FALSE., &
+                                 ks_env_external=ks_env, compute_tau=.TRUE.)
+      END IF
       DO i = 1, SIZE(state%direct_potential)
          CALL dbcsr_scale(state%direct_potential(i)%matrix, potential%pw_grid%dvol)
       END DO
@@ -1376,6 +1432,7 @@ CONTAINS
       REAL(dp)                                           :: energy, trace_strain, virial(3, 3), &
                                                             weights(SIZE(density, 3))
       REAL(dp), ALLOCATABLE                              :: forces(:, :)
+      TYPE(dft_control_type), POINTER                    :: control
       TYPE(pw_grid_type), POINTER                        :: grid
       TYPE(pw_r3d_rs_type)                               :: explicit_response, potential
 
@@ -1398,7 +1455,12 @@ CONTAINS
       potential%array = potential%array + vdensity%array
       ALLOCATE (forces(3, SIZE(atom_response, 2)))
       trace_strain = strain(1, 1) + strain(2, 2) + strain(3, 3)
-      CALL direct_geometry(ks_env, state, density, potential, forces, virial)
+      CALL get_ks_env(ks_env, dft_control=control)
+      IF (control%use_kinetic_energy_density) THEN
+         CALL direct_geometry(ks_env, state, density, potential, forces, virial, vtau)
+      ELSE
+         CALL direct_geometry(ks_env, state, density, potential, forces, virial)
+      END IF
       CALL direct_operator(state, operators)
       energy = 0.0_dp
       DO ik = 1, SIZE(density, 3)
@@ -1410,7 +1472,6 @@ CONTAINS
       DO ik = 1, SIZE(density, 3)
          response = response + weights(ik)*REAL(SUM(density(:, :, ik)*CONJG(operators(:, :, ik))), dp)
       END DO
-      CPASSERT(ALL(vtau%array == 0.0_dp))
       potential%array = 1.0_dp
       CALL direct_geometry(ks_env, state, weighted, potential, forces, virial)
       CALL direct_operator(state, operators)
@@ -1431,15 +1492,19 @@ CONTAINS
 !> \param potential Scalar potential on the density grid.
 !> \param forces Cartesian forces.
 !> \param virial Cell virial.
+!> \param vtau Unweighted potential conjugate to the Gaussian kinetic energy density.
 ! **************************************************************************************************
-   SUBROUTINE direct_geometry(ks_env, state, density, potential, forces, virial)
+   SUBROUTINE direct_geometry(ks_env, state, density, potential, forces, virial, vtau)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_scf_type), INTENT(INOUT)       :: state
       COMPLEX(dp), INTENT(IN)                            :: density(:, :, :)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: potential
       REAL(dp), INTENT(OUT)                              :: forces(:, :), virial(3, 3)
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: vtau
 
       INTEGER                                            :: i
+      REAL(dp)                                           :: tau_virial(3, 3), &
+                                                            tau_forces(3, SIZE(forces, 2))
       TYPE(pw_r3d_rs_type)                               :: weighted
 
       CALL direct_set_density(state, density)
@@ -1450,6 +1515,14 @@ CONTAINS
       weighted%array = potential%pw_grid%dvol*potential%array
       CALL integrate_v_rspace(weighted, hmat_kp=state%direct_potential, pmat_kp=state%direct_density, ks_env_external=ks_env, &
                               calculate_forces=.TRUE., force_response=forces, virial_response=virial)
+      IF (PRESENT(vtau)) THEN
+         weighted%array = potential%pw_grid%dvol*vtau%array
+         CALL integrate_v_rspace(weighted, hmat_kp=state%direct_potential, pmat_kp=state%direct_density, &
+                                 ks_env_external=ks_env, calculate_forces=.TRUE., compute_tau=.TRUE., &
+                                 force_response=tau_forces, virial_response=tau_virial)
+         forces = forces + tau_forces
+         virial = virial + tau_virial
+      END IF
       CALL potential%pw_grid%para%group%sum(forces)
       CALL potential%pw_grid%para%group%sum(virial)
       forces = -forces

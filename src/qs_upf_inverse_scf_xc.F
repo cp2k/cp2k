@@ -32,6 +32,7 @@ MODULE qs_upf_inverse_scf_xc
    USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_prepare,&
                                               qs_upf_inverse_atom_grid_ref_type,&
                                               qs_upf_inverse_atom_grid_response
+   USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_tau_table
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_matrix_gather
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_augmentation_type,&
@@ -43,7 +44,8 @@ MODULE qs_upf_inverse_scf_xc
                                               qs_upf_inverse_xc_pw_adjoint,&
                                               qs_upf_inverse_xc_pw_fields
    USE upf_radial_fields,               ONLY: upf_radial_fields_init,&
-                                              upf_radial_fields_periodic
+                                              upf_radial_fields_periodic,&
+                                              upf_radial_fields_type
    USE xc_input_constants,              ONLY: xc_deriv_pw,&
                                               xc_rho_no_smooth
 #include "./base/base_uses.f90"
@@ -61,23 +63,29 @@ CONTAINS
 !> \param xc_section Functional and density cutoffs shared with the native grid evaluation.
 !> \param energy Globally reduced atom residual, to be stored as the native one-center XC energy.
 !> \param potential Optional native unweighted XC potentials to receive the background transpose.
+!> \param kinetic Optional native kinetic densities, including the prescribed core.
+!> \param kinetic_potential Optional native XC potentials to receive the kinetic background transpose.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_xc_evaluate(ks_env, density, xc_section, energy, potential)
+   SUBROUTINE qs_upf_inverse_scf_xc_evaluate(ks_env, density, xc_section, energy, potential, kinetic, kinetic_potential)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: density(:)
       TYPE(section_vals_type), POINTER                   :: xc_section
       REAL(dp), INTENT(OUT)                              :: energy
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: potential(:)
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic(:)
+      TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: kinetic_potential(:)
 
       COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :)
       INTEGER                                            :: nao, nk, np, ns, spin
       REAL(dp), ALLOCATABLE                              :: adjoint(:, :, :, :), core(:, :), &
-                                                            core_gradient(:, :, :), kweights(:)
+                                                            core_gradient(:, :, :), &
+                                                            core_tau(:, :), kweights(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), POINTER                        :: density_ao(:, :)
       TYPE(mp_comm_type)                                 :: comm
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(pw_r3d_rs_type), ALLOCATABLE                  :: background_potential(:)
+      TYPE(pw_r3d_rs_type), ALLOCATABLE                  :: background_kinetic(:), &
+                                                            background_potential(:)
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(qs_upf_inverse_augmentation_type), POINTER    :: augmentation
       TYPE(qs_upf_inverse_frame_ref_type), ALLOCATABLE   :: frames(:)
@@ -111,24 +119,39 @@ CONTAINS
          END DO
       END IF
       state%xc_grid => density(1)%pw_grid
-      CALL qs_upf_inverse_xc_pw_fields(density, state%xc_fields)
+      CALL qs_upf_inverse_xc_pw_fields(density, state%xc_fields, kinetic)
       ALLOCATE (core(np, ns), core_gradient(np, 3, ns))
-      CALL core_fields(ks_env, state, core, core_gradient)
+      CALL core_fields(ks_env, state, state%core_cache, core, core_gradient)
+      IF (PRESENT(kinetic)) THEN
+         ALLOCATE (core_tau(np, ns))
+         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau)
+      END IF
       CALL qs_upf_inverse_xc_grid_evaluate(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc_fields, &
                                            state%xc_grid, cell, core, core_gradient, xc_section, ns == 2, &
-                                           comm, state%xc, energy, adjoint)
+                                           comm, state%xc, energy, adjoint, state%kinetic_cache, core_tau)
       IF (PRESENT(potential)) THEN
          CPASSERT(SIZE(potential) == ns)
          ALLOCATE (background_potential(ns))
          DO spin = 1, ns
             CALL background_potential(spin)%create(state%xc_grid)
          END DO
-         CALL qs_upf_inverse_xc_pw_adjoint(adjoint, background_potential)
+         IF (PRESENT(kinetic_potential)) THEN
+            ALLOCATE (background_kinetic(ns))
+            DO spin = 1, ns
+               CALL background_kinetic(spin)%create(state%xc_grid)
+            END DO
+         END IF
+         CALL qs_upf_inverse_xc_pw_adjoint(adjoint, background_potential, background_kinetic)
          DO spin = 1, ns
             CPASSERT(ASSOCIATED(potential(spin)%pw_grid, state%xc_grid))
             potential(spin)%array = potential(spin)%array + background_potential(spin)%array
             CALL background_potential(spin)%release()
+            IF (PRESENT(kinetic_potential)) THEN
+               CPASSERT(ASSOCIATED(kinetic_potential(spin)%pw_grid, state%xc_grid))
+               kinetic_potential(spin)%array = kinetic_potential(spin)%array + background_kinetic(spin)%array
+               CALL background_kinetic(spin)%release()
+            END IF
          END DO
       END IF
    END SUBROUTINE qs_upf_inverse_scf_xc_evaluate
@@ -152,11 +175,10 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: response
 
       COMPLEX(dp), ALLOCATABLE                           :: coefficients(:, :, :)
-      INTEGER                                            :: axis, ik, nk, np, ns, other
+      INTEGER                                            :: axis, ik, nk, np, ns, other, stride
       REAL(dp)                                           :: strain(3, 3)
-      REAL(dp), ALLOCATABLE                              :: core(:, :), core_gradient(:, :, :), &
-                                                            fields(:, :, :, :), kweights(:), &
-                                                            points(:, :), weights(:)
+      REAL(dp), ALLOCATABLE :: core(:, :), core_gradient(:, :, :), core_tau(:, :), &
+         fields(:, :, :, :), kweights(:), points(:, :), weights(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_comm_type)                                 :: comm
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -184,6 +206,7 @@ CONTAINS
          CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response(:, ik), &
                                                    coefficients(:, :, ik))
       END DO
+      stride = SIZE(state%xc_fields, 4)/ns
       IF (ANY(strain /= 0.0_dp)) THEN
          ALLOCATE (fields, MOLD=state%xc_fields)
          fields = 0.0_dp
@@ -191,17 +214,23 @@ CONTAINS
             DO axis = 1, 3
                DO other = 1, 3
                   IF (strain(other, axis) == 0.0_dp) CYCLE
-                  fields(:, :, :, 4*ik - 3 + axis) = fields(:, :, :, 4*ik - 3 + axis) - &
-                                                     strain(other, axis)*state%xc_fields(:, :, :, 4*ik - 3 + other)
+                  fields(:, :, :, stride*(ik - 1) + 1 + axis) = fields(:, :, :, stride*(ik - 1) + 1 + axis) - &
+                                                           strain(other, axis)*state%xc_fields(:, :, :, stride*(ik - 1) + 1 + other)
                END DO
             END DO
          END DO
       END IF
-      CALL core_fields(ks_env, state, core, core_gradient, points, atom_response, cell_response)
+      CALL core_fields(ks_env, state, state%core_cache, core, core_gradient, points, atom_response, cell_response)
+      IF (stride == 5) THEN
+         ALLOCATE (core_tau(np, ns))
+         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, point_response=points, &
+                          atom_response=atom_response, cell_response=cell_response)
+      END IF
       CALL qs_upf_inverse_xc_grid_response(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc, state%xc_fields, &
                                            fields, state%xc_grid, cell, points, weights, atom_response, cell_response, &
-                                           reduced_k_response, coefficients, core, core_gradient, comm, response)
+                                           reduced_k_response, coefficients, core, core_gradient, comm, response, &
+                                           state%kinetic_cache, core_tau)
    END SUBROUTINE qs_upf_inverse_scf_xc_response
 
 ! **************************************************************************************************
@@ -243,12 +272,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE prepare_atom_grid(ks_env, state, frame)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
-      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT)       :: state
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         TARGET                                          :: state
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
 
       INTEGER                                            :: atom, ikind, quadrature
       INTEGER, ALLOCATABLE                               :: kind_of(:)
+      REAL(dp)                                           :: core_radius
       REAL(dp), ALLOCATABLE                              :: radial(:, :), support(:)
+      REAL(dp), POINTER                                  :: core_tau(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dft_control_type), POINTER                    :: control
       TYPE(grid_atom_type), POINTER                      :: grid
@@ -264,6 +296,7 @@ CONTAINS
       CALL comm%set_handle(para_env%get_handle())
       quadrature = control%qs_control%gapw_control%quadrature
       ALLOCATE (grids(SIZE(kinds)), state%core_cache(SIZE(kinds)), kind_of(SIZE(atoms)), support(SIZE(atoms)))
+      IF (control%use_kinetic_energy_density) ALLOCATE (state%core_tau_cache(SIZE(kinds)))
       CALL init_lebedev_grids()
       DO ikind = 1, SIZE(kinds)
          CALL qs_upf_atom_kind_grid(kinds(ikind), quadrature, grid)
@@ -277,6 +310,18 @@ CONTAINS
                   CALL upf_radial_fields_init(pot%r, radial, [0], state%core_cache(ikind), &
                                               finite_table=radial(SIZE(radial, 1), 1) /= 0.0_dp)
                   DEALLOCATE (radial)
+               END IF
+            END IF
+            IF (ALLOCATED(state%core_tau_cache)) THEN
+               core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
+               IF (ASSOCIATED(core_tau)) THEN
+                  IF (ANY(core_tau /= 0.0_dp)) THEN
+                     ALLOCATE (radial(SIZE(pot%r), 1))
+                     radial(:, 1) = SQRT(fourpi)*core_tau
+                     CALL upf_radial_fields_init(pot%r, radial, [0], state%core_tau_cache(ikind), &
+                                                 finite_table=core_tau(SIZE(core_tau)) /= 0.0_dp)
+                     DEALLOCATE (radial)
+                  END IF
                END IF
             END IF
          END ASSOCIATE
@@ -293,11 +338,15 @@ CONTAINS
          ELSE
             support(atom) = MAX(support(atom), state%augmentation%kinds(ikind)%realspace_radius)
          END IF
+         IF (ALLOCATED(state%core_tau_cache)) support(atom) = MAX(support(atom), state%core_tau_cache(ikind)%radius)
+         IF (ALLOCATED(state%kinetic_cache)) support(atom) = MAX(support(atom), state%kinetic_cache(ikind)%delta%radius)
          support(atom) = support(atom)/0.75_dp
       END DO
       CALL qs_upf_inverse_atom_grid_prepare(frame%positions, cell, kind_of, grids, support, comm, state%atom_grid)
       ! The core image bounds also cover atom rows outside the defining physical-cell grid.
-      CALL prepare_core_images(frame%positions, support, cell, MAXVAL(state%core_cache%radius), state%core_images)
+      core_radius = MAXVAL(state%core_cache%radius)
+      IF (ALLOCATED(state%core_tau_cache)) core_radius = MAX(core_radius, MAXVAL(state%core_tau_cache%radius))
+      CALL prepare_core_images(frame%positions, support, cell, core_radius, state%core_images)
    END SUBROUTINE prepare_atom_grid
 
 ! **************************************************************************************************
@@ -341,16 +390,19 @@ CONTAINS
 !> \brief Original frozen-core point fields or their complete moving-point geometry response.
 !> \param ks_env ...
 !> \param state ...
+!> \param cache Original radial fields for each kind.
 !> \param density ...
 !> \param gradient ...
 !> \param point_response ...
 !> \param atom_response ...
 !> \param cell_response ...
 ! **************************************************************************************************
-   SUBROUTINE core_fields(ks_env, state, density, gradient, point_response, atom_response, cell_response)
+   SUBROUTINE core_fields(ks_env, state, cache, density, gradient, point_response, atom_response, cell_response)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
-      REAL(dp), INTENT(OUT)                              :: density(:, :), gradient(:, :, :)
+      TYPE(upf_radial_fields_type), INTENT(IN)           :: cache(:)
+      REAL(dp), INTENT(OUT)                              :: density(:, :)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: gradient(:, :, :)
       REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
                                                             atom_response(:, :), &
                                                             cell_response(3, 3)
@@ -364,25 +416,27 @@ CONTAINS
       CALL get_ks_env(ks_env, particle_set=atoms, cell=cell)
       np = SIZE(density, 1)
       density = 0.0_dp
-      gradient = 0.0_dp
+      IF (PRESENT(gradient)) gradient = 0.0_dp
       ALLOCATE (value(np, 1), spatial(np, 1, 3), dv(np, 1), dg(np, 1, 3))
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
-         IF (state%core_cache(ikind)%nproj == 0) CYCLE
+         IF (cache(ikind)%nproj == 0) CYCLE
          IF (PRESENT(point_response)) THEN
             CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
-            CALL upf_radial_fields_periodic(state%core_cache(ikind), state%atom_grid%points, atoms(atom)%r, &
+            CALL upf_radial_fields_periodic(cache(ikind), state%atom_grid%points, atoms(atom)%r, &
                                             cell%hmat, state%core_images, [0.0_dp, 0.0_dp, 0.0_dp], value, spatial, dv, dg, &
                                             point_response, atom_response(:, atom), cell_response)
             value(:, :) = dv
             spatial(:, :, :) = dg
          ELSE
-            CALL upf_radial_fields_periodic(state%core_cache(ikind), state%atom_grid%points, atoms(atom)%r, &
+            CALL upf_radial_fields_periodic(cache(ikind), state%atom_grid%points, atoms(atom)%r, &
                                             cell%hmat, state%core_images, [0.0_dp, 0.0_dp, 0.0_dp], value, spatial)
          END IF
          DO spin = 1, SIZE(density, 2)
             density(:, spin) = density(:, spin) + REAL(value(:, 1), dp)/REAL(SIZE(density, 2), dp)
-            gradient(:, :, spin) = gradient(:, :, spin) + REAL(spatial(:, 1, :), dp)/REAL(SIZE(density, 2), dp)
+            IF (PRESENT(gradient)) THEN
+               gradient(:, :, spin) = gradient(:, :, spin) + REAL(spatial(:, 1, :), dp)/REAL(SIZE(density, 2), dp)
+            END IF
          END DO
       END DO
    END SUBROUTINE core_fields

@@ -32,6 +32,11 @@
   {matcher = "Atomic_force_1_z", tol = 1e-7, ref = -0.0258824640},
   {matcher = "M031", tol = 1e-7, ref = 263372.194097},
 ]
+"H2_USPP_TPSS.inp"       = [
+  {matcher = "M011", tol = 1e-10, ref = -2.147509508352921},
+  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = -0.0421785659},
+  {matcher = "M031", tol = 1e-7, ref = 250155.303782},
+]
 
 # Complete complex Bloch density with unequal k-point weights.
 "H2_inverse_GPW_kpoints.inp" = [

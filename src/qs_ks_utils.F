@@ -1751,7 +1751,9 @@ CONTAINS
                   CALL inverse_potential(ispin)%create(v_rspace_new(ispin)%pw_grid)
                   CALL pw_copy(v_rspace_new(ispin), inverse_potential(ispin))
                END IF
-             CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_new(ispin), ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin)
+               CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_new(ispin), &
+                                                 ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
+                                                 kinetic_potential=v_tau_rspace)
             ELSE
                rho_ao => my_rho(ispin, :)
                ksmat => ks_matrix(ispin, :)
@@ -1861,7 +1863,9 @@ CONTAINS
                   CALL inverse_potential(ispin)%create(v_rspace_used%pw_grid)
                   CALL pw_copy(v_rspace_used, inverse_potential(ispin))
                END IF
-               CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_used, ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin)
+               CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_used, &
+                                                 ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
+                                                 kinetic_potential=v_tau_rspace)
             ELSE
                rho_ao => my_rho(ispin, :)
                ksmat => ks_matrix(ispin, :)
@@ -1877,7 +1881,7 @@ CONTAINS
       END IF ! ASSOCIATED(v_rspace_new)
 
       IF (ALLOCATED(inverse_potential)) THEN
-         CALL qs_upf_inverse_force(qs_env, inverse_potential)
+         CALL qs_upf_inverse_force(qs_env, inverse_potential, v_tau_rspace)
          DO ispin = 1, nspins
             CALL inverse_potential(ispin)%release()
          END DO
@@ -1913,16 +1917,15 @@ CONTAINS
             CPABORT("LRIGPW/RIGPW not implemented for meta-GGAs")
          END IF
          DO ispin = 1, nspins
-            CALL pw_scale(v_tau_rspace(ispin), v_tau_rspace(ispin)%pw_grid%dvol)
-
-            rho_ao => rho_ao_kp(ispin, :)
-            ksmat => ks_matrix(ispin, :)
-            CALL integrate_v_rspace(v_rspace=v_tau_rspace(ispin), &
-                                    pmat_kp=rho_ao, hmat_kp=ksmat, &
-                                    qs_env=qs_env, &
-                                    calculate_forces=calculate_forces, compute_tau=.TRUE., &
-                                    gapw=(gapw .OR. gapw_xc) .AND. &
-                                    .NOT. gapw_composite_direct_ao)
+            IF (.NOT. inverse_scf) THEN
+               CALL pw_scale(v_tau_rspace(ispin), v_tau_rspace(ispin)%pw_grid%dvol)
+               rho_ao => rho_ao_kp(ispin, :)
+               ksmat => ks_matrix(ispin, :)
+               CALL integrate_v_rspace(v_rspace=v_tau_rspace(ispin), &
+                                       pmat_kp=rho_ao, hmat_kp=ksmat, qs_env=qs_env, &
+                                       calculate_forces=calculate_forces, compute_tau=.TRUE., &
+                                       gapw=(gapw .OR. gapw_xc) .AND. .NOT. gapw_composite_direct_ao)
+            END IF
             CALL auxbas_pw_pool%give_back_pw(v_tau_rspace(ispin))
          END DO
          DEALLOCATE (v_tau_rspace)

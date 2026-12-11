@@ -30,12 +30,14 @@ CONTAINS
 !> \param density Fourier density coefficients, including 1/volume.
 !> \param dposition Optional Cartesian center derivatives, axis first.
 !> \param dg Optional reciprocal-vector derivatives at fixed center and volume, axis first.
+!> \param radial_field Optional spherical field on the original radial mesh, in place of the partial core density.
 ! **************************************************************************************************
-   SUBROUTINE upf_core_fourier(pot, gvecs, position, volume, density, dposition, dg)
+   SUBROUTINE upf_core_fourier(pot, gvecs, position, volume, density, dposition, dg, radial_field)
       TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
       REAL(dp), INTENT(IN)                               :: gvecs(:, :), position(3), volume
       COMPLEX(dp), INTENT(OUT)                           :: density(:)
       COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: dposition(:, :), dg(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: radial_field(:)
 
       COMPLEX(dp)                                        :: phase
       INTEGER                                            :: ig, nr
@@ -53,12 +55,18 @@ CONTAINS
       density = CMPLX(0.0_dp, 0.0_dp, dp)
       IF (PRESENT(dposition)) dposition = CMPLX(0.0_dp, 0.0_dp, dp)
       IF (PRESENT(dg)) dg = CMPLX(0.0_dp, 0.0_dp, dp)
-      IF (.NOT. pot%core_correction) RETURN
-      CPASSERT(ALLOCATED(pot%rho_nlcc))
+      IF (.NOT. PRESENT(radial_field) .AND. .NOT. pot%core_correction) RETURN
       nr = SIZE(pot%r)
-      CPASSERT(SIZE(pot%rho_nlcc) == nr)
       ALLOCATE (weighted(nr))
-      weighted(:) = fourpi*upf_radial_weights(pot)*pot%r**2*pot%rho_nlcc
+      weighted(:) = fourpi*upf_radial_weights(pot)*pot%r**2
+      IF (PRESENT(radial_field)) THEN
+         CPASSERT(SIZE(radial_field) == nr)
+         weighted(:) = weighted*radial_field
+      ELSE
+         CPASSERT(ALLOCATED(pot%rho_nlcc))
+         CPASSERT(SIZE(pot%rho_nlcc) == nr)
+         weighted(:) = weighted*pot%rho_nlcc
+      END IF
       ! Form weights before omitting an exact zero suffix.
       DO WHILE (nr > 0)
          IF (weighted(nr) /= 0.0_dp) EXIT

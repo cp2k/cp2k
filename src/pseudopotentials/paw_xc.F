@@ -27,6 +27,7 @@ MODULE paw_xc
                                               ncoset
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics,&
                                               orbtramat
+   USE paw_core_kinetic,                ONLY: paw_core_tau
    USE paw_onecenter,                   ONLY: paw_onecenter_type
    USE paw_types,                       ONLY: paw_xc_type
    USE splines,                         ONLY: spline3ders
@@ -50,7 +51,7 @@ MODULE paw_xc
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'paw_xc'
 
-   PUBLIC :: paw_xc_type, paw_xc_init, paw_xc_evaluate
+   PUBLIC :: paw_xc_type, paw_xc_init, paw_xc_evaluate, paw_xc_kinetic_init
 
 CONTAINS
 
@@ -167,6 +168,55 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE paw_xc_init
+
+! **************************************************************************************************
+!> \brief Build the independent PAW gradient products only for kinetic-density functionals.
+!> \param pot Original scalar PAW waves and core data.
+!> \param grid Initialized atomic quadrature.
+! **************************************************************************************************
+   SUBROUTINE paw_xc_kinetic_init(pot, grid)
+      TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
+      TYPE(paw_xc_type), INTENT(INOUT)                   :: grid
+
+      INTEGER                                            :: first, i, j, l, nb, ns, pair, side
+      REAL(dp)                                           :: angular_factor
+      REAL(dp), ALLOCATABLE                              :: derivatives(:, :), values(:), waves(:, :)
+
+      CALL paw_core_tau(pot, grid%core_tau)
+      nb = pot%number_of_proj
+      ns = MIN(grid%nr, grid%nval + 3)
+      first = 1
+      IF (pot%r(1) == 0.0_dp) first = 2
+      ALLOCATE (values(ns))
+      ALLOCATE (grid%kinetic_radial(grid%nval, grid%npair, 0:grid%lmax, 2), &
+                waves(grid%nval, nb), derivatives(grid%nval, nb))
+      grid%kinetic_radial = 0.0_dp
+      DO side = 1, 2
+         DO i = 1, nb
+            IF (side == 1) THEN
+               values(first:) = pot%paw%ae_wfc(first:ns, i)/pot%r(first:ns)
+            ELSE
+               values(first:) = pot%paw%ps_wfc(first:ns, i)/pot%r(first:ns)
+            END IF
+            CALL spline3ders(pot%r(first:ns), values(first:), pot%r(:grid%nval), &
+                             ynew=waves(:, i), dynew=derivatives(:, i))
+         END DO
+         DO j = 1, nb
+            DO i = 1, j
+               pair = j*(j - 1)/2 + i
+               DO l = ABS(pot%lbeta(i) - pot%lbeta(j)), pot%lbeta(i) + pot%lbeta(j), 2
+                  ! grad_Omega(Y_i).grad_Omega(Y_j) has the same Gaunt coefficients,
+                  ! multiplied by [l_i(l_i+1)+l_j(l_j+1)-L(L+1)]/2.
+                  angular_factor = 0.5_dp*REAL(pot%lbeta(i)*(pot%lbeta(i) + 1) + &
+                                               pot%lbeta(j)*(pot%lbeta(j) + 1) - l*(l + 1), dp)
+                  grid%kinetic_radial(first:, pair, l, side) = 0.5_dp*( &
+                                                               derivatives(first:, i)*derivatives(first:, j) + &
+                                                         angular_factor*waves(first:, i)*waves(first:, j)/pot%r(first:grid%nval)**2)
+               END DO
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE paw_xc_kinetic_init
 
 ! **************************************************************************************************
 !> \brief Contract a real symmetric spin-resolved projector density with the product Gaunt tensor.
@@ -303,6 +353,36 @@ CONTAINS
    END SUBROUTINE collocate_coefficients
 
 ! **************************************************************************************************
+!> \brief Contract kinetic-density harmonics with the same projector occupations as the charge.
+!> \param grid PAW radial fields and angular quadrature.
+!> \param coefficients Spin-resolved projector occupations in the harmonic basis.
+!> \param ir Positive radial node.
+!> \param side AE (1) or PS (2).
+!> \param kinetic Total kinetic density including the spin-averaged frozen core.
+! **************************************************************************************************
+   SUBROUTINE collocate_kinetic(grid, coefficients, ir, side, kinetic)
+      TYPE(paw_xc_type), INTENT(IN)                      :: grid
+      TYPE(twofold_real_type), INTENT(IN)                :: coefficients(:, :, :)
+      INTEGER, INTENT(IN)                                :: ir, side
+      REAL(dp), INTENT(OUT)                              :: kinetic(:, :)
+
+      INTEGER                                            :: angular, l, lm, spin
+      TYPE(twofold_real_type) :: harmonics(SIZE(coefficients, 2))
+
+      kinetic = grid%core_tau(ir, side)/REAL(SIZE(kinetic, 2), dp)
+      IF (ir > grid%nval) RETURN
+      DO spin = 1, SIZE(kinetic, 2)
+         DO lm = 1, SIZE(harmonics)
+            l = INT(SQRT(REAL(lm - 1, dp)))
+            harmonics(lm) = component_dot(coefficients(:, lm, spin), grid%kinetic_radial(ir, :, l, side))
+         END DO
+         DO angular = 1, grid%na
+            kinetic(angular, spin) = kinetic(angular, spin) + twofold_value(component_dot(harmonics, grid%harmonics(angular, :)))
+         END DO
+      END DO
+   END SUBROUTINE collocate_kinetic
+
+! **************************************************************************************************
 !> \brief Semilocal PAW XC correction and its full projector-density derivative.
 !> \param grid Prepared AE/PS radial and angular data.
 !> \param onecenter Matching projector mapping and Gaunt tensor.
@@ -323,7 +403,7 @@ CONTAINS
 
       INTEGER                                            :: bounds(2, 3), first, ir, jr, na, nr, &
                                                             nspin, p, pair, q, side, spin
-      LOGICAL                                            :: assertion_valid, lsd
+      LOGICAL                                            :: assertion_valid, lsd, use_tau
       REAL(dp)                                           :: batch_energy, sign
       REAL(dp), ALLOCATABLE                              :: rho(:, :, :), weights(:, :)
       REAL(dp), ALLOCATABLE, TARGET                      :: drho(:, :, :, :), tau(:, :, :)
@@ -345,8 +425,10 @@ CONTAINS
       lsd = nspin == 2
       na = grid%na
       needs = xc_functionals_get_needs(functional, lsd=lsd, calc_potential=.TRUE.)
-      IF (needs%tau .OR. needs%tau_spin .OR. needs%laplace_rho .OR. needs%laplace_rho_spin) THEN
-         CPABORT("One-center PAW XC supports LDA and GGA functionals")
+      use_tau = needs%tau .OR. needs%tau_spin
+      CPASSERT(.NOT. use_tau .OR. ALLOCATED(grid%kinetic_radial))
+      IF (needs%laplace_rho .OR. needs%laplace_rho_spin) THEN
+         CPABORT("One-center PAW XC does not support a density Laplacian")
       END IF
       bounds = 1
       bounds(2, 1) = na
@@ -375,6 +457,7 @@ CONTAINS
                IF (ir <= grid%nr) THEN
                   IF (grid%r(ir) > 0.0_dp) THEN
                      CALL collocate_coefficients(grid, coefficients, ir, side, rho(:, jr, :), drho(1:3, :, jr, :))
+                     IF (use_tau) CALL collocate_kinetic(grid, coefficients, ir, side, tau(:, jr, :))
                      drho(4, :, jr, :) = SQRT(SUM(drho(1:3, :, jr, :)**2, DIM=1))
                      weights(:, jr) = grid%wr(ir)*grid%wa
                   END IF
@@ -389,7 +472,7 @@ CONTAINS
                               batch_energy, vxc, vxg, vtau)
             energy_sum = twofold_add(energy_sum, &
                                      twofold_multiply(twofold_real_type(sign, 0.0_dp), twofold_real_type(batch_energy, 0.0_dp)))
-            CALL accumulate_xc_shells(grid, first, side, vxc, vxg, coefficient_derivative)
+            CALL accumulate_xc_shells(grid, first, side, vxc, vxg, vtau, use_tau, coefficient_derivative)
          END DO
       END DO
       potential = 0.0_dp
@@ -416,16 +499,20 @@ CONTAINS
 !> \param side AE (1) or compensated PS (2).
 !> \param vxc Weighted density covectors.
 !> \param vxg Weighted Cartesian-gradient covectors.
+!> \param vtau Weighted kinetic-density potential.
+!> \param use_tau Include the transpose of the kinetic-density contraction.
 !> \param coefficient_derivative Accumulated spin-resolved projector-pair/harmonic covectors.
 ! **************************************************************************************************
-   SUBROUTINE accumulate_xc_shells(grid, first, side, vxc, vxg, coefficient_derivative)
+   SUBROUTINE accumulate_xc_shells(grid, first, side, vxc, vxg, vtau, use_tau, coefficient_derivative)
       TYPE(paw_xc_type), INTENT(IN)                      :: grid
       INTEGER, INTENT(IN)                                :: first, side
-      REAL(dp), INTENT(IN)                               :: vxc(:, :, :), vxg(:, :, :, :)
+      REAL(dp), INTENT(IN)                               :: vxc(:, :, :), vxg(:, :, :, :), &
+                                                            vtau(:, :, :)
+      LOGICAL, INTENT(IN)                                :: use_tau
       TYPE(twofold_real_type), INTENT(INOUT) :: coefficient_derivative(:, :, :)
 
       INTEGER                                            :: angular, axis, ir, jr, l, lm, spin
-      TYPE(twofold_real_type)                            :: av, radius, rv, sign, term, &
+      TYPE(twofold_real_type)                            :: av, radius, rv, sign, term, tv, &
                                                             weighted(grid%na)
 
       sign = twofold_real_type(REAL(3 - 2*side, dp), 0.0_dp)
@@ -447,9 +534,14 @@ CONTAINS
                   END DO
                   rv = twofold_add(rv, component_dot(weighted, grid%harmonics(:, lm)))
                END DO
+               IF (use_tau) tv = original_dot(grid%harmonics(:, lm), vtau(:, jr, spin))
                DO angular = 1, SIZE(coefficient_derivative, 1)
                   term = twofold_add(twofold_multiply(av, twofold_real_type(grid%radial(ir, angular, l, side), 0.0_dp)), &
                                      twofold_multiply(rv, twofold_real_type(grid%radial_gradient(ir, angular, l, side), 0.0_dp)))
+                  IF (use_tau) THEN
+                     term = twofold_add(term, twofold_multiply(tv, &
+                                                              twofold_real_type(grid%kinetic_radial(ir, angular, l, side), 0.0_dp)))
+                  END IF
                   coefficient_derivative(angular, lm, spin) = twofold_add(coefficient_derivative(angular, lm, spin), &
                                                                           twofold_multiply(sign, term))
                END DO

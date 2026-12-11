@@ -176,6 +176,7 @@ MODULE qs_ks_types
       TYPE(pw_r3d_rs_type), POINTER                         :: vppl => Null(), &
                                                                rho_nlcc => Null()
       TYPE(pw_c1d_gs_type), POINTER                         :: rho_nlcc_g => Null()
+      TYPE(pw_c1d_gs_type), POINTER                         :: rho_nlcc_tau_g => Null()
 
       TYPE(pw_r3d_rs_type), POINTER                         :: xcint_weights => Null()
 
@@ -332,6 +333,7 @@ CONTAINS
 !> \param matrix_metric_kp Metric in the image-indexed representation.
 !> \param upf_inverse ...
 !> \param skala ...
+!> \param rho_nlcc_tau_g Per-spin model-core kinetic density on the auxiliary grid.
 ! **************************************************************************************************
    SUBROUTINE get_ks_env(ks_env, v_hartree_rspace, &
                          s_mstruct_changed, rho_changed, exc_accint, &
@@ -354,7 +356,7 @@ CONTAINS
                          molecule_kind_set, molecule_set, subsys, cp_subsys, virial, results, atprop, &
                          nkind, natom, dft_control, dbcsr_dist, distribution_2d, pw_env, &
                          para_env, blacs_env, nelectron_total, nelectron_spin, uspp, matrix_metric, &
-                         matrix_metric_kp, upf_inverse, skala)
+                         matrix_metric_kp, upf_inverse, skala, rho_nlcc_tau_g)
 
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: v_hartree_rspace
@@ -415,6 +417,7 @@ CONTAINS
       TYPE(dbcsr_p_type), OPTIONAL, POINTER              :: matrix_metric(:), matrix_metric_kp(:, :)
       TYPE(qs_upf_inverse_scf_type), OPTIONAL, POINTER   :: upf_inverse
       TYPE(skala_gpw_state_type), OPTIONAL, POINTER      :: skala
+      TYPE(pw_c1d_gs_type), OPTIONAL, POINTER            :: rho_nlcc_tau_g
 
       IF (.NOT. ASSOCIATED(ks_env%subsys)) CPABORT("get_ks_env: subsys not associated")
 
@@ -475,6 +478,7 @@ CONTAINS
       IF (PRESENT(rho_core)) rho_core => ks_env%rho_core
       IF (PRESENT(rho_nlcc)) rho_nlcc => ks_env%rho_nlcc
       IF (PRESENT(rho_nlcc_g)) rho_nlcc_g => ks_env%rho_nlcc_g
+      IF (PRESENT(rho_nlcc_tau_g)) rho_nlcc_tau_g => ks_env%rho_nlcc_tau_g
       IF (PRESENT(vppl)) vppl => ks_env%vppl
       IF (PRESENT(vee)) vee => ks_env%vee
 
@@ -613,6 +617,7 @@ CONTAINS
 !> \param uspp Prepared USPP state whose ownership is transferred to the KS environment.
 !> \param upf_inverse ...
 !> \param skala ...
+!> \param rho_nlcc_tau_g Per-spin model-core kinetic density on the auxiliary grid.
 ! **************************************************************************************************
    SUBROUTINE set_ks_env(ks_env, v_hartree_rspace, &
                          s_mstruct_changed, rho_changed, exc_accint, &
@@ -630,7 +635,7 @@ CONTAINS
                          sab_vdw, sab_scp, sab_almo, sab_kp, sab_kp_nosym, sab_cneo, &
                          task_list, task_list_soft, &
                          subsys, dft_control, dbcsr_dist, distribution_2d, pw_env, &
-                         para_env, blacs_env, uspp, upf_inverse, skala)
+                         para_env, blacs_env, uspp, upf_inverse, skala, rho_nlcc_tau_g)
 
       TYPE(qs_ks_env_type), INTENT(INOUT)                :: ks_env
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: v_hartree_rspace
@@ -665,6 +670,7 @@ CONTAINS
       TYPE(qs_uspp_type), OPTIONAL, POINTER              :: uspp
       TYPE(qs_upf_inverse_scf_type), OPTIONAL, POINTER   :: upf_inverse
       TYPE(skala_gpw_state_type), OPTIONAL, POINTER      :: skala
+      TYPE(pw_c1d_gs_type), OPTIONAL, POINTER            :: rho_nlcc_tau_g
 
       IF (PRESENT(skala)) ks_env%skala => skala
       IF (PRESENT(upf_inverse)) ks_env%upf_inverse => upf_inverse
@@ -714,6 +720,7 @@ CONTAINS
       IF (PRESENT(rho_core)) ks_env%rho_core => rho_core
       IF (PRESENT(rho_nlcc)) ks_env%rho_nlcc => rho_nlcc
       IF (PRESENT(rho_nlcc_g)) ks_env%rho_nlcc_g => rho_nlcc_g
+      IF (PRESENT(rho_nlcc_tau_g)) ks_env%rho_nlcc_tau_g => rho_nlcc_tau_g
       IF (PRESENT(vppl)) ks_env%vppl => vppl
       IF (PRESENT(vee)) ks_env%vee => vee
 
@@ -852,6 +859,10 @@ CONTAINS
          CALL ks_env%xcint_weights%release()
          DEALLOCATE (ks_env%xcint_weights)
       END IF
+      IF (ASSOCIATED(ks_env%rho_nlcc_tau_g)) THEN
+         CALL ks_env%rho_nlcc_tau_g%release()
+         DEALLOCATE (ks_env%rho_nlcc_tau_g)
+      END IF
       IF (ASSOCIATED(ks_env%rho_nlcc_g)) THEN
          CALL ks_env%rho_nlcc_g%release()
          DEALLOCATE (ks_env%rho_nlcc_g)
@@ -966,6 +977,10 @@ CONTAINS
       IF (ASSOCIATED(ks_env%xcint_weights)) THEN
          CALL ks_env%xcint_weights%release()
          DEALLOCATE (ks_env%xcint_weights)
+      END IF
+      IF (ASSOCIATED(ks_env%rho_nlcc_tau_g)) THEN
+         CALL ks_env%rho_nlcc_tau_g%release()
+         DEALLOCATE (ks_env%rho_nlcc_tau_g)
       END IF
       IF (ASSOCIATED(ks_env%rho_nlcc_g)) THEN
          CALL ks_env%rho_nlcc_g%release()
