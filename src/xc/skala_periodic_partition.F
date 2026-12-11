@@ -612,7 +612,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Basis-invariant Cartesian window radius from the periodic-subspace Wigner-Seitz measure.
 !> \param cell Current cell.
-!> \return Outer compact-window radius in bohr (3 x the periodic-subspace WS radius).
+!> \return Outer compact-window radius in bohr (4 Wigner-Seitz radii in 3D, 3 in 1D and 2D).
 ! **************************************************************************************************
    PURE FUNCTION skala_periodic_window_radius(cell) RESULT(radius)
       TYPE(cell_type), INTENT(IN)                        :: cell
@@ -625,7 +625,7 @@ CONTAINS
       CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
       SELECT CASE (nper)
       CASE (3)
-         radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
+         radius = 4.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
       CASE (2)
          normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
          normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
