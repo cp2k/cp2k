@@ -22,6 +22,8 @@ MODULE upf_inverse_quadrature
    PUBLIC :: upf_inverse_pair, upf_inverse_pair_response
    PUBLIC :: upf_inverse_semilocal_pair, upf_inverse_semilocal_response, upf_inverse_smooth_density
 
+   PUBLIC :: upf_inverse_projector_density, upf_inverse_cross_density
+
 CONTAINS
 
 ! **************************************************************************************************
@@ -220,7 +222,6 @@ CONTAINS
 
       COMPLEX(dp), ALLOCATABLE                           :: derivative(:, :), work(:, :)
       INTEGER                                            :: axis, n, npoint
-      REAL(dp)                                           :: tolerance
 
       n = SIZE(soft, 2)
       npoint = SIZE(soft, 1)
@@ -228,12 +229,7 @@ CONTAINS
       CPASSERT(ALL(SHAPE(soft_gradient) == [npoint, n, 3]))
       CPASSERT(SIZE(density) == npoint .AND. SIZE(tau) == npoint)
       CPASSERT(ALL(SHAPE(gradient) == [npoint, 3]))
-      IF (n > 0) THEN
-         tolerance = 128.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(ao_density)))
-         IF (.NOT. (MAXVAL(ABS(ao_density - CONJG(TRANSPOSE(ao_density)))) <= tolerance)) THEN
-            CPABORT("Inconsistent inverse quadrature dimensions")
-         END IF
-      END IF
+      CALL check_density(ao_density)
       ALLOCATE (work(npoint, n), derivative(npoint, n))
       work(:, :) = MATMUL(soft, ao_density)
       density = REAL(SUM(CONJG(soft)*work, DIM=2), dp)
@@ -317,5 +313,106 @@ CONTAINS
       END IF
       CPASSERT(ALL(SHAPE(vgradient) == [SIZE(weights), 3]))
    END SUBROUTINE check_semilocal
+
+! **************************************************************************************************
+!> \brief Hermitian density congruence, retaining the original projector coordinates.
+!>        Check the AO density before removing roundoff from either Hermitian representation.
+!>        This is the density contraction adjoint to W^dagger Q W for Hermitian Q.
+!> \param coefficients Original projector bras applied to the inverse Gaussian fields.
+!> \param ao_density Hermitian AO density, including the caller's occupation convention.
+!> \param projector_density Hermitian projector density W P W^dagger.
+! **************************************************************************************************
+   SUBROUTINE upf_inverse_projector_density(coefficients, ao_density, projector_density)
+      COMPLEX(dp), INTENT(IN)                            :: coefficients(:, :), ao_density(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: projector_density(:, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: density(:, :)
+      INTEGER                                            :: n, nproj
+
+      n = SIZE(coefficients, 2)
+      nproj = SIZE(coefficients, 1)
+      CPASSERT(ALL(SHAPE(ao_density) == [n, n]))
+      CPASSERT(ALL(SHAPE(projector_density) == [nproj, nproj]))
+      CALL check_density(ao_density)
+      ALLOCATE (density(n, n))
+      density(:, :) = 0.5_dp*(ao_density + CONJG(TRANSPOSE(ao_density)))
+      projector_density = MATMUL(MATMUL(coefficients, density), CONJG(TRANSPOSE(coefficients)))
+      projector_density = 0.5_dp*(projector_density + CONJG(TRANSPOSE(projector_density)))
+   END SUBROUTINE upf_inverse_projector_density
+
+! **************************************************************************************************
+!> \brief Real cross-density descriptors with a Hermitian AO density.
+!>        A center difference paired with the full field sum retains every intercenter product.
+!>        The adjoint for real potentials is the Hermitian part of the semilocal pair operator.
+!> \param left Local difference-wave or Gaussian row block.
+!> \param right Matching full environmental row block, in the same AO order.
+!> \param left_gradient Physical Cartesian Bloch gradients, axis last.
+!> \param right_gradient ...
+!> \param ao_density Hermitian occupation density in the reconstructed variables.
+!> \param density Real signed cross density.
+!> \param gradient Its Cartesian gradient.
+!> \param tau Real kinetic cross density with factor one half.
+! **************************************************************************************************
+   SUBROUTINE upf_inverse_cross_density(left, right, left_gradient, right_gradient, &
+                                        ao_density, density, gradient, tau)
+      COMPLEX(dp), INTENT(IN)                            :: left(:, :), right(:, :)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: left_gradient(:, :, :), &
+                                                            right_gradient(:, :, :)
+      COMPLEX(dp), INTENT(IN)                            :: ao_density(:, :)
+      REAL(dp), INTENT(OUT)                              :: density(:)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: gradient(:, :), tau(:)
+
+      COMPLEX(dp), ALLOCATABLE                           :: derivative(:, :), work(:, :)
+      INTEGER                                            :: axis, n, npoint
+
+      n = SIZE(right, 2)
+      npoint = SIZE(right, 1)
+      CPASSERT(ALL(SHAPE(left) == SHAPE(right)))
+      CPASSERT(ALL(SHAPE(ao_density) == [n, n]))
+      CPASSERT(SIZE(density) == npoint)
+      IF (PRESENT(gradient) .OR. PRESENT(tau)) THEN
+         CPASSERT(PRESENT(left_gradient) .AND. PRESENT(right_gradient))
+         CPASSERT(ALL(SHAPE(right_gradient) == [npoint, n, 3]))
+         CPASSERT(ALL(SHAPE(left_gradient) == SHAPE(right_gradient)))
+      END IF
+      IF (PRESENT(gradient)) THEN
+         CPASSERT(ALL(SHAPE(gradient) == [npoint, 3]))
+      END IF
+      IF (PRESENT(tau)) THEN
+         CPASSERT(SIZE(tau) == npoint)
+      END IF
+      CALL check_density(ao_density)
+      ALLOCATE (work(npoint, n))
+      work(:, :) = MATMUL(right, ao_density)
+      density = REAL(SUM(CONJG(left)*work, DIM=2), dp)
+      IF (.NOT. PRESENT(gradient) .AND. .NOT. PRESENT(tau)) RETURN
+      ALLOCATE (derivative(npoint, n))
+      IF (PRESENT(tau)) tau = 0.0_dp
+      DO axis = 1, 3
+         derivative(:, :) = MATMUL(right_gradient(:, :, axis), ao_density)
+         IF (PRESENT(gradient)) THEN
+            gradient(:, axis) = REAL(SUM(CONJG(left_gradient(:, :, axis))*work + &
+                                         CONJG(left)*derivative, DIM=2), dp)
+         END IF
+         IF (PRESENT(tau)) tau = tau + 0.5_dp*REAL(SUM(CONJG(left_gradient(:, :, axis))*derivative, DIM=2), dp)
+      END DO
+   END SUBROUTINE upf_inverse_cross_density
+
+! **************************************************************************************************
+!> \brief Validate Hermitian density input independently of the subsequent field contraction.
+!> \param density ...
+! **************************************************************************************************
+   SUBROUTINE check_density(density)
+      COMPLEX(dp), INTENT(IN)                            :: density(:, :)
+
+      REAL(dp)                                           :: tolerance
+
+      CPASSERT(SIZE(density, 1) == SIZE(density, 2))
+      IF (SIZE(density, 1) == 0) RETURN
+      tolerance = 128.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(density)))
+      IF (.NOT. (MAXVAL(ABS(density - CONJG(TRANSPOSE(density)))) <= tolerance)) THEN
+         CPABORT("Inverse AO density must be Hermitian")
+      END IF
+   END SUBROUTINE check_density
 
 END MODULE upf_inverse_quadrature

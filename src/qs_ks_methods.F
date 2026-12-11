@@ -141,10 +141,12 @@ MODULE qs_ks_methods
                                               sccs_core_fill_coefficients
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_force
+   USE qs_upf_inverse_coulomb,          ONLY: qs_upf_inverse_coulomb_update
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active,&
                                               qs_upf_inverse_scf_add_paw,&
                                               qs_upf_inverse_scf_paw_evaluate,&
                                               qs_upf_inverse_scf_traces
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE qs_vxc,                          ONLY: qs_vxc_create
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom,&
                                               gapw_cdft_one_center
@@ -229,13 +231,14 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       LOGICAL :: ace_active, do_adiabatic_rescaling, do_ddapc, do_hfx, do_kpoints, do_ppl, gapw, &
          gapw_all_all_electron, gapw_all_pseudopotentials, gapw_mixed_core_representations, &
-         gapw_xc, gauxc_model_none, just_energy_xc, lrigpw, my_print, &
+         gapw_xc, gauxc_model_none, inverse_coulomb, just_energy_xc, lrigpw, my_print, &
          native_direct_valence_atom_composite, native_gapw_all_electron_atom_composite, &
          native_gapw_atom_composite_reference, native_gapw_atom_composite_requested, &
          native_gapw_composite_direct_ao, native_gapw_composite_reference, &
          native_gapw_periodic_atom_composite, native_grid_diagnostics, native_grid_use_cuda, &
-         native_skala_evaluator, native_skala_restore_exc
-      LOGICAL :: paw_composite_representation, rigpw, use_gauxc_matrix, use_virial
+         native_skala_evaluator
+      LOGICAL :: native_skala_restore_exc, paw_composite_representation, rigpw, use_gauxc_matrix, &
+         use_virial
       LOGICAL, SAVE :: native_grid_cpu_kpoints_warned = .FALSE.
       REAL(KIND=dp) :: ecore_ppl, edisp, ee_ener, ekin_mol, mulliken_order_p, &
          native_skala_composite_contraction, native_skala_composite_rho_contraction, &
@@ -284,6 +287,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho1, rho_struct, rho_xc
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
       TYPE(section_vals_type), POINTER :: ace_section, adiabatic_rescaling_section, gauxc_section, &
          hfx_sections, input, native_section, scf_section, xc_section
       TYPE(virial_type), POINTER                         :: virial
@@ -408,6 +412,17 @@ CONTAINS
       ! Check for GAPW method : additional terms for local densities
       gapw = dft_control%qs_control%gapw
       gapw_xc = dft_control%qs_control%gapw_xc
+      CALL get_ks_env(ks_env, upf_inverse=inverse)
+      inverse_coulomb = .FALSE.
+      IF (ASSOCIATED(inverse)) inverse_coulomb = ASSOCIATED(inverse%coulomb)
+      IF (inverse_coulomb) THEN
+         IF (do_ddapc .OR. dft_control%do_pcc .OR. dft_control%correct_surf_dip .OR. &
+             dft_control%apply_external_potential .OR. qs_env%qmmm) THEN
+            CPABORT("Complete inverse GAPW external density operators are not implemented yet")
+         END IF
+         ! The complete Coulomb functional replaces the native one-center Hartree contributions.
+         gapw = .FALSE.
+      END IF
       ! Inverse GAPW_XC has its own density and atom operators, assembled with the native PW XC.
       IF (qs_upf_inverse_scf_active(ks_env)) gapw_xc = .FALSE.
       IF (gapw_xc .AND. gapw) THEN
@@ -450,7 +465,7 @@ CONTAINS
       IF (BTEST(cp_print_key_should_output(logger%iter_info, scf_section, &
                                            "PRINT%DETAILED_ENERGY"), &
                 cp_p_file) .AND. &
-          (.NOT. gapw) .AND. (.NOT. gapw_xc) .AND. &
+          (.NOT. gapw) .AND. (.NOT. gapw_xc) .AND. (.NOT. inverse_coulomb) .AND. &
           (.NOT. (poisson_env%parameters%solver == pw_poisson_implicit))) THEN
          CALL pw_zero(rho_tot_gspace)
          CALL calc_rho_tot_gspace(rho_tot_gspace, qs_env, rho, skip_nuclear_density=.TRUE.)
@@ -461,7 +476,11 @@ CONTAINS
       END IF
 
       ! Get the total density in g-space [ions + electrons]
-      CALL calc_rho_tot_gspace(rho_tot_gspace, qs_env, rho)
+      IF (inverse_coulomb) THEN
+         CALL pw_zero(rho_tot_gspace)
+      ELSE
+         CALL calc_rho_tot_gspace(rho_tot_gspace, qs_env, rho)
+      END IF
 
       IF (qs_env%scf_control%gce%do_gce .AND. .NOT. dft_control%do_pcc) THEN
          CPABORT("GCE requires DFT%PLANAR_COUNTER_CHARGE to define the countercharge plane.")
@@ -476,7 +495,10 @@ CONTAINS
          CALL print_densities(qs_env, rho)
       END IF
 
-      IF (dft_control%do_sccs) THEN
+      IF (inverse_coulomb) THEN
+         CALL qs_upf_inverse_coulomb_update(qs_env, energy%hartree, electronic_energy=energy%e_hartree)
+         CALL pw_copy(inverse%coulomb%potential_g, v_hartree_gspace)
+      ELSE IF (dft_control%do_sccs) THEN
          ! Self-consistent continuum solvation (SCCS) model
          NULLIFY (v_sccs_rspace)
          ALLOCATE (v_sccs_rspace)
@@ -1187,7 +1209,7 @@ CONTAINS
 
       ! ***  Single atom contributions ***
       IF (.NOT. just_energy) THEN
-         IF (calculate_forces) THEN
+         IF (calculate_forces .AND. .NOT. inverse_coulomb) THEN
             ! Getting nuclear force contribution from the core charge density
             IF ((poisson_env%parameters%solver == pw_poisson_implicit) .AND. &
                 (poisson_env%parameters%dielectric_params%dielec_core_correction)) THEN

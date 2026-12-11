@@ -672,7 +672,8 @@ CONTAINS
                                   virial_xc=virial%pv_xc)
          END IF
 
-         IF (dft_control%qs_control%gapw_xc .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+         IF ((dft_control%qs_control%gapw_xc .OR. dft_control%qs_control%gapw) .AND. &
+             qs_upf_inverse_scf_active(ks_env)) THEN
             IF (native_skala_grid .OR. do_adiabatic_rescaling .OR. my_scaling /= 1.0_dp) THEN
                CPABORT("Inverse atom XC functional rescaling is not implemented")
             END IF

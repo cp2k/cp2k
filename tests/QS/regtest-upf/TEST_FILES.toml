@@ -46,6 +46,9 @@
   {matcher = "SCF_raw_map_delta", tol = 1e-12, ref = 0.0},
 ]
 
+# Full periodic Coulomb energy from the smooth grid and atomic density corrections.
+"H2_USPP_GAPW.inp" = [{matcher = "M011", tol = 1e-10, ref = -1.627944719362284}]
+
 # Mixed Fe PAW and H USPP with atom-centered XC on the same initial density.
 "FeH2_PAW_GAPW_XC.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1256.122366176939},

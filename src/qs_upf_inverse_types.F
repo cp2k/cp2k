@@ -27,12 +27,16 @@ MODULE qs_upf_inverse_types
                                               paw_potential_type
    USE pw_grid_types,                   ONLY: PW_MODE_LOCAL,&
                                               pw_grid_type
-   USE pw_types,                        ONLY: pw_c1d_gs_type
+   USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_r3d_rs_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
    USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_type
+   USE qs_upf_inverse_gaussian_pairs,   ONLY: qs_upf_inverse_gaussian_pairs_type
    USE upf_inverse,                     ONLY: upf_inverse_atomic_type,&
                                               upf_inverse_kinetic_type,&
                                               upf_inverse_type
+   USE upf_inverse_coulomb,             ONLY: upf_inverse_coulomb_center_type,&
+                                              upf_inverse_coulomb_map_type
    USE upf_projector_integrals,         ONLY: upf_projector_type
    USE upf_radial_fields,               ONLY: upf_radial_fields_type
    USE uspp_augmentation,               ONLY: uspp_augmentation_type
@@ -85,7 +89,8 @@ MODULE qs_upf_inverse_types
    TYPE qs_upf_inverse_gaussian_type
       TYPE(kp_transform_plan_type) :: plan
       TYPE(mp_comm_type) :: comm
-      TYPE(dbcsr_p_type), POINTER :: density(:) => NULL()
+      TYPE(dbcsr_p_type), POINTER :: density(:) => NULL(), potential(:) => NULL()
+      LOGICAL :: bloch = .FALSE.
       REAL(dp), ALLOCATABLE :: reduced_k(:, :), weights(:)
       INTEGER :: nao = 0
    END TYPE qs_upf_inverse_gaussian_type
@@ -106,6 +111,21 @@ MODULE qs_upf_inverse_types
                                vdensity(:, :), vgradient(:, :, :), background_vdensity(:, :), &
                                background_vgradient(:, :, :), vtau(:, :), background_vtau(:, :)
    END TYPE qs_upf_inverse_xc_type
+
+   TYPE qs_upf_inverse_coulomb_type
+      LOGICAL :: ready = .FALSE.
+      TYPE(qs_upf_inverse_gaussian_type) :: background
+      TYPE(qs_upf_inverse_gaussian_pairs_type), ALLOCATABLE :: pairs(:)
+      TYPE(upf_inverse_coulomb_center_type), ALLOCATABLE :: centers(:)
+      INTEGER, ALLOCATABLE :: center_atoms(:), center_kinds(:), inverse_centers(:)
+      TYPE(upf_inverse_coulomb_map_type) :: maps
+      TYPE(pw_grid_type), POINTER :: grid => NULL()
+      TYPE(pw_r3d_rs_type) :: source, potential
+      TYPE(pw_c1d_gs_type) :: source_g, potential_g, ionic
+      REAL(dp), ALLOCATABLE :: weights(:), multiplicity(:), poisson_weights(:), positions(:, :)
+      REAL(dp) :: cell(3, 3) = 0.0_dp
+      COMPLEX(dp), ALLOCATABLE :: metric(:, :, :)
+   END TYPE qs_upf_inverse_coulomb_type
 
    TYPE qs_upf_inverse_scf_type
       LOGICAL :: native_gaussian = .FALSE.
@@ -132,12 +152,16 @@ MODULE qs_upf_inverse_types
       INTEGER, ALLOCATABLE :: core_images(:, :)
       REAL(dp), ALLOCATABLE :: xc_fields(:, :, :, :)
       COMPLEX(dp), ALLOCATABLE :: xc_matrices(:, :, :, :)
+      TYPE(qs_upf_inverse_coulomb_type), POINTER :: coulomb => NULL()
+      COMPLEX(dp), ALLOCATABLE :: hartree_k(:, :, :)
+      INTEGER :: coulomb_density_evaluation = -1, coulomb_operator_evaluation = -1
    END TYPE qs_upf_inverse_scf_type
    PUBLIC :: qs_upf_inverse_xc_type
 
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_grid_type, qs_upf_inverse_augmentation_type
    PUBLIC :: qs_upf_inverse_kpoints_type, qs_upf_inverse_scf_type, qs_upf_inverse_scf_release
    PUBLIC :: qs_upf_inverse_gaussian_type, qs_upf_inverse_gaussian_release
+   PUBLIC :: qs_upf_inverse_coulomb_type, qs_upf_inverse_coulomb_release
 
 CONTAINS
 
@@ -151,6 +175,10 @@ CONTAINS
       INTEGER                                            :: slot
 
       IF (.NOT. ASSOCIATED(state)) RETURN
+      IF (ASSOCIATED(state%coulomb)) THEN
+         CALL qs_upf_inverse_coulomb_release(state%coulomb)
+         DEALLOCATE (state%coulomb)
+      END IF
       IF (state%enabled .AND. ASSOCIATED(state%bloch%kpoints)) THEN
          DO slot = 1, SIZE(state%bloch%kpoints%native_operators)
             CALL kpoint_native_operator_clear(state%bloch%kpoints%native_operators(slot))
@@ -184,7 +212,34 @@ CONTAINS
          END DO
          DEALLOCATE (map%density)
       END IF
+      IF (ASSOCIATED(map%potential)) THEN
+         DO image = 1, SIZE(map%potential)
+            CALL dbcsr_release(map%potential(image)%matrix)
+            DEALLOCATE (map%potential(image)%matrix)
+         END DO
+         DEALLOCATE (map%potential)
+      END IF
       map = empty
    END SUBROUTINE qs_upf_inverse_gaussian_release
+
+! **************************************************************************************************
+!> \brief Release owned native PW workspaces and image matrices before the environment is destroyed.
+!> \param map ...
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_coulomb_release(map)
+      TYPE(qs_upf_inverse_coulomb_type), INTENT(INOUT)   :: map
+
+      TYPE(qs_upf_inverse_coulomb_type)                  :: empty
+
+      IF (map%ready) THEN
+         CALL qs_upf_inverse_gaussian_release(map%background)
+         CALL map%source%release()
+         CALL map%potential%release()
+         CALL map%source_g%release()
+         CALL map%potential_g%release()
+         CALL map%ionic%release()
+      END IF
+      map = empty
+   END SUBROUTINE qs_upf_inverse_coulomb_release
 
 END MODULE qs_upf_inverse_types
