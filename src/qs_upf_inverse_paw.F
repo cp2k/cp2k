@@ -14,16 +14,13 @@ MODULE qs_upf_inverse_paw
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: invmat
-   USE paw_onecenter,                   ONLY: paw_onecenter_hartree,&
-                                              paw_onecenter_init
+   USE paw_dataset,                     ONLY: qs_upf_inverse_paw_init => paw_kind_init
+   USE paw_onecenter,                   ONLY: paw_onecenter_hartree
    USE paw_types,                       ONLY: paw_kind_type,&
                                               paw_potential_type
-   USE paw_xc,                          ONLY: paw_xc_evaluate,&
-                                              paw_xc_init
+   USE paw_xc,                          ONLY: paw_xc_evaluate
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_response
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_grid_type
-   USE upf_projector_integrals,         ONLY: upf_projector_type
-   USE upf_types,                       ONLY: atom_upfpot_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -32,27 +29,6 @@ MODULE qs_upf_inverse_paw
    PUBLIC :: qs_upf_inverse_paw_init, qs_upf_inverse_paw_evaluate, qs_upf_inverse_paw_response
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Prepare original PAW radial kernels without changing the supplied operators or waves.
-!> \param pot Original scalar PAW dataset.
-!> \param projectors Matching radial and magnetic projector mapping.
-!> \param nang Requested atomic angular quadrature.
-!> \param cache Owned per-kind PAW data.
-! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_paw_init(pot, projectors, nang, cache)
-      TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
-      TYPE(upf_projector_type), INTENT(IN)               :: projectors
-      INTEGER, INTENT(IN)                                :: nang
-      TYPE(paw_kind_type), INTENT(OUT)                   :: cache
-
-      CPASSERT(pot%is_paw .AND. .NOT. pot%has_so)
-      CPASSERT(ALLOCATED(pot%paw))
-      CALL paw_onecenter_init(pot, projectors, cache%onecenter)
-      CALL paw_xc_init(pot, nang, cache%xcgrid)
-      cache%core_energy = pot%paw%core_energy
-      cache%active = .TRUE.
-   END SUBROUTINE qs_upf_inverse_paw_init
 
 ! **************************************************************************************************
 !> \brief Evaluate PAW Hartree, XC and core energy and their Gaussian Hamiltonian derivative.
