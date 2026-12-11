@@ -991,6 +991,7 @@ list(
   mpiwrap/mp_perf_env.F
   mpiwrap/mp_perf_test.F
   base/base_hooks.F
+  base/cpu_affinity.F
   base/machine.F
   base/kinds.F)
 
