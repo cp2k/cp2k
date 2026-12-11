@@ -104,8 +104,8 @@ CONTAINS
       CALL neighbor_list_iterator_release(iterator)
       CPASSERT(ENTRY == map%plan%nentry)
       IF (PRESENT(star)) THEN
-         map%reduced_k = star%vectors
-         map%weights = star%weights
+         ALLOCATE (map%reduced_k, SOURCE=star%vectors)
+         ALLOCATE (map%weights, SOURCE=star%weights)
       ELSE
          CALL kpoint_star_create(kpoints, sizes, current_star)
          CALL MOVE_ALLOC(current_star%vectors, map%reduced_k)
