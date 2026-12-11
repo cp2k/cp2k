@@ -108,7 +108,7 @@ CONTAINS
                           "the complete radial/Lebedev rule without an image-domain window. "// &
                           "Available core treatments, spin modes and geometry derivatives depend on the "// &
                           "installed SIRIUS library. Select the Skala inference device in XC_FUNCTIONAL/SKALA_NATIVE. "// &
-                          "Converge the quadrature and image shell for the system studied.")
+                          "Converge the quadrature for the system studied.")
       CALL keyword_create(keyword, __LOCATION__, name="N_RADIAL", default_i_val=100, &
                           description="Number of radial nodes with r = RADIAL_SCALE*t/(1-t).")
       CALL section_add_keyword(subsection, keyword)
@@ -127,12 +127,6 @@ CONTAINS
                           description="Relative residual tolerance of the coupled FP-LAPW field response. "// &
                           "Also bounds relative band differences at the response reference. "// &
                           "Independent of the ground-state SCF thresholds.")
-      CALL section_add_keyword(subsection, keyword)
-      CALL keyword_release(keyword)
-      CALL keyword_create(keyword, __LOCATION__, name="IMAGE_SHELL", default_i_val=1, &
-                          description="Compact periodic seed window is unity through this fractional-cell "// &
-                          "distance and vanishes smoothly one cell farther out in each direction. "// &
-                          "Applies only to the energy partition, not to the descriptor quadrature.")
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RADIAL_SCALE", default_r_val=1.0_dp, &

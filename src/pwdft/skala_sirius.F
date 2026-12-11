@@ -57,7 +57,7 @@ MODULE skala_sirius
       TYPE(cell_type), POINTER :: cell => NULL()
       TYPE(particle_type), POINTER :: particles(:) => NULL()
       TYPE(section_vals_type), POINTER :: xc_section => NULL()
-      INTEGER :: nradial = 0, nangular = 0, shell = 0
+      INTEGER :: nradial = 0, nangular = 0
       INTEGER :: nspin_angular = 194
       REAL(dp) :: scale = 0.0_dp
       REAL(dp) :: grid_lattice(3, 3) = 0.0_dp
@@ -91,7 +91,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: grid_section
       TYPE(skala_sirius_state_type), POINTER             :: state
 
-      INTEGER                                            :: a, error, na, nr, nspin, shell, spin_grid
+      INTEGER                                            :: a, error, na, nr, nspin, spin_grid
       INTEGER, ALLOCATABLE                               :: sizes(:)
       LOGICAL                                            :: response_requested
       REAL(dp)                                           :: response_tolerance, scale
@@ -104,7 +104,6 @@ CONTAINS
       CALL section_vals_val_get(grid_section, "N_RADIAL", i_val=nr)
       CALL section_vals_val_get(grid_section, "N_ANGULAR", i_val=na)
       CALL section_vals_val_get(grid_section, "N_SPIN_ANGULAR", i_val=nspin)
-      CALL section_vals_val_get(grid_section, "IMAGE_SHELL", i_val=shell)
       CALL section_vals_val_get(grid_section, "RADIAL_SCALE", r_val=scale)
       CALL section_vals_val_get(grid_section, "EPS_RESPONSE", r_val=response_tolerance, explicit=response_requested)
 #if !defined(__SIRIUS_XC_RESPONSE)
@@ -131,7 +130,7 @@ CONTAINS
       DO a = 1, SIZE(particles)
          centres(:, a) = particles(a)%r
       END DO
-      CALL skala_atom_grid_build(group, cell%hmat, centres, nr, na, shell, scale, &
+      CALL skala_atom_grid_build(group, cell, centres, nr, na, scale, &
                                  points, energy, descriptor, sizes, block_centres)
       CALL skala_sirius_register_points(context, xc_section, particles, cell, points, energy, descriptor, &
                                         sizes, block_centres, state)
@@ -142,7 +141,6 @@ CONTAINS
       state%nradial = nr
       state%nangular = na
       state%nspin_angular = nspin
-      state%shell = shell
       state%scale = scale
       state%grid_lattice = cell%hmat
       CALL MOVE_ALLOC(centres, state%grid_centres)
@@ -325,7 +323,7 @@ CONTAINS
       DO a = 1, SIZE(particles)
          centres(:, a) = particles(a)%r
       END DO
-      CALL skala_atom_grid_build(group, cell%hmat, centres, state%nradial, state%nangular, state%shell, state%scale, &
+      CALL skala_atom_grid_build(group, cell, centres, state%nradial, state%nangular, state%scale, &
                                  points, energy, descriptor, sizes, block_centres)
       CALL sirius_update_xc_point_set(context, SIZE(energy), SIZE(sizes), points, energy, descriptor, &
                                       sizes, block_centres, error_code=error)
@@ -744,7 +742,7 @@ CONTAINS
       IF (.NOT. grid_geometry_current(state)) invalid = 1
       CALL comm%max(invalid)
       IF (invalid /= 0) RETURN
-      CALL skala_atom_grid_pullback(comm, state%cell%hmat, centres, state%nradial, state%nangular, state%shell, &
+      CALL skala_atom_grid_pullback(comm, state%cell, centres, state%nradial, state%nangular, &
                                     state%scale, atom_sizes, dpoints, denergy, ddescriptor, dcentres, datoms, dlattice)
       status = 0
    END SUBROUTINE pullback_skala_quadrature
@@ -800,7 +798,7 @@ CONTAINS
       DO a = 1, natom
          centres(:, a) = state%particles(a)%r
       END DO
-      CALL skala_atom_grid_direction(comm, state%cell%hmat, centres, state%nradial, state%nangular, state%shell, &
+      CALL skala_atom_grid_direction(comm, state%cell, centres, state%nradial, state%nangular, &
                                      state%scale, atom_sizes, datoms, dlattice, dpoints, denergy, ddescriptor, dcentres)
       status = 0
    END SUBROUTINE differentiate_skala_quadrature
