@@ -52,7 +52,7 @@ MODULE bse_bs_env_link
         dbt_iterator_blocks_left, dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, &
         dbt_iterator_type, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_fm_to_dbt
-   USE gw_tensor_Gamma,                 ONLY: compute_3c_integrals
+   USE gw_tensor_Gamma_3c,              ONLY: compute_3c_integrals
    USE gw_utils,                        ONLY: report_gw_level_marks
    USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE input_constants,                 ONLY: bse_screening_w0
@@ -242,8 +242,8 @@ CONTAINS
 !>        with the stored W~_PQ = sum_RS [M^-1]_PR W^c_RS(iω=0) [M^-1]_SQ,
 !>        ε^-1_eff,PQ = δ_PQ + sum_RS [V^-1/2]_PR W^c_RS(iω=0) [V^-1/2]_SQ, so that
 !>        sum_PQ B^P_pq ε^-1_eff,PQ B^Q_rs = sum_RS (pq|R) [M^-1 (V + W^c(iω=0)) M^-1]_RS (S|rs),
-!>        the full static W of the GW. The GW builds the same factor M^-1 V^1/2 per frequency from a
-!>        Cholesky factor of V (compute_MinvVsqrt_Vsqrt); the symmetric roots here give V^-1/2 as
+!>        the full static W of the GW. The GW builds the same factor M^-1 V^1/2 from a Cholesky
+!>        factor of V (compute_coulomb_factors); the symmetric roots here give V^-1/2 as
 !>        well, which the stored W~ needs, with the eigenvalue threshold of the GW (eps_eigval_mat_RI).
 !>        The inverse root and the effective dielectric matrix are needed for W0 screening only.
 !> \param qs_env for the 2c RI integrals

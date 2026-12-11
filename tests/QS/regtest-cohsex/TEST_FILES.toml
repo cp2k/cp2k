@@ -5,20 +5,64 @@
 ]
 
 "02_static_COHSEX_PBE_H2O_periodic.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -7.454},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 5.722},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 13.176}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -13.294},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 3.107},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 16.401}
 ]
 
 "03_static_COHSEX_PBE_H2O_periodic_XYZ.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -7.459},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 6.699},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 14.158}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -12.821},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 5.34},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 18.161}
 ]
 
 "04_static_COHSEX_PBE_hBN_2D.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -7.478},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 4.295},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 11.773}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -4.165},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 5.955},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 10.120}
+]
+
+"05_static_COHSEX_PBE_Gamma_W_2D_H2.inp" = [
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.906},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.619},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.524}
+]
+
+"06_static_COHSEX_PBE_Gamma_W_3D_CH4.inp" = [
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -13.743},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 21.113},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 34.856}
+]
+
+"07_static_COHSEX_PBE_Gamma_W_1D_H2.inp" = [
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.685},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 10.038},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 28.722}
+]
+
+# RI-RS twins of the tests 05-07 (static COHSEX in the RI-RS representation, Gamma-point W at iw = 0)
+"08_static_COHSEX_PBE_RIRS_2D_H2.inp" = [
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.906},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.619},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.524}
+]
+
+"09_static_COHSEX_PBE_RIRS_3D_CH4.inp" = [
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -13.743},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 21.113},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 34.856}
+]
+
+"10_static_COHSEX_PBE_RIRS_1D_H2.inp" = [
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.686},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 10.037},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 28.723}
+]
+
+# RI-RS twin of the test 01 (molecule, static COHSEX in the RI-RS representation)
+"11_static_COHSEX_PBE_RIRS_H2O.inp" = [
+  {matcher = "E_molecule_static_COHSEX_HOMO", tol = 1e-03, ref = -7.554},
+  {matcher = "E_molecule_static_COHSEX_LUMO", tol = 1e-03, ref = 17.913},
+  {matcher = "E_molecule_static_COHSEX_gap", tol = 1e-03, ref = 25.468}
 ]
 #EOF

@@ -104,7 +104,6 @@ MODULE post_scf_bandstructure_types
                                                          do_gw_ri_rs = .FALSE., &
                                                          do_dos_pdos = .FALSE., &
                                                          do_floquet = .FALSE., &
-                                                         do_static_cohsex = .FALSE., &
                                                          do_spin_texture = .FALSE.
 
       ! various eigenvalues computed in GW code, some depend on k-points
@@ -197,17 +196,9 @@ MODULE post_scf_bandstructure_types
                                                       nkp_grid_chi_eps_W_extra = -1
       INTEGER                                      :: nkp_chi_eps_W_orig = -1, &
                                                       nkp_chi_eps_W_orig_plus_extra = -1, &
-                                                      nkp_chi_eps_W_batch = -1, &
-                                                      num_chi_eps_W_batches = -1, &
                                                       size_lattice_sum_V = -1
       TYPE(kpoint_type), POINTER                   :: kpoints_chi_eps_W => NULL(), &
                                                       kpoints_DOS => NULL()
-      LOGICAL                                      :: approx_kp_extrapol = .FALSE.
-
-      REAL(KIND=dp)                                :: wkp_orig = -1.0_dp
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE     :: wkp_s_p, &
-                                                      wkp_no_extra
-      INTEGER, DIMENSION(:), ALLOCATABLE           :: l_RI
       INTEGER                                      :: input_kp_bs_npoints = -1, &
                                                       input_kp_bs_n_sp_pts = -1, &
                                                       nkp_bs_and_DOS = -1, &
@@ -220,6 +211,9 @@ MODULE post_scf_bandstructure_types
                                                       nimages_scf = -1
       INTEGER, DIMENSION(3)                        :: periodic = -1
       LOGICAL                                      :: do_periodic = .FALSE.
+      ! periodic cell whose W is W(q = 0) plus the Γ-point head-and-wing correction: periodic
+      ! large-cell Γ-point GW and static COHSEX (RI-RS and tensor-based)
+      LOGICAL                                      :: gamma_point_W = .FALSE.
       REAL(KIND=dp), DIMENSION(3, 3)               :: hmat = -1.0_dp
 
       ! imaginary time and frequency grids
@@ -254,8 +248,9 @@ MODULE post_scf_bandstructure_types
                                                       eps_eigval_mat_RI = -1.0_dp, &
                                                       input_regularization_RI = -1.0_dp, &
                                                       regularization_RI = -1.0_dp
-      ! metric_smooth_inverse: Gamma-only and molecular RI-RS GW invert the RI metric M(0) as the smooth
-      ! regularized inverse with ε = regularization_RI (no Tikhonov shift); see compute_Minv_Gamma
+      ! metric_smooth_inverse: Γ-point W (gamma_point_W) and molecular RI-RS GW invert the RI metric
+      ! M(0) as the smooth regularized inverse with ε = regularization_RI (no Tikhonov shift); see
+      ! compute_Minv_Gamma
       LOGICAL                                      :: metric_smooth_inverse = .FALSE.
 
       ! global full cfm_1d used in GW
@@ -270,8 +265,6 @@ MODULE post_scf_bandstructure_types
                                                       fm_Minv_Gamma = cp_fm_type(), &
                                                       fm_chi_Gamma_freq = cp_fm_type(), &
                                                       fm_W_MIC_freq = cp_fm_type(), &
-                                                      fm_W_MIC_freq_1_extra = cp_fm_type(), &
-                                                      fm_W_MIC_freq_1_no_extra = cp_fm_type(), &
                                                       fm_W_MIC_freq_zero = cp_fm_type()
       TYPE(cp_cfm_type)                            :: cfm_work_mo = cp_cfm_type(), &
                                                       cfm_work_mo_2 = cp_cfm_type()
@@ -482,9 +475,6 @@ CONTAINS
       CALL safe_kpoints_release(bs_env%kpoints_DOS)
       CALL safe_kpoints_release(bs_env%kpoints_scf_desymm)
 
-      IF (ALLOCATED(bs_env%wkp_s_p)) DEALLOCATE (bs_env%wkp_s_p)
-      IF (ALLOCATED(bs_env%wkp_no_extra)) DEALLOCATE (bs_env%wkp_no_extra)
-      IF (ALLOCATED(bs_env%l_RI)) DEALLOCATE (bs_env%l_RI)
       IF (ALLOCATED(bs_env%xkp_special)) DEALLOCATE (bs_env%xkp_special)
       CALL time_frequency_grid_release(bs_env%time_frequency_grid)
       CALL time_frequency_grid_release(bs_env%time_frequency_grid_sigma)
@@ -549,8 +539,6 @@ CONTAINS
       CALL cp_fm_release(bs_env%fm_chi_Gamma_freq)
       CALL cp_fm_release(bs_env%fm_W_MIC_freq)
       CALL cp_fm_release(bs_env%fm_W_MIC_freq_zero)
-      CALL cp_fm_release(bs_env%fm_W_MIC_freq_1_extra)
-      CALL cp_fm_release(bs_env%fm_W_MIC_freq_1_no_extra)
       CALL cp_cfm_release(bs_env%cfm_work_mo)
       CALL cp_cfm_release(bs_env%cfm_work_mo_2)
 

@@ -37,7 +37,8 @@ MODULE ri_rs_setup
                                               gw_3c_ws_create,&
                                               gw_3c_ws_release,&
                                               gw_3c_ws_type
-   USE input_constants,                 ONLY: ri_rs_Gamma
+   USE input_constants,                 ONLY: ri_rs_Gamma,&
+                                              ri_rs_Gamma_static_cohsex
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp,&
@@ -96,10 +97,14 @@ CONTAINS
 
       CHARACTER(LEN=200)                                 :: message
       INTEGER                                            :: handle
+      LOGICAL                                            :: gamma_only
       REAL(KIND=dp)                                      :: build_start, cutoff_radius_w0
       TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
+      ! periodic Γ-only RI-RS GW and static COHSEX
+      gamma_only = bs_env%gw_implementation == ri_rs_Gamma .OR. &
+                   bs_env%gw_implementation == ri_rs_Gamma_static_cohsex
       IF (.NOT. bs_env%ri_rs%grid_built) THEN
          build_start = m_walltime()
          NULLIFY (input)
@@ -116,8 +121,7 @@ CONTAINS
          ! Place atom-centered RI-RS grids at r_l = R_A + r_l^(A), then flatten them into one grid.
          CALL setup_ri_rs_grid(bs_env, bs_env%ri_rs%grid_points)
          ! χ_PQ = Zᵀ χ_grid Z has rank ≤ n_grid: n_grid ≤ n_RI leaves RI directions unscreened.
-         IF (bs_env%gw_implementation == ri_rs_Gamma .AND. &
-             bs_env%ri_rs%n_grid_points <= bs_env%n_RI) THEN
+         IF (gamma_only .AND. bs_env%ri_rs%n_grid_points <= bs_env%n_RI) THEN
             WRITE (message, '(A,I0,A,I0,A)') 'RI-RS grid has ', bs_env%ri_rs%n_grid_points, &
                ' points, not more than the ', bs_env%n_RI, ' RI basis functions: '// &
                'chi_PQ = Z^T chi(r,r'') Z is rank deficient. Increase RS_AO_RATIO.'
@@ -129,8 +133,7 @@ CONTAINS
                                          bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
                                          periodic_images=bs_env%do_periodic, &
                                          cutoff_radius_w0=cutoff_radius_w0, &
-                                         periodic_pair_cutoff=(bs_env%gw_implementation == &
-                                                               ri_rs_Gamma .AND. &
+                                         periodic_pair_cutoff=(gamma_only .AND. &
                                                                bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp))
          CALL print_matrix_occupation(bs_env%ri_rs%mat_phi_mu_l, 'ϕ_μ(r_l)', &
                                       bs_env%para_env, bs_env%unit_nr, bs_env%dbcsr_msg_elem_limit)

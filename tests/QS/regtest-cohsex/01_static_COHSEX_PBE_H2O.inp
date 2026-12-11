@@ -17,6 +17,12 @@
       PERIODIC NONE
       POISSON_SOLVER MULTIPOLE
     &END POISSON
+    &PRINT
+      &MO_CUBES
+        NHOMO 1
+        NLUMO 1
+      &END MO_CUBES
+    &END PRINT
     &QS
       METHOD GAPW
     &END QS

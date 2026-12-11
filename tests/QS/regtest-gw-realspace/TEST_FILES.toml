@@ -47,9 +47,9 @@
 ]
 
 "09_RIRS_G0W0_PBE_Gamma_H2O.inp"       = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 22.529}]
-"10_RIRS_G0W0_PBE_2D_Gamma_H2_GPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 19.046}]
+"10_RIRS_G0W0_PBE_2D_Gamma_H2_GPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 19.029}]
 "11_RIRS_EVGW0_PBE_Gamma_H2O.inp"      = [{matcher = "E_evGW0_direct_gap", tol = 1e-03, ref = 22.920}]
-"12_RIRS_G0W0_PBE_Gamma_CH4.inp"       = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 34.049}]
+"12_RIRS_G0W0_PBE_Gamma_CH4.inp"       = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 34.045}]
 
 # AUTO_RI contracts a large QZ reference basis; the resolved RS grid gives a stable GW gap.
 "auto-ri-size-H2O.inp"                      = [
@@ -90,4 +90,11 @@
 # SCF with SMEAR (300 K) starts from MULTIPLICITY 1 and moves to the O2 triplet (9 alpha, 7 beta electrons, integer
 # occupations): GW takes the occupied levels of each spin channel from the SCF, not from MULTIPLICITY.
 "18_RIRS_G0W0_PBE_O2_SMEAR_MULTIPLICITY_1.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 17.037}]
+
+# Wire (PERIODIC X): chain of H2 molecules, Gamma-point correction of W for one periodic direction.
+"19_RIRS_G0W0_PBE_1D_Gamma_H2_GPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 23.838}]
+
+# Slab in the yz plane (PERIODIC YZ): 10_RIRS_G0W0_PBE_2D_Gamma_H2_GPW.inp with the Cartesian axes and cell
+# vectors cyclically permuted, (x, y, z) -> (z, x, y); same physical system, same gap.
+"20_RIRS_G0W0_PBE_2D_Gamma_H2_GPW_YZ.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 19.029}]
 #EOF
