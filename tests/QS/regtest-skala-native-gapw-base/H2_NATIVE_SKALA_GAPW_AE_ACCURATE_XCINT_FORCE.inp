@@ -47,7 +47,6 @@
       &XC_FUNCTIONAL
         &SKALA_NATIVE
           ATOM_CHUNKS T
-          ATOM_CHUNK_MAX_ROWS 1
           ATOM_PARTITION SMOOTH
           DIAGNOSTICS F
           LAYOUT COMMON_GRID
