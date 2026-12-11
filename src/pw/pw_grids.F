@@ -1210,11 +1210,11 @@ CONTAINS
       DO ip = 0, ref_grid%para%group%num_pe - 1
          DO ig = 1, ref_grid%para%nyzray(ip)
             ! go from mapped coordinates to original coordinates
-            ! 1, 2, ..., n-1, n -> 0, 1, ..., (n/2)-1, -(n/2), -(n/2)+1, ..., -2, -1
+            ! 1, 2, ..., n -> 0, 1, ..., (n-1)/2, -(n/2), ..., -2, -1 (n odd or even)
             y = ref_grid%para%yzp(1, ig, ip) - 1
-            IF (y >= ny/2) y = y - ny
+            IF (y >= (ny + 1)/2) y = y - ny
             z = ref_grid%para%yzp(2, ig, ip) - 1
-            IF (z >= nz/2) z = z - nz
+            IF (z >= (nz + 1)/2) z = z - nz
             ! check if this is inside the realm of the new grid
             IF (y < lby .OR. y > uby .OR. z < lbz .OR. z > ubz) CYCLE
             ! go to shifted coordinates
