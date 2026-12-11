@@ -44,6 +44,8 @@ MODULE qs_scf_post_gpw
    USE cp_dbcsr_output,                 ONLY: cp_dbcsr_write_sparse_matrix
    USE cp_ddapc_util,                   ONLY: get_ddapc
    USE cp_fm_diag,                      ONLY: choose_eigv_solver
+   USE cp_fm_pool_types,                ONLY: cp_fm_pool_type,&
+                                              fm_pool_get_el_struct
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -183,6 +185,7 @@ MODULE qs_scf_post_gpw
                                               retain_history
    USE qs_local_properties,             ONLY: qs_local_energy,&
                                               qs_local_stress
+   USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_mo_io,                        ONLY: write_dm_binary_restart
    USE qs_mo_methods,                   ONLY: calculate_subspace_eigenvalues,&
                                               make_mo_eig
@@ -2205,11 +2208,10 @@ CONTAINS
       INTEGER                                            :: handle, nao, unit_nr
       REAL(KIND=dp)                                      :: S_cond_number
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
+      TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_fmstruct
       TYPE(cp_fm_type)                                   :: fm_s, fm_work
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(section_vals_type), POINTER                   :: print_key
 
@@ -2220,18 +2222,14 @@ CONTAINS
       IF (BTEST(cp_print_key_should_output(logger%iter_info, print_key), &
                 cp_p_file)) THEN
 
-         CALL get_qs_env(qs_env, energy=energy, matrix_s=matrix_s, mos=mos)
-
-         ! set up the two needed full matrices, using mo_coeff as a template
-         CALL get_mo_set(mo_set=mos(1), mo_coeff=mo_coeff, nao=nao)
-         CALL cp_fm_struct_create(fmstruct=ao_ao_fmstruct, &
-                                  nrow_global=nao, ncol_global=nao, &
-                                  template_fmstruct=mo_coeff%matrix_struct)
+         CALL get_qs_env(qs_env, energy=energy, matrix_s=matrix_s)
+         CALL mpools_get(qs_env%mpools, ao_ao_fm_pool=ao_ao_fm_pool)
+         ao_ao_fmstruct => fm_pool_get_el_struct(ao_ao_fm_pool)
          CALL cp_fm_create(fm_s, matrix_struct=ao_ao_fmstruct, &
                            name="fm_s")
          CALL cp_fm_create(fm_work, matrix_struct=ao_ao_fmstruct, &
                            name="fm_work")
-         CALL cp_fm_struct_release(ao_ao_fmstruct)
+         CALL cp_fm_get_info(fm_s, nrow_global=nao)
          ALLOCATE (eigenvalues(nao))
 
          CALL copy_dbcsr_to_fm(matrix_s(1)%matrix, fm_s)
