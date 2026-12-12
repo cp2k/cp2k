@@ -28,7 +28,7 @@
       PSOLVER MT
     &END POISSON
     &QS
-      EPS_DEFAULT 1.0E-14
+      EPS_DEFAULT 1.0E-16
       METHOD GPW
     &END QS
     &SCF

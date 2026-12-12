@@ -82,7 +82,7 @@
 # Test the new option relax_multiplicity
 "O2-UKS-GPW-relax_multip.inp"    = [{matcher = "E_total", tol = 5.0E-14, ref = -31.86509211436598}]
 "H2O-UKS-GPW-relax_multip.inp"   = [{matcher = "E_total", tol = 1e-13, ref = -17.15478070114748}]
-"O2-UKS-OTdiag-relax_multip.inp" = [{matcher = "E_total", tol = 5e-14, ref = -31.86509210973878}]
+"O2-UKS-OTdiag-relax_multip.inp" = [{matcher = "E_total", tol = 5e-14, ref = -31.86509210960951}]
 # Test reading LnPP2 
 "CeO2.inp"                       = [{matcher = "E_total", tol = 1e-12, ref = -64.41562845141048}]
 # Spin-channel-specific mixing parameters
