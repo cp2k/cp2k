@@ -11,6 +11,7 @@
     CHARGE +1
     POTENTIAL_FILE_NAME GTH_POTENTIALS
     UKS
+    WFN_RESTART_FILE_NAME He_2d_charged_10A-RESTART.wfn
     &MGRID
       CUTOFF 200
       REL_CUTOFF 60
@@ -25,7 +26,9 @@
     &SCF
       EPS_SCF 1.0E-9
       MAX_SCF 50
+      SCF_GUESS RESTART
       &OT
+        MINIMIZER DIIS
       &END OT
     &END SCF
     &XC
