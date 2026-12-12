@@ -353,13 +353,18 @@ CONTAINS
 !> \param rho0_r ...
 !> \param rho1_r ...
 !> \param fxc_rho ...
+!> \param virial_xc if present: the stress of the nl-vdW kernel applied to rho1_r is added, as
+!>        virial_xc of qs_fxc_apply
 ! **************************************************************************************************
-   SUBROUTINE qs_fxc_nlvdw_apply(qs_env, xc_section, dispersion_env, rho0_r, rho1_r, fxc_rho)
+   SUBROUTINE qs_fxc_nlvdw_apply(qs_env, xc_section, dispersion_env, rho0_r, rho1_r, fxc_rho, &
+                                 virial_xc)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho0_r, rho1_r, fxc_rho
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
+         OPTIONAL                                        :: virial_xc
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_fxc_nlvdw_apply'
 
@@ -388,7 +393,7 @@ CONTAINS
             CALL auxbas_pw_pool%create_pw(fxc_vdw(ispin))
          END DO
          CALL qs_fxc_nlvdw_fdiff(qs_env, dispersion_env, rho0_r, rho1_r, &
-                                 order, eps_delta, fxc_vdw)
+                                 order, eps_delta, fxc_vdw, virial_xc)
          DO ispin = 1, nspins
             CALL pw_axpy(fxc_vdw(ispin), fxc_rho(ispin), 1.0_dp)
             CALL auxbas_pw_pool%give_back_pw(fxc_vdw(ispin))
@@ -410,6 +415,8 @@ CONTAINS
 !> \param accuracy ...
 !> \param epsrho ...
 !> \param fxc_rho ...
+!> \param virial_xc if present: the derivative of the gradient and kernel terms of the nl-vdW stress
+!>        of calculate_vxc_nlvdw in the direction rho1_r is added (sign of qs_fxc_apply)
 !>
 !>
 !>  https://en.wikipedia.org/wiki/Finite_difference_coefficient
@@ -427,7 +434,8 @@ CONTAINS
 !>                    8          -1/560   8/315    -1/5     8/5 -205/72     8/5    -1/5  8/315  -1/560
 !>  ---------------------------------------------------------------------------------------------------
 ! **************************************************************************************************
-   SUBROUTINE qs_fxc_nlvdw_fdiff(qs_env, dispersion_env, rho0_r, rho1_r, accuracy, epsrho, fxc_rho)
+   SUBROUTINE qs_fxc_nlvdw_fdiff(qs_env, dispersion_env, rho0_r, rho1_r, accuracy, epsrho, fxc_rho, &
+                                 virial_xc)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
@@ -435,10 +443,13 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: accuracy
       REAL(KIND=dp), INTENT(IN)                          :: epsrho
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
+         OPTIONAL                                        :: virial_xc
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_fxc_nlvdw_fdiff'
 
-      INTEGER                                            :: handle, ispin, istep, np, nspins, nstep
+      INTEGER                                            :: handle, idir, ispin, istep, np, nspins, &
+                                                            nstep
       REAL(KIND=dp)                                      :: beta, edisp, oeps1
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: rho, rho1, rhonl
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: drho, drho1, drhonl
@@ -449,6 +460,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool, vdw_pw_pool
       TYPE(pw_r3d_rs_type)                               :: vxcnl
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: vxc00
+      TYPE(virial_type), POINTER                         :: virial_step
 
       CALL timeset(routineN, handle)
 
@@ -485,6 +497,11 @@ CONTAINS
       ALLOCATE (rho1(np), drho1(np, 3))
       CALL prepare_nlvdw_density(rho1_r, rho1, drho1, vdw_pw_pool, pw_pool)
       ALLOCATE (rhonl(np), drhonl(np, 3))
+      NULLIFY (virial_step)
+      IF (PRESENT(virial_xc)) THEN
+         ALLOCATE (virial_step)
+         virial_step%pv_calculate = .TRUE.
+      END IF
 
       DO istep = -nstep, nstep
 
@@ -493,8 +510,20 @@ CONTAINS
             rhonl(:) = rho(:) + beta*rho1(:)
             drhonl(:, :) = drho(:, :) + beta*drho1(:, :)
             CALL vdw_pw_pool%create_pw(vxcnl)
-            CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
-                                     .FALSE., vdw_pw_pool, para_env)
+            IF (PRESENT(virial_xc)) THEN
+               virial_step%pv_xc = 0.0_dp
+               CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
+                                        .FALSE., vdw_pw_pool, para_env, virial_step)
+               ! pv_xc holds E_nl on the diagonal (summed over the ranks): not part of the kernel
+               DO idir = 1, 3
+                  virial_step%pv_xc(idir, idir) = virial_step%pv_xc(idir, idir) - &
+                                                  edisp/REAL(para_env%num_pe, dp)
+               END DO
+               virial_xc(:, :) = virial_xc - ak(istep)/epsrho*virial_step%pv_xc
+            ELSE
+               CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
+                                        .FALSE., vdw_pw_pool, para_env)
+            END IF
             DO ispin = 1, nspins
                CALL pw_zero(vxc00(ispin))
             END DO
@@ -510,6 +539,7 @@ CONTAINS
       DEALLOCATE (rho, drho)
       DEALLOCATE (rho1, drho1)
       DEALLOCATE (rhonl, drhonl)
+      IF (PRESENT(virial_xc)) DEALLOCATE (virial_step)
       DO ispin = 1, nspins
          CALL pw_pool%give_back_pw(vxc00(ispin))
       END DO

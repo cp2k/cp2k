@@ -52,4 +52,10 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 9.56189016E-03},
   {matcher = "M031", tol = 1e-4, ref = 5.18066921718E+05}
 ]
+# DFT%SOC PERTURBATIVE with the non-local van der Waals functional vdW-DF: forces and stress
+"12_PBE_vdW-DF_HI_soc_forces_stress.inp"          = [
+  {matcher = "M011", tol = 1e-8, ref = -11.960187944349205},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -2.59390891E-02},
+  {matcher = "M031", tol = 1e-4, ref = 2.92018080652E+03}
+]
 #EOF

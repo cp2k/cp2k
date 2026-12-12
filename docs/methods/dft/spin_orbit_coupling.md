@@ -85,10 +85,6 @@ The line `ENERGY| Total FORCE_EVAL ( QS ) energy` contains the spin-orbit coupli
 ## Limitations
 
 - GPW with GTH pseudopotentials; no GAPW, no hybrid functionals, no post-Hartree-Fock methods.
-- Spin-restricted, non-magnetic systems with an even number of electrons. Metals need
-  [SMEAR](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.SMEAR): the spinors are then occupied with the smearing
-  function of the SCF and one chemical potential, and the total energy is the free energy including
-  the entropy term of the spinors. Forces and stress of `PERTURBATIVE` with smearing need
-  `METHOD FERMI_DIRAC`.
+- Spin-restricted, non-magnetic systems with an even number of electrons.
 - k-points without spatial symmetry (`SYMMETRY OFF`); time-reversal symmetry is used.
 - Forces and stress of `PERTURBATIVE` need a local or gradient-corrected functional.

@@ -87,7 +87,7 @@ MODULE soc_total_energy
    USE input_constants,                 ONLY: &
         diag_update_method_adiis, plus_u_lowdin, plus_u_mulliken, plus_u_tensorial, sic_none, &
         smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv, soc_method_none, &
-        soc_method_perturbative, soc_method_self_consistent, xc_vdw_fun_nonloc
+        soc_method_perturbative, soc_method_self_consistent
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_val_get
@@ -116,7 +116,6 @@ MODULE soc_total_energy
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
    USE pw_types,                        ONLY: pw_r3d_rs_type
-   USE qs_dispersion_types,             ONLY: qs_dispersion_type
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -542,14 +541,12 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(pw_r3d_rs_type), POINTER                      :: rho_nlcc
-      TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(scf_control_type), POINTER                    :: scf_control
 
-      NULLIFY (dft_control, dispersion_env, kpoints, mos, orbitals, qs_kind_set, rho_nlcc, scf_control)
+      NULLIFY (dft_control, kpoints, mos, orbitals, qs_kind_set, rho_nlcc, scf_control)
       CALL get_qs_env(qs_env, dft_control=dft_control, scf_control=scf_control, mos=mos, &
-                      do_kpoints=do_kpoints, kpoints=kpoints, dispersion_env=dispersion_env, &
-                      rho_nlcc=rho_nlcc)
+                      do_kpoints=do_kpoints, kpoints=kpoints, rho_nlcc=rho_nlcc)
       CALL section_vals_get(section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF"), explicit=do_hfx)
       IF (ASSOCIATED(qs_env%mp2_env)) THEN
          CPABORT("DFT%SOC is not implemented with DFT%XC%WF_CORRELATION")
@@ -605,12 +602,6 @@ CONTAINS
       IF (dft_control%do_admm) CPABORT("DFT%SOC is not implemented with ADMM")
       IF (dft_control%do_sccs) CPABORT("DFT%SOC is not implemented with DFT%SCCS")
       IF (dft_control%sic_method_id /= sic_none) CPABORT("DFT%SOC is not implemented with DFT%SIC")
-      IF (ASSOCIATED(dispersion_env)) THEN
-         IF (dispersion_env%type == xc_vdw_fun_nonloc) THEN
-            CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented with non-local van der "// &
-                          "Waals functionals: use a pair potential (DFT-D3, DFT-D4).")
-         END IF
-      END IF
       IF (ASSOCIATED(rho_nlcc)) THEN
          CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented for pseudopotentials with a "// &
                        "non-linear core correction (NLCC).")

@@ -440,7 +440,8 @@ CONTAINS
       ! nl-vdW
       CALL qs_rho_get(rho, rho_r=rho0_r)
       CALL qs_rho_get(rho1, rho_r=rho1_r)
-      CALL qs_fxc_nlvdw_apply(qs_env, xc_section, qs_env%dispersion_env, rho0_r, rho1_r, v_xc)
+      CALL qs_fxc_nlvdw_apply(qs_env, xc_section, qs_env%dispersion_env, rho0_r, rho1_r, v_xc, &
+                              virial_xc)
       !
       do_forces = PRESENT(force_density_matrix_kp)
       NULLIFY (force_density_matrix_spin)
