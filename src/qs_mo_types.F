@@ -267,7 +267,7 @@ CONTAINS
       INTEGER, INTENT(INOUT), OPTIONAL                   :: counter
       LOGICAL, INTENT(IN), OPTIONAL                      :: complex_coeff
 
-      INTEGER                                            :: na, nao, nb, nmo, nomo
+      INTEGER                                            :: nao, nmo, nomo
       LOGICAL                                            :: use_complex
       TYPE(cp_fm_struct_type), POINTER                   :: coeff_struct
 
@@ -328,7 +328,7 @@ CONTAINS
          nomo = INT(mo_set%nelectron/mo_set%maxocc) + 1
          ! Initialize MO occupations
          mo_set%occupation_numbers(1:nomo - 1) = mo_set%maxocc
-         mo_set%occupation_numbers(nomo - ((na - nb)/2):nomo) = 1
+         mo_set%occupation_numbers(nomo) = mo_set%nelectron - (nomo - 1)*mo_set%maxocc
       END IF
 
       CPASSERT(nmo >= nomo)
