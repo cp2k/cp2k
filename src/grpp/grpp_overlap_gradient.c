@@ -54,29 +54,3 @@ void libgrpp_overlap_integrals_gradient(libgrpp_shell_t *shell_A,
   }
   free(overlap);
 }
-
-/**
- * calculates sequential ("linear") index of the (n,l,m) primitive in the
- * cartesian shell
- */
-int libgrpp_nlm_to_linear(int *nlm) {
-  int n = nlm[0];
-  int l = nlm[1];
-  int m = nlm[2];
-
-  int L = n + l + m;
-  int cart_size = (L + 1) * (L + 2) / 2;
-  int *cart_list = libgrpp_generate_shell_cartesians(L);
-
-  int index = 0;
-  for (index = 0; index < cart_size; index++) {
-    if (cart_list[3 * index + 0] == n && cart_list[3 * index + 1] == l &&
-        cart_list[3 * index + 2] == m) {
-      break;
-    }
-  }
-
-  free(cart_list);
-
-  return index;
-}

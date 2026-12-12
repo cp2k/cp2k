@@ -87,3 +87,26 @@ int points_are_equal(double *a, double *b) {
 
   return 0;
 }
+
+// The y+z preceding rows have lengths 1, ..., y+z. Within a row z counts up.
+// A supplied list can use a custom order, so check the candidate before use.
+int libgrpp_cartesian_index(const int nlm[3], const int *cart_list) {
+  const int x = nlm[0], y = nlm[1], z = nlm[2];
+  const int L = x + y + z;
+  const int size = (L + 1) * (L + 2) / 2;
+  if (x < 0 || y < 0 || z < 0) {
+    return size;
+  }
+  int k = (y + z) * (y + z + 1) / 2 + z;
+  if (!cart_list || (cart_list[3 * k] == x && cart_list[3 * k + 1] == y &&
+                     cart_list[3 * k + 2] == z)) {
+    return k;
+  }
+  for (int i = 0; i < size; i++) {
+    if (cart_list[3 * i] == x && cart_list[3 * i + 1] == y &&
+        cart_list[3 * i + 2] == z) {
+      return i;
+    }
+  }
+  return size;
+}

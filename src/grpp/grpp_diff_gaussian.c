@@ -16,18 +16,12 @@
  * Differentiation of contracted Gaussian functions.
  * Derivatives are then used to calculate analytic gradients of 1-el integrals.
  */
-#include <math.h>
-#include <stdlib.h>
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
 #include "grpp_diff_gaussian.h"
-
+#include "../base/cp_assert.h"
+#include "grpp_norm_gaussian.h"
+#include "grpp_utils.h"
 #include "libgrpp.h"
-
-static double norm_factor(double alpha, int L);
+#include <stdlib.h>
 
 /**
  * Performs differentiation of a contracted Gaussian.
@@ -42,44 +36,24 @@ static double norm_factor(double alpha, int L);
 void libgrpp_differentiate_shell(libgrpp_shell_t *shell,
                                  libgrpp_shell_t **shell_minus,
                                  libgrpp_shell_t **shell_plus) {
-  // downwards
-  if (shell->L > 0) {
-    *shell_minus =
-        libgrpp_new_shell(shell->origin, shell->L - 1, shell->num_primitives,
-                          shell->coeffs, shell->alpha);
+  const int L = shell->L;
+  *shell_minus =
+      L > 0 ? libgrpp_new_shell(shell->origin, L - 1, shell->num_primitives,
+                                shell->coeffs, shell->alpha)
+            : NULL;
+  *shell_plus = libgrpp_new_shell(shell->origin, L + 1, shell->num_primitives,
+                                  shell->coeffs, shell->alpha);
 
-    for (int i = 0; i < shell->num_primitives; i++) {
-
-      double alpha = shell->alpha[i];
-      double L = shell->L;
-
-      (*shell_minus)->coeffs[i] *=
-          norm_factor(alpha, L) / norm_factor(alpha, L - 1);
-    }
-  } else {
-    *shell_minus = NULL;
-  }
-
-  // upwards
-  *shell_plus =
-      libgrpp_new_shell(shell->origin, shell->L + 1, shell->num_primitives,
-                        shell->coeffs, shell->alpha);
   for (int i = 0; i < shell->num_primitives; i++) {
-
     double alpha = shell->alpha[i];
-    double L = shell->L;
-
+    double norm = libgrpp_gaussian_norm_factor(L, 0, 0, alpha);
+    if (*shell_minus) {
+      (*shell_minus)->coeffs[i] *=
+          norm / libgrpp_gaussian_norm_factor(L - 1, 0, 0, alpha);
+    }
     (*shell_plus)->coeffs[i] *=
-        2.0 * alpha * norm_factor(alpha, L) / norm_factor(alpha, L + 1);
+        2.0 * alpha * norm / libgrpp_gaussian_norm_factor(L + 1, 0, 0, alpha);
   }
-}
-
-/**
- * Calculates normalization factor for the primitive Gaussian
- * with the exponential parameter 'alpha' and angular momentum L.
- */
-static double norm_factor(double alpha, int L) {
-  return pow(2 * alpha / M_PI, 0.75) * pow(4 * alpha, 0.5 * L);
 }
 
 /* The raised shell already contains 2 alpha. Lowering contributes -l along
@@ -98,7 +72,8 @@ void libgrpp_accumulate_shell_gradient(const libgrpp_shell_t *shell,
       }
       int nlm[3] = {powers[0], powers[1], powers[2]};
       nlm[axis] += lowering ? -1 : 1;
-      const int k = libgrpp_nlm_to_linear(nlm);
+      const int k = libgrpp_cartesian_index(nlm, shifted->cart_list);
+      cp_assert(k < shifted->cart_size);
       const double scale = lowering ? -factor * powers[axis] : factor;
       for (int j = 0; j < other_size; j++) {
         int dst = diff_bra ? i * other_size + j : j * shell->cart_size + i;

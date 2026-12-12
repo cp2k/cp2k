@@ -36,4 +36,6 @@ double distance(double *A, double *B);
 
 int points_are_equal(double *a, double *b);
 
+int libgrpp_cartesian_index(const int nlm[3], const int *cart_list);
+
 #endif // LIBGRPP_UTILS_H
