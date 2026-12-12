@@ -44,7 +44,7 @@ MODULE ri_rs_kp_forces_stress
    USE ri_rs_kp_compute_Z_lP,                ONLY: solve_adjoint_Z_lP_q
    USE ri_rs_kp_compute_d_lP,                ONLY: cells_R_of_d_lP
    USE ri_rs_kp_compute_d_lP_analytic,       ONLY: &
-        contracted_ri_coefficients, crystal_space_group, decode_integral_block, &
+        cell_bounds, contracted_ri_coefficients, crystal_space_group, decode_integral_block, &
         distinct_integral_blocks_of_orbit, flops_of_integral_block, function_ranges_of_l_blocks, &
         message_chunk_GB, nsgf_ri, order_ao_products_by_rows_needing_them, &
         rank_group_size_for_ri_columns, reference_ri_sets_of_block, &
@@ -1303,10 +1303,12 @@ CONTAINS
       INTEGER                                            :: i, j, n
       INTEGER, ALLOCATABLE                               :: distinct_differences(:, :), &
                                                             known(:, :, :)
-      INTEGER, DIMENSION(3)                              :: cell, lower, upper
+      INTEGER, DIMENSION(3)                              :: cell, lower, lower_R, upper, upper_R
 
-      lower = MINVAL(cells_T, DIM=2) - MAXVAL(cells_R, DIM=2)
-      upper = MAXVAL(cells_T, DIM=2) - MINVAL(cells_R, DIM=2)
+      CALL cell_bounds(cells_T, lower, upper)
+      CALL cell_bounds(cells_R, lower_R, upper_R)
+      lower = lower - upper_R
+      upper = upper - lower_R
       ALLOCATE (known(lower(1):upper(1), lower(2):upper(2), lower(3):upper(3)), SOURCE=0)
       ALLOCATE (distinct_differences(3, SIZE(known)))
       n = 0
@@ -1338,8 +1340,7 @@ CONTAINS
       INTEGER                                            :: i
       INTEGER, DIMENSION(3)                              :: upper
 
-      lower = MINVAL(cells, DIM=2)
-      upper = MAXVAL(cells, DIM=2)
+      CALL cell_bounds(cells, lower, upper)
       ALLOCATE (table(lower(1):upper(1), lower(2):upper(2), lower(3):upper(3)), SOURCE=0)
       DO i = 1, SIZE(cells, 2)
          table(cells(1, i), cells(2, i), cells(3, i)) = i

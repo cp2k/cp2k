@@ -97,7 +97,8 @@ MODULE ri_rs_kp_compute_d_lP_analytic
 
    PUBLIC :: compute_d_lP_R_analytic
 
-   PUBLIC :: flops_of_integral_block, &
+   PUBLIC :: cell_bounds, &
+             flops_of_integral_block, &
              contracted_ri_coefficients, &
              crystal_space_group, &
              decode_integral_block, &
