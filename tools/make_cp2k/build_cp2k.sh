@@ -581,6 +581,16 @@ else
 fi
 export OMPI_VARS
 
+# Configure MPICH environment for local CP2K runs on macOS: the libfabric provider
+# "sockets" selected by default runs a spinning progress thread for each MPI rank,
+# which slows down concurrent CP2K runs (e.g. the regression tests) by up to 7 times
+MPICH_VARS=""
+if [[ "$(uname -s)" == "Darwin" ]] && [[ "${VERSION}" =~ ^p ]] &&
+  mpiexec --version 2> /dev/null | grep -q "HYDRA build details"; then
+  MPICH_VARS="export FI_PROVIDER=\${FI_PROVIDER:-tcp}"
+fi
+export MPICH_VARS
+
 # MPICH and OpenMPI have different flags for exporting environment variables to MPI ranks
 if [[ "${MPI_MODE}" == "openmpi" ]]; then
   ENV_VAR_FLAG="-x"
@@ -619,6 +629,7 @@ export OMP_STACKSIZE=256M
 [[ -f ${INSTALL_PREFIX}/ase/config.ini ]] && export ASE_CONFIG_PATH="${INSTALL_PREFIX}/ase/config.ini"
 [[ -f ${INSTALL_PREFIX}/bin/GMXRC ]] && source ${INSTALL_PREFIX}/bin/GMXRC
 ${OMPI_VARS}
+${MPICH_VARS}
 ***
   write_skala_model_exports
   cat << ***
