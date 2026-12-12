@@ -1604,9 +1604,7 @@ list(
   grpp/grpp.c
   grpp/grpp_integrals_gradient.c
   grpp/grpp_init_finalize.c
-  grpp/grpp_kinetic.c
   grpp/grpp_lmatrix.c
-  grpp/grpp_momentum.c
   grpp/grpp_norm_gaussian.c
   grpp/grpp_nuclear_attraction.c
   grpp/grpp_nuclear_models.c

@@ -12,134 +12,161 @@
  *  Copyright (C) 2021-2023 Alexander Oleynichenko
  */
 
-/**
- * Calculation of overlap integrals.
- *
- * The recursive Obara-Saika scheme is used to calculate 1- and 2-center overlap
- * integrals. For details, see: T. Helgaker, P. Jorgensen, J. Olsen, Molecular
- * Electronic-Structure Theory, John Wiley & Sons Ltd, 2000. Chapter 9.3.1,
- * "Overlap integrals"
+/*
+ * Obara-Saika overlaps and their first and second derivatives on the bra.
+ * See Helgaker, Jorgensen and Olsen, Molecular Electronic-Structure Theory,
+ * Wiley (2000), sections 9.3.1 and 9.3.4.
  */
+#include "../base/cp_assert.h"
+#include "grpp_norm_gaussian.h"
+#include "libgrpp.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
-#include "grpp_norm_gaussian.h"
-#include "grpp_overlap.h"
-#include "libgrpp.h"
+// Include degree zero and a raised shell for the overlap gradient.
+#define SHELL_SIZE (LIBGRPP_MAX_BASIS_L + 2)
+typedef double axis_table_t[SHELL_SIZE + 2][SHELL_SIZE];
 
-#include "grpp_utils.h"
+enum operator_type { OVERLAP = 0, MOMENTUM = 1, KINETIC = 2 };
 
-static void overlap_integrals_shell_pair_obara_saika(libgrpp_shell_t *shell_A,
-                                                     libgrpp_shell_t *shell_B,
-                                                     double alpha_A,
-                                                     double alpha_B,
-                                                     double *overlap_matrix);
-
-/**
- * Calculates overlap integral between two shells represented by contracted
- * Gaussian functions.
- */
-void libgrpp_overlap_integrals(libgrpp_shell_t *shell_A,
-                               libgrpp_shell_t *shell_B,
-                               double *overlap_matrix) {
-  int size_A = libgrpp_get_shell_size(shell_A);
-  int size_B = libgrpp_get_shell_size(shell_B);
-
-  double *buf = calloc(size_A * size_B, sizeof(double));
-
-  memset(overlap_matrix, 0, size_A * size_B * sizeof(double));
-
-  // loop over primitives in contractions
-  for (int i = 0; i < shell_A->num_primitives; i++) {
-    for (int j = 0; j < shell_B->num_primitives; j++) {
-      double alpha_i = shell_A->alpha[i];
-      double alpha_j = shell_B->alpha[j];
-      double coef_A_i = shell_A->coeffs[i];
-      double coef_B_j = shell_B->coeffs[j];
-
-      overlap_integrals_shell_pair_obara_saika(shell_A, shell_B, alpha_i,
-                                               alpha_j, buf);
-
-      libgrpp_daxpy(size_A * size_B, coef_A_i * coef_B_j, buf, overlap_matrix);
-    }
+static void one_electron_integrals(const libgrpp_shell_t *bra,
+                                   const libgrpp_shell_t *ket,
+                                   enum operator_type op, double *matrix,
+                                   double *my, double *mz) {
+  const int la = bra->L;
+  const int lb = ket->L;
+  cp_assert(la < SHELL_SIZE && lb < SHELL_SIZE);
+  size_t bytes = bra->cart_size * ket->cart_size * sizeof(double);
+  memset(matrix, 0, bytes);
+  if (op == MOMENTUM) {
+    memset(my, 0, bytes);
+    memset(mz, 0, bytes);
   }
 
-  free(buf);
-}
+  axis_table_t overlap[3], deriv[3];
+  for (int ia = 0; ia < bra->num_primitives; ia++) {
+    const double alpha = bra->alpha[ia];
+    const double norm_a = libgrpp_gaussian_norm_factor(la, 0, 0, alpha);
+    for (int ib = 0; ib < ket->num_primitives; ib++) {
+      const double beta = ket->alpha[ib];
+      const double norm = norm_a * libgrpp_gaussian_norm_factor(lb, 0, 0, beta);
+      const double weight = bra->coeffs[ia] * ket->coeffs[ib];
+      const double p = alpha + beta;
+      const double mu = alpha * beta / p;
+      const double half_inv_p = 0.5 / p;
+      const double root = sqrt(M_PI / p);
+      for (int axis = 0; axis < 3; axis++) {
+        const double a = bra->origin[axis], b = ket->origin[axis];
+        const double center = (alpha * a + beta * b) / p;
+        const double pa = center - a, pb = center - b;
+        double (*s)[SHELL_SIZE] = overlap[axis];
 
-static void overlap_integrals_shell_pair_obara_saika(libgrpp_shell_t *shell_A,
-                                                     libgrpp_shell_t *shell_B,
-                                                     double alpha_A,
-                                                     double alpha_B,
-                                                     double *overlap_matrix) {
-  int size_A = libgrpp_get_shell_size(shell_A);
-  int size_B = libgrpp_get_shell_size(shell_B);
-  int L_A = shell_A->L;
-  int L_B = shell_B->L;
-  double N_A = libgrpp_gaussian_norm_factor(L_A, 0, 0, alpha_A);
-  double N_B = libgrpp_gaussian_norm_factor(L_B, 0, 0, alpha_B);
+        // Only the differentiated bra needs additional degrees.
+        s[0][0] = root * exp(-mu * (a - b) * (a - b));
+        for (int j = 1; j <= lb; j++) {
+          s[0][j] = pb * s[0][j - 1];
+          if (j > 1) {
+            s[0][j] += (j - 1) * half_inv_p * s[0][j - 2];
+          }
+        }
+        for (int i = 1; i <= la + (int)op; i++) {
+          for (int j = 0; j <= lb; j++) {
+            double value = pa * s[i - 1][j];
+            if (i > 1) {
+              value += (i - 1) * half_inv_p * s[i - 2][j];
+            }
+            if (j > 0) {
+              value += j * half_inv_p * s[i - 1][j - 1];
+            }
+            s[i][j] = value;
+          }
+        }
 
-  double p = alpha_A + alpha_B;
-  double mu = alpha_A * alpha_B / (alpha_A + alpha_B);
-  double *A = shell_A->origin;
-  double *B = shell_B->origin;
-
-  double S[3][LIBGRPP_MAX_BASIS_L][LIBGRPP_MAX_BASIS_L];
-
-  for (int coord = 0; coord < 3; coord++) {
-    double P = (alpha_A * A[coord] + alpha_B * B[coord]) / p;
-
-    double X_AB = A[coord] - B[coord];
-    double X_PA = P - A[coord];
-    double X_PB = P - B[coord];
-    double pfac = 1.0 / (2.0 * p);
-
-    for (int i = 0; i <= L_A; i++) {
-      for (int j = 0; j <= L_B; j++) {
-        double S_ij = 0.0;
-
-        if (i + j == 0) {
-          S[coord][0][0] = sqrt(M_PI / p) * exp(-mu * X_AB * X_AB);
+        if (op == OVERLAP) {
           continue;
         }
-
-        if (i == 0) { // upward by j
-          S_ij += X_PB * S[coord][i][j - 1];
-          if (j - 1 > 0) {
-            S_ij += (j - 1) * pfac * S[coord][i][j - 2];
-          }
-        } else { // upward by i
-          S_ij += X_PA * S[coord][i - 1][j];
-          if (i - 1 > 0) {
-            S_ij += (i - 1) * pfac * S[coord][i - 2][j];
-          }
-          if (j > 0) {
-            S_ij += j * pfac * S[coord][i - 1][j - 1];
+        for (int i = 0; i <= la; i++) {
+          for (int j = 0; j <= lb; j++) {
+            double value;
+            if (op == MOMENTUM) {
+              value = 2.0 * alpha * s[i + 1][j];
+              if (i > 0) {
+                value -= i * s[i - 1][j];
+              }
+            } else {
+              value = 4.0 * alpha * alpha * s[i + 2][j] -
+                      2.0 * alpha * (2 * i + 1) * s[i][j];
+              if (i > 1) {
+                value += i * (i - 1) * s[i - 2][j];
+              }
+            }
+            deriv[axis][i][j] = value;
           }
         }
+      }
 
-        S[coord][i][j] = S_ij;
+      // Apply the normalization once per x entry before Cartesian assembly.
+      if (op == OVERLAP) {
+        for (int i = 0; i <= la; i++) {
+          for (int j = 0; j <= lb; j++) {
+            overlap[0][i][j] *= norm;
+          }
+        }
+      }
+
+      for (int i = 0; i < bra->cart_size; i++) {
+        const int *a = bra->cart_list + 3 * i;
+        for (int j = 0; j < ket->cart_size; j++) {
+          const int *b = ket->cart_list + 3 * j;
+          int k = i * ket->cart_size + j;
+          double sx = overlap[0][a[0]][b[0]];
+          double sy = overlap[1][a[1]][b[1]];
+          double sz = overlap[2][a[2]][b[2]];
+          if (op == OVERLAP) {
+            matrix[k] += weight * (sx * sy * sz);
+            continue;
+          }
+          double dx = deriv[0][a[0]][b[0]];
+          double dy = deriv[1][a[1]][b[1]];
+          double dz = deriv[2][a[2]][b[2]];
+          if (op == MOMENTUM) {
+            // Imaginary part of the momentum operator, including the sign.
+            matrix[k] += weight * (-norm * dx * sy * sz);
+            my[k] += weight * (-norm * sx * dy * sz);
+            mz[k] += weight * (-norm * sx * sy * dz);
+          } else {
+            matrix[k] +=
+                weight *
+                (-0.5 * norm * (dx * sy * sz + sx * dy * sz + sx * sy * dz));
+          }
+        }
       }
     }
   }
+}
 
-  // loop over cartesian functions inside the shells
-  for (int m = 0; m < size_A; m++) {
-    for (int n = 0; n < size_B; n++) {
-      int n_A = shell_A->cart_list[3 * m + 0];
-      int l_A = shell_A->cart_list[3 * m + 1];
-      int m_A = shell_A->cart_list[3 * m + 2];
-      int n_B = shell_B->cart_list[3 * n + 0];
-      int l_B = shell_B->cart_list[3 * n + 1];
-      int m_B = shell_B->cart_list[3 * n + 2];
+void libgrpp_overlap_integrals(libgrpp_shell_t *shell_A,
+                               libgrpp_shell_t *shell_B,
+                               double *overlap_matrix) {
+  one_electron_integrals(shell_A, shell_B, OVERLAP, overlap_matrix, NULL, NULL);
+}
 
-      overlap_matrix[m * size_B + n] =
-          N_A * N_B * S[0][n_A][n_B] * S[1][l_A][l_B] * S[2][m_A][m_B];
-    }
-  }
+void libgrpp_momentum_integrals(libgrpp_shell_t *shell_A,
+                                libgrpp_shell_t *shell_B,
+                                double *momentum_x_matrix,
+                                double *momentum_y_matrix,
+                                double *momentum_z_matrix) {
+  one_electron_integrals(shell_A, shell_B, MOMENTUM, momentum_x_matrix,
+                         momentum_y_matrix, momentum_z_matrix);
+}
+
+void libgrpp_kinetic_energy_integrals(libgrpp_shell_t *shell_A,
+                                      libgrpp_shell_t *shell_B,
+                                      double *kinetic_matrix) {
+  one_electron_integrals(shell_A, shell_B, KINETIC, kinetic_matrix, NULL, NULL);
 }
