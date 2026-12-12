@@ -737,12 +737,13 @@ CONTAINS
                   gapw_mixed_core_representations = &
                      .NOT. gapw_all_all_electron .AND. .NOT. gapw_all_pseudopotentials
                END IF
-               native_direct_valence_atom_composite = &
-                  xc_section_uses_native_skala_grid(xc_section) .AND. &
-                  native_skala_uses_atom_composite_grid(xc_section) .AND. &
-                  ((.NOT. gapw .AND. .NOT. gapw_xc) .OR. &
-                   (gapw_representation == skala_gapw_direct_valence .AND. &
-                    gapw_all_pseudopotentials))
+               ! Augmented UPFs assemble their atom fields and AO response in qs_vxc_create.
+               native_direct_valence_atom_composite = .NOT. qs_upf_inverse_scf_active(ks_env) .AND. &
+                                                      xc_section_uses_native_skala_grid(xc_section) .AND. &
+                                                      native_skala_uses_atom_composite_grid(xc_section) .AND. &
+                                                      ((.NOT. gapw .AND. .NOT. gapw_xc) .OR. &
+                                                       (gapw_representation == skala_gapw_direct_valence .AND. &
+                                                        gapw_all_pseudopotentials))
                native_gapw_composite_reference = &
                   native_skala_gapw_composite_reference(xc_section) .AND. (gapw .OR. gapw_xc)
                native_gapw_atom_composite_requested = &

@@ -54,6 +54,7 @@ MODULE upf_inverse
    PUBLIC :: upf_inverse_delta_init, upf_inverse_fields_init
    PUBLIC :: upf_inverse_kinetic_type, upf_inverse_kinetic_init, upf_inverse_kinetic_evaluate
    PUBLIC :: upf_inverse_atomic_type, upf_inverse_atomic_init, upf_inverse_kinetic_matrix
+   PUBLIC :: upf_inverse_density_evaluate
    PUBLIC :: upf_inverse_atomic_residual
    PUBLIC :: upf_inverse_atomic_difference_init
 
@@ -370,6 +371,75 @@ CONTAINS
       END DO
       CALL upf_radial_fields_init(radial%r, radial%beta, radial%lbeta, kinetic%pseudo, finite_table=.TRUE.)
    END SUBROUTINE upf_inverse_kinetic_init
+
+! **************************************************************************************************
+!> \brief Hard-minus-soft partial-wave density products and their Cartesian gradients.
+!>        Factoring through Delta preserves compact support without subtracting two tails.
+!> \param fields Compatible hard/soft reference caches shared with the kinetic construction.
+!> \param displacement Point minus atomic center in bohr.
+!> \param matrix Symmetric density product difference in magnetic-projector order.
+!> \param gradient Optional spatial gradient; atomic-center motion has the opposite sign.
+!> \param hessian Optional Cartesian Hessian for the response of a density gradient.
+! **************************************************************************************************
+   SUBROUTINE upf_inverse_density_evaluate(fields, displacement, matrix, gradient, hessian)
+      TYPE(upf_inverse_kinetic_type), INTENT(IN)         :: fields
+      REAL(dp), INTENT(IN)                               :: displacement(3)
+      REAL(dp), INTENT(OUT)                              :: matrix(:, :)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: gradient(:, :, :), hessian(:, :, :, :)
+
+      INTEGER                                            :: axis, axis2, i, j, n
+      REAL(dp), ALLOCATABLE                              :: d(:), dd(:, :), ddd(:, :, :), p(:), &
+                                                            pd(:, :), pdd(:, :, :)
+
+      n = fields%delta%nproj
+      CPASSERT(fields%pseudo%nproj == n .AND. ALL(SHAPE(matrix) == [n, n]))
+      matrix = 0.0_dp
+      IF (PRESENT(gradient)) THEN
+         CPASSERT(ALL(SHAPE(gradient) == [n, n, 3]))
+         gradient = 0.0_dp
+      END IF
+      IF (PRESENT(hessian)) THEN
+         CPASSERT(ALL(SHAPE(hessian) == [n, n, 3, 3]))
+         hessian = 0.0_dp
+      END IF
+      IF (SUM(displacement**2) >= fields%delta%radius**2) RETURN
+      ALLOCATE (d(n), p(n))
+      IF (PRESENT(hessian)) THEN
+         ALLOCATE (dd(3, n), pd(3, n), ddd(3, 3, n), pdd(3, 3, n))
+         CALL upf_radial_fields_evaluate(fields%delta, displacement, d, dd, ddd)
+         CALL upf_radial_fields_evaluate(fields%pseudo, displacement, p, pd, pdd)
+      ELSE IF (PRESENT(gradient)) THEN
+         ALLOCATE (dd(3, n), pd(3, n))
+         CALL upf_radial_fields_evaluate(fields%delta, displacement, d, dd)
+         CALL upf_radial_fields_evaluate(fields%pseudo, displacement, p, pd)
+      ELSE
+         CALL upf_radial_fields_evaluate(fields%delta, displacement, d)
+         CALL upf_radial_fields_evaluate(fields%pseudo, displacement, p)
+      END IF
+      DO j = 1, n
+         DO i = 1, n
+            matrix(i, j) = d(i)*d(j) + d(i)*p(j) + p(i)*d(j)
+            IF (PRESENT(gradient)) THEN
+               DO axis = 1, 3
+                  gradient(i, j, axis) = dd(axis, i)*(p(j) + d(j)) + (p(i) + d(i))*dd(axis, j) + &
+                                         pd(axis, i)*d(j) + d(i)*pd(axis, j)
+               END DO
+            END IF
+            IF (PRESENT(hessian)) THEN
+               DO axis2 = 1, 3
+                  DO axis = 1, 3
+                     hessian(i, j, axis, axis2) = &
+                        ddd(axis, axis2, i)*(p(j) + d(j)) + (p(i) + d(i))*ddd(axis, axis2, j) + &
+                        pdd(axis, axis2, i)*d(j) + d(i)*pdd(axis, axis2, j) + &
+                        dd(axis, i)*(pd(axis2, j) + dd(axis2, j)) + &
+                        dd(axis2, i)*(pd(axis, j) + dd(axis, j)) + &
+                        pd(axis, i)*dd(axis2, j) + pd(axis2, i)*dd(axis, j)
+                  END DO
+               END DO
+            END IF
+         END DO
+      END DO
+   END SUBROUTINE upf_inverse_density_evaluate
 
 ! **************************************************************************************************
 !> \brief One-half grad(AE_i).grad(AE_j) minus one-half grad(PS_i).grad(PS_j).

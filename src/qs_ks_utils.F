@@ -1381,6 +1381,9 @@ CONTAINS
          IF (dft_control%qs_control%gapw_xc) THEN
             WRITE (UNIT=output_unit, FMT="(/,(T3,A,T61,F20.10))") &
                "GAPW| Exc from hard and soft atomic rho1:      ", energy%exc1 + energy%exc1_aux_fit
+         ELSE IF (.NOT. dft_control%qs_control%gapw .AND. energy%exc1 /= 0.0_dp) THEN
+            WRITE (UNIT=output_unit, FMT="(T3,A,T61,F20.10)") &
+               "Atom-centered exchange-correlation energy:     ", energy%exc1
          END IF
          IF (dft_control%dft_plus_u) THEN
             WRITE (UNIT=output_unit, FMT="(T3,A,T61,F20.10)") &

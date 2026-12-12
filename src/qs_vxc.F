@@ -61,9 +61,11 @@ MODULE qs_vxc
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_kinetic
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE qs_upf_inverse_scf_xc,           ONLY: qs_upf_inverse_scf_xc_evaluate
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE skala_env_types,                 ONLY: skala_gpw_state_type
    USE skala_gpw_functional,            ONLY: native_skala_gapw_composite_direct_ao,&
                                               native_skala_gapw_composite_reference,&
+                                              native_skala_uses_atom_composite_grid,&
                                               skala_gpw_eval
    USE skala_model_selection,           ONLY: get_skala_native_section,&
                                               xc_section_uses_native_skala_grid
@@ -146,7 +148,7 @@ CONTAINS
       LOGICAL :: compute_virial, defer_native_skala_to_atom_composite, do_adiabatic_rescaling, &
          my_just_energy, native_gapw_composite_direct_ao, native_gapw_composite_reference, &
          native_grid_diagnostics, native_skala_grid, rho_g_valid, sic_scaling_b_zero, tau_g_valid, &
-         tau_r_valid, uf_grid, vdW_nl
+         tau_r_valid, uf_grid, upf_atom_model, upf_atom_xc, vdW_nl
       REAL(KIND=dp) :: composite_hard_integral, composite_rho_max, composite_rho_min, &
          composite_rho_r_integral, composite_soft_integral, composite_tau_max, composite_tau_min, &
          composite_tau_r_integral, delta, direct_rho_integral, direct_tau_integral, exc_m, factor, &
@@ -177,6 +179,7 @@ CONTAINS
                                                             tmp_pw, weights, weights_use, &
                                                             weights_xc
       TYPE(qs_energy_type), POINTER                      :: inverse_energy
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
       TYPE(section_vals_type), POINTER                   :: gauxc_section
       TYPE(skala_gpw_state_type), POINTER                :: skala_env_state
       TYPE(virial_type), POINTER                         :: virial
@@ -252,12 +255,17 @@ CONTAINS
       END IF
       IF (PRESENT(edisp)) edisp = 0.0_dp
       native_skala_grid = xc_section_uses_native_skala_grid(xc_section)
-      IF (native_skala_grid .AND. qs_upf_inverse_scf_active(ks_env)) THEN
-         CPABORT("Native Skala XC is not implemented for augmented UPF in this evaluator")
-      END IF
       defer_native_skala_to_atom_composite = .FALSE.
       IF (PRESENT(native_skala_defer_to_atom_composite)) THEN
          defer_native_skala_to_atom_composite = native_skala_defer_to_atom_composite
+      END IF
+      upf_atom_model = .FALSE.
+      upf_atom_xc = .FALSE.
+      IF (qs_upf_inverse_scf_active(ks_env)) THEN
+         CALL get_ks_env(ks_env, upf_inverse=upf)
+         IF (native_skala_grid) upf_atom_model = native_skala_uses_atom_composite_grid(xc_section)
+         upf_atom_xc = dft_control%qs_control%gapw_xc .OR. upf_atom_model .OR. (native_skala_grid .AND. ALLOCATED(upf%paw))
+         IF (upf_atom_model) defer_native_skala_to_atom_composite = .TRUE.
       END IF
       CPASSERT(.NOT. defer_native_skala_to_atom_composite .OR. native_skala_grid)
       native_gapw_composite_reference = native_skala_grid .AND. &
@@ -672,10 +680,12 @@ CONTAINS
                                   virial_xc=virial%pv_xc)
          END IF
 
-         IF (dft_control%qs_control%gapw_xc .AND. qs_upf_inverse_scf_active(ks_env)) THEN
-            IF (native_skala_grid .OR. do_adiabatic_rescaling .OR. my_scaling /= 1.0_dp) THEN
+         IF (upf_atom_xc) THEN
+            IF (do_adiabatic_rescaling .OR. my_scaling /= 1.0_dp) THEN
                CPABORT("Inverse atom XC functional rescaling is not implemented")
             END IF
+            ! Only the PW contribution to exc carries a volume derivative. Keep the
+            ! Cartesian atom quadrature in exc1 for both GPW and GAPW_XC.
             CALL get_ks_env(ks_env, energy=inverse_energy)
             IF (my_just_energy) THEN
                CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1, kinetic=tau)

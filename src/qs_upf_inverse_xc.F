@@ -15,7 +15,8 @@ MODULE qs_upf_inverse_xc
    USE input_section_types,             ONLY: section_get_rval,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE message_passing,                 ONLY: mp_comm_type
    USE pw_grid_types,                   ONLY: PW_MODE_LOCAL,&
                                               pw_grid_type
@@ -27,6 +28,7 @@ MODULE qs_upf_inverse_xc
                                               native_grid_batch_adjoint,&
                                               native_grid_batch_response
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_evaluate
+   USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_type
    USE qs_upf_inverse_augmentation,     ONLY: qs_upf_inverse_augmentation_collocate,&
                                               qs_upf_inverse_augmentation_integrate,&
                                               qs_upf_inverse_augmentation_response,&
@@ -35,6 +37,9 @@ MODULE qs_upf_inverse_xc
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_augmentation_type,&
                                               qs_upf_inverse_type,&
                                               qs_upf_inverse_xc_type
+   USE skala_env_types,                 ONLY: skala_gpw_state_type
+   USE skala_gpw_functional,            ONLY: native_skala_uses_atom_composite_grid,&
+                                              skala_gapw_atom_composite_energy
    USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
    USE upf_inverse_quadrature,          ONLY: upf_inverse_semilocal_pair,&
                                               upf_inverse_semilocal_response,&
@@ -92,10 +97,12 @@ CONTAINS
 !> \param kinetic Optional USPP valence kinetic kernels.
 !> \param background_tau Interpolated kinetic density, including the prescribed core.
 !> \param core_tau Prescribed kinetic density evaluated on the atom quadrature.
+!> \param atom_grid Complete local atom blocks for native Skala.
+!> \param skala Associated only for the native model.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_evaluate(frames, augmentation, matrices, kweights, points, weights, &
                                          background_density, background_gradient, core_density, core_gradient, &
-                                         xc_section, lsd, comm, state, energy, kinetic, background_tau, core_tau)
+                                         xc_section, lsd, comm, state, energy, kinetic, background_tau, core_tau, atom_grid, skala)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), INTENT(IN) :: augmentation
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
@@ -109,6 +116,8 @@ CONTAINS
       TYPE(upf_inverse_kinetic_type), INTENT(IN), &
          OPTIONAL                                        :: kinetic(:)
       REAL(dp), INTENT(IN), OPTIONAL                     :: background_tau(:, :), core_tau(:, :)
+      TYPE(qs_upf_inverse_atom_grid_type), INTENT(IN)    :: atom_grid
+      TYPE(skala_gpw_state_type), POINTER                :: skala
 
       COMPLEX(dp), ALLOCATABLE                           :: projected(:, :), qoperator(:, :), &
                                                             t_operator(:, :)
@@ -169,32 +178,41 @@ CONTAINS
          END DO
          DEALLOCATE (projected)
       END DO
-      CALL evaluate_xc_fields(xc_section, lsd, state%density, state%density_gradient, &
-                              state%energy_density, state%vdensity, state%vgradient, state%vtau, total_tau)
-      CALL evaluate_xc_fields(xc_section, lsd, background_density, background_gradient, &
-                              ebackground, state%background_vdensity, state%background_vgradient, &
-                              state%background_vtau, background_tau)
-      state%energy_density(:) = state%energy_density - ebackground
-      state%background_vdensity = -state%background_vdensity
-      state%background_vgradient = -state%background_vgradient
-      state%background_vtau = -state%background_vtau
-      energy = SUM(weights*state%energy_density)
-      CALL comm%sum(energy)
+      ALLOCATE (state%field_weights, SOURCE=weights)
+      IF (ASSOCIATED(skala)) THEN
+         CPASSERT(PRESENT(background_tau) .AND. ALLOCATED(total_tau))
+         CALL skala_residual(xc_section, comm, skala, atom_grid, frames(1)%frame%positions, state, total_tau, &
+                             background_density, background_gradient, background_tau, energy)
+         ! Model derivatives include the measure, including at zero partition weight.
+         state%field_weights = 1.0_dp
+      ELSE
+         CALL evaluate_xc_fields(xc_section, lsd, state%density, state%density_gradient, &
+                                 state%energy_density, state%vdensity, state%vgradient, state%vtau, total_tau)
+         CALL evaluate_xc_fields(xc_section, lsd, background_density, background_gradient, &
+                                 ebackground, state%background_vdensity, state%background_vgradient, &
+                                 state%background_vtau, background_tau)
+         state%energy_density(:) = state%energy_density - ebackground
+         state%background_vdensity = -state%background_vdensity
+         state%background_vgradient = -state%background_vgradient
+         state%background_vtau = -state%background_vtau
+         energy = SUM(state%field_weights*state%energy_density)
+         CALL comm%sum(energy)
+      END IF
       DO ik = 1, nk
          frame => frames(ik)%frame
          nproj = SIZE(frame%coefficients, 1)
          ALLOCATE (qoperator(nproj, nproj))
          DO spin = 1, nspin
             CALL upf_inverse_semilocal_pair(state%soft(:, :, ik), state%soft(:, :, ik), &
-                                            state%gradient(:, :, :, ik), state%gradient(:, :, :, ik), weights, &
+                                            state%gradient(:, :, :, ik), state%gradient(:, :, :, ik), state%field_weights, &
                                             state%vdensity(:, spin), state%vgradient(:, :, spin), state%vtau(:, spin), &
                                             state%operators(:, :, ik, spin), comm)
             CALL qs_upf_inverse_augmentation_integrate(frame, augmentation, state%vdensity(:, spin), &
-                                                       state%vgradient(:, :, spin), qoperator, points, weights, comm)
+                                                       state%vgradient(:, :, spin), qoperator, points, state%field_weights, comm)
             state%operators(:, :, ik, spin) = state%operators(:, :, ik, spin) + &
                                               MATMUL(CONJG(TRANSPOSE(frame%coefficients)), MATMUL(qoperator, frame%coefficients))
             IF (PRESENT(kinetic)) THEN
-               CALL qs_upf_inverse_kinetic_operator(frame, kinetic, points, weights, state%vtau(:, spin), t_operator, comm)
+            CALL qs_upf_inverse_kinetic_operator(frame, kinetic, points, state%field_weights, state%vtau(:, spin), t_operator, comm)
                state%operators(:, :, ik, spin) = state%operators(:, :, ik, spin) + t_operator
             END IF
             state%operators(:, :, ik, spin) = 0.5_dp*(state%operators(:, :, ik, spin) + &
@@ -203,6 +221,99 @@ CONTAINS
          DEALLOCATE (qoperator)
       END DO
    END SUBROUTINE qs_upf_inverse_xc_evaluate
+
+! **************************************************************************************************
+!> \brief Evaluate two complete nonlocal functionals on the same atom grids. Only their
+!>        difference corrects the native PW contribution. The base radial and angular weights
+!>        are constant under strain. The partition, grid points and centers move.
+!> \param xc_section Model selection.
+!> \param comm Communicator distributing whole atoms.
+!> \param skala Model and scratch storage.
+!> \param grid Local rows grouped by atom.
+!> \param positions Atomic coordinates in the same order as the inverse frame.
+!> \param state Reconstructed fields and derivatives of the signed residual.
+!> \param kinetic Reconstructed kinetic energy density.
+!> \param background Interpolated PW density.
+!> \param background_gradient Interpolated density gradient.
+!> \param background_tau Interpolated kinetic energy density.
+!> \param energy Global atom correction.
+! **************************************************************************************************
+   SUBROUTINE skala_residual(xc_section, comm, skala, grid, positions, state, kinetic, &
+                             background, background_gradient, background_tau, energy)
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(mp_comm_type), INTENT(IN)                     :: comm
+      TYPE(skala_gpw_state_type), POINTER                :: skala
+      TYPE(qs_upf_inverse_atom_grid_type), INTENT(IN)    :: grid
+      REAL(dp), INTENT(IN)                               :: positions(:, :)
+      TYPE(qs_upf_inverse_xc_type), INTENT(INOUT)        :: state
+      REAL(dp), INTENT(IN)                               :: kinetic(:, :), background(:, :), &
+                                                            background_gradient(:, :, :), &
+                                                            background_tau(:, :)
+      REAL(dp), INTENT(OUT)                              :: energy
+
+      INTEGER                                            :: atom, channel, local, np, ns, side, spin
+      INTEGER(int_8), ALLOCATABLE                        :: sizes(:)
+      INTEGER, ALLOCATABLE                               :: indices(:)
+      REAL(dp)                                           :: part, scale, sign
+      REAL(dp), ALLOCATABLE :: centers(:, :), datoms(:, :), dbase(:), dpoints(:, :), dweights(:), &
+         grad(:, :, :), rho(:, :), tau(:, :), vg(:, :, :), vr(:, :), vt(:, :)
+
+      np = SIZE(grid%atoms)
+      ns = SIZE(kinetic, 2)
+      scale = MERGE(0.5_dp, 1.0_dp, ns == 1)
+      ALLOCATE (sizes(grid%natom), SOURCE=0_int_8)
+      DO local = 1, np
+         atom = grid%atoms(local)
+         sizes(atom) = sizes(atom) + 1
+      END DO
+      indices = PACK([(atom, atom=1, grid%natom)], sizes > 0)
+      centers = positions(:, indices)
+      sizes = PACK(sizes, sizes > 0)
+      ALLOCATE (rho(np, 2), grad(np, 3, 2), tau(np, 2))
+      ALLOCATE (state%point_derivative(3, np), state%atom_derivative(3, grid%natom), SOURCE=0.0_dp)
+      energy = 0.0_dp
+      state%energy_density = 0.0_dp
+      ! ATOM_COMPOSITE evaluates the full energy on the reconstructed fields.
+      ! COMMON_GRID adds their difference from the interpolated background.
+      state%background_vdensity = 0.0_dp
+      state%background_vgradient = 0.0_dp
+      state%background_vtau = 0.0_dp
+      DO side = 1, MERGE(1, 2, native_skala_uses_atom_composite_grid(xc_section))
+         sign = MERGE(1.0_dp, -1.0_dp, side == 1)
+         DO spin = 1, 2
+            channel = MIN(spin, ns)
+            IF (side == 1) THEN
+               rho(:, spin) = scale*state%density(:, channel)
+               grad(:, :, spin) = scale*state%density_gradient(:, :, channel)
+               tau(:, spin) = scale*kinetic(:, channel)
+            ELSE
+               rho(:, spin) = scale*background(:, channel)
+               grad(:, :, spin) = scale*background_gradient(:, :, channel)
+               tau(:, spin) = scale*background_tau(:, channel)
+            END IF
+         END DO
+         CALL skala_gapw_atom_composite_energy(xc_section, comm, rho, grad, tau, grid%points, grid%weights, &
+                           grid%base_weights, sizes, centers, part, vr, vg, vt, dpoints, dweights, dbase, datoms, skala_state=skala)
+         energy = energy + sign*part
+         IF (ns == 1) THEN
+            vr(:, 1) = 0.5_dp*SUM(vr, DIM=2)
+            vg(:, :, 1) = 0.5_dp*SUM(vg, DIM=3)
+            vt(:, 1) = 0.5_dp*SUM(vt, DIM=2)
+         END IF
+         IF (side == 1) THEN
+            state%vdensity = vr(:, :ns)
+            state%vgradient = vg(:, :, :ns)
+            state%vtau = vt(:, :ns)
+         ELSE
+            state%background_vdensity = -vr(:, :ns)
+            state%background_vgradient = -vg(:, :, :ns)
+            state%background_vtau = -vt(:, :ns)
+         END IF
+         state%energy_density = state%energy_density + sign*dweights
+         state%point_derivative = state%point_derivative + sign*dpoints
+         state%atom_derivative(:, indices) = state%atom_derivative(:, indices) + sign*datoms
+      END DO
+   END SUBROUTINE skala_residual
 
 ! **************************************************************************************************
 !> \brief Joint geometry response of the same XC residual at fixed occupation density matrices.
@@ -216,7 +327,7 @@ CONTAINS
 !> \param weights ...
 !> \param state Fields from the unperturbed evaluation.
 !> \param point_response Motion of the local atom-grid points.
-!> \param weights_response Response of the atom quadrature and partition measure.
+!> \param strain Cell strain for the partition response.
 !> \param atom_response Motion of every Gaussian and projector center.
 !> \param cell_response Lattice response.
 !> \param reduced_k_response Reduced Bloch-vector response, indexed (axis,k).
@@ -232,7 +343,7 @@ CONTAINS
 !> \param core_tau_response Variation of the fixed core field on the moving atom quadrature.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_response(frames, augmentation, matrices, kweights, points, weights, state, &
-                                         point_response, weights_response, atom_response, cell_response, &
+                                         point_response, strain, atom_response, cell_response, &
                                          reduced_k_response, coefficients_response, background_response, &
                                          background_gradient_response, core_response, core_gradient_response, &
                                          comm, response, kinetic, background_tau_response, core_tau_response)
@@ -241,8 +352,10 @@ CONTAINS
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
       REAL(dp), INTENT(IN)                               :: kweights(:), points(:, :), weights(:)
       TYPE(qs_upf_inverse_xc_type), INTENT(IN)           :: state
-      REAL(dp), INTENT(IN) :: point_response(:, :), weights_response(:), atom_response(:, :), &
-         cell_response(3, 3), reduced_k_response(:, :)
+      REAL(dp), INTENT(IN)                               :: point_response(:, :), strain(3, 3), &
+                                                            atom_response(:, :), &
+                                                            cell_response(3, 3), &
+                                                            reduced_k_response(:, :)
       COMPLEX(dp), INTENT(IN)                            :: coefficients_response(:, :, :)
       REAL(dp), INTENT(IN) :: background_response(:, :), background_gradient_response(:, :, :), &
          core_response(:, :), core_gradient_response(:, :, :)
@@ -263,7 +376,7 @@ CONTAINS
       np = SIZE(points, 2)
       nao = SIZE(matrices, 1)
       CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
-      CPASSERT(SIZE(weights_response) == np .AND. SIZE(weights) == np)
+      CPASSERT(SIZE(weights) == np)
       CPASSERT(ALL(SHAPE(background_response) == SHAPE(state%vdensity)))
       CPASSERT(ALL(SHAPE(core_response) == SHAPE(state%vdensity)))
       CPASSERT(ALL(SHAPE(background_gradient_response) == SHAPE(state%vgradient)))
@@ -275,15 +388,18 @@ CONTAINS
       CPASSERT(PRESENT(background_tau_response) .EQV. PRESENT(core_tau_response))
       zero = 0.0_dp
       zeros = 0.0_dp
-      response = SUM(weights_response*state%energy_density)
+      response = SUM(state%partition_atoms*atom_response) + SUM(state%partition_strain*strain)
+      IF (ALLOCATED(state%point_derivative)) THEN
+         response = response + SUM(state%point_derivative*point_response) + SUM(state%atom_derivative*atom_response)
+      END IF
       DO spin = 1, SIZE(matrices, 4)
-         response = response + SUM(weights*(state%vdensity(:, spin)*core_response(:, spin) + &
-                                            SUM(state%vgradient(:, :, spin)*core_gradient_response(:, :, spin), DIM=2) + &
-                                            state%background_vdensity(:, spin)*background_response(:, spin) + &
+         response = response + SUM(state%field_weights*(state%vdensity(:, spin)*core_response(:, spin) + &
+                                                      SUM(state%vgradient(:, :, spin)*core_gradient_response(:, :, spin), DIM=2) + &
+                                                        state%background_vdensity(:, spin)*background_response(:, spin) + &
                                        SUM(state%background_vgradient(:, :, spin)*background_gradient_response(:, :, spin), DIM=2)))
          IF (PRESENT(core_tau_response)) THEN
-            response = response + SUM(weights*(state%vtau(:, spin)*core_tau_response(:, spin) + &
-                                               state%background_vtau(:, spin)*background_tau_response(:, spin)))
+            response = response + SUM(state%field_weights*(state%vtau(:, spin)*core_tau_response(:, spin) + &
+                                                           state%background_vtau(:, spin)*background_tau_response(:, spin)))
          END IF
       END DO
       CALL comm%sum(response)
@@ -295,21 +411,21 @@ CONTAINS
                                       cell_response, reduced_k_response(:, ik), coefficients_response(:, :, ik))
          DO spin = 1, SIZE(matrices, 4)
             CALL upf_inverse_semilocal_response(state%soft(:, :, ik), state%soft(:, :, ik), &
-                                                state%gradient(:, :, :, ik), state%gradient(:, :, :, ik), weights, &
+                                                state%gradient(:, :, :, ik), state%gradient(:, :, :, ik), state%field_weights, &
                                                 state%vdensity(:, spin), state%vgradient(:, :, spin), state%vtau(:, spin), &
                                                 dsoft, dsoft, dgradient, dgradient, &
                                                 zero, zero, zeros, zero, matrix, comm)
             CALL qs_upf_inverse_augmentation_integrate(frame, augmentation, state%vdensity(:, spin), &
-                                                       state%vgradient(:, :, spin), qoperator, points, weights, comm)
+                                                       state%vgradient(:, :, spin), qoperator, points, state%field_weights, comm)
             CALL qs_upf_inverse_augmentation_response(frame, augmentation, state%vdensity(:, spin), &
                                      state%vgradient(:, :, spin), point_response, atom_response, cell_response, zero, zero, zeros, &
-                                                      dqoperator, points, weights, comm)
+                                                      dqoperator, points, state%field_weights, comm)
             matrix(:, :) = matrix + &
                            MATMUL(CONJG(TRANSPOSE(coefficients_response(:, :, ik))), MATMUL(qoperator, frame%coefficients)) + &
                            MATMUL(CONJG(TRANSPOSE(frame%coefficients)), MATMUL(dqoperator, frame%coefficients)) + &
                            MATMUL(CONJG(TRANSPOSE(frame%coefficients)), MATMUL(qoperator, coefficients_response(:, :, ik)))
             IF (PRESENT(kinetic)) THEN
-               CALL qs_upf_inverse_kinetic_operator(frame, kinetic, points, weights, state%vtau(:, spin), t_operator, comm, &
+          CALL qs_upf_inverse_kinetic_operator(frame, kinetic, points, state%field_weights, state%vtau(:, spin), t_operator, comm, &
                                                     t_response, point_response, atom_response, cell_response, &
                                                     coefficients_response(:, :, ik), zero, zero)
                matrix(:, :) = matrix + t_response
@@ -434,10 +550,12 @@ CONTAINS
 !>                     PW volume element before integrating an unweighted scalar potential.
 !> \param kinetic Optional USPP valence kinetic kernels.
 !> \param core_tau Prescribed kinetic density on the atom quadrature.
+!> \param atom_grid Complete local atom blocks for native Skala.
+!> \param skala Associated only for the native model.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_grid_evaluate(frames, augmentation, matrices, kweights, points, weights, &
                                               fields, grid, cell, core_density, core_gradient, xc_section, &
-                                              lsd, comm, state, energy, grid_adjoint, kinetic, core_tau)
+                                              lsd, comm, state, energy, grid_adjoint, kinetic, core_tau, atom_grid, skala)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), INTENT(IN) :: augmentation
       COMPLEX(dp), INTENT(IN)                            :: matrices(:, :, :, :)
@@ -456,6 +574,8 @@ CONTAINS
       TYPE(upf_inverse_kinetic_type), INTENT(IN), &
          OPTIONAL                                        :: kinetic(:)
       REAL(dp), INTENT(IN), OPTIONAL                     :: core_tau(:, :)
+      TYPE(qs_upf_inverse_atom_grid_type), INTENT(IN)    :: atom_grid
+      TYPE(skala_gpw_state_type), POINTER                :: skala
 
       INTEGER                                            :: axis, np, ns, spin, stride
       REAL(dp), ALLOCATABLE                              :: background(:, :), covectors(:, :), &
@@ -479,13 +599,13 @@ CONTAINS
       END DO
       CALL qs_upf_inverse_xc_evaluate(frames, augmentation, matrices, kweights, points, weights, &
                                       background, gradient, core_density, core_gradient, xc_section, &
-                                      lsd, comm, state, energy, kinetic, tau, core_tau)
+                                      lsd, comm, state, energy, kinetic, tau, core_tau, atom_grid, skala)
       DO spin = 1, ns
-         covectors(:, stride*(spin - 1) + 1) = weights*state%background_vdensity(:, spin)
+         covectors(:, stride*(spin - 1) + 1) = state%field_weights*state%background_vdensity(:, spin)
          DO axis = 1, 3
-            covectors(:, stride*(spin - 1) + 1 + axis) = weights*state%background_vgradient(:, axis, spin)
+            covectors(:, stride*(spin - 1) + 1 + axis) = state%field_weights*state%background_vgradient(:, axis, spin)
          END DO
-         IF (PRESENT(core_tau)) covectors(:, stride*spin) = weights*state%background_vtau(:, spin)
+         IF (PRESENT(core_tau)) covectors(:, stride*spin) = state%field_weights*state%background_vtau(:, spin)
       END DO
       ALLOCATE (grid_adjoint(SIZE(fields, 1), SIZE(fields, 2), SIZE(fields, 3), SIZE(fields, 4)))
       grid_adjoint = 0.0_dp
@@ -507,7 +627,7 @@ CONTAINS
 !> \param grid ...
 !> \param cell ...
 !> \param point_response ...
-!> \param weights_response ...
+!> \param strain ...
 !> \param atom_response ...
 !> \param cell_response Response of the common physical and fully periodic PW lattice.
 !> \param reduced_k_response ...
@@ -520,7 +640,7 @@ CONTAINS
 !> \param core_tau Variation of the prescribed kinetic density on the atom quadrature.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_xc_grid_response(frames, augmentation, matrices, kweights, points, weights, state, &
-                                              fields, fields_response, grid, cell, point_response, weights_response, &
+                                              fields, fields_response, grid, cell, point_response, strain, &
                                               atom_response, cell_response, reduced_k_response, coefficients_response, &
                                               core_response, core_gradient_response, comm, response, kinetic, core_tau)
       TYPE(qs_upf_inverse_frame_ref_type), INTENT(IN)    :: frames(:)
@@ -532,8 +652,10 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: fields_response(:, :, :, :)
       TYPE(pw_grid_type), INTENT(IN), POINTER            :: grid
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
-      REAL(dp), INTENT(IN) :: point_response(:, :), weights_response(:), atom_response(:, :), &
-         cell_response(3, 3), reduced_k_response(:, :)
+      REAL(dp), INTENT(IN)                               :: point_response(:, :), strain(3, 3), &
+                                                            atom_response(:, :), &
+                                                            cell_response(3, 3), &
+                                                            reduced_k_response(:, :)
       COMPLEX(dp), INTENT(IN)                            :: coefficients_response(:, :, :)
       REAL(dp), INTENT(IN) :: core_response(:, :), core_gradient_response(:, :, :)
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
@@ -568,7 +690,7 @@ CONTAINS
          IF (PRESENT(core_tau)) tau(:, spin) = values(:, stride*spin)
       END DO
       CALL qs_upf_inverse_xc_response(frames, augmentation, matrices, kweights, points, weights, state, &
-                                      point_response, weights_response, atom_response, cell_response, &
+                                      point_response, strain, atom_response, cell_response, &
                                       reduced_k_response, coefficients_response, background, gradient, &
                                       core_response, core_gradient_response, comm, response, kinetic, tau, core_tau)
    END SUBROUTINE qs_upf_inverse_xc_grid_response
