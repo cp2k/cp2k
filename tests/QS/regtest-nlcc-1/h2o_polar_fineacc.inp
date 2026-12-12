@@ -21,7 +21,7 @@
     &EFIELD
     &END EFIELD
     &MGRID
-      CUTOFF 240
+      CUTOFF 180
     &END MGRID
     &POISSON
       PERIODIC NONE
