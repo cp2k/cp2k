@@ -93,6 +93,7 @@ MODULE qs_neighbor_lists
                                               subcell_type
    USE util,                            ONLY: locate,&
                                               sort
+   USE xtb_coulomb,                     ONLY: use_xtb_full_ewald
    USE xtb_types,                       ONLY: get_xtb_atom_param,&
                                               xtb_atom_type
 #include "./base/base_uses.f90"
@@ -828,16 +829,18 @@ CONTAINS
          CALL build_neighbor_lists(sab_xtb_pp, particle_set, atom2d, cell, pair_radius, &
                                    subcells=subcells, nlname="sab_xtb_pp")
          CALL set_ks_env(ks_env=ks_env, sab_xtb_pp=sab_xtb_pp)
-         ! SR part of Coulomb interaction
-         DO ikind = 1, nkind
-            CALL get_qs_kind(qs_kind_set(ikind), xtb_parameter=xtb_atom)
-            CALL get_xtb_atom_param(xtb_parameter=xtb_atom, rcut=c_radius(ikind))
-         END DO
-         default_present = .TRUE.
-         CALL pair_radius_setup(default_present, default_present, c_radius, c_radius, pair_radius)
-         CALL build_neighbor_lists(sab_xtbe, particle_set, atom2d, cell, pair_radius, &
-                                   subcells=subcells, nlname="sab_xtbe")
-         CALL set_ks_env(ks_env=ks_env, sab_xtbe=sab_xtbe)
+         ! Only the truncated short-range kernel uses sab_xtbe.
+         IF (.NOT. use_xtb_full_ewald(dft_control%qs_control%xtb_control, cell)) THEN
+            DO ikind = 1, nkind
+               CALL get_qs_kind(qs_kind_set(ikind), xtb_parameter=xtb_atom)
+               CALL get_xtb_atom_param(xtb_parameter=xtb_atom, rcut=c_radius(ikind))
+            END DO
+            default_present = .TRUE.
+            CALL pair_radius_setup(default_present, default_present, c_radius, c_radius, pair_radius)
+            CALL build_neighbor_lists(sab_xtbe, particle_set, atom2d, cell, pair_radius, &
+                                      subcells=subcells, nlname="sab_xtbe")
+            CALL set_ks_env(ks_env=ks_env, sab_xtbe=sab_xtbe)
+         END IF
          ! XB list
          ALLOCATE (xb1_atom(nkind), xb2_atom(nkind))
          c_radius = 0.5_dp*dft_control%qs_control%xtb_control%xb_radius
