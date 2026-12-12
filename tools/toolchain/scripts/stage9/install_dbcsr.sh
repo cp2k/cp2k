@@ -78,6 +78,9 @@ case "${with_dbcsr}" in
       else
         CMAKE_OPTIONS="${CMAKE_OPTIONS} -DUSE_MPI=ON -DUSE_MPI_F08=ON"
       fi
+      # Use the bundled standalone fypp: CMake runs fypp with the Python found by
+      # FindPython, which may lack the module of a system fypp (e.g. Homebrew).
+      CMAKE_OPTIONS="${CMAKE_OPTIONS} -DFYPP_EXECUTABLE=$(cd .. && pwd)/tools/build_utils/fypp/bin/fypp"
       cmake \
         -DCMAKE_INSTALL_PREFIX=${pkg_install_dir} \
         ${CMAKE_OPTIONS} .. \

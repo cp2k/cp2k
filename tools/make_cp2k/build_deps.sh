@@ -159,6 +159,42 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     exit 1
   fi
 
+  # On macOS, Spack prefers Apple clang as C and C++ compiler, which lacks OpenMP support and would
+  # mix with the Fortran runtime of the GNU compiler. Thus, prefer GCC for all languages. GCC cannot
+  # be required, because some packages like CPython conflict with GCC on macOS and need clang.
+  # GNU Make does not compile with the C23 default of GCC 15 and later, thus use the GNU Make of
+  # the host (e.g. from Homebrew) checked by make_cp2k.sh. Spack calls <prefix>/bin/make, but
+  # Homebrew provides only gmake, thus Spack gets a prefix with links to it.
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    GMAKE_VERSION="$(gmake --version | awk 'NR==1 {print $3}')"
+    GMAKE_PREFIX="${SPACK_BUILD_PATH}/gmake"
+    mkdir -p "${GMAKE_PREFIX}/bin"
+    ln -sf "$(command -v gmake)" "${GMAKE_PREFIX}/bin/make"
+    ln -sf "$(command -v gmake)" "${GMAKE_PREFIX}/bin/gmake"
+    sed -E \
+      -e '/^  packages:$/a\    c:\n      prefer:\n        - "gcc"\n    cxx:\n      prefer:\n        - "gcc"\n    fortran:\n      prefer:\n        - "gcc"' \
+      -e "/^  packages:\$/a\\    gmake:\\n      buildable: false\\n      externals:\\n        - spec: \"gmake@${GMAKE_VERSION}\"\\n          prefix: \"${GMAKE_PREFIX}\"" \
+      -i "${CP2K_CONFIG_FILE}"
+    # Spack applies patches with the first patch command in the PATH, but the patch of macOS rejects
+    # some patches (e.g. of ELPA), thus use GNU patch (gpatch) checked by make_cp2k.sh
+    mkdir -p "${SPACK_BUILD_PATH}/gnubin"
+    ln -sf "$(command -v gpatch)" "${SPACK_BUILD_PATH}/gnubin/patch"
+    export PATH="${SPACK_BUILD_PATH}/gnubin:${PATH}"
+    # Use also the CMake of the host (e.g. from Homebrew) checked by make_cp2k.sh. Spack gets a
+    # prefix with links to it, because the activation of the Spack environment adds the bin and lib
+    # folders of the external prefixes to PATH and DYLD_FALLBACK_LIBRARY_PATH, i.e. a prefix like
+    # /opt/homebrew would expose all other Homebrew packages (e.g. spack, open-mpi, openblas).
+    CMAKE_VERSION="$(cmake --version | awk 'NR==1 {print $3}')"
+    CMAKE_PREFIX="${SPACK_BUILD_PATH}/cmake"
+    mkdir -p "${CMAKE_PREFIX}/bin"
+    for cmd in cmake ctest cpack; do
+      ln -sf "$(command -v "${cmd}")" "${CMAKE_PREFIX}/bin/${cmd}"
+    done
+    sed -E \
+      -e "/^    cmake:\$/a\\      buildable: false\\n      externals:\\n        - spec: \"cmake@${CMAKE_VERSION}\"\\n          prefix: \"${CMAKE_PREFIX}\"" \
+      -i "${CP2K_CONFIG_FILE}"
+  fi
+
   # Apply selected MPI type if needed
   # MPICH is selected by default for psmp and no change needed for ssmp
   if [[ "${MPI_MODE}" == "openmpi" ]]; then
@@ -245,6 +281,12 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
   # Add a specific GCC version to the spack configuration if requested
   if [[ "${GCC_VERSION}" == "auto" ]]; then
     echo "Spack will automatically select the GCC version which is not necessarily the newest one found"
+    # On macOS, the GCC compiler is an external package with the prefix of the host (e.g. /opt/homebrew).
+    # As root spec, its prefix would be added to PATH, CMAKE_PREFIX_PATH, and DYLD_FALLBACK_LIBRARY_PATH
+    # by the activation of the Spack environment, which would expose all other Homebrew packages.
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+      sed -E -e '/^\s*-\s+"gcc@10:"/d' -i "${CP2K_CONFIG_FILE}"
+    fi
   else
     sed -E -e "s/gcc@10:/gcc@${GCC_VERSION}/" -i "${CP2K_CONFIG_FILE}"
   fi

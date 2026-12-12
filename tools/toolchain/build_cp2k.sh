@@ -52,9 +52,9 @@ show_help() {
 Usage: $(basename "$0") [OPTIONS]
 
 Generate CMake options from the toolchain configuration and build CP2K.
-On Linux, CP2K is built and installed with tools/make_cp2k/build_cp2k.sh which
-requires Ninja (installed by default by install_cp2k_toolchain.sh) and creates
-the scripts <prefix>/bin/launch and <prefix>/bin/run_tests.
+CP2K is built and installed with tools/make_cp2k/build_cp2k.sh which requires
+Ninja (installed by default by install_cp2k_toolchain.sh) and creates the scripts
+<prefix>/bin/launch and <prefix>/bin/run_tests.
 
 Options:
   -h, --help            Show this help message and exit
@@ -229,19 +229,43 @@ source "${TOOLCHAIN_INSTALL_DIR}/toolchain.conf"
 # Generate cmake options for compiling cp2k
 CMAKE_OPTIONS="-DCMAKE_INSTALL_LIBDIR=lib"
 CMAKE_OPTIONS+=" -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}"
-# On macOS the installed executables cannot rely on cp2k_env to find libcp2k:
-# LD_LIBRARY_PATH is ignored there, and System Integrity Protection removes
-# DYLD_LIBRARY_PATH whenever a system binary (/usr/bin/env, /bin/bash) starts,
-# e.g. do_regtest.py or a job script. Give them a run path to ../lib instead.
-if [[ "$(uname -s)" == "Darwin" ]]; then
-  CMAKE_OPTIONS+=" -DCMAKE_INSTALL_RPATH=@loader_path/../lib"
-fi
 if [[ ${CMAKE_INSTALL_PREFIX} == ${CP2K_ROOT}/* ]]; then
   CMAKE_OPTIONS+=" -DCP2K_DATA_DIR=${CP2K_ROOT}/data"
 fi
 if [ "${DEBUG_BUILD}" = "__TRUE__" ]; then
   CMAKE_OPTIONS+=" -DCMAKE_BUILD_TYPE=Debug"
 fi
+# Toolchain packages (with_<package>) and their CP2K CMake options (CP2K_USE_<option>). Packages
+# without such an option, e.g. compilers, MPI, math libraries, FFTW, ScaLAPACK, DBCSR, Eigen, GSL,
+# pugixml, fmt, GMP, SpFFT (via SIRIUS), and libwignernj (mandatory), are not listed. MiMiC (mcl)
+# is handled separately.
+TOOLCHAIN_CMAKE_OPTIONS="
+  ace:ACE
+  cosma:COSMA
+  cusolvermp:CUSOLVER_MP
+  deepmd:DEEPMD
+  dftd4:DFTD4
+  elpa:ELPA
+  gauxc:GAUXC
+  greenx:GREENX
+  hdf5:HDF5
+  libfci:LIBFCI
+  libgint:LIBGINT
+  libint:LIBINT2
+  libsmeagol:LIBSMEAGOL
+  libtorch:LIBTORCH
+  libvdwxc:LIBVDWXC
+  libvori:VORI
+  libxc:LIBXC
+  libxs:LIBXS
+  libxsmm:LIBXSMM
+  plumed:PLUMED
+  sirius:SIRIUS
+  skala_ftorch:SKALA_FTORCH
+  spglib:SPGLIB
+  spla:SPLA
+  tblite:TBLITE
+  trexio:TREXIO"
 if [ -n "$(grep -- "--install-all" "${TOOLCHAIN_ROOTDIR}/toolchain_settings")" ]; then
   CMAKE_OPTIONS+=" -DCP2K_USE_EVERYTHING=ON -DCP2K_USE_DLAF=OFF -DCP2K_USE_PEXSI=OFF -DCP2K_USE_OPENPMD=OFF"
   # If MPI is disabled, set "CP2K_USE_MPI" to "OFF"
@@ -253,13 +277,11 @@ if [ -n "$(grep -- "--install-all" "${TOOLCHAIN_ROOTDIR}/toolchain_settings")" ]
   if [ "${with_mcl}" = "__DONTUSE__" ]; then
     CMAKE_OPTIONS+=" -DCP2K_USE_MIMIC=OFF"
   fi
-  for toolchain_option in $(grep -i "dontuse" "${TOOLCHAIN_INSTALL_DIR}/toolchain.conf" |
-    grep -Evi "gcc|amd|intel|cmake|fftw|mkl|dbcsr" | cut -d'_' -f2 | cut -d'=' -f1); do
-    ADDED_CMAKE_OPTION=$(sed -n '/option(/,/)/p' "${CP2K_ROOT}/CMakeLists.txt" |
-      grep -i "${toolchain_option}" | awk '{print $1}' | cut -d'(' -f2 | head -n 1)
-    # Use "if-then" below can avoid generating empty "-D=OFF" options
-    if [ -n "${ADDED_CMAKE_OPTION}" ]; then
-      CMAKE_OPTIONS+=" -D${ADDED_CMAKE_OPTION}=OFF"
+  # Disable the CP2K options of all packages not provided by the toolchain
+  for package_option in ${TOOLCHAIN_CMAKE_OPTIONS}; do
+    var_name="with_${package_option%%:*}"
+    if [ "${!var_name:-__DONTUSE__}" = "__DONTUSE__" ]; then
+      CMAKE_OPTIONS+=" -DCP2K_USE_${package_option##*:}=OFF"
     fi
   done
 else
@@ -272,18 +294,11 @@ else
   if [ "${with_mcl}" != "__DONTUSE__" ]; then
     CMAKE_OPTIONS+=" -DCP2K_USE_MIMIC=ON"
   fi
-  # Detect if any other dependencies is used and add the proper cmake option
-  # Since "pugixml" and "gsl" are not mentioned in CMakeLists.txt, they will not be considered.
-  for toolchain_option in $(grep "with" "${TOOLCHAIN_INSTALL_DIR}"/toolchain.conf |
-    grep -Evi "dontuse|gcc|amd|intel|cmake|fftw|mkl|dbcsr" | cut -d'_' -f2 | cut -d'=' -f1); do
-    var_name="with_${toolchain_option}"
-    if [ "${!var_name}" != "__DONTUSE__" ]; then
-      ADDED_CMAKE_OPTION=$(sed -n '/option(/,/)/p' "${CP2K_ROOT}/CMakeLists.txt" |
-        grep -i "${toolchain_option}" | awk '{print $1}' | cut -d'(' -f2 | head -n 1)
-      # Use "if-then" below can avoid generating empty "-D=ON" options
-      if [ -n "${ADDED_CMAKE_OPTION}" ]; then
-        CMAKE_OPTIONS+=" -D${ADDED_CMAKE_OPTION}=ON"
-      fi
+  # Enable the CP2K options of all packages provided by the toolchain
+  for package_option in ${TOOLCHAIN_CMAKE_OPTIONS}; do
+    var_name="with_${package_option%%:*}"
+    if [ "${!var_name:-__DONTUSE__}" != "__DONTUSE__" ]; then
+      CMAKE_OPTIONS+=" -DCP2K_USE_${package_option##*:}=ON"
     fi
   done
 fi
@@ -311,13 +326,6 @@ fi
 # Set build directory
 BUILD_DIR="${CP2K_ROOT}/build"
 
-# Build and install CP2K with tools/make_cp2k/build_cp2k.sh on Linux and directly with CMake on macOS
-if [[ "$(uname -s)" == "Darwin" ]]; then
-  USE_MAKE_CP2K="__FALSE__"
-else
-  USE_MAKE_CP2K="__TRUE__"
-fi
-
 log_cmake() {
   printf '%s\n' "$@" | tee -a cmake.log
 }
@@ -343,7 +351,7 @@ EOF
 fi
 
 # The build with tools/make_cp2k/build_cp2k.sh requires Ninja
-if [ "${USE_MAKE_CP2K}" = "__TRUE__" ] && [ "${REBUILD_ONLY}" != "__TRUE__" ] &&
+if [ "${REBUILD_ONLY}" != "__TRUE__" ] &&
   ! command -v ninja > /dev/null 2>&1; then
   cat << EOF
 ERROR: Ninja was not found, but it is required for building CP2K with this script.
@@ -401,7 +409,7 @@ EOF
   set -o pipefail
   cmake --build "${BUILD_DIR}" --target install -j "${BUILD_JOBS}" 2>&1 | tee -a build.log
   echo "=========================================================="
-elif [ "${USE_MAKE_CP2K}" = "__TRUE__" ]; then
+else
   # Configure, build, and install CP2K, and create the scripts launch and run_tests.
   # Configuration warnings for developers are not turned into errors, since the
   # toolchain setup exports <PKG>_ROOT variables (see CMake policy CMP0144).
@@ -413,30 +421,6 @@ elif [ "${USE_MAKE_CP2K}" = "__TRUE__" ]; then
     --preset "${CMAKE_PRESET}" \
     --setup "${TOOLCHAIN_INSTALL_DIR}/setup" \
     --no_werror_dev
-else
-  if [ -d "${BUILD_DIR}" ]; then
-    echo "Removing existing build directory before configuration: ${BUILD_DIR}"
-    rm -rf "${BUILD_DIR}"
-  fi
-  mkdir -p "${BUILD_DIR}"
-
-  log_cmake "================== CMake configuration ==================="
-  log_cmake "Source dir  : ${CP2K_ROOT}"
-  log_cmake "Build  dir  : ${BUILD_DIR}"
-  log_cmake "Install dir : ${CMAKE_INSTALL_PREFIX}"
-  log_cmake "Shared libs : ${BUILD_SHARED_LIBS}"
-  if [ "${PRESET_SET}" = "__TRUE__" ]; then
-    log_cmake "CMake preset: ${CMAKE_PRESET}"
-  fi
-
-  set -o pipefail
-  cmake -S "${CP2K_ROOT}" -B "${BUILD_DIR}" --preset "${CMAKE_PRESET}" \
-    -DCMAKE_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}" ${CMAKE_OPTIONS} 2>&1 | tee -a cmake.log
-
-  log_build "==================== Building CP2K ======================="
-  log_build "Parallel jobs: ${BUILD_JOBS}"
-  cmake --build "${BUILD_DIR}" --target install -j "${BUILD_JOBS}" 2>&1 | tee -a build.log
-  echo "=========================================================="
 fi
 
 # Export variable for CMake options to cp2k_env file
