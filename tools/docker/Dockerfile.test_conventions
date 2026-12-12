@@ -59,7 +59,7 @@ RUN  ./scripts/stage9/install_stage9.sh && rm -rf ./build
 
 RUN apt-get update -qq && apt-get install -qq clang-tidy libomp-dev
 
-COPY ./tools/conventions/redirect_gfortran_output.py /usr/bin/
+COPY ./tools/conventions /opt/cp2k/tools/conventions
 
 # Install CP2K sources.
 WORKDIR /opt/cp2k
@@ -78,15 +78,13 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
     --install_prefix /opt/cp2k \
     --no_install --ci_report --fail_on_warnings \
     --cmake_args ' \
-      -DCMAKE_Fortran_COMPILER_LAUNCHER=redirect_gfortran_output.py \
+      -DCMAKE_Fortran_COMPILER_LAUNCHER=/opt/cp2k/tools/conventions/redirect_gfortran_output.py \
       -DCP2K_USE_EVERYTHING=ON \
       -DCP2K_USE_DLAF=OFF \
       -DCP2K_USE_PEXSI=OFF \
-      -DCP2K_USE_OPENPMD=OFF'
-
-# Run test for conventions.
-COPY ./tools/conventions ./tools/conventions
-RUN /bin/bash -ec "./tools/conventions/test_conventions.sh -j $(nproc) |& tee report.log"
+      -DCP2K_USE_OPENPMD=OFF' && \
+    /bin/bash -eo pipefail -c './tools/conventions/test_conventions.sh -j $(nproc) |& tee report.log' && \
+    rm -rf ./build
 
 # Output the report if the image is old and was therefore pulled from the build cache.
 CMD cat $(find ./report.log -mmin +10) | sed '/^Summary:/ s/$/ (cached)/'
