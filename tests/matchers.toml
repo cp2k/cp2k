@@ -1351,11 +1351,12 @@ column  = 3
 regex   = true
 
 # Step an RT-BSE continuation starts from, printed by the full and the linearized restart
-# readers alike; a continuation that falls back to a fresh run prints no such line. The
-# line is (A31,I25,A24), so a whitespace split reads '10,'; the group takes the digits.
+# readers alike; a continuation that falls back to a fresh run prints no such line. The full
+# reader, and the linearized one in a kick run, append ", delta kick NOT applied", so a whitespace
+# split reads '10,'; the group takes the digits.
 [LinRTBSE_restart_step]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\| Starting from timestep\s+(\d+), delta kick NOT applied'
+pattern = ' RTBSE\| Starting from timestep\s+(\d+)'
 column  = 4
 regex   = true
 
@@ -1381,14 +1382,34 @@ pattern = ' STATIC_POL\|\s+TOT\s+1,\s*1\s+'
 column  = 5
 regex   = true
 
-# Response of the x dipole [a.u.] to the delta kick: x on the last MOMENTS_TRACE_RE| line
-# (columns: time, x, y, z) minus x on the last t = 0 line, which is printed before the
-# kick, so the static dipole of the ground state cancels. Both lines are the last spin's,
-# spin B's on open shell. Needs &MOMENTS ON in the RTP print section.
+# Response of the x dipole [a.u.] to the delta kick or a DFT%EFIELD: x on the last
+# MOMENTS_TRACE_RE| line (columns: time, x, y, z) minus x on the last t = 0 line, which is
+# printed before the propagation, so the static dipole of the ground state cancels. Both
+# lines are the last spin's, spin B's on open shell. Needs &MOMENTS ON in the RTP print section.
 [LinRTBSE_dipole_response_x]
 class  = 'TraceResponseMatcher'
 prefix = 'MOMENTS_TRACE_RE|'
 column = 3
+
+# x component of the applied field [a.u.] at t = 0 of a linearized RT-BSE run driven by a
+# DFT%EFIELD; the driver prints the line only in such a run.
+[LinRTBSE_field_t0_x]
+class   = 'GenericMatcher'
+pattern = ' RTBSE\| Field at t = 0 \[a\.u\.\]\s+(\S+)'
+column  = 8
+regex   = true
+
+# Number of time steps a linearized RT-BSE run propagates, after AUTO_TIMESTEP's reset.
+[LinRTBSE_propagation_steps]
+class   = 'GenericMatcher'
+pattern = 'Number of propagation steps:'
+column  = 5
+
+# t* [as] of a linearized RT-BSE run header, the bound AUTO_TIMESTEP keeps under TDA.
+[LinRTBSE_max_timestep]
+class   = 'GenericMatcher'
+pattern = 'Maximum timestep t* [as]:'
+column  = 5
 
 [SBE_H2_OCC]
 class   = 'GenericMatcher'

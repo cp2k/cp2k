@@ -130,9 +130,10 @@ MODULE rt_bse_types
 !> \param n_occ Number of occupied orbitals, spin dependent
 !> \param spin_degeneracy Number of electrons per orbital
 !> \param field Electric field calculated at the given timestep
-!> \param moments Moment operators (2nd index = spin) along cartesian directions - centered at zero charge - used for plotting
+!> \param moments Dipole operators (2nd index = spin) along the Cartesian directions about the PRINT%MOMENTS reference point;
+!>                they give the moments trace and drive the linearized kick and field
 !> \param moments_field Moment operators (2nd index = spin) along cartesian directions - used to coupling to the field -
-!>                origin bound to unit cell
+!>                origin bound to unit cell; full RT-BSE only
 !> \param sim_step Current step of the simulation
 !> \param sim_start Starting step of the simulation
 !> \param sim_nsteps Number of steps of the simulation
@@ -229,8 +230,11 @@ MODULE rt_bse_types
       ! Liouvillian eigenvalue diagnostic, once at init without propagation: assemble_abba_blocks probes
       ! apply_liouvillian for A (TDA) or A+B and A-B (ABBA), diagonalized directly or by Cholesky reduction
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
-      ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit the RK4 stability bound
+      ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit t*, the smaller of the RK4 stability bound and the EFIELD's
+      ! time scales
       LOGICAL                                                   :: auto_timestep = .FALSE.
+      ! the bound that sets t*: the RK4 stability, an EFIELD's carrier frequency plus Ω_0 or a GAUSSIAN's SIGMA
+      CHARACTER(LEN=24)                                         :: maximum_timestep_set_by = "RK4 stability"
       ! Owned fm structures sized to the active MO window. Equal to the full n_ao x n_ao
       ! when no truncation is active.
       TYPE(cp_fm_struct_type), POINTER                          :: fm_struct_mo_active => NULL()
@@ -253,8 +257,9 @@ MODULE rt_bse_types
                                                                    ! Needed to continue runs by loading previous moments trace
                                                                    sim_start_orig = 0, &
                                                                    sim_nsteps = -1, &
-                                                                   ! Default reference point type for output moments
-                                                                   ! Field moments always use zero reference
+                                                                   ! Reference point of the moments, PRINT%MOMENTS%REFERENCE:
+                                                                   ! the moments trace and the linearized kick and field;
+                                                                   ! full RT-BSE's field moments use the origin
                                                                    moment_ref_type = use_mom_ref_coac
       ! Restart output bookkeeping: RESTART.trace is rewritten (header + prefix) at the first step with
       ! the restart key on, then appended
@@ -285,6 +290,13 @@ MODULE rt_bse_types
                                                                    ! a restart); AUTO_TIMESTEP reuses it instead of recomputing dt
                                                                    sim_dt_restart = -1.0_dp, &
                                                                    maximum_timestep = -1.0_dp, &
+                                                                   ! MOTION%MD%TIMESTEP as input, before AUTO_TIMESTEP resets it
+                                                                   sim_dt_input = -1.0_dp, &
+                                                                   ! the smallest GAUSSIAN SIGMA (< 0 without one) and the
+                                                                   ! fastest EFIELD frequency ω_L + Ω_0 (0 without an EFIELD,
+                                                                   ! or when no field has a carrier and Ω_0 is 0)
+                                                                   field_sigma_min = -1.0_dp, &
+                                                                   field_omega_src = 0.0_dp, &
                                                                    omega_max = -1.0_dp, &
                                                                    etrs_threshold = 1.0e-7_dp, &
                                                                    exp_accuracy = 1.0e-10_dp
@@ -353,6 +365,9 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type)                                         :: rho_delta_mo = cp_cfm_type()
       ! Workspace for rk4 in linearized RTBSE
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: rk4_coefficients => NULL()
+      ! the EFIELD's dipole source (f_n - f_m) sum_j E_j(t) D^j_mn of one spin at one RK4 stage
+      ! (linearized, with an EFIELD); its own buffer, since the Liouvillian owns its scratch
+      TYPE(cp_cfm_type)                                         :: field_source = cp_cfm_type()
 
       TYPE(cp_fm_type)                                          :: S_inv_fm = cp_fm_type(), &
                                                                    S_fm = cp_fm_type()
@@ -592,12 +607,9 @@ CONTAINS
       ! in full RT-BSE they remain AO-sized (initialized from overlap template).
       NULLIFY (rtbse_env%moments)
       ALLOCATE (rtbse_env%moments(3, rtbse_env%n_spin))
-      NULLIFY (rtbse_env%moments_field)
-      ALLOCATE (rtbse_env%moments_field(3, rtbse_env%n_spin))
       DO i_spin = 1, rtbse_env%n_spin
          DO k = 1, 3
             CALL cp_fm_create(rtbse_env%moments(k, i_spin), mo_struct)
-            CALL cp_fm_create(rtbse_env%moments_field(k, i_spin), mo_struct)
          END DO
       END DO
 
@@ -640,12 +652,20 @@ CONTAINS
       END DO
 
       ! 7. Allocate the matrices of the full propagator
-      ! The inverse and complex overlap, the reference density and Hamiltonian, the effective
-      ! Hamiltonian, the ETRS midpoint density, the SEX, Coulomb-hole and Hartree matrices and the
-      ! FT traces serve only the full propagator
+      ! The inverse and complex overlap, the dipole matrices about the origin, the reference density and
+      ! Hamiltonian, the effective Hamiltonian, the ETRS midpoint density, the SEX, Coulomb-hole and Hartree
+      ! matrices and the FT traces serve only the full propagator
       IF (.NOT. rtbse_env%linearized) THEN
          CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
+         ! the linearized propagator drives its kick and field with moments, see build_dipole_source
+         NULLIFY (rtbse_env%moments_field)
+         ALLOCATE (rtbse_env%moments_field(3, rtbse_env%n_spin))
+         DO i_spin = 1, rtbse_env%n_spin
+            DO k = 1, 3
+               CALL cp_fm_create(rtbse_env%moments_field(k, i_spin), mo_struct)
+            END DO
+         END DO
          NULLIFY (rtbse_env%ham_reference)
          NULLIFY (rtbse_env%rho_orig)
          ALLOCATE (rtbse_env%ham_reference(rtbse_env%n_spin))
@@ -767,12 +787,12 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. AO density scratch, active energies and RK4 coefficients
+      !   1. AO density scratch, active energies, RK4 coefficients and the field source
       !   2. AO kernel buffers: SEX, Hartree and their sum
       !   3. MO and AO-MO workspaces, C_active and the masked-copy scratch
       !   4. Liouvillian diagnostic: the OV-pair struct, the probes and the eigenvalues
 
-      ! 1. AO density scratch, active energies and RK4 coefficients
+      ! 1. AO density scratch, active energies, RK4 coefficients and the field source
       ! Allocate additional space for AO density matrix
       ! in linearized RT-BSE, where the density is MO-active
       NULLIFY (rtbse_env%rho_ao_scratch)
@@ -793,6 +813,9 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%rk4_coefficients(i), rtbse_env%fm_struct_mo_active)
          CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
+      IF (rtbse_env%dft_control%apply_efield_field) THEN
+         CALL cp_cfm_create(rtbse_env%field_source, rtbse_env%fm_struct_mo_active)
+      END IF
       ! 2. AO kernel buffers: SEX, Hartree and their sum
       NULLIFY (rtbse_env%sigma_SEX_ao)
       ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
@@ -937,6 +960,7 @@ CONTAINS
          CALL cp_cfm_release_pa1(rtbse_env%ham_effective)
          CALL cp_cfm_release_pa1(rtbse_env%rho_M)
          CALL cp_fm_release(rtbse_env%sigma_COH)
+         CALL cp_fm_release(rtbse_env%moments_field)
       END IF
       ! 2. Release the traces, the shared matrices, the densities and the moments
       ! allocated by create_rtbse_env on the full path, by the linearized driver otherwise
@@ -956,7 +980,6 @@ CONTAINS
       CALL cp_cfm_release_pa1(rtbse_env%rho_orig)
 
       CALL cp_fm_release(rtbse_env%moments)
-      CALL cp_fm_release(rtbse_env%moments_field)
 
       ! 3. Release rtp_control's print array, the GW's 3c list and the RI-RS kernels
       ! rtp_control owns the array, released here as on the TDDFT path
@@ -1023,6 +1046,8 @@ CONTAINS
       CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
       DEALLOCATE (rtbse_env%eps_active)
       CALL cp_cfm_release_pa1(rtbse_env%rk4_coefficients)
+      ! created only with an EFIELD, in create_mo_workspaces
+      IF (rtbse_env%dft_control%apply_efield_field) CALL cp_cfm_release(rtbse_env%field_source)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
       CALL cp_fm_release(rtbse_env%hartree_curr_ao)
       CALL cp_cfm_release(rtbse_env%kernel_ao)

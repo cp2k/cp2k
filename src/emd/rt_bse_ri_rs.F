@@ -198,9 +198,10 @@ CONTAINS
       use_cutoff_w0 = rtbse_env%cutoff_radius_w0 > 0.0_dp
 
       IF (use_cutoff_w0) THEN
-         ! the input check refuses the cut for a periodic cell, and the RI-RS setup builds the centroids otherwise
+         ! the input check refuses a periodic cell for linearized RT-BSE, and on a non-periodic one the RI-RS
+         ! setup builds the centroids
          IF (.NOT. ALLOCATED(rtbse_env%bs_env%ri_rs%chunk_centroids)) THEN
-            CPABORT("CUTOFF_RADIUS_W0 needs a non-periodic cell")
+            CPABORT("CUTOFF_RADIUS_W0: RI-RS built no grid-block centroids")
          END IF
          CALL reserve_blocks_within_radius(rtbse_env%mat_W0_grid, &
                                            rtbse_env%bs_env%ri_rs%chunk_centroids, &

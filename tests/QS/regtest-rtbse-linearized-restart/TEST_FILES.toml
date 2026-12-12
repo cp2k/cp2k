@@ -130,4 +130,12 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.7897203682},
   {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 10}
 ]
+"h2_linrtbse_tda_field_restart.inp"                           = [
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 0.01002904918},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = 1.670009566e-07}
+]
+"h2_linrtbse_tda_field_restart_cont.inp"                      = [
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 0.2359216613},
+  {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 10}
+]
 #EOF

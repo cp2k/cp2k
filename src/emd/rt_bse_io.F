@@ -14,7 +14,8 @@ MODULE rt_bse_io
    USE cp_cfm_types,                    ONLY: cp_cfm_to_fm,&
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
-   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_control_types,                ONLY: dft_control_type,&
+                                              efield_type
    USE cp_files,                        ONLY: close_file,&
                                               file_exists,&
                                               open_file
@@ -566,9 +567,9 @@ CONTAINS
 !>        first run's ground-state dipole: shift_ji = Re μ_ji(t = 0) - μ^0_ji, μ^0_ji = -g sum_mn D^i_j,mn Re ρ^0_j,mn,
 !>        j the spin, i the direction, g = spin_degeneracy, D^i_j = moments(i, j) the PRINT%MOMENTS dipole matrix
 !> \param rtbse_env Entry point - rtbse environment, with the trace read and rho still this run's ρ^0
-!> \note  μ_ji(t = 0), the trace's first record, is the first run's dipole before its kick; ρ^0_j,mn = f_m δ_mn
-!>        over the active MOs in either run, but D^i_j is in this run's MOs, so μ^0_ji can differ from μ_ji(t = 0);
-!>        the shift takes that difference out; it warns above restart_shift_floor
+!> \note  μ_ji(t = 0), the trace's first record, is the first run's dipole before its kick or field acts;
+!>        ρ^0_j,mn = f_m δ_mn over the active MOs in either run, but D^i_j is in this run's MOs, so μ^0_ji can
+!>        differ from μ_ji(t = 0); the shift takes that difference out; it warns above restart_shift_floor
 ! **************************************************************************************************
    SUBROUTINE initialize_restart_moments_shift(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -883,7 +884,9 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       CHARACTER(LEN=default_path_length)                 :: save_name
-      INTEGER                                            :: ispin, n, n_eps, n_slot, trace_unit
+      INTEGER                                            :: i_field, ispin, n, n_eps, n_fields, &
+                                                            n_slot, trace_unit
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: entries
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -930,9 +933,21 @@ CONTAINS
                rtbse_env%dft_control%rtp_control%rtbse_energies, &
                rtbse_env%dft_control%rtp_control%rtbse_screening, &
                rtbse_env%dft_control%rtp_control%rtbse_alpha, MERGE(1, 0, rtbse_env%tda_active)
-            ! the perturbation frame, kick flag and field count; no field record follows, since the
-            ! delta kick is the only perturbation of the linearized RT-BSE
-            WRITE (trace_unit) MERGE(1, 0, rtbse_env%dft_control%rtp_control%apply_delta_pulse), 0
+            ! the perturbation frame (kick flag and field count), then per field its length and
+            ! efield_record, so that a continuation can refuse a changed or swapped perturbation
+            IF (rtbse_env%dft_control%apply_efield_field) THEN
+               n_fields = SIZE(rtbse_env%dft_control%efield_fields)
+            ELSE
+               n_fields = 0
+            END IF
+            WRITE (trace_unit) MERGE(1, 0, rtbse_env%dft_control%rtp_control%apply_delta_pulse), n_fields
+            DO i_field = 1, n_fields
+               ! ALLOCATE, not an assignment: the debug build refuses a reallocating left-hand side
+               ALLOCATE (entries, SOURCE=efield_record(rtbse_env%dft_control%efield_fields(i_field)%efield))
+               WRITE (trace_unit) SIZE(entries)
+               WRITE (trace_unit) entries
+               DEALLOCATE (entries)
+            END DO
             DO n = 1, n_slot
                WRITE (trace_unit) n, rtbse_env%time_trace(n), rtbse_env%field_trace(:, n), &
                   rtbse_env%moments_trace(:, :, n)
@@ -1294,9 +1309,68 @@ CONTAINS
       END IF
    END SUBROUTINE read_restart_trace_kernel_frame
 ! **************************************************************************************************
+!> \brief Reads the field records that follow the perturbation frame: per field its length n_f,
+!>        then its n_f entries in the layout of efield_record.
+!> \param trace_unit unit of the trace, positioned after the frame
+!> \param n_fields number of field records the frame announces
+!> \param ios nonzero when a record could not be read
+!> \param stored_sizes n_f per field, n_fields entries
+!> \param stored_entries the records one after the other, SUM(stored_sizes) entries
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE read_restart_trace_fields(trace_unit, n_fields, ios, stored_sizes, stored_entries)
+      INTEGER, INTENT(IN)                                :: trace_unit, n_fields
+      INTEGER, INTENT(OUT)                               :: ios
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: stored_sizes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: stored_entries
+
+      INTEGER                                            :: i_field, n_read
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: grown, record
+
+      ALLOCATE (stored_sizes(MAX(0, n_fields)), stored_entries(0))
+      stored_sizes(:) = 0
+      ios = 0
+      DO i_field = 1, n_fields
+         READ (trace_unit, IOSTAT=ios) stored_sizes(i_field)
+         ! a negative length is no record of efield_record
+         IF (ios == 0 .AND. stored_sizes(i_field) < 0) ios = -1
+         IF (ios /= 0) EXIT
+         ALLOCATE (record(stored_sizes(i_field)))
+         READ (trace_unit, IOSTAT=ios) record
+         IF (ios == 0) THEN
+            ! grown by hand: the debug build refuses a reallocating left-hand side
+            n_read = SIZE(stored_entries)
+            ALLOCATE (grown(n_read + stored_sizes(i_field)))
+            grown(1:n_read) = stored_entries
+            grown(n_read + 1:) = record
+            CALL MOVE_ALLOC(grown, stored_entries)
+         END IF
+         DEALLOCATE (record)
+         IF (ios /= 0) EXIT
+      END DO
+   END SUBROUTINE read_restart_trace_fields
+! **************************************************************************************************
+!> \brief The restart record of one EFIELD, [envelop_id, amplitude, wavelength, phase_offset,
+!>        polarisation(1:3), envelop_r_vars(:)]: T0 and SIGMA for GAUSSIAN, the samples' time step and
+!>        the samples for CUSTOM, the two envelopes linearized RT-BSE admits.
+!> \param efield one field
+!> \return the record
+!> \author Maximilian Graml
+! **************************************************************************************************
+   FUNCTION efield_record(efield) RESULT(entries)
+      TYPE(efield_type), POINTER                         :: efield
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: entries
+
+      ! sized first: the debug build refuses a reallocating left-hand side
+      ALLOCATE (entries(7 + SIZE(efield%envelop_r_vars)))
+      entries(:) = [REAL(efield%envelop_id, dp), efield%amplitude, efield%wavelength, efield%phase_offset, &
+                    efield%polarisation(1:3), efield%envelop_r_vars(:)]
+   END FUNCTION efield_record
+! **************************************************************************************************
 !> \brief Checks the linearized RT-BSE restart files before the SCF, on every rank with the source
 !>        rank's choices: the marker <base>.info and the newest complete set it names, the
-!>        RESTART.trace header, kernel choice, TDA/ABBA mode and perturbation frame against the input
+!>        RESTART.trace header, kernel choice, TDA/ABBA mode, perturbation frame and EFIELD against the input
 !> \param force_env the force environment, for the input and the DFT control
 !> \param restart_found true when INITIAL_WFN is RT_RESTART and a committed restart set exists
 !> \param restart_set the set to continue from, an index into the marker's sets; 0 without one
@@ -1310,16 +1384,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_restart_files_before_scf'
 
-      CHARACTER(LEN=64)                                  :: stored_alpha
+      CHARACTER(LEN=64)                                  :: stored_alpha, stored_drive
       CHARACTER(LEN=default_path_length)                 :: base, fail_name, info_name, trace_name
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
-      INTEGER                                            :: common_levels, handle, ios, marker_stat, &
-                                                            n_spin, n_steps, n_steps_input, &
-                                                            record_index, sim_start, trace_unit
+      INTEGER :: common_levels, handle, i_field, i_field_changed, ios, marker_stat, n_fields, &
+                 n_spin, n_steps, n_steps_input, offset, record_index, sim_start, trace_unit
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: stored_sizes
       LOGICAL                                            :: alpha_changed, auto_timestep, &
-                                                            start_fresh, tda
+                                                            count_changed, start_fresh, tda
       REAL(KIND=dp)                                      :: dt_input, time_record
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: input_entries, stored_entries
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(restart_trace_header_type)                    :: hdr
@@ -1335,7 +1410,7 @@ CONTAINS
       !   4. Refuse a missing marker or trace, or an unreadable marker
       !   5. The newest complete set: its files of the sizes written, its step's trace records present
       !   6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
-      !   7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
+      !   7. Refuse a changed kernel choice, TDA/ABBA mode, perturbation frame or EFIELD
 
       NULLIFY (dft_control, input)
       ! 1. Without RT_RESTART: refuse to write beside another run's marker, warn when not writing, return
@@ -1407,7 +1482,7 @@ CONTAINS
          CALL cp_warn(__LOCATION__, &
                       "INITIAL_WFN RT_RESTART was requested, but no restart set was committed ("// &
                       TRIM(info_name)//" not found); the calculation continues as a fresh run from "// &
-                      "the SCF density with the delta kick")
+                      "the SCF density with its delta kick or EFIELD")
          CALL timestop(handle)
          RETURN
       END IF
@@ -1418,10 +1493,12 @@ CONTAINS
          CALL open_file(trace_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                         unit_number=trace_unit)
          CALL read_restart_trace_header(trace_unit, hdr, ios)
-         ! the active eigenvalues, the kernel choice and the perturbation frame close the header
+         ! the active eigenvalues, the kernel choice, the perturbation frame and the field records close the header
          IF (ios == 0 .AND. hdr%version == restart_trace_version) THEN
             IF (hdr%n_eps > 0) READ (trace_unit, IOSTAT=ios)
             IF (ios == 0) CALL read_restart_trace_kernel_frame(trace_unit, hdr, ios)
+            ! the field records sit between the frame and the step records that step 5 counts
+            IF (ios == 0) CALL read_restart_trace_fields(trace_unit, hdr%n_fields, ios, stored_sizes, stored_entries)
          END IF
          IF (ios /= 0) THEN
             CALL cp_abort(__LOCATION__, &
@@ -1509,8 +1586,10 @@ CONTAINS
                        TRIM(ADJUSTL(cp_to_string(hdr%time_step*femtoseconds, '(ES20.12)')))//" fs, or enable "// &
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP to inherit it")
       END IF
-      IF (MAXVAL(ABS(hdr%kick_dir - REAL(dft_control%rtp_control%delta_pulse_direction, dp))) > 1.0e-12_dp .OR. &
-          ABS(hdr%kick_scale - dft_control%rtp_control%delta_pulse_scale) > 1.0e-12_dp) THEN
+      ! a kick's direction and scale mean something only when both runs kick
+      IF (hdr%kick == 1 .AND. dft_control%rtp_control%apply_delta_pulse .AND. &
+          (MAXVAL(ABS(hdr%kick_dir - REAL(dft_control%rtp_control%delta_pulse_direction, dp))) > 1.0e-12_dp .OR. &
+           ABS(hdr%kick_scale - dft_control%rtp_control%delta_pulse_scale) > 1.0e-12_dp)) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: delta kick differs from the stored kick; set "// &
                        "DFT%REAL_TIME_PROPAGATION%DELTA_PULSE_DIRECTION to "// &
@@ -1532,7 +1611,7 @@ CONTAINS
                        "AUTO_TIMESTEP the window STEPS*TIMESTEP in stored time steps); raise MOTION%MD%STEPS")
       END IF
 
-      ! 7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
+      ! 7. Refuse a changed kernel choice, TDA/ABBA mode, perturbation frame or EFIELD
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA", l_val=tda)
       ! ALPHA acts only under SCREENING ALPHA, so only there does a changed ALPHA change the run
       alpha_changed = dft_control%rtp_control%rtbse_screening == rtp_bse_screening_alpha .AND. &
@@ -1558,20 +1637,51 @@ CONTAINS
                        "set it to "//MERGE("T", "F", hdr%tda == 1)//" as in that run, or "// &
                        TRIM(restart_start_again(base)))
       END IF
-      ! this binary propagates no applied field, so a stored field record belongs to another binary
-      IF (hdr%n_fields /= 0) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: RESTART.trace stores "//TRIM(ADJUSTL(cp_to_string(hdr%n_fields)))// &
-                       " applied fields, which this CP2K version does not propagate; continue the run with "// &
-                       "the CP2K version that wrote it")
-      END IF
-      ! the input check requires the kick, so a differing flag is a set written without it
+      ! the input check admits the kick or the field, never both, so a differing flag is a swap
       IF (hdr%kick /= MERGE(1, 0, dft_control%rtp_control%apply_delta_pulse)) THEN
+         IF (hdr%kick == 1) THEN
+            stored_drive = "the delta kick (DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE T)"
+         ELSE
+            stored_drive = "a DFT%EFIELD (DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE F)"
+         END IF
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: RESTART.trace was written by a run without the delta kick of "// &
-                       "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE, which the linearized RT-BSE always applies; "// &
-                       "continue the run with the CP2K version that wrote it, or "// &
+                       "RT_RESTART: the run being continued was driven by "//TRIM(stored_drive)// &
+                       ", and this input swaps one for the other; set APPLY_DELTA_PULSE and the EFIELD "// &
+                       "sections as in that run, or "//TRIM(restart_start_again(base)))
+      END IF
+      ! each field's record entry by entry, within 1e-12*MAX(1, |x|)
+      IF (dft_control%apply_efield_field) THEN
+         n_fields = SIZE(dft_control%efield_fields)
+      ELSE
+         n_fields = 0
+      END IF
+      count_changed = hdr%n_fields /= n_fields
+      ! the first section whose record differs, 0 when none does
+      i_field_changed = 0
+      offset = 0
+      DO i_field = 1, MIN(hdr%n_fields, n_fields)
+         ALLOCATE (input_entries, SOURCE=efield_record(dft_control%efield_fields(i_field)%efield))
+         ! the sizes first: the subtraction needs equal lengths
+         IF (SIZE(input_entries) /= stored_sizes(i_field)) THEN
+            i_field_changed = i_field
+         ELSE IF (ANY(ABS(input_entries - stored_entries(offset + 1:offset + stored_sizes(i_field))) > &
+                      1.0e-12_dp*MAX(1.0_dp, ABS(input_entries)))) THEN
+            i_field_changed = i_field
+         END IF
+         DEALLOCATE (input_entries)
+         IF (i_field_changed > 0) EXIT
+         offset = offset + stored_sizes(i_field)
+      END DO
+      IF (i_field_changed > 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: DFT%EFIELD section "//TRIM(ADJUSTL(cp_to_string(i_field_changed)))// &
+                       " differs from the run being continued; set every EFIELD section as in that run, or "// &
                        TRIM(restart_start_again(base)))
+      ELSE IF (count_changed) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: the input has "//TRIM(ADJUSTL(cp_to_string(n_fields)))// &
+                       " DFT%EFIELD sections, the run being continued "//TRIM(ADJUSTL(cp_to_string(hdr%n_fields)))// &
+                       "; set every EFIELD section as in that run, or "//TRIM(restart_start_again(base)))
       END IF
 
       CALL timestop(handle)
@@ -1636,8 +1746,14 @@ CONTAINS
                        restore_set_text//", or "//TRIM(restart_start_again(base)))
       END IF
       rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
-      IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
-         rtbse_env%sim_start, ", delta kick NOT applied"
+      IF (rtbse_env%unit_nr > 0) THEN
+         IF (rtbse_env%dft_control%rtp_control%apply_delta_pulse) THEN
+            WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
+               rtbse_env%sim_start, ", delta kick NOT applied"
+         ELSE
+            WRITE (rtbse_env%unit_nr, '(A31,I25)') " RTBSE| Starting from timestep ", rtbse_env%sim_start
+         END IF
+      END IF
 
       ! 2. The runs behind the set, printed with their wall times
       ! the runs behind the chosen set, to which every set this run writes adds this run's row
@@ -1785,8 +1901,10 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_rec
       INTEGER                                            :: handle, ios, n, trace_unit
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: stored_sizes
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: slot_loaded
       REAL(KIND=dp)                                      :: t_rec
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: stored_entries
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_file
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(restart_trace_header_type)                    :: hdr
@@ -1797,7 +1915,7 @@ CONTAINS
       !   1. Open the trace and read its header
       !   2. Refuse an n_ao or active-window mismatch
       !   3. Stored active eigenvalues, kept for check_restart_eps_consistency
-      !   4. Kernel choice and perturbation frame, compared before the SCF
+      !   4. Kernel choice, perturbation frame and field records, compared before the SCF
       !   5. Records up to slot sim_start + 1, each of them present
 
       ! 1. Open the trace and read its header
@@ -1834,11 +1952,12 @@ CONTAINS
          DEALLOCATE (eps_file)
       END IF
 
-      ! 4. Kernel choice and perturbation frame, compared before the SCF
+      ! 4. Kernel choice, perturbation frame and field records, compared before the SCF
       CALL read_restart_trace_kernel_frame(trace_unit, hdr, ios)
-      ! check_restart_files_before_scf read these records and refused a stored field record, so
-      ! only a trace changed since then fails here
-      IF (ios /= 0 .OR. hdr%n_fields /= 0) THEN
+      ! read past the field records, which check_restart_files_before_scf compared, to the step records
+      IF (ios == 0) CALL read_restart_trace_fields(trace_unit, hdr%n_fields, ios, stored_sizes, stored_entries)
+      ! check_restart_files_before_scf read and compared these records, so only a trace changed since then fails here
+      IF (ios /= 0) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: RESTART.trace changed during this run's SCF and GW; "//restore_set_text// &
                        ", or "//TRIM(restart_start_again(base)))

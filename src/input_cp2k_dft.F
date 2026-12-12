@@ -1752,11 +1752,12 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="APPLY_DELTA_PULSE", &
                           description="Applies a delta kick to the initial wfn (only RTP for now - the EMD"// &
-                          " case is not yet implemented). In TDDFT, only works for INITIAL_WFN=SCF_WFN. "// &
+                          " case is not yet implemented). In TDDFT, only works for "// &
+                          "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) SCF_WFN. "// &
                           "The linearized RT-BSE (LINEARIZED_BSE_PROPAGATION in "// &
-                          "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) requires it in every run, "// &
-                          "a continuation with INITIAL_WFN RT_RESTART included: "// &
-                          "there the kick is checked against the stored one and not applied again.", &
+                          "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) is driven by this kick "// &
+                          "or by a [DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD), not both; a continuation sets it as "// &
+                          "the continued run did and does not apply the kick again.", &
                           usage="APPLY_DELTA_PULSE", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -2164,14 +2165,19 @@ CONTAINS
       ! Switch for linearized rtbse propagation
       CALL keyword_create(keyword, __LOCATION__, name="LINEARIZED_BSE_PROPAGATION", &
                           variants=s2a("LRRTBSE"), &
-                          description="Linearizes the BSE propagation. It propagates from the electric delta kick "// &
-                          "only, so it requires "// &
+                          description="Linearizes the BSE propagation, whose response is then linear in its "// &
+                          "perturbation: the electric delta kick "// &
                           "[APPLY_DELTA_PULSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.APPLY_DELTA_PULSE) "// &
-                          "and does not support APPLY_DELTA_PULSE_MAG, a "// &
-                          "[DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD) "// &
-                          "section or a nonzero "// &
-                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL). "// &
-                          "The linearized propagation runs RK4 and does not read "// &
+                          "or a [DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD) with "// &
+                          "[ENVELOP](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD.ENVELOP) GAUSSIAN or CUSTOM. "// &
+                          "The linearized propagation needs "// &
+                          "[SUBSYS%CELL%PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC) NONE, "// &
+                          "does not support "// &
+                          "[APPLY_DELTA_PULSE_MAG](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.APPLY_DELTA_PULSE_MAG), "// &
+                          "[VELOCITY_GAUGE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.VELOCITY_GAUGE) "// &
+                          "or a nonzero "// &
+                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL), "// &
+                          "runs RK4 and does not read "// &
                           "[MAT_EXP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAT_EXP), "// &
                           "[EXP_ACCURACY](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.EXP_ACCURACY) "// &
                           "or [MAX_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAX_ITER). "// &
@@ -2208,21 +2214,23 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="AUTO_TIMESTEP", &
-                          variants=s2a("ENFORCE_MAX_DT"), &
-                          description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
-                          "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit, or a quarter of that limit without TDA. The limit is "// &
-                          "estimated from the energy span of the active single-particle levels alone; the "// &
-                          "kernel can raise the largest Liouvillian eigenvalue above it, the Hartree-only "// &
-                          "KERNEL RPA most, which DIAGNOSE_LIOUVILLIAN_EIG prints. On a continuation, "// &
-                          "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
-                          "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
-                          "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &
-                          "stored time step, which is refused otherwise.", &
-                          usage="AUTO_TIMESTEP", &
-                          default_l_val=.FALSE., &
-                          lone_keyword_l_val=.TRUE.)
+      CALL keyword_create( &
+         keyword, __LOCATION__, name="AUTO_TIMESTEP", &
+         variants=s2a("ENFORCE_MAX_DT"), &
+         description="For linearized RT-BSE, recompute "// &
+         "[MOTION%MD%TIMESTEP](#CP2K_INPUT.MOTION.MD.TIMESTEP) and "// &
+         "[MOTION%MD%STEPS](#CP2K_INPUT.MOTION.MD.STEPS) to keep the propagation time with the "// &
+         "largest time step up to t*, or t*/4 without TDA. t* is the smallest of the RK4 stability "// &
+         "limit of the active levels alone (a kernel can lower the true one) "// &
+         "and, per [DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD), its GAUSSIAN "// &
+         "[SIGMA](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD.GAUSSIAN_ENV.SIGMA) and a tenth of the period of "// &
+         "its EFIELD frequency: the [WAVELENGTH](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD.WAVELENGTH) frequency plus the "// &
+         "[TDA_SHIFT_TO_FIRST_PEAK](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.TDA_SHIFT_TO_FIRST_PEAK) "// &
+         "shift. The run header prints t* and its bound. A continuation keeps the stored time step, "// &
+         "rescaling STEPS.", &
+         usage="AUTO_TIMESTEP", &
+         default_l_val=.FALSE., &
+         lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2336,7 +2344,7 @@ CONTAINS
                           "SCREENED; under BARE or ALPHA, where W0 is the bare V, the run warns. Without an exchange "// &
                           "kernel, or when [KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) "// &
                           "selects the atomic-orbital RI kernel, the radius has no effect and the run warns. It does not "// &
-                          "affect the GW. Requires a non-periodic cell. Zero or negative disables the truncation.", &
+                          "affect the GW. Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
