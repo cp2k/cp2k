@@ -38,6 +38,7 @@
 
 #include "grpp_norm_gaussian.h"
 #include "grpp_nuclear_models.h"
+#include "grpp_type1_mcmurchie_davidson.h"
 #include "grpp_utils.h"
 #include "libgrpp.h"
 
@@ -50,10 +51,6 @@ void libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
     int n_cart_B, int *cart_list_B, double alpha_B, double *C,
     double (*potential)(double r, void *params), void *potential_params,
     double *matrix);
-
-void libgrpp_evaluate_rpp_type1_mmd_n1_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix);
 
 static double wrapper_coulomb_potential_point(double r, void *params);
 
@@ -106,9 +103,9 @@ void libgrpp_nuclear_attraction_integrals(libgrpp_shell_t *shell_A,
       if (nuclear_model == LIBGRPP_NUCLEAR_MODEL_POINT_CHARGE) {
 
         // use code for RPP type-1 integrals with RPP exponent = 0.0
-        libgrpp_evaluate_rpp_type1_mmd_n1_primitive_shell_pair(
-            shell_A, shell_A->alpha[i], shell_B, shell_B->alpha[j],
-            charge_origin, 0.0, buf);
+        libgrpp_type1_primitive_shell_pair(shell_A, shell_A->alpha[i], shell_B,
+                                           shell_B->alpha[j], charge_origin,
+                                           0.0, 1, buf);
 
         for (int k = 0; k < size_A * size_B; k++) {
           buf[k] *= (-1) * charge;
