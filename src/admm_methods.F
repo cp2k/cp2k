@@ -3191,6 +3191,7 @@ CONTAINS
       INTEGER                                            :: handle, ispin, iw, nao_aux_fit, nao_orb, &
                                                             natom, neighbor_list_id, nmo
       LOGICAL                                            :: omit_headers
+      REAL(KIND=dp)                                      :: gsi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: admm_force
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -3320,46 +3321,15 @@ CONTAINS
                                admm_env%work_aux_orb)
          END IF
 
-         ! Add derivative contribution matrix*dQ/dR in additional last term in
-         ! Eq. (26,32, 33) in Merlot2014 to the force
-         ! ADMMS
-         IF (admm_env%do_admms) THEN
-            ! *** scale admm_env%work_aux_orb by gsi due to inner derivative
-            CALL cp_fm_scale(admm_env%gsi(ispin), admm_env%work_aux_orb)
-            CALL parallel_gemm('N', 'T', nao_orb, nao_orb, nmo, &
-                               4.0_dp*(admm_env%gsi(ispin))*admm_env%lambda_merlot(ispin)/dft_control%nspins, &
-                               mo_coeff, mo_coeff, 0.0_dp, admm_env%work_orb_orb2)
-
-            ! *** prefactor*A*C*C^(T) Add to work aux_orb
-            CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, &
-                               1.0_dp, admm_env%A, admm_env%work_orb_orb2, 1.0_dp, &
-                               admm_env%work_aux_orb)
-
-            ! ADMMP
-         ELSE IF (admm_env%do_admmp) THEN
-            CALL cp_fm_scale(admm_env%gsi(ispin)**2, admm_env%work_aux_orb)
-            ! *** prefactor*C*C^(T), nspins since 2/n_spin*C*C^(T)=P
-            CALL parallel_gemm('N', 'T', nao_orb, nao_orb, nmo, &
-                               4.0_dp*(admm_env%gsi(ispin))*admm_env%lambda_merlot(ispin)/dft_control%nspins, &
-                               mo_coeff, mo_coeff, 0.0_dp, admm_env%work_orb_orb2)
-
-            ! *** prefactor*A*C*C^(T) Add to work aux_orb
-            CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, &
-                               1.0_dp, admm_env%A, admm_env%work_orb_orb2, 1.0_dp, &
-                               admm_env%work_aux_orb)
-
-            ! ADMMQ
-         ELSE IF (admm_env%do_admmq) THEN
-            ! *** scale admm_env%work_aux_orb by gsi due to inner derivative
-            CALL cp_fm_scale(admm_env%gsi(ispin), admm_env%work_aux_orb)
-            CALL parallel_gemm('N', 'T', nao_orb, nao_orb, nmo, &
-                               4.0_dp*(admm_env%gsi(ispin))*admm_env%lambda_merlot(ispin)/dft_control%nspins, &
-                               mo_coeff, mo_coeff, 0.0_dp, admm_env%work_orb_orb2)
-
-            ! *** prefactor*A*C*C^(T) Add to work aux_orb
-            CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, &
-                               1.0_dp, admm_env%A, admm_env%work_orb_orb2, 1.0_dp, &
-                               admm_env%work_aux_orb)
+         ! Merlot (2014), Eqs. (26), (32), (33). Form A*P = (A*C)*diag(f)*C^T
+         ! from the projected orbitals, including only occupied columns.
+         IF (admm_env%do_admmp .OR. admm_env%do_admmq .OR. admm_env%do_admms) THEN
+            gsi = admm_env%gsi(ispin)
+            CALL cp_fm_column_scale(admm_env%work_aux_nmo(ispin), mos(ispin)%occupation_numbers(1:mos(ispin)%homo), &
+                                    source=admm_env%C_hat(ispin))
+            CALL parallel_gemm('N', 'T', nao_aux_fit, nao_orb, mos(ispin)%homo, &
+                               2.0_dp*gsi*admm_env%lambda_merlot(ispin), admm_env%work_aux_nmo(ispin), mo_coeff, &
+                               MERGE(gsi**2, gsi, admm_env%do_admmp), admm_env%work_aux_orb)
          END IF
 
          ! *** copy to sparse matrix
