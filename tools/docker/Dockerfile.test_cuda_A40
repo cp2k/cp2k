@@ -111,7 +111,8 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
       -DCP2K_USE_GAUXC=OFF \
       -DCP2K_USE_SKALA_FTORCH=OFF \
       -DCP2K_USE_OPENPMD=OFF \
-      -DCP2K_USE_SIRIUS=OFF'
+      -DCP2K_USE_SIRIUS=OFF \
+      -DCP2K_USE_TACO=OFF'
 
 # Run regression tests.
 # The TESTOPTS are passed in addition to the test options of the run_tests script.

@@ -308,6 +308,20 @@ and GPUs.
   [COSMA#174](https://github.com/eth-cscs/COSMA/pull/174) for the state upstream.
 - See <https://github.com/eth-cscs/COSMA> for more information.
 
+## TACO (compressed trajectory format)
+
+[TACO](https://uni-ms.pages.git.nrw/ag-salinga/taco/) stores positions, velocities and forces in a
+single compressed trajectory. Pass `-DCP2K_USE_TACO=ON` to CMake and set
+[&MOTION/&PRINT/&TRAJECTORY/FORMAT](#CP2K_INPUT.MOTION.PRINT.TRAJECTORY.FORMAT) to `TACO`. The
+`TRAJECTORY` print interval applies to the whole frame. On restart, choose a new `FILENAME` because
+the TACO 0.5 C API cannot append to an existing trajectory.
+
+- TACO is used as a prebuilt C library, so no Rust toolchain is needed to build CP2K. Point
+  `TACO_ROOT` (or `TACO_DIR`) at an installation prefix containing `include/taco_format_c.h` and
+  `lib/libtaco_format_c.a`.
+- The redistributable library tarball ships that prefix along with a relocatable `taco.pc`
+  (pkg-config) file and a CMake package config.
+
 ## LibVori (Voronoi Integration for Electrostatic Properties from Electron Density)
 
 LibVori is a library which enables the calculation of electrostatic properties (charge, dipole

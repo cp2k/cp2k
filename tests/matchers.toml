@@ -1879,4 +1879,32 @@ class   = 'TextMatcher'
 present = true
 text    = 'SKALA_GPW| Native grid Torch CUDA device 0 of'
 
-# Fail the GauXC device regtests when the device runtime is not used.
+# TACO trajectory output (Fist/regtest-taco).
+[TACO_writer_header]
+class   = 'TextMatcher'
+present = true
+text    = '"software":"CP2K"'
+
+[TACO_num_frames]
+class   = 'GenericMatcher'
+pattern = '"num_frames":([0-9]+)'
+column  = 1
+regex   = true
+
+[TACO_time_step]
+class   = 'GenericMatcher'
+pattern = '"time_step":([^,}]+)'
+column  = 1
+regex   = true
+
+[TACO_timestep_fs]
+class   = 'GenericMatcher'
+pattern = '"timestep_fs":([^,}]+)'
+column  = 1
+regex   = true
+
+[TACO_first_mass]
+class   = 'GenericMatcher'
+pattern = '"masses":\[([^,\]]+)'
+column  = 1
+regex   = true

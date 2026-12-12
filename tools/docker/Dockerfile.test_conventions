@@ -82,7 +82,8 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
       -DCP2K_USE_EVERYTHING=ON \
       -DCP2K_USE_DLAF=OFF \
       -DCP2K_USE_PEXSI=OFF \
-      -DCP2K_USE_OPENPMD=OFF'
+      -DCP2K_USE_OPENPMD=OFF \
+      -DCP2K_USE_TACO=OFF'
 
 # Run test for conventions.
 COPY ./tools/conventions ./tools/conventions
