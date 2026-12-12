@@ -28,7 +28,7 @@ MODULE core_ppnl
                                               sgp_potential_type
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE orbital_pointers,                ONLY: co,&
+   USE orbital_pointers,                ONLY: coset,&
                                               indco,&
                                               init_orbital_pointers,&
                                               nco,&
@@ -827,14 +827,14 @@ CONTAINS
                      shifted = powers
                      shifted(j) = shifted(j) + 1
                      shifted(k) = shifted(k) - 1
-                     source = column + co(shifted(1), shifted(2), shifted(3))
+                     source = column + coset(shifted(1), shifted(2), shifted(3)) - ncoset(l - 1)
                      work(:nrow, column + angular) = REAL(powers(k), dp)*overlap(first:last, source)
                   END IF
                   IF (powers(j) > 0) THEN
                      shifted = powers
                      shifted(j) = shifted(j) - 1
                      shifted(k) = shifted(k) + 1
-                     source = column + co(shifted(1), shifted(2), shifted(3))
+                     source = column + coset(shifted(1), shifted(2), shifted(3)) - ncoset(l - 1)
                      work(:nrow, column + angular) = work(:nrow, column + angular) - &
                                                      REAL(powers(j), dp)*overlap(first:last, source)
                   END IF

@@ -156,173 +156,84 @@ CONTAINS
 
    END SUBROUTINE coulomb2
 ! **************************************************************************************************
-!> \brief   Calculation of the primitive three-center Coulomb integrals over
-!>          Cartesian Gaussian-type functions (electron repulsion integrals,
-!>          ERIs).
-!> \param la_max ...
-!> \param npgfa ...
-!> \param zeta ...
-!> \param rpgfa ...
-!> \param la_min ...
-!> \param lb_max ...
-!> \param npgfb ...
-!> \param zetb ...
-!> \param rpgfb ...
-!> \param lb_min ...
-!> \param lc_max ...
-!> \param zetc ...
-!> \param rpgfc ...
-!> \param lc_min ...
-!> \param gccc ...
-!> \param rab ...
-!> \param rab2 ...
-!> \param rac ...
-!> \param rac2 ...
-!> \param rbc2 ...
-!> \param vabc ...
-!> \param int_abc ...
-!> \param v ...
-!> \param f ...
-!> \param maxder ...
-!> \param vabc_plus ...
-!> \date    06.11.2000
-!> \author  Matthias Krack
-!> \version 1.0
+!> \brief Evaluate native three-center Coulomb integrals for one primitive on C.
+!> \param la_max highest A shell
+!> \param npgfa number of A primitives
+!> \param zeta A primitive exponents
+!> \param la_min lowest A shell returned
+!> \param lb_max highest B shell
+!> \param npgfb number of B primitives
+!> \param zetb B primitive exponents
+!> \param lb_min lowest B shell returned
+!> \param lc_max highest C shell
+!> \param zetc C primitive exponent
+!> \param lc_min lowest C shell returned
+!> \param rab displacement B-A
+!> \param rab2 squared distance between A and B
+!> \param rac displacement C-A
+!> \param rac2 squared distance between A and C
+!> \param rbc2 squared distance between B and C
+!> \param int_abc uncontracted primitive blocks, with C shells packed from lc_min
+!> \param v angular recurrence workspace for a single primitive triple
+!> \param f Boys function workspace
 ! **************************************************************************************************
-   SUBROUTINE coulomb3(la_max, npgfa, zeta, rpgfa, la_min, lb_max, npgfb, zetb, rpgfb, lb_min, &
-                       lc_max, zetc, rpgfc, lc_min, gccc, rab, rab2, rac, rac2, rbc2, vabc, int_abc, &
-                       v, f, maxder, vabc_plus)
+   SUBROUTINE coulomb3(la_max, npgfa, zeta, la_min, lb_max, npgfb, zetb, lb_min, &
+                       lc_max, zetc, lc_min, rab, rab2, rac, rac2, rbc2, int_abc, v, f)
       INTEGER, INTENT(IN)                                :: la_max, npgfa
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeta, rpgfa
+      REAL(dp), INTENT(IN)                               :: zeta(:)
       INTEGER, INTENT(IN)                                :: la_min, lb_max, npgfb
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zetb, rpgfb
+      REAL(dp), INTENT(IN)                               :: zetb(:)
       INTEGER, INTENT(IN)                                :: lb_min, lc_max
-      REAL(KIND=dp), INTENT(IN)                          :: zetc, rpgfc
+      REAL(dp), INTENT(IN)                               :: zetc
       INTEGER, INTENT(IN)                                :: lc_min
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: gccc
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rab
-      REAL(KIND=dp), INTENT(IN)                          :: rab2
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rac
-      REAL(KIND=dp), INTENT(IN)                          :: rac2, rbc2
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: vabc
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)     :: int_abc
-      REAL(KIND=dp), DIMENSION(:, :, :, :)               :: v
-      REAL(KIND=dp), DIMENSION(0:)                       :: f
-      INTEGER, INTENT(IN), OPTIONAL                      :: maxder
-      REAL(KIND=dp), DIMENSION(:, :), OPTIONAL           :: vabc_plus
+      REAL(dp), INTENT(IN)                               :: rab(3), rab2, rac(3), rac2, rbc2
+      REAL(dp), INTENT(OUT)                              :: int_abc(:, :, :)
+      REAL(dp), INTENT(INOUT)                            :: v(:, :, :, :), f(0:)
 
-      INTEGER                                            :: i, ipgf, j, jpgf, k, kk, maxder_local, &
-                                                            n, na, nap, nb, nmax
-      REAL(dp)                                           :: dab, dac, dbc, f0, f1, f4, rap(3), &
-                                                            rbp(3), rcp(3), t, zetp, zetq, zetw
+      INTEGER                                            :: a_first, b_first, c_first, ipgf, jpgf, &
+                                                            mmax, na, nb, nca, ncb, ncc
+      REAL(dp)                                           :: f0, f1, f4, rap(3), rbp(3), rcp(3), t, &
+                                                            zetp, zetq, zetw
 
-      v = 0.0_dp
-
-      maxder_local = 0
-      IF (PRESENT(maxder)) THEN
-         maxder_local = maxder
-      END IF
-
-      nmax = la_max + lb_max + lc_max + 1
-
-      ! *** Calculate the distances of the centers a, b and c ***
-
-      dab = SQRT(rab2)
-      dac = SQRT(rac2)
-      dbc = SQRT(rbc2)
-
-      ! *** Initialize integrals array
       int_abc = 0.0_dp
+      ! The native interface treated each primitive radius as 1e10 bohr.
+      IF (SQRT(MAX(rab2, rac2, rbc2)) > 2.0e10_dp) RETURN
 
-      ! *** Loop over all pairs of primitive Gaussian-type functions ***
-
-      na = 0
-      nap = 0
+      a_first = ncoset(la_min - 1) + 1
+      b_first = ncoset(lb_min - 1) + 1
+      c_first = ncoset(lc_min - 1) + 1
+      nca = ncoset(la_max)
+      ncb = ncoset(lb_max)
+      ncc = ncoset(lc_max)
+      mmax = la_max + lb_max + lc_max
+      zetq = 1.0_dp/zetc
 
       DO ipgf = 1, npgfa
-
-         ! *** Screening ***
-         IF (rpgfa(ipgf) + rpgfc < dac) THEN
-            na = na + ncoset(la_max - maxder_local)
-            nap = nap + ncoset(la_max)
-            CYCLE
-         END IF
-
-         nb = 0
-
+         na = (ipgf - 1)*nca
          DO jpgf = 1, npgfb
-
-            ! *** Screening ***
-            IF ( &
-               (rpgfb(jpgf) + rpgfc < dbc) .OR. &
-               (rpgfa(ipgf) + rpgfb(jpgf) < dab)) THEN
-               nb = nb + ncoset(lb_max)
-               CYCLE
-            END IF
-
-            ! *** Calculate some prefactors ***
+            nb = (jpgf - 1)*ncb
 
             zetp = 1.0_dp/(zeta(ipgf) + zetb(jpgf))
-            zetq = 1.0_dp/zetc
             zetw = 1.0_dp/(zeta(ipgf) + zetb(jpgf) + zetc)
-
             f0 = 2.0_dp*SQRT(pi**5*zetw)*zetp*zetq
             f1 = zetb(jpgf)*zetp
             f4 = -zetc*zetw
-
             f0 = f0*EXP(-zeta(ipgf)*f1*rab2)
 
-            rap(:) = f1*rab(:)
-            rcp(:) = rap(:) - rac(:)
-
-            ! *** Calculate the incomplete Gamma function ***
-
+            rap = f1*rab
+            rcp = rap - rac
             t = -f4*(rcp(1)*rcp(1) + rcp(2)*rcp(2) + rcp(3)*rcp(3))/zetp
-
-            CALL fgamma(nmax - 1, t, f)
-
-            ! *** Calculate the basic three-center Coulomb integrals [ss||s]{n} ***
-
-            DO n = 1, nmax
-               v(1, 1, 1, n) = f0*f(n - 1)
-            END DO
-
-            rbp = rap - rab
-            CALL os_rr_coulomb3(rap, la_max, rbp, lb_max, rcp, lc_max, zetp, zetq, zetw, v)
-
-            ! *** Add the contribution of the current pair ***
-            ! *** of primitive Gaussian-type functions     ***
-
-            DO k = ncoset(lc_min - 1) + 1, ncoset(lc_max)
-               kk = k - ncoset(lc_min - 1)
-               DO j = ncoset(lb_min - 1) + 1, ncoset(lb_max)
-                  DO i = ncoset(la_min - 1) + 1, ncoset(la_max - maxder_local)
-                     vabc(na + i, nb + j) = vabc(na + i, nb + j) + gccc(kk)*v(i, j, k, 1)
-                     int_abc(na + i, nb + j, kk) = v(i, j, k, 1)
-                  END DO
-               END DO
-            END DO
-
-            IF (PRESENT(maxder)) THEN
-               DO k = ncoset(lc_min - 1) + 1, ncoset(lc_max)
-                  kk = k - ncoset(lc_min - 1)
-                  DO j = 1, ncoset(lb_max)
-                     DO i = 1, ncoset(la_max)
-                        vabc_plus(nap + i, nb + j) = vabc_plus(nap + i, nb + j) + gccc(kk)*v(i, j, k, 1)
-                     END DO
-                  END DO
-               END DO
+            CALL fgamma(mmax, t, f)
+            v(1, 1, 1, 1:mmax + 1) = f0*f(0:mmax)
+            IF (mmax > 0) THEN
+               rbp = rap - rab
+               CALL os_rr_coulomb3(rap, la_max, rbp, lb_max, rcp, lc_max, zetp, zetq, zetw, v)
             END IF
 
-            nb = nb + ncoset(lb_max)
-
+            int_abc(na + a_first:na + nca, nb + b_first:nb + ncb, 1:ncc - c_first + 1) = &
+               v(a_first:nca, b_first:ncb, c_first:ncc, 1)
          END DO
-
-         na = na + ncoset(la_max - maxder_local)
-         nap = nap + ncoset(la_max)
-
       END DO
-
    END SUBROUTINE coulomb3
 
 END MODULE ai_coulomb
