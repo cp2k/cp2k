@@ -82,7 +82,7 @@ CONTAINS
 
       INTEGER :: a_offset, a_offset_f, a_start, a_start_f, b_offset, b_offset_f, b_start, &
          b_start_f, extra, i, ipgf, j, jpgf, la_max, la_min, lb_max, lb_min, li, lj, lk, ncoa, ncob
-      LOGICAL                                            :: calc_forces, in_value
+      LOGICAL                                            :: calc_forces, in_bra, in_ket
       REAL(dp)                                           :: expi, expj, normi, normj, prefi, prefj, &
                                                             v, zeti, zetj
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: tmp
@@ -127,9 +127,11 @@ CONTAINS
                expi = 0.25_dp*REAL(2*li + 3, dp)
                normi = 1.0_dp/(prefi*zeti**expi)
 
+               in_bra = li >= la_min_set .AND. li <= la_max_set
                DO lj = lb_min, lb_max
-                  ! A first derivative raises at most one of the two shells.
-                  IF (li > la_max_set .AND. lj > lb_max_set) CYCLE
+                  ! A first derivative can shift only one side outside its basis set.
+                  in_ket = lj >= lb_min_set .AND. lj <= lb_max_set
+                  IF (.NOT. (in_bra .OR. in_ket)) CYCLE
                   b_offset = b_start + ncoset(lj - 1)
                   b_offset_f = b_start_f + ncoset(lj - 1)
                   ncob = nco(lj)
@@ -137,10 +139,9 @@ CONTAINS
                   expj = 0.25_dp*REAL(2*lj + 3, dp)
                   normj = 1.0_dp/(prefj*zetj**expj)
 
-                  in_value = li >= la_min_set .AND. li <= la_max_set .AND. lj >= lb_min_set .AND. lj <= lb_max_set
-
                   ! Undo libgrpp's primitive normalization and unpack its row-major result.
                   DO lk = 0, lmax_ecp
+                     IF (npot_ecp(lk) == 0) CYCLE
                      CALL libgrpp_type2_integrals(ra, li, 1, [normi], [zeti], &
                                                   rab, lj, 1, [normj], [zetj], &
                                                   rac, lk, [npot_ecp(lk)], nrpot_ecp(:, lk), &
@@ -149,7 +150,9 @@ CONTAINS
                      DO j = 1, ncob
                         DO i = 1, ncoa
                            v = tmp((i - 1)*ncob + j)
-                           IF (in_value) vab(a_offset + i, b_offset + j) = vab(a_offset + i, b_offset + j) + v
+                           IF (in_bra .AND. in_ket) THEN
+                              vab(a_offset + i, b_offset + j) = vab(a_offset + i, b_offset + j) + v
+                           END IF
                            IF (calc_forces) vab_f(a_offset_f + i, b_offset_f + j) = vab_f(a_offset_f + i, b_offset_f + j) + v
                         END DO
                      END DO
