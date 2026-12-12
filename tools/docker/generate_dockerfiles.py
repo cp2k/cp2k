@@ -472,17 +472,17 @@ RUN ./tools/make_cp2k/test_coverage.sh \
 
 # ======================================================================================
 def conventions() -> str:
+    # Consume the compiler dumps before the build layer is committed.
     return (
-        f"""
+        """
 RUN apt-get update -qq && apt-get install -qq clang-tidy libomp-dev
 
-COPY ./tools/conventions/redirect_gfortran_output.py /usr/bin/
+COPY ./tools/conventions /opt/cp2k/tools/conventions
 """
-        + install_cp2k(profile="toolchain_conventions", version="psmp")
-        + f"""
-# Run test for conventions.
-COPY ./tools/conventions ./tools/conventions
-RUN /bin/bash -ec "./tools/conventions/test_conventions.sh -j $(nproc) |& tee report.log"
+        + install_cp2k(profile="toolchain_conventions", version="psmp").rstrip()
+        + r""" && \
+    /bin/bash -eo pipefail -c './tools/conventions/test_conventions.sh -j $(nproc) |& tee report.log' && \
+    rm -rf ./build
 """
         + print_cached_report()
     )
@@ -611,6 +611,8 @@ def install_cp2k(
     # expanded by build_cp2k.sh only after sourcing the toolchain setup file.
     preset_flag = f"    --preset {preset} \\\n" if preset else ""
     cmake_lines = " \\\n".join(f"      {arg}" for arg in cmake_args)
+    # Debug regtests run from the installation, not the large build tree.
+    cleanup = " && rm -rf ./build" if install and version.endswith("dbg") else ""
     output += rf"""
 # Install CP2K sources.
 WORKDIR /opt/cp2k
@@ -627,7 +629,7 @@ COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/build_cp2k.sh ./tools/make_cp
     --setup /opt/cp2k-toolchain/install/setup \
 {preset_flag}{install_flags}    {no_install_flag}--ci_report --fail_on_warnings{extra_flags} \
     --cmake_args ' \
-{cmake_lines}'
+{cmake_lines}'{cleanup}
 """
     return output
 
@@ -745,7 +747,9 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
     if profile == "toolchain_conventions" and version == "psmp":
         return (
             "conventions",
-            ["-DCMAKE_Fortran_COMPILER_LAUNCHER=redirect_gfortran_output.py"]
+            [
+                "-DCMAKE_Fortran_COMPILER_LAUNCHER=/opt/cp2k/tools/conventions/redirect_gfortran_output.py"
+            ]
             + everything
             + default_off,
             "",
