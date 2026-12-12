@@ -115,7 +115,7 @@ int taco_cp2k_write_frame(void *writer, uint64_t frame_number, double time,
   frame.velocities = (float *)vel;
   frame.forces = (float *)force;
   frame.box_dimensions = (float *)box;
-  frame.box_angles = NULL;
+  frame.box_angles = box ? (float *)(box + 3) : NULL;
   frame.potential_energy = potential_energy;
   frame.num_atoms = natoms;
   return taco_writer_write_frame((CTacoWriter *)writer, &frame);

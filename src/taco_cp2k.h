@@ -47,7 +47,8 @@ void *taco_cp2k_create(const char *path, uint32_t natoms, double time_step,
                        const double *masses);
 
 /* Append one frame.  pos/vel/force are natoms*3 floats (vel/force may be
- * NULL), box is 3 floats (may be NULL).  Returns 0 on success. */
+ * NULL), box contains a, b, c in angstrom followed by alpha, beta, gamma
+ * in degrees (or NULL). Returns 0 on success. */
 int taco_cp2k_write_frame(void *writer, uint64_t frame_number, double time,
                           uint32_t natoms, const float *pos, const float *vel,
                           const float *force, const float *box,

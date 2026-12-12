@@ -22,7 +22,7 @@
     &TRAJECTORY
       FORMAT TACO
       &EACH
-        MD 1
+        MD 2
       &END EACH
     &END TRAJECTORY
   &END PRINT
