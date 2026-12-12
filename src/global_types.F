@@ -19,7 +19,7 @@
 !> \author JGH, MK, fawzi
 ! **************************************************************************************************
 MODULE global_types
-
+   USE ISO_C_BINDING,                   ONLY: C_INT
    USE cp_blacs_env,                    ONLY: BLACS_GRID_SQUARE
    USE fft_api,                         ONLY: FFT_LIBRARY_BACKEND_DEFAULT
    USE kinds,                           ONLY: default_path_length,&
@@ -97,6 +97,9 @@ MODULE global_types
       ! A negative threshold value disables the check which is the default
       REAL(KIND=dp) :: eps_check_diag = -1.0_dp
       INTEGER :: handle = 0
+      ! Per-run snapshot from the startup affinity check, released with this environment.
+      INTEGER(C_INT), ALLOCATABLE :: cpu_affinity_masks(:, :)
+      INTEGER :: cpu_affinity_nthreads = 0
    END TYPE global_environment_type
 
 CONTAINS

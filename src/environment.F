@@ -15,6 +15,7 @@
 !> \author JGH,MK
 ! **************************************************************************************************
 MODULE environment
+   USE ISO_C_BINDING,                   ONLY: C_INT
    USE bibliography,                    ONLY: Frigo2005,&
                                               Marek2014,&
                                               Solca2024,&
@@ -55,6 +56,10 @@ MODULE environment
                                               low_print_level,&
                                               medium_print_level,&
                                               silent_print_level
+   USE cpu_affinity,                    ONLY: affinity_header,&
+                                              affinity_table_border,&
+                                              affinity_table_row,&
+                                              format_cpu_affinity
    USE fft_api,                         ONLY: FFT_LIBRARY_BACKEND_DEFAULT,&
                                               FFT_LIBRARY_BACKEND_FFTW,&
                                               FFT_LIBRARY_BACKEND_GPU,&
@@ -92,9 +97,12 @@ MODULE environment
                                               print_kind_info
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: &
-        flush_should_flush, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, m_cpuinfo, &
-        m_energy, m_getexe, m_memory_details, m_omp_get_stacksize, m_omp_trace_issues, m_procrun
+        flush_should_flush, m_affinity_size, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, &
+        m_cpuinfo, m_energy, m_get_affinity, m_get_cpu_topology, m_getexe, m_memory_details, &
+        m_omp_get_stacksize, m_omp_trace_issues, m_procrun
    USE message_passing,                 ONLY: mp_collect_timings,&
+                                              mp_comm_split_type_shared,&
+                                              mp_comm_type,&
                                               mp_para_env_type
    USE mp_perf_env,                     ONLY: add_mp_perf_env,&
                                               describe_mp_perf_env,&
@@ -259,7 +267,184 @@ CONTAINS
          FLUSH (my_output_unit) ! ignore &GLOBAL / FLUSH_SHOULD_FLUSH
       END IF
 
+      CALL check_cpu_affinity(para_env, my_output_unit, globenv)
+
    END SUBROUTINE cp2k_init
+
+! **************************************************************************************************
+!> \brief Check the actual startup OpenMP team, without changing its CPU binding.
+!> \param para_env communicator of this CP2K run
+!> \param output_unit output unit on the source rank, negative elsewhere
+!> \param globenv stores this run's sampled thread masks for optional reporting
+! **************************************************************************************************
+   SUBROUTINE check_cpu_affinity(para_env, output_unit, globenv)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      INTEGER, INTENT(IN)                                :: output_unit
+      TYPE(global_environment_type), INTENT(INOUT)       :: globenv
+
+      CHARACTER(LEN=:), ALLOCATABLE                      :: message
+      INTEGER                                            :: ithread, max_threads, narrow, ncpu, &
+                                                            nthreads, shared_mask, stat, valid
+      INTEGER(C_INT), ALLOCATABLE                        :: cores(:), masks(:, :), node_mask(:)
+      TYPE(mp_comm_type)                                 :: node_comm
+
+      ncpu = m_affinity_size()
+      CALL para_env%min(ncpu)
+      IF (ncpu == 0) RETURN
+      max_threads = 1
+!$    max_threads = omp_get_max_threads()
+      ALLOCATE (cores(max_threads), STAT=stat)
+      CALL para_env%max(stat)
+      IF (stat /= 0) RETURN
+      ALLOCATE (masks(ncpu, max_threads), STAT=stat)
+      CALL para_env%max(stat)
+      IF (stat /= 0) RETURN
+
+      nthreads = 1
+!$OMP PARALLEL DEFAULT(NONE) SHARED(cores, masks, ncpu, nthreads) PRIVATE(ithread)
+      ithread = 1
+!$    ithread = omp_get_thread_num() + 1
+!$OMP SINGLE
+!$    nthreads = omp_get_num_threads()
+!$OMP END SINGLE
+      cores(ithread) = m_get_affinity(masks(:, ithread), INT(ncpu, C_INT))
+!$OMP END PARALLEL
+      max_threads = nthreads
+      CALL para_env%max(max_threads)
+      narrow = 0
+      IF (nthreads > 1 .AND. MINVAL(cores(:nthreads)) >= 0) THEN
+         IF (MINVAL(cores(:nthreads)) == MAXVAL(cores(:nthreads))) narrow = 1
+      END IF
+      CALL para_env%sum(narrow)
+
+      message = ""
+      IF (narrow > 0) THEN
+         message = "CPU affinity: multiple OpenMP threads are confined to one physical core on "// &
+                   TRIM(ADJUSTL(cp_to_string(narrow)))//" rank(s). Check MPI/OpenMP CPU binding. "
+      ELSE IF (max_threads == 1) THEN
+         CALL node_comm%from_split_type(para_env, mp_comm_split_type_shared, key=para_env%mepos)
+         valid = MERGE(1, 0, cores(1) /= -1)
+         CALL node_comm%min(valid)
+         shared_mask = 0
+         ! A failed query skips this node, but never skips a global collective.
+         IF (valid == 1 .AND. node_comm%num_pe > 1) THEN
+            ALLOCATE (node_mask(ncpu), STAT=stat)
+            CALL node_comm%max(stat)
+            IF (stat == 0) THEN
+               node_mask(:) = masks(:, 1)
+               CALL node_comm%bcast(node_mask, 0)
+               shared_mask = MERGE(1, 0, cores(1) == -2 .AND. ALL(masks(:, 1) == node_mask))
+               CALL node_comm%min(shared_mask)
+            END IF
+         END IF
+         CALL node_comm%free()
+         CALL para_env%max(shared_mask)
+         IF (shared_mask == 1) message = &
+            "CPU affinity: all single-threaded MPI ranks on a node share an identical mask spanning "// &
+            "multiple physical cores. Check MPI CPU binding. "
+      END IF
+      IF (LEN(message) > 0) THEN
+         CALL cp_warn(__LOCATION__, message//"See the CPU binding guidance:")
+         ! Keep the URL intact: the warning formatter wraps long words.
+         IF (output_unit > 0) WRITE (output_unit, "(T2,A)") &
+            "https://manual.cp2k.org/trunk/getting-started/parallel_run.html"
+      END IF
+
+      ! Keep the exact warning sample; topology and text are only queried/formatted
+      ! if ECHO_ALL_HOSTS is explicitly enabled after parsing the input.
+      CALL MOVE_ALLOC(masks, globenv%cpu_affinity_masks)
+      globenv%cpu_affinity_nthreads = nthreads
+
+   END SUBROUTINE check_cpu_affinity
+
+! **************************************************************************************************
+!> \brief Print the cached startup CPU sets and actual OS topology by node.
+!> \param para_env communicator of this CP2K run
+!> \param output_unit output unit on the source rank, negative elsewhere
+!> \param globenv contains this rank's startup snapshot
+! **************************************************************************************************
+   SUBROUTINE echo_cpu_affinity(para_env, output_unit, globenv)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      INTEGER, INTENT(IN)                                :: output_unit
+      TYPE(global_environment_type), INTENT(IN)          :: globenv
+
+      CHARACTER(LEN=:), ALLOCATABLE                      :: border, buffer, report
+      CHARACTER(LEN=default_string_length)               :: hostname
+      INTEGER                                            :: first, ipe, last, ncpu, node, node_root, &
+                                                            report_length, stat, widths(5)
+      INTEGER(C_INT)                                     :: no_masks(0, 0), unknown(0)
+      INTEGER(C_INT), ALLOCATABLE                        :: cores(:), nodes(:), selected(:), &
+                                                            sockets(:)
+      INTEGER, ALLOCATABLE                               :: node_roots(:)
+      TYPE(mp_comm_type)                                 :: node_comm
+
+      CALL format_cpu_affinity(no_masks, para_env%mepos, unknown, unknown, unknown, report, widths)
+      IF (ALLOCATED(globenv%cpu_affinity_masks)) THEN
+         ncpu = SIZE(globenv%cpu_affinity_masks, 1)
+         ALLOCATE (selected(ncpu), STAT=stat)
+         IF (stat == 0) ALLOCATE (sockets(ncpu), STAT=stat)
+         IF (stat == 0) ALLOCATE (cores(ncpu), STAT=stat)
+         IF (stat == 0) ALLOCATE (nodes(ncpu), STAT=stat)
+         IF (stat == 0) THEN
+            selected(:) = MERGE(1_C_INT, 0_C_INT, &
+                                ANY(globenv%cpu_affinity_masks(:, :globenv%cpu_affinity_nthreads) == 1, DIM=2))
+            CALL m_get_cpu_topology(selected, INT(ncpu, C_INT), sockets, cores, nodes)
+            CALL format_cpu_affinity(globenv%cpu_affinity_masks(:, :globenv%cpu_affinity_nthreads), &
+                                     para_env%mepos, sockets, cores, nodes, report, widths)
+         END IF
+      END IF
+      CALL para_env%max(widths)
+      border = affinity_table_border(widths)
+      CALL node_comm%from_split_type(para_env, mp_comm_split_type_shared, key=para_env%mepos)
+      node_root = para_env%mepos
+      CALL node_comm%min(node_root)
+      CALL node_comm%free()
+      ALLOCATE (node_roots(para_env%num_pe), STAT=stat)
+      CALL para_env%max(stat)
+      IF (stat /= 0) RETURN
+      CALL para_env%allgather(node_root, node_roots)
+      report_length = LEN(report)
+      CALL para_env%max(report_length)
+      ALLOCATE (CHARACTER(LEN=report_length) :: buffer, STAT=stat)
+      CALL para_env%max(stat)
+      IF (stat /= 0) RETURN
+      IF (output_unit > 0) THEN
+         WRITE (output_unit, "(/,T2,A)") "CPU| Startup allowed CPU sets (logical CPU and OMP thread IDs are zero-based)"
+         WRITE (output_unit, "(T2,A)") "CPU| Snapshot of allowed CPUs, not a permanent binding guarantee."
+         WRITE (output_unit, "(T2,A)") "CPU| Physical cores use S<socket>:<core>; NUMA lists OS node IDs."
+      END IF
+      DO node = 0, para_env%num_pe - 1
+         IF (.NOT. ANY(node_roots == node)) CYCLE
+         hostname = r_host_name
+         CALL para_env%bcast(hostname, node)
+         IF (output_unit > 0) THEN
+            WRITE (output_unit, "(T2,A)") "CPU| Node "//TRIM(hostname)
+            WRITE (output_unit, "(A)") border
+            WRITE (output_unit, "(A)") affinity_table_row(affinity_header, widths)
+            WRITE (output_unit, "(A)") border
+         END IF
+         DO ipe = 0, para_env%num_pe - 1
+            IF (node_roots(ipe + 1) /= node) CYCLE
+            buffer(:) = ""
+            IF (ipe == para_env%mepos) buffer(:) = report
+            CALL para_env%bcast(buffer, ipe)
+            IF (output_unit > 0) THEN
+               first = 1
+               DO
+                  last = INDEX(buffer(first:), NEW_LINE("a"))
+                  IF (last == 0) THEN
+                     WRITE (output_unit, "(A)") affinity_table_row(TRIM(buffer(first:)), widths)
+                     EXIT
+                  END IF
+                  last = first + last - 1
+                  WRITE (output_unit, "(A)") affinity_table_row(buffer(first:last - 1), widths)
+                  first = last + 1
+               END DO
+            END IF
+         END DO
+         IF (output_unit > 0) WRITE (output_unit, "(A)") border
+      END DO
+   END SUBROUTINE echo_cpu_affinity
 
 ! **************************************************************************************************
 !> \brief echoes the list of host names and pids
@@ -807,6 +992,8 @@ CONTAINS
       ELSE ! no echo
          CALL echo_all_process_host(para_env, 0, node_count)
       END IF
+      CALL section_vals_val_get(global_section, "ECHO_ALL_HOSTS", l_val=do_echo_all_hosts, explicit=explicit)
+      IF (explicit .AND. do_echo_all_hosts) CALL echo_cpu_affinity(para_env, output_unit, globenv)
 
       num_threads = 1
 !$    num_threads = omp_get_max_threads()

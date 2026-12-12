@@ -994,6 +994,7 @@ list(
   mpiwrap/mp_perf_env.F
   mpiwrap/mp_perf_test.F
   base/base_hooks.F
+  base/cpu_affinity.F
   base/machine.F
   base/kinds.F)
 
@@ -1587,6 +1588,7 @@ list(
   CP2K_SRCS_C
   libint_c_api.c
   sockets.c
+  base/machine_affinity.c
   base/machine_cpuid.c
   base/machine_memory.c
   base/openmp_trace.c
