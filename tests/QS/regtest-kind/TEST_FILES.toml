@@ -16,4 +16,10 @@
 "H2_upf.inp"   = [{matcher = "E_total", tol = 1e-06, ref = -1.13501864985782}]
 "H2O_upf.inp"  = [{matcher = "E_total", tol = 5e-05, ref = -17.11484046900296}]
 "CH2O_upf.inp" = [{matcher = "E_total", tol = 5e-05, ref = -22.74205305294306}]
+
+# Overlap forces and stress after complex k-point DIIS.
+"H2_bloch_diis.inp" = [
+  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = 0.0972474403},
+  {matcher = "M031", tol = 1e-7, ref = -64244.1847743},
+]
 #EOF

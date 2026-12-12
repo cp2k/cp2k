@@ -107,6 +107,7 @@ CONTAINS
 
          IF (do_kpoints) THEN
             BLOCK
+               LOGICAL :: project_hamiltonian
                TYPE(cp_fm_type), DIMENSION(2)                   :: fmwork
                TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_fmstruct
                TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -134,8 +135,13 @@ CONTAINS
                END DO
                CALL cp_fm_struct_release(ao_ao_fmstruct)
 
-               ! energy weighted density matrices in k-space
-               IF (scf_control%use_ot) THEN
+               ! A DIIS Hamiltonian can give a stationary density but shifted eigenvalues.
+               ! Use the physical Hamiltonian in the occupied space for the overlap derivative.
+               project_hamiltonian = scf_control%use_ot
+               IF (ASSOCIATED(kpoints%scf_diis_buffer)) THEN
+                  project_hamiltonian = project_hamiltonian .OR. kpoints%scf_diis_buffer%extrapolated
+               END IF
+               IF (project_hamiltonian) THEN
                   IF (ALLOCATED(kpoints%hubbard_v)) CALL plus_u(qs_env, matrix_h=matrix_ks_kp)
                   CALL kpoint_ot_energy_weighted_matrices(kpoints, matrix_ks_kp, fmwork(1))
                ELSE
