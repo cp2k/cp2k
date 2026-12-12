@@ -215,6 +215,7 @@ def main() -> None:
                 mpi_mode="no",
                 base_image="nvidia/cuda:12.9.1-devel-ubuntu24.04",
                 gcc_version=13,
+                lsan_version="16-20260322-1ubuntu1",
                 gpu_model="A40",
                 testopts=f"{testopts} --maxtasks 8 --ompthreads 1 --timeout 400",
                 image_tag=f.image_tag,
@@ -1075,6 +1076,7 @@ def install_cp2k_spack(
     testopts: str = "",
     image_tag: str = "",
     test_type: str = "regression",
+    lsan_version: str | None = None,
 ) -> str:
     if gcc_version is None or "fedora" in base_image:
         gcc_compilers = "g++ gcc gfortran"
@@ -1136,6 +1138,15 @@ COPY ./tools/conventions ./tools/conventions
 RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}
 """
     )
+    lsan_copy = ""
+    if lsan_version:
+        output += rf"""
+# Ubuntu 24.04's liblsan crashes during TLS lookup with CUDA-enabled LibTorch.
+FROM docker.io/ubuntu:26.04 AS lsan_runtime
+RUN cd /tmp && apt-get -qq update && apt-get -qq download liblsan0={lsan_version} && \
+    dpkg-deb -x liblsan0_*.deb /lsan
+"""
+        lsan_copy = "COPY --from=lsan_runtime /lsan/usr/lib/*/liblsan.so.0.0.0 /usr/local/lib/\n"
     output += (
         install_base_image(
             base_image=base_image,
@@ -1161,7 +1172,7 @@ COPY ./benchmarks/CI ./benchmarks/CI
 
 # Do not rely only on LD_LIBRARY_PATH because it is fragile
 COPY --from=build_cp2k /etc/ld.so.conf.d/cp2k.conf /etc/ld.so.conf.d/cp2k.conf
-RUN ldconfig
+{lsan_copy}RUN ldconfig
 """
     )
     if test_type.startswith("performance-"):
