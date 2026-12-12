@@ -166,7 +166,6 @@ else()
   set(CP2K_GPU_PLATFORM_DFLAGS "__HIP_PLATFORM_NVIDIA__")
 endif()
 set(CP2K_GPU_DFLAGS
-    $<$<BOOL:${CP2K_USE_UNIFIED_MEMORY}>:__OFFLOAD_UNIFIED_MEMORY>
     $<$<BOOL:${CP2K_USE_OPENCL}>:__OFFLOAD_OPENCL>
     $<$<BOOL:${CP2K_USE_CUDA}>:__OFFLOAD_CUDA>
     $<$<COMPILE_LANGUAGE:CUDA>:__OFFLOAD_CUDA>
@@ -174,6 +173,18 @@ set(CP2K_GPU_DFLAGS
     ${CP2K_GPU_PLATFORM_DFLAGS}>
     $<$<COMPILE_LANGUAGE:HIP>:__OFFLOAD_HIP
     ${CP2K_GPU_PLATFORM_DFLAGS}>)
+
+if(CP2K_USE_UNIFIED_MEMORY)
+  if(CP2K_USE_HIP)
+    list(APPEND CP2K_GPU_DFLAGS __OFFLOAD_UNIFIED_MEMORY)
+  elseif(CP2K_USE_CUDA AND CP2K_ENABLE_FFT_GPU)
+    # CUDA FFTs can read host buffers, but the grid uses hipMallocManaged.
+    set_property(
+      SOURCE fft/gpu/fft_gpu.c
+      APPEND
+      PROPERTY COMPILE_DEFINITIONS __OFFLOAD_UNIFIED_MEMORY)
+  endif()
+endif()
 
 # ##############################################################################
 # set properties for the cp2k target.

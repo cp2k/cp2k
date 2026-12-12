@@ -20,6 +20,7 @@
 #include <omp.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,7 +44,7 @@ static omp_lock_t cache_lock;
 typedef struct {
   double *dev_buffer_1, *dev_buffer_2;
   int *dev_map;
-  size_t buffer_size, map_size;
+  size_t buffer_size, work_size, map_size;
   offloadStream_t dev_stream;
   bool initialized;
 } gpu_thread_data;
@@ -51,6 +52,7 @@ typedef struct {
 static int number_of_gpu_threads = 1;
 static gpu_thread_data *gpu_data = NULL;
 static bool is_initialized = false;
+static bool direct_host_access = false;
 
 #define GPU_THREAD_ID omp_get_thread_num()
 #define buffer_dev_1 (gpu_data[GPU_THREAD_ID].dev_buffer_1)
@@ -67,9 +69,10 @@ static bool is_initialized = false;
 static void init_thread_data(gpu_thread_data *data) {
   offload_activate_chosen_device();
   data->buffer_size = 1;
+  data->work_size = 1;
   data->map_size = 1;
   offloadMalloc((void **)&data->dev_buffer_1, data->buffer_size);
-  offloadMalloc((void **)&data->dev_buffer_2, data->buffer_size);
+  offloadMalloc((void **)&data->dev_buffer_2, data->work_size);
   offloadMalloc((void **)&data->dev_map, data->map_size);
   offloadStreamCreate(&data->dev_stream);
   data->initialized = true;
@@ -80,6 +83,15 @@ static gpu_thread_data *ensure_thread_data(void) {
   gpu_thread_data *data = &gpu_data[GPU_THREAD_ID];
   cp_assert(data->initialized);
   return data;
+}
+
+// Direct transforms only need the in-place complex FFT workspace.
+static void ensure_work_size(gpu_thread_data *data, size_t size) {
+  if (size > data->work_size) {
+    offloadFree(data->dev_buffer_2);
+    offloadMalloc((void **)&data->dev_buffer_2, size);
+    data->work_size = size;
+  }
 }
 #endif
 
@@ -106,6 +118,9 @@ void fft_gpu_init(void) {
   for (int thread_id = 0; thread_id < number_of_gpu_threads; thread_id++) {
     init_thread_data(&gpu_data[thread_id]);
   }
+#if defined(__OFFLOAD_UNIFIED_MEMORY)
+  direct_host_access = offload_direct_host_access();
+#endif
   is_initialized = true;
 #else
 // Nothing to initialize
@@ -157,12 +172,11 @@ void ensure_memory_sizes(const size_t requested_buffer_size,
                          const size_t requested_map_size) {
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
   cp_assert(is_initialized);
-  ensure_thread_data();
+  gpu_thread_data *data = ensure_thread_data();
   if (requested_buffer_size > allocated_buffer_size) {
     offloadFree(buffer_dev_1);
-    offloadFree(buffer_dev_2);
+    ensure_work_size(data, requested_buffer_size);
     offloadMalloc((void **)&buffer_dev_1, requested_buffer_size);
-    offloadMalloc((void **)&buffer_dev_2, requested_buffer_size);
     allocated_buffer_size = requested_buffer_size;
   }
   if (requested_map_size > allocated_map_size) {
@@ -777,7 +791,7 @@ static void fft_gpu_r2c_2d(const int direction, const int n[2], const int m,
 static void fft_gpu_3d(const int direction, const int nx, const int ny,
                        const int nz, const int number_of_ffts,
                        const bool transpose_in, const bool transpose_out,
-                       double *data_in, double *data_out) {
+                       const double *data_in, double *data_out) {
   fft_key_t key;
   get_key_3d(direction == OFFLOAD_FFT_FORWARD, (const int[]){nx, ny, nz},
              number_of_ffts, transpose_in, transpose_out, fft_team_size(),
@@ -848,6 +862,31 @@ static void fft_gpu_r2c_3d(const int direction, const int nx, const int ny,
     offload_fftExecZ2D(*plan, data_in, data_out);
   }
   return_plan_to_cache(plan);
+}
+#endif
+
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+typedef struct {
+  const double *input;
+  double *output;
+  bool staged;
+} local_fft_buffers;
+
+static local_fft_buffers prepare_local_fft(const double *in, double *out,
+                                           size_t in_bytes, size_t out_bytes,
+                                           bool inverse_real) {
+  // cuFFT requires complex alignment and may destroy out-of-place C2R input.
+  // Distinct overlapping views also need staging to preserve their input.
+  const uintptr_t a = (uintptr_t)in, b = (uintptr_t)out;
+  if (direct_host_access && (a | b) % (2 * sizeof(double)) == 0 &&
+      (a == b ||
+       (!inverse_real && (a < b ? b - a >= in_bytes : a - b >= out_bytes)))) {
+    return (local_fft_buffers){in, out, false};
+  }
+  ensure_memory_sizes(in_bytes > out_bytes ? in_bytes : out_bytes, 0);
+  offloadMemcpyAsyncHtoD(buffer_dev_1, in, in_bytes, stream);
+  return (local_fft_buffers){buffer_dev_1,
+                             in == out ? buffer_dev_1 : buffer_dev_2, true};
 }
 #endif
 
@@ -1090,24 +1129,29 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
   offload_activate_chosen_device();
   const size_t buffer_size = 2 * sizeof(double) * nrpts;
   const size_t map_size = sizeof(int) * ngpts;
-  ensure_memory_sizes(buffer_size, map_size);
-
-  // Upload REAL input and convert to COMPLEX on device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, din, buffer_size / 2, stream);
-  fft_gpu_launch_real_to_complex(buffer_dev_1, buffer_dev_2, nrpts, stream);
+  if (direct_host_access) {
+    ensure_work_size(ensure_thread_data(), buffer_size);
+  } else {
+    ensure_memory_sizes(buffer_size, map_size);
+    offloadMemcpyAsyncHtoD(buffer_dev_1, din, buffer_size / 2, stream);
+    din = buffer_dev_1;
+  }
+  fft_gpu_launch_real_to_complex(din, buffer_dev_2, nrpts, stream);
 
   // Run FFT on the device.
   fft_gpu_3d(OFFLOAD_FFT_FORWARD, npts[2], npts[1], npts[0], 1, false, false,
              buffer_dev_2, buffer_dev_2);
 
-  // Upload map and run gather on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
-  fft_gpu_launch_gather(buffer_dev_1, buffer_dev_2, scale, ngpts, ghatmap_dev,
-                        stream);
-
-  // Download COMPLEX results to host.
-  offloadMemcpyAsyncDtoH(zout, buffer_dev_1, 2 * sizeof(double) * ngpts,
-                         stream);
+  if (!direct_host_access) {
+    offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+    ghatmap = ghatmap_dev;
+  }
+  fft_gpu_launch_gather(direct_host_access ? zout : buffer_dev_1, buffer_dev_2,
+                        scale, ngpts, ghatmap, stream);
+  if (!direct_host_access) {
+    offloadMemcpyAsyncDtoH(zout, buffer_dev_1, 2 * sizeof(double) * ngpts,
+                           stream);
+  }
   offloadStreamSynchronize(stream);
 #else
   (void)din;
@@ -1146,24 +1190,29 @@ void fft_gpu_sfffc(const double *zin, double *dout, const int *ghatmap,
   offload_activate_chosen_device();
   const size_t buffer_size = 2 * sizeof(double) * nrpts;
   const size_t map_size = sizeof(int) * nmaps * ngpts;
-  ensure_memory_sizes(buffer_size, map_size);
-
-  // Upload COMPLEX inputs to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * sizeof(double) * ngpts, stream);
-
-  // Upload map and run scatter on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+  if (direct_host_access) {
+    ensure_work_size(ensure_thread_data(), buffer_size);
+  } else {
+    ensure_memory_sizes(buffer_size, map_size);
+    offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * sizeof(double) * ngpts,
+                           stream);
+    offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+    zin = buffer_dev_1;
+    ghatmap = ghatmap_dev;
+  }
   offloadMemsetAsync(buffer_dev_2, 0, buffer_size, stream);
-  fft_gpu_launch_scatter(buffer_dev_2, buffer_dev_1, scale, ngpts, nmaps,
-                         ghatmap_dev, stream);
+  fft_gpu_launch_scatter(buffer_dev_2, zin, scale, ngpts, nmaps, ghatmap,
+                         stream);
 
   // Run FFT on the device.
   fft_gpu_3d(OFFLOAD_FFT_INVERSE, npts[2], npts[1], npts[0], 1, false, false,
              buffer_dev_2, buffer_dev_2);
 
-  // Convert COMPLEX results to REAL and download to host.
-  fft_gpu_launch_complex_to_real(buffer_dev_2, buffer_dev_1, nrpts, stream);
-  offloadMemcpyAsyncDtoH(dout, buffer_dev_1, buffer_size / 2, stream);
+  fft_gpu_launch_complex_to_real(
+      buffer_dev_2, direct_host_access ? dout : buffer_dev_1, nrpts, stream);
+  if (!direct_host_access) {
+    offloadMemcpyAsyncDtoH(dout, buffer_dev_1, buffer_size / 2, stream);
+  }
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
@@ -1200,19 +1249,17 @@ void fft_gpu_3d_local(const double *zin, double *zout, const bool dir,
   offload_activate_chosen_device();
   const size_t volume = (size_t)npts[0] * npts[1] * npts[2];
   const size_t buffer_size = 2 * sizeof(double) * volume * number_of_ffts;
-  ensure_memory_sizes(buffer_size, 0);
-
-  // Upload COMPLEX inputs to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, buffer_size, stream);
+  const local_fft_buffers io =
+      prepare_local_fft(zin, zout, buffer_size, buffer_size, false);
 
   // Run FFT on the device.
   fft_gpu_3d(dir ? OFFLOAD_FFT_FORWARD : OFFLOAD_FFT_INVERSE, npts[0], npts[1],
-             npts[2], number_of_ffts, transpose_in, transpose_out, buffer_dev_1,
-             zin != zout ? buffer_dev_2 : buffer_dev_1);
+             npts[2], number_of_ffts, transpose_in, transpose_out, io.input,
+             io.output);
 
   // Download to host
-  offloadMemcpyAsyncDtoH(zout, zin != zout ? buffer_dev_2 : buffer_dev_1,
-                         buffer_size, stream);
+  if (io.staged)
+    offloadMemcpyAsyncDtoH(zout, io.output, buffer_size, stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
@@ -1253,20 +1300,19 @@ void fft_gpu_3d_r2c_local(const double *zin, double *zout, const bool dir,
                            number_of_ffts;
   const size_t complex_size = sizeof(double) * 2 * npts[0] * npts[1] *
                               (npts[2] / 2 + 1) * number_of_ffts;
-  ensure_memory_sizes(complex_size > real_size ? complex_size : real_size, 0);
-
-  // Upload inputs to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, dir ? real_size : complex_size,
-                         stream);
+  const local_fft_buffers io =
+      prepare_local_fft(zin, zout, dir ? real_size : complex_size,
+                        dir ? complex_size : real_size, !dir);
 
   // Run FFT on the device.
   fft_gpu_r2c_3d(dir ? OFFLOAD_FFT_FORWARD : OFFLOAD_FFT_INVERSE, npts[0],
                  npts[1], npts[2], number_of_ffts, transpose_in, transpose_out,
-                 buffer_dev_1, zin != zout ? buffer_dev_2 : buffer_dev_1);
+                 io.input, io.output);
 
   // Download to host
-  offloadMemcpyAsyncDtoH(zout, zin != zout ? buffer_dev_2 : buffer_dev_1,
-                         dir ? complex_size : real_size, stream);
+  if (io.staged)
+    offloadMemcpyAsyncDtoH(zout, io.output, dir ? complex_size : real_size,
+                           stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
@@ -1474,16 +1520,13 @@ void fft_gpu_1d_local(const double *zin, double *zout, const bool dir,
                     : (size_t)(m - 1) * leading_dimension_out + n;
   const size_t input_size = 2 * sizeof(double) * input_elements;
   const size_t output_size = 2 * sizeof(double) * output_elements;
-  ensure_memory_sizes(imax(input_size, output_size), 0);
-
-  // Upload COMPLEX input to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, input_size, stream);
+  const local_fft_buffers io =
+      prepare_local_fft(zin, zout, input_size, output_size, false);
 
   // Run FFT on the device.
-  double *output_dev = zin != zout ? buffer_dev_2 : buffer_dev_1;
   fft_gpu_1d(dir ? OFFLOAD_FFT_FORWARD : OFFLOAD_FFT_INVERSE, n, m,
              transpose_in, transpose_out, leading_dimension_in,
-             leading_dimension_out, buffer_dev_1, output_dev);
+             leading_dimension_out, io.input, io.output);
 
   // Download only the valid (strided) results so that padding between
   // transforms in the host array is left untouched.
@@ -1491,7 +1534,8 @@ void fft_gpu_1d_local(const double *zin, double *zout, const bool dir,
   const size_t width = (size_t)(transpose_out ? m : n) * element_size;
   const size_t height = (size_t)(transpose_out ? n : m);
   const size_t pitch = (size_t)leading_dimension_out * element_size;
-  offloadMemcpy2DAsync(zout, pitch, output_dev, pitch, width, height, stream);
+  if (io.staged)
+    offloadMemcpy2DAsync(zout, pitch, io.output, pitch, width, height, stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
@@ -1540,20 +1584,17 @@ void fft_gpu_1d_r2c_local(const double *zin, double *zout, const bool dir,
       sizeof(double) * leading_dimension_out *
       (transpose_out ? (zin != zout && !dir ? n : 2 * (n / 2 + 1))
                      : (!dir ? m : 2 * m));
-  ensure_memory_sizes(imax(input_size, output_size), 0);
-
-  // Upload COMPLEX input to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, input_size, stream);
+  const local_fft_buffers io =
+      prepare_local_fft(zin, zout, input_size, output_size, !dir);
 
   // Run FFT on the device.
   fft_gpu_r2c_1d(dir ? OFFLOAD_FFT_FORWARD : OFFLOAD_FFT_INVERSE, n, m,
                  transpose_in, transpose_out, leading_dimension_in,
-                 leading_dimension_out, buffer_dev_1,
-                 zin != zout ? buffer_dev_2 : buffer_dev_1);
+                 leading_dimension_out, io.input, io.output);
 
   // Download COMPLEX results from device.
-  offloadMemcpyAsyncDtoH(zout, zin != zout ? buffer_dev_2 : buffer_dev_1,
-                         output_size, stream);
+  if (io.staged)
+    offloadMemcpyAsyncDtoH(zout, io.output, output_size, stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
@@ -1591,19 +1632,16 @@ void fft_gpu_2d_local(const double *zin, double *zout, const bool dir,
   // Allocate device memory.
   offload_activate_chosen_device();
   const size_t buffer_size = 2 * sizeof(double) * n[0] * n[1] * m;
-  ensure_memory_sizes(buffer_size, 0);
-
-  // Upload COMPLEX input to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, buffer_size, stream);
+  const local_fft_buffers io =
+      prepare_local_fft(zin, zout, buffer_size, buffer_size, false);
 
   // Run FFT on the device.
   fft_gpu_2d(dir ? OFFLOAD_FFT_FORWARD : OFFLOAD_FFT_INVERSE, n, m,
-             transpose_in, transpose_out, buffer_dev_1,
-             zin != zout ? buffer_dev_2 : buffer_dev_1);
+             transpose_in, transpose_out, io.input, io.output);
 
   // Download COMPLEX results from device.
-  offloadMemcpyAsyncDtoH(zout, zin != zout ? buffer_dev_2 : buffer_dev_1,
-                         buffer_size, stream);
+  if (io.staged)
+    offloadMemcpyAsyncDtoH(zout, io.output, buffer_size, stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
@@ -1638,23 +1676,22 @@ void fft_gpu_2d_r2c_local(const double *zin, double *zout, const bool dir,
 
   // Allocate device memory.
   offload_activate_chosen_device();
-  const int input_size = sizeof(double) * n[0] *
-                         (zin != zout && dir ? n[1] : 2 * (n[1] / 2 + 1)) * m;
-  const int output_size = sizeof(double) * n[0] *
-                          (zin != zout && !dir ? n[1] : 2 * (n[1] / 2 + 1)) * m;
-  ensure_memory_sizes(imax(input_size, output_size), 0);
-
-  // Upload COMPLEX input to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, input_size, stream);
+  const size_t input_size = sizeof(double) * n[0] *
+                            (zin != zout && dir ? n[1] : 2 * (n[1] / 2 + 1)) *
+                            m;
+  const size_t output_size = sizeof(double) * n[0] *
+                             (zin != zout && !dir ? n[1] : 2 * (n[1] / 2 + 1)) *
+                             m;
+  const local_fft_buffers io =
+      prepare_local_fft(zin, zout, input_size, output_size, !dir);
 
   // Run FFT on the device.
   fft_gpu_r2c_2d(dir ? OFFLOAD_FFT_FORWARD : OFFLOAD_FFT_INVERSE, n, m,
-                 transpose_in, transpose_out, buffer_dev_1,
-                 zin != zout ? buffer_dev_2 : buffer_dev_1);
+                 transpose_in, transpose_out, io.input, io.output);
 
   // Download COMPLEX results from device.
-  offloadMemcpyAsyncDtoH(zout, zin != zout ? buffer_dev_2 : buffer_dev_1,
-                         output_size, stream);
+  if (io.staged)
+    offloadMemcpyAsyncDtoH(zout, io.output, output_size, stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
