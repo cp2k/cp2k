@@ -119,7 +119,7 @@ CONTAINS
       force_use_rho = .NOT. (calculate_forces .AND. nspins > 1)
       CALL tb_update_charges(qs_env, dft_control, qs_env%tb_tblite, calculate_forces, force_use_rho)
 
-      CALL tb_ham_add_coulomb(qs_env, qs_env%tb_tblite, dft_control)
+      CALL tb_ham_add_coulomb(qs_env, qs_env%tb_tblite, dft_control, ks_matrix)
 
       IF (qs_env%qmmm) THEN
          CPASSERT(SIZE(ks_matrix, 2) == 1)

@@ -10,17 +10,26 @@
 "tmol.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -41.90845660799827}]
 "h2.inp"          = [{matcher = "E_total", tol = 1.0E-12, ref = -1.03458223648351}]
 "h2_kab.inp"      = [{matcher = "E_total", tol = 1.0E-12, ref = -0.99816709072405}]
-"h2o-md.inp"      = [{matcher = "E_total", tol = 1.0E-12, ref = -185.14383606841164}]
-"h2o_str.inp"     = [{matcher = "E_total", tol = 1.0E-12, ref = -5.76524673249427}]
+"h2o-md.inp"      = [{matcher = "E_total", tol = 1.0E-12, ref = -185.02390999458962}]
+"h2o_str.inp"     = [{matcher = "E_total", tol = 1.0E-12, ref = -5.7647928508548}]
 "h2o_strsym.inp"  = []
-"h2o-atprop.inp"  = [{matcher = "E_total", tol = 1.0E-10, ref = -185.16260010699304}]
-"h2o-atprop0.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -187.45499307086916}]
-"si_geo.inp"      = [{matcher = "E_total", tol = 1.0E-11, ref = -14.51165058320896}]
-"si_kp.inp"       = [{matcher = "E_total", tol = 2.0E-10, ref = -14.73191475350287}]
+"h2o-atprop.inp"  = [{matcher = "E_total", tol = 1.0E-10, ref = -185.04211751808612}]
+"h2o-atprop0.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -187.45499160851946}]
+"si_geo.inp"      = [{matcher = "E_total", tol = 1.0E-11, ref = -14.38878937031617}]
+"si_kp.inp"       = [{matcher = "E_total", tol = 2.0E-10, ref = -14.68519395596841}]
 "h2o_dimer.inp"   = [{matcher = "E_total", tol = 1.0E-12, ref = -11.54506384435582}]
 "ghost.inp"       = [{matcher = "E_total", tol = 1.0E-12, ref = -1.03458221890836}]
-"tcif.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -27.7164984282387}]
+"tcif.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -27.7164984041436}]
 "cds.inp"         = [{matcher = "E_total", tol = 1.0E-10, ref = -4.42959438893998}]
 "cds_debug.inp"   = [{matcher = "DEBUG_force_sum", tol = 1.0E-6, ref = 0.0}]
 "cds_noflex.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -4.42959465677666}]
+# A charged cell must give the same energy and pressure for both Ewald splitting parameters.
+"oh_ewald_1.inp"  = [
+  {matcher = "E_total", tol = 1.0E-11, ref = -5.42913971230339},
+  {matcher = "M031", tol = 1.0E-7, ref = -359.582674555}
+]
+"oh_ewald_2.inp"  = [
+  {matcher = "E_total", tol = 1.0E-11, ref = -5.42913971230339},
+  {matcher = "M031", tol = 1.0E-7, ref = -359.582674555}
+]
 #EOF

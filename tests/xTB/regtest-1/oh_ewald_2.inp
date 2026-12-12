@@ -1,0 +1,2 @@
+@SET EWALD_ALPHA 0.35
+@INCLUDE oh_ewald.inc

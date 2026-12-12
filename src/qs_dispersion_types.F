@@ -40,6 +40,7 @@ MODULE qs_dispersion_types
       REAL(KIND=dp)                          :: rc_disp = -1.0_dp
       REAL(KIND=dp)                          :: rc_d4 = -1.0_dp
       REAL(KIND=dp)                          :: rc_cn = -1.0_dp
+      REAL(KIND=dp)                          :: d3_bj_cutoff_width = 0.0_dp
       REAL(KIND=dp)                          :: d4_cutoff_width = 0.05_dp
       REAL(KIND=dp)                          :: d4_3b_cutoff_width = 0.0_dp
       REAL(KIND=dp)                          :: exp_pre = -1.0_dp

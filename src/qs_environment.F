@@ -2130,6 +2130,8 @@ CONTAINS
             !
             SELECT CASE (xtb_control%vdw_type)
             CASE (xtb_vdw_type_none, xtb_vdw_type_d3)
+               ! Match the two-body cutoff smoothing of tblite GFN1-xTB.
+               IF (xtb_control%gfn_type == gfn1xtb) dispersion_env%d3_bj_cutoff_width = 0.05_dp
                dispersion_env%pp_type = vdw_pairpot_dftd3bj
                CALL qs_dispersion_pairpot_init(atomic_kind_set, qs_kind_set, dispersion_env, para_env=para_env)
                IF (xtb_control%vdw_type == xtb_vdw_type_none) dispersion_env%type = xc_vdw_fun_none
