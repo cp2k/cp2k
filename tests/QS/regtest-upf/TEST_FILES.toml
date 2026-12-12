@@ -64,3 +64,11 @@
 "Fe_PAW_GAPW_XC_kpoints.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1218.166924297176593},
 ]
+
+# The two symmetry-equivalent zone edges have the same energy and response as the full list.
+"H2_USPP_GAPW_XC_symmetry.inp" = [
+  {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
+  {matcher = "M011", tol = 1e-10, ref = -1.689374838716055},
+  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = 0.0433741512},
+  {matcher = "M031", tol = 1e-7, ref = 156271.338115},
+]

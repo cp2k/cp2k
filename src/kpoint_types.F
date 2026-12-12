@@ -26,6 +26,7 @@ MODULE kpoint_types
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
+   USE cryssym,                         ONLY: crys_sym_grid_type
    USE input_constants,                 ONLY: rskp_backend_gemm
    USE input_cp2k_kpoints,              ONLY: use_complex_wfn,&
                                               use_k290_kpoint_backend,&
@@ -186,6 +187,8 @@ MODULE kpoint_types
 !> \param full_grid           [input] don't reduce kpoints at all
 !> \param rskp_transform         [input] R-to-K/K-to-R backend (GEMM or FFT)
 !> \param inversion_symmetry_only [input] reduce kpoints only by inversion symmetry
+!> \param integration_grids [internal] real and reciprocal integration grids for spatial symmetry
+!> \param angular_rotations [internal] point group defining the atom-centered angular rule
 !> \param symmetry_backend [input] k-point symmetry backend
 !> \param symmetry_reduction_method [input] k-point symmetry reduction method
 !> \param verbose             [input] more output information
@@ -220,6 +223,8 @@ MODULE kpoint_types
       LOGICAL                                 :: full_grid = .FALSE.
       INTEGER                                 :: rskp_transform = rskp_backend_gemm
       LOGICAL                                 :: inversion_symmetry_only = .FALSE.
+      TYPE(crys_sym_grid_type), ALLOCATABLE     :: integration_grids(:)
+      REAL(dp), ALLOCATABLE                     :: angular_rotations(:, :, :)
       INTEGER                                 :: symmetry_backend = use_k290_kpoint_backend
       INTEGER                                 :: symmetry_reduction_method = use_k290_kpoint_symmetry
       LOGICAL                                 :: verbose = .FALSE.
@@ -275,6 +280,14 @@ MODULE kpoint_types
       LOGICAL :: hubbard_density_ready = .FALSE., hubbard_population_ready = .FALSE.
       TYPE(qs_matrix_pools_type), POINTER     :: mpools_aux_fit => Null()
    END TYPE kpoint_type
+
+   ! Explicit density contributions in the cell Fourier gauge H(k)=sum_R exp(+ikR) H(R).
+   ! Symmetry metadata are borrowed and remain valid until k-point reinitialization.
+   TYPE, PUBLIC :: kpoint_star_type
+      TYPE(kpoint_type), POINTER :: kpoints => NULL()
+      INTEGER, ALLOCATABLE :: representative(:), operation(:), first(:), last(:)
+      REAL(dp), ALLOCATABLE :: vectors(:, :), weights(:), relative_weights(:)
+   END TYPE kpoint_star_type
 
 ! **************************************************************************************************
 
