@@ -20,6 +20,7 @@ MODULE skala_periodic_partition
    IMPLICIT NONE
    PRIVATE
    INTEGER, PARAMETER :: image_shell = 1
+   REAL(dp), PARAMETER :: log_threshold = 1.e-200_dp
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
       INTEGER :: natom = 0, periodicity(3) = 0, extent(3) = 0
@@ -71,6 +72,7 @@ CONTAINS
       INTEGER                                            :: a, b, base(3), extent(3), i, idir, j, k, &
                                                             lower(3), m, n, ncapacity, nneighbor, &
                                                             nper, shift(3), upper(3)
+      INTEGER, ALLOCATABLE                               :: order(:)
       REAL(dp)                                           :: cutoff, delta(3), distance, &
                                                             fractional(3), gradient(3), normal(3), &
                                                             offset(3), vec1(3), vec2(3)
@@ -156,6 +158,7 @@ CONTAINS
                 layout%cutoff_gradient(3, nneighbor, layout%natom), &
                 layout%cutoff_radius_deriv(nneighbor, layout%natom), &
                 layout%owner(nneighbor, layout%natom))
+      ALLOCATE (order(nneighbor))
       DO a = 1, layout%natom
          n = 0
          DO b = 1, layout%natom
@@ -199,6 +202,18 @@ CONTAINS
             END DO
          END DO
          layout%atom_count(a) = n
+         ! Full-strength switches usually suppress distant images first.
+         IF (n > 1) THEN
+            order(:n) = [(m, m=1, n)]
+            order(:n) = [PACK(order(:n), layout%cutoff(:n, a) == 1.0_dp), &
+                         PACK(order(:n), layout%cutoff(:n, a) /= 1.0_dp)]
+            layout%owner(:n, a) = layout%owner(order(:n), a)
+            layout%offset(:, :n, a) = layout%offset(:, order(:n), a)
+            layout%cutoff(:n, a) = layout%cutoff(order(:n), a)
+            layout%cutoff_gradient(:, :n, a) = layout%cutoff_gradient(:, order(:n), a)
+            layout%cutoff_radius_deriv(:n, a) = layout%cutoff_radius_deriv(order(:n), a)
+            layout%inverse_distance(:n, a) = layout%inverse_distance(order(:n), a)
+         END IF
          DO m = n + 1, nneighbor
             layout%owner(m, a) = 1
             layout%offset(:, m, a) = 0.0_dp
@@ -236,7 +251,8 @@ CONTAINS
       INTEGER                                            :: a, base(3), capacity, extent(3), i, j, &
                                                             k, n, shift(3), TARGET, total
       LOGICAL                                            :: zero
-      REAL(dp)                                           :: coefficient, fractional(3), moment(3, 3)
+      REAL(dp)                                           :: coefficient, fractional(3), largest, &
+                                                            moment(3, 3)
       TYPE(skala_partition_workspace_type), &
          ALLOCATABLE, TARGET                             :: local_ws
       TYPE(skala_partition_workspace_type), POINTER      :: ws
@@ -254,8 +270,9 @@ CONTAINS
          dweight_dstrain = 0.0_dp
       END IF
       weight = 0.0_dp
-      CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE.)
+      CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE., 0.0_dp)
       IF (zero) RETURN
+      largest = weight
       NULLIFY (ws)
       IF (PRESENT(workspace)) THEN
          ws => workspace
@@ -302,20 +319,26 @@ CONTAINS
                   shift = [i, j, k]
                   ws%owner(n) = a
                   ws%centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
-                  CALL seed_value(layout, a, grid_point - ws%centers(:, n), ws%q(n), zero, .FALSE.)
-                  ws%active(n) = .NOT. zero
-                  IF (a == target_image .AND. ALL(shift == 0)) TARGET = n
+                  IF (a == target_image .AND. ALL(shift == 0)) THEN
+                     TARGET = n
+                     ws%q(n) = weight
+                     ws%active(n) = .TRUE.
+                  ELSE
+                     CALL seed_value(layout, a, grid_point - ws%centers(:, n), ws%q(n), zero, .FALSE., largest)
+                     ws%active(n) = .NOT. zero
+                     largest = MAX(largest, ws%q(n))
+                  END IF
                END DO
             END DO
          END DO
       END DO
       CPASSERT(n == total)
       CPASSERT(TARGET > 0)
-      IF (MAXVAL(ws%q(1:total)) < 1.e-200_dp) THEN
+      IF (largest < log_threshold) THEN
          DO n = 1, total
             ws%q(n) = -HUGE(1.0_dp)
             IF (.NOT. ws%active(n)) CYCLE
-            CALL seed_value(layout, ws%owner(n), grid_point - ws%centers(:, n), ws%q(n), zero, .TRUE.)
+            CALL seed_value(layout, ws%owner(n), grid_point - ws%centers(:, n), ws%q(n), zero, .TRUE., 0.0_dp)
          END DO
          ws%q(1:total) = EXP(ws%q(1:total) - MAXVAL(ws%q(1:total)))
       END IF
@@ -462,27 +485,32 @@ CONTAINS
 !> \param q Seed value or logarithm.
 !> \param zero Whether the seed is identically zero at this point.
 !> \param logarithmic Return the logarithm to avoid product underflow.
+!> \param largest Largest complete seed so far, or zero to disable screening.
 ! **************************************************************************************************
-   PURE SUBROUTINE seed_value(layout, atom, x, q, zero, logarithmic)
+   PURE SUBROUTINE seed_value(layout, atom, x, q, zero, logarithmic, largest)
       TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
       INTEGER, INTENT(IN)                                :: atom
       REAL(dp), INTENT(IN)                               :: x(3)
       REAL(dp), INTENT(OUT)                              :: q
       LOGICAL, INTENT(OUT)                               :: zero
       LOGICAL, INTENT(IN)                                :: logarithmic
+      REAL(dp), INTENT(IN)                               :: largest
 
       INTEGER                                            :: k
-      REAL(dp)                                           :: c, mu, ri, rj, s
+      REAL(dp)                                           :: c, mu, ri, rj, s, smallest, threshold
 
       CALL compact_window(layout, x, c)
       zero = c <= 0.0_dp
       q = 0.0_dp
       IF (zero) RETURN
       q = c
+      smallest = c
+      threshold = 0.0_dp
+      IF (largest >= log_threshold) threshold = largest*EPSILON(1.0_dp)**2
       IF (logarithmic) q = LOG(c)
       ri = NORM2(x)
       DO k = 1, layout%atom_count(atom)
-         rj = NORM2(x - layout%offset(:, k, atom))
+         rj = SQRT(SUM((x - layout%offset(:, k, atom))**2))
          mu = (ri - rj)*layout%inverse_distance(k, atom)
          CALL pair_switch(mu, s)
          s = (1.0_dp - layout%cutoff(k, atom)) + layout%cutoff(k, atom)*s
@@ -495,6 +523,14 @@ CONTAINS
             q = q + LOG(s)
          ELSE
             q = q*s
+            ! All factors are in [0,1]. Bound even the product with one factor
+            ! removed, as required for the first derivatives of the seed.
+            smallest = MIN(smallest, s)
+            IF (q < threshold*smallest) THEN
+               q = 0.0_dp
+               zero = .TRUE.
+               RETURN
+            END IF
          END IF
       END DO
    END SUBROUTINE seed_value
@@ -544,7 +580,7 @@ CONTAINS
       DO k = 1, layout%atom_count(atom)
          b = layout%owner(k, atom)
          y = x - layout%offset(:, k, atom)
-         rj = NORM2(y)
+         rj = SQRT(SUM(y**2))
          v = y/MAX(rj, 1.e-30_dp)
          mu = (ri - rj)*layout%inverse_distance(k, atom)
          CALL pair_switch(mu, s, ds)
