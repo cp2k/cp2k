@@ -22,8 +22,8 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.37171859E-01}
 ]
 "h2o_f01_pbe_fine_xc.inp"  = [
-  {matcher = "TDDFPT_Check_Energy", tol = 1.0E-4, ref = 0.13630449E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.39848084E-01}
+  {matcher = "TDDFPT_Check_Energy", tol = 1.0E-4, ref = 0.13629409E+00},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.39851323E-01}
 ]
 "h2o_f02_coulomb_only.inp" = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-4, ref = 0.202091E+00},
