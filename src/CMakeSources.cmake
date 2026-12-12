@@ -1604,9 +1604,7 @@ list(
   grpp/grpp.c
   grpp/grpp_integrals_gradient.c
   grpp/grpp_init_finalize.c
-  grpp/grpp_kinetic.c
   grpp/grpp_lmatrix.c
-  grpp/grpp_momentum.c
   grpp/grpp_norm_gaussian.c
   grpp/grpp_nuclear_attraction.c
   grpp/grpp_nuclear_models.c
@@ -1626,7 +1624,6 @@ list(
   grpp/grpp_specfunc_gfun.c
   grpp/grpp_specfunc_scaled_mod_sph_bessel.c
   grpp/grpp_spherical_harmonics.c
-  grpp/grpp_spin_orbit_integrals.c
   grpp/grpp_type1_integrals.c
   grpp/grpp_type1_mcmurchie_davidson.c
   grpp/grpp_type2_integrals.c

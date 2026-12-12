@@ -17,20 +17,15 @@
 
 #include "libgrpp.h"
 
-typedef struct {
-  int lambda_max;
-  int n_max;
-  double *radial_integrals;
-} radial_type1_table_t;
-
-radial_type1_table_t *libgrpp_tabulate_radial_type1_integrals(
+double *libgrpp_tabulate_radial_type1_integrals(
     int lambda_max, int n_max, double CA_2, double CB_2, double alpha_A,
     double alpha_B, double k, double prefactor,
     double (*potential)(double r, void *params), void *potential_params);
 
-void libgrpp_delete_radial_type1_integrals(radial_type1_table_t *table);
-
-double libgrpp_get_radial_type1_integral(radial_type1_table_t *table,
-                                         int lambda, int n);
+void libgrpp_radial_potential_primitive_pair(
+    const libgrpp_shell_t *shell_A, double alpha_A,
+    const libgrpp_shell_t *shell_B, double alpha_B, const double *C,
+    double (*potential)(double r, void *params), void *potential_params,
+    double *matrix);
 
 #endif // LIBGRPP_RADIAL_TYPE1_INTEGRAL_H

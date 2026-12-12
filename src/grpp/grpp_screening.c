@@ -40,13 +40,6 @@
  * functions defined below in the file
  */
 
-static int screening_radial_type1_integral_primitive(
-    int lambda, int n, double CA_2, double CB_2, double alpha_A, double alpha_B,
-    double k, double eta, double *screened_value);
-
-static double screening_type1_equation_for_maximum(double r, int n, int lambda,
-                                                   double p, double k);
-
 static int screening_radial_type2_integral_primitive(
     int lambda1, int lambda2, int n, double CA_2, double CB_2, double alpha_A,
     double alpha_B, double k1, double k2, double eta, double *screened_value);
@@ -54,89 +47,6 @@ static int screening_radial_type2_integral_primitive(
 static double screening_type2_equation_for_maximum(double r, int n, int lambda1,
                                                    int lambda2, double p,
                                                    double k1, double k2);
-
-// static double analytic_one_center_rpp_integral_primitive(int L, double
-// alpha1,
-//                                                          double alpha2, int
-//                                                          n, double zeta);
-
-/**
- * screening for the type 1 radial integrals
- * for the pair of contracted gaussian functions.
- */
-int libgrpp_screening_radial_type1(int lambda, int n, double CA_2, double CB_2,
-                                   double alpha_A, double alpha_B, double k,
-                                   double prefactor,
-                                   libgrpp_potential_t *potential,
-                                   double *screened_value) {
-  *screened_value = 0.0;
-
-  if (lambda >= 1 && fabs(k) <= LIBGRPP_ZERO_THRESH) {
-    return EXIT_SUCCESS;
-  }
-
-  /*
-   * loop over RPP primitives
-   */
-  for (int iprim = 0; iprim < potential->num_primitives; iprim++) {
-    double eta = potential->alpha[iprim];
-    int ni = n + potential->powers[iprim];
-    double coef = potential->coeffs[iprim];
-
-    double val_i = 0.0;
-    int err_code = screening_radial_type1_integral_primitive(
-        lambda, ni, CA_2, CB_2, alpha_A, alpha_B, k, eta, &val_i);
-    if (err_code == EXIT_FAILURE) {
-      return EXIT_FAILURE;
-    }
-
-    *screened_value += prefactor * coef * val_i;
-  }
-
-  return EXIT_SUCCESS;
-}
-
-/**
- * screening for the type 1 radial integrals
- * for the pair of primitive gaussian functions.
- */
-static int screening_radial_type1_integral_primitive(
-    int lambda, int n, double CA_2, double CB_2, double alpha_A, double alpha_B,
-    double k, double eta, double *screened_value) {
-  double p = alpha_A + alpha_B + eta;
-  double CA = sqrt(CA_2);
-  double CB = sqrt(CB_2);
-
-  /*
-   * find position of the maximum of the integrand
-   */
-  const double tol = 1e-2;
-  double r0 = (alpha_A * CA + alpha_B * CB) / p;
-  double r0_prev = 0.0;
-
-  int nsteps = 0;
-  do {
-    nsteps++;
-    if (nsteps == 10) {
-      *screened_value = 0.0;
-      return EXIT_FAILURE;
-    }
-
-    r0_prev = r0;
-    r0 = screening_type1_equation_for_maximum(r0, n, lambda, p, k);
-  } while (fabs(r0 - r0_prev) > tol);
-
-  /*
-   * envelope function for the integrand
-   */
-  *screened_value =
-      sqrt(M_PI / p) * pow(r0, n) *
-      libgrpp_modified_bessel_scaled(lambda, k * r0) *
-      exp(-p * r0 * r0 - alpha_A * CA_2 - alpha_B * CB_2 + k * r0) * 0.5 *
-      (1 + erf(sqrt(p) * r0));
-
-  return EXIT_SUCCESS;
-}
 
 /**
  * ratio of two modified scaled Bessel functions guarded against divide by zero
@@ -155,21 +65,6 @@ static double modified_bessel_scaled_ratio(int n, double x) {
   } else {
     return numerator / denominator;
   }
-}
-
-/**
- * transcendental equation for finding maximum of the type 1 integrand
- */
-static double screening_type1_equation_for_maximum(double r, int n, int lambda,
-                                                   double p, double k) {
-  double k_r = k * r;
-  double K_ratio = modified_bessel_scaled_ratio(lambda, k_r);
-  double a = n + K_ratio * k_r;
-  if (lambda > 0) {
-    a = a - lambda - 1;
-  }
-
-  return sqrt(a / (2.0 * p));
 }
 
 /**

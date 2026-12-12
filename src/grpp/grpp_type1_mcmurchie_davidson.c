@@ -54,45 +54,11 @@
 #include "grpp_utils.h"
 #include "libgrpp.h"
 
-#define LMAX LIBGRPP_MAX_BASIS_L
-
-/*
- * temporary data for the McMurchie-Davidson algorithm
- */
-struct mmd_data {
-  double A[3];
-  double B[3];
-  double C[3];
-  double Q[3];
-  double q;
-  double K_abc[3];
-  double R_QC_2;
-  double boys[100];
-  double E[3][LMAX][LMAX][2 * LMAX];
-  double R[2 * LMAX][2 * LMAX][2 * LMAX][2 * LMAX];
-};
-
-/*
- * functions used below in the file
- */
-
-static void evaluate_rpp_type1_mmd_n2_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix);
-
-void libgrpp_evaluate_rpp_type1_mmd_n1_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix);
-
-static void evaluate_rpp_type1_mmd_n0_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix);
-
-static void setup_E_array(struct mmd_data *data, int L_A, int L_B);
-
-static void setup_R_array(struct mmd_data *data, int L_A, int L_B);
-
-static void setup_G_array(struct mmd_data *data, int L_A, int L_B);
+// Include degree zero and one raised shell for a basis-center gradient.
+#define SHELL_SIZE (LIBGRPP_MAX_BASIS_L + 2)
+#define ORDERS (2 * SHELL_SIZE - 1)
+typedef double hermite_axis_t[SHELL_SIZE][SHELL_SIZE][ORDERS];
+typedef double auxiliary_t[ORDERS][ORDERS][ORDERS];
 
 /**
  * General interface for the McMurchie-Davidson algorithm for integrals
@@ -125,453 +91,127 @@ void libgrpp_type1_integrals_mcmurchie_davidson_1978(
         continue;
       }
 
-      if (ecp_power == 2) {
-        evaluate_rpp_type1_mmd_n2_primitive_shell_pair(
-            shell_A, shell_A->alpha[i], shell_B, shell_B->alpha[j], origin_C,
-            alpha_C, buf);
-      } else if (ecp_power == 1) {
-        libgrpp_evaluate_rpp_type1_mmd_n1_primitive_shell_pair(
-            shell_A, shell_A->alpha[i], shell_B, shell_B->alpha[j], origin_C,
-            alpha_C, buf);
-      } else if (ecp_power == 0) {
-        evaluate_rpp_type1_mmd_n0_primitive_shell_pair(
-            shell_A, shell_A->alpha[i], shell_B, shell_B->alpha[j], origin_C,
-            alpha_C, buf);
-      }
-
+      libgrpp_type1_primitive_shell_pair(shell_A, shell_A->alpha[i], shell_B,
+                                         shell_B->alpha[j], origin_C, alpha_C,
+                                         ecp_power, buf);
       libgrpp_daxpy(size_A * size_B, coef_A_i * coef_B_j, buf, rpp_matrix);
     }
   }
-
   free(buf);
 }
 
-/**
- * Integrals of the operator: e^{-ar^2}/r^2
- */
-static void evaluate_rpp_type1_mmd_n0_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix) {
-  double a = alpha_A;
-  double b = alpha_B;
-  double c = rpp_alpha;
-
-  double *A = shell_A->origin;
-  double *B = shell_B->origin;
-  double *C = rpp_origin;
-
-  double q = a + b + c;
-  double mu_AB = a * b / q;
-  double mu_AC = a * c / q;
-  double mu_BC = b * c / q;
-
-  struct mmd_data data;
-
-  for (int i = 0; i < 3; i++) {
-    data.A[i] = A[i];
-    data.B[i] = B[i];
-    data.C[i] = C[i];
-    data.Q[i] = (a * A[i] + b * B[i] + c * C[i]) / q;
-
-    double X_AB = A[i] - B[i];
-    double X_AC = A[i] - C[i];
-    double X_BC = B[i] - C[i];
-
-    double K_ab = exp(-mu_AB * X_AB * X_AB);
-    double K_ac = exp(-mu_AC * X_AC * X_AC);
-    double K_bc = exp(-mu_BC * X_BC * X_BC);
-
-    data.K_abc[i] = K_ab * K_ac * K_bc;
+// R^n depends only on orders n and n+1. For 1/r^2 the spatial recurrence
+// uses R^(n+1) - 2q R^n in place of R^(n+1) (Gao et al., 2011).
+static void setup_auxiliary(auxiliary_t R[2], int max_order, double q,
+                            const double qc[3], int power) {
+  double seed[ORDERS];
+  double x = q * (qc[0] * qc[0] + qc[1] * qc[1] + qc[2] * qc[2]);
+  if (power == 0) {
+    libgrpp_gfun_values(x, max_order, seed);
+  } else {
+    libgrpp_boys_values(x, max_order, seed);
   }
 
-  data.q = q;
-  data.R_QC_2 = distance_squared(data.Q, data.C);
-  int L_A = shell_A->L;
-  int L_B = shell_B->L;
-  int Nmax = L_A + L_B;
-  libgrpp_gfun_values(q * data.R_QC_2, Nmax, data.boys);
-
-  /*
-   * setup E array
-   */
-  setup_E_array(&data, L_A, L_B);
-
-  /*
-   * setup R array
-   */
-  setup_G_array(&data, L_A, L_B);
-
-  /*
-   * loop over cartesian functions inside the shells
-   */
-  int size_A = libgrpp_get_shell_size(shell_A);
-  int size_B = libgrpp_get_shell_size(shell_B);
-  double N_A = libgrpp_gaussian_norm_factor(L_A, 0, 0, alpha_A);
-  double N_B = libgrpp_gaussian_norm_factor(L_B, 0, 0, alpha_B);
-
-  for (int m = 0; m < size_A; m++) {
-    for (int n = 0; n < size_B; n++) {
-      int n_A = shell_A->cart_list[3 * m + 0];
-      int l_A = shell_A->cart_list[3 * m + 1];
-      int m_A = shell_A->cart_list[3 * m + 2];
-      int n_B = shell_B->cart_list[3 * n + 0];
-      int l_B = shell_B->cart_list[3 * n + 1];
-      int m_B = shell_B->cart_list[3 * n + 2];
-
-      double s = 0.0;
-
-      for (int t = 0; t <= n_A + n_B; t++) {
-        double Ex = data.E[0][n_A][n_B][t];
-
-        for (int u = 0; u <= l_A + l_B; u++) {
-          double Ey = data.E[1][l_A][l_B][u];
-
-          for (int v = 0; v <= m_A + m_B; v++) {
-            double Ez = data.E[2][m_A][m_B][v];
-
-            double R_tuv = data.R[t][u][v][0];
-
-            s += Ex * Ey * Ez * R_tuv;
+  for (int n = max_order; n >= 0; n--) {
+    double (*current)[ORDERS][ORDERS] = R[n % 2];
+    double (*next)[ORDERS][ORDERS] = R[(n + 1) % 2];
+    current[0][0][0] = pow(power == 0 ? 2.0 * q : -2.0 * q, n) * seed[n];
+    for (int t = 0; t <= max_order - n; t++) {
+      for (int u = 0; u <= max_order - n - t; u++) {
+        for (int v = (t + u == 0); v <= max_order - n - t - u; v++) {
+          int axis = t ? 0 : (u ? 1 : 2);
+          int order = t ? t : (u ? u : v);
+          int i = t - (axis == 0), j = u - (axis == 1), k = v - (axis == 2);
+          double lower = next[i][j][k];
+          if (power == 0) {
+            lower -= 2.0 * q * current[i][j][k];
           }
-        }
-      }
-
-      s *= N_A * N_B * 2.0 * pow(M_PI, 1.5) / sqrt(q);
-      rpp_matrix[m * size_B + n] = s;
-    }
-  }
-}
-
-/**
- * Integrals of the operator: e^{-ar^2}/r
- */
-void libgrpp_evaluate_rpp_type1_mmd_n1_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix) {
-  double a = alpha_A;
-  double b = alpha_B;
-  double c = rpp_alpha;
-
-  double *A = shell_A->origin;
-  double *B = shell_B->origin;
-  double *C = rpp_origin;
-
-  double q = a + b + c;
-  double mu_AB = a * b / q;
-  double mu_AC = a * c / q;
-  double mu_BC = b * c / q;
-
-  struct mmd_data data;
-
-  for (int i = 0; i < 3; i++) {
-    data.A[i] = A[i];
-    data.B[i] = B[i];
-    data.C[i] = C[i];
-    data.Q[i] = (a * A[i] + b * B[i] + c * C[i]) / q;
-
-    double X_AB = A[i] - B[i];
-    double X_AC = A[i] - C[i];
-    double X_BC = B[i] - C[i];
-
-    double K_ab = exp(-mu_AB * X_AB * X_AB);
-    double K_ac = exp(-mu_AC * X_AC * X_AC);
-    double K_bc = exp(-mu_BC * X_BC * X_BC);
-
-    data.K_abc[i] = K_ab * K_ac * K_bc;
-  }
-
-  data.q = q;
-  data.R_QC_2 = distance_squared(data.Q, data.C);
-  int L_A = shell_A->L;
-  int L_B = shell_B->L;
-  int Nmax = L_A + L_B;
-
-  libgrpp_boys_values(q * data.R_QC_2, Nmax, data.boys);
-
-  /*
-   * setup E array
-   */
-  setup_E_array(&data, L_A, L_B);
-
-  /*
-   * setup R array
-   */
-  setup_R_array(&data, L_A, L_B);
-
-  /*
-   * loop over cartesian functions inside the shells
-   */
-  int size_A = libgrpp_get_shell_size(shell_A);
-  int size_B = libgrpp_get_shell_size(shell_B);
-  double N_A = libgrpp_gaussian_norm_factor(L_A, 0, 0, alpha_A);
-  double N_B = libgrpp_gaussian_norm_factor(L_B, 0, 0, alpha_B);
-
-  for (int m = 0; m < size_A; m++) {
-    for (int n = 0; n < size_B; n++) {
-      int n_A = shell_A->cart_list[3 * m + 0];
-      int l_A = shell_A->cart_list[3 * m + 1];
-      int m_A = shell_A->cart_list[3 * m + 2];
-      int n_B = shell_B->cart_list[3 * n + 0];
-      int l_B = shell_B->cart_list[3 * n + 1];
-      int m_B = shell_B->cart_list[3 * n + 2];
-
-      double s = 0.0;
-
-      for (int t = 0; t <= n_A + n_B; t++) {
-        double Ex = data.E[0][n_A][n_B][t];
-
-        for (int u = 0; u <= l_A + l_B; u++) {
-          double Ey = data.E[1][l_A][l_B][u];
-
-          for (int v = 0; v <= m_A + m_B; v++) {
-            double Ez = data.E[2][m_A][m_B][v];
-
-            double R_tuv = data.R[t][u][v][0];
-
-            s += Ex * Ey * Ez * R_tuv;
+          double value = 0.0;
+          if (order > 1) {
+            i -= axis == 0;
+            j -= axis == 1;
+            k -= axis == 2;
+            double lower2 = next[i][j][k];
+            if (power == 0) {
+              lower2 -= 2.0 * q * current[i][j][k];
+            }
+            value = (order - 1) * lower2;
           }
-        }
-      }
-
-      s *= N_A * N_B * 2.0 * M_PI / q;
-      rpp_matrix[m * size_B + n] = s;
-    }
-  }
-}
-
-/**
- * Integrals of the operator: e^{-ar^2}
- */
-static void evaluate_rpp_type1_mmd_n2_primitive_shell_pair(
-    libgrpp_shell_t *shell_A, double alpha_A, libgrpp_shell_t *shell_B,
-    double alpha_B, double *rpp_origin, double rpp_alpha, double *rpp_matrix) {
-  double a = alpha_A;
-  double b = alpha_B;
-  double c = rpp_alpha;
-
-  double *A = shell_A->origin;
-  double *B = shell_B->origin;
-  double *C = rpp_origin;
-
-  double q = a + b + c;
-  double mu_AB = a * b / q;
-  double mu_AC = a * c / q;
-  double mu_BC = b * c / q;
-
-  struct mmd_data data;
-
-  for (int i = 0; i < 3; i++) {
-    data.A[i] = A[i];
-    data.B[i] = B[i];
-    data.C[i] = C[i];
-    data.Q[i] = (a * A[i] + b * B[i] + c * C[i]) / q;
-
-    double X_AB = A[i] - B[i];
-    double X_AC = A[i] - C[i];
-    double X_BC = B[i] - C[i];
-
-    double K_ab = exp(-mu_AB * X_AB * X_AB);
-    double K_ac = exp(-mu_AC * X_AC * X_AC);
-    double K_bc = exp(-mu_BC * X_BC * X_BC);
-
-    data.K_abc[i] = K_ab * K_ac * K_bc;
-  }
-
-  data.q = q;
-  data.R_QC_2 = distance_squared(data.Q, data.C);
-
-  int L_A = shell_A->L;
-  int L_B = shell_B->L;
-
-  /*
-   * setup E array
-   */
-  setup_E_array(&data, L_A, L_B);
-
-  /*
-   * loop over cartesian functions inside the shells
-   */
-  int size_A = libgrpp_get_shell_size(shell_A);
-  int size_B = libgrpp_get_shell_size(shell_B);
-  double N_A = libgrpp_gaussian_norm_factor(L_A, 0, 0, alpha_A);
-  double N_B = libgrpp_gaussian_norm_factor(L_B, 0, 0, alpha_B);
-
-  for (int m = 0; m < size_A; m++) {
-    for (int n = 0; n < size_B; n++) {
-      int n_A = shell_A->cart_list[3 * m + 0];
-      int l_A = shell_A->cart_list[3 * m + 1];
-      int m_A = shell_A->cart_list[3 * m + 2];
-      int n_B = shell_B->cart_list[3 * n + 0];
-      int l_B = shell_B->cart_list[3 * n + 1];
-      int m_B = shell_B->cart_list[3 * n + 2];
-
-      double E_ij_0 = data.E[0][n_A][n_B][0];
-      double E_kl_0 = data.E[1][l_A][l_B][0];
-      double E_mn_0 = data.E[2][m_A][m_B][0];
-
-      double s = N_A * N_B * E_ij_0 * E_kl_0 * E_mn_0 * pow(M_PI / q, 1.5);
-
-      rpp_matrix[m * size_B + n] = s;
-    }
-  }
-}
-
-/**
- * Calculation of the R_{tuv}^N auxiliary integrals for the 1/r operator
- */
-static void setup_R_array(struct mmd_data *data, int L_A, int L_B) {
-  double q = data->q;
-  double X_QC = data->Q[0] - data->C[0];
-  double Y_QC = data->Q[1] - data->C[1];
-  double Z_QC = data->Q[2] - data->C[2];
-
-  int nmax = L_A + L_B;
-  int L_SUM = L_A + L_B;
-
-  for (int t = 0; t <= L_SUM; t++) {
-    for (int u = 0; u <= L_SUM; u++) {
-      for (int v = 0; v <= L_SUM; v++) {
-
-        if (t + u + v > L_SUM) {
-          continue;
-        }
-
-        for (int n = 0; n <= nmax - (t + u + v); n++) {
-
-          double val = 0.0;
-
-          if (t + u + v == 0) {
-            val = pow(-2.0 * q, n) * data->boys[n];
-          } else if (t + u == 0) {
-            if (v > 1) {
-              val += (v - 1) * data->R[t][u][v - 2][n + 1];
-            }
-            val += Z_QC * data->R[t][u][v - 1][n + 1];
-          } else if (t == 0) {
-            if (u > 1) {
-              val += (u - 1) * data->R[t][u - 2][v][n + 1];
-            }
-            val += Y_QC * data->R[t][u - 1][v][n + 1];
-          } else {
-            if (t > 1) {
-              val += (t - 1) * data->R[t - 2][u][v][n + 1];
-            }
-            val += X_QC * data->R[t - 1][u][v][n + 1];
-          }
-
-          data->R[t][u][v][n] = val;
+          current[t][u][v] = value + qc[axis] * lower;
         }
       }
     }
   }
 }
 
-/**
- * Calculation of the R_{tuv}^N auxiliary integrals for the 1/r^2 operator
- */
-static void setup_G_array(struct mmd_data *data, int L_A, int L_B) {
-  double q = data->q;
-  double X_QC = data->Q[0] - data->C[0];
-  double Y_QC = data->Q[1] - data->C[1];
-  double Z_QC = data->Q[2] - data->C[2];
-
-  int nmax = L_A + L_B;
-  int L_SUM = L_A + L_B;
-
-  for (int t = 0; t <= L_SUM; t++) {
-    for (int u = 0; u <= L_SUM; u++) {
-      for (int v = 0; v <= L_SUM; v++) {
-
-        if (t + u + v > L_SUM) {
-          continue;
+void libgrpp_type1_primitive_shell_pair(libgrpp_shell_t *shell_A, double a,
+                                        libgrpp_shell_t *shell_B, double b,
+                                        double *C, double c, int power,
+                                        double *matrix) {
+  const int la = shell_A->L, lb = shell_B->L;
+  cp_assert(la < SHELL_SIZE && lb < SHELL_SIZE);
+  const double q = a + b + c;
+  const double mu_ab = a * b / q, mu_ac = a * c / q, mu_bc = b * c / q;
+  hermite_axis_t E[3];
+  double qc[3];
+  for (int axis = 0; axis < 3; axis++) {
+    double A = shell_A->origin[axis], B = shell_B->origin[axis];
+    double Q = (a * A + b * B + c * C[axis]) / q;
+    qc[axis] = Q - C[axis];
+    double ab = A - B, ac = A - C[axis], bc = B - C[axis];
+    double (*e)[SHELL_SIZE][ORDERS] = E[axis];
+    e[0][0][0] =
+        exp(-mu_ab * ab * ab) * exp(-mu_ac * ac * ac) * exp(-mu_bc * bc * bc);
+    for (int i = 0; i <= la; i++) {
+      for (int j = (i == 0); j <= lb; j++) {
+        const double *prev = i ? e[i - 1][j] : e[i][j - 1];
+        e[i][j][0] = (i ? Q - A : Q - B) * prev[0];
+        if (i + j > 1) {
+          e[i][j][0] += prev[1];
         }
-
-        for (int n = 0; n <= nmax - (t + u + v); n++) {
-
-          double val = 0.0;
-
-          if (t + u + v == 0) {
-            val = pow(2.0 * q, n) * data->boys[n];
-          } else if (t + u == 0) {
-            if (v > 1) {
-              val += (v - 1) * (data->R[t][u][v - 2][n + 1] -
-                                2.0 * q * data->R[t][u][v - 2][n]);
-            }
-            val += Z_QC * (data->R[t][u][v - 1][n + 1] -
-                           2.0 * q * data->R[t][u][v - 1][n]);
-          } else if (t == 0) {
-            if (u > 1) {
-              val += (u - 1) * (data->R[t][u - 2][v][n + 1] -
-                                2.0 * q * data->R[t][u - 2][v][n]);
-            }
-            val += Y_QC * (data->R[t][u - 1][v][n + 1] -
-                           2.0 * q * data->R[t][u - 1][v][n]);
-          } else {
-            if (t > 1) {
-              val += (t - 1) * (data->R[t - 2][u][v][n + 1] -
-                                2.0 * q * data->R[t - 2][u][v][n]);
-            }
-            val += X_QC * (data->R[t - 1][u][v][n + 1] -
-                           2.0 * q * data->R[t - 1][u][v][n]);
+        for (int t = 1; t <= i + j; t++) {
+          double f = 1.0 / (2.0 * q * t);
+          double value = i ? f * i * e[i - 1][j][t - 1] : 0.0;
+          if (j) {
+            value += f * j * e[i][j - 1][t - 1];
           }
-
-          data->R[t][u][v][n] = val;
+          e[i][j][t] = value;
         }
       }
     }
   }
-}
 
-/**
- * Calculates E^{ij}_t coefficients in the MMD scheme.
- */
-static void setup_E_array(struct mmd_data *data, int L_A, int L_B) {
-  double q = data->q;
-
-  for (int coord = 0; coord < 3; coord++) {
-    for (int i = 0; i <= L_A; i++) {
-      for (int j = 0; j <= L_B; j++) {
-
-        for (int t = 0; t <= i + j; t++) {
-
-          if (t == 0) {
-            if (i == 0 && j == 0) {
-              data->E[coord][0][0][0] = data->K_abc[coord];
-              continue;
-            } else if (i == 1 && j == 0) {
-              double X_QA = data->Q[coord] - data->A[coord];
-              data->E[coord][1][0][0] = X_QA * data->E[coord][0][0][0];
-              continue;
-            } else if (i == 0 && j == 1) {
-              double X_QB = data->Q[coord] - data->B[coord];
-              data->E[coord][0][1][0] = X_QB * data->E[coord][0][0][0];
-              continue;
-            } else if (i == 0) {
-              double X_QB = data->Q[coord] - data->B[coord];
-              data->E[coord][i][j][0] = X_QB * data->E[coord][i][j - 1][0] +
-                                        data->E[coord][i][j - 1][1];
-              continue;
-            } else {
-              double X_QA = data->Q[coord] - data->A[coord];
-              data->E[coord][i][j][0] = X_QA * data->E[coord][i - 1][j][0] +
-                                        data->E[coord][i - 1][j][1];
-              continue;
+  const double norm = libgrpp_gaussian_norm_factor(la, 0, 0, a) *
+                      libgrpp_gaussian_norm_factor(lb, 0, 0, b);
+  auxiliary_t R[2];
+  double scale;
+  if (power == 2) {
+    scale = pow(M_PI / q, 1.5);
+  } else {
+    setup_auxiliary(R, la + lb, q, qc, power);
+    scale = power == 0 ? norm * 2.0 * pow(M_PI, 1.5) / sqrt(q)
+                       : norm * 2.0 * M_PI / q;
+  }
+  for (int i = 0; i < shell_A->cart_size; i++) {
+    const int *A = shell_A->cart_list + 3 * i;
+    for (int j = 0; j < shell_B->cart_size; j++) {
+      const int *B = shell_B->cart_list + 3 * j;
+      const double *ex = E[0][A[0]][B[0]];
+      const double *ey = E[1][A[1]][B[1]];
+      const double *ez = E[2][A[2]][B[2]];
+      double sum = 0.0;
+      if (power == 2) {
+        sum = norm * ex[0] * ey[0] * ez[0];
+      } else {
+        for (int t = 0; t <= A[0] + B[0]; t++) {
+          for (int u = 0; u <= A[1] + B[1]; u++) {
+            for (int v = 0; v <= A[2] + B[2]; v++) {
+              sum += ex[t] * ey[u] * ez[v] * R[0][t][u][v];
             }
-          } else {
-            double E_ijt = 0.0;
-            double factor = 1.0 / (2.0 * q * t);
-
-            if (i > 0) {
-              E_ijt += factor * i * data->E[coord][i - 1][j][t - 1];
-            }
-            if (j > 0) {
-              E_ijt += factor * j * data->E[coord][i][j - 1][t - 1];
-            }
-
-            data->E[coord][i][j][t] = E_ijt;
           }
         }
       }
+      matrix[i * shell_B->cart_size + j] = sum * scale;
     }
   }
 }

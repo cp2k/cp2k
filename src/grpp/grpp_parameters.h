@@ -26,7 +26,7 @@ typedef struct {
 
 extern libgrpp_parameters_t libgrpp_params;
 
-void libgrpp_set_default_parameters();
+void libgrpp_set_default_parameters(void);
 
 void libgrpp_set_radial_tolerance(double tolerance);
 

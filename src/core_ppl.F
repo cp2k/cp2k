@@ -34,8 +34,7 @@ MODULE core_ppl
                                               sgp_potential_type
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE libgrpp_integrals,               ONLY: libgrpp_semilocal_forces_ref,&
-                                              libgrpp_semilocal_integrals
+   USE libgrpp_integrals,               ONLY: libgrpp_semilocal_integrals
    USE lri_environment_types,           ONLY: lri_kind_type
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
@@ -534,22 +533,13 @@ CONTAINS
 
                      IF (ecp_semi_local) THEN
 !$OMP CRITICAL(type2)
-                        IF (calculate_forces) THEN
-                           CALL libgrpp_semilocal_forces_ref(la_max(iset), la_min(iset), npgfa(iset), &
-                                                             rpgfa(:, iset), zeta(:, iset), &
-                                                             lb_max(jset), lb_min(jset), npgfb(jset), &
-                                                             rpgfb(:, jset), zetb(:, jset), &
-                                                             slmax, npot, bpot, apot, nrpot, &
-                                                             ppl_radius, rab, dab, rac, dac, dbc, value, density, &
-                                                             force_a, force_b)
-                        ELSE
-                           CALL libgrpp_semilocal_integrals(la_max(iset), la_min(iset), npgfa(iset), &
-                                                            rpgfa(:, iset), zeta(:, iset), &
-                                                            lb_max(jset), lb_min(jset), npgfb(jset), &
-                                                            rpgfb(:, jset), zetb(:, jset), &
-                                                            slmax, npot, bpot, apot, nrpot, &
-                                                            ppl_radius, rab, dab, rac, dac, dbc, value)
-                        END IF
+                        CALL libgrpp_semilocal_integrals(la_max(iset), la_min(iset), npgfa(iset), &
+                                                         rpgfa(:, iset), zeta(:, iset), &
+                                                         lb_max(jset), lb_min(jset), npgfb(jset), &
+                                                         rpgfb(:, jset), zetb(:, jset), &
+                                                         slmax, npot, bpot, apot, nrpot, &
+                                                         ppl_radius, rab, dab, rac, dac, dbc, value, density, &
+                                                         force_a, force_b)
 !$OMP END CRITICAL(type2)
                      END IF
                      IF (calculate_forces) THEN

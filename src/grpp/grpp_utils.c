@@ -87,3 +87,43 @@ int points_are_equal(double *a, double *b) {
 
   return 0;
 }
+
+// The y+z preceding rows have lengths 1, ..., y+z. Within a row z counts up.
+// A supplied list can use a custom order, so check the candidate before use.
+int libgrpp_cartesian_index(const int nlm[3], const int *cart_list) {
+  const int x = nlm[0], y = nlm[1], z = nlm[2];
+  const int L = x + y + z;
+  const int size = (L + 1) * (L + 2) / 2;
+  if (x < 0 || y < 0 || z < 0) {
+    return size;
+  }
+  int k = (y + z) * (y + z + 1) / 2 + z;
+  if (!cart_list || (cart_list[3 * k] == x && cart_list[3 * k + 1] == y &&
+                     cart_list[3 * k + 2] == z)) {
+    return k;
+  }
+  for (int i = 0; i < size; i++) {
+    if (cart_list[3 * i] == x && cart_list[3 * i + 1] == y &&
+        cart_list[3 * i + 2] == z) {
+      return i;
+    }
+  }
+  return size;
+}
+
+// Log3 quadrature (Skylaris et al., Chem. Phys. Lett. 296, 445, 1998).
+// The initial grid uses every node. Refinements append the odd nodes.
+double libgrpp_log3_point(int i, int nr, int idx, double *weights,
+                          radial_values_t *powers, int n_max) {
+  const double R = 5.0;
+  double xi = i / (nr + 1.0);
+  double xi3 = xi * xi * xi;
+  double ln = log(1 - xi3);
+  double r = -R * ln;
+  weights[idx] = 3 * R * R * R * xi * xi * ln * ln / ((1 - xi3) * (nr + 1.0));
+  powers[0][idx] = 1.0;
+  for (int n = 1; n <= n_max; n++) {
+    powers[n][idx] = pow(r, n);
+  }
+  return r;
+}
