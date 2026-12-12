@@ -1482,10 +1482,11 @@ void torch_c_dict_set(const torch_c_dict_t *dict, const char *key,
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_dict_get(const torch_c_dict_t *dict, const char *key,
-                      torch_c_tensor_t **tensor) {
+                      torch_c_tensor_t **tensor, const bool to_host) {
   TORCH_C_TRY
   torch_c_check(dict->contains(key), "Torch dictionary key not found");
-  *tensor = new torch_c_tensor_t(dict->at(key).cpu().contiguous());
+  const auto value = dict->at(key);
+  *tensor = new torch_c_tensor_t(to_host ? value.cpu().contiguous() : value);
   TORCH_C_CATCH("torch_c_dict_get")
 }
 
@@ -1603,6 +1604,101 @@ graph(%x):
     }
   }
   TORCH_C_CATCH("torch_c_model_prepare_higher_derivatives")
+}
+
+/*******************************************************************************
+ * \brief Differentiates a scalar tensor without detaching its graph.
+ ******************************************************************************/
+void torch_c_tensor_autograd(const torch_c_tensor_t *tensor, const int count,
+                             const torch_c_tensor_t *const inputs[],
+                             torch_c_tensor_t *outputs[],
+                             const bool create_graph, int *status) {
+  *status = 0;
+  try {
+    TorchFloatingPointMaskGuard fpe_guard;
+    c10::OptionalDeviceGuard guard;
+    get_device_with_guard(guard);
+    std::vector<torch::Tensor> variables;
+    for (int i = 0; i < count; i++)
+      variables.push_back(*inputs[i]);
+    std::vector<torch::Tensor> gradients(count);
+    if (tensor->requires_grad())
+      gradients = torch::autograd::grad({*tensor}, variables, {}, create_graph,
+                                        create_graph, true);
+    for (int i = 0; i < count; i++)
+      outputs[i] = new torch_c_tensor_t(gradients[i].defined()
+                                            ? gradients[i]
+                                            : torch::zeros_like(*inputs[i]));
+  } catch (const std::exception &error) {
+    fprintf(stderr, "Torch differentiation failed: %s\n", error.what());
+    for (int i = 0; i < count; i++) {
+      delete outputs[i];
+      outputs[i] = nullptr;
+    }
+    *status = 1;
+  }
+}
+
+/*******************************************************************************
+ * \brief Forms a linear combination using tensor broadcasting.
+ ******************************************************************************/
+void torch_c_tensor_linear_combination(const int count,
+                                       const torch_c_tensor_t *const inputs[],
+                                       const double coefficients[],
+                                       torch_c_tensor_t **result) {
+  TORCH_C_TRY
+  TorchFloatingPointMaskGuard fpe_guard;
+  torch_c_check(count > 0 && *result == nullptr,
+                "Invalid Torch tensor linear combination arguments");
+  auto value = coefficients[0] * *inputs[0];
+  for (int i = 1; i < count; i++)
+    value = value + coefficients[i] * *inputs[i];
+  *result = new torch_c_tensor_t(value);
+  TORCH_C_CATCH("torch_c_tensor_linear_combination")
+}
+
+/*******************************************************************************
+ * \brief Multiplies tensors with broadcasting.
+ ******************************************************************************/
+void torch_c_tensor_multiply(const torch_c_tensor_t *first,
+                             const torch_c_tensor_t *second,
+                             torch_c_tensor_t **result) {
+  TORCH_C_TRY
+  TorchFloatingPointMaskGuard fpe_guard;
+  torch_c_check(*result == nullptr, "Invalid Torch tensor multiply arguments");
+  *result = new torch_c_tensor_t(*first * *second);
+  TORCH_C_CATCH("torch_c_tensor_multiply")
+}
+
+/*******************************************************************************
+ * \brief Concatenates tensors along the leading dimension.
+ ******************************************************************************/
+void torch_c_tensor_cat(const int count, const torch_c_tensor_t *const inputs[],
+                        torch_c_tensor_t **result) {
+  TORCH_C_TRY
+  torch_c_check(count > 0 && *result == nullptr,
+                "Invalid Torch tensor cat arguments");
+  std::vector<torch::Tensor> values;
+  for (int i = 0; i < count; i++)
+    values.push_back(*inputs[i]);
+  *result = new torch_c_tensor_t(torch::cat(values, 0));
+  TORCH_C_CATCH("torch_c_tensor_cat")
+}
+
+/*******************************************************************************
+ * \brief Checks a tensor and copies it to contiguous host memory.
+ ******************************************************************************/
+void torch_c_tensor_to_host(torch_c_tensor_t **tensor, int *status) {
+  *status = 0;
+  try {
+    auto value = (*tensor)->detach().cpu().contiguous();
+    TORCH_CHECK(torch::isfinite(value).all().item<bool>(),
+                "Nonfinite Torch tensor");
+    **tensor = value;
+  } catch (const std::exception &error) {
+    fprintf(stderr, "Torch host transfer failed: %s\n", error.what());
+    *status = 1;
+  }
 }
 
 /*******************************************************************************
@@ -1752,20 +1848,24 @@ static torch::jit::Method get_model_method(torch_c_model_t *model,
 void torch_c_model_forward_mol_tensor(torch_c_model_t *model,
                                       const char *method_name,
                                       const torch_c_dict_t *inputs,
-                                      torch_c_tensor_t **output) {
-  TORCH_C_TRY
-
-  c10::OptionalDeviceGuard guard;
-  const auto device = get_device_with_guard(guard);
-  // Avoid repeated TorchScript profiling of the frozen Skala model on CUDA.
-  std::optional<torch::jit::GraphOptimizerEnabledGuard> graph_optimization;
-  if (device.is_cuda()) {
-    graph_optimization.emplace(false);
+                                      torch_c_tensor_t **output, int *status) {
+  *status = 0;
+  try {
+    TorchFloatingPointMaskGuard fpe_guard;
+    c10::OptionalDeviceGuard guard;
+    const auto device = get_device_with_guard(guard);
+    // Avoid repeated TorchScript profiling of the frozen Skala model on CUDA.
+    std::optional<torch::jit::GraphOptimizerEnabledGuard> graph_optimization;
+    if (device.is_cuda()) {
+      graph_optimization.emplace(false);
+    }
+    torch_c_check(*output == nullptr, "Torch tensor output must be NULL");
+    *output = new torch_c_tensor_t(
+        get_model_method(model, method_name)({*inputs}).toTensor());
+  } catch (const std::exception &error) {
+    fprintf(stderr, "Torch model evaluation failed: %s\n", error.what());
+    *status = 1;
   }
-  torch_c_check(*output == NULL, "Torch tensor output must be NULL");
-  auto method = get_model_method(model, method_name);
-  *output = new torch_c_tensor_t(method({*inputs}).toTensor());
-  TORCH_C_CATCH("torch_c_model_forward_mol_tensor")
 }
 
 static void flatten_weighted_pair(const torch_c_tensor_t *values,
@@ -1839,7 +1939,8 @@ void torch_c_tensor_weighted_sum_segments_total(const torch_c_tensor_t *values,
  * \brief Adds a device scalar to an accumulator without a host synchronization.
  ******************************************************************************/
 void torch_c_tensor_accumulate(torch_c_tensor_t **accumulator,
-                               const torch_c_tensor_t *value) {
+                               const torch_c_tensor_t *value,
+                               const double weight) {
   TORCH_C_TRY
   c10::OptionalDeviceGuard guard;
   get_device_with_guard(guard);
@@ -1847,14 +1948,15 @@ void torch_c_tensor_accumulate(torch_c_tensor_t **accumulator,
   torch_c_check(value != nullptr && value->defined(),
                 "Torch accumulator received an undefined value");
   if (*accumulator == nullptr) {
-    *accumulator = new torch_c_tensor_t(value->detach().clone());
+    *accumulator = new torch_c_tensor_t(
+        weight == 1.0 ? value->detach().clone() : value->detach() * weight);
   } else {
     torch_c_check((*accumulator)->defined() &&
                       (*accumulator)->scalar_type() == value->scalar_type() &&
                       (*accumulator)->device() == value->device() &&
                       (*accumulator)->sizes().equals(value->sizes()),
                   "Torch accumulator value shape/dtype/device mismatch");
-    (*accumulator)->add_(value->detach());
+    (*accumulator)->add_(value->detach(), weight);
   }
   TORCH_C_CATCH("torch_c_tensor_accumulate")
 }

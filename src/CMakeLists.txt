@@ -276,7 +276,7 @@ target_link_libraries(
             $<$<BOOL:${CP2K_USE_ACE}>:pace::pace>
             $<$<BOOL:${CP2K_USE_TBLITE}>:cp2k::tblite>
             $<$<BOOL:${CP2K_USE_TBLITE}>:s-dftd3::s-dftd3>
-            $<$<BOOL:${CP2K_USE_SIRIUS}>:sirius::sirius>
+            $<$<BOOL:${CP2K_USE_SIRIUS}>:cp2k::sirius>
             $<$<BOOL:${CP2K_USE_VORI}>:cp2k::VORI::vori>
             $<$<BOOL:${CP2K_USE_SPGLIB}>:Spglib::symspg>
             $<$<BOOL:${CP2K_USE_LIBSMEAGOL}>:cp2k::libsmeagol::smeagol>
@@ -407,6 +407,14 @@ target_compile_definitions(
     $<$<BOOL:${CP2K_USE_CRAY_PM_ENERGY}>:__CRAY_PM_ENERGY>
     $<$<BOOL:${CP2K_USE_CRAY_PM_ACCEL_ENERGY}>:__CRAY_PM_ACCEL_ENERGY>
     ${CP2K_GPU_DFLAGS})
+
+if(CP2K_USE_SIRIUS AND CP2K_USE_LIBTORCH)
+  target_compile_definitions(
+    cp2k
+    PRIVATE $<$<BOOL:${CP2K_SIRIUS_POINT_XC}>:__SIRIUS_POINT_XC>
+            $<$<BOOL:${CP2K_SIRIUS_XC_RESPONSE}>:__SIRIUS_XC_RESPONSE>
+            $<$<BOOL:${CP2K_SIRIUS_XC_SPINOR}>:__SIRIUS_XC_SPINOR>)
+endif()
 
 if(CP2K_USE_CUDA
    OR CP2K_USE_HIP
