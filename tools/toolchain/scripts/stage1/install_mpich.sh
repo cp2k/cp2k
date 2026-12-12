@@ -120,8 +120,16 @@ EOF
   if [ "${with_mpich}" != "__SYSTEM__" ]; then
     # Using append_path instead of prepend_path for compatibility with Shifter.
     # See http://github.com/cp2k/cp2k/issues/2058
+    # On macOS, the MPICH binaries are prepended to PATH, since otherwise the MPI
+    # compiler wrappers and mpiexec of another MPI implementation installed, e.g.
+    # Open MPI from Homebrew, are found first by CMake and the regression tests.
+    if [ "$(uname -s)" = "Darwin" ]; then
+      path_mode="prepend_path"
+    else
+      path_mode="append_path"
+    fi
     cat << EOF >> "${BUILDDIR}/setup_mpich"
-append_path PATH "${pkg_install_dir}/bin"
+${path_mode} PATH "${pkg_install_dir}/bin"
 append_path LD_LIBRARY_PATH "${pkg_install_dir}/lib"
 append_path LD_RUN_PATH "${pkg_install_dir}/lib"
 append_path LIBRARY_PATH "${pkg_install_dir}/lib"
