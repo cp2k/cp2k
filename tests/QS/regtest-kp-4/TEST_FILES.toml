@@ -24,6 +24,8 @@
   {matcher = "E_total", tol = 1e-9, ref = -2.89466358139099},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 4}
 ]
+# The fixed step increases the gradient norm and triggers a retry.
+"he_ot_lbfgs_retry.inp"              = [{matcher = "E_total", tol = 1e-9, ref = -2.89672914449856}]
 "he_ot_fixed_diis.inp"               = [
   {matcher = "E_total", tol = 1e-9, ref = -2.89466358139099},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 4}

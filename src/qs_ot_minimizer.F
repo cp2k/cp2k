@@ -2779,7 +2779,8 @@ CONTAINS
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_new_lbfgs_direction'
-      REAL(KIND=dp), PARAMETER                           :: rotation_scale_max = 1.0E3_dp, &
+      REAL(KIND=dp), PARAMETER                           :: gradient_retry_factor = 2.0_dp, &
+                                                            rotation_scale_max = 1.0E3_dp, &
                                                             rotation_scale_min = 1.0E-3_dp
 
       INTEGER                                            :: handle, i, ispin, j, m_history, newest, &
@@ -2787,7 +2788,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: history_index
       LOGICAL                                            :: do_ener, preceding_response_candidate, &
                                                             restart_history, restart_step, &
-                                                            use_response_candidate
+                                                            retry_point, use_response_candidate
       REAL(KIND=dp) :: beta, current_gradient_norm_sq, curvature_tol, damping_shift, g_dot_z, &
          gamma, gamma_rotation, nvariables, previous_gradient_norm_sq, ss, ss_rotation, stq, sy, &
          sy_rotation, test_down, tmp, yy, yy_newest, yy_rotation
@@ -2802,6 +2803,7 @@ CONTAINS
       do_ener = qs_ot_env(1)%settings%do_ener
       m_history = qs_ot_env(1)%settings%diis_m
       curvature_tol = qs_ot_env(1)%settings%lbfgs_curvature_tol
+      retry_point = .FALSE.
       restart_history = .FALSE.
       restart_step = .FALSE.
       preceding_response_candidate = qs_ot_env(1)%response_candidate_pending
@@ -2859,7 +2861,16 @@ CONTAINS
          restart_history = lbfgs_history_restart_required(current_gradient_norm_sq, &
                                                           previous_gradient_norm_sq) .OR. &
                            restart_step .OR. preceding_response_candidate
-         IF (restart_history) THEN
+         ! A fixed step can overshoot along a stiff direction near convergence.
+         ! Use its curvature to retry from the previous point. Base the decision on the
+         ! full gradient norm so every k-point group keeps the same iterate.
+         retry_point = qs_ot_env(1)%settings%line_search_method == "NONE" .AND. &
+                       .NOT. qs_ot_env(1)%settings%do_rotation .AND. .NOT. do_ener .AND. &
+                       .NOT. qs_ot_env(1)%optimize_virtuals .AND. .NOT. preceding_response_candidate .AND. &
+                       .NOT. restart_step .AND. ieee_is_finite(current_gradient_norm_sq) .AND. &
+                       previous_gradient_norm_sq > TINY(1.0_dp) .AND. &
+                       current_gradient_norm_sq > gradient_retry_factor**2*previous_gradient_norm_sq
+         IF (restart_history .AND. .NOT. retry_point) THEN
             qs_ot_env(1)%diis_iter = 1
             IF (restart_step) qs_ot_env(1)%ds_min = qs_ot_env(1)%settings%ds_min
             qs_ot_env(1)%OT_METHOD_FULL = "OT L-RST"
@@ -2869,7 +2880,7 @@ CONTAINS
       ! Form a candidate secant pair in the direction workspaces relative to the preceding
       ! accepted line-search point. Commit it to the circular history only after the curvature
       ! test, so a rejected candidate cannot overwrite the oldest valid pair in a full buffer.
-      IF (qs_ot_env(1)%diis_iter > 0 .AND. .NOT. restart_history) THEN
+      IF (qs_ot_env(1)%diis_iter > 0 .AND. (.NOT. restart_history .OR. retry_point)) THEN
          j = MOD(qs_ot_env(1)%diis_iter - 1, m_history) + 1
          ss = 0.0_dp
          sy = 0.0_dp
@@ -3060,7 +3071,22 @@ CONTAINS
             qs_ot_env(1)%lbfgs_yy(j) = yy
             qs_ot_env(1)%lbfgs_sy_rotation(j) = sy_rotation
             qs_ot_env(1)%lbfgs_yy_rotation(j) = yy_rotation
+            IF (retry_point) THEN
+               DO ispin = 1, nspin
+                  CALL dbcsr_copy(qs_ot_env(ispin)%matrix_x, qs_ot_env(ispin)%matrix_h_x(m_history + 1)%matrix)
+                  CALL dbcsr_copy(qs_ot_env(ispin)%matrix_gx, qs_ot_env(ispin)%matrix_h_e(m_history + 1)%matrix)
+                  IF (qs_ot_env(ispin)%has_complex_kpoint_state) THEN
+                     CALL dbcsr_copy(qs_ot_env(ispin)%matrix_x_im, qs_ot_env(ispin)%matrix_h_x_im(m_history + 1)%matrix)
+                     CALL dbcsr_copy(qs_ot_env(ispin)%matrix_gx_im, qs_ot_env(ispin)%matrix_h_e_im(m_history + 1)%matrix)
+                  END IF
+               END DO
+               qs_ot_env(1)%OT_METHOD_FULL = "OT L-RET"
+            END IF
             qs_ot_env(1)%diis_iter = qs_ot_env(1)%diis_iter + 1
+         ELSE IF (restart_history) THEN
+            ! The oversized step gave no usable curvature. Keep the usual restart.
+            qs_ot_env(1)%diis_iter = 1
+            qs_ot_env(1)%OT_METHOD_FULL = "OT L-RST"
          ELSE
             ! Skip this pair. Older pairs remain valid in the fixed OT chart and are retained;
             ! the descent safeguard below still clears all history if their recursion fails.
