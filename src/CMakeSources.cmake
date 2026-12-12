@@ -1626,7 +1626,6 @@ list(
   grpp/grpp_specfunc_gfun.c
   grpp/grpp_specfunc_scaled_mod_sph_bessel.c
   grpp/grpp_spherical_harmonics.c
-  grpp/grpp_spin_orbit_integrals.c
   grpp/grpp_type1_integrals.c
   grpp/grpp_type1_mcmurchie_davidson.c
   grpp/grpp_type2_integrals.c
