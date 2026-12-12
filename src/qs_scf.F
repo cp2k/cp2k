@@ -1089,7 +1089,8 @@ CONTAINS
       INTEGER :: base_nmo, common_base_nmo, current_added, current_target_nmo, grow_by, handle, &
          ic, ik, ispin, nmo_mat, nspins, old_nmo, target_nmo
       INTEGER, DIMENSION(2)                              :: base_nmo_spin, new_added, new_nmo
-      LOGICAL                                            :: diag_step, has_unit_metric, need_resize, &
+      LOGICAL                                            :: diag_step, has_unit_metric, &
+                                                            keep_global_coeff, need_resize, &
                                                             shared_spin_auto
       REAL(KIND=dp)                                      :: energy_step, flexible_electron_count, &
                                                             maxocc, n_el_f
@@ -1198,6 +1199,7 @@ CONTAINS
       END IF
 
       CALL scf_env_release_ot_operators(scf_env)
+      keep_global_coeff = ASSOCIATED(mos(1)%mo_coeff)
       ALLOCATE (old_mos(nspins))
       DO ispin = 1, nspins
          CALL duplicate_mo_set(old_mos(ispin), mos(ispin))
@@ -1211,24 +1213,26 @@ CONTAINS
       END DO
 
       CALL mpools_rebuild_fm_pools(qs_env%mpools, mos=mos, blacs_env=blacs_env, para_env=para_env)
-      CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
+      IF (keep_global_coeff) CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
 
       DO ispin = 1, nspins
-         CALL init_mo_set(mos(ispin), fm_pool=ao_mo_fm_pools(ispin)%pool, &
-                          name="qs_env%mo"//TRIM(ADJUSTL(cp_to_string(ispin))))
-         CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff, eigenvalues=eigenvalues, &
-                         occupation_numbers=occupation_numbers)
-         CALL get_mo_set(old_mos(ispin), eigenvalues=old_eigenvalues, &
-                         occupation_numbers=old_occupation_numbers)
-
-         old_nmo = old_mos(ispin)%nmo
-         CALL cp_fm_init_random(mo_coeff, mos(ispin)%nmo)
-         IF (has_unit_metric) THEN
-            CALL make_basis_simple(mo_coeff, mos(ispin)%nmo)
+         IF (keep_global_coeff) THEN
+            CALL init_mo_set(mos(ispin), fm_pool=ao_mo_fm_pools(ispin)%pool, &
+                             name="qs_env%mo"//TRIM(ADJUSTL(cp_to_string(ispin))))
+            mo_coeff => mos(ispin)%mo_coeff
+            CALL cp_fm_init_random(mo_coeff, mos(ispin)%nmo)
+            IF (has_unit_metric) THEN
+               CALL make_basis_simple(mo_coeff, mos(ispin)%nmo)
+            ELSE
+               CALL make_basis_sm(mo_coeff, mos(ispin)%nmo, matrix_s(1, 1)%matrix)
+            END IF
          ELSE
-            CALL make_basis_sm(mo_coeff, mos(ispin)%nmo, matrix_s(1, 1)%matrix)
+            CALL init_mo_set(mos(ispin))
          END IF
 
+         CALL get_mo_set(mos(ispin), eigenvalues=eigenvalues, occupation_numbers=occupation_numbers)
+         CALL get_mo_set(old_mos(ispin), eigenvalues=old_eigenvalues, occupation_numbers=old_occupation_numbers)
+         old_nmo = old_mos(ispin)%nmo
          eigenvalues(1:old_nmo) = old_eigenvalues(1:old_nmo)
          occupation_numbers(:) = 0.0_dp
          occupation_numbers(1:old_nmo) = old_occupation_numbers(1:old_nmo)
@@ -1245,7 +1249,7 @@ CONTAINS
          mos(ispin)%uniform_occupation = old_mos(ispin)%uniform_occupation
       END DO
 
-      IF (dft_control%restricted) CALL mo_set_restrict(mos)
+      IF (dft_control%restricted .AND. keep_global_coeff) CALL mo_set_restrict(mos)
 
       DO ispin = 1, nspins
          IF (.NOT. mos(ispin)%use_mo_coeff_b) CYCLE

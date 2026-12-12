@@ -177,7 +177,7 @@ CONTAINS
          ALLOCATE (mo_set_new%cmo_coeff)
          CALL cp_cfm_create(mo_set_new%cmo_coeff, mo_set_old%cmo_coeff%matrix_struct)
          CALL cp_cfm_to_cfm(mo_set_old%cmo_coeff, mo_set_new%cmo_coeff)
-      ELSE
+      ELSE IF (ASSOCIATED(mo_set_old%mo_coeff)) THEN
          ALLOCATE (mo_set_new%mo_coeff)
          CALL cp_fm_create(mo_set_new%mo_coeff, mo_set_old%mo_coeff%matrix_struct)
          CALL cp_fm_to_fm(mo_set_old%mo_coeff, mo_set_new%mo_coeff)
@@ -243,9 +243,8 @@ CONTAINS
    END SUBROUTINE allocate_mo_set
 
 ! **************************************************************************************************
-!> \brief initializes an allocated mo_set.
-!>      eigenvalues, mo_coeff, occupation_numbers are valid only
-!>      after this call.
+!> \brief Initialize the orbital metadata and, with a matrix layout, the coefficients.
+!>        A subsequent call with a layout can add coefficients to a metadata-only MO set.
 !> \param mo_set the mo_set to initialize
 !> \param fm_pool a pool out which you initialize the mo_set
 !> \param fm_ref  a reference  matrix from which you initialize the mo_set
@@ -263,23 +262,26 @@ CONTAINS
       TYPE(cp_fm_pool_type), INTENT(IN), OPTIONAL        :: fm_pool
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_ref
       TYPE(cp_fm_struct_type), OPTIONAL, POINTER         :: fm_struct
-      CHARACTER(LEN=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
       INTEGER, INTENT(INOUT), OPTIONAL                   :: counter
       LOGICAL, INTENT(IN), OPTIONAL                      :: complex_coeff
 
-      INTEGER                                            :: na, nao, nb, nmo, nomo
+      INTEGER                                            :: na, nao, nb, nlayout, nmo, nomo
       LOGICAL                                            :: use_complex
       TYPE(cp_fm_struct_type), POINTER                   :: coeff_struct
 
-      CPASSERT(.NOT. ASSOCIATED(mo_set%eigenvalues))
-      CPASSERT(.NOT. ASSOCIATED(mo_set%occupation_numbers))
       CPASSERT(.NOT. ASSOCIATED(mo_set%mo_coeff))
       CPASSERT(.NOT. ASSOCIATED(mo_set%cmo_coeff))
+      CPASSERT(ASSOCIATED(mo_set%eigenvalues) .EQV. ASSOCIATED(mo_set%occupation_numbers))
       MARK_USED(counter)
-      CPASSERT(PRESENT(fm_pool) .NEQV. (PRESENT(fm_ref) .NEQV. PRESENT(fm_struct)))
+      nlayout = COUNT([PRESENT(fm_pool), PRESENT(fm_ref), PRESENT(fm_struct)])
+      CPASSERT(nlayout <= 1)
+      nao = mo_set%nao
+      nmo = mo_set%nmo
       use_complex = .FALSE.
       IF (PRESENT(complex_coeff)) use_complex = complex_coeff
       IF (use_complex) THEN
+         CPASSERT(nlayout == 1)
          IF (PRESENT(fm_pool)) THEN
             coeff_struct => fm_pool_get_el_struct(fm_pool)
          ELSE IF (PRESENT(fm_ref)) THEN
@@ -291,7 +293,7 @@ CONTAINS
          ALLOCATE (mo_set%cmo_coeff)
          CALL cp_cfm_create(mo_set%cmo_coeff, coeff_struct, name=name, set_zero=.TRUE.)
          CALL cp_cfm_get_info(mo_set%cmo_coeff, nrow_global=nao, ncol_global=nmo)
-      ELSE
+      ELSE IF (nlayout == 1) THEN
          IF (PRESENT(fm_pool)) THEN
             ALLOCATE (mo_set%mo_coeff)
             CALL fm_pool_create_fm(fm_pool, mo_set%mo_coeff, name=name)
@@ -309,6 +311,12 @@ CONTAINS
 
       CPASSERT(nao >= mo_set%nao)
       CPASSERT(nmo >= mo_set%nmo)
+      IF (ASSOCIATED(mo_set%eigenvalues)) THEN
+         CPASSERT(ASSOCIATED(mo_set%occupation_numbers))
+         CPASSERT(SIZE(mo_set%eigenvalues) == nmo)
+         CPASSERT(SIZE(mo_set%occupation_numbers) == nmo)
+         RETURN
+      END IF
 
       ALLOCATE (mo_set%eigenvalues(nmo))
       mo_set%eigenvalues(:) = 0.0_dp

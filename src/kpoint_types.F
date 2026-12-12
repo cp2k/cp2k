@@ -85,6 +85,14 @@ MODULE kpoint_types
       REAL(dp), ALLOCATABLE :: coef(:), inverse(:, :)
    END TYPE tensorial_shell_type
 
+   ! Auxiliary-basis storage owned by one local k-point when ADMM is active.
+   TYPE, PUBLIC :: kpoint_admm_type
+      TYPE(mo_set_type), POINTER :: mos(:) => NULL()
+      TYPE(cp_fm_type), POINTER :: pmat(:, :) => NULL()
+      TYPE(cp_fm_type) :: smat, amat
+      TYPE(cp_cfm_type) :: csmat, camat
+   END TYPE kpoint_admm_type
+
 ! **************************************************************************************************
 !> \brief Keeps information about a specific k-point
 !> \param nkpoint   the kpoint index
@@ -97,10 +105,7 @@ MODULE kpoint_types
 !>                     current geometry) rather than being only allocated
 !> \param pmat      associated density matrix (r/i,spin)
 !> \param wmat      associated energy weighted density matrix (r/i,spin)
-!> \param smat      real ADMM auxiliary overlap matrix
-!> \param amat      real ADMM basis projection matrix
-!> \param csmat     complex ADMM auxiliary overlap matrix
-!> \param camat     complex ADMM basis projection matrix
+!> \param admm      auxiliary MOs, density, overlap and basis projection
 !> \param ot_hmat   channel-local Kohn-Sham matrix for k-point OT (r/i,spin)
 !> \param ot_smat   channel-local overlap matrix for k-point OT (r/i)
 !> \param ot_tmat   channel-local kinetic-energy matrix for k-point OT (r/i)
@@ -120,8 +125,7 @@ MODULE kpoint_types
       LOGICAL                                           :: mos_prefilled = .FALSE.
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: pmat => NULL()
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: wmat => NULL()
-      TYPE(cp_fm_type)                                  :: smat, amat
-      TYPE(cp_cfm_type)                                 :: csmat, camat
+      TYPE(kpoint_admm_type), ALLOCATABLE                :: admm
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: ot_hmat => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ot_smat => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ot_tmat => NULL()
@@ -206,7 +210,6 @@ MODULE kpoint_types
 !> \param blacs_env    BLACS env for the kpoint group
 !> \param opmats       Operator matrices
 !> \param kp_env       Owned orbital-basis state for each local k-point
-!> \param kp_aux_env   Owned ADMM auxiliary-basis state for each local k-point
 !> \param mpools       FM matrix pools for kpoint groups
 !> \author JGH
 ! **************************************************************************************************
@@ -247,7 +250,6 @@ MODULE kpoint_types
                                                  sab_nl_nosym => Null()
       ! Owned group-local states, indexed relative to kp_range(1).
       TYPE(kpoint_env_type), POINTER          :: kp_env(:) => NULL()
-      TYPE(kpoint_env_type), POINTER          :: kp_aux_env(:) => NULL()
       ! symmetry
       TYPE(kpoint_sym_p_type), DIMENSION(:), &
          POINTER                              :: kp_sym => Null()
@@ -380,7 +382,6 @@ CONTAINS
          IF (ASSOCIATED(kpoint%index_to_cell)) DEALLOCATE (kpoint%index_to_cell)
 
          CALL kpoint_env_release(kpoint%kp_env)
-         CALL kpoint_env_release(kpoint%kp_aux_env)
 
          IF (ASSOCIATED(kpoint%kp_sym)) THEN
             DO ik = 1, SIZE(kpoint%kp_sym)
@@ -548,7 +549,6 @@ CONTAINS
       END IF
 
       CALL kpoint_env_release(kpoint%kp_env)
-      CALL kpoint_env_release(kpoint%kp_aux_env)
 
       IF (ASSOCIATED(kpoint%kp_sym)) THEN
          DO ik = 1, SIZE(kpoint%kp_sym)
@@ -637,7 +637,6 @@ CONTAINS
 !> \param para_env_inter_kp   parallel environment between kpoints
 !> \param blacs_env     BLACS env for the kpoint group
 !> \param kp_env        Information for each kpoint
-!> \param kp_aux_env ...
 !> \param mpools        FM matrix pools for kpoint groups
 !> \param iogrp         this kpoint group has the IO processor
 !> \param nkp_groups    number of kpoint groups
@@ -656,7 +655,7 @@ CONTAINS
    SUBROUTINE get_kpoint_info(kpoint, kp_scheme, nkp_grid, kp_shift, symmetry, verbose, &
                               full_grid, use_real_wfn, eps_geo, parallel_group_size, kp_range, nkp, xkp, wkp, &
                               para_env, blacs_env_all, para_env_kp, para_env_inter_kp, blacs_env, &
-                              kp_env, kp_aux_env, mpools, iogrp, nkp_groups, kp_dist, cell_to_index, index_to_cell, &
+                              kp_env, mpools, iogrp, nkp_groups, kp_dist, cell_to_index, index_to_cell, &
                               sab_nl, sab_nl_nosym, inversion_symmetry_only, symmetry_backend, &
                               symmetry_reduction_method, gamma_centered, rskp_transform)
       TYPE(kpoint_type), INTENT(IN)                      :: kpoint
@@ -676,7 +675,7 @@ CONTAINS
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_kp, para_env_inter_kp
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env
       TYPE(kpoint_env_type), DIMENSION(:), OPTIONAL, &
-         POINTER                                         :: kp_env, kp_aux_env
+         POINTER                                         :: kp_env
       TYPE(qs_matrix_pools_type), OPTIONAL, POINTER      :: mpools
       LOGICAL, OPTIONAL                                  :: iogrp
       INTEGER, OPTIONAL                                  :: nkp_groups
@@ -724,7 +723,6 @@ CONTAINS
       IF (PRESENT(kp_dist)) kp_dist => kpoint%kp_dist
 
       IF (PRESENT(kp_env)) kp_env => kpoint%kp_env
-      IF (PRESENT(kp_aux_env)) kp_aux_env => kpoint%kp_aux_env
       IF (PRESENT(mpools)) mpools => kpoint%mpools
 
       IF (PRESENT(cell_to_index)) cell_to_index => kpoint%cell_to_index
@@ -1188,10 +1186,20 @@ CONTAINS
 
          CALL cp_fm_release(kp_env%pmat)
          CALL cp_fm_release(kp_env%wmat)
-         CALL cp_fm_release(kp_env%smat)
-         CALL cp_fm_release(kp_env%amat)
-         CALL cp_cfm_release(kp_env%csmat)
-         CALL cp_cfm_release(kp_env%camat)
+         IF (ALLOCATED(kp_env%admm)) THEN
+            ASSOCIATE (aux => kp_env%admm)
+               DO is = 1, SIZE(aux%mos)
+                  CALL deallocate_mo_set(aux%mos(is))
+               END DO
+               DEALLOCATE (aux%mos)
+               CALL cp_fm_release(aux%pmat)
+               CALL cp_fm_release(aux%smat)
+               CALL cp_fm_release(aux%amat)
+               CALL cp_cfm_release(aux%csmat)
+               CALL cp_cfm_release(aux%camat)
+            END ASSOCIATE
+            DEALLOCATE (kp_env%admm)
+         END IF
          CALL cp_fm_release(kp_env%ot_hmat)
          CALL cp_fm_release(kp_env%ot_smat)
          CALL cp_fm_release(kp_env%ot_tmat)
