@@ -39,6 +39,7 @@ MODULE hfx_ri
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               cp_dbcsr_dist2d_to_dist,&
+                                              cp_dbcsr_m_by_n_from_row_template,&
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -96,7 +97,7 @@ MODULE hfx_ri
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_ks_types,                     ONLY: qs_ks_env_type
-   USE qs_mo_types,                     ONLY: get_mo_set,&
+   USE qs_mo_types,                     ONLY: has_uniform_occupation,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
                                               release_neighbor_list_sets
@@ -1025,6 +1026,47 @@ CONTAINS
    END SUBROUTINE sort_unique_blkind_2d
 
 ! **************************************************************************************************
+!> \brief Copy only occupied orbitals for RI exchange and its derivatives.
+!> \param qs_env Quickstep environment.
+!> \param mo Molecular orbitals for one spin.
+!> \param ispin Spin index.
+!> \param for_forces Apply the density scaling used for the exchange derivatives.
+!> \param mo_coeff_b Occupied orbitals weighted by the square root of the occupation.
+! **************************************************************************************************
+   SUBROUTINE get_ri_mo_coeffs(qs_env, mo, ispin, for_forces, mo_coeff_b)
+      TYPE(qs_environment_type), INTENT(IN)              :: qs_env
+      TYPE(mo_set_type), INTENT(IN)                      :: mo
+      INTEGER, INTENT(IN)                                :: ispin
+      LOGICAL, INTENT(IN)                                :: for_forces
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: mo_coeff_b
+
+      REAL(dp)                                           :: weight
+
+      CPASSERT(has_uniform_occupation(mo, last_mo=mo%homo))
+      CPASSERT(has_uniform_occupation(mo, first_mo=mo%homo + 1, occupation=0.0_dp))
+      IF (mo%use_mo_coeff_b .AND. mo%homo == mo%nmo) THEN
+         CALL dbcsr_copy(mo_coeff_b, mo%mo_coeff_b)
+      ELSE
+         CALL cp_dbcsr_m_by_n_from_row_template(mo_coeff_b, mo%mo_coeff_b, mo%homo)
+         IF (mo%use_mo_coeff_b) THEN
+            CALL dbcsr_complete_redistribute(mo%mo_coeff_b, mo_coeff_b)
+         ELSE
+            CALL copy_fm_to_dbcsr(mo%mo_coeff, mo_coeff_b, ncol=mo%homo)
+         END IF
+      END IF
+
+      ! Match the auxiliary density used by RI_FLAVOR RHO. ADMMP scales it only for forces.
+      weight = mo%maxocc
+      IF (ASSOCIATED(qs_env%admm_env)) THEN
+         ASSOCIATE (admm => qs_env%admm_env)
+            IF (admm%charge_constrain .OR. (for_forces .AND. admm%do_admmp)) weight = weight*admm%gsi(ispin)
+         END ASSOCIATE
+      END IF
+      CALL dbcsr_scale(mo_coeff_b, SQRT(weight))
+
+   END SUBROUTINE get_ri_mo_coeffs
+
+! **************************************************************************************************
 !> \brief ...
 !> \param qs_env ...
 !> \param ri_data ...
@@ -1054,14 +1096,10 @@ CONTAINS
       CHARACTER(1)                                       :: mtype
       INTEGER                                            :: handle, handle2, i, ispin, j
       INTEGER(int_8)                                     :: nblks
-      INTEGER, DIMENSION(2)                              :: homo
       LOGICAL                                            :: is_antisymmetric
       REAL(dp)                                           :: etmp, fac
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: my_ks_matrix, my_rho_ao
       TYPE(dbcsr_type), DIMENSION(2)                     :: mo_coeff_b
-      TYPE(dbcsr_type), POINTER                          :: mo_coeff_b_tmp
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
@@ -1111,22 +1149,12 @@ CONTAINS
          CALL timeset(routineN//"_MO", handle2)
 
          DO ispin = 1, nspins
-            NULLIFY (mo_coeff_b_tmp)
-            CPASSERT(mos(ispin)%uniform_occupation)
-            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, eigenvalues=mo_eigenvalues, mo_coeff_b=mo_coeff_b_tmp)
-
-            IF (.NOT. mos(ispin)%use_mo_coeff_b) CALL copy_fm_to_dbcsr(mo_coeff, mo_coeff_b_tmp)
-            CALL dbcsr_copy(mo_coeff_b(ispin), mo_coeff_b_tmp)
-         END DO
-
-         DO ispin = 1, nspins
-            CALL dbcsr_scale(mo_coeff_b(ispin), SQRT(mos(ispin)%maxocc))
-            homo(ispin) = mos(ispin)%homo
+            CALL get_ri_mo_coeffs(qs_env, mos(ispin), ispin, .FALSE., mo_coeff_b(ispin))
          END DO
 
          CALL timestop(handle2)
 
-         CALL hfx_ri_update_ks_mo(qs_env, ri_data, my_ks_matrix, mo_coeff_b, homo, &
+         CALL hfx_ri_update_ks_mo(qs_env, ri_data, my_ks_matrix, mo_coeff_b, &
                                   geometry_did_change, nspins, fac)
       CASE (ri_pmat)
 
@@ -1189,18 +1217,16 @@ CONTAINS
 !> \param ri_data ...
 !> \param ks_matrix ...
 !> \param mo_coeff C(mu, i)
-!> \param homo ...
 !> \param geometry_did_change ...
 !> \param nspins ...
 !> \param fac ...
 ! **************************************************************************************************
    SUBROUTINE hfx_ri_update_ks_mo(qs_env, ri_data, ks_matrix, mo_coeff, &
-                                  homo, geometry_did_change, nspins, fac)
+                                  geometry_did_change, nspins, fac)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: ks_matrix
       TYPE(dbcsr_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
-      INTEGER, DIMENSION(:)                              :: homo
       LOGICAL, INTENT(IN)                                :: geometry_did_change
       INTEGER, INTENT(IN)                                :: nspins
       REAL(dp), INTENT(IN)                               :: fac
@@ -1349,14 +1375,14 @@ CONTAINS
 
          DEALLOCATE (dist1, dist2)
 
-         CPASSERT(homo(ispin)/ri_data%n_mem > 0)
+         CPASSERT(n_mos/ri_data%n_mem > 0)
 
          IF (do_initialize) THEN
             pdims(:) = 0
 
             CALL dbt_pgrid_create(para_env, pdims, pgrid, &
                                   tensor_dims=[SIZE(ri_data%bsizes_RI_fit), &
-                                               (homo(ispin) - 1)/ri_data%n_mem + 1, &
+                                               (n_mos - 1)/ri_data%n_mem + 1, &
                                                SIZE(ri_data%bsizes_AO_fit)])
             CALL create_3c_tensor(ri_data%t_3c_int_mo(ispin, 1, 1), dist1, dist2, dist3, pgrid, &
                                   ri_data%bsizes_RI_fit, mo_bsizes_2, ri_data%bsizes_AO_fit, &
@@ -3058,29 +3084,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_update_forces'
 
       INTEGER                                            :: handle, ispin
-      INTEGER, DIMENSION(2)                              :: homo
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_type), DIMENSION(2)                     :: mo_coeff_b
-      TYPE(dbcsr_type), POINTER                          :: mo_coeff_b_tmp
 
       CALL timeset(routineN, handle)
 
       SELECT CASE (ri_data%flavor)
       CASE (ri_mo)
-
+         CPASSERT(PRESENT(mos))
          DO ispin = 1, nspins
-            NULLIFY (mo_coeff_b_tmp)
-            CPASSERT(mos(ispin)%uniform_occupation)
-            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, eigenvalues=mo_eigenvalues, mo_coeff_b=mo_coeff_b_tmp)
-
-            IF (.NOT. mos(ispin)%use_mo_coeff_b) CALL copy_fm_to_dbcsr(mo_coeff, mo_coeff_b_tmp)
-            CALL dbcsr_copy(mo_coeff_b(ispin), mo_coeff_b_tmp)
-         END DO
-
-         DO ispin = 1, nspins
-            CALL dbcsr_scale(mo_coeff_b(ispin), SQRT(mos(ispin)%maxocc))
-            homo(ispin) = mos(ispin)%homo
+            CALL get_ri_mo_coeffs(qs_env, mos(ispin), ispin, .TRUE., mo_coeff_b(ispin))
          END DO
 
          CALL hfx_ri_forces_mo(qs_env, ri_data, nspins, hf_fraction, mo_coeff_b, use_virial)
