@@ -493,8 +493,6 @@ CONTAINS
       INTEGER, OPTIONAL, INTENT(OUT)                     :: status
       LOGICAL, OPTIONAL, INTENT(IN)                      :: to_host, single_pass
 #if defined(__LIBTORCH)
-      TYPE(C_PTR)                                        :: input_ptrs(SIZE(inputs)), &
-                                                            direction_ptrs(SIZE(inputs)), response_ptrs(SIZE(inputs))
       INTEGER                                            :: i
       INTEGER(C_INT)                                     :: c_status
       LOGICAL                                            :: host, single
@@ -519,28 +517,24 @@ CONTAINS
          CPASSERT(C_ASSOCIATED(inputs(i)%c_ptr))
          CPASSERT(C_ASSOCIATED(directions(i)%c_ptr))
          CPASSERT(.NOT. C_ASSOCIATED(responses(i)%c_ptr))
-         input_ptrs(i) = inputs(i)%c_ptr
-         direction_ptrs(i) = directions(i)%c_ptr
       END DO
-      response_ptrs = C_NULL_PTR
       host = .TRUE.
       IF (PRESENT(to_host)) host = to_host
       single = .FALSE.
       IF (PRESENT(single_pass)) single = single_pass
       CALL torch_c_tensor_hessian_vector(tensor%c_ptr, INT(SIZE(inputs), C_INT), &
-                                         input_ptrs, direction_ptrs, response_ptrs, &
+                                         inputs%c_ptr, directions%c_ptr, responses%c_ptr, &
                                          LOGICAL(single, C_BOOL), LOGICAL(host, C_BOOL), c_status)
       IF (PRESENT(status)) THEN
          status = c_status
       ELSE
          CPASSERT(c_status == 0)
       END IF
-      DO i = 1, SIZE(inputs)
-         responses(i)%c_ptr = response_ptrs(i)
-         IF (c_status == 0) THEN
+      IF (c_status == 0) THEN
+         DO i = 1, SIZE(inputs)
             CPASSERT(C_ASSOCIATED(responses(i)%c_ptr))
-         END IF
-      END DO
+         END DO
+      END IF
 #else
       MARK_USED(tensor)
       MARK_USED(inputs)
