@@ -26,4 +26,10 @@ void libgrpp_differentiate_shell(libgrpp_shell_t *shell,
                                  libgrpp_shell_t **shell_minus,
                                  libgrpp_shell_t **shell_plus);
 
+void libgrpp_accumulate_shell_gradient(const libgrpp_shell_t *shell,
+                                       const libgrpp_shell_t *shifted,
+                                       int other_size, int diff_bra,
+                                       double factor, const double *matrix,
+                                       double **grad);
+
 #endif // LIBGRPP_DIFF_GAUSSIAN_H
