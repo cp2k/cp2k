@@ -78,7 +78,7 @@ MODULE machine
 
    PRIVATE
 
-   PUBLIC :: m_walltime, m_timestamp, m_hostnm, m_flush, &
+   PUBLIC :: m_walltime, m_slurm_time_left, m_timestamp, m_hostnm, m_flush, &
              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
              m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_energy, &
              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
@@ -151,6 +151,36 @@ CONTAINS
       wt = omp_get_wtime()
 #endif
    END FUNCTION m_walltime
+
+! **************************************************************************************************
+!> \brief Seconds from now until the end of the Slurm job, which SLURM_JOB_END_TIME gives in Unix time.
+!> \return the seconds left, not positive once the end has passed, or -1 when the variable is unset or
+!>         not an integer
+! **************************************************************************************************
+   FUNCTION m_slurm_time_left() RESULT(time_left)
+      REAL(KIND=dp)                                      :: time_left
+
+      CHARACTER(LEN=32)                                  :: end_time_txt
+      INTEGER                                            :: istat
+      INTEGER(KIND=C_INT64_T)                            :: tloc
+      INTEGER(KIND=int_8)                                :: end_time
+      INTERFACE
+         FUNCTION time(tloc) RESULT(unix_time) BIND(C, name="time")
+            IMPORT :: C_INT64_T
+            INTEGER(KIND=C_INT64_T)                  :: tloc
+            INTEGER(KIND=C_INT64_T)                  :: unix_time
+         END FUNCTION time
+      END INTERFACE
+
+      time_left = -1.0_dp
+      CALL get_environment_variable("SLURM_JOB_END_TIME", value=end_time_txt, status=istat)
+      IF (istat /= 0) RETURN
+      READ (end_time_txt, *, IOSTAT=istat) end_time
+      IF (istat /= 0) RETURN
+      ! time() gives whole seconds of a 64-bit time_t (64-bit platforms), so one second less never overstates the
+      ! time left
+      time_left = REAL(end_time - time(tloc) - 1, dp)
+   END FUNCTION m_slurm_time_left
 
 ! **************************************************************************************************
 !> \brief reads /proc/cpuinfo if it exists (i.e. Linux) to return relevant info
