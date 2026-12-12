@@ -82,7 +82,8 @@ are **SECTION** and **KEYWORD** in levels. Each **SECTION** opens with `&SECTION
 `&END SECTION_NAME`, both starting with a `&` character to distinguish with **KEYWORD**. Each of the
 sections and keywords accept certain type and number of input values. Defining a section explicitly
 enables the corresponding functionality; if keywords under an explicit section are not explicitly
-given, they will implicitly use default values.
+given, they will implicitly use default values. Both the section names and the keyword names are
+case insensitive.
 
 Most keyword use the syntax `KEYWORD_NAME VALUE`, but there are two special cases:
 
