@@ -94,6 +94,7 @@ MODULE qs_scf_loop_utils
                                               qs_kind_type,&
                                               set_qs_kind
    USE qs_kpoint_density_state,         ONLY: kpoint_density_state_accept,&
+                                              kpoint_density_state_capture,&
                                               kpoint_density_state_delta
    USE qs_kpoint_operators,             ONLY: kpoint_operator_context_create,&
                                               kpoint_operator_context_release,&
@@ -1276,6 +1277,7 @@ CONTAINS
             density_target => rho_ao_kp
          END IF
          CALL kpoint_density_matrices(kpoints)
+         IF (ALLOCATED(kpoints%native_density)) CALL kpoint_density_state_capture(kpoints)
          CALL kpoint_density_transform(kpoints, density_target, .FALSE., &
                                        matrix_s(1, 1)%matrix, sab_nl, fmwork, &
                                        overlap_rs=matrix_s)
