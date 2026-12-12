@@ -45,6 +45,7 @@
   {matcher = "M031", tol = 1e-7, ref = 135951.637239},
   {matcher = "SCF_raw_map_delta", tol = 1e-12, ref = 0.0},
 ]
+"H2_inverse_OT_kpoints.inp"  = [{matcher = "M011", tol = 1e-10, ref = -2.016320547908366}]
 
 # Mixed Fe PAW and H USPP with atom-centered XC on the same initial density.
 "FeH2_PAW_GAPW_XC.inp" = [

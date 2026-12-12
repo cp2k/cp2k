@@ -1,0 +1,3 @@
+@SET RUN ENERGY
+@SET SOLVER OT
+@INCLUDE H2_inverse_GPW_kpoints.inp

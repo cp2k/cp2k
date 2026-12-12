@@ -1,7 +1,7 @@
 &GLOBAL
   PRINT_LEVEL MEDIUM
   PROJECT H2_inverse_GPW_kpoints
-  RUN_TYPE ENERGY_FORCE
+  RUN_TYPE ${RUN-ENERGY_FORCE}
 &END GLOBAL
 
 &FORCE_EVAL
@@ -27,9 +27,19 @@
       METHOD GPW
     &END QS
     &SCF
-      EPS_DIIS 1.E-3
       EPS_SCF 1.E-12
       MAX_SCF 120
+      @IF ${SOLVER-DIAG} == OT
+      SCF_GUESS CORE
+      &OT
+        LINESEARCH NONE
+        MINIMIZER LBFGS
+        PRECONDITIONER FULL_S_INVERSE
+        STEPSIZE 1.0
+      &END OT
+      @ENDIF
+      @IF ${SOLVER-DIAG} == DIAG
+      EPS_DIIS 1.E-3
       &ADIIS
         VERBOSE T
       &END ADIIS
@@ -40,6 +50,7 @@
         ALPHA 0.4
         METHOD DIRECT_P_MIXING
       &END MIXING
+      @ENDIF
     &END SCF
     &XC
       &XC_FUNCTIONAL PBE
