@@ -251,7 +251,7 @@ MODULE qs_kind_types
              deallocate_qs_kind_set, &
              get_qs_kind, &
              get_qs_kind_set, &
-             has_nlcc, has_uspp, &
+             has_nlcc, has_augmented_upf, &
              init_qs_kind_set, &
              init_gapw_basis_set, &
              init_gapw_nlcc, &
@@ -4312,24 +4312,27 @@ CONTAINS
    END SUBROUTINE set_pseudo_state
 
 ! **************************************************************************************************
-!> \brief Whether a non-ghost kind carries ultrasoft augmentation.
+!> \brief Whether a non-ghost kind uses USPP or PAW.
 !> \param qs_kind_set Current Gaussian kinds.
-!> \return True for at least one scalar USPP kind.
+!> \return True for at least one USPP or PAW kind.
 ! **************************************************************************************************
-   FUNCTION has_uspp(qs_kind_set) RESULT(ultrasoft)
+   FUNCTION has_augmented_upf(qs_kind_set) RESULT(augmented)
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind_set(:)
-      LOGICAL                                            :: ultrasoft
+      LOGICAL                                            :: augmented
 
       INTEGER                                            :: ikind
 
-      ultrasoft = .FALSE.
+      augmented = .FALSE.
       DO ikind = 1, SIZE(qs_kind_set)
          IF (qs_kind_set(ikind)%ghost) CYCLE
          IF (.NOT. ASSOCIATED(qs_kind_set(ikind)%sgp_potential)) CYCLE
          IF (.NOT. ALLOCATED(qs_kind_set(ikind)%sgp_potential%upf_data)) CYCLE
-         IF (qs_kind_set(ikind)%sgp_potential%upf_data%is_ultrasoft) ultrasoft = .TRUE.
+         ASSOCIATE (pot => qs_kind_set(ikind)%sgp_potential%upf_data)
+            augmented = pot%is_ultrasoft .OR. pot%is_paw
+         END ASSOCIATE
+         IF (augmented) RETURN
       END DO
-   END FUNCTION has_uspp
+   END FUNCTION has_augmented_upf
 
 ! **************************************************************************************************
 !> \brief finds if a given qs run needs to use nlcc

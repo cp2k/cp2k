@@ -1,0 +1,44 @@
+&GLOBAL
+  PROJECT H2_USPP_GAPW
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD QUICKSTEP
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    &MGRID
+      CUTOFF 12
+      REL_CUTOFF 10
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.E-9
+      METHOD GAPW
+      USPP_METHOD DIRECT
+    &END QS
+    &SCF
+      EPS_SCF 1.E-9
+      SCF_GUESS CORE
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC [bohr] 10 10 10
+    &END CELL
+    &COORD
+      UNIT bohr
+      H 4 5 5
+      H 6 5 5
+    &END COORD
+    &KIND H
+      BASIS_SET SZV-MOLOPT-SR-GTH-q1
+      LEBEDEV_GRID 14
+      POTENTIAL UPF H.us.pbe.z_1.ld1.psl.v1.0.0-high-full-waves.upf
+      RADIAL_GRID 8
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

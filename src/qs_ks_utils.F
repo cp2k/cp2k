@@ -128,9 +128,12 @@ MODULE qs_ks_utils
                                               zero_rho_atom_integrals
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
+   USE qs_upf_inverse_coulomb,          ONLY: qs_upf_inverse_coulomb_xc_integrate
    USE qs_upf_inverse_forces,           ONLY: qs_upf_inverse_force
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active,&
+                                              qs_upf_inverse_scf_add_coulomb,&
                                               qs_upf_inverse_scf_integrate
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
    USE skala_gpw_functional,            ONLY: native_skala_gapw_composite_direct_ao,&
                                               native_skala_gapw_composite_reference
@@ -1539,7 +1542,7 @@ CONTAINS
                                                             nkind, nspins
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL :: do_ppl, gapw, gapw_composite_direct_ao, gapw_composite_reference, gapw_xc, &
-         inverse_scf, lrigpw, rigpw, use_work_v_rspace
+         inverse_coulomb, inverse_scf, lrigpw, rigpw, use_work_v_rspace
       REAL(KIND=dp)                                      :: csign, dvol, fadm
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -1561,6 +1564,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), TARGET                       :: v_rspace_work
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
       TYPE(section_vals_type), POINTER                   :: input, xc_section
       TYPE(task_list_type), POINTER                      :: task_list
 
@@ -1579,6 +1583,9 @@ CONTAINS
                       ks_env=ks_env, vee=vee)
 
       inverse_scf = qs_upf_inverse_scf_active(ks_env)
+      CALL get_ks_env(ks_env, upf_inverse=inverse)
+      inverse_coulomb = .FALSE.
+      IF (ASSOCIATED(inverse)) inverse_coulomb = ASSOCIATED(inverse%coulomb)
       CALL qs_rho_get(rho, rho_ao_kp=rho_ao_kp)
       CALL pw_env_get(pw_env, poisson_env=poisson_env, auxbas_pw_pool=auxbas_pw_pool)
       gapw = dft_control%qs_control%gapw
@@ -1634,6 +1641,9 @@ CONTAINS
 
                ! Now the Hartree potential to be integrated with the full basis
                CALL pw_copy(v_rspace, v_rspace_new(ispin))
+            ELSE IF (inverse_coulomb) THEN
+               ! The complete Hartree operator has a separate source transpose.
+               CALL pw_scale(v_rspace_new(ispin), v_rspace_new(ispin)%pw_grid%dvol)
             ELSE
                ! Add v_hartree + v_xc = v_rspace_new
                CALL pw_axpy(v_rspace, v_rspace_new(ispin), 1.0_dp, v_rspace_new(ispin)%pw_grid%dvol)
@@ -1751,9 +1761,14 @@ CONTAINS
                   CALL inverse_potential(ispin)%create(v_rspace_new(ispin)%pw_grid)
                   CALL pw_copy(v_rspace_new(ispin), inverse_potential(ispin))
                END IF
-               CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_new(ispin), &
-                                                 ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
-                                                 kinetic_potential=v_tau_rspace)
+               IF (inverse_coulomb) THEN
+                  CALL qs_upf_inverse_coulomb_xc_integrate(qs_env, v_rspace_new(ispin), &
+                                                           ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin)
+               ELSE
+                  CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_new(ispin), &
+                                                    ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
+                                                    kinetic_potential=v_tau_rspace)
+               END IF
             ELSE
                rho_ao => my_rho(ispin, :)
                ksmat => ks_matrix(ispin, :)
@@ -1779,10 +1794,14 @@ CONTAINS
          CPASSERT(dft_control%sic_method_id == sic_none)
          CPASSERT(.NOT. dft_control%qs_control%ddapc_restraint_is_spin)
          DO ispin = 1, nspins
-            use_work_v_rspace = dft_control%qs_control%cdft
+            use_work_v_rspace = dft_control%qs_control%cdft .OR. inverse_coulomb
             IF (use_work_v_rspace) THEN
                CALL auxbas_pw_pool%create_pw(v_rspace_work)
-               CALL pw_copy(v_rspace, v_rspace_work)
+               IF (inverse_coulomb) THEN
+                  v_rspace_work%array = 0.0_dp
+               ELSE
+                  CALL pw_copy(v_rspace, v_rspace_work)
+               END IF
                v_rspace_used => v_rspace_work
             ELSE
                v_rspace_used => v_rspace
@@ -1863,9 +1882,14 @@ CONTAINS
                   CALL inverse_potential(ispin)%create(v_rspace_used%pw_grid)
                   CALL pw_copy(v_rspace_used, inverse_potential(ispin))
                END IF
-               CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_used, &
-                                                 ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
-                                                 kinetic_potential=v_tau_rspace)
+               IF (inverse_coulomb) THEN
+                  CALL qs_upf_inverse_coulomb_xc_integrate(qs_env, v_rspace_used, &
+                                                           ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin)
+               ELSE
+                  CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_used, &
+                                                    ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
+                                                    kinetic_potential=v_tau_rspace)
+               END IF
             ELSE
                rho_ao => my_rho(ispin, :)
                ksmat => ks_matrix(ispin, :)
@@ -1879,6 +1903,8 @@ CONTAINS
             IF (use_work_v_rspace) CALL auxbas_pw_pool%give_back_pw(v_rspace_work)
          END DO
       END IF ! ASSOCIATED(v_rspace_new)
+
+      IF (inverse_coulomb) CALL qs_upf_inverse_scf_add_coulomb(ks_env)
 
       IF (ALLOCATED(inverse_potential)) THEN
          CALL qs_upf_inverse_force(qs_env, inverse_potential, v_tau_rspace)
