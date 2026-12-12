@@ -152,7 +152,7 @@ CONTAINS
                                                         datom, dstrain, workspace=partition_ws)
          ! Translation invariance gives the point derivative as minus the sum of atom derivatives.
          datom(:, atom) = datom(:, atom) - SUM(datom, DIM=2)
-         atoms = atoms + scale*datom
+         atoms(:, :) = atoms + scale*datom
          strain = strain + scale*dstrain
       END DO
    END SUBROUTINE qs_upf_inverse_atom_grid_adjoint
