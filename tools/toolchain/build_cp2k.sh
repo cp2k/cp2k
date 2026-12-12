@@ -440,6 +440,11 @@ prepend_path LD_LIBRARY_PATH "${CMAKE_INSTALL_PREFIX}/lib"
 prepend_path PKG_CONFIG_PATH "${CMAKE_INSTALL_PREFIX}/lib/pkgconfig"
 prepend_path CMAKE_PREFIX_PATH "${CMAKE_INSTALL_PREFIX}"
 EOF
+  # The libfabric provider "sockets" selected by default by MPICH on macOS runs a spinning
+  # progress thread for each MPI rank, which slows down concurrent CP2K runs drastically
+  if [ "$(uname -s)" = "Darwin" ] && [ "${mpi_mode}" = "mpich" ]; then
+    echo 'export FI_PROVIDER=${FI_PROVIDER:-tcp}' >> "${CMAKE_INSTALL_PREFIX}/cp2k_env"
+  fi
   cat << EOF
 Done! Installed binaries are now available in: ${CMAKE_INSTALL_PREFIX}/bin
 EOF

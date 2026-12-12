@@ -16,7 +16,8 @@ speed of the Apple Silicon CPU cores. The same container image runs on all Apple
 
 ```{note}
 A native macOS build of CP2K is also available via [Homebrew](./distributions.md#homebrew)
-(`brew install cp2k`). The container provides a Linux environment that is identical on every
+(`brew install cp2k`), and CP2K can be built natively from source as well, see
+[](#native-build-on-macos). The container provides a Linux environment that is identical on every
 machine, which is convenient for reproducible results and for testing input files before running
 them on a Linux cluster.
 ```
