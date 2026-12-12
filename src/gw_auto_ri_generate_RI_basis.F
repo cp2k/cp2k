@@ -77,9 +77,7 @@ MODULE gw_auto_ri_generate_RI_basis
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
-   USE post_scf_bandstructure_types,    ONLY: finite_temperature,&
-                                              post_scf_bandstructure_type,&
-                                              zero_temperature
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: orbital_occupation
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -2284,8 +2282,7 @@ CONTAINS
       ALLOCATE (occupation(nstates), weights(nstates))
 
       DO ispin = 1, bs_env%n_spin
-         SELECT CASE (bs_env%temperature)
-         CASE (zero_temperature)
+         IF (bs_env%temperature == 0.0_dp) THEN
             VBM = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), 1:bs_env%nkp_scf_desymm, ispin))
             CBM = MINVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin) + 1, 1:bs_env%nkp_scf_desymm, ispin))
             IF (.NOT. ieee_is_finite(VBM) .OR. .NOT. ieee_is_finite(CBM) .OR. CBM <= VBM) THEN
@@ -2294,19 +2291,20 @@ CONTAINS
                              "metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC")
             END IF
             E_F = 0.5_dp*(VBM + CBM)
-         CASE (finite_temperature)
+         ELSE
             ! occupations f_nk at the chemical potential μ and energy denominators bounded by the lowest
             ! fermionic Matsubara frequency πk_BT
             E_F = bs_env%e_fermi(ispin)
             VBM = E_F
             CBM = E_F
-         END SELECT
+         END IF
 
          DO ikp_local = 1, SIZE(coefficients, 3)
             ikp = (ikp_local - 1)*n_rank + my_rank + 1
-            occupation(:) = orbital_occupation(bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F, bs_env%kT, &
+            occupation(:) = orbital_occupation(bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F, &
                                                bs_env%temperature)
-            weights(:) = 1.0_dp/SQRT((bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F)**2 + (pi*bs_env%kT)**2)
+            weights(:) = 1.0_dp/SQRT((bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F)**2 + &
+                                     (pi*bs_env%temperature)**2)
             weight = bs_env%kpoints_scf_desymm%wkp(ikp)
             CALL accumulate_AA_density_matrices( &
                coefficients(first:last, :nstates, ikp_local, ispin), bs_env%eigenval_scf(1:nstates, ikp, ispin), &

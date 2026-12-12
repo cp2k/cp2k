@@ -81,9 +81,7 @@ MODULE gw_ri_rs_kp_q0_corr
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: angstrom,&
                                               evolt
-   USE post_scf_bandstructure_types,    ONLY: finite_temperature,&
-                                              post_scf_bandstructure_type,&
-                                              zero_temperature
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
@@ -294,14 +292,15 @@ CONTAINS
       !   2D: ε_00(q, ω = 0) = ... + κ/q,    κ  = 2π s/A Σ_k w_k Σ_n (-∂f_nk/∂ε)
       !
       thomas_fermi_k2 = 0.0_dp
-      IF (bs_env%temperature == finite_temperature) THEN
+      IF (bs_env%temperature > 0.0_dp) THEN
          ALLOCATE (xi(bs_env%n_ao))
          DO ispin = 1, bs_env%n_spin
             DO ikp = 1, bs_env%nkp_scf_desymm
                xi(:) = gwkp_env%eigenvalues_G(:, ikp, ispin) - bs_env%e_fermi(ispin)
-               thomas_fermi_k2 = thomas_fermi_k2 + bs_env%kpoints_scf_desymm%wkp(ikp)/bs_env%kT* &
-                                 SUM(orbital_occupation(xi, bs_env%kT, bs_env%temperature)* &
-                                     orbital_occupation(-xi, bs_env%kT, bs_env%temperature))
+               thomas_fermi_k2 = thomas_fermi_k2 + &
+                                 bs_env%kpoints_scf_desymm%wkp(ikp)/bs_env%temperature* &
+                                 SUM(orbital_occupation(xi, bs_env%temperature)* &
+                                     orbital_occupation(-xi, bs_env%temperature))
             END DO
          END DO
          thomas_fermi_k2 = fourpi*bs_env%spin_degeneracy*thomas_fermi_k2/volume
@@ -311,10 +310,10 @@ CONTAINS
       ALLOCATE (free_carrier_screening(bs_env%num_time_freq_points), SOURCE=0.0_dp)
       WHERE (bs_env%time_frequency_grid%frequency == 0.0_dp) &
          free_carrier_screening = MERGE(0.5_dp, 1.0_dp, is_slab)*thomas_fermi_k2
-      IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature .AND. is_slab) THEN
+      IF (bs_env%unit_nr > 0 .AND. bs_env%temperature > 0.0_dp .AND. is_slab) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
             'Γ-point correction: 2D Thomas-Fermi wave vector (1/Å)', 0.5_dp*thomas_fermi_k2/angstrom
-      ELSE IF (bs_env%unit_nr > 0 .AND. bs_env%temperature == finite_temperature) THEN
+      ELSE IF (bs_env%unit_nr > 0 .AND. bs_env%temperature > 0.0_dp) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
             'Γ-point correction: Thomas-Fermi wave vector (1/Å)', SQRT(thomas_fermi_k2)/angstrom
          WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') 'Γ-point correction: plasma frequency (eV)', &
@@ -1276,7 +1275,7 @@ CONTAINS
       ALLOCATE (partial(n_rows, n_grid + 3, n_time), head_tau(3, 3, n_time), SOURCE=z_zero)
       ! at the electronic temperature, the transform error is reported by
       ! build_finite_temperature_minimax_grid
-      IF (bs_env%temperature == zero_temperature) CALL validate_time_transform(bs_env)
+      IF (bs_env%temperature == 0.0_dp) CALL validate_time_transform(bs_env)
       DO spin = 1, bs_env%n_spin
          no = last_occupied(spin)
          nv = bs_env%n_mo_retained - first_empty(spin) + 1
@@ -1960,8 +1959,8 @@ CONTAINS
       CPASSERT(valid_layout)
       ! pairs closer than analytic_pair_energy are summed analytically in frequency (finite T) or
       ! are degenerate and have no dipole (T = 0)
-      analytic_pair_energy = MERGE(bs_env%kT, eps_degenerate, &
-                                   bs_env%temperature == finite_temperature)
+      analytic_pair_energy = MERGE(bs_env%temperature, eps_degenerate, &
+                                   bs_env%temperature > 0.0_dp)
       ALLOCATE (intraband_head(3, 3, bs_env%num_time_freq_points), SOURCE=z_zero)
 
       ! Each rank receives all rows and images of its AO columns; no rank holds all images.
@@ -2081,7 +2080,7 @@ CONTAINS
                   END DO
                END DO
             END DO
-            IF (bs_env%temperature == finite_temperature) THEN
+            IF (bs_env%temperature > 0.0_dp) THEN
                mu = bs_env%e_fermi(i_spin)
                k_weight = bs_env%spin_degeneracy*kpoints%wkp(i_k)/volume
                i_pair = 0
@@ -2092,8 +2091,8 @@ CONTAINS
                      energy_diff = energy_a - energy_i
                      IF (ABS(energy_diff) > analytic_pair_energy) CYCLE
                      i_pair = i_pair + 1
-                     occupation_i = orbital_occupation(energy_i - mu, bs_env%kT, bs_env%temperature)
-                     occupation_a = orbital_occupation(energy_a - mu, bs_env%kT, bs_env%temperature)
+                     occupation_i = orbital_occupation(energy_i - mu, bs_env%temperature)
+                     occupation_a = orbital_occupation(energy_a - mu, bs_env%temperature)
                      DO i_dir = 1, 3
                         velocity_product(:, i_dir) = CONJG(analytic_pair_velocity(:, i_pair))* &
                                                      analytic_pair_velocity(i_dir, i_pair)
@@ -2103,7 +2102,8 @@ CONTAINS
                         IF (omega == 0.0_dp) CYCLE
                         IF (ABS(energy_diff) <= eps_degenerate) THEN
                            ! -∂f/∂ε = f(1-f)/k_BT
-                           pair_weight = occupation_i*(1.0_dp - occupation_i)/(bs_env%kT*omega**2)
+                           pair_weight = occupation_i*(1.0_dp - occupation_i)/ &
+                                         (bs_env%temperature*omega**2)
                         ELSE
                            pair_weight = (occupation_i - occupation_a)/ &
                                          (energy_diff*(energy_diff**2 + omega**2))

@@ -72,7 +72,7 @@ MODULE post_scf_bandstructure_utils
    USE input_constants,                 ONLY: &
         G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_Gamma, ri_rs_Gamma_static_cohsex, &
         ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, smear_fermi_dirac, &
-        smear_gaussian, smear_mp, smear_mv, tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp
+        tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -105,10 +105,8 @@ MODULE post_scf_bandstructure_utils
                                               evolt
    USE post_scf_bandstructure_types,    ONLY: band_edges_type,&
                                               eps_qp_gap,&
-                                              finite_temperature,&
                                               max_qp_gap,&
-                                              post_scf_bandstructure_type,&
-                                              zero_temperature
+                                              post_scf_bandstructure_type
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_pool_types,                   ONLY: pw_pool_type
@@ -1230,30 +1228,6 @@ CONTAINS
                        "has no electrons (e.g. the H atom).")
       END IF
       bs_env%eps_eigval_mat_s = scf_control%eps_eigval
-      ! reuse the ground-state SCF's &SMEAR settings (if any) for the metal-capable Fermi
-      ! level search (get_fermi_level); SMEAR_ENERGY_WINDOW and SMEAR_LIST are not
-      ! supported by Smearkp, so fall back to the T=0 bisection for those
-      bs_env%do_smear = .FALSE.
-      bs_env%smear_method = smear_fermi_dirac
-      bs_env%smear_width = 0.0_dp
-      IF (scf_control%smear%do_smear) THEN
-         SELECT CASE (scf_control%smear%method)
-         CASE (smear_fermi_dirac)
-            bs_env%do_smear = .TRUE.
-            bs_env%smear_method = smear_fermi_dirac
-            bs_env%smear_width = scf_control%smear%electronic_temperature
-         CASE (smear_gaussian, smear_mp, smear_mv)
-            bs_env%do_smear = .TRUE.
-            bs_env%smear_method = scf_control%smear%method
-            bs_env%smear_width = scf_control%smear%smearing_width
-         CASE DEFAULT
-            IF (bs_env%unit_nr > 0) THEN
-               WRITE (bs_env%unit_nr, '(T2,A)') &
-                  'SMEAR method not supported for the post-SCF Fermi level search, '// &
-                  'falling back to a T=0 bisection.'
-            END IF
-         END SELECT
-      END IF
       ! get para_env from qs_env (bs_env%para_env is identical to para_env in qs_env)
       CALL get_qs_env(qs_env, para_env=para_env)
       color_sub = 0
@@ -1305,6 +1279,26 @@ CONTAINS
          END IF
       ELSE
          CPABORT("Wrong number of cells from DFT calculation.")
+      END IF
+
+      ! electronic temperature k_B T of the Fermi-Dirac smearing of the SCF: Fermi level of the
+      ! band structure (get_fermi_level) and the occupations of RI-RS GW and RPA with k-points;
+      ! T = 0 without smearing, with another smearing method and for the other GW implementations
+      bs_env%temperature = 0.0_dp
+      IF (scf_control%smear%do_smear .AND. scf_control%smear%method == smear_fermi_dirac) THEN
+         bs_env%temperature = scf_control%smear%electronic_temperature
+      END IF
+      IF (bs_env%temperature < 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, "Negative ELECTRONIC_TEMPERATURE in SCF%SMEAR")
+      END IF
+      IF (bs_env%gw_implementation == ri_rs_kp .AND. scf_control%smear%do_smear .AND. &
+          bs_env%temperature == 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA and periodic RI-RS GW with SMEAR need "// &
+                       "METHOD FERMI_DIRAC (the RPA grand potential and the GW self-energy "// &
+                       "at the electronic temperature)")
+      END IF
+      IF ((bs_env%do_gw .OR. bs_env%do_gw_ri_rs) .AND. bs_env%gw_implementation /= ri_rs_kp) THEN
+         bs_env%temperature = 0.0_dp
       END IF
 
       u = bs_env%unit_nr
@@ -3251,7 +3245,7 @@ CONTAINS
          ! band for the alkali metals)
          is_metal = .FALSE.
          metallic_band_minimum = HUGE(1.0_dp)
-         IF (bs_env%temperature == finite_temperature) THEN
+         IF (bs_env%temperature > 0.0_dp) THEN
             DO i_spin = 1, bs_env%n_spin
                IF (i_channel <= n_channel .AND. i_spin /= i_channel) CYCLE
                DO i_mo = 1, n_mo
@@ -4188,15 +4182,15 @@ CONTAINS
 !>        IMPORTANT: Smearkp's T=0 bisection does *not* converge to the gap midpoint for a
 !>        real (flat) gap: N(mu) is exactly n_el for every mu in [VBM,CBM), so the bisection
 !>        exits on its very first probe, wherever that lands inside the gap, not at the
-!>        midpoint. Therefore Smearkp is only invoked when bs_env%do_smear is active (a
-!>        genuine metal, smeared with the ground-state SCF's &SMEAR settings); otherwise
+!>        midpoint. Therefore Smearkp is only invoked at a finite electronic temperature (a
+!>        genuine metal, smeared with the Fermi-Dirac &SMEAR settings of the SCF); otherwise
 !>        E_fermi = VBM (highest occupied eigenvalue), matching the convention ABINIT uses
 !>        for its fixed-occupation-number case (occopt<3), rather than the gap midpoint.
 !> \param bs_env ...
 !> \param eigenval band energies (n_states, n_kpoints, n_spin_channels)
 !> \param n_el target (weighted) number of occupied states, summed over the spin channels
 !> \param maxocc maximum occupation per state
-!> \param VBM valence band maximum, used as E_fermi when bs_env%do_smear = .FALSE.
+!> \param VBM valence band maximum, used as E_fermi at T = 0
 !> \param CBM conduction band minimum, used only to detect a wide gap
 !> \param e_fermi ...
 ! **************************************************************************************************
@@ -4210,12 +4204,12 @@ CONTAINS
       REAL(KIND=dp)                                      :: kTS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: f_occ
 
-      IF (bs_env%do_smear .AND. .NOT. (CBM > VBM .AND. &
-                                       CBM - VBM > gap_smear_ratio*bs_env%smear_width)) THEN
+      IF (bs_env%temperature > 0.0_dp .AND. &
+          .NOT. (CBM > VBM .AND. CBM - VBM > gap_smear_ratio*bs_env%temperature)) THEN
          ALLOCATE (f_occ(SIZE(eigenval, 1), SIZE(eigenval, 2), SIZE(eigenval, 3)))
          CALL Smearkp(f_occ, e_fermi, kTS, eigenval, n_el, &
                       bs_env%kpoints_DOS%wkp(1:SIZE(eigenval, 2)), &
-                      bs_env%smear_width, maxocc, bs_env%smear_method)
+                      bs_env%temperature, maxocc, smear_fermi_dirac)
          DEALLOCATE (f_occ)
       ELSE
          e_fermi = VBM
@@ -4493,23 +4487,20 @@ CONTAINS
 !>        at the electronic temperature k_B T the Fermi-Dirac occupation f = 1/(e^{(ε-μ)/k_BT} + 1).
 !>        The empty part is 1 - f(ε-μ) = f(μ-ε).
 !> \param energy ε - μ
-!> \param kT k_B T
-!> \param temperature zero_temperature or finite_temperature
+!> \param kT k_B T, 0 for T = 0
 !> \return f
 ! **************************************************************************************************
-   ELEMENTAL FUNCTION orbital_occupation(energy, kT, temperature) RESULT(occupation)
+   ELEMENTAL FUNCTION orbital_occupation(energy, kT) RESULT(occupation)
       REAL(KIND=dp), INTENT(IN)                          :: energy, kT
-      INTEGER, INTENT(IN)                                :: temperature
       REAL(KIND=dp)                                      :: occupation
 
       REAL(KIND=dp)                                      :: entropy_term
 
-      SELECT CASE (temperature)
-      CASE (zero_temperature)
+      IF (kT == 0.0_dp) THEN
          occupation = MERGE(1.0_dp, 0.0_dp, energy < 0.0_dp)
-      CASE (finite_temperature)
+      ELSE
          CALL fermi_dirac_occupation(energy, kT, occupation, entropy_term)
-      END SELECT
+      END IF
 
    END FUNCTION orbital_occupation
 
@@ -4536,11 +4527,10 @@ CONTAINS
       INTEGER                                            :: i_tau, n
       REAL(KIND=dp)                                      :: tau(2), xi(SIZE(eigenvalues, 2))
 
-      SELECT CASE (bs_env%temperature)
-      CASE (zero_temperature)
+      IF (bs_env%temperature == 0.0_dp) THEN
          last_occupied = bs_env%n_occ(ispin)
          first_empty = bs_env%n_occ(ispin) + 1
-      CASE (finite_temperature)
+      ELSE
          tau(:) = [MINVAL(bs_env%time_frequency_grid%imaginary_time), &
                    MAXVAL(bs_env%time_frequency_grid%imaginary_time)]
          last_occupied = 0
@@ -4554,7 +4544,7 @@ CONTAINS
                        bs_env%stabilize_exp)) first_empty = MIN(first_empty, n)
             END DO
          END DO
-      END SELECT
+      END IF
 
    END SUBROUTINE occupied_and_empty_band_range
 
@@ -4573,12 +4563,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ispin
       INTEGER                                            :: n_below
 
-      SELECT CASE (bs_env%temperature)
-      CASE (zero_temperature)
+      IF (bs_env%temperature == 0.0_dp) THEN
          n_below = bs_env%n_occ(ispin)
-      CASE (finite_temperature)
+      ELSE
          n_below = COUNT(eigenvalues < bs_env%e_fermi(ispin))
-      END SELECT
+      END IF
 
    END FUNCTION states_below_chemical_potential
 
@@ -4599,7 +4588,7 @@ CONTAINS
 
       REAL(KIND=dp)                                      :: occupation
 
-      occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
+      occupation = orbital_occupation(energy, bs_env%temperature)
       IF (occupation > 0.0_dp) THEN
          half_exponent = -0.5_dp*(tau*energy + LOG(occupation))
       ELSE

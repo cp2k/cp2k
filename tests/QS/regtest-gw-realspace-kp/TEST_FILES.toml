@@ -52,12 +52,11 @@
   {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 3.730777},
   {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 2.326235}
 ]
-# Insulator at the electronic temperature of SMEAR (300 K): chemical potential in the middle of the gap, no metallic
-# head of W; the G0W0 gap reproduces test 11 at T = 0 (34.300 eV) within 19 meV (Padé instead of Nevanlinna)
-"19_RIRS_G0W0_PBE_periodic_H2_finite_temperature.inp" = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.209},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.319},
-  {matcher = "RIRS_chemical_potential", tol = 1e-4, ref = 6.90214}
+# Test 11 with Fermi-Dirac SMEAR (300 K): the SCF band gap of 18.8 eV is above 0.5 eV, so G0W0 runs at zero electronic
+# temperature and gives the values of test 11
+"19_RIRS_G0W0_PBE_periodic_H2_smear_insulator_T0.inp" = [
+  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.198},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.300}
 ]
 # Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 1000 K on an odd k-point mesh
 "20_RIRS_G0W0_PBE_H_finite_temperature_UKS.inp"       = [
