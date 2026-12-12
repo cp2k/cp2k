@@ -666,9 +666,8 @@ CONTAINS
                                                             theta, w_ang, w_node
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dir_radius, dir_weight, extrap, nodes, &
                                                             phi_a, phi_b, q_abs, rule
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: base_h, base_wx, base_wy, cos_qr, &
-                                                            dir_hat, phi, q_vec, R_chunk, res, &
-                                                            sin_qr, wgt
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: base_h, base_wx, base_wy, dir_hat, &
+                                                            phase_qr, phi, q_vec, R_chunk, res, wgt
       REAL(KIND=dp), DIMENSION(2)                        :: b1, b2, g2, q_hat
       REAL(KIND=dp), DIMENSION(3)                        :: R_cart
       REAL(KIND=dp), DIMENSION(n_sigma)                  :: s2
@@ -807,8 +806,7 @@ CONTAINS
       n_half = (n_tab*n_tab + 1)/2
       ! Work items (pass, chunk of table points), round-robin over the ranks. Passes: every class
       ! pair (A ≤ B) for the head, then every class for the wing along i_par(1) and i_par(2).
-      ALLOCATE (wgt(n_q, n_col), res(n_chunk, n_col), cos_qr(n_chunk, n_q), sin_qr(n_chunk, n_q), &
-                R_chunk(2, n_chunk))
+      ALLOCATE (wgt(n_q, n_col), res(n_chunk, n_col), phase_qr(n_chunk, n_q), R_chunk(2, n_chunk))
       ALLOCATE (phi_a(n_q), phi_b(n_q))
       n_pass = n_pair + 2*gc%n_class
       n_chunks = (n_half + n_chunk - 1)/n_chunk
@@ -852,22 +850,21 @@ CONTAINS
                      bs_env%hmat(:, gc%i_par(2))*(REAL(i_v, dp)/REAL(n_tab - 1, dp) - 0.5_dp)
             R_chunk(:, i_c) = R_cart(gc%i_par)
          END DO
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(static) PRIVATE(i_q, i_c, theta, phase) &
-!$OMP             SHARED(n_q, n_c, q_vec, R_chunk, cos_qr, sin_qr)
+         ! Head passes use only the cosine, wing passes only the sine.
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(static) PRIVATE(i_q, i_c, theta) &
+!$OMP             SHARED(n_q, n_c, q_vec, R_chunk, phase_qr, i_pass, n_pair)
          DO i_q = 1, n_q
             DO i_c = 1, n_c
                theta = q_vec(1, i_q)*R_chunk(1, i_c) + q_vec(2, i_q)*R_chunk(2, i_c)
-               phase = EXP(CMPLX(0.0_dp, theta, KIND=dp))
-               cos_qr(i_c, i_q) = REAL(phase, KIND=dp)
-               sin_qr(i_c, i_q) = AIMAG(phase)
+               IF (i_pass <= n_pair) THEN
+                  phase_qr(i_c, i_q) = COS(theta)
+               ELSE
+                  phase_qr(i_c, i_q) = SIN(theta)
+               END IF
             END DO
          END DO
 !$OMP END PARALLEL DO
-         IF (i_pass <= n_pair) THEN
-            CALL dgemm('N', 'N', n_c, n_col, n_q, 1.0_dp, cos_qr, n_chunk, wgt, n_q, 0.0_dp, res, n_chunk)
-         ELSE
-            CALL dgemm('N', 'N', n_c, n_col, n_q, 1.0_dp, sin_qr, n_chunk, wgt, n_q, 0.0_dp, res, n_chunk)
-         END IF
+         CALL dgemm('N', 'N', n_c, n_col, n_q, 1.0_dp, phase_qr, n_chunk, wgt, n_q, 0.0_dp, res, n_chunk)
          ! D(σ) = D(0) + c₁σ² + c₂σ⁴ → D(0), times A
          DO i_s = 1, n_sigma
             DO i_w = 1, n_w
@@ -892,7 +889,7 @@ CONTAINS
          gc%K_rem_head(i_tab, :, :) = gc%K_rem_head(n_tab*n_tab + 1 - i_tab, :, :)
          gc%K_rem_wing(i_tab, :, :, :) = -gc%K_rem_wing(n_tab*n_tab + 1 - i_tab, :, :, :)
       END DO
-      DEALLOCATE (wgt, res, cos_qr, sin_qr, R_chunk, phi_a, phi_b, base_h, base_wx, base_wy, q_vec, q_abs, &
+      DEALLOCATE (wgt, res, phase_qr, R_chunk, phi_a, phi_b, base_h, base_wx, base_wy, q_vec, q_abs, &
                   extrap, phi)
 
       CALL timestop(handle)
