@@ -139,20 +139,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
 
-      INTEGER                                            :: handle, i, j, n_records, restart_set
+      INTEGER                                            :: handle, i, n_records, restart_set
       LOGICAL                                            :: restart_found, should_stop
-      REAL(KIND=dp)                                      :: longest_iteration, run_start, t_phys, &
-                                                            t_start, target_time, &
+      REAL(KIND=dp)                                      :: longest_iteration, run_start, &
                                                             timestep_walltime, &
                                                             timestep_walltime_start
-      REAL(KIND=dp), DIMENSION(2)                        :: enum_re
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(global_environment_type), POINTER             :: globenv
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-
-      ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
 
       CALL timeset(routineN, handle)
 
@@ -231,18 +226,9 @@ CONTAINS
       !  - populates the fresh SCF density matrix ρ^0
       CALL initialize_density_matrix(rtbse_env)
 
-      ! Restart phase 2: set the dipole shift, overwrite rho from the lab-frame restart files, bridge
-      ! into this run's MO gauge, then enter this run's rotating frame (rotate_rho_phase is a no-op
-      ! when omega_shift=0)
+      ! Restart phase 2: the restart density and its dipole shift, in this run's MO gauge and rotating frame
       IF (restart_found) THEN
-         ! rho is still this run's ρ^0, whose dipole the shift compares with the trace's t = 0 record
-         CALL initialize_restart_moments_shift(rtbse_env)
-         CALL read_restart_density(rtbse_env)
-         CALL apply_restart_basis_bridge(rtbse_env)
-         t_start = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
-         DO i = 1, rtbse_env%n_spin
-            CALL rotate_rho_phase(rtbse_env, rtbse_env%rho(i), i, -rtbse_env%omega_shift*t_start)
-         END DO
+         CALL initialize_restart_density(rtbse_env)
       END IF
       ! 4. Set up the single-particle Hamiltonian, check it against a restart, set up the kernels
       !  - calculates/populates the G0W0/KS Hamiltonian, respectively
@@ -265,18 +251,9 @@ CONTAINS
       ! Setup the time based on the starting step
       ! dt equals the continued run's: enforced before the SCF, or inherited under AUTO_TIMESTEP
       rtbse_env%sim_time = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
-      NULLIFY (rho_lab)
       ! Output 0 time moments and field
       IF (.NOT. rtbse_env%restart_extracted) THEN
-         CALL update_output_field(rtbse_env)
-         ! E_x, E_y, E_z at t = 0, the field before the first step
-         IF (rtbse_env%dft_control%apply_efield_field .AND. rtbse_env%unit_nr > 0) THEN
-            WRITE (rtbse_env%unit_nr, '(A,T33,3ES16.8)') &
-               " RTBSE| Field at t = 0 [a.u.]", rtbse_env%field(1:3)
-         END IF
-         CALL output_field(rtbse_env, append_opt=.FALSE.)
-         CALL build_rho_lab(rtbse_env, rtbse_env%rho, rtbse_env%sim_time, rho_lab)
-         CALL output_moments(rtbse_env, rho_lab)
+         CALL output_initial_state(rtbse_env)
       END IF
 
       ! Do not apply the delta kick if we are doing a restart calculation
@@ -285,15 +262,7 @@ CONTAINS
       END IF
 
       ! 7. Propagate: an RK4 step, then the output and restart files of that step, until STEPS or a stop
-      ! this run's row in the history of each restart set it writes: steps, ranks, threads, setup time
-      rtbse_env%restart_loop_start = m_walltime()
-      rtbse_env%restart_run%first_step = rtbse_env%sim_start
-      rtbse_env%restart_run%n_ranks = logger%para_env%num_pe
-      rtbse_env%restart_run%n_threads = 1
-!$    rtbse_env%restart_run%n_threads = omp_get_max_threads()
-      rtbse_env%restart_run%setup_time = rtbse_env%restart_loop_start - run_start
-      ! an EXIT file or GLOBAL%WALLTIME stops the run between two steps; last=.TRUE. lets the restart key's
-      ! ADD_LAST write a set of that step
+      CALL record_restart_run(rtbse_env, run_start)
       CALL force_env_get(force_env, globenv=globenv)
       longest_iteration = 0.0_dp
       should_stop = .FALSE.
@@ -301,49 +270,13 @@ CONTAINS
       ! NOTE : Time-loop starts at index sim_start = 0, unless restarted or configured otherwise
       DO i = rtbse_env%sim_start, rtbse_env%sim_nsteps - 1
          timestep_walltime_start = m_walltime()
-
-         ! Update the simulation time
-         rtbse_env%sim_time = REAL(i, dp)*rtbse_env%sim_dt
-         rtbse_env%sim_step = i
-
-         CALL solve_rk4_timestep(rtbse_env, rtbse_env%rho, rtbse_env%rho_new)
-         CALL get_electron_number_mo(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
-         timestep_walltime = m_walltime() - timestep_walltime_start
-         ! against which output_restart_linearized weighs the time of its writes
-         rtbse_env%restart_rk4_walltime = rtbse_env%restart_rk4_walltime + timestep_walltime
-         CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
-         ! GLOBAL%WALLTIME stays as given: the run stops once the time left no longer holds this step's restart
-         ! write and one more iteration, each at most the longest so far (the first knows only its RK4 time);
-         ! external_control skips a target that is not positive, which an empty WALLTIME gives (-1), so a run
-         ! past its margin gets the smallest positive target instead
+         CALL propagate_timestep(rtbse_env, i, timestep_walltime_start, timestep_walltime)
+         ! the longest iteration so far, which the stop decision weighs; the first knows only its RK4 time
          longest_iteration = MAX(longest_iteration, timestep_walltime)
-         IF (globenv%cp2k_target_time > 0.0_dp) THEN
-            target_time = MAX(globenv%cp2k_target_time - 2.0_dp*longest_iteration, TINY(0.0_dp))
-         ELSE
-            target_time = globenv%cp2k_target_time
-         END IF
-         CALL external_control(should_stop, "MD", target_time=target_time, start_time=globenv%cp2k_start_time)
-         ! at the last step the run is complete, so it still transforms its traces
-         should_stop = should_stop .AND. i < rtbse_env%sim_nsteps - 1
+         CALL decide_stop(rtbse_env, globenv, i, longest_iteration, should_stop)
+         ! last=.TRUE. lets the restart key's ADD_LAST write a set of that step
          CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1 .OR. should_stop))
-
-         ! Update rho
-         DO j = 1, rtbse_env%n_spin
-            CALL cp_cfm_to_cfm(rtbse_env%rho_new(j), rtbse_env%rho(j))
-         END DO
-         ! Print the field at the new time
-         CALL update_output_field(rtbse_env)
-         CALL output_field(rtbse_env)
-         ! rho is the rotating-frame density at physical time t_phys = (i+1)*dt.
-         ! Build a lab-frame copy once and feed it to all observable/restart sinks.
-         t_phys = REAL(i + 1, dp)*rtbse_env%sim_dt
-         CALL build_rho_lab(rtbse_env, rtbse_env%rho, t_phys, rho_lab)
-         ! If needed, print out the density matrix in MO basis
-         CALL output_mos_contravariant(rtbse_env, rho_lab, rtbse_env%rho_section)
-         ! Also handles outputting to memory
-         CALL output_moments(rtbse_env, rho_lab)
-         ! Output restart files, so that a restart resumes at the newest complete set the marker <base>.info names
-         CALL output_restart_linearized(rtbse_env, rho_lab)
+         CALL accept_timestep(rtbse_env, i)
          longest_iteration = MAX(longest_iteration, m_walltime() - timestep_walltime_start)
          IF (should_stop) EXIT
       END DO
@@ -352,8 +285,231 @@ CONTAINS
       CALL cp_rm_iter_level(logger, "MD")
 
       ! 8. Fourier transform the traces, or after a stop hint at the continuation, and release rtbse_env
+      CALL finish_propagation(rtbse_env, should_stop)
+
+      ! Deallocate everything
+      CALL release_rtbse_env(rtbse_env)
+
+      CALL timestop(handle)
+   END SUBROUTINE run_propagation_linearized_bse
+
+! **************************************************************************************************
+!> \brief Restart phase 2: sets the dipole shift from this run's ρ^0, overwrites rho from the lab-frame
+!>        restart files, bridges it into this run's MO gauge and enters this run's rotating frame.
+!> \param rtbse_env RT-BSE environment
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE initialize_restart_density(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_restart_density'
+
+      INTEGER                                            :: handle, i
+      REAL(KIND=dp)                                      :: t_start
+
+      CALL timeset(routineN, handle)
+
+      ! rho is still this run's ρ^0, whose dipole the shift compares with the trace's t = 0 record
+      CALL initialize_restart_moments_shift(rtbse_env)
+      CALL read_restart_density(rtbse_env)
+      CALL apply_restart_basis_bridge(rtbse_env)
+      ! enter the rotating frame: ρ_OV *= e^{-iΩ_0 t_start}, ρ_VO *= e^{+iΩ_0 t_start}; a no-op when omega_shift=0
+      t_start = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
+      DO i = 1, rtbse_env%n_spin
+         CALL rotate_rho_phase(rtbse_env, rtbse_env%rho(i), i, -rtbse_env%omega_shift*t_start)
+      END DO
+
+      CALL timestop(handle)
+   END SUBROUTINE initialize_restart_density
+
+! **************************************************************************************************
+!> \brief Writes the field and the moments at t = 0, before any kick, of a run that is not a continuation.
+!> \param rtbse_env RT-BSE environment
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE output_initial_state(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'output_initial_state'
+
+      INTEGER                                            :: handle
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_phase_restored
+
+      CALL timeset(routineN, handle)
+
+      NULLIFY (rho_phase_restored)
+      CALL update_output_field(rtbse_env)
+      ! E_x, E_y, E_z at t = 0, the field before the first step
+      IF (rtbse_env%dft_control%apply_efield_field .AND. rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A,T33,3ES16.8)') &
+            " RTBSE| Field at t = 0 [a.u.]", rtbse_env%field(1:3)
+      END IF
+      CALL output_field(rtbse_env, append_opt=.FALSE.)
+      CALL build_rho_phase_restored(rtbse_env, rtbse_env%rho, rtbse_env%sim_time, rho_phase_restored)
+      CALL output_moments(rtbse_env, rho_phase_restored)
+
+      CALL timestop(handle)
+   END SUBROUTINE output_initial_state
+
+! **************************************************************************************************
+!> \brief Starts this run's row in the history of each restart set it writes: first step, ranks, threads,
+!>        the setup time since run_start and the loop start, from which output_restart_linearized measures
+!>        the propagation time.
+!> \param rtbse_env RT-BSE environment
+!> \param run_start Wall time at the start of the run
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE record_restart_run(rtbse_env, run_start)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      REAL(KIND=dp), INTENT(IN)                          :: run_start
+
+      TYPE(cp_logger_type), POINTER                      :: logger
+
+      logger => cp_get_default_logger()
+      rtbse_env%restart_loop_start = m_walltime()
+      rtbse_env%restart_run%first_step = rtbse_env%sim_start
+      rtbse_env%restart_run%n_ranks = logger%para_env%num_pe
+      rtbse_env%restart_run%n_threads = 1
+!$    rtbse_env%restart_run%n_threads = omp_get_max_threads()
+      rtbse_env%restart_run%setup_time = rtbse_env%restart_loop_start - run_start
+   END SUBROUTINE record_restart_run
+
+! **************************************************************************************************
+!> \brief Propagates rho by one RK4 step into rho_new and prints the step's electron numbers and wall time.
+!> \param rtbse_env RT-BSE environment
+!> \param step Index of the step, sim_start to sim_nsteps - 1
+!> \param timestep_walltime_start Wall time at the start of the iteration
+!> \param timestep_walltime Wall time of the RK4 step and its electron count
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE propagate_timestep(rtbse_env, step, timestep_walltime_start, timestep_walltime)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: step
+      REAL(KIND=dp), INTENT(IN)                          :: timestep_walltime_start
+      REAL(KIND=dp), INTENT(OUT)                         :: timestep_walltime
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_timestep'
+
+      INTEGER                                            :: handle
+      REAL(KIND=dp), DIMENSION(2)                        :: enum_re
+
+      CALL timeset(routineN, handle)
+
+      ! Update the simulation time
+      rtbse_env%sim_time = REAL(step, dp)*rtbse_env%sim_dt
+      rtbse_env%sim_step = step
+
+      CALL solve_rk4_timestep(rtbse_env, rtbse_env%rho, rtbse_env%rho_new)
+      ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
+      CALL get_electron_number_mo(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
+      timestep_walltime = m_walltime() - timestep_walltime_start
+      ! against which output_restart_linearized weighs the time of its writes
+      rtbse_env%restart_rk4_walltime = rtbse_env%restart_rk4_walltime + timestep_walltime
+      CALL print_rk4_timestep_info(rtbse_env, step, enum_re(1:rtbse_env%n_spin), timestep_walltime)
+
+      CALL timestop(handle)
+   END SUBROUTINE propagate_timestep
+
+! **************************************************************************************************
+!> \brief Decides whether the run stops early after this step, on an EXIT file or near GLOBAL%WALLTIME; at
+!>        the last step the answer is no, the run being complete.
+!> \param rtbse_env RT-BSE environment
+!> \param globenv Global environment, with the walltime target and the start time of the run
+!> \param step Index of the step, sim_start to sim_nsteps - 1
+!> \param longest_iteration Wall time of the longest iteration so far, in seconds; this step counts with its
+!>        RK4 time only
+!> \param should_stop On exit, whether the run stops after this step
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE decide_stop(rtbse_env, globenv, step, longest_iteration, should_stop)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(global_environment_type), POINTER             :: globenv
+      INTEGER, INTENT(IN)                                :: step
+      REAL(KIND=dp), INTENT(IN)                          :: longest_iteration
+      LOGICAL, INTENT(OUT)                               :: should_stop
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'decide_stop'
+
+      INTEGER                                            :: handle
+      REAL(KIND=dp)                                      :: target_time
+
+      CALL timeset(routineN, handle)
+
+      ! GLOBAL%WALLTIME stays as given: the run stops once the time left no longer holds this step's restart write and
+      ! one more iteration, each at most the longest so far; external_control skips a target that is not positive, which
+      ! an empty WALLTIME gives (-1), so a run past its margin gets the smallest positive target instead
+      IF (globenv%cp2k_target_time > 0.0_dp) THEN
+         target_time = MAX(globenv%cp2k_target_time - 2.0_dp*longest_iteration, TINY(0.0_dp))
+      ELSE
+         target_time = globenv%cp2k_target_time
+      END IF
+      CALL external_control(should_stop, "MD", target_time=target_time, start_time=globenv%cp2k_start_time)
+      ! at the last step the run is complete, so it still transforms its traces
+      should_stop = should_stop .AND. step < rtbse_env%sim_nsteps - 1
+
+      CALL timestop(handle)
+   END SUBROUTINE decide_stop
+
+! **************************************************************************************************
+!> \brief Accepts one RK4 step: rho_new becomes rho, the field at (step+1)*dt is written, and from rho with
+!>        its phase restored the MO density, the moments and the restart files.
+!> \param rtbse_env RT-BSE environment
+!> \param step Index of the step, sim_start to sim_nsteps - 1
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE accept_timestep(rtbse_env, step)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: step
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'accept_timestep'
+
+      INTEGER                                            :: handle, j
+      REAL(KIND=dp)                                      :: t_phys
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_phase_restored
+
+      CALL timeset(routineN, handle)
+
+      NULLIFY (rho_phase_restored)
+      ! Update rho
+      DO j = 1, rtbse_env%n_spin
+         CALL cp_cfm_to_cfm(rtbse_env%rho_new(j), rtbse_env%rho(j))
+      END DO
+      ! Print the field at the new time
+      CALL update_output_field(rtbse_env)
+      CALL output_field(rtbse_env)
+      ! rho is the rotating-frame density at physical time t_phys = (step+1)*dt.
+      ! Build its phase-restored copy once and feed it to all observable/restart sinks.
+      t_phys = REAL(step + 1, dp)*rtbse_env%sim_dt
+      CALL build_rho_phase_restored(rtbse_env, rtbse_env%rho, t_phys, rho_phase_restored)
+      ! If needed, print out the density matrix in MO basis
+      CALL output_mos_contravariant(rtbse_env, rho_phase_restored, rtbse_env%rho_section)
+      ! Also handles outputting to memory
+      CALL output_moments(rtbse_env, rho_phase_restored)
+      ! Output restart files, so that a restart resumes at the newest complete set the marker <base>.info names
+      CALL output_restart_linearized(rtbse_env, rho_phase_restored)
+
+      CALL timestop(handle)
+   END SUBROUTINE accept_timestep
+
+! **************************************************************************************************
+!> \brief Fourier transforms the traces of a run that reached MOTION%MD%STEPS, or hints at the
+!>        continuation of a stopped one, whose traces end early.
+!> \param rtbse_env RT-BSE environment
+!> \param stopped_early Whether the run stopped before its last step
+!> \author Maximilian Graml (12.26)
+! **************************************************************************************************
+   SUBROUTINE finish_propagation(rtbse_env, stopped_early)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      LOGICAL, INTENT(IN)                                :: stopped_early
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'finish_propagation'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
       ! a stopped run's traces end early: the run that reaches MOTION%MD%STEPS transforms them
-      IF (should_stop) THEN
+      IF (stopped_early) THEN
          CALL cp_hint(__LOCATION__, &
                       "Linearized RT-BSE stopped after step "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_step)))// &
                       " of "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_nsteps)))//" on an EXIT file or with "// &
@@ -371,11 +527,8 @@ CONTAINS
                        info_opt=rtbse_env%unit_nr)
       END IF
 
-      ! Deallocate everything
-      CALL release_rtbse_env(rtbse_env)
-
       CALL timestop(handle)
-   END SUBROUTINE run_propagation_linearized_bse
+   END SUBROUTINE finish_propagation
 
 ! **************************************************************************************************
 !> \brief Sets the frequency window the propagation must resolve: Ω_max = max_p ε_p - min_p ε_p over
@@ -2373,27 +2526,28 @@ CONTAINS
    END SUBROUTINE rotate_rho_phase
 
 ! **************************************************************************************************
-!> \brief Build a lab-frame copy of the (possibly rotating-frame) density rho for I/O.
-!>        With the first-peak shift (omega_shift > 0) it copies rho into rho_new_last, the
-!>        lab-frame copy, multiplies OV by exp(+i Ω_0 t) and VO by exp(-i Ω_0 t), and points
-!>        rho_lab at it; otherwise rho_lab points at rho_in.
+!> \brief Builds, for I/O, rho_in with the phase of the rotating frame restored: with the first-peak shift
+!>        Ω_0 = omega_shift > 0 it copies rho_in into rho_new_last, multiplies OV by exp(+i Ω_0 t_phys) and
+!>        VO by exp(-i Ω_0 t_phys) and points rho_phase_restored at it; otherwise rho_phase_restored points
+!>        at rho_in.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_in Rotating-frame density (per spin)
 !> \param t_phys Physical time associated with rho_in
-!> \param rho_lab On exit, points to a per-spin cfm array holding rho in the lab frame.
+!> \param rho_phase_restored On exit, points to a per-spin cfm array holding rho_in with its phase restored
+!> \author Maximilian Graml (07.26)
 ! **************************************************************************************************
-   SUBROUTINE build_rho_lab(rtbse_env, rho_in, t_phys, rho_lab)
+   SUBROUTINE build_rho_phase_restored(rtbse_env, rho_in, t_phys, rho_phase_restored)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_in
       REAL(KIND=dp), INTENT(IN)                          :: t_phys
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_phase_restored
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_rho_lab'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_rho_phase_restored'
 
       INTEGER                                            :: handle, i
 
       IF (rtbse_env%omega_shift <= 0.0_dp) THEN
-         rho_lab => rho_in
+         rho_phase_restored => rho_in
          RETURN
       END IF
 
@@ -2405,10 +2559,10 @@ CONTAINS
          ! (sign derived from [h_shifted, rho_tilde]_OV = (-eps_ai + Ω_0) rho_tilde_OV).
          CALL rotate_rho_phase(rtbse_env, rtbse_env%rho_new_last(i), i, rtbse_env%omega_shift*t_phys)
       END DO
-      rho_lab => rtbse_env%rho_new_last
+      rho_phase_restored => rtbse_env%rho_new_last
 
       CALL timestop(handle)
-   END SUBROUTINE build_rho_lab
+   END SUBROUTINE build_rho_phase_restored
 
 ! **************************************************************************************************
 !> \brief Bridges the restart density from the active-MO basis of the run that wrote it into this

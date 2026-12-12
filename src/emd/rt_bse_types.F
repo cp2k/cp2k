@@ -151,8 +151,8 @@ MODULE rt_bse_types
 !>                      exponential propagators etc.
 !> \param rho Density matrix at the current time step
 !> \param rho_new Density matrix - workspace in ETRS
-!> \param rho_new_last Density matrix - workspace in ETRS; the lab-frame copy of build_rho_lab in
-!>                     the linearized propagation
+!> \param rho_new_last Density matrix - workspace in ETRS; the phase-restored copy of
+!>                     build_rho_phase_restored in the linearized propagation
 !> \param rho_M Density matrix - workspace in ETRS
 !> \param S_inv_fm Inverse overlap matrix, full matrix
 !> \param S_fm Overlap matrix, full matrix
