@@ -199,14 +199,16 @@ CONTAINS
       IF (ALL(hfx%potential_parameter%potential_type /= [do_potential_short, do_potential_truncated])) THEN
          CPABORT("Four-center HFX with k-points requires SHORTRANGE or TRUNCATED exchange")
       END IF
-      IF (.NOT. hfx%periodic_parameter%do_periodic .OR. ANY(hfx%periodic_parameter%perd /= 1) .OR. &
-          hfx%periodic_parameter%mode /= do_hfx_auto_shells) THEN
-         CPABORT("Four-center HFX with k-points requires PERIODIC XYZ and automatic HFX image shells")
+      IF (COUNT(cell%perd /= 0) < 2 .OR. hfx%periodic_parameter%mode /= do_hfx_auto_shells) THEN
+         CPABORT("Four-center HFX k-points require 2D or 3D PBC and automatic image shells")
       END IF
       mesh = kp%nkp_grid
       IF (kp%kp_scheme == "GAMMA") mesh = 1
       IF (kp%kp_scheme == "GENERAL" .OR. ANY(mesh < 1)) THEN
          CPABORT("Four-center HFX with k-points requires a regular mesh")
+      END IF
+      IF (ANY(cell%perd == 0 .AND. (mesh /= 1 .OR. ABS(kp%kp_shift - ANINT(kp%kp_shift)) > 1.0E-12_dp))) THEN
+         CPABORT("Four-center HFX requires one unshifted k-point along the vacuum axis")
       END IF
       ! The k-to-real density transform includes the weights of symmetry partners.
       ! Real image densities require a mesh closed under k -> -k, including half-grid shifts.
@@ -770,8 +772,9 @@ CONTAINS
                radius = SQRT(MAX(0.0_dp, LOG(bounds(ka, kb)%largest) + log_max - log_eps)/bounds(ka, kb)%decay)
                origin = -MATMUL(cell%h_inv, base)
                width = reciprocal*radius
-               lo = FLOOR(origin - width)
-               hi = CEILING(origin + width)
+               ! Restrict both AB and CD translations, including the extended derivative search.
+               lo = FLOOR(origin - width)*cell%perd
+               hi = CEILING(origin + width)*cell%perd
                DO iz = lo(3), hi(3)
                   DO iy = lo(2), hi(2)
                      DO ix = lo(1), hi(1)
