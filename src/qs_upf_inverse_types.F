@@ -105,6 +105,10 @@ MODULE qs_upf_inverse_types
       REAL(dp), ALLOCATABLE :: density(:, :), density_gradient(:, :, :), energy_density(:), &
                                vdensity(:, :), vgradient(:, :, :), background_vdensity(:, :), &
                                background_vgradient(:, :, :), vtau(:, :), background_vtau(:, :)
+      ! For nonlocal XC, the field derivatives already include the quadrature weights.
+      REAL(dp), ALLOCATABLE :: field_weights(:), point_derivative(:, :), atom_derivative(:, :)
+      REAL(dp), ALLOCATABLE :: partition_atoms(:, :)
+      REAL(dp) :: partition_strain(3, 3) = 0.0_dp
    END TYPE qs_upf_inverse_xc_type
 
    TYPE qs_upf_inverse_scf_type
@@ -127,7 +131,8 @@ MODULE qs_upf_inverse_types
       TYPE(qs_upf_inverse_xc_type) :: xc
       TYPE(pw_grid_type), POINTER :: xc_grid => NULL()
       TYPE(pw_c1d_gs_type) :: core_tau_g
-      TYPE(upf_inverse_kinetic_type), ALLOCATABLE :: kinetic_cache(:)
+      TYPE(upf_inverse_kinetic_type), ALLOCATABLE :: kinetic_cache(:), xc_kinetic(:)
+      TYPE(qs_upf_inverse_augmentation_type) :: xc_augmentation
       TYPE(upf_radial_fields_type), ALLOCATABLE :: core_cache(:), core_tau_cache(:)
       INTEGER, ALLOCATABLE :: core_images(:, :)
       REAL(dp), ALLOCATABLE :: xc_fields(:, :, :, :)

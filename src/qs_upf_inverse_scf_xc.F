@@ -29,9 +29,9 @@ MODULE qs_upf_inverse_scf_xc
                                               qs_rho_type
    USE qs_upf_inverse,                  ONLY: qs_upf_atom_kind_grid,&
                                               qs_upf_inverse_coefficients_response
-   USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_prepare,&
-                                              qs_upf_inverse_atom_grid_ref_type,&
-                                              qs_upf_inverse_atom_grid_response
+   USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_adjoint,&
+                                              qs_upf_inverse_atom_grid_prepare,&
+                                              qs_upf_inverse_atom_grid_ref_type
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_tau_table
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_matrix_gather
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
@@ -43,6 +43,10 @@ MODULE qs_upf_inverse_scf_xc
                                               qs_upf_inverse_xc_grid_response,&
                                               qs_upf_inverse_xc_pw_adjoint,&
                                               qs_upf_inverse_xc_pw_fields
+   USE skala_env_types,                 ONLY: skala_gpw_state_type
+   USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid
+   USE upf_inverse,                     ONLY: upf_inverse_kinetic_init,&
+                                              upf_inverse_kinetic_type
    USE upf_radial_fields,               ONLY: upf_radial_fields_init,&
                                               upf_radial_fields_periodic,&
                                               upf_radial_fields_type
@@ -90,8 +94,11 @@ CONTAINS
       TYPE(qs_upf_inverse_augmentation_type), POINTER    :: augmentation
       TYPE(qs_upf_inverse_frame_ref_type), ALLOCATABLE   :: frames(:)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+      TYPE(skala_gpw_state_type), POINTER                :: skala
+      TYPE(upf_inverse_kinetic_type), POINTER            :: kernels(:)
 
-      CALL get_ks_env(ks_env, upf_inverse=state, rho=rho, cell=cell, para_env=para_env)
+      CALL get_ks_env(ks_env, upf_inverse=state, rho=rho, cell=cell, para_env=para_env, skala=skala)
+      IF (.NOT. xc_section_uses_native_skala_grid(xc_section)) NULLIFY (skala)
       CALL comm%set_handle(para_env%get_handle())
       CPASSERT(ASSOCIATED(state) .AND. state%enabled)
       IF (section_get_ival(xc_section, "XC_GRID%XC_DERIV") /= xc_deriv_pw .OR. &
@@ -102,7 +109,13 @@ CONTAINS
       nk = SIZE(frames)
       nao = SIZE(frames(1)%frame%coefficients, 2)
       ns = SIZE(density)
-      IF (.NOT. ALLOCATED(state%atom_grid%points)) CALL prepare_atom_grid(ks_env, state, frames(1)%frame)
+      IF (.NOT. ALLOCATED(state%atom_grid%points)) CALL prepare_atom_grid(ks_env, state, frames(1)%frame, ASSOCIATED(skala))
+      NULLIFY (kernels)
+      IF (ALLOCATED(state%kinetic_cache)) kernels => state%kinetic_cache
+      IF (ALLOCATED(state%xc_kinetic)) THEN
+         kernels => state%xc_kinetic
+         augmentation => state%xc_augmentation
+      END IF
       np = SIZE(state%atom_grid%weights)
       IF (ALLOCATED(state%xc_matrices)) DEALLOCATE (state%xc_matrices)
       ALLOCATE (state%xc_matrices(nao, nao, nk, ns))
@@ -129,7 +142,7 @@ CONTAINS
       CALL qs_upf_inverse_xc_grid_evaluate(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc_fields, &
                                            state%xc_grid, cell, core, core_gradient, xc_section, ns == 2, &
-                                           comm, state%xc, energy, adjoint, state%kinetic_cache, core_tau)
+                                           comm, state%xc, energy, adjoint, kernels, core_tau, state%atom_grid, skala)
       IF (PRESENT(potential)) THEN
          CPASSERT(SIZE(potential) == ns)
          ALLOCATE (background_potential(ns))
@@ -177,8 +190,9 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE                           :: coefficients(:, :, :)
       INTEGER                                            :: axis, ik, nk, np, ns, other, stride
       REAL(dp)                                           :: strain(3, 3)
-      REAL(dp), ALLOCATABLE :: core(:, :), core_gradient(:, :, :), core_tau(:, :), &
-         fields(:, :, :, :), kweights(:), points(:, :), weights(:)
+      REAL(dp), ALLOCATABLE                              :: core(:, :), core_gradient(:, :, :), &
+                                                            core_tau(:, :), fields(:, :, :, :), &
+                                                            kweights(:), points(:, :)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_comm_type)                                 :: comm
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -186,6 +200,7 @@ CONTAINS
       TYPE(qs_upf_inverse_frame_ref_type), ALLOCATABLE   :: frames(:)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
       TYPE(qs_upf_inverse_type), POINTER                 :: frame
+      TYPE(upf_inverse_kinetic_type), POINTER            :: kernels(:)
 
       response = 0.0_dp
       CALL get_ks_env(ks_env, upf_inverse=state, cell=cell, para_env=para_env)
@@ -195,11 +210,21 @@ CONTAINS
       CALL frame_refs(state, frames, augmentation, kweights)
       frame => frames(1)%frame
       nk = SIZE(frames)
+      NULLIFY (kernels)
+      IF (ALLOCATED(state%kinetic_cache)) kernels => state%kinetic_cache
+      IF (ALLOCATED(state%xc_kinetic)) THEN
+         kernels => state%xc_kinetic
+         augmentation => state%xc_augmentation
+      END IF
       np = SIZE(state%atom_grid%weights)
       ns = SIZE(state%xc_matrices, 4)
-      ALLOCATE (points(3, np), weights(np), core(np, ns), core_gradient(np, 3, ns), &
+      ALLOCATE (points(3, np), core(np, ns), core_gradient(np, 3, ns), &
                 coefficients(SIZE(frame%coefficients, 1), SIZE(frame%coefficients, 2), nk))
-      CALL qs_upf_inverse_atom_grid_response(state%atom_grid, atom_response, cell_response, points, weights)
+      points(:, :) = atom_response(:, state%atom_grid%atoms)
+      IF (.NOT. ALLOCATED(state%xc%partition_atoms)) THEN
+         CALL qs_upf_inverse_atom_grid_adjoint(state%atom_grid, state%xc%energy_density, &
+                                               state%xc%partition_atoms, state%xc%partition_strain)
+      END IF
       strain = MATMUL(cell_response, cell%h_inv)
       DO ik = 1, nk
          frame => frames(ik)%frame
@@ -228,9 +253,9 @@ CONTAINS
       END IF
       CALL qs_upf_inverse_xc_grid_response(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc, state%xc_fields, &
-                                           fields, state%xc_grid, cell, points, weights, atom_response, cell_response, &
+                                           fields, state%xc_grid, cell, points, strain, atom_response, cell_response, &
                                            reduced_k_response, coefficients, core, core_gradient, comm, response, &
-                                           state%kinetic_cache, core_tau)
+                                           kernels, core_tau)
    END SUBROUTINE qs_upf_inverse_scf_xc_response
 
 ! **************************************************************************************************
@@ -269,12 +294,14 @@ CONTAINS
 !> \param ks_env ...
 !> \param state ...
 !> \param frame ...
+!> \param model Group complete atoms for Skala and reconstruct the PAW fields only on this grid.
 ! **************************************************************************************************
-   SUBROUTINE prepare_atom_grid(ks_env, state, frame)
+   SUBROUTINE prepare_atom_grid(ks_env, state, frame, model)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
          TARGET                                          :: state
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      LOGICAL, INTENT(IN)                                :: model
 
       INTEGER                                            :: atom, ikind, quadrature
       INTEGER, ALLOCATABLE                               :: kind_of(:)
@@ -297,13 +324,43 @@ CONTAINS
       quadrature = control%qs_control%gapw_control%quadrature
       ALLOCATE (grids(SIZE(kinds)), state%core_cache(SIZE(kinds)), kind_of(SIZE(atoms)), support(SIZE(atoms)))
       IF (control%use_kinetic_energy_density) ALLOCATE (state%core_tau_cache(SIZE(kinds)))
+      IF (model .AND. ALLOCATED(state%paw)) THEN
+         ALLOCATE (state%xc_kinetic(SIZE(kinds)), state%xc_augmentation%kinds(SIZE(kinds)))
+      END IF
       CALL init_lebedev_grids()
       DO ikind = 1, SIZE(kinds)
          CALL qs_upf_atom_kind_grid(kinds(ikind), quadrature, grid)
          grids(ikind)%grid => grid
          IF (kinds(ikind)%ghost) CYCLE
          ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
-            IF (ALLOCATED(pot%rho_nlcc)) THEN
+            ! The PW background keeps its compensation charge and smooth core. The
+            ! atom-centered model instead sees AE minus PS products and the AE core.
+            IF (ALLOCATED(state%xc_kinetic)) THEN
+               IF (pot%is_paw) THEN
+                  CALL upf_inverse_kinetic_init(pot, state%xc_kinetic(ikind))
+                  ASSOCIATE (aug => state%xc_augmentation%kinds(ikind))
+                     aug%paw_waves = state%xc_kinetic(ikind)
+                     aug%nproj = aug%paw_waves%delta%nproj
+                     aug%realspace_radius = aug%paw_waves%delta%radius
+                  END ASSOCIATE
+               ELSE
+                  state%xc_kinetic(ikind) = state%kinetic_cache(ikind)
+                  IF (ASSOCIATED(state%bloch%kpoints)) THEN
+                     state%xc_augmentation%kinds(ikind) = state%bloch%augmentation%kinds(ikind)
+                  ELSE
+                     state%xc_augmentation%kinds(ikind) = state%augmentation%kinds(ikind)
+                  END IF
+               END IF
+            END IF
+            IF (model .AND. pot%is_paw) THEN
+               IF (ANY(pot%paw%rho_core /= 0.0_dp)) THEN
+                  ALLOCATE (radial(SIZE(pot%r), 1))
+                  radial(:, 1) = SQRT(fourpi)*pot%paw%rho_core
+                  CALL upf_radial_fields_init(pot%r, radial, [0], state%core_cache(ikind), &
+                                              finite_table=radial(SIZE(radial, 1), 1) /= 0.0_dp)
+                  DEALLOCATE (radial)
+               END IF
+            ELSE IF (ALLOCATED(pot%rho_nlcc)) THEN
                IF (ANY(pot%rho_nlcc /= 0.0_dp)) THEN
                   ALLOCATE (radial(SIZE(pot%r), 1))
                   radial(:, 1) = SQRT(fourpi)*pot%rho_nlcc
@@ -313,7 +370,11 @@ CONTAINS
                END IF
             END IF
             IF (ALLOCATED(state%core_tau_cache)) THEN
-               core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
+               IF (model .AND. pot%is_paw) THEN
+                  core_tau => state%paw(ikind)%xcgrid%core_tau(:, 1)
+               ELSE
+                  core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
+               END IF
                IF (ASSOCIATED(core_tau)) THEN
                   IF (ANY(core_tau /= 0.0_dp)) THEN
                      ALLOCATE (radial(SIZE(pot%r), 1))
@@ -340,9 +401,10 @@ CONTAINS
          END IF
          IF (ALLOCATED(state%core_tau_cache)) support(atom) = MAX(support(atom), state%core_tau_cache(ikind)%radius)
          IF (ALLOCATED(state%kinetic_cache)) support(atom) = MAX(support(atom), state%kinetic_cache(ikind)%delta%radius)
+         IF (ALLOCATED(state%xc_kinetic)) support(atom) = MAX(support(atom), state%xc_kinetic(ikind)%delta%radius)
          support(atom) = support(atom)/0.75_dp
       END DO
-      CALL qs_upf_inverse_atom_grid_prepare(frame%positions, cell, kind_of, grids, support, comm, state%atom_grid)
+     CALL qs_upf_inverse_atom_grid_prepare(frame%positions, cell, kind_of, grids, support, comm, state%atom_grid, whole_atoms=model)
       ! The core image bounds also cover atom rows outside the defining physical-cell grid.
       core_radius = MAXVAL(state%core_cache%radius)
       IF (ALLOCATED(state%core_tau_cache)) core_radius = MAX(core_radius, MAXVAL(state%core_tau_cache%radius))

@@ -1,0 +1,72 @@
+&GLOBAL
+  PROJECT H2_USPP_SKALA
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD QUICKSTEP
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    &KPOINTS
+      FULL_GRID TRUE
+      KPOINT 0.17 0.09 0.0 0.3
+      KPOINT -0.23 0.02 0.0 0.7
+      SCHEME GENERAL
+      SYMMETRY FALSE
+      WAVEFUNCTIONS COMPLEX
+    &END KPOINTS
+    &MGRID
+      CUTOFF 16
+      REL_CUTOFF 10
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.E-10
+      METHOD GAPW_XC
+      USPP_METHOD INVERSE_1C
+    &END QS
+    &SCF
+      EPS_SCF 1.E-8
+      SCF_GUESS CORE
+      &DIAGONALIZATION
+      &END DIAGONALIZATION
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL
+        &SKALA_NATIVE
+          MODEL SKALA
+          MODEL_FP64 T
+        &END SKALA_NATIVE
+      &END XC_FUNCTIONAL
+      &XC_GRID
+        XC_DERIV PW
+        XC_SMOOTH_RHO NONE
+      &END XC_GRID
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC [bohr] 8.0 8.0 9.0
+    &END CELL
+    &COORD
+      UNIT BOHR
+      H 4.0 4.0 2.9
+      H 4.0 4.0 6.1
+    &END COORD
+    &KIND H
+      LEBEDEV_GRID 14
+      POTENTIAL UPF ../regtest-upf/H.us.pbe.z_1.ld1.psl.v1.0.0-high-full-waves.upf
+      RADIAL_GRID 12
+      &BASIS
+        1
+        1 0 0 1 1
+        0.4 1.0
+      &END BASIS
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
