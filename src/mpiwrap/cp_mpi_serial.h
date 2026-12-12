@@ -9,6 +9,7 @@
 
 /* Communicator handles shared by the serial Fortran and C wrappers. */
 #define CP_MPI_SERIAL_COMM_NULL (-3)
+#define CP_MPI_SERIAL_COMM_SELF (-11)
 #define CP_MPI_SERIAL_COMM_WORLD (-12)
 #define CP_MPI_SERIAL_COMM_DEFAULT 1
 

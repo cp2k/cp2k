@@ -116,7 +116,7 @@ MODULE message_passing
    INTEGER, PARAMETER, PUBLIC :: mp_any_tag = -1
    INTEGER, PARAMETER, PUBLIC :: mp_any_source = -2
    MPI_COMM_TYPE, PARAMETER :: mp_comm_null_handle = CP_MPI_SERIAL_COMM_NULL
-   MPI_COMM_TYPE, PARAMETER :: mp_comm_self_handle = -11
+   MPI_COMM_TYPE, PARAMETER :: mp_comm_self_handle = CP_MPI_SERIAL_COMM_SELF
    MPI_COMM_TYPE, PARAMETER :: mp_comm_world_handle = CP_MPI_SERIAL_COMM_WORLD
    MPI_REQUEST_TYPE, PARAMETER :: mp_request_null_handle = -4
    MPI_WIN_TYPE, PARAMETER :: mp_win_null_handle = -5
