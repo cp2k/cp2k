@@ -19,8 +19,10 @@ MODULE motion_utils
                         r_user_name
    USE cp_log_handling, ONLY: cp_get_default_logger, &
                               cp_logger_type
-   USE cp_output_handling, ONLY: cp_print_key_finished_output, &
+   USE cp_output_handling, ONLY: cp_p_file, &
+                                 cp_print_key_finished_output, &
                                  cp_print_key_generate_filename, &
+                                 cp_print_key_should_output, &
                                  cp_print_key_unit_nr
    USE cp_subsys_types, ONLY: cp_subsys_get, &
                               cp_subsys_type
@@ -395,40 +397,29 @@ CONTAINS
       END IF
 
       ! Get the output format
-      CALL get_output_format(root_section, "MOTION%PRINT%"//TRIM(my_pk_name), my_form, my_ext)
-#ifdef __TACO
-      ! TACO manages its own file handle, so handle it before cp_print_key_unit_nr
-      ! opens a Fortran unit on the same file.
-      CALL section_vals_val_get(root_section, "MOTION%PRINT%"//TRIM(my_pk_name)//"%FORMAT", &
-                                i_val=outformat)
+      CALL get_output_format(root_section, "MOTION%PRINT%"//TRIM(my_pk_name), my_form, my_ext, outformat)
       IF (outformat == dump_taco) THEN
-         ! TACO stores positions, velocities and forces in a single file, so the
-         ! whole frame is written on the TRAJECTORY (position) call only; the
-         ! separate VELOCITIES/FORCES calls carry no extra data.
-         IF (TRIM(my_pk_name) == "TRAJECTORY" .AND. logger%para_env%mepos == 0) THEN
-            print_key => section_vals_get_subs_vals(root_section, "MOTION%PRINT%"//TRIM(my_pk_name))
-            filename = cp_print_key_generate_filename(logger, print_key, &
-                                                      middle_name=TRIM(my_middle), &
-                                                      extension=TRIM(my_ext), my_local=.FALSE.)
-            CALL taco_write_frame(filename, particle_set, cell, it, time, dtime, etot)
+         ! TACO opens the file itself, but follows the same print schedule as cp_print_key_unit_nr.
+         IF (BTEST(cp_print_key_should_output(logger%iter_info, root_section, "MOTION%PRINT%TRAJECTORY", &
+                                              used_print_key=print_key), cp_p_file)) THEN
+#ifdef __TACO
+            IF (logger%para_env%is_source()) THEN
+               filename = cp_print_key_generate_filename(logger, print_key, middle_name=TRIM(my_middle), &
+                                                         extension=TRIM(my_ext), my_local=.FALSE.)
+               iskip = section_get_ival(print_key, "EACH%"//TRIM(id_label))
+               CALL taco_write_frame(filename, particle_set, cell, iskip, time, dtime, etot, my_pos == "APPEND")
+            END IF
+#else
+            CALL cp_abort(__LOCATION__, "TACO trajectory output requires a CP2K built with CP2K_USE_TACO")
+#endif
          END IF
          CALL timestop(handle)
          RETURN
       END IF
-#else
-      CALL section_vals_val_get(root_section, "MOTION%PRINT%"//TRIM(my_pk_name)//"%FORMAT", &
-                                i_val=outformat)
-      IF (outformat == dump_taco) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "TACO trajectory output requires a CP2K built with CP2K_USE_TACO")
-      END IF
-#endif
       traj_unit = cp_print_key_unit_nr(logger, root_section, "MOTION%PRINT%"//TRIM(my_pk_name), &
                                        extension=my_ext, file_position=my_pos, file_action=my_act, &
                                        file_form=my_form, middle_name=TRIM(my_middle), is_new_file=new_file)
       IF (traj_unit > 0) THEN
-         CALL section_vals_val_get(root_section, "MOTION%PRINT%"//TRIM(my_pk_name)//"%FORMAT", &
-                                   i_val=outformat)
          title = ""
          SELECT CASE (outformat)
          CASE (dump_dcd, dump_dcd_aligned_cell)
@@ -553,13 +544,15 @@ CONTAINS
 !> \param path ...
 !> \param my_form ...
 !> \param my_ext ...
+!> \param format_id Selected output format.
 !> \author Teodoro Laino - University of Zurich - 07.2007
 ! **************************************************************************************************
-   SUBROUTINE get_output_format(section, path, my_form, my_ext)
+   SUBROUTINE get_output_format(section, path, my_form, my_ext, format_id)
 
       TYPE(section_vals_type), POINTER                   :: section
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: path
       CHARACTER(LEN=*), INTENT(OUT)                      :: my_form, my_ext
+      INTEGER, INTENT(OUT), OPTIONAL                     :: format_id
 
       INTEGER                                            :: output_format
 
@@ -569,6 +562,7 @@ CONTAINS
          CALL section_vals_val_get(section, "FORMAT", i_val=output_format)
       END IF
 
+      IF (PRESENT(format_id)) format_id = output_format
       SELECT CASE (output_format)
       CASE (dump_dcd, dump_dcd_aligned_cell)
          my_form = "UNFORMATTED"
