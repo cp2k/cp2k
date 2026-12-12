@@ -252,7 +252,7 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: energy
 
       INTEGER                                            :: atom, channel, local, np, ns, side, spin
-      INTEGER(int_8), ALLOCATABLE                        :: sizes(:)
+      INTEGER(int_8), ALLOCATABLE                        :: counts(:), sizes(:)
       INTEGER, ALLOCATABLE                               :: indices(:)
       REAL(dp)                                           :: part, scale, sign
       REAL(dp), ALLOCATABLE :: centers(:, :), datoms(:, :), dbase(:), dpoints(:, :), dweights(:), &
@@ -261,14 +261,16 @@ CONTAINS
       np = SIZE(grid%atoms)
       ns = SIZE(kinetic, 2)
       scale = MERGE(0.5_dp, 1.0_dp, ns == 1)
-      ALLOCATE (sizes(grid%natom), SOURCE=0_int_8)
+      ALLOCATE (counts(grid%natom), SOURCE=0_int_8)
       DO local = 1, np
          atom = grid%atoms(local)
-         sizes(atom) = sizes(atom) + 1
+         counts(atom) = counts(atom) + 1
       END DO
-      indices = PACK([(atom, atom=1, grid%natom)], sizes > 0)
-      centers = positions(:, indices)
-      sizes = PACK(sizes, sizes > 0)
+      ALLOCATE (indices(COUNT(counts > 0)))
+      indices(:) = PACK([(atom, atom=1, grid%natom)], counts > 0)
+      ALLOCATE (centers(3, SIZE(indices)), sizes(SIZE(indices)))
+      centers(:, :) = positions(:, indices)
+      sizes(:) = counts(indices)
       ALLOCATE (rho(np, 2), grad(np, 3, 2), tau(np, 2))
       ALLOCATE (state%point_derivative(3, np), state%atom_derivative(3, grid%natom), SOURCE=0.0_dp)
       energy = 0.0_dp
@@ -301,16 +303,16 @@ CONTAINS
             vt(:, 1) = 0.5_dp*SUM(vt, DIM=2)
          END IF
          IF (side == 1) THEN
-            state%vdensity = vr(:, :ns)
-            state%vgradient = vg(:, :, :ns)
-            state%vtau = vt(:, :ns)
+            state%vdensity(:, :) = vr(:, :ns)
+            state%vgradient(:, :, :) = vg(:, :, :ns)
+            state%vtau(:, :) = vt(:, :ns)
          ELSE
-            state%background_vdensity = -vr(:, :ns)
-            state%background_vgradient = -vg(:, :, :ns)
-            state%background_vtau = -vt(:, :ns)
+            state%background_vdensity(:, :) = -vr(:, :ns)
+            state%background_vgradient(:, :, :) = -vg(:, :, :ns)
+            state%background_vtau(:, :) = -vt(:, :ns)
          END IF
-         state%energy_density = state%energy_density + sign*dweights
-         state%point_derivative = state%point_derivative + sign*dpoints
+         state%energy_density(:) = state%energy_density + sign*dweights
+         state%point_derivative(:, :) = state%point_derivative + sign*dpoints
          state%atom_derivative(:, indices) = state%atom_derivative(:, indices) + sign*datoms
       END DO
    END SUBROUTINE skala_residual
