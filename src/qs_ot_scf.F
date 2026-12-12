@@ -20,8 +20,7 @@ MODULE qs_ot_scf
                                               dbcsr_release_p,&
                                               dbcsr_set,&
                                               dbcsr_type
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag,&
-                                              dbcsr_dot,&
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
                                               dbcsr_get_diag,&
                                               dbcsr_scale_by_vector,&
                                               dbcsr_set_diag
@@ -418,12 +417,6 @@ CONTAINS
          CALL dbcsr_set(qs_ot_env(ispin)%matrix_x, 0.0_dp)
          CALL dbcsr_set(qs_ot_env(ispin)%matrix_sx, 0.0_dp)
 
-         IF (qs_ot_env(ispin)%settings%do_rotation) THEN
-            CALL dbcsr_set(qs_ot_env(ispin)%rot_mat_x, 0.0_dp)
-            CALL dbcsr_set(qs_ot_env(ispin)%rot_mat_u, 0.0_dp)
-            CALL dbcsr_add_on_diag(qs_ot_env(ispin)%rot_mat_u, 1.0_dp)
-         END IF
-
          IF (qs_ot_env(ispin)%settings%do_ener) THEN
             is_equal = SIZE(qs_ot_env(ispin)%ener_x) == SIZE(mo_array(ispin)%eigenvalues)
             CPASSERT(is_equal)
@@ -437,6 +430,12 @@ CONTAINS
          CASE ("REF")
             CALL dbcsr_copy(qs_ot_env(ispin)%matrix_x, qs_ot_env(ispin)%matrix_c0)
             CALL dbcsr_copy(qs_ot_env(ispin)%matrix_sx, qs_ot_env(ispin)%matrix_sc0)
+            IF (qs_ot_env(ispin)%settings%do_rotation) THEN
+               ! The first IRAC gradient needs the eigensystem of X = 0, with U = I from qs_ot_init.
+               qs_ot_env(ispin)%rot_mat_evals(:) = 0.0_dp
+               CALL dbcsr_copy(qs_ot_env(ispin)%rot_mat_evec_re, qs_ot_env(ispin)%rot_mat_u)
+               CALL dbcsr_set(qs_ot_env(ispin)%rot_mat_evec_im, 0.0_dp)
+            END IF
          CASE DEFAULT
             CPABORT("Algorithm not yet implemented")
          END SELECT

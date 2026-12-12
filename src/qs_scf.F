@@ -95,7 +95,8 @@ MODULE qs_scf
    USE input_constants,                 ONLY: &
         broyden_type_1, broyden_type_1_explicit, broyden_type_1_explicit_ls, broyden_type_1_ls, &
         broyden_type_2, broyden_type_2_explicit, broyden_type_2_explicit_ls, broyden_type_2_ls, &
-        cdft2ot, cholesky_dbcsr, diag_update_method_adiis, history_guess, ot2cdft, &
+        cdft2ot, cholesky_dbcsr, diag_update_method_adiis, do_admm_basis_projection, &
+        do_admm_charge_constrained_projection, do_admm_purify_none, history_guess, ot2cdft, &
         ot_precond_fermi_low_rank, ot_precond_full_all, ot_precond_full_all_covariant, &
         ot_precond_full_kinetic, ot_precond_full_single, ot_precond_full_single_inverse, &
         ot_precond_none, ot_precond_s_inverse, outer_scf_becke_constraint, &
@@ -1586,6 +1587,16 @@ CONTAINS
       CASE (block_davidson_diag_method_nr)
          ! Preconditioner initialized within the loop, when required
       CASE (ot_method_nr)
+         IF (has_fixed_ot_virtuals(scf_control, dft_control%smear)) THEN
+            IF (dft_control%restricted) CPABORT("Fixed-occupation OT with ADDED_MOS does not support ROKS.")
+            IF (dft_control%do_admm_mo) THEN
+               IF (dft_control%admm_control%purification_method /= do_admm_purify_none .OR. &
+                   (dft_control%admm_control%method /= do_admm_basis_projection .AND. &
+                    dft_control%admm_control%method /= do_admm_charge_constrained_projection)) THEN
+                  CPABORT("OT with ADDED_MOS does not support MO purification or blocked ADMM.")
+               END IF
+            END IF
+         END IF
          IF (do_kpoints) THEN
             IF (.NOT. ASSOCIATED(scf_env%qs_ot_env)) THEN
                CALL get_qs_env(qs_env, matrix_metric_kp=matrix_s_kp, &
@@ -1912,13 +1923,8 @@ CONTAINS
       CALL ot_scf_read_input(scf_env%qs_ot_env, scf_section, do_kpoints)
 
       do_smear = dft_control%smear .OR. scf_control%smear%do_smear
-      IF (ANY(scf_control%added_mos > 0)) THEN
-         IF (.NOT. do_kpoints .AND. do_smear) THEN
-            CPABORT("Gamma-point OT with ADDED_MOS requires fixed occupations.")
-         END IF
-         IF (.NOT. do_smear .AND. (dft_control%restricted .OR. dft_control%do_admm_mo)) THEN
-            CPABORT("Fixed-occupation OT with ADDED_MOS does not support ROKS or MO-based ADMM.")
-         END IF
+      IF (.NOT. do_kpoints .AND. do_smear .AND. ANY(scf_control%added_mos > 0)) THEN
+         CPABORT("Gamma-point OT with ADDED_MOS requires fixed occupations.")
       END IF
 
       IF (dft_control%restricted .AND. .NOT. do_kpoints .AND. &
