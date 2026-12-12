@@ -76,7 +76,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv psmp -gv 10 -gpu none -j${NUM_PROCS} -mpi mpich -df libtorch
+RUN ./make_cp2k.sh -cv psmp -gv 10 -gpu none -j${NUM_PROCS} -mpi mpich -df libtorch && rm -rf ./build
 
 ###### Stage 3: Install CP2K ######
 
