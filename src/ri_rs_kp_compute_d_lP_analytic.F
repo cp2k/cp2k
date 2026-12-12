@@ -1188,8 +1188,16 @@ CONTAINS
          rotations = 0.0_dp
          shifts = 0.0_dp
          IF (csym%nrtot > 0) THEN
-            rotations(:, :, :) = csym%rt(:, :, 1:n_rot)
-            shifts(:, :) = csym%vt(:, 1:n_rot)
+            ! K290 can return primitive-cell rotations that do not preserve the supercell lattice.
+            n_rot = 0
+            DO g = 1, csym%nrtot
+               frac = MATMUL(cell%h_inv, MATMUL(csym%rt(:, :, g), cell%hmat))
+               IF (MAXVAL(ABS(frac - ANINT(frac))) >= SQRT(eps_symmetry)) CYCLE
+               n_rot = n_rot + 1
+               rotations(:, :, n_rot) = csym%rt(:, :, g)
+               shifts(:, n_rot) = csym%vt(:, g)
+            END DO
+            CPASSERT(n_rot > 0)
          ELSE
             DO k = 1, 3
                rotations(k, k, 1) = 1.0_dp
