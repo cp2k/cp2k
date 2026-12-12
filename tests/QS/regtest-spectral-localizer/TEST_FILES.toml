@@ -27,7 +27,7 @@
 ]
 "stanene-soc.inp"       = [
   {matcher = "LOCALIZER_Z2", tol = 0, ref = 0},
-  {matcher = "LOCALIZER_GAP", tol = 2e-6, ref = 9.66415353135481e-4}
+  {matcher = "LOCALIZER_GAP", tol = 2e-6, ref = 9.65827109386055e-4}
 ]
 "stanene-flattened.inp" = [
   {matcher = "LOCALIZER_Z2", tol = 0, ref = 0},

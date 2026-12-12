@@ -53,7 +53,7 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC 9 9 9
+      ABC 8 8 8
       PERIODIC NONE
     &END CELL
     &COORD

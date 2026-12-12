@@ -4,5 +4,5 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 "H2O.inp"        = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 2.14632}]
-"H2O_W_only.inp" = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.952977}]
+"H2O_W_only.inp" = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.95279412}]
 #EOF

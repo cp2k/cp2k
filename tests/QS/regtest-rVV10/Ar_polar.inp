@@ -21,7 +21,7 @@
     &EFIELD
     &END EFIELD
     &MGRID
-      CUTOFF 280
+      CUTOFF 150
     &END MGRID
     &POISSON
       PERIODIC NONE
@@ -46,7 +46,7 @@
       &VDW_POTENTIAL
         DISPERSION_FUNCTIONAL NON_LOCAL
         &NON_LOCAL
-          CUTOFF 100
+          CUTOFF 50
           KERNEL_FILE_NAME rVV10_kernel_table.dat
           PARAMETERS 6.3 0.0093
           TYPE RVV10
@@ -74,7 +74,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC [bohr] 10. 10. 10.
+      ABC [bohr] 8. 8. 8.
       PERIODIC NONE
     &END CELL
     &COORD

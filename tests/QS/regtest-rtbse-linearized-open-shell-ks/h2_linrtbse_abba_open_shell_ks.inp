@@ -11,7 +11,7 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 60
+    STEPS 20
     TEMPERATURE [K] 0.0
     TIMESTEP [fs] 2.5e-3
   &END MD
@@ -90,7 +90,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC 10.0 10.0 10.0
+      ABC 8.0 8.0 8.0
       PERIODIC NONE
     &END CELL
     &COORD

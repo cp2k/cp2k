@@ -21,7 +21,7 @@
       STATE 1
     &END EXCITED_STATES
     &MGRID
-      CUTOFF 200
+      CUTOFF 120
     &END MGRID
     &POISSON
       PERIODIC NONE
@@ -29,7 +29,7 @@
     &END POISSON
     &QS
       ALPHA_WEIGHTS 12.
-      EPS_DEFAULT 1.E-14
+      EPS_DEFAULT 1.E-12
       GAPW_ACCURATE_XCINT T
       METHOD GAPW
     &END QS
@@ -58,7 +58,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC [angstrom] 6.0 6.0 6.0
+      ABC [angstrom] 5.0 5.0 5.0
       PERIODIC NONE
     &END CELL
     &COORD

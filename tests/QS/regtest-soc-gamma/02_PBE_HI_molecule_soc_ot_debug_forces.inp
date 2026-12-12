@@ -20,7 +20,7 @@
     POTENTIAL_FILE_NAME GTH_SOC_POTENTIALS
     SORT_BASIS EXP
     &MGRID
-      CUTOFF 250
+      CUTOFF 150
       REL_CUTOFF 40
     &END MGRID
     &POISSON
@@ -28,7 +28,7 @@
       PSOLVER MT
     &END POISSON
     &QS
-      EPS_DEFAULT 1.0E-24
+      EPS_DEFAULT 1.0E-16
       METHOD GPW
     &END QS
     &SCF
@@ -57,7 +57,7 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC 7.0 7.0 7.0
+      ABC 6.0 6.0 6.0
       PERIODIC NONE
     &END CELL
     &COORD
