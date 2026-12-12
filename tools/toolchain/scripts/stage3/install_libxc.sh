@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-libxc_ver="7.1.2"
-libxc_sha256="3915fac94416e4c415534223ea492ad2663f928acf27e98662c861b094a6c306"
+libxc_ver="7.2.0"
+libxc_sha256="74619449a32a05bfd9e304da56e5132ab4227a1be77e282482ce6d0522ef30fa"
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
 source "${SCRIPT_DIR}"/signal_trap.sh
@@ -33,19 +33,10 @@ case "$with_libxc" in
       tar -xjf libxc-${libxc_ver}.tar.bz2
       cd libxc-${libxc_ver}
 
-      if [ "${with_gcc}" != "__DONTUSE__" ] &&
-        [ "${with_intel}" = "__DONTUSE__" ] && [ "${with_amd}" = "__DONTUSE__" ]; then
-        LIBXC_CFLAGS="${CFLAGS} -fno-var-tracking"
-      else
-        LIBXC_CFLAGS=""
-      fi
-
       # Build exactly one variant: CUDA, HIP, or CPU.
       if [ "${ENABLE_CUDA}" = "__TRUE__" ]; then
         echo "Installing CUDA-only libxc into ${pkg_install_dir}"
-        mkdir build-cuda
-        cd build-cuda
-        CFLAGS="${LIBXC_CFLAGS}" cmake \
+        cmake -Bbuild-cuda \
           -DCMAKE_BUILD_TYPE="Release" \
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
           -DCMAKE_INSTALL_LIBDIR="lib" \
@@ -56,15 +47,12 @@ case "$with_libxc" in
           -DENABLE_CUDA=ON \
           -DCMAKE_CUDA_ARCHITECTURES="${ARCH_NUM}" \
           -DMAXORDER=3 \
-          .. > configure.log 2>&1 || tail_excerpt configure.log
-        make -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-        make install > install.log 2>&1 || tail_excerpt install.log
-        cd ..
+          > cmake.log 2>&1 || tail_excerpt cmake.log
+        cmake --build build-cuda -t install -j $(get_nprocs) \
+          > build.log 2>&1 || tail_excerpt build.log
       elif [ "${ENABLE_HIP}" = "__TRUE__" ]; then
         echo "Installing HIP-only libxc into ${pkg_install_dir}"
-        mkdir build-hip
-        cd build-hip
-        CFLAGS="${LIBXC_CFLAGS}" cmake \
+        cmake -Bbuild-hip \
           -DCMAKE_BUILD_TYPE="Release" \
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
           -DCMAKE_INSTALL_LIBDIR="lib" \
@@ -75,15 +63,12 @@ case "$with_libxc" in
           -DENABLE_HIP=ON \
           -DCMAKE_HIP_ARCHITECTURES="${ARCH_NUM}" \
           -DMAXORDER=3 \
-          .. > configure.log 2>&1 || tail_excerpt configure.log
-        make -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-        make install > install.log 2>&1 || tail_excerpt install.log
-        cd ..
+          > cmake.log 2>&1 || tail_excerpt cmake.log
+        cmake --build build-hip -t install -j $(get_nprocs) \
+          > build.log 2>&1 || tail_excerpt build.log
       else
         echo "Installing CPU-only libxc into ${pkg_install_dir}"
-        mkdir build
-        cd build
-        CFLAGS="${LIBXC_CFLAGS}" cmake \
+        cmake -Bbuild \
           -DCMAKE_BUILD_TYPE="Release" \
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
           -DCMAKE_INSTALL_LIBDIR="lib" \
@@ -92,10 +77,8 @@ case "$with_libxc" in
           -DBUILD_TESTING=OFF \
           -DENABLE_FORTRAN=ON \
           -DMAXORDER=3 \
-          .. > configure.log 2>&1 || tail_excerpt configure.log
-        make -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-        make install > install.log 2>&1 || tail_excerpt install.log
-        cd ..
+          > cmake.log 2>&1 || tail_excerpt cmake.log
+        cmake --build build -t install -j $(get_nprocs) > build.log 2>&1 || tail_excerpt build.log
       fi
 
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage3/$(basename ${SCRIPT_NAME})"
