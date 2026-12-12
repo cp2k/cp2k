@@ -20,7 +20,6 @@ MODULE xtb_coulomb
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
-                                              get_cell,&
                                               pbc
    USE cp_control_types,                ONLY: dft_control_type,&
                                               xtb_control_type
@@ -87,7 +86,7 @@ MODULE xtb_coulomb
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_coulomb'
 
-   PUBLIC :: build_xtb_ewald, use_xtb_full_ewald
+   PUBLIC :: add_xtb_ewald_corrections, build_xtb_ewald, use_xtb_full_ewald
    PUBLIC :: build_xtb_coulomb, gamma_rab_sr, dgamma_rab_sr, xtb_dsint_list
 
 CONTAINS
@@ -107,6 +106,39 @@ CONTAINS
                    .AND. xtb_control%kg == 2.0_dp .AND. xtb_control%coulomb_lr &
                    .AND. xtb_control%do_ewald .AND. ALL(cell%perd == 1)
    END FUNCTION use_xtb_full_ewald
+
+! **************************************************************************************************
+!> \brief Add the self and background potentials of the 1/r Ewald sum.
+!> \param cell Simulation cell
+!> \param alpha SPME splitting parameter
+!> \param full_ewald Whether the full Klopman-Ohno kernel is active
+!> \param mcharge Atomic charges or charge response
+!> \param potential Electrostatic potential after the parallel reduction
+!> \param e_bg Background energy for the virial, already included in the Hartree energy
+! **************************************************************************************************
+   SUBROUTINE add_xtb_ewald_corrections(cell, alpha, full_ewald, mcharge, potential, e_bg)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      LOGICAL, INTENT(IN)                                :: full_ewald
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: potential
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: e_bg
+
+      REAL(KIND=dp)                                      :: qtot, v_bg
+
+      potential(:) = potential(:) - 2._dp*alpha*oorootpi*mcharge(:)
+      IF (PRESENT(e_bg)) e_bg = 0.0_dp
+      IF (full_ewald) THEN
+         ! The uniform background is linear in the charge vector being acted on.
+         qtot = SUM(mcharge)
+         v_bg = -pi*qtot/(alpha**2*ABS(cell%deth))
+         potential(:) = potential(:) + v_bg
+         IF (PRESENT(e_bg)) e_bg = 0.5_dp*qtot*v_bg
+      ELSE IF (ANY(cell%perd == 1)) THEN
+         ! Preserve the potential shift for the truncated kernel.
+         potential(:) = potential(:) - pi/alpha**2/cell%deth
+      END IF
+   END SUBROUTINE add_xtb_ewald_corrections
 
 ! **************************************************************************************************
 !> \brief Shared ground-state/response evaluation of the Klopman-Ohno Ewald terms.
@@ -201,12 +233,12 @@ CONTAINS
          nkind, nmat, za, zb
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(25)                             :: laoa, laob
-      INTEGER, DIMENSION(3)                              :: cellind, periodic
+      INTEGER, DIMENSION(3)                              :: cellind
       INTEGER, DIMENSION(5)                              :: occ
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: defined, do_ewald, do_gamma_stress, &
                                                             found, full_ewald, use_virial
-      REAL(KIND=dp)                                      :: alpha, deth, dr, ecsr, etaa, etab, f1, &
+      REAL(KIND=dp)                                      :: alpha, dr, e_bg, ecsr, etaa, etab, f1, &
                                                             f2, fi, gmij, kg, rcut, rcuta, rcutb, &
                                                             zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: xgamma, zeffk
@@ -347,14 +379,13 @@ CONTAINS
 
       ! 1/R contribution
 
+      do_ewald = xtb_control%coulomb_lr .AND. xtb_control%do_ewald
       IF (xtb_control%coulomb_lr) THEN
-         do_ewald = xtb_control%do_ewald
          IF (do_ewald) THEN
             ! Ewald sum
             NULLIFY (ewald_env, ewald_pw)
             CALL get_qs_env(qs_env=qs_env, &
                             ewald_env=ewald_env, ewald_pw=ewald_pw)
-            CALL get_cell(cell=cell, periodic=periodic, deth=deth)
             CALL ewald_env_get(ewald_env, alpha=alpha, ewald_type=ewald_type)
             CALL get_qs_env(qs_env=qs_env, sab_tbe=n_list)
             CALL tb_ewald_overlap(gmcharge, mcharge, alpha, n_list, virial, use_virial)
@@ -409,14 +440,13 @@ CONTAINS
       CALL para_env%sum(gmcharge(:, 1))
       CALL para_env%sum(gchrg(:, :, 1))
 
-      IF (xtb_control%coulomb_lr) THEN
-         IF (do_ewald) THEN
-            ! add self charge interaction and background charge contribution
-            gmcharge(:, 1) = gmcharge(:, 1) - 2._dp*alpha*oorootpi*mcharge(:)
-            ! Full KO Ewald uses tblite's G=0 convention: no charge-independent shift.
-            IF (.NOT. full_ewald .AND. ANY(periodic(:) == 1)) THEN
-               gmcharge(:, 1) = gmcharge(:, 1) - pi/alpha**2/deth
-            END IF
+      IF (do_ewald) THEN
+         CALL add_xtb_ewald_corrections(cell, alpha, full_ewald, mcharge, gmcharge(:, 1), e_bg)
+         ! The virial is summed over ranks later. E_bg scales as 1/V at fixed alpha.
+         IF (use_virial .AND. para_env%is_source()) THEN
+            DO i = 1, 3
+               virial%pv_virial(i, i) = virial%pv_virial(i, i) + e_bg
+            END DO
          END IF
       END IF
 
