@@ -1713,6 +1713,7 @@ set(CP2K_PROGS_F
     motion/cell_opt_utils_unittest.F
     qs_wf_topology_unittest.F
     kubo_unittest.F
+    qs_localization_complex_unittest.F
     spectral_localizer_unittest.F
     quadratic_pseudospectrum_unittest.F
     pw/pw_unittest.F

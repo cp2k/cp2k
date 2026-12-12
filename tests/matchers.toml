@@ -1127,6 +1127,13 @@ class   = 'GenericMatcher'
 pattern = 'GW+SOC bandgap (eV)'
 column  = 4
 
+# spread of the first localized orbital from LOCALIZE%PRINT%WANNIER_SPREADS
+[Spread_orbital_1]
+class   = 'GenericMatcher'
+pattern = '^\s+1\s+\d+\.\d{8}\s+(\d+\.\d{8})\s*$'
+regex   = true
+column  = 3
+
 [Spread_Berry]
 class   = 'GenericMatcher'
 pattern = 'Total Spread (Berry) :'
