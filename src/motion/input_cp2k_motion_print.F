@@ -75,7 +75,7 @@ CONTAINS
                                        description="Controls the output of the trajectory", &
                                        print_level=low_print_level, common_iter_levels=1, &
                                        filename="", unit_str="angstrom")
-      CALL add_format_keyword(keyword, print_key, pos=.TRUE., &
+      CALL add_format_keyword(keyword, print_key, pos=.TRUE., allow_taco=.TRUE., &
                               description="Specifies the format of the output file for the trajectory.")
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
@@ -304,37 +304,53 @@ CONTAINS
 !> \param section will contain the pint section
 !> \param pos ...
 !> \param description ...
+!> \param allow_taco Only the main trajectory writer supports the combined TACO frame.
 !> \author Teodoro Laino 10.2008 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE add_format_keyword(keyword, section, pos, description)
+   SUBROUTINE add_format_keyword(keyword, section, pos, description, allow_taco)
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(section_type), POINTER                        :: section
       LOGICAL, INTENT(IN)                                :: pos
       CHARACTER(LEN=*), INTENT(IN)                       :: description
+      LOGICAL, INTENT(IN), OPTIONAL                      :: allow_taco
+
+      CHARACTER(LEN=16), PARAMETER :: formats(*) = [CHARACTER(LEN=16) :: "ATOMIC", "DCD", &
+         "DCD_ALIGNED_CELL", "PDB", "XMOL", "XYZ", "EXTXYZ", "TACO"]
+      CHARACTER(LEN=320), PARAMETER :: format_desc(*) = [CHARACTER(LEN=320) :: &
+         "Write only the coordinates X,Y,Z without element symbols to a formatted file", &
+         "Write the coordinates (no element labels) and the cell information to a binary file", &
+         "Like DCD, but the dumped coordinates refer to an aligned cell following the common convention: "&
+         //"the cell vector **a** is aligned with the *x* axis and the cell vector **b** lies in " &
+         //"the *xy* plane. This allows the reconstruction of scaled coordinates from the DCD data only."&
+         , "Write the atomic information in PDB format to a formatted file", &
+         "Mostly known as XYZ format, provides in a formatted file: element_symbol X Y Z", &
+         "Alias name for XMOL", "Extended XYZ format including cell information. "// &
+         "For details see [ASE](https://ase-lib.org/ase/io/formatoptions.html#extxyz) "// &
+         "and [OVITO](https://www.ovito.org/manual/reference/file_formats/input/xyz.html).", &
+         "Write positions, velocities and forces together in a compressed TACO trajectory."]
+      INTEGER, PARAMETER :: format_ids(*) = [dump_atomic, dump_dcd, dump_dcd_aligned_cell, dump_pdb&
+         , dump_xmol, dump_xmol, dump_extxyz, dump_taco]
+
+      CHARACTER(LEN=64)                                  :: format_usage
+      INTEGER                                            :: nformats
 
       CPASSERT(ASSOCIATED(section))
       CPASSERT(.NOT. ASSOCIATED(keyword))
 
       IF (pos) THEN
-
+         nformats = SIZE(formats) - 1
+         format_usage = "FORMAT (ATOMIC|DCD|DCD_ALIGNED_CELL|PDB|XMOL|XYZ|EXTXYZ)"
+         IF (PRESENT(allow_taco)) THEN
+            IF (allow_taco) THEN
+               nformats = SIZE(formats)
+               format_usage = "FORMAT (ATOMIC|DCD|DCD_ALIGNED_CELL|PDB|XMOL|XYZ|EXTXYZ|TACO)"
+            END IF
+         END IF
          CALL keyword_create( &
             keyword, __LOCATION__, name="FORMAT", &
-            description=description, usage="FORMAT (ATOMIC|DCD|PDB|XMOL|XYZ|EXTXYZ|TACO)", &
+            description=description, usage=TRIM(format_usage), &
             default_i_val=dump_xmol, &
-            enum_c_vals=s2a("ATOMIC", "DCD", "DCD_ALIGNED_CELL", "PDB", "XMOL", "XYZ", "EXTXYZ", "TACO"), &
-            enum_i_vals=[dump_atomic, dump_dcd, dump_dcd_aligned_cell, dump_pdb, dump_xmol, dump_xmol, dump_extxyz, dump_taco], &
-            enum_desc=s2a("Write only the coordinates X,Y,Z without element symbols to a formatted file", &
-                          "Write the coordinates (no element labels) and the cell information to a binary file", &
-                          "Like DCD, but the dumped coordinates refer to an aligned cell following the common convention: "// &
-                          "the cell vector **a** is aligned with the *x* axis and the cell vector **b** lies in "// &
-                          "the *xy* plane. This allows the reconstruction of scaled coordinates from the DCD data only.", &
-                          "Write the atomic information in PDB format to a formatted file", &
-                          "Mostly known as XYZ format, provides in a formatted file: element_symbol X Y Z", &
-                          "Alias name for XMOL", &
-                          "Extended XYZ format including cell information. "// &
-                          "For details see [ASE](https://ase-lib.org/ase/io/formatoptions.html#extxyz) "// &
-                          "and [OVITO](https://www.ovito.org/manual/reference/file_formats/input/xyz.html).", &
-                          "Write the trajectory to the binary TACO format."))
+            enum_c_vals=formats(:nformats), enum_i_vals=format_ids(:nformats), enum_desc=format_desc(:nformats))
          CALL section_add_keyword(section, keyword)
          CALL keyword_release(keyword)
 

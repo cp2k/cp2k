@@ -15,7 +15,7 @@ MODULE taco_writer
 #ifdef __TACO
    USE kinds, ONLY: dp
    USE particle_types, ONLY: particle_type
-   USE cell_types, ONLY: cell_type
+   USE cell_types, ONLY: cell_type, get_cell
    USE ISO_C_BINDING, ONLY: c_associated, c_char, c_double, c_float, c_int, c_int32_t, &
                             c_int64_t, c_loc, c_null_char, c_null_ptr, c_ptr
    USE physcon, ONLY: angstrom, evolt, femtoseconds, massunit
@@ -32,8 +32,9 @@ MODULE taco_writer
    INTEGER, PARAMETER, PRIVATE :: symbol_width = 4
 
    TYPE(c_ptr), SAVE           :: taco_handle = c_null_ptr
+   CHARACTER(LEN=:), ALLOCATABLE, SAVE :: taco_filename
    INTEGER, SAVE               :: taco_natoms = -1
-   LOGICAL, SAVE               :: taco_open = .FALSE.
+   INTEGER(c_int64_t), SAVE    :: next_frame = 0_c_int64_t
 
    INTERFACE
       FUNCTION taco_cp2k_create(path, natoms, time_step, software, temperature, pressure, &
@@ -82,64 +83,45 @@ CONTAINS
 !> \param filename   Path of the TACO file.
 !> \param particle_set CP2K particle set (positions, velocities, forces, atomic kinds).
 !> \param cell       Simulation cell.
-!> \param it         Step number.
+!> \param stride     Number of integration steps between frames.
 !> \param time       Time in femtoseconds.
 !> \param dtime      Time step in femtoseconds.
-!> \param etot       Total energy (CP2K internal units).
+!> \param etot       Potential energy (CP2K internal units).
+!> \param append     Preserve existing trajectory files on restart.
 ! **************************************************************************************************
 #ifdef __TACO
-   SUBROUTINE taco_write_frame(filename, particle_set, cell, it, time, dtime, etot)
+   SUBROUTINE taco_write_frame(filename, particle_set, cell, stride, time, dtime, etot, append)
       CHARACTER(LEN=*), INTENT(IN)                       :: filename
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
-      INTEGER, INTENT(IN)                                :: it
+      INTEGER, INTENT(IN)                                :: stride
       REAL(KIND=dp), INTENT(IN)                          :: time, dtime, etot
+      LOGICAL, INTENT(IN)                                :: append
 
-      CALL taco_write_frame_impl(filename, particle_set, cell, it, time, dtime, etot)
-   END SUBROUTINE taco_write_frame
-#endif
-
-! **************************************************************************************************
-!> \brief Finalise and free the currently open TACO file.
-! **************************************************************************************************
-   SUBROUTINE taco_close_file()
-#ifdef __TACO
-      CALL taco_close_file_impl()
-#endif
-   END SUBROUTINE taco_close_file
-
-#ifdef __TACO
-! **************************************************************************************************
-!> \brief Implementation of the TACO frame writer (only compiled with __TACO).
-!> \param filename ...
-!> \param particle_set ...
-!> \param cell ...
-!> \param it ...
-!> \param time ...
-!> \param dtime ...
-!> \param etot ...
-! **************************************************************************************************
-   SUBROUTINE taco_write_frame_impl(filename, particle_set, cell, it, time, dtime, etot)
-      CHARACTER(LEN=*), INTENT(IN)                       :: filename
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(cell_type), POINTER                           :: cell
-      INTEGER, INTENT(IN)                                :: it
-      REAL(KIND=dp), INTENT(IN)                          :: time, dtime, etot
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'taco_write_frame_impl'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'taco_write_frame'
 
       INTEGER                                            :: handle, i, k, nat
       INTEGER(c_int)                                     :: ierr
+      LOGICAL                                            :: exists
       REAL(c_float), ALLOCATABLE, TARGET                 :: force_c(:), pos_c(:), vel_c(:)
-      REAL(c_float), TARGET                              :: box_c(3)
+      REAL(c_float), TARGET                              :: box_c(6)
+      REAL(dp)                                           :: abc(3), angles(3)
 
       CALL timeset(routineN, handle)
 
       nat = SIZE(particle_set)
-      IF (.NOT. taco_open) THEN
-         CALL taco_open_file(filename, particle_set, nat, dtime)
+      IF (ALLOCATED(taco_filename)) THEN
+         IF (filename /= taco_filename) CALL taco_close_file()
       END IF
-      CPASSERT(taco_open)
+      IF (.NOT. C_ASSOCIATED(taco_handle)) THEN
+         ! TACO 0.5's C API can create files but cannot append to them.
+         IF (append) THEN
+            INQUIRE (FILE=filename, EXIST=exists)
+            IF (exists) CALL cp_abort(__LOCATION__, "Cannot append to "//TRIM(filename)// &
+                                      ". Choose a new TRAJECTORY FILENAME for the TACO restart.")
+         END IF
+         CALL taco_open_file(filename, particle_set, nat, dtime, stride)
+      END IF
       CPASSERT(nat == taco_natoms)
 
       ALLOCATE (pos_c(3*nat), vel_c(3*nat), force_c(3*nat))
@@ -159,25 +141,23 @@ CONTAINS
          force_c(k + 3) = REAL(particle_set(i)%f(3)*evolt/angstrom, KIND=c_float)
       END DO
 
-      ! box dimensions: lattice vector lengths [Bohr] -> [Angstrom]
-      box_c(1) = REAL(SQRT(SUM(cell%hmat(:, 1)**2))*angstrom, KIND=c_float)
-      box_c(2) = REAL(SQRT(SUM(cell%hmat(:, 2)**2))*angstrom, KIND=c_float)
-      box_c(3) = REAL(SQRT(SUM(cell%hmat(:, 3)**2))*angstrom, KIND=c_float)
+      CALL get_cell(cell, abc=abc, alpha=angles(1), beta=angles(2), gamma=angles(3))
+      box_c(1:3) = REAL(abc*angstrom, KIND=c_float)
+      box_c(4:6) = REAL(angles, KIND=c_float)
 
-      ierr = taco_cp2k_write_frame(taco_handle, INT(it, c_int64_t), &
+      ierr = taco_cp2k_write_frame(taco_handle, next_frame, &
                                    REAL(time/1000.0_dp, c_double), &
                                    INT(nat, c_int32_t), c_loc(pos_c(1)), c_loc(vel_c(1)), &
                                    c_loc(force_c(1)), c_loc(box_c(1)), &
                                    REAL(etot*evolt, c_double))
-      IF (ierr /= 0) THEN
-         CALL cp_warn(__LOCATION__, "Error writing TACO trajectory frame")
-      END IF
+      IF (ierr /= 0) CALL cp_abort(__LOCATION__, "Error writing TACO frame to "//TRIM(filename))
+      next_frame = next_frame + 1_c_int64_t
 
       DEALLOCATE (pos_c, vel_c, force_c)
 
       CALL timestop(handle)
 
-   END SUBROUTINE taco_write_frame_impl
+   END SUBROUTINE taco_write_frame
 
 ! **************************************************************************************************
 !> \brief Open (or reopen) the TACO file, writing the header with atom metadata.
@@ -185,20 +165,20 @@ CONTAINS
 !> \param particle_set ...
 !> \param nat ...
 !> \param dtime ...
+!> \param stride Number of integration steps between frames.
 ! **************************************************************************************************
-   SUBROUTINE taco_open_file(filename, particle_set, nat, dtime)
+   SUBROUTINE taco_open_file(filename, particle_set, nat, dtime, stride)
       CHARACTER(LEN=*), INTENT(IN)                       :: filename
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       INTEGER, INTENT(IN)                                :: nat
       REAL(KIND=dp), INTENT(IN)                          :: dtime
+      INTEGER, INTENT(IN)                                :: stride
 
       CHARACTER(KIND=c_char), ALLOCATABLE, TARGET        :: path_c(:), symbols(:)
       CHARACTER(KIND=c_char), TARGET                     :: software_c(5)
       INTEGER                                            :: i, k
       REAL(c_double)                                     :: timestep_fs, tstep_ps
       REAL(c_double), ALLOCATABLE, TARGET                :: masses(:)
-
-      IF (taco_open) CALL taco_close_file_impl()
 
       ALLOCATE (path_c(LEN_TRIM(filename) + 1))
       DO k = 1, LEN_TRIM(filename)
@@ -219,7 +199,7 @@ CONTAINS
       END DO
 
       timestep_fs = REAL(dtime, KIND=c_double)
-      tstep_ps = timestep_fs/1000.0_c_double
+      tstep_ps = timestep_fs*stride/1000.0_c_double
 
       taco_handle = taco_cp2k_create(c_loc(path_c(1)), INT(nat, c_int32_t), tstep_ps, &
                                      c_loc(software_c(1)), 0.0_c_double, 0.0_c_double, &
@@ -227,8 +207,9 @@ CONTAINS
       IF (.NOT. C_ASSOCIATED(taco_handle)) THEN
          CALL cp_abort(__LOCATION__, "Could not open TACO file "//TRIM(filename))
       END IF
-      taco_open = .TRUE.
+      taco_filename = TRIM(filename)
       taco_natoms = nat
+      next_frame = 0_c_int64_t
 
       DEALLOCATE (path_c, masses, symbols)
 
@@ -252,30 +233,30 @@ CONTAINS
       END DO
 
    END SUBROUTINE taco_copy_symbol
+#endif
 
 ! **************************************************************************************************
-!> \brief Implementation of the close/free routine (only compiled with __TACO).
+!> \brief Write the frame index and release the TACO writer.
 ! **************************************************************************************************
-   SUBROUTINE taco_close_file_impl()
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'taco_close_file_impl'
+   SUBROUTINE taco_close_file()
+#ifdef __TACO
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'taco_close_file'
 
       INTEGER                                            :: handle
       INTEGER(c_int)                                     :: ierr
 
+      IF (.NOT. C_ASSOCIATED(taco_handle)) RETURN
       CALL timeset(routineN, handle)
-
-      IF (taco_open) THEN
-         ierr = taco_cp2k_finish(taco_handle)
-         CALL taco_cp2k_free(taco_handle)
-         taco_open = .FALSE.
-         taco_handle = c_null_ptr
-         taco_natoms = -1
-      END IF
+      ierr = taco_cp2k_finish(taco_handle)
+      CALL taco_cp2k_free(taco_handle)
+      taco_handle = c_null_ptr
+      taco_natoms = -1
+      IF (ierr /= 0) CALL cp_abort(__LOCATION__, "Error finalizing TACO trajectory "//taco_filename)
+      DEALLOCATE (taco_filename)
 
       CALL timestop(handle)
 
-   END SUBROUTINE taco_close_file_impl
-
 #endif
+   END SUBROUTINE taco_close_file
 
 END MODULE taco_writer
