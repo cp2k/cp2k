@@ -87,7 +87,6 @@ message_passing.F: Found type mpi_status without initializer https://cp2k.org/co
 message_passing.F: Found type mpi_win without initializer https://cp2k.org/conv#c016
 message_passing.F: Found type mpix_stream without initializer https://cp2k.org/conv#c016
 message_passing.F: USE statement at (1) has no ONLY qualifier [-Wuse-without-only]
-message_passing.fypp: Type mismatch between actual argument at (1) and actual argument at (2) (COMPLEX(8)/COMPLEX(4)).
 negf_methods.F: Found CALL with NULL() as argument in procedure "converge_density" https://cp2k.org/conv#c007
 negf_methods.F: Found CALL with NULL() as argument in procedure "guess_fermi_level" https://cp2k.org/conv#c007
 negf_methods.F: Found CALL with NULL() as argument in procedure "shift_potential" https://cp2k.org/conv#c007

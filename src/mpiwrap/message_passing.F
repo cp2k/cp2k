@@ -4345,10 +4345,6 @@ CONTAINS
          INTEGER                                            :: ierr
          INTEGER(KIND=mpi_address_kind), &
             ALLOCATABLE, DIMENSION(:)               :: displacements
-#if defined(__MPI_F08)
-         ! Even OpenMPI 5.x misses mpi_get_address in the F08 interface
-         EXTERNAL                                   :: mpi_get_address
-#endif
 #endif
          MPI_DATA_TYPE, ALLOCATABLE, DIMENSION(:) :: old_types
 
