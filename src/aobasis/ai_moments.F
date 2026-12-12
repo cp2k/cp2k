@@ -181,7 +181,7 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: common, prefactor, zrap(3), zrbp(3)
       COMPLEX(KIND=dp), ALLOCATABLE                      :: opr_rr(:, :, :), rr(:, :, :)
-      COMPLEX(KIND=dp), POINTER                          :: opr_values(:, :, :)
+      COMPLEX(KIND=dp), POINTER                          :: bra_values(:, :, :), opr_values(:, :, :)
       INTEGER                                            :: avec(3), bvec(3), coa, cob, ia, ib, &
                                                             idir, ipgf, jdir, jpgf, kdir, ldrr, &
                                                             lma, lmb, ma, mb, na, nb, op
@@ -238,6 +238,7 @@ CONTAINS
             END DO
 
             DO op = 1, 3
+               NULLIFY (bra_values)
                SELECT CASE (op)
                CASE (1)
                   IF (.NOT. PRESENT(dexpab) .OR. bra_from_ket) CYCLE
@@ -246,6 +247,8 @@ CONTAINS
                CASE (2)
                   IF (.NOT. PRESENT(dexpba)) CYCLE
                   opr_values => dexpba
+                  ! Keep absent optional array descriptors out of the vectorized loop (ifort).
+                  IF (bra_from_ket) bra_values => dexpab
                   exponent = zetb(jpgf)
                CASE (3)
                   IF (.NOT. PRESENT(momentab)) CYCLE
@@ -268,12 +271,12 @@ CONTAINS
                         kdir = MOD(idir + 1, 3) + 1
                         common = prefactor*rr(avec(jdir), bvec(jdir), jdir)*rr(avec(kdir), bvec(kdir), kdir)
                         opr_values(ia, ib, idir) = common*opr_rr(avec(idir), bvec(idir), idir)
-                        IF (right .AND. bra_from_ket) THEN
+                        IF (ASSOCIATED(bra_values)) THEN
                            ! A common shift of the two Gaussian centers changes only the plane-wave phase.
                            ! Use the full Cartesian table because expab is restricted to the requested shells.
-                           dexpab(ia, ib, idir) = common*(CMPLX(0.0_dp, kvec(idir), KIND=dp)* &
-                                                          rr(avec(idir), bvec(idir), idir) - &
-                                                          opr_rr(avec(idir), bvec(idir), idir))
+                           bra_values(ia, ib, idir) = common*(CMPLX(0.0_dp, kvec(idir), KIND=dp)* &
+                                                              rr(avec(idir), bvec(idir), idir) - &
+                                                              opr_rr(avec(idir), bvec(idir), idir))
                         END IF
                      END DO
                   END DO
