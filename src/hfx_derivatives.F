@@ -56,7 +56,8 @@ MODULE hfx_derivatives
         hfx_type, log_zero, pair_list_type, pair_set_list_type
    USE input_constants,                 ONLY: do_potential_mix_cl_trunc,&
                                               do_potential_truncated,&
-                                              hfx_do_eval_forces
+                                              hfx_do_eval_forces,&
+                                              hfx_eri_backend_libint
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -1089,7 +1090,7 @@ CONTAINS
                      END IF
                   END IF
 
-                  IF (.NOT. treat_forces_in_core) THEN
+                  IF (general_parameter%eri_backend /= hfx_eri_backend_libint) THEN
                      CALL begin_eri4_quartet(pair_cache, [ikind, jkind, kkind, lkind], max_set, &
                                              [i_set_list_ij_stop > i_set_list_ij_start, &
                                               i_set_list_kl_stop > i_set_list_kl_start], &
@@ -1139,7 +1140,7 @@ CONTAINS
                         cached_forces = .NOT. buffer_overflow .AND. .NOT. actual_x_data%memory_parameter%recalc_forces
                         spherical_estimate_virial = 0.0_dp
                         cartesian_estimate_virial = 0.0_dp
-                        direct_force = .NOT. treat_forces_in_core .AND. &
+                        direct_force = general_parameter%eri_backend /= hfx_eri_backend_libint .AND. &
                                        hermite_supported([la_max(iset), lb_max(jset), lc_max(kset), ld_max(lset)], &
                                                          potential_parameter%potential_type)
                         IF (direct_force) THEN
