@@ -22,7 +22,6 @@
 #endif
 
 #include "grpp_angular_integrals.h"
-#include "grpp_binomial.h"
 #include "grpp_lmatrix.h"
 #include "grpp_radial_type2_integral.h"
 #include "grpp_spherical_harmonics.h"
@@ -31,47 +30,6 @@
 
 // A gradient can raise a basis shell by one before the angular expansion.
 #define LAMBDA_MAX (LIBGRPP_MAX_BASIS_L + 1 + LIBGRPP_MAX_RPP_L)
-
-typedef struct {
-  int cart, x, y, z, index;
-  double binomial, power[3];
-} cartesian_term_t;
-
-// Translate each Cartesian polynomial to the potential center once per shell.
-static cartesian_term_t *expand_shell(const libgrpp_shell_t *shell,
-                                      const double shift[3], int *count) {
-  int n = 0;
-  for (int i = 0; i < shell->cart_size; i++) {
-    const int *l = shell->cart_list + 3 * i;
-    n += (l[0] + 1) * (l[1] + 1) * (l[2] + 1);
-  }
-  cartesian_term_t *terms = malloc(n * sizeof(*terms));
-  n = 0;
-  for (int i = 0; i < shell->cart_size; i++) {
-    const int *l = shell->cart_list + 3 * i;
-    for (int x = shift[0] == 0.0 ? l[0] : 0; x <= l[0]; x++) {
-      double bx = (x == l[0] ? 1.0 : libgrpp_binomial(l[0], x));
-      double px = (x == l[0] ? 1.0 : pow(shift[0], l[0] - x));
-      for (int y = shift[1] == 0.0 ? l[1] : 0; y <= l[1]; y++) {
-        double bxy = bx * (y == l[1] ? 1.0 : libgrpp_binomial(l[1], y));
-        double py = (y == l[1] ? 1.0 : pow(shift[1], l[1] - y));
-        for (int z = shift[2] == 0.0 ? l[2] : 0; z <= l[2]; z++) {
-          double bxyz = bxy * (z == l[2] ? 1.0 : libgrpp_binomial(l[2], z));
-          double pz = (z == l[2] ? 1.0 : pow(shift[2], l[2] - z));
-          int d = x + y + z;
-          // A Cartesian index within degree d, preceded by all lower degrees.
-          int nlm[] = {x, y, z};
-          int index =
-              d * (d + 1) * (d + 2) / 6 + libgrpp_cartesian_index(nlm, NULL);
-          terms[n++] =
-              (cartesian_term_t){i, x, y, z, index, bxyz, {px, py, pz}};
-        }
-      }
-    }
-  }
-  *count = n;
-  return terms;
-}
 
 // Each translated monomial has the same angular integrals in every
 // Cartesian polynomial containing it. Fill only after radial screening.
@@ -178,12 +136,12 @@ static void semilocal_integrals(libgrpp_shell_t *shell_A,
   double *radial = libgrpp_tabulate_radial_type2_integrals(
       lambda_a, lambda_b, n_max, ca2, cb2, potential, shell_A, shell_B);
   int na, nb;
-  cartesian_term_t *bra = expand_shell(shell_A, ca, &na);
-  cartesian_term_t *ket = expand_shell(shell_B, cb, &nb);
+  cartesian_term_t *bra = libgrpp_expand_shell(shell_A, ca, &na);
+  cartesian_term_t *ket = libgrpp_expand_shell(shell_B, cb, &nb);
   // A degree-d monomial admits at most d+1 different lambda values.
   int la_max = shell_A->L, lb_max = shell_B->L;
-  int slots_a = (la_max + 1) * (la_max + 2) * (la_max + 3) / 6 * (la_max + 1);
-  int slots_b = (lb_max + 1) * (lb_max + 2) * (lb_max + 3) / 6 * (lb_max + 1);
+  int slots_a = libgrpp_monomial_count(la_max) * (la_max + 1);
+  int slots_b = libgrpp_monomial_count(lb_max) * (lb_max + 1);
   angular_vector_t *table = calloc(slots_a + slots_b, sizeof(*table));
   for (int i = 0; i < na; i++) {
     const cartesian_term_t *a = bra + i;
@@ -192,8 +150,7 @@ static void semilocal_integrals(libgrpp_shell_t *shell_A,
     angular_vector_t *ta = table + a->index * (la_max + 1);
     for (int j = 0; j < nb; j++) {
       const cartesian_term_t *b = ket + j;
-      double factor = a->binomial * b->binomial * a->power[0] * a->power[1] *
-                      a->power[2] * b->power[0] * b->power[1] * b->power[2];
+      double factor = libgrpp_translation_factor(a, b);
       if (fabs(factor) < factor_cutoff) {
         continue;
       }

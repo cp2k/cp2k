@@ -86,7 +86,7 @@ double *libgrpp_tabulate_radial_type1_integrals(
     double alpha_B, double k, double prefactor,
     double (*potential)(double r, void *params), void *potential_params) {
   double const tolerance = libgrpp_params.radial_tolerance;
-  double *table = malloc((lambda_max + 1) * (n_max + 1) * sizeof(double));
+  double *table = calloc((lambda_max + 1) * (n_max + 1), sizeof(double));
 
   radial_type1_params_t params;
   params.CA_2 = CA_2;
@@ -102,11 +102,10 @@ double *libgrpp_tabulate_radial_type1_integrals(
       create_radial_type1_grid(lambda_max, n_max, &params);
 
   for (int lambda = 0; lambda <= lambda_max; lambda++) {
-    for (int n = 0; n <= n_max; n++) {
-
-      double Q = calculate_radial_type1_integral(grid, n, lambda, tolerance);
-
-      table[lambda * (n_max + 1) + n] = Q;
+    // Only powers with the parity of lambda enter the angular contraction.
+    for (int n = lambda % 2; n <= n_max; n += 2) {
+      table[lambda * (n_max + 1) + n] =
+          calculate_radial_type1_integral(grid, n, lambda, tolerance);
     }
   }
 

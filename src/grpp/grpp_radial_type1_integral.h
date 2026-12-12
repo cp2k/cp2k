@@ -22,4 +22,10 @@ double *libgrpp_tabulate_radial_type1_integrals(
     double alpha_B, double k, double prefactor,
     double (*potential)(double r, void *params), void *potential_params);
 
+void libgrpp_radial_potential_primitive_pair(
+    const libgrpp_shell_t *shell_A, double alpha_A,
+    const libgrpp_shell_t *shell_B, double alpha_B, const double *C,
+    double (*potential)(double r, void *params), void *potential_params,
+    double *matrix);
+
 #endif // LIBGRPP_RADIAL_TYPE1_INTEGRAL_H

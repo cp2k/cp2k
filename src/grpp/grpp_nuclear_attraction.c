@@ -38,6 +38,7 @@
 
 #include "grpp_norm_gaussian.h"
 #include "grpp_nuclear_models.h"
+#include "grpp_radial_type1_integral.h"
 #include "grpp_type1_mcmurchie_davidson.h"
 #include "grpp_utils.h"
 #include "libgrpp.h"
@@ -45,12 +46,6 @@
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
-
-void libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
-    double *A, int n_cart_A, int *cart_list_A, double alpha_A, double *B,
-    int n_cart_B, int *cart_list_B, double alpha_B, double *C,
-    double (*potential)(double r, void *params), void *potential_params,
-    double *matrix);
 
 static double wrapper_coulomb_potential_point(double r, void *params);
 
@@ -148,9 +143,8 @@ void libgrpp_nuclear_attraction_integrals(libgrpp_shell_t *shell_A,
         /*
          * calculate integrals for the shell pair
          */
-        libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
-            shell_A->origin, size_A, shell_A->cart_list, shell_A->alpha[i],
-            shell_B->origin, size_B, shell_B->cart_list, shell_B->alpha[j],
+        libgrpp_radial_potential_primitive_pair(
+            shell_A, shell_A->alpha[i], shell_B, shell_B->alpha[j],
             charge_origin, electrostatic_potential_fun, params, buf);
       } else {
         printf("LIBGRPP: unknown finite nuclear charge distribution model!\n");
