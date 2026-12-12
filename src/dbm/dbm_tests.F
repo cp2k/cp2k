@@ -233,7 +233,10 @@ CONTAINS
                                 prow_group=prow_group, pcol_group=pcol_group)
       CPASSERT(nrows == 4 .AND. ncols == 3)
       CPASSERT(ALL(row_dist_out == row_dist) .AND. ALL(col_dist_out == col_dist))
+#if defined(__parallel)
+      ! Without MPI, the C side of DBM cannot map the communicator back to its Fortran handle
       CPASSERT(group_handle == cart_group%get_handle())
+#endif
       CPASSERT(mynode == cart_group%mepos .AND. numnodes == cart_group%num_pe)
       CPASSERT(nprows == cart_group%num_pe_cart(1) .AND. npcols == cart_group%num_pe_cart(2))
       CPASSERT(myprow == cart_group%mepos_cart(1) .AND. mypcol == cart_group%mepos_cart(2))
