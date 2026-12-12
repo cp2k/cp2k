@@ -874,6 +874,9 @@ CONTAINS
             IF (gapw_xc) THEN
                WRITE (UNIT=output_unit, FMT="(/,(T3,A,T56,F25.14))") &
                   "GAPW_XC| Exc from hard and soft atomic rho1:      ", exc1_energy
+            ELSE IF (.NOT. gapw .AND. energy%exc1 /= 0.0_dp) THEN
+               WRITE (UNIT=output_unit, FMT="(T3,A,T56,F25.14)") &
+                  "Atom-centered exchange-correlation energy:     ", energy%exc1
             END IF
             IF (energy%core_cneo /= 0.0_dp) THEN
                WRITE (UNIT=output_unit, FMT="(T3,A,T56,F25.14)") &

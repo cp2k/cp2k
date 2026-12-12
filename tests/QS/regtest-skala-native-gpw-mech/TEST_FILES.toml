@@ -10,3 +10,8 @@
   {matcher = "M031", tol = 1e-4, ref = -9.43064556589E+06},
   {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 9.224035848776019}
 ]
+"H2_USPP_SKALA.inp"                     = [
+  {matcher = "M011", tol = 1e-8, ref = -1.198136723202471},
+  {matcher = "Atomic_force_1_z", tol = 1e-6, ref = 0.140426029},
+  {matcher = "M031", tol = 1e-6, ref = 90102.3888883}
+]
