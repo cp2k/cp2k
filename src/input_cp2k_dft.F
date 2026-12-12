@@ -3266,12 +3266,14 @@ CONTAINS
                           "k point, the Kohn-Sham Hamiltonian plus the spin-orbit part of the GTH "// &
                           "pseudopotentials is diagonalised in the space of all Kohn-Sham orbitals times spin up "// &
                           "and spin down. The POTENTIAL file must contain the spin-orbit coefficients of every "// &
-                          "element. For spin-restricted, non-magnetic systems with a band gap, "// &
+                          "element. For spin-restricted, non-magnetic systems (metals with SCF%SMEAR: "// &
+                          "the spinors are occupied with the smearing function of the SCF; forces of "// &
+                          "PERTURBATIVE with SMEAR%METHOD FERMI_DIRAC), "// &
                           "Kohn-Sham DFT with METHOD GPW and LDA or GGA functionals (meta-GGA: energy only), "// &
                           "with or without a pair-potential dispersion correction, and with DFT+U for METHOD "// &
                           "PERTURBATIVE (DFT+U%METHOD LOWDIN or TENSORIAL with k points, MULLIKEN). "// &
                           "All other settings "// &
-                          "(for example UKS, SMEAR, hybrid functionals, non-local van der Waals "// &
+                          "(for example UKS, hybrid functionals, non-local van der Waals "// &
                           "functionals, NLCC pseudopotentials, external fields) stop with an error message.", &
                           n_keywords=3, n_subsections=1, repeats=.FALSE., citations=[Hartwigsen1998])
 

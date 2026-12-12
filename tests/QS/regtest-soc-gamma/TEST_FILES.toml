@@ -1,6 +1,7 @@
 # DFT%SOC at the Γ point: spin-orbit coupling of the GTH pseudopotentials added to the PBE total energy, forces and stress
 # (HI molecule without periodicity, HI crystal with one cell at the Γ point); 05: SOC%METHOD SELF_CONSISTENT;
-# 06: AuH molecule, SOC%METHOD SELF_CONSISTENT with PRINT%SPINOR_ENERGIES
+# 06: AuH molecule, SOC%METHOD SELF_CONSISTENT with PRINT%SPINOR_ENERGIES;
+# 07: Pb2 molecule, SOC%METHOD SELF_CONSISTENT with SCF%SMEAR (Fermi-Dirac)
 "01_PBE_HI_molecule_soc_forces.inp"                           = [
   {matcher = "M011", tol = 1e-8, ref = -12.026965637512280},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.20605250E-02}
@@ -18,5 +19,10 @@
   {matcher = "M011", tol = 1e-8, ref = -33.748502552124840},
   {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00332807019904},
   {matcher = "SOC_highest_occupied_spinor_energy_eV", tol = 1e-5, ref = -6.058207}
+]
+"07_PBE_Pb2_molecule_soc_self_consistent_smear_forces.inp"    = [
+  {matcher = "M011", tol = 1e-8, ref = -7.046339720217094},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.08878860982071},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -6.72955501E-04}
 ]
 #EOF
