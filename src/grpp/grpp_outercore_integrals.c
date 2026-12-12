@@ -30,6 +30,7 @@
 #include "grpp_factorial.h"
 #include "grpp_lmatrix.h"
 #include "grpp_overlap.h"
+#include "grpp_screening.h"
 #include "grpp_spherical_harmonics.h"
 #include "grpp_utils.h"
 #include "libgrpp.h"
@@ -68,10 +69,6 @@ static double ang_norm_factor(int lx, int ly, int lz);
 
 static double analytic_one_center_rpp_integral_contracted(
     libgrpp_shell_t *bra, libgrpp_shell_t *ket, libgrpp_potential_t *pot);
-
-static double analytic_one_center_rpp_integral_primitive(int L, double alpha1,
-                                                         double alpha2, int n,
-                                                         double zeta);
 
 static double radial_gto_norm_factor(int L, double alpha);
 
@@ -449,8 +446,8 @@ static double analytic_one_center_rpp_integral_contracted(
         double zeta = pot->alpha[k];
         int n_rpp = pot->powers[k];
 
-        double u_ijk = analytic_one_center_rpp_integral_primitive(
-            L, alpha_i, alpha_j, n_rpp, zeta);
+        double u_ijk =
+            libgrpp_gaussian_integral(2 * L + n_rpp, alpha_i + alpha_j + zeta);
 
         sum += factor * coef_k * u_ijk;
       }
@@ -458,25 +455,6 @@ static double analytic_one_center_rpp_integral_contracted(
   }
 
   return sum;
-}
-
-/**
- * analytic formula for one-center RPP integral between two gaussian primitives.
- * normalization factors are omitted here.
- */
-static double analytic_one_center_rpp_integral_primitive(int L, double alpha1,
-                                                         double alpha2, int n,
-                                                         double zeta) {
-  double a = alpha1 + alpha2 + zeta;
-
-  if (n % 2 == 0) { // even n
-    int k = L + n / 2;
-    return libgrpp_double_factorial(2 * k - 1) / (pow(2.0, k + 1) * pow(a, k)) *
-           sqrt(M_PI / a);
-  } else { // odd n
-    int k = L + (n - 1) / 2;
-    return libgrpp_factorial(k) / (2.0 * pow(a, k + 1));
-  }
 }
 
 /**

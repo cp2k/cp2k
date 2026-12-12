@@ -17,11 +17,7 @@
 
 #include "libgrpp.h"
 
-int libgrpp_screening_radial_type1(int lambda, int n, double CA_2, double CB_2,
-                                   double alpha_A, double alpha_B, double k,
-                                   double prefactor,
-                                   libgrpp_potential_t *potential,
-                                   double *screened_value);
+double libgrpp_gaussian_integral(int n, double a);
 
 int libgrpp_screening_radial_type2(int lambda1, int lambda2, int n, double CA_2,
                                    double CB_2, libgrpp_shell_t *bra,

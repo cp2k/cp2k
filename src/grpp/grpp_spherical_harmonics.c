@@ -24,7 +24,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #ifndef M_PI
 #define M_PI 3.1415926535897932384626433
@@ -239,6 +238,12 @@ void libgrpp_evaluate_real_spherical_harmonics_array(const int l,
 
   rsh_coef_table_t *rsh_coef_l = libgrpp_get_real_spherical_harmonic_table(l);
 
+  // S_00 is independent of the direction, including at the origin.
+  if (l == 0) {
+    rsh_array[0] = rsh_coef_l->coeffs[0];
+    return;
+  }
+
   double length_k = sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);
 
   if (length_k > LIBGRPP_ZERO_THRESH) {
@@ -262,7 +267,9 @@ void libgrpp_evaluate_real_spherical_harmonics_array(const int l,
     kz_powers[i] = kz_powers[i - 1] * unitary_kz;
   }
 
-  memset(rsh_array, 0, (2 * l + 1) * sizeof(double));
+  for (int m = -l; m <= l; m++) {
+    rsh_array[m + l] = 0.0;
+  }
 
   int ncart = rsh_coef_l->n_cart_comb;
   int *rst_array = rsh_coef_l->cartesian_comb;

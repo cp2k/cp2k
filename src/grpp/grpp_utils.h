@@ -15,6 +15,12 @@
 #ifndef LIBGRPP_UTILS_H
 #define LIBGRPP_UTILS_H
 
+#define GRPP_MAX_GRID 10000
+typedef double radial_values_t[GRPP_MAX_GRID];
+
+double libgrpp_log3_point(int i, int nr, int idx, double *weights,
+                          radial_values_t *powers, int n_max);
+
 int int_max2(int x, int y);
 
 int int_max3(int x, int y, int z);

@@ -48,9 +48,6 @@ double libgrpp_potential_value(libgrpp_potential_t *potential, double r);
 libgrpp_potential_t *
 libgrpp_shrink_potential(libgrpp_potential_t *src_potential);
 
-libgrpp_potential_t *
-libgrpp_shrink_potential_n0(libgrpp_potential_t *src_potential);
-
 libgrpp_shell_t *libgrpp_new_shell(double *origin, int L, int num_primitives,
                                    double *coeffs, double *alpha);
 

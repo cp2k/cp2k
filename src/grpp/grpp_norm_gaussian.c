@@ -25,5 +25,7 @@
  * exp(-alpha*r^2)
  */
 double libgrpp_gaussian_norm_factor(int n, int l, int m, double alpha) {
-  return pow(2 * alpha / M_PI, 0.75) * pow(4 * alpha, 0.5 * (n + l + m));
+  double norm = pow(2 * alpha / M_PI, 0.75);
+  int degree = n + l + m;
+  return degree ? norm * pow(4 * alpha, 0.5 * degree) : norm;
 }

@@ -66,17 +66,6 @@ void libgrpp_pretabulate_bessel() {
  * evaluates scaled modified spherical Bessel function of the n-th order.
  */
 double libgrpp_modified_bessel_scaled(int n, double x) {
-  // static int bessel_pretabulated = 0;
-
-  /*
-   * pre-tabulation step.
-   * this code is invoked only once at start of the LIBGRPP library
-   */
-  /*if (bessel_pretabulated == 0) {
-      pretabulate_bessel();
-      bessel_pretabulated = 1;
-  }*/
-
   /*
    * use Taylor expansion
    */

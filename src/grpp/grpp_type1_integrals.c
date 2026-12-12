@@ -30,22 +30,6 @@
 #include "grpp_utils.h"
 #include "libgrpp.h"
 #include "libgrpp_types.h"
-/* for the old (numerical) version:
-void evaluate_type1_integral_primitive_gaussians(double *A, int n_cart_A, int
-*cart_list_A, double alpha_A, double *B, int n_cart_B, int *cart_list_B, double
-alpha_B, double *C, libgrpp_potential_t *potential, double *matrix);
-*/
-
-extern void libgrpp_delete_radial_type1_integrals(radial_type1_table_t *table);
-
-void libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
-    double *A, int n_cart_A, int *cart_list_A, double alpha_A, double *B,
-    int n_cart_B, int *cart_list_B, double alpha_B, double *C,
-    double (*potential)(double r, void *params), void *potential_params,
-    double *matrix);
-
-static double evaluate_pseudopotential(double r, void *params);
-
 /**
  * Evaluation of type 1 RPP integrals (scalar-relativistic radially local RPP).
  */
@@ -62,11 +46,6 @@ void libgrpp_type1_integrals(libgrpp_shell_t *shell_A, libgrpp_shell_t *shell_B,
     return;
   }
 
-  /*
-   * RPP terms with n = 1, 2 are evaluated in a completely analytic manner
-   * using the Obara-Saika-like recurrence relations
-   */
-
   double *buf = calloc(size_A * size_B, sizeof(double));
 
   for (int k = 0; k < potential->num_primitives; k++) {
@@ -81,54 +60,6 @@ void libgrpp_type1_integrals(libgrpp_shell_t *shell_A, libgrpp_shell_t *shell_B,
   }
 
   free(buf);
-
-  /*
-   * old (numerical) version
-   */
-
-  /*for (int i = 0; i < shell_A->num_primitives; i++) {
-      for (int j = 0; j < shell_B->num_primitives; j++) {
-          double coef_A_i = shell_A->coeffs[i];
-          double coef_B_j = shell_B->coeffs[j];
-
-          if (fabs(coef_A_i * coef_B_j) < 1e-15) {
-              continue;
-          }
-
-          evaluate_type1_integral_primitive_gaussians(
-                  shell_A->origin, size_A, shell_A->cart_list,
-  shell_A->alpha[i], shell_B->origin, size_B, shell_B->cart_list,
-  shell_B->alpha[j], rpp_origin, potential, buf
-          );
-
-          libgrpp_daxpy(size_A * size_B, coef_A_i * coef_B_j, buf, matrix);
-      }
-  }*/
-}
-
-/**
- * Evaluation of type 1 RPP integrals (scalar-relativistic radially local RPP)
- * for the pair of shells constructed from primitive Gaussians.
- */
-void evaluate_type1_integral_primitive_gaussians(
-    double *A, int n_cart_A, int *cart_list_A, double alpha_A, double *B,
-    int n_cart_B, int *cart_list_B, double alpha_B, double *C,
-    libgrpp_potential_t *potential, double *matrix) {
-  libgrpp_potential_t *potential_shrinked = libgrpp_shrink_potential(potential);
-
-  libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
-      A, n_cart_A, cart_list_A, alpha_A, B, n_cart_B, cart_list_B, alpha_B, C,
-      evaluate_pseudopotential, potential_shrinked, matrix);
-
-  libgrpp_delete_potential(potential_shrinked);
-}
-
-static double evaluate_pseudopotential(double r, void *params) {
-  libgrpp_potential_t *potential = (libgrpp_potential_t *)params;
-
-  double u = libgrpp_potential_value(potential, r);
-
-  return u;
 }
 
 /**
@@ -172,12 +103,11 @@ void libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
 
   int lambda_max = L_A + L_B;
   int n_max = lambda_max;
-  // create_real_spherical_harmonic_coeffs_tables(lambda_max);
 
   /*
    * pre-compute type 1 radial integrals
    */
-  radial_type1_table_t *radial_table = libgrpp_tabulate_radial_type1_integrals(
+  double *radial_table = libgrpp_tabulate_radial_type1_integrals(
       lambda_max, n_max, CA_2, CB_2, alpha_A, alpha_B, k, D_ABC, potential,
       potential_params);
 
@@ -233,8 +163,7 @@ void libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
                   double sum_omega_Q = 0.0;
                   for (int lambda = 0; lambda <= lambda_max; lambda++) {
 
-                    double Q = libgrpp_get_radial_type1_integral(radial_table,
-                                                                 lambda, N);
+                    double Q = radial_table[lambda * (n_max + 1) + N];
                     if (fabs(Q) < 1e-16) {
                       continue;
                     }
@@ -257,5 +186,5 @@ void libgrpp_evaluate_radially_local_potential_integral_primitive_gaussians(
     }
   }
 
-  libgrpp_delete_radial_type1_integrals(radial_table);
+  free(radial_table);
 }

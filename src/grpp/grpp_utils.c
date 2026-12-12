@@ -110,3 +110,20 @@ int libgrpp_cartesian_index(const int nlm[3], const int *cart_list) {
   }
   return size;
 }
+
+// Log3 quadrature (Skylaris et al., Chem. Phys. Lett. 296, 445, 1998).
+// The initial grid uses every node. Refinements append the odd nodes.
+double libgrpp_log3_point(int i, int nr, int idx, double *weights,
+                          radial_values_t *powers, int n_max) {
+  const double R = 5.0;
+  double xi = i / (nr + 1.0);
+  double xi3 = xi * xi * xi;
+  double ln = log(1 - xi3);
+  double r = -R * ln;
+  weights[idx] = 3 * R * R * R * xi * xi * ln * ln / ((1 - xi3) * (nr + 1.0));
+  powers[0][idx] = 1.0;
+  for (int n = 1; n <= n_max; n++) {
+    powers[n][idx] = pow(r, n);
+  }
+  return r;
+}
