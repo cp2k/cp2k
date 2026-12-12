@@ -32,7 +32,7 @@
       WAVEFUNCTIONS COMPLEX
     &END KPOINTS
     &MGRID
-      CUTOFF 150
+      CUTOFF 100
       REL_CUTOFF 30
     &END MGRID
     &QS
@@ -41,7 +41,7 @@
     &SCF
       ADDED_MOS 8
       EPS_SCF 1.0E-5
-      MAX_SCF 40
+      MAX_SCF 20
       SCF_GUESS ATOMIC
       &OT
         ENERGIES

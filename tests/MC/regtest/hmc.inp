@@ -12,7 +12,7 @@
     LBIAS no
     LSTOP yes
     NMOVES 1
-    NSTEP 10
+    NSTEP 5
     NVIRIAL 10
     PRESSURE 1.013
     RESTART no

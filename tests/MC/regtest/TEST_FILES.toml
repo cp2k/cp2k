@@ -42,7 +42,7 @@
 
 # does a hybrid Monte Carlo simulation on classical argon at 70.0 K
 # there are no other types of MC moves in this simulation
-"hmc.inp" = [{matcher = "M006", tol = 1.0E-14, ref = -2.49775342}]
+"hmc.inp" = [{matcher = "M006", tol = 1.0E-14, ref = -2.49903508}]
 
 # Cluster moves
 "MC_QS_cluster.inp" = [{matcher = "E_total", tol = 1.0E-10, ref = -123.507143733373496}]

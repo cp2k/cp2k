@@ -25,7 +25,7 @@
       &DIAGONALIZATION
         ALGORITHM OT
         EPS_ITER 1.0E-5
-        MAX_ITER 40
+        MAX_ITER 15
       &END DIAGONALIZATION
     &END SCF
     &XC

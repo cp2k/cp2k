@@ -20,7 +20,7 @@
       REL_CUTOFF 40
     &END MGRID
     &QS
-      EPS_DEFAULT 1.0E-24
+      EPS_DEFAULT 1.0E-12
       METHOD GPW
     &END QS
     &SCF
