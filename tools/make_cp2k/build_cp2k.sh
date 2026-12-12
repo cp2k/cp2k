@@ -649,9 +649,12 @@ fi
 if command -v ldd > /dev/null; then
   ldd -- ${INSTALL_PREFIX}/bin/cp2k.${VERSION} 2>&1 | grep -E 'not ' | sort | uniq
 fi
-if [[ "${VERSION}" =~ ^p ]] && [[ -d /dev/shm ]] && ((\$(df --output=avail -m /dev/shm 2> /dev/null | tail -n 1 || echo 0) < 1024)); then
-  echo "WARNING: Less than 1 GB shared memory is available for the MPI communication."
-  echo "         Use --shm-size=1g for a container run with docker or podman"
+if [[ "${VERSION}" =~ ^p && -d /dev/shm ]]; then
+  shm_kib=\$(df -Pk /dev/shm 2> /dev/null | awk 'NR == 2 {print \$4}')
+  if [[ \$shm_kib =~ ^[0-9]+$ ]] && ((shm_kib < 1024 * 1024)); then
+    echo "WARNING: Less than 1 GB shared memory is available for the MPI communication."
+    echo "         Use --shm-size=1g for a container run with docker or podman"
+  fi
 fi
 ***
   write_skala_model_exports
