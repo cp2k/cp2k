@@ -205,6 +205,20 @@ original output files in place, be careful that new outputs may either be append
 existing files, or overwriting the files from the start; manual backups in other directories can
 prevent accidental data loss or unintentional concatenation.
 
+### Notes about centered coordinates
+
+If [CENTER_COORDINATES](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.CENTER_COORDINATES) is active, the
+system is centered again every time the program starts, i.e. also when a geometry optimization or
+molecular dynamics run is restarted. The shift is derived from the bounding box of the current
+atomic coordinates, so a restart places the whole system at a slightly different position whenever
+the outermost atoms have moved. Because GPW and GAPW energies depend weakly on the position of the
+atoms relative to the real-space grid, the first energy of the restarted run can then differ from
+the last energy of the run it continues, and energies of independently centered structures are not
+strictly comparable. To avoid this, switch the centering off in restarts (the coordinates in the
+motion restart file are already centered) and keep the same origin for all calculations whose
+energies are compared. The size of the effect decreases with increasing
+[CUTOFF](#CP2K_INPUT.FORCE_EVAL.DFT.MGRID.CUTOFF).
+
 ## Wavefunction restart
 
 A **wavefunction restart** file is used by tasks with the Quickstep module for the force method,

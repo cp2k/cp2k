@@ -1971,7 +1971,17 @@ CONTAINS
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, "CENTER_COORDINATES", &
                           description="Allows centering the coordinates of the system in the box. "// &
-                          "The centering point can be defined by the user.", &
+                          "The centering point can be defined by the user. "// &
+                          "The shift is obtained from the bounding box of the atomic coordinates: the "// &
+                          "midpoint between the smallest and the largest coordinate along each axis is "// &
+                          "moved to the centering point. It is recomputed and applied at every program "// &
+                          "start, including restarts. If the outermost atoms have moved, a restarted "// &
+                          "run is therefore rigidly displaced with respect to the run it continues. "// &
+                          "With GPW and GAPW the total energy depends slightly on the position of the "// &
+                          "atoms relative to the real-space grid, so the energy of a restarted run, or "// &
+                          "of structures that were centered independently, can differ from the "// &
+                          "uncentered value. Keep the same origin for all calculations whose energies "// &
+                          "are compared, e.g. by switching the centering off after the first run.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)
 
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
