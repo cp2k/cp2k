@@ -16,6 +16,10 @@ MODULE gw_utils
    USE admm_types,                      ONLY: admm_type
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
+   USE auto_ri_basis_optimization,      ONLY: create_auto_ri_reference_pool,&
+                                              generate_auto_ri_basis
+   USE auto_ri_types,                   ONLY: print_auto_ri_input,&
+                                              read_auto_ri_input
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE bibliography,                    ONLY: Fei2021,&
                                               Graml2024,&
@@ -63,18 +67,13 @@ MODULE gw_utils
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
         dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_auto_ri_generate_RI_basis,    ONLY: create_auto_ri_reference_pool,&
-                                              generate_auto_ri_basis
-   USE gw_auto_ri_types,                ONLY: auto_ri_type
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_commutator_matrices
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: gamma_corr_slab_axes
    USE gw_ri_rs_kp_q0_corr,             ONLY: prepare_ri_rs_gamma_correction
    USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R
-   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
                                               fm_invert,&
-                                              fm_regularized_metric_inverse,&
-                                              local_complex_power
+                                              fm_regularized_metric_inverse
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type,&
                                               nevanlinna_create_windows,&
                                               nevanlinna_prepare_window_grid,&
@@ -148,10 +147,13 @@ MODULE gw_utils
                                               distribution_3d_create,&
                                               distribution_3d_type,&
                                               neighbor_list_3c_type
-   USE ri_rs_types,                     ONLY: gamma_corr_type,&
+   USE ri_rs_api,                       ONLY: build_3c_integral_block,&
+                                              gamma_corr_type,&
+                                              local_complex_power,&
+                                              min_screening_exponent,&
                                               ri_rs_env,&
-                                              ri_rs_grid_opt_type
-   USE ri_rs_utils,                     ONLY: min_screening_exponent
+                                              ri_rs_grid_opt_type,&
+                                              ri_rs_set_basis_and_parallel_environment
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE scf_control_types,               ONLY: scf_control_type
@@ -221,7 +223,15 @@ CONTAINS
 
       CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
 
-      IF (bs_env%auto_ri%enabled) CALL generate_auto_ri_basis(qs_env, bs_env)
+      IF (bs_env%auto_ri%enabled) THEN
+         ! of the Γ-point and the k-point arrays, only those of this calculation are allocated
+         CALL generate_auto_ri_basis( &
+            qs_env, bs_env%auto_ri, bs_env%ri_rs, bs_env%do_periodic, bs_env%n_occ(:bs_env%n_spin), &
+            bs_env%n_mo_retained, bs_env%fm_mo_coeff_Gamma(:bs_env%n_spin), bs_env%eigenval_scf_Gamma, &
+            bs_env%cfm_mo_coeff_kp, bs_env%eigenval_scf, bs_env%kpoints_scf_desymm, &
+            bs_env%temperature, bs_env%e_fermi(:bs_env%n_spin))
+         bs_env%sizes_RI(:) = bs_env%auto_ri%sizes_opt_RI
+      END IF
 
       CALL get_RI_basis(qs_env, bs_env)
 
@@ -512,41 +522,6 @@ CONTAINS
    END SUBROUTINE read_evgw0_input
 
 ! **************************************************************************************************
-!> \brief Reads the automatic RI input.
-!> \param auto_ri automatic RI basis optimization parameters
-!> \param auto_ri_sec AUTO_RI input section
-!> \param do_ri_rs_rpa RI-RS RPA from WF_CORRELATION instead of GW from BANDSTRUCTURE%GW
-! **************************************************************************************************
-   SUBROUTINE read_auto_ri_input(auto_ri, auto_ri_sec, do_ri_rs_rpa)
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(section_vals_type), POINTER                   :: auto_ri_sec
-      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_auto_ri_input'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CALL section_vals_get(auto_ri_sec, explicit=auto_ri%enabled)
-      IF (.NOT. auto_ri%enabled) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-
-      CALL section_vals_val_get(auto_ri_sec, "RI_AO_RATIO", r_val=auto_ri%ri_ao_ratio)
-      CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", &
-                                r_val=auto_ri%energy_window_below_homo)
-      auto_ri%energy_window_above_lumo = auto_ri%energy_window_below_homo
-      ! RI-RS RPA: orbital n in Eq. (4) of gw_auto_ri_generate_RI_basis.F runs over all occupied
-      ! orbitals (exact-exchange energy E^EXX); GW: over the orbitals of the frontier window
-      auto_ri%fit_all_occ_occ_pairs = do_ri_rs_rpa
-
-      CALL timestop(handle)
-
-   END SUBROUTINE read_auto_ri_input
-
-! **************************************************************************************************
 !> \brief Checks compatibility among the GW input sections and assigns the GW flavour.
 !> \param bs_env ...
 !> \param do_evgw0 whether eigenvalue self-consistency is requested
@@ -660,10 +635,6 @@ CONTAINS
          IF (bs_env%do_periodic .AND. &
              bs_env%gw_implementation /= ri_rs_kp) THEN
             CPABORT('Periodic AUTO_RI requires RI_RS_KP')
-         END IF
-         IF (.NOT. (bs_env%auto_ri%ri_ao_ratio > 0.0_dp)) CPABORT("AUTO_RI%RI_AO_RATIO must be positive")
-         IF (.NOT. (bs_env%auto_ri%energy_window_below_homo >= 0.0_dp)) THEN
-            CPABORT("AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW must be nonnegative")
          END IF
          ! RT-BSE: the RI basis must also represent the empty-empty products of the BSE kernel.
          bs_env%auto_ri%include_empty_empty_products = (bs_env%rtp_method == rtp_method_bse .OR. &
@@ -892,35 +863,7 @@ CONTAINS
             bs_env%ri_rs%grid_opt%max_iter
       END IF
 
-      IF (bs_env%auto_ri%enabled) THEN
-         WRITE (unit_nr, '(A)') ' '
-         WRITE (unit_nr, '(T2,A,T80,L1)') &
-            'Input: AUTO_RI basis optimization activated:', .TRUE.
-         WRITE (unit_nr, '(T2,A,T69,F12.1)') &
-            'Input: AUTO_RI number of RI functions per AO function:', bs_env%auto_ri%ri_ao_ratio
-         IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
-            WRITE (unit_nr, '(T2,A,T60,A21)') &
-               'Input: AUTO_RI orbital pairs of E^EXX:', 'all occupied-occupied'
-         ELSE IF (.NOT. bs_env%auto_ri%include_empty_empty_products) THEN
-            WRITE (unit_nr, '(T2,A,T74,F4.1,A)') &
-               'Input: AUTO_RI frontier orbital window:', bs_env%auto_ri%energy_window_below_homo*evolt, ' eV'
-         ELSE
-            IF (bs_env%auto_ri%energy_window_below_homo == HUGE(1.0_dp)) THEN
-               WRITE (unit_nr, '(T2,A,T60,A)') 'Input: AUTO_RI window below HOMO (RT-BSE):', &
-                  'all occupied orbitals'
-            ELSE
-               WRITE (unit_nr, '(T2,A,T72,F6.1,A)') 'Input: AUTO_RI window below HOMO (RT-BSE):', &
-                  bs_env%auto_ri%energy_window_below_homo*evolt, ' eV'
-            END IF
-            IF (bs_env%auto_ri%energy_window_above_lumo == HUGE(1.0_dp)) THEN
-               WRITE (unit_nr, '(T2,A,T63,A)') 'Input: AUTO_RI window above LUMO (RT-BSE):', &
-                  'all empty orbitals'
-            ELSE
-               WRITE (unit_nr, '(T2,A,T72,F6.1,A)') 'Input: AUTO_RI window above LUMO (RT-BSE):', &
-                  bs_env%auto_ri%energy_window_above_lumo*evolt, ' eV'
-            END IF
-         END IF
-      END IF
+      CALL print_auto_ri_input(bs_env%auto_ri, unit_nr)
 
       IF (bs_env%gw_flavour == evGW0) THEN
          WRITE (unit_nr, '(T2,A,I42)') 'Input: Maximum number of evGW0 cycles', &
@@ -982,7 +925,13 @@ CONTAINS
                       natom=natom, nkind=nkind)
 
       ! AUTO_RI needs a reference pool before its atom-local contraction.
-      IF (bs_env%auto_ri%enabled) CALL create_auto_ri_reference_pool(qs_env, bs_env)
+      IF (bs_env%auto_ri%enabled) THEN
+         IF (bs_env%gw_implementation /= ri_rs_kp) THEN
+            bs_env%auto_ri%regularization_reference_metric = bs_env%regularization_RI
+         END IF
+         CALL create_auto_ri_reference_pool(qs_env, bs_env%auto_ri, bs_env%ri_metric, bs_env%para_env, &
+                                            bs_env%unit_nr)
+      END IF
 
       ! set up basis
       ALLOCATE (bs_env%sizes_RI(natom), bs_env%sizes_AO(natom))
@@ -995,6 +944,10 @@ CONTAINS
                             basis=bs_env%basis_set_RI)
       CALL get_particle_set(particle_set, qs_kind_set, nsgf=bs_env%sizes_AO, &
                             basis=bs_env%basis_set_AO)
+
+      CALL ri_rs_set_basis_and_parallel_environment( &
+         bs_env%ri_rs, bs_env%para_env, bs_env%unit_nr, bs_env%basis_set_AO, bs_env%basis_set_RI, &
+         bs_env%ri_metric, bs_env%gw_implementation == ri_rs_kp)
 
       CALL timestop(handle)
 

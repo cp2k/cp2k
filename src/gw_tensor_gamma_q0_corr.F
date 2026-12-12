@@ -71,7 +71,7 @@ MODULE gw_tensor_Gamma_q0_corr
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors_types,                ONLY: create_2c_tensor
-   USE ri_rs_types,                     ONLY: gamma_corr_type
+   USE ri_rs_api,                       ONLY: gamma_corr_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

@@ -11,6 +11,8 @@
 !> \date 07.2023
 ! **************************************************************************************************
 MODULE post_scf_bandstructure_types
+   USE auto_ri_types,                   ONLY: auto_ri_release,&
+                                              auto_ri_type
    USE basis_set_types,                 ONLY: gto_basis_set_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_release,&
                                               cp_blacs_env_type
@@ -25,8 +27,6 @@ MODULE post_scf_bandstructure_types
                                               cp_fm_type
    USE dbt_api,                         ONLY: dbt_destroy,&
                                               dbt_type
-   USE gw_auto_ri_types,                ONLY: auto_ri_release,&
-                                              auto_ri_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
    USE gw_utils_nevanlinna,             ONLY: gw_nevanlinna_env_type
    USE hfx_types,                       ONLY: dealloc_containers,&
@@ -47,6 +47,8 @@ MODULE post_scf_bandstructure_types
                                               mp_para_env_type
    USE physcon,                         ONLY: evolt
    USE qs_tensors_types,                ONLY: neighbor_list_3c_type
+   USE ri_rs_kp_types,                  ONLY: ri_rs_kp_release,&
+                                              ri_rs_kp_type
    USE ri_rs_types,                     ONLY: ri_rs_env,&
                                               ri_rs_release
    USE time_frequency_grids,            ONLY: time_frequency_grid_release,&
@@ -138,6 +140,9 @@ MODULE post_scf_bandstructure_types
 
       ! Work data of periodic RI-RS GW with full k-point sampling
       TYPE(gwkp_type), ALLOCATABLE                    :: gwkp_env
+
+      ! Fit coefficients and RI matrices of RI-RS with k-points
+      TYPE(ri_rs_kp_type), POINTER                    :: ri_rs_kp => NULL()
 
       ! Eigenvalue self-consistency settings
       INTEGER                                         :: evgw0_n_iter = 1
@@ -558,6 +563,7 @@ CONTAINS
       CALL safe_cfm_destroy_2d(bs_env%cfm_mo_coeff_kp)
 
       CALL ri_rs_release(bs_env%ri_rs)
+      CALL ri_rs_kp_release(bs_env%ri_rs_kp)
       CALL mp_para_env_release(bs_env%para_env)
       IF (ASSOCIATED(bs_env%para_env_tensor)) CALL mp_para_env_release(bs_env%para_env_tensor)
 

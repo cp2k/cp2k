@@ -1,0 +1,764 @@
+!--------------------------------------------------------------------------------------------------!
+!   CP2K: A general program to perform molecular dynamics simulations                              !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!                                                                                                  !
+!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
+!--------------------------------------------------------------------------------------------------!
+
+! **************************************************************************************************
+!> \brief Coulomb interaction of RI-RS with k-points in the RI basis: RI metric M(q), Coulomb matrix
+!>        V(q) and K(q) = M(q)^-1 V(q)^1/2, and the derivative of the regularized
+!>        inverse of M(q).
+!> \author Jan Wilhelm
+! **************************************************************************************************
+MODULE ri_rs_kp_metric_and_coulomb_matrices
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_all_atoms,&
+                                              auto_ri_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc,&
+                                              real_to_scaled
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
+                                              dbcsr_distribution_release,&
+                                              dbcsr_distribution_type,&
+                                              dbcsr_release,&
+                                              dbcsr_type,&
+                                              dbcsr_type_no_symmetry
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              cp_dbcsr_dist2d_to_dist
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_get_info,&
+                                              cp_fm_release,&
+                                              cp_fm_type
+   USE distribution_2d_types,           ONLY: distribution_2d_type
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: dp
+   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal
+   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
+   USE kpoint_transform,                ONLY: cell_to_k_transform
+   USE kpoint_types,                    ONLY: kpoint_type
+   USE mathconstants,                   ONLY: pi,&
+                                              twopi,&
+                                              z_one,&
+                                              z_zero
+   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
+                                              mp_para_env_type
+   USE orbital_pointers,                ONLY: indco,&
+                                              ncoset
+   USE particle_methods,                ONLY: get_particle_set
+   USE particle_types,                  ONLY: particle_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              qs_kind_type
+   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
+                                              neighbor_list_iterate,&
+                                              neighbor_list_iterator_create,&
+                                              neighbor_list_iterator_p_type,&
+                                              neighbor_list_iterator_release,&
+                                              neighbor_list_set_p_type,&
+                                              release_neighbor_list_sets
+   USE qs_tensors,                      ONLY: build_2c_integrals,&
+                                              build_2c_neighbor_lists
+   USE ri_rs_kp_X_ll_fft,               ONLY: add_hermitian_columns_to_real
+   USE ri_rs_kp_types,                  ONLY: ri_matrix_of_q_type,&
+                                              ri_rs_kp_type
+   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
+                                              complex_bytes,&
+                                              real_bytes
+   USE ri_rs_regularized_metric_inverse,ONLY: local_complex_power,&
+                                              regularized_metric_inverse,&
+                                              similarity_transform
+#include "../base/base_uses.f90"
+
+   IMPLICIT NONE
+   PRIVATE
+
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_metric_and_coulomb_matrices'
+
+   PUBLIC :: compute_K_q_from_metric_and_coulomb, compute_metric_inverse_at_q_zero, &
+             coulomb_matrix_from_K_q, ri_2c_integrals_cells_to_q_of_rank, &
+             ri_2c_integrals_of_all_cells, charges_of_ri_functions, ri_2c_integrals_cells_to_q, &
+             neutralise_fitted_ll_charge
+
+CONTAINS
+
+! **************************************************************************************************
+!> \brief Lattice sum M_PQ(R) of the RI metric, kept in ri_rs_kp for compute_K_q_from_metric_and_coulomb,
+!>        the smoothly regularized inverse of M(q = 0) (regularized_metric_inverse) and the unit
+!>        charge direction c/|c| of the RI functions. With derivatives the eigenvectors and
+!>        eigenvalues of M(0) are kept.
+!> \param ri_rs_kp RI basis, AUTO_RI contraction, RI metric and its regularization
+!> \param qs_env cell, atoms and basis sets of the two-centre integrals
+!> \param metric_zero_inverse M(0)⁻¹
+!> \param charge_direction c/|c|
+!> \param charge_norm |c|
+! **************************************************************************************************
+   SUBROUTINE compute_metric_inverse_at_q_zero(ri_rs_kp, qs_env, metric_zero_inverse, charge_direction, &
+                                               charge_norm)
+      TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: metric_zero_inverse(:, :), &
+                                                            charge_direction(:)
+      REAL(KIND=dp), INTENT(OUT)                         :: charge_norm
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_metric_inverse_at_q_zero'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: charge(:), M_metric(:, :), M_zero(:, :), &
+                                                            U_Pp(:, :)
+      INTEGER                                            :: handle, n_ref, n_RI
+
+      CALL timeset(routineN, handle)
+
+      n_RI = ri_rs_kp%n_RI
+      n_ref = n_RI
+      IF (ri_rs_kp%auto_ri%enabled) n_ref = SUM(ri_rs_kp%auto_ri%sizes_ref_RI)
+      ALLOCATE (metric_zero_inverse(n_RI, n_RI), M_metric(n_RI, n_RI))
+      CALL ri_2c_integrals_of_all_cells(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
+                                        ri_rs_kp%ri_rs%ri_metric, &
+                                        0.0_dp, qs_env, ri_rs_kp%ri_rs%basis_set_RI, &
+                                        ri_rs_kp%ri_matrix_struct, &
+                                        ri_rs_kp%auto_ri%enabled)
+      ALLOCATE (M_zero(n_ref, n_ref), charge(n_ref), charge_direction(n_RI))
+      CALL ri_2c_integrals_cells_to_q(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, [0.0_dp, 0.0_dp, 0.0_dp], M_zero)
+      CALL charges_of_ri_functions(qs_env, charge)
+      IF (ri_rs_kp%auto_ri%enabled) THEN
+         CALL auto_ri_contraction_of_all_atoms(ri_rs_kp%auto_ri, U_Pp)
+         M_metric(:, :) = MATMUL(CONJG(TRANSPOSE(U_Pp)), MATMUL(M_zero, U_Pp))
+         charge_direction(:) = MATMUL(CONJG(TRANSPOSE(U_Pp)), charge)
+         DEALLOCATE (U_Pp)
+      ELSE
+         M_metric(:, :) = M_zero
+         charge_direction(:) = charge
+      END IF
+      DEALLOCATE (M_zero, charge)
+      charge_norm = SQRT(REAL(DOT_PRODUCT(charge_direction, charge_direction), dp))
+      charge_direction(:) = charge_direction/charge_norm
+      IF (ri_rs_kp%keep_derivative_intermediates) THEN
+         ALLOCATE (ri_rs_kp%metric_zero_vectors(n_RI, n_RI), ri_rs_kp%metric_zero_eigenvalues(n_RI))
+         CALL regularized_metric_inverse(M_metric, ri_rs_kp%regularization_RI, metric_zero_inverse, &
+                                         ri_rs_kp%metric_zero_vectors, ri_rs_kp%metric_zero_eigenvalues)
+      ELSE
+         CALL regularized_metric_inverse(M_metric, ri_rs_kp%regularization_RI, metric_zero_inverse)
+      END IF
+      DEALLOCATE (M_metric)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_metric_inverse_at_q_zero
+
+! **************************************************************************************************
+!> \brief Build K(q) = M(q)^-1 V(q)^1/2 of the owned q points from the Gaussian RI metric M (lattice
+!>        sum of compute_metric_inverse_at_q_zero, released here) and the Ewald Coulomb matrix V.
+!>        M(q)⁻¹ is the smoothly regularized inverse of regularized_metric_inverse; with derivatives
+!>        its eigenvectors and eigenvalues and Uᴴ V(q) U are kept. M(q) and V(q) in the reference
+!>        RI basis are formed for batches of the q points of each rank that fit into the free
+!>        memory. Optionally the vectors of the charge neutralisation of a matrix A_PQ(q) built
+!>        from fitted functions of (r_l, r_l') (neutralise_fitted_ll_charge),
+!>
+!>          e_P(q) = Σ_Q M_PQ(q) D_QQ(q) c_Q/|c|,   X_P(q,j) = Σ_Q M_PQ(q) D_QQ(q) a_Q(j),
+!>
+!>        with the Bloch phases D_PP(q) = exp(i q.τ_A(P)) of the atom A(P) of the RI function P
+!>        (ri_function_bloch_phases), the charges c_P of the RI functions and a(j) = M(0)⁻¹ X0(j),
+!>        X0_P(j) = Σ_Q A_PQ(q=0,j) [M(0)⁻¹ c/|c|]_Q for every index j (frequency) of A.
+!> \param ri_rs_kp q mesh, RI basis, RI metric, regularization of M and para_env; K(q) on exit
+!> \param qs_env cell, atoms and basis sets for the two-centre integrals of V
+!> \param charge_direction c_P/|c| of compute_metric_inverse_at_q_zero, indexed (P)
+!> \param fitted_charge_coefficients a_P(j), indexed (P, j)
+!> \param e_q e_P(q) of the owned q points, indexed (P, local q)
+!> \param X_q X_P(q,j) of the owned q points, indexed (P, j, local q)
+!> \param bloch_phases D_PP(q) of the owned q points, indexed (P, local q)
+!> \param ri_function_atom atom A(P) of every RI function P
+! **************************************************************************************************
+   SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
+                                                  fitted_charge_coefficients, e_q, X_q, &
+                                                  bloch_phases, ri_function_atom)
+      TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
+         fitted_charge_coefficients(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
+         OPTIONAL                                        :: e_q(:, :), X_q(:, :, :), &
+                                                            bloch_phases(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :), M_metric(:, :), &
+                                                            M_ref(:, :, :), U_Pp(:, :), &
+                                                            V_ref(:, :, :), V_sqrt(:, :)
+      INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
+                                                            ilocal, j, n_batch_local, n_q_batch, &
+                                                            n_ref, n_RI, nkp, nkp_local, &
+                                                            nkp_local_max
+      INTEGER, ALLOCATABLE                               :: q_slot_batch(:)
+      REAL(KIND=dp)                                      :: available_GB, q_bytes, values_R_bytes
+      REAL(KIND=dp), ALLOCATABLE                         :: local_q(:, :)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+
+      para_env => ri_rs_kp%ri_rs%para_env
+      n_RI = ri_rs_kp%n_RI
+      n_ref = n_RI
+      IF (ri_rs_kp%auto_ri%enabled) n_ref = SUM(ri_rs_kp%auto_ri%sizes_ref_RI)
+      nkp = ri_rs_kp%nkp
+      nkp_local = SIZE(ri_rs_kp%Z_lP_q, 3)
+      ALLOCATE (local_q(3, nkp_local))
+      DO ikp = 1, nkp
+         IF (MODULO(ikp, para_env%num_pe) /= para_env%mepos) CYCLE
+         ilocal = ri_rs_kp%local_index_of_q(ikp)
+         IF (ilocal > 0) local_q(:, ilocal) = ri_rs_kp%kpoints%xkp(:, ikp)
+      END DO
+      ! Filled with zeros, so that the free memory read below already excludes K(q).
+      ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
+      IF (ri_rs_kp%keep_derivative_intermediates) THEN
+         ALLOCATE (ri_rs_kp%metric_vectors(n_RI, n_RI, nkp_local), &
+                   ri_rs_kp%metric_eigenvalues(n_RI, nkp_local), &
+                   ri_rs_kp%coulomb_in_metric_eigenbasis_q(n_RI, n_RI, nkp_local))
+      END IF
+      IF (PRESENT(charge_direction)) THEN
+         CALL ri_function_bloch_phases(qs_env, ri_rs_kp%ri_rs%basis_set_RI, ri_rs_kp%auto_ri, &
+                                       local_q, bloch_phases, ri_function_atom)
+         ALLOCATE (e_q(n_RI, nkp_local), &
+                   X_q(n_RI, SIZE(fitted_charge_coefficients, 2), nkp_local), SOURCE=z_zero)
+      END IF
+      ALLOCATE (M_inv(n_RI, n_RI), M_metric(n_RI, n_RI), V_sqrt(n_RI, n_RI))
+      IF (ri_rs_kp%auto_ri%enabled) CALL auto_ri_contraction_of_all_atoms(ri_rs_kp%auto_ri, U_Pp)
+      ! Per q point of a batch: M(q) and V(q) in the reference basis and the send and receive buffers of
+      ! ri_2c_integrals_cells_to_q_of_rank, 4 n_ref² complex numbers; besides, the copy of the local lattice blocks,
+      ! V^1/2, the two MATMUL temporaries (n_ref x n_RI) and the eigenvectors and work of local_complex_power.
+      CALL mp_mem_avail_per_rank_GB(para_env, available_GB)
+      q_bytes = 4.0_dp*complex_bytes*REAL(n_ref, dp)**2
+      values_R_bytes = real_bytes*REAL(n_ref, dp)**2*REAL(SIZE(ri_rs_kp%metric_lattice), dp)/REAL(para_env%num_pe, dp) + &
+                       complex_bytes*(2.0_dp*REAL(n_ref, dp)*REAL(n_RI, dp) + 4.0_dp*REAL(n_RI, dp)**2)
+      nkp_local_max = nkp_local
+      CALL para_env%max(nkp_local_max)
+      n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget_after_reserve(available_GB) - values_R_bytes)/q_bytes)))
+      CALL para_env%min(n_q_batch)
+      IF (ri_rs_kp%ri_rs%unit_nr > 0 .AND. n_q_batch < nkp_local_max) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T71,I10)') &
+            'GW K(q): batches of q points', (nkp_local_max + n_q_batch - 1)/n_q_batch
+      END IF
+      ALLOCATE (q_slot_batch(nkp))
+      DO first_local = 1, nkp_local_max, n_q_batch
+         ! The q points of each rank with local slots first_local, ..., first_local + n_q_batch - 1
+         q_slot_batch(:) = MERGE(ri_rs_kp%local_index_of_q - first_local + 1, 0, &
+                                 ri_rs_kp%local_index_of_q >= first_local .AND. ri_rs_kp%local_index_of_q < first_local + n_q_batch)
+         n_batch_local = MAX(0, MIN(n_q_batch, nkp_local - first_local + 1))
+         ALLOCATE (M_ref(n_ref, n_ref, n_batch_local), V_ref(n_ref, n_ref, n_batch_local))
+         CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
+                                                 ri_rs_kp%kpoints%xkp(1:3, 1:nkp), &
+                                                 ri_rs_kp%kpoints%nkp_grid, q_slot_batch, M_ref, &
+                                                 ri_rs_kp%kpoints%rskp_transform)
+         ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
+         ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
+         V_ref(:, :, :) = M_ref
+         CALL add_ewald_reciprocal(V_ref, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
+                                   'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega)
+         DO i_batch_q = 1, n_batch_local
+            ilocal = first_local + i_batch_q - 1
+            IF (ri_rs_kp%auto_ri%enabled) THEN
+               M_inv(:, :) = MATMUL(CONJG(TRANSPOSE(U_Pp)), MATMUL(M_ref(:, :, i_batch_q), U_Pp))
+               V_sqrt(:, :) = MATMUL(CONJG(TRANSPOSE(U_Pp)), MATMUL(V_ref(:, :, i_batch_q), U_Pp))
+            ELSE
+               M_inv(:, :) = M_ref(:, :, i_batch_q)
+               V_sqrt(:, :) = V_ref(:, :, i_batch_q)
+            END IF
+            IF (PRESENT(charge_direction)) THEN
+               e_q(:, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)*charge_direction)
+               DO j = 1, SIZE(fitted_charge_coefficients, 2)
+                  X_q(:, j, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)* &
+                                             fitted_charge_coefficients(:, j))
+               END DO
+            END IF
+            M_metric(:, :) = M_inv
+            IF (ri_rs_kp%keep_derivative_intermediates) THEN
+               ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, ilocal))
+                  CALL regularized_metric_inverse(M_metric, ri_rs_kp%regularization_RI, M_inv, U, &
+                                                  ri_rs_kp%metric_eigenvalues(:, ilocal))
+                  CALL similarity_transform(U, .TRUE., V_sqrt, ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, ilocal))
+               END ASSOCIATE
+            ELSE
+               CALL regularized_metric_inverse(M_metric, ri_rs_kp%regularization_RI, M_inv)
+            END IF
+            CALL local_complex_power(V_sqrt, 0.5_dp, 0.0_dp)
+            ri_rs_kp%K_q(:, :, ilocal) = MATMUL(M_inv, V_sqrt)
+         END DO
+         DEALLOCATE (M_ref, V_ref)
+      END DO
+      CALL cp_fm_release(ri_rs_kp%metric_lattice)
+      DEALLOCATE (ri_rs_kp%metric_lattice_cells, q_slot_batch)
+      DEALLOCATE (M_inv, M_metric, V_sqrt)
+      IF (ALLOCATED(U_Pp)) DEALLOCATE (U_Pp)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_K_q_from_metric_and_coulomb
+
+! **************************************************************************************************
+!> \brief Removes the spurious charge of the fitted functions of (r_l, r_l') from a Hermitian
+!>        matrix A_PQ(q), e.g. χ_PQ(q,iω) of the fitted densities ψ_nk*(r) ψ_mk(r):
+!>
+!>          A'_PQ = A_PQ + L0 e_P e_Q* - e_P X_Q* - X_P e_Q*
+!>
+!>        with e_P(q), X_P(q) of compute_K_q_from_metric_and_coulomb and
+!>        L0 = Σ_PQ v0_P* A_PQ(q=0) v0_Q, v0 = M(0)⁻¹ c/|c|.
+!>
+!> \param L0 L0
+!> \param e e_P(q), indexed (P)
+!> \param X X_P(q), indexed (P)
+!> \param A A_PQ(q) on input, A'_PQ(q) on output, indexed (P, Q)
+! **************************************************************************************************
+   SUBROUTINE neutralise_fitted_ll_charge(L0, e, X, A)
+      REAL(KIND=dp), INTENT(IN)                          :: L0
+      COMPLEX(KIND=dp), INTENT(IN)                       :: e(:), X(:)
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: A(:, :)
+
+      INTEGER                                            :: n_RI
+
+      n_RI = SIZE(e)
+      CALL zgerc(n_RI, n_RI, CMPLX(L0, 0.0_dp, dp), e, 1, e, 1, A, n_RI)
+      CALL zgerc(n_RI, n_RI, -z_one, e, 1, X, 1, A, n_RI)
+      CALL zgerc(n_RI, n_RI, -z_one, X, 1, e, 1, A, n_RI)
+
+   END SUBROUTINE neutralise_fitted_ll_charge
+
+! **************************************************************************************************
+!> \brief Fourier transform distributed real RI lattice blocks to cyclic q owners in one exchange.
+!>
+!> I_PQ(q) = Σ_R exp(2πiq·R) I_PQ(R).  Each sender transforms its own matrix block
+!> for the retained q points with the selected RSKP backend and sends the blocks to their q owners, iq mod P.
+!> \param fm_R ...
+!> \param cells ...
+!> \param qpoints ...
+!> \param nkp_grid regular q mesh of qpoints
+!> \param local_index_of_q compact owner-local indices; zero omits a q point
+!> \param matrices_q ...
+!> \param backend GEMM or FFT
+! **************************************************************************************************
+   SUBROUTINE ri_2c_integrals_cells_to_q_of_rank(fm_R, cells, qpoints, nkp_grid, local_index_of_q, matrices_q, backend)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_R(:)
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3), local_index_of_q(:)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: matrices_q(:, :, :)
+      INTEGER, INTENT(IN)                                :: backend
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_integrals_cells_to_q_of_rank'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: recv_buffer(:)
+      COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: send_buffer(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: values_q(:, :, :)
+      INTEGER                                            :: dest, handle, icell, icol, iq, iq_local, &
+                                                            irow, n_q, n_q_local, n_RI, &
+                                                            n_selected, ncols, nprocs, nrecv, &
+                                                            nrows, nsend, pos, source
+      INTEGER, ALLOCATABLE :: block_metadata(:), q_order(:), recv_counts(:), recv_displs(:), &
+         send_counts(:), send_displs(:), source_cols(:, :), source_rows(:, :), source_sizes(:, :)
+      INTEGER, POINTER                                   :: cols(:), rows(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: values_R(:, :, :)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+
+      CPASSERT(SIZE(fm_R) > 0)
+      CPASSERT(SIZE(cells, 1) == 3)
+      CPASSERT(SIZE(cells, 2) == SIZE(fm_R))
+      CPASSERT(SIZE(qpoints, 1) == 3)
+      n_q = SIZE(qpoints, 2)
+      n_RI = SIZE(matrices_q, 1)
+      CPASSERT(SIZE(matrices_q, 2) == n_RI)
+      para_env => fm_R(1)%matrix_struct%para_env
+      nprocs = para_env%num_pe
+      n_q_local = COUNT(local_index_of_q(MODULO(para_env%mepos - 1, nprocs) + 1:n_q:nprocs) > 0)
+      n_selected = COUNT(local_index_of_q > 0)
+      CPASSERT(SIZE(matrices_q, 3) == n_q_local)
+      CALL cp_fm_get_info(fm_R(1), nrow_local=nrows, ncol_local=ncols, &
+                          row_indices=rows, col_indices=cols)
+
+      ALLOCATE (block_metadata(2 + 2*n_RI), source_sizes(2, 0:nprocs - 1), &
+                source_rows(n_RI, 0:nprocs - 1), source_cols(n_RI, 0:nprocs - 1))
+      DO source = 0, nprocs - 1
+         block_metadata = 0
+         IF (para_env%mepos == source) THEN
+            block_metadata(1:2) = [nrows, ncols]
+            block_metadata(3:2 + nrows) = rows(1:nrows)
+            block_metadata(3 + n_RI:2 + n_RI + ncols) = cols(1:ncols)
+         END IF
+         CALL para_env%bcast(block_metadata, source)
+         source_sizes(:, source) = block_metadata(1:2)
+         source_rows(:, source) = block_metadata(3:2 + n_RI)
+         source_cols(:, source) = block_metadata(3 + n_RI:2 + 2*n_RI)
+      END DO
+
+      ! The q points sorted by owner make the transformed blocks the send buffer itself.
+      ALLOCATE (q_order(n_selected), send_counts(0:nprocs - 1), recv_counts(0:nprocs - 1), &
+                send_displs(0:nprocs - 1), recv_displs(0:nprocs - 1))
+      pos = 0
+      DO dest = 0, nprocs - 1
+         send_displs(dest) = pos*nrows*ncols
+         DO iq = 1, n_q
+            IF (local_index_of_q(iq) == 0 .OR. MODULO(iq, nprocs) /= dest) CYCLE
+            pos = pos + 1
+            q_order(pos) = iq
+         END DO
+         send_counts(dest) = pos*nrows*ncols - send_displs(dest)
+      END DO
+      nsend = n_selected*nrows*ncols
+      CALL para_env%alltoall(send_counts, recv_counts, 1)
+      recv_displs(0) = 0
+      DO source = 1, nprocs - 1
+         recv_displs(source) = recv_displs(source - 1) + recv_counts(source - 1)
+      END DO
+      nrecv = recv_displs(nprocs - 1) + recv_counts(nprocs - 1)
+      ALLOCATE (send_buffer(MAX(1, nsend)), recv_buffer(MAX(1, nrecv)))
+      IF (nsend > 0) THEN
+         ALLOCATE (values_R(nrows, ncols, SIZE(fm_R)))
+         DO icell = 1, SIZE(fm_R)
+            values_R(:, :, icell) = fm_R(icell)%local_data(1:nrows, 1:ncols)
+         END DO
+         values_q(1:nrows, 1:ncols, 1:n_selected) => send_buffer(1:nsend)
+         CALL cell_to_k_transform(values_R, cells, qpoints(:, q_order), nkp_grid, values_q, backend, &
+                                  profile_fft=fft_profile_enabled)
+         DEALLOCATE (values_R)
+      END IF
+      CALL para_env%alltoall(send_buffer, send_counts, send_displs, &
+                             recv_buffer, recv_counts, recv_displs)
+      matrices_q = z_zero
+      DO source = 0, nprocs - 1
+         nrows = source_sizes(1, source)
+         ncols = source_sizes(2, source)
+         CPASSERT(recv_counts(source) == nrows*ncols*n_q_local)
+         pos = recv_displs(source)
+         DO iq_local = 1, n_q_local
+            DO icol = 1, ncols
+               DO irow = 1, nrows
+                  matrices_q(source_rows(irow, source), source_cols(icol, source), iq_local) = &
+                     recv_buffer(pos + (icol - 1)*nrows + irow)
+               END DO
+            END DO
+            pos = pos + nrows*ncols
+         END DO
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE ri_2c_integrals_cells_to_q_of_rank
+
+! **************************************************************************************************
+!> \brief RI Coulomb interaction V(q) = K(q) K(q)^H from K(q) = M(q)^-1 V(q)^1/2,
+!>        which Σx and E^EXX project on the (r_l, r_l') as Z K K^H Z^H.
+!> \param K_q K(q) of the q points of this rank
+!> \param coulomb_q K(q) K(q)^H in real storage, in the same q order
+! **************************************************************************************************
+   SUBROUTINE coulomb_matrix_from_K_q(K_q, coulomb_q)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: K_q(:, :, :)
+      TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
+         INTENT(OUT)                                     :: coulomb_q(:)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: interaction(:, :)
+      INTEGER                                            :: iq, n
+
+      n = SIZE(K_q, 1)
+      ALLOCATE (coulomb_q(SIZE(K_q, 3)))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(K_q, coulomb_q, n) PRIVATE(interaction, iq)
+      DO iq = 1, SIZE(K_q, 3)
+         ALLOCATE (interaction(n, n), coulomb_q(iq)%values(n, n, 1))
+         CALL zherk('U', 'N', n, n, 1.0_dp, K_q(:, :, iq), n, 0.0_dp, interaction, n)
+         coulomb_q(iq)%values(:, :, 1) = 0.0_dp
+         CALL add_hermitian_columns_to_real(interaction, 1, n, coulomb_q(iq)%values(:, :, 1))
+         DEALLOCATE (interaction)
+      END DO
+      !$OMP END PARALLEL DO
+   END SUBROUTINE coulomb_matrix_from_K_q
+
+! **************************************************************************************************
+!> \brief Form distributed I_PQ(R) = (φ_P,0 | v | φ_Q,R) over every screened neighbor cell.
+!>
+!> The finite-range potential v and the Gaussian screening radii determine the cell set.
+!> No cell is dropped because it lies outside the SCF Born-von Karman cell. Each real matrix
+!> remains distributed over the existing RI matrix communicator; callers release fm_R.
+!> The reciprocal interaction is I_PQ(q) = sum_R exp(i q.R) I_PQ(R).
+!> \param fm_R ...
+!> \param cells ...
+!> \param potential ...
+!> \param regularization ...
+!> \param qs_env ...
+!> \param basis_set_RI RI basis per kind (with AUTO_RI the reference pool)
+!> \param ri_matrix_struct layout of fm_R without reference_basis
+!> \param reference_basis fm_R in a layout of the size of basis_set_RI (AUTO_RI pool)
+! **************************************************************************************************
+   SUBROUTINE ri_2c_integrals_of_all_cells(fm_R, cells, potential, regularization, qs_env, basis_set_RI, &
+                                           ri_matrix_struct, reference_basis)
+      TYPE(cp_fm_type), ALLOCATABLE, INTENT(OUT)         :: fm_R(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells(:, :)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
+      REAL(KIND=dp), INTENT(IN)                          :: regularization
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: basis_set_RI
+      TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct
+      LOGICAL, INTENT(IN)                                :: reference_basis
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_integrals_of_all_cells'
+
+      INTEGER                                            :: bounds(3), cell_index(3), handle, icell, &
+                                                            ix, iy, iz, ncells
+      INTEGER, ALLOCATABLE                               :: occupied(:, :, :), occupied_flat(:), &
+                                                            sizes(:)
+      INTEGER, CONTIGUOUS, POINTER                       :: col_sizes(:), row_sizes(:)
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs
+      TYPE(cp_fm_struct_type), POINTER                   :: reference_matrix_struct
+      TYPE(dbcsr_distribution_type)                      :: distribution
+      TYPE(dbcsr_type), ALLOCATABLE                      :: matrices(:)
+      TYPE(distribution_2d_type), POINTER                :: dist_2d
+      TYPE(kpoint_type), POINTER                         :: kpoints_ptr
+      TYPE(kpoint_type), TARGET                          :: kpoints
+      TYPE(mp_para_env_type), POINTER                    :: para
+      TYPE(neighbor_list_iterator_p_type), POINTER       :: iterator(:)
+      TYPE(neighbor_list_set_p_type), POINTER            :: neighbors(:)
+      TYPE(particle_type), POINTER                       :: particles(:)
+      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+
+      CALL timeset(routineN, handle)
+
+      NULLIFY (blacs, para, reference_matrix_struct)
+      CALL get_qs_env(qs_env, distribution_2d=dist_2d, particle_set=particles, qs_kind_set=qs_kinds, &
+                      blacs_env=blacs, para_env=para)
+      ALLOCATE (sizes(SIZE(particles)))
+      CALL get_particle_set(particles, qs_kinds, nsgf=sizes, basis=basis_set_RI)
+      NULLIFY (neighbors, iterator)
+      CALL build_2c_neighbor_lists(neighbors, basis_set_RI, basis_set_RI, &
+                                   potential, "full_2c_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d)
+      bounds = 0
+      CALL neighbor_list_iterator_create(iterator, neighbors)
+      DO WHILE (neighbor_list_iterate(iterator) == 0)
+         CALL get_iterator_info(iterator, cell=cell_index)
+         bounds = MAX(bounds, ABS(cell_index))
+      END DO
+      CALL neighbor_list_iterator_release(iterator)
+      CALL para%max(bounds)
+      ALLOCATE (occupied(-bounds(1):bounds(1), -bounds(2):bounds(2), -bounds(3):bounds(3)))
+      occupied = 0
+      CALL neighbor_list_iterator_create(iterator, neighbors)
+      DO WHILE (neighbor_list_iterate(iterator) == 0)
+         CALL get_iterator_info(iterator, cell=cell_index)
+         occupied(cell_index(1), cell_index(2), cell_index(3)) = 1
+      END DO
+      CALL neighbor_list_iterator_release(iterator)
+      ALLOCATE (occupied_flat(SIZE(occupied)))
+      occupied_flat(:) = RESHAPE(occupied, [SIZE(occupied)])
+      CALL para%max(occupied_flat)
+      occupied(:, :, :) = RESHAPE(occupied_flat, SHAPE(occupied))
+      DEALLOCATE (occupied_flat)
+      ncells = SUM(occupied)
+      CPASSERT(ncells > 0)
+      ALLOCATE (cells(3, ncells), fm_R(ncells))
+      ALLOCATE (kpoints%cell_to_index(-bounds(1):bounds(1), -bounds(2):bounds(2), -bounds(3):bounds(3)))
+      kpoints%cell_to_index = 0
+      icell = 0
+      DO ix = -bounds(1), bounds(1)
+         DO iy = -bounds(2), bounds(2)
+            DO iz = -bounds(3), bounds(3)
+               IF (occupied(ix, iy, iz) == 0) CYCLE
+               icell = icell + 1
+               cells(:, icell) = [ix, iy, iz]
+               kpoints%cell_to_index(ix, iy, iz) = icell
+            END DO
+         END DO
+      END DO
+      DEALLOCATE (occupied)
+      kpoints_ptr => kpoints
+      ALLOCATE (matrices(ncells))
+      CALL cp_dbcsr_dist2d_to_dist(dist_2d, distribution)
+      ALLOCATE (row_sizes(SIZE(sizes)), col_sizes(SIZE(sizes)))
+      row_sizes = sizes
+      col_sizes = sizes
+      CALL dbcsr_create(matrices(1), "full RI two-center", distribution, dbcsr_type_no_symmetry, row_sizes, col_sizes)
+      DEALLOCATE (row_sizes, col_sizes)
+      DO icell = 2, ncells
+         CALL dbcsr_create(matrices(icell), template=matrices(1))
+      END DO
+      CALL build_2c_integrals(matrices, 0.0_dp, qs_env, neighbors, basis_set_RI, &
+                              basis_set_RI, potential, do_kpoints=.TRUE., &
+                              ext_kpoints=kpoints_ptr, regularization_RI=regularization)
+      DO icell = 1, ncells
+         IF (reference_basis) THEN
+            IF (.NOT. ASSOCIATED(reference_matrix_struct)) THEN
+               CALL cp_fm_struct_create(reference_matrix_struct, context=blacs, nrow_global=SUM(sizes), &
+                                        ncol_global=SUM(sizes), para_env=para)
+            END IF
+            CALL cp_fm_create(fm_R(icell), reference_matrix_struct)
+         ELSE
+            CALL cp_fm_create(fm_R(icell), ri_matrix_struct)
+         END IF
+         CALL copy_dbcsr_to_fm(matrices(icell), fm_R(icell))
+         CALL dbcsr_release(matrices(icell))
+      END DO
+      CALL dbcsr_distribution_release(distribution)
+      CALL release_neighbor_list_sets(neighbors)
+      IF (ASSOCIATED(reference_matrix_struct)) CALL cp_fm_struct_release(reference_matrix_struct)
+      DEALLOCATE (matrices, sizes, kpoints%cell_to_index)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE ri_2c_integrals_of_all_cells
+
+! **************************************************************************************************
+!> \brief Evaluate I_PQ(q) = sum_R exp(i q.R) I_PQ(R) collectively into an existing dense matrix.
+!>
+!> q is in reciprocal fractional coordinates, so q.R includes 2π. The real-space matrices
+!> stay distributed; no global RI-by-RI-by-cell array is replicated on the ranks.
+!> \param fm_R ...
+!> \param cells ...
+!> \param qpoint ...
+!> \param matrix_q ...
+! **************************************************************************************************
+   SUBROUTINE ri_2c_integrals_cells_to_q(fm_R, cells, qpoint, matrix_q)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_R(:)
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: qpoint(3)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: matrix_q(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_integrals_cells_to_q'
+
+      COMPLEX(KIND=dp)                                   :: phase
+      INTEGER                                            :: handle, icell, icol, irow, ncols, nrows
+      INTEGER, POINTER                                   :: cols(:), rows(:)
+
+      CALL timeset(routineN, handle)
+
+      CPASSERT(SIZE(fm_R) > 0)
+      CPASSERT(SIZE(cells, 1) == 3)
+      CPASSERT(SIZE(cells, 2) == SIZE(fm_R))
+      CALL cp_fm_get_info(fm_R(1), nrow_local=nrows, ncol_local=ncols, row_indices=rows, col_indices=cols)
+      matrix_q = z_zero
+      DO icell = 1, SIZE(fm_R)
+         phase = EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(qpoint, REAL(cells(:, icell), dp)), dp))
+         DO icol = 1, ncols
+            DO irow = 1, nrows
+               matrix_q(rows(irow), cols(icol)) = matrix_q(rows(irow), cols(icol)) + &
+                                                  phase*fm_R(icell)%local_data(irow, icol)
+            END DO
+         END DO
+      END DO
+      CALL fm_R(1)%matrix_struct%para_env%sum(matrix_q)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE ri_2c_integrals_cells_to_q
+
+! **************************************************************************************************
+!> \brief Bloch phases exp(i q.τ_A(P)) of the atom A(P) of every RI function P at the given q points.
+!> τ_A is the atom position folded into the cell as in the neighbour lists, so that a coefficient vector c_P
+!> multiplied by the phase describes the function Σ_P c_P Σ_R exp(i q.(R + τ_A(P))) φ_P(r - R - τ_A(P)), which does
+!> not change when an atom is moved by a lattice vector, in the convention I_PQ(q) = Σ_R exp(i q.R) I_PQ(R) of
+!> ri_2c_integrals_cells_to_q.
+!> \param qs_env QS environment: atoms and cell
+!> \param basis_set_RI RI basis per kind, without AUTO_RI
+!> \param auto_ri AUTO_RI basis; its RI functions per atom when enabled
+!> \param qpoints q in reciprocal fractional coordinates, indexed (direction, q)
+!> \param bloch_phases exp(i q.τ_A(P)), indexed (P, q)
+!> \param ri_function_atom atom A(P) of every RI function P (optional)
+! **************************************************************************************************
+   SUBROUTINE ri_function_bloch_phases(qs_env, basis_set_RI, auto_ri, qpoints, bloch_phases, ri_function_atom)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: basis_set_RI
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: bloch_phases(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
+
+      INTEGER                                            :: i_RI, iatom, iq, n_RI
+      INTEGER, ALLOCATABLE                               :: sizes(:)
+      REAL(KIND=dp)                                      :: fractional(3)
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), POINTER                       :: particles(:)
+      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds)
+      ALLOCATE (sizes(SIZE(particles)))
+      IF (auto_ri%enabled) THEN
+         sizes(:) = auto_ri%sizes_opt_RI
+      ELSE
+         CALL get_particle_set(particles, qs_kinds, nsgf=sizes, basis=basis_set_RI)
+      END IF
+      n_RI = SUM(sizes)
+      ALLOCATE (bloch_phases(n_RI, SIZE(qpoints, 2)))
+      IF (PRESENT(ri_function_atom)) ALLOCATE (ri_function_atom(n_RI))
+      i_RI = 0
+      DO iatom = 1, SIZE(particles)
+         CALL real_to_scaled(fractional, pbc(particles(iatom)%r, cell), cell)
+         IF (PRESENT(ri_function_atom)) ri_function_atom(i_RI + 1:i_RI + sizes(iatom)) = iatom
+         DO iq = 1, SIZE(qpoints, 2)
+            bloch_phases(i_RI + 1:i_RI + sizes(iatom), iq) = &
+               EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(qpoints(:, iq), fractional), dp))
+         END DO
+         i_RI = i_RI + sizes(iatom)
+      END DO
+      DEALLOCATE (sizes)
+
+   END SUBROUTINE ri_function_bloch_phases
+
+! **************************************************************************************************
+!> \brief Charge ∫ φ_P(r) dr of each RI function, for the projection P=I-ff†/(f†f) that removes
+!>        the net charge in the Γ-point correction.
+!> For a primitive x^(2m) exp(-α x²), I_0=sqrt(π/α), I_2m=(2m-1)I_(2m-2)/(2α).
+!> Odd Cartesian moments vanish; the existing spherical contraction supplies normalization.
+!> \param qs_env Atomic auxiliary bases.
+!> \param charge Integrals of the reference auxiliary functions.
+! **************************************************************************************************
+   SUBROUTINE charges_of_ri_functions(qs_env, charge)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: charge(:)
+
+      INTEGER                                            :: first, iatom, ico, il, ipgf, iset, isgf, &
+                                                            lmax, ncart, offset
+      REAL(KIND=dp)                                      :: alpha
+      REAL(KIND=dp), ALLOCATABLE                         :: moments(:), primitive(:)
+      TYPE(gto_basis_set_type), POINTER                  :: basis
+      TYPE(particle_type), POINTER                       :: particles(:)
+      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+
+      CALL get_qs_env(qs_env, particle_set=particles, qs_kind_set=qs_kinds)
+      charge = z_zero
+      first = 0
+      DO iatom = 1, SIZE(particles)
+         CALL get_qs_kind(qs_kinds(particles(iatom)%atomic_kind%kind_number), &
+                          basis_set=basis, basis_type='RI_AUX')
+         DO iset = 1, basis%nset
+            lmax = basis%lmax(iset)
+            ncart = ncoset(lmax)
+            ALLOCATE (moments(0:lmax), primitive(ncart*basis%npgf(iset)))
+            primitive = 0.0_dp
+            DO ipgf = 1, basis%npgf(iset)
+               alpha = basis%zet(ipgf, iset)
+               moments = 0.0_dp
+               moments(0) = SQRT(pi/alpha)
+               DO il = 2, lmax, 2
+                  moments(il) = REAL(il - 1, dp)*moments(il - 2)/(2.0_dp*alpha)
+               END DO
+               DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
+                  primitive((ipgf - 1)*ncart + ico) = PRODUCT(moments(indco(:, ico)))
+               END DO
+            END DO
+            offset = basis%first_sgf(1, iset)
+            DO isgf = offset, offset + basis%nsgf_set(iset) - 1
+               charge(first + isgf) = CMPLX(SUM(basis%sphi(1:SIZE(primitive), isgf)*primitive), 0.0_dp, dp)
+            END DO
+            DEALLOCATE (moments, primitive)
+         END DO
+         first = first + basis%nsgf
+      END DO
+      CPASSERT(first == SIZE(charge))
+
+   END SUBROUTINE charges_of_ri_functions
+
+END MODULE ri_rs_kp_metric_and_coulomb_matrices

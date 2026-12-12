@@ -6,10 +6,10 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Utility method to build 3-center integrals for small cell GW
+!> \brief Three-centre integrals (μν|P) and their derivatives for one atom triple, with a context
+!>        shared by all threads and a workspace of each thread.
 ! **************************************************************************************************
-MODULE gw_utils_compute_integrals
-   USE OMP_LIB,                         ONLY: omp_get_thread_num
+MODULE ri_rs_three_centre_integrals
    USE ai_contraction,                  ONLY: abc_contract_xsmm
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
@@ -22,9 +22,7 @@ MODULE gw_utils_compute_integrals
    USE coulomb_integral_interface,      ONLY: compute_coulomb_3c,&
                                               compute_coulomb_3c_derivs,&
                                               coulomb_integral_cleanup,&
-                                              coulomb_integral_context_type,&
                                               coulomb_integral_init
-   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE input_constants,                 ONLY: do_potential_coulomb,&
                                               do_potential_id,&
                                               do_potential_short,&
@@ -36,87 +34,26 @@ MODULE gw_utils_compute_integrals
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE r12_fundamentals,                ONLY: r12_fundamentals_init
-
-!$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num
-#include "./base/base_uses.f90"
+   USE ri_rs_types,                     ONLY: three_centre_context_type,&
+                                              three_centre_workspace_type
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_three_centre_integrals'
 
-   PUBLIC :: build_3c_integral_block, build_3c_integral_block_ctx, build_3c_integral_block_images, &
-             build_3c_derivative_block_ctx, &
-             gw_3c_ctx_type, gw_3c_ctx_create, gw_3c_ctx_release, &
-             gw_3c_ws_type, gw_3c_ws_create, gw_3c_ws_release
-
-! **************************************************************************************************
-!> \brief Shared read-only context for repeated 3-center integral block builds: screening
-!>        parameters, basis maxima, contracted sphi tables, and the one-time Γ-function /
-!>        truncated-Coulomb table initializations. Create and release OUTSIDE any OMP parallel
-!>        region; creation is MPI-collective when the potential is truncated.
-! **************************************************************************************************
-   TYPE gw_3c_ctx_type
-      TYPE(coulomb_operator_type)                        :: potential_parameter = coulomb_operator_type()
-      INTEGER                                            :: op_ij = do_potential_id, &
-                                                            op_jk = do_potential_id
-      REAL(KIND=dp)                                      :: dr_ij = 0.0_dp, dr_jk = 0.0_dp, &
-                                                            dr_ik = 0.0_dp
-      INTEGER                                            :: maxli = 0, maxlj = 0, maxlk = 0, &
-                                                            max_am = 0, m_max = 0
-      INTEGER                                            :: max_ncoi = 0, max_ncoj = 0, max_ncok = 0
-      INTEGER                                            :: max_nsgfi = 0, max_nsgfj = 0, &
-                                                            max_nsgfk = 0, max_nset = 0, natom = 0
-      TYPE(cp_2d_r_p_type), DIMENSION(:, :), POINTER     :: spi => NULL(), tspj => NULL(), &
-                                                            spk => NULL()
-      TYPE(gto_basis_set_p_type), DIMENSION(:), ALLOCATABLE :: basis_i, basis_j, basis_k
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set => NULL()
-      TYPE(cell_type), POINTER                           :: cell => NULL()
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat = 0.0_dp
-   END TYPE gw_3c_ctx_type
-
-! **************************************************************************************************
-!> \brief Per-thread workspace for 3-center integral block builds: libint object + contraction
-!>        buffers. Each thread creates its own (inside the parallel region is fine).
-! **************************************************************************************************
-   TYPE gw_3c_ws_type
-      TYPE(coulomb_integral_context_type)                :: integrals = coulomb_integral_context_type()
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cpp_buffer, ccp_buffer
-   END TYPE gw_3c_ws_type
+   PUBLIC :: three_centre_integrals_of_atom_triple, three_centre_integrals_of_atom_triple_images, &
+             three_centre_integral_derivatives_of_atom_triple, three_centre_context_create, &
+             three_centre_context_release, three_centre_workspace_create, &
+             three_centre_workspace_release, &
+             build_3c_integral_block
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Build the shared 3c-integral context from the band-structure environment and explicitly
-!>        supplied potential and basis sets.
-!> \param ctx ...
-!> \param bs_env ...
-!> \param potential_parameter ...
-!> \param basis_j ...
-!> \param basis_k ...
-!> \param basis_i ...
-! **************************************************************************************************
-   SUBROUTINE gw_3c_ctx_create(ctx, bs_env, potential_parameter, basis_j, basis_k, basis_i)
-      TYPE(gw_3c_ctx_type), INTENT(OUT)                  :: ctx
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
-      TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_j, basis_k, basis_i
-
-      CPASSERT(ASSOCIATED(bs_env%ri_rs%atomic_kind_set))
-      CPASSERT(ASSOCIATED(bs_env%ri_rs%cell))
-      CPASSERT(ASSOCIATED(bs_env%para_env))
-      CPASSERT(ASSOCIATED(bs_env%ri_rs%particle_set))
-
-      CALL gw_3c_ctx_create_core(ctx, potential_parameter, basis_j, basis_k, basis_i, &
-                                 bs_env%ri_rs%atomic_kind_set, bs_env%ri_rs%cell, &
-                                 bs_env%n_atom, bs_env%para_env, bs_env%ri_rs%particle_set)
-   END SUBROUTINE gw_3c_ctx_create
 
 ! **************************************************************************************************
 !> \brief Build screening and contraction data shared by repeated 3c-integral block evaluations.
@@ -131,9 +68,9 @@ CONTAINS
 !> \param para_env ...
 !> \param particle_set ...
 ! **************************************************************************************************
-   SUBROUTINE gw_3c_ctx_create_core(ctx, potential_parameter, basis_j, basis_k, basis_i, &
-                                    atomic_kind_set, cell, natom, para_env, particle_set)
-      TYPE(gw_3c_ctx_type), INTENT(OUT)                  :: ctx
+   SUBROUTINE three_centre_context_create(ctx, potential_parameter, basis_j, basis_k, basis_i, &
+                                          atomic_kind_set, cell, natom, para_env, particle_set)
+      TYPE(three_centre_context_type), INTENT(OUT)       :: ctx
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_j, basis_k, basis_i
       TYPE(atomic_kind_type), DIMENSION(:), INTENT(IN), &
@@ -144,7 +81,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: particle_set
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_3c_ctx_create_core'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'three_centre_context_create'
 
       INTEGER                                            :: egfi, handle, ibasis, ilist, imax, iset, &
                                                             jset, kset, l, nbasis, ncoi, npgf_l, &
@@ -154,6 +91,11 @@ CONTAINS
       TYPE(gto_basis_set_type), POINTER                  :: basis_set
 
       CALL timeset(routineN, handle)
+
+      CPASSERT(ASSOCIATED(atomic_kind_set))
+      CPASSERT(ASSOCIATED(cell))
+      CPASSERT(ASSOCIATED(para_env))
+      CPASSERT(ASSOCIATED(particle_set))
 
       ctx%potential_parameter = potential_parameter
       ctx%op_ij = potential_parameter%potential_type
@@ -251,15 +193,15 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE gw_3c_ctx_create_core
+   END SUBROUTINE three_centre_context_create
 
 ! **************************************************************************************************
 !> \brief Releases the shared 3c-integral context.
 !> \param ctx ...
 ! **************************************************************************************************
-   SUBROUTINE gw_3c_ctx_release(ctx)
+   SUBROUTINE three_centre_context_release(ctx)
 
-      TYPE(gw_3c_ctx_type), INTENT(INOUT)                :: ctx
+      TYPE(three_centre_context_type), INTENT(INOUT)     :: ctx
 
       INTEGER                                            :: ibasis, iset
 
@@ -277,18 +219,18 @@ CONTAINS
       IF (ALLOCATED(ctx%basis_j)) DEALLOCATE (ctx%basis_j)
       IF (ALLOCATED(ctx%basis_k)) DEALLOCATE (ctx%basis_k)
 
-   END SUBROUTINE gw_3c_ctx_release
+   END SUBROUTINE three_centre_context_release
 
 ! **************************************************************************************************
 !> \brief Creates a per-thread 3c workspace: libint object + LIBXSMM contraction buffers.
 !> \param ws per-thread workspace, created here
-!> \param ctx shared context from gw_3c_ctx_create
-!> \param derivative_order 1 for build_3c_derivative_block_ctx, default 0
+!> \param ctx shared context from three_centre_context_create
+!> \param derivative_order 1 for three_centre_integral_derivatives_of_atom_triple, default 0
 ! **************************************************************************************************
-   SUBROUTINE gw_3c_ws_create(ws, ctx, derivative_order)
+   SUBROUTINE three_centre_workspace_create(ws, ctx, derivative_order)
 
-      TYPE(gw_3c_ws_type), INTENT(OUT)                   :: ws
-      TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
+      TYPE(three_centre_workspace_type), INTENT(OUT)     :: ws
+      TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       INTEGER, INTENT(IN), OPTIONAL                      :: derivative_order
 
       INTEGER                                            :: my_derivative_order
@@ -300,20 +242,20 @@ CONTAINS
       ALLOCATE (ws%cpp_buffer(ctx%max_nsgfj*ctx%max_ncok), &
                 ws%ccp_buffer(ctx%max_nsgfj*ctx%max_nsgfk*ctx%max_ncoi))
 
-   END SUBROUTINE gw_3c_ws_create
+   END SUBROUTINE three_centre_workspace_create
 
 ! **************************************************************************************************
 !> \brief Releases a per-thread 3c workspace.
 !> \param ws ...
 ! **************************************************************************************************
-   SUBROUTINE gw_3c_ws_release(ws)
+   SUBROUTINE three_centre_workspace_release(ws)
 
-      TYPE(gw_3c_ws_type), INTENT(INOUT)                 :: ws
+      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
 
       CALL coulomb_integral_cleanup(ws%integrals)
       DEALLOCATE (ws%cpp_buffer, ws%ccp_buffer)
 
-   END SUBROUTINE gw_3c_ws_release
+   END SUBROUTINE three_centre_workspace_release
 
 ! **************************************************************************************************
 !> \brief Computes the 3c integral block (μ(atom_j) ν(atom_k) | P(atom_i)) for ONE atom triple,
@@ -321,8 +263,8 @@ CONTAINS
 !>        Thread-safe: reads the frozen ctx + read-only module tables, mutates only its arguments
 !>        and the per-thread ws.
 !> \param int_3c pre-zeroed target; the triple's contribution is accumulated in place
-!> \param ctx shared context from gw_3c_ctx_create
-!> \param ws per-thread workspace from gw_3c_ws_create
+!> \param ctx shared context from three_centre_context_create
+!> \param ws per-thread workspace from three_centre_workspace_create
 !> \param atom_j atom of the AO function mu
 !> \param atom_k atom of the AO function nu
 !> \param atom_i atom of the RI function P
@@ -336,13 +278,13 @@ CONTAINS
 !> \param i_sets only the RI sets i_sets(1), ..., i_sets(2) of atom_i are computed
 !>        (default all sets)
 ! **************************************************************************************************
-   SUBROUTINE build_3c_integral_block_ctx(int_3c, ctx, ws, atom_j, atom_k, atom_i, &
-                                          cell_j, cell_k, cell_i, &
-                                          j_offset, k_offset, i_offset, screened, i_sets)
+   SUBROUTINE three_centre_integrals_of_atom_triple(int_3c, ctx, ws, atom_j, atom_k, atom_i, &
+                                                    cell_j, cell_k, cell_i, &
+                                                    j_offset, k_offset, i_offset, screened, i_sets)
 
       REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
-      TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
-      TYPE(gw_3c_ws_type), INTENT(INOUT)                 :: ws
+      TYPE(three_centre_context_type), INTENT(IN)        :: ctx
+      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       INTEGER, DIMENSION(3), INTENT(IN), OPTIONAL        :: cell_j, cell_k, cell_i
       INTEGER, INTENT(IN), OPTIONAL                      :: j_offset, k_offset, i_offset
@@ -472,28 +414,28 @@ CONTAINS
          END DO
       END DO
 
-   END SUBROUTINE build_3c_integral_block_ctx
+   END SUBROUTINE three_centre_integrals_of_atom_triple
 
 ! **************************************************************************************************
 !> \brief Image-summed 3c integral block for one atom triple, accumulated into int_3c,
 !>          (μ ν|P) = Σ_{R,S} (μ(atom_j, R) ν(atom_k, S) | P(atom_i, 0)),
 !>        R and S in [-image_extent, image_extent]. Screening and thread safety as in
-!>        build_3c_integral_block_ctx.
+!>        three_centre_integrals_of_atom_triple.
 !> \param int_3c accumulated target (atom_j sgf, atom_k sgf, atom_i RI sgf)
-!> \param ctx shared context from gw_3c_ctx_create
-!> \param ws per-thread workspace from gw_3c_ws_create
+!> \param ctx shared context from three_centre_context_create
+!> \param ws per-thread workspace from three_centre_workspace_create
 !> \param atom_j ...
 !> \param atom_k ...
 !> \param atom_i ...
 !> \param image_extent largest image cell index of the AO atoms per direction
 !> \param any_kept .TRUE. if an image triple passed the kind-radius screen
 ! **************************************************************************************************
-   SUBROUTINE build_3c_integral_block_images(int_3c, ctx, ws, atom_j, atom_k, atom_i, image_extent, &
-                                             any_kept)
+   SUBROUTINE three_centre_integrals_of_atom_triple_images(int_3c, ctx, ws, atom_j, atom_k, &
+                                                           atom_i, image_extent, any_kept)
 
       REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
-      TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
-      TYPE(gw_3c_ws_type), INTENT(INOUT)                 :: ws
+      TYPE(three_centre_context_type), INTENT(IN)        :: ctx
+      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       INTEGER, DIMENSION(3), INTENT(IN)                  :: image_extent
       LOGICAL, INTENT(OUT)                               :: any_kept
@@ -615,125 +557,17 @@ CONTAINS
 
       DEALLOCATE (img_rj, img_rk, img_dist)
 
-   END SUBROUTINE build_3c_integral_block_images
-
-! **************************************************************************************************
-!> \brief ...
-!> \param int_3c ...
-!> \param qs_env ...
-!> \param potential_parameter ...
-!> \param basis_j ...
-!> \param basis_k ...
-!> \param basis_i ...
-!> \param cell_j ...
-!> \param cell_k ...
-!> \param cell_i ...
-!> \param atom_j ...
-!> \param atom_k ...
-!> \param atom_i ...
-!> \param j_bf_start_from_atom ...
-!> \param k_bf_start_from_atom ...
-!> \param i_bf_start_from_atom ...
-! **************************************************************************************************
-   SUBROUTINE build_3c_integral_block(int_3c, qs_env, potential_parameter, &
-                                      basis_j, basis_k, basis_i, &
-                                      cell_j, cell_k, cell_i, atom_j, atom_k, atom_i, &
-                                      j_bf_start_from_atom, k_bf_start_from_atom, &
-                                      i_bf_start_from_atom)
-
-      REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
-      TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_j, basis_k, basis_i
-      INTEGER, DIMENSION(3), INTENT(IN), OPTIONAL        :: cell_j, cell_k, cell_i
-      INTEGER, INTENT(IN), OPTIONAL                      :: atom_j, atom_k, atom_i
-      INTEGER, DIMENSION(:), OPTIONAL                    :: j_bf_start_from_atom, &
-                                                            k_bf_start_from_atom, &
-                                                            i_bf_start_from_atom
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_3c_integral_block'
-
-      INTEGER                                            :: at_i, at_j, at_k, handle, my_i_offset, &
-                                                            my_j_offset, my_k_offset, natom
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(gw_3c_ctx_type)                               :: ctx
-      TYPE(gw_3c_ws_type)                                :: ws
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-
-      CALL timeset(routineN, handle)
-
-      NULLIFY (atomic_kind_set, cell, para_env, particle_set)
-      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, cell=cell, natom=natom, &
-                      para_env=para_env, particle_set=particle_set)
-      CALL gw_3c_ctx_create_core(ctx, potential_parameter, basis_j, basis_k, basis_i, &
-                                 atomic_kind_set, cell, natom, para_env, particle_set)
-      CALL gw_3c_ws_create(ws, ctx)
-
-      int_3c(:, :, :) = 0.0_dp
-
-      ! loop over all RI atoms
-      DO at_i = 1, ctx%natom
-         ! loop over all AO atoms
-         DO at_j = 1, ctx%natom
-            ! loop over all AO atoms
-            DO at_k = 1, ctx%natom
-
-               IF (PRESENT(atom_i)) THEN
-                  IF (at_i /= atom_i) CYCLE
-               END IF
-               IF (PRESENT(atom_j)) THEN
-                  IF (at_j /= atom_j) CYCLE
-               END IF
-               IF (PRESENT(atom_k)) THEN
-                  IF (at_k /= atom_k) CYCLE
-               END IF
-
-               IF (PRESENT(atom_j)) THEN
-                  my_j_offset = 0
-               ELSE
-                  CPASSERT(PRESENT(j_bf_start_from_atom))
-                  my_j_offset = j_bf_start_from_atom(at_j) - 1
-               END IF
-               IF (PRESENT(atom_k)) THEN
-                  my_k_offset = 0
-               ELSE
-                  CPASSERT(PRESENT(k_bf_start_from_atom))
-                  my_k_offset = k_bf_start_from_atom(at_k) - 1
-               END IF
-               IF (PRESENT(atom_i)) THEN
-                  my_i_offset = 0
-               ELSE
-                  CPASSERT(PRESENT(i_bf_start_from_atom))
-                  my_i_offset = i_bf_start_from_atom(at_i) - 1
-               END IF
-
-               CALL build_3c_integral_block_ctx(int_3c, ctx, ws, at_j, at_k, at_i, &
-                                                cell_j=cell_j, cell_k=cell_k, cell_i=cell_i, &
-                                                j_offset=my_j_offset, k_offset=my_k_offset, &
-                                                i_offset=my_i_offset)
-
-            END DO ! atom_k (AO)
-         END DO ! atom_j (AO)
-      END DO ! atom_i (RI)
-
-      CALL gw_3c_ws_release(ws)
-      CALL gw_3c_ctx_release(ctx)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE build_3c_integral_block
+   END SUBROUTINE three_centre_integrals_of_atom_triple_images
 
 ! **************************************************************************************************
 !> \brief Derivatives of the 3c integrals (μ(atom_j) ν(atom_k) | P(atom_i)) of ONE atom triple
 !>        with respect to the centres R_j of atom_j and R_k of atom_k; the derivative with respect
 !>        to the centre of atom_i is minus their sum. Same screening and contraction as
-!>        build_3c_integral_block_ctx.
+!>        three_centre_integrals_of_atom_triple.
 !> \param der_j d/dR_j, indexed (μ, ν, P, Cartesian direction), overwritten
 !> \param der_k d/dR_k, same layout
-!> \param ctx shared context from gw_3c_ctx_create
-!> \param ws per-thread workspace from gw_3c_ws_create with derivative_order = 1
+!> \param ctx shared context from three_centre_context_create
+!> \param ws per-thread workspace from three_centre_workspace_create with derivative_order = 1
 !> \param atom_j atom of the AO function μ
 !> \param atom_k atom of the AO function ν
 !> \param atom_i atom of the RI function P
@@ -743,12 +577,13 @@ CONTAINS
 !> \param i_sets only the RI sets i_sets(1), ..., i_sets(2) of atom_i, stored from the first
 !>        function of set i_sets(1) on (default all sets)
 ! **************************************************************************************************
-   SUBROUTINE build_3c_derivative_block_ctx(der_j, der_k, ctx, ws, atom_j, atom_k, atom_i, &
-                                            cell_j, cell_k, cell_i, i_sets)
+   SUBROUTINE three_centre_integral_derivatives_of_atom_triple(der_j, der_k, ctx, ws, atom_j, &
+                                                               atom_k, atom_i, cell_j, cell_k, &
+                                                               cell_i, i_sets)
 
       REAL(KIND=dp), DIMENSION(:, :, :, :), INTENT(OUT)  :: der_j, der_k
-      TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
-      TYPE(gw_3c_ws_type), INTENT(INOUT)                 :: ws
+      TYPE(three_centre_context_type), INTENT(IN)        :: ctx
+      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       INTEGER, DIMENSION(3), INTENT(IN)                  :: cell_j, cell_k, cell_i
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
@@ -847,6 +682,115 @@ CONTAINS
          END DO
       END DO
 
-   END SUBROUTINE build_3c_derivative_block_ctx
+   END SUBROUTINE three_centre_integral_derivatives_of_atom_triple
 
-END MODULE gw_utils_compute_integrals
+! **************************************************************************************************
+!> \brief Three-centre integrals (jk|i) of all atom triples, or of the triples of the given atoms,
+!>        with the basis functions j, k (AO) and i (RI) in the given cells.
+!> \param int_3c integrals, indexed (j, k, i)
+!> \param qs_env atoms and cell
+!> \param potential_parameter operator of the integrals
+!> \param basis_j basis sets of the functions j
+!> \param basis_k basis sets of the functions k
+!> \param basis_i basis sets of the functions i
+!> \param cell_j cell of the functions j
+!> \param cell_k cell of the functions k
+!> \param cell_i cell of the functions i
+!> \param atom_j only the functions j of this atom, numbered from 1
+!> \param atom_k only the functions k of this atom, numbered from 1
+!> \param atom_i only the functions i of this atom, numbered from 1
+!> \param j_bf_start_from_atom first function j of every atom, needed without atom_j
+!> \param k_bf_start_from_atom first function k of every atom, needed without atom_k
+!> \param i_bf_start_from_atom first function i of every atom, needed without atom_i
+! **************************************************************************************************
+   SUBROUTINE build_3c_integral_block(int_3c, qs_env, potential_parameter, &
+                                      basis_j, basis_k, basis_i, &
+                                      cell_j, cell_k, cell_i, atom_j, atom_k, atom_i, &
+                                      j_bf_start_from_atom, k_bf_start_from_atom, &
+                                      i_bf_start_from_atom)
+
+      REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
+      TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_j, basis_k, basis_i
+      INTEGER, DIMENSION(3), INTENT(IN), OPTIONAL        :: cell_j, cell_k, cell_i
+      INTEGER, INTENT(IN), OPTIONAL                      :: atom_j, atom_k, atom_i
+      INTEGER, DIMENSION(:), OPTIONAL                    :: j_bf_start_from_atom, &
+                                                            k_bf_start_from_atom, &
+                                                            i_bf_start_from_atom
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_3c_integral_block'
+
+      INTEGER                                            :: at_i, at_j, at_k, handle, my_i_offset, &
+                                                            my_j_offset, my_k_offset, natom
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(three_centre_context_type)                    :: ctx
+      TYPE(three_centre_workspace_type)                  :: ws
+
+      CALL timeset(routineN, handle)
+
+      NULLIFY (atomic_kind_set, cell, para_env, particle_set)
+      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, cell=cell, natom=natom, &
+                      para_env=para_env, particle_set=particle_set)
+      CALL three_centre_context_create(ctx, potential_parameter, basis_j, basis_k, basis_i, &
+                                       atomic_kind_set, cell, natom, para_env, particle_set)
+      CALL three_centre_workspace_create(ws, ctx)
+
+      int_3c(:, :, :) = 0.0_dp
+
+      ! loop over all RI atoms
+      DO at_i = 1, ctx%natom
+         ! loop over all AO atoms
+         DO at_j = 1, ctx%natom
+            ! loop over all AO atoms
+            DO at_k = 1, ctx%natom
+
+               IF (PRESENT(atom_i)) THEN
+                  IF (at_i /= atom_i) CYCLE
+               END IF
+               IF (PRESENT(atom_j)) THEN
+                  IF (at_j /= atom_j) CYCLE
+               END IF
+               IF (PRESENT(atom_k)) THEN
+                  IF (at_k /= atom_k) CYCLE
+               END IF
+
+               IF (PRESENT(atom_j)) THEN
+                  my_j_offset = 0
+               ELSE
+                  CPASSERT(PRESENT(j_bf_start_from_atom))
+                  my_j_offset = j_bf_start_from_atom(at_j) - 1
+               END IF
+               IF (PRESENT(atom_k)) THEN
+                  my_k_offset = 0
+               ELSE
+                  CPASSERT(PRESENT(k_bf_start_from_atom))
+                  my_k_offset = k_bf_start_from_atom(at_k) - 1
+               END IF
+               IF (PRESENT(atom_i)) THEN
+                  my_i_offset = 0
+               ELSE
+                  CPASSERT(PRESENT(i_bf_start_from_atom))
+                  my_i_offset = i_bf_start_from_atom(at_i) - 1
+               END IF
+
+               CALL three_centre_integrals_of_atom_triple(int_3c, ctx, ws, at_j, at_k, at_i, &
+                                                          cell_j=cell_j, cell_k=cell_k, cell_i=cell_i, &
+                                                          j_offset=my_j_offset, k_offset=my_k_offset, &
+                                                          i_offset=my_i_offset)
+
+            END DO ! atom_k (AO)
+         END DO ! atom_j (AO)
+      END DO ! atom_i (RI)
+
+      CALL three_centre_workspace_release(ws)
+      CALL three_centre_context_release(ctx)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE build_3c_integral_block
+
+END MODULE ri_rs_three_centre_integrals

@@ -50,6 +50,9 @@ list(
   pseudopotentials/atom_sgp.F
   atoms_input.F
   atom_types.F
+  auto_ri_basis_optimization.F
+  auto_ri_integrals.F
+  auto_ri_types.F
   pseudopotentials/upf_types.F
   pseudopotentials/paw_core_kinetic.F
   pseudopotentials/paw_dataset.F
@@ -258,12 +261,9 @@ list(
   gapw_1c_basis_set.F
   gw_ri_rs_chi_sigma_kernels.F
   gw_ri_rs_kp.F
-  gw_ri_rs_kp_lattice.F
   gw_ri_rs_kp_q0_corr.F
   gw_ri_rs_kp_types.F
   gw_ri_rs_kp_utils.F
-  gw_auto_ri_generate_RI_basis.F
-  gw_auto_ri_types.F
   gw_utils_compute_V_and_W.F
   gw_utils_dbcsr.F
   gw_utils_fm.F
@@ -280,24 +280,9 @@ list(
   gw_ri_rs_gamma_q0_corr.F
   gw_ri_rs_gamma_q0_corr_kernels.F
   gw_ri_rs_gamma_static_cohsex.F
-  ri_rs_grid_from_file.F
-  ri_rs_grid_initialization.F
-  ri_rs_grid_optimization.F
-  ri_rs_grid_setup.F
-  ri_rs_setup.F
-  ri_rs_types.F
-  ri_rs_utils.F
-  ri_rs_kp_compute_d_lP.F
-  ri_rs_kp_compute_d_lP_analytic.F
-  ri_rs_kp_compute_d_lP_numeric.F
-  ri_rs_kp_compute_Z_lP.F
-  ri_rs_kp_types.F
-  ri_rs_fitting.F
-  ri_rs_matrices.F
   post_scf_bandstructure_types.F
   post_scf_bandstructure_utils.F
   gw_utils.F
-  gw_utils_compute_integrals.F
   hairy_probes.F
   hartree_local_methods.F
   hartree_local_types.F
@@ -1385,6 +1370,34 @@ list(
   qmmm/qmmmx_types.F
   qmmm/qmmmx_update.F
   qmmm/qmmmx_util.F)
+
+list(
+  APPEND
+  CP2K_SRCS_F
+  ri_rs/ri_rs_ao_on_grid.F
+  ri_rs/ri_rs_api.F
+  ri_rs/ri_rs_gamma_dbcsr_matrices.F
+  ri_rs/ri_rs_grid_atomic_clusters.F
+  ri_rs/ri_rs_grid_optimization.F
+  ri_rs/ri_rs_grid_read_from_file.F
+  ri_rs/ri_rs_grid_setup.F
+  ri_rs/ri_rs_kp_G_ll.F
+  ri_rs/ri_rs_kp_X_ll_fft.F
+  ri_rs/ri_rs_kp_compute_Z_lP.F
+  ri_rs/ri_rs_kp_compute_d_lP.F
+  ri_rs/ri_rs_kp_compute_d_lP_analytic.F
+  ri_rs/ri_rs_kp_compute_d_lP_numeric.F
+  ri_rs/ri_rs_kp_exchange_energy.F
+  ri_rs/ri_rs_kp_forces_stress.F
+  ri_rs/ri_rs_kp_metric_and_coulomb_matrices.F
+  ri_rs/ri_rs_kp_orbitals_on_grid.F
+  ri_rs/ri_rs_kp_setup.F
+  ri_rs/ri_rs_kp_types.F
+  ri_rs/ri_rs_memory_budget.F
+  ri_rs/ri_rs_regularized_metric_inverse.F
+  ri_rs/ri_rs_setup.F
+  ri_rs/ri_rs_three_centre_integrals.F
+  ri_rs/ri_rs_types.F)
 
 list(
   APPEND

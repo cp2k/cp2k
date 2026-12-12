@@ -1,0 +1,184 @@
+!--------------------------------------------------------------------------------------------------!
+!   CP2K: A general program to perform molecular dynamics simulations                              !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!                                                                                                  !
+!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
+!--------------------------------------------------------------------------------------------------!
+
+! **************************************************************************************************
+!> \brief Set-up of RI-RS with k-points: support radii of the AO and RI functions, the RI-RS grid
+!>        {r_l}, the distribution of the q points over the ranks and the RI-RS coefficients Z_lP(q).
+!> \author Jan Wilhelm
+! **************************************************************************************************
+MODULE ri_rs_kp_setup
+   USE auto_ri_types,                   ONLY: auto_ri_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
+   USE kinds,                           ONLY: dp
+   USE kpoint_types,                    ONLY: kpoint_type
+   USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii
+   USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
+   USE ri_rs_kp_compute_Z_lP,           ONLY: compute_Z_lP_q
+   USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type
+   USE ri_rs_types,                     ONLY: ri_rs_env
+#include "../base/base_uses.f90"
+
+   IMPLICIT NONE
+   PRIVATE
+
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_setup'
+
+   PUBLIC :: eps_kpoint, local_index_of_q_points_of_rank, indices_of_minus_q, ri_rs_kp_create
+
+   ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
+   REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
+
+CONTAINS
+
+! **************************************************************************************************
+!> \brief Creates the RI-RS k-point data: references to the data of the caller, the first and last
+!>        AO and RI function of each atom, the cells R of the k mesh, the support radii, the RI-RS
+!>        grid {r_l}, partner -q and local slot of every q point and the RI-RS coefficients Z_lP(q)
+!>        of the q points owned by this rank.
+!> \param ri_rs_kp RI-RS k-point data, allocated here
+!> \param ri_rs RI-RS settings with ranks, output unit, atoms, cell, basis sets and RI metric
+!>        (ri_rs_set_basis_and_parallel_environment)
+!> \param kpoints k mesh, also the q mesh
+!> \param nkp number of k points
+!> \param auto_ri AUTO_RI basis
+!> \param ao_image_cells cells R of the AO images ϕ_μ(r - R) on the RI-RS grid, (1:3, image)
+!> \param ri_matrix_struct layout of the matrices in the RI basis
+!> \param eps_filter filter threshold of the AOs
+!> \param regularization_RI regularization of the RI metric
+!> \param derivatives keep the intermediates of the derivatives with respect to Z_lP, M and V
+! **************************************************************************************************
+   SUBROUTINE ri_rs_kp_create(ri_rs_kp, ri_rs, kpoints, nkp, auto_ri, ao_image_cells, &
+                              ri_matrix_struct, eps_filter, regularization_RI, derivatives)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      INTEGER, INTENT(IN)                                :: nkp
+      TYPE(auto_ri_type), INTENT(INOUT), TARGET          :: auto_ri
+      INTEGER, INTENT(IN)                                :: ao_image_cells(:, :)
+      TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct
+      REAL(KIND=dp), INTENT(IN)                          :: eps_filter, regularization_RI
+      LOGICAL, INTENT(IN)                                :: derivatives
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ri_rs_kp_create'
+
+      INTEGER                                            :: handle, i1, i2, i3, i_cell, iatom, &
+                                                            ikind, ikp, lower(3), n_atom
+
+      CALL timeset(routineN, handle)
+
+      CPASSERT(.NOT. ASSOCIATED(ri_rs_kp))
+      ALLOCATE (ri_rs_kp)
+      ri_rs_kp%ri_rs => ri_rs
+      ri_rs_kp%kpoints => kpoints
+      ri_rs_kp%nkp = nkp
+      ri_rs_kp%auto_ri => auto_ri
+      ri_rs_kp%ri_matrix_struct => ri_matrix_struct
+      ri_rs_kp%eps_filter = eps_filter
+      ri_rs_kp%regularization_RI = regularization_RI
+      ri_rs_kp%keep_derivative_intermediates = derivatives
+      ALLOCATE (ri_rs_kp%ao_image_cells, SOURCE=ao_image_cells)
+
+      ! AUTO_RI: the RI functions of an atom are the optimized contractions
+      n_atom = ri_rs%n_atom
+      ALLOCATE (ri_rs_kp%i_ao_start_from_atom(n_atom), ri_rs_kp%i_ao_end_from_atom(n_atom))
+      ALLOCATE (ri_rs_kp%i_RI_start_from_atom(n_atom), ri_rs_kp%i_RI_end_from_atom(n_atom))
+      ri_rs_kp%n_ao = 0
+      ri_rs_kp%n_RI = 0
+      DO iatom = 1, n_atom
+         ri_rs_kp%i_ao_start_from_atom(iatom) = ri_rs_kp%n_ao + 1
+         ri_rs_kp%n_ao = ri_rs_kp%n_ao + ri_rs%sizes_AO(iatom)
+         ri_rs_kp%i_ao_end_from_atom(iatom) = ri_rs_kp%n_ao
+         ri_rs_kp%i_RI_start_from_atom(iatom) = ri_rs_kp%n_RI + 1
+         IF (auto_ri%enabled) THEN
+            ri_rs_kp%n_RI = ri_rs_kp%n_RI + auto_ri%sizes_opt_RI(iatom)
+         ELSE
+            ikind = ri_rs%particle_set(iatom)%atomic_kind%kind_number
+            ri_rs_kp%n_RI = ri_rs_kp%n_RI + ri_rs%basis_set_RI(ikind)%gto_basis_set%nsgf
+         END IF
+         ri_rs_kp%i_RI_end_from_atom(iatom) = ri_rs_kp%n_RI
+      END DO
+
+      ! The cells R = (i1, i2, i3) with -N_i/2 <= i_i < -N_i/2 + N_i of the N1 x N2 x N3 k mesh
+      lower(:) = -kpoints%nkp_grid/2
+      ALLOCATE (ri_rs_kp%cells_R_of_k_mesh(3, PRODUCT(kpoints%nkp_grid)))
+      i_cell = 0
+      DO i1 = lower(1), lower(1) + kpoints%nkp_grid(1) - 1
+         DO i2 = lower(2), lower(2) + kpoints%nkp_grid(2) - 1
+            DO i3 = lower(3), lower(3) + kpoints%nkp_grid(3) - 1
+               i_cell = i_cell + 1
+               ri_rs_kp%cells_R_of_k_mesh(:, i_cell) = [i1, i2, i3]
+            END DO
+         END DO
+      END DO
+
+      ! Index of q = 0 in the q mesh; 0 if it is not a mesh point (even k meshes)
+      ri_rs_kp%iq_zero = 0
+      DO ikp = 1, nkp
+         IF (ALL(ABS(kpoints%xkp(:, ikp)) < eps_kpoint)) ri_rs_kp%iq_zero = ikp
+      END DO
+
+      CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
+                                           ri_rs%ao_radius_factor*eps_filter, ri_rs%unit_nr)
+      CALL setup_ri_rs_grid(ri_rs)
+      CALL indices_of_minus_q(kpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
+      CALL local_index_of_q_points_of_rank(ri_rs_kp%index_of_minus_q, ri_rs%para_env%num_pe, &
+                                           ri_rs_kp%local_index_of_q)
+      CALL compute_Z_lP_q(ri_rs_kp, ri_rs%grid_points, ri_rs_kp%local_index_of_q, &
+                          Z_lP_q=ri_rs_kp%Z_lP_q, Z_lP_zero=ri_rs_kp%Z_lP_zero)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE ri_rs_kp_create
+
+! **************************************************************************************************
+!> \brief Find -q in the same mesh for every q; q is its own partner where -q ≡ q.
+!> \param xkp q points in fractional coordinates
+!> \param index_of_minus_q index of -q for every q
+! **************************************************************************************************
+   SUBROUTINE indices_of_minus_q(xkp, index_of_minus_q)
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: index_of_minus_q(:)
+
+      INTEGER                                            :: ikp, jkp
+      REAL(KIND=dp)                                      :: q_sum(3)
+
+      ALLOCATE (index_of_minus_q(SIZE(xkp, 2)), SOURCE=0)
+      DO ikp = 1, SIZE(xkp, 2)
+         DO jkp = 1, SIZE(xkp, 2)
+            q_sum(:) = xkp(:, ikp) + xkp(:, jkp)
+            IF (ALL(ABS(q_sum - ANINT(q_sum)) < eps_kpoint)) THEN
+               index_of_minus_q(ikp) = jkp
+               EXIT
+            END IF
+         END DO
+         CPASSERT(index_of_minus_q(ikp) > 0)
+      END DO
+   END SUBROUTINE indices_of_minus_q
+
+! **************************************************************************************************
+!> \brief Number representative q points in native order within each cyclic owner.
+!> \param index_of_minus_q ...
+!> \param n_rank ...
+!> \param local_index_of_q local slot for each q, with zero for its omitted partner
+! **************************************************************************************************
+   SUBROUTINE local_index_of_q_points_of_rank(index_of_minus_q, n_rank, local_index_of_q)
+      INTEGER, INTENT(IN)                                :: index_of_minus_q(:), n_rank
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: local_index_of_q(:)
+
+      INTEGER                                            :: iq, owner, counts(0:n_rank - 1)
+
+      ALLOCATE (local_index_of_q(SIZE(index_of_minus_q)), SOURCE=0)
+      counts(:) = 0
+      DO iq = 1, SIZE(index_of_minus_q)
+         IF (index_of_minus_q(iq) < iq) CYCLE
+         owner = MODULO(iq, n_rank)
+         counts(owner) = counts(owner) + 1
+         local_index_of_q(iq) = counts(owner)
+      END DO
+   END SUBROUTINE local_index_of_q_points_of_rank
+
+END MODULE ri_rs_kp_setup

@@ -153,7 +153,7 @@ MODULE post_scf_bandstructure_utils
              rsmat_to_kp, create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
              get_all_VBM_CBM_bandgaps, diagonalize_ks_matrix, gw_flavour_label, write_band_edges, &
              orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
-             green_function_half_exponent
+             greens_function_half_exponent
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
 
@@ -4538,9 +4538,9 @@ CONTAINS
          DO n = 1, bs_env%n_ao
             xi(:) = eigenvalues(n, :) - bs_env%e_fermi(ispin)
             DO i_tau = 1, 2
-               IF (ANY(green_function_half_exponent(bs_env, xi, tau(i_tau)) < &
+               IF (ANY(greens_function_half_exponent(bs_env, xi, tau(i_tau)) < &
                        bs_env%stabilize_exp)) last_occupied = n
-               IF (ANY(green_function_half_exponent(bs_env, -xi, tau(i_tau)) < &
+               IF (ANY(greens_function_half_exponent(bs_env, -xi, tau(i_tau)) < &
                        bs_env%stabilize_exp)) first_empty = MIN(first_empty, n)
             END DO
          END DO
@@ -4581,7 +4581,7 @@ CONTAINS
 !> \param tau ...
 !> \return h
 ! **************************************************************************************************
-   ELEMENTAL FUNCTION green_function_half_exponent(bs_env, energy, tau) RESULT(half_exponent)
+   ELEMENTAL FUNCTION greens_function_half_exponent(bs_env, energy, tau) RESULT(half_exponent)
       TYPE(post_scf_bandstructure_type), INTENT(IN)      :: bs_env
       REAL(KIND=dp), INTENT(IN)                          :: energy, tau
       REAL(KIND=dp)                                      :: half_exponent
@@ -4595,6 +4595,6 @@ CONTAINS
          half_exponent = 0.25_dp*HUGE(1.0_dp)
       END IF
 
-   END FUNCTION green_function_half_exponent
+   END FUNCTION greens_function_half_exponent
 
 END MODULE post_scf_bandstructure_utils
