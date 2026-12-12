@@ -15,6 +15,7 @@ MODULE gw_ri_rs_kp_types
                                               int_8
    USE kpoint_transform,                ONLY: kp_transform_plan_type
    USE message_passing,                 ONLY: mp_para_env_type
+   USE ri_rs_kp_types,                  ONLY: ri_matrix_of_q_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -24,7 +25,7 @@ MODULE gw_ri_rs_kp_types
 
    PUBLIC :: rpa_forces_stress_type
    PUBLIC :: gamma_atom_projection_type, gamma_correction_type, gwkp_type, &
-             ri_q_matrix_block_type, sigma_projection_type
+             sigma_projection_type
 
    ! Γ-point correction of W per real-space cell R, kept factored from the grid vectors:
    ! head_cell_tau(R,τ) multiplies Z_l0 Z_l'0*, and the wing of R at τ is
@@ -40,13 +41,6 @@ MODULE gw_ri_rs_kp_types
       REAL(KIND=dp), ALLOCATABLE :: values(:, :)
    END TYPE gamma_atom_projection_type
 
-   !> values(P,Q,j) stores the Hermitian matrix A(q) of one q point in real numbers, with j an
-   !> imaginary frequency or time: Re A_PQ at (P,Q) and Im A_PQ at (Q,P) for P <= Q.
-   !> Each q allocation can be released after its last use independently.
-   TYPE ri_q_matrix_block_type
-      REAL(KIND=dp), ALLOCATABLE :: values(:, :, :)
-   END TYPE ri_q_matrix_block_type
-
    ! One matrix job per native inversion pair; every target keeps its own orbital.
    TYPE sigma_projection_type
       INTEGER, ALLOCATABLE :: jobs(:, :), counts(:), mesh_index(:), partner(:), partner_slot(:)
@@ -59,28 +53,24 @@ MODULE gw_ri_rs_kp_types
    ! Work data shared by the periodic GW stages; input settings remain in bs_env.
    TYPE :: gwkp_type
       REAL(KIND=dp), ALLOCATABLE                 :: eigenvalues_G(:, :, :)
-      COMPLEX(dp), ALLOCATABLE                  :: psi_lm_k(:, :, :, :), &
-                                                   Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
+      COMPLEX(dp), ALLOCATABLE                  :: psi_lm_k(:, :, :, :)
       REAL(dp), ALLOCATABLE                     :: sigma_c_bands(:, :, :, :, :), sigma_x_bands(:, :, :)
       ! Band Bloch orbitals on the RI-RS grid, only of the band k points owned in the Σ ranks, MOD(k-1,P).
       COMPLEX(dp), ALLOCATABLE                  :: band_orbitals(:, :, :, :)
       TYPE(sigma_projection_type)               :: sigma_projection
-      ! Charge neutralisation of the fitted pair densities in χ(q), see compute_W0: e(q) = M(q) c/|c| and
+      ! Charge neutralisation of the fitted densities ψ*ψ in χ(q), see compute_W0: e(q) = M(q) c/|c|
+      ! and
       ! X(q,iω) = M(q) (s/N_k) Σ_k,ia d_ia m_ia* w_ia(iω) per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
       COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :), leak_x(:, :, :)
       REAL(dp), ALLOCATABLE                     :: leak_l0(:)
       ! RPA forces and stress: W_PQ_tau then holds dE_c/dχ_PQ(q,iτ) instead of Wᶜ
       LOGICAL                                   :: rpa_derivative = .FALSE.
-      ! Blocks (a 0, b S'|c T') of the analytic d_lP of this rank that enter its derivative
-      INTEGER(KIND=int_8), ALLOCATABLE          :: d_lP_derivative_blocks(:)
-      ! RI metric M(q) = U λ Uᴴ of the owned q, and v0 = M(0)⁻¹ c/|c| (unit charge)
-      COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
-                                                   leak_charge_coefficients(:)
-      REAL(dp), ALLOCATABLE                     :: metric_eigenvalues(:, :)
-      ! Per owned q, in the eigenbasis of M(q): V(q) (coulomb_q), dE_c/dK(q) for K = M⁻¹ V M⁻¹
-      ! (gamma_K); dE_c/dM(q) through the charge neutralisation (gamma_metric). Charge direction
-      ! c/|c|, X0(iω), M(0)⁻¹ X0(iω) and χ_PQ(0,iω) of the charge neutralisation.
-      COMPLEX(dp), ALLOCATABLE                  :: coulomb_q(:, :, :), gamma_K(:, :, :), &
+      ! v0 = M(0)⁻¹ c/|c| (unit charge)
+      COMPLEX(dp), ALLOCATABLE                  :: leak_charge_coefficients(:)
+      ! Per owned q, in the eigenbasis of M(q): dE_c/dK(q) for K = M⁻¹ V M⁻¹ (gamma_K); dE_c/dM(q)
+      ! through the charge neutralisation (gamma_metric). Charge direction c/|c|, X0(iω),
+      ! M(0)⁻¹ X0(iω) and χ_PQ(0,iω) of the charge neutralisation.
+      COMPLEX(dp), ALLOCATABLE                  :: gamma_K(:, :, :), &
                                                    gamma_metric(:, :, :), &
                                                    leak_charge_direction(:), leak_x_zero(:, :), &
                                                    leak_x_coefficients(:, :), chi_zero(:, :, :)
@@ -89,9 +79,6 @@ MODULE gw_ri_rs_kp_types
       COMPLEX(dp), ALLOCATABLE                  :: leak_bloch_phases(:, :)
       INTEGER, ALLOCATABLE                      :: ri_function_atom(:)
       REAL(dp), ALLOCATABLE                     :: leak_bloch_phase_gradient(:, :)
-      ! M(0) = U λ Uᴴ on every rank
-      COMPLEX(dp), ALLOCATABLE                  :: metric_zero_vectors(:, :)
-      REAL(dp), ALLOCATABLE                     :: metric_zero_eigenvalues(:)
       ! Even k meshes (q = 0 is not a mesh point): dE_c/dχ_PQ(0,iτ_t) on the grid is
       ! g (β_t g - h_t)ᴴ - h_t gᴴ; dE_c/dZ(0) (chi_z_adjoint_zero) and dE_c/dM(0)
       COMPLEX(dp), ALLOCATABLE                  :: chi_zero_adjoint_g(:), &
@@ -106,7 +93,7 @@ MODULE gw_ri_rs_kp_types
       ! dE_c/dN with N = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk)
       REAL(dp)                                  :: dE_c_d_sum_f_one_minus_f = 0.0_dp
       ! t = 1/|c|, the exact value of the charge Σ_P c*_P ⟨P|ψ_nk ψ*_nk⟩ in units of |c|
-      REAL(dp)                                  :: exact_pair_charge = 0.0_dp
+      REAL(dp)                                  :: exact_ll_charge = 0.0_dp
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
       ! E^EXX per unit cell without the correction of the 1/q² singularity,
@@ -121,11 +108,7 @@ MODULE gw_ri_rs_kp_types
       REAL(dp)                                  :: progress_start = 0.0_dp
       CHARACTER(LEN=32)                         :: progress_label = ''
       TYPE(gamma_correction_type)               :: gamma_correction
-      ! Keep q <= q_partner(q). q_slot maps native indices to compact world-owner columns.
-      INTEGER, ALLOCATABLE                      :: q_partner(:), q_slot(:)
-      TYPE(ri_q_matrix_block_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
-      ! K(q) = M(q)^-1 V(q)^1/2 of the q points of this rank, in the order of q_slot
-      COMPLEX(dp), ALLOCATABLE                  :: metric_coulomb_factor(:, :, :)
+      TYPE(ri_matrix_of_q_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
       ! AO image operators retained only until the Γ-point correction contraction.
       TYPE(dbcsr_p_type), POINTER               :: gamma_corr_d(:, :) => NULL(), &
                                                    gamma_corr_h(:, :) => NULL(), gamma_corr_s(:, :) => NULL()

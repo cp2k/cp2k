@@ -14,6 +14,7 @@
 ! **************************************************************************************************
 MODULE ri_rs_setup
    USE atomic_kind_types,               ONLY: atomic_kind_type
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
@@ -28,15 +29,7 @@ MODULE ri_rs_setup
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_should_output
-   USE gw_auto_ri_types,                ONLY: auto_ri_type
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_init
-   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block_images,&
-                                              gw_3c_ctx_create,&
-                                              gw_3c_ctx_release,&
-                                              gw_3c_ctx_type,&
-                                              gw_3c_ws_create,&
-                                              gw_3c_ws_release,&
-                                              gw_3c_ws_type
    USE input_constants,                 ONLY: ri_rs_Gamma,&
                                               ri_rs_Gamma_static_cohsex
    USE input_section_types,             ONLY: section_vals_type,&
@@ -53,26 +46,33 @@ MODULE ri_rs_setup
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: qs_kind_type
-   USE ri_rs_fitting,                   ONLY: solve_ri_rs_fit,&
-                                              store_Z_lP_columns
-   USE ri_rs_grid_initialization,       ONLY: translation_atom_images
-   USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
-   USE ri_rs_matrices,                  ONLY: atomic_basis_at_grid_point,&
+   USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii,&
+                                              evaluate_ao_basis_on_grid,&
+                                              evaluate_ao_on_grid
+   USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_ao_values_on_grid_dbcsr,&
                                               place_blocks_on_owners,&
                                               print_matrix_occupation
-   USE ri_rs_types,                     ONLY: ri_rs_env
-   USE ri_rs_utils,                     ONLY: evaluate_ao_basis_on_points,&
-                                              evaluate_ao_on_points,&
-                                              precompute_ri_rs_radii
+   USE ri_rs_grid_optimization,         ONLY: solve_Z_lP_of_cluster,&
+                                              store_Z_lP_columns,&
+                                              translation_equivalent_atom_images
+   USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
+   USE ri_rs_three_centre_integrals,    ONLY: three_centre_context_create,&
+                                              three_centre_context_release,&
+                                              three_centre_integrals_of_atom_triple_images,&
+                                              three_centre_workspace_create,&
+                                              three_centre_workspace_release
+   USE ri_rs_types,                     ONLY: ri_rs_env,&
+                                              three_centre_context_type,&
+                                              three_centre_workspace_type
    USE util,                            ONLY: sort
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_setup'
 
-   PUBLIC :: compute_Z_lP, ensure_ri_rs_representation
+   PUBLIC :: compute_Z_lP_gamma, build_ri_rs_grid_and_Z_lP_gamma
 
    ! Fitted Z_lP columns of one atom on the sphere rows grid_idx, kept for its translated images
    TYPE z_lp_fit_type
@@ -89,11 +89,11 @@ CONTAINS
 !> \param qs_env electronic-structure environment
 !> \param bs_env geometry, RI-RS settings and owned output matrices
 ! **************************************************************************************************
-   SUBROUTINE ensure_ri_rs_representation(qs_env, bs_env)
+   SUBROUTINE build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'ensure_ri_rs_representation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_ri_rs_grid_and_Z_lP_gamma'
 
       CHARACTER(LEN=200)                                 :: message
       INTEGER                                            :: handle
@@ -110,16 +110,16 @@ CONTAINS
          NULLIFY (input)
          CALL get_qs_env(qs_env, atomic_kind_set=bs_env%ri_rs%atomic_kind_set, &
                          cell=bs_env%ri_rs%cell, particle_set=bs_env%ri_rs%particle_set, input=input)
-         ! the RT-BSE W0 cut needs the grid-block centroids, which atomic_basis_at_grid_point builds
+         ! the RT-BSE W0 cut needs the grid-block centroids, which build_ao_values_on_grid_dbcsr builds
          CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0", &
                                    r_val=cutoff_radius_w0)
          ! AO/RI support radii determine which atoms and grid points enter each local fit.
          IF (.NOT. ALLOCATED(bs_env%ri_rs%radius_ao_per_atom)) THEN
-            CALL precompute_ri_rs_radii(bs_env%ri_rs, bs_env%basis_set_AO, bs_env%basis_set_RI, &
-                                        bs_env%eps_filter, bs_env%unit_nr)
+            CALL compute_ao_and_ri_support_radii(bs_env%ri_rs, bs_env%basis_set_AO, bs_env%basis_set_RI, &
+                                                 bs_env%eps_filter, bs_env%unit_nr)
          END IF
          ! Place atom-centered RI-RS grids at r_l = R_A + r_l^(A), then flatten them into one grid.
-         CALL setup_ri_rs_grid(bs_env, bs_env%ri_rs%grid_points)
+         CALL setup_ri_rs_grid(bs_env%ri_rs)
          ! χ_PQ = Zᵀ χ_grid Z has rank ≤ n_grid: n_grid ≤ n_RI leaves RI directions unscreened.
          IF (gamma_only .AND. bs_env%ri_rs%n_grid_points <= bs_env%n_RI) THEN
             WRITE (message, '(A,I0,A,I0,A)') 'RI-RS grid has ', bs_env%ri_rs%n_grid_points, &
@@ -128,20 +128,20 @@ CONTAINS
             CPABORT(TRIM(message))
          END IF
          ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for the Γ-point.
-         CALL atomic_basis_at_grid_point(bs_env%ri_rs, bs_env%basis_set_AO, &
-                                         bs_env%mat_ao_ao%matrix, bs_env%para_env, bs_env%eps_filter, &
-                                         bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
-                                         periodic_images=bs_env%do_periodic, &
-                                         cutoff_radius_w0=cutoff_radius_w0, &
-                                         periodic_pair_cutoff=(gamma_only .AND. &
-                                                               bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp))
+         CALL build_ao_values_on_grid_dbcsr(bs_env%ri_rs, bs_env%basis_set_AO, &
+                                            bs_env%mat_ao_ao%matrix, bs_env%para_env, bs_env%eps_filter, &
+                                            bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
+                                            periodic_images=bs_env%do_periodic, &
+                                            cutoff_radius_w0=cutoff_radius_w0, &
+                                            periodic_pair_cutoff=(gamma_only .AND. &
+                                                                  bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp))
          CALL print_matrix_occupation(bs_env%ri_rs%mat_phi_mu_l, 'ϕ_μ(r_l)', &
                                       bs_env%para_env, bs_env%unit_nr, bs_env%dbcsr_msg_elem_limit)
          CALL gamma_corr_init(bs_env)
-         ! Fit Z_lP using the integration domains and RI basis described in compute_Z_lP below.
-         CALL compute_Z_lP(qs_env, bs_env, bs_env%ri_rs%grid_points, &
-                           bs_env%ri_rs%mat_phi_mu_l, bs_env%ri_rs%mat_Z_lP, &
-                           periodic_images=bs_env%do_periodic)
+         ! Fit Z_lP using the integration domains and RI basis described in compute_Z_lP_gamma below.
+         CALL compute_Z_lP_gamma(qs_env, bs_env, bs_env%ri_rs%grid_points, &
+                                 bs_env%ri_rs%mat_phi_mu_l, bs_env%ri_rs%mat_Z_lP, &
+                                 periodic_images=bs_env%do_periodic)
          bs_env%ri_rs%grid_built = .TRUE.
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
@@ -149,7 +149,7 @@ CONTAINS
          END IF
       END IF
       CALL timestop(handle)
-   END SUBROUTINE ensure_ri_rs_representation
+   END SUBROUTINE build_ri_rs_grid_and_Z_lP_gamma
 
 ! **************************************************************************************************
 !> \brief Computes the RI-RS fitting coefficients Z_lP by solving, independently for every RI
@@ -167,7 +167,7 @@ CONTAINS
 !>        uses the reference functions of P and d_lp = Σ_P d_lP U_Pp.
 !>
 !>        See Duchemin and Blase, arXiv:1902.00066, Sec. II.3 for the least-squares construction
-!>        and balancing, and solve_ri_rs_fit for the common floor and regularization convention.
+!>        and balancing, and solve_Z_lP_of_cluster for the common floor and regularization convention.
 !>
 !>        The Γ-point path uses image-summed AO values Φ_µ(r_l) = Σ_R ϕ_µ(r_l − A_µ − R) and
 !>        three-center integrals, with RI atom P fixed in the reference cell. Both paths use the
@@ -187,7 +187,7 @@ CONTAINS
 !> \param mat_Z_lP ...
 !> \param periodic_images use Γ-point image sums and minimum-image integration spheres
 ! **************************************************************************************************
-   SUBROUTINE compute_Z_lP(qs_env, bs_env, ri_rs_grid_points, mat_phi_mu_l, mat_Z_lP, periodic_images)
+   SUBROUTINE compute_Z_lP_gamma(qs_env, bs_env, ri_rs_grid_points, mat_phi_mu_l, mat_Z_lP, periodic_images)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -197,7 +197,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: periodic_images
 
       CHARACTER(LEN=*), PARAMETER :: key = 'PROPERTIES%BANDSTRUCTURE%GW%PRINT%RESTART', &
-         routineN = 'compute_Z_lP'
+         routineN = 'compute_Z_lP_gamma'
       REAL(KIND=dp), PARAMETER                           :: imbalance_factor = 1.3_dp
 
       INTEGER :: atom_j_mepos, atom_j_stride, atom_P, G, handle, i_blk, iatom, idx, iphase, j, &
@@ -219,11 +219,11 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_sub
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_distribution_type)                      :: dist_phi, dist_Z
-      TYPE(gw_3c_ctx_type)                               :: ctx_3c
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(section_vals_type), POINTER                   :: input
+      TYPE(three_centre_context_type)                    :: ctx_3c
       TYPE(z_lp_fit_type), ALLOCATABLE, DIMENSION(:)     :: fits
 
       CALL timeset(routineN, handle)
@@ -316,14 +316,14 @@ CONTAINS
          ! =========================================================================
          ! 2. TRANSLATION ORBITS
          !    The grid of a translated atom B(A,t) is the grid of A shifted by t (see
-         !    find_translation_orbits), so the fit of an image is the fit of its representative
+         !    find_translation_equivalent_atoms), so the fit of an image is the fit of its representative
          !    rep = min_t B(rep,t) with the grid rows mapped (copy_Z_lP_to_images):
          !       Z_{l',B(rep,t)} = Z_{l,rep},  l' = l - first_row(C) + first_row(B(C,t)),
          !    with C the atom of grid row l. Only representatives are fitted. AUTO_RI contracts
          !    the RI functions of every atom separately and therefore fits every atom.
          ! =========================================================================
          IF (periodic_images .AND. .NOT. bs_env%auto_ri%enabled) THEN
-            CALL translation_atom_images(bs_env, trans_images)
+            CALL translation_equivalent_atom_images(bs_env%ri_rs, trans_images)
          ELSE
             ALLOCATE (trans_images(natom, 1))
             trans_images(:, 1) = [(iatom, iatom=1, natom)]
@@ -368,9 +368,10 @@ CONTAINS
          n_fits = 0
 
          ! Shared context for the three-center integrals (μν|P) of the RHS build
-         CALL gw_3c_ctx_create(ctx_3c, bs_env, bs_env%ri_metric, &
-                               basis_j=bs_env%basis_set_AO, basis_k=bs_env%basis_set_AO, &
-                               basis_i=bs_env%basis_set_RI)
+         CALL three_centre_context_create(ctx_3c, bs_env%ri_metric, bs_env%basis_set_AO, &
+                                          bs_env%basis_set_AO, bs_env%basis_set_RI, &
+                                          bs_env%ri_rs%atomic_kind_set, bs_env%ri_rs%cell, &
+                                          bs_env%n_atom, bs_env%para_env, bs_env%ri_rs%particle_set)
 
          ! =========================================================================
          ! 4. TWO-PHASE LOOP OVER ATOMS
@@ -440,7 +441,7 @@ CONTAINS
                   CALL para_env_sub%sum(d_lp_local)
                END IF
                IF (bs_env%auto_ri%enabled) THEN
-                  CALL get_U_Pp_AA(bs_env%auto_ri, atom_P, U_Pp)
+                  CALL auto_ri_contraction_of_atom(bs_env%auto_ri, atom_P, U_Pp)
                   ALLOCATE (d_lp_opt(n_local_grid, n_loc_ri))
                   CALL dgemm('N', 'N', n_local_grid, n_loc_ri, n_ref_ri, 1.0_dp, d_lp_local, &
                              n_local_grid, U_Pp, n_ref_ri, 0.0_dp, d_lp_opt, n_local_grid)
@@ -452,10 +453,10 @@ CONTAINS
                ! C. Solve the Jacobi-scaled, regularized fit with LAPACK or ScaLAPACK.
                ! ---------------------------------------------------------------------
                IF (use_dist) THEN
-                  CALL solve_ri_rs_fit(phi_local, d_lp_local, bs_env%ri_rs%tikhonov, &
-                                       para_env_sub, blacs_env_sub)
+                  CALL solve_Z_lP_of_cluster(phi_local, d_lp_local, bs_env%ri_rs%tikhonov, &
+                                             para_env_sub, blacs_env_sub)
                ELSE
-                  CALL solve_ri_rs_fit(phi_local, d_lp_local, bs_env%ri_rs%tikhonov)
+                  CALL solve_Z_lP_of_cluster(phi_local, d_lp_local, bs_env%ri_rs%tikhonov)
                END IF
 
                ! ---------------------------------------------------------------------
@@ -498,7 +499,7 @@ CONTAINS
          DEALLOCATE (cutoff_ri_per_atom)
          DEALLOCATE (small_list, big_list)
 
-         CALL gw_3c_ctx_release(ctx_3c)
+         CALL three_centre_context_release(ctx_3c)
 
          IF (n_trans > 1) THEN
             CALL copy_Z_lP_to_images(bs_env, mat_Z_lP, fits, n_fits, trans_images, ri_blk_sizes, &
@@ -541,7 +542,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_Z_lP
+   END SUBROUTINE compute_Z_lP_gamma
 
 ! **************************************************************************************************
 !> \brief Copies the Z_lP fits of the translation-orbit representatives to their images,
@@ -774,8 +775,8 @@ CONTAINS
 !>        or sum (μ_R ν_S|P_0) over nearest images for the Γ-point. Contract grid-chunked pair
 !>        densities into a thread-private d_lp partial, then reduce the partials into d_lp.
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
-!>        owns its integral workspace. build_3c_integral_block_images skips negligible image
-!>        triples with the kind-radius triangle screen.
+!>        owns its integral workspace. three_centre_integrals_of_atom_triple_images skips
+!>        negligible image triples with the kind-radius triangle screen.
 !> \param bs_env ...
 !> \param ctx shared three-center integral context
 !> \param phi_val AO values on local-sphere grid rows and compact active-AO columns
@@ -797,7 +798,7 @@ CONTAINS
 !$    USE OMP_LIB, ONLY: omp_get_num_threads, omp_get_thread_num
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
+      TYPE(three_centre_context_type), INTENT(IN)                   :: ctx
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: phi_val
       INTEGER, DIMENSION(:), INTENT(IN)                  :: ao_atoms, ao_col_start
       LOGICAL, DIMENSION(:, :), INTENT(IN)               :: ao_nonzero
@@ -811,7 +812,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: grid_chunk = 1024
 
       INTEGER :: atom_j, atom_k, c, handle, handle2, i_item, i_thr, image_extent(3), j, jj, &
-                 jk_idx, jsize, jstart, k, kk, ksize, kstart, l, l0, my_thr, n_grid_pair, n_items, &
+                 jk_idx, jsize, jstart, k, kk, ksize, kstart, l, l0, my_thr, n_ll, n_items, &
                  n_thr, point, ri, thr_min
       INTEGER, ALLOCATABLE                               :: grid_index(:), item_order(:), &
                                                             item_thread(:), n_rows_item(:)
@@ -820,7 +821,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: pair_factor, phi_k
       REAL(KIND=dp), ALLOCATABLE                         :: grid_result(:, :), int_3c_prv(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_lp_prv, int_2d_prv, rho_chunk
-      TYPE(gw_3c_ws_type)                                :: ws
+      TYPE(three_centre_workspace_type)                                :: ws
 
       CALL timeset(routineN, handle)
       image_extent = 0
@@ -848,7 +849,7 @@ CONTAINS
       !$OMP        n_grid_total, n_loc_ri, atom_P, max_ao_size, &
       !$OMP        atom_j_mepos, atom_j_stride, image_extent, n_items, item_cost, item_order, &
       !$OMP        item_thread, thread_load, neg_cost) &
-      !$OMP PRIVATE(grid_index, grid_result, n_grid_pair, point, pair_factor, phi_k, &
+      !$OMP PRIVATE(grid_index, grid_result, n_ll, point, pair_factor, phi_k, &
       !$OMP         jj, kk, atom_j, atom_k, c, handle2, j, jk_idx, jsize, jstart, k, ksize, kstart, &
       !$OMP         l, l0, ri, d_lp_prv, int_2d_prv, rho_chunk, int_3c_prv, ws, any_kept, &
       !$OMP         i_thr, my_thr, n_thr, i_item, thr_min)
@@ -856,7 +857,7 @@ CONTAINS
       ! The integral context is shared; all scratch arrays and the accumulating RHS are thread-private.
       ! The grid point is the column index of rho_chunk, grid_result and the partial d_lp_prv(P, l),
       ! so that ρ is built and d_Pl accumulated with unit stride.
-      CALL gw_3c_ws_create(ws, ctx)
+      CALL three_centre_workspace_create(ws, ctx)
       ALLOCATE (int_3c_prv(max_ao_size, max_ao_size, n_loc_ri))
       ALLOCATE (int_2d_prv(n_loc_ri, max_ao_size*max_ao_size))
       ALLOCATE (rho_chunk(max_ao_size*max_ao_size, grid_chunk))
@@ -897,13 +898,13 @@ CONTAINS
             jsize = ao_col_start(jj + 1) - jstart
             ksize = ao_col_start(kk + 1) - kstart
 
-            n_grid_pair = 0
+            n_ll = 0
             DO point = 1, n_grid_total
                IF (.NOT. (ao_nonzero(point, jj) .AND. ao_nonzero(point, kk))) CYCLE
-               n_grid_pair = n_grid_pair + 1
-               grid_index(n_grid_pair) = point
+               n_ll = n_ll + 1
+               grid_index(n_ll) = point
             END DO
-            IF (n_grid_pair == 0) CYCLE
+            IF (n_ll == 0) CYCLE
             ! (μν|P) = (νμ|P): distinct atom pairs contribute twice.
             pair_factor = 1.0_dp
             IF (atom_j /= atom_k) pair_factor = 2.0_dp
@@ -913,8 +914,9 @@ CONTAINS
             ! unordered atom pairs and pair_factor are used in both paths.
             ! The kind-radius triangle screen rejects image triples beyond the integral cutoff.
             int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri) = 0.0_dp
-            CALL build_3c_integral_block_images(int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, &
-                                                atom_j, atom_k, atom_P, image_extent, any_kept)
+            CALL three_centre_integrals_of_atom_triple_images( &
+               int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, atom_j, atom_k, atom_P, &
+               image_extent, any_kept)
             IF (.NOT. any_kept) CYCLE
 
             ! (μν|P) as an n_RI x (jsize ksize) matrix with combined AO index (ν-1)*jsize + μ.
@@ -927,8 +929,8 @@ CONTAINS
 
             ! Pair density ρ(μν, l) = ϕ_μ(r_l) ϕ_ν(r_l) in grid chunks, contracted on the fly:
             ! d_Pl += Σ_μν (μν|P) ρ(μν, l), with the atom-pair multiplicity included in pair_factor.
-            DO l0 = 1, n_grid_pair, grid_chunk
-               c = MIN(grid_chunk, n_grid_pair - l0 + 1)
+            DO l0 = 1, n_ll, grid_chunk
+               c = MIN(grid_chunk, n_ll - l0 + 1)
                DO l = 1, c
                   point = grid_index(l0 + l - 1)
                   DO k = 1, ksize
@@ -965,7 +967,7 @@ CONTAINS
       END DO
 
       DEALLOCATE (int_3c_prv, int_2d_prv, rho_chunk, d_lp_prv, grid_index, grid_result)
-      CALL gw_3c_ws_release(ws)
+      CALL three_centre_workspace_release(ws)
 
       !$OMP END PARALLEL
 
@@ -1014,27 +1016,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE print_Z_lP_progress
-
-! **************************************************************************************************
-!> \brief Unpacks the AA contraction matrix of one atom.
-!> \param auto_ri ...
-!> \param atom ...
-!> \param U_Pp ...
-! **************************************************************************************************
-   SUBROUTINE get_U_Pp_AA(auto_ri, atom, U_Pp)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      INTEGER, INTENT(IN)                                :: atom
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: U_Pp(:, :)
-
-      INTEGER                                            :: first, ncolumn, nrow
-
-      nrow = auto_ri%sizes_ref_RI(atom)
-      ncolumn = auto_ri%sizes_opt_RI(atom)
-      first = auto_ri%U_Pp_atom_offset(atom)
-      ALLOCATE (U_Pp(nrow, ncolumn))
-      U_Pp(:, :) = RESHAPE(auto_ri%U_Pp_atom(first:first + nrow*ncolumn - 1), [nrow, ncolumn])
-
-   END SUBROUTINE get_U_Pp_AA
 
 ! **************************************************************************************************
 !> \brief Splits the atoms of the Z_lP solve into a single-rank list ("small", Phase A: LAPACK
@@ -1355,15 +1336,15 @@ CONTAINS
          END IF
 
          IF (sum_images) THEN
-            CALL evaluate_ao_basis_on_points(phi_local(:, col_start:col_end), sphere_grid, &
-                                             bs_env%basis_set_AO( &
-                                             particle_set(ri_atom)%atomic_kind%kind_number)%gto_basis_set, &
-                                             particle_set(ri_atom)%r, cell, &
-                                             cutoff_squared=r2_threshold, periodic_images=.TRUE.)
+            CALL evaluate_ao_basis_on_grid(phi_local(:, col_start:col_end), sphere_grid, &
+                                           bs_env%basis_set_AO( &
+                                           particle_set(ri_atom)%atomic_kind%kind_number)%gto_basis_set, &
+                                           particle_set(ri_atom)%r, cell, &
+                                           cutoff_squared=r2_threshold, periodic_images=.TRUE.)
          ELSE
-            CALL evaluate_ao_on_points(phi_local(:, col_start:col_end), sphere_grid, &
-                                       ri_atom, particle_set, qs_kind_set, cell, &
-                                       cutoff_squared=r2_threshold)
+            CALL evaluate_ao_on_grid(phi_local(:, col_start:col_end), sphere_grid, &
+                                     ri_atom, particle_set, qs_kind_set, cell, &
+                                     cutoff_squared=r2_threshold)
          END IF
       END DO
 
@@ -1456,20 +1437,20 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: mem_avail_GB
 
       CHARACTER(LEN=max_line_length)                     :: msg
-      REAL(KIND=dp)                                      :: mem_gram_GB, mem_Zlp_peak_GB
+      REAL(KIND=dp)                                      :: mem_D_ll_GB, mem_Zlp_peak_GB
 
-      mem_gram_GB = 8.0_dp*REAL(bs_env%ri_rs%fit_max_grid, dp)**2*1.0E-9_dp
+      mem_D_ll_GB = 8.0_dp*REAL(bs_env%ri_rs%fit_max_grid, dp)**2*1.0E-9_dp
       mem_Zlp_peak_GB = bs_env%ri_rs%fit_peak_bytes*1.0E-9_dp
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A)') 'RI-RS fitting memory estimate per MPI process:'
          WRITE (bs_env%unit_nr, '(T4,A,T69,F9.2,A)') &
             'Available memory per process (system)', mem_avail_GB, ' GB'
          WRITE (bs_env%unit_nr, '(T4,A,T69,F9.2,A)') &
-            'Required for Z_lP fit (Gram+phi+RHS, single-rank bound)', mem_Zlp_peak_GB, ' GB'
+            'Required for Z_lP fit (D_ll''+phi+RHS, single-rank bound)', mem_Zlp_peak_GB, ' GB'
          WRITE (bs_env%unit_nr, '(T4,A,T69,I12)') &
             'Largest fitting-grid number of grid points:', bs_env%ri_rs%fit_max_grid
          WRITE (bs_env%unit_nr, '(T4,A,T69,F9.2,A)') &
-            'Largest dense Gram matrix:', mem_gram_GB, ' GB'
+            'Largest dense D_ll'' matrix:', mem_D_ll_GB, ' GB'
          WRITE (bs_env%unit_nr, '(A)') ' '
          CALL m_flush(bs_env%unit_nr)
       END IF
@@ -1478,8 +1459,8 @@ CONTAINS
          WRITE (msg, '(A,F0.2,A,F0.2,A)') &
             "The estimated peak memory of the Z_lP solve, ", mem_Zlp_peak_GB, &
             " GB per process, exceeds the available ", mem_avail_GB, &
-            " GB. The dense Gram matrix scales as n_local_grid^2; "// &
-            "the estimate assumes a single-rank solve. Localized fits may distribute the Gram "// &
+            " GB. The dense D_ll' matrix scales as n_local_grid^2; "// &
+            "the estimate assumes a single-rank solve. Localized fits may distribute the D_ll' "// &
             "matrix over a ScaLAPACK subgroup. Use fewer MPI ranks per node if more memory "// &
             "per rank is needed."
          CPWARN(TRIM(msg))

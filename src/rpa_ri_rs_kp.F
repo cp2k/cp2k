@@ -13,11 +13,14 @@
 MODULE rpa_ri_rs_kp
    USE cp_control_types,                ONLY: dft_control_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
-   USE gw_ri_rs_kp_utils,               ONLY: compute_W0,&
+   USE gw_ri_rs_kp_utils,               ONLY: band_weights_follow_eigenvalues,&
+                                              band_weights_of_greens_function,&
+                                              collect_band_bloch_orbitals,&
+                                              compute_W0,&
                                               compute_chi,&
-                                              compute_exchange_energy_ri_rs,&
                                               prepare_ri_rs,&
-                                              release_gw_work
+                                              release_gw_work,&
+                                              sum_of_squared_occupations
    USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
                                               de_init_bs_env
    USE hfx_exx,                         ONLY: remove_exc_energy
@@ -33,6 +36,8 @@ MODULE rpa_ri_rs_kp
                                               qs_environment_type
    USE qs_interactions,                 ONLY: init_interaction_radii
    USE qs_kind_types,                   ONLY: qs_kind_type
+   USE ri_rs_api,                       ONLY: add_exchange_energy_singular_correction,&
+                                              compute_exchange_energy_ri_rs
    USE rpa_ri_rs_kp_forces_stress,      ONLY: abort_if_rpa_forces_not_implemented,&
                                               add_rpa_ri_rs_forces_and_stress,&
                                               keep_grid_and_auto_ri_of_first_geometry,&
@@ -128,7 +133,7 @@ CONTAINS
 !> \brief RPA with periodic RI-RS and full k-point sampling: the GW stages without Σᶜ and without
 !>        the quasiparticle equation.
 !>        E_c^RPA = 1/(2π N_k) Σ_q ∫_0^∞ dω Tr[ln ε(q,iω) - ε(q,iω) + I] is summed in compute_W0,
-!>        E^EXX from compute_exchange_energy_ri_rs.
+!>        E^EXX from compute_exchange_energy_ri_rs or, with forces, from its derivative.
 !>        No q = 0 head correction of ε is applied to E_c^RPA.
 !> \param qs_env Quickstep environment containing the converged SCF state.
 !> \param bs_env Band-structure settings, orbitals, and RI-RS work data.
@@ -144,7 +149,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_calc_ri_rs_kp'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, ispin, nkp
+      REAL(KIND=dp), ALLOCATABLE                         :: occupations(:, :, :)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
       CALL timeset(routineN, handle)
@@ -168,11 +174,33 @@ CONTAINS
       ! stored in gwkp_env%e_c_rpa
       CALL compute_W0(qs_env, bs_env, gwkp_env)
 
-      ! forces and stress of E^EXX + E_c^RPA - E^xc
-      IF (calc_forces) CALL add_rpa_ri_rs_forces_and_stress(qs_env, bs_env, gwkp_env)
-
-      ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity
-      CALL compute_exchange_energy_ri_rs(bs_env, gwkp_env, e_exx)
+      nkp = bs_env%nkp_scf_desymm
+      IF (calc_forces) THEN
+         ! forces and stress of E^EXX + E_c^RPA - E^xc; the derivative dE^EXX/dZ_lP(q) gives
+         ! E^EXX = (1/N_k) Σ_q Σ_PQ V_PQ(q) Φ_QP(q), to which the correction of the 1/q²
+         ! singularity is added
+         CALL add_rpa_ri_rs_forces_and_stress(qs_env, bs_env, gwkp_env)
+         e_exx = gwkp_env%e_exx_from_exchange_adjoint
+         CALL add_exchange_energy_singular_correction(bs_env%hmat, bs_env%periodic, &
+                                                      bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
+                                                      sum_of_squared_occupations(bs_env), &
+                                                      bs_env%unit_nr, e_exx)
+      ELSE
+         ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
+         ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
+         CALL collect_band_bloch_orbitals(bs_env, gwkp_env%band_orbitals)
+         ALLOCATE (occupations(bs_env%n_ao, (nkp - 1)/bs_env%para_env%num_pe + 1, bs_env%n_spin))
+         DO ispin = 1, bs_env%n_spin
+            CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &
+                                                 occupations(:, :, ispin))
+         END DO
+         CALL compute_exchange_energy_ri_rs(bs_env%ri_rs_kp, gwkp_env%band_orbitals, occupations, &
+                                            gwkp_env%eigenvalues_G(:, :, 1), &
+                                            band_weights_follow_eigenvalues(bs_env), &
+                                            bs_env%spin_degeneracy, &
+                                            sum_of_squared_occupations(bs_env), e_exx)
+         DEALLOCATE (occupations)
+      END IF
 
       e_c_rpa = gwkp_env%e_c_rpa
 

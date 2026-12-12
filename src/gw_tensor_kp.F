@@ -36,8 +36,7 @@ MODULE gw_tensor_kp
                                               is_cell_in_index_to_cell
    USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
-                                              local_add_on_diag,&
-                                              local_complex_power
+                                              local_add_on_diag
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -53,6 +52,7 @@ MODULE gw_tensor_kp
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
+   USE ri_rs_api,                       ONLY: local_complex_power
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time,&

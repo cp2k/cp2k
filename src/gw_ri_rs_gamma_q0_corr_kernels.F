@@ -37,7 +37,7 @@ MODULE gw_ri_rs_Gamma_q0_corr_kernels
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE ri_rs_types,                     ONLY: gamma_corr_type
+   USE ri_rs_api,                       ONLY: gamma_corr_type
    USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
@@ -1244,7 +1244,7 @@ CONTAINS
 !>        For a Cartesian primitive x^{n_x} y^{n_y} u^n e^{−α r²} at height Z_P (u = z − Z_P,
 !>        d = Z_P − z_s) they are μ_{n_x} μ_{n_y} F_n(d) and μ_{n_x} μ_{n_y} (μ_{n+2} + 2d μ_{n+1} + d² μ_n),
 !>        with μ_k = ∫du u^k e^{−αu²} and F_n(d) of z_abs_moment, contracted with sphi to the RI
-!>        functions (ordering of gamma_auxiliary_charges).
+!>        functions (ordering of charges_of_ri_functions).
 !> \param qs_env QS environment, for the particles and the RI_AUX basis
 !> \param m_z m_P (n_RI)
 !> \param s_z s_P (n_RI)

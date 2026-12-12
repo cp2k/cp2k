@@ -10,32 +10,32 @@
 !> \par History
 !>      09.2026 created
 ! **************************************************************************************************
-MODULE ri_rs_grid_from_file
+MODULE ri_rs_grid_read_from_file
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
    USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE ri_rs_types,                     ONLY: rirs_grid_type
-#include "./base/base_uses.f90"
+   USE ri_rs_types,                     ONLY: ri_rs_atomic_grid_type,&
+                                              ri_rs_env
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    PUBLIC :: read_ri_rs_grid_from_file
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_from_file'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_read_from_file'
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Read pretabulated atom-relative RI-RS grids from the CP2K data files.
-!> \param bs_env ...
+!> \param ri_rs ...
 ! **************************************************************************************************
-   SUBROUTINE read_ri_rs_grid_from_file(bs_env)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+   SUBROUTINE read_ri_rs_grid_from_file(ri_rs)
+      TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_ri_rs_grid_from_file'
 
@@ -43,29 +43,29 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: element_symbol
       INTEGER                                            :: handle, iatom, ikind, natom, nkind
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(rirs_grid_type), ALLOCATABLE                  :: kind_grids(:)
+      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE          :: kind_grids(:)
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(ASSOCIATED(bs_env%ri_rs%atomic_kind_set))
-      nkind = SIZE(bs_env%ri_rs%atomic_kind_set)
-      particle_set => bs_env%ri_rs%particle_set
+      CPASSERT(ASSOCIATED(ri_rs%atomic_kind_set))
+      nkind = SIZE(ri_rs%atomic_kind_set)
+      particle_set => ri_rs%particle_set
       CPASSERT(ASSOCIATED(particle_set))
-      natom = bs_env%n_atom
+      natom = ri_rs%n_atom
       ALLOCATE (kind_grids(nkind))
 
       DO ikind = 1, nkind
-         element_symbol = TRIM(bs_env%ri_rs%atomic_kind_set(ikind)%element_symbol)
-         CALL get_ri_rs_grid_filepath(element_symbol, bs_env%ri_rs%grid_select, filepath)
+         element_symbol = TRIM(ri_rs%atomic_kind_set(ikind)%element_symbol)
+         CALL get_ri_rs_grid_filepath(element_symbol, ri_rs%grid_select, filepath)
          CALL read_ri_rs_grid_file(TRIM(filepath), kind_grids(ikind)%raw_points)
          kind_grids(ikind)%npts = SIZE(kind_grids(ikind)%raw_points, 2)
       END DO
 
-      IF (ALLOCATED(bs_env%ri_rs%atomic_grids)) DEALLOCATE (bs_env%ri_rs%atomic_grids)
-      ALLOCATE (bs_env%ri_rs%atomic_grids(natom))
+      IF (ALLOCATED(ri_rs%atomic_grids)) DEALLOCATE (ri_rs%atomic_grids)
+      ALLOCATE (ri_rs%atomic_grids(natom))
       DO iatom = 1, natom
          ikind = particle_set(iatom)%atomic_kind%kind_number
-         bs_env%ri_rs%atomic_grids(iatom) = kind_grids(ikind)
+         ri_rs%atomic_grids(iatom) = kind_grids(ikind)
       END DO
       DEALLOCATE (kind_grids)
 
@@ -138,7 +138,9 @@ CONTAINS
       ALLOCATE (points(3, npoints))
       DO ipoint = 1, npoints
          READ (iunit, *, IOSTAT=ierr) points(:, ipoint)
-         IF (ierr /= 0) CPABORT('Invalid grid point in RI-RS .ion file: '//TRIM(filename))
+         IF (ierr /= 0) THEN
+            CALL cp_abort(__LOCATION__, 'Invalid grid point in RI-RS .ion file: '//TRIM(filename))
+         END IF
       END DO
       CALL close_file(unit_number=iunit)
       CALL timestop(handle)
@@ -178,4 +180,4 @@ CONTAINS
       END IF
    END SUBROUTINE read_ri_rs_grid_header
 
-END MODULE ri_rs_grid_from_file
+END MODULE ri_rs_grid_read_from_file

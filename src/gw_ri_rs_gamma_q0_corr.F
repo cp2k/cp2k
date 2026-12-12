@@ -73,7 +73,6 @@ MODULE gw_ri_rs_Gamma_q0_corr
                                               gamma_corr_madelung_3d,&
                                               gamma_corr_slab_axes,&
                                               gamma_corr_z_moments
-   USE gw_ri_rs_kp_lattice,             ONLY: gamma_auxiliary_charges
    USE input_constants,                 ONLY: ri_rs_Gamma_static_cohsex,&
                                               tensor_Gamma_static_cohsex
    USE kinds,                           ONLY: default_string_length,&
@@ -100,7 +99,8 @@ MODULE gw_ri_rs_Gamma_q0_corr
    USE qs_moments,                      ONLY: build_berry_moment_matrix
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_operators_ao,                 ONLY: build_lin_mom_matrix
-   USE ri_rs_types,                     ONLY: gamma_corr_type
+   USE ri_rs_api,                       ONLY: charges_of_ri_functions,&
+                                              gamma_corr_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -231,9 +231,9 @@ CONTAINS
 
       ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr φ_P(r), replicated.
       ALLOCATE (gc%charge(n_RI))
-      ! gamma_auxiliary_charges returns c_P as complex numbers; they are real.
+      ! charges_of_ri_functions returns c_P as complex numbers; they are real.
       ALLOCATE (charge_cplx(SIZE(gc%charge)))
-      CALL gamma_auxiliary_charges(qs_env, charge_cplx)
+      CALL charges_of_ri_functions(qs_env, charge_cplx)
       gc%charge(:) = REAL(charge_cplx, dp)
       DEALLOCATE (charge_cplx)
       norm_c = NORM2(gc%charge)

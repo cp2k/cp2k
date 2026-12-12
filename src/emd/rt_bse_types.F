@@ -39,7 +39,6 @@ MODULE rt_bse_types
    USE gw_tensor_Gamma_3c,              ONLY: compute_3c_integrals
    USE gw_utils,                        ONLY: report_gw_level_marks,&
                                               rtbse_resolve_rirs_flag
-   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
    USE input_constants,                 ONLY: &
         do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
         rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
@@ -65,6 +64,7 @@ MODULE rt_bse_types
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
+   USE ri_rs_api,                       ONLY: build_3c_integral_block
    USE rt_propagation_utils,            ONLY: warn_section_unused
 #include "../base/base_uses.f90"
 
