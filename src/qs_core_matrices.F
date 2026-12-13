@@ -87,7 +87,10 @@ MODULE qs_core_matrices
                                               cp_logger_type
    USE ec_env_types,                    ONLY: energy_correction_type
    USE input_constants,                 ONLY: do_ppl_analytic,&
-                                              rel_none
+                                              rel_dkh,&
+                                              rel_none,&
+                                              rel_x2c,&
+                                              rel_zora
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -109,6 +112,7 @@ MODULE qs_core_matrices
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE virial_methods,                  ONLY: one_third_sum_diag
    USE virial_types,                    ONLY: virial_type
+   USE x2c_hamiltonian_correction,      ONLY: add_x2c_correction_to_kinetic_matrix
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -545,8 +549,11 @@ CONTAINS
          END IF
       END IF
 
-      ! scalar-relativistic correction of the kinetic energy, on-site blocks of every atom
-      IF (qs_env%rel_control%rel_method /= rel_none) THEN
+      ! scalar-relativistic correction of the kinetic energy
+      SELECT CASE (qs_env%rel_control%rel_method)
+      CASE (rel_none)
+      CASE (rel_dkh, rel_zora)
+         ! on-site blocks of every atom from the free atom
          CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, atomic_kind_set=atomic_kind_set)
          IF (ext_kp) THEN
             ic = ext_kpoints%cell_to_index(0, 0, 0)
@@ -568,7 +575,21 @@ CONTAINS
          ELSE IF (PRESENT(matrix_t)) THEN
             CALL build_atomic_relmat(matrix_t(1)%matrix, atomic_kind_set, qs_kind_set)
          END IF
-      END IF
+      CASE (rel_x2c)
+         ! spin-free X2C of the whole system
+         IF (calculate_forces) CPABORT("Forces and stress with X2C are not yet implemented")
+         IF (ext_kp .OR. my_basis_type /= "ORB" .OR. .NOT. PRESENT(matrixkp_t)) THEN
+            CPABORT("X2C needs the kinetic energy matrix of the orbital basis")
+         END IF
+         nimages = dft_control%nimages
+         NULLIFY (cell_to_index)
+         IF (nimages > 1) THEN
+            CALL get_ks_env(ks_env=ks_env, kpoints=kpoints)
+            CALL get_kpoint_info(kpoint=kpoints, cell_to_index=cell_to_index)
+         END IF
+         CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, nimages, &
+                                                   cell_to_index)
+      END SELECT
 
    END SUBROUTINE kinetic_energy_matrix
 

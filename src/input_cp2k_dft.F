@@ -16,9 +16,10 @@ MODULE input_cp2k_dft
                                               basis_sort_zet
    USE bibliography,                    ONLY: &
         Andermatt2016, Andreussi2012, Andreussi2019, Avezac2005, Bengtsson1999, Blochl1995, &
-        Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Fattebert2002, Guidon2010, Hartwigsen1998, &
-        Hess1986, Iannuzzi2006, Kunert2003, Marek2025, Mattiat2022, Merlot2014, Perdew1981, &
-        VandeVondele2005b, Yin2017, vanLenthe1993, vanLenthe1994, vanWullen1998
+        Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Dyall1997, Fattebert2002, Guidon2010, &
+        Hartwigsen1998, Hess1986, Iannuzzi2006, Kunert2003, Liu2009, Marek2025, Mattiat2022, &
+        Merlot2014, Perdew1981, VandeVondele2005b, Yin2017, vanLenthe1993, vanLenthe1994, &
+        vanWullen1998
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               high_print_level,&
@@ -42,7 +43,7 @@ MODULE input_cp2k_dft
         do_exact, do_pade, do_taylor, ehrenfest, gaussian, kg_color_dsatur, kg_color_greedy, &
         kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, &
         numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
-        real_time_propagation, rel_dkh, rel_none, rel_sczora_mp, rel_zora, rel_zora_mp, &
+        real_time_propagation, rel_dkh, rel_none, rel_sczora_mp, rel_x2c, rel_zora, rel_zora_mp, &
         rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, &
         rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, &
         rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
@@ -961,27 +962,34 @@ CONTAINS
                           "d-band positions, band gaps and bond lengths. Use it from about the 3d "// &
                           "transition metals on (e.g. Zn, Ag, Au, Hg) and for core-level energies of any "// &
                           "element. Atoms with a pseudopotential are not changed, because the correction "// &
-                          "is already in their pseudopotential; spin-orbit coupling is set in DFT%SOC.", &
+                          "is already in their pseudopotential; spin-orbit coupling is set in DFT%SOC. With "// &
+                          "METHOD X2C every atom needs an all-electron potential.", &
                           n_keywords=3, n_subsections=0, repeats=.FALSE.)
 
       NULLIFY (keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
-                          description="Relativistic Hamiltonian used for the correction. CP2K solves the "// &
-                          "free atom of every element once with and once without relativity and adds the "// &
-                          "difference to the kinetic-energy matrix on each atom; the correction does not "// &
-                          "depend on the atomic positions or the cell, so it adds nothing to forces and "// &
-                          "stress.", &
+                          description="Relativistic Hamiltonian used for the correction. With DKH and ZORA, "// &
+                          "CP2K solves the free atom of every element once with and once without relativity "// &
+                          "and adds the difference to the kinetic-energy matrix on each atom; this correction "// &
+                          "does not depend on the atomic positions or the cell, so it adds nothing to forces "// &
+                          "and stress. X2C instead computes the correction for the whole system.", &
                           default_i_val=rel_none, &
-                          enum_c_vals=s2a("NONE", "DKH", "ZORA"), &
-                          enum_i_vals=[rel_none, rel_dkh, rel_zora], &
+                          enum_c_vals=s2a("NONE", "DKH", "ZORA", "X2C"), &
+                          enum_i_vals=[rel_none, rel_dkh, rel_zora, rel_x2c], &
                           enum_desc=s2a("No relativistic correction.", &
                                         "Douglas-Kroll-Hess (DKH) Hamiltonian: an expansion in powers of "// &
                                         "the nuclear potential, up to the order set by DKH_ORDER.", &
                                         "Zeroth-order regular approximation (ZORA): the relativistic "// &
                                         "kinetic energy to lowest order of an expansion that stays finite "// &
-                                        "at the nucleus; the type is set by ZORA_TYPE."), &
-                          citations=[Douglas1974, Hess1986, vanLenthe1993])
+                                        "at the nucleus; the type is set by ZORA_TYPE.", &
+                                        "Spin-free exact two-component (X2C) Hamiltonian: the "// &
+                                        "positive-energy part of the Dirac equation of the electrons in "// &
+                                        "the field of all nuclei, exact for this one-electron problem. "// &
+                                        "It is computed for the whole system (with k-points at every "// &
+                                        "k-point) in the uncontracted primitive Gaussians of the basis "// &
+                                        "set. Forces and stress are not yet implemented."), &
+                          citations=[Douglas1974, Hess1986, vanLenthe1993, Dyall1997, Liu2009])
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

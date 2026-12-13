@@ -909,6 +909,7 @@ list(
   wannier90_projections.F
   wannier_states.F
   wannier_states_types.F
+  x2c_hamiltonian_correction.F
   xas_control.F
   xas_env_types.F
   xas_methods.F

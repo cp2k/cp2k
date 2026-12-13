@@ -668,7 +668,8 @@ MODULE input_constants
    ! Input constants for relativistic calculations
    INTEGER, PARAMETER, PUBLIC               :: rel_none = 0, &
                                                rel_dkh = 1, &
-                                               rel_zora = 2
+                                               rel_zora = 2, &
+                                               rel_x2c = 3
    INTEGER, PARAMETER, PUBLIC               :: rel_zora_mp = 101, &
                                                rel_sczora_mp = 102
 
