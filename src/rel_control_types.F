@@ -42,7 +42,7 @@ MODULE rel_control_types
 !> \brief contains the parameters needed by a relativistic calculation
 !> \param method used relativistic method (NONE, DKH, ZORA)
 !> \param DKH_order order of the DKH transformation (0, 1, 2, 3)
-!> \param ZORA_type ZORA with atomic model potential, unscaled or scaled (MP, scMP)
+!> \param ZORA_type ZORA with atomic model potential, unscaled or scaled (MP, SCMP)
 !> \par History
 !>      09.2002 created [fawzi] for scf_control_type
 !>      10.2008 copied to rel_control_type [JT]

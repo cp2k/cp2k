@@ -105,7 +105,8 @@ MODULE bibliography
                             Wong2026, Loring2015, EsteveParedes2023, Cerjan2023, Bairnsfather2026, Davidson1975, &
                             Olsen1988, Stratmann1998, Vecharynski2017, Stathopoulos1998, Bai2012, &
                             Fukaya2014, Schreder2024_3, Pizzi2020, Marzari1997, Souza2001, &
-                            Hummel2017, Cheng2015, Fei2021, Bitzek2006, Guenole2020, Kaltak2020
+                            Hummel2017, Cheng2015, Fei2021, Bitzek2006, Guenole2020, Kaltak2020, &
+                            Douglas1974, Hess1986, vanLenthe1993, vanLenthe1994, vanWullen1998
 
 CONTAINS
 
@@ -2597,6 +2598,39 @@ CONTAINS
                          "summation in many-body perturbation theory", &
                          source="Phys. Rev. B", volume="101", pages="205145", &
                          year=2020, doi="10.1103/PhysRevB.101.205145")
+
+      CALL add_reference(key=Douglas1974, &
+                         authors=s2a("M. Douglas", "N. M. Kroll"), &
+                         title="Quantum electrodynamical corrections to the fine structure of helium", &
+                         source="Ann. Phys.", volume="82", pages="89-155", &
+                         year=1974, doi="10.1016/0003-4916(74)90333-9")
+
+      CALL add_reference(key=Hess1986, &
+                         authors=s2a("B. A. Hess"), &
+                         title="Relativistic electronic-structure calculations employing a two-component "// &
+                         "no-pair formalism with external-field projection operators", &
+                         source="Phys. Rev. A", volume="33", pages="3742-3748", &
+                         year=1986, doi="10.1103/PhysRevA.33.3742")
+
+      CALL add_reference(key=vanLenthe1993, &
+                         authors=s2a("E. van Lenthe", "E. J. Baerends", "J. G. Snijders"), &
+                         title="Relativistic regular two-component Hamiltonians", &
+                         source="J. Chem. Phys.", volume="99", pages="4597-4610", &
+                         year=1993, doi="10.1063/1.466059")
+
+      CALL add_reference(key=vanLenthe1994, &
+                         authors=s2a("E. van Lenthe", "E. J. Baerends", "J. G. Snijders"), &
+                         title="Relativistic total energy using regular approximations", &
+                         source="J. Chem. Phys.", volume="101", pages="9783-9792", &
+                         year=1994, doi="10.1063/1.467943")
+
+      CALL add_reference(key=vanWullen1998, &
+                         authors=s2a("C. van Wüllen"), &
+                         title="Molecular density functional calculations in the regular relativistic "// &
+                         "approximation: Method, application to coinage metal diatomics, hydrides, "// &
+                         "fluorides and chlorides, and comparison with first-order relativistic calculations", &
+                         source="J. Chem. Phys.", volume="109", pages="392-399", &
+                         year=1998, doi="10.1063/1.476576")
 
    END SUBROUTINE add_all_references
 
