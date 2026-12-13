@@ -169,6 +169,8 @@ MODULE qs_environment_types
                                               xas_environment_type
    USE xc_gauxc_cache,                  ONLY: cp_gauxc_cache_type,&
                                               gauxc_cache_release
+   USE xtb_ewald,                       ONLY: release_xtb_ewald,&
+                                              xtb_ewald_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -338,6 +340,7 @@ MODULE qs_environment_types
       TYPE(tblite_type), POINTER                            :: tb_tblite => Null()
       TYPE(cp_gauxc_cache_type), POINTER                    :: gauxc_cache => NULL()
       TYPE(skala_gpw_state_type), POINTER                   :: skala => NULL()
+      TYPE(xtb_ewald_type)                                  :: xtb_ewald_cache
    END TYPE qs_environment_type
 
 CONTAINS
@@ -1726,6 +1729,7 @@ CONTAINS
 
       CALL skala_gpw_release_caches(qs_env%skala)
       CALL skala_env_finalize(qs_env%skala)
+      CALL release_xtb_ewald(qs_env%xtb_ewald_cache)
 
    END SUBROUTINE qs_env_release
 
@@ -1960,6 +1964,7 @@ CONTAINS
 
       CALL skala_gpw_release_caches(qs_env%skala)
       CALL skala_env_release(qs_env%skala)
+      CALL release_xtb_ewald(qs_env%xtb_ewald_cache)
 
    END SUBROUTINE qs_env_part_release
 

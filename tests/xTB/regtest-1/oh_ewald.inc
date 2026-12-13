@@ -1,0 +1,45 @@
+&GLOBAL
+  PROJECT oh-ewald
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    CHARGE -1
+    &POISSON
+      &EWALD
+        ALPHA [bohr^-1] ${EWALD_ALPHA}
+        EWALD_ACCURACY 1.0E-12
+        EWALD_TYPE SPME
+        GMAX 64
+        O_SPLINE 10
+      &END EWALD
+    &END POISSON
+    &QS
+      METHOD xTB
+      &XTB
+        GFN_TYPE 1
+      &END XTB
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-10
+      SCF_GUESS MOPAC
+    &END SCF
+  &END DFT
+  &PRINT
+    &STRESS_TENSOR
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC [bohr] 20 20 20
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      UNIT BOHR
+      O    10    10    10
+      H    10    10    11.8
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

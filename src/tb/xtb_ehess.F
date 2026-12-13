@@ -13,7 +13,6 @@ MODULE xtb_ehess
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
    USE cell_types,                      ONLY: cell_type,&
-                                              get_cell,&
                                               pbc
    USE cp_control_types,                ONLY: dft_control_type,&
                                               xtb_control_type
@@ -31,8 +30,6 @@ MODULE xtb_ehess
                                               tb_spme_evaluate
    USE ewald_pw_types,                  ONLY: ewald_pw_type
    USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: oorootpi,&
-                                              pi
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
    USE pw_poisson_types,                ONLY: do_ewald_ewald,&
@@ -50,7 +47,10 @@ MODULE xtb_ehess
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
    USE virial_types,                    ONLY: virial_type
-   USE xtb_coulomb,                     ONLY: gamma_rab_sr
+   USE xtb_coulomb,                     ONLY: add_xtb_ewald_corrections,&
+                                              build_xtb_ewald,&
+                                              gamma_rab_sr,&
+                                              use_xtb_full_ewald
    USE xtb_spinpol,                     ONLY: xtb_spinpol_hessian
    USE xtb_types,                       ONLY: get_xtb_atom_param,&
                                               xtb_atom_type
@@ -89,10 +89,10 @@ CONTAINS
          lmaxa, lmaxb, natom, natorb_a, natorb_b, ni, nj, nkind, nmat, za, zb
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
       INTEGER, DIMENSION(25)                             :: laoa, laob
-      INTEGER, DIMENSION(3)                              :: cellind, periodic
-      LOGICAL                                            :: defined, do_ewald, found
-      REAL(KIND=dp)                                      :: alpha, deth, dr, etaa, etab, gmij, kg, &
-                                                            rcut, rcuta, rcutb
+      INTEGER, DIMENSION(3)                              :: cellind
+      LOGICAL                                            :: defined, do_ewald, found, full_ewald
+      REAL(KIND=dp)                                      :: alpha, dr, etaa, etab, gmij, kg, rcut, &
+                                                            rcuta, rcutb
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: xgamma
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: gammab, gcij, gmcharge
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: gchrg
@@ -140,50 +140,54 @@ CONTAINS
       ALLOCATE (gmcharge(natom, nmat))
       gmcharge = 0._dp
 
-      ! short range contribution (gamma)
-      ! loop over all atom pairs (sab_xtbe)
-      kg = xtb_control%kg
-      NULLIFY (n_list)
-      CALL get_qs_env(qs_env=qs_env, sab_xtbe=n_list)
-      CALL neighbor_list_iterator_create(nl_iterator, n_list)
-      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, ikind=ikind, jkind=jkind, &
-                                iatom=iatom, jatom=jatom, r=rij, cell=cellind)
-         CALL get_qs_kind(qs_kind_set(ikind), xtb_parameter=xtb_atom_a)
-         CALL get_xtb_atom_param(xtb_atom_a, defined=defined, natorb=natorb_a)
-         IF (.NOT. defined .OR. natorb_a < 1) CYCLE
-         CALL get_qs_kind(qs_kind_set(jkind), xtb_parameter=xtb_atom_b)
-         CALL get_xtb_atom_param(xtb_atom_b, defined=defined, natorb=natorb_b)
-         IF (.NOT. defined .OR. natorb_b < 1) CYCLE
-         ! atomic parameters
-         CALL get_xtb_atom_param(xtb_atom_a, eta=etaa, lmax=lmaxa, kappa=kappaa, rcut=rcuta)
-         CALL get_xtb_atom_param(xtb_atom_b, eta=etab, lmax=lmaxb, kappa=kappab, rcut=rcutb)
-         ! gamma matrix
-         ni = lmaxa + 1
-         nj = lmaxb + 1
-         ALLOCATE (gammab(ni, nj))
-         rcut = rcuta + rcutb
-         dr = SQRT(SUM(rij(:)**2))
-         CALL gamma_rab_sr(gammab, dr, ni, kappaa, etaa, nj, kappab, etab, kg, rcut)
-         gchrg(iatom, 1:ni, 1) = gchrg(iatom, 1:ni, 1) + MATMUL(gammab, charges1(jatom, 1:nj))
-         IF (iatom /= jatom) THEN
-            gchrg(jatom, 1:nj, 1) = gchrg(jatom, 1:nj, 1) + MATMUL(charges1(iatom, 1:ni), gammab)
-         END IF
-         DEALLOCATE (gammab)
-      END DO
-      CALL neighbor_list_iterator_release(nl_iterator)
+      full_ewald = use_xtb_full_ewald(xtb_control, cell)
+      IF (full_ewald) THEN
+         CALL build_xtb_ewald(qs_env, charges1, gchrg, .FALSE.)
+      ELSE
+         ! short range contribution (gamma)
+         ! loop over all atom pairs (sab_xtbe)
+         kg = xtb_control%kg
+         NULLIFY (n_list)
+         CALL get_qs_env(qs_env=qs_env, sab_xtbe=n_list)
+         CALL neighbor_list_iterator_create(nl_iterator, n_list)
+         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+            CALL get_iterator_info(nl_iterator, ikind=ikind, jkind=jkind, &
+                                   iatom=iatom, jatom=jatom, r=rij, cell=cellind)
+            CALL get_qs_kind(qs_kind_set(ikind), xtb_parameter=xtb_atom_a)
+            CALL get_xtb_atom_param(xtb_atom_a, defined=defined, natorb=natorb_a)
+            IF (.NOT. defined .OR. natorb_a < 1) CYCLE
+            CALL get_qs_kind(qs_kind_set(jkind), xtb_parameter=xtb_atom_b)
+            CALL get_xtb_atom_param(xtb_atom_b, defined=defined, natorb=natorb_b)
+            IF (.NOT. defined .OR. natorb_b < 1) CYCLE
+            ! atomic parameters
+            CALL get_xtb_atom_param(xtb_atom_a, eta=etaa, lmax=lmaxa, kappa=kappaa, rcut=rcuta)
+            CALL get_xtb_atom_param(xtb_atom_b, eta=etab, lmax=lmaxb, kappa=kappab, rcut=rcutb)
+            ! gamma matrix
+            ni = lmaxa + 1
+            nj = lmaxb + 1
+            ALLOCATE (gammab(ni, nj))
+            rcut = rcuta + rcutb
+            dr = SQRT(SUM(rij(:)**2))
+            CALL gamma_rab_sr(gammab, dr, ni, kappaa, etaa, nj, kappab, etab, kg, rcut)
+            gchrg(iatom, 1:ni, 1) = gchrg(iatom, 1:ni, 1) + MATMUL(gammab, charges1(jatom, 1:nj))
+            IF (iatom /= jatom) THEN
+               gchrg(jatom, 1:nj, 1) = gchrg(jatom, 1:nj, 1) + MATMUL(charges1(iatom, 1:ni), gammab)
+            END IF
+            DEALLOCATE (gammab)
+         END DO
+         CALL neighbor_list_iterator_release(nl_iterator)
+      END IF
 
       ! 1/R contribution
 
+      do_ewald = xtb_control%coulomb_lr .AND. xtb_control%do_ewald
       IF (xtb_control%coulomb_lr) THEN
-         do_ewald = xtb_control%do_ewald
          IF (do_ewald) THEN
             ! Ewald sum
             NULLIFY (ewald_env, ewald_pw)
             NULLIFY (virial)
             CALL get_qs_env(qs_env=qs_env, &
                             ewald_env=ewald_env, ewald_pw=ewald_pw)
-            CALL get_cell(cell=cell, periodic=periodic, deth=deth)
             CALL ewald_env_get(ewald_env, alpha=alpha, ewald_type=ewald_type)
             CALL get_qs_env(qs_env=qs_env, sab_tbe=n_list)
             CALL tb_ewald_overlap(gmcharge, mcharge1, alpha, n_list, virial, .FALSE.)
@@ -226,14 +230,8 @@ CONTAINS
       CALL para_env%sum(gmcharge(:, 1))
       CALL para_env%sum(gchrg(:, :, 1))
 
-      IF (xtb_control%coulomb_lr) THEN
-         IF (do_ewald) THEN
-            ! add self charge interaction and background charge contribution
-            gmcharge(:, 1) = gmcharge(:, 1) - 2._dp*alpha*oorootpi*mcharge1(:)
-            IF (ANY(periodic(:) == 1)) THEN
-               gmcharge(:, 1) = gmcharge(:, 1) - pi/alpha**2/deth
-            END IF
-         END IF
+      IF (do_ewald) THEN
+         CALL add_xtb_ewald_corrections(cell, alpha, full_ewald, mcharge1, gmcharge(:, 1))
       END IF
 
       CALL get_qs_env(qs_env=qs_env, atomic_kind_set=atomic_kind_set)

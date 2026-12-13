@@ -18,6 +18,7 @@
       &END XTB
     &END QS
     &SCF
+      ADDED_MOS 10
       EPS_SCF 1.e-6
       MAX_SCF 100
       SCF_GUESS MOPAC
@@ -25,6 +26,10 @@
         ALPHA 0.10
         METHOD DIRECT_P_MIXING
       &END MIXING
+      &SMEAR ON
+        ELECTRONIC_TEMPERATURE [K] 300
+        METHOD FERMI_DIRAC
+      &END SMEAR
     &END SCF
   &END DFT
   &SUBSYS
