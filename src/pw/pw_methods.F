@@ -28,7 +28,10 @@ MODULE pw_methods
                               cp_to_string
    USE fft_tools, ONLY: BWFFT, &
                         FWFFT, &
-                        fft3d
+                        fft3d, &
+                        fft_scratch_type, &
+                        get_fft_scratch, &
+                        release_fft_scratch
    USE kahan_sum, ONLY: accurate_dot_product, &
                         accurate_sum
    USE kinds, ONLY: dp
@@ -528,7 +531,7 @@ CONTAINS
             c_1d(1:SIZE(c)) => c
             ASSOCIATE (g_hatmap => pw%pw_grid%g_hatmap, ngpts => SIZE(pw%pw_grid%gsq))
 
-               IF (.NOT. PRESENT(scale)) c = z_zero
+               IF (.NOT. PRESENT(scale) .AND. (pw%pw_grid%grid_span == HALFSPACE .OR. ngpts /= SIZE(c))) c = z_zero
 
                IF (PRESENT(scale)) THEN
 !$OMP PARALLEL DO DEFAULT(NONE) &
@@ -1282,6 +1285,11 @@ CONTAINS
                                     INTEGER, DIMENSION(3)                              :: nloc
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
                                     LOGICAL                                            :: use_fft_gpu
+#else
+                                    TYPE(fft_scratch_type), POINTER :: workspace
+                                    #:if space=="rs"
+                                       REAL(dp) :: gather_scale
+                                    #:endif
 #endif
                                  #:endif
                                  INTEGER, DIMENSION(:), POINTER                     :: n
@@ -1354,12 +1362,12 @@ CONTAINS
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
                                           CALL fft_gpu_r3dc1d_3d(pw1, pw2)
 #else
-                                          ALLOCATE (c_out(n(1), n(2), n(3)))
-                                          c_out = 0.0_dp
+                                          CALL get_fft_scratch(workspace, tf_type=400, n=n)
+                                          c_out => workspace%ziptr
                                           CALL pw_copy_to_array(pw1, c_out)
-                                          CALL fft3d(FWFFT, n, c_out, debug=test)
-                                          CALL pw_gather_s_${kind2}$_c3d(pw2, c_out)
-                                          DEALLOCATE (c_out)
+                                          CALL fft3d(FWFFT, n, c_out, debug=test, workspace=workspace, gather_scale=gather_scale)
+                                          CALL pw_gather_s_${kind2}$_c3d(pw2, c_out, scale=gather_scale)
+                                          CALL release_fft_scratch(workspace)
 #endif
                                        #:endif
                                     #:else
@@ -1384,15 +1392,16 @@ CONTAINS
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
                                           CALL fft_gpu_c1dr3d_3d(pw1, pw2)
 #else
-                                          ALLOCATE (c_out(n(1), n(2), n(3)))
+                                          CALL get_fft_scratch(workspace, tf_type=400, n=n)
+                                          c_out => workspace%ziptr
                                           IF (test .AND. out_unit > 0) WRITE (out_unit, '(A)') "  PW_SCATTER : 3d -> 1d "
                                           CALL pw_scatter_s_${kind}$_c3d(pw1, c_out)
                                           ! transform
-                                          CALL fft3d(BWFFT, n, c_out, debug=test)
+                                          CALL fft3d(BWFFT, n, c_out, debug=test, workspace=workspace)
                                           ! use real part only
                                           IF (test .AND. out_unit > 0) WRITE (out_unit, '(A)') "  REAL part "
                                           CALL pw_copy_from_array(pw2, c_out)
-                                          DEALLOCATE (c_out)
+                                          CALL release_fft_scratch(workspace)
 #endif
                                        #:endif
                                     #:endif
@@ -1477,7 +1486,6 @@ CONTAINS
                                           !..prepare input
                                           IF (test .AND. out_unit > 0) &
                                              WRITE (out_unit, '(A)') "  PW_SCATTER : 2d -> 1d "
-                                          grays = z_zero
                                           CALL pw_scatter_p_${kind}$ (pw1, grays)
                                           c_in => pw2%array
                                           !..transform
@@ -1501,7 +1509,6 @@ CONTAINS
 !..   prepare input
                                              IF (test .AND. out_unit > 0) &
                                                 WRITE (out_unit, '(A)') "  PW_SCATTER : 2d -> 1d "
-                                             grays = z_zero
                                              CALL pw_scatter_p_${kind}$ (pw1, grays)
                                              nloc = pw2%pw_grid%npts_local
                                              ALLOCATE (c_in(nloc(1), nloc(2), nloc(3)))
@@ -1658,8 +1665,8 @@ CONTAINS
                            c_1d(1:SIZE(c)) => c
                            ASSOCIATE (g_hatmap => pw%pw_grid%g_hatmap, ngpts => SIZE(pw%pw_grid%gsq))
 
-                              ! should only zero the unused bits (but the zero is needed)
-                              IF (.NOT. PRESENT(scale)) c = 0.0_dp
+                              ! A complete full-space map overwrites every entry exactly once.
+                              IF (.NOT. PRESENT(scale) .AND. (pw%pw_grid%grid_span == HALFSPACE .OR. ngpts /= SIZE(c))) c = 0.0_dp
 
                               IF (PRESENT(scale)) THEN
 !$OMP PARALLEL DO PRIVATE(gpt) DEFAULT(NONE) SHARED(c_1d, pw, scale)
