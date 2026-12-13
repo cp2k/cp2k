@@ -5,66 +5,50 @@
 # J. Wilhelm group, University of Regensburg, 2026 (to be published)
 #
 # Purpose
-#   Periodic RPA calculations (RPA correlation energy plus exact exchange on a PBE reference),
-#   in CP2K the low-scaling RI-RS RPA with k-points, section DFT%XC%WF_CORRELATION%RI_RS_RPA.
-#   The basis sets are made for the Hartree-Fock GTH pseudopotentials of the file
-#   HF_POTENTIALS (with spin-orbit coupling: HF_SOC_POTENTIALS). Each basis set belongs to
-#   exactly one potential and its number of valence electrons: QZ-RPA, QZ-RPA-DEC and
-#   QZ-RPA-METAL to the potential with the alias GTH-HF, QZ-RPA-q<n> and QZ-RPA-DEC-q<n> to the
-#   further potential GTH-HF-q<n> of the same element (e.g. Al QZ-RPA-q3 for Al GTH-HF-q3).
+#   These basis sets are optimized for RPA calculations (RPA correlation energy plus exact
+#   exchange on a PBE reference). For these RPA calculations, it is recommended to use the
+#   Hartree-Fock GTH pseudopotentials in HF_POTENTIALS (with spin-orbit coupling:
+#   HF_SOC_POTENTIALS). The QZ-RPA basis sets are expected to be close to basis-set convergence
+#   for lattice constants and bond distances.
 #
-# Content: 207 basis sets for 71 elements (H-Rn without La-Lu)
-#   QZ-RPA          67 sets: all elements except H, He, Li, Be. The standard choice.
-#   QZ-RPA-q<n>     77 sets: elements with more than one GTH-HF potential, the basis set of
-#                   GTH-HF-q<n>. The standard choice for that potential.
-#                   Xe GTH-HF-q26 and Rn GTH-HF-q26 have no basis set in this file.
-#   QZ-RPA-AE       4 sets: H, He, Li, Be, all-electron. Use METHOD GAPW and in the &KIND
-#                   section "POTENTIAL ALL GTH-HF-AE".
+#   There are five types of basis sets:
 #
-#   Two further families are for special cases only:
+#   QZ-RPA-AE (H, He, Li, Be)
+#     All-electron basis sets. Benchmarks have shown that for these elements all-electron
+#     calculations are needed for good accuracy. Therefore use METHOD GAPW and, in the &KIND
+#     section, "POTENTIAL ALL GTH-HF-AE".
 #
-#   QZ-RPA-DEC-q<n> 50 sets: the same primitives as QZ-RPA-q<n>, but less contracted (DEC =
-#                   decontracted). In QZ-RPA and QZ-RPA-q<n> the contraction keeps the condition
-#                   number of the overlap matrix S(k) below 1e8 in all test crystals; in the
-#                   DEC sets it may reach 1e10. A DEC set therefore loses less RPA correlation
-#                   energy of the free atom against the uncontracted primitives (at most
-#                   2.8 meV; QZ-RPA-q<n>: at most 7.9 meV), but its condition number is up to
-#                   100 times larger.
-#                   When to use: only to check how much the contraction changes a result, or
-#                   when QZ-RPA-q<n> is not accurate enough. Otherwise use QZ-RPA-q<n>.
-#                   A potential without a DEC set (27 of the 77) needs none: its QZ-RPA-q<n>
-#                   does not change when the limit is raised to 1e10.
-#   QZ-RPA-DEC      1 set: Pb, the same for the standard set QZ-RPA of Pb GTH-HF (q22).
+#   QZ-RPA (67 basis sets)
+#     For all other elements (H-Rn without La-Lu), for the pseudopotential of HF_POTENTIALS with
+#     the alias GTH-HF.
 #
-#   QZ-RPA-METAL    8 sets: Na, Mg, K, Rb, Cs, Ca, Sr, Ba. QZ-RPA plus diffuse functions
-#                   (exponents in bohr^-2):
-#                     Na: s 0.050, d 0.30, 0.12, 0.08, f 0.50, 0.20      Mg: d 0.08, f 0.6
-#                     K:  s and p re-optimised down to 0.050, d 0.212, f 0.28
-#                     Rb: d 0.17, f 0.18
-#                     Cs: s 0.050, p 0.066, d 0.063, f 0.081
-#                     Ca: s and p down to 0.050, d 0.10, f 0.147
-#                     Sr: s and p down to 0.050, d 0.086, f 0.119
-#                     Ba: s and p down to 0.050, d 0.072, f 0.111
-#                   When to use: only for the elemental metals (bcc Na, fcc Ca, ...), whose
-#                   delocalised valence electrons need the diffuse functions.
-#                   In compounds, where these elements are ions, use QZ-RPA: the diffuse
-#                   functions are not needed there and can make the basis nearly linearly
-#                   dependent (Ca QZ-RPA-METAL in CaO: condition number of S(k) 10^9.3).
+#   QZ-RPA-qX (77 basis sets)
+#     Some elements have more than one GTH-HF potential. QZ-RPA-qX belongs to GTH-HF-qX, for
+#     example Al QZ-RPA-q3 for Al GTH-HF-q3.
 #
-# How the basis sets were made
-#   For each element and potential the exponents were optimised for the free atom by
-#   minimising the sum of the ROHF energy and the RPA correlation energy of the uncontracted
-#   basis. The functions were then contracted such that the overlap matrix S(k) has a
-#   condition number of at most 1e8 in every crystal of a large test set of real crystals that
-#   contain the element (only exception: H in TiH2 with 10^8.08; At and Rn, which have no
-#   crystals: the cells of the ACWF verification set). Every exponent of the QZ-RPA,
-#   QZ-RPA-q<n>, QZ-RPA-DEC and QZ-RPA-AE entries is at least 0.10 bohr^-2. This lower bound
-#   keeps the overlap matrix of crystals well conditioned and the RI-RS RPA cheap. Only the
-#   rare gases (He-Rn) have one more diffuse function per angular momentum, needed for van der
-#   Waals binding (smallest exponent 0.069 to 0.077 for Ar-Rn), and Pb QZ-RPA-q14 goes down to
-#   0.065. The QZ-RPA-METAL entries go down to 0.05 (see above).
-#   A table of all new entries (contraction, largest condition number of S(k) and its crystal,
-#   loss of RPA correlation energy by the contraction) is in the folder BASIS_QZ_RPA of
+#   QZ-RPA-DEC
+#     Decontracted basis sets. The QZ-RPA and QZ-RPA-qX basis sets were contracted with a cap of
+#     1e8 on the condition number of the overlap matrix S(k) in all test crystals, which is too
+#     restrictive for some materials. The DEC basis sets are less contracted (same primitives)
+#     and hence more flexible, with condition numbers up to 1e10; their contraction loses at
+#     most 2.8 meV of the RPA correlation energy of the free atom (QZ-RPA-qX: 7.9 meV). They
+#     exist as QZ-RPA-DEC-qX for further potentials (50 basis sets) and as QZ-RPA-DEC for Pb
+#     GTH-HF (q22).
+#
+#   QZ-RPA-METAL (Na, Mg, K, Rb, Cs, Ca, Sr, Ba)
+#     For the alkali and alkaline-earth elements, the QZ-RPA basis sets were optimized for the
+#     cations, as found in ionic compounds. The neutral atoms in the elemental metals need very
+#     diffuse functions, which QZ-RPA-METAL adds. Use QZ-RPA-METAL for the elemental metals and
+#     QZ-RPA in compounds.
+#
+# Basis set generation recipe
+#   For each element and potential, the exponents were optimized for the free atom by minimizing
+#   the sum of the ROHF energy and the RPA correlation energy of the uncontracted basis. The
+#   functions were then contracted such that the condition number of S(k) is at most 1e8 in
+#   every real test crystal containing the element (At and Rn: ACWF cells). The smallest
+#   exponent is at least 0.10 bohr^-2, except for the rare gases (one more diffuse function,
+#   down to about 0.07, for van der Waals binding), Pb QZ-RPA-q14 (0.065) and QZ-RPA-METAL
+#   (0.05). A table of all entries is in the folder BASIS_QZ_RPA of
 #   https://github.com/JWilhelm/CP2K_HF_potentials_QZ_RPA_data_benchmark
 #
 # Accuracy
@@ -72,21 +56,16 @@
 #   lattice parameters (zero-point vibration and thermal expansion removed from the experiment)
 #   with a mean absolute deviation of 0.53 % (87 lattice parameters of 65 crystals, without
 #   spin-orbit coupling).
+#
 #   QZ-RPA-METAL: the RPA lattice constants of seven elemental metals (Na, K, Rb, Cs, Ca, Sr,
 #   Ba) deviate by -1.26 % to +0.20 % (mean absolute deviation 0.70 % without and 0.72 % with
 #   spin-orbit coupling).
+#
 #   All inputs, outputs and tables of all test cases:
 #   https://github.com/JWilhelm/CP2K_HF_potentials_QZ_RPA_data_benchmark
+#
 #   Triple-zeta basis sets built in the same way are not enough for RPA: their mean absolute
 #   deviation is 1.1-1.3 %.
-#
-# Practical notes
-#   - Na (9 valence electrons) and Mg (10 valence electrons) include the 2s and 2p electrons.
-#     With METHOD GPW they need a plane-wave CUTOFF of at least 2400 Ry; with 1000 Ry their
-#     lattice constants are not converged.
-#   - Hexagonal Mg metal needed a k-point mesh of at least 23x23x15 for a converged c/a in PBE.
-#
-# Format: the usual CP2K basis set format, see e.g. the header of data/BASIS_SET.
 #
 ################################################################################################
 H QZ-RPA-AE
