@@ -2252,10 +2252,11 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: available(:, :), counts(:), jobs(:, :), &
                                                             local_jobs(:, :), order(:), &
                                                             tiles(:, :, :, :, :)
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: slice_counts, slice_displs
       INTEGER, DIMENSION(:), POINTER                     :: col_offset, col_size, row_offset, &
                                                             row_size
       LOGICAL                                            :: found, trans
-      REAL(KIND=dp), ALLOCATABLE                         :: rotation_work(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: rotation_work(:, :), slice(:)
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: sums(:, :, :), values(:, :)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(kp_density_group_type), ALLOCATABLE           :: groups(:)
@@ -2355,6 +2356,14 @@ CONTAINS
             END IF
             nvalue = INT(block_size*INT(njob, int_8))
             ALLOCATE (values(nvalue, SIZE(source, 3)), source=0.0_dp)
+            ! equal slices of the values for the reduce-scatter, the last ones shorter or empty
+            ALLOCATE (slice_counts(0:world%num_pe - 1), slice_displs(0:world%num_pe - 1))
+            i = (nvalue + world%num_pe - 1)/world%num_pe
+            DO j = 0, world%num_pe - 1
+               slice_displs(j) = MIN(j*i, nvalue)
+               slice_counts(j) = MIN((j + 1)*i, nvalue) - slice_displs(j)
+            END DO
+            ALLOCATE (slice(MAX(1, slice_counts(world%mepos))))
             available(:, :) = 0
             DO slot = 0, UBOUND(groups, 1)
                IF (.NOT. ALLOCATED(groups(slot)%inverse)) CYCLE
@@ -2375,7 +2384,14 @@ CONTAINS
             CALL timestop(stage_handle)
             DO ispin = 1, SIZE(source, 3)
                CALL timeset('kp_density_reduce', stage_handle)
-               IF (world%num_pe > 1) CALL world%sum(values(:, ispin), root=owner)
+               ! Reduce-scatter and gather on the owner move every value about twice, independent of
+               ! the number of ranks; a reduce to one root sums log2(ranks) full vectors on the root.
+               IF (world%num_pe > 1) THEN
+                  CALL world%sum_scatter(values(:, ispin:ispin), slice(1:slice_counts(world%mepos)), &
+                                         slice_counts)
+                  CALL world%gatherv(slice(1:slice_counts(world%mepos)), values(:, ispin), slice_counts, &
+                                     slice_displs, owner)
+               END IF
                CALL timestop(stage_handle)
                IF (world%mepos /= owner) CYCLE
                CALL timeset('kp_density_scatter', stage_handle)
@@ -2390,7 +2406,7 @@ CONTAINS
                END DO
                CALL timestop(stage_handle)
             END DO
-            DEALLOCATE (jobs, values)
+            DEALLOCATE (jobs, values, slice, slice_counts, slice_displs)
             first = first + njob
          END DO
       END DO
