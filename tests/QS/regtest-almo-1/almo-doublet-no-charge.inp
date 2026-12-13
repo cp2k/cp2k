@@ -58,16 +58,8 @@
       EPS_DEFAULT 1.0E-6  ! 1.0E-8
     &END QS
     &SCF
-      MAX_SCF 300
+      EPS_SCF 1.0E-6
       SCF_GUESS ATOMIC
-      &OT
-        MINIMIZER CG
-        PRECONDITIONER FULL_ALL
-      &END OT
-      &OUTER_SCF  ! repeat the inner SCF cycle 10 times
-        EPS_SCF 5.0E-5  ! must match the above
-        MAX_SCF 100
-      &END OUTER_SCF
     &END SCF
     &XC
       &XC_FUNCTIONAL NO_SHORTCUT
