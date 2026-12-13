@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Spin-free exact two-component (X2C) one-electron Hamiltonian, also with k-points.
+!> \brief Exact two-component (X2C) one-electron Hamiltonian, also with k-points.
 !>
 !>        The modified Dirac equation of the one-electron Hamiltonian is solved in the uncontracted
 !>        primitive Gaussians χ_p of the orbital basis (K. G. Dyall, J. Chem. Phys. 106, 9618
@@ -16,7 +16,7 @@
 !>          [ T   W/(4c^2) - T       ] [C_S] = [ 0   T/(2c^2) ] [C_S] ε,
 !>
 !>        S_pq, T_pq, V_pq: overlap, kinetic energy and nuclear attraction of χ_p and χ_q,
-!>        W_pq = <∇χ_p|V|∇χ_q> (spin-free part of (σ·p)V(σ·p)). The positive-energy solutions
+!>        W_pq = <∇χ_p|V|∇χ_q> (scalar part of (σ·p)V(σ·p)). The positive-energy solutions
 !>        give the X2C Hamiltonian h^X2C_pq. The difference
 !>
 !>          Δh_μν = Σ_pq C_pμ [h^X2C - T - V]_pq C_qν,
@@ -1086,7 +1086,7 @@ CONTAINS
    END SUBROUTINE x2c_correction_kpoints
 
 ! **************************************************************************************************
-!> \brief Spin-free X2C at one k-point, full matrices of one k-point group:
+!> \brief X2C at one k-point, full matrices of one k-point group:
 !>
 !>          [ V        T       ] [C_L]   [ S   0        ] [C_L]
 !>          [ T   W/(4c^2) - T ] [C_S] = [ 0   T/(2c^2) ] [C_S] ε,

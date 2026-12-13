@@ -973,7 +973,7 @@ CONTAINS
                           "CP2K solves the free atom of every element once with and once without relativity "// &
                           "and adds the difference to the kinetic-energy matrix on each atom; this correction "// &
                           "does not depend on the atomic positions or the cell, so it adds nothing to forces "// &
-                          "and stress. X2C instead computes the correction for the whole system.", &
+                          "and stress. X2C computes the correction for the whole system.", &
                           default_i_val=rel_none, &
                           enum_c_vals=s2a("NONE", "DKH", "ZORA", "X2C"), &
                           enum_i_vals=[rel_none, rel_dkh, rel_zora, rel_x2c], &
@@ -983,12 +983,10 @@ CONTAINS
                                         "Zeroth-order regular approximation (ZORA): the relativistic "// &
                                         "kinetic energy to lowest order of an expansion that stays finite "// &
                                         "at the nucleus; the type is set by ZORA_TYPE.", &
-                                        "Spin-free exact two-component (X2C) Hamiltonian: the "// &
-                                        "positive-energy part of the Dirac equation of the electrons in "// &
-                                        "the field of all nuclei, exact for this one-electron problem. "// &
-                                        "It is computed for the whole system (with k-points at every "// &
-                                        "k-point) in the uncontracted primitive Gaussians of the basis "// &
-                                        "set. Forces and stress are not yet implemented."), &
+                                        "Exact two-component (X2C) Hamiltonian: the positive-energy "// &
+                                        "part of the Dirac equation of the electrons in the field of all "// &
+                                        "nuclei. It is computed for the whole system, not only for an "// &
+                                        "isolated atom. Forces and stress are not yet implemented."), &
                           citations=[Douglas1974, Hess1986, vanLenthe1993, Dyall1997, Liu2009])
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

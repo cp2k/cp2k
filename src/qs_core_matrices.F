@@ -576,7 +576,7 @@ CONTAINS
             CALL build_atomic_relmat(matrix_t(1)%matrix, atomic_kind_set, qs_kind_set)
          END IF
       CASE (rel_x2c)
-         ! spin-free X2C of the whole system
+         ! X2C of the whole system
          IF (calculate_forces) CPABORT("Forces and stress with X2C are not yet implemented")
          IF (ext_kp .OR. my_basis_type /= "ORB" .OR. .NOT. PRESENT(matrixkp_t)) THEN
             CPABORT("X2C needs the kinetic energy matrix of the orbital basis")
