@@ -41,8 +41,7 @@ MODULE input_cp2k_dft
         do_exact, do_pade, do_taylor, ehrenfest, gaussian, kg_color_dsatur, kg_color_greedy, &
         kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, &
         numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
-        real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
-        rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
+        real_time_propagation, rel_dkh, rel_none, rel_sczora_mp, rel_zora, rel_zora_mp, &
         rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, &
         rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, &
         rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
@@ -954,61 +953,45 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="relativistic", &
-                          description="parameters needed and setup for relativistic calculations", &
-                          n_keywords=5, n_subsections=0, repeats=.FALSE.)
+                          description="Scalar-relativistic (spin-free) correction for atoms with an "// &
+                          "all-electron potential (POTENTIAL ALL, usually with METHOD GAPW). For every "// &
+                          "atomic kind, the atom code of CP2K computes, in the basis set of the kind, the "// &
+                          "relativistic minus the non-relativistic one-electron Hamiltonian (kinetic energy "// &
+                          "plus attraction to its own nucleus) of the free atom. This matrix is added once "// &
+                          "to the on-site blocks of the kinetic energy matrix, also with k-points. Atoms "// &
+                          "with a pseudopotential are not changed: scalar relativity is part of their "// &
+                          "pseudopotential. As the on-site blocks do not depend on the atomic positions or "// &
+                          "the cell, the correction adds nothing to forces and stress. Spin-orbit coupling "// &
+                          "is in DFT%SOC.", &
+                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
 
       NULLIFY (keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="method", &
-                          description="type of relativistic correction used", &
+                          description="Relativistic Hamiltonian of the free atom.", &
                           usage="method (NONE|DKH|ZORA)", default_i_val=rel_none, &
                           enum_c_vals=s2a("NONE", "DKH", "ZORA"), &
                           enum_i_vals=[rel_none, rel_dkh, rel_zora], &
-                          enum_desc=s2a("Use no relativistic correction", &
-                                        "Use Douglas-Kroll-Hess method", &
-                                        "Use ZORA method"))
+                          enum_desc=s2a("No relativistic correction.", &
+                                        "Douglas-Kroll-Hess Hamiltonian of order DKH_ORDER.", &
+                                        "Zeroth-order regular approximation (ZORA) of type ZORA_TYPE."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DKH_order", &
-                          description="The order of the DKH transformation ", &
+                          description="Order of the Douglas-Kroll-Hess Hamiltonian (0, 1, 2 or 3).", &
                           usage="DKH_order 2", default_i_val=2)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="ZORA_type", &
-                          description="Type of ZORA method to be used", &
-                          usage="ZORA_type scMP", default_i_val=rel_zora_full, &
-                          enum_c_vals=s2a("FULL", "MP", "scMP"), &
-                          enum_desc=s2a("Full ZORA method (not implemented)", &
-                                        "ZORA with atomic model potential", &
-                                        "Scaled ZORA with atomic model potential"), &
-                          enum_i_vals=[rel_zora_full, rel_zora_mp, rel_sczora_mp])
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="transformation", &
-                          description="Type of DKH transformation", &
-                          usage="transformation (FULL|MOLECULE|ATOM)", default_i_val=rel_trans_atom, &
-                          enum_c_vals=s2a("FULL", "MOLECULE", "ATOM"), &
-                          enum_i_vals=[rel_trans_full, rel_trans_molecule, rel_trans_atom], &
-                          enum_desc=s2a("Use full matrix transformation", &
-                                        "Use transformation blocked by molecule", &
-                                        "Use atomic blocks"))
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="z_cutoff", &
-                          description="The minimal atomic number considered for atom transformation", &
-                          usage="z_cutoff 50", default_i_val=1)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="potential", &
-                          description="External potential used in DKH transformation, full 1/r or erfc(r)/r", &
-                          usage="POTENTIAL {FULL,ERFC}", default_i_val=rel_pot_erfc, &
-                          enum_c_vals=s2a("FULL", "ERFC"), &
-                          enum_i_vals=[rel_pot_full, rel_pot_erfc])
+                          description="ZORA Hamiltonian with the potential of the free atom (model "// &
+                          "potential), with or without scaling of the orbital energies.", &
+                          usage="ZORA_type scMP", default_i_val=rel_sczora_mp, &
+                          enum_c_vals=s2a("MP", "scMP"), &
+                          enum_desc=s2a("ZORA with the atomic model potential.", &
+                                        "Scaled ZORA with the atomic model potential."), &
+                          enum_i_vals=[rel_zora_mp, rel_sczora_mp])
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

@@ -87,8 +87,7 @@ MODULE qs_core_matrices
                                               cp_logger_type
    USE ec_env_types,                    ONLY: energy_correction_type
    USE input_constants,                 ONLY: do_ppl_analytic,&
-                                              rel_none,&
-                                              rel_trans_atom
+                                              rel_none
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -546,32 +545,28 @@ CONTAINS
          END IF
       END IF
 
-      ! relativistic atomic correction to kinetic energy
+      ! scalar-relativistic correction of the kinetic energy, on-site blocks of every atom
       IF (qs_env%rel_control%rel_method /= rel_none) THEN
-         IF (qs_env%rel_control%rel_transformation == rel_trans_atom) THEN
-            CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, atomic_kind_set=atomic_kind_set)
-            IF (ext_kp) THEN
-               ic = ext_kpoints%cell_to_index(0, 0, 0)
-            ELSE
-               nimages = dft_control%nimages
-               IF (nimages == 1) THEN
-                  ic = 1
-               ELSE
-                  CALL get_ks_env(ks_env=ks_env, kpoints=kpoints)
-                  CALL get_kpoint_info(kpoint=kpoints, cell_to_index=cell_to_index)
-                  ic = cell_to_index(0, 0, 0)
-               END IF
-            END IF
-            IF (my_basis_type /= "ORB") THEN
-               CPABORT("Basis mismatch for relativistic correction")
-            END IF
-            IF (PRESENT(matrixkp_t)) THEN
-               CALL build_atomic_relmat(matrixkp_t(1, ic)%matrix, atomic_kind_set, qs_kind_set)
-            ELSE IF (PRESENT(matrix_t)) THEN
-               CALL build_atomic_relmat(matrix_t(1)%matrix, atomic_kind_set, qs_kind_set)
-            END IF
+         CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, atomic_kind_set=atomic_kind_set)
+         IF (ext_kp) THEN
+            ic = ext_kpoints%cell_to_index(0, 0, 0)
          ELSE
-            CPABORT("Relativistic corrections of this type are currently not implemented")
+            nimages = dft_control%nimages
+            IF (nimages == 1) THEN
+               ic = 1
+            ELSE
+               CALL get_ks_env(ks_env=ks_env, kpoints=kpoints)
+               CALL get_kpoint_info(kpoint=kpoints, cell_to_index=cell_to_index)
+               ic = cell_to_index(0, 0, 0)
+            END IF
+         END IF
+         IF (my_basis_type /= "ORB") THEN
+            CPABORT("Basis mismatch for relativistic correction")
+         END IF
+         IF (PRESENT(matrixkp_t)) THEN
+            CALL build_atomic_relmat(matrixkp_t(1, ic)%matrix, atomic_kind_set, qs_kind_set)
+         ELSE IF (PRESENT(matrix_t)) THEN
+            CALL build_atomic_relmat(matrix_t(1)%matrix, atomic_kind_set, qs_kind_set)
          END IF
       END IF
 
