@@ -4476,7 +4476,8 @@ CONTAINS
 
          WRITE (iunit, "(A)") " "
          IF (ANY(unstable)) WRITE (iunit, "(A)") &
-            " * not reliable: the fit windows disagree, or an unstable or multi-solution level "// &
+            " * not reliable: the fit windows disagree, fewer than two fit windows have a Nevanlinna "// &
+            "interpolant, or an unstable or multi-solution level "// &
             "lies between this level and the HOMO (occupied) or the LUMO (virtual)"
          IF (ANY(multi)) WRITE (iunit, "(A)") &
             " m multi-solution level: a second quasiparticle solution within 1.5 eV carries more than "// &
@@ -4587,7 +4588,8 @@ CONTAINS
 !> \param first_mo First band owned by this MPI rank.
 !> \param ispin ...
 !> \param Sigma_c_ikp_n_qp Σ^c at the quasiparticle energy; replaced by the window median
-!> \param unstable the window solutions of the level spread more than window_spread
+!> \param unstable the window solutions of the level spread more than window_spread, or fewer than two
+!>        windows have a Nevanlinna interpolant
 !> \param multi more than half of the windows find a second solution of comparable weight
 !> \param n_window number of fit windows, zero if none are available
 ! **************************************************************************************************
@@ -4610,7 +4612,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: sig_sel
       INTEGER                                            :: handle, i_mo, i_win, j, k_w, n_mo, &
                                                             n_ranks, n_valid, n_w
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count, order, window_size
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count, nev_count, order, window_size
       LOGICAL                                            :: multi_i
       REAL(KIND=dp)                                      :: v
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: m_dummy, q_sorted, w_sel, z_dummy
@@ -4649,19 +4651,23 @@ CONTAINS
       DO j = 1, SIZE(sig_sel, 2)
          sig_sel(:, j) = Sigma_c_ikp_n_freq(:, order(j))
       END DO
-      ALLOCATE (q_win(n_mo, n_window), q_sorted(n_window), multi_count(n_mo), z_dummy(n_mo), m_dummy(n_mo))
+      ALLOCATE (q_win(n_mo, n_window), q_sorted(n_window), multi_count(n_mo), nev_count(n_mo), &
+                z_dummy(n_mo), m_dummy(n_mo))
       q_win(:, :) = 0.0_dp
       multi_count(:) = 0
+      nev_count(:) = 0
 
       !$OMP PARALLEL DEFAULT(NONE) IF (n_mo - first_mo >= n_ranks) &
       !$OMP SHARED(bs_env, first_mo, n_mo, n_ranks, ispin, window_grid, n_window, window_size, w_sel, &
-      !$OMP        z_dummy, m_dummy, sig_sel, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, q_win, multi_count) &
+      !$OMP        z_dummy, m_dummy, sig_sel, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, q_win, multi_count, &
+      !$OMP        nev_count) &
       !$OMP PRIVATE(fits, i_win, k_w, multi_i)
       ! Construct each thread's fits locally so their allocatable components start unallocated.
       ALLOCATE (fits(n_window))
       !$OMP DO SCHEDULE(STATIC)
       DO i_mo = first_mo, n_mo, n_ranks
          CALL nevanlinna_create_windows(fits, window_grid, sig_sel(i_mo, :), i_mo <= bs_env%n_occ(ispin), window_size(1:n_window))
+         nev_count(i_mo) = COUNT(fits(1:n_window)%solvable)
          DO i_win = 1, n_window
             k_w = window_size(i_win)
             CALL continuation_pade(q_win(:, i_win), w_sel(1:k_w), z_dummy, m_dummy, sig_sel(:, 1:k_w), &
@@ -4685,6 +4691,7 @@ CONTAINS
 
       CALL bs_env%para_env%sum(q_win)
       CALL bs_env%para_env%sum(multi_count)
+      CALL bs_env%para_env%sum(nev_count)
       multi(:) = (2*multi_count(:) > n_window)
 
       DO i_mo = 1, n_mo
@@ -4711,6 +4718,8 @@ CONTAINS
             Sigma_c_ikp_n_qp(i_mo) = 0.5_dp*(q_sorted(n_valid/2) + q_sorted(n_valid/2 + 1))
          END IF
          IF (n_valid > 1) unstable(i_mo) = (q_sorted(n_valid) - q_sorted(1) > bs_env%nevanlinna%window_spread)
+         ! without two Nevanlinna interpolants, the Pade fallback of all windows can agree on a wrong solution
+         IF (nev_count(i_mo) < 2) unstable(i_mo) = .TRUE.
       END DO
 
       CALL timestop(handle)
