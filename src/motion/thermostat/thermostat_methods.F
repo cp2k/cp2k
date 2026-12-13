@@ -402,10 +402,9 @@ CONTAINS
                END IF
                CALL thermostat_info(thermostats%thermostat_baro, "BAROSTAT", thermo_baro_section, &
                                     simpar, para_env)
-               ! If thermostat for barostat uses a diffent kind than the one of the particles
-               ! let's update infos in the input structure..
+               ! Store the inherited thermostat settings explicitly for restarts.
                IF (thermostat_type == do_thermo_same_as_part) THEN
-                  CALL update_thermo_baro_section(thermostats%thermostat_baro, thermo_baro_section)
+                  CALL update_thermo_baro_section(thermostats%thermostat_baro, thermo_baro_section, simpar%dt)
                END IF
             ELSE
                IF (explicit_baro) THEN
@@ -438,16 +437,18 @@ CONTAINS
    END SUBROUTINE create_thermostats
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Store the resolved barostat thermostat settings in the input section.
 !> \param thermostat ...
 !> \param section ...
+!> \param dt MD time step in atomic units
 !> \par History
 !>      10.2007 created [tlaino]
 !> \author Teodoro Laino
 ! **************************************************************************************************
-   SUBROUTINE update_thermo_baro_section(thermostat, section)
+   SUBROUTINE update_thermo_baro_section(thermostat, section, dt)
       TYPE(thermostat_type), POINTER                     :: thermostat
       TYPE(section_vals_type), POINTER                   :: section
+      REAL(KIND=dp), INTENT(IN)                          :: dt
 
       TYPE(section_vals_type), POINTER                   :: work_section
 
@@ -461,7 +462,8 @@ CONTAINS
          CALL section_vals_val_set(work_section, "MTS", i_val=thermostat%nhc%nc)
       CASE (do_thermo_csvr)
          work_section => section_vals_get_subs_vals(section, "CSVR")
-         CALL section_vals_val_set(work_section, "TIMECON", r_val=thermostat%csvr%tau_csvr)
+         ! Undo the conversion to Verlet half steps in csvr_init.
+         CALL section_vals_val_set(work_section, "TIMECON", r_val=thermostat%csvr%tau_csvr*(0.5_dp*dt))
       CASE (do_thermo_al)
          work_section => section_vals_get_subs_vals(section, "AD_LANGEVIN")
          CALL section_vals_val_set(work_section, "TIMECON_NH", r_val=thermostat%al%tau_nh)
