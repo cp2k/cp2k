@@ -105,19 +105,3 @@ is a checklist for the details that are usually expected to be included in the d
 >   reliably triggers the problem. Refer to the input files under the `tests` directory for typical
 >   systems used in development testing. Not only would this reduce the demand on computational
 >   resources while reproducing, but also confidential research information would not be disclosed.
-
-## I want to contribute something
-
-Thank you for your interest and efforts. So, potential forms of contribution include:
-
-- Engaging in the discussions in the venues mentioned above;
-- Participating the project development, as instructed on [Onboarding](CONTRIBUTING.md);
-- Enriching the [cp2k-examples](https://github.com/cp2k/cp2k-examples) repository with example
-  inputs, outputs, pre- and post-analysis scripts. Interpretation and discussion of the results from
-  the program to complete the workflow would be welcome.
-- Also, sharing some representative input files as well as structures as supplementary materials in
-  a publication will not only help other curious readers see the full potential of CP2K in terms of
-  scientific and engineering applications but also bridge the gap between theories and input syntax.
-
-Please note that the main `cp2k/cp2k` repository is distributed under the [GPL-2.0 license](LICENSE)
-in its entirety.

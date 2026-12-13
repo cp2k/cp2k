@@ -9,8 +9,6 @@ working on small patches first, that are easy to code, to test and to integrate.
 easier to review and thus will be more quickly merged to the Git master branch. As experience with
 the code grows, tackling larger projects becomes realistic.
 
-For visibility, the soft link `./CONTRIBUTING.md` redirects to this page.
-
 ## Prepare the patch
 
 - Fork the CP2K Repository on GitHub via "Fork" on https://github.com/cp2k/cp2k
