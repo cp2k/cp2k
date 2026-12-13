@@ -1,5 +1,8 @@
 # Libraries
 
+This is a list of external libraries whom CP2K has CMake options to link against. For other external
+tools, see [](./tools).
+
 ```{contents} Table of Contents
 ```
 

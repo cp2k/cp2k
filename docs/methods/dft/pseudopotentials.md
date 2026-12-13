@@ -134,8 +134,8 @@ For a tested minimal GPW input using GTH pseudopotentials, see
 ## See Also
 
 - <https://en.wikipedia.org/wiki/Pseudopotential>
-- <https://cp2k.org/static/potentials/>
-- <https://www.cp2k.org/tools:cp2k-basis>
+- [Goedecker-Teter-Hutter (GTH) pseudopotentials](https://htmlpreview.github.io/?https://github.com/cp2k/cp2k-data/blob/master/potentials/Goedecker/index.html)
+- [](./basis_sets.md#cp2k-basis-browse-basis-sets-and-pseudos)
 - [](#Goedecker1996)
 - [](#Hartwigsen1998)
 - [](#Krack2005)
