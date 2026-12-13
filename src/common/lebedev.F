@@ -94,7 +94,7 @@ MODULE lebedev
    REAL(dp), PARAMETER :: cartesian_identity(3, 3) = RESHAPE( &
                           [one, zero, zero, zero, one, zero, zero, zero, one], [3, 3])
 
-   PUBLIC :: lebedev_average_points
+   PUBLIC :: lebedev_average_points, lebedev_preserves_average
    PUBLIC :: lebedev_grid
 
    PUBLIC :: deallocate_lebedev_grids, get_number_of_lebedev_grid, init_lebedev_grids
@@ -849,6 +849,30 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE init_lebedev_grids
+
+! **************************************************************************************************
+!> \brief Test whether an orthogonal operation permutes the averaged Lebedev rules.
+!> \param rotation Candidate Cartesian operation.
+!> \param group Rotations of the defining reference point group.
+!> \return Whether every rotated rule maps to an equivalent rule with the same weights.
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION lebedev_preserves_average(rotation, group) RESULT(allowed)
+      REAL(dp), INTENT(IN)                               :: rotation(3, 3), group(:, :, :)
+
+      INTEGER                                            :: other, rule
+      REAL(dp)                                           :: mapped(3, 3)
+
+      allowed = .FALSE.
+      IF (MAXVAL(ABS(MATMUL(TRANSPOSE(rotation), rotation) - cartesian_identity)) > 1.e-12_dp) RETURN
+      DO rule = 1, SIZE(group, 3)
+         mapped = MATMUL(rotation, group(:, :, rule))
+         DO other = 1, SIZE(group, 3)
+            IF (cubic_rotation(MATMUL(TRANSPOSE(group(:, :, other)), mapped))) EXIT
+         END DO
+         IF (other > SIZE(group, 3)) RETURN
+      END DO
+      allowed = .TRUE.
+   END FUNCTION lebedev_preserves_average
 
 ! **************************************************************************************************
 !> \brief Orthogonal operations with integer entries permute the base Lebedev rule.
