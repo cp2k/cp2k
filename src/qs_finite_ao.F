@@ -24,7 +24,6 @@ MODULE qs_finite_ao
    USE input_constants,                 ONLY: do_method_gapw,&
                                               do_method_gpw
    USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -91,9 +90,9 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: center(3), alpha(3)
       TYPE(dbcsr_p_type), INTENT(OUT)                    :: window
 
-      INTEGER                                            :: ia, ib, iset, jset, ka, kb, ld, na, nb, &
-                                                            sa, sb
-      INTEGER, POINTER                                   :: col_dist(:), pgrid(:, :), row_dist(:)
+      INTEGER                                            :: ia, ib, iset, jset, ka, kb, ld, mypcol, &
+                                                            myprow, na, nb, sa, sb
+      INTEGER, POINTER                                   :: col_dist(:), row_dist(:)
       LOGICAL                                            :: do_kpoints
       REAL(dp)                                           :: distance
       REAL(dp), ALLOCATABLE                              :: block(:, :), integrals(:, :), work(:, :)
@@ -102,12 +101,11 @@ CONTAINS
       TYPE(dbcsr_p_type), POINTER                        :: matrix_s(:, :)
       TYPE(gto_basis_set_p_type), ALLOCATABLE            :: bases(:)
       TYPE(gto_basis_set_type), POINTER                  :: a, b
-      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
 
       CALL get_qs_env(qs_env, cell=cell, do_kpoints=do_kpoints, matrix_s_kp=matrix_s, &
-                      para_env=para_env, particle_set=particles, qs_kind_set=kinds)
+                      particle_set=particles, qs_kind_set=kinds)
       IF (ANY(cell%perd /= 0) .OR. do_kpoints) THEN
          CPABORT('Finite AO windows require isolated Gamma systems.')
       END IF
@@ -118,13 +116,14 @@ CONTAINS
       CALL dbcsr_create(window%matrix, template=matrix_s(1, 1)%matrix, &
                         name='AO GAUSSIAN WINDOW', matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_get_info(matrix_s(1, 1)%matrix, distribution=distribution)
-      CALL dbcsr_distribution_get(distribution, pgrid=pgrid, row_dist=row_dist, col_dist=col_dist)
+      CALL dbcsr_distribution_get(distribution, row_dist=row_dist, col_dist=col_dist, &
+                                  myprow=myprow, mypcol=mypcol)
       DO ia = 1, SIZE(particles)
          ka = particles(ia)%atomic_kind%kind_number
          a => bases(ka)%gto_basis_set
          IF (.NOT. ASSOCIATED(a)) CYCLE
          DO ib = 1, SIZE(particles)
-            IF (pgrid(row_dist(ia), col_dist(ib)) /= para_env%mepos) CYCLE
+            IF (row_dist(ia) /= myprow .OR. col_dist(ib) /= mypcol) CYCLE
             kb = particles(ib)%atomic_kind%kind_number
             b => bases(kb)%gto_basis_set
             IF (.NOT. ASSOCIATED(b)) CYCLE
