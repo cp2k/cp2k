@@ -577,6 +577,38 @@ CONTAINS
       #:endif
    #:endfor
 
+! **************************************************************************************************
+!> \brief Real part of a Hermitian PW product, optionally weighted by squared G lengths.
+!> \param a First set of coefficients.
+!> \param b Second set of coefficients.
+!> \param weights Optional real weights.
+!> \return Compensated sum in a fixed order independent of the OpenMP team size.
+! **************************************************************************************************
+   FUNCTION pw_real_dot_product(a, b, weights) RESULT(value)
+      COMPLEX(dp), INTENT(IN) :: a(:), b(:)
+      REAL(dp), INTENT(IN), OPTIONAL :: weights(:)
+      REAL(dp) :: value
+
+      INTEGER, PARAMETER :: block_size = 1024
+      INTEGER :: block, first, last, n
+      REAL(dp) :: partial(1 + (SIZE(a) - 1)/block_size)
+
+      ! Limit the temporary product to a block and compensate both levels of the sum.
+      n = SIZE(a)
+!$OMP PARALLEL DO IF(n >= 16*block_size) DEFAULT(NONE) SHARED(a,b,weights,n,partial) PRIVATE(first,last) SCHEDULE(STATIC)
+      DO block = 1, SIZE(partial)
+         first = (block - 1)*block_size + 1
+         last = first - 1 + MIN(block_size, n - first + 1)
+         IF (PRESENT(weights)) THEN
+            partial(block) = accurate_sum(REAL(CONJG(a(first:last))*b(first:last), dp)*weights(first:last))
+         ELSE
+            partial(block) = accurate_sum(REAL(CONJG(a(first:last))*b(first:last), dp))
+         END IF
+      END DO
+!$OMP END PARALLEL DO
+      value = accurate_sum(partial)
+   END FUNCTION pw_real_dot_product
+
    #:for kind, type, kind2, type2 in pw_list2_sameD
       #:for space in pw_spaces
 ! **************************************************************************************************
@@ -1159,6 +1191,8 @@ CONTAINS
                            integral_value = accurate_sum(pw1%array*REAL(pw2%array, KIND=dp)) !? complex bit
                         #:elif kind2[0]=="r"
                            integral_value = accurate_sum(REAL(pw1%array, KIND=dp)*pw2%array) !? complex bit
+                        #:elif kind=="c1d" and kind2=="c1d"
+                           integral_value = pw_real_dot_product(pw1%array, pw2%array)
                         #:else
                            integral_value = accurate_sum(REAL(CONJG(pw1%array)*pw2%array, KIND=dp))
                         #:endif
@@ -1224,7 +1258,7 @@ CONTAINS
 
                            #:if kind[0]=="c"
                               #:if kind2[0]=="c"
-                                 integral_value = accurate_sum(REAL(CONJG(pw1%array)*pw2%array, KIND=dp)*pw1%pw_grid%gsq)
+                                 integral_value = pw_real_dot_product(pw1%array, pw2%array, pw1%pw_grid%gsq)
                               #:else
                                  integral_value = accurate_sum(REAL(CONJG(pw1%array), KIND=dp)*pw2%array*pw1%pw_grid%gsq)
                               #:endif
