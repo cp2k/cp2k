@@ -1006,6 +1006,11 @@ CONTAINS
       CALL kpoint_operator_context_release(op_ctx)
 
       IF (update_p) THEN
+         ! Record which Hamiltonian supplied the eigenvalues used for overlap forces.
+         IF (ASSOCIATED(kpoints%scf_diis_buffer)) THEN
+            kpoints%scf_diis_buffer%extrapolated = .FALSE.
+            IF (do_diis .AND. .NOT. use_real_wfn) kpoints%scf_diis_buffer%extrapolated = diis_step
+         END IF
          ! MO occupations
          IF (PRESENT(probe) .EQV. .TRUE.) THEN
             scf_control%smear%do_smear = .FALSE.

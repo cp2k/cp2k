@@ -73,6 +73,7 @@ MODULE qs_diis_types
 !> \author Augustin Bussy
 ! **************************************************************************************************
    TYPE qs_diis_buffer_type_kp
+      LOGICAL :: extrapolated = .FALSE.
       INTEGER                                          :: nbuffer = -1
       INTEGER                                          :: ncall = -1
       TYPE(cp_cfm_type), DIMENSION(:), POINTER         :: smat => NULL()
