@@ -118,10 +118,14 @@ export MPIFORT="${MPIFORT}"
 export MPIF77="${MPIF77}"
 EOF
   if [ "${with_mpich}" != "__SYSTEM__" ]; then
-    # Using append_path instead of prepend_path for compatibility with Shifter.
-    # See http://github.com/cp2k/cp2k/issues/2058
+    # The MPICH binaries are prepended to PATH, since otherwise the MPI compiler
+    # wrappers and mpiexec of another MPI installation (e.g. Open MPI from Homebrew
+    # or the system) are found first by CMake and the regression tests.
+    # The MPICH libraries are appended to LD_LIBRARY_PATH to allow for replacing
+    # them at runtime with an ABI-compatible host MPI library in containers
+    # (e.g. Shifter), see https://github.com/cp2k/cp2k/issues/2058
     cat << EOF >> "${BUILDDIR}/setup_mpich"
-append_path PATH "${pkg_install_dir}/bin"
+prepend_path PATH "${pkg_install_dir}/bin"
 append_path LD_LIBRARY_PATH "${pkg_install_dir}/lib"
 append_path LD_RUN_PATH "${pkg_install_dir}/lib"
 append_path LIBRARY_PATH "${pkg_install_dir}/lib"
