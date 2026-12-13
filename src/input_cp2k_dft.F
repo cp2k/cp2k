@@ -16,8 +16,9 @@ MODULE input_cp2k_dft
                                               basis_sort_zet
    USE bibliography,                    ONLY: &
         Andermatt2016, Andreussi2012, Andreussi2019, Avezac2005, Bengtsson1999, Blochl1995, &
-        Brelaz1979, Chai2024a, Chai2025a, Fattebert2002, Guidon2010, Hartwigsen1998, Iannuzzi2006, &
-        Kunert2003, Marek2025, Mattiat2022, Merlot2014, Perdew1981, VandeVondele2005b, Yin2017
+        Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Fattebert2002, Guidon2010, Hartwigsen1998, &
+        Hess1986, Iannuzzi2006, Kunert2003, Marek2025, Mattiat2022, Merlot2014, Perdew1981, &
+        VandeVondele2005b, Yin2017, vanLenthe1993, vanLenthe1994, vanWullen1998
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               high_print_level,&
@@ -41,8 +42,7 @@ MODULE input_cp2k_dft
         do_exact, do_pade, do_taylor, ehrenfest, gaussian, kg_color_dsatur, kg_color_greedy, &
         kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, &
         numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
-        real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
-        rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
+        real_time_propagation, rel_dkh, rel_none, rel_sczora_mp, rel_zora, rel_zora_mp, &
         rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, &
         rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, &
         rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
@@ -953,62 +953,67 @@ CONTAINS
       TYPE(keyword_type), POINTER                        :: keyword
 
       CPASSERT(.NOT. ASSOCIATED(section))
-      CALL section_create(section, __LOCATION__, name="relativistic", &
-                          description="parameters needed and setup for relativistic calculations", &
-                          n_keywords=5, n_subsections=0, repeats=.FALSE.)
+      CALL section_create(section, __LOCATION__, name="RELATIVISTIC", &
+                          description="Scalar-relativistic correction for elements with an all-electron "// &
+                          "potential (POTENTIAL ALL, usually with METHOD GAPW). Near a heavy nucleus the "// &
+                          "inner electrons move at a sizeable fraction of the speed of light: s and p "// &
+                          "orbitals contract, d and f orbitals expand, and this changes total energies, "// &
+                          "d-band positions, band gaps and bond lengths. Use it from about the 3d "// &
+                          "transition metals on (e.g. Zn, Ag, Au, Hg) and for core-level energies of any "// &
+                          "element. Atoms with a pseudopotential are not changed, because the correction "// &
+                          "is already in their pseudopotential; spin-orbit coupling is set in DFT%SOC.", &
+                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
 
       NULLIFY (keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="method", &
-                          description="type of relativistic correction used", &
-                          usage="method (NONE|DKH|ZORA)", default_i_val=rel_none, &
+      CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
+                          description="Relativistic Hamiltonian used for the correction. CP2K solves the "// &
+                          "free atom of every element once with and once without relativity and adds the "// &
+                          "difference to the kinetic-energy matrix on each atom; the correction does not "// &
+                          "depend on the atomic positions or the cell, so it adds nothing to forces and "// &
+                          "stress.", &
+                          default_i_val=rel_none, &
                           enum_c_vals=s2a("NONE", "DKH", "ZORA"), &
                           enum_i_vals=[rel_none, rel_dkh, rel_zora], &
-                          enum_desc=s2a("Use no relativistic correction", &
-                                        "Use Douglas-Kroll-Hess method", &
-                                        "Use ZORA method"))
+                          enum_desc=s2a("No relativistic correction.", &
+                                        "Douglas-Kroll-Hess (DKH) Hamiltonian: an expansion in powers of "// &
+                                        "the nuclear potential, up to the order set by DKH_ORDER.", &
+                                        "Zeroth-order regular approximation (ZORA): the relativistic "// &
+                                        "kinetic energy to lowest order of an expansion that stays finite "// &
+                                        "at the nucleus; the type is set by ZORA_TYPE."), &
+                          citations=[Douglas1974, Hess1986, vanLenthe1993])
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="DKH_order", &
-                          description="The order of the DKH transformation ", &
-                          usage="DKH_order 2", default_i_val=2)
+      CALL keyword_create(keyword, __LOCATION__, name="DKH_ORDER", &
+                          description="Order of the Douglas-Kroll-Hess (DKH) Hamiltonian (0, 1, 2 or 3); a "// &
+                          "higher order is more accurate. Order 2 is enough for valence electrons: order 3 "// &
+                          "shifts the 6s and 5d energies of the Au atom by 0.02 eV and those of Zn by "// &
+                          "0.001 eV. Order 3 matters for core levels of heavy elements. Orders 0 and 1 are "// &
+                          "far from converged and are only for tests.", &
+                          usage="DKH_ORDER 2", default_i_val=2)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="ZORA_type", &
-                          description="Type of ZORA method to be used", &
-                          usage="ZORA_type scMP", default_i_val=rel_zora_full, &
-                          enum_c_vals=s2a("FULL", "MP", "scMP"), &
-                          enum_desc=s2a("Full ZORA method (not implemented)", &
-                                        "ZORA with atomic model potential", &
-                                        "Scaled ZORA with atomic model potential"), &
-                          enum_i_vals=[rel_zora_full, rel_zora_mp, rel_sczora_mp])
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="transformation", &
-                          description="Type of DKH transformation", &
-                          usage="transformation (FULL|MOLECULE|ATOM)", default_i_val=rel_trans_atom, &
-                          enum_c_vals=s2a("FULL", "MOLECULE", "ATOM"), &
-                          enum_i_vals=[rel_trans_full, rel_trans_molecule, rel_trans_atom], &
-                          enum_desc=s2a("Use full matrix transformation", &
-                                        "Use transformation blocked by molecule", &
-                                        "Use atomic blocks"))
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="z_cutoff", &
-                          description="The minimal atomic number considered for atom transformation", &
-                          usage="z_cutoff 50", default_i_val=1)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="potential", &
-                          description="External potential used in DKH transformation, full 1/r or erfc(r)/r", &
-                          usage="POTENTIAL {FULL,ERFC}", default_i_val=rel_pot_erfc, &
-                          enum_c_vals=s2a("FULL", "ERFC"), &
-                          enum_i_vals=[rel_pot_full, rel_pot_erfc])
+      CALL keyword_create(keyword, __LOCATION__, name="ZORA_TYPE", &
+                          description="Type of the zeroth-order regular approximation (ZORA), used with "// &
+                          "METHOD ZORA. ZORA puts a fixed model potential (MP) of the free atom into its "// &
+                          "kinetic energy instead of the self-consistent potential (van Wüllen), so the "// &
+                          "correction does not change during the SCF. The model potential is the nuclear "// &
+                          "attraction plus the Coulomb and exchange-correlation potential of a simple "// &
+                          "electron density of the neutral atom.", &
+                          usage="ZORA_TYPE SCMP", default_i_val=rel_sczora_mp, &
+                          enum_c_vals=s2a("MP", "SCMP"), &
+                          enum_desc=s2a("ZORA with the model potential (MP), without scaling. Core levels "// &
+                                        "of heavy elements come out much too low (Au 1s: 10 %).", &
+                                        "Scaled (SC) ZORA with the model potential (MP), van Lenthe et "// &
+                                        "al. Every orbital energy of the free atom is divided by "// &
+                                        "1 + ⟨ψ|p c²/(2c² − V)² p|ψ⟩ (ψ orbital, p momentum, c speed of "// &
+                                        "light, V model potential), the norm of the relativistic wave "// &
+                                        "function. This repairs the core levels (Au 1s within 0.2 % of "// &
+                                        "DKH order 3); valence energies do not change."), &
+                          enum_i_vals=[rel_zora_mp, rel_sczora_mp], &
+                          citations=[vanLenthe1994, vanWullen1998])
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

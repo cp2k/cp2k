@@ -40,7 +40,7 @@ MODULE atom_kind_orbitals
         barrier_conf, do_analytic, do_dkh0_atom, do_dkh1_atom, do_dkh2_atom, do_dkh3_atom, &
         do_gapw_log, do_nonrel_atom, do_numeric, do_rks_atom, do_sczoramp_atom, do_uks_atom, &
         do_zoramp_atom, ecp_pseudo, gth_pseudo, no_pseudo, poly_conf, rel_dkh, rel_none, &
-        rel_sczora_mp, rel_zora, rel_zora_full, rel_zora_mp, sgp_pseudo, upf_pseudo
+        rel_sczora_mp, rel_zora, rel_zora_mp, sgp_pseudo, upf_pseudo
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: dfac,&
@@ -937,8 +937,6 @@ CONTAINS
             SELECT CASE (rel_control%rel_zora_type)
             CASE DEFAULT
                CPABORT("Unknown ZORA type for calculate_atomic_relkin")
-            CASE (rel_zora_full)
-               CPABORT("ZORA full not yet implemented in calculate_atomic_relkin")
             CASE (rel_zora_mp)
                relativistic = do_zoramp_atom
             CASE (rel_sczora_mp)

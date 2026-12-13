@@ -669,14 +669,8 @@ MODULE input_constants
    INTEGER, PARAMETER, PUBLIC               :: rel_none = 0, &
                                                rel_dkh = 1, &
                                                rel_zora = 2
-   INTEGER, PARAMETER, PUBLIC               :: rel_zora_full = 100, &
-                                               rel_zora_mp = 101, &
+   INTEGER, PARAMETER, PUBLIC               :: rel_zora_mp = 101, &
                                                rel_sczora_mp = 102
-   INTEGER, PARAMETER, PUBLIC               :: rel_trans_full = 0, &
-                                               rel_trans_molecule = 1, &
-                                               rel_trans_atom = 2
-   INTEGER, PARAMETER, PUBLIC               :: rel_pot_full = 0, &
-                                               rel_pot_erfc = 1
 
    INTEGER, PARAMETER, PUBLIC               :: do_add = 1, &
                                                do_remove = 2
