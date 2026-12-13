@@ -1972,17 +1972,9 @@ CONTAINS
       CALL section_create(section, __LOCATION__, "CENTER_COORDINATES", &
                           description="Allows centering the coordinates of the system in the box. "// &
                           "The centering point can be defined by the user. "// &
-                          "The shift is obtained from the bounding box of the atomic coordinates: the "// &
-                          "midpoint between the smallest and the largest coordinate along each axis is "// &
-                          "moved to the centering point. The shift is applied when the coordinates are "// &
-                          "read at program start. Motion restart files written by CP2K contain the "// &
-                          "centered coordinates and have the centering switched off. "// &
-                          "With GPW and GAPW the total energy depends slightly on the position of the "// &
-                          "atoms relative to the real-space grid. Structures that are centered "// &
-                          "independently, e.g. the intermediates of a reaction on a slab, are shifted "// &
-                          "differently with respect to the grid, so their energies are not strictly "// &
-                          "comparable. Keep the same origin for all calculations whose energies are "// &
-                          "compared.", &
+                          "Centering shifts the atoms relative to the real-space grid, which can change "// &
+                          "the total energy slightly; see the notes on centered coordinates in the "// &
+                          "[restarting](../../../../methods/restarting) section of the documentation.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)
 
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &

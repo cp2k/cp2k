@@ -208,16 +208,20 @@ prevent accidental data loss or unintentional concatenation.
 ### Notes about centered coordinates
 
 If [CENTER_COORDINATES](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.CENTER_COORDINATES) is active, the
-system is shifted when the coordinates are read at program start. The shift is derived from the
-bounding box of the atomic coordinates, so it changes whenever the outermost atoms move. The motion
-restart file therefore stores the centered coordinates with the centering switched off, and a
+system is shifted when the coordinates are read at program start. The shift is obtained from the
+bounding box of the atomic coordinates: the midpoint between the smallest and the largest coordinate
+along each axis is moved to the centering point. It therefore changes whenever the outermost atoms
+move. The motion restart file stores the centered coordinates with the centering switched off, so a
 restarted run continues at exactly the same position. Be careful when a run is continued in another
 way, e.g. from a new input with coordinates taken from a trajectory: centering again places the
-system at a slightly different position. Because GPW and GAPW energies depend weakly on the position
-of the atoms relative to the real-space grid, the energy then differs from that of the original run.
-For the same reason energies of independently centered structures are not strictly comparable; keep
-the same origin for all calculations whose energies are compared. The size of the effect decreases
-with increasing [CUTOFF](#CP2K_INPUT.FORCE_EVAL.DFT.MGRID.CUTOFF).
+system at a slightly different position.
+
+With GPW and GAPW the total energy depends slightly on the position of the atoms relative to the
+real-space grid. A run that is centered again therefore gives a different energy than the original
+run. For the same reason, structures that are centered independently, e.g. the intermediates of a
+reaction on a slab, are shifted differently with respect to the grid and their energies are not
+strictly comparable. Keep the same origin for all calculations whose energies are compared. The size
+of the effect decreases with increasing [CUTOFF](#CP2K_INPUT.FORCE_EVAL.DFT.MGRID.CUTOFF).
 
 ## Wavefunction restart
 
