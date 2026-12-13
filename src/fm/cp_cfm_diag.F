@@ -104,6 +104,10 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! cp_cfm_heevd computes the full spectrum; a short eigenvalues array would leave
+      ! eigenvector columns undefined under the DLA-Future partial-spectrum path.
+      CPASSERT(SIZE(eigenvalues) == matrix%matrix_struct%nrow_global)
+
 #if defined(__CUSOLVER) || defined(__CUSOLVERMP)
       IF (cusolver_selected(matrix%matrix_struct, eigenvectors%matrix_struct)) THEN
          CALL cp_cfm_diag_cusolver(matrix, eigenvectors, eigenvalues)

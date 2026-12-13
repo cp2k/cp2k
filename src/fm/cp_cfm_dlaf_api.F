@@ -12,11 +12,13 @@ MODULE cp_cfm_dlaf_api
 #if defined(__DLAF)
    USE cp_dlaf_utils_api, ONLY: cp_dlaf_create_grid
    USE dlaf_fortran, ONLY: dlaf_pzheevd, &
+                           dlaf_pzheevd_partial_spectrum, &
                            dlaf_pzhegvd, &
+                           dlaf_pzhegvd_partial_spectrum, &
                            dlaf_pzpotrf, &
                            dlaf_pzpotri
 #endif
-   USE kinds, ONLY: dp
+   USE kinds, ONLY: dp, int_8
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -128,17 +130,19 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n = matrix%matrix_struct%nrow_global
-      ALLOCATE (eig(n))
-
-      CALL cp_cfm_diag_dlaf_base(matrix, eigenvectors, eig)
-
       nmo = SIZE(eigenvalues, 1)
-      IF (nmo > n) THEN
-         eigenvalues(1:n) = eig(1:n)
-      ELSE
-         eigenvalues(1:nmo) = eig(1:nmo)
-      END IF
 
+      ! DLA-Future always writes all n eigenpairs; il/iu only limits the back-transformation.
+      ! Both w and z must therefore be full n-sized regardless of nmo.
+      ALLOCATE (eig(n))
+      IF (nmo < n .AND. eigenvectors%matrix_struct%ncol_global == n) THEN
+         CALL cp_cfm_diag_dlaf_base(matrix, eigenvectors, eig, &
+                                    il=1_int_8, iu=INT(nmo, int_8))
+         eigenvalues(1:nmo) = eig(1:nmo)
+      ELSE
+         CALL cp_cfm_diag_dlaf_base(matrix, eigenvectors, eig)
+         eigenvalues(1:MIN(nmo, n)) = eig(1:MIN(nmo, n))
+      END IF
       DEALLOCATE (eig)
 
       CALL timestop(handle)
@@ -166,17 +170,19 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n = amatrix%matrix_struct%nrow_global
-      ALLOCATE (eig(n))
-
-      CALL cp_cfm_diag_gen_dlaf_base(amatrix, bmatrix, eigenvectors, eig)
-
       nmo = SIZE(eigenvalues, 1)
-      IF (nmo > n) THEN
-         eigenvalues(1:n) = eig(1:n)
-      ELSE
-         eigenvalues(1:nmo) = eig(1:nmo)
-      END IF
 
+      ! DLA-Future always writes all n eigenpairs; il/iu only limits the back-transformation.
+      ! Both w and z must therefore be full n-sized regardless of nmo.
+      ALLOCATE (eig(n))
+      IF (nmo < n .AND. eigenvectors%matrix_struct%ncol_global == n) THEN
+         CALL cp_cfm_diag_gen_dlaf_base(amatrix, bmatrix, eigenvectors, eig, &
+                                        il=1_int_8, iu=INT(nmo, int_8))
+         eigenvalues(1:nmo) = eig(1:nmo)
+      ELSE
+         CALL cp_cfm_diag_gen_dlaf_base(amatrix, bmatrix, eigenvectors, eig)
+         eigenvalues(1:MIN(nmo, n)) = eig(1:MIN(nmo, n))
+      END IF
       DEALLOCATE (eig)
 
       CALL timestop(handle)
@@ -188,16 +194,20 @@ CONTAINS
 !> \param matrix ...
 !> \param eigenvectors ...
 !> \param eigenvalues ...
+!> \param il 1-based index of the smallest eigenvalue to compute (optional, for partial spectrum)
+!> \param iu 1-based index of the largest eigenvalue to compute (optional, for partial spectrum)
 !> \author Rocco Meli
 ! **************************************************************************************************
-   SUBROUTINE cp_cfm_diag_dlaf_base(matrix, eigenvectors, eigenvalues)
+   SUBROUTINE cp_cfm_diag_dlaf_base(matrix, eigenvectors, eigenvalues, il, iu)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
+      INTEGER(KIND=int_8), INTENT(IN), OPTIONAL          :: il, iu
 
-      CHARACTER(LEN=*), PARAMETER :: dlaf_name = 'pzheevd_dlaf', routineN = 'cp_cfm_diag_dlaf_base'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_diag_dlaf_base'
       CHARACTER, PARAMETER                               :: uplo = 'L'
 
       CHARACTER(LEN=100)                                 :: message
+      CHARACTER(LEN=25)                                  :: dlaf_name
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, z
       INTEGER                                            :: blacs_context, dlaf_handle, handle, n
       INTEGER, DIMENSION(9)                              :: desca, descz
@@ -223,12 +233,24 @@ CONTAINS
       descz(:) = eigenvectors%matrix_struct%descriptor(:)
 
       info = -1
-      CALL timeset(dlaf_name, dlaf_handle)
-      CALL dlaf_pzheevd(uplo, n, a, 1, 1, desca, eigenvalues, z, 1, 1, descz, info)
+      IF (PRESENT(il) .AND. PRESENT(iu)) THEN
+         dlaf_name = 'pzheevd_partial_dlaf'
+         CALL timeset(dlaf_name, dlaf_handle)
+         CALL dlaf_pzheevd_partial_spectrum(uplo, n, a, 1, 1, desca, eigenvalues, z, 1, 1, descz, il, iu, info)
+      ELSE
+         dlaf_name = 'pzheevd_dlaf'
+         CALL timeset(dlaf_name, dlaf_handle)
+         CALL dlaf_pzheevd(uplo, n, a, 1, 1, desca, eigenvalues, z, 1, 1, descz, info)
+      END IF
       CALL timestop(dlaf_handle)
 
       IF (info /= 0) THEN
-         WRITE (message, "(A,I0,A)") "ERROR in DLAF_PZHEEVD: Eigensolver failed (INFO = ", info, ")"
+         IF (PRESENT(il) .AND. PRESENT(iu)) THEN
+            WRITE (message, "(A,I0,A)") &
+               "ERROR in DLAF_PZHEEVD_PARTIAL_SPECTRUM: Eigensolver failed (INFO = ", info, ")"
+         ELSE
+            WRITE (message, "(A,I0,A)") "ERROR in DLAF_PZHEEVD: Eigensolver failed (INFO = ", info, ")"
+         END IF
          CPABORT(TRIM(message))
       END IF
 #else
@@ -236,14 +258,14 @@ CONTAINS
       MARK_USED(z)
       MARK_USED(desca)
       MARK_USED(descz)
+      MARK_USED(dlaf_name)
+      MARK_USED(dlaf_handle)
       MARK_USED(matrix)
       MARK_USED(eigenvectors)
       MARK_USED(eigenvalues)
       MARK_USED(uplo)
       MARK_USED(n)
       MARK_USED(info)
-      MARK_USED(dlaf_handle)
-      MARK_USED(dlaf_name)
       MARK_USED(message)
       MARK_USED(blacs_context)
       CPABORT("CP2K compiled without DLAF library.")
@@ -259,17 +281,20 @@ CONTAINS
 !> \param bmatrix ...
 !> \param eigenvectors ...
 !> \param eigenvalues ...
+!> \param il 1-based index of the smallest eigenvalue to compute (optional, for partial spectrum)
+!> \param iu 1-based index of the largest eigenvalue to compute (optional, for partial spectrum)
 !> \author Rocco Meli
 ! **************************************************************************************************
-   SUBROUTINE cp_cfm_diag_gen_dlaf_base(amatrix, bmatrix, eigenvectors, eigenvalues)
+   SUBROUTINE cp_cfm_diag_gen_dlaf_base(amatrix, bmatrix, eigenvectors, eigenvalues, il, iu)
       TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
+      INTEGER(KIND=int_8), INTENT(IN), OPTIONAL          :: il, iu
 
-      CHARACTER(LEN=*), PARAMETER :: dlaf_name = 'pzhegvd_dlaf', &
-         routineN = 'cp_cfm_diag_gen_dlaf_base'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_diag_gen_dlaf_base'
       CHARACTER, PARAMETER                               :: uplo = 'L'
 
       CHARACTER(LEN=100)                                 :: message
+      CHARACTER(LEN=25)                                  :: dlaf_name
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b, z
       INTEGER                                            :: blacs_context, dlaf_handle, handle, n
       INTEGER, DIMENSION(9)                              :: desca, descb, descz
@@ -298,12 +323,26 @@ CONTAINS
       descz(:) = eigenvectors%matrix_struct%descriptor(:)
 
       info = -1
-      CALL timeset(dlaf_name, dlaf_handle)
-      CALL dlaf_pzhegvd(uplo, n, a, 1, 1, desca, b, 1, 1, descb, eigenvalues, z, 1, 1, descz, info)
+      IF (PRESENT(il) .AND. PRESENT(iu)) THEN
+         dlaf_name = 'pzhegvd_partial_dlaf'
+         CALL timeset(dlaf_name, dlaf_handle)
+         CALL dlaf_pzhegvd_partial_spectrum(uplo, n, a, 1, 1, desca, b, 1, 1, descb, &
+                                            eigenvalues, z, 1, 1, descz, il, iu, info)
+      ELSE
+         dlaf_name = 'pzhegvd_dlaf'
+         CALL timeset(dlaf_name, dlaf_handle)
+         CALL dlaf_pzhegvd(uplo, n, a, 1, 1, desca, b, 1, 1, descb, eigenvalues, z, 1, 1, descz, info)
+      END IF
       CALL timestop(dlaf_handle)
 
       IF (info /= 0) THEN
-         WRITE (message, "(A,I0,A)") "ERROR in DLAF_PZHEGVD: Eigensolver failed (INFO = ", info, ")"
+         IF (PRESENT(il) .AND. PRESENT(iu)) THEN
+            WRITE (message, "(A,I0,A)") &
+               "ERROR in DLAF_PZHEGVD_PARTIAL_SPECTRUM: Generalized Eigensolver failed (INFO = ", info, ")"
+         ELSE
+            WRITE (message, "(A,I0,A)") &
+               "ERROR in DLAF_PZHEGVD: Generalized Eigensolver failed (INFO = ", info, ")"
+         END IF
          CPABORT(TRIM(message))
       END IF
 #else
@@ -313,6 +352,8 @@ CONTAINS
       MARK_USED(desca)
       MARK_USED(descb)
       MARK_USED(descz)
+      MARK_USED(dlaf_name)
+      MARK_USED(dlaf_handle)
       MARK_USED(amatrix)
       MARK_USED(bmatrix)
       MARK_USED(eigenvectors)
@@ -320,8 +361,6 @@ CONTAINS
       MARK_USED(uplo)
       MARK_USED(n)
       MARK_USED(info)
-      MARK_USED(dlaf_handle)
-      MARK_USED(dlaf_name)
       MARK_USED(message)
       MARK_USED(blacs_context)
       CPABORT("CP2K compiled without DLAF library.")
