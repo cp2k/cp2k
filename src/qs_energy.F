@@ -19,7 +19,8 @@ MODULE qs_energy
    USE energy_corrections,              ONLY: energy_correction
    USE excited_states,                  ONLY: excited_state_energy
    USE fde_main,                        ONLY: fde_run
-   USE input_constants,                 ONLY: smeagol_runtype_emtransport
+   USE input_constants,                 ONLY: smeagol_runtype_emtransport,&
+                                              soc_method_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -42,7 +43,8 @@ MODULE qs_energy
    USE qs_scf,                          ONLY: scf
    USE qs_tddfpt2_smearing_methods,     ONLY: deallocate_fermi_params
    USE scf_control_types,               ONLY: scf_control_type
-   USE soc_total_energy,                ONLY: add_spin_orbit_energy_and_forces
+   USE soc_total_energy,                ONLY: abort_if_soc_settings_not_implemented,&
+                                              add_spin_orbit_energy_and_forces
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -109,6 +111,10 @@ CONTAINS
                          harris_env=harris_env)
          ! no spin-orbit coupling energy (DFT%SOC) of the previous geometry in the SCF
          energy%soc = 0.0_dp
+         ! settings that DFT%SOC does not implement abort before the SCF
+         IF (dft_control%soc_method /= soc_method_none) THEN
+            CALL abort_if_soc_settings_not_implemented(qs_env, my_calc_forces)
+         END IF
          IF (ASSOCIATED(harris_env)) THEN
             IF (harris_env%direct_density_matrix_energy .AND. my_calc_forces) THEN
                CPABORT("Forces are not available for the direct fitted-density-matrix energy")

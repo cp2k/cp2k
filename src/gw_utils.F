@@ -86,10 +86,9 @@ MODULE gw_utils
    USE input_constants,                 ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
         evGW0, gw_ac_nevanlinna, gw_ac_pade, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, &
-        ri_rs_Gamma_static_cohsex, ri_rs_d_lP_analytic, ri_rs_d_lP_numeric, ri_rs_kp, &
-        ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, rtp_bse_kernel_ri_ao, &
-        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, &
-        tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp, xc_none
+        ri_rs_Gamma_static_cohsex, ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, &
+        rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, &
+        smear_fermi_dirac, tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp, xc_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -161,9 +160,10 @@ MODULE gw_utils
    USE ri_rs_api,                       ONLY: build_3c_integral_block,&
                                               local_complex_power,&
                                               min_screening_exponent,&
-                                              ri_rs_env,&
-                                              ri_rs_grid_opt_type,&
-                                              ri_rs_set_basis_and_parallel_environment
+                                              read_rirs_grid_opt,&
+                                              read_rirs_input,&
+                                              ri_rs_set_basis_and_parallel_environment,&
+                                              set_ri_rs_kp_defaults
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE scf_control_types,               ONLY: scf_control_type
@@ -427,13 +427,9 @@ CONTAINS
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
       CALL read_rirs_input(bs_env%ri_rs, ri_rs_sec)
-      IF (bs_env%ri_rs%tikhonov < 0.0_dp) THEN
-         IF (bs_env%gw_implementation == ri_rs_kp) THEN
-            ! k-point GW needs the larger value for its analytic continuation, RPA does not
-            bs_env%ri_rs%tikhonov = MERGE(1.0E-4_dp, 1.0E-6_dp, bs_env%do_gw)
-         ELSE
-            bs_env%ri_rs%tikhonov = 1.0E-8_dp
-         END IF
+      ! k points: set_ri_rs_kp_defaults
+      IF (bs_env%ri_rs%tikhonov < 0.0_dp .AND. bs_env%gw_implementation /= ri_rs_kp) THEN
+         bs_env%ri_rs%tikhonov = 1.0E-8_dp
       END IF
       CALL read_rirs_grid_opt(bs_env%ri_rs, grid_opt_sec)
       CALL read_evgw0_input(bs_env, evgw0_sec, do_evgw0)
@@ -446,72 +442,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE read_gw_input_parameters
-
-! **************************************************************************************************
-!> \brief Reads the RI-RS input.
-!> \param ri_rs RI-RS calculation parameters
-!> \param ri_rs_sec RI_RS input section
-! **************************************************************************************************
-   SUBROUTINE read_rirs_input(ri_rs, ri_rs_sec)
-      TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
-      TYPE(section_vals_type), POINTER                   :: ri_rs_sec
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_rirs_input'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CALL section_vals_val_get(ri_rs_sec, "TIKHONOV", r_val=ri_rs%tikhonov)
-      CALL section_vals_val_get(ri_rs_sec, "GRID_SELECT", i_val=ri_rs%grid_select)
-      CALL section_vals_val_get(ri_rs_sec, "D_LP_COMPUTATION", i_val=ri_rs%d_lP_computation)
-      ! later geometries of an MD or optimisation compute d_lP as the first geometry
-      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
-         ri_rs%d_lP_computation = MERGE(ri_rs_d_lP_numeric, ri_rs_d_lP_analytic, &
-                                        ri_rs%d_lP_by_quadrature)
-      END IF
-      CALL section_vals_val_get(ri_rs_sec, "CUTOFF_RADIUS_RL_AO", r_val=ri_rs%cutoff_radius_ri_ao)
-      CALL section_vals_val_get(ri_rs_sec, "CUTOFF_RADIUS_RL_W", r_val=ri_rs%cutoff_radius_v_w)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE read_rirs_input
-
-! **************************************************************************************************
-!> \brief Read the RI-RS grid optimization input.
-!> \param ri_rs RI-RS parameters receiving the optimized-grid settings
-!> \param grid_opt_sec GRID_OPTIMIZATION input section
-! **************************************************************************************************
-   SUBROUTINE read_rirs_grid_opt(ri_rs, grid_opt_sec)
-      TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
-      TYPE(section_vals_type), POINTER                   :: grid_opt_sec
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_rirs_grid_opt'
-
-      INTEGER                                            :: handle
-      TYPE(ri_rs_grid_opt_type), POINTER                 :: grid_opt
-
-      CALL timeset(routineN, handle)
-
-      CALL section_vals_get(grid_opt_sec, explicit=ri_rs%grid_opt%enabled)
-      IF (.NOT. ri_rs%grid_opt%enabled) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-
-      NULLIFY (grid_opt)
-      grid_opt => ri_rs%grid_opt
-
-      CALL section_vals_val_get(grid_opt_sec, "CUTOFF_ATOMIC_CLUSTER", r_val=grid_opt%cutoff_atomic_cluster)
-      CALL section_vals_val_get(grid_opt_sec, "MAX_ITER", i_val=grid_opt%max_iter)
-      CALL section_vals_val_get(grid_opt_sec, "RS_AO_RATIO", r_val=grid_opt%rs_ao_ratio)
-      ! forces and stress: with fewer grid points the grid optimisation often ends at a grid set
-      ! by round-off
-      IF (ri_rs%forces_in_run .AND. grid_opt%rs_ao_ratio < 0.0_dp) grid_opt%rs_ao_ratio = 16.0_dp
-
-      CALL timestop(handle)
-
-   END SUBROUTINE read_rirs_grid_opt
 
 ! **************************************************************************************************
 !> \brief Reads the eigenvalue-self-consistent GW input.
@@ -964,8 +894,8 @@ CONTAINS
          IF (bs_env%gw_implementation /= ri_rs_kp) THEN
             bs_env%auto_ri%regularization_reference_metric = bs_env%regularization_RI
          END IF
-         CALL create_auto_ri_reference_pool(qs_env, bs_env%auto_ri, bs_env%ri_metric, bs_env%para_env, &
-                                            bs_env%unit_nr)
+         CALL create_auto_ri_reference_pool(qs_env, "ORB", bs_env%auto_ri, bs_env%ri_metric, &
+                                            bs_env%para_env, bs_env%unit_nr)
       END IF
 
       ! set up basis
@@ -1026,7 +956,7 @@ CONTAINS
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
-      REAL(KIND=dp), PARAMETER :: omega_ri_gamma = 0.8_dp, omega_ri_kp = 0.3_dp, &
+      REAL(KIND=dp), PARAMETER :: omega_ri_gamma = 0.8_dp, &
          regularization_ri_non_periodic_and_gamma = 1.0E-8_dp
 
       INTEGER                                            :: exchange_grid(3), handle, u
@@ -1066,17 +996,15 @@ CONTAINS
       ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P):
       ! erfc(ω r)/r for full-k RI-RS GW and for the Γ-point W, truncated Coulomb
       ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 π j/R, where the fit is unconstrained).
-      IF (bs_env%gw_implementation == ri_rs_kp .OR. bs_env%gamma_point_W) THEN
-         ! v(r) = erfc(ω r)/r,  v(k) = 4 π (1 - exp(-k²/4ω²))/k². Default
-         ! attenuation 0.3 bohr^-1 for full-k RI-RS, 0.8 bohr^-1 otherwise;
-         ! cutoff_radius = range where v drops below 1e-10 (screening)
-         IF (.NOT. (bs_env%ri_metric%omega > 0.0_dp)) THEN
-            IF (bs_env%gw_implementation == ri_rs_kp) THEN
-               bs_env%ri_metric%omega = omega_ri_kp
-            ELSE
-               bs_env%ri_metric%omega = omega_ri_gamma
-            END IF
-         END IF
+      IF (bs_env%gw_implementation == ri_rs_kp) THEN
+         ! RI metric, TIKHONOV, REGULARIZATION_RI and AO radius of the periodic RI-RS with k-points
+         bs_env%regularization_RI = bs_env%input_regularization_RI
+         CALL set_ri_rs_kp_defaults(bs_env%ri_rs, bs_env%ri_metric, bs_env%regularization_RI, &
+                                    bs_env%do_gw)
+      ELSE IF (bs_env%gamma_point_W) THEN
+         ! v(r) = erfc(ω r)/r,  v(k) = 4 π (1 - exp(-k²/4ω²))/k². Default attenuation
+         ! 0.8 bohr^-1; cutoff_radius = range where v drops below 1e-10 (screening)
+         IF (.NOT. (bs_env%ri_metric%omega > 0.0_dp)) bs_env%ri_metric%omega = omega_ri_gamma
          bs_env%ri_metric%potential_type = do_potential_short
          CALL erfc_cutoff(1.0E-10_dp, bs_env%ri_metric%omega, bs_env%ri_metric%cutoff_radius)
          bs_env%ri_metric%filename = ""
@@ -1089,27 +1017,26 @@ CONTAINS
 
       bs_env%eps_eigval_mat_RI = 0.0_dp
 
-      IF (bs_env%input_regularization_RI >= 0.0_dp) THEN
-         bs_env%regularization_RI = bs_env%input_regularization_RI
-      ELSE IF (bs_env%gw_implementation == ri_rs_kp) THEN
-         ! periodic RI-RS: ε of the smooth inverse λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q);
-         ! k-point GW needs the larger value for its analytic continuation, RPA does not
-         bs_env%regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, bs_env%do_gw)
-      ELSE IF ((bs_env%gamma_point_W .OR. bs_env%gw_implementation == ri_rs_non_periodic .OR. &
-                bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
-               .NOT. bs_env%auto_ri%enabled) THEN
-         ! Γ-point W and molecular RI-RS: ε of the smooth regularized inverse of the metric
-         ! (compute_Minv_Gamma)
-         bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
-      ELSE
-         ! default case:
+      ! k points: regularization_RI is set with the RI metric above
+      IF (bs_env%gw_implementation /= ri_rs_kp) THEN
+         IF (bs_env%input_regularization_RI >= 0.0_dp) THEN
+            bs_env%regularization_RI = bs_env%input_regularization_RI
+         ELSE IF ((bs_env%gamma_point_W .OR. bs_env%gw_implementation == ri_rs_non_periodic .OR. &
+                   bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
+                  .NOT. bs_env%auto_ri%enabled) THEN
+            ! Γ-point W and molecular RI-RS: ε of the smooth regularized inverse of the metric
+            ! (compute_Minv_Gamma)
+            bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
+         ELSE
+            ! default case:
 
-         ! 1. for periodic systems, we use the regularized resolution of the identity per default
-         bs_env%regularization_RI = 1.0E-2_dp
+            ! 1. for periodic systems, we use the regularized resolution of the identity per default
+            bs_env%regularization_RI = 1.0E-2_dp
 
-         ! 2. for molecules, no regularization is necessary
-         IF (.NOT. bs_env%do_periodic) bs_env%regularization_RI = 0.0_dp
+            ! 2. for molecules, no regularization is necessary
+            IF (.NOT. bs_env%do_periodic) bs_env%regularization_RI = 0.0_dp
 
+         END IF
       END IF
       ! Coulomb operator for the exchange self-energy. Periodic systems use the truncated
       ! operator described by Guidon, VandeVondele, and Hutter, JCTC 5, 3010 (2009).

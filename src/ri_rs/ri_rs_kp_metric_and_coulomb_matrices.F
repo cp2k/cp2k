@@ -174,10 +174,12 @@ CONTAINS
 !> \param X_q X_P(q,j) of the owned q points, indexed (P, j, local q)
 !> \param bloch_phases D_PP(q) of the owned q points, indexed (P, local q)
 !> \param ri_function_atom atom A(P) of every RI function P
+!> \param omega_short_range V(q) of erfc(ω r)/r with this ω > 0 instead of the Coulomb matrix: the
+!>        reciprocal part of erf(ω r)/r is subtracted; it is finite at q + G = 0
 ! **************************************************************************************************
    SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
                                                   fitted_charge_coefficients, e_q, X_q, &
-                                                  bloch_phases, ri_function_atom)
+                                                  bloch_phases, ri_function_atom, omega_short_range)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -186,22 +188,28 @@ CONTAINS
          OPTIONAL                                        :: e_q(:, :), X_q(:, :, :), &
                                                             bloch_phases(:, :)
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: omega_short_range
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :), M_metric(:, :), &
                                                             M_ref(:, :, :), U_Pp(:, :), &
-                                                            V_ref(:, :, :), V_sqrt(:, :)
+                                                            V_long_range(:, :, :), V_ref(:, :, :), &
+                                                            V_sqrt(:, :)
       INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
                                                             ilocal, j, n_batch_local, n_q_batch, &
                                                             n_ref, n_RI, nkp, nkp_local, &
                                                             nkp_local_max
       INTEGER, ALLOCATABLE                               :: q_slot_batch(:)
+      LOGICAL                                            :: short_range
       REAL(KIND=dp)                                      :: available_GB, q_bytes, values_R_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: local_q(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
+
+      short_range = .FALSE.
+      IF (PRESENT(omega_short_range)) short_range = omega_short_range > 0.0_dp
 
       para_env => ri_rs_kp%ri_rs%para_env
       n_RI = ri_rs_kp%n_RI
@@ -235,6 +243,7 @@ CONTAINS
       ! V^1/2, the two MATMUL temporaries (n_ref x n_RI) and the eigenvectors and work of local_complex_power.
       CALL mp_mem_avail_per_rank_GB(para_env, available_GB)
       q_bytes = 4.0_dp*complex_bytes*REAL(n_ref, dp)**2
+      IF (short_range) q_bytes = 5.0_dp*complex_bytes*REAL(n_ref, dp)**2
       values_R_bytes = real_bytes*REAL(n_ref, dp)**2*REAL(SIZE(ri_rs_kp%metric_lattice), dp)/REAL(para_env%num_pe, dp) + &
                        complex_bytes*(2.0_dp*REAL(n_ref, dp)*REAL(n_RI, dp) + 4.0_dp*REAL(n_RI, dp)**2)
       nkp_local_max = nkp_local
@@ -261,6 +270,14 @@ CONTAINS
          V_ref(:, :, :) = M_ref
          CALL add_ewald_reciprocal(V_ref, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
                                    'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega)
+         IF (short_range) THEN
+            ALLOCATE (V_long_range(n_ref, n_ref, n_batch_local), SOURCE=z_zero)
+            CALL add_ewald_reciprocal(V_long_range, qs_env, &
+                                      local_q(:, first_local:first_local + n_batch_local - 1), &
+                                      'RI_AUX', omega_short_range)
+            V_ref(:, :, :) = V_ref - V_long_range
+            DEALLOCATE (V_long_range)
+         END IF
          DO i_batch_q = 1, n_batch_local
             ilocal = first_local + i_batch_q - 1
             IF (ri_rs_kp%auto_ri%enabled) THEN

@@ -24,7 +24,6 @@ MODULE ri_rs_kp_X_ll_fft
                                               k_grid_to_cell_execute,&
                                               k_grid_to_cell_panel_width,&
                                               k_grid_to_cell_prepare,&
-                                              k_grid_to_cell_release,&
                                               lattice_fft_execute_pair_major,&
                                               lattice_fft_profile_type,&
                                               lattice_fft_real_sink_type
@@ -54,12 +53,11 @@ MODULE ri_rs_kp_X_ll_fft
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_X_ll_fft'
 
    PUBLIC :: add_ll_matrices_times_vectors, add_hermitian_columns_to_real, &
-             X_ll_fft_execute, hermitian_columns_from_real, X_ll_k_to_cells, &
-             columns_per_mpi_batch, X_ll_fft_create, project_ri_matrix_to_X_ll, &
-             project_X_ll_to_ri_basis, X_ll_fft_release, unpack_ll_columns, &
-             ri_columns_per_batch, X_ll_fft_batch_bytes, ll_indices, &
-             image_weights_of_ll, fill_conjugate_ll, mpi_batches_of_ll, &
-             pack_ll_columns, send_receive_ll_batch
+             mesh_points_in_exchange_order, X_ll_fft_execute, hermitian_columns_from_real, &
+             X_ll_k_to_cells, columns_per_mpi_batch, X_ll_fft_create, project_ri_matrix_to_X_ll, &
+             project_X_ll_to_ri_basis, unpack_ll_columns, ri_columns_per_batch, &
+             X_ll_fft_batch_bytes, ll_indices, image_weights_of_ll, ll_images_at_k_points, &
+             fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch
 
    ! RI columns per column_batch of the projection of (r_l, r_l') onto the RI basis
    INTEGER, PARAMETER :: ri_columns_per_batch = 64
@@ -68,6 +66,8 @@ MODULE ri_rs_kp_X_ll_fft
    INTEGER(KIND=int_8), PARAMETER :: X_ll_fft_batch_bytes = 32_int_8*1024_int_8**2
    INTEGER, PARAMETER, PUBLIC :: ll_stencil_denominator = 4**3
    INTEGER, PARAMETER, PUBLIC :: ll_batch_cols = 32
+   ! (r_l, r_l') per thread batch of the image sums of ll_images_at_k_points
+   INTEGER, PARAMETER, PUBLIC :: ll_images_batch = 256
 
    TYPE, EXTENDS(lattice_fft_real_sink_type) :: ll_extraction_type
       LOGICAL :: product = .FALSE.
@@ -80,32 +80,6 @@ MODULE ri_rs_kp_X_ll_fft
    END TYPE ll_extraction_type
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Release the inverse FFT workspace and the aligned inputs of the product column_batches.
-!> \param work ...
-! **************************************************************************************************
-   SUBROUTINE X_ll_fft_release(work)
-      TYPE(X_ll_fft_type), INTENT(INOUT)                 :: work
-
-      INTEGER                                            :: ibatch
-
-      CALL k_grid_to_cell_release(work%inverse)
-      IF (ALLOCATED(work%batches)) THEN
-         DO ibatch = 1, SIZE(work%batches)
-            IF (ASSOCIATED(work%batches(ibatch)%input)) CALL fft_deallocate(work%batches(ibatch)%input)
-         END DO
-         DEALLOCATE (work%batches, work%product_phase, work%grid_linear, work%partner_linear, &
-                     work%extract_q, work%extract_partner, work%mirror_cell, work%diagonal, work%input_to_native, &
-                     work%G_ll_source_k, work%ll_counts, work%ll_displs, work%column_segments, work%segments, &
-                     work%image_shift, work%image_tie, work%displacement)
-      END IF
-      IF (ALLOCATED(work%q_source)) DEALLOCATE (work%q_source, work%local_index_of_q)
-      work%profile = lattice_fft_profile_type()
-      work%setup_seconds = 0.0_dp
-      work%cache_hit = .FALSE.
-      work%n_G_ll_from_conjugate = 0
-   END SUBROUTINE X_ll_fft_release
 
 ! **************************************************************************************************
 !> \brief Consume K2R spectra once: norms of the Green's functions, physical output and next-FFT
@@ -1550,5 +1524,173 @@ CONTAINS
       END DO
 
    END SUBROUTINE image_weights_of_ll
+
+! **************************************************************************************************
+!> \brief X_ll'(k) = Σ_R e^{2πik·R} X_ll'(R) of the (r_l, r_l') of this rank at any k points.
+!>        Every (r_l, r_l') sums its images R = s + c around the lattice shift s nearest to
+!>        H⁻¹(r_l - r_l'), weighted by image_weights in each direction (image_weights_of_ll); on the
+!>        k mesh this is the lattice FFT of X_ll_fft_execute. All (r_l, r_l') share the phases
+!>        e^{2πik·c}, so batches of (r_l, r_l') are summed by two real GEMMs.
+!> \param fft image shift s, ties and displacement of the (r_l, r_l') of this rank
+!> \param values_R X_ll'(R) on the cells of the k mesh, indexed (ll', 1, cell)
+!> \param nmesh k mesh of values_R
+!> \param first_image first cell c in every direction
+!> \param last_image last cell c in every direction
+!> \param image_weights weights of the cells c of image_weights_of_ll
+!> \param xkp k points in units of the reciprocal lattice vectors
+!> \param values_k X_ll'(k) is written to the columns of values_k, indexed (ll', column)
+!> \param columns column of values_k of every k point
+!> \param hmat cell matrix, given with cutoff_squared
+!> \param cutoff_squared images with |r_l - r_l' - R|² above this value are left out
+! **************************************************************************************************
+   SUBROUTINE ll_images_at_k_points(fft, values_R, nmesh, first_image, last_image, image_weights, &
+                                    xkp, &
+                                    values_k, columns, hmat, cutoff_squared)
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :)
+      INTEGER, INTENT(IN)                                :: nmesh(3), first_image(3), last_image(3)
+      REAL(KIND=dp), INTENT(IN)                          :: image_weights(:, :, 0:), xkp(:, :)
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: values_k(:, :)
+      INTEGER, INTENT(IN)                                :: columns(:)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: hmat(3, 3), cutoff_squared
+
+      INTEGER                                            :: c1, c2, c3, i_c, i_first, i_k, i_ll, &
+                                                            i_local, lower(3), n_c, n_k, n_ll, &
+                                                            shift(3), tied(3), wrapped(3)
+      REAL(KIND=dp)                                      :: angle, cell(3, 3), cutoff, distance(3), &
+                                                            weight
+      REAL(KIND=dp), ALLOCATABLE                         :: cos_c(:, :), images(:, :), sin_c(:, :), &
+                                                            sum_im(:, :), sum_re(:, :)
+
+      n_k = SIZE(xkp, 2)
+      IF (n_k == 0) RETURN
+      cutoff = -1.0_dp
+      cell(:, :) = 0.0_dp
+      IF (PRESENT(cutoff_squared)) THEN
+         cutoff = cutoff_squared
+         cell(:, :) = hmat
+      END IF
+      lower = -nmesh/2
+      n_c = PRODUCT(last_image - first_image + 1)
+      ALLOCATE (cos_c(n_c, n_k), sin_c(n_c, n_k))
+      DO i_k = 1, n_k
+         i_c = 0
+         DO c3 = first_image(3), last_image(3)
+            DO c2 = first_image(2), last_image(2)
+               DO c1 = first_image(1), last_image(1)
+                  i_c = i_c + 1
+                  angle = twopi*DOT_PRODUCT(xkp(:, i_k), REAL([c1, c2, c3], dp))
+                  cos_c(i_c, i_k) = COS(angle)
+                  sin_c(i_c, i_k) = SIN(angle)
+               END DO
+            END DO
+         END DO
+      END DO
+
+      !$OMP PARALLEL DEFAULT(NONE) &
+      !$OMP SHARED(cell, columns, cos_c, cutoff, fft, first_image, image_weights, last_image) &
+      !$OMP SHARED(lower, n_c, n_k, nmesh, sin_c, values_k, values_R, xkp) &
+      !$OMP PRIVATE(angle, c1, c2, c3, distance, i_c, i_first, i_k, i_ll, i_local, images) &
+      !$OMP PRIVATE(n_ll, shift) &
+      !$OMP PRIVATE(sum_im, sum_re, tied, weight, wrapped)
+      ALLOCATE (images(n_c, ll_images_batch), sum_re(ll_images_batch, n_k), &
+                sum_im(ll_images_batch, n_k))
+      !$OMP DO SCHEDULE(DYNAMIC)
+      DO i_first = 1, SIZE(values_R, 1), ll_images_batch
+         n_ll = MIN(ll_images_batch, SIZE(values_R, 1) - i_first + 1)
+         DO i_ll = 1, n_ll
+            i_local = i_first + i_ll - 1
+            shift = fft%image_shift(:, i_local)
+            tied = INT(fft%image_tie(:, i_local))
+            i_c = 0
+            DO c3 = first_image(3), last_image(3)
+               DO c2 = first_image(2), last_image(2)
+                  DO c1 = first_image(1), last_image(1)
+                     i_c = i_c + 1
+                     images(i_c, i_ll) = 0.0_dp
+                     weight = image_weights(c1 - first_image(1) + 1, 1, tied(1))* &
+                              image_weights(c2 - first_image(2) + 1, 2, tied(2))* &
+                              image_weights(c3 - first_image(3) + 1, 3, tied(3))
+                     IF (weight == 0.0_dp) CYCLE
+                     IF (cutoff > 0.0_dp) THEN
+                        distance = fft%displacement(:, i_local) - &
+                                   MATMUL(cell, REAL(shift + [c1, c2, c3], dp))
+                        IF (SUM(distance**2) > cutoff) CYCLE
+                     END IF
+                     wrapped = MODULO(shift + [c1, c2, c3] - lower, nmesh) + lower
+                     images(i_c, i_ll) = &
+                        weight*values_R(i_local, 1, 1 + wrapped(3) - lower(3) + &
+                                        nmesh(3)*(wrapped(2) - lower(2) + &
+                                                  nmesh(2)*(wrapped(1) - lower(1))))
+                  END DO
+               END DO
+            END DO
+         END DO
+         CALL dgemm('T', 'N', n_ll, n_k, n_c, 1.0_dp, images, n_c, cos_c, n_c, 0.0_dp, sum_re, &
+                    ll_images_batch)
+         CALL dgemm('T', 'N', n_ll, n_k, n_c, 1.0_dp, images, n_c, sin_c, n_c, 0.0_dp, sum_im, &
+                    ll_images_batch)
+         DO i_k = 1, n_k
+            DO i_ll = 1, n_ll
+               angle = twopi*DOT_PRODUCT(xkp(:, i_k), &
+                                         REAL(fft%image_shift(:, i_first + i_ll - 1), dp))
+               values_k(i_first + i_ll - 1, columns(i_k)) = &
+                  EXP(CMPLX(0.0_dp, angle, KIND=dp))*CMPLX(sum_re(i_ll, i_k), sum_im(i_ll, i_k), &
+                                                           KIND=dp)
+            END DO
+         END DO
+      END DO
+      !$OMP END DO
+      DEALLOCATE (images, sum_re, sum_im)
+      !$OMP END PARALLEL
+      DEALLOCATE (cos_c, sin_c)
+
+   END SUBROUTINE ll_images_at_k_points
+
+! **************************************************************************************************
+!> \brief Order of the k or q points in the exchange of add_ll_matrices_times_vectors:
+!>        exchange j sends the j-th needed point of every rank, and the owner of point i is
+!>        MODULO(i - owner_shift, n_rank). On its owner, the j-th received point is its j-th own
+!>        point.
+!> \param needed points that are exchanged
+!> \param n_rank number of MPI ranks that own the points
+!> \param owner_shift 0 for the q points of χ and W, MOD(q,P); 1 for the k points of ψ_nk,
+!>        MOD(k-1,P)
+!> \param order needed points in exchange order
+!> \param counts counts(r), number of needed points of rank r
+! **************************************************************************************************
+   SUBROUTINE mesh_points_in_exchange_order(needed, n_rank, owner_shift, order, counts)
+      LOGICAL, INTENT(IN)                                :: needed(:)
+      INTEGER, INTENT(IN)                                :: n_rank, owner_shift
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: order(:), counts(:)
+
+      INTEGER                                            :: i, i_order, i_rank, job
+      INTEGER, ALLOCATABLE                               :: owned(:, :)
+
+      ALLOCATE (counts(0:n_rank - 1), SOURCE=0)
+      DO i = 1, SIZE(needed)
+         IF (.NOT. needed(i)) CYCLE
+         i_rank = MODULO(i - owner_shift, n_rank)
+         counts(i_rank) = counts(i_rank) + 1
+      END DO
+      ALLOCATE (owned(MAXVAL(counts), 0:n_rank - 1), order(SUM(counts)))
+      counts(:) = 0
+      DO i = 1, SIZE(needed)
+         IF (.NOT. needed(i)) CYCLE
+         i_rank = MODULO(i - owner_shift, n_rank)
+         counts(i_rank) = counts(i_rank) + 1
+         owned(counts(i_rank), i_rank) = i
+      END DO
+      i_order = 0
+      DO job = 1, MAXVAL(counts)
+         DO i_rank = 0, n_rank - 1
+            IF (job > counts(i_rank)) CYCLE
+            i_order = i_order + 1
+            order(i_order) = owned(job, i_rank)
+         END DO
+      END DO
+      DEALLOCATE (owned)
+
+   END SUBROUTINE mesh_points_in_exchange_order
 
 END MODULE ri_rs_kp_X_ll_fft

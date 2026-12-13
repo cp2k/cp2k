@@ -45,6 +45,9 @@ MODULE ri_rs_types
       LOGICAL                                          :: available = .FALSE.
       LOGICAL                                          :: forces_in_run = .FALSE.
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
+      ! DFT%XC%HF%RI_RS%REBUILD_AUTO_RI_EVERY_N_SCF_STEPS: the next setup builds the AUTO_RI basis
+      ! again from the density matrix, on the grid of the first geometry, and stores it here
+      LOGICAL                                          :: rebuild_auto_ri = .FALSE.
       ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
       TYPE(ri_rs_atomic_grid_type), ALLOCATABLE                :: atomic_grids(:)
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid(:, :)
@@ -76,6 +79,9 @@ MODULE ri_rs_types
       ! RI_RS_RPA, later geometries of an MD or optimisation: atomic_grids, the AUTO_RI basis and
       ! the computation of d_lP are those of the first geometry
       LOGICAL                                          :: use_grid_and_ri_of_first_geometry = .FALSE.
+      ! the AUTO_RI basis is that of the first geometry (with use_grid_and_ri_of_first_geometry,
+      ! unless DFT%XC%HF%RI_RS builds it again from the density matrix on the same grid)
+      LOGICAL                                          :: use_auto_ri_of_first_geometry = .FALSE.
       ! AO values ϕ_μ(r_l) are cut at the radius of ao_radius_factor*EPS_FILTER (RPA: 0.01)
       REAL(KIND=dp)                                    :: ao_radius_factor = 1.0_dp
       REAL(KIND=dp)                                    :: tikhonov = 1.0E-08_dp

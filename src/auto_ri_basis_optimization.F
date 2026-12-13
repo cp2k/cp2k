@@ -76,7 +76,7 @@ MODULE auto_ri_basis_optimization
    ! Third index of the k-summed AA density matrices of the periodic AUTO_RI target
    INTEGER, PARAMETER :: d_empty_energy_weighted = 2, d_frontier = 4, d_occ = 3, d_occ_energy_weighted = 1
 
-   PUBLIC :: create_auto_ri_reference_pool, generate_auto_ri_basis
+   PUBLIC :: auto_ri_basis_of_first_geometry, create_auto_ri_reference_pool, generate_auto_ri_basis
 
 CONTAINS
 
@@ -145,13 +145,16 @@ CONTAINS
 !>        until it holds at least 1.5 times the requested number NINT(RI_AO_RATIO*N_AO) of RI functions,
 !>        or until a denser pool would make the atom-local RI metric numerically indefinite.
 !> \param qs_env ...
+!> \param ao_basis_type basis whose products the RI basis fits: "ORB", or "AUX_FIT" for ADMM
 !> \param auto_ri AUTO_RI settings
 !> \param ri_metric RI metric
 !> \param para_env ranks
 !> \param unit_nr output unit
 ! **************************************************************************************************
-   SUBROUTINE create_auto_ri_reference_pool(qs_env, auto_ri, ri_metric, para_env, unit_nr)
+   SUBROUTINE create_auto_ri_reference_pool(qs_env, ao_basis_type, auto_ri, ri_metric, para_env, &
+                                            unit_nr)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -182,7 +185,7 @@ CONTAINS
       ALLOCATE (pool_basis(nkind), ri_aux_given(nkind))
       n_AO = 0
       DO ikind = 1, nkind
-         CALL get_qs_kind(qs_kind_set(ikind), nsgf=nsgf, basis_type="ORB")
+         CALL get_qs_kind(qs_kind_set(ikind), nsgf=nsgf, basis_type=ao_basis_type)
          n_AO = n_AO + natom_of_kind(ikind)*nsgf
          NULLIFY (pool_basis(ikind)%gto_basis_set)
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=pool_basis(ikind)%gto_basis_set, &
@@ -200,10 +203,10 @@ CONTAINS
             IF (.NOT. ri_aux_given(ikind)) THEN
                NULLIFY (pool_basis(ikind)%gto_basis_set)
                CALL create_uncontracted_RI_pool(pool_basis(ikind)%gto_basis_set, qs_kind_set(ikind), &
-                                                pool_level, sort_basis)
+                                                ao_basis_type, pool_level, sort_basis)
                pool_basis(ikind)%gto_basis_set%norm_type = 2
                CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
-               CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type="ORB")
+               CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type=ao_basis_type)
                kind_pool_unusable = reference_RI_metric_is_indefinite( &
                                     auto_ri, ri_metric, para_env, orb_basis, pool_basis(ikind)%gto_basis_set)
                pool_unusable = pool_unusable .OR. kind_pool_unusable
@@ -263,12 +266,15 @@ CONTAINS
 !>        exponents of every set from b to b^(3/pool_level) over the same exponent range.
 !> \param pool_basis ...
 !> \param qs_kind ...
+!> \param ao_basis_type basis whose products the RI basis fits: "ORB", or "AUX_FIT" for ADMM
 !> \param pool_level ...
 !> \param sort_basis ...
 ! **************************************************************************************************
-   SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, pool_level, sort_basis)
+   SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, ao_basis_type, pool_level, &
+                                          sort_basis)
       TYPE(gto_basis_set_type), POINTER                  :: pool_basis
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
+      CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
       INTEGER, INTENT(IN)                                :: pool_level, sort_basis
 
       CHARACTER(LEN=default_string_length)               :: bsname
@@ -283,12 +289,13 @@ CONTAINS
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis, ri_aux_basis
 
       ! the largest l of the automatic RI_AUX basis at level 3 is MAX(2*maxl, maxl + 4) (auto_basis.F)
-      CALL get_qs_kind(qs_kind, basis_set=orb_basis, basis_type="ORB")
+      CALL get_qs_kind(qs_kind, basis_set=orb_basis, basis_type=ao_basis_type)
       CALL get_gto_basis_set(orb_basis, maxl=maxl)
       CALL init_orbital_pointers(MAX(libint_max_am, 2*maxl, maxl + 4))
 
       NULLIFY (ri_aux_basis)
-      CALL create_ri_aux_basis_set(ri_aux_basis, qs_kind, MIN(pool_level, 3))
+      CALL create_ri_aux_basis_set(ri_aux_basis, qs_kind, MIN(pool_level, 3), &
+                                   basis_type=ao_basis_type)
       CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
                              zet=zet)
 
@@ -362,7 +369,8 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: do_periodic
       INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
       INTEGER, INTENT(IN)                                :: n_mo
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff_Gamma
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: mo_coeff_Gamma
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: eigenval_Gamma
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
@@ -384,6 +392,7 @@ CONTAINS
                                               eigenval_kp(:n_mo, :nkp, :), kpoints%wkp(:nkp), n_occ, &
                                               kT, chemical_potential)
       ELSE
+         CPASSERT(PRESENT(mo_coeff_Gamma))
          CPASSERT(PRESENT(eigenval_Gamma))
          CALL generate_auto_ri_basis_molecular(qs_env, auto_ri, ri_rs, mo_coeff_Gamma, &
                                                eigenval_Gamma(:n_mo, :SIZE(n_occ)), n_occ)
@@ -467,7 +476,6 @@ CONTAINS
                                                             density_owned(:, :, :, :, :)
       INTEGER                                            :: handle, iatom, iowned, max_nAO_kind, &
                                                             n_owned, root_rank
-      INTEGER, ALLOCATABLE                               :: kind_of_atom(:)
       REAL(KIND=dp)                                      :: time_start
       REAL(KIND=dp), ALLOCATABLE                         :: U_Pp_A(:, :, :)
 
@@ -475,24 +483,8 @@ CONTAINS
 
       time_start = m_walltime()
 
-      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
-         ! RI_RS_RPA, later geometries of an MD or optimisation: contraction U_Pp^A of the first
-         ! geometry (of this run or of RESTART_FILE_NAME); the integrals of the RI metric still
-         ! need their tables
-         CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, &
-                                  kind_of=kind_of_atom)
-         IF (.NOT. ALLOCATED(auto_ri%U_Pp_atom)) THEN
-            CPABORT("RESTART_FILE_NAME: the file was written without AUTO_RI")
-         END IF
-         DO iatom = 1, ri_rs%n_atom
-            IF (auto_ri%sizes_ref_RI(iatom) /= &
-                ri_rs%basis_set_RI(kind_of_atom(iatom))%gto_basis_set%nsgf) THEN
-               CPABORT("AUTO_RI contraction: other RI reference basis")
-            END IF
-         END DO
-         CALL initialize_auto_ri_integrals(ri_rs)
-         IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') &
-            'AUTO_RI| Contraction of the RI basis of the first geometry'
+      IF (ri_rs%use_auto_ri_of_first_geometry) THEN
+         CALL auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
       ELSE
          CPASSERT(SIZE(mo_coeff_kp, 1) == SIZE(eigenval, 2))
          CALL mo_coefficients_of_rank(ri_rs%para_env, mo_coeff_kp, coefficients)
@@ -519,15 +511,50 @@ CONTAINS
          DEALLOCATE (density_owned)
          CALL store_AA_basis(auto_ri, ri_rs, U_Pp_A)
          DEALLOCATE (U_Pp_A)
-      END IF
-      auto_ri%ready = .TRUE.
+         auto_ri%ready = .TRUE.
 
-      ! Print the optimized RI basis dimension and total optimization time.
-      CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+         ! Print the optimized RI basis dimension and total optimization time.
+         CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+      END IF
 
       CALL timestop(handle)
 
    END SUBROUTINE generate_auto_ri_basis_periodic
+
+! **************************************************************************************************
+!> \brief Later geometries of an MD or optimisation: the contraction U_Pp^A of the first geometry
+!>        (of this run or of RESTART_FILE_NAME) is kept; the integrals of the RI metric still need
+!>        their tables
+!> \param auto_ri AUTO_RI settings with the contraction of the first geometry
+!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
+!>        (ri_rs_set_basis_and_parallel_environment)
+! **************************************************************************************************
+   SUBROUTINE auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
+      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+
+      INTEGER                                            :: iatom
+      INTEGER, ALLOCATABLE                               :: kind_of_atom(:)
+      REAL(KIND=dp)                                      :: time_start
+
+      time_start = m_walltime()
+      CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, kind_of=kind_of_atom)
+      IF (.NOT. ALLOCATED(auto_ri%U_Pp_atom)) THEN
+         CPABORT("RESTART_FILE_NAME: the file was written without AUTO_RI")
+      END IF
+      DO iatom = 1, ri_rs%n_atom
+         IF (auto_ri%sizes_ref_RI(iatom) /= &
+             ri_rs%basis_set_RI(kind_of_atom(iatom))%gto_basis_set%nsgf) THEN
+            CPABORT("AUTO_RI contraction: other RI reference basis")
+         END IF
+      END DO
+      CALL initialize_auto_ri_integrals(ri_rs)
+      IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') &
+         'AUTO_RI| Contraction of the RI basis of the first geometry'
+      auto_ri%ready = .TRUE.
+      CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+
+   END SUBROUTINE auto_ri_basis_of_first_geometry
 
 ! **************************************************************************************************
 !> \brief Computes the atom-local contraction coefficients U^A from Eqs. (3)-(7):

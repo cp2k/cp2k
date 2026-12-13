@@ -27,20 +27,13 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set,&
                                               dbcsr_fm_copy_plan_type
-   USE cp_files,                        ONLY: close_file,&
-                                              open_file
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               rpa_forces_stress_type
    USE gw_ri_rs_kp_utils,               ONLY: sum_of_squared_occupations
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
-                                              section_vals_type,&
-                                              section_vals_val_get
-   USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length,&
-                                              dp
+                                              section_vals_type
+   USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE kpoint_z_vector_solver,          ONLY: forces_from_relaxed_density_matrix_kp,&
@@ -51,10 +44,7 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               scf_electronic_temperature
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
-   USE message_passing,                 ONLY: mp_para_env_type
-   USE mp2_types,                       ONLY: mp2_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: rsmat_to_kp
@@ -83,7 +73,6 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               forces_stress_from_fit_coefficients,&
                                               forces_stress_from_metric_and_coulomb,&
                                               mo_coefficients_of_rank,&
-                                              ri_rs_first_geometry_type,&
                                               similarity_transform
    USE rpa_ri_rs_kp_forces_stress_utils,ONLY: chi_adjoint_to_time,&
                                               compute_chi_z_adjoint,&
@@ -99,9 +88,7 @@ MODULE rpa_ri_rs_kp_forces_stress
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs_kp_forces_stress'
 
    PUBLIC :: abort_if_rpa_forces_not_implemented, &
-             add_rpa_ri_rs_forces_and_stress, &
-             keep_grid_and_auto_ri_of_first_geometry, &
-             use_grid_and_auto_ri_of_first_geometry
+             add_rpa_ri_rs_forces_and_stress
 
 CONTAINS
 
@@ -289,230 +276,6 @@ CONTAINS
       END IF
 
    END SUBROUTINE abort_if_rpa_forces_not_implemented
-
-! **************************************************************************************************
-!> \brief MD or optimisation with RI_RS_RPA: gives bs_env the RI-RS grid (relative to the atoms),
-!>        the AUTO_RI basis and the computation of d_lP of the first geometry. The forces and the
-!>        stress do not contain the change of the grid or of the RI basis with the geometry, so
-!>        all geometries have to use the same ones. bs_env is rebuilt at every geometry; the
-!>        data of the first geometry are kept in mp2_env. With RESTART_FILE_NAME, the first
-!>        geometry of this run takes them from the restart file of an earlier run.
-!> \param qs_env Quickstep environment, its mp2_env keeps the data of the first geometry
-!> \param bs_env band-structure environment of this geometry, before the RPA setup
-!> \param calc_forces this geometry computes forces or the stress
-! **************************************************************************************************
-   SUBROUTINE use_grid_and_auto_ri_of_first_geometry(qs_env, bs_env, calc_forces)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      LOGICAL, INTENT(IN)                                :: calc_forces
-
-      CHARACTER(LEN=default_path_length)                 :: restart_file_name
-      TYPE(mp2_type), POINTER                            :: mp2_env
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(section_vals_type), POINTER                   :: input
-
-      CALL get_qs_env(qs_env, input=input, mp2_env=mp2_env, para_env=para_env, &
-                      particle_set=particle_set)
-      CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%RI_RS_RPA%RESTART_FILE_NAME", &
-                                c_val=restart_file_name)
-      IF (.NOT. mp2_env%ri_rs_first_geometry%available .AND. LEN_TRIM(restart_file_name) > 0) THEN
-         CALL read_first_geometry_restart_file(mp2_env%ri_rs_first_geometry, &
-                                               TRIM(restart_file_name), particle_set, para_env)
-      END IF
-      ASSOCIATE (first_geometry => mp2_env%ri_rs_first_geometry)
-         ! energies without forces (line searches, finite differences) screen d_lP as the forces
-         first_geometry%forces_in_run = first_geometry%forces_in_run .OR. calc_forces
-         bs_env%ri_rs%forces_in_run = first_geometry%forces_in_run
-
-         bs_env%ri_rs%use_grid_and_ri_of_first_geometry = first_geometry%available
-         IF (bs_env%ri_rs%use_grid_and_ri_of_first_geometry) THEN
-            bs_env%ri_rs%atomic_grids = first_geometry%atomic_grids
-            ALLOCATE (bs_env%ri_rs%fractional_grid_first_geometry, &
-                      SOURCE=first_geometry%fractional_grid)
-            bs_env%ri_rs%d_lP_by_quadrature = first_geometry%d_lP_by_quadrature
-            ! allocated with AUTO_RI
-            IF (ALLOCATED(first_geometry%U_Pp_atom)) THEN
-               ALLOCATE (bs_env%auto_ri%sizes_opt_RI, SOURCE=first_geometry%sizes_opt_RI)
-               ALLOCATE (bs_env%auto_ri%sizes_ref_RI, SOURCE=first_geometry%sizes_ref_RI)
-               ALLOCATE (bs_env%auto_ri%U_Pp_atom, SOURCE=first_geometry%U_Pp_atom)
-               ALLOCATE (bs_env%auto_ri%U_Pp_atom_offset, SOURCE=first_geometry%U_Pp_atom_offset)
-            END IF
-         END IF
-      END ASSOCIATE
-
-   END SUBROUTINE use_grid_and_auto_ri_of_first_geometry
-
-! **************************************************************************************************
-!> \brief First geometry of an MD or optimisation with RI_RS_RPA: keeps its RI-RS grid, AUTO_RI
-!>        basis and computation of d_lP in mp2_env for all later geometries
-!>        (use_grid_and_auto_ri_of_first_geometry) and writes them to <PROJECT>-RI_RS_RPA.restart
-!>        for later runs (RESTART_FILE_NAME).
-!> \param qs_env Quickstep environment, its mp2_env keeps the data of the first geometry
-!> \param bs_env band-structure environment of this geometry, after the RPA calculation
-! **************************************************************************************************
-   SUBROUTINE keep_grid_and_auto_ri_of_first_geometry(qs_env, bs_env)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-
-      TYPE(mp2_type), POINTER                            :: mp2_env
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-
-      CALL get_qs_env(qs_env, mp2_env=mp2_env, para_env=para_env, particle_set=particle_set)
-      ASSOCIATE (first_geometry => mp2_env%ri_rs_first_geometry)
-         IF (.NOT. first_geometry%available) THEN
-            first_geometry%atomic_grids = bs_env%ri_rs%atomic_grids
-            ! the index of a grid point changes with the spatial order of the atoms: input order
-            ALLOCATE (first_geometry%fractional_grid(3, bs_env%ri_rs%n_grid_points))
-            first_geometry%fractional_grid(:, bs_env%ri_rs%grid_point_input_order) = &
-               MATMUL(bs_env%ri_rs%cell%h_inv, bs_env%ri_rs%grid_points)
-            first_geometry%d_lP_by_quadrature = bs_env%ri_rs%d_lP_by_quadrature
-            IF (bs_env%auto_ri%enabled) THEN
-               ALLOCATE (first_geometry%sizes_opt_RI, SOURCE=bs_env%auto_ri%sizes_opt_RI)
-               ALLOCATE (first_geometry%sizes_ref_RI, SOURCE=bs_env%auto_ri%sizes_ref_RI)
-               ALLOCATE (first_geometry%U_Pp_atom, SOURCE=bs_env%auto_ri%U_Pp_atom)
-               ALLOCATE (first_geometry%U_Pp_atom_offset, SOURCE=bs_env%auto_ri%U_Pp_atom_offset)
-            END IF
-            first_geometry%available = .TRUE.
-            IF (para_env%is_source()) THEN
-               CALL write_first_geometry_restart_file(first_geometry, particle_set)
-            END IF
-         END IF
-      END ASSOCIATE
-
-   END SUBROUTINE keep_grid_and_auto_ri_of_first_geometry
-
-! **************************************************************************************************
-!> \brief Writes <PROJECT>-RI_RS_RPA.restart: the RI-RS grid points relative to their atoms in bohr
-!>        and as fractional coordinates, the computation of d_lP, whether the run computes forces
-!>        or stress (screening of d_lP) and the AUTO_RI contraction of the first geometry of the
-!>        run.
-!> \param first_geometry RI-RS grid, computation of d_lP and AUTO_RI contraction
-!> \param particle_set atoms of the run, for the element of each atom
-! **************************************************************************************************
-   SUBROUTINE write_first_geometry_restart_file(first_geometry, particle_set)
-      TYPE(ri_rs_first_geometry_type), INTENT(IN)        :: first_geometry
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-
-      CHARACTER(LEN=default_path_length)                 :: file_name
-      INTEGER                                            :: i_atom, n_atom, unit_nr
-      TYPE(cp_logger_type), POINTER                      :: logger
-
-      logger => cp_get_default_logger()
-      file_name = TRIM(logger%iter_info%project_name)//"-RI_RS_RPA.restart"
-      CALL open_file(file_name=TRIM(file_name), file_status="REPLACE", file_action="WRITE", &
-                     unit_number=unit_nr)
-      n_atom = SIZE(first_geometry%atomic_grids)
-      WRITE (unit_nr, '(A)') &
-         "# RI_RS_RPA restart: RI-RS grid, computation of d_lP and AUTO_RI contraction"
-      WRITE (unit_nr, '(A,1X,I0)') "NATOM", n_atom
-      WRITE (unit_nr, '(A,1X,L1)') "D_LP_BY_QUADRATURE", first_geometry%d_lP_by_quadrature
-      WRITE (unit_nr, '(A,1X,L1)') "FORCES_IN_RUN", first_geometry%forces_in_run
-      DO i_atom = 1, n_atom
-         WRITE (unit_nr, '(A,1X,I0,1X,A)') "ATOM_GRID_POINTS_BOHR", &
-            SIZE(first_geometry%atomic_grids(i_atom)%raw_points, 2), &
-            TRIM(particle_set(i_atom)%atomic_kind%element_symbol)
-         WRITE (unit_nr, '(3ES26.17E3)') first_geometry%atomic_grids(i_atom)%raw_points
-      END DO
-      WRITE (unit_nr, '(A,1X,I0)') "FRACTIONAL_GRID_POINTS", SIZE(first_geometry%fractional_grid, 2)
-      WRITE (unit_nr, '(3ES26.17E3)') first_geometry%fractional_grid
-      IF (ALLOCATED(first_geometry%U_Pp_atom)) THEN
-         WRITE (unit_nr, '(A,1X,I0)') "AUTO_RI_CONTRACTION", SIZE(first_geometry%U_Pp_atom)
-         WRITE (unit_nr, '(3(1X,I0))') (first_geometry%sizes_opt_RI(i_atom), &
-                                        first_geometry%sizes_ref_RI(i_atom), &
-                                        first_geometry%U_Pp_atom_offset(i_atom), i_atom=1, n_atom)
-         WRITE (unit_nr, '(3ES26.17E3)') first_geometry%U_Pp_atom
-      ELSE
-         WRITE (unit_nr, '(A,1X,I0)') "AUTO_RI_CONTRACTION", 0
-      END IF
-      CALL close_file(unit_number=unit_nr)
-
-   END SUBROUTINE write_first_geometry_restart_file
-
-! **************************************************************************************************
-!> \brief Reads the file of write_first_geometry_restart_file on the source rank and broadcasts
-!>        its content. The fractional coordinates of the file fix the periodic image of every
-!>        grid point, as for the later geometries of one run.
-!> \param first_geometry receives RI-RS grid, computation of d_lP and AUTO_RI contraction
-!> \param file_name RESTART_FILE_NAME
-!> \param particle_set atoms of this run
-!> \param para_env ...
-! **************************************************************************************************
-   SUBROUTINE read_first_geometry_restart_file(first_geometry, file_name, particle_set, para_env)
-      TYPE(ri_rs_first_geometry_type), INTENT(INOUT)     :: first_geometry
-      CHARACTER(LEN=*), INTENT(IN)                       :: file_name
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-
-      CHARACTER(LEN=default_string_length)               :: element, label
-      INTEGER                                            :: i_atom, n_atom, n_atom_in_file, &
-                                                            n_contraction, n_grid, unit_nr
-      INTEGER, ALLOCATABLE                               :: n_grid_of_atom(:), RI_sizes(:, :)
-
-      n_atom = SIZE(particle_set)
-      ALLOCATE (n_grid_of_atom(n_atom), RI_sizes(3, n_atom), first_geometry%atomic_grids(n_atom))
-      RI_sizes(:, :) = 0
-      IF (para_env%is_source()) THEN
-         CALL open_file(file_name=file_name, file_status="OLD", file_action="READ", &
-                        unit_number=unit_nr)
-         READ (unit_nr, *)
-         READ (unit_nr, *) label, n_atom_in_file
-         IF (n_atom_in_file /= n_atom) THEN
-            CPABORT("RI_RS_RPA restart file "//file_name//": other number of atoms")
-         END IF
-         READ (unit_nr, *) label, first_geometry%d_lP_by_quadrature
-         READ (unit_nr, *) label, first_geometry%forces_in_run
-         DO i_atom = 1, n_atom
-            READ (unit_nr, *) label, n_grid_of_atom(i_atom), element
-            IF (TRIM(element) /= TRIM(particle_set(i_atom)%atomic_kind%element_symbol)) THEN
-               CPABORT("RI_RS_RPA restart file "//file_name//": other elements or order")
-            END IF
-            ALLOCATE (first_geometry%atomic_grids(i_atom)%raw_points(3, n_grid_of_atom(i_atom)))
-            READ (unit_nr, *) first_geometry%atomic_grids(i_atom)%raw_points
-         END DO
-         READ (unit_nr, *) label, n_grid
-         IF (n_grid /= SUM(n_grid_of_atom)) THEN
-            CPABORT("RI_RS_RPA restart file "//file_name//": numbers of grid points differ")
-         END IF
-         ALLOCATE (first_geometry%fractional_grid(3, n_grid))
-         READ (unit_nr, *) first_geometry%fractional_grid
-         READ (unit_nr, *) label, n_contraction
-         IF (n_contraction > 0) THEN
-            ALLOCATE (first_geometry%U_Pp_atom(n_contraction))
-            READ (unit_nr, *) RI_sizes
-            READ (unit_nr, *) first_geometry%U_Pp_atom
-         END IF
-         CALL close_file(unit_number=unit_nr)
-      END IF
-
-      CALL para_env%bcast(first_geometry%d_lP_by_quadrature)
-      CALL para_env%bcast(first_geometry%forces_in_run)
-      CALL para_env%bcast(n_grid_of_atom)
-      CALL para_env%bcast(n_grid)
-      CALL para_env%bcast(n_contraction)
-      CALL para_env%bcast(RI_sizes)
-      IF (.NOT. para_env%is_source()) THEN
-         DO i_atom = 1, n_atom
-            ALLOCATE (first_geometry%atomic_grids(i_atom)%raw_points(3, n_grid_of_atom(i_atom)))
-         END DO
-         ALLOCATE (first_geometry%fractional_grid(3, n_grid))
-         IF (n_contraction > 0) ALLOCATE (first_geometry%U_Pp_atom(n_contraction))
-      END IF
-      DO i_atom = 1, n_atom
-         first_geometry%atomic_grids(i_atom)%npts = n_grid_of_atom(i_atom)
-         CALL para_env%bcast(first_geometry%atomic_grids(i_atom)%raw_points)
-      END DO
-      CALL para_env%bcast(first_geometry%fractional_grid)
-      IF (n_contraction > 0) THEN
-         CALL para_env%bcast(first_geometry%U_Pp_atom)
-         ALLOCATE (first_geometry%sizes_opt_RI, SOURCE=RI_sizes(1, :))
-         ALLOCATE (first_geometry%sizes_ref_RI, SOURCE=RI_sizes(2, :))
-         ALLOCATE (first_geometry%U_Pp_atom_offset, SOURCE=RI_sizes(3, :))
-      END IF
-      first_geometry%available = .TRUE.
-
-   END SUBROUTINE read_first_geometry_restart_file
 
 ! **************************************************************************************************
 !> \brief Adds dE/dR_A to the MP2 part of the force of qs_env and a strain derivative to

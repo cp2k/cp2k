@@ -48,7 +48,7 @@ MODULE qs_neighbor_lists
                                               gth_potential_type,&
                                               sgp_potential_type
    USE input_constants,                 ONLY: &
-        dispersion_uff, do_method_lrigpw, do_method_rigpw, do_potential_id, &
+        dispersion_uff, do_method_lrigpw, do_method_rigpw, do_potential_coulomb, do_potential_id, &
         do_potential_mix_cl_trunc, do_potential_short, do_potential_truncated, do_se_IS_slater, &
         vdw_pairpot_dftd4, xc_vdw_fun_pairpot
    USE input_section_types,             ONLY: section_vals_get,&
@@ -647,6 +647,12 @@ CONTAINS
             ASSOCIATE (potential => qs_env%x_data(1, 1)%potential_parameter)
                SELECT CASE (potential%potential_type)
                CASE (do_potential_id, do_potential_mix_cl_trunc, do_potential_short, do_potential_truncated)
+                  roperator = potential%cutoff_radius
+               CASE (do_potential_coulomb)
+                  IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN
+                     CALL cp_abort(__LOCATION__, "DFT%XC%HF with k-points and POTENTIAL_TYPE "// &
+                                   "COULOMB requires DFT%XC%HF%RI_RS")
+                  END IF
                   roperator = potential%cutoff_radius
                CASE DEFAULT
                   CPABORT("HFX potential not available for K-points (NYI)")

@@ -14,7 +14,8 @@ MODULE ri_rs_kp_setup
    USE auto_ri_types,                   ONLY: auto_ri_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE kinds,                           ONLY: dp
-   USE kpoint_types,                    ONLY: kpoint_type
+   USE kpoint_types,                    ONLY: kpoint_create,&
+                                              kpoint_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
    USE ri_rs_kp_compute_Z_lP,           ONLY: compute_Z_lP_q
@@ -27,7 +28,8 @@ MODULE ri_rs_kp_setup
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_setup'
 
-   PUBLIC :: eps_kpoint, local_index_of_q_points_of_rank, indices_of_minus_q, ri_rs_kp_create
+   PUBLIC :: eps_kpoint, full_k_mesh_of_scf, local_index_of_q_points_of_rank, indices_of_minus_q, &
+             ri_rs_kp_create
 
    ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
    REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
@@ -180,5 +182,46 @@ CONTAINS
          local_index_of_q(iq) = counts(owner)
       END DO
    END SUBROUTINE local_index_of_q_points_of_rank
+
+! **************************************************************************************************
+!> \brief The full N1 x N2 x N3 k mesh of the SCF mesh, also when the SCF uses fewer k points
+!>        (time-reversal symmetry), with the shift of the SCF mesh (MacDonald shifts on odd grids,
+!>        half a mesh step on even Γ-centred grids) and every k point with weight 1/N_k
+!> \param kpoints_scf k points of the SCF
+!> \param kpoints full k mesh, created here
+! **************************************************************************************************
+   SUBROUTINE full_k_mesh_of_scf(kpoints_scf, kpoints)
+      TYPE(kpoint_type), POINTER                         :: kpoints_scf, kpoints
+
+      INTEGER                                            :: i_dim, ikp, ix, iy, iz
+      INTEGER, DIMENSION(3)                              :: n_mesh
+
+      NULLIFY (kpoints)
+      CALL kpoint_create(kpoints)
+      n_mesh(:) = kpoints_scf%nkp_grid
+      kpoints%kp_scheme = "GENERAL"
+      kpoints%nkp_grid(:) = n_mesh
+      kpoints%nkp = PRODUCT(n_mesh)
+      kpoints%rskp_transform = kpoints_scf%rskp_transform
+      kpoints%kp_shift(:) = kpoints_scf%kp_shift
+      DO i_dim = 1, 3
+         IF (kpoints_scf%gamma_centered .AND. MODULO(n_mesh(i_dim), 2) == 0) THEN
+            kpoints%kp_shift(i_dim) = kpoints%kp_shift(i_dim) + 0.5_dp/REAL(n_mesh(i_dim), dp)
+         END IF
+      END DO
+      ALLOCATE (kpoints%xkp(3, kpoints%nkp), kpoints%wkp(kpoints%nkp))
+      ikp = 0
+      DO ix = 1, n_mesh(1)
+         DO iy = 1, n_mesh(2)
+            DO iz = 1, n_mesh(3)
+               ikp = ikp + 1
+               kpoints%xkp(:, ikp) = REAL(2*[ix, iy, iz] - n_mesh - 1, dp)/REAL(2*n_mesh, dp) + &
+                                     kpoints%kp_shift
+            END DO
+         END DO
+      END DO
+      kpoints%wkp(:) = 1.0_dp/REAL(kpoints%nkp, dp)
+
+   END SUBROUTINE full_k_mesh_of_scf
 
 END MODULE ri_rs_kp_setup

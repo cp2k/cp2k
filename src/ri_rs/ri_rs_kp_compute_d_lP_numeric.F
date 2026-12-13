@@ -3287,8 +3287,8 @@ CONTAINS
 !> stress, of its derivative (forces_stress_from_d_lP_quadrature). Per RI-RS point r_l, n_PT(l) RI
 !> functions P of cells T lie within the d_lP cutoff; the quadrature forms n_PT(l) products at each
 !> of the (4π/3) padding³/h³ integration points around r_l (spacing h from the largest, padding
-!> from the smallest AO exponent). time_per_product and time_per_product_derivative are measured
-!> core times per product.
+!> from the smallest AO exponent). time_per_product and time_per_product_derivative are core
+!> times per product, fitted to the measured times of 11 (d_lP) and 6 (derivative) HSE06 runs.
 !> \param ri_rs_kp RI-RS k-point data
 !> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
 !> \param cells_R_d_lP Cells T of d_lP.
@@ -3302,7 +3302,8 @@ CONTAINS
       REAL(dp)                                           :: time_quadrature
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'estimated_d_lP_quadrature_time'
-      REAL(dp), PARAMETER :: time_per_product = 1.2E-10_dp, time_per_product_derivative = 1.6E-9_dp
+      REAL(dp), PARAMETER :: time_per_product = 4.6E-11_dp, &
+         time_per_product_derivative = 6.1E-10_dp
 
       INTEGER                                            :: first_l, handle, iatom, il, it, last_l, &
                                                             n_PT

@@ -129,6 +129,7 @@ MODULE post_scf_bandstructure_utils
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE ri_rs_api,                       ONLY: full_k_mesh_of_scf
    USE rpa_gw_im_time_util,             ONLY: compute_weight_re_im,&
                                               get_atom_index_from_basis_function_index
    USE scf_control_types,               ONLY: scf_control_type
@@ -627,11 +628,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (kpoints)
-      CALL kpoint_create(kpoints)
-
       CALL get_qs_env(qs_env=qs_env, kpoints=kpoints_scf)
-      kpoints%rskp_transform = kpoints_scf%rskp_transform
 
       nkp_grid(1:3) = kpoints_scf%nkp_grid(1:3)
       nkp = nkp_grid(1)*nkp_grid(2)*nkp_grid(3)
@@ -646,26 +643,22 @@ CONTAINS
          END IF
       END DO
 
-      kpoints%kp_scheme = "GENERAL"
-      kpoints%nkp_grid(1:3) = nkp_grid(1:3)
-      kpoints%nkp = nkp
       bs_env%nkp_scf_desymm = nkp
-
-      ALLOCATE (kpoints%xkp(1:3, nkp))
-      CALL compute_xkp(kpoints%xkp, 1, nkp, nkp_grid)
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
-         ! Preserve the actual SCF mesh, including MacDonald shifts on odd grids.
-         kpoints%kp_shift = kpoints_scf%kp_shift
-         DO i_dim = 1, 3
-            IF (kpoints_scf%gamma_centered .AND. MODULO(nkp_grid(i_dim), 2) == 0) THEN
-               kpoints%kp_shift(i_dim) = kpoints%kp_shift(i_dim) + 0.5_dp/REAL(nkp_grid(i_dim), dp)
-            END IF
-            kpoints%xkp(i_dim, :) = kpoints%xkp(i_dim, :) + kpoints%kp_shift(i_dim)
-         END DO
+         ! the actual SCF mesh, including MacDonald shifts on odd grids
+         CALL full_k_mesh_of_scf(kpoints_scf, kpoints)
+      ELSE
+         NULLIFY (kpoints)
+         CALL kpoint_create(kpoints)
+         kpoints%rskp_transform = kpoints_scf%rskp_transform
+         kpoints%kp_scheme = "GENERAL"
+         kpoints%nkp_grid(1:3) = nkp_grid(1:3)
+         kpoints%nkp = nkp
+         ALLOCATE (kpoints%xkp(1:3, nkp))
+         CALL compute_xkp(kpoints%xkp, 1, nkp, nkp_grid)
+         ALLOCATE (kpoints%wkp(nkp))
+         kpoints%wkp(:) = 1.0_dp/REAL(nkp, KIND=dp)
       END IF
-
-      ALLOCATE (kpoints%wkp(nkp))
-      kpoints%wkp(:) = 1.0_dp/REAL(nkp, KIND=dp)
 
       ! for example 4x3x6 kpoint grid -> 3x3x5 cell grid because we need the same number of
       ! neighbor cells on both sides of the unit cell
@@ -1410,10 +1403,6 @@ CONTAINS
       ! (e.g. 1E-7) appears or vanishes when an overlap eigenvalue crosses the threshold as the
       ! cell changes, which makes E_c jump; 1E-12 removes only numerically singular combinations
       IF (do_ri_rs_rpa) bs_env%eps_eigval_mat_s = 1.0E-12_dp
-
-      ! RPA: with the AO radius of EPS_FILTER, grid points that cross it when the cell changes give
-      ! steps of 1E-7 Ha in E_c (Si cc-pVTZ: stress 100 bar off the finite difference, 5 bar now)
-      IF (do_ri_rs_rpa) bs_env%ri_rs%ao_radius_factor = 1.0E-2_dp
 
       CALL timestop(handle)
 

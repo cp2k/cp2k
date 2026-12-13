@@ -305,6 +305,8 @@ list(
   hfx_pw_methods.F
   hfx_ri.F
   hfx_ri_kp.F
+  hfx_ri_rs_kp.F
+  hfx_ri_rs_kp_types.F
   hfx_screening_methods.F
   hfx_types.F
   hirshfeld_methods.F
@@ -1381,11 +1383,13 @@ list(
   CP2K_SRCS_F
   ri_rs/ri_rs_ao_on_grid.F
   ri_rs/ri_rs_api.F
+  ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
   ri_rs/ri_rs_grid_atomic_clusters.F
   ri_rs/ri_rs_grid_optimization.F
   ri_rs/ri_rs_grid_read_from_file.F
   ri_rs/ri_rs_grid_setup.F
+  ri_rs/ri_rs_input.F
   ri_rs/ri_rs_kp_G_ll.F
   ri_rs/ri_rs_kp_X_ll_fft.F
   ri_rs/ri_rs_kp_compute_Z_lP.F

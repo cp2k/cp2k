@@ -11,25 +11,32 @@
 ! **************************************************************************************************
 MODULE ri_rs_api
    USE ri_rs_ao_on_grid,                     ONLY: min_screening_exponent
+   USE ri_rs_first_geometry_restart,         ONLY: grid_and_auto_ri_from_first_geometry,&
+                                                   store_grid_and_auto_ri_of_first_geometry
    USE ri_rs_grid_optimization,              ONLY: rs_ao_ratio_of_kind
+   USE ri_rs_input,                          ONLY: read_rirs_grid_opt,&
+                                                   read_rirs_input,&
+                                                   set_ri_rs_kp_defaults
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
    USE ri_rs_kp_X_ll_fft,                    ONLY: &
-        X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, &
-        X_ll_k_to_cells, add_hermitian_columns_to_real, add_ll_matrices_times_vectors, &
-        columns_per_mpi_batch, hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, &
-        ll_indices, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, ri_columns_per_batch, &
-        unpack_ll_columns
+        X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, &
+        add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
+        hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, ll_images_at_k_points, &
+        ll_images_batch, ll_indices, mesh_points_in_exchange_order, project_X_ll_to_ri_basis, &
+        project_ri_matrix_to_X_ll, ri_columns_per_batch, unpack_ll_columns
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: &
         Z_lP_times_coulomb_matrix, add_exchange_energy_derivative_Z_lP, &
         add_exchange_energy_singular_correction, &
         add_exchange_singular_correction_orbital_energy_derivative, compute_exchange_energy_ri_rs, &
         coulomb_interaction_of_ll, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_singular_correction_virial
+        exchange_operator_times_orbitals, exchange_plan_and_coulomb_of_ll, &
+        exchange_singular_correction_virial
    USE ri_rs_kp_forces_stress,               ONLY: forces_stress_from_ao_values,&
                                                    forces_stress_from_fit_coefficients,&
-                                                   forces_stress_from_metric_and_coulomb
+                                                   forces_stress_from_metric_and_coulomb,&
+                                                   metric_and_coulomb_adjoints
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: charges_of_ri_functions,&
                                                    compute_K_q_from_metric_and_coulomb,&
                                                    compute_metric_inverse_at_q_zero,&
@@ -37,11 +44,14 @@ MODULE ri_rs_api
                                                    neutralise_fitted_ll_charge,&
                                                    ri_2c_integrals_cells_to_q,&
                                                    ri_2c_integrals_of_all_cells
-   USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_image_values_on_grid,&
+   USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_bloch_sums_on_grid,&
+                                                   ao_image_values_on_grid,&
                                                    bloch_orbitals_on_grid,&
                                                    mo_coefficients_of_rank
-   USE ri_rs_kp_setup,                       ONLY: ri_rs_kp_create
-   USE ri_rs_kp_types,                       ONLY: X_ll_fft_type,&
+   USE ri_rs_kp_setup,                       ONLY: full_k_mesh_of_scf,&
+                                                   ri_rs_kp_create
+   USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
+                                                   X_ll_fft_type,&
                                                    ri_matrix_of_q_type,&
                                                    ri_rs_kp_release
    USE ri_rs_memory_budget,                  ONLY: budget_after_reserve,&
@@ -69,6 +79,9 @@ MODULE ri_rs_api
    PUBLIC :: ri_rs_env, ri_rs_first_geometry_type, ri_rs_grid_opt_type, &
              ri_rs_set_basis_and_parallel_environment, rows_of_rank
 
+   ! RI_RS input section
+   PUBLIC :: read_rirs_grid_opt, read_rirs_input, set_ri_rs_kp_defaults
+
    ! sizes of stored numbers and the memory RI-RS arrays may use
    PUBLIC :: budget_after_reserve, bytes_per_GB, complex_bytes, library_bytes, real_bytes
 
@@ -89,13 +102,14 @@ MODULE ri_rs_api
    PUBLIC :: ri_matrix_of_q_type, ri_rs_kp_release, X_ll_fft_type
 
    ! set-up of the RI-RS data of a k-point calculation: grid, Z_lP(q), ±q
-   PUBLIC :: ri_rs_kp_create
+   PUBLIC :: full_k_mesh_of_scf, ri_rs_kp_create
 
    ! progress line of long loops
    PUBLIC :: write_ri_rs_progress
 
    ! AOs and Bloch orbitals on the RI-RS grid
-   PUBLIC :: ao_image_values_on_grid, bloch_orbitals_on_grid, mo_coefficients_of_rank
+   PUBLIC :: ao_bloch_sums_on_grid, ao_image_values_on_grid, bloch_orbitals_on_grid, &
+             mo_coefficients_of_rank
 
    ! RI metric M(q), Coulomb matrix V(q), K(q) = M(q)⁻¹ V(q)^½ and charge neutralisation
    PUBLIC :: charges_of_ri_functions, compute_K_q_from_metric_and_coulomb, &
@@ -103,12 +117,12 @@ MODULE ri_rs_api
              neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
 
    ! matrices X_ll'(k) and X_ll'(R) on (r_l, r_l'): FFT, projection on the RI basis
-   PUBLIC :: add_hermitian_columns_to_real, add_ll_matrices_times_vectors, &
-             columns_per_mpi_batch, hermitian_columns_from_real, image_weights_of_ll, &
-             ll_batch_cols, ll_indices, project_ri_matrix_to_X_ll, &
-             project_X_ll_to_ri_basis, ri_columns_per_batch, unpack_ll_columns, &
-             X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, &
-             X_ll_k_to_cells
+   PUBLIC :: add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
+             hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, &
+             ll_images_at_k_points, ll_images_batch, ll_indices, mesh_points_in_exchange_order, &
+             project_ri_matrix_to_X_ll, project_X_ll_to_ri_basis, ri_columns_per_batch, &
+             unpack_ll_columns, X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, &
+             X_ll_fft_release, X_ll_k_to_cells
 
    ! G_ll'(k) = Σ_n w_nk ψ_n(k,r_l) ψ_n*(k,r_l'): Green's function, density matrix
    PUBLIC :: compute_G_ll_k_from_MOs, G_ll_minus_k_from_conjugate_G_ll_k
@@ -117,11 +131,15 @@ MODULE ri_rs_api
    PUBLIC :: add_exchange_energy_derivative_Z_lP, add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
              compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
-             exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-             exchange_singular_correction_virial, Z_lP_times_coulomb_matrix
+             exchange_plan_and_coulomb_of_ll, exchange_energy_and_derivative_from_Phi_PQ, &
+             exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+             Z_lP_times_coulomb_matrix
 
    ! forces and stress from the derivatives of an energy
    PUBLIC :: forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
-             forces_stress_from_metric_and_coulomb
+             forces_stress_from_metric_and_coulomb, metric_and_coulomb_adjoints
+
+   ! RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation
+   PUBLIC :: grid_and_auto_ri_from_first_geometry, store_grid_and_auto_ri_of_first_geometry
 
 END MODULE ri_rs_api

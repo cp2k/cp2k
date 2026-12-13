@@ -40,6 +40,7 @@ MODULE input_cp2k_ri_rs
 
    PUBLIC :: add_eps_filter_keyword, &
              add_minimax_keywords, &
+             add_restart_file_name_keyword, &
              add_ri_keywords, &
              create_auto_ri_section, &
              create_ri_rs_rpa_section, &
@@ -96,13 +97,51 @@ CONTAINS
                           "matrices, including DBCSR matrix multiplication. EPS_FILTER "// &
                           "usually controls the accuracy and runtime of low-scaling RPA and GW: "// &
                           "a smaller value increases numerical precision and computational "// &
-                          "cost.", &
+                          "cost. In DFT%XC%HF%RI_RS it sets the accuracy of the forces and the "// &
+                          "stress: for Si with the 3x3x3 k mesh, the stress agrees with "// &
+                          "finite differences of the energy to 0.1 bar with 1.0E-8 and to "// &
+                          "30 bar with 1.0E-4.", &
                           usage="EPS_FILTER 1.0E-6", &
                           default_r_val=1.0E-8_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
    END SUBROUTINE add_eps_filter_keyword
+
+! **************************************************************************************************
+!> \brief Adds the keyword RESTART_FILE_NAME of the RI-RS grid and the AUTO_RI basis of the first
+!>        geometry of a run
+!> \param section RI_RS_RPA or DFT%XC%HF%RI_RS input section
+!> \param method RI_RS_RPA or HF_RI_RS, part of the name of the restart file
+! **************************************************************************************************
+   SUBROUTINE add_restart_file_name_keyword(section, method)
+      TYPE(section_type), POINTER                        :: section
+      CHARACTER(LEN=*), INTENT(IN)                       :: method
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="RESTART_FILE_NAME", &
+                          description="Name of a restart file with the RI-RS grid and the "// &
+                          "AUTO_RI basis of the first geometry of an earlier run. One uses "// &
+                          "it so that a restarted geometry optimization, cell optimization "// &
+                          "or molecular dynamics run, or all points of an equation of state, "// &
+                          "use the same grid and RI basis: their energies then lie on one "// &
+                          "energy surface, to which the forces and the stress belong. A run "// &
+                          "that reads the file skips the grid optimization and the AUTO_RI "// &
+                          "selection and treats its first geometry as a later geometry of "// &
+                          "the run that wrote the file. A run without RESTART_FILE_NAME "// &
+                          "writes the file <PROJECT>-"//method//".restart after its first "// &
+                          "geometry. The file holds the RI-RS grid points relative to their "// &
+                          "atoms and as fractional coordinates, the way the integrals "// &
+                          "$d_{\ell P}$ are computed (D_LP_COMPUTATION) and the AUTO_RI "// &
+                          "contraction of the RI basis. It has to come from the same atoms "// &
+                          "in the same order with the same basis sets.", &
+                          usage="RESTART_FILE_NAME Si-"//method//".restart", default_lc_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE add_restart_file_name_keyword
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the resolution of the identity: regularization and RI metric
@@ -115,13 +154,16 @@ CONTAINS
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_RI", &
-                          description="Regularization applied to the RI fitting matrix $M_{PQ}$ of RPA "// &
-                          "and GW. RI-RS uses the smooth regularized inverse with the eigenvalues "// &
+                          description="Regularization applied to the RI fitting matrix "// &
+                          "$M_{PQ}$ of RPA, GW and RI-RS Hartree-Fock exchange "// &
+                          "(DFT%XC%HF%RI_RS). RI-RS uses the smooth regularized inverse with "// &
+                          "the eigenvalues "// &
                           "λ/(λ² + μ²) of M⁻¹, μ = this value times the mean eigenvalue λ of "// &
                           "$M$. A negative value selects the context-dependent default: "// &
                           "1.0E-8 for molecular RI-RS GW without AUTO_RI and for the periodic "// &
                           "large-cell Gamma-point GW, RI-RS and tensor-based (which uses the same "// &
-                          "smooth inverse), zero for other molecules, 1.0E-6 for periodic RI-RS RPA, "// &
+                          "smooth inverse), zero for other molecules, 1.0E-6 for periodic "// &
+                          "RI-RS RPA and DFT%XC%HF%RI_RS, "// &
                           "1.0E-4 for periodic RI-RS GW with k-points and 1.0E-2 for other periodic "// &
                           "systems.", &
                           usage="REGULARIZATION_RI 1.0E-4", &
@@ -135,7 +177,9 @@ CONTAINS
                           "converges the resolution of the identity (RI) with respect to the "// &
                           "RI basis set size. Larger cutoff radius means higher computational "// &
                           "cost. Not used in periodic RI-RS RPA and GW, with k-points or "// &
-                          "Gamma-only, where RI_CUTOFF_ATTENUATION sets the RI metric.", &
+                          "Gamma-only, where RI_CUTOFF_ATTENUATION sets the RI metric. "// &
+                          "DFT%XC%HF%RI_RS also uses RI_CUTOFF_ATTENUATION and aborts if "// &
+                          "CUTOFF_RADIUS_RI is set.", &
                           usage="CUTOFF_RADIUS_RI 3.0", &
                           default_r_val=cp_unit_to_cp2k(value=3.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
@@ -145,8 +189,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="RI_CUTOFF_ATTENUATION", &
                           description="Positive attenuation omega (in inverse bohr) of the "// &
                           "erfc(omega*r)/r RI metric used by periodic RI-RS RPA and GW, with "// &
-                          "k-points or Gamma-only. A negative value selects the default: "// &
-                          "0.3 bohr^-1 with k-points and 0.8 bohr^-1 for Gamma-only RI-RS GW. "// &
+                          "k-points or Gamma-only, and by DFT%XC%HF%RI_RS. A negative value "// &
+                          "selects the default: 0.3 bohr^-1 with k-points and 0.8 bohr^-1 for "// &
+                          "Gamma-only RI-RS GW. "// &
                           "Other GW implementations use the truncated Coulomb metric set by "// &
                           "CUTOFF_RADIUS_RI.", &
                           usage="RI_CUTOFF_ATTENUATION 0.3", default_r_val=-1.0_dp, &
@@ -168,15 +213,21 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="AUTO_RI", &
                           description="Optimizes an RI basis for RI-RS RPA and GW, for molecules "// &
-                          "and for periodic systems with k-points. The fitting target combines "// &
-                          "occupied-empty transitions and exchange products.", &
+                          "and for periodic systems with k-points, and for RI-RS Hartree-Fock "// &
+                          "exchange (DFT%XC%HF%RI_RS). The basis is fitted to "// &
+                          "occupied-empty transitions and exchange products. In "// &
+                          "DFT%XC%HF%RI_RS the orbitals are the natural orbitals "// &
+                          "(eigenvectors) of the density matrix of the SCF guess; for N "// &
+                          "electrons of a spin, the N orbitals of largest occupation count "// &
+                          "as occupied and the others as empty.", &
                           n_keywords=2, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RI_AO_RATIO", &
                           description="Ratio between the numbers of optimized RI and AO basis "// &
                           "functions. For example, RI_AO_RATIO 3 requires an RI basis with "// &
                           "three times as many functions as the AO basis. Compare values such "// &
-                          "as 1, 1.5, 2, 3 and 4 until the RPA or GW energies are converged. "// &
+                          "as 1, 1.5, 2, 3 and 4 until the RPA or GW energies, or with "// &
+                          "DFT%XC%HF%RI_RS the band gaps and lattice constants, are converged. "// &
                           "Larger values increase time and memory, but also increase the "// &
                           "numerical accuracy.", &
                           default_r_val=3.0_dp, usage="RI_AO_RATIO 3")
@@ -193,7 +244,8 @@ CONTAINS
                           "automatically: below the HOMO the maximum of this value and "// &
                           "RTBSE%ENERGY_CUTOFF_OCC is used, above the LUMO the maximum of this "// &
                           "value and RTBSE%ENERGY_CUTOFF_EMPTY; all orbitals are included when "// &
-                          "the RT-BSE cutoff is not set. GW only: RI_RS_RPA uses the default.", &
+                          "the RT-BSE cutoff is not set. GW only: RI_RS_RPA and "// &
+                          "DFT%XC%HF%RI_RS use the default.", &
                           default_r_val=cp_unit_to_cp2k(value=5.0_dp, unit_str="eV"), &
                           unit_str="eV", usage="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5.0")
       CALL section_add_keyword(section, keyword)
@@ -203,7 +255,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief creates the input section collecting all parameters of the real-space resolution of
-!>        the identity (RI-RS) used in RPA and GW
+!>        the identity (RI-RS) used in RPA, GW and Hartree-Fock exchange
 !> \param section section to create
 ! **************************************************************************************************
    SUBROUTINE create_ri_rs_section(section)
@@ -232,14 +284,21 @@ CONTAINS
                           "(currently controlled through EPS_FILTER). "// &
                           "This locality approximation yields a sparse representation of the "// &
                           "3-center integrals and enables reduced computational cost. "// &
-                          "See details in \[Duchemin2019\].", &
+                          "See details in \[Duchemin2019\]. "// &
+                          "In DFT%XC%HF, the section RI_RS computes the Hartree-Fock "// &
+                          "exchange of k-point calculations with RI-RS: the exchange matrix "// &
+                          "in the SCF, the energy, forces and stress, for POTENTIAL_TYPE "// &
+                          "COULOMB and SHORTRANGE (hybrid functionals such as PBE0 and "// &
+                          "HSE06). There it requires the subsection AUTO_RI and at least "// &
+                          "3 k-points along every direction.", &
                           citations=[Duchemin2019, Duchemin2021], &
                           n_keywords=12, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
                           name="_SECTION_PARAMETERS_", &
-                          description="Controls the activation of RI-RS in the RPA or GW calculation. "// &
+                          description="Controls the activation of RI-RS in the RPA, GW or "// &
+                          "Hartree-Fock exchange calculation. "// &
                           "An empty section, &RI_RS ... &END RI_RS, switches RI-RS on with "// &
                           "default parameters.", &
                           usage="&RI_RS .TRUE.", &
@@ -253,8 +312,9 @@ CONTAINS
                           "the inversion of the grid-overlap matrix "// &
                           "$D$ in the RI-RS method. "// &
                           "See Equation (9) in \[Duchemin2019\]. A negative value selects "// &
-                          "the context-dependent default: 1.0E-6 for periodic RI-RS RPA, 1.0E-4 for periodic "// &
-                          "RI-RS GW with k-points and 1.0E-8 otherwise.", &
+                          "the context-dependent default: 1.0E-6 for periodic RI-RS RPA and "// &
+                          "DFT%XC%HF%RI_RS, 1.0E-4 for periodic RI-RS GW with k-points and "// &
+                          "1.0E-8 otherwise.", &
                           usage="TIKHONOV 1.0E-8", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -269,7 +329,9 @@ CONTAINS
                           "(see \[Duchemin2019\]). "// &
                           "(3) User-provided grids: per-element grid files supplied by the "// &
                           "user, read as ri_rs_grid/<Element><suffix> in the same format as "// &
-                          "the built-in sets, with the suffix _rirs.ion.", &
+                          "the built-in sets, with the suffix _rirs.ion. "// &
+                          "GRID_SELECT has no effect with a GRID_OPTIMIZATION section, "// &
+                          "which builds the grid itself.", &
                           usage="GRID_SELECT 1", &
                           default_i_val=1)
       CALL section_add_keyword(section, keyword)
@@ -289,6 +351,8 @@ CONTAINS
                                         "lattice sums; integrals related by a space-group "// &
                                         "operation are computed once.", &
                                         "Numerical integration on a uniform real-space grid. "// &
+                                        "Its forces and stress approach those of ANALYTIC "// &
+                                        "when EPS_FILTER is lowered. "// &
                                         "Not feasible for all-electron basis sets."), &
                           default_i_val=ri_rs_d_lP_auto)
       CALL section_add_keyword(section, keyword)
@@ -315,7 +379,9 @@ CONTAINS
                           "needed for |r-r'| below this radius, which saves computation time. "// &
                           "This helps only for very large systems and requires knowing the distance "// &
                           "beyond which G(r,r') is zero. Expert keyword: keep the default -1 "// &
-                          "(no cutoff) without such knowledge of the system. GW only: RI_RS_RPA requires -1.", &
+                          "(no cutoff) without such knowledge of the system. GW only: "// &
+                          "RI_RS_RPA requires -1 and DFT%XC%HF%RI_RS aborts if "// &
+                          "CUTOFF_RADIUS_RL_W is set.", &
                           usage="CUTOFF_RADIUS_RL_W 20.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
@@ -370,9 +436,10 @@ CONTAINS
          "For every atom A, the number of real-space grid points is $N_\mathbf{r}^A=\alpha\, "// &
          "N_\mathrm{AO}^A$, where $\alpha$ is RS_AO_RATIO and $N_\mathrm{AO}^A$ is the number of "// &
          "AO basis functions of atom A. A negative value is the default and sets $\alpha=7$, except "// &
-         "for periodic RPA and GW with k-points and the augmented MOLOPT basis sets, where "// &
-         "$\alpha$ ranges from 7 to 14: the smaller the basis set, the larger $\alpha$. "// &
-         "For RI_RS_RPA forces and stress, the default is $\alpha=16$.", &
+         "for periodic RPA, GW and DFT%XC%HF%RI_RS with k-points and the augmented MOLOPT "// &
+         "basis sets, where $\alpha$ ranges from 7 to 14: the smaller the basis set, the "// &
+         "larger $\alpha$. For forces and stress of RI_RS_RPA and DFT%XC%HF%RI_RS, the "// &
+         "default is $\alpha=16$.", &
          usage="RS_AO_RATIO 7", default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -443,22 +510,7 @@ CONTAINS
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
 
-      CALL keyword_create(keyword, __LOCATION__, name="RESTART_FILE_NAME", &
-                          description="Every RI_RS_RPA run writes the file "// &
-                          "<PROJECT>-RI_RS_RPA.restart after its first geometry. It holds the "// &
-                          "RI-RS grid points relative to their atoms and as fractional "// &
-                          "coordinates, the evaluation of $d_{\ell P}$ and the AUTO_RI "// &
-                          "contraction of the RI basis. A run that reads it skips the grid "// &
-                          "optimization and the AUTO_RI selection and treats its first "// &
-                          "geometry as the later geometries of the run that wrote the file. "// &
-                          "A restarted geometry or cell optimization or molecular dynamics "// &
-                          "run and all points of an equation of state then lie on one energy "// &
-                          "surface, to which the forces and the stress belong. The file has "// &
-                          "to come from the same atoms in the same order with the same basis "// &
-                          "sets.", &
-                          usage="RESTART_FILE_NAME Si-RI_RS_RPA.restart", default_lc_val="")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
+      CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
 
       NULLIFY (subsection)
       CALL create_ri_rs_section(subsection)

@@ -17,10 +17,12 @@ MODULE ri_rs_kp_types
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
+   USE fft_tools,                       ONLY: fft_deallocate
    USE kinds,                           ONLY: dp,&
                                               int_1,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_work_type,&
+   USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_release,&
+                                              k_grid_to_cell_work_type,&
                                               lattice_fft_profile_type
    USE kpoint_types,                    ONLY: kpoint_type
    USE ri_rs_types,                     ONLY: ri_rs_env
@@ -34,7 +36,8 @@ MODULE ri_rs_kp_types
    PUBLIC :: analytic_pair_type, ao_image_type, quadrature_block_values_type, X_ll_fft_batch_type, &
              X_ll_fft_type, ll_segment_type, grid_blocks_type, &
              radial_interpolation_type, ri_matrix_of_q_type, ri_rs_kp_type, space_group_type, &
-             d_lP_quadrature_grid_type, ri_rs_kp_release, ri_rs_translation_map_type
+             d_lP_quadrature_grid_type, ri_rs_kp_release, ri_rs_translation_map_type, &
+             X_ll_fft_release
 
    ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
    TYPE ri_rs_kp_type
@@ -233,5 +236,36 @@ CONTAINS
       DEALLOCATE (ri_rs_kp)
 
    END SUBROUTINE ri_rs_kp_release
+
+! **************************************************************************************************
+!> \brief Release the inverse FFT workspace and the aligned inputs of the product column_batches.
+!>        Here and not in ri_rs_kp_X_ll_fft.F: hfx_ri_rs_kp_types.F releases its plan, and
+!>        ri_rs_kp_X_ll_fft.F depends on the RI-RS setup, which hfx_types.F must not depend on.
+!> \param work plan of the k ↔ R transforms of the matrices of grid-point pairs (r_l, r_l')
+! **************************************************************************************************
+   SUBROUTINE X_ll_fft_release(work)
+      TYPE(X_ll_fft_type), INTENT(INOUT)                 :: work
+
+      INTEGER                                            :: ibatch
+
+      CALL k_grid_to_cell_release(work%inverse)
+      IF (ALLOCATED(work%batches)) THEN
+         DO ibatch = 1, SIZE(work%batches)
+            IF (ASSOCIATED(work%batches(ibatch)%input)) THEN
+               CALL fft_deallocate(work%batches(ibatch)%input)
+            END IF
+         END DO
+         DEALLOCATE (work%batches, work%product_phase, work%grid_linear, work%partner_linear, &
+                     work%extract_q, work%extract_partner, work%mirror_cell, work%diagonal, &
+                     work%input_to_native, work%G_ll_source_k, work%ll_counts, work%ll_displs, &
+                     work%column_segments, work%segments, work%image_shift, work%image_tie, &
+                     work%displacement)
+      END IF
+      IF (ALLOCATED(work%q_source)) DEALLOCATE (work%q_source, work%local_index_of_q)
+      work%profile = lattice_fft_profile_type()
+      work%setup_seconds = 0.0_dp
+      work%cache_hit = .FALSE.
+      work%n_G_ll_from_conjugate = 0
+   END SUBROUTINE X_ll_fft_release
 
 END MODULE ri_rs_kp_types

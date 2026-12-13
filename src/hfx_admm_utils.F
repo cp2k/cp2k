@@ -66,6 +66,8 @@ MODULE hfx_admm_utils
                                               hfx_ri_update_ks
    USE hfx_ri_kp,                       ONLY: hfx_ri_update_forces_kp,&
                                               hfx_ri_update_ks_kp
+   USE hfx_ri_rs_kp,                    ONLY: hfx_ri_rs_kp_forces_stress,&
+                                              hfx_ri_rs_kp_update_ks
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         do_admm_aux_exch_func_bee, do_admm_aux_exch_func_bee_libxc, do_admm_aux_exch_func_default, &
@@ -1056,6 +1058,22 @@ CONTAINS
             CALL hfx_ri_update_ks_kp(qs_env, x_data(irep, 1)%ri_data, matrix_ks_orb, ehfx, &
                                      rho_ao_orb, s_mstruct_changed, nspins, &
                                      x_data(irep, 1)%general_parameter%fraction)
+         ELSE IF (x_data(irep, 1)%do_hfx_ri_rs) THEN
+            CALL hfx_ri_rs_kp_update_ks(qs_env, x_data(irep, 1)%ri_rs_hfx, &
+                                        section_vals_get_subs_vals(hfx_sections, "RI_RS", &
+                                                                   i_rep_section=irep), &
+                                        x_data(irep, 1)%ri_rs_first_geometry, matrix_ks_orb, &
+                                        rho_ao_orb, ehfx, s_mstruct_changed, &
+                                        x_data(irep, 1)%general_parameter%fraction, &
+                                        x_data(irep, 1)%potential_parameter, calculate_forces)
+            IF (calculate_forces) THEN
+               ! auxiliary density matrix scaled for ADMMP as with RI (Merlot2014)
+               IF (dft_control%do_admm) CALL scale_dm(qs_env, rho_ao_orb, scale_back=.FALSE.)
+               CALL hfx_ri_rs_kp_forces_stress(qs_env, x_data(irep, 1)%ri_rs_hfx, rho_ao_orb, &
+                                               x_data(irep, 1)%general_parameter%fraction, &
+                                               use_virial)
+               IF (dft_control%do_admm) CALL scale_dm(qs_env, rho_ao_orb, scale_back=.TRUE.)
+            END IF
          ELSE
             correction_factor = 0.0_dp
             IF (x_data(irep, 1)%screening_parameter%do_initial_p_screening) THEN

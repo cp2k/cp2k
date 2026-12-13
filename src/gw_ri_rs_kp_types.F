@@ -46,8 +46,7 @@ MODULE gw_ri_rs_kp_types
       INTEGER, ALLOCATABLE :: jobs(:, :), counts(:), mesh_index(:), partner(:), partner_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE :: partner_orbitals(:, :, :, :)
       INTEGER :: first_image(3) = 0, last_image(3) = 0
-      INTEGER, ALLOCATABLE :: offmesh_slot(:)
-      REAL(KIND=dp), ALLOCATABLE :: image_weights(:, :, :), phase_cos(:, :), phase_sin(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: image_weights(:, :, :)
    END TYPE sigma_projection_type
 
    ! Work data shared by the periodic GW stages; input settings remain in bs_env.

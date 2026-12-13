@@ -1,0 +1,118 @@
+!--------------------------------------------------------------------------------------------------!
+!   CP2K: A general program to perform molecular dynamics simulations                              !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!                                                                                                  !
+!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
+!--------------------------------------------------------------------------------------------------!
+
+! **************************************************************************************************
+!> \brief Data of the Hartree-Fock exchange with k-points and the real-space resolution of the
+!>        identity (RI-RS) for one geometry
+! **************************************************************************************************
+MODULE hfx_ri_rs_kp_types
+   USE auto_ri_types,                   ONLY: auto_ri_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
+                                              cp_fm_struct_type
+   USE kinds,                           ONLY: dp
+   USE kpoint_types,                    ONLY: kpoint_release,&
+                                              kpoint_type
+   USE ri_rs_kp_types,                  ONLY: X_ll_fft_release,&
+                                              X_ll_fft_type,&
+                                              ri_matrix_of_q_type,&
+                                              ri_rs_kp_release,&
+                                              ri_rs_kp_type
+   USE ri_rs_types,                     ONLY: ri_rs_env,&
+                                              ri_rs_release
+#include "./base/base_uses.f90"
+
+   IMPLICIT NONE
+   PRIVATE
+
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_kp_types'
+
+   PUBLIC :: hfx_ri_rs_kp_type, hfx_ri_rs_kp_release
+
+   ! RI-RS exchange of the current geometry: RI-RS grid, AUTO_RI basis, Coulomb interaction
+   ! V_ll'(R) of the grid points and the AO Bloch sums ϕ_μ(k,r_l) on the full k mesh
+   TYPE hfx_ri_rs_kp_type
+      TYPE(ri_rs_env)                                    :: ri_rs = ri_rs_env()
+      TYPE(auto_ri_type)                                 :: auto_ri = auto_ri_type()
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO => NULL(), &
+                                                            basis_set_RI => NULL()
+      ! full N1 x N2 x N3 k mesh, also the q mesh
+      TYPE(kpoint_type), POINTER                         :: kpoints => NULL()
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp => NULL()
+      TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct => NULL()
+      ! (r_l, r_l') and cells R of V_ll'(R) and D_ll'(R)
+      TYPE(X_ll_fft_type)                                :: plan
+      ! number of k points owned by each rank, k on rank MODULO(k-1, ranks), indexed (rank) from 0
+      INTEGER, ALLOCATABLE                               :: k_counts(:)
+      ! V_ll'(R), indexed ((l,l') of this rank, 1, cell)
+      REAL(KIND=dp), ALLOCATABLE                         :: V_R(:, :, :)
+      ! RI Coulomb matrix M(q)⁺ V(q) M(q)⁺ of the owned q points, kept for the forces
+      TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
+      ! ϕ_μ(k,r_l) of the owned k points, indexed (l, μ, local k)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: ao_on_grid(:, :, :)
+      ! S_μν(k) of the owned k points, indexed (μ, ν, local k)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: overlap_k(:, :, :)
+      ! exchange energy of the 1/q² singularity per unit of (s/N_k) Σ_σ,nk f_nk²
+      REAL(KIND=dp)                                      :: singular_energy_per_occupation = 0.0_dp
+      ! K(R) of the last Kohn-Sham build, indexed (spin, image): a band structure replaces their
+      ! Fourier sum by K(k) at its k points
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: exchange_images => NULL()
+      ! density matrix images P(R) of that build, indexed (spin, image)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_images => NULL()
+      ! ω of the short-range interaction erfc(ω r)/r (HSE), 0 for the Coulomb interaction
+      REAL(KIND=dp)                                      :: omega_short_range = 0.0_dp
+      ! s = 1/2 for the density matrix of both spins, 1 for the density matrix of one spin
+      REAL(KIND=dp)                                      :: spin_factor = 0.0_dp
+      ! REBUILD_AUTO_RI_EVERY_N_SCF_STEPS and REBUILD_AUTO_RI_ABOVE_EPS_SCF_TIMES; the rebuilds
+      ! happen only in the SCF of the first geometry when the AUTO_RI basis comes from its density
+      ! matrix (not from the restart file); the number of Kohn-Sham builds of the SCF of this
+      ! geometry
+      INTEGER                                            :: rebuild_auto_ri_every_n_scf_steps = 0
+      REAL(KIND=dp)                                      :: rebuild_auto_ri_above_eps_scf_times = 0.0_dp
+      LOGICAL                                            :: rebuild_auto_ri_in_this_scf = .FALSE.
+      INTEGER                                            :: n_ks_builds = 0
+      ! image blocks X(R) of this rank: (image, row atom, column atom, s) with row <= column, sorted
+      ! by atom pair; the block enters X(k) at (row, column) with e^{s ik·R}, s = -1 for a pair
+      ! stored transposed
+      INTEGER, ALLOCATABLE                               :: image_blocks(:, :)
+      ! weight of every image block in the Born-von Karman supercell, for images of the k mesh
+      ! (density and exchange matrices); 0 for an image that does not enter
+      REAL(KIND=dp), ALLOCATABLE                         :: supercell_weights(:)
+      ! cell s·R of every image block in units of the cell vectors, indexed (1:3, block)
+      REAL(KIND=dp), ALLOCATABLE                         :: block_cells(:, :)
+   END TYPE hfx_ri_rs_kp_type
+
+CONTAINS
+
+! **************************************************************************************************
+!> \brief Releases the RI-RS exchange data of a geometry
+!> \param ri_rs_hfx RI-RS exchange data, deallocated
+! **************************************************************************************************
+   SUBROUTINE hfx_ri_rs_kp_release(ri_rs_hfx)
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+
+      IF (.NOT. ASSOCIATED(ri_rs_hfx)) RETURN
+      CALL X_ll_fft_release(ri_rs_hfx%plan)
+      CALL ri_rs_kp_release(ri_rs_hfx%ri_rs_kp)
+      CALL ri_rs_release(ri_rs_hfx%ri_rs)
+      CALL kpoint_release(ri_rs_hfx%kpoints)
+      CALL cp_fm_struct_release(ri_rs_hfx%ri_matrix_struct)
+      IF (ASSOCIATED(ri_rs_hfx%exchange_images)) THEN
+         CALL dbcsr_deallocate_matrix_set(ri_rs_hfx%exchange_images)
+      END IF
+      IF (ASSOCIATED(ri_rs_hfx%density_matrix_images)) THEN
+         CALL dbcsr_deallocate_matrix_set(ri_rs_hfx%density_matrix_images)
+      END IF
+      IF (ASSOCIATED(ri_rs_hfx%basis_set_AO)) DEALLOCATE (ri_rs_hfx%basis_set_AO)
+      IF (ASSOCIATED(ri_rs_hfx%basis_set_RI)) DEALLOCATE (ri_rs_hfx%basis_set_RI)
+      DEALLOCATE (ri_rs_hfx)
+
+   END SUBROUTINE hfx_ri_rs_kp_release
+
+END MODULE hfx_ri_rs_kp_types

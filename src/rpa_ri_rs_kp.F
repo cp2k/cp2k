@@ -26,8 +26,12 @@ MODULE rpa_ri_rs_kp
    USE hfx_exx,                         ONLY: remove_exc_energy
    USE input_constants,                 ONLY: ri_rs_kp
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
-                                              section_vals_type
-   USE kinds,                           ONLY: dp
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: bs_env_release,&
                                               post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: create_and_init_bs_env
@@ -37,11 +41,11 @@ MODULE rpa_ri_rs_kp
    USE qs_interactions,                 ONLY: init_interaction_radii
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE ri_rs_api,                       ONLY: add_exchange_energy_singular_correction,&
-                                              compute_exchange_energy_ri_rs
+                                              compute_exchange_energy_ri_rs,&
+                                              grid_and_auto_ri_from_first_geometry,&
+                                              store_grid_and_auto_ri_of_first_geometry
    USE rpa_ri_rs_kp_forces_stress,      ONLY: abort_if_rpa_forces_not_implemented,&
-                                              add_rpa_ri_rs_forces_and_stress,&
-                                              keep_grid_and_auto_ri_of_first_geometry,&
-                                              use_grid_and_auto_ri_of_first_geometry
+                                              add_rpa_ri_rs_forces_and_stress
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -67,10 +71,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_ri_rs_rpa'
 
+      CHARACTER(LEN=default_path_length)                 :: restart_file_name
       INTEGER                                            :: handle, u
       REAL(KIND=dp)                                      :: e_exx, eps_gvg_rspace_scf, &
                                                             eps_pgf_orb_scf, eps_rho_rspace_scf
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(section_vals_type), POINTER                   :: bs_sec, input, rpa_sec
@@ -79,7 +86,7 @@ CONTAINS
 
       NULLIFY (dft_control, energy, input, qs_kind_set)
       CALL get_qs_env(qs_env, energy=energy, input=input, dft_control=dft_control, &
-                      qs_kind_set=qs_kind_set)
+                      qs_kind_set=qs_kind_set, para_env=para_env, particle_set=particle_set)
       bs_sec => section_vals_get_subs_vals(input, "PROPERTIES%BANDSTRUCTURE")
       rpa_sec => section_vals_get_subs_vals(input, "DFT%XC%WF_CORRELATION%RI_RS_RPA")
 
@@ -90,8 +97,13 @@ CONTAINS
       CALL create_and_init_bs_env(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
       IF (calc_forces) CALL abort_if_rpa_forces_not_implemented(qs_env, qs_env%bs_env)
       ! MD or optimisation: all geometries use the RI-RS grid and the AUTO_RI basis of the first
-      ! geometry, so that energies, forces and stress belong to one energy surface
-      CALL use_grid_and_auto_ri_of_first_geometry(qs_env, qs_env%bs_env, calc_forces)
+      ! geometry, so that energies, forces and stress belong to one energy surface. bs_env is
+      ! rebuilt at every geometry; the data of the first geometry are kept in mp2_env
+      CALL section_vals_val_get(rpa_sec, "RESTART_FILE_NAME", c_val=restart_file_name)
+      CALL grid_and_auto_ri_from_first_geometry(qs_env%mp2_env%ri_rs_first_geometry, &
+                                                qs_env%bs_env%ri_rs, qs_env%bs_env%auto_ri, &
+                                                restart_file_name, calc_forces, particle_set, &
+                                                para_env)
       CALL create_and_init_bs_env_for_gw(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
 
       SELECT CASE (qs_env%bs_env%gw_implementation)
@@ -115,7 +127,11 @@ CONTAINS
          WRITE (u, '(T2,A)') ''
       END IF
 
-      CALL keep_grid_and_auto_ri_of_first_geometry(qs_env, qs_env%bs_env)
+      ! the first geometry keeps its RI-RS grid and AUTO_RI basis for all later geometries
+      CALL store_grid_and_auto_ri_of_first_geometry(qs_env%mp2_env%ri_rs_first_geometry, &
+                                                    qs_env%bs_env%ri_rs, &
+                                                    qs_env%bs_env%auto_ri, particle_set, para_env, &
+                                                    "RI_RS_RPA")
       CALL bs_env_release(qs_env%bs_env)
 
       ! RPA has changed the thresholds of the real-space grids and the radii of the basis functions;

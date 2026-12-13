@@ -81,8 +81,6 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    ! Rank groups keep the memory reserve max(min_reserve_GB, reserve_share*available) per rank; the sum of the
    ! accumulator over the rank groups and the exchange within a rank group move at most message_chunk_GB per message.
    REAL(dp), PARAMETER :: reserve_share = 0.1_dp, min_reserve_GB = 1.0_dp, message_chunk_GB = 0.25_dp
-   ! Largest rank group holding B(q) of the RPA forces, where the memory allows.
-   INTEGER, PARAMETER :: max_ranks_per_group = 4
    ! Primitive bounds |x^n exp(-a x²)| <= C exp(-envelope_fraction a x²).
    REAL(dp), PARAMETER :: envelope_fraction = 0.75_dp
    ! Tolerance of the space-group search in fractional coordinates.
@@ -90,6 +88,10 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    ! Cost of the integrals (μ ν|p) of one pair of AO primitives for one reference RI function p, in units of the
    ! cost of contracting one integral at one grid row (used by flops_of_integral_block).
    REAL(dp), PARAMETER :: integral_cost_per_primitive_pair = 10.0_dp
+   ! Estimated time of the d_lP blocks of a reference RI set with n functions and radius r (bohr) relative to one
+   ! function: n + set_cost_offset + (r/set_cost_radius)², fitted to the measured time per set of Si8, GaAs8 and
+   ! MgO8 with aug-DZVP-MOLOPT-GTH (used by reference_ri_sets_of_rank_in_group).
+   REAL(dp), PARAMETER :: set_cost_offset = 19.0_dp, set_cost_radius = 2.26_dp
    ! Below this distance*ρ, envelope_bound uses the distance -> 0 limit of the erf difference.
    REAL(dp), PARAMETER :: eps_rho_distance = 1.0E-6_dp
    ! Memory estimates: bytes per real, per integer and per GB (mp_mem_avail_per_rank_GB).
@@ -163,9 +165,9 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: time_quadrature
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_analytic'
-      REAL(dp), PARAMETER :: time_per_product_ri = 2.8E-12_dp, &
-         time_per_product_ri_derivative = 9.6E-12_dp, time_per_row_ri = 5.1E-9_dp, &
-         time_per_row_ri_derivative = 1.2E-8_dp
+      REAL(dp), PARAMETER :: time_per_product_ri = 2.7E-12_dp, &
+         time_per_product_ri_derivative = 3.9E-11_dp, time_per_row_ri = 3.3E-10_dp, &
+         time_per_row_ri_derivative = 1.2E-10_dp
 
       INTEGER :: accumulator_rows(2), block(9), cell_shift(3), handle, i_block, i_pair, i_slot, &
          i_unique, iatom, il, it, mepos, my_rank_group, n_done, n_folded, n_kept, n_l, n_pairs, &
@@ -199,8 +201,10 @@ CONTAINS
       TYPE(three_centre_context_type)                    :: ctx
       TYPE(three_centre_workspace_type), ALLOCATABLE     :: ws(:)
 
-      ! time_per_*: measured core times of the analytic d_lP per grid row times RI function and per
-      ! AO product times grid row times RI function, and the same for ∂d_lP/∂R_A
+      ! time_per_*: core times of the analytic d_lP per grid row times RI function and per AO
+      ! product times grid row times RI function, and the same for ∂d_lP/∂R_A, fitted to the
+      ! measured times of 74 (d_lP) and 59 (∂d_lP/∂R_A) HSE06 runs of 2-atom cells with DZVP to
+      ! aug-TZVP-MOLOPT-GTH basis sets; estimated_d_lP_quadrature_time is fitted to the same runs
 
       CALL timeset(routineN, handle)
 
@@ -2102,7 +2106,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief The smallest rank group (consecutive ranks) whose largest range of grid rows fits into the available
-!> memory minus the reserve max(min_reserve_GB, reserve_share*available). The rank at position t of the group holds
+!> memory minus the reserve max(min_reserve_GB, reserve_share*available), the available memory being the free
+!> memory of the node per rank rounded down to a whole GB. The rank at position t of the group holds
 !> the grid rows row_bounds(t) + 1, ..., row_bounds(t + 1), consecutive rows with an equal share of the estimated
 !> cost, and in every OpenMP thread the integral buffers of one RI atom; it also holds three messages of at most
 !> message_chunk_GB (reduction, sent and received rows). If no group fits, the group with the least memory per
@@ -2131,6 +2136,7 @@ CONTAINS
                                                             least_GB, rank_GB
 
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
+      available_GB = REAL(FLOOR(available_GB), dp)
       budget_GB = available_GB - MAX(min_reserve_GB, reserve_share*available_GB)
       num_pe = ri_rs_kp%ri_rs%para_env%num_pe
       n_l = ri_rs_kp%ri_rs%n_grid_points
@@ -2170,11 +2176,11 @@ CONTAINS
    END SUBROUTINE rank_group_size_and_grid_rows_per_rank
 
 ! **************************************************************************************************
-!> \brief Symmetry-unique blocks of this rank group and their positions in it. Every rank
-!> deals its blocks of each RI-atom kind, sorted by decreasing flops, to the rank groups in the order
-!> 0, 1, ..., n - 1, n - 1, ..., 0, shifted by the rank, so every rank group gets the same flops of every kind up
-!> to one block per rank; blocks without flops are dropped. All ranks of a rank group receive the blocks of the
-!> rank group. The position of a block is the fraction of the flops of its kind in the rank group,
+!> \brief Symmetry-unique blocks of this rank group and their positions in it. All ranks deal the
+!> blocks of all ranks in the same way: the blocks of each RI-atom kind in the order of decreasing flops, each to the
+!> rank group with the smallest flops of the kind so far (the first such group), so every rank group gets the same
+!> flops of every kind up to about one block; blocks without flops are dropped. All ranks of a rank group receive
+!> the blocks of the rank group. The position of a block is the fraction of the flops of its kind in the rank group,
 !> in the order of the codes, up to the middle of the block (reference_ri_sets_of_block).
 !> \param ri_rs_kp ...
 !> \param group Space group of the crystal.
@@ -2200,40 +2206,47 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'unique_integral_blocks_of_rank_group'
 
       INTEGER                                            :: block(9), handle, i, i_order, ikind, &
-                                                            n_dealt, n_of_rank, n_of_rank_group, &
-                                                            n_rank_groups, position_in_deal
-      INTEGER, ALLOCATABLE :: code_order(:), kind_of_block(:), kind_of_received_block(:), &
-         of_rank_largest_first(:), rank_group_of_block(:)
-      REAL(dp), ALLOCATABLE                              :: flops_of_kind(:), &
-                                                            flops_of_kind_before_block(:), &
-                                                            flops_received(:), minus_flops(:)
+                                                            n_all, n_of_rank, n_of_rank_group, &
+                                                            n_rank_groups
+      INTEGER, ALLOCATABLE :: all_largest_first(:), block_count(:), block_offset(:), &
+         code_order(:), group_of_all_blocks(:), kind_of_all_blocks(:), kind_of_block(:), &
+         kind_of_received_block(:), rank_group_of_block(:)
+      REAL(dp), ALLOCATABLE :: flops_of_all_blocks(:), flops_of_group(:, :), flops_of_kind(:), &
+         flops_of_kind_before_block(:), flops_received(:), minus_flops(:)
 
       CALL timeset(routineN, handle)
 
       n_rank_groups = ri_rs_kp%ri_rs%para_env%num_pe/n_ranks_per_group
       n_of_rank = SIZE(codes)
-      ALLOCATE (kind_of_block(n_of_rank), rank_group_of_block(n_of_rank), of_rank_largest_first(n_of_rank), &
-                minus_flops(n_of_rank))
+      ALLOCATE (kind_of_block(n_of_rank), rank_group_of_block(n_of_rank))
       DO i = 1, n_of_rank
          block = decode_integral_block(group, codes(i))
          kind_of_block(i) = ri_rs_kp%ri_rs%particle_set(block(6))%atomic_kind%kind_number
       END DO
-      minus_flops(:) = -flops(:)
-      IF (n_of_rank > 0) CALL sort(minus_flops, n_of_rank, of_rank_largest_first)
-      DO ikind = 1, SIZE(ri_rs_kp%ri_rs%basis_set_RI)
-         n_dealt = 0
-         DO i_order = 1, n_of_rank
-            i = of_rank_largest_first(i_order)
-            IF (kind_of_block(i) /= ikind) CYCLE
-            ! Deal in the order 0, 1, ..., n - 1, n - 1, ..., 0 of the rank groups, shifted by the rank of this process
-            position_in_deal = MODULO(n_dealt, 2*n_rank_groups)
-            rank_group_of_block(i) = MODULO(MERGE(position_in_deal, 2*n_rank_groups - 1 - position_in_deal, &
-                                                  position_in_deal < n_rank_groups) + &
-                                            ri_rs_kp%ri_rs%para_env%mepos, &
-                                            n_rank_groups)
-            n_dealt = n_dealt + 1
-         END DO
+      ALLOCATE (block_count(ri_rs_kp%ri_rs%para_env%num_pe), block_offset(ri_rs_kp%ri_rs%para_env%num_pe))
+      CALL ri_rs_kp%ri_rs%para_env%allgather(n_of_rank, block_count)
+      block_offset(1) = 0
+      DO i = 2, SIZE(block_count)
+         block_offset(i) = block_offset(i - 1) + block_count(i - 1)
       END DO
+      n_all = SUM(block_count)
+      ALLOCATE (flops_of_all_blocks(n_all), kind_of_all_blocks(n_all), minus_flops(n_all), &
+                all_largest_first(n_all), group_of_all_blocks(n_all), &
+                flops_of_group(0:n_rank_groups - 1, SIZE(ri_rs_kp%ri_rs%basis_set_RI)))
+      CALL ri_rs_kp%ri_rs%para_env%allgatherv(flops, flops_of_all_blocks, block_count, block_offset)
+      CALL ri_rs_kp%ri_rs%para_env%allgatherv(kind_of_block, kind_of_all_blocks, block_count, block_offset)
+      minus_flops(:) = -flops_of_all_blocks
+      IF (n_all > 0) CALL sort(minus_flops, n_all, all_largest_first)
+      flops_of_group(:, :) = 0.0_dp
+      DO i_order = 1, n_all
+         i = all_largest_first(i_order)
+         ikind = kind_of_all_blocks(i)
+         group_of_all_blocks(i) = MINLOC(flops_of_group(:, ikind), DIM=1) - 1
+         flops_of_group(group_of_all_blocks(i), ikind) = flops_of_group(group_of_all_blocks(i), ikind) + &
+                                                         flops_of_all_blocks(i)
+      END DO
+      rank_group_of_block(:) = group_of_all_blocks(block_offset(ri_rs_kp%ri_rs%para_env%mepos + 1) + 1: &
+                                                   block_offset(ri_rs_kp%ri_rs%para_env%mepos + 1) + n_of_rank)
 
       ! Every block with flops goes to all ranks of its rank group
       CALL send_block_codes_to_ranks(ri_rs_kp, PACK(codes, flops > 0.0_dp), &
@@ -2984,8 +2997,10 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reference RI sets held by the rank at position rank_in_group of a rank group of
 !> n_ranks_per_group ranks. The sets of all RI-atom kinds lie on one line, kind after kind and set
-!> after set; set s of kind K has the length nsgf(s) kind_flops(K), its estimated flops for all
-!> blocks with an RI atom of kind K. The rank at position t gets the part
+!> after set; set s of kind K has the length kind_flops(K) c(s), its estimated time for all
+!> blocks with an RI atom of kind K, with c(s) = nsgf(s) + set_cost_offset +
+!> (set_radius(s)/set_cost_radius)²: the integrals of a set cost more than its number of functions
+!> says, the more the larger its radius. The rank at position t gets the part
 !> [t L/n_ranks_per_group, (t + 1) L/n_ranks_per_group) of the line of length L and holds every
 !> set that overlaps this part, the same sets on all atoms of the kind. A space-group operation
 !> maps an atom onto an atom of the same kind and rotates only within angular-momentum blocks, so
@@ -3014,14 +3029,17 @@ CONTAINS
 
       INTEGER                                            :: c, ikind, iset
       REAL(dp)                                           :: first, last, length, lower, upper
-      REAL(dp), ALLOCATABLE                              :: kind_start(:)
+      REAL(dp), ALLOCATABLE                              :: kind_start(:), set_length(:)
 
       ALLOCATE (kind_start(SIZE(kind_flops)))
       length = 0.0_dp
       DO ikind = 1, SIZE(kind_flops)
          kind_start(ikind) = length
-         length = length + kind_flops(ikind)* &
-                  REAL(ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set%nsgf, dp)
+         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set)
+            length = length + kind_flops(ikind)*SUM(REAL(basis%nsgf_set(1:basis%nset), dp) + &
+                                                    set_cost_offset + &
+                                                    (basis%set_radius(1:basis%nset)/set_cost_radius)**2)
+         END ASSOCIATE
       END DO
       lower = length*REAL(rank_in_group, dp)/REAL(n_ranks_per_group, dp)
       upper = length*REAL(rank_in_group + 1, dp)/REAL(n_ranks_per_group, dp)
@@ -3035,9 +3053,13 @@ CONTAINS
          ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set)
             sets(:, c) = [basis%nset + 1, basis%nset]
             set_share(:, c) = [0.0_dp, 1.0_dp]
+            ALLOCATE (set_length(basis%nset))
+            set_length(:) = kind_flops(ikind)*(REAL(basis%nsgf_set(1:basis%nset), dp) + set_cost_offset + &
+                                               (basis%set_radius(1:basis%nset)/set_cost_radius)**2)
+            last = kind_start(ikind)
             DO iset = 1, basis%nset
-               first = kind_start(ikind) + kind_flops(ikind)*REAL(basis%first_sgf(1, iset) - 1, dp)
-               last = first + kind_flops(ikind)*REAL(basis%nsgf_set(iset), dp)
+               first = last
+               last = first + set_length(iset)
                IF (last > first) THEN
                   IF (MIN(last, upper) <= MAX(first, lower)) CYCLE
                ELSE
@@ -3058,6 +3080,7 @@ CONTAINS
                functions(:, c) = [basis%first_sgf(1, sets(1, c)), &
                                   basis%first_sgf(1, sets(2, c)) + basis%nsgf_set(sets(2, c)) - 1]
             END IF
+            DEALLOCATE (set_length)
          END ASSOCIATE
          col_offset(c + 1) = col_offset(c) + functions(2, c) - functions(1, c) + 1
       END DO
@@ -3099,17 +3122,16 @@ CONTAINS
    END SUBROUTINE reference_ri_sets_of_block
 
 ! **************************************************************************************************
-!> \brief Flops of every RI-atom kind and the smallest rank group (consecutive ranks) whose
-!> reference RI columns fit into share of the available memory and whose memory per rank fits into
-!> the available memory minus the reserve max(min_reserve_GB, reserve_share*available). A rank of
-!> the group holds its reference RI columns (reference_ri_sets_of_rank_in_group) for all grid rows
-!> and, in every OpenMP thread, the integral buffers of its columns on one RI atom; if the columns
-!> are summed over the ranks, it also holds three messages of at most message_chunk_GB (reduction,
-!> sent and received rows). If this rank group has more than max_ranks_per_group ranks or none fits,
-!> the largest rank group of at most max_ranks_per_group ranks whose memory per rank fits into the
-!> available memory minus the reserve is taken. If no such rank group exists either, the one with
-!> the least memory per rank is taken and a warning gives its memory and the available memory per
-!> node.
+!> \brief Flops of every RI-atom kind and the smallest rank group (consecutive ranks, every divisor
+!> of the number of ranks) whose memory per rank fits into the available memory minus the reserve
+!> max(min_reserve_GB, reserve_share*available). The available memory is the free memory of the
+!> node per rank, measured once and rounded down to a whole GB, so that fluctuations of the free
+!> memory rarely change the rank group. A rank of the group holds its reference RI columns
+!> (reference_ri_sets_of_rank_in_group) for all grid rows and, in every OpenMP thread, the integral
+!> buffers of its columns on one RI atom; if the columns are summed over the ranks, it also holds
+!> three messages of at most message_chunk_GB (reduction, sent and received rows). The memory of
+!> the rank of the group with the most columns counts. If no rank group fits, the one with the
+!> least memory per rank is taken and a warning gives its memory and the available memory per node.
 !> \param ri_rs_kp RI-RS k-point data: RI basis sets, atoms, para_env, output unit
 !> \param group Space group of the crystal.
 !> \param codes Symmetry-unique blocks of this rank (unique_integral_blocks_of_rank).
@@ -3117,32 +3139,30 @@ CONTAINS
 !> \param GB_per_column Memory of one reference RI column of the array held by the rank group [GB].
 !> \param GB_per_thread_column Memory of the integral buffers of one OpenMP thread per reference RI
 !> column [GB].
-!> \param share Share of the available memory per rank for the columns.
 !> \param sum_over_rank_groups The columns are summed over the ranks in messages of at most
 !> message_chunk_GB.
 !> \param n_ranks_per_group Ranks per rank group.
 !> \param kind_flops Estimated flops per reference RI function of all blocks of every RI-atom kind.
 ! **************************************************************************************************
    SUBROUTINE rank_group_size_for_ri_columns(ri_rs_kp, group, codes, flops, GB_per_column, &
-                                             GB_per_thread_column, share, sum_over_rank_groups, &
+                                             GB_per_thread_column, sum_over_rank_groups, &
                                              n_ranks_per_group, kind_flops)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER(int_8), INTENT(IN)                         :: codes(:)
       REAL(dp), INTENT(IN)                               :: flops(:), GB_per_column, &
-                                                            GB_per_thread_column, share
+                                                            GB_per_thread_column
       LOGICAL, INTENT(IN)                                :: sum_over_rank_groups
       INTEGER, INTENT(OUT)                               :: n_ranks_per_group
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: kind_flops(:)
 
       CHARACTER(LEN=200)                                 :: message
       INTEGER                                            :: block(9), i, ikind, n_max, n_max_atom, &
-                                                            n_trial, n_within_budget, num_pe, &
-                                                            rank_in_group
+                                                            n_trial, num_pe, rank_in_group
       INTEGER, ALLOCATABLE                               :: col_offset(:), functions(:, :), &
                                                             sets(:, :)
-      REAL(dp)                                           :: available_GB, budget_GB, columns_GB, &
-                                                            least_GB, rank_GB
+      REAL(dp)                                           :: available_GB, budget_GB, least_GB, &
+                                                            rank_GB
       REAL(dp), ALLOCATABLE                              :: set_share(:, :)
       TYPE(mp_comm_type)                                 :: node_comm
 
@@ -3155,13 +3175,12 @@ CONTAINS
       END DO
       CALL ri_rs_kp%ri_rs%para_env%sum(kind_flops)
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
+      available_GB = REAL(FLOOR(available_GB), dp)
       budget_GB = available_GB - MAX(min_reserve_GB, reserve_share*available_GB)
       num_pe = ri_rs_kp%ri_rs%para_env%num_pe
       least_GB = HUGE(1.0_dp)
-      n_within_budget = 0
       DO n_trial = 1, num_pe
          IF (MODULO(num_pe, n_trial) /= 0) CYCLE
-         IF (n_trial > max_ranks_per_group .AND. n_within_budget > 0) EXIT
          n_max = 0
          n_max_atom = 0
          DO rank_in_group = 0, n_trial - 1
@@ -3171,27 +3190,20 @@ CONTAINS
             n_max_atom = MAX(n_max_atom, &
                              MAXVAL(col_offset(2:) - col_offset(:ri_rs_kp%ri_rs%n_atom)))
          END DO
-         columns_GB = GB_per_column*REAL(n_max, dp)
-         rank_GB = columns_GB + &
+         rank_GB = GB_per_column*REAL(n_max, dp) + &
                    REAL(omp_get_max_threads(), dp)*GB_per_thread_column*REAL(n_max_atom, dp)
          IF (sum_over_rank_groups) rank_GB = rank_GB + 3.0_dp*message_chunk_GB
          IF (rank_GB < least_GB) THEN
             least_GB = rank_GB
             n_ranks_per_group = n_trial
          END IF
-         IF (columns_GB <= share*available_GB .AND. rank_GB <= budget_GB) RETURN
-         IF (n_trial <= max_ranks_per_group .AND. rank_GB <= budget_GB) n_within_budget = n_trial
+         IF (rank_GB <= budget_GB) RETURN
       END DO
-      IF (n_within_budget > 0) THEN
-         n_ranks_per_group = n_within_budget
-         RETURN
-      END IF
       CALL node_comm%from_split_type(ri_rs_kp%ri_rs%para_env, mp_comm_split_type_shared, &
                                      key=ri_rs_kp%ri_rs%para_env%mepos)
-      WRITE (message, '(A,F0.1,A,I0,A,F0.1,A)') "B^T of the RPA forces needs ", &
-         least_GB*REAL(node_comm%num_pe, dp), " GB per node, more than its share of ", &
-         NINT(100.0_dp*share), " % of the ", available_GB*REAL(node_comm%num_pe, dp), &
-         " GB available per node"
+      WRITE (message, '(A,F0.1,A,F0.1,A)') "B^T of the RI-RS forces needs ", &
+         least_GB*REAL(node_comm%num_pe, dp), " GB per node, more than the ", &
+         budget_GB*REAL(node_comm%num_pe, dp), " GB available per node"
       CALL node_comm%free()
       CPWARN(TRIM(message))
 
