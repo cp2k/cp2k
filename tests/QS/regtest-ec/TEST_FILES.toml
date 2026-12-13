@@ -69,4 +69,5 @@
 "EXT5.inp"                  = []
 "EXT6.inp"                  = []
 "EXTerror.inp"              = []
+"H2O_ecprim_split_sets.inp" = [{matcher = "M011", tol = 1e-08, ref = -17.2074914435}]
 #EOF
