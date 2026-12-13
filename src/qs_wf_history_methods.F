@@ -33,14 +33,9 @@ MODULE qs_wf_history_methods
                                               cp_cfm_triangular_multiply
    USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
-                                              cp_cfm_get_submatrix,&
-                                              cp_cfm_release,&
-                                              cp_cfm_set_all,&
-                                              cp_cfm_set_submatrix,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_type
+   USE cp_cfm_types,                    ONLY: &
+        cp_cfm_create, cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_all, &
+        cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
@@ -1291,9 +1286,8 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: cfm_evecs, cfm_mhalf, cfm_nao_nmo_work, &
                                                             cmos_new, csc_cfm
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: csmat_cur
-      TYPE(cp_cfm_type), POINTER                         :: mo_coeff
       TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool_kp
-      TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_struct, nmo_nmo_struct
+      TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_struct, mo_struct, nmo_nmo_struct
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
@@ -1307,17 +1301,12 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       NULLIFY (dft_control, scf_control, kpoints, matrix_s_kp, scf_env, kp, &
-               mo_coeff, wf_history, t1_state)
+               mo_struct, wf_history, t1_state)
 
       CALL get_qs_env(qs_env, kpoints=kpoints, matrix_s_kp=matrix_s_kp, scf_env=scf_env, &
                       dft_control=dft_control, scf_control=scf_control)
       CALL get_kpoint_info(kpoints, xkp=xkp, use_real_wfn=use_real_wfn, kp_range=kp_range)
       kplocal = kp_range(2) - kp_range(1) + 1
-
-      IF (use_real_wfn) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
 
       wf_history => qs_env%wf_history
       reload_snapshot_wf = .FALSE.
@@ -1335,7 +1324,11 @@ CONTAINS
       ELSE
          use_pbc_phase_ref = .FALSE.
          IF (ASSOCIATED(t1_state)) THEN
-            CPASSERT(ASSOCIATED(t1_state%wf_kp_cfm))
+            IF (use_real_wfn) THEN
+               CPASSERT(ASSOCIATED(t1_state%wf_kp))
+            ELSE
+               CPASSERT(ASSOCIATED(t1_state%wf_kp_cfm))
+            END IF
             CPASSERT(ASSOCIATED(t1_state%kp_pbc_shift))
             reload_snapshot_wf = .TRUE.
             ALLOCATE (pbc_shift_src(3, SIZE(t1_state%kp_pbc_shift, 2)))
@@ -1347,7 +1340,14 @@ CONTAINS
 
       kp => kpoints%kp_env(1)
       nspin = SIZE(kp%mos)
-      CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo, cmo_coeff=mo_coeff)
+      CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo)
+      ! Real orbitals (only Γ and zone-boundary k-points) run through the same complex algebra:
+      ! S(k) and the phases exp(i2πk·n) of atoms moved across the cell boundary are real there.
+      IF (use_real_wfn) THEN
+         mo_struct => kp%mos(1)%mo_coeff%matrix_struct
+      ELSE
+         mo_struct => kp%mos(1)%cmo_coeff%matrix_struct
+      END IF
 
       IF ((io_unit > 0) .AND. (print_level > low_print_level)) THEN
          WRITE (UNIT=io_unit, FMT="(/,T2,A)") &
@@ -1358,11 +1358,11 @@ CONTAINS
       CALL mpools_get(mpools_kp, ao_ao_fm_pool=ao_ao_fm_pool_kp)
       ao_ao_struct => fm_pool_get_el_struct(ao_ao_fm_pool_kp)
 
-      CALL cp_cfm_create(cmos_new, mo_coeff%matrix_struct)
-      CALL cp_cfm_create(cfm_nao_nmo_work, mo_coeff%matrix_struct)
+      CALL cp_cfm_create(cmos_new, mo_struct)
+      CALL cp_cfm_create(cfm_nao_nmo_work, mo_struct)
 
       NULLIFY (nmo_nmo_struct)
-      CALL cp_fm_struct_create(nmo_nmo_struct, template_fmstruct=mo_coeff%matrix_struct, &
+      CALL cp_fm_struct_create(nmo_nmo_struct, template_fmstruct=mo_struct, &
                                nrow_global=nmo, ncol_global=nmo)
       CALL cp_cfm_create(csc_cfm, nmo_nmo_struct)
       CALL cp_fm_struct_release(nmo_nmo_struct)
@@ -1383,7 +1383,11 @@ CONTAINS
       DO ikp = 1, kplocal
          kp => kpoints%kp_env(ikp)
          DO ispin = 1, nspin
-            IF (reload_snapshot_wf) THEN
+            IF (use_real_wfn .AND. reload_snapshot_wf) THEN
+               CALL cp_fm_to_cfm(msourcer=t1_state%wf_kp(ikp, ispin), mtarget=cmos_new)
+            ELSE IF (use_real_wfn) THEN
+               CALL cp_fm_to_cfm(msourcer=kp%mos(ispin)%mo_coeff, mtarget=cmos_new)
+            ELSE IF (reload_snapshot_wf) THEN
                CALL cp_cfm_to_cfm(t1_state%wf_kp_cfm(ikp, ispin), cmos_new)
             ELSE
                CALL cp_cfm_to_cfm(kp%mos(ispin)%cmo_coeff, cmos_new)
@@ -1424,7 +1428,11 @@ CONTAINS
                CALL cp_cfm_release(cfm_evecs)
                CALL cp_cfm_release(cfm_mhalf)
             END IF
-            CALL cp_cfm_to_cfm(cmos_new, kp%mos(ispin)%cmo_coeff)
+            IF (use_real_wfn) THEN
+               CALL cp_cfm_to_fm(cmos_new, mtargetr=kp%mos(ispin)%mo_coeff)
+            ELSE
+               CALL cp_cfm_to_cfm(cmos_new, kp%mos(ispin)%cmo_coeff)
+            END IF
          END DO
          ! the MOS now hold extrapolated coefficients that are orthonormal under
          ! the S(k) of the current geometry: a valid trial subspace for solvers.

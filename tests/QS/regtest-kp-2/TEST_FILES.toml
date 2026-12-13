@@ -22,4 +22,5 @@
 "ccn4.inp"          = [{matcher = "M069", tol = 1.0E-04, ref = 3.7586}]
 "cc2_lri.inp"       = [{matcher = "E_total", tol = 8.0E-10, ref = -55.63725190467995}]
 "cc2_lri_kpsym.inp" = [{matcher = "E_total", tol = 8.0E-10, ref = -55.63725190467995}]
+"H2_md_real.inp"    = [{matcher = "M011", tol = 1.0E-10, ref = -1.125071408559579}]
 #EOF
