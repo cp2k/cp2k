@@ -200,6 +200,7 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
   if [[ "${MPI_MODE}" == "openmpi" ]]; then
     sed -E \
       -e '/\s*-\s+"mpich@/ s/^ /#/' \
+      -e '/\s*-\s+"libfabric@/ s/^ /#/' \
       -e '/\s*#\s*-\s+"openmpi@/ s/#/ /' \
       -e '/\s*-\s+mpich/ s/mpich$/openmpi/' \
       -i "${CP2K_CONFIG_FILE}"
