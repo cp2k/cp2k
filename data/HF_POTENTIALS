@@ -11,14 +11,8 @@
 # sets QZ-RPA-AE, requested in the &KIND section with "POTENTIAL ALL GTH-HF-AE".
 #
 # Origin
-#   All entries except two are taken unchanged from the file HF/POTENTIAL of J. Hutter's
-#   repository https://github.com/juerghutter/GTH (commit 30246874bfd51a628990b95fc97cd24e7e1cc191):
-#   fitted to the Hartree-Fock atom with the scalar-relativistic DKH(3) Hamiltonian (CP2K ATOM
-#   code). The same parameters are in pbc/gto/pseudo/gth-hf-rev.dat of PySCF.
-#   Two are from the J. Wilhelm group, University of Regensburg, 2026 (to be published):
-#   - Ba q10: Hutter's Ba q10 binds a spurious 4f state; this refit does not.
-#   - Al q11: new, with the 2s and 2p electrons as valence electrons (Hutter's file has only
-#     Al q3), fitted to the Hartree-Fock atom in the same way as Hutter's potentials.
+#   The pseudopotentials are mainly taken from the file HF/POTENTIAL of the repository
+#   https://github.com/juerghutter/GTH (commit 30246874bfd51a628990b95fc97cd24e7e1cc191).
 #
 # GTH form: S. Goedecker, M. Teter, J. Hutter, Phys. Rev. B 54, 1703 (1996);
 #           C. Hartwigsen, S. Goedecker, J. Hutter, Phys. Rev. B 58, 3641 (1998);
