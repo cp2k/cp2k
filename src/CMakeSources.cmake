@@ -910,6 +910,7 @@ list(
   wannier_states.F
   wannier_states_types.F
   x2c_hamiltonian_correction.F
+  x2c_spin_orbit_matrices.F
   xas_control.F
   xas_env_types.F
   xas_methods.F

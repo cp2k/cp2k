@@ -117,13 +117,15 @@ CONTAINS
 !> \param pVp_sum ...
 !> \param pVp ...
 !> \param dkh_erfc ...
+!> \param pVxp_sum spin-orbit integrals Σ_βγ ε_αβγ <∂_β a|V|∂_γ b> (ε_αβγ: Levi-Civita symbol),
+!>        (a, b, α = x, y, z); V of this call is added as for pVp_sum; only together with pVp
 !> \date    04.10.2000
 !> \author  Matthias Krack
 !> \version 1.0
 ! **************************************************************************************************
    SUBROUTINE verfc(la_max1, npgfa, zeta, rpgfa, la_min1, lb_max1, npgfb, zetb, rpgfb, lb_min1, &
                     zetc, rpgfc, zc, cerf, rab, rab2, rac, rac2, rbc2, vabc, verf, vnuc, f, &
-                    maxder, vabc_plus, vnabc, pVp_sum, pVp, dkh_erfc) !JT
+                    maxder, vabc_plus, vnabc, pVp_sum, pVp, dkh_erfc, pVxp_sum) !JT
       INTEGER, INTENT(IN)                                :: la_max1, npgfa
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeta, rpgfa
       INTEGER, INTENT(IN)                                :: la_min1, lb_max1, npgfb
@@ -140,8 +142,11 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: maxder
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL           :: vabc_plus, vnabc, pVp_sum, pVp
       LOGICAL, OPTIONAL                                  :: dkh_erfc
+      REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL        :: pVxp_sum
 
       INTEGER, DIMENSION(2, 3), PARAMETER :: components = RESHAPE([1, 1, 2, 2, 3, 3], [2, 3])
+      INTEGER, DIMENSION(2, 6), PARAMETER :: &
+         components_so = RESHAPE([2, 3, 3, 2, 3, 1, 1, 3, 1, 2, 2, 1], [2, 6])
 
       INTEGER                                            :: axis, i, ipgf, j, jpgf, la_max, lb_max, &
                                                             maxder_local, n, na, nap, nb, &
@@ -151,7 +156,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: dab, dac, dbc, f0, f1, f4, ferf, fnuc, &
                                                             rcp2, t, zetp, zetq, zetw
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: potential, work
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: derivatives
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: derivatives, derivatives_so
       REAL(KIND=dp), DIMENSION(3)                        :: rap, rbp, rcp, rpw
 
 !   ---------------------------------------------------------------------------
@@ -201,6 +206,7 @@ CONTAINS
             CALL cartesian_ladder_map(la_max1 - maxder_local, 0, axis, map_a(:, :, axis), source_lmin=0)
             CALL cartesian_ladder_map(lb_max1, 0, axis, map_b(:, :, axis), source_lmin=0)
          END DO
+         IF (PRESENT(pVxp_sum)) ALLOCATE (derivatives_so(nrow_pvp, ncol_pvp, 6))
       END IF
 
 !   *** Calculate the distances of the centers a, b and c ***
@@ -351,6 +357,24 @@ CONTAINS
                      pVp_sum(na + i, nb + j) = pVp_sum(na + i, nb + j) + pVp(i, j)
                   END DO
                END DO
+
+               ! (pV × p)_α = Σ_βγ ε_αβγ D_Aβ D_Bγ V from the pairs (β, γ) of components_so:
+               ! (y, z) - (z, y), (z, x) - (x, z), (x, y) - (y, x) for α = x, y, z
+               IF (PRESENT(pVxp_sum)) THEN
+                  CALL apply_cartesian_operator_pair(potential, derivatives_so, map_a, map_b, &
+                                                     components_so, [.TRUE., .TRUE.], &
+                                                     [zeta(ipgf), zetb(jpgf)], [.FALSE., .TRUE.], &
+                                                     work)
+                  DO axis = 1, 3
+                     DO j = 1, ncoset(lb_max1)
+                        DO i = ncoset(la_min1 - 1) + 1, ncoset(la_max1 - maxder_local)
+                           pVxp_sum(na + i, nb + j, axis) = pVxp_sum(na + i, nb + j, axis) + &
+                                                            derivatives_so(i, j, 2*axis - 1) - &
+                                                            derivatives_so(i, j, 2*axis)
+                        END DO
+                     END DO
+                  END DO
+               END IF
             END IF
 !JTe
             nb = nb + ncoset(lb_max1) !JT
