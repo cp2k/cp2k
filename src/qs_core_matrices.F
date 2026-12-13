@@ -577,7 +577,6 @@ CONTAINS
          END IF
       CASE (rel_x2c)
          ! X2C of the whole system
-         IF (calculate_forces) CPABORT("Forces and stress with X2C are not yet implemented")
          IF (ext_kp .OR. my_basis_type /= "ORB" .OR. .NOT. PRESENT(matrixkp_t)) THEN
             CPABORT("X2C needs the kinetic energy matrix of the orbital basis")
          END IF
@@ -587,8 +586,26 @@ CONTAINS
             CALL get_ks_env(ks_env=ks_env, kpoints=kpoints)
             CALL get_kpoint_info(kpoint=kpoints, cell_to_index=cell_to_index)
          END IF
-         CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, nimages, &
-                                                   cell_to_index)
+         IF (calculate_forces) THEN
+            ! forces and virial with the density matrix summed over the spins
+            IF (SIZE(matrix_p, 1) == 2) THEN
+               DO img = 1, SIZE(matrix_p, 2)
+                  CALL dbcsr_add(matrix_p(1, img)%matrix, matrix_p(2, img)%matrix, &
+                                 alpha_scalar=1.0_dp, beta_scalar=1.0_dp)
+               END DO
+            END IF
+            CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, nimages, &
+                                                      cell_to_index, matrix_p)
+            IF (SIZE(matrix_p, 1) == 2) THEN
+               DO img = 1, SIZE(matrix_p, 2)
+                  CALL dbcsr_add(matrix_p(1, img)%matrix, matrix_p(2, img)%matrix, &
+                                 alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
+               END DO
+            END IF
+         ELSE
+            CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, nimages, &
+                                                      cell_to_index)
+         END IF
       END SELECT
 
    END SUBROUTINE kinetic_energy_matrix

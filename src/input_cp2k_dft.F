@@ -986,7 +986,7 @@ CONTAINS
                                         "Exact two-component (X2C) Hamiltonian: the positive-energy "// &
                                         "part of the Dirac equation of the electrons in the field of all "// &
                                         "nuclei. It is computed for the whole system, not only for an "// &
-                                        "isolated atom. Forces and stress are not yet implemented."), &
+                                        "isolated atom, and it enters forces and stress."), &
                           citations=[Douglas1974, Hess1986, vanLenthe1993, Dyall1997, Liu2009])
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

@@ -42,7 +42,8 @@ MODULE x2c_hamiltonian_correction
    USE ai_overlap3,                     ONLY: overlap3
    USE ai_verfc,                        ONLY: verfc
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind
+                                              get_atomic_kind,&
+                                              get_atomic_kind_set
    USE basis_set_types,                 ONLY: create_primitive_basis_set,&
                                               deallocate_gto_basis_set,&
                                               gto_basis_set_p_type,&
@@ -51,8 +52,12 @@ MODULE x2c_hamiltonian_correction
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
                                               cp_cfm_gemm,&
-                                              cp_cfm_scale_and_add
+                                              cp_cfm_lu_invert,&
+                                              cp_cfm_scale,&
+                                              cp_cfm_scale_and_add,&
+                                              cp_cfm_transpose
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig,&
+                                              cp_cfm_heevd,&
                                               cp_cfm_power
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
@@ -64,11 +69,11 @@ MODULE x2c_hamiltonian_correction
                                               cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_type, dbcsr_get_block_p, &
-        dbcsr_get_info, dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, &
-        dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
-        dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry, &
-        dbcsr_type_symmetric
+        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_type, &
+        dbcsr_get_block_p, dbcsr_get_info, dbcsr_get_stored_coordinates, &
+        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_start, &
+        dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_release, dbcsr_set, &
+        dbcsr_type, dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
@@ -102,12 +107,14 @@ MODULE x2c_hamiltonian_correction
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: pi
    USE message_passing,                 ONLY: mp_para_env_type
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
+   USE orbital_pointers,                ONLY: coset,&
+                                              init_orbital_pointers,&
                                               ncoset
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: c_light_au
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
+   USE qs_force_types,                  ONLY: qs_force_type
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
@@ -123,6 +130,8 @@ MODULE x2c_hamiltonian_correction
                                               build_neighbor_lists,&
                                               local_atoms_type,&
                                               pair_radius_setup
+   USE virial_methods,                  ONLY: virial_pair_force
+   USE virial_types,                    ONLY: virial_type
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, &
 !$                    omp_get_thread_num
@@ -143,35 +152,47 @@ MODULE x2c_hamiltonian_correction
    ! k-point groups of the decoupling
    REAL(KIND=dp), PARAMETER, PRIVATE    :: decoupling_memory_per_rank = 5.0E8_dp
 
-   ! rows of the real-space matrices of the primitive Gaussians: S, T, V, W, Darwin term D
-   INTEGER, PARAMETER, PRIVATE          :: n_primitive_matrices = 5, darwin_row = 5
+   ! rows of the real-space matrices of the primitive Gaussians: S, T, V, W, Darwin term D and,
+   ! for forces, the density matrix P̃
+   INTEGER, PARAMETER, PRIVATE          :: n_primitive_matrices = 5, darwin_row = 5, &
+                                           density_row = 6
+
+   ! factors of the element-wise products in the derivatives of the decoupling
+   INTEGER, PARAMETER, PRIVATE          :: kernel_sqrt = 1, kernel_inverse_sqrt = 2, &
+                                           kernel_inverse_energy_gap = 3
 
    PUBLIC :: add_x2c_correction_to_kinetic_matrix
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Adds the X2C correction Δh_μν(R) to the kinetic energy matrix T_μν(R).
+!> \brief Adds the X2C correction Δh_μν(R) to the kinetic energy matrix T_μν(R); with a density
+!>        matrix P_μν(R) also the forces and the virial of E = Σ_R Σ_μν P_μν(R) Δh_μν(R).
 !> \param qs_env ...
 !> \param matrix_t kinetic energy matrix, one matrix per cell R
 !> \param sab_nl symmetric neighbor list of the orbital basis that defines the blocks of matrix_t
 !> \param nimages number of cells R; 1: Γ point only
 !> \param cell_to_index index of cell R in matrix_t (only used with nimages > 1)
+!> \param matrix_p density matrix P_μν(R) (spin, cell R); present: forces and virial
 ! **************************************************************************************************
-   SUBROUTINE add_x2c_correction_to_kinetic_matrix(qs_env, matrix_t, sab_nl, nimages, cell_to_index)
+   SUBROUTINE add_x2c_correction_to_kinetic_matrix(qs_env, matrix_t, sab_nl, nimages, &
+                                                   cell_to_index, matrix_p)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_t
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       INTEGER, INTENT(IN)                                :: nimages
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: matrix_p
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_x2c_correction_to_kinetic_matrix'
 
-      INTEGER                                            :: handle, ikind, nimg_prim, nkind
-      LOGICAL                                            :: do_symmetric
+      INTEGER                                            :: handle, ikind, nimg_prim, nkind, &
+                                                            nprimitive_rows
+      LOGICAL                                            :: calculate_forces, do_symmetric
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: correction_rs, primitive_rs
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: adjoint_rs, correction_rs, primitive_rs
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: prim_basis
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
@@ -181,6 +202,7 @@ CONTAINS
       CALL get_qs_env(qs_env, nkind=nkind)
       CALL get_neighbor_list_set_p(neighbor_list_sets=sab_nl, symmetric=do_symmetric)
       CPASSERT(do_symmetric)
+      calculate_forces = PRESENT(matrix_p)
 
       ! 1. uncontracted primitive Gaussians χ_p of every kind and the contraction coefficients
       !
@@ -194,35 +216,63 @@ CONTAINS
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
-      IF (nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg_prim)
+      IF (nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, calculate_forces, &
+                                               x2c_kpoints, nimg_prim)
 
       ! 3. S_pq(R), T_pq(R), V_pq(R) and W_pq(R) = <∇χ_p|V|∇χ_q(R)> of the primitive Gaussians,
       !    V = Σ_A -Z_A erfc(α |r - R_A|)/|r - R_A| (screened nuclei), and the Darwin term of the
       !    smooth nuclear charges Z_A erf(α |r - R_A|)/|r - R_A| left out of V,
       !
-      !      D_pq(R) = π/(2c^2) Σ_A Z_A (α^2/π)^(3/2) <χ_p|exp(-α^2 |r - R_A|^2)|χ_q(R)>
+      !      D_pq(R) = π/(2c^2) Σ_A Z_A (α^2/π)^(3/2) <χ_p|exp(-α^2 |r - R_A|^2)|χ_q(R)>;
       !
-      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, nimg_prim, &
+      !    forces: density matrix in the primitive Gaussians, P̃_pq(R) = Σ_μν C_pμ P_μν(R) C_qν
+      !
+      nprimitive_rows = n_primitive_matrices
+      IF (calculate_forces) nprimitive_rows = density_row
+      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, nprimitive_rows, nimg_prim, &
                                      primitive_rs)
       CALL primitive_matrices_real_space(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg_prim, &
                                          primitive_rs)
+      IF (calculate_forces) THEN
+         CALL density_matrix_in_primitive_gaussians(qs_env, matrix_p, nimages, cell_to_index, &
+                                                    x2c_kpoints, nimg_prim, contraction, &
+                                                    primitive_rs(density_row, :))
+      END IF
 
       ! 4. modified Dirac equation at every k-point k of the mesh,
       !
       !      Δh_pq(k) = [h^X2C(k) - T(k) - V(k)]_pq,
-      !      Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k)
+      !      Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k);
+      !
+      !    forces: derivatives of E(k) = Re Tr[P̃(k) Δh(k)] with respect to M = S, T, V, W,
+      !
+      !      Ḡ^M_pq(R) = Σ_k w_k e^(-ik·R) ∂E(k)/∂M_qp(k)
       !
       CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, 1, nimg_prim, correction_rs)
+      NULLIFY (adjoint_rs)
+      IF (calculate_forces) THEN
+         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
+                                        nimg_prim, adjoint_rs)
+      END IF
       IF (nimages == 1) THEN
-         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs)
+         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, adjoint_rs)
       ELSE
-         CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs)
+         CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs, &
+                                     adjoint_rs)
       END IF
 
       ! 5. T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν
       !
       CALL add_correction_to_kinetic_matrix(qs_env, matrix_t, nimages, cell_to_index, x2c_kpoints, &
                                             nimg_prim, contraction, primitive_rs, correction_rs)
+
+      ! 6. forces dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A, M = S, T, V, W, D, and virial
+      !
+      IF (calculate_forces) THEN
+         CALL x2c_forces_and_virial(qs_env, prim_basis, x2c_kpoints, nimg_prim, sab_nl, &
+                                    primitive_rs, adjoint_rs)
+         CALL dbcsr_deallocate_matrix_set(adjoint_rs)
+      END IF
 
       CALL dbcsr_deallocate_matrix_set(primitive_rs)
       CALL dbcsr_deallocate_matrix_set(correction_rs)
@@ -339,27 +389,31 @@ CONTAINS
 !>        memory allows, so that the many small eigenvalue problems run in parallel and the time
 !>        drops with the number of nodes. Every group holds a copy of S, T, V, W of all cells R
 !>        (n_R elements each, both triangles) and about 32 complex n x n matrices for the
-!>        decoupling (n primitive Gaussians in the cell); per MPI rank this is at most
-!>        decoupling_memory_per_rank bytes.
+!>        decoupling (n primitive Gaussians in the cell); with forces also P̃ in all cells R and
+!>        about 72 complex n x n matrices. Per MPI rank this is at most decoupling_memory_per_rank
+!>        bytes.
 !> \param qs_env ...
 !> \param sab_nl ...
 !> \param prim_basis ...
+!> \param calculate_forces ...
 !> \param x2c_kpoints k-points of the decoupling
 !> \param nimg number of cells R of the neighbor list
 ! **************************************************************************************************
-   SUBROUTINE create_x2c_kpoints(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg)
+   SUBROUTINE create_x2c_kpoints(qs_env, sab_nl, prim_basis, calculate_forces, x2c_kpoints, nimg)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN)                                      :: prim_basis
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(OUT)                               :: nimg
 
       INTEGER                                            :: group_size, iatom, ikind, jatom, jkind, &
                                                             natom, npe, nprim, unit_nr
       INTEGER, DIMENSION(3)                              :: cell, max_cell
-      REAL(KIND=dp)                                      :: memory_per_group, n_elements_rs
+      REAL(KIND=dp)                                      :: memory_per_group, n_elements_rs, &
+                                                            n_matrices_k, n_matrices_rs
       TYPE(cell_type), POINTER                           :: cell_ptr
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
@@ -401,10 +455,17 @@ CONTAINS
       END DO
 
       ! smallest k-point group that divides the MPI ranks, gives every group at least one k-point
-      ! and keeps the memory per rank, 4 n_R real and 32 n^2 complex numbers per group, below
-      ! decoupling_memory_per_rank
+      ! and keeps the memory per rank, 4 n_R real and 32 n^2 complex numbers per group (forces:
+      ! 5 n_R and 72 n^2), below decoupling_memory_per_rank
       npe = para_env%num_pe
-      memory_per_group = 4.0_dp*8.0_dp*n_elements_rs + 32.0_dp*16.0_dp*REAL(nprim, dp)**2
+      n_matrices_rs = 4.0_dp
+      n_matrices_k = 32.0_dp
+      IF (calculate_forces) THEN
+         n_matrices_rs = 5.0_dp
+         n_matrices_k = 72.0_dp
+      END IF
+      memory_per_group = n_matrices_rs*8.0_dp*n_elements_rs + &
+                         n_matrices_k*16.0_dp*REAL(nprim, dp)**2
       DO group_size = 1, npe
          IF (MOD(npe, group_size) /= 0) CYCLE
          IF (npe/group_size > x2c_kpoints%nkp) CYCLE
@@ -504,67 +565,35 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'primitive_matrices_real_space'
 
       INTEGER :: handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, irow, iset, iset_jset, &
-         jatom, jkind, jset, katom, kkind, ldai, maxl, maxpgf, mepos, natom, ncoa, ncob, nkind, &
-         nmy_pair_cell, npair_cell, nsa, nsb, nset_max, nthread, owner, pos_int, pos_real
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: my_owner, my_pos_int, my_pos_real, recv_count_int, &
-         recv_count_real, recv_displ_int, recv_displ_real, recv_int, send_count_int, &
-         send_count_real, send_displ_int, send_displ_real, send_int
+         jatom, jkind, jset, katom, kkind, ldai, maxl, maxpgf, mepos, ncoa, ncob, nkind, &
+         nmy_pair_cell, nsa, nsb, nset_max, nthread, owner, pos_int, pos_real
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pos_block, my_pos_int, &
+         my_pos_real, recv_count_int, recv_count_real, recv_displ_int, recv_displ_real, recv_int, &
+         send_count_int, send_count_real, send_displ_int, send_displ_real, send_int
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
       LOGICAL                                            :: found
-      REAL(KIND=dp)                                      :: c2, charge_cell, dab, dac, dbc, subcells
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ff, nucleus_radius, orb_radius, &
-                                                            recv_real, send_real, zeff
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pair_rab, pair_radius, pvp_work
+      REAL(KIND=dp)                                      :: background, c2, dab, dac, dbc
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ff, nucleus_radius, recv_real, &
+                                                            send_real, zeff
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pair_rab, pvp_work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dar, kab, pab, pair_block, sab, sabc, &
                                                             vab, verf, vnab, vnuc
       REAL(KIND=dp), DIMENSION(3)                        :: rab, rac, rbc
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
-      TYPE(all_potential_type), POINTER                  :: all_potential
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell_ptr
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b, orb_basis
-      TYPE(local_atoms_type), ALLOCATABLE, DIMENSION(:)  :: atom2d
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nucleus_iterator
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sac_x2c
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, natom=natom, nkind=nkind, qs_kind_set=qs_kind_set, &
-                      particle_set=particle_set, atomic_kind_set=atomic_kind_set, cell=cell_ptr, &
-                      dft_control=dft_control, para_env=para_env)
+      CALL get_qs_env(qs_env, nkind=nkind, particle_set=particle_set, para_env=para_env)
 
       CALL atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
-      npair_cell = SIZE(pair_rab, 2)
-
-      ! neighbor list of the orbital basis and the screened nuclei, with all atoms A on every rank
-      ALLOCATE (orb_radius(nkind), nucleus_radius(nkind), zeff(nkind), pair_radius(nkind, nkind))
-      DO ikind = 1, nkind
-         CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type="ORB", &
-                          all_potential=all_potential)
-         CALL get_potential(potential=all_potential, zeff=zeff(ikind))
-         orb_radius(ikind) = orb_basis%kind_radius
-         nucleus_radius(ikind) = screened_nucleus_radius(zeff(ikind), &
-                                                         dft_control%qs_control%eps_core_charge)
-      END DO
-      CALL pair_radius_setup([(.TRUE., ikind=1, nkind)], [(.TRUE., ikind=1, nkind)], &
-                             orb_radius, nucleus_radius, pair_radius)
-      CALL section_vals_val_get(qs_env%input, "DFT%SUBCELLS", r_val=subcells)
-      ALLOCATE (atom2d(nkind))
-      DO ikind = 1, nkind
-         CALL get_atomic_kind(atomic_kind_set(ikind), atom_list=atom2d(ikind)%list)
-         ALLOCATE (atom2d(ikind)%list_local_a_index(SIZE(atom2d(ikind)%list)))
-         atom2d(ikind)%list_local_a_index(:) = [(iatom, iatom=1, SIZE(atom2d(ikind)%list))]
-      END DO
-      NULLIFY (sac_x2c)
-      CALL build_neighbor_lists(sac_x2c, particle_set, atom2d, cell_ptr, pair_radius, &
-                                subcells=subcells, operator_type="ABC", nlname="sac_x2c")
-      CALL atom2d_cleanup(atom2d)
+      CALL screened_nuclei_neighbor_list(qs_env, zeff, nucleus_radius, sac_x2c)
 
       maxl = 0
       maxpgf = 0
@@ -579,40 +608,24 @@ CONTAINS
       ldai = ncoset(maxl + 1)
       c2 = c_light_au**2
 
-      ! the pairs ipair_cell = mepos + 1, mepos + 1 + num_pe, ... of this rank: size of every
-      ! block and the rank that owns it; position of every block in the send buffers
-      nmy_pair_cell = 0
-      IF (npair_cell > para_env%mepos) THEN
-         nmy_pair_cell = (npair_cell - para_env%mepos - 1)/para_env%num_pe + 1
-      END IF
-      ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_count_real(0:para_env%num_pe - 1), &
-                my_owner(nmy_pair_cell), my_pos_int(nmy_pair_cell), my_pos_real(nmy_pair_cell))
-      send_count_int(:) = 0
-      send_count_real(:) = 0
-      DO imy = 1, nmy_pair_cell
-         ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
-         iatom = pair_atoms_cell(1, ipair_cell)
-         jatom = pair_atoms_cell(2, ipair_cell)
-         CALL dbcsr_get_stored_coordinates(primitive_rs(1, 1)%matrix, MIN(iatom, jatom), &
-                                           MAX(iatom, jatom), my_owner(imy))
-         nsa = prim_basis(particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         nsb = prim_basis(particle_set(jatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         my_pos_int(imy) = send_count_int(my_owner(imy))
-         my_pos_real(imy) = send_count_real(my_owner(imy))
-         send_count_int(my_owner(imy)) = send_count_int(my_owner(imy)) + 3
-         send_count_real(my_owner(imy)) = send_count_real(my_owner(imy)) + &
-                                          n_primitive_matrices*nsa*nsb
-      END DO
-      ALLOCATE (send_displ_int(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
-                send_int(SUM(send_count_int)), send_real(SUM(send_count_real)))
+      ! the pairs ipair_cell = mepos + 1, mepos + 1 + num_pe, ... of this rank, the rank that owns
+      ! every block and the position of every block in the send buffers
+      CALL atom_pair_blocks_of_this_rank(primitive_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
+                                         particle_set, para_env, n_primitive_matrices, &
+                                         nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
+                                         count_block, send_count_real)
+      ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_displ_int(0:para_env%num_pe - 1), &
+                send_displ_real(0:para_env%num_pe - 1), my_pos_int(nmy_pair_cell))
+      send_count_int(:) = 3*count_block(:)
       send_displ_int(0) = 0
       send_displ_real(0) = 0
       DO owner = 1, para_env%num_pe - 1
          send_displ_int(owner) = send_displ_int(owner - 1) + send_count_int(owner - 1)
          send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
       END DO
+      ALLOCATE (send_int(SUM(send_count_int)), send_real(SUM(send_count_real)))
       DO imy = 1, nmy_pair_cell
-         my_pos_int(imy) = my_pos_int(imy) + send_displ_int(my_owner(imy))
+         my_pos_int(imy) = 3*my_pos_block(imy) + send_displ_int(my_owner(imy))
          my_pos_real(imy) = my_pos_real(imy) + send_displ_real(my_owner(imy))
       END DO
 
@@ -699,6 +712,8 @@ CONTAINS
                                 rab, dab**2, rac, dac**2, dbc**2, vab(:, :, iset_jset), verf, &
                                 vnuc, ff, vnabc=vnab(:, :, iset_jset), &
                                 pVp_sum=pab(:, :, iset_jset), pVp=pvp_work, dkh_erfc=.TRUE.)
+                     ! overlap3 leaves the rows and columns of l < l_min untouched
+                     sabc(1:ncoa, 1:ncob, 1) = 0.0_dp
                      CALL overlap3(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
                                    basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
                                    basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
@@ -793,26 +808,76 @@ CONTAINS
          END DO
       END DO
 
-      ! 3d-periodic cell: the electrostatics of CP2K neutralises the nuclear charges with a uniform
-      ! background, so the mean smooth nuclear charge Σ_A Z_A/Ω gives no Darwin term:
+      ! 3d-periodic cell: D_pq(R) -> D_pq(R) - π/(2c^2) Σ_A Z_A/Ω S_pq(R)
       !
-      !      D_pq(R) -> D_pq(R) - π/(2c^2) Σ_A Z_A/Ω S_pq(R)
-      !
-      IF (ALL(cell_ptr%perd == 1)) THEN
-         charge_cell = 0.0_dp
-         DO iatom = 1, natom
-            CALL get_atomic_kind(particle_set(iatom)%atomic_kind, kind_number=ikind)
-            charge_cell = charge_cell + zeff(ikind)
-         END DO
-         DO img = 1, nimg
-            CALL dbcsr_add(primitive_rs(darwin_row, img)%matrix, primitive_rs(1, img)%matrix, &
-                           1.0_dp, -pi/(2.0_dp*c2)*charge_cell/cell_ptr%deth)
-         END DO
-      END IF
+      background = darwin_background_factor(qs_env, zeff)
+      DO img = 1, nimg
+         CALL dbcsr_add(primitive_rs(darwin_row, img)%matrix, primitive_rs(1, img)%matrix, &
+                        1.0_dp, -background)
+      END DO
 
       CALL timestop(handle)
 
    END SUBROUTINE primitive_matrices_real_space
+
+! **************************************************************************************************
+!> \brief The atom pairs (A, B, R) ipair_cell = mepos + 1, mepos + 1 + num_pe, ... that this
+!>        MPI rank computes, the rank that owns the block (min(A, B), max(A, B)) of each pair and the
+!>        position of each block among the blocks for (or from) that owner.
+!> \param template matrix with the distribution of the blocks
+!> \param pair_atoms_cell (A, B, R_1, R_2, R_3) of all pairs
+!> \param prim_basis ...
+!> \param particle_set ...
+!> \param para_env ...
+!> \param nmatrix number of matrices sent per block
+!> \param nmy_pair_cell number of pairs of this rank
+!> \param my_owner owner of each pair of this rank
+!> \param my_pos_block number of earlier blocks for the same owner
+!> \param my_pos_real number of earlier numbers for the same owner
+!> \param count_block number of blocks for each owner
+!> \param count_real number of numbers for each owner, nmatrix n_A n_B per block
+! **************************************************************************************************
+   SUBROUTINE atom_pair_blocks_of_this_rank(template, pair_atoms_cell, prim_basis, particle_set, &
+                                            para_env, nmatrix, nmy_pair_cell, my_owner, &
+                                            my_pos_block, my_pos_real, count_block, count_real)
+      TYPE(dbcsr_type), INTENT(IN)                       :: template
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: pair_atoms_cell
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: prim_basis
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      INTEGER, INTENT(IN)                                :: nmatrix
+      INTEGER, INTENT(OUT)                               :: nmy_pair_cell
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: my_owner, my_pos_block, my_pos_real, &
+                                                            count_block, count_real
+
+      INTEGER                                            :: iatom, imy, ipair_cell, jatom, &
+                                                            npair_cell, nsa, nsb
+
+      npair_cell = SIZE(pair_atoms_cell, 2)
+      nmy_pair_cell = 0
+      IF (npair_cell > para_env%mepos) THEN
+         nmy_pair_cell = (npair_cell - para_env%mepos - 1)/para_env%num_pe + 1
+      END IF
+      ALLOCATE (count_block(0:para_env%num_pe - 1), count_real(0:para_env%num_pe - 1), &
+                my_owner(nmy_pair_cell), my_pos_block(nmy_pair_cell), my_pos_real(nmy_pair_cell))
+      count_block(:) = 0
+      count_real(:) = 0
+      DO imy = 1, nmy_pair_cell
+         ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
+         iatom = pair_atoms_cell(1, ipair_cell)
+         jatom = pair_atoms_cell(2, ipair_cell)
+         CALL dbcsr_get_stored_coordinates(template, MIN(iatom, jatom), MAX(iatom, jatom), &
+                                           my_owner(imy))
+         nsa = prim_basis(particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
+         nsb = prim_basis(particle_set(jatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
+         my_pos_block(imy) = count_block(my_owner(imy))
+         my_pos_real(imy) = count_real(my_owner(imy))
+         count_block(my_owner(imy)) = count_block(my_owner(imy)) + 1
+         count_real(my_owner(imy)) = count_real(my_owner(imy)) + nmatrix*nsa*nsb
+      END DO
+
+   END SUBROUTINE atom_pair_blocks_of_this_rank
 
 ! **************************************************************************************************
 !> \brief All atom pairs (A, B) and cells R of a neighbor list, collected from all MPI ranks.
@@ -893,6 +958,90 @@ CONTAINS
    END FUNCTION screened_nucleus_radius
 
 ! **************************************************************************************************
+!> \brief Neighbor list of the orbital basis and the screened nuclei -Z_C erfc(α r)/r, with all
+!>        atoms A on every MPI rank.
+!> \param qs_env ...
+!> \param zeff nuclear charge Z of every kind
+!> \param nucleus_radius radius of the screened nucleus of every kind
+!> \param sac_x2c neighbor list (A, C)
+! **************************************************************************************************
+   SUBROUTINE screened_nuclei_neighbor_list(qs_env, zeff, nucleus_radius, sac_x2c)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: zeff, nucleus_radius
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sac_x2c
+
+      INTEGER                                            :: iatom, ikind, nkind
+      REAL(KIND=dp)                                      :: subcells
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orb_radius
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pair_radius
+      TYPE(all_potential_type), POINTER                  :: all_potential
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(cell_type), POINTER                           :: cell_ptr
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      TYPE(local_atoms_type), ALLOCATABLE, DIMENSION(:)  :: atom2d
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL get_qs_env(qs_env, nkind=nkind, qs_kind_set=qs_kind_set, particle_set=particle_set, &
+                      atomic_kind_set=atomic_kind_set, cell=cell_ptr, dft_control=dft_control)
+
+      ALLOCATE (orb_radius(nkind), nucleus_radius(nkind), zeff(nkind), pair_radius(nkind, nkind))
+      DO ikind = 1, nkind
+         CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type="ORB", &
+                          all_potential=all_potential)
+         CALL get_potential(potential=all_potential, zeff=zeff(ikind))
+         orb_radius(ikind) = orb_basis%kind_radius
+         nucleus_radius(ikind) = screened_nucleus_radius(zeff(ikind), &
+                                                         dft_control%qs_control%eps_core_charge)
+      END DO
+      CALL pair_radius_setup([(.TRUE., ikind=1, nkind)], [(.TRUE., ikind=1, nkind)], &
+                             orb_radius, nucleus_radius, pair_radius)
+      CALL section_vals_val_get(qs_env%input, "DFT%SUBCELLS", r_val=subcells)
+      ALLOCATE (atom2d(nkind))
+      DO ikind = 1, nkind
+         CALL get_atomic_kind(atomic_kind_set(ikind), atom_list=atom2d(ikind)%list)
+         ALLOCATE (atom2d(ikind)%list_local_a_index(SIZE(atom2d(ikind)%list)))
+         atom2d(ikind)%list_local_a_index(:) = [(iatom, iatom=1, SIZE(atom2d(ikind)%list))]
+      END DO
+      NULLIFY (sac_x2c)
+      CALL build_neighbor_lists(sac_x2c, particle_set, atom2d, cell_ptr, pair_radius, &
+                                subcells=subcells, operator_type="ABC", nlname="sac_x2c")
+      CALL atom2d_cleanup(atom2d)
+
+   END SUBROUTINE screened_nuclei_neighbor_list
+
+! **************************************************************************************************
+!> \brief 3d-periodic cell: the electrostatics of CP2K neutralises the nuclear charges with a
+!>        uniform background, so the mean smooth nuclear charge Σ_A Z_A/Ω gives no Darwin term,
+!>        D_pq(R) -> D_pq(R) - κ S_pq(R). Returns κ = π/(2c^2) Σ_A Z_A/Ω (0 without 3d periodicity).
+!> \param qs_env ...
+!> \param zeff nuclear charge Z of every kind
+!> \return ...
+! **************************************************************************************************
+   FUNCTION darwin_background_factor(qs_env, zeff) RESULT(background)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeff
+      REAL(KIND=dp)                                      :: background
+
+      INTEGER                                            :: iatom, natom
+      TYPE(cell_type), POINTER                           :: cell_ptr
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+
+      CALL get_qs_env(qs_env, natom=natom, particle_set=particle_set, cell=cell_ptr)
+      background = 0.0_dp
+      IF (ALL(cell_ptr%perd == 1)) THEN
+         DO iatom = 1, natom
+            background = background + zeff(particle_set(iatom)%atomic_kind%kind_number)
+         END DO
+         background = pi/(2.0_dp*c_light_au**2)*background/cell_ptr%deth
+      END IF
+
+   END FUNCTION darwin_background_factor
+
+! **************************************************************************************************
 !> \brief Cartesian integrals of all set pairs of two atoms to spherical primitive functions.
 !> \param basis_a ...
 !> \param basis_b ...
@@ -941,21 +1090,23 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Γ point: Δh_pq = [h^X2C - T - V]_pq of the matrices summed over all cells R, full
-!>        matrices distributed over all MPI ranks.
+!>        matrices distributed over all MPI ranks; forces: Ḡ^M_pq of M = S, T, V, W.
 !> \param qs_env ...
-!> \param primitive_rs S, T, V, W of the primitive Gaussians (one image)
+!> \param primitive_rs S, T, V, W (and P̃ for forces) of the primitive Gaussians (one image)
 !> \param correction_rs Δh_pq (one image)
+!> \param adjoint_rs Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W (one image); not associated: no forces
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_gamma(qs_env, primitive_rs, correction_rs)
+   SUBROUTINE x2c_correction_gamma(qs_env, primitive_rs, correction_rs, adjoint_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, correction_rs
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, correction_rs, adjoint_rs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_gamma'
 
-      INTEGER                                            :: handle, imatrix, nprim
+      INTEGER                                            :: handle, imatrix, nmatrix, nprim
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type)                                  :: correction_k
-      TYPE(cp_cfm_type), DIMENSION(4)                    :: operator_k
+      TYPE(cp_cfm_type), DIMENSION(4)                    :: adjoint_k
+      TYPE(cp_cfm_type), DIMENSION(density_row)          :: operator_k
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type)                                   :: fm_work
       TYPE(dbcsr_type)                                   :: matrix_nosym
@@ -973,21 +1124,38 @@ CONTAINS
       CALL dbcsr_create(matrix_nosym, template=primitive_rs(1, 1)%matrix, &
                         matrix_type=dbcsr_type_no_symmetry)
 
-      ! S, T, V, W
-      DO imatrix = 1, 4
+      ! S, T, V, W and for forces P̃
+      nmatrix = 4
+      IF (ASSOCIATED(adjoint_rs)) nmatrix = density_row
+      DO imatrix = 1, nmatrix
+         IF (imatrix == darwin_row) CYCLE
          CALL cp_cfm_create(operator_k(imatrix), fm_struct)
          CALL dbcsr_desymmetrize(primitive_rs(imatrix, 1)%matrix, matrix_nosym)
          CALL copy_dbcsr_to_fm(matrix_nosym, fm_work)
          CALL cp_fm_to_cfm(msourcer=fm_work, mtarget=operator_k(imatrix))
       END DO
 
-      CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                               correction_k)
+      IF (ASSOCIATED(adjoint_rs)) THEN
+         DO imatrix = 1, 4
+            CALL cp_cfm_create(adjoint_k(imatrix), fm_struct)
+         END DO
+         CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
+                                  correction_k, operator_k(density_row), adjoint_k)
+         DO imatrix = 1, 4
+            CALL cp_cfm_to_fm(adjoint_k(imatrix), mtargetr=fm_work)
+            CALL copy_fm_to_dbcsr(fm_work, adjoint_rs(imatrix, 1)%matrix, keep_sparsity=.TRUE.)
+            CALL cp_cfm_release(adjoint_k(imatrix))
+         END DO
+      ELSE
+         CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
+                                  correction_k)
+      END IF
 
       CALL cp_cfm_to_fm(correction_k, mtargetr=fm_work)
       CALL copy_fm_to_dbcsr(fm_work, correction_rs(1, 1)%matrix, keep_sparsity=.TRUE.)
 
-      DO imatrix = 1, 4
+      DO imatrix = 1, nmatrix
+         IF (imatrix == darwin_row) CYCLE
          CALL cp_cfm_release(operator_k(imatrix))
       END DO
       CALL cp_cfm_release(correction_k)
@@ -1001,29 +1169,35 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief K-points: Δh_pq(k) = [h^X2C(k) - T(k) - V(k)]_pq at every k-point of the X2C mesh in its
-!>        k-point group, then Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k).
+!>        k-point group, then Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k); forces: the same for Ḡ^M of
+!>        M = S, T, V, W, with P̃_pq(k) = Σ_R e^(ik·R) P̃_pq(R).
 !> \param qs_env ...
 !> \param x2c_kpoints ...
 !> \param sab_nl ...
-!> \param primitive_rs S, T, V, W of the primitive Gaussians for every cell R
+!> \param primitive_rs S, T, V, W (and P̃ for forces) of the primitive Gaussians for every cell R
 !> \param correction_rs Δh_pq(R)
+!> \param adjoint_rs Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W for every cell R; not associated: no forces
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs)
+   SUBROUTINE x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs, &
+                                     adjoint_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, correction_rs
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, correction_rs, adjoint_rs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_kpoints'
 
       INTEGER                                            :: handle, ik, ikp, imatrix, kplocal, &
-                                                            nprim, unit_nr
+                                                            nmatrix, nprim, unit_nr
+      LOGICAL                                            :: calculate_forces
       REAL(KIND=dp)                                      :: t1
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type)                                  :: correction_k
-      TYPE(cp_cfm_type), DIMENSION(4)                    :: operator_k
+      TYPE(cp_cfm_type), DIMENSION(4)                    :: adjoint_k
+      TYPE(cp_cfm_type), DIMENSION(5)                    :: operator_k
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct, fm_struct_all
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: adjoint_kp
       TYPE(cp_fm_type), DIMENSION(2)                     :: fmwork
       TYPE(dbcsr_type), POINTER                          :: tempmat
       TYPE(kpoint_env_type), POINTER                     :: kp
@@ -1036,14 +1210,34 @@ CONTAINS
       unit_nr = cp_logger_get_default_io_unit()
       kplocal = x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
       fm_struct => x2c_kpoints%kp_env(1)%pmat(1, 1)%matrix_struct
+      calculate_forces = ASSOCIATED(adjoint_rs)
 
-      ! S_pq(k), T_pq(k), V_pq(k), W_pq(k) = Σ_R e^(ik·R) X_pq(R) in the k-point groups
-      CALL rskp_transform_prepare(transform, primitive_rs, [1, 2, 3, 4], sab_nl, &
-                                  x2c_kpoints%cell_to_index, fm_struct, para_env, &
-                                  x2c_kpoints%para_env_kp, x2c_kpoints%para_env_inter_kp, &
-                                  x2c_kpoints%rskp_transform, &
-                                  x2c_kpoints%xkp, x2c_kpoints%nkp_grid, x2c_kpoints%kp_dist)
-      DO imatrix = 1, 4
+      ! S_pq(k), T_pq(k), V_pq(k), W_pq(k) (and P̃_pq(k)) = Σ_R e^(ik·R) X_pq(R) in the k-point
+      ! groups
+      IF (calculate_forces) THEN
+         nmatrix = 5
+         CALL rskp_transform_prepare(transform, primitive_rs, [1, 2, 3, 4, density_row], sab_nl, &
+                                     x2c_kpoints%cell_to_index, fm_struct, para_env, &
+                                     x2c_kpoints%para_env_kp, x2c_kpoints%para_env_inter_kp, &
+                                     x2c_kpoints%rskp_transform, &
+                                     x2c_kpoints%xkp, x2c_kpoints%nkp_grid, x2c_kpoints%kp_dist)
+         ALLOCATE (adjoint_kp(kplocal, 2, 4))
+         DO imatrix = 1, 4
+            CALL cp_cfm_create(adjoint_k(imatrix), fm_struct)
+            DO ikp = 1, kplocal
+               CALL cp_fm_create(adjoint_kp(ikp, 1, imatrix), fm_struct)
+               CALL cp_fm_create(adjoint_kp(ikp, 2, imatrix), fm_struct)
+            END DO
+         END DO
+      ELSE
+         nmatrix = 4
+         CALL rskp_transform_prepare(transform, primitive_rs, [1, 2, 3, 4], sab_nl, &
+                                     x2c_kpoints%cell_to_index, fm_struct, para_env, &
+                                     x2c_kpoints%para_env_kp, x2c_kpoints%para_env_inter_kp, &
+                                     x2c_kpoints%rskp_transform, &
+                                     x2c_kpoints%xkp, x2c_kpoints%nkp_grid, x2c_kpoints%kp_dist)
+      END IF
+      DO imatrix = 1, nmatrix
          CALL cp_cfm_create(operator_k(imatrix), fm_struct)
       END DO
       CALL cp_cfm_create(correction_k, fm_struct)
@@ -1051,24 +1245,33 @@ CONTAINS
       DO ikp = 1, kplocal
          t1 = m_walltime()
          ik = x2c_kpoints%kp_range(1) + ikp - 1
-         DO imatrix = 1, 4
+         DO imatrix = 1, nmatrix
             CALL rskp_transform_evaluate(transform, imatrix, ik, x2c_kpoints%xkp, &
                                          cfm=operator_k(imatrix))
          END DO
-         CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                  correction_k)
+         IF (calculate_forces) THEN
+            CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
+                                     correction_k, operator_k(5), adjoint_k)
+            DO imatrix = 1, 4
+               CALL cp_cfm_to_fm(adjoint_k(imatrix), adjoint_kp(ikp, 1, imatrix), &
+                                 adjoint_kp(ikp, 2, imatrix))
+            END DO
+         ELSE
+            CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
+                                     correction_k)
+         END IF
          kp => x2c_kpoints%kp_env(ikp)
          CALL cp_cfm_to_fm(correction_k, kp%pmat(1, 1), kp%pmat(2, 1))
          IF (unit_nr > 0) WRITE (unit_nr, '(T3,A,T41,I8,A,I8,T64,A,F9.1)') &
             "X2C| Decoupling at k-point", ik, " of", x2c_kpoints%nkp, "Time [s]", m_walltime() - t1
       END DO
       CALL rskp_transform_release(transform)
-      DO imatrix = 1, 4
+      DO imatrix = 1, nmatrix
          CALL cp_cfm_release(operator_k(imatrix))
       END DO
       CALL cp_cfm_release(correction_k)
 
-      ! Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k)
+      ! Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k), Ḡ^M_pq(R) likewise
       CALL dbcsr_get_info(primitive_rs(1, 1)%matrix, nfullrows_total=nprim)
       NULLIFY (fm_struct_all)
       CALL cp_fm_struct_create(fm_struct_all, para_env=para_env, context=blacs_env, &
@@ -1077,6 +1280,19 @@ CONTAINS
       CALL cp_fm_create(fmwork(2), fm_struct_all)
       tempmat => correction_rs(1, 1)%matrix
       CALL kpoint_density_transform(x2c_kpoints, correction_rs, .FALSE., tempmat, sab_nl, fmwork)
+      IF (calculate_forces) THEN
+         DO imatrix = 1, 4
+            CALL kpoint_density_transform(x2c_kpoints, adjoint_rs(imatrix:imatrix, :), .FALSE., &
+                                          tempmat, sab_nl, fmwork, &
+                                          pmat_ext=adjoint_kp(:, :, imatrix:imatrix))
+            CALL cp_cfm_release(adjoint_k(imatrix))
+            DO ikp = 1, kplocal
+               CALL cp_fm_release(adjoint_kp(ikp, 1, imatrix))
+               CALL cp_fm_release(adjoint_kp(ikp, 2, imatrix))
+            END DO
+         END DO
+         DEALLOCATE (adjoint_kp)
+      END IF
       CALL cp_fm_release(fmwork(1))
       CALL cp_fm_release(fmwork(2))
       CALL cp_fm_struct_release(fm_struct_all)
@@ -1100,10 +1316,15 @@ CONTAINS
 !> \param v V_pq(k)
 !> \param w W_pq(k)
 !> \param correction h^X2C_pq(k) - T_pq(k) - V_pq(k)
+!> \param density P̃_pq(k), for forces
+!> \param adjoint Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W of E(k) = Re Tr[P̃(k) (h^X2C(k) - T(k) - V(k))], for forces
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_at_k(s, t, v, w, correction)
+   SUBROUTINE x2c_correction_at_k(s, t, v, w, correction, density, adjoint)
       TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: correction
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: density
+      TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT), &
+         OPTIONAL                                        :: adjoint
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_at_k'
       COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
@@ -1135,16 +1356,16 @@ CONTAINS
       ! modified Dirac equation
       CALL cp_cfm_set_all(dirac, z_zero)
       CALL cp_cfm_set_all(metric, z_zero)
-      CALL copy_cfm_to_block(v, dirac, 1, 1)
-      CALL copy_cfm_to_block(t, dirac, 1, n + 1)
-      CALL copy_cfm_to_block(t, dirac, n + 1, 1)
+      CALL copy_cfm_block(v, dirac, n, n, 1, 1, 1, 1)
+      CALL copy_cfm_block(t, dirac, n, n, 1, 1, 1, n + 1)
+      CALL copy_cfm_block(t, dirac, n, n, 1, 1, n + 1, 1)
       CALL cp_cfm_to_cfm(w, work_n)
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp/(4.0_dp*c2), 0.0_dp, KIND=dp), work_n, -z_one, t)
-      CALL copy_cfm_to_block(work_n, dirac, n + 1, n + 1)
-      CALL copy_cfm_to_block(s, metric, 1, 1)
+      CALL copy_cfm_block(work_n, dirac, n, n, 1, 1, n + 1, n + 1)
+      CALL copy_cfm_block(s, metric, n, n, 1, 1, 1, 1)
       CALL cp_cfm_to_cfm(t, work_n)
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp/(2.0_dp*c2), 0.0_dp, KIND=dp), work_n)
-      CALL copy_cfm_to_block(work_n, metric, n + 1, n + 1)
+      CALL copy_cfm_block(work_n, metric, n, n, 1, 1, n + 1, n + 1)
       CALL cp_cfm_geeig(dirac, metric, eigenvectors, energies, work)
 
       ! S C_L and C_L^† S C_L, C_L = rows 1..n, columns n+1..2n of the eigenvectors
@@ -1163,6 +1384,10 @@ CONTAINS
       CALL cp_cfm_scale_and_add(z_one, correction, -z_one, t)
       CALL cp_cfm_scale_and_add(z_one, correction, -z_one, v)
 
+      IF (PRESENT(adjoint)) THEN
+         CALL x2c_adjoint_at_k(s, t, v, w, density, eigenvectors, energies, adjoint)
+      END IF
+
       CALL cp_cfm_release(dirac)
       CALL cp_cfm_release(metric)
       CALL cp_cfm_release(eigenvectors)
@@ -1177,39 +1402,393 @@ CONTAINS
    END SUBROUTINE x2c_correction_at_k
 
 ! **************************************************************************************************
-!> \brief Copies a complex matrix into the block of a larger complex matrix that starts at row
-!>        first_row and column first_col (same BLACS context).
+!> \brief Derivatives of E(k) = Re Tr[P̃(k) (h^X2C(k) - T(k) - V(k))] with respect to the matrices
+!>        M = S, T, V, W of the primitive Gaussians at one k-point (reverse mode),
+!>
+!>          dE(k) = Re Tr[Ḡ^S dS + Ḡ^T dT + Ḡ^V dV + Ḡ^W dW].
+!>
+!>        h^X2C is written with the coupling X = C_S C_L^-1 of the positive-energy solutions (equal
+!>        to A ε_+ A^† of x2c_correction_at_k):
+!>
+!>          L = V + T X + X^† T + X^† B X,   B = W/(4c^2) - T,   S̃ = S + X^† T X/(2c^2),
+!>          Z = S^(-1/2) S̃ S^(-1/2),
+!>          h^X2C = S^(1/2) Z^(-1/2) S^(-1/2) L S^(-1/2) Z^(-1/2) S^(1/2).
+!>
+!>        Derivatives of the matrix functions S^(±1/2), Z^(-1/2) from their eigenvalues (Daleckii
+!>        and Krein); the derivative of X from first-order perturbation theory of the modified
+!>        Dirac equation, which couples positive to negative-energy solutions only:
+!>
+!>          dX = (C_S- - X C_L-) Q C_L+^-1,   Q_ij = [C_-^† (dH - ε_+j dM) C_+]_ij/(ε_+j - ε_-i),
+!>
+!>        H, M: left and right matrix of the modified Dirac equation; energy gaps about 2c^2.
+!> \param s S_pq(k)
+!> \param t T_pq(k)
+!> \param v V_pq(k)
+!> \param w W_pq(k)
+!> \param density P̃_pq(k)
+!> \param eigenvectors solutions (C_L, C_S) of the modified Dirac equation, negative energies first
+!> \param energies ε of the modified Dirac equation
+!> \param adjoint Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W
+! **************************************************************************************************
+   SUBROUTINE x2c_adjoint_at_k(s, t, v, w, density, eigenvectors, energies, adjoint)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w, density, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: energies
+      TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT)     :: adjoint
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'x2c_adjoint_at_k'
+      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
+                                                            z_zero = (0.0_dp, 0.0_dp)
+
+      INTEGER                                            :: handle, imatrix, n
+      REAL(KIND=dp)                                      :: c2
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: s_eig, z_eig
+      TYPE(cp_cfm_type)                                  :: b, bx, cl_inv, cl_neg, cl_pos, cs_neg, &
+                                                            cs_pos, g_l, g_lp, g_q, g_qi, g_st, &
+                                                            g_y, g_z, k_x, l, lp, q, qi, s_vec, &
+                                                            st, tx, work, work2, x, y, z_vec
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_cfm_get_info(s, nrow_global=n)
+      c2 = c_light_au**2
+      CALL cp_cfm_create(b, s%matrix_struct)
+      CALL cp_cfm_create(bx, s%matrix_struct)
+      CALL cp_cfm_create(cl_inv, s%matrix_struct)
+      CALL cp_cfm_create(cl_neg, s%matrix_struct)
+      CALL cp_cfm_create(cl_pos, s%matrix_struct)
+      CALL cp_cfm_create(cs_neg, s%matrix_struct)
+      CALL cp_cfm_create(cs_pos, s%matrix_struct)
+      CALL cp_cfm_create(g_l, s%matrix_struct)
+      CALL cp_cfm_create(g_lp, s%matrix_struct)
+      CALL cp_cfm_create(g_q, s%matrix_struct)
+      CALL cp_cfm_create(g_qi, s%matrix_struct)
+      CALL cp_cfm_create(g_st, s%matrix_struct)
+      CALL cp_cfm_create(g_y, s%matrix_struct)
+      CALL cp_cfm_create(g_z, s%matrix_struct)
+      CALL cp_cfm_create(k_x, s%matrix_struct)
+      CALL cp_cfm_create(l, s%matrix_struct)
+      CALL cp_cfm_create(lp, s%matrix_struct)
+      CALL cp_cfm_create(q, s%matrix_struct)
+      CALL cp_cfm_create(qi, s%matrix_struct)
+      CALL cp_cfm_create(s_vec, s%matrix_struct)
+      CALL cp_cfm_create(st, s%matrix_struct)
+      CALL cp_cfm_create(tx, s%matrix_struct)
+      CALL cp_cfm_create(work, s%matrix_struct)
+      CALL cp_cfm_create(work2, s%matrix_struct)
+      CALL cp_cfm_create(x, s%matrix_struct)
+      CALL cp_cfm_create(y, s%matrix_struct)
+      CALL cp_cfm_create(z_vec, s%matrix_struct)
+      ALLOCATE (s_eig(n), z_eig(n))
+
+      ! large and small components of the negative (-) and positive (+) solutions,
+      ! X = C_S+ C_L+^-1
+      CALL copy_cfm_block(eigenvectors, cl_neg, n, n, 1, 1, 1, 1)
+      CALL copy_cfm_block(eigenvectors, cs_neg, n, n, n + 1, 1, 1, 1)
+      CALL copy_cfm_block(eigenvectors, cl_pos, n, n, 1, n + 1, 1, 1)
+      CALL copy_cfm_block(eigenvectors, cs_pos, n, n, n + 1, n + 1, 1, 1)
+      CALL cp_cfm_to_cfm(cl_pos, cl_inv)
+      CALL cp_cfm_lu_invert(cl_inv)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cs_pos, cl_inv, z_zero, x)
+
+      ! L = V + T X + X^† T + X^† B X, S̃ = S + X^† T X/(2c^2)
+      CALL cp_cfm_to_cfm(w, b)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp/(4.0_dp*c2), 0.0_dp, KIND=dp), b, -z_one, t)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, t, x, z_zero, tx)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, b, x, z_zero, bx)
+      CALL cp_cfm_gemm('C', 'N', n, n, n, z_one, x, bx, z_zero, l)
+      CALL cp_cfm_to_cfm(tx, work)
+      CALL hermitian_part(work, work2)
+      CALL cp_cfm_scale_and_add(z_one, l, CMPLX(2.0_dp, 0.0_dp, KIND=dp), work)
+      CALL cp_cfm_scale_and_add(z_one, l, z_one, v)
+      CALL cp_cfm_to_cfm(s, st)
+      CALL cp_cfm_gemm('C', 'N', n, n, n, CMPLX(1.0_dp/(2.0_dp*c2), 0.0_dp, KIND=dp), x, tx, &
+                       z_one, st)
+
+      ! Q = S^(1/2), Q^-1 = S^(-1/2), Y = Z^(-1/2), L' = Q^-1 L Q^-1
+      CALL cp_cfm_to_cfm(s, work)
+      CALL cp_cfm_heevd(work, s_vec, s_eig)
+      CALL hermitian_matrix_power(s_vec, s_eig, 0.5_dp, q, work)
+      CALL hermitian_matrix_power(s_vec, s_eig, -0.5_dp, qi, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, st, qi, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, work, z_zero, work2)
+      CALL cp_cfm_heevd(work2, z_vec, z_eig)
+      CALL hermitian_matrix_power(z_vec, z_eig, -0.5_dp, y, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, l, qi, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, work, z_zero, lp)
+
+      ! h = Q Y L' Y Q: Ḡ_L' = Y Q P Q Y, Ḡ_Y = L' Y Q P Q + h.c., Ḡ_Q = P Q Y L' Y + h.c.
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, density, q, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, q, work, z_zero, work2)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, work2, y, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, y, work, z_zero, g_lp)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, y, work2, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), lp, work, z_zero, g_y)
+      CALL hermitian_part(g_y, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, lp, y, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, y, work, z_zero, work2)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, q, work2, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), density, work, z_zero, &
+                       g_q)
+      CALL hermitian_part(g_q, work)
+
+      ! Z = Q^-1 S̃ Q^-1: Ḡ_S̃ = Q^-1 Ḡ_Z Q^-1, Ḡ_Q^-1 = Ḡ_Z Q^-1 S̃ + Ḡ_L' Q^-1 L + h.c.,
+      ! Ḡ_L = Q^-1 Ḡ_L' Q^-1
+      CALL daleckii_krein(z_vec, z_eig, kernel_inverse_sqrt, g_y, g_z, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, g_z, qi, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, work, z_zero, g_st)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, g_lp, qi, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, work, z_zero, g_l)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, st, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), g_z, work, z_zero, g_qi)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, l, z_zero, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), g_lp, work, z_one, g_qi)
+      CALL hermitian_part(g_qi, work)
+
+      ! Ḡ^S = DK(S^(1/2))[Ḡ_Q] + DK(S^(-1/2))[Ḡ_Q^-1] + Ḡ_S̃
+      CALL daleckii_krein(s_vec, s_eig, kernel_sqrt, g_q, adjoint(1), work)
+      CALL daleckii_krein(s_vec, s_eig, kernel_inverse_sqrt, g_qi, work2, work)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(1), z_one, work2)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(1), z_one, g_st)
+
+      ! Ḡ^T = X Ḡ_S̃ X^†/(2c^2) + X Ḡ_L + Ḡ_L X^† - X Ḡ_L X^†, Ḡ^V = Ḡ_L, Ḡ^W = X Ḡ_L X^†/(4c^2)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, x, g_st, z_zero, work)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, CMPLX(1.0_dp/(2.0_dp*c2), 0.0_dp, KIND=dp), work, x, &
+                       z_zero, adjoint(2))
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, x, g_l, z_zero, work)
+      CALL cp_cfm_to_cfm(work, work2)
+      CALL hermitian_part(work2, k_x)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(2), CMPLX(2.0_dp, 0.0_dp, KIND=dp), work2)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, x, z_zero, work2)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(2), -z_one, work2)
+      CALL cp_cfm_to_cfm(g_l, adjoint(3))
+      CALL cp_cfm_to_cfm(work2, adjoint(4))
+      CALL cp_cfm_scale(CMPLX(1.0_dp/(4.0_dp*c2), 0.0_dp, KIND=dp), adjoint(4))
+
+      ! dE = Re Tr[K dX], K = 2 Ḡ_L (T + X^† B) + Ḡ_S̃ X^† T/c^2
+      CALL cp_cfm_transpose(bx, 'C', work)
+      CALL cp_cfm_scale_and_add(z_one, work, z_one, t)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), g_l, work, z_zero, k_x)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, CMPLX(1.0_dp/c2, 0.0_dp, KIND=dp), g_st, tx, z_one, k_x)
+
+      ! J = C_L+^-1 K (C_S- - X C_L-), Y_ab = J_ab/(ε_+a - ε_-b)
+      CALL cp_cfm_to_cfm(cs_neg, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, -z_one, x, cl_neg, z_one, work)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, k_x, work, z_zero, work2)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cl_inv, work2, z_zero, y)
+      CALL scale_elements_by_eigenvalue_kernel(y, energies(n + 1:2*n), energies(1:n), &
+                                               kernel_inverse_energy_gap)
+
+      ! Ḡ_H = C_+ Y C_-^†, Ḡ_M = C_+ ε_+ Y C_-^† in blocks of H = [[V, T], [T, B]] and
+      ! M = [[S, 0], [0, T/(2c^2)]]: Ḡ^V += Ḡ_H,LL, Ḡ^T += Ḡ_H,LS + Ḡ_H,SL - Ḡ_H,SS - Ḡ_M,SS/(2c^2),
+      ! Ḡ^W += Ḡ_H,SS/(4c^2), Ḡ^S -= Ḡ_M,LL
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cl_pos, y, z_zero, work)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, cl_neg, z_one, adjoint(3))
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, cs_neg, z_one, adjoint(2))
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cs_pos, y, z_zero, work)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, cl_neg, z_one, adjoint(2))
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, cs_neg, z_zero, work2)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(2), -z_one, work2)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(4), CMPLX(1.0_dp/(4.0_dp*c2), 0.0_dp, KIND=dp), &
+                                work2)
+      CALL cp_cfm_column_scale(cl_pos, CMPLX(energies(n + 1:2*n), 0.0_dp, KIND=dp))
+      CALL cp_cfm_column_scale(cs_pos, CMPLX(energies(n + 1:2*n), 0.0_dp, KIND=dp))
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cl_pos, y, z_zero, work)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, -z_one, work, cl_neg, z_one, adjoint(1))
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cs_pos, y, z_zero, work)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, CMPLX(-1.0_dp/(2.0_dp*c2), 0.0_dp, KIND=dp), work, &
+                       cs_neg, z_one, adjoint(2))
+
+      ! Δh = h^X2C - T - V
+      CALL cp_cfm_scale_and_add(z_one, adjoint(2), -z_one, density)
+      CALL cp_cfm_scale_and_add(z_one, adjoint(3), -z_one, density)
+      DO imatrix = 1, 4
+         CALL hermitian_part(adjoint(imatrix), work)
+      END DO
+
+      CALL cp_cfm_release(b)
+      CALL cp_cfm_release(bx)
+      CALL cp_cfm_release(cl_inv)
+      CALL cp_cfm_release(cl_neg)
+      CALL cp_cfm_release(cl_pos)
+      CALL cp_cfm_release(cs_neg)
+      CALL cp_cfm_release(cs_pos)
+      CALL cp_cfm_release(g_l)
+      CALL cp_cfm_release(g_lp)
+      CALL cp_cfm_release(g_q)
+      CALL cp_cfm_release(g_qi)
+      CALL cp_cfm_release(g_st)
+      CALL cp_cfm_release(g_y)
+      CALL cp_cfm_release(g_z)
+      CALL cp_cfm_release(k_x)
+      CALL cp_cfm_release(l)
+      CALL cp_cfm_release(lp)
+      CALL cp_cfm_release(q)
+      CALL cp_cfm_release(qi)
+      CALL cp_cfm_release(s_vec)
+      CALL cp_cfm_release(st)
+      CALL cp_cfm_release(tx)
+      CALL cp_cfm_release(work)
+      CALL cp_cfm_release(work2)
+      CALL cp_cfm_release(x)
+      CALL cp_cfm_release(y)
+      CALL cp_cfm_release(z_vec)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE x2c_adjoint_at_k
+
+! **************************************************************************************************
+!> \brief matrix = (matrix + matrix^†)/2
+!> \param matrix ...
+!> \param work ...
+! **************************************************************************************************
+   SUBROUTINE hermitian_part(matrix, work)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix, work
+
+      CALL cp_cfm_transpose(matrix, 'C', work)
+      CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrix, &
+                                CMPLX(0.5_dp, 0.0_dp, KIND=dp), work)
+
+   END SUBROUTINE hermitian_part
+
+! **************************************************************************************************
+!> \brief f(A) = U diag(a^power) U^† of a Hermitian matrix A = U diag(a) U^†.
+!> \param eigenvectors U
+!> \param eigenvalues a
+!> \param power ...
+!> \param matrix_power f(A)
+!> \param work ...
+! **************************************************************************************************
+   SUBROUTINE hermitian_matrix_power(eigenvectors, eigenvalues, power, matrix_power, work)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenvalues
+      REAL(KIND=dp), INTENT(IN)                          :: power
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_power, work
+
+      INTEGER                                            :: n
+
+      n = SIZE(eigenvalues)
+      CALL cp_cfm_to_cfm(eigenvectors, work)
+      CALL cp_cfm_column_scale(work, CMPLX(eigenvalues**power, 0.0_dp, KIND=dp))
+      CALL cp_cfm_gemm('N', 'C', n, n, n, (1.0_dp, 0.0_dp), work, eigenvectors, (0.0_dp, 0.0_dp), &
+                       matrix_power)
+
+   END SUBROUTINE hermitian_matrix_power
+
+! **************************************************************************************************
+!> \brief Derivative of f(A) = A^(1/2) or A^(-1/2) of a Hermitian matrix A = U diag(a) U^† in
+!>        reverse mode (Daleckii and Krein): Ḡ_A = U [(U^† Ḡ_f U) ∘ Γ] U^†,
+!>        Γ_ij = (f(a_i) - f(a_j))/(a_i - a_j).
+!> \param eigenvectors U
+!> \param eigenvalues a
+!> \param kernel kernel_sqrt or kernel_inverse_sqrt
+!> \param g_f Ḡ_f
+!> \param g_a Ḡ_A
+!> \param work ...
+! **************************************************************************************************
+   SUBROUTINE daleckii_krein(eigenvectors, eigenvalues, kernel, g_f, g_a, work)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenvalues
+      INTEGER, INTENT(IN)                                :: kernel
+      TYPE(cp_cfm_type), INTENT(IN)                      :: g_f
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: g_a, work
+
+      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
+                                                            z_zero = (0.0_dp, 0.0_dp)
+
+      INTEGER                                            :: n
+
+      n = SIZE(eigenvalues)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, g_f, eigenvectors, z_zero, work)
+      CALL cp_cfm_gemm('C', 'N', n, n, n, z_one, eigenvectors, work, z_zero, g_a)
+      CALL scale_elements_by_eigenvalue_kernel(g_a, eigenvalues, eigenvalues, kernel)
+      CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, eigenvectors, g_a, z_zero, work)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, eigenvectors, z_zero, g_a)
+
+   END SUBROUTINE daleckii_krein
+
+! **************************************************************************************************
+!> \brief matrix_ij -> Γ_ij matrix_ij with Γ_ij from the eigenvalues a_i (rows) and b_j (columns):
+!>        kernel_sqrt: 1/(a_i^(1/2) + b_j^(1/2)),
+!>        kernel_inverse_sqrt: -1/(a_i^(1/2) b_j^(1/2) (a_i^(1/2) + b_j^(1/2))),
+!>        kernel_inverse_energy_gap: 1/(a_i - b_j).
+!> \param matrix ...
+!> \param eigenvalues_row a
+!> \param eigenvalues_col b
+!> \param kernel ...
+! **************************************************************************************************
+   SUBROUTINE scale_elements_by_eigenvalue_kernel(matrix, eigenvalues_row, eigenvalues_col, kernel)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenvalues_row, eigenvalues_col
+      INTEGER, INTENT(IN)                                :: kernel
+
+      INTEGER                                            :: icol, irow, ncol_local, nrow_local
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp)                                      :: a, b, factor
+
+      CALL cp_cfm_get_info(matrix, nrow_local=nrow_local, ncol_local=ncol_local, &
+                           row_indices=row_indices, col_indices=col_indices)
+      DO icol = 1, ncol_local
+         b = eigenvalues_col(col_indices(icol))
+         DO irow = 1, nrow_local
+            a = eigenvalues_row(row_indices(irow))
+            SELECT CASE (kernel)
+            CASE (kernel_sqrt)
+               factor = 1.0_dp/(SQRT(a) + SQRT(b))
+            CASE (kernel_inverse_sqrt)
+               factor = -1.0_dp/(SQRT(a)*SQRT(b)*(SQRT(a) + SQRT(b)))
+            CASE (kernel_inverse_energy_gap)
+               factor = 1.0_dp/(a - b)
+            CASE DEFAULT
+               CPABORT("Unknown kernel")
+            END SELECT
+            matrix%local_data(irow, icol) = factor*matrix%local_data(irow, icol)
+         END DO
+      END DO
+
+   END SUBROUTINE scale_elements_by_eigenvalue_kernel
+
+! **************************************************************************************************
+!> \brief Copies the nrow x ncol block of a complex matrix that starts at (source_row, source_col)
+!>        to the block of another complex matrix that starts at (destination_row, destination_col)
+!>        (same BLACS context).
 !> \param source ...
 !> \param destination ...
-!> \param first_row ...
-!> \param first_col ...
+!> \param nrow ...
+!> \param ncol ...
+!> \param source_row ...
+!> \param source_col ...
+!> \param destination_row ...
+!> \param destination_col ...
 ! **************************************************************************************************
-   SUBROUTINE copy_cfm_to_block(source, destination, first_row, first_col)
+   SUBROUTINE copy_cfm_block(source, destination, nrow, ncol, source_row, source_col, &
+                             destination_row, destination_col)
       TYPE(cp_cfm_type), INTENT(IN)                      :: source, destination
-      INTEGER, INTENT(IN)                                :: first_row, first_col
+      INTEGER, INTENT(IN)                                :: nrow, ncol, source_row, source_col, &
+                                                            destination_row, destination_col
 
-      INTEGER                                            :: ncol, nrow
       TYPE(cp_fm_type)                                   :: destination_im, destination_re, &
                                                             source_im, source_re
 
-      CALL cp_cfm_get_info(source, nrow_global=nrow, ncol_global=ncol)
       CALL cp_fm_create(source_re, source%matrix_struct)
       CALL cp_fm_create(source_im, source%matrix_struct)
       CALL cp_fm_create(destination_re, destination%matrix_struct)
       CALL cp_fm_create(destination_im, destination%matrix_struct)
       CALL cp_cfm_to_fm(source, source_re, source_im)
       CALL cp_cfm_to_fm(destination, destination_re, destination_im)
-      CALL cp_fm_to_fm_submat_general(source_re, destination_re, nrow, ncol, 1, 1, first_row, &
-                                      first_col, source%matrix_struct%context)
-      CALL cp_fm_to_fm_submat_general(source_im, destination_im, nrow, ncol, 1, 1, first_row, &
-                                      first_col, source%matrix_struct%context)
+      CALL cp_fm_to_fm_submat_general(source_re, destination_re, nrow, ncol, source_row, &
+                                      source_col, destination_row, destination_col, &
+                                      source%matrix_struct%context)
+      CALL cp_fm_to_fm_submat_general(source_im, destination_im, nrow, ncol, source_row, &
+                                      source_col, destination_row, destination_col, &
+                                      source%matrix_struct%context)
       CALL cp_fm_to_cfm(destination_re, destination_im, destination)
       CALL cp_fm_release(source_re)
       CALL cp_fm_release(source_im)
       CALL cp_fm_release(destination_re)
       CALL cp_fm_release(destination_im)
 
-   END SUBROUTINE copy_cfm_to_block
+   END SUBROUTINE copy_cfm_block
 
 ! **************************************************************************************************
 !> \brief T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν for every block of the kinetic energy
@@ -1272,5 +1851,584 @@ CONTAINS
       END DO
 
    END SUBROUTINE add_correction_to_kinetic_matrix
+
+! **************************************************************************************************
+!> \brief Density matrix in the primitive Gaussians, P̃_pq(R) = Σ_μν C_pμ P_μν(R) C_qν, for every
+!>        block of the primitive matrices; the inverse of add_correction_to_kinetic_matrix, so that
+!>        Σ_R Σ_μν P_μν(R) ΔT_μν(R) = Σ_R Σ_pq P̃_pq(R) [Δh_pq(R) + D_pq(R)].
+!> \param qs_env ...
+!> \param matrix_p density matrix P_μν(R) (spin, cell R), spin 1 summed over the spins
+!> \param nimages number of cells R of matrix_p
+!> \param cell_to_index index of cell R in matrix_p (only used with nimages > 1)
+!> \param x2c_kpoints cells R of the primitive matrices (not associated: Γ point)
+!> \param nimg number of cells R of the primitive matrices
+!> \param contraction C_pμ of every kind
+!> \param density_rs P̃_pq(R)
+! **************************************************************************************************
+   SUBROUTINE density_matrix_in_primitive_gaussians(qs_env, matrix_p, nimages, cell_to_index, &
+                                                    x2c_kpoints, nimg, contraction, density_rs)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p
+      INTEGER, INTENT(IN)                                :: nimages
+      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
+      INTEGER, INTENT(IN)                                :: nimg
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: contraction
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: density_rs
+
+      INTEGER                                            :: iatom, ikind, img, img_p, jatom, jkind, &
+                                                            nsa, nsb
+      INTEGER, DIMENSION(3)                              :: cell
+      LOGICAL                                            :: found
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_p
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+
+      CALL get_qs_env(qs_env, particle_set=particle_set)
+
+      DO img = 1, nimg
+         img_p = 1
+         IF (nimages > 1) THEN
+            cell(:) = x2c_kpoints%index_to_cell(:, img)
+            img_p = cell_to_index(cell(1), cell(2), cell(3))
+         END IF
+         CALL dbcsr_iterator_start(iter, density_rs(img)%matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
+            CALL dbcsr_get_block_p(matrix=matrix_p(1, img_p)%matrix, row=iatom, col=jatom, &
+                                   block=block_p, found=found)
+            CPASSERT(found)
+            ikind = particle_set(iatom)%atomic_kind%kind_number
+            jkind = particle_set(jatom)%atomic_kind%kind_number
+            nsa = SIZE(block, 1)
+            nsb = SIZE(block, 2)
+            block(:, :) = MATMUL(contraction(1:nsa, 1:SIZE(block_p, 1), ikind), &
+                                 MATMUL(block_p, TRANSPOSE(contraction(1:nsb, 1:SIZE(block_p, 2), &
+                                                                       jkind))))
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+      END DO
+
+   END SUBROUTINE density_matrix_in_primitive_gaussians
+
+! **************************************************************************************************
+!> \brief Forces and virial of the X2C correction,
+!>
+!>          dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A,
+!>
+!>        with the derivatives Ḡ^M of E with respect to M = S, T, V, W (adjoint_rs) and the
+!>        Darwin term D, whose derivative is P̃. The background of the Darwin term,
+!>        -κ S_pq(R) with κ = π/(2c^2) Σ_A Z_A/Ω, adds -κ P̃ to Ḡ^S and a volume term to the
+!>        virial. Two-centre integrals S, T: derivative with respect to A, B by translation;
+!>        three-centre integrals V, W, D with the nucleus C: derivatives with respect to A and B,
+!>        C by translation. The atom pairs are divided over the MPI ranks as in
+!>        primitive_matrices_real_space; every owner sends the derivatives Ḡ^M of its blocks
+!>        to the rank that computes the pair.
+!> \param qs_env ...
+!> \param prim_basis ...
+!> \param x2c_kpoints cells R of the images; not associated: Γ point
+!> \param nimg number of cells R
+!> \param sab_nl ...
+!> \param primitive_rs S, T, V, W, D, P̃ of the primitive Gaussians for every cell R
+!> \param adjoint_rs Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W for every cell R; row 5 is used as work space
+! **************************************************************************************************
+   SUBROUTINE x2c_forces_and_virial(qs_env, prim_basis, x2c_kpoints, nimg, sab_nl, primitive_rs, &
+                                    adjoint_rs)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: prim_basis
+      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
+      INTEGER, INTENT(IN)                                :: nimg
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, adjoint_rs
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_forces_and_virial'
+
+      INTEGER :: atom_a, dest, handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, irow, &
+         iset, iset_jset, jatom, jkind, jset, katom, kkind, maxco, maxcop, maxl, maxpgf, mepos, &
+         natom, ncoa, ncoa_c, ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, nsa, &
+         nsb, nset_max, nthread, owner, pos_real
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_of_kind, count_block, kind_of, my_owner, &
+         my_pos_block, my_pos_real, recv_count_real, recv_displ_real, send_count_real, &
+         send_displ_real, send_fill
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
+      LOGICAL                                            :: found, use_virial
+      REAL(KIND=dp)                                      :: background, dab, dac, darwin_prefactor, &
+                                                            dbc, energy_background, f0
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ff, nucleus_radius, recv_real, &
+                                                            send_real, zeff
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: gradient, gradient_thread, pair_rab, &
+                                                            pvp_work, weight_block
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dsab, integrals, pab_plus, sab, sabc, &
+                                                            vab_plus, verf, vnab_plus, vnuc, &
+                                                            weight_transposed
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: sabdc, sdabc, weight
+      REAL(KIND=dp), DIMENSION(3)                        :: fa, fa_darwin, fb, fc, fc_darwin, rab, &
+                                                            rac, rbc
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_s
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: nucleus_iterator
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sac_x2c
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
+      TYPE(virial_type), POINTER                         :: virial
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, natom=natom, nkind=nkind, particle_set=particle_set, &
+                      atomic_kind_set=atomic_kind_set, para_env=para_env, force=force, &
+                      virial=virial)
+      use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
+      CALL screened_nuclei_neighbor_list(qs_env, zeff, nucleus_radius, sac_x2c)
+
+      ! weights of the integrals S, T, V, W, D: Ḡ^S - κ P̃, Ḡ^T, Ḡ^V, Ḡ^W, P̃; volume term of the
+      ! background, E_bg = -κ Σ_R Σ_pq P̃_pq(R) S_pq(R) with κ ∝ 1/Ω, of the blocks of this rank
+      background = darwin_background_factor(qs_env, zeff)
+      energy_background = 0.0_dp
+      DO img = 1, nimg
+         CALL dbcsr_copy(adjoint_rs(darwin_row, img)%matrix, primitive_rs(density_row, img)%matrix)
+         CALL dbcsr_add(adjoint_rs(1, img)%matrix, primitive_rs(density_row, img)%matrix, &
+                        1.0_dp, -background)
+         CALL dbcsr_iterator_start(iter, primitive_rs(density_row, img)%matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, irow, icol, block)
+            CALL dbcsr_get_block_p(matrix=primitive_rs(1, img)%matrix, row=irow, col=icol, &
+                                   block=block_s, found=found)
+            f0 = 2.0_dp
+            IF (irow == icol) f0 = 1.0_dp
+            energy_background = energy_background - background*f0*SUM(block*block_s)
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+      END DO
+
+      ! the atom pairs of this rank (as in primitive_matrices_real_space) and the weights of
+      ! their blocks from the owners
+      CALL atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
+      npair_cell = SIZE(pair_rab, 2)
+      CALL atom_pair_blocks_of_this_rank(adjoint_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
+                                         particle_set, para_env, n_primitive_matrices, &
+                                         nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
+                                         count_block, recv_count_real)
+      ALLOCATE (send_count_real(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
+                recv_displ_real(0:para_env%num_pe - 1), send_fill(0:para_env%num_pe - 1))
+      send_count_real(:) = 0
+      DO ipair_cell = 1, npair_cell
+         irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
+         IF (owner /= para_env%mepos) CYCLE
+         dest = MOD(ipair_cell - 1, para_env%num_pe)
+         nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
+         nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
+         send_count_real(dest) = send_count_real(dest) + n_primitive_matrices*nsa*nsb
+      END DO
+      send_displ_real(0) = 0
+      recv_displ_real(0) = 0
+      DO owner = 1, para_env%num_pe - 1
+         send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
+         recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
+      END DO
+      ALLOCATE (send_real(SUM(send_count_real)), recv_real(SUM(recv_count_real)))
+      send_fill(:) = send_displ_real(:)
+      DO ipair_cell = 1, npair_cell
+         irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
+         IF (owner /= para_env%mepos) CYCLE
+         dest = MOD(ipair_cell - 1, para_env%num_pe)
+         img = 1
+         IF (ASSOCIATED(x2c_kpoints)) THEN
+            img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
+                                            pair_atoms_cell(4, ipair_cell), &
+                                            pair_atoms_cell(5, ipair_cell))
+         END IF
+         DO imatrix = 1, n_primitive_matrices
+            CALL dbcsr_get_block_p(matrix=adjoint_rs(imatrix, img)%matrix, row=irow, col=icol, &
+                                   block=block, found=found)
+            CPASSERT(found)
+            send_real(send_fill(dest) + 1:send_fill(dest) + SIZE(block)) = &
+               RESHAPE(block, [SIZE(block)])
+            send_fill(dest) = send_fill(dest) + SIZE(block)
+         END DO
+      END DO
+      CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
+                             recv_real, recv_count_real, recv_displ_real)
+      DEALLOCATE (send_real)
+      DO imy = 1, nmy_pair_cell
+         my_pos_real(imy) = my_pos_real(imy) + recv_displ_real(my_owner(imy))
+      END DO
+
+      maxl = 0
+      maxpgf = 0
+      nset_max = 0
+      DO ikind = 1, nkind
+         maxl = MAX(maxl, MAXVAL(prim_basis(ikind)%gto_basis_set%lmax))
+         maxpgf = MAX(maxpgf, MAXVAL(prim_basis(ikind)%gto_basis_set%npgf))
+         nset_max = MAX(nset_max, prim_basis(ikind)%gto_basis_set%nset)
+      END DO
+      ! W with the A or B shell raised by one: angular momenta up to l + 2
+      CALL init_orbital_pointers(maxl + 3)
+      maxco = maxpgf*ncoset(maxl)
+      maxcop = maxpgf*ncoset(maxl + 1)
+      darwin_prefactor = pi/(2.0_dp*c_light_au**2)*(screening_exponent/pi)**1.5_dp
+
+      ALLOCATE (gradient(3, natom))
+      gradient(:, :) = 0.0_dp
+      pv_thread(:, :) = 0.0_dp
+      nthread = 1
+!$    nthread = omp_get_max_threads()
+      CALL neighbor_list_iterator_create(nucleus_iterator, sac_x2c, search=.TRUE., nthread=nthread)
+
+!$OMP PARALLEL DEFAULT(NONE) &
+!$OMP SHARED(nmy_pair_cell, para_env, pair_atoms_cell, pair_rab, particle_set, prim_basis, nkind, &
+!$OMP        nucleus_iterator, nucleus_radius, zeff, maxl, maxpgf, nset_max, maxco, maxcop, &
+!$OMP        ncoset, &
+!$OMP        my_pos_real, recv_real, natom, darwin_prefactor, use_virial, gradient) &
+!$OMP PRIVATE(imy, ipair_cell, iatom, jatom, ikind, jkind, rab, basis_a, basis_b, dab, iset, jset, &
+!$OMP         ncoa, ncob, ncoa_c, ncob_c, ncoap, ncobp, iset_jset, kkind, katom, rac, dac, rbc, &
+!$OMP         dbc, nsa, nsb, &
+!$OMP         imatrix, pos_real, mepos, f0, fa, fb, fc, fa_darwin, fc_darwin, weight_block, &
+!$OMP         weight, weight_transposed, sab, dsab, &
+!$OMP         vab_plus, vnab_plus, pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, &
+!$OMP         ff, gradient_thread) &
+!$OMP REDUCTION(+:pv_thread)
+      mepos = 0
+!$    mepos = omp_get_thread_num()
+      ALLOCATE (weight_block(nset_max*maxpgf*(maxl + 1)**2, nset_max*maxpgf*(maxl + 1)**2), &
+                weight(maxco, maxco, nset_max**2, n_primitive_matrices), &
+                weight_transposed(maxco, maxco, 2), &
+                sab(maxco, maxco, 1), dsab(maxco, maxco, 3), &
+                vab_plus(maxcop, maxcop, 1), vnab_plus(maxcop, maxcop, 1), &
+                pab_plus(maxcop, maxcop, 1), integrals(maxcop, maxcop, 2), &
+                sabc(maxco, maxco, 1), sdabc(maxco, maxco, 1, 3), sabdc(maxco, maxco, 1, 3), &
+                pvp_work(ncoset(maxl + 1), ncoset(maxl + 1)), &
+                verf(ncoset(maxl + 2), ncoset(maxl + 2), 2*maxl + 5), &
+                vnuc(ncoset(maxl + 2), ncoset(maxl + 2), 2*maxl + 5), ff(0:2*maxl + 5), &
+                gradient_thread(3, natom))
+      gradient_thread(:, :) = 0.0_dp
+
+!$OMP DO SCHEDULE(DYNAMIC)
+      DO imy = 1, nmy_pair_cell
+         ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
+         iatom = pair_atoms_cell(1, ipair_cell)
+         jatom = pair_atoms_cell(2, ipair_cell)
+         ikind = particle_set(iatom)%atomic_kind%kind_number
+         jkind = particle_set(jatom)%atomic_kind%kind_number
+         rab(:) = pair_rab(:, ipair_cell)
+         basis_a => prim_basis(ikind)%gto_basis_set
+         basis_b => prim_basis(jkind)%gto_basis_set
+         dab = NORM2(rab)
+         nsa = basis_a%nsgf
+         nsb = basis_b%nsgf
+         f0 = 2.0_dp
+         IF (iatom == jatom) f0 = 1.0_dp
+
+         ! weights of S, T (Cartesian functions from l_min) and V, W, D (from l = 0) in the
+         ! orientation (A, B) of the pair
+         pos_real = my_pos_real(imy)
+         DO imatrix = 1, n_primitive_matrices
+            IF (iatom <= jatom) THEN
+               weight_block(1:nsa, 1:nsb) = RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), &
+                                                    [nsa, nsb])
+            ELSE
+               weight_block(1:nsa, 1:nsb) = TRANSPOSE(RESHAPE(recv_real(pos_real + 1: &
+                                                                        pos_real + nsa*nsb), &
+                                                              [nsb, nsa]))
+            END IF
+            pos_real = pos_real + nsa*nsb
+            CALL spherical_weights_to_cartesian(basis_a, basis_b, nset_max, &
+                                                weight_block(1:nsa, 1:nsb), imatrix <= 2, &
+                                                weight(:, :, :, imatrix))
+         END DO
+
+         ! overlap and kinetic energy
+         fa(:) = 0.0_dp
+         DO iset = 1, basis_a%nset
+            ncoa_c = basis_a%npgf(iset)*(ncoset(basis_a%lmax(iset)) - &
+                                         ncoset(basis_a%lmin(iset) - 1))
+            DO jset = 1, basis_b%nset
+               ncob_c = basis_b%npgf(jset)*(ncoset(basis_b%lmax(jset)) - &
+                                            ncoset(basis_b%lmin(jset) - 1))
+               iset_jset = jset + (iset - 1)*nset_max
+               dsab(1:ncoa_c, 1:ncob_c, :) = 0.0_dp
+               CALL overlap_ab(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
+                               basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
+                               basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
+                               basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
+                               rab, sab=sab(:, :, 1), dab=dsab)
+               fa(:) = fa(:) + trace_with_weight(weight(:, :, iset_jset, 1), dsab, ncoa_c, ncob_c)
+               dsab(1:ncoa_c, 1:ncob_c, :) = 0.0_dp
+               CALL kinetic(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
+                            basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
+                            basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
+                            basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
+                            rab, kab=sab(:, :, 1), dab=dsab)
+               fa(:) = fa(:) + trace_with_weight(weight(:, :, iset_jset, 2), dsab, ncoa_c, ncob_c)
+            END DO
+         END DO
+         gradient_thread(:, iatom) = gradient_thread(:, iatom) + f0*fa(:)
+         gradient_thread(:, jatom) = gradient_thread(:, jatom) - f0*fa(:)
+         IF (use_virial) CALL virial_pair_force(pv_thread, f0, fa, rab)
+
+         ! V, W and D of all screened nuclei C: ∂/∂A and ∂/∂B from the integrals with the A or B
+         ! shell raised by one, ∂χ_a/∂A_x = 2ζ χ_(a+1_x) - a_x χ_(a-1_x)
+         DO kkind = 1, nkind
+            CALL nl_set_sub_iterator(nucleus_iterator, ikind, kkind, iatom, mepos=mepos)
+            DO WHILE (nl_sub_iterate(nucleus_iterator, mepos=mepos) == 0)
+               CALL get_iterator_info(nucleus_iterator, jatom=katom, r=rac, mepos=mepos)
+               dac = NORM2(rac)
+               rbc(:) = rac(:) - rab(:)
+               dbc = NORM2(rbc)
+               fa(:) = 0.0_dp
+               fb(:) = 0.0_dp
+               fa_darwin(:) = 0.0_dp
+               fc_darwin(:) = 0.0_dp
+               DO iset = 1, basis_a%nset
+                  ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
+                  DO jset = 1, basis_b%nset
+                     ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
+                     ncoap = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset) + 1)
+                     ncobp = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset) + 1)
+                     iset_jset = jset + (iset - 1)*nset_max
+                     vab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
+                     vnab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
+                     pab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
+                     CALL verfc(basis_a%lmax(iset) + 1, basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                basis_a%pgf_radius(:, iset), MAX(basis_a%lmin(iset) - 1, 0), &
+                                basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
+                                basis_b%pgf_radius(:, jset), basis_b%lmin(jset), &
+                                screening_exponent, nucleus_radius(kkind), zeff(kkind), &
+                                zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
+                                rab, dab**2, rac, dac**2, dbc**2, vab_plus(:, :, 1), verf, &
+                                vnuc, ff, vnabc=vnab_plus(:, :, 1), pVp_sum=pab_plus(:, :, 1), &
+                                pVp=pvp_work, dkh_erfc=.TRUE.)
+                     integrals(1:ncoap, 1:ncob, 1) = vab_plus(1:ncoap, 1:ncob, 1) + &
+                                                     vnab_plus(1:ncoap, 1:ncob, 1)
+                     integrals(1:ncoap, 1:ncob, 2) = pab_plus(1:ncoap, 1:ncob, 1)
+                     fa(:) = fa(:) + &
+                             gradient_of_first_function(weight(1:ncoa, 1:ncob, iset_jset, 3:4), &
+                                                        integrals, basis_a%lmax(iset), &
+                                                        basis_a%lmin(iset), basis_a%npgf(iset), &
+                                                        basis_a%zet(:, iset))
+                     vab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
+                     vnab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
+                     pab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
+                     CALL verfc(basis_b%lmax(jset) + 1, basis_b%npgf(jset), basis_b%zet(:, jset), &
+                                basis_b%pgf_radius(:, jset), MAX(basis_b%lmin(jset) - 1, 0), &
+                                basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
+                                screening_exponent, nucleus_radius(kkind), zeff(kkind), &
+                                zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
+                                -rab, dab**2, rbc, dbc**2, dac**2, vab_plus(:, :, 1), verf, &
+                                vnuc, ff, vnabc=vnab_plus(:, :, 1), pVp_sum=pab_plus(:, :, 1), &
+                                pVp=pvp_work, dkh_erfc=.TRUE.)
+                     integrals(1:ncobp, 1:ncoa, 1) = vab_plus(1:ncobp, 1:ncoa, 1) + &
+                                                     vnab_plus(1:ncobp, 1:ncoa, 1)
+                     integrals(1:ncobp, 1:ncoa, 2) = pab_plus(1:ncobp, 1:ncoa, 1)
+                     DO imatrix = 1, 2
+                        weight_transposed(1:ncob, 1:ncoa, imatrix) = &
+                           TRANSPOSE(weight(1:ncoa, 1:ncob, iset_jset, imatrix + 2))
+                     END DO
+                     fb(:) = fb(:) + &
+                             gradient_of_first_function(weight_transposed(1:ncob, 1:ncoa, :), &
+                                                        integrals, basis_b%lmax(jset), &
+                                                        basis_b%lmin(jset), basis_b%npgf(jset), &
+                                                        basis_b%zet(:, jset))
+                     sabc(1:ncoa, 1:ncob, 1) = 0.0_dp
+                     sdabc(1:ncoa, 1:ncob, 1, :) = 0.0_dp
+                     sabdc(1:ncoa, 1:ncob, 1, :) = 0.0_dp
+                     CALL overlap3(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                   basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
+                                   basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
+                                   basis_b%pgf_radius(:, jset), basis_b%lmin(jset), &
+                                   0, 1, [screening_exponent], [nucleus_radius(kkind)], 0, &
+                                   rab, dab, rac, dac, rbc, dbc, sabc, sdabc=sdabc, sabdc=sabdc)
+                     fa_darwin(:) = fa_darwin(:) + darwin_prefactor*zeff(kkind)* &
+                                    trace_with_weight(weight(:, :, iset_jset, darwin_row), &
+                                                      sdabc(:, :, 1, :), ncoa, ncob)
+                     fc_darwin(:) = fc_darwin(:) + darwin_prefactor*zeff(kkind)* &
+                                    trace_with_weight(weight(:, :, iset_jset, darwin_row), &
+                                                      sabdc(:, :, 1, :), ncoa, ncob)
+                  END DO
+               END DO
+               ! D: ∂/∂B by translation; V, W: ∂/∂C by translation
+               fa(:) = fa(:) + fa_darwin(:)
+               fb(:) = fb(:) - fa_darwin(:) - fc_darwin(:)
+               fc(:) = -fa(:) - fb(:)
+               gradient_thread(:, iatom) = gradient_thread(:, iatom) + f0*fa(:)
+               gradient_thread(:, jatom) = gradient_thread(:, jatom) + f0*fb(:)
+               gradient_thread(:, katom) = gradient_thread(:, katom) + f0*fc(:)
+               IF (use_virial) THEN
+                  CALL virial_pair_force(pv_thread, f0, fa, rac)
+                  CALL virial_pair_force(pv_thread, f0, fb, rbc)
+               END IF
+            END DO
+         END DO
+      END DO
+!$OMP END DO
+!$OMP CRITICAL(x2c_forces_critical)
+      gradient(:, :) = gradient(:, :) + gradient_thread(:, :)
+!$OMP END CRITICAL(x2c_forces_critical)
+      DEALLOCATE (weight_block, weight, weight_transposed, sab, dsab, vab_plus, vnab_plus, &
+                  pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, ff, gradient_thread)
+!$OMP END PARALLEL
+      CALL neighbor_list_iterator_release(nucleus_iterator)
+      CALL release_neighbor_list_sets(sac_x2c)
+
+      CALL get_atomic_kind_set(atomic_kind_set=atomic_kind_set, atom_of_kind=atom_of_kind, &
+                               kind_of=kind_of)
+      DO iatom = 1, natom
+         atom_a = atom_of_kind(iatom)
+         ikind = kind_of(iatom)
+         force(ikind)%kinetic(:, atom_a) = force(ikind)%kinetic(:, atom_a) + gradient(:, iatom)
+      END DO
+      IF (use_virial) THEN
+         DO iatom = 1, 3
+            pv_thread(iatom, iatom) = pv_thread(iatom, iatom) + energy_background
+         END DO
+         virial%pv_ekinetic = virial%pv_ekinetic + pv_thread
+         virial%pv_virial = virial%pv_virial + pv_thread
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE x2c_forces_and_virial
+
+! **************************************************************************************************
+!> \brief Weights of the Cartesian primitive integrals of every pair of sets from the weights w_pq
+!>        of the spherical primitive functions, the transpose of contract_to_spherical:
+!>        w^cart_ab = Σ_pq c_ap w_pq c_bq.
+!> \param basis_a ...
+!> \param basis_b ...
+!> \param nset_max ...
+!> \param spherical w_pq
+!> \param compact Cartesian functions from l_min (scon) or from l = 0 (sphi)
+!> \param cartesian w^cart_ab of every pair of sets
+! **************************************************************************************************
+   SUBROUTINE spherical_weights_to_cartesian(basis_a, basis_b, nset_max, spherical, compact, &
+                                             cartesian)
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
+      INTEGER, INTENT(IN)                                :: nset_max
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: spherical
+      LOGICAL, INTENT(IN)                                :: compact
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: cartesian
+
+      INTEGER                                            :: iset, jset, ncoa, ncob, nsa, nsb, sgfa, &
+                                                            sgfb
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: coef_a, coef_b
+
+      IF (compact) THEN
+         coef_a => basis_a%scon
+         coef_b => basis_b%scon
+      ELSE
+         coef_a => basis_a%sphi
+         coef_b => basis_b%sphi
+      END IF
+      DO iset = 1, basis_a%nset
+         ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
+         IF (compact) ncoa = ncoa - basis_a%npgf(iset)*ncoset(basis_a%lmin(iset) - 1)
+         sgfa = basis_a%first_sgf(1, iset)
+         nsa = basis_a%nsgf_set(iset)
+         DO jset = 1, basis_b%nset
+            ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
+            IF (compact) ncob = ncob - basis_b%npgf(jset)*ncoset(basis_b%lmin(jset) - 1)
+            sgfb = basis_b%first_sgf(1, jset)
+            nsb = basis_b%nsgf_set(jset)
+            cartesian(1:ncoa, 1:ncob, jset + (iset - 1)*nset_max) = &
+               MATMUL(coef_a(1:ncoa, sgfa:sgfa + nsa - 1), &
+                      MATMUL(spherical(sgfa:sgfa + nsa - 1, sgfb:sgfb + nsb - 1), &
+                             TRANSPOSE(coef_b(1:ncob, sgfb:sgfb + nsb - 1))))
+         END DO
+      END DO
+
+   END SUBROUTINE spherical_weights_to_cartesian
+
+! **************************************************************************************************
+!> \brief Σ_ab w_ab ∂I_ab/∂X_i, i = x, y, z, for the Cartesian derivatives ∂I_ab/∂X_i of one pair
+!>        of sets.
+!> \param weight w_ab
+!> \param derivatives ∂I_ab/∂X_i
+!> \param ncoa ...
+!> \param ncob ...
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION trace_with_weight(weight, derivatives, ncoa, ncob) RESULT(trace)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: weight
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: derivatives
+      INTEGER, INTENT(IN)                                :: ncoa, ncob
+      REAL(KIND=dp), DIMENSION(3)                        :: trace
+
+      INTEGER                                            :: i
+
+      DO i = 1, 3
+         trace(i) = SUM(weight(1:ncoa, 1:ncob)*derivatives(1:ncoa, 1:ncob, i))
+      END DO
+
+   END FUNCTION trace_with_weight
+
+! **************************************************************************************************
+!> \brief Σ_m Σ_ab w^m_ab ∂I^m_ab/∂A_i of integrals I^m_ab = <a|O^m|b> over the Cartesian
+!>        primitive Gaussians a of centre A, from the integrals I^m over the shells of A raised by
+!>        one: ∂χ_a/∂A_i = 2ζ χ_(a+1_i) - a_i χ_(a-1_i).
+!> \param weight w^m_ab (functions a of A from l = 0, stride ncoset(la_max) per primitive)
+!> \param integrals I^m with the shells of A raised by one (stride ncoset(la_max + 1))
+!> \param la_max ...
+!> \param la_min ...
+!> \param npgfa ...
+!> \param zeta ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION gradient_of_first_function(weight, integrals, la_max, la_min, npgfa, zeta) &
+      RESULT(gradient)
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: weight, integrals
+      INTEGER, INTENT(IN)                                :: la_max, la_min, npgfa
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeta
+      REAL(KIND=dp), DIMENSION(3)                        :: gradient
+
+      INTEGER                                            :: ax, ay, az, coa, i, ipgf, la, na, nap, &
+                                                            ncob
+      INTEGER, DIMENSION(3)                              :: a, a_minus, a_plus
+
+      ncob = SIZE(weight, 2)
+      gradient(:) = 0.0_dp
+      DO ipgf = 1, npgfa
+         na = (ipgf - 1)*ncoset(la_max)
+         nap = (ipgf - 1)*ncoset(la_max + 1)
+         DO la = la_min, la_max
+            DO ax = 0, la
+               DO ay = 0, la - ax
+                  az = la - ax - ay
+                  a(:) = [ax, ay, az]
+                  coa = coset(ax, ay, az)
+                  DO i = 1, 3
+                     a_plus(:) = a(:)
+                     a_plus(i) = a(i) + 1
+                     a_minus(:) = a(:)
+                     a_minus(i) = MAX(a(i) - 1, 0)
+                     gradient(i) = gradient(i) + &
+                                   2.0_dp*zeta(ipgf)* &
+                                   SUM(weight(na + coa, 1:ncob, :)* &
+                                       integrals(nap + coset(a_plus(1), a_plus(2), a_plus(3)), &
+                                                 1:ncob, :))
+                     IF (a(i) > 0) THEN
+                        gradient(i) = gradient(i) - REAL(a(i), dp)* &
+                                      SUM(weight(na + coa, 1:ncob, :)* &
+                                          integrals(nap + coset(a_minus(1), a_minus(2), &
+                                                                a_minus(3)), 1:ncob, :))
+                     END IF
+                  END DO
+               END DO
+            END DO
+         END DO
+      END DO
+
+   END FUNCTION gradient_of_first_function
 
 END MODULE x2c_hamiltonian_correction

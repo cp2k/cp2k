@@ -1,13 +1,18 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"h2o-1.inp"        = [{matcher = "E_total", tol = 1e-12, ref = -75.893313030102775}]
-"h2o-2.inp"        = [{matcher = "E_total", tol = 1E-12, ref = -75.893342833080325}]
-"h2o-3.inp"        = [{matcher = "E_total", tol = 7e-11, ref = -75.944093540863349}]
-"h2o-4.inp"        = [{matcher = "E_total", tol = 6e-11, ref = -75.959284084350259}]
-"h2o-5.inp"        = [{matcher = "E_total", tol = 1E-10, ref = -75.467525226669864}]
-"Hg_rel.inp"       = [{matcher = "E_total", tol = 1e-10, ref = -19596.665356255707593}]
-"h2o-x2c.inp"      = [{matcher = "E_total", tol = 1e-10, ref = -75.894150103518513}]
-"Ar-x2c-kp.inp"    = [{matcher = "E_total", tol = 1e-10, ref = -1054.920525546715908}]
-"Ar-x2c-gamma.inp" = [{matcher = "E_total", tol = 1e-10, ref = -1054.906937756709340}]
+"h2o-1.inp"             = [{matcher = "E_total", tol = 1e-12, ref = -75.893313030102775}]
+"h2o-2.inp"             = [{matcher = "E_total", tol = 1E-12, ref = -75.893342833080325}]
+"h2o-3.inp"             = [{matcher = "E_total", tol = 7e-11, ref = -75.944093540863349}]
+"h2o-4.inp"             = [{matcher = "E_total", tol = 6e-11, ref = -75.959284084350259}]
+"h2o-5.inp"             = [{matcher = "E_total", tol = 1E-10, ref = -75.467525226669864}]
+"Hg_rel.inp"            = [{matcher = "E_total", tol = 1e-10, ref = -19596.665356255707593}]
+"h2o-x2c.inp"           = [{matcher = "E_total", tol = 1e-10, ref = -75.894150103518513}]
+"Ar-x2c-kp.inp"         = [{matcher = "E_total", tol = 1e-10, ref = -1054.920525546715908}]
+"Ar-x2c-gamma.inp"      = [{matcher = "E_total", tol = 1e-10, ref = -1054.906937756709340}]
+"HBr-x2c-forces.inp"    = [{matcher = "DEBUG_force_sum", tol = 1e-5, ref = 0.0}]
+"HBr-x2c-kp-stress.inp" = [
+  {matcher = "E_total", tol = 1e-10, ref = -2598.791732223833},
+  {matcher = "M031", tol = 1e-7, ref = -8621.67044253}
+]
 #EOF
