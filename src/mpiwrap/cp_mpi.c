@@ -5,6 +5,9 @@
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
 #include "cp_mpi.h"
+#if !defined(__parallel)
+#include "cp_mpi_serial.h"
+#endif
 
 #include "../base/cp_assert.h"
 #include <omp.h>
@@ -139,19 +142,19 @@ cp_mpi_comm_t cp_mpi_get_comm_world(void) {
 #if defined(__parallel)
   return MPI_COMM_WORLD;
 #else
-  return -1;
+  return CP_MPI_SERIAL_COMM_WORLD;
 #endif
 }
 
 /*******************************************************************************
- * \brief Returns MPI_COMM_WORLD.
+ * \brief Returns MPI_COMM_NULL.
  * \author Ole Schuett
  ******************************************************************************/
 cp_mpi_comm_t cp_mpi_get_comm_null(void) {
 #if defined(__parallel)
   return MPI_COMM_NULL;
 #else
-  return -2;
+  return CP_MPI_SERIAL_COMM_NULL;
 #endif
 }
 
@@ -166,8 +169,7 @@ cp_mpi_comm_t cp_mpi_comm_f2c(const int fortran_comm) {
              ? MPI_Comm_f2c(fortran_comm)
              : cp_mpi_get_comm_null();
 #else
-  (void)fortran_comm; // mark used
-  return -1;
+  return fortran_comm;
 #endif
 }
 
@@ -179,8 +181,7 @@ int cp_mpi_comm_c2f(const cp_mpi_comm_t comm) {
 #if defined(__parallel)
   return MPI_Comm_c2f(comm);
 #else
-  (void)comm; // mark used
-  return -1;
+  return comm;
 #endif
 }
 
@@ -264,7 +265,7 @@ cp_mpi_comm_t cp_mpi_cart_create(const cp_mpi_comm_t comm_old, const int ndims,
   (void)dims;
   (void)periods;
   (void)reorder;
-  return -1;
+  return CP_MPI_SERIAL_COMM_DEFAULT;
 #endif
 }
 
@@ -316,7 +317,7 @@ cp_mpi_comm_t cp_mpi_cart_sub(const cp_mpi_comm_t comm,
 #else
   (void)comm; // mark used
   (void)remain_dims;
-  return -1;
+  return CP_MPI_SERIAL_COMM_DEFAULT;
 #endif
 }
 

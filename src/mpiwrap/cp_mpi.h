@@ -42,7 +42,7 @@ void cp_mpi_finalize(void);
 cp_mpi_comm_t cp_mpi_get_comm_world(void);
 
 /*******************************************************************************
- * \brief Returns MPI_COMM_WORLD.
+ * \brief Returns MPI_COMM_NULL.
  * \author Ole Schuett
  ******************************************************************************/
 cp_mpi_comm_t cp_mpi_get_comm_null(void);
