@@ -351,6 +351,13 @@ CONTAINS
       CALL section_vals_val_set(subsys_section, "TOPOLOGY%MULTIPLE_UNIT_CELL", &
                                 i_vals_ptr=multiple_unit_cell)
 
+      ! Switch off the centering of the coordinates: the coordinates written below are
+      ! already centered. Centering them again would shift the system rigidly whenever
+      ! the bounding box of the atoms has changed since the start of the run.
+      CALL section_vals_val_set(subsys_section, &
+                                "TOPOLOGY%CENTER_COORDINATES%_SECTION_PARAMETERS_", &
+                                l_val=.FALSE.)
+
       ! Coordinates and Velocities
       work_section => section_vals_get_subs_vals(subsys_section, "COORD")
       CALL section_vals_val_get(work_section, "UNIT", c_val=unit_str)
