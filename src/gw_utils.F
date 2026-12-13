@@ -4612,7 +4612,8 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: sig_sel
       INTEGER                                            :: handle, i_mo, i_win, j, k_w, n_mo, &
                                                             n_ranks, n_valid, n_w
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count, nev_count, order, window_size
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count, nev_count, order, &
+                                                            window_size
       LOGICAL                                            :: multi_i
       REAL(KIND=dp)                                      :: v
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: m_dummy, q_sorted, w_sel, z_dummy
