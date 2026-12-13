@@ -1090,6 +1090,8 @@ def install_cp2k_spack(
     use_externals = "-ue"
     if mpi_mode == "openmpi":
         use_externals = ""
+    # Regression images copy the installation, not the CMake build tree.
+    cleanup = " && rm -rf ./build" if test_type == "regression" else ""
     # Assemble docker file
     output = (
         install_base_image(
@@ -1135,7 +1137,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}
+RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
     output += (
