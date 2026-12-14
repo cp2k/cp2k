@@ -1971,7 +1971,10 @@ CONTAINS
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, "CENTER_COORDINATES", &
                           description="Allows centering the coordinates of the system in the box. "// &
-                          "The centering point can be defined by the user.", &
+                          "The centering point can be defined by the user. "// &
+                          "Centering shifts the atoms relative to the real-space grid, which can change "// &
+                          "the total energy slightly; see the notes on centered coordinates in the "// &
+                          "[restarting](../../../../methods/restarting) section of the documentation.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)
 
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
