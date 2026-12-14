@@ -84,7 +84,6 @@ MODULE x2c_hamiltonian_correction
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
-                                              cp_fm_to_fm_submat_general,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE external_potential_types,        ONLY: all_potential_type,&
@@ -230,12 +229,12 @@ CONTAINS
       CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
 
       ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, full mesh without symmetry; a k-point
-      !    group holds S, T, V, W of all cells R and about 40 complex matrices of one k-point;
-      !    Γ point only: k = 0, cells R summed in one matrix
+      !    group holds S, T, V, W of all cells R and about 40 complex matrices of one k-point,
+      !    and Δh(k) of every k-point of the group; Γ point only: k = 0, cells R summed in one matrix
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
-      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 40, &
+      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 40, 1, &
                                                            x2c_kpoints, nimg_prim)
 
       ! 3. S_pq(R), T_pq(R), V_pq(R) and W_pq(R) = <∇χ_p|V|∇χ_q(R)> of the primitive Gaussians,
@@ -315,12 +314,13 @@ CONTAINS
       CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
 
       ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, full mesh without symmetry; a k-point
-      !    group holds S, T, V, W, P̃ of all cells R and about 72 complex matrices of one k-point;
-      !    Γ point only: k = 0, cells R summed in one matrix
+      !    group holds S, T, V, W, P̃ of all cells R and about 72 complex matrices of one k-point,
+      !    and Δh(k), Ḡ^S(k), Ḡ^T(k), Ḡ^V(k), Ḡ^W(k) of every k-point of the group; Γ point only:
+      !    k = 0, cells R summed in one matrix
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
-      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 5, 72, &
+      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 5, 72, 5, &
                                                            x2c_kpoints, nimg_prim)
 
       ! 3. S_pq(R), T_pq(R), V_pq(R), W_pq(R) and the Darwin term D_pq(R) of the primitive
@@ -555,36 +555,41 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief K-points of the X2C decoupling: full Monkhorst-Pack mesh N_i = 2 max|R_i| + 1 without
 !>        symmetry (it covers all cells R of the neighbor list exactly once, transforms R <-> k by
-!>        FFT) and one full matrix of the primitive Gaussians per group-local k-point. The k-point groups are as small as the
-!>        memory allows, so that the many small eigenvalue problems run in parallel and the time
+!>        FFT) and one full matrix of the primitive Gaussians per group-local k-point. The k-point
+!>        groups are as small as the memory allows, so that the many small eigenvalue problems run in parallel and the time
 !>        drops with the number of nodes. Every group holds a copy of S, T, V, W of all cells R
 !>        (n_R elements each, both triangles) and about 40 complex n x n matrices for the
 !>        decoupling (n primitive Gaussians in the cell); with forces also P̃ in all cells R and
 !>        about 72 complex n x n matrices. Per MPI rank this is at most decoupling_memory_per_rank
-!>        bytes.
+!>        bytes. The results Δh(k) (with forces also Ḡ^M(k)) of all k-points of a group are kept
+!>        until the transform k -> R; per MPI rank they take N_k n_kp 16 n^2/N_ranks bytes
+!>        whatever the group size, printed with the memory of the decoupling.
 !> \param qs_env ...
 !> \param sab_nl ...
 !> \param prim_basis ...
 !> \param n_matrices_rs number of real matrices in all cells R that every k-point group holds
 !> \param n_matrices_k number of complex n x n matrices that every k-point group holds
+!> \param n_matrices_kp number of complex n x n matrices kept for every k-point
 !> \param x2c_kpoints k-points of the decoupling
 !> \param nimg number of cells R of the neighbor list
 ! **************************************************************************************************
    SUBROUTINE create_x2c_kpoints(qs_env, sab_nl, prim_basis, n_matrices_rs, n_matrices_k, &
-                                 x2c_kpoints, nimg)
+                                 n_matrices_kp, x2c_kpoints, nimg)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN)                                      :: prim_basis
-      INTEGER, INTENT(IN)                                :: n_matrices_rs, n_matrices_k
+      INTEGER, INTENT(IN)                                :: n_matrices_rs, n_matrices_k, &
+                                                            n_matrices_kp
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(OUT)                               :: nimg
 
-      INTEGER                                            :: group_size, iatom, ikind, jatom, jkind, &
-                                                            natom, npe, nprim, unit_nr
+      INTEGER                                            :: group_size, iatom, ikind, ikp, jatom, &
+                                                            jkind, natom, npe, nprim, unit_nr
       INTEGER, DIMENSION(3)                              :: cell, max_cell
-      REAL(KIND=dp)                                      :: memory_per_group, n_elements_rs
+      REAL(KIND=dp)                                      :: memory_kp, memory_per_group, &
+                                                            n_elements_rs
       TYPE(cell_type), POINTER                           :: cell_ptr
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(mo_set_type), DIMENSION(1)                    :: mos_prim
@@ -639,18 +644,26 @@ CONTAINS
       END DO
       x2c_kpoints%parallel_group_size = MIN(group_size, npe)
       CALL kpoint_env_initialize(x2c_kpoints, para_env, blacs_env)
+      memory_kp = REAL(x2c_kpoints%nkp, dp)*REAL(n_matrices_kp, dp)*16.0_dp*REAL(nprim, dp)**2/ &
+                  REAL(npe, dp)
       unit_nr = cp_logger_get_default_io_unit()
       IF (unit_nr > 0) THEN
          WRITE (unit_nr, '(T3,A,T71,I10)') "X2C| Number of k-points of the decoupling", &
             x2c_kpoints%nkp, "X2C| MPI ranks per k-point group of the decoupling", &
             x2c_kpoints%parallel_group_size
+         WRITE (unit_nr, '(T3,A,T71,F10.1)') "X2C| Memory of the decoupling per MPI rank [GB]", &
+            1.0E-9_dp*(memory_per_group/REAL(x2c_kpoints%parallel_group_size, dp) + memory_kp)
       END IF
 
-      ! complex matrices of the primitive Gaussians in the k-point groups (kp_env(:)%pmat)
+      ! complex matrices of the primitive Gaussians in the k-point groups (kp_env(:)%pmat); the
+      ! energy-weighted density matrices kp_env(:)%wmat are not used
       CALL allocate_mo_set(mos_prim(1), nao=nprim, nmo=1, nelectron=0, n_el_f=0.0_dp, &
                            maxocc=1.0_dp, flexible_electron_count=0.0_dp)
       CALL kpoint_initialize_mos(x2c_kpoints, mos_prim)
       CALL deallocate_mo_set(mos_prim(1))
+      DO ikp = 1, x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
+         CALL cp_fm_release(x2c_kpoints%kp_env(ikp)%wmat)
+      END DO
 
       CALL kpoint_init_cell_index(x2c_kpoints, sab_nl, para_env, nimg)
 
@@ -733,10 +746,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'primitive_matrices_real_space'
 
-      INTEGER :: first_pair, handle, iatom, icol, ikind, imatrix, img, imy, imy_first, &
-         ipair_cell, irow, iset, jatom, jkind, jset, katom, kkind, last_pair, ldai, maxco, maxl, &
-         maxpgf, mepos, ncoa, ncob, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
-         nthread, owner, pos_int, pos_real
+      INTEGER :: first_pair, handle, iatom, icol, ikind, imatrix, img, imy, imy_first, ipair_cell, &
+         irow, iset, jatom, jkind, jset, katom, kkind, last_pair, ldai, maxco, maxl, mepos, ncoa, &
+         ncob, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, nthread, owner, pos_int, &
+         pos_real
       INTEGER(KIND=int_8)                                :: numbers_in_round, numbers_of_pair
       INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pos_block, my_pos_int, &
          my_pos_real, recv_count_int, recv_count_real, recv_displ_int, recv_displ_real, recv_int, &
@@ -767,17 +780,22 @@ CONTAINS
       CALL screened_nuclei_neighbor_list(qs_env, zeff, nucleus_radius, sac_x2c)
 
       maxl = 0
-      maxpgf = 0
       nsgf_max = 0
       DO ikind = 1, nkind
          maxl = MAX(maxl, MAXVAL(prim_basis(ikind)%gto_basis_set%lmax))
-         maxpgf = MAX(maxpgf, MAXVAL(prim_basis(ikind)%gto_basis_set%npgf))
          nsgf_max = MAX(nsgf_max, prim_basis(ikind)%gto_basis_set%nsgf)
       END DO
       ! W = <∇χ_p|V|∇χ_q> needs angular momenta up to l + 1
       CALL init_orbital_pointers(maxl + 2)
       ldai = ncoset(maxl + 1)
-      maxco = maxpgf*ncoset(maxl)
+      ! largest number of Cartesian primitive functions of one set
+      maxco = 0
+      DO ikind = 1, nkind
+         basis_a => prim_basis(ikind)%gto_basis_set
+         DO iset = 1, basis_a%nset
+            maxco = MAX(maxco, basis_a%npgf(iset)*ncoset(basis_a%lmax(iset)))
+         END DO
+      END DO
       c2 = c_light_au**2
 
       ! the pairs ipair_cell = mepos + 1, mepos + 1 + num_pe, ... of this rank, the rank that owns
@@ -2093,7 +2111,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Copies the nrow x ncol block of a complex matrix that starts at (source_row, source_col)
 !>        to the block of another complex matrix that starts at (destination_row, destination_col)
-!>        (same BLACS context).
+!>        (same BLACS context), as cp_fm_to_fm_submat_general for real matrices.
 !> \param source ...
 !> \param destination ...
 !> \param nrow ...
@@ -2109,26 +2127,17 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nrow, ncol, source_row, source_col, &
                                                             destination_row, destination_col
 
-      TYPE(cp_fm_type)                                   :: destination_im, destination_re, &
-                                                            source_im, source_re
-
-      CALL cp_fm_create(source_re, source%matrix_struct)
-      CALL cp_fm_create(source_im, source%matrix_struct)
-      CALL cp_fm_create(destination_re, destination%matrix_struct)
-      CALL cp_fm_create(destination_im, destination%matrix_struct)
-      CALL cp_cfm_to_fm(source, source_re, source_im)
-      CALL cp_cfm_to_fm(destination, destination_re, destination_im)
-      CALL cp_fm_to_fm_submat_general(source_re, destination_re, nrow, ncol, source_row, &
-                                      source_col, destination_row, destination_col, &
-                                      source%matrix_struct%context)
-      CALL cp_fm_to_fm_submat_general(source_im, destination_im, nrow, ncol, source_row, &
-                                      source_col, destination_row, destination_col, &
-                                      source%matrix_struct%context)
-      CALL cp_fm_to_cfm(destination_re, destination_im, destination)
-      CALL cp_fm_release(source_re)
-      CALL cp_fm_release(source_im)
-      CALL cp_fm_release(destination_re)
-      CALL cp_fm_release(destination_im)
+#if defined(__parallel)
+      ! ScaLAPACK redistribution of the block, without copies of the whole matrices
+      CALL pzgemr2d(nrow, ncol, source%local_data, source_row, source_col, &
+                    source%matrix_struct%descriptor, destination%local_data, destination_row, &
+                    destination_col, destination%matrix_struct%descriptor, &
+                    source%matrix_struct%context%get_handle())
+#else
+      destination%local_data(destination_row:destination_row + nrow - 1, &
+                             destination_col:destination_col + ncol - 1) = &
+         source%local_data(source_row:source_row + nrow - 1, source_col:source_col + ncol - 1)
+#endif
 
    END SUBROUTINE copy_cfm_block
 
@@ -2281,8 +2290,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_forces_and_virial'
 
       INTEGER :: atom_a, dest, handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, irow, &
-         iset, jatom, jkind, jset, katom, kkind, maxco, maxcop, maxl, maxpgf, mepos, natom, ncoa, &
-         ncoa_c, ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
+         iset, jatom, jkind, jset, katom, kkind, maxco, maxcop, maxl, mepos, natom, ncoa, ncoa_c, &
+         ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
          nthread, owner, pos_real
       INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_of_kind, count_block, kind_of, my_owner, &
          my_pos_block, my_pos_real, recv_count_real, recv_displ_real, send_count_real, &
@@ -2401,17 +2410,23 @@ CONTAINS
       END DO
 
       maxl = 0
-      maxpgf = 0
       nsgf_max = 0
       DO ikind = 1, nkind
          maxl = MAX(maxl, MAXVAL(prim_basis(ikind)%gto_basis_set%lmax))
-         maxpgf = MAX(maxpgf, MAXVAL(prim_basis(ikind)%gto_basis_set%npgf))
          nsgf_max = MAX(nsgf_max, prim_basis(ikind)%gto_basis_set%nsgf)
       END DO
       ! W with the A or B shell raised by one: angular momenta up to l + 2
       CALL init_orbital_pointers(maxl + 3)
-      maxco = maxpgf*ncoset(maxl)
-      maxcop = maxpgf*ncoset(maxl + 1)
+      ! largest number of Cartesian primitive functions of one set, with l and with l + 1
+      maxco = 0
+      maxcop = 0
+      DO ikind = 1, nkind
+         basis_a => prim_basis(ikind)%gto_basis_set
+         DO iset = 1, basis_a%nset
+            maxco = MAX(maxco, basis_a%npgf(iset)*ncoset(basis_a%lmax(iset)))
+            maxcop = MAX(maxcop, basis_a%npgf(iset)*ncoset(basis_a%lmax(iset) + 1))
+         END DO
+      END DO
       darwin_prefactor = pi/(2.0_dp*c_light_au**2)*(screening_exponent/pi)**1.5_dp
 
       ALLOCATE (gradient(3, natom))

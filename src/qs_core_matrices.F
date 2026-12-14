@@ -74,14 +74,9 @@ MODULE qs_core_matrices
    USE core_ppl,                        ONLY: build_core_ppl
    USE core_ppnl,                       ONLY: build_core_ppnl
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
-                                              dbcsr_iterator_blocks_left,&
-                                              dbcsr_iterator_next_block,&
-                                              dbcsr_iterator_start,&
-                                              dbcsr_iterator_stop,&
-                                              dbcsr_iterator_type,&
-                                              dbcsr_p_type,&
-                                              dbcsr_type
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_add, dbcsr_filter, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_unit_nr,&
                                               cp_logger_type
@@ -521,6 +516,12 @@ CONTAINS
                                    sab_nl=sab_nl, calculate_forces=calculate_forces, &
                                    matrixkp_p=matrix_p, ext_kpoints=ext_kpoints, &
                                    nderivative=nderivative, eps_filter=eps_filter)
+      ELSE IF (qs_env%rel_control%rel_method == rel_x2c) THEN
+         ! X2C adds its correction to every block of sab_nl: filtered after the correction below
+         CALL build_kinetic_matrix(ks_env, matrixkp_t=matrixkp_t, matrix_t=matrix_t, &
+                                   matrix_name=matrix_name, basis_type=my_basis_type, &
+                                   sab_nl=sab_nl, calculate_forces=calculate_forces, &
+                                   matrixkp_p=matrix_p, nderivative=nderivative)
       ELSE
          CALL build_kinetic_matrix(ks_env, matrixkp_t=matrixkp_t, matrix_t=matrix_t, &
                                    matrix_name=matrix_name, basis_type=my_basis_type, &
@@ -578,6 +579,11 @@ CONTAINS
                                                                  sab_nl, matrix_p)
          ELSE
             CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl)
+         END IF
+         IF (PRESENT(eps_filter)) THEN
+            DO img = 1, dft_control%nimages
+               CALL dbcsr_filter(matrixkp_t(1, img)%matrix, eps_filter)
+            END DO
          END IF
       END SELECT
 
