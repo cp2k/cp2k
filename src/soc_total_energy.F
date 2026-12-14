@@ -144,7 +144,6 @@ MODULE soc_total_energy
    USE soc_spinor_output,               ONLY: add_spin_texture_of_local_coefficients,&
                                               write_spinor_cubes
    USE virial_types,                    ONLY: virial_type
-   USE x2c_scalar_relativistic,         ONLY: spin_orbit_matrices_from_x2c
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -833,7 +832,8 @@ CONTAINS
       n_ao = kpoints%kp_env(1)%mos(1)%nao
 
       ! 1. spin-orbit matrices L^α_μν(R) of the GTH pseudopotentials (METHOD GTH) or of the X2C
-      !    Hamiltonian (METHOD X2C), in the basis of the SCF orbitals
+      !    Hamiltonian (METHOD X2C, computed with the X2C Hamiltonian and stored in rel_control), in
+      !    the basis of the SCF orbitals
       !
       !      -i M^α_nn'(k) = Σ_μν C*_μn(k) [ Σ_R e^{ik·R} L^α_μν(R) ] C_νn'(k)
       !
@@ -842,7 +842,7 @@ CONTAINS
       CASE (soc_method_gth)
          CALL V_SOC_xyz_from_pseudopotential(qs_env, soc_matrix_rs)
       CASE (soc_method_x2c)
-         CALL spin_orbit_matrices_from_x2c(qs_env, soc_matrix_rs)
+         soc_matrix_rs => qs_env%rel_control%x2c_spin_orbit_matrices
       CASE DEFAULT
          CPABORT("unknown DFT%SOC%METHOD")
       END SELECT
@@ -855,7 +855,7 @@ CONTAINS
          CALL ao_matrix_rs_in_orbital_basis(qs_env, kpoints, soc_matrix_rs, i_dim, 1, &
                                             soc_matrix_mo(:, i_dim))
       END DO
-      CALL dbcsr_deallocate_matrix_set(soc_matrix_rs)
+      IF (dft_control%soc_method == soc_method_gth) CALL dbcsr_deallocate_matrix_set(soc_matrix_rs)
 
       ! 2. spinor Hamiltonian and its eigenvectors
       !
