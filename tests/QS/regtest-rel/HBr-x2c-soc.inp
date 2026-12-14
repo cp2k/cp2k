@@ -41,7 +41,7 @@
       &END PRINT
     &END SCF
     &SOC
-      METHOD PERTURBATIVE
+      METHOD X2C
       &PRINT
         &SPINOR_ENERGIES ON
         &END SPINOR_ENERGIES

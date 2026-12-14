@@ -52,9 +52,9 @@ MODULE input_cp2k_dft
         sbe_kpoints_kset_mpack, sbe_kpoints_mpack, sccs_andreussi, sccs_derivative_cd3, &
         sccs_derivative_cd5, sccs_derivative_cd7, sccs_derivative_fft, sccs_fattebert_gygi, &
         sccs_saa_andreussi, sic_ad, sic_eo, sic_list_all, sic_list_unpaired, sic_mauri_spz, &
-        sic_mauri_us, sic_none, slater, soc_method_perturbative, soc_method_self_consistent, &
-        use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, &
-        use_rt_restart, use_scf_wfn, weight_type_mass, weight_type_unit
+        sic_mauri_us, sic_none, slater, soc_method_gth, soc_method_x2c, use_mom_ref_coac, &
+        use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, &
+        use_scf_wfn, weight_type_mass, weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
@@ -3280,34 +3280,22 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="SOC", &
-                          description="Adds spin-orbit coupling to the total energy, the forces and the stress "// &
-                          "of DFT, with k points or at the Gamma point. At every "// &
-                          "k point, the Kohn-Sham Hamiltonian plus the spin-orbit part of the GTH "// &
-                          "pseudopotentials is diagonalised in the space of all Kohn-Sham orbitals times spin up "// &
-                          "and spin down. The POTENTIAL file must contain the spin-orbit coefficients of every "// &
-                          "element. For all-electron atoms (METHOD GAPW), use RELATIVISTIC%METHOD X2C: "// &
-                          "the spin-orbit coupling then comes from the X2C Hamiltonian instead of the "// &
-                          "pseudopotentials. The one-electron spin-orbit operator uses the decoupling of "// &
-                          "the spin-free X2C Hamiltonian; the two-electron spin-orbit terms are "// &
-                          "approximated by screening the nuclear charges "// &
-                          "(screened-nuclear-spin-orbit approximation): for orbitals with angular "// &
-                          "momentum l = 0, 1, 2, 3, the nuclear charge Z is reduced by Q(l) = 0, 2, "// &
-                          "10, 28 electrons (Boettger); here also Q(4) = 60 and Q(5) = 110, and "// &
-                          "where Q(l) is not smaller than Z (for example d functions of carbon), "// &
-                          "the largest Q below Z is used. With X2C, only METHOD "// &
-                          "PERTURBATIVE without forces and stress is implemented: spin-orbit coupling "// &
-                          "energy, spinor energies and band structure. "// &
-                          "For spin-restricted, non-magnetic systems with an even number of "// &
-                          "electrons, "// &
-                          "Kohn-Sham DFT with METHOD GPW (with X2C: GAPW) and LDA or GGA functionals "// &
-                          "(meta-GGA: energy only), "// &
-                          "with or without a dispersion correction (pair potential or non-local van der "// &
-                          "Waals functional), and with DFT+U for METHOD "// &
-                          "PERTURBATIVE (DFT+U%METHOD LOWDIN or TENSORIAL with k points, MULLIKEN). "// &
-                          "All other settings "// &
-                          "(for example UKS, hybrid functionals, NLCC pseudopotentials, external fields) "// &
-                          "stop with an error message.", &
-                          n_keywords=3, n_subsections=1, repeats=.FALSE., &
+                          description="Adds spin-orbit coupling, the coupling of the spin of an electron "// &
+                          "to its motion, to a DFT calculation. Spin-orbit coupling splits bands and "// &
+                          "changes total energy, forces and stress, mainly for heavy elements. At every "// &
+                          "k point, the Kohn-Sham Hamiltonian plus the spin-orbit matrices is "// &
+                          "diagonalised in the space of all Kohn-Sham orbitals times spin up and spin "// &
+                          "down; the eigenstates are called spinors. METHOD selects where the spin-orbit "// &
+                          "matrices come from, SELF_CONSISTENT whether spin-orbit coupling is added once "// &
+                          "after the SCF or in every SCF step. Supported are spin-restricted, "// &
+                          "non-magnetic systems with an even number of electrons, with k points or at "// &
+                          "the Gamma point, in Kohn-Sham DFT with LDA or GGA functionals (meta-GGA: "// &
+                          "energy only), with or without a dispersion correction (pair potential or "// &
+                          "non-local van der Waals functional). DFT+U is supported without "// &
+                          "SELF_CONSISTENT (DFT+U%METHOD LOWDIN or TENSORIAL with k points, MULLIKEN). "// &
+                          "All other settings (for example UKS, hybrid functionals, NLCC "// &
+                          "pseudopotentials, external fields) stop with an error message.", &
+                          n_keywords=4, n_subsections=1, repeats=.FALSE., &
                           citations=[Hartwigsen1998, Boettger2000])
 
       NULLIFY (keyword)
@@ -3320,25 +3308,58 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
-                          description="Whether spin-orbit coupling is added once after the SCF or in every "// &
-                          "SCF step.", &
-                          usage="METHOD SELF_CONSISTENT", &
-                          enum_c_vals=s2a("PERTURBATIVE", "SELF_CONSISTENT"), &
-                          enum_i_vals=[soc_method_perturbative, soc_method_self_consistent], &
-                          enum_desc=s2a("The SCF runs without spin-orbit coupling. Afterwards the spinors are "// &
-                                        "computed once, and the sum of the occupied spinor energies minus the "// &
-                                        "sum of the occupied orbital energies of the SCF is added to the total "// &
-                                        "energy. The electron density is the one without spin-orbit coupling.", &
-                                        "The spinors are computed in every SCF step and the electron density is "// &
-                                        "the density of the occupied spinors. The total energy contains the "// &
-                                        "expectation value of the spin-orbit operator. Needs "// &
-                                        "SCF%DIAGONALIZATION with ALGORITHM STANDARD and density mixing."), &
-                          default_i_val=soc_method_perturbative)
+                          description="Selects where the spin-orbit matrices come from. Use GTH for "// &
+                          "atoms with GTH pseudopotentials and X2C for all-electron atoms.", &
+                          usage="METHOD X2C", &
+                          enum_c_vals=s2a("GTH", "X2C"), &
+                          enum_i_vals=[soc_method_gth, soc_method_x2c], &
+                          enum_desc=s2a("Spin-orbit part of the GTH pseudopotentials (Hartwigsen, "// &
+                                        "Goedecker, Hutter 1998). The POTENTIAL file must contain the "// &
+                                        "spin-orbit coefficients of every element (for example "// &
+                                        "GTH_SOC_POTENTIALS). Atoms with an all-electron potential get "// &
+                                        "no spin-orbit coupling (warning). Works with QS%METHOD GPW and "// &
+                                        "GAPW (GAPW not with SELF_CONSISTENT).", &
+                                        "Spin-orbit coupling of the exact two-component (X2C) "// &
+                                        "Hamiltonian for all-electron atoms. Needs "// &
+                                        "DFT%RELATIVISTIC%METHOD X2C (otherwise the run stops) and "// &
+                                        "therefore QS%METHOD GAPW and POTENTIAL ALL. The one-electron "// &
+                                        "spin-orbit term comes from the decoupling of the X2C "// &
+                                        "Hamiltonian. The two-electron spin-orbit terms are approximated "// &
+                                        "by screening the nuclear charges (screened-nuclear-spin-orbit "// &
+                                        "approximation, Boettger 2000): for orbitals with angular "// &
+                                        "momentum l = 0, 1, 2, 3, the nuclear charge Z is reduced by "// &
+                                        "Q(l) = 0, 2, 10, 28 electrons; here also Q(4) = 60 and Q(5) = "// &
+                                        "110, and where Q(l) is not smaller than Z (for example d "// &
+                                        "functions of carbon), the largest Q below Z is used. Only "// &
+                                        "without SELF_CONSISTENT and without forces and stress: "// &
+                                        "spin-orbit coupling energy, spinor energies and band structure."), &
+                          default_i_val=soc_method_gth)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SELF_CONSISTENT", &
+                          description="Selects whether spin-orbit coupling is added once after the SCF "// &
+                          "or in every SCF step. Adding it once is cheaper; adding it in every SCF step "// &
+                          "lets the electron density respond to spin-orbit coupling. Without "// &
+                          "SELF_CONSISTENT: The SCF runs without spin-orbit coupling. Afterwards, the "// &
+                          "spinors are computed once, and the sum of the occupied spinor energies minus "// &
+                          "the sum of the occupied orbital energies of the SCF is added to the total "// &
+                          "energy. The electron density is the one without spin-orbit coupling. Forces "// &
+                          "and stress use the Z-vector equation, a linear equation for the response of "// &
+                          "the orbitals. With SELF_CONSISTENT: The spinors are computed in every SCF "// &
+                          "step, and the electron density is the density of the occupied spinors. The "// &
+                          "total energy contains the expectation value of the spin-orbit operator. Needs "// &
+                          "SCF%DIAGONALIZATION with ALGORITHM STANDARD and density mixing; not with "// &
+                          "QS%METHOD GAPW (so not with METHOD X2C) and not with DFT+U.", &
+                          usage="SELF_CONSISTENT", &
+                          default_l_val=.FALSE., &
+                          lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="IGNORE_Z_VECTOR_CONVERGENCE_FAILURE", &
-                          description="Forces and stress of METHOD PERTURBATIVE need the Z-vector equation, "// &
+                          description="Forces and stress without SELF_CONSISTENT need the Z-vector "// &
+                          "equation, "// &
                           "which is solved by conjugate gradients to a relative residual of 1E-10 in at most "// &
                           "100 iterations. If it does not converge, the run stops, as forces and stress would "// &
                           "be wrong. With this keyword, the run continues with a warning and the "// &

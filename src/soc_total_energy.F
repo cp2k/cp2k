@@ -6,9 +6,10 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Spin-orbit coupling (SOC) of the GTH pseudopotentials in the total energy, the forces and
-!>        the stress, input section DFT%SOC. With RELATIVISTIC%METHOD X2C (all-electron atoms):
-!>        spin-orbit coupling of the X2C Hamiltonian in the total energy (METHOD PERTURBATIVE).
+!> \brief Spin-orbit coupling (SOC) in the total energy, the forces and the stress, input section
+!>        DFT%SOC: METHOD GTH, spin-orbit coupling of the GTH pseudopotentials; METHOD X2C
+!>        (all-electron atoms, RELATIVISTIC%METHOD X2C), spin-orbit coupling of the X2C Hamiltonian,
+!>        total energy without SELF_CONSISTENT.
 !>
 !>        The spinors are computed in the basis of the SCF orbitals (not of the atomic orbitals):
 !>        at every k point k of the SCF, the spinor j is expanded in all scalar-relativistic SCF
@@ -24,17 +25,17 @@
 !>
 !>        L^α_μν(R): spin-orbit part of the GTH pseudopotentials in the atomic-orbital basis
 !>        [Hartwigsen, Goedecker, Hutter, Phys. Rev. B 58, 3641 (1998), Eqs. (18), (19)]; spin
-!>        blocks as in H_KS_spinor_kp. With RELATIVISTIC%METHOD X2C, L^α_μν(R) are the spin-orbit
+!>        blocks as in H_KS_spinor_kp. With METHOD X2C, L^α_μν(R) are the spin-orbit
 !>        matrices of the X2C Hamiltonian in the same convention (module x2c_scalar_relativistic).
 !>        σ = ↑, ↓ label the row blocks 1..n_AO and n_AO+1..2n_AO of h;
 !>        they are the spin functions of a frame rotated by π about y. Spins along the Cartesian z
 !>        axis: module soc_spinor_output.
 !>
-!>          METHOD PERTURBATIVE:    spinors once after the SCF, E = E^DFT + ΔE^SO with
+!>          SELF_CONSISTENT F:      spinors once after the SCF, E = E^DFT + ΔE^SO with
 !>                                  ΔE^SO = Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n f_n(k) ε_n(k) ]
 !>                                          - T S̃ + T S
 !>
-!>          METHOD SELF_CONSISTENT: spinors in every SCF step; the density matrix of the SCF is
+!>          SELF_CONSISTENT T:      spinors in every SCF step; the density matrix of the SCF is
 !>                                  the spin-traced density matrix of the spinors. The total
 !>                                  energy is computed in the SCF as E = E^DFT + ⟨V^SO⟩, with
 !>                                  E^DFT of this density matrix, the entropy term -T S̃ of the
@@ -89,9 +90,9 @@ MODULE soc_total_energy
                                               cp_print_key_unit_nr
    USE external_potential_types,        ONLY: all_potential_type
    USE input_constants,                 ONLY: &
-        diag_update_method_adiis, plus_u_lowdin, plus_u_mulliken, plus_u_tensorial, rel_dkh, &
-        rel_none, rel_x2c, rel_zora, sic_none, smear_fermi_dirac, smear_gaussian, smear_mp, &
-        smear_mv, soc_method_none, soc_method_perturbative, soc_method_self_consistent
+        diag_update_method_adiis, plus_u_lowdin, plus_u_mulliken, plus_u_tensorial, rel_x2c, &
+        sic_none, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv, soc_method_gth, &
+        soc_method_none, soc_method_x2c
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_val_get
@@ -180,8 +181,7 @@ CONTAINS
       ! all n_AO SCF orbitals C_μn(k) and orbital energies ε_n(k), the basis of the spinors
       CALL kpoints_with_all_scf_orbitals(qs_env, kpoints)
 
-      SELECT CASE (dft_control%soc_method)
-      CASE (soc_method_perturbative)
+      IF (.NOT. dft_control%soc_self_consistent) THEN
 
          ! spinors once, after the SCF without spin-orbit coupling
          !
@@ -192,7 +192,7 @@ CONTAINS
          !
          CALL perturbative_spin_orbit_energy_and_forces(qs_env, kpoints, calc_forces)
 
-      CASE (soc_method_self_consistent)
+      ELSE
 
          ! spinors in every SCF step (spinor_density_matrix_in_scf_step), the total energy has
          !
@@ -204,7 +204,7 @@ CONTAINS
          !
          CALL self_consistent_spin_orbit_forces(qs_env, kpoints, calc_forces)
 
-      END SELECT
+      END IF
 
       ! Γ-only SCF: kpoints was created by kpoints_with_all_scf_orbitals
       IF (.NOT. do_kpoints) CALL kpoint_release(kpoints)
@@ -214,7 +214,7 @@ CONTAINS
    END SUBROUTINE add_spin_orbit_energy_and_forces
 
 ! **************************************************************************************************
-!> \brief DFT%SOC%METHOD PERTURBATIVE: adds the spin-orbit coupling energy ΔE^SO to the total energy
+!> \brief DFT%SOC without SELF_CONSISTENT: adds the spin-orbit coupling energy ΔE^SO to the total energy
 !>        and its derivative to the forces and the virial. ΔE^SO depends on the SCF orbitals, the
 !>        orbital energies and L^α_μν(R); it changes with the Kohn-Sham matrix H_μν(k), the overlap
 !>        matrix S_μν(k) and L^α_μν(R) as
@@ -342,7 +342,7 @@ CONTAINS
    END SUBROUTINE perturbative_spin_orbit_energy_and_forces
 
 ! **************************************************************************************************
-!> \brief DFT%SOC%METHOD SELF_CONSISTENT after the SCF: the density matrix of the SCF is the
+!> \brief DFT%SOC%SELF_CONSISTENT after the SCF: the density matrix of the SCF is the
 !>        spin-traced density matrix of the spinors and energy%soc = ⟨V^SO⟩ is in the total energy
 !>        (spinor_density_matrix_in_scf_step). The forces of E^DFT + ⟨V^SO⟩ are the DFT forces of
 !>        qs_force with the energy-weighted density matrix of the spinors, plus the forces of
@@ -413,7 +413,7 @@ CONTAINS
    END SUBROUTINE self_consistent_spin_orbit_forces
 
 ! **************************************************************************************************
-!> \brief DFT%SOC%METHOD SELF_CONSISTENT in every SCF step, after the diagonalisation and before the
+!> \brief DFT%SOC%SELF_CONSISTENT in every SCF step, after the diagonalisation and before the
 !>        density mixing: the spin-traced density matrix of the spinors replaces the density matrix
 !>        of the SCF orbitals, and with SCF%SMEAR the entropy term -T S̃ of the spinors replaces
 !>        the one of the SCF orbitals in energy%kTS. Only for spin-restricted, non-magnetic
@@ -452,12 +452,12 @@ CONTAINS
 
       CALL abort_if_soc_settings_not_implemented(qs_env, .FALSE.)
       IF (scf_env%method /= general_diag_method_nr) THEN
-         CALL cp_abort(__LOCATION__, "SOC%METHOD SELF_CONSISTENT needs SCF%DIAGONALIZATION "// &
+         CALL cp_abort(__LOCATION__, "DFT%SOC%SELF_CONSISTENT needs SCF%DIAGONALIZATION "// &
                        "with ALGORITHM STANDARD: remove the &OT section and other ALGORITHM "// &
                        "values.")
       END IF
       IF (scf_control%diagonalization%update_method == diag_update_method_adiis) THEN
-         CALL cp_abort(__LOCATION__, "SOC%METHOD SELF_CONSISTENT does not work with "// &
+         CALL cp_abort(__LOCATION__, "DFT%SOC%SELF_CONSISTENT does not work with "// &
                        "SCF%DIAGONALIZATION%UPDATE_METHOD ADIIS: use UPDATE_METHOD MIXING.")
       END IF
       ! no DIIS: its error vector H P S - S P H is not zero for the density matrix P of the spinors
@@ -526,8 +526,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Aborts if DFT%SOC is combined with a setting it is not implemented for: WF_CORRELATION,
-!>        UKS/ROKS, an odd number of electrons, GAPW_XC, GAPW with METHOD SELF_CONSISTENT, forces
-!>        with RELATIVISTIC%METHOD X2C, hybrid functionals, forces with meta-GGA functionals, k
+!>        UKS/ROKS, an odd number of electrons, GAPW_XC, GAPW with SELF_CONSISTENT, METHOD X2C
+!>        without RELATIVISTIC%METHOD X2C and with forces, hybrid functionals, forces with meta-GGA functionals, k
 !>        points reduced by spatial symmetry, real orbitals at k points. Forces with SCF%SMEAR: the
 !>        Z-vector equation stops for smearing methods other than Fermi-Dirac.
 !> \param qs_env ...
@@ -564,33 +564,38 @@ CONTAINS
          CPABORT("DFT%SOC needs an even number of electrons (spin-restricted ground state)")
       END IF
       IF (dft_control%qs_control%gapw_xc) CPABORT("DFT%SOC is not implemented with METHOD GAPW_XC")
-      IF (dft_control%qs_control%gapw .AND. &
-          dft_control%soc_method == soc_method_self_consistent) THEN
-         CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
-                       "METHOD GAPW (and so not with RELATIVISTIC%METHOD X2C). Use "// &
-                       "DFT%SOC%METHOD PERTURBATIVE.")
+      IF (dft_control%qs_control%gapw .AND. dft_control%soc_self_consistent) THEN
+         CALL cp_abort(__LOCATION__, "DFT%SOC%SELF_CONSISTENT is not implemented with "// &
+                       "METHOD GAPW (and so not with DFT%SOC%METHOD X2C).")
       END IF
-      ! all-electron atoms get their spin-orbit coupling only from the X2C Hamiltonian; without
-      ! X2C only the atoms with a GTH pseudopotential contribute (X2C itself aborts for atoms with
-      ! a pseudopotential)
-      SELECT CASE (qs_env%rel_control%rel_method)
-      CASE (rel_none, rel_dkh, rel_zora)
+      ! METHOD GTH: only the atoms with a GTH pseudopotential contribute; METHOD X2C: the spin-orbit
+      ! matrices come from the decoupling of the X2C Hamiltonian, which needs RELATIVISTIC%METHOD
+      ! X2C (X2C itself aborts for atoms with a pseudopotential)
+      SELECT CASE (dft_control%soc_method)
+      CASE (soc_method_gth)
+         IF (qs_env%rel_control%rel_method == rel_x2c) THEN
+            CALL cp_abort(__LOCATION__, "RELATIVISTIC%METHOD X2C has only all-electron atoms, "// &
+                          "which have no GTH spin-orbit coupling: use DFT%SOC%METHOD X2C.")
+         END IF
          CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set, nkind=nkind)
          DO ikind = 1, nkind
             CALL get_qs_kind(qs_kind_set(ikind), all_potential=all_potential)
             IF (ASSOCIATED(all_potential)) THEN
-               CALL cp_warn(__LOCATION__, "DFT%SOC: atoms with an all-electron potential get "// &
-                            "no spin-orbit coupling without RELATIVISTIC%METHOD X2C.")
+               CALL cp_warn(__LOCATION__, "DFT%SOC%METHOD GTH: atoms with an all-electron "// &
+                            "potential get no spin-orbit coupling.")
                EXIT
             END IF
          END DO
-      CASE (rel_x2c)
+      CASE (soc_method_x2c)
+         IF (qs_env%rel_control%rel_method /= rel_x2c) THEN
+            CPABORT("DFT%SOC%METHOD X2C needs DFT%RELATIVISTIC%METHOD X2C")
+         END IF
          IF (calc_forces) THEN
             CALL cp_abort(__LOCATION__, "Forces and stress of the spin-orbit coupling energy "// &
-                          "of DFT%SOC are not implemented with RELATIVISTIC%METHOD X2C.")
+                          "are not implemented with DFT%SOC%METHOD X2C.")
          END IF
       CASE DEFAULT
-         CPABORT("unknown RELATIVISTIC%METHOD")
+         CPABORT("unknown DFT%SOC%METHOD")
       END SELECT
       IF (do_hfx) THEN
          IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN
@@ -599,18 +604,17 @@ CONTAINS
          END IF
          ! the exchange of spinors needs all four spin blocks of their density matrix, also
          ! without magnetisation: the spin-traced density matrix is not enough
-         IF (dft_control%soc_method == soc_method_self_consistent) THEN
-            CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented "// &
-                          "with hybrid functionals (DFT%XC%HF). Use DFT%SOC%METHOD PERTURBATIVE.")
+         IF (dft_control%soc_self_consistent) THEN
+            CALL cp_abort(__LOCATION__, "DFT%SOC%SELF_CONSISTENT is not implemented with "// &
+                          "hybrid functionals (DFT%XC%HF).")
          END IF
       END IF
       ! energy terms and potentials for which the forces of DFT%SOC are neither implemented in
       ! the Z-vector equation nor tested
-      IF (dft_control%dft_plus_u .AND. dft_control%soc_method == soc_method_self_consistent) THEN
-         CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
+      IF (dft_control%dft_plus_u .AND. dft_control%soc_self_consistent) THEN
+         CALL cp_abort(__LOCATION__, "DFT%SOC%SELF_CONSISTENT is not implemented with "// &
                        "DFT+U: the Hubbard energy would need the on-site occupations of the "// &
-                       "spinors including their spin-off-diagonal blocks. Use DFT%SOC%METHOD "// &
-                       "PERTURBATIVE.")
+                       "spinors including their spin-off-diagonal blocks.")
       END IF
       IF (dft_control%dft_plus_u) THEN
          ! LÖWDIN and TENSORIAL: the on-site occupations and potentials enter the spinors, the
@@ -818,27 +822,29 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: hamiltonian, spinor_coeff_k
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: soc_matrix_mo
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: soc_matrix_rs
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       CALL timeset(routineN, handle)
 
+      CALL get_qs_env(qs_env, dft_control=dft_control)
       CALL get_kpoint_info(kpoints, nkp=nkp, kp_range=kp_range)
       nkp_local = kp_range(2) - kp_range(1) + 1
       n_ao = kpoints%kp_env(1)%mos(1)%nao
 
-      ! 1. spin-orbit matrices L^α_μν(R) of the GTH pseudopotentials or, with
-      !    RELATIVISTIC%METHOD X2C, of the X2C Hamiltonian, in the basis of the SCF orbitals
+      ! 1. spin-orbit matrices L^α_μν(R) of the GTH pseudopotentials (METHOD GTH) or of the X2C
+      !    Hamiltonian (METHOD X2C), in the basis of the SCF orbitals
       !
       !      -i M^α_nn'(k) = Σ_μν C*_μn(k) [ Σ_R e^{ik·R} L^α_μν(R) ] C_νn'(k)
       !
       NULLIFY (soc_matrix_rs)
-      SELECT CASE (qs_env%rel_control%rel_method)
-      CASE (rel_none, rel_dkh, rel_zora)
+      SELECT CASE (dft_control%soc_method)
+      CASE (soc_method_gth)
          CALL V_SOC_xyz_from_pseudopotential(qs_env, soc_matrix_rs)
-      CASE (rel_x2c)
+      CASE (soc_method_x2c)
          CALL spin_orbit_matrices_from_x2c(qs_env, soc_matrix_rs)
       CASE DEFAULT
-         CPABORT("unknown RELATIVISTIC%METHOD")
+         CPABORT("unknown DFT%SOC%METHOD")
       END SELECT
       ALLOCATE (soc_matrix_mo(nkp_local, 3))
       DO i_dim = 1, 3
@@ -1056,22 +1062,17 @@ CONTAINS
                      MAXVAL(spinor_energies(nelectron, :))
       u = cp_logger_get_default_io_unit()
       IF (u > 0) THEN
-         SELECT CASE (qs_env%rel_control%rel_method)
-         CASE (rel_none, rel_dkh, rel_zora)
+         SELECT CASE (dft_control%soc_method)
+         CASE (soc_method_gth)
             WRITE (u, '(/,T2,A)') &
                'SOC| Spin-orbit coupling of the GTH pseudopotentials, Hartwigsen et al. 1998'
-         CASE (rel_x2c)
+         CASE (soc_method_x2c)
             WRITE (u, '(/,T2,A)') &
                'SOC| Spin-orbit coupling of X2C, two-electron terms of Boettger 2000'
          CASE DEFAULT
-            CPABORT("unknown RELATIVISTIC%METHOD")
+            CPABORT("unknown DFT%SOC%METHOD")
          END SELECT
-         SELECT CASE (dft_control%soc_method)
-         CASE (soc_method_perturbative)
-            WRITE (u, '(T2,A,T61,A20)') 'SOC| Method', 'PERTURBATIVE'
-         CASE (soc_method_self_consistent)
-            WRITE (u, '(T2,A,T61,A20)') 'SOC| Method', 'SELF_CONSISTENT'
-         END SELECT
+         WRITE (u, '(T2,A,T80,L1)') 'SOC| Self-consistent', dft_control%soc_self_consistent
          WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of k points', nkp
          WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of spinors per k point', 2*n_ao
          IF (scf_control%smear%do_smear) THEN

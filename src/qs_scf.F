@@ -102,7 +102,7 @@ MODULE qs_scf
         ot_precond_none, ot_precond_s_inverse, outer_scf_becke_constraint, &
         outer_scf_hirshfeld_constraint, outer_scf_optimizer_broyden, &
         outer_scf_optimizer_newton_ls, plus_u_lowdin, plus_u_tensorial, sic_eo, smear_fermi_dirac, &
-        smear_gaussian, smear_mp, smear_mv, soc_method_self_consistent, tblite_scc_mixer_tblite
+        smear_gaussian, smear_mp, smear_mv, tblite_scc_mixer_tblite
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: default_path_length,&
@@ -855,7 +855,7 @@ CONTAINS
             END IF
 
             ! DFT%SOC: spin-traced density matrix of the spinors in p_mix_new
-            IF (dft_control%soc_method == soc_method_self_consistent) THEN
+            IF (dft_control%soc_self_consistent) THEN
                CALL spinor_density_matrix_in_scf_step(qs_env, scf_env)
             END IF
 

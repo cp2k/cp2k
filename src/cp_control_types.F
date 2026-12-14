@@ -848,6 +848,7 @@ MODULE cp_control_types
                                               uks = .FALSE., &
                                               lsd = .FALSE., &
                                               dft_plus_u = .FALSE., &
+                                              soc_self_consistent = .FALSE., &
                                               mtlr_u_j = .FALSE., &
                                               mtlr_reference_scf = .FALSE., &
                                               mtlr_reference_scf_explicit = .FALSE., &

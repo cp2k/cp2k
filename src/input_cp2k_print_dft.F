@@ -674,7 +674,7 @@ CONTAINS
                              "y, z; spinors with the same energy (Kramers pairs) are written "// &
                              "as their sum. The MO cubes are the same as without DFT%SOC: none "// &
                              "with k points; without k points the orbitals without spin-orbit "// &
-                             "coupling (SOC%METHOD SELF_CONSISTENT: the orbitals of the "// &
+                             "coupling (SOC%SELF_CONSISTENT: the orbitals of the "// &
                              "Kohn-Sham matrix built from the spin-summed density of the "// &
                              "spinors).")
       CALL keyword_create(keyword, __LOCATION__, name="APPEND", &

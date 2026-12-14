@@ -41,7 +41,7 @@
       &END PRINT
     &END SCF
     &SOC
-      METHOD PERTURBATIVE
+      METHOD X2C
     &END SOC
     &XC
       &XC_FUNCTIONAL PADE

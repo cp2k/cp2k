@@ -43,7 +43,7 @@
       &END SMEAR
     &END SCF
     &SOC
-      METHOD SELF_CONSISTENT
+      SELF_CONSISTENT
     &END SOC
     &XC
       &XC_FUNCTIONAL PBE
