@@ -247,8 +247,8 @@ Use `./make_cp2k.sh --help` to display the complete list of options:
 <summary>Click to see all options (version 3.0)</summary>
 
 ```
-Usage: make_cp2k.sh [-bd | --build_deps]
-                    [-ase ASE_VERSION]
+Usage: make_cp2k.sh [-ase ASE_VERSION]
+                    [-bd | --build_deps]
                     [-bd_only | --build_deps_only]
                     [-bp | --build_path PATH]
                     [-bsl | --build_static_libcp2k]
@@ -270,6 +270,7 @@ Usage: make_cp2k.sh [-bd | --build_deps]
                     [-pc | --print_config]
                     [-preset (asan | native-gnu-x86_64 | native-gnu-arm64 | native-intel | none)]
                     [-rc | --rebuild_cp2k]
+                    [-si | --system_info]
                     [-t | --test "TESTOPTS"]
                     [-ta | --test_ase]
                     [-tc | --test_coverage]
@@ -289,22 +290,24 @@ Flags:
  --check_conventions   : Check compliance with CP2K's coding conventions
  --cp2k_version        : CP2K version to be built (default: "psmp")
  -cray                 : Use Cray specific spack configuration
- --enable_feature      : Enable feature or package (default: all)
  --disable_feature     : Disable feature or package
- -gromacs              : Build GROMACS with CP2K support
- --help                : Print this help information
+ --enable_feature      : Enable feature or package (default: all)
  --gcc_version         : Use the specified GCC version (default: automatically decided by spack)
  --gpu_model           : Select GPU model (default: none)
+ -gromacs              : Build GROMACS with CP2K support
+ --help                : Print this help information
  --install_path        : Define the CP2K installation path (default: ./install)
  -j                    : Maximum number of processes (CPU cores) used in parallel
                          (default: number of available CPU cores independent of OMP_NUM_THREADS)
  --mpi_mode            : Set preferred MPI mode (default: "mpich")
- --num_packages        : Maximum number of packages built by spack in parallel (default: 4)
+ --num_packages        : Maximum number of packages built by spack in parallel (default: 2)
  -opencl               : Enable the use of the Open Computing Language (OpenCL)
+ -preset               : Use a CMake configure preset, see "cmake --list-presets" (default: native-gnu-x86_64)
  --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout
                          and quit without building anything (all other output goes to stderr)
- -preset               : Use a CMake configure preset, see "cmake --list-presets" (default: native-gnu-x86_64)
  --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)
+ --system_info         : Print information about the system (OS, hardware, tools) and quit,
+                         e.g. to be included in a bug report
  --test                : Perform a regression test run after a successful build
  --test_ase            : Build and test CP2K with ASE support
  --test_coverage       : Analyse the code coverage and generate a coverage report
@@ -346,6 +349,19 @@ scratch; `--build_deps` and `--build_deps_only` provide the same behavior from t
 
 By default, compiled packages are also stored in a local cache. This significantly accelerates later
 dependency builds; see `--use_cache` for the available cache backends.
+
+At the beginning of each run, `make_cp2k.sh` prints information about the system, i.e. the operating
+system, the environment (e.g. container, Cray, or batch job), the CPU, the memory, the versions and
+paths of the tools needed for the build (bash, Python, GNU compilers, CMake, Make, and Git), and the
+available disk space in the build path, the home folder, and the temporary folder. The flag
+`--system_info` (`-si`) prints only this information and quits without checking the prerequisites or
+building anything:
+
+```shell
+./make_cp2k.sh -si
+```
+
+Please include this output when reporting a build problem.
 
 (native-build-on-macos)=
 
