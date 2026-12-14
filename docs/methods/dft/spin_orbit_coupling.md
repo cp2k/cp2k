@@ -85,7 +85,6 @@ The line `ENERGY| Total FORCE_EVAL ( QS ) energy` contains the spin-orbit coupli
 ## Limitations
 
 - GPW with GTH pseudopotentials; no GAPW, no hybrid functionals, no post-Hartree-Fock methods.
-- Spin-restricted, non-magnetic systems with a band gap and an even number of electrons; no
-  smearing.
+- Spin-restricted, non-magnetic systems with an even number of electrons.
 - k-points without spatial symmetry (`SYMMETRY OFF`); time-reversal symmetry is used.
 - Forces and stress of `PERTURBATIVE` need a local or gradient-corrected functional.

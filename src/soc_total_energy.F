@@ -28,18 +28,24 @@
 !>        axis: module soc_spinor_output.
 !>
 !>          METHOD PERTURBATIVE:    spinors once after the SCF, E = E^DFT + ΔE^SO with
-!>                                  ΔE^SO = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n^occ ε_n(k) ]
+!>                                  ΔE^SO = Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n f_n(k) ε_n(k) ]
+!>                                          - T S̃ + T S
 !>
 !>          METHOD SELF_CONSISTENT: spinors in every SCF step; the density matrix of the SCF is
 !>                                  the spin-traced density matrix of the spinors. The total
 !>                                  energy is computed in the SCF as E = E^DFT + ⟨V^SO⟩, with
-!>                                  E^DFT of this density matrix and
-!>                                  ⟨V^SO⟩ = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n ε_n(k) Y_nn(k) ]
-!>                                  Y_nn'(k) = 1/2 Σ_σ Σ_j^occ C_nσ,j(k) C*_n'σ,j(k)
+!>                                  E^DFT of this density matrix, the entropy term -T S̃ of the
+!>                                  spinors and
+!>                                  ⟨V^SO⟩ = Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n ε_n(k) Y_nn(k) ]
+!>                                  Y_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) C_nσ,j(k) C*_n'σ,j(k)
 !>
-!>        Indices: μ, ν atomic orbitals; R cells; n, n' all SCF orbitals of a k point; j spinors,
-!>        the N_el lowest ones of every k point are occupied; k points k of the SCF with weights
-!>        w_k. Only spin-restricted systems with a gap.
+!>        Indices: μ, ν atomic orbitals; R cells; n, n' all SCF orbitals of a k point; j spinors;
+!>        k points k of the SCF with weights w_k. Occupations: f_n(k) ∈ [0, 1] of the SCF orbitals,
+!>        f̃_j(k) ∈ [0, 1] of the spinors. Without SCF%SMEAR the N_el lowest spinors of every k
+!>        point are occupied (f̃ = 1) and the entropy terms -T S̃, -T S are zero; with SCF%SMEAR,
+!>        f̃_j(k) is the smearing function of the SCF at ε̃_j(k) with one chemical potential for
+!>        all k points such that Σ_k w_k Σ_j f̃_j(k) = N_el, and -T S̃ its entropy term (Mermin
+!>        free energy). Only spin-restricted systems.
 !>        Storage: matrices with indices n, n' are stored for the k points of the k-point group of
 !>        kpoint_type, in the matrix layout of the group, as the orbitals C_μn(k).
 !> \author Jan Wilhelm
@@ -80,7 +86,8 @@ MODULE soc_total_energy
                                               cp_print_key_unit_nr
    USE input_constants,                 ONLY: &
         diag_update_method_adiis, plus_u_lowdin, plus_u_mulliken, plus_u_tensorial, sic_none, &
-        soc_method_none, soc_method_perturbative, soc_method_self_consistent, xc_vdw_fun_nonloc
+        smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv, soc_method_none, &
+        soc_method_perturbative, soc_method_self_consistent
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_val_get
@@ -109,7 +116,6 @@ MODULE soc_total_energy
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
    USE pw_types,                        ONLY: pw_r3d_rs_type
-   USE qs_dispersion_types,             ONLY: qs_dispersion_type
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -124,6 +130,7 @@ MODULE soc_total_energy
    USE qs_scf_types,                    ONLY: general_diag_method_nr,&
                                               qs_scf_env_type
    USE scf_control_types,               ONLY: scf_control_type
+   USE smearing_utils,                  ONLY: Smearkp
    USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential
    USE soc_pseudopotential_utils,       ONLY: add_cfm_submat,&
                                               cfm_add_on_diag,&
@@ -175,7 +182,8 @@ CONTAINS
 
          ! spinors once, after the SCF without spin-orbit coupling
          !
-         !      E = E^DFT + ΔE^SO,   ΔE^SO = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n^occ ε_n(k) ]
+         !      E = E^DFT + ΔE^SO,
+         !      ΔE^SO = Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n f_n(k) ε_n(k) ] - T S̃ + T S
          !
          !    forces: -dE^DFT/dR_A from qs_force, -dΔE^SO/dR_A with the Z-vector equation
          !
@@ -185,8 +193,8 @@ CONTAINS
 
          ! spinors in every SCF step (spinor_density_matrix_in_scf_step), the total energy has
          !
-         !      ⟨V^SO⟩ = Σ_k w_k Σ_j^occ Σ_nσ,n'σ' C*_nσ,j(k) [ h_nσ,n'σ'(k) - ε_n(k) δ_nn' δ_σσ' ]
-         !                                         × C_n'σ',j(k)
+         !      ⟨V^SO⟩ = Σ_k w_k Σ_j f̃_j(k) Σ_nσ,n'σ' C*_nσ,j(k) [ h_nσ,n'σ'(k)
+         !                                    - ε_n(k) δ_nn' δ_σσ' ] C_n'σ',j(k)
          !
          !    forces: qs_force with the energy-weighted density matrix of the spinors, plus the
          !    forces of L^α_μν(R); no Z-vector equation
@@ -217,6 +225,12 @@ CONTAINS
 !>        W⁰_nn'(k): the same for the energy-weighted density matrices
 !>        p^α_μν(R): spin density matrix of the spinors in the atomic-orbital basis
 !>
+!>        With SCF%SMEAR the occupations f̃_j(k) change with the spinor energies, but at a fixed
+!>        number of electrons the free energy of the spinors changes only through the spinor
+!>        energies, d[Σ_k w_k Σ_j f̃_j ε̃_j - T S̃] = Σ_k w_k Σ_j f̃_j dε̃_j (Mermin), and the same
+!>        for the SCF orbitals; the change of f_n(k) with the SCF potential is in the Z-vector
+!>        equation.
+!>
 !> \param qs_env ...
 !> \param kpoints k points with all orbitals C_μn(k) and orbital energies ε_n(k) of the SCF
 !> \param calc_forces ...
@@ -227,7 +241,9 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: calc_forces
 
       LOGICAL :: ignore_z_vector_convergence_failure, z_vector_converged
-      REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :)
+      REAL(KIND=dp)                                      :: spinor_entropy_term
+      REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
+                                                            spinor_occupations(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :) :: energy_weighted_density_matrix, &
          relaxed_density_matrix, unrelaxed_density_matrix, unrelaxed_energy_weighted_density_matrix
@@ -239,15 +255,18 @@ CONTAINS
       !      Σ_n'σ' h_nσ,n'σ'(k) C_n'σ',j(k) = ε̃_j(k) C_nσ,j(k)
       !
       CALL spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies)
+      CALL occupations_of_spinors(qs_env, kpoints, spinor_energies, spinor_occupations, &
+                                  spinor_entropy_term)
 
-      ! 2. spin-orbit coupling energy
+      ! 2. spin-orbit coupling energy; energy%kTS = -T S of the SCF orbitals
       !
-      !      ΔE^SO = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n^occ ε_n(k) ]
+      !      ΔE^SO = Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n f_n(k) ε_n(k) ] - T S̃ + T S
       !
       CALL get_qs_env(qs_env, energy=energy)
-      energy%soc = band_energy_change_of_spinors(qs_env, kpoints, spinor_energies)
+      energy%soc = band_energy_change_of_spinors(kpoints, spinor_energies, spinor_occupations) + &
+                   spinor_entropy_term - energy%kTS
       energy%total = energy%total + energy%soc
-      CALL print_spinor_energies(qs_env, kpoints, spinor_energies)
+      CALL print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
 
       IF (calc_forces) THEN
@@ -255,17 +274,17 @@ CONTAINS
          ! 3. unrelaxed density matrix P⁰ and unrelaxed energy-weighted density matrix W⁰ of ΔE^SO:
          !    spin-traced density matrix of the spinors minus density matrix of the SCF
          !
-         !      P⁰_nn'(k) = 1/2 Σ_σ Σ_j^occ         C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n
-         !      W⁰_nn'(k) = 1/2 Σ_σ Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n ε_n(k)
-         !
-         !    with f_n = 1 for occupied SCF orbitals n and f_n = 0 for empty ones
+         !      P⁰_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k)         C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n(k)
+         !      W⁰_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n(k) ε_n(k)
          !
          CALL unrelaxed_density_matrices_of_spinors(qs_env, kpoints, spinor_coeff, &
-                                                    spinor_energies, unrelaxed_density_matrix, &
+                                                    spinor_energies, spinor_occupations, &
+                                                    unrelaxed_density_matrix, &
                                                     unrelaxed_energy_weighted_density_matrix)
 
-         ! 4. Z-vector equation (i occupied, a empty SCF orbitals): response Z_nn'(k) of the SCF
-         !    orbitals to P⁰, relaxed density matrix P and relaxed energy-weighted density matrix W
+         ! 4. Z-vector equation (i occupied, a empty SCF orbitals; with SCF%SMEAR all pairs of
+         !    orbitals with different occupations): response Z_nn'(k) of the SCF orbitals to P⁰,
+         !    relaxed density matrix P and relaxed energy-weighted density matrix W
          !
          !      (ε_a(k) - ε_i(k)) Z_ai(k) + K^Hxc_ai(k)[Z] = -K^Hxc_ai(k)[P⁰]
          !      P_nn'(k) = P⁰_nn'(k) + Z_nn'(k)
@@ -307,7 +326,8 @@ CONTAINS
          !
          !      Σ_α Σ_R Σ_μν p^α_μν(R) ∂L^α_μν(R)/∂R_A
          !
-         CALL add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff)
+         CALL add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff, &
+                                                    spinor_occupations)
 
          CALL orbital_basis_matrices_release(unrelaxed_density_matrix)
          CALL orbital_basis_matrices_release(unrelaxed_energy_weighted_density_matrix)
@@ -334,7 +354,9 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: calc_forces
 
       INTEGER                                            :: i_img
-      REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :)
+      REAL(KIND=dp)                                      :: spinor_entropy_term
+      REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
+                                                            spinor_occupations(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted_density_matrix
       TYPE(cp_fm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :, :)
@@ -346,7 +368,9 @@ CONTAINS
       !      Σ_n'σ' h_nσ,n'σ'(k) C_n'σ',j(k) = ε̃_j(k) C_nσ,j(k)
       !
       CALL spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies)
-      CALL print_spinor_energies(qs_env, kpoints, spinor_energies)
+      CALL occupations_of_spinors(qs_env, kpoints, spinor_energies, spinor_occupations, &
+                                  spinor_entropy_term)
+      CALL print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
 
       IF (calc_forces) THEN
@@ -354,11 +378,11 @@ CONTAINS
          ! 2. energy-weighted density matrix of the spinors for the overlap forces of qs_force
          !
          !      W_μν(R)  = 2 Σ_k w_k Re[ e^{-ik·R} Σ_nn' C_μn(k) Ỹ_nn'(k) C*_νn'(k) ]
-         !      Ỹ_nn'(k) = 1/2 Σ_σ Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k)
+         !      Ỹ_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k)
          !
          CALL get_qs_env(qs_env, matrix_w_kp=matrix_w, dft_control=dft_control)
          CALL orbital_basis_matrices_create(qs_env, kpoints, energy_weighted_density_matrix)
-         CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, &
+         CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, spinor_occupations, &
                                                        energy_weighted_density_matrix(:, 1), &
                                                        spinor_energies)
          CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, &
@@ -378,7 +402,8 @@ CONTAINS
          !
          !      Σ_α Σ_R Σ_μν p^α_μν(R) ∂L^α_μν(R)/∂R_A
          !
-         CALL add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff)
+         CALL add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff, &
+                                                    spinor_occupations)
       END IF
       CALL spinor_coefficients_release(spinor_coeff)
 
@@ -387,9 +412,10 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief DFT%SOC%METHOD SELF_CONSISTENT in every SCF step, after the diagonalisation and before the
 !>        density mixing: the spin-traced density matrix of the spinors replaces the density matrix
-!>        of the SCF orbitals. Only for spin-restricted, non-magnetic systems: time-reversal
-!>        symmetry cancels the spin magnetisation of the spinors between k and -k, so E_xc depends
-!>        on the spin-traced electron density only.
+!>        of the SCF orbitals, and with SCF%SMEAR the entropy term -T S̃ of the spinors replaces
+!>        the one of the SCF orbitals in energy%kTS. Only for spin-restricted, non-magnetic
+!>        systems: time-reversal symmetry cancels the spin magnetisation of the spinors between k
+!>        and -k, so E_xc depends on the spin-traced electron density only.
 !> \param qs_env ...
 !> \param scf_env ...
 ! **************************************************************************************************
@@ -400,11 +426,11 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'spinor_density_matrix_in_scf_step'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: diagonal(:)
-      INTEGER                                            :: handle, i_img, ikp, ikp_local, n_ao, &
-                                                            nelectron, nkp
+      INTEGER                                            :: handle, i_img, ikp, ikp_local, n_ao, nkp
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL                                            :: do_kpoints
-      REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
+                                                            spinor_occupations(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: density_matrix
@@ -440,15 +466,17 @@ CONTAINS
       !
       CALL kpoints_with_all_scf_orbitals(qs_env, kpoints)
       CALL spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies)
+      CALL occupations_of_spinors(qs_env, kpoints, spinor_energies, spinor_occupations, energy%kTS)
 
       ! 2. spin-traced density matrix of the spinors, the input of the density mixing
       !
-      !      Y_nn'(k) = 1/2 Σ_σ Σ_j^occ C_nσ,j(k) C*_n'σ,j(k)
+      !      Y_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) C_nσ,j(k) C*_n'σ,j(k)
       !      P_μν(k)  = 2 Σ_nn' C_μn(k) Y_nn'(k) C*_νn'(k)
       !      P_μν(R)  = Σ_k w_k Re[ e^{-ik·R} P_μν(k) ]
       !
       CALL orbital_basis_matrices_create(qs_env, kpoints, density_matrix)
-      CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, density_matrix(:, 1))
+      CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, spinor_occupations, &
+                                                    density_matrix(:, 1))
       CALL bloch_matrices_from_orbital_basis(kpoints, density_matrix, density_matrix_k)
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, density_matrix_k, &
                                                  density_matrix_rs)
@@ -461,11 +489,11 @@ CONTAINS
       ! 3. expectation value of the spin-orbit coupling; every Kohn-Sham build adds it to the
       !    total energy
       !
-      !      ⟨V^SO⟩ = Σ_k w_k Σ_j^occ Σ_nσ,n'σ' C*_nσ,j(k) [ h_nσ,n'σ'(k) - ε_n(k) δ_nn' δ_σσ' ]
-      !                                         × C_n'σ',j(k)
-      !             = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n ε_n(k) Y_nn(k) ]
+      !      ⟨V^SO⟩ = Σ_k w_k Σ_j f̃_j(k) Σ_nσ,n'σ' C*_nσ,j(k) [ h_nσ,n'σ'(k)
+      !                                    - ε_n(k) δ_nn' δ_σσ' ] C_n'σ',j(k)
+      !             = Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n ε_n(k) Y_nn(k) ]
       !
-      CALL get_mo_set(mos(1), nao=n_ao, nelectron=nelectron)
+      CALL get_mo_set(mos(1), nao=n_ao)
       CALL get_kpoint_info(kpoints, nkp=nkp, kp_range=kp_range, wkp=wkp)
       ALLOCATE (diagonal(n_ao))
       energy%soc = 0.0_dp
@@ -481,7 +509,7 @@ CONTAINS
       END DO
       CALL para_env%sum(energy%soc)
       DO ikp = 1, nkp
-         energy%soc = energy%soc + wkp(ikp)*SUM(spinor_energies(1:nelectron, ikp))
+         energy%soc = energy%soc + wkp(ikp)*SUM(spinor_occupations(:, ikp)*spinor_energies(:, ikp))
       END DO
 
       DEALLOCATE (diagonal)
@@ -496,8 +524,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Aborts if DFT%SOC is combined with a setting it is not implemented for: WF_CORRELATION,
 !>        UKS/ROKS, an odd number of electrons, GAPW_XC, GAPW with METHOD SELF_CONSISTENT, hybrid
-!>        functionals, forces with meta-GGA functionals, SMEAR, k points reduced by spatial
-!>        symmetry, real orbitals at k points.
+!>        functionals, forces with meta-GGA functionals, k points reduced by spatial symmetry, real
+!>        orbitals at k points. Forces with SCF%SMEAR: the Z-vector equation stops for smearing
+!>        methods other than Fermi-Dirac.
 !> \param qs_env ...
 !> \param calc_forces ...
 ! **************************************************************************************************
@@ -512,14 +541,12 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(pw_r3d_rs_type), POINTER                      :: rho_nlcc
-      TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(scf_control_type), POINTER                    :: scf_control
 
-      NULLIFY (dft_control, dispersion_env, kpoints, mos, orbitals, qs_kind_set, rho_nlcc, scf_control)
+      NULLIFY (dft_control, kpoints, mos, orbitals, qs_kind_set, rho_nlcc, scf_control)
       CALL get_qs_env(qs_env, dft_control=dft_control, scf_control=scf_control, mos=mos, &
-                      do_kpoints=do_kpoints, kpoints=kpoints, dispersion_env=dispersion_env, &
-                      rho_nlcc=rho_nlcc)
+                      do_kpoints=do_kpoints, kpoints=kpoints, rho_nlcc=rho_nlcc)
       CALL section_vals_get(section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF"), explicit=do_hfx)
       IF (ASSOCIATED(qs_env%mp2_env)) THEN
          CPABORT("DFT%SOC is not implemented with DFT%XC%WF_CORRELATION")
@@ -575,12 +602,6 @@ CONTAINS
       IF (dft_control%do_admm) CPABORT("DFT%SOC is not implemented with ADMM")
       IF (dft_control%do_sccs) CPABORT("DFT%SOC is not implemented with DFT%SCCS")
       IF (dft_control%sic_method_id /= sic_none) CPABORT("DFT%SOC is not implemented with DFT%SIC")
-      IF (ASSOCIATED(dispersion_env)) THEN
-         IF (dispersion_env%type == xc_vdw_fun_nonloc) THEN
-            CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented with non-local van der "// &
-                          "Waals functionals: use a pair potential (DFT-D3, DFT-D4).")
-         END IF
-      END IF
       IF (ASSOCIATED(rho_nlcc)) THEN
          CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented for pseudopotentials with a "// &
                        "non-linear core correction (NLCC).")
@@ -607,7 +628,14 @@ CONTAINS
          CALL cp_abort(__LOCATION__, "Forces and stress of DFT%SOC are not implemented for "// &
                        "meta-GGA functionals: use an LDA or GGA functional.")
       END IF
-      IF (scf_control%smear%do_smear) CPABORT("DFT%SOC is not implemented with SMEAR")
+      IF (scf_control%smear%do_smear) THEN
+         SELECT CASE (scf_control%smear%method)
+         CASE (smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv)
+         CASE DEFAULT
+            CALL cp_abort(__LOCATION__, "DFT%SOC with SCF%SMEAR needs SMEAR%METHOD FERMI_DIRAC, "// &
+                          "GAUSSIAN, METHFESSEL_PAXTON or MARZARI_VANDERBILT.")
+         END SELECT
+      END IF
       IF (do_kpoints) THEN
          IF (kpoints%symmetry) THEN
             CALL cp_abort(__LOCATION__, "DFT%SOC needs k points without spatial symmetry: "// &
@@ -645,7 +673,7 @@ CONTAINS
 
       INTEGER                                            :: handle, n_ao, n_mo
       LOGICAL                                            :: do_kpoints
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, occupation
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_type)                                   :: fm_ks, fm_mo, fm_mo_k_group, fm_s, &
                                                             fm_work
@@ -687,7 +715,11 @@ CONTAINS
          kp => kpoints%kp_env(1)
 
          CALL ao_matrix_on_all_ranks_create(kpoints, fm_mo)
-         CALL get_mo_set(mos(1), nmo=n_mo, mo_coeff=mo_coeff, eigenvalues=eigenvalues)
+         CALL get_mo_set(mos(1), nmo=n_mo, mo_coeff=mo_coeff, eigenvalues=eigenvalues, &
+                         occupation_numbers=occupation)
+         ! occupations of the SCF (with SCF%SMEAR fractional); orbitals beyond n_mo are empty
+         kp%mos(1)%occupation_numbers(:) = 0.0_dp
+         kp%mos(1)%occupation_numbers(1:n_mo) = occupation(1:n_mo)
          IF (n_mo == n_ao .AND. scf_env%method == general_diag_method_nr) THEN
             ! SCF by diagonalisation with ADDED_MOS -1: the SCF has all n_AO orbitals
             CALL cp_fm_to_fm(mo_coeff, fm_mo)
@@ -857,36 +889,88 @@ CONTAINS
    END SUBROUTINE spinor_coefficients_release
 
 ! **************************************************************************************************
-!> \brief ΔE^SO = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n^occ ε_n(k) ]
+!> \brief Occupations f̃_j(k) ∈ [0, 1] of the spinors and their entropy term -T S̃. Without
+!>        SCF%SMEAR the N_el lowest spinors of every k point are occupied and -T S̃ = 0. With
+!>        SCF%SMEAR, f̃_j(k) is the smearing function of the SCF at ε̃_j(k) with one chemical
+!>        potential for all k points, Σ_k w_k Σ_j f̃_j(k) = N_el; occupations below machine
+!>        precision are set to zero.
 !> \param qs_env ...
-!> \param kpoints k points with the orbital energies ε_n(k) of the SCF
+!> \param kpoints ...
 !> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
-!> \return ...
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
+!> \param spinor_entropy_term -T S̃
 ! **************************************************************************************************
-   FUNCTION band_energy_change_of_spinors(qs_env, kpoints, &
-                                          spinor_energies) RESULT(band_energy_change)
+   SUBROUTINE occupations_of_spinors(qs_env, kpoints, spinor_energies, spinor_occupations, &
+                                     spinor_entropy_term)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       REAL(KIND=dp), INTENT(IN)                          :: spinor_energies(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: spinor_occupations(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: spinor_entropy_term
+
+      INTEGER                                            :: nelectron
+      REAL(KIND=dp)                                      :: chemical_potential, width
+      REAL(KIND=dp), ALLOCATABLE                         :: occupations(:, :, :)
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      TYPE(scf_control_type), POINTER                    :: scf_control
+
+      CALL get_qs_env(qs_env, mos=mos, scf_control=scf_control)
+      CALL get_mo_set(mos(1), nelectron=nelectron)
+      ALLOCATE (spinor_occupations, MOLD=spinor_energies)
+      spinor_occupations(:, :) = 0.0_dp
+      spinor_entropy_term = 0.0_dp
+      IF (.NOT. scf_control%smear%do_smear) THEN
+         spinor_occupations(1:nelectron, :) = 1.0_dp
+         RETURN
+      END IF
+
+      CALL get_kpoint_info(kpoints, wkp=wkp)
+      IF (scf_control%smear%method == smear_fermi_dirac) THEN
+         width = scf_control%smear%electronic_temperature
+      ELSE
+         width = scf_control%smear%smearing_width
+      END IF
+      ALLOCATE (occupations(SIZE(spinor_energies, 1), SIZE(spinor_energies, 2), 1))
+      CALL Smearkp(occupations, chemical_potential, spinor_entropy_term, &
+                   RESHAPE(spinor_energies, SHAPE(occupations)), REAL(nelectron, KIND=dp), wkp, &
+                   width, 1.0_dp, scf_control%smear%method)
+      spinor_occupations(:, :) = MERGE(occupations(:, :, 1), 0.0_dp, &
+                                       ABS(occupations(:, :, 1)) >= EPSILON(1.0_dp))
+
+   END SUBROUTINE occupations_of_spinors
+
+! **************************************************************************************************
+!> \brief Σ_k w_k [ Σ_j f̃_j(k) ε̃_j(k) - 2 Σ_n f_n(k) ε_n(k) ]
+!> \param kpoints k points with the orbital energies ε_n(k) and occupations 2 f_n(k) of the SCF
+!> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
+!> \return ...
+! **************************************************************************************************
+   FUNCTION band_energy_change_of_spinors(kpoints, spinor_energies, &
+                                          spinor_occupations) RESULT(band_energy_change)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_energies(:, :), &
+                                                            spinor_occupations(:, :)
       REAL(KIND=dp)                                      :: band_energy_change
 
-      INTEGER                                            :: ikp, ikp_local, nelectron
+      INTEGER                                            :: ikp, ikp_local
       INTEGER, DIMENSION(2)                              :: kp_range
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
+      TYPE(mo_set_type), POINTER                         :: mo_set
 
-      CALL get_qs_env(qs_env, mos=mos)
-      CALL get_mo_set(mos(1), nelectron=nelectron)
       CALL get_kpoint_info(kpoints, kp_range=kp_range, wkp=wkp)
       band_energy_change = 0.0_dp
-      ! every rank of the k-point group has ε_n(k): one of them adds the k point
+      ! every rank of the k-point group has ε_n(k): one of them adds the k point; orbitals removed
+      ! by the canonical orthogonalisation are empty
       IF (kpoints%para_env_kp%mepos == 0) THEN
          DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
             ikp = kp_range(1) + ikp_local - 1
-            eigenvalues => kpoints%kp_env(ikp_local)%mos(1)%eigenvalues
+            mo_set => kpoints%kp_env(ikp_local)%mos(1)
             band_energy_change = band_energy_change + wkp(ikp)* &
-                                 (SUM(spinor_energies(1:nelectron, ikp)) - &
-                                  2.0_dp*SUM(eigenvalues(1:nelectron/2)))
+                                 (SUM(spinor_occupations(:, ikp)*spinor_energies(:, ikp)) - &
+                                  SUM(mo_set%occupation_numbers*mo_set%eigenvalues, &
+                                      MASK=mo_set%occupation_numbers > 0.0_dp))
          END DO
       END IF
       CALL kpoints%para_env%sum(band_energy_change)
@@ -899,11 +983,13 @@ CONTAINS
 !> \param qs_env ...
 !> \param kpoints ...
 !> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
 ! **************************************************************************************************
-   SUBROUTINE print_spinor_energies(qs_env, kpoints, spinor_energies)
+   SUBROUTINE print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
-      REAL(KIND=dp), INTENT(IN)                          :: spinor_energies(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_energies(:, :), &
+                                                            spinor_occupations(:, :)
 
       INTEGER                                            :: ikp, iw, j, n_ao, nelectron, nkp, u
       REAL(KIND=dp)                                      :: direct_gap, indirect_gap
@@ -912,8 +998,10 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(qs_energy_type), POINTER                      :: energy
+      TYPE(scf_control_type), POINTER                    :: scf_control
 
-      CALL get_qs_env(qs_env, dft_control=dft_control, energy=energy, mos=mos)
+      CALL get_qs_env(qs_env, dft_control=dft_control, energy=energy, mos=mos, &
+                      scf_control=scf_control)
       CALL get_mo_set(mos(1), nao=n_ao, nelectron=nelectron)
       CALL get_kpoint_info(kpoints, nkp=nkp, xkp=xkp)
 
@@ -932,7 +1020,12 @@ CONTAINS
          END SELECT
          WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of k points', nkp
          WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of spinors per k point', 2*n_ao
-         WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of occupied spinors per k point', nelectron
+         IF (scf_control%smear%do_smear) THEN
+            WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of electrons, occupations from SCF%SMEAR', &
+               nelectron
+         ELSE
+            WRITE (u, '(T2,A,T71,I10)') 'SOC| Number of occupied spinors per k point', nelectron
+         END IF
          WRITE (u, '(T2,A,T56,F25.14)') 'SOC| Spin-orbit coupling energy [a.u.]', energy%soc
          WRITE (u, '(T2,A,T66,F15.3)') 'SOC| Smallest direct gap of the spinors [eV]', &
             direct_gap*evolt
@@ -947,16 +1040,17 @@ CONTAINS
                xkp(:, ikp)
             DO j = 1, 2*n_ao
                WRITE (iw, '(T2,A,I8,T20,A,T66,F15.6)') 'SOC|', j, &
-                  MERGE('occupied', 'empty   ', j <= nelectron), spinor_energies(j, ikp)*evolt
+                  MERGE('occupied', 'empty   ', spinor_occupations(j, ikp) >= 0.5_dp), &
+                  spinor_energies(j, ikp)*evolt
             END DO
          END DO
       END IF
       CALL cp_print_key_finished_output(iw, logger, qs_env%input, "DFT%SOC%PRINT%SPINOR_ENERGIES")
-      IF (indirect_gap <= 0.0_dp) THEN
+      IF (indirect_gap <= 0.0_dp .AND. .NOT. scf_control%smear%do_smear) THEN
          CALL cp_warn(__LOCATION__, "The highest occupied spinor lies above the lowest empty "// &
                       "spinor: with spin-orbit coupling the system is a metal or semimetal, "// &
                       "and filling the same number of spinors at every k point is not its "// &
-                      "ground state. DFT%SOC is meant for systems with a gap.")
+                      "ground state. Use SCF%SMEAR for metals.")
       END IF
 
    END SUBROUTINE print_spinor_energies
@@ -964,37 +1058,41 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Density matrix of the spinors of one k point in the basis of the SCF orbitals times spin,
 !>
-!>          𝐃_nσ,n'σ'(k) = Σ_j^occ C_nσ,j(k) C*_n'σ',j(k),
+!>          𝐃_nσ,n'σ'(k) = Σ_j f̃_j(k) C_nσ,j(k) C*_n'σ',j(k),
 !>
 !>        or, with spinor_energies, the energy-weighted one,
 !>
-!>          𝐃̃_nσ,n'σ'(k) = Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ',j(k).
+!>          𝐃̃_nσ,n'σ'(k) = Σ_j f̃_j(k) ε̃_j(k) C_nσ,j(k) C*_n'σ',j(k).
 !>
-!> \param kp k point with the number of electrons, which is the number of occupied spinors
+!> \param n_ao number of atomic orbitals
 !> \param spinor_coeff_k C_nσ,j(k)
+!> \param spinor_occupations_k f̃_j(k) of this k point, zero above the last occupied spinor
 !> \param density_matrix_spinor 𝐃_nσ,n'σ'(k) or 𝐃̃_nσ,n'σ'(k), created here
-!> \param ikp index of k among all k points of the SCF
-!> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
+!> \param spinor_energies_k ε̃_j(k) of this k point
 ! **************************************************************************************************
-   SUBROUTINE spinor_density_matrix(kp, spinor_coeff_k, density_matrix_spinor, ikp, &
-                                    spinor_energies)
-      TYPE(kpoint_env_type), POINTER                     :: kp
+   SUBROUTINE spinor_density_matrix(n_ao, spinor_coeff_k, spinor_occupations_k, &
+                                    density_matrix_spinor, spinor_energies_k)
+      INTEGER, INTENT(IN)                                :: n_ao
       TYPE(cp_cfm_type), INTENT(IN)                      :: spinor_coeff_k
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_occupations_k(:)
       TYPE(cp_cfm_type), INTENT(OUT)                     :: density_matrix_spinor
-      INTEGER, INTENT(IN)                                :: ikp
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: spinor_energies(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: spinor_energies_k(:)
 
-      INTEGER                                            :: n_ao, nelectron
+      INTEGER                                            :: n_occupied
       TYPE(cp_cfm_type)                                  :: weighted_coeff
 
-      CALL get_mo_set(kp%mos(1), nao=n_ao, nelectron=nelectron)
+      ! the spinors are ordered by energy: f̃_j(k) = 0 for j > n_occupied
+      n_occupied = FINDLOC(spinor_occupations_k /= 0.0_dp, .TRUE., DIM=1, BACK=.TRUE.)
       CALL cp_cfm_create(density_matrix_spinor, spinor_coeff_k%matrix_struct)
       CALL cp_cfm_create(weighted_coeff, spinor_coeff_k%matrix_struct)
       CALL cp_cfm_to_cfm(spinor_coeff_k, weighted_coeff)
-      IF (PRESENT(spinor_energies)) THEN
-         CALL cp_cfm_column_scale(weighted_coeff, CMPLX(spinor_energies(:, ikp), 0.0_dp, KIND=dp))
+      IF (PRESENT(spinor_energies_k)) THEN
+         CALL cp_cfm_column_scale(weighted_coeff, CMPLX(spinor_occupations_k*spinor_energies_k, &
+                                                        0.0_dp, KIND=dp))
+      ELSE
+         CALL cp_cfm_column_scale(weighted_coeff, CMPLX(spinor_occupations_k, 0.0_dp, KIND=dp))
       END IF
-      CALL parallel_gemm('N', 'C', 2*n_ao, 2*n_ao, nelectron, z_one, weighted_coeff, &
+      CALL parallel_gemm('N', 'C', 2*n_ao, 2*n_ao, n_occupied, z_one, weighted_coeff, &
                          spinor_coeff_k, z_zero, density_matrix_spinor)
       CALL cp_cfm_release(weighted_coeff)
 
@@ -1003,35 +1101,41 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Half of the spin trace of the density matrix of the spinors,
 !>
-!>          Y_nn'(k) = 1/2 Σ_σ Σ_j^occ C_nσ,j(k) C*_n'σ,j(k),
+!>          Y_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) C_nσ,j(k) C*_n'σ,j(k),
 !>
 !>        or, with spinor_energies, of the energy-weighted one,
 !>
-!>          Ỹ_nn'(k) = 1/2 Σ_σ Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k).
+!>          Ỹ_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k).
 !>
 !> \param kpoints ...
 !> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group)
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
 !> \param half_spin_trace Y_nn'(k) or Ỹ_nn'(k), indexed (k point of the k-point group)
 !> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
 ! **************************************************************************************************
-   SUBROUTINE half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, half_spin_trace, &
-                                                       spinor_energies)
+   SUBROUTINE half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, spinor_occupations, &
+                                                       half_spin_trace, spinor_energies)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN)        :: spinor_coeff
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_occupations(:, :)
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: half_spin_trace
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: spinor_energies(:, :)
 
-      INTEGER                                            :: ikp_local, n_ao
+      INTEGER                                            :: ikp, ikp_local, n_ao
       INTEGER, DIMENSION(2)                              :: kp_range
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, spin_block
-      TYPE(kpoint_env_type), POINTER                     :: kp
 
       CALL get_kpoint_info(kpoints, kp_range=kp_range)
       DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
-         kp => kpoints%kp_env(ikp_local)
-         n_ao = kp%mos(1)%nao
-         CALL spinor_density_matrix(kp, spinor_coeff(ikp_local), density_matrix_spinor, &
-                                    kp_range(1) + ikp_local - 1, spinor_energies)
+         ikp = kp_range(1) + ikp_local - 1
+         n_ao = kpoints%kp_env(ikp_local)%mos(1)%nao
+         IF (PRESENT(spinor_energies)) THEN
+            CALL spinor_density_matrix(n_ao, spinor_coeff(ikp_local), spinor_occupations(:, ikp), &
+                                       density_matrix_spinor, spinor_energies(:, ikp))
+         ELSE
+            CALL spinor_density_matrix(n_ao, spinor_coeff(ikp_local), spinor_occupations(:, ikp), &
+                                       density_matrix_spinor)
+         END IF
          CALL cp_cfm_create(spin_block, half_spin_trace(ikp_local)%matrix_struct)
          CALL get_cfm_submat(spin_block, density_matrix_spinor, 1, 1)
          half_spin_trace(ikp_local)%local_data(:, :) = 0.5_dp*spin_block%local_data
@@ -1049,52 +1153,55 @@ CONTAINS
 !>        of ΔE^SO: spin-traced density matrix of the spinors minus density matrix of the SCF, in
 !>        the basis of the SCF orbitals,
 !>
-!>          P⁰_nn'(k) = 1/2 Σ_σ Σ_j^occ         C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n
-!>          W⁰_nn'(k) = 1/2 Σ_σ Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n ε_n(k)
+!>          P⁰_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k)         C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n(k)
+!>          W⁰_nn'(k) = 1/2 Σ_σ Σ_j f̃_j(k) ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k) - δ_nn' f_n(k) ε_n(k)
 !>
-!>        with f_n = 1 for occupied SCF orbitals n and f_n = 0 for empty ones.
+!>        with the occupations f_n(k) ∈ [0, 1] of the SCF orbitals.
 !>
 !> \param qs_env ...
-!> \param kpoints k points with the orbital energies ε_n(k) of the SCF
+!> \param kpoints k points with the orbital energies ε_n(k) and occupations of the SCF
 !> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group)
 !> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
 !> \param unrelaxed_density_matrix P⁰_nn'(k), indexed (k point of the k-point group, 1); created
 !>        here
 !> \param unrelaxed_energy_weighted_density_matrix W⁰_nn'(k), same indices; created here
 ! **************************************************************************************************
    SUBROUTINE unrelaxed_density_matrices_of_spinors(qs_env, kpoints, spinor_coeff, &
-                                                    spinor_energies, unrelaxed_density_matrix, &
+                                                    spinor_energies, spinor_occupations, &
+                                                    unrelaxed_density_matrix, &
                                                     unrelaxed_energy_weighted_density_matrix)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN)        :: spinor_coeff
-      REAL(KIND=dp), INTENT(IN)                          :: spinor_energies(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_energies(:, :), &
+                                                            spinor_occupations(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: unrelaxed_density_matrix, &
          unrelaxed_energy_weighted_density_matrix
 
-      INTEGER                                            :: ikp_local, n_ao, n_occ, nelectron
+      INTEGER                                            :: ikp_local
       INTEGER, DIMENSION(2)                              :: kp_range
       REAL(KIND=dp), ALLOCATABLE                         :: minus_occupation(:)
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(mo_set_type), POINTER                         :: mo_set
 
       CALL orbital_basis_matrices_create(qs_env, kpoints, unrelaxed_density_matrix)
       CALL orbital_basis_matrices_create(qs_env, kpoints, unrelaxed_energy_weighted_density_matrix)
-      CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, &
+      CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, spinor_occupations, &
                                                     unrelaxed_density_matrix(:, 1))
-      CALL half_spin_trace_of_spinor_density_matrix( &
-         kpoints, spinor_coeff, unrelaxed_energy_weighted_density_matrix(:, 1), spinor_energies)
+      CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, spinor_occupations, &
+                                                    unrelaxed_energy_weighted_density_matrix(:, 1), &
+                                                    spinor_energies)
       CALL get_kpoint_info(kpoints, kp_range=kp_range)
+      ALLOCATE (minus_occupation, MOLD=kpoints%kp_env(1)%mos(1)%occupation_numbers)
       DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
-         kp => kpoints%kp_env(ikp_local)
-         CALL get_mo_set(kp%mos(1), nao=n_ao, nelectron=nelectron)
-         n_occ = nelectron/2
-         ALLOCATE (minus_occupation(n_ao), SOURCE=0.0_dp)
-         minus_occupation(1:n_occ) = -1.0_dp
+         mo_set => kpoints%kp_env(ikp_local)%mos(1)
+         ! f_n(k) = 0 for orbitals removed by the canonical orthogonalisation
+         minus_occupation(:) = -mo_set%occupation_numbers/mo_set%maxocc
          CALL cfm_add_on_diag(unrelaxed_density_matrix(ikp_local, 1), minus_occupation)
-         minus_occupation(1:n_occ) = -kp%mos(1)%eigenvalues(1:n_occ)
+         minus_occupation(:) = MERGE(minus_occupation*mo_set%eigenvalues, 0.0_dp, &
+                                     mo_set%occupation_numbers > 0.0_dp)
          CALL cfm_add_on_diag(unrelaxed_energy_weighted_density_matrix(ikp_local, 1), &
                               minus_occupation)
-         DEALLOCATE (minus_occupation)
       END DO
 
    END SUBROUTINE unrelaxed_density_matrices_of_spinors
@@ -1105,11 +1212,14 @@ CONTAINS
 !> \param qs_env ...
 !> \param kpoints k points with the orbitals C_μn(k) of the SCF
 !> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group)
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
 ! **************************************************************************************************
-   SUBROUTINE add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff)
+   SUBROUTINE add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff, &
+                                                    spinor_occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN)        :: spinor_coeff
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_occupations(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_spin_orbit_pseudopotential_forces'
 
@@ -1138,7 +1248,8 @@ CONTAINS
       nimages = dft_control%nimages
 
       ! 1. p^α_μν(R)
-      CALL spin_orbit_density_matrix_rs(qs_env, kpoints, spinor_coeff, soc_density_matrix_rs)
+      CALL spin_orbit_density_matrix_rs(qs_env, kpoints, spinor_coeff, spinor_occupations, &
+                                        soc_density_matrix_rs)
 
       ! 2. Σ_α Σ_R Σ_μν p^α_μν(R) ∂L^α_μν(R)/∂R_A; build_core_ppnl also rebuilds L^α_μν(R) and the
       !    scalar projector term into scratch matrices; a zero density matrix gives no scalar force
@@ -1181,7 +1292,7 @@ CONTAINS
 !> \brief Spin density matrix p^α_μν(R) of the spinors in the atomic-orbital basis: derivative of
 !>        the spinor energies with respect to the spin-orbit part L^α_μν(R) of the pseudopotentials,
 !>
-!>          Σ_k w_k Σ_j^occ dε̃_j(k) = Σ_α Σ_R Σ_μν p^α_μν(R) dL^α_μν(R)
+!>          Σ_k w_k Σ_j f̃_j(k) dε̃_j(k) = Σ_α Σ_R Σ_μν p^α_μν(R) dL^α_μν(R)
 !>
 !>        for the stored blocks of L^α_μν(R):
 !>
@@ -1189,7 +1300,7 @@ CONTAINS
 !>          D^x_nn'(k) = 𝐃_n↑,n'↓(k) + 𝐃_n↓,n'↑(k),
 !>          D^y_nn'(k) = i [ 𝐃_n↓,n'↑(k) - 𝐃_n↑,n'↓(k) ],
 !>          D^Z_nn'(k) = 𝐃_n↑,n'↑(k) - 𝐃_n↓,n'↓(k),
-!>          𝐃_nσ,n'σ'(k) = Σ_j^occ C_nσ,j(k) C*_n'σ',j(k),
+!>          𝐃_nσ,n'σ'(k) = Σ_j f̃_j(k) C_nσ,j(k) C*_n'σ',j(k),
 !>
 !>        f = 1 for μ, ν on two different atoms, f = 1/2 for μ, ν on the same atom (L^α_μν(R) is
 !>        stored for one of the pairs (μ, ν, R), (ν, μ, -R) with L^α_νμ(-R) = -L^α_μν(R)). The
@@ -1198,13 +1309,16 @@ CONTAINS
 !> \param qs_env ...
 !> \param kpoints k points with the orbitals C_μn(k) of the SCF
 !> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group)
+!> \param spinor_occupations f̃_j(k), indexed (j, k) for all k points of the SCF
 !> \param soc_density_matrix_rs p^α_μν(R), indexed (α, cell R); allocated here, the caller
 !>        deallocates it
 ! **************************************************************************************************
-   SUBROUTINE spin_orbit_density_matrix_rs(qs_env, kpoints, spinor_coeff, soc_density_matrix_rs)
+   SUBROUTINE spin_orbit_density_matrix_rs(qs_env, kpoints, spinor_coeff, spinor_occupations, &
+                                           soc_density_matrix_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN)        :: spinor_coeff
+      REAL(KIND=dp), INTENT(IN)                          :: spinor_occupations(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: soc_density_matrix_rs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'spin_orbit_density_matrix_rs'
@@ -1237,8 +1351,9 @@ CONTAINS
          kp => kpoints%kp_env(ikp_local)
          n_ao = kp%mos(1)%nao
          factor = CMPLX(0.0_dp, -1.0_dp/kp%mos(1)%maxocc, KIND=dp)
-         CALL spinor_density_matrix(kp, spinor_coeff(ikp_local), density_matrix_spinor, &
-                                    kp_range(1) + ikp_local - 1)
+         CALL spinor_density_matrix(n_ao, spinor_coeff(ikp_local), &
+                                    spinor_occupations(:, kp_range(1) + ikp_local - 1), &
+                                    density_matrix_spinor)
          CALL cp_cfm_create(up_up, kp%pmat(1, 1)%matrix_struct)
          CALL cp_cfm_create(up_down, kp%pmat(1, 1)%matrix_struct)
          CALL cp_cfm_create(down_up, kp%pmat(1, 1)%matrix_struct)

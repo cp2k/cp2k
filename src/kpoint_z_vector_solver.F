@@ -322,7 +322,7 @@ CONTAINS
       INTEGER                                            :: handle, i_img, ispin, nimages, nkind, &
                                                             nspins
       LOGICAL                                            :: plus_u_with_projectors, use_virial
-      REAL(KIND=dp)                                      :: exc
+      REAL(KIND=dp)                                      :: edisp, exc
       REAL(KIND=dp), ALLOCATABLE                         :: occupations_p(:, :), &
                                                             potential_response(:, :), &
                                                             virial_kernel(:, :)
@@ -440,9 +440,11 @@ CONTAINS
       !
       !      Σ_R Σ_μν P_μν(R) ∫ ∂[φ_μ^0(r) φ_ν^R(r)]/∂R_A (v_H[n](r) + v_xc[n](r)) dr
       !
+      !    v_xc includes the potential of a non-local van der Waals functional
+      !
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
       CALL qs_vxc_create(ks_env=ks_env, rho_struct=rho, xc_section=xc_section, vxc_rho=v_xc, &
-                         vxc_tau=v_xc_tau, exc=exc)
+                         vxc_tau=v_xc_tau, exc=exc, edisp=edisp, dispersion_env=qs_env%dispersion_env)
       CPASSERT(.NOT. ASSOCIATED(v_xc_tau))
       IF (use_virial) THEN
          ! qs_vxc_create adds the plane-wave xc stress of E_xc[n] to pv_xc: not part of ΔE
