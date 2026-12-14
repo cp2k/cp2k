@@ -227,7 +227,7 @@ CONTAINS
       DO ikp = 1, nkp
          IF (MODULO(ikp, para_env%num_pe) /= para_env%mepos) CYCLE
          ilocal = ri_rs_kp%local_index_of_q(ikp)
-         IF (ilocal > 0) local_q(:, ilocal) = ri_rs_kp%kpoints%xkp(:, ikp)
+         IF (ilocal > 0) local_q(:, ilocal) = ri_rs_kp%qpoints%xkp(:, ikp)
       END DO
       ! Filled with zeros, so that the free memory read below already excludes K(q).
       ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
@@ -268,7 +268,7 @@ CONTAINS
          n_batch_local = MAX(0, MIN(n_q_batch, nkp_local - first_local + 1))
          ALLOCATE (M_ref(n_ref, n_ref, n_batch_local), V_ref(n_ref, n_ref, n_batch_local))
          CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
-                                                 ri_rs_kp%kpoints%xkp(1:3, 1:nkp), &
+                                                 ri_rs_kp%qpoints%xkp(1:3, 1:nkp), &
                                                  ri_rs_kp%kpoints%nkp_grid, q_slot_batch, M_ref, &
                                                  ri_rs_kp%kpoints%rskp_transform)
          ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an

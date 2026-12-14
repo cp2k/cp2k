@@ -41,9 +41,11 @@ MODULE ri_rs_kp_types
 
    ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
    TYPE ri_rs_kp_type
-      ! References to data of the caller, never released here; kpoints is also the q mesh. ri_rs
-      ! holds the ranks, output unit, atoms, cell, basis sets and RI metric
-      TYPE(kpoint_type), POINTER                :: kpoints => NULL()
+      ! References to data of the caller, never released here. kpoints is the k mesh of the
+      ! orbitals; qpoints is the mesh of the momentum transfers q = k - k', the same object as
+      ! kpoints unless the k mesh is shifted by half a mesh step. ri_rs holds the ranks, output
+      ! unit, atoms, cell, basis sets and RI metric
+      TYPE(kpoint_type), POINTER                :: kpoints => NULL(), qpoints => NULL()
       TYPE(ri_rs_env), POINTER                  :: ri_rs => NULL()
       TYPE(auto_ri_type), POINTER               :: auto_ri => NULL()
       TYPE(cp_fm_struct_type), POINTER          :: ri_matrix_struct => NULL()
@@ -60,7 +62,7 @@ MODULE ri_rs_kp_types
       ! Rank MOD(q,P) owns q; of ±q only q <= index_of_minus_q(q) is kept, in the local column
       ! local_index_of_q(q)
       INTEGER, ALLOCATABLE                      :: index_of_minus_q(:), local_index_of_q(:)
-      ! Index of q = 0 in the q mesh, 0 if q = 0 is not a mesh point (even k meshes)
+      ! Index of q = 0 in the q mesh, 0 if q = 0 is not a mesh point (shifted q meshes)
       INTEGER                                   :: iq_zero = 0
       ! Cells R of the lattice transforms between the k mesh and real space, indexed (1:3, cell)
       INTEGER, ALLOCATABLE                      :: cells_R_of_k_mesh(:, :)

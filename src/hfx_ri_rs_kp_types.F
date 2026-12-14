@@ -57,8 +57,9 @@ MODULE hfx_ri_rs_kp_types
       ! EPS_FILTER and REGULARIZATION_RI of the input section DFT%XC%HF%RI_RS
       REAL(KIND=dp)                                      :: eps_filter = 0.0_dp, &
                                                             regularization_RI = 0.0_dp
-      ! full N1 x N2 x N3 k mesh, also the q mesh
-      TYPE(kpoint_type), POINTER                         :: kpoints => NULL()
+      ! full N1 x N2 x N3 k mesh of the SCF and the Γ-centred N1 x N2 x N3 mesh of the momentum
+      ! transfers q = k - k'
+      TYPE(kpoint_type), POINTER                         :: kpoints => NULL(), qpoints => NULL()
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp => NULL()
       TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct => NULL()
       ! (r_l, r_l') and cells R of V_ll'(R) and D_ll'(R)
@@ -118,6 +119,7 @@ CONTAINS
       CALL ri_rs_kp_release(ri_rs_hfx%ri_rs_kp)
       CALL ri_rs_release(ri_rs_hfx%ri_rs)
       CALL kpoint_release(ri_rs_hfx%kpoints)
+      CALL kpoint_release(ri_rs_hfx%qpoints)
       CALL cp_fm_struct_release(ri_rs_hfx%ri_matrix_struct)
       IF (ASSOCIATED(ri_rs_hfx%hfx_matrix_images)) THEN
          CALL dbcsr_deallocate_matrix_set(ri_rs_hfx%hfx_matrix_images)

@@ -44,7 +44,7 @@ CONTAINS
 !> \param ri_rs_kp RI-RS k-point data, allocated here
 !> \param ri_rs RI-RS settings with ranks, output unit, atoms, cell, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
-!> \param kpoints k mesh, also the q mesh
+!> \param kpoints k mesh
 !> \param nkp number of k points
 !> \param auto_ri AUTO_RI basis
 !> \param ao_image_cells cells R of the AO images ϕ_μ(r - R) on the RI-RS grid, (1:3, image)
@@ -52,9 +52,12 @@ CONTAINS
 !> \param eps_filter filter threshold of the AOs
 !> \param regularization_RI regularization of the RI metric
 !> \param derivatives keep the intermediates of the derivatives with respect to Z_lP, M and V
+!> \param qpoints mesh of the momentum transfers q = k - k' with the size of the k mesh; default:
+!>        the k mesh
 ! **************************************************************************************************
    SUBROUTINE ri_rs_kp_create(ri_rs_kp, ri_rs, kpoints, nkp, auto_ri, ao_image_cells, &
-                              ri_matrix_struct, eps_filter, regularization_RI, derivatives)
+                              ri_matrix_struct, eps_filter, regularization_RI, derivatives, &
+                              qpoints)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -64,6 +67,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter, regularization_RI
       LOGICAL, INTENT(IN)                                :: derivatives
+      TYPE(kpoint_type), OPTIONAL, POINTER               :: qpoints
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ri_rs_kp_create'
 
@@ -76,6 +80,14 @@ CONTAINS
       ALLOCATE (ri_rs_kp)
       ri_rs_kp%ri_rs => ri_rs
       ri_rs_kp%kpoints => kpoints
+      ! The q mesh is a separate object only if its points differ from those of the k mesh
+      ri_rs_kp%qpoints => kpoints
+      IF (PRESENT(qpoints)) THEN
+         CPASSERT(ALL(qpoints%nkp_grid == kpoints%nkp_grid))
+         IF (ANY(ABS(qpoints%xkp(:, :nkp) - kpoints%xkp(:, :nkp)) > eps_kpoint)) THEN
+            ri_rs_kp%qpoints => qpoints
+         END IF
+      END IF
       ri_rs_kp%nkp = nkp
       ri_rs_kp%auto_ri => auto_ri
       ri_rs_kp%ri_matrix_struct => ri_matrix_struct
@@ -117,16 +129,16 @@ CONTAINS
          END DO
       END DO
 
-      ! Index of q = 0 in the q mesh; 0 if it is not a mesh point (even k meshes)
+      ! Index of q = 0 in the q mesh; 0 if it is not a mesh point (even shifted q meshes)
       ri_rs_kp%iq_zero = 0
       DO ikp = 1, nkp
-         IF (ALL(ABS(kpoints%xkp(:, ikp)) < eps_kpoint)) ri_rs_kp%iq_zero = ikp
+         IF (ALL(ABS(ri_rs_kp%qpoints%xkp(:, ikp)) < eps_kpoint)) ri_rs_kp%iq_zero = ikp
       END DO
 
       CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
                                            ri_rs%ao_radius_factor*eps_filter, ri_rs%unit_nr)
       CALL setup_ri_rs_grid(ri_rs)
-      CALL indices_of_minus_q(kpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
+      CALL indices_of_minus_q(ri_rs_kp%qpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
       CALL local_index_of_q_points_of_rank(ri_rs_kp%index_of_minus_q, ri_rs%para_env%num_pe, &
                                            ri_rs_kp%local_index_of_q)
       CALL compute_Z_lP_q(ri_rs_kp, ri_rs%grid_points, ri_rs_kp%local_index_of_q, &
@@ -186,16 +198,23 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief The full N1 x N2 x N3 k mesh of the SCF mesh, also when the SCF uses fewer k points
 !>        (time-reversal symmetry), with the shift of the SCF mesh (MacDonald shifts on odd grids,
-!>        half a mesh step on even Γ-centred grids) and every k point with weight 1/N_k
+!>        half a mesh step on even Γ-centred grids) and every k point with weight 1/N_k. With
+!>        gamma_centred, the Γ-centred mesh of the same size, q_i = (n_i - 1)/N_i folded into
+!>        (-1/2, 1/2], n_i = 1, ..., N_i: the mesh of the momentum transfers q = k - k'.
 !> \param kpoints_scf k points of the SCF
 !> \param kpoints full k mesh, created here
+!> \param gamma_centred create the Γ-centred mesh without the shift of the SCF mesh
 ! **************************************************************************************************
-   SUBROUTINE full_k_mesh_of_scf(kpoints_scf, kpoints)
+   SUBROUTINE full_k_mesh_of_scf(kpoints_scf, kpoints, gamma_centred)
       TYPE(kpoint_type), POINTER                         :: kpoints_scf, kpoints
+      LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centred
 
       INTEGER                                            :: i_dim, ikp, ix, iy, iz
       INTEGER, DIMENSION(3)                              :: n_mesh
+      LOGICAL                                            :: no_shift
 
+      no_shift = .FALSE.
+      IF (PRESENT(gamma_centred)) no_shift = gamma_centred
       NULLIFY (kpoints)
       CALL kpoint_create(kpoints)
       n_mesh(:) = kpoints_scf%nkp_grid
@@ -204,8 +223,9 @@ CONTAINS
       kpoints%nkp = PRODUCT(n_mesh)
       kpoints%rskp_transform = kpoints_scf%rskp_transform
       kpoints%kp_shift(:) = kpoints_scf%kp_shift
+      IF (no_shift) kpoints%kp_shift(:) = 0.0_dp
       DO i_dim = 1, 3
-         IF (kpoints_scf%gamma_centered .AND. MODULO(n_mesh(i_dim), 2) == 0) THEN
+         IF ((kpoints_scf%gamma_centered .OR. no_shift) .AND. MODULO(n_mesh(i_dim), 2) == 0) THEN
             kpoints%kp_shift(i_dim) = kpoints%kp_shift(i_dim) + 0.5_dp/REAL(n_mesh(i_dim), dp)
          END IF
       END DO

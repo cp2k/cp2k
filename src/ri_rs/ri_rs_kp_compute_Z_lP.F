@@ -106,7 +106,7 @@ CONTAINS
       CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &
                                  "After distribution of D_ll'^R:")
       ALLOCATE (qpoints_scf(3, ri_rs_kp%nkp))
-      qpoints_scf(:, :) = ri_rs_kp%kpoints%xkp(:, 1:ri_rs_kp%nkp)
+      qpoints_scf(:, :) = ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%nkp)
       ALLOCATE (qpoints_head(3, 1), SOURCE=0.0_dp)
       CALL compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, qpoints_scf)
       ! On a shifted q mesh, q = 0 is not a mesh point: d_lP(q=0), needed for the head at the
@@ -480,7 +480,7 @@ CONTAINS
       END DO
 
       CALL map_cells_under_lattice_translations(cells_work(:, :n_half), map, ri_rs_kp%kpoints%nkp_grid, &
-                                                ri_rs_kp%kpoints%xkp(:, :ri_rs_kp%nkp))
+                                                ri_rs_kp%qpoints%xkp(:, :ri_rs_kp%nkp))
       n_rows = last_l - first_l + 1
       IF (ALLOCATED(map%cells)) THEN
          CALL MOVE_ALLOC(map%cells, cells_R_D_llp)
@@ -740,14 +740,15 @@ CONTAINS
 !>          Σ_l' D_ll'(q) B_l'P(q) = R_lP(q),
 !>
 !>        with the regularized D(q) of compute_Z_lP_q, on the q points of the SCF mesh in the
-!>        layout of Z_lP_q (local_index_of_q), and, on even k meshes, at q = 0 with the D(0) of Z_lP_zero.
+!>        layout of Z_lP_q (local_index_of_q), and, on shifted q meshes, at q = 0 with the D(0)
+!>        of Z_lP_zero.
 !>
 !> \param ri_rs_kp RI-RS k-point data
 !> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
 !> \param local_index_of_q compact owner-local index of each q point, zero for omitted points
 !> \param rhs_q R(q) of the q points of this rank
 !> \param B_lP_q B(q) of the q points of this rank
-!> \param rhs_zero R(q=0) on every rank; allocated on even k meshes
+!> \param rhs_zero R(q=0) on every rank; allocated on shifted q meshes
 !> \param B_lP_zero B(q=0) on every rank, allocated with rhs_zero
 ! **************************************************************************************************
    SUBROUTINE solve_adjoint_Z_lP_q(ri_rs_kp, grid_points, local_index_of_q, rhs_q, B_lP_q, rhs_zero, B_lP_zero)
@@ -773,7 +774,7 @@ CONTAINS
       CALL build_D_llp_R(ri_rs_kp, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R, D_gamma)
       CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, D_llp_R=D_llp_R, first_l=first_l, &
                             last_l=last_l, &
-                            qpoints=ri_rs_kp%kpoints%xkp(:, 1:ri_rs_kp%nkp), &
+                            qpoints=ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%nkp), &
                             local_index_of_q=local_index_of_q, Z_lP_q=B_lP_q, distributed=.TRUE., rhs_q=rhs_q)
       IF (ALLOCATED(rhs_zero)) THEN
          ! D(0) as for Z_lP_zero in compute_Z_lP_q
