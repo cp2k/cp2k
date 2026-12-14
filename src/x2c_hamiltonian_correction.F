@@ -90,7 +90,8 @@ MODULE x2c_hamiltonian_correction
    USE external_potential_types,        ONLY: all_potential_type,&
                                               get_potential
    USE input_section_types,             ONLY: section_vals_val_get
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE kpoint_methods,                  ONLY: kpoint_density_transform,&
                                               kpoint_env_initialize,&
                                               kpoint_init_cell_index,&
@@ -154,8 +155,13 @@ MODULE x2c_hamiltonian_correction
    ! k-point groups of the decoupling
    REAL(KIND=dp), PARAMETER, PRIVATE    :: decoupling_memory_per_rank = 5.0E8_dp
 
-   ! combinations of the primitive Gaussians of one l on one atom with an overlap eigenvalue below
-   ! this fraction of the largest one are left out (canonical orthogonalisation)
+   ! largest number of real numbers of the primitive matrices sent in one MPI_Alltoallv; all blocks
+   ! of a cell with few atoms go to a few ranks, whose counts must stay default integers
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: numbers_per_round = 2_int_8**30
+
+   ! combinations of the primitive Gaussians of one l on one atom, and in the crystal combinations
+   ! of the primitive Gaussians at one k-point, with an overlap eigenvalue below this fraction of
+   ! the largest one are left out (canonical orthogonalisation)
    REAL(KIND=dp), PARAMETER, PRIVATE    :: overlap_eigenvalue_threshold = 1.0E-10_dp
 
    ! largest weight of an atomic orbital ϕ_μ outside the space of the primitive Gaussians,
@@ -216,12 +222,12 @@ CONTAINS
       CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
 
       ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, full mesh without symmetry; a k-point
-      !    group holds S, T, V, W of all cells R and about 32 complex matrices of one k-point;
+      !    group holds S, T, V, W of all cells R and about 40 complex matrices of one k-point;
       !    Γ point only: k = 0, cells R summed in one matrix
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
-      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 32, &
+      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 40, &
                                                            x2c_kpoints, nimg_prim)
 
       ! 3. S_pq(R), T_pq(R), V_pq(R) and W_pq(R) = <∇χ_p|V|∇χ_q(R)> of the primitive Gaussians,
@@ -544,7 +550,7 @@ CONTAINS
 !>        the primitive Gaussians per group-local k-point. The k-point groups are as small as the
 !>        memory allows, so that the many small eigenvalue problems run in parallel and the time
 !>        drops with the number of nodes. Every group holds a copy of S, T, V, W of all cells R
-!>        (n_R elements each, both triangles) and about 32 complex n x n matrices for the
+!>        (n_R elements each, both triangles) and about 40 complex n x n matrices for the
 !>        decoupling (n primitive Gaussians in the cell); with forces also P̃ in all cells R and
 !>        about 72 complex n x n matrices. Per MPI rank this is at most decoupling_memory_per_rank
 !>        bytes.
@@ -729,9 +735,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'primitive_matrices_real_space'
 
-      INTEGER :: alpha, handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, irow, iset, &
-         iset_jset, jatom, jkind, jset, katom, kkind, ldai, maxl, maxpgf, mepos, ncoa, ncob, &
-         nkind, nmy_pair_cell, nsa, nsb, nset_max, nspin_orbit, nthread, owner, pos_int, pos_real
+      INTEGER :: alpha, first_pair, handle, iatom, icol, ikind, imatrix, img, imy, imy_first, &
+         ipair_cell, irow, iset, iset_jset, jatom, jkind, jset, katom, kkind, last_pair, ldai, &
+         maxl, maxpgf, mepos, ncoa, ncob, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nset_max, &
+         nspin_orbit, nthread, owner, pos_int, pos_real
+      INTEGER(KIND=int_8)                                :: numbers_in_round, numbers_of_pair
       INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pos_block, my_pos_int, &
          my_pos_real, recv_count_int, recv_count_real, recv_displ_int, recv_displ_real, recv_int, &
          send_count_int, send_count_real, send_displ_int, send_displ_real, send_int
@@ -967,43 +975,87 @@ CONTAINS
       CALL neighbor_list_iterator_release(nucleus_iterator)
       CALL release_neighbor_list_sets(sac_x2c)
 
-      ! every block to the rank that owns it
+      ! every block to the rank that owns it, in rounds of consecutive pairs ipair_cell with at
+      ! most numbers_per_round numbers of all ranks together, so that the counts and positions of
+      ! the receiving ranks stay default integers (all blocks of a small cell go to a few ranks)
       ALLOCATE (recv_count_int(0:para_env%num_pe - 1), recv_count_real(0:para_env%num_pe - 1), &
                 recv_displ_int(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1))
-      CALL para_env%alltoall(send_count_int, recv_count_int, 1)
-      CALL para_env%alltoall(send_count_real, recv_count_real, 1)
-      recv_displ_int(0) = 0
-      recv_displ_real(0) = 0
-      DO owner = 1, para_env%num_pe - 1
-         recv_displ_int(owner) = recv_displ_int(owner - 1) + recv_count_int(owner - 1)
-         recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
-      END DO
-      ALLOCATE (recv_int(SUM(recv_count_int)), recv_real(SUM(recv_count_real)))
-      CALL para_env%alltoall(send_int, send_count_int, send_displ_int, &
-                             recv_int, recv_count_int, recv_displ_int)
-      CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
-                             recv_real, recv_count_real, recv_displ_real)
-      pos_real = 0
-      DO pos_int = 0, SIZE(recv_int) - 3, 3
-         irow = recv_int(pos_int + 1)
-         icol = recv_int(pos_int + 2)
-         img = recv_int(pos_int + 3)
-         nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         DO imatrix = 1, n_primitive_matrices + nspin_orbit
-            IF (imatrix <= n_primitive_matrices) THEN
-               CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, img)%matrix, row=irow, &
-                                      col=icol, block=block, found=found)
-            ELSE
-               alpha = imatrix - n_primitive_matrices
-               CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, img)%matrix, row=irow, col=icol, &
-                                      block=block, found=found)
-            END IF
-            CPASSERT(found)
-            block(:, :) = block(:, :) + &
-                          RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsa, nsb])
-            pos_real = pos_real + nsa*nsb
+      npair_cell = SIZE(pair_atoms_cell, 2)
+      last_pair = 0
+      imy_first = 1
+      DO WHILE (last_pair < npair_cell)
+         first_pair = last_pair + 1
+         numbers_in_round = 0
+         DO WHILE (last_pair < npair_cell)
+            nsa = prim_basis(particle_set(pair_atoms_cell(1, last_pair + 1))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            nsb = prim_basis(particle_set(pair_atoms_cell(2, last_pair + 1))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            numbers_of_pair = (n_primitive_matrices + nspin_orbit)*INT(nsa*nsb, int_8)
+            IF (last_pair >= first_pair .AND. &
+                numbers_in_round + numbers_of_pair > numbers_per_round) EXIT
+            numbers_in_round = numbers_in_round + numbers_of_pair
+            last_pair = last_pair + 1
          END DO
+
+         ! the pairs of this rank in the round are consecutive in the send buffers of each owner
+         send_count_int(:) = 0
+         send_count_real(:) = 0
+         send_displ_int(:) = 0
+         send_displ_real(:) = 0
+         DO imy = imy_first, nmy_pair_cell
+            ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
+            IF (ipair_cell > last_pair) EXIT
+            owner = my_owner(imy)
+            IF (send_count_int(owner) == 0) THEN
+               send_displ_int(owner) = my_pos_int(imy)
+               send_displ_real(owner) = my_pos_real(imy)
+            END IF
+            nsa = prim_basis(particle_set(pair_atoms_cell(1, ipair_cell))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            nsb = prim_basis(particle_set(pair_atoms_cell(2, ipair_cell))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            send_count_int(owner) = send_count_int(owner) + 3
+            send_count_real(owner) = send_count_real(owner) + (n_primitive_matrices + nspin_orbit)* &
+                                     nsa*nsb
+            imy_first = imy + 1
+         END DO
+         CALL para_env%alltoall(send_count_int, recv_count_int, 1)
+         CALL para_env%alltoall(send_count_real, recv_count_real, 1)
+         recv_displ_int(0) = 0
+         recv_displ_real(0) = 0
+         DO owner = 1, para_env%num_pe - 1
+            recv_displ_int(owner) = recv_displ_int(owner - 1) + recv_count_int(owner - 1)
+            recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
+         END DO
+         ALLOCATE (recv_int(SUM(recv_count_int)), recv_real(SUM(recv_count_real)))
+         CALL para_env%alltoall(send_int, send_count_int, send_displ_int, &
+                                recv_int, recv_count_int, recv_displ_int)
+         CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
+                                recv_real, recv_count_real, recv_displ_real)
+         pos_real = 0
+         DO pos_int = 0, SIZE(recv_int) - 3, 3
+            irow = recv_int(pos_int + 1)
+            icol = recv_int(pos_int + 2)
+            img = recv_int(pos_int + 3)
+            nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
+            nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
+            DO imatrix = 1, n_primitive_matrices + nspin_orbit
+               IF (imatrix <= n_primitive_matrices) THEN
+                  CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, img)%matrix, row=irow, &
+                                         col=icol, block=block, found=found)
+               ELSE
+                  alpha = imatrix - n_primitive_matrices
+                  CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, img)%matrix, row=irow, col=icol, &
+                                         block=block, found=found)
+               END IF
+               CPASSERT(found)
+               block(:, :) = block(:, :) + &
+                             RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsa, nsb])
+               pos_real = pos_real + nsa*nsb
+            END DO
+         END DO
+         DEALLOCATE (recv_int, recv_real)
       END DO
 
       ! 3d-periodic cell: D_pq(R) -> D_pq(R) - π/(2c^2) Σ_A Z_A/Ω S_pq(R)
@@ -1576,7 +1628,153 @@ CONTAINS
    END SUBROUTINE x2c_correction_kpoints
 
 ! **************************************************************************************************
-!> \brief X2C at one k-point, full matrices of one k-point group:
+!> \brief X2C at one k-point, full matrices of one k-point group. In the crystal, diffuse primitive
+!>        Gaussians of neighbouring atoms can be nearly linearly dependent although every atom's own
+!>        set is orthonormal; then the modified Dirac equation is solved in the orthonormal basis
+!>        of the eigenvectors U_pi of S_pq(k) with eigenvalues λ_i above the threshold:
+!>
+!>          X_pi = U_pi λ_i^(-1/2),   M'_ij = Σ_pq X*_pi M_pq X_qj   (M = T, V, W, W^α),   S' = 1,
+!>
+!>          Δh_pq = Σ_ij [S X]_pi Δh'_ij [S X]*_qj,
+!>
+!>        and the same for L̃^α. Without linear dependence the equation is solved in the primitive
+!>        Gaussians, which is the same result.
+!> \param s S_pq(k)
+!> \param t T_pq(k)
+!> \param v V_pq(k)
+!> \param w W_pq(k)
+!> \param correction h^X2C_pq(k) - T_pq(k) - V_pq(k)
+!> \param density P̃_pq(k), for forces
+!> \param adjoint Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W, for forces
+!> \param w_so W^α_pq(k), α = x, y, z, for spin-orbit matrices
+!> \param spin_orbit L̃^α_pq(k)
+! **************************************************************************************************
+   SUBROUTINE x2c_correction_at_k(s, t, v, w, correction, density, adjoint, w_so, spin_orbit)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: correction
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: density
+      TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT), &
+         OPTIONAL                                        :: adjoint
+      TYPE(cp_cfm_type), DIMENSION(3), INTENT(IN), &
+         OPTIONAL                                        :: w_so
+      TYPE(cp_cfm_type), DIMENSION(3), INTENT(INOUT), &
+         OPTIONAL                                        :: spin_orbit
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_at_k'
+      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
+                                                            z_zero = (0.0_dp, 0.0_dp)
+
+      INTEGER                                            :: alpha, handle, m, n
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
+      TYPE(cp_cfm_type)                                  :: correction_m, eigenvectors, metric_x, &
+                                                            s_m, t_m, v_m, w_m, work_n, work_nm, x
+      TYPE(cp_cfm_type), DIMENSION(3)                    :: spin_orbit_m, w_so_m
+      TYPE(cp_fm_struct_type), POINTER                   :: struct_m, struct_n, struct_nm
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_cfm_get_info(s, nrow_global=n, matrix_struct=struct_n)
+      CALL cp_cfm_create(eigenvectors, struct_n)
+      CALL cp_cfm_create(work_n, struct_n)
+      ALLOCATE (eigenvalues(n))
+      CALL cp_cfm_to_cfm(s, work_n)
+      ! eigenvalues in ascending order
+      CALL cp_cfm_heevd(work_n, eigenvectors, eigenvalues)
+      m = COUNT(eigenvalues > overlap_eigenvalue_threshold*eigenvalues(n))
+
+      IF (m == n) THEN
+         CALL modified_dirac_equation_at_k(s, t, v, w, correction, density, adjoint, w_so, &
+                                           spin_orbit)
+      ELSE
+         IF (PRESENT(adjoint)) CPABORT("X2C forces: linearly dependent primitive Gaussians")
+         NULLIFY (struct_m, struct_nm)
+         CALL cp_fm_struct_create(struct_m, template_fmstruct=struct_n, nrow_global=m, &
+                                  ncol_global=m)
+         CALL cp_fm_struct_create(struct_nm, template_fmstruct=struct_n, nrow_global=n, &
+                                  ncol_global=m)
+         CALL cp_cfm_create(x, struct_nm)
+         CALL cp_cfm_create(metric_x, struct_nm)
+         CALL cp_cfm_create(work_nm, struct_nm)
+         CALL cp_cfm_create(s_m, struct_m)
+         CALL cp_cfm_create(t_m, struct_m)
+         CALL cp_cfm_create(v_m, struct_m)
+         CALL cp_cfm_create(w_m, struct_m)
+         CALL cp_cfm_create(correction_m, struct_m)
+
+         ! X = U λ^(-1/2) of the m largest eigenvalues, S X
+         CALL copy_cfm_block(eigenvectors, x, n, m, 1, n - m + 1, 1, 1)
+         CALL cp_cfm_column_scale(x, CMPLX(1.0_dp/SQRT(eigenvalues(n - m + 1:n)), 0.0_dp, KIND=dp))
+         CALL cp_cfm_gemm('N', 'N', n, m, n, z_one, s, x, z_zero, metric_x)
+
+         CALL cp_cfm_set_all(s_m, z_zero, z_one)
+         CALL orthonormal_basis_matrix(t, x, work_nm, t_m)
+         CALL orthonormal_basis_matrix(v, x, work_nm, v_m)
+         CALL orthonormal_basis_matrix(w, x, work_nm, w_m)
+         IF (PRESENT(spin_orbit)) THEN
+            DO alpha = 1, 3
+               CALL cp_cfm_create(w_so_m(alpha), struct_m)
+               CALL cp_cfm_create(spin_orbit_m(alpha), struct_m)
+               CALL orthonormal_basis_matrix(w_so(alpha), x, work_nm, w_so_m(alpha))
+            END DO
+            CALL modified_dirac_equation_at_k(s_m, t_m, v_m, w_m, correction_m, w_so=w_so_m, &
+                                              spin_orbit=spin_orbit_m)
+            DO alpha = 1, 3
+               CALL cp_cfm_gemm('N', 'N', n, m, m, z_one, metric_x, spin_orbit_m(alpha), z_zero, &
+                                work_nm)
+               CALL cp_cfm_gemm('N', 'C', n, n, m, z_one, work_nm, metric_x, z_zero, &
+                                spin_orbit(alpha))
+               CALL cp_cfm_release(w_so_m(alpha))
+               CALL cp_cfm_release(spin_orbit_m(alpha))
+            END DO
+         ELSE
+            CALL modified_dirac_equation_at_k(s_m, t_m, v_m, w_m, correction_m)
+         END IF
+         CALL cp_cfm_gemm('N', 'N', n, m, m, z_one, metric_x, correction_m, z_zero, work_nm)
+         CALL cp_cfm_gemm('N', 'C', n, n, m, z_one, work_nm, metric_x, z_zero, correction)
+
+         CALL cp_cfm_release(x)
+         CALL cp_cfm_release(metric_x)
+         CALL cp_cfm_release(work_nm)
+         CALL cp_cfm_release(s_m)
+         CALL cp_cfm_release(t_m)
+         CALL cp_cfm_release(v_m)
+         CALL cp_cfm_release(w_m)
+         CALL cp_cfm_release(correction_m)
+         CALL cp_fm_struct_release(struct_m)
+         CALL cp_fm_struct_release(struct_nm)
+      END IF
+
+      CALL cp_cfm_release(eigenvectors)
+      CALL cp_cfm_release(work_n)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE x2c_correction_at_k
+
+! **************************************************************************************************
+!> \brief M'_ij = Σ_pq X*_pi M_pq X_qj
+!> \param matrix M_pq
+!> \param x X_pi
+!> \param work n x m
+!> \param matrix_orthonormal M'_ij
+! **************************************************************************************************
+   SUBROUTINE orthonormal_basis_matrix(matrix, x, work, matrix_orthonormal)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, x
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: work, matrix_orthonormal
+
+      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
+                                                            z_zero = (0.0_dp, 0.0_dp)
+
+      INTEGER                                            :: m, n
+
+      CALL cp_cfm_get_info(x, nrow_global=n, ncol_global=m)
+      CALL cp_cfm_gemm('N', 'N', n, m, n, z_one, matrix, x, z_zero, work)
+      CALL cp_cfm_gemm('C', 'N', m, m, n, z_one, x, work, z_zero, matrix_orthonormal)
+
+   END SUBROUTINE orthonormal_basis_matrix
+
+! **************************************************************************************************
+!> \brief Modified Dirac equation and X2C at one k-point, full matrices of one k-point group:
 !>
 !>          [ V        T       ] [C_L]   [ S   0        ] [C_L]
 !>          [ T   W/(4c^2) - T ] [C_S] = [ 0   T/(2c^2) ] [C_S] ε,
@@ -1598,7 +1796,8 @@ CONTAINS
 !>        components of the positive-energy solutions; B maps the coefficients of a two-component
 !>        orbital to those of its small component (B = X R in the usual notation of X2C)
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_at_k(s, t, v, w, correction, density, adjoint, w_so, spin_orbit)
+   SUBROUTINE modified_dirac_equation_at_k(s, t, v, w, correction, density, adjoint, w_so, &
+                                           spin_orbit)
       TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: correction
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: density
@@ -1609,7 +1808,7 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(3), INTENT(INOUT), &
          OPTIONAL                                        :: spin_orbit
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_at_k'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'modified_dirac_equation_at_k'
       COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
                                                             z_zero = (0.0_dp, 0.0_dp)
 
@@ -1698,7 +1897,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE x2c_correction_at_k
+   END SUBROUTINE modified_dirac_equation_at_k
 
 ! **************************************************************************************************
 !> \brief Derivatives of E(k) = Re Tr[P̃(k) (h^X2C(k) - T(k) - V(k))] with respect to the matrices
