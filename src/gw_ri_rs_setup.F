@@ -220,7 +220,9 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: dense_GB
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_only_memory_estimate'
-      INTEGER, PARAMETER :: n_ao_dos_warn = 10000, n_tab_rem = q0_corr_n_tab_rem, n_w_extra = 9
+      INTEGER, PARAMETER                                 :: n_ao_dos_warn = 10000, &
+                                                            n_tab_rem = q0_corr_n_tab_rem, &
+                                                            n_w_extra = 9
       REAL(KIND=dp), PARAMETER :: bytes_dp = 8.0_dp, eps_kp_duplicate = 1.0E-10_dp, &
          mem_fraction = 0.9_dp, to_GB = 1.0E-9_dp, W_restart_warn_GB = 100.0_dp
 
