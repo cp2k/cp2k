@@ -114,6 +114,8 @@
 - A constant `DFT%EFIELD` normalises `POLARISATION` to length 1 (as time-dependent fields and
   `DFT%PERIODIC_EFIELD` do) and uses `AMPLITUDE` as the field strength
   ([#7031](https://github.com/cp2k/cp2k/pull/7031))
+- Move the section `DFT/DENSITY_FITTING` to `DFT/QS/DDAPC`; the old name is deprecated
+  ([#6996](https://github.com/cp2k/cp2k/pull/6996))
 - **TODO**
 
 ### Fixes
