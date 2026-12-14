@@ -138,7 +138,7 @@ CONTAINS
 !> \brief Removes the AUTO_RI basis from the data of the first geometry, which keep the RI-RS
 !>        grid: the next setup of this geometry builds the AUTO_RI basis again, and
 !>        store_grid_and_auto_ri_of_first_geometry stores it
-!>        (DFT%XC%HF%RI_RS%REBUILD_AUTO_RI_EVERY)
+!>        (DFT%XC%HF%RI_RS%AUTO_RI%REBUILD_INTERVAL)
 !> \param first_geometry data of the first geometry
 ! **************************************************************************************************
    SUBROUTINE discard_auto_ri_basis_of_first_geometry(first_geometry)

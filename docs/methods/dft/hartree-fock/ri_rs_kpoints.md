@@ -211,8 +211,8 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI) is fitted to the orbitals of the SCF
   guess. The PBE orbitals are already close to the hybrid ones, so the RI basis fits well and the
   SCF needs few steps. Without such a restart file,
-  [REBUILD_AUTO_RI_EVERY](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REBUILD_AUTO_RI_EVERY) builds the
-  RI basis again during the SCF.
+  [REBUILD_INTERVAL](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.REBUILD_INTERVAL) builds the RI
+  basis again during the SCF.
 - **Size of the RI basis**:
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.RI_AO_RATIO) is the number of RI
   functions per AO basis function (default 3). Larger values are more accurate and need more time

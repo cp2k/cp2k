@@ -6,8 +6,8 @@
 # 06 POTENTIAL_TYPE MIX_CL (a/r + b erf(w r)/r as in CAM-B3LYP), forces and stress; 07 HSE06 with the RI-RS grid and AUTO_RI basis of the
 # restart file of 01, band structure; 08 HF forces and stress with D_LP_COMPUTATION NUMERIC;
 # 09 HF HI with DFT%SOC PERTURBATIVE, forces and stress (Z-vector equation without an
-# exchange-correlation functional); 10 HF energy with REBUILD_AUTO_RI_EVERY 3 and
-# REBUILD_AUTO_RI_EPS_FACTOR (one rebuild of the AUTO_RI basis on the grid of the start)
+# exchange-correlation functional); 10 HF energy with AUTO_RI%REBUILD_INTERVAL 3 and
+# REBUILD_EPS_SCF_FACTOR (one rebuild of the AUTO_RI basis on the grid of the start)
 # and OCC_EMPTY_FRONTIER_ORBITAL_WINDOW. ADMM: QS/regtest-kp-hfx-ri-rs-admm
 "01_RIRS_HF_Si_energy.inp"                    = [{matcher = "M011", tol = 1e-8, ref = -7.614258473}]
 "02_RIRS_PBE0_Si_UKS_GAPW_forces_stress.inp"  = [

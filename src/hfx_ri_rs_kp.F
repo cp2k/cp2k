@@ -194,11 +194,11 @@ CONTAINS
                                  potential_parameter)
       END IF
 
-      ! 2. REBUILD_AUTO_RI_EVERY N > 0: after every N SCF steps, step 1 is repeated
+      ! 2. AUTO_RI%REBUILD_INTERVAL N > 0: after every N SCF steps, step 1 is repeated
       !    with the AUTO_RI basis φ_P fitted to the current density matrix P_μν(R)
-      CALL rebuild_auto_ri_basis_every_n_scf_steps(qs_env, ri_rs_hfx, ri_rs_section, &
-                                                   first_geometry, rho_ao, potential_parameter, &
-                                                   calculate_forces)
+      CALL rebuild_auto_ri_basis_at_interval(qs_env, ri_rs_hfx, ri_rs_section, &
+                                             first_geometry, rho_ao, potential_parameter, &
+                                             calculate_forces)
 
       ! 3. Density matrix at the k points,
       !
@@ -233,12 +233,12 @@ CONTAINS
    END SUBROUTINE hfx_ri_rs_kp_update_ks
 
 ! **************************************************************************************************
-!> \brief REBUILD_AUTO_RI_EVERY N > 0: after every N SCF steps (builds of the
+!> \brief AUTO_RI%REBUILD_INTERVAL N > 0: after every N SCF steps (builds of the
 !>        Kohn-Sham matrix) the AUTO_RI basis φ_P is fitted to the current density matrix P_μν(R)
 !>        on the RI-RS grid of the start, and the RI-RS HFX data are set up again with it
 !>        (setup_hfx_ri_rs_kp). This happens only in the SCF of the first geometry of a run
 !>        without RESTART_FILE_NAME (later geometries keep the basis of the first one), and only
-!>        while the SCF error is above REBUILD_AUTO_RI_EPS_FACTOR times EPS_SCF: a new
+!>        while the SCF error is above REBUILD_EPS_SCF_FACTOR times EPS_SCF: a new
 !>        basis changes E_x by a small step, so the SCF converges only once the basis is fixed.
 !> \param qs_env SCF error and EPS_SCF
 !> \param ri_rs_hfx RI-RS HFX data of the current geometry, set up again in a rebuild
@@ -249,9 +249,9 @@ CONTAINS
 !> \param potential_parameter interaction: COULOMB 1/r or SHORTRANGE erfc(ω r)/r
 !> \param calculate_forces the build of the forces after the SCF, which keeps the AUTO_RI basis
 ! **************************************************************************************************
-   SUBROUTINE rebuild_auto_ri_basis_every_n_scf_steps(qs_env, ri_rs_hfx, ri_rs_section, &
-                                                      first_geometry, rho_ao, &
-                                                      potential_parameter, calculate_forces)
+   SUBROUTINE rebuild_auto_ri_basis_at_interval(qs_env, ri_rs_hfx, ri_rs_section, &
+                                                first_geometry, rho_ao, &
+                                                potential_parameter, calculate_forces)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(section_vals_type), POINTER                   :: ri_rs_section
@@ -260,19 +260,19 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      INTEGER                                            :: every_n_scf_steps, n_ks_builds, unit_nr
+      INTEGER                                            :: n_ks_builds, rebuild_interval, unit_nr
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       n_ks_builds = ri_rs_hfx%n_ks_builds
       ri_rs_hfx%n_ks_builds = n_ks_builds + 1
-      every_n_scf_steps = ri_rs_hfx%rebuild_auto_ri_every_n_scf_steps
-      IF (every_n_scf_steps == 0 .OR. n_ks_builds == 0 .OR. calculate_forces) RETURN
+      rebuild_interval = ri_rs_hfx%auto_ri_rebuild_interval
+      IF (rebuild_interval == 0 .OR. n_ks_builds == 0 .OR. calculate_forces) RETURN
       IF (ri_rs_hfx%ri_rs%use_auto_ri_of_first_geometry) RETURN
-      IF (MODULO(n_ks_builds, every_n_scf_steps) /= 0) RETURN
+      IF (MODULO(n_ks_builds, rebuild_interval) /= 0) RETURN
       CALL get_qs_env(qs_env, scf_env=scf_env, scf_control=scf_control)
       IF (scf_env%iter_delta <= &
-          ri_rs_hfx%rebuild_auto_ri_above_eps_scf_times*scf_control%eps_scf) RETURN
+          ri_rs_hfx%auto_ri_rebuild_eps_scf_factor*scf_control%eps_scf) RETURN
 
       unit_nr = ri_rs_hfx%ri_rs%unit_nr
       IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T71,I10)') &
@@ -282,7 +282,7 @@ CONTAINS
                               potential_parameter)
       ri_rs_hfx%n_ks_builds = n_ks_builds + 1
 
-   END SUBROUTINE rebuild_auto_ri_basis_every_n_scf_steps
+   END SUBROUTINE rebuild_auto_ri_basis_at_interval
 
 ! **************************************************************************************************
 !> \brief Density matrix at the owned k points of the full k mesh, for every spin,
@@ -1410,10 +1410,10 @@ CONTAINS
       CALL section_vals_val_get(ri_rs_section, "REGULARIZATION_RI", &
                                 r_val=ri_rs_hfx%regularization_RI)
       CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", r_val=ri_metric%omega)
-      CALL section_vals_val_get(ri_rs_section, "REBUILD_AUTO_RI_EVERY", &
-                                i_val=ri_rs_hfx%rebuild_auto_ri_every_n_scf_steps)
-      CALL section_vals_val_get(ri_rs_section, "REBUILD_AUTO_RI_EPS_FACTOR", &
-                                r_val=ri_rs_hfx%rebuild_auto_ri_above_eps_scf_times)
+      CALL section_vals_val_get(ri_rs_section, "AUTO_RI%REBUILD_INTERVAL", &
+                                i_val=ri_rs_hfx%auto_ri_rebuild_interval)
+      CALL section_vals_val_get(ri_rs_section, "AUTO_RI%REBUILD_EPS_SCF_FACTOR", &
+                                r_val=ri_rs_hfx%auto_ri_rebuild_eps_scf_factor)
       CALL section_vals_val_get(ri_rs_section, "RESTART_FILE_NAME", c_val=restart_file_name)
       CALL read_auto_ri_input(ri_rs_hfx%auto_ri, &
                               section_vals_get_subs_vals(ri_rs_section, "AUTO_RI"), .TRUE.)

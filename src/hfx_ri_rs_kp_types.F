@@ -88,10 +88,9 @@ MODULE hfx_ri_rs_kp_types
                                                             omega_long_range = 0.0_dp
       ! s = 1/2 for the density matrix of both spins, 1 for the density matrix of one spin
       REAL(KIND=dp)                                      :: spin_factor = 0.0_dp
-      ! REBUILD_AUTO_RI_EVERY (0: never) and REBUILD_AUTO_RI_EPS_FACTOR
-      INTEGER                                            :: rebuild_auto_ri_every_n_scf_steps = 0
-      REAL(KIND=dp)                                      :: rebuild_auto_ri_above_eps_scf_times = &
-                                                            0.0_dp
+      ! AUTO_RI%REBUILD_INTERVAL (0: never) and AUTO_RI%REBUILD_EPS_SCF_FACTOR
+      INTEGER                                            :: auto_ri_rebuild_interval = 0
+      REAL(KIND=dp)                                      :: auto_ri_rebuild_eps_scf_factor = 0.0_dp
       ! number of Kohn-Sham builds of the SCF with the present AUTO_RI basis
       INTEGER                                            :: n_ks_builds = 0
       ! image blocks X(R) of this rank: (image, row atom, column atom, s) with row <= column, sorted
