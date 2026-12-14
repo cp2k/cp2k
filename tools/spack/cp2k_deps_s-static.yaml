@@ -102,7 +102,7 @@ spack:
 
   repos:
     builtin:
-      commit: 46c83e0d172ca64717d7317f338fa27603cd433c # 2026-12-11
+      commit: 81c2545748e5ae9ed3df2985cebade6b327740fd # 2026-12-14
 
   specs:
     # Build tools
@@ -120,7 +120,7 @@ spack:
     - "libint@2.14.1-cp2k-lmax-5"
     - "libvori@220621"
     - "libwignernj@0.8.0"
-    - "libxc@7.1.2"
+    - "libxc@7.2.1"
     - "libxs@git.de26d29eda689ace57df39c83a9fa9f81ddd5494=main"
     - "libxsmm@git.3fcab121372a87be7f23f2455429fb661603285d=main"
     - "openblas@0.3.34"
