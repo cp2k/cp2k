@@ -57,12 +57,12 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC 7.0 7.0 7.0
+      ABC 6.0 6.0 6.0
       PERIODIC NONE
     &END CELL
     &COORD
-      I 2.70 3.50 3.50
-      H 4.31 3.60 3.57
+      I 2.20 3.00 3.00
+      H 3.81 3.10 3.07
     &END COORD
     &KIND H
       BASIS_SET DZVP-MOLOPT-SR-GTH
