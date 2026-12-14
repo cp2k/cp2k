@@ -40,6 +40,7 @@ MODULE cp_cfm_basic_linalg
              cp_cfm_column_scale, &
              cp_cfm_gemm, &
              cp_cfm_get_diag, &
+             cp_cfm_hermitian_part, &
              cp_cfm_lu_decompose, &
              cp_cfm_lu_invert, &
              cp_cfm_norm, &
@@ -1410,6 +1411,29 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cp_cfm_uplo_to_full
+
+! **************************************************************************************************
+!> \brief Replaces a complex matrix by its Hermitian part, matrix = (matrix + matrix^H)/2.
+!> \param matrix square matrix, overwritten by its Hermitian part
+!> \param workspace matrix of the same structure, overwritten by matrix^H
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_hermitian_part(matrix, workspace)
+
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, workspace
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_hermitian_part'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_cfm_transpose(matrix, 'C', workspace)
+      CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrix, &
+                                CMPLX(0.5_dp, 0.0_dp, KIND=dp), workspace)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE cp_cfm_hermitian_part
 
 ! **************************************************************************************************
 !> \brief find the norm of each column norm_{j}= sqrt( \sum_{i} A_{ij}*conjg(A_{ij}) )

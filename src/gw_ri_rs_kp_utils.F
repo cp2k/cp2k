@@ -15,8 +15,7 @@ MODULE gw_ri_rs_kp_utils
                                               cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_add_on_diag,&
                                               cp_cfm_get_diag,&
-                                              cp_cfm_scale_and_add,&
-                                              cp_cfm_transpose,&
+                                              cp_cfm_hermitian_part,&
                                               cp_cfm_uplo_to_full
    USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose,&
                                               cp_cfm_cholesky_invert
@@ -2524,9 +2523,7 @@ CONTAINS
       CALL set_owner_matrix(matrices(w_chi), chi_owner, group_env, root, n)
 
       ! Match the dense reference: symmetrize before each Hermitian eigensolve.
-      CALL cp_cfm_transpose(matrices(w_chi), 'C', matrices(w_output))
-      CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrices(w_chi), &
-                                CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrices(w_output))
+      CALL cp_cfm_hermitian_part(matrices(w_chi), matrices(w_output))
       ! RPA keeps all eigenvalues: the neutralised χ' of compute_W0 has tiny negative eigenvalues,
       ! and dropping them would make E_c^RPA non-differentiable. ε stays positive definite
       ! (Cholesky check).
@@ -2536,9 +2533,7 @@ CONTAINS
       CALL parallel_gemm('N', 'N', n, n, n, z_one, matrices(w_tmp), &
                          matrices(w_metric), z_zero, matrices(w_dielectric))
       CALL cp_cfm_add_on_diag(matrices(w_dielectric), z_one)
-      CALL cp_cfm_transpose(matrices(w_dielectric), 'C', matrices(w_output))
-      CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrices(w_dielectric), &
-                                CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrices(w_output))
+      CALL cp_cfm_hermitian_part(matrices(w_dielectric), matrices(w_output))
       ALLOCATE (diag_eps(n), diag_U(n))
       CALL cp_cfm_get_diag(matrices(w_dielectric), diag_eps)
       ! GW: χ is positive semidefinite after the eigenvalue filter, so ε = I + Kᴴ χ K has

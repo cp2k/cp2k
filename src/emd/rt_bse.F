@@ -15,6 +15,7 @@ MODULE rt_bse
    USE bibliography,                    ONLY: Marek2025,&
                                               cite_reference
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
+                                              cp_cfm_hermitian_part,&
                                               cp_cfm_norm,&
                                               cp_cfm_scale,&
                                               cp_cfm_scale_and_add,&
@@ -785,9 +786,7 @@ CONTAINS
          ! Enforce hermiticity of the effective Hamiltonian
          ! Important components without forced Hermiticity - moments matrix, sigma matrices, Hartree matrix
          ! single particle Hamiltonian
-         CALL cp_cfm_transpose(rtbse_env%ham_effective(j), 'C', rtbse_env%ham_workspace(1))
-         CALL cp_cfm_scale_and_add(CMPLX(0.5, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
-                                   CMPLX(0.5, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
+         CALL cp_cfm_hermitian_part(rtbse_env%ham_effective(j), rtbse_env%ham_workspace(1))
       END DO
       CALL timestop(handle)
    END SUBROUTINE update_effective_ham
