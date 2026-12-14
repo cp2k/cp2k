@@ -262,16 +262,14 @@ CONTAINS
 !> \param pgf primitive indices in the four shell sets
 !> \param pac AC density in the primitive Cartesian basis by spin
 !> \param pbd BD density in the primitive Cartesian basis by spin
-!> \param bound shell contraction bound, including the density if requested
-!> \param eps threshold on contracted derivatives
 !> \param gradient accumulated Cartesian derivatives in the original A,B,C,D order
 !> \param work contiguous thread-local storage for twelve derivatives and one density product
 ! **************************************************************************************************
-   SUBROUTINE contract_image_derivatives(context, lmin, lmax, pgf, pac, pbd, bound, eps, gradient, work)
+   SUBROUTINE contract_image_derivatives(context, lmin, lmax, pgf, pac, pbd, gradient, work)
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
       INTEGER, INTENT(IN)                                :: lmin(4), lmax(4), pgf(4)
-      REAL(dp), INTENT(IN)                               :: pac(:, :, :), pbd(:, :, :), bound, eps
+      REAL(dp), INTENT(IN)                               :: pac(:, :, :), pbd(:, :, :)
       REAL(dp), INTENT(INOUT)                            :: gradient(3, 4)
       REAL(dp), CONTIGUOUS, INTENT(OUT), TARGET          :: work(:)
 
@@ -294,7 +292,7 @@ CONTAINS
                   CALL pack_density_product(pac, pbd, p, extent, primitive + ncoset(l - 1), weight)
                   IF (ALL(weight == 0.0_dp)) CYCLE
                   CALL cp_libint_get_derivs(context%deriv, l(p), context%products(1), p, deriv)
-                  IF (bound*MAXVAL(ABS(deriv)) < eps) CYCLE
+                  ! Contract every evaluated block. Small derivatives can add coherently across images.
                   DO center = 1, 4
                      DO axis = 1, 3
                         gradient(axis, p(center)) = gradient(axis, p(center)) + &

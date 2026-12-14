@@ -716,6 +716,9 @@ CONTAINS
             CALL section_vals_val_get(hf_sub_section, "EPS_SCHWARZ_FORCES", r_val=real_val, explicit=explicit)
             IF (explicit) THEN
                actual_x_data%screening_parameter%eps_schwarz_forces = real_val
+            ELSE IF (four_center_kp) THEN
+               ! The k-point path screens individual images before summing their strain derivatives.
+               actual_x_data%screening_parameter%eps_schwarz_forces = actual_x_data%screening_parameter%eps_schwarz
             ELSE
                actual_x_data%screening_parameter%eps_schwarz_forces = &
                   100._dp*actual_x_data%screening_parameter%eps_schwarz
@@ -2849,7 +2852,10 @@ CONTAINS
       IF (x_data%do_hfx_ri) THEN
          CALL hfx_print_ri_info(x_data%ri_data, hfx_section)
       ELSE IF (do_kpoints) THEN
-         IF (iw > 0) WRITE (iw, '(T3,A,T73,ES8.1,/)') "HFX_INFO| EPS_SCHWARZ:", x_data%screening_parameter%eps_schwarz
+         IF (iw > 0) THEN
+            WRITE (iw, '(T3,A,T73,ES8.1)') "HFX_INFO| EPS_SCHWARZ:", x_data%screening_parameter%eps_schwarz
+            WRITE (iw, '(T3,A,T73,ES8.1,/)') "HFX_INFO| EPS_SCHWARZ_FORCES:", x_data%screening_parameter%eps_schwarz_forces
+         END IF
       ELSE
          CALL hfx_print_std_info(x_data, hfx_section)
       END IF

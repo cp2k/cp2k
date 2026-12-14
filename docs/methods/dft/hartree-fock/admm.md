@@ -111,10 +111,12 @@ Exchange is assembled from real-space image density matrices using screened peri
 not fit are evaluated directly. Forces and stress use derivatives evaluated on demand, and geometry
 changes rebuild the screening data and cache.
 
-`EPS_SCHWARZ` controls scalar integral screening. Forces and stress use `EPS_SCHWARZ_FORCES` from
-image selection through derivative contraction. With `SCREEN_P_FORCES TRUE` (the default), the
-bounds include the current spin-resolved image densities before Libint evaluates derivatives. Scalar
-ERIs can be reused as the density changes during SCF.
+`EPS_SCHWARZ` controls scalar integral screening. For four-center exchange with k-points,
+`EPS_SCHWARZ_FORCES` defaults to `EPS_SCHWARZ`. Small derivatives from many periodic images can add
+up in the stress tensor. Check convergence of the stress with respect to both thresholds before
+optimizing a cell. With `SCREEN_P_FORCES TRUE` (the default), the screening bounds include the
+current spin-resolved image densities before Libint evaluates derivatives. Scalar ERIs can be reused
+as the density changes during SCF.
 
 For `SHORTRANGE`, `CUTOFF_RADIUS` sets the screening range between Gaussian products. The spatial
 test includes the extent of each product. An explicit range gives energy, forces and stress the same
