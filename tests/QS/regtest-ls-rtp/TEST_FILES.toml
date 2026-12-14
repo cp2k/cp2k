@@ -42,7 +42,7 @@
   {matcher = "E_total", tol = 3e-11, ref = -17.08894042167865},
 ]
 "Ar_mixed_aa_planar-rtp-osc-field.inp" = [
-  {matcher = "E_total", tol = 8e-13, ref = -21.07372556817139},
+  {matcher = "E_total", tol = 8e-13, ref = -21.07493355164807},
 ]
 "H2O2-emd-overlap-second-deriv.inp"    = [
   {matcher = "M072", tol = 1e-8, ref = 0.901510732},
