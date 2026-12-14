@@ -268,6 +268,8 @@ CONTAINS
       MARK_USED(info)
       MARK_USED(message)
       MARK_USED(blacs_context)
+      MARK_USED(il)
+      MARK_USED(iu)
       CPABORT("CP2K compiled without DLAF library.")
 #endif
 
@@ -363,6 +365,8 @@ CONTAINS
       MARK_USED(info)
       MARK_USED(message)
       MARK_USED(blacs_context)
+      MARK_USED(il)
+      MARK_USED(iu)
       CPABORT("CP2K compiled without DLAF library.")
 #endif
 

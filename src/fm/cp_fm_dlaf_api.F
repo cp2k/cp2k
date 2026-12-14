@@ -230,6 +230,8 @@ CONTAINS
       MARK_USED(info)
       MARK_USED(message)
       MARK_USED(blacs_context)
+      MARK_USED(il)
+      MARK_USED(iu)
       CPABORT("CP2K compiled without DLA-Future-Fortran library.")
 #endif
 
@@ -365,6 +367,8 @@ CONTAINS
       MARK_USED(info)
       MARK_USED(blacs_context)
       MARK_USED(message)
+      MARK_USED(il)
+      MARK_USED(iu)
       CPABORT("CP2K compiled without DLA-Future-Fortran library.")
 #endif
 
