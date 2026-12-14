@@ -19,8 +19,7 @@ MODULE gw_ri_rs_kp_q0_corr
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
-                                              cp_cfm_scale_and_add,&
-                                              cp_cfm_transpose
+                                              cp_cfm_hermitian_part
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
@@ -1816,8 +1815,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: scales(:)
       REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:)
 
-      CALL cp_cfm_transpose(matrix, 'C', work)
-      CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, dp), matrix, CMPLX(0.5_dp, 0.0_dp, dp), work)
+      CALL cp_cfm_hermitian_part(matrix, work)
       ALLOCATE (eigenvalues(n), scales(n))
       CALL cp_cfm_heevd(matrix, eigenvectors, eigenvalues)
       IF (metric_inverse) THEN

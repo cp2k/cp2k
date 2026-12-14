@@ -51,6 +51,7 @@ MODULE cp_cfm_types
              cp_cfm_set_submatrix, &
              cp_cfm_start_copy_general, &
              cp_cfm_to_cfm, &
+             cp_cfm_to_cfm_submat_general, &
              cp_cfm_to_fm, &
              cp_fm_to_cfm
 
@@ -779,6 +780,72 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE cp_cfm_to_cfm_triangular
+
+! **************************************************************************************************
+!> \brief Copies the submatrix source(s_firstrow:s_firstrow+nrows-1, s_firstcol:s_firstcol+ncols-1)
+!>        to destination(d_firstrow:d_firstrow+nrows-1, d_firstcol:d_firstcol+ncols-1).
+!>        The two matrices can have different contexts; complex counterpart of
+!>        cp_fm_to_fm_submat_general. A process that holds only one of the two matrices passes
+!>        the other one without matrix structure.
+!> \param source          input matrix
+!> \param destination     output matrix
+!> \param nrows           number of rows of the submatrix
+!> \param ncols           number of columns of the submatrix
+!> \param s_firstrow      global row index of the first element of the submatrix in source
+!> \param s_firstcol      global column index of the first element of the submatrix in source
+!> \param d_firstrow      global row index of the first element of the submatrix in destination
+!> \param d_firstcol      global column index of the first element of the submatrix in destination
+!> \param global_context  process grid that covers all processes of source and destination
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_to_cfm_submat_general(source, destination, nrows, ncols, s_firstrow, &
+                                           s_firstcol, d_firstrow, d_firstcol, global_context)
+
+      TYPE(cp_cfm_type), INTENT(IN)                      :: source, destination
+      INTEGER, INTENT(IN)                                :: nrows, ncols, s_firstrow, s_firstcol, &
+                                                            d_firstrow, d_firstcol
+      TYPE(cp_blacs_env_type), INTENT(IN)                :: global_context
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_submat_general'
+
+      INTEGER                                            :: handle
+#if defined(__parallel)
+      COMPLEX(KIND=dp), DIMENSION(1, 1), TARGET          :: dummy
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: dmat, smat
+      INTEGER, DIMENSION(9)                              :: desca, descb
+#endif
+
+      CALL timeset(routineN, handle)
+
+#if defined(__parallel)
+      IF (ASSOCIATED(source%matrix_struct)) THEN
+         CPASSERT(s_firstrow + nrows - 1 <= source%matrix_struct%nrow_global)
+         CPASSERT(s_firstcol + ncols - 1 <= source%matrix_struct%ncol_global)
+         desca(:) = source%matrix_struct%descriptor(:)
+         smat => source%local_data
+      ELSE
+         desca(:) = -1
+         smat => dummy
+      END IF
+      IF (ASSOCIATED(destination%matrix_struct)) THEN
+         CPASSERT(d_firstrow + nrows - 1 <= destination%matrix_struct%nrow_global)
+         CPASSERT(d_firstcol + ncols - 1 <= destination%matrix_struct%ncol_global)
+         descb(:) = destination%matrix_struct%descriptor(:)
+         dmat => destination%local_data
+      ELSE
+         descb(:) = -1
+         dmat => dummy
+      END IF
+      CALL pzgemr2d(nrows, ncols, smat, s_firstrow, s_firstcol, desca, &
+                    dmat, d_firstrow, d_firstcol, descb, global_context%get_handle())
+#else
+      MARK_USED(global_context)
+      destination%local_data(d_firstrow:d_firstrow + nrows - 1, d_firstcol:d_firstcol + ncols - 1) = &
+         source%local_data(s_firstrow:s_firstrow + nrows - 1, s_firstcol:s_firstcol + ncols - 1)
+#endif
+
+      CALL timestop(handle)
+
+   END SUBROUTINE cp_cfm_to_cfm_submat_general
 
 ! **************************************************************************************************
 !> \brief Copy real and imaginary parts of a complex full matrix into
