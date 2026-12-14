@@ -84,7 +84,7 @@ spinor energies at every k-point:
 
 ```none
  SOC| Spin-orbit coupling of the GTH pseudopotentials, Hartwigsen et al. 1998
- SOC| Self-consistent                                                            F
+ SOC| Self-consistent                                                           F
  SOC| Spin-orbit coupling energy [a.u.]                         -0.00229596586982
 ```
 
