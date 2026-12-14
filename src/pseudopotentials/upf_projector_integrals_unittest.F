@@ -27,7 +27,7 @@ PROGRAM upf_projector_integrals_unittest
    IMPLICIT NONE
    LOGICAL :: source_root_argument
 
-   INTEGER, PARAMETER :: la = 4, lb = 3, nder = 2, na = 5, nb = 5
+   INTEGER, PARAMETER :: la = 5, lb = 3, nder = 3, na = 5, nb = 5
    REAL(KIND=dp), PARAMETER :: alpha(na) = [0.04_dp, 0.3_dp, 1.2_dp, 5.0_dp, 24.0_dp]
    REAL(KIND=dp), PARAMETER :: eta(nb) = [0.3_dp, 0.7_dp, 1.1_dp, 2.2_dp, 0.4_dp]
    CHARACTER(LEN=default_path_length) :: filename

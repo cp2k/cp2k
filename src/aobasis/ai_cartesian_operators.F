@@ -13,9 +13,8 @@
 MODULE ai_cartesian_operators
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: binomial_gen
-   USE orbital_pointers,                ONLY: coset,&
-                                              current_maxl,&
-                                              indco,&
+   USE orbital_pointers,                ONLY: indco,&
+                                              nco,&
                                               ncoset
 #include "../base/base_uses.f90"
 
@@ -50,7 +49,7 @@ CONTAINS
 !> \param lmin lowest output shell (zero for one-dimensional tables)
 !> \param axis Cartesian axis, or zero for a one-dimensional table
 !> \param map rows contain base, raised, lowered and degree indices.
-!>        A raise beyond the prepared Cartesian shells is recorded as zero.
+!>        Raised indices address the next source shell, including when lmax = current_maxl.
 !> \param source_lmin optional lowest input shell; defaults to lmin for Cartesian blocks
 ! **************************************************************************************************
    SUBROUTINE cartesian_ladder_map(lmax, lmin, axis, map, source_lmin)
@@ -58,8 +57,8 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(OUT)              :: map
       INTEGER, INTENT(IN), OPTIONAL                      :: source_lmin
 
-      INTEGER                                            :: i, ico, lowered(3), offset, power(3), &
-                                                            raised(3), raised_index, raise_limit, source_offset
+      INTEGER                                            :: degree, i, ico, l, lowered, offset, raised, row, &
+                                                            source_offset
 
       IF (axis == 0) THEN
          DO i = 0, lmax
@@ -67,19 +66,25 @@ CONTAINS
          END DO
       ELSE
          offset = ncoset(lmin - 1)
-         raise_limit = ncoset(current_maxl - 1)
          source_offset = offset
          IF (PRESENT(source_lmin)) source_offset = ncoset(source_lmin - 1)
-         DO ico = offset + 1, ncoset(lmax)
-            power = indco(:, ico)
-            raised = power
-            lowered = power
-            raised(axis) = raised(axis) + 1
-            lowered(axis) = MAX(0, lowered(axis) - 1)
-            raised_index = 0
-            IF (ico <= raise_limit) raised_index = coset(raised(1), raised(2), raised(3)) - source_offset
-            map(:, ico - offset) = [ico - source_offset, raised_index, &
-                                    MAX(1, coset(lowered(1), lowered(2), lowered(3)) - source_offset), power(axis)]
+         ! In coset order each shell is a triangle with rows indexed by ly + lz.
+         ! Raising x keeps the position in the triangle. Raising y or z advances one row.
+         IF (lmin == 0 .AND. lmax >= 0) map(:, 1) = [1, 1 + axis, 1, 0]
+         DO l = MAX(1, lmin), lmax
+            DO ico = ncoset(l - 1) + 1, ncoset(l)
+               i = ico - source_offset
+               degree = indco(axis, ico)
+               raised = i + nco(l)
+               lowered = i - nco(l - 1)
+               IF (axis > 1) THEN
+                  row = indco(2, ico) + indco(3, ico)
+                  raised = raised + row + axis - 1
+                  lowered = lowered - (row + axis - 2)
+               END IF
+               IF (degree == 0) lowered = i
+               map(:, ico - offset) = [i, raised, MAX(1, lowered), degree]
+            END DO
          END DO
       END IF
    END SUBROUTINE cartesian_ladder_map
@@ -88,7 +93,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Translate Cartesian moments along one axis by expanding (x + shift)**n.
 !>        Descending Pascal passes preserve the lower-degree moment from the previous pass.
-!> \param values moments in coset order on the translated side, including all shells 0..lmax
+!> \param values moments in coset order; only shells 0..lmax on the translated side are updated
 !> \param lmax highest shell on the translated side
 !> \param map Ladder map for a Cartesian axis (1..3) with source and output lmin=0.
 !>        Translation uses its lowered index and axis degree.
@@ -107,7 +112,7 @@ CONTAINS
          IF (shift == 0.0_dp) RETURN
          IF (right) THEN
             DO step = 1, lmax
-               DO j = SIZE(values, 2), ncoset(step - 1) + 1, -1
+               DO j = ncoset(lmax), ncoset(step - 1) + 1, -1
                   IF (map(4, j) < step) CYCLE
                   values(:, j) = values(:, j) + shift*values(:, map(3, j))
                END DO
@@ -115,7 +120,7 @@ CONTAINS
          ELSE
             DO j = 1, SIZE(values, 2)
                DO step = 1, lmax
-                  DO i = SIZE(values, 1), ncoset(step - 1) + 1, -1
+                  DO i = ncoset(lmax), ncoset(step - 1) + 1, -1
                      IF (map(4, i) < step) CYCLE
                      values(i, j) = values(i, j) + shift*values(map(3, i), j)
                   END DO
