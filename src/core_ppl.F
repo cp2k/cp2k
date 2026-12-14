@@ -670,7 +670,8 @@ CONTAINS
             END DO
 #if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
             IF (ANY(plans%use_device)) THEN
-               IF (ecp_prefer_device(centers, plans, workers)) THEN
+               ! CPU integration can compress individual channels, including for displacement response.
+               IF (.NOT. do_dR .AND. ecp_prefer_device(centers, plans, workers)) THEN
                   ALLOCATE (packets(ntasks))
                ELSE
                   plans%use_device = .FALSE.
