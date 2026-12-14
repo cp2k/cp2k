@@ -125,8 +125,7 @@ CONTAINS
          needs%rho = .TRUE.
          needs%norm_drho = .TRUE.
       END IF
-      ! deriv > 1 are not correct
-      IF (PRESENT(max_deriv)) max_deriv = 1
+      IF (PRESENT(max_deriv)) max_deriv = 2
    END SUBROUTINE xwpbe_lda_info
 
 ! **************************************************************************************************
@@ -140,9 +139,8 @@ CONTAINS
 !>      05.2007 created [Manuel Guidon]
 !> \author Manuel Guidon
 !> \note
-!>      The current version provides code for derivatives up to second order.
-!>      Using the maple sheet in cp2k/doc it is straightforward to produce routines
-!>      for higher derivatives.
+!>      The first derivatives are analytic; the second derivatives are finite differences of
+!>      the analytic first derivatives, see xwpbe_second_derivatives.
 ! **************************************************************************************************
    SUBROUTINE xwpbe_lda_eval(rho_set, deriv_set, order, xwpbe_params)
 
@@ -158,7 +156,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: epsilon_norm_drho, epsilon_rho, omega, &
                                                             sx, sx0
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
-         POINTER                                         :: dummy, e_0, e_ndrho, e_rho, norm_drho, &
+         POINTER                                         :: dummy, e_0, e_ndrho, e_ndrho_ndrho, &
+                                                            e_ndrho_rho, e_rho, e_rho_rho, norm_drho, &
                                                             rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
@@ -192,8 +191,8 @@ CONTAINS
                                          allocate_deriv=.TRUE.)
          CALL xc_derivative_get(deriv, deriv_data=e_ndrho)
       END IF
-      IF (order > 1) THEN
-         CPABORT("derivatives bigger than 1 not implemented")
+      IF (order > 2) THEN
+         CPABORT("derivatives bigger than 2 not implemented")
       END IF
 
 !$OMP     PARALLEL DEFAULT(NONE) &
@@ -205,6 +204,20 @@ CONTAINS
                           epsilon_rho=epsilon_rho, sx=sx, sx0=sx0, omega=omega)
 
 !$OMP     END PARALLEL
+
+      IF (order == 2) THEN
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_rho, deriv_rho], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_rho_rho)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_norm_drho, deriv_rho], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_ndrho_rho)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_norm_drho, deriv_norm_drho], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_ndrho_ndrho)
+         CALL xwpbe_second_derivatives(npoints, .FALSE., rho, norm_drho, e_rho_rho, e_ndrho_rho, &
+                                       e_ndrho_ndrho, epsilon_rho, sx, sx0, omega)
+      END IF
 
       CALL timestop(handle)
 
@@ -2982,7 +2995,7 @@ CONTAINS
          needs%rho_spin = .TRUE.
          needs%norm_drho_spin = .TRUE.
       END IF
-      IF (PRESENT(max_deriv)) max_deriv = 1
+      IF (PRESENT(max_deriv)) max_deriv = 2
    END SUBROUTINE xwpbe_lsd_info
 
 ! **************************************************************************************************
@@ -2996,9 +3009,8 @@ CONTAINS
 !>      05.2007 created [Manuel Guidon]
 !> \author Manuel Guidon
 !> \note
-!>      The current version provides code for derivatives up to second order.
-!>      Using the maple sheet in cp2k/doc it is straightforward to produce routines
-!>      for higher derivatives.
+!>      The first derivatives are analytic; the second derivatives are finite differences of
+!>      the analytic first derivatives, see xwpbe_second_derivatives.
 ! **************************************************************************************************
    SUBROUTINE xwpbe_lsd_eval(rho_set, deriv_set, order, xwpbe_params)
 
@@ -3014,7 +3026,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: epsilon_norm_drho, epsilon_rho, omega, &
                                                             sx, sx0
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
-         POINTER                                         :: dummy, e_0, e_ndrhoa, e_ndrhob, e_rhoa, &
+         POINTER                                         :: dummy, e_0, e_ndrho_ndrho, e_ndrho_rho, &
+                                                            e_ndrhoa, e_ndrhob, e_rho_rho, e_rhoa, &
                                                             e_rhob, norm_drhoa, norm_drhob, rhoa, &
                                                             rhob
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -3057,8 +3070,8 @@ CONTAINS
                                          allocate_deriv=.TRUE.)
          CALL xc_derivative_get(deriv, deriv_data=e_ndrhob)
       END IF
-      IF (order > 1) THEN
-         CPABORT("derivatives bigger than 1 not implemented")
+      IF (order > 2) THEN
+         CPABORT("derivatives bigger than 2 not implemented")
       END IF
 
 !$OMP     PARALLEL DEFAULT(NONE) &
@@ -3078,6 +3091,32 @@ CONTAINS
                           sx=sx, sx0=sx0, omega=omega)
 
 !$OMP     END PARALLEL
+
+      IF (order == 2) THEN
+         ! spin scaling: the alpha and beta parts of the energy are independent, no mixed alpha-beta terms
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_rhoa, deriv_rhoa], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_rho_rho)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_norm_drhoa, deriv_rhoa], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_ndrho_rho)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_norm_drhoa, deriv_norm_drhoa], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_ndrho_ndrho)
+         CALL xwpbe_second_derivatives(npoints, .TRUE., rhoa, norm_drhoa, e_rho_rho, e_ndrho_rho, &
+                                       e_ndrho_ndrho, epsilon_rho, sx, sx0, omega)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_rhob, deriv_rhob], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_rho_rho)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_norm_drhob, deriv_rhob], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_ndrho_rho)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_norm_drhob, deriv_norm_drhob], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=e_ndrho_ndrho)
+         CALL xwpbe_second_derivatives(npoints, .TRUE., rhob, norm_drhob, e_rho_rho, e_ndrho_rho, &
+                                       e_ndrho_ndrho, epsilon_rho, sx, sx0, omega)
+      END IF
 
       CALL timestop(handle)
 
@@ -3203,6 +3242,190 @@ CONTAINS
 !$OMP     END DO
 
    END SUBROUTINE xwpbe_lsd_calc
+
+! **************************************************************************************************
+!> \brief Second derivatives of the XWPBE energy density e(rho, g), g = |grad rho|, by fourth-order
+!>        finite differences of the analytic first derivatives e_rho and e_g, point by point.
+!>        The differences are taken in rho at fixed reduced gradient s = c g/rho**(4/3) (c as in
+!>        xwpbe_lda_calc) and in s at fixed rho; the chain rule with ds/drho = -4s/(3 rho) and
+!>        ds/dg = s/g gives
+!>          d2e/drho2   = de_rho/drho|_s - (4s/(3 rho)) de_rho/ds,
+!>          d2e/dg drho = de_g/drho|_s   - (4s/(3 rho)) de_g/ds   = (ds/dg) de_rho/ds,
+!>          d2e/dg2     = (ds/dg) de_g/ds,
+!>        where the mixed derivative is the mean of its two forms. The first derivatives change
+!>        their form where s crosses gcutoff or scutoff and where omega/k_F crosses wcutoff
+!>        (xwpbe_lda_calc); where the central stencil would cross such a switch, the stencil is
+!>        one-sided, so the result is the second derivative of the branch of the point. e is even
+!>        in s: de_g/ds at a negative argument is minus its value at the absolute value. Points
+!>        within four steps of the density cutoff get no second derivative, as points below it
+!>        get no energy.
+!> \param npoints number of grid points
+!> \param spin_scaled .TRUE.: one spin density of the LSD functional (xwpbe_lsd_calc),
+!>        .FALSE.: the total density of the LDA-type closed-shell functional (xwpbe_lda_calc)
+!> \param rho density
+!> \param norm_drho norm of the density gradient
+!> \param e_rho_rho d2e/drho2 (added to)
+!> \param e_ndrho_rho d2e/drho dg (added to)
+!> \param e_ndrho_ndrho d2e/dg2 (added to)
+!> \param epsilon_rho density cutoff
+!> \param sx scaling factor of the short-range hole
+!> \param sx0 scaling factor of the full hole
+!> \param omega screening parameter
+! **************************************************************************************************
+   SUBROUTINE xwpbe_second_derivatives(npoints, spin_scaled, rho, norm_drho, e_rho_rho, e_ndrho_rho, &
+                                       e_ndrho_ndrho, epsilon_rho, sx, sx0, omega)
+
+      INTEGER, INTENT(IN)                                :: npoints
+      LOGICAL, INTENT(IN)                                :: spin_scaled
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(IN)    :: rho, norm_drho
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: e_rho_rho, e_ndrho_rho, e_ndrho_ndrho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, sx0, omega
+
+      REAL(KIND=dp), PARAMETER                           :: rel_step = 1.0E-3_dp
+      ! weights of the derivative at position 0 for the stencil positions -2..2 shifted by
+      ! -2 (backward, second index -1), 0 (central, 0) and 2 (forward, 1)
+      REAL(KIND=dp), DIMENSION(-2:2, -1:1), PARAMETER    :: weights = RESHAPE([ &
+                                                                              3.0_dp, -16.0_dp, 36.0_dp, -48.0_dp, 25.0_dp, &
+                                                                              1.0_dp, -8.0_dp, 0.0_dp, 8.0_dp, -1.0_dp, &
+                                                                              -25.0_dp, 48.0_dp, -36.0_dp, 16.0_dp, -3.0_dp], &
+                                                                              [5, 3])/12.0_dp
+
+      INTEGER                                            :: ip, istep
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rho_stencil_shift, s_stencil_shift
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: above_cutoff
+      REAL(KIND=dp)                                      :: s_factor, spin_factor, ww
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_rho_e_ndrho, d_rho_e_rho, d_s_e_ndrho, &
+                                                            d_s_e_rho, ds_dndrho, e_0, e_ndrho, &
+                                                            e_rho, ndrho_shifted, reduced_gradient, &
+                                                            rho_shifted, s_shifted, sign_shifted, &
+                                                            step_s
+
+      ALLOCATE (d_rho_e_ndrho(npoints), d_rho_e_rho(npoints), d_s_e_ndrho(npoints), &
+                d_s_e_rho(npoints), ds_dndrho(npoints), e_0(npoints), e_ndrho(npoints), &
+                e_rho(npoints), ndrho_shifted(npoints), reduced_gradient(npoints), &
+                rho_shifted(npoints), s_shifted(npoints), sign_shifted(npoints), step_s(npoints), &
+                rho_stencil_shift(npoints), s_stencil_shift(npoints), above_cutoff(npoints))
+
+      ! xwpbe_lsd_calc evaluates the functional at twice the spin density and its gradient
+      spin_factor = 1.0_dp
+      IF (spin_scaled) spin_factor = 2.0_dp
+      s_factor = 0.3466806371753173524216762e0_dp/(spin_factor*pi**2)**(1.0_dp/3.0_dp)
+      above_cutoff(:) = spin_factor*rho(:)*(1.0_dp - 4.0_dp*rel_step) > epsilon_rho
+      ds_dndrho(:) = 0.0_dp
+      reduced_gradient(:) = 0.0_dp
+      WHERE (above_cutoff)
+         ds_dndrho = s_factor/rho**(4.0_dp/3.0_dp)
+         reduced_gradient = ds_dndrho*MAX(norm_drho, 0.0_dp)
+      END WHERE
+      step_s(:) = rel_step*(1.0_dp + reduced_gradient(:))
+      ! one-sided stencils where the central one would cross a branch of xwpbe_lda_calc: in s at
+      ! gcutoff and scutoff, in rho at ww = wcutoff (ww = 0.69336 omega/(pi**2 rho)**(1/3))
+      s_stencil_shift(:) = 0
+      rho_stencil_shift(:) = 0
+      DO ip = 1, npoints
+         IF (ABS(reduced_gradient(ip) - gcutoff) < 2.0_dp*step_s(ip)) THEN
+            s_stencil_shift(ip) = MERGE(2, -2, reduced_gradient(ip) > gcutoff)
+         ELSE IF (ABS(reduced_gradient(ip) - scutoff) < 2.0_dp*step_s(ip)) THEN
+            s_stencil_shift(ip) = MERGE(2, -2, reduced_gradient(ip) > scutoff)
+         END IF
+         IF (sx /= 0.0_dp .AND. omega /= 0.0_dp .AND. above_cutoff(ip)) THEN
+            ww = 0.6933612743506347048433524e0_dp*omega/(pi**2*spin_factor*rho(ip))**(1.0_dp/3.0_dp)
+            IF (ww*(1.0_dp + 2.0_dp*rel_step)**(-1.0_dp/3.0_dp) < wcutoff .AND. &
+                ww*(1.0_dp - 2.0_dp*rel_step)**(-1.0_dp/3.0_dp) >= wcutoff) THEN
+               rho_stencil_shift(ip) = MERGE(-2, 2, ww >= wcutoff)
+            END IF
+         END IF
+      END DO
+
+      d_rho_e_rho(:) = 0.0_dp
+      d_rho_e_ndrho(:) = 0.0_dp
+      d_s_e_rho(:) = 0.0_dp
+      d_s_e_ndrho(:) = 0.0_dp
+      DO istep = -2, 2
+         ! step in rho at fixed reduced gradient
+         rho_shifted(:) = rho(:)*(1.0_dp + REAL(istep + rho_stencil_shift(:), dp)*rel_step)
+         ndrho_shifted(:) = MAX(norm_drho(:), 0.0_dp)* &
+                            (1.0_dp + REAL(istep + rho_stencil_shift(:), dp)*rel_step)**(4.0_dp/3.0_dp)
+         CALL xwpbe_first_derivatives(npoints, spin_scaled, rho_shifted, ndrho_shifted, e_0, e_rho, &
+                                      e_ndrho, epsilon_rho, sx, sx0, omega)
+         DO ip = 1, npoints
+            d_rho_e_rho(ip) = d_rho_e_rho(ip) + weights(istep, rho_stencil_shift(ip)/2)*e_rho(ip)
+            d_rho_e_ndrho(ip) = d_rho_e_ndrho(ip) + weights(istep, rho_stencil_shift(ip)/2)*e_ndrho(ip)
+         END DO
+
+         ! step in the reduced gradient at fixed rho
+         s_shifted(:) = reduced_gradient(:) + REAL(istep + s_stencil_shift(:), dp)*step_s(:)
+         sign_shifted(:) = SIGN(1.0_dp, s_shifted(:))
+         rho_shifted(:) = rho(:)
+         ndrho_shifted(:) = 0.0_dp
+         WHERE (above_cutoff) ndrho_shifted = ABS(s_shifted)/ds_dndrho
+         CALL xwpbe_first_derivatives(npoints, spin_scaled, rho_shifted, ndrho_shifted, e_0, e_rho, &
+                                      e_ndrho, epsilon_rho, sx, sx0, omega)
+         DO ip = 1, npoints
+            d_s_e_rho(ip) = d_s_e_rho(ip) + weights(istep, s_stencil_shift(ip)/2)*e_rho(ip)
+            d_s_e_ndrho(ip) = d_s_e_ndrho(ip) + &
+                              weights(istep, s_stencil_shift(ip)/2)*sign_shifted(ip)*e_ndrho(ip)
+         END DO
+      END DO
+
+      WHERE (above_cutoff)
+         d_rho_e_rho = d_rho_e_rho/(rel_step*rho)
+         d_rho_e_ndrho = d_rho_e_ndrho/(rel_step*rho)
+         d_s_e_rho = d_s_e_rho/step_s
+         d_s_e_ndrho = d_s_e_ndrho/step_s
+         e_rho_rho = e_rho_rho + d_rho_e_rho - 4.0_dp*reduced_gradient/(3.0_dp*rho)*d_s_e_rho
+         e_ndrho_rho = e_ndrho_rho + 0.5_dp*(d_rho_e_ndrho - 4.0_dp*reduced_gradient/(3.0_dp*rho)*d_s_e_ndrho &
+                                             + ds_dndrho*d_s_e_rho)
+         e_ndrho_ndrho = e_ndrho_ndrho + ds_dndrho*d_s_e_ndrho
+      END WHERE
+
+      DEALLOCATE (d_rho_e_ndrho, d_rho_e_rho, d_s_e_ndrho, d_s_e_rho, ds_dndrho, e_0, e_ndrho, e_rho, &
+                  ndrho_shifted, reduced_gradient, rho_shifted, s_shifted, sign_shifted, step_s, &
+                  rho_stencil_shift, s_stencil_shift, above_cutoff)
+
+   END SUBROUTINE xwpbe_second_derivatives
+
+! **************************************************************************************************
+!> \brief Analytic first derivatives of the XWPBE energy density at all points, overwriting e_0,
+!>        e_rho and e_ndrho
+!> \param npoints number of grid points
+!> \param spin_scaled .TRUE.: xwpbe_lsd_calc, .FALSE.: xwpbe_lda_calc
+!> \param rho density
+!> \param norm_drho norm of the density gradient
+!> \param e_0 energy density
+!> \param e_rho de/drho
+!> \param e_ndrho de/d|grad rho|
+!> \param epsilon_rho density cutoff
+!> \param sx scaling factor of the short-range hole
+!> \param sx0 scaling factor of the full hole
+!> \param omega screening parameter
+! **************************************************************************************************
+   SUBROUTINE xwpbe_first_derivatives(npoints, spin_scaled, rho, norm_drho, e_0, e_rho, e_ndrho, &
+                                      epsilon_rho, sx, sx0, omega)
+
+      INTEGER, INTENT(IN)                                :: npoints
+      LOGICAL, INTENT(IN)                                :: spin_scaled
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: rho, norm_drho
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(OUT)   :: e_0, e_rho, e_ndrho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, sx0, omega
+
+      e_0(:) = 0.0_dp
+      e_rho(:) = 0.0_dp
+      e_ndrho(:) = 0.0_dp
+
+!$OMP     PARALLEL DEFAULT(NONE) &
+!$OMP     SHARED(npoints, spin_scaled, rho, norm_drho, e_0, e_rho, e_ndrho) &
+!$OMP     SHARED(epsilon_rho, sx, sx0, omega)
+      IF (spin_scaled) THEN
+         CALL xwpbe_lsd_calc(npoints, 1, rho=rho, norm_drho=norm_drho, e_0=e_0, e_rho=e_rho, &
+                             e_ndrho=e_ndrho, epsilon_rho=epsilon_rho, sx=sx, sx0=sx0, omega=omega)
+      ELSE
+         CALL xwpbe_lda_calc(npoints, 1, rho=rho, norm_drho=norm_drho, e_0=e_0, e_rho=e_rho, &
+                             e_ndrho=e_ndrho, epsilon_rho=epsilon_rho, sx=sx, sx0=sx0, omega=omega)
+      END IF
+!$OMP     END PARALLEL
+
+   END SUBROUTINE xwpbe_first_derivatives
 
 ! **************************************************************************************************
 !> \brief These functions evaluate products exp(x)*Ei(x) and pi*exp(x)*erfc(sqrt(x)),

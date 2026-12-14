@@ -534,7 +534,7 @@ CONTAINS
 
       INTEGER                                            :: ikind, nelectron
       INTEGER, DIMENSION(:), POINTER                     :: orbitals
-      LOGICAL                                            :: do_hfx, do_kpoints, do_xwpbe
+      LOGICAL                                            :: do_hfx, do_kpoints
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
@@ -562,15 +562,6 @@ CONTAINS
           dft_control%soc_method == soc_method_self_consistent) THEN
          CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
                        "METHOD GAPW. Use DFT%SOC%METHOD PERTURBATIVE.")
-      END IF
-      CALL section_vals_get(section_vals_get_subs_vals(qs_env%input, &
-                                                       "DFT%XC%XC_FUNCTIONAL%XWPBE"), &
-                            explicit=do_xwpbe)
-      IF (calc_forces .AND. do_xwpbe .AND. dft_control%soc_method == soc_method_perturbative) THEN
-         CALL cp_abort(__LOCATION__, "Forces and stress of DFT%SOC%METHOD PERTURBATIVE are not "// &
-                       "implemented with the XWPBE functional (e.g. HSE06): the Z-vector "// &
-                       "equation needs its second derivative, which CP2K does not provide. Use "// &
-                       "DFT%SOC%METHOD SELF_CONSISTENT.")
       END IF
       IF (do_hfx) THEN
          IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN

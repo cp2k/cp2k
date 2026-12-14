@@ -2,7 +2,7 @@
 # with a 5x5x5 k mesh, where HFX matrix elements reach beyond the AO overlap; 02 PBE0 UKS with
 # METHOD GAPW, forces and stress with the analytic d_lP; 03 HF force compared with finite
 # differences of the energy; 04 PBE0 Al with Fermi-Dirac smearing (metal), forces and stress;
-# 05 PBE0 HI with DFT%SOC PERTURBATIVE (HFX in the Z-vector equation), forces and stress;
+# 05 HSE06 HI with DFT%SOC PERTURBATIVE (HFX and the XWPBE kernel in the Z-vector equation), forces and stress;
 # 06 POTENTIAL_TYPE MIX_CL (a/r + b erf(w r)/r as in CAM-B3LYP), forces and stress; 07 HSE06 with the RI-RS grid and AUTO_RI basis of the
 # restart file of 01, band structure; 08 HF forces and stress with D_LP_COMPUTATION NUMERIC;
 # 09 HF HI with DFT%SOC PERTURBATIVE, forces and stress (Z-vector equation without an
@@ -21,10 +21,10 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0118064726},
   {matcher = "M031", tol = 1e-4, ref = 252970.1338}
 ]
-"05_RIRS_PBE0_HI_soc_forces_stress.inp"       = [
-  {matcher = "M011", tol = 1e-8, ref = -11.98029856},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0241536679},
-  {matcher = "M031", tol = 1e-4, ref = 19699.37342}
+"05_RIRS_HSE06_HI_soc_forces_stress.inp"      = [
+  {matcher = "M011", tol = 1e-8, ref = -11.97926872},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0243254090},
+  {matcher = "M031", tol = 1e-4, ref = 20551.62069}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"         = [
   {matcher = "M011", tol = 1e-8, ref = -8.398361982},

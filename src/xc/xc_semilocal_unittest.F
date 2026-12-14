@@ -99,6 +99,7 @@ PROGRAM xc_semilocal_unittest
    CALL section_vals_create(functional, specification)
    CALL section_vals_val_set(functional, 'XWPBE%_SECTION_PARAMETERS_', l_val=.TRUE.)
    CALL check_xwpbe_limits()
+   CALL check_xwpbe_second_derivatives()
    CALL section_vals_val_set(functional, 'XWPBE%_SECTION_PARAMETERS_', l_val=.FALSE.)
 #if defined (__LIBXC)
    CALL check_libxc_tau_projection()
@@ -755,24 +756,97 @@ CONTAINS
    END SUBROUTINE check_xwpbe_limits
 
 ! **************************************************************************************************
+!> \brief Check the XWPBE second derivatives of the closed-shell and the spin-polarized functional
+!>        against central differences of the first derivatives, also next to the switches of the
+!>        functional at the reduced gradients 0.08 and 8.3.
+! **************************************************************************************************
+   SUBROUTINE check_xwpbe_second_derivatives()
+      REAL(dp), PARAMETER :: densities(2) = [0.4_dp, 1.e-3_dp], &
+         reduced_gradients(7) = [0.079_dp, 0.081_dp, 0.5_dp, 2.0_dp, 8.29_dp, 8.31_dp, 12.0_dp], &
+         relative_step = 1.e-5_dp
+
+      INTEGER                                            :: axis, configuration, density_case, i, j
+      REAL(dp) :: energy, error, gm(5), gp(5), gr(3), gs(5), hessian(5, 5), hessianr(3, 3), &
+         reference(5, 5), scratch(5, 5), step, trial(5), xr(3), xs(5)
+
+      error = 0.0_dp
+      CALL section_vals_val_set(functional, 'XWPBE%SCALE_X', r_val=-0.25_dp)
+      CALL section_vals_val_set(functional, 'XWPBE%SCALE_X0', r_val=1.0_dp)
+      CALL section_vals_val_set(functional, 'XWPBE%OMEGA', r_val=0.11_dp)
+      DO density_case = 1, SIZE(densities)
+         DO configuration = 1, SIZE(reduced_gradients)
+            ! closed shell: x = (rho, |grad rho|, tau)
+            xr = [densities(density_case), 0.0_dp, 0.5_dp]
+            xr(2) = reduced_gradients(configuration)*2.0_dp*(3.0_dp*pi**2)**(1.0_dp/3.0_dp)*xr(1)**(4.0_dp/3.0_dp)
+            CALL evaluate_tpss_point(xr, energy, gr, hessianr)
+            reference = 0.0_dp
+            DO axis = 1, 2
+               step = relative_step*xr(axis)
+               IF (axis == 2) step = relative_step*(xr(2) + xr(1)**(4.0_dp/3.0_dp))
+               trial(1:3) = xr; trial(axis) = xr(axis) + step
+               CALL evaluate_tpss_point(trial(1:3), energy, gp(1:3))
+               trial(axis) = xr(axis) - step
+               CALL evaluate_tpss_point(trial(1:3), energy, gm(1:3))
+               reference(1:2, axis) = (gp(1:2) - gm(1:2))/(2.0_dp*step)
+            END DO
+            DO i = 1, 2
+               DO j = 1, 2
+                  error = MAX(error, ABS(hessianr(i, j) - reference(i, j))/SQRT(ABS(reference(i, i)*reference(j, j))))
+               END DO
+            END DO
+            ! spin polarized: x = (rho_a, rho_b, |grad rho|, |grad rho_a|, |grad rho_b|), XWPBE has no
+            ! terms in |grad rho| and no mixed alpha-beta terms
+            xs = [densities(density_case), 0.5_dp*densities(density_case), 0.0_dp, 0.0_dp, 0.0_dp]
+            xs(4:5) = reduced_gradients(configuration)*(3.0_dp*pi**2)**(1.0_dp/3.0_dp)*(2.0_dp*xs(1:2))**(4.0_dp/3.0_dp)
+            CALL evaluate(xs, energy, gs, hessian)
+            DO axis = 1, 5
+               IF (axis == 3) CYCLE
+               step = relative_step*xs(axis)
+               IF (axis >= 4) step = relative_step*(xs(axis) + xs(axis - 3)**(4.0_dp/3.0_dp))
+               trial = xs; trial(axis) = xs(axis) + step
+               CALL evaluate(trial, energy, gp, scratch, derivative_order=1)
+               trial(axis) = xs(axis) - step
+               CALL evaluate(trial, energy, gm, scratch, derivative_order=1)
+               reference(:, axis) = (gp - gm)/(2.0_dp*step)
+            END DO
+            DO i = 1, 5
+               DO j = 1, 5
+                  IF (i == 3 .OR. j == 3) CYCLE
+                  IF (MOD(i, 3) /= MOD(j, 3) .AND. ABS(hessian(i, j)) > 0.0_dp) &
+                     ERROR STOP 'XWPBE has a second derivative that mixes the spins'
+                  IF (MOD(i, 3) /= MOD(j, 3)) CYCLE
+                  error = MAX(error, ABS(hessian(i, j) - reference(i, j))/SQRT(ABS(reference(i, i)*reference(j, j))))
+               END DO
+            END DO
+         END DO
+      END DO
+      WRITE (*, '(A,ES15.6)') 'XWPBE second-derivative error:', error
+      IF (error > 1.e-6_dp) ERROR STOP 'XWPBE kernel is not the derivative of its potential'
+   END SUBROUTINE check_xwpbe_second_derivatives
+
+! **************************************************************************************************
 !> \brief Evaluate an unpolarized semilocal functional in density, gradient-norm and kinetic-density variables.
 !> \param x ...
 !> \param energy ...
 !> \param gradient ...
+!> \param hessian second derivatives, computed only if present
 ! **************************************************************************************************
-   SUBROUTINE evaluate_tpss_point(x, energy, gradient)
+   SUBROUTINE evaluate_tpss_point(x, energy, gradient, hessian)
       REAL(dp), INTENT(IN)                               :: x(3)
       REAL(dp), INTENT(OUT)                              :: energy, gradient(3)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: hessian(3, 3)
 
       INTEGER, PARAMETER :: labels(3) = [deriv_rho, deriv_norm_drho, deriv_tau]
 
-      INTEGER                                            :: bounds(2, 3), i
+      INTEGER                                            :: bounds(2, 3), i, j, order
       REAL(dp), POINTER                                  :: values(:, :, :)
       TYPE(xc_derivative_set_type)                       :: derivatives
       TYPE(xc_derivative_type), POINTER                  :: derivative
       TYPE(xc_rho_cflags_type)                           :: needs
       TYPE(xc_rho_set_type)                              :: rho_set
 
+      order = 1
+      IF (PRESENT(hessian)) order = 2
       bounds = 1
       needs = xc_functionals_get_needs(functional, lsd=.FALSE., calc_potential=.TRUE.)
       needs%tau = .TRUE.
@@ -789,8 +863,14 @@ CONTAINS
          derivative => xc_dset_get_derivative(derivatives, [labels(i)], allocate_deriv=.TRUE.)
          CALL xc_derivative_get(derivative, deriv_data=values)
          values = 0.125_dp
+         IF (order < 2) CYCLE
+         DO j = i, SIZE(labels)
+            derivative => xc_dset_get_derivative(derivatives, [labels(i), labels(j)], allocate_deriv=.TRUE.)
+            CALL xc_derivative_get(derivative, deriv_data=values)
+            values = 0.125_dp
+         END DO
       END DO
-      CALL xc_functionals_eval(functional, lsd=.FALSE., rho_set=rho_set, deriv_set=derivatives, deriv_order=1)
+      CALL xc_functionals_eval(functional, lsd=.FALSE., rho_set=rho_set, deriv_set=derivatives, deriv_order=order)
       derivative => xc_dset_get_derivative(derivatives, [INTEGER::])
       CALL xc_derivative_get(derivative, deriv_data=values)
       energy = values(1, 1, 1)
@@ -798,6 +878,13 @@ CONTAINS
          derivative => xc_dset_get_derivative(derivatives, [labels(i)])
          CALL xc_derivative_get(derivative, deriv_data=values)
          gradient(i) = values(1, 1, 1) - 0.125_dp
+         IF (order < 2) CYCLE
+         DO j = i, SIZE(labels)
+            derivative => xc_dset_get_derivative(derivatives, [labels(i), labels(j)])
+            CALL xc_derivative_get(derivative, deriv_data=values)
+            hessian(i, j) = values(1, 1, 1) - 0.125_dp
+            hessian(j, i) = hessian(i, j)
+         END DO
       END DO
       IF (.NOT. ieee_is_finite(energy) .OR. .NOT. ALL(ieee_is_finite(gradient))) THEN
          ERROR STOP 'TPSS energy or first derivative is nonfinite at a stationary density point'
