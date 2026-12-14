@@ -26,6 +26,8 @@ MODULE uspp_augmentation
                                               orbtramat
    USE spherical_harmonics,             ONLY: y_lm
    USE splines,                         ONLY: spline3ders
+   USE upf_inverse,                     ONLY: upf_inverse_density_evaluate,&
+                                              upf_inverse_kinetic_type
    USE upf_projector_integrals,         ONLY: upf_projector_type
 #include "../base/base_uses.f90"
 
@@ -34,6 +36,8 @@ MODULE uspp_augmentation
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'uspp_augmentation'
 
    TYPE uspp_augmentation_type
+      ! Only the separate PAW XC quadrature uses partial-wave products in place of Q.
+      TYPE(upf_inverse_kinetic_type), ALLOCATABLE :: paw_waves
       INTEGER :: nproj = 0, lmax = -1
       INTEGER, ALLOCATABLE :: radial_index(:), angular_index(:), lbeta(:), radial_end(:, :)
       REAL(dp) :: realspace_radius = 0.0_dp
@@ -237,8 +241,14 @@ CONTAINS
          c5, factor, h, radial, radial_d, radial_dd, s, t, term, value, value_gradient(3), &
          value_hessian(3, 3)
 
-      CPASSERT(ALLOCATED(augmentation%radial_x))
+      IF (.NOT. ALLOCATED(augmentation%paw_waves)) THEN
+         CPASSERT(ALLOCATED(augmentation%radial_x))
+      END IF
       CPASSERT(ALL(SHAPE(qr) == augmentation%nproj))
+      IF (ALLOCATED(augmentation%paw_waves)) THEN
+         CALL upf_inverse_density_evaluate(augmentation%paw_waves, displacement, qr, gradient, hessian)
+         RETURN
+      END IF
       qr = 0.0_dp
       IF (PRESENT(gradient)) THEN
          IF (.NOT. (ALL(SHAPE(gradient) == [augmentation%nproj, augmentation%nproj, 3]))) THEN
@@ -380,7 +390,9 @@ CONTAINS
       CPASSERT(ALL(SHAPE(displacements) == [3, SIZE(rho)]))
       CPASSERT(ALL(SHAPE(gradient) == SHAPE(displacements)))
       IF (SIZE(rho) > 0) THEN
-         CPASSERT(ALLOCATED(augmentation%radial_x))
+         IF (.NOT. ALLOCATED(augmentation%paw_waves)) THEN
+            CPASSERT(ALLOCATED(augmentation%radial_x))
+         END IF
       END IF
       ALLOCATE (qr(n, n), dqr(n, n, 3))
       ALLOCATE (harmonics((augmentation%lmax + 1)**2), &
@@ -449,7 +461,9 @@ CONTAINS
       DO point = 1, SIZE(weights)
          IF (weights(point) == 0.0_dp) CYCLE
          IF (v_rho(point) == 0.0_dp .AND. ALL(v_gradient(:, point) == 0.0_dp)) CYCLE
-         CPASSERT(ALLOCATED(augmentation%radial_x))
+         IF (.NOT. ALLOCATED(augmentation%paw_waves)) THEN
+            CPASSERT(ALLOCATED(augmentation%radial_x))
+         END IF
          IF (SUM(displacements(:, point)**2) > augmentation%realspace_radius**2) CYCLE
          IF (ALLOCATED(ddqr)) THEN
             CALL realspace_with_workspace(augmentation, displacements(:, point), qr, dqr, ddqr, &

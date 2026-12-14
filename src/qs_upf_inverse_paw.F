@@ -42,9 +42,10 @@ CONTAINS
 !> \param energies One-center Hartree, XC and frozen-core constant, counted once per atom.
 !> \param hamiltonian Unweighted Gaussian Hamiltonian correction for each global k point and spin.
 !> \param potential Owned per-center projector potentials for the corresponding geometry response.
+!> \param semilocal_xc Include PAW XC here unless the reconstructed fields enter a nonlocal model.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_paw_evaluate(kinds, frames, density, kweights, functional, density_cutoff, &
-                                          gradient_cutoff, energies, hamiltonian, potential)
+                                          gradient_cutoff, energies, hamiltonian, potential, semilocal_xc)
       TYPE(paw_kind_type), INTENT(IN)                    :: kinds(:)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frames(:)
       COMPLEX(dp), INTENT(IN)                            :: density(:, :, :, :)
@@ -54,6 +55,7 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: energies(3)
       COMPLEX(dp), INTENT(OUT)                           :: hamiltonian(:, :, :, :)
       TYPE(paw_potential_type), ALLOCATABLE, INTENT(OUT) :: potential(:)
+      LOGICAL, INTENT(IN)                                :: semilocal_xc
 
       COMPLEX(dp), ALLOCATABLE                           :: projected(:, :)
       INTEGER                                            :: center, first, ik, ikind, last, n, nao, &
@@ -115,8 +117,12 @@ CONTAINS
                dm(:, :, spin) = 0.5_dp*(dm(:, :, spin) + TRANSPOSE(dm(:, :, spin)))
             END DO
             CALL paw_onecenter_hartree(kinds(ikind)%onecenter, SUM(dm, DIM=3), eh, vh)
-            CALL paw_xc_evaluate(kinds(ikind)%xcgrid, kinds(ikind)%onecenter, functional, dm, &
-                                 density_cutoff, gradient_cutoff, ex, vxc)
+            ex = 0.0_dp
+            vxc = 0.0_dp
+            IF (semilocal_xc) THEN
+               CALL paw_xc_evaluate(kinds(ikind)%xcgrid, kinds(ikind)%onecenter, functional, dm, &
+                                    density_cutoff, gradient_cutoff, ex, vxc)
+            END IF
             energies = energies + [eh, ex, kinds(ikind)%core_energy]
             DO spin = 1, ns
                potential(center)%matrix(:, :, spin) = vh + vxc(:, :, spin)
