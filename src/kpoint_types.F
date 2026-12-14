@@ -1216,6 +1216,7 @@ CONTAINS
          CALL cp_cfm_release(kp_env%hubbard_cb)
          CALL cp_cfm_release(kp_env%hubbard_cwork)
          CALL cp_cfm_release(kp_env%lowdin_evec)
+         IF (ALLOCATED(kp_env%lowdin_sqrt)) DEALLOCATE (kp_env%lowdin_sqrt)
          CALL kp_env%hubbard_gemm%destroy()
       END DO
 
