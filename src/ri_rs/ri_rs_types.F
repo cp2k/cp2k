@@ -46,7 +46,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: forces_in_run = .FALSE.
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
       ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
-      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE                :: atomic_grids(:)
+      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE        :: atomic_grids(:)
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid(:, :)
       ! AUTO_RI contraction U_Pp of every atom, as in auto_ri_type
       INTEGER, ALLOCATABLE                             :: sizes_opt_RI(:), sizes_ref_RI(:), &
@@ -76,6 +76,8 @@ MODULE ri_rs_types
       ! RI_RS_RPA, later geometries of an MD or optimisation: atomic_grids, the AUTO_RI basis and
       ! the computation of d_lP are those of the first geometry
       LOGICAL                                          :: use_grid_and_ri_of_first_geometry = .FALSE.
+      ! the AUTO_RI basis is that of the first geometry: the first geometry has stored one
+      LOGICAL                                          :: use_auto_ri_of_first_geometry = .FALSE.
       ! AO values ϕ_μ(r_l) are cut at the radius of ao_radius_factor*EPS_FILTER (RPA: 0.01)
       REAL(KIND=dp)                                    :: ao_radius_factor = 1.0_dp
       REAL(KIND=dp)                                    :: tikhonov = 1.0E-08_dp
@@ -92,8 +94,8 @@ MODULE ri_rs_types
       ! number of AOs of each atom
       TYPE(mp_para_env_type), POINTER                  :: para_env => NULL()
       INTEGER                                          :: unit_nr = -1, n_atom = 0
-      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER :: basis_set_AO => NULL(), &
-                                                           basis_set_RI => NULL()
+      TYPE(gto_basis_set_p_type), POINTER              :: basis_set_AO(:) => NULL()
+      TYPE(gto_basis_set_p_type), POINTER              :: basis_set_RI(:) => NULL()
       TYPE(coulomb_operator_type)                      :: ri_metric = coulomb_operator_type()
       INTEGER, ALLOCATABLE                             :: sizes_AO(:)
       ! Default RS_AO_RATIO by basis set name (rs_ao_ratio_of_kind), for RI-RS with k-points
@@ -115,7 +117,7 @@ MODULE ri_rs_types
       REAL(KIND=dp)                                    :: batch_reserve_GB = 0.0_dp
 
       ! Atom-specific grids used directly by the grid assembler
-      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE                :: atomic_grids(:)
+      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE        :: atomic_grids(:)
       ! Fractional grid points of the first geometry, which fix the cells R of every grid-point
       ! pair on k meshes without the Γ-point
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid_first_geometry(:, :)
@@ -160,7 +162,7 @@ MODULE ri_rs_types
                                                             max_nsgfk = 0, max_nset = 0, natom = 0
       TYPE(cp_2d_r_p_type), DIMENSION(:, :), POINTER     :: spi => NULL(), tspj => NULL(), &
                                                             spk => NULL()
-      TYPE(gto_basis_set_p_type), DIMENSION(:), ALLOCATABLE :: basis_i, basis_j, basis_k
+      TYPE(gto_basis_set_p_type), ALLOCATABLE            :: basis_i(:), basis_j(:), basis_k(:)
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set => NULL()
       TYPE(cell_type), POINTER                           :: cell => NULL()

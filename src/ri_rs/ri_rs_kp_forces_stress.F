@@ -48,9 +48,8 @@ MODULE ri_rs_kp_forces_stress
         distinct_integral_blocks_of_orbit, flops_of_integral_block, function_ranges_of_l_blocks, &
         message_chunk_GB, nsgf_ri, order_ao_products_by_rows_needing_them, &
         rank_group_size_for_ri_columns, reference_ri_sets_of_block, &
-        reference_ri_sets_of_rank_in_group, rotate_solid_harmonic_index, &
-        screening_fraction_derivative, unique_integral_block, unique_integral_blocks_of_rank, &
-        unique_integral_blocks_of_rank_group
+        reference_ri_sets_of_rank_in_group, rotate_solid_harmonic_index, screening_fraction, &
+        unique_integral_block, unique_integral_blocks_of_rank, unique_integral_blocks_of_rank_group
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: compute_d_lP_cutoffs,&
                                                    contract_selected_ri_potentials,&
                                                    d_lP_integration_accuracy,&
@@ -65,6 +64,9 @@ MODULE ri_rs_kp_forces_stress
                                                    radial_interpolation_type,&
                                                    ri_rs_kp_type,&
                                                    space_group_type
+   USE ri_rs_regularized_metric_inverse,     ONLY: regularized_inverse_eigenvalues,&
+                                                   regularized_metric_inverse_adjoint,&
+                                                   similarity_transform
    USE ri_rs_three_centre_integrals,         ONLY: three_centre_context_create,&
                                                    three_centre_context_release,&
                                                    three_centre_integral_derivatives_of_atom_triple,&
@@ -102,7 +104,8 @@ MODULE ri_rs_kp_forces_stress
 
    PUBLIC :: forces_stress_from_ao_values, &
              forces_stress_from_fit_coefficients, &
-             forces_stress_from_metric_and_coulomb
+             forces_stress_from_metric_and_coulomb, &
+             metric_and_coulomb_adjoints
 
 CONTAINS
 
@@ -307,12 +310,20 @@ CONTAINS
 !> \param gamma_V Γ^V(q), same layout
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), summed over all ranks on return
 !> \param virial adds -dE/dε (CP2K convention of pv_virial)
+!> \param scale_coulomb a of the interaction v(r) = a/r + b erf(ω r)/r (default 1, Coulomb):
+!>        V(q) = a (M(q) + V_rec(q)) + b V_rec^erf(q), so Γ^M gets a Γ^V instead of Γ^V
+!> \param scale_long_range b (default 0)
+!> \param omega_long_range ω
 ! **************************************************************************************************
-   SUBROUTINE forces_stress_from_metric_and_coulomb(ri_rs_kp, qs_env, gamma_M, gamma_V, dE_dR, virial)
+   SUBROUTINE forces_stress_from_metric_and_coulomb(ri_rs_kp, qs_env, gamma_M, gamma_V, dE_dR, &
+                                                    virial, scale_coulomb, scale_long_range, &
+                                                    omega_long_range)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: gamma_M(:, :, :), gamma_V(:, :, :)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
+                                                            omega_long_range
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_and_coulomb'
 
@@ -325,12 +336,18 @@ CONTAINS
                                                             nkp
       INTEGER, ALLOCATABLE                               :: index_of_minus_q(:), metric_cells(:, :), &
                                                             owned_q(:)
-      REAL(KIND=dp)                                      :: available_GB, virial_local(3, 3)
+      REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
+                                                            virial_local(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_local(:, :), &
                                                             gamma_lattice(:, :, :), q_weights(:)
       TYPE(cp_fm_type), ALLOCATABLE                      :: fm_metric(:)
 
       CALL timeset(routineN, handle)
+
+      a_coulomb = 1.0_dp
+      b_long_range = 0.0_dp
+      IF (PRESENT(scale_coulomb)) a_coulomb = scale_coulomb
+      IF (PRESENT(scale_long_range)) b_long_range = scale_long_range
 
       nkp = ri_rs_kp%nkp
       CALL q_points_with_partners(ri_rs_kp, index_of_minus_q, owned_q)
@@ -360,6 +377,8 @@ CONTAINS
          ALLOCATE (gamma_M_ref, SOURCE=gamma_M)
          ALLOCATE (gamma_V_ref, SOURCE=gamma_V)
       END IF
+      ! ∂V(q)/∂M(q) = a
+      IF (a_coulomb /= 1.0_dp) gamma_M_ref(:, :, :) = gamma_M_ref + (a_coulomb - 1.0_dp)*gamma_V_ref
 
       CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, ri_rs_kp%ri_rs%ri_metric, 0.0_dp, qs_env, &
                                         ri_rs_kp%ri_rs%basis_set_RI, &
@@ -393,11 +412,20 @@ CONTAINS
                                                     dE_dR_local, virial_local)
          DEALLOCATE (gamma_lattice)
       END DO
-      CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
-                                          ri_rs_kp%ri_rs%ri_metric%omega, owned_q, &
-                                          q_weights/REAL(nkp, &
-                                                         dp), &
-                                          dE_dR_local, virial_local)
+      IF (a_coulomb /= 0.0_dp) THEN
+         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
+                                             ri_rs_kp%ri_rs%ri_metric%omega, owned_q, &
+                                             a_coulomb*q_weights/REAL(nkp, dp), &
+                                             dE_dR_local, virial_local)
+      END IF
+      ! b erf(ω r)/r
+      IF (b_long_range /= 0.0_dp) THEN
+         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
+                                             omega_long_range, owned_q, &
+                                             b_long_range*q_weights/REAL(nkp, dp), &
+                                             dE_dR_local, virial_local, &
+                                             without_q_plus_G_zero=.TRUE.)
+      END IF
       CALL ri_rs_kp%ri_rs%para_env%sum(dE_dR_local)
       dE_dR(:, :) = dE_dR + dE_dR_local
       CALL ri_rs_kp%ri_rs%para_env%sum(virial_local)
@@ -1112,7 +1140,7 @@ CONTAINS
       max_ao_per_atom = MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1)
       rotation_buffer_GB = 3.0_dp*8.0_dp*REAL(max_ao_per_atom, dp)**2/1.0E9_dp
       CALL rank_group_size_for_ri_columns(ri_rs_kp, space_group, unique_block_indices, flops, &
-                                          column_GB, rotation_buffer_GB, B_lattice_share, .TRUE., &
+                                          column_GB, rotation_buffer_GB, .TRUE., &
                                           n_ranks_per_rank_group, kind_flops)
       rank_in_rank_group = MODULO(ri_rs_kp%ri_rs%para_env%mepos, n_ranks_per_rank_group)
       CALL reference_ri_sets_of_rank_in_group(ri_rs_kp, n_ranks_per_rank_group, rank_in_rank_group, &
@@ -1126,7 +1154,7 @@ CONTAINS
                                        B_lattice)
       DEALLOCATE (B_lP_q, class_phases)
       IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
-         'RPA forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
+         'RI-RS forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
       CALL unique_integral_blocks_of_rank_group(ri_rs_kp, space_group, n_ranks_per_rank_group, &
                                                 unique_block_indices, flops, owned_unique_block_indices, &
                                                 positions_in_rank_group, largest_first)
@@ -1157,7 +1185,7 @@ CONTAINS
                                    0:omp_get_max_threads() - 1))
       dE_dR_thread(:, :, :) = 0.0_dp
       virial_thread(:, :, :) = 0.0_dp
-      threshold = screening_fraction_derivative*d_lP_integration_accuracy(ri_rs_kp)
+      threshold = screening_fraction*d_lP_integration_accuracy(ri_rs_kp)
       ! Largest AO value or AO gradient of every row of every image (a, R_i)
       ALLOCATE (row_max(SIZE(rows_of)))
       !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) SCHEDULE(DYNAMIC) SHARED(ri_rs_kp, n_active_cells, &
@@ -2244,10 +2272,11 @@ CONTAINS
 !> \brief N_k B_lp(T) = Re Σ_m w_m B_lp(q_m)* p_m(T) of the cells T with different phases, in the
 !>        columns p of the reference RI sets of this rank (reference_ri_sets_of_rank_in_group), from
 !>        B(q) of all q with w_q > 0 in the reference RI basis, B_lp(q) = Σ_P B_lP(q) U_pP. Every
-!>        rank group holds B(T) once. B(q) of the columns of one position in the rank groups is
-!>        summed over all ranks in chunks of rows l of at most message_chunk_GB, position after
-!>        position, and the ranks at this position turn each chunk into B(T) at once: no rank holds
-!>        B(q) of all rows.
+!>        rank group holds B(T) once. Every q is owned by one rank, which sends B_lp(q) of the
+!>        columns of each position in the rank groups to the ranks at this position, in one alltoall
+!>        per chunk of rows l of at most message_chunk_GB; the receiving rank turns each chunk
+!>        into B(T) at once: no rank holds B(q) of all rows, and no rank receives columns of
+!>        another rank.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P)
 !> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on even k
@@ -2275,12 +2304,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'B_lattice_of_own_ri_columns'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: B_ref(:, :)
-      INTEGER                                            :: c, first_l, first_P, handle, i_q, &
-                                                            i_rank, l, last_l, last_P, m, n_class, &
-                                                            n_cols, n_grid, n_phase, rows_per_chunk
-      INTEGER, ALLOCATABLE                               :: col_offset(:), functions(:, :), &
-                                                            sets(:, :)
-      REAL(KIND=dp), ALLOCATABLE                         :: buffer(:, :, :), set_share(:, :), &
+      INTEGER :: c, first_l, first_P, handle, i_col, i_owned_q, i_position, i_q, i_rank, i_recv, &
+         i_send, im_row, l, last_l, last_P, m_of_q, n_class, n_cols, n_grid, n_owned, n_phase, &
+         n_rows, num_pe, offset, rows_per_chunk
+      INTEGER, ALLOCATABLE :: col_offset(:, :), col_offset_of_position(:), functions(:, :, :), &
+         functions_of_position(:, :), m_displs(:), m_of_rank(:), n_owned_of_rank(:), owned_i_q(:), &
+         owned_m(:), position_offset(:), recv_counts(:), recv_displs(:), send_counts(:), &
+         send_displs(:), sets(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: buffer(:, :, :), recv_buffer(:), &
+                                                            send_buffer(:), set_share(:, :), &
                                                             U_atom(:, :, :)
 
       CALL timeset(routineN, handle)
@@ -2289,51 +2321,125 @@ CONTAINS
       n_grid = SIZE(B_lP_q, 1)
       n_phase = SIZE(class_phases, 1)
       n_class = SIZE(class_phases, 2)
-      DO i_rank = 0, n_ranks_per_rank_group - 1
-         CALL reference_ri_sets_of_rank_in_group(ri_rs_kp, n_ranks_per_rank_group, i_rank, &
-                                                 kind_flops, sets, functions, col_offset, set_share)
-         n_cols = col_offset(ri_rs_kp%ri_rs%n_atom + 1)
-         IF (i_rank == rank_in_rank_group) ALLOCATE (B_lattice(n_cols, n_class, n_grid))
-         rows_per_chunk = MAX(1, MIN(n_grid, &
-                                     INT(message_chunk_GB*1.0E9_dp/ &
-                                         (16.0_dp*REAL(SIZE(weighted_q), dp)* &
-                                          REAL(MAX(1, n_cols), dp)))))
-         ALLOCATE (buffer(2*SIZE(weighted_q), n_cols, rows_per_chunk))
-         DO first_l = 1, n_grid, rows_per_chunk
-            last_l = MIN(first_l + rows_per_chunk - 1, n_grid)
-            buffer(:, :, :) = 0.0_dp
-            DO i_q = 1, SIZE(owned_q)
-               m = FINDLOC(weighted_q, owned_q(i_q), DIM=1)
-               IF (m == 0) CYCLE
+      num_pe = ri_rs_kp%ri_rs%para_env%num_pe
+
+      ! Columns of every position in the rank groups, one after the other in the sent rows
+      ALLOCATE (functions(2, ri_rs_kp%ri_rs%n_atom, 0:n_ranks_per_rank_group - 1), &
+                col_offset(ri_rs_kp%ri_rs%n_atom + 1, 0:n_ranks_per_rank_group - 1), &
+                position_offset(0:n_ranks_per_rank_group))
+      position_offset(0) = 0
+      DO i_position = 0, n_ranks_per_rank_group - 1
+         CALL reference_ri_sets_of_rank_in_group(ri_rs_kp, n_ranks_per_rank_group, i_position, &
+                                                 kind_flops, sets, functions_of_position, &
+                                                 col_offset_of_position, set_share)
+         functions(:, :, i_position) = functions_of_position
+         col_offset(:, i_position) = col_offset_of_position
+         position_offset(i_position + 1) = position_offset(i_position) + &
+                                           col_offset(ri_rs_kp%ri_rs%n_atom + 1, i_position)
+      END DO
+      n_cols = col_offset(ri_rs_kp%ri_rs%n_atom + 1, rank_in_rank_group)
+
+      ! Positions m in weighted_q of the q points of every rank
+      ALLOCATE (owned_m(SIZE(owned_q)), owned_i_q(SIZE(owned_q)))
+      n_owned = 0
+      DO i_q = 1, SIZE(owned_q)
+         m_of_q = FINDLOC(weighted_q, owned_q(i_q), DIM=1)
+         IF (m_of_q == 0) CYCLE
+         n_owned = n_owned + 1
+         owned_m(n_owned) = m_of_q
+         owned_i_q(n_owned) = i_q
+      END DO
+      ALLOCATE (n_owned_of_rank(num_pe), m_displs(num_pe), m_of_rank(SIZE(weighted_q)))
+      CALL ri_rs_kp%ri_rs%para_env%allgather(n_owned, n_owned_of_rank)
+      CPASSERT(SUM(n_owned_of_rank) == SIZE(weighted_q))
+      m_displs(1) = 0
+      DO i_rank = 2, num_pe
+         m_displs(i_rank) = m_displs(i_rank - 1) + n_owned_of_rank(i_rank - 1)
+      END DO
+      CALL ri_rs_kp%ri_rs%para_env%allgatherv(owned_m(1:n_owned), m_of_rank, n_owned_of_rank, &
+                                              m_displs)
+
+      rows_per_chunk = &
+         MAX(1, MIN(n_grid, &
+                    INT(message_chunk_GB*1.0E9_dp/ &
+                        (16.0_dp*REAL(SIZE(weighted_q), dp)* &
+                         REAL(MAX(1, MAXVAL(position_offset(1:) - &
+                                            position_offset(:n_ranks_per_rank_group - 1))), &
+                              dp)))))
+      ALLOCATE (B_lattice(n_cols, n_class, n_grid), buffer(n_phase, n_cols, rows_per_chunk), &
+                send_buffer(MAX(1, 2*n_owned*position_offset(n_ranks_per_rank_group)* &
+                                rows_per_chunk)), &
+                recv_buffer(MAX(1, n_phase*n_cols*rows_per_chunk)), &
+                send_counts(num_pe), send_displs(num_pe), recv_counts(num_pe), recv_displs(num_pe))
+      DO first_l = 1, n_grid, rows_per_chunk
+         last_l = MIN(first_l + rows_per_chunk - 1, n_grid)
+         n_rows = last_l - first_l + 1
+         ! Re and Im B_lp(q) of the owned q, (2k - 1, p, l) and (2k, p, l), for the columns of each
+         ! position; the ranks at one position read the same part of send_buffer
+         DO i_position = 0, n_ranks_per_rank_group - 1
+            offset = 2*n_owned*position_offset(i_position)*n_rows
+            DO i_owned_q = 1, n_owned
                DO c = 1, ri_rs_kp%ri_rs%n_atom
-                  IF (functions(1, c) > functions(2, c)) CYCLE
+                  IF (functions(1, c, i_position) > functions(2, c, i_position)) CYCLE
                   first_P = ri_rs_kp%i_RI_start_from_atom(c)
                   last_P = ri_rs_kp%i_RI_end_from_atom(c)
-                  ALLOCATE (B_ref, SOURCE=MATMUL(B_lP_q(first_l:last_l, first_P:last_P, i_q), &
-                                                 TRANSPOSE(U_atom(functions(1, c):functions(2, c), &
+                  ALLOCATE (B_ref, SOURCE=MATMUL(B_lP_q(first_l:last_l, first_P:last_P, &
+                                                        owned_i_q(i_owned_q)), &
+                                                 TRANSPOSE(U_atom(functions(1, c, i_position): &
+                                                                  functions(2, c, i_position), &
                                                                   1:last_P - first_P + 1, c))))
-                  DO l = first_l, last_l
-                     buffer(2*m - 1, col_offset(c) + 1:col_offset(c + 1), l - first_l + 1) = &
-                        REAL(B_ref(l - first_l + 1, :), dp)
-                     buffer(2*m, col_offset(c) + 1:col_offset(c + 1), &
-                            l - first_l + 1) = AIMAG(B_ref(l - first_l + 1, :))
+                  DO l = 1, n_rows
+                     DO i_col = 1, SIZE(B_ref, 2)
+                        i_send = offset + 2*i_owned_q - 1 + &
+                                 2*n_owned*(col_offset(c, i_position) + i_col - 1) + &
+                                 2*n_owned*(position_offset(i_position + 1) - &
+                                            position_offset(i_position))*(l - 1)
+                        send_buffer(i_send) = REAL(B_ref(l, i_col), dp)
+                        send_buffer(i_send + 1) = AIMAG(B_ref(l, i_col))
+                     END DO
                   END DO
                   DEALLOCATE (B_ref)
                END DO
             END DO
-            CALL ri_rs_kp%ri_rs%para_env%sum(buffer)
-            IF (i_rank /= rank_in_rank_group) CYCLE
-            !$OMP PARALLEL DO DEFAULT(NONE) SHARED(buffer, class_phases, B_lattice, first_l, &
-            !$OMP        last_l, n_class, n_cols, n_phase) PRIVATE(l)
-            DO l = first_l, last_l
-               CALL dgemm('T', 'N', n_cols, n_class, n_phase, 1.0_dp, &
-                          buffer(:, :, l - first_l + 1), n_phase, class_phases, n_phase, 0.0_dp, &
-                          B_lattice(:, :, l), MAX(1, n_cols))
-            END DO
-            !$OMP END PARALLEL DO
          END DO
-         DEALLOCATE (buffer)
+         DO i_rank = 1, num_pe
+            i_position = MODULO(i_rank - 1, n_ranks_per_rank_group)
+            send_counts(i_rank) = 2*n_owned*(position_offset(i_position + 1) - &
+                                             position_offset(i_position))*n_rows
+            send_displs(i_rank) = 2*n_owned*position_offset(i_position)*n_rows
+            recv_counts(i_rank) = 2*n_owned_of_rank(i_rank)*n_cols*n_rows
+         END DO
+         recv_displs(1) = 0
+         DO i_rank = 2, num_pe
+            recv_displs(i_rank) = recv_displs(i_rank - 1) + recv_counts(i_rank - 1)
+         END DO
+         CALL ri_rs_kp%ri_rs%para_env%alltoall(send_buffer, send_counts, send_displs, &
+                                               recv_buffer, recv_counts, recv_displs)
+         ! Re B_lp(q_m) into row 2m - 1 of buffer, Im B_lp(q_m) into row 2m
+         DO i_rank = 1, num_pe
+            DO i_owned_q = 1, n_owned_of_rank(i_rank)
+               im_row = 2*m_of_rank(m_displs(i_rank) + i_owned_q)
+               DO l = 1, n_rows
+                  DO i_col = 1, n_cols
+                     i_recv = recv_displs(i_rank) + 2*i_owned_q - 1 + &
+                              2*n_owned_of_rank(i_rank)*(i_col - 1) + &
+                              2*n_owned_of_rank(i_rank)*n_cols*(l - 1)
+                     buffer(im_row - 1, i_col, l) = recv_buffer(i_recv)
+                     buffer(im_row, i_col, l) = recv_buffer(i_recv + 1)
+                  END DO
+               END DO
+            END DO
+         END DO
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(buffer, class_phases, B_lattice, first_l, &
+         !$OMP        last_l, n_class, n_cols, n_phase) PRIVATE(l)
+         DO l = first_l, last_l
+            CALL dgemm('T', 'N', n_cols, n_class, n_phase, 1.0_dp, &
+                       buffer(:, :, l - first_l + 1), n_phase, class_phases, n_phase, 0.0_dp, &
+                       B_lattice(:, :, l), MAX(1, n_cols))
+         END DO
+         !$OMP END PARALLEL DO
       END DO
+      DEALLOCATE (buffer, send_buffer, recv_buffer)
 
       CALL timestop(handle)
 
@@ -3443,5 +3549,71 @@ CONTAINS
       ALLOCATE (matrix(n1, n2))
 
    END SUBROUTINE enlarge_matrix
+
+! **************************************************************************************************
+!> \brief Adjoints of the RI metric M(q) and the Coulomb matrix V(q) of the solved q points from
+!>        Γ_K = dE/dK of K = M^+ V M^+ at fixed Z_lP(q),
+!>
+!>          Γ^V = M^+ Γ_K M^+,   Γ^M = F[V M^+ Γ_K + Γ_K M^+ V] + Γ^V,
+!>
+!>        where F is the derivative of the regularized inverse M^+ (Daleckii-Krein formula of
+!>        regularized_metric_inverse_adjoint). The products are formed in the eigenbasis of M(q),
+!>        where M^+ scales rows and columns with f(λ), and Γ^M, Γ^V are rotated to the RI basis.
+!> \param ri_rs_kp eigenvectors and eigenvalues of M(q), Uᴴ V(q) U and the regularization of M
+!> \param gamma_K Γ_K(q) in the eigenbasis of M(q), indexed (P, Q, solved q owned by this rank)
+!> \param gamma_M Γ^M(q) in the RI basis, same q points in the first entries of the last index;
+!>        on even k meshes the owner of the q point N_k + 1 (q = 0) has one more entry, zero here
+!> \param gamma_V Γ^V(q), same layout
+! **************************************************************************************************
+   SUBROUTINE metric_and_coulomb_adjoints(ri_rs_kp, gamma_K, gamma_M, gamma_V)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      COMPLEX(KIND=dp), INTENT(IN)                       :: gamma_K(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: gamma_M(:, :, :), gamma_V(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: adjoint_inverse(:, :), &
+                                                            adjoint_metric(:, :), &
+                                                            inverse_gamma_K(:, :)
+      INTEGER                                            :: i, ilocal, j, n_q_local, n_RI
+      REAL(KIND=dp), ALLOCATABLE                         :: f_lambda(:)
+
+      n_RI = ri_rs_kp%n_RI
+      n_q_local = SIZE(ri_rs_kp%coulomb_in_metric_eigenbasis_q, 3)
+      IF (ri_rs_kp%iq_zero == 0) THEN
+         IF (MODULO(ri_rs_kp%nkp + 1, &
+                    ri_rs_kp%ri_rs%para_env%num_pe) == ri_rs_kp%ri_rs%para_env%mepos) THEN
+            n_q_local = n_q_local + 1
+         END IF
+      END IF
+      ALLOCATE (gamma_M(n_RI, n_RI, n_q_local), gamma_V(n_RI, n_RI, n_q_local), SOURCE=z_zero)
+      ALLOCATE (adjoint_inverse(n_RI, n_RI), adjoint_metric(n_RI, n_RI), &
+                inverse_gamma_K(n_RI, n_RI), f_lambda(n_RI))
+      DO ilocal = 1, SIZE(ri_rs_kp%coulomb_in_metric_eigenbasis_q, 3)
+         ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, ilocal), &
+                    lambda => ri_rs_kp%metric_eigenvalues(:, ilocal), &
+                    G_K => gamma_K(:, :, ilocal))
+            f_lambda(:) = regularized_inverse_eigenvalues(lambda, ri_rs_kp%regularization_RI)
+            ! M^+ Γ_K, then V M^+ Γ_K + Γ_K M^+ V and Γ^V = M^+ Γ_K M^+ in the eigenbasis of M(q)
+            DO j = 1, n_RI
+               inverse_gamma_K(:, j) = f_lambda(:)*0.5_dp*(G_K(:, j) + CONJG(G_K(j, :)))
+            END DO
+            CALL ZGEMM("N", "N", n_RI, n_RI, n_RI, z_one, &
+                       ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, ilocal), n_RI, &
+                       inverse_gamma_K, n_RI, z_zero, adjoint_inverse, n_RI)
+            adjoint_inverse(:, :) = adjoint_inverse + CONJG(TRANSPOSE(adjoint_inverse))
+            CALL regularized_metric_inverse_adjoint(lambda, ri_rs_kp%regularization_RI, &
+                                                    adjoint_inverse, adjoint_metric)
+            DO j = 1, n_RI
+               DO i = 1, n_RI
+                  inverse_gamma_K(i, j) = inverse_gamma_K(i, j)*f_lambda(j)
+               END DO
+            END DO
+            CALL similarity_transform(U, .FALSE., inverse_gamma_K, gamma_V(:, :, ilocal))
+            adjoint_metric(:, :) = adjoint_metric + inverse_gamma_K
+            CALL similarity_transform(U, .FALSE., adjoint_metric, gamma_M(:, :, ilocal))
+         END ASSOCIATE
+      END DO
+      DEALLOCATE (adjoint_inverse, adjoint_metric, inverse_gamma_K, f_lambda)
+
+   END SUBROUTINE metric_and_coulomb_adjoints
 
 END MODULE ri_rs_kp_forces_stress

@@ -26,11 +26,12 @@ MODULE ri_rs_kp_exchange_energy
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
    USE ri_rs_kp_X_ll_fft,                    ONLY: &
-        X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_k_to_cells, &
-        add_ll_matrices_times_vectors, hermitian_columns_from_real, ll_indices, &
-        ll_stencil_denominator, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll
+        X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, add_ll_matrices_times_vectors, &
+        hermitian_columns_from_real, ll_indices, ll_stencil_denominator, project_X_ll_to_ri_basis, &
+        project_ri_matrix_to_X_ll
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: coulomb_matrix_from_K_q
-   USE ri_rs_kp_types,                       ONLY: X_ll_fft_type,&
+   USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
+                                                   X_ll_fft_type,&
                                                    ri_matrix_of_q_type,&
                                                    ri_rs_kp_type
    USE ri_rs_regularized_metric_inverse,     ONLY: similarity_transform
@@ -48,8 +49,8 @@ MODULE ri_rs_kp_exchange_energy
              add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
              compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
-             exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-             exchange_singular_correction_virial
+             ll_fft_and_coulomb_matrices, exchange_energy_and_derivative_from_Phi_PQ, &
+             exchange_operator_times_orbitals, exchange_singular_correction_virial
 
 CONTAINS
 
@@ -89,7 +90,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_exchange_energy_ri_rs'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :)
-      INTEGER                                            :: handle, ispin, n_cells, nkp
+      INTEGER                                            :: handle, ispin, nkp
       REAL(KIND=dp), ALLOCATABLE                         :: D_R(:, :, :), V_R(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
@@ -99,17 +100,10 @@ CONTAINS
 
       para_env => ri_rs_kp%ri_rs%para_env
       nkp = ri_rs_kp%nkp
-      CALL X_ll_fft_create(ri_rs_kp, 1, 1, para_env, plan, .FALSE., &
-                           index_of_minus_q=ri_rs_kp%index_of_minus_q)
-      CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, occupations_follow_eigenvalues)
-      n_cells = SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)
-      ALLOCATE (V_R(plan%n_ll, 1, n_cells), D_R(plan%n_ll, 1, n_cells), &
-                D_k(plan%n_ll, 1, nkp))
-      CPASSERT(ALLOCATED(ri_rs_kp%K_q))
-      CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
-      DEALLOCATE (ri_rs_kp%K_q)
-      CALL coulomb_interaction_of_ll(ri_rs_kp, coulomb_q, plan, D_k, V_R)
+      CALL ll_fft_and_coulomb_matrices(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
+                                       occupations_follow_eigenvalues)
       DEALLOCATE (coulomb_q)
+      ALLOCATE (D_R(plan%n_ll, 1, SIZE(V_R, 3)), D_k(plan%n_ll, 1, nkp))
       e_exx = 0.0_dp
       DO ispin = 1, SIZE(orbitals, 4)
          CALL compute_G_ll_k_from_MOs(plan, para_env, orbitals(:, :, :, ispin), &
@@ -559,14 +553,14 @@ CONTAINS
 !> \param ri_rs_kp q mesh, eigenvectors U(q) of the RI metric and para_env that owns the q points
 !> \param coulomb_q V_PQ(q) of coulomb_matrix_from_K_q for the q points owned by this rank
 !> \param Phi_PQ Φ_PQ(q), same q points
-!> \param e_exx E^EXX
+!> \param e_exx E^EXX, if present
 !> \param dE_dV_metric_eigenbasis Uᴴ(q) Φ(q) U(q) is added, indexed (P, Q, own q)
 ! **************************************************************************************************
    SUBROUTINE exchange_energy_and_derivative_from_Phi_PQ(ri_rs_kp, coulomb_q, Phi_PQ, e_exx, &
                                                          dE_dV_metric_eigenbasis)
       TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
       TYPE(ri_matrix_of_q_type), INTENT(IN)              :: coulomb_q(:), Phi_PQ(:)
-      REAL(KIND=dp), INTENT(OUT)                         :: e_exx
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: e_exx
       COMPLEX(KIND=dp), INTENT(INOUT) :: dE_dV_metric_eigenbasis(:, :, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: Phi_q(:, :), V_q(:, :)
@@ -577,22 +571,62 @@ CONTAINS
       n_RI = ri_rs_kp%n_RI
       nkp = ri_rs_kp%nkp
       ALLOCATE (Phi_q(n_RI, n_RI), V_q(n_RI, n_RI))
-      e_exx = 0.0_dp
+      IF (PRESENT(e_exx)) e_exx = 0.0_dp
       DO iq = 1, nkp
          IF (ri_rs_kp%local_index_of_q(iq) == 0) CYCLE
          IF (MODULO(iq, para_env%num_pe) /= para_env%mepos) CYCLE
          iq_local = ri_rs_kp%local_index_of_q(iq)
          CALL hermitian_columns_from_real(coulomb_q(iq_local)%values(:, :, 1), 1, n_RI, V_q)
          CALL hermitian_columns_from_real(Phi_PQ(iq_local)%values(:, :, 1), 1, n_RI, Phi_q)
-         e_exx = e_exx + MERGE(1.0_dp, 2.0_dp, ri_rs_kp%index_of_minus_q(iq) == iq)/ &
-                 REAL(nkp, dp)*REAL(SUM(V_q*TRANSPOSE(Phi_q)), dp)
+         IF (PRESENT(e_exx)) THEN
+            e_exx = e_exx + MERGE(1.0_dp, 2.0_dp, ri_rs_kp%index_of_minus_q(iq) == iq)/ &
+                    REAL(nkp, dp)*REAL(SUM(V_q*TRANSPOSE(Phi_q)), dp)
+         END IF
          ! V_q is reused for Uᴴ Φ U
          CALL similarity_transform(ri_rs_kp%metric_vectors(:, :, iq_local), .TRUE., Phi_q, V_q)
          dE_dV_metric_eigenbasis(:, :, iq_local) = dE_dV_metric_eigenbasis(:, :, iq_local) + V_q
       END DO
-      CALL para_env%sum(e_exx)
+      IF (PRESENT(e_exx)) CALL para_env%sum(e_exx)
       DEALLOCATE (Phi_q, V_q)
 
    END SUBROUTINE exchange_energy_and_derivative_from_Phi_PQ
+
+! **************************************************************************************************
+!> \brief Plan of all (r_l, r_l') of the k mesh, with D_ll'(-k) = D_ll'(k)* from the conjugate
+!>        (G_ll_minus_k_from_conjugate_G_ll_k), the RI Coulomb matrix V_PQ(q) = [K(q) K(q)†]_PQ
+!>        (K(q) is released) and the Coulomb interaction V_ll'(R) of the grid points
+!>        (coulomb_interaction_of_ll): the setup of the exchange energy of RPA and of the
+!>        Hartree-Fock exchange
+!> \param ri_rs_kp Z_lP(q) and K(q) = M(q)^-1 V(q)^1/2 of the owned q points
+!> \param plan plan of all (r_l, r_l'), created here
+!> \param coulomb_q V_PQ(q) of the q points owned by this rank, allocated here
+!> \param V_R V_ll'(R), allocated here, indexed ((l,l') of this rank, 1, cell)
+!> \param eigenvalues of G_ll_minus_k_from_conjugate_G_ll_k, with weights_follow_eigenvalues
+!> \param weights_follow_eigenvalues of G_ll_minus_k_from_conjugate_G_ll_k
+! **************************************************************************************************
+   SUBROUTINE ll_fft_and_coulomb_matrices(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
+                                          weights_follow_eigenvalues)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
+      TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
+         INTENT(OUT)                                     :: coulomb_q(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: V_R(:, :, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eigenvalues(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: weights_follow_eigenvalues(:)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: V_ll_q(:, :, :)
+
+      CALL X_ll_fft_create(ri_rs_kp, 1, 1, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
+                           index_of_minus_q=ri_rs_kp%index_of_minus_q)
+      CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
+      CPASSERT(ALLOCATED(ri_rs_kp%K_q))
+      CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
+      DEALLOCATE (ri_rs_kp%K_q)
+      ALLOCATE (V_R(plan%n_ll, 1, SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), &
+                V_ll_q(plan%n_ll, 1, ri_rs_kp%nkp))
+      CALL coulomb_interaction_of_ll(ri_rs_kp, coulomb_q, plan, V_ll_q, V_R)
+      DEALLOCATE (V_ll_q)
+
+   END SUBROUTINE ll_fft_and_coulomb_matrices
 
 END MODULE ri_rs_kp_exchange_energy

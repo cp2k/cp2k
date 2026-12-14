@@ -85,6 +85,8 @@ MODULE kpoint_z_vector_solver
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add,&
+                                              cp_fm_transpose
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -446,6 +448,15 @@ CONTAINS
       CALL qs_vxc_create(ks_env=ks_env, rho_struct=rho, xc_section=xc_section, vxc_rho=v_xc, &
                          vxc_tau=v_xc_tau, exc=exc, edisp=edisp, dispersion_env=qs_env%dispersion_env)
       CPASSERT(.NOT. ASSOCIATED(v_xc_tau))
+      CALL pw_env_get(pw_env, auxbas_pw_pool=pool)
+      IF (.NOT. ASSOCIATED(v_xc)) THEN
+         ! no xc functional (Hartree-Fock): v_xc = 0
+         ALLOCATE (v_xc(nspins))
+         DO ispin = 1, nspins
+            CALL pool%create_pw(v_xc(ispin))
+            CALL pw_zero(v_xc(ispin))
+         END DO
+      END IF
       IF (use_virial) THEN
          ! qs_vxc_create adds the plane-wave xc stress of E_xc[n] to pv_xc: not part of ΔE
          virial%pv_xc = 0.0_dp
@@ -453,7 +464,6 @@ CONTAINS
                                                               local_rho_set_p)
       END IF
       CALL get_ks_env(ks_env, v_hartree_rspace=v_hartree)
-      CALL pw_env_get(pw_env, auxbas_pw_pool=pool)
       scratch_spin => scratch(1, :)
       DO ispin = 1, nspins
          CALL pw_scale(v_xc(ispin), v_xc(ispin)%pw_grid%dvol)
@@ -625,6 +635,7 @@ CONTAINS
       INTEGER                                            :: handle, ikp_local, ispin, n_ao
       REAL(KIND=dp), ALLOCATABLE                         :: potential_response(:, :)
       TYPE(cp_cfm_type)                                  :: hubbard_times_coeff
+      TYPE(cp_fm_type)                                   :: transposed
       TYPE(cp_fm_type), ALLOCATABLE                      :: density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs, potential_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -637,6 +648,21 @@ CONTAINS
 
       ! 1. D_μν(k) = s Σ_pq C_μp(k) Y_pq(k) C*_νq(k),  D_μν(R) = Σ_k w_k Re[ e^{-ik·R} D_μν(k) ]
       CALL bloch_matrices_from_orbital_basis(kpoints, matrix_mo, density_matrix_k)
+      !    D(k) ← [D(k) + D(k)ᴴ]/2: D(R) holds only a Hermitian D(k), and the rounding errors in
+      !    D(k) - D(k)ᴴ would otherwise grow from one Z-vector iteration to the next; all D(k) of
+      !    the k-point group have the matrix structure of the ao_ao_fm_pool of the group
+      CALL cp_fm_create(transposed, density_matrix_k(1, 1, 1)%matrix_struct)
+      DO ispin = 1, dft_control%nspins
+         DO ikp_local = 1, SIZE(matrix_mo, 1)
+            CALL cp_fm_transpose(density_matrix_k(ikp_local, 1, ispin), transposed)
+            CALL cp_fm_scale_and_add(0.5_dp, density_matrix_k(ikp_local, 1, ispin), 0.5_dp, &
+                                     transposed)
+            CALL cp_fm_transpose(density_matrix_k(ikp_local, 2, ispin), transposed)
+            CALL cp_fm_scale_and_add(0.5_dp, density_matrix_k(ikp_local, 2, ispin), -0.5_dp, &
+                                     transposed)
+         END DO
+      END DO
+      CALL cp_fm_release(transposed)
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, density_matrix_k, &
                                                  density_matrix_rs)
 

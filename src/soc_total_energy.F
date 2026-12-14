@@ -172,8 +172,6 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL abort_if_soc_settings_not_implemented(qs_env, calc_forces)
-
       ! all n_AO SCF orbitals C_μn(k) and orbital energies ε_n(k), the basis of the spinors
       CALL kpoints_with_all_scf_orbitals(qs_env, kpoints)
 
@@ -536,7 +534,7 @@ CONTAINS
 
       INTEGER                                            :: ikind, nelectron
       INTEGER, DIMENSION(:), POINTER                     :: orbitals
-      LOGICAL                                            :: do_hfx, do_kpoints
+      LOGICAL                                            :: do_hfx, do_kpoints, do_xwpbe
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
@@ -565,7 +563,27 @@ CONTAINS
          CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
                        "METHOD GAPW. Use DFT%SOC%METHOD PERTURBATIVE.")
       END IF
-      IF (do_hfx) CPABORT("DFT%SOC is not implemented for hybrid functionals (DFT%XC%HF)")
+      CALL section_vals_get(section_vals_get_subs_vals(qs_env%input, &
+                                                       "DFT%XC%XC_FUNCTIONAL%XWPBE"), &
+                            explicit=do_xwpbe)
+      IF (calc_forces .AND. do_xwpbe .AND. dft_control%soc_method == soc_method_perturbative) THEN
+         CALL cp_abort(__LOCATION__, "Forces and stress of DFT%SOC%METHOD PERTURBATIVE are not "// &
+                       "implemented with the XWPBE functional (e.g. HSE06): the Z-vector "// &
+                       "equation needs its second derivative, which CP2K does not provide. Use "// &
+                       "DFT%SOC%METHOD SELF_CONSISTENT.")
+      END IF
+      IF (do_hfx) THEN
+         IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN
+            CALL cp_abort(__LOCATION__, "DFT%SOC with hybrid functionals (DFT%XC%HF) is "// &
+                          "implemented only with DFT%XC%HF%RI_RS")
+         END IF
+         ! the exchange of spinors needs all four spin blocks of their density matrix, also
+         ! without magnetisation: the spin-traced density matrix is not enough
+         IF (dft_control%soc_method == soc_method_self_consistent) THEN
+            CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented "// &
+                          "with hybrid functionals (DFT%XC%HF). Use DFT%SOC%METHOD PERTURBATIVE.")
+         END IF
+      END IF
       ! energy terms and potentials for which the forces of DFT%SOC are neither implemented in
       ! the Z-vector equation nor tested
       IF (dft_control%dft_plus_u .AND. dft_control%soc_method == soc_method_self_consistent) THEN

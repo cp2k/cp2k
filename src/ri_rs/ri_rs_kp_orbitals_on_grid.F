@@ -24,7 +24,8 @@ MODULE ri_rs_kp_orbitals_on_grid
                                               dp_size,&
                                               int_8
    USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
-   USE kpoint_transform,                ONLY: cell_to_k_transform
+   USE kpoint_transform,                ONLY: cell_to_k_transform,&
+                                              rskp_backend_gemm
    USE mathconstants,                   ONLY: z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
@@ -41,38 +42,44 @@ MODULE ri_rs_kp_orbitals_on_grid
    ! Memory of the AO images ϕ_μ(r_l - R) transformed at once in ao_bloch_sums_on_grid
    REAL(KIND=dp), PARAMETER :: ao_image_batch_bytes = 64.0_dp*1024.0_dp**2
 
-   PUBLIC :: bloch_orbitals_on_grid, mo_coefficients_of_rank, &
+   PUBLIC :: ao_bloch_sums_on_grid, bloch_orbitals_on_grid, mo_coefficients_of_rank, &
              ao_image_values_on_grid
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Bloch sums ϕ_μ(k, r_l) = Σ_R exp(i k.R) ϕ_μ(r_l - R) for the k-points owned by this rank
-!>        (k-point ikp on rank MODULO(ikp - 1, num_pe)).
+!>        (k-point ikp on rank MODULO(ikp - 1, num_pe)), or at given k points.
 !> \param ri_rs_kp k mesh, RI-RS grid, AO images and para_env
 !> \param phi_lmu_k ϕ_μ(k, r_l), indexed (l, μ, local k)
+!> \param xkp k points of this rank in units of the reciprocal lattice vectors instead of the mesh
 ! **************************************************************************************************
-   SUBROUTINE ao_bloch_sums_on_grid(ri_rs_kp, phi_lmu_k)
+   SUBROUTINE ao_bloch_sums_on_grid(ri_rs_kp, phi_lmu_k, xkp)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: phi_lmu_k(:, :, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: xkp(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ao_bloch_sums_on_grid'
 
-      INTEGER                                            :: first, handle, i_R, ikp, image_width, &
-                                                            last, n_k_local
-      INTEGER, ALLOCATABLE                               :: owned_k(:)
-      REAL(dp), ALLOCATABLE                              :: phi_R(:, :, :)
+      INTEGER                                            :: backend, first, handle, i_R, ikp, &
+                                                            image_width, last, n_k_local
+      REAL(dp), ALLOCATABLE                              :: k_points(:, :), phi_R(:, :, :)
 
       CALL timeset(routineN, handle)
 
-      n_k_local = (ri_rs_kp%nkp + ri_rs_kp%ri_rs%para_env%num_pe - 1 - &
-                   ri_rs_kp%ri_rs%para_env%mepos)/ri_rs_kp%ri_rs%para_env%num_pe
+      IF (PRESENT(xkp)) THEN
+         ALLOCATE (k_points, SOURCE=xkp)
+         backend = rskp_backend_gemm
+      ELSE
+         ALLOCATE (k_points, &
+                   SOURCE=ri_rs_kp%kpoints%xkp(:, [(ikp, ikp=ri_rs_kp%ri_rs%para_env%mepos + 1, &
+                                                    ri_rs_kp%nkp, ri_rs_kp%ri_rs%para_env%num_pe)]))
+         backend = ri_rs_kp%kpoints%rskp_transform
+      END IF
+      n_k_local = SIZE(k_points, 2)
       ALLOCATE (phi_lmu_k(ri_rs_kp%ri_rs%n_grid_points, ri_rs_kp%n_ao, n_k_local))
       phi_lmu_k = z_zero
       IF (n_k_local > 0) THEN
-         ALLOCATE (owned_k(n_k_local))
-         owned_k(:) = [(ikp, ikp=ri_rs_kp%ri_rs%para_env%mepos + 1, ri_rs_kp%nkp, &
-                        ri_rs_kp%ri_rs%para_env%num_pe)]
          ! Retain a bounded batch of AO images; each image is sampled once.
          image_width = MAX(1, MIN(SIZE(ri_rs_kp%ao_image_cells, 2), &
                                   INT(ao_image_batch_bytes/(real_bytes* &
@@ -85,9 +92,8 @@ CONTAINS
             END DO
             CALL cell_to_k_transform(phi_R(:, :, 1:last - first + 1), &
                                      ri_rs_kp%ao_image_cells(:, first:last), &
-                                     ri_rs_kp%kpoints%xkp(:, owned_k), &
-                                     ri_rs_kp%kpoints%nkp_grid, phi_lmu_k, &
-                                     ri_rs_kp%kpoints%rskp_transform, accumulate=.TRUE., profile_fft=fft_profile_enabled)
+                                     k_points, ri_rs_kp%kpoints%nkp_grid, phi_lmu_k, backend, &
+                                     accumulate=.TRUE., profile_fft=fft_profile_enabled)
          END DO
       END IF
 

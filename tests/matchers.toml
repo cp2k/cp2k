@@ -1865,6 +1865,13 @@ class   = 'GenericMatcher'
 pattern = 'KUBO_TRANSPORT| Property symmetry representatives:'
 column  = 5
 
+# Band structure (&BAND_STRUCTURE without FILE_NAME): energy of band 5 at the last k point
+[BS_band_5_energy]
+class   = 'GenericMatcher'
+pattern = '^\s+5\s+([-+]?\d+\.\d+)\s+\d+\.\d+$'
+column  = 2
+regex   = true
+
 # Band structure unfolding (&UNFOLDING): energy of the first band in the .bs
 # file (the row carries extra occupation/weight columns, hence no end anchor)
 [Unfold_band1_energy]

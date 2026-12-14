@@ -1118,17 +1118,20 @@ CONTAINS
 !> \param local_q Fractional q coordinates in the local order of V_k.
 !> \param basis_type ...
 !> \param omega range-separation parameter of the Ewald splitting
+!> \param without_q_plus_G_zero leave out the finite term -π/(Ω ω²) of q + G = 0 (default: kept)
 ! **************************************************************************************************
-   SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega)
+   SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega, without_q_plus_G_zero)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: V_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(IN)                          :: local_q(:, :)
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega
+      LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
 
       CPASSERT(SIZE(local_q, 1) == 3 .AND. SIZE(local_q, 2) == SIZE(V_k, 3))
       IF (SIZE(V_k, 3) == 0) RETURN
-      CALL sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k=V_k)
+      CALL sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k=V_k, &
+                                without_q_plus_G_zero=without_q_plus_G_zero)
    END SUBROUTINE add_ewald_dense
 
 ! **************************************************************************************************
@@ -1160,13 +1163,16 @@ CONTAINS
 !> \param local_q fractional wave vectors (one zero vector for an FM matrix)
 !> \param V_k locally owned complex matrices
 !> \param fm_V distributed real matrix at Gamma
+!> \param without_q_plus_G_zero leave out the term of q + G = 0 (3D only, default: kept)
 ! **************************************************************************************************
-   SUBROUTINE sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k, fm_V)
+   SUBROUTINE sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k, fm_V, &
+                                   without_q_plus_G_zero)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega, local_q(:, :)
       COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: V_k(:, :, :)
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_V
+      LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
 
       TYPE column_pairs
          COMPLEX(KIND=dp), ALLOCATABLE :: left(:, :), right(:, :)
@@ -1178,7 +1184,7 @@ CONTAINS
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
-      LOGICAL :: distributed
+      LOGICAL :: distributed, q_plus_G_zero_kept
       REAL(KIND=dp) :: a(3, 3), b(3, 3), normal(3), tangent(3), origin(3), low(3), high(3), &
                        angle, coord(3), cutoff, measure, span
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
@@ -1197,6 +1203,9 @@ CONTAINS
       a(:, 1:ndim) = cell%hmat(:, axis(1:ndim))
       b = 0.0_dp
       distributed = PRESENT(fm_V)
+      q_plus_G_zero_kept = .TRUE.
+      IF (PRESENT(without_q_plus_G_zero)) q_plus_G_zero_kept = .NOT. without_q_plus_G_zero
+      CPASSERT(q_plus_G_zero_kept .OR. ndim == 3)
       nr = nb
       nc = nb
       IF (distributed) THEN
@@ -1316,7 +1325,7 @@ CONTAINS
                   DO iz = -n(3), n(3)
                      p = MATMUL(b, q + REAL([ix, iy, iz], dp))
                      p2 = DOT_PRODUCT(p, p)
-                     IF (p2 <= cutoff**2) THEN
+                     IF (p2 <= cutoff**2 .AND. (p2 > 0.0_dp .OR. q_plus_G_zero_kept)) THEN
                         nt = nt + 1
                         waves(:, nt) = p
                         IF (p2 <= 0.0_dp) THEN
@@ -1613,9 +1622,10 @@ CONTAINS
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), this rank's contribution is added
 !> \param virial adds -dE/dε (CP2K convention of pv_virial): with p -> (1 - εᵀ) p at fixed p·R
 !>        and the volume factor, -dE/dε_ij = δ_ij E + Σ p_i dE_p/dp_j
+!> \param without_q_plus_G_zero leave out the term of q + G = 0, as in add_ewald_reciprocal
 ! **************************************************************************************************
    SUBROUTINE ewald_reciprocal_forces_stress(gamma_k, qs_env, kpoints, basis_type, omega, owned_k, &
-                                             weights, dE_dR, virial)
+                                             weights, dE_dR, virial, without_q_plus_G_zero)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -1625,6 +1635,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: weights(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :)
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: virial(3, 3)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
       INTEGER, PARAMETER                                 :: batch_size = 128
@@ -1673,6 +1684,9 @@ CONTAINS
                DO iz = -bounds(3), bounds(3)
                   p = MATMUL(reciprocal, q + REAL([ix, iy, iz], dp))
                   IF (SUM(p*p) > cutoff**2) CYCLE
+                  IF (SUM(p*p) <= 0.0_dp .AND. PRESENT(without_q_plus_G_zero)) THEN
+                     IF (without_q_plus_G_zero) CYCLE
+                  END IF
                   n_waves = n_waves + 1
                   waves(:, n_waves) = p
                END DO

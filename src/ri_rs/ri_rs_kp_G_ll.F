@@ -226,7 +226,9 @@ CONTAINS
 !>          G_ll'(-k) = Σ_n w_n(-k) ψ_n(-k,r_l) ψ_n*(-k,r_l') = G_ll'(k)*
 !>
 !>        when w_n(-k) = w_n(k) and degenerate bands have the same weight. The caller states for
-!>        which k points its band weights fulfil this; here ε_n(-k) = ε_n(k) is checked.
+!>        which k points its band weights fulfil this; here ε_n(-k) = ε_n(k) is checked. Without
+!>        the optional arguments, every -k is marked (X_ll'(k) of a real matrix of images, such as
+!>        a density matrix P_μν(R)).
 !> \param plan (r_l, r_l') of the batch with the k points paired with -k (X_ll_fft_create)
 !> \param eigenvalues ε_n(k) of all k points of the mesh, indexed (n, k)
 !> \param weights_follow_eigenvalues of every k point: the band weights w_n(k) are a function of
@@ -235,21 +237,24 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
-      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:, :)
-      LOGICAL, INTENT(IN)                                :: weights_follow_eigenvalues(:)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eigenvalues(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: weights_follow_eigenvalues(:)
 
       INTEGER                                            :: i_k, i_minus_k, i_source, &
                                                             i_source_minus_k
 
+      CPASSERT(PRESENT(eigenvalues) .EQV. PRESENT(weights_follow_eigenvalues))
       DO i_source = 1, SIZE(plan%input_to_native)
          i_source_minus_k = plan%inverse%k_partner(i_source)
          IF (i_source_minus_k <= i_source) CYCLE
          i_k = plan%input_to_native(i_source)
          i_minus_k = plan%input_to_native(i_source_minus_k)
-         IF (.NOT. weights_follow_eigenvalues(i_k)) CYCLE
-         IF (MAXVAL(ABS(eigenvalues(:, i_k) - eigenvalues(:, i_minus_k))) > &
-             1024.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(eigenvalues(:, i_k))), &
-                                           MAXVAL(ABS(eigenvalues(:, i_minus_k))))) CYCLE
+         IF (PRESENT(eigenvalues)) THEN
+            IF (.NOT. weights_follow_eigenvalues(i_k)) CYCLE
+            IF (MAXVAL(ABS(eigenvalues(:, i_k) - eigenvalues(:, i_minus_k))) > &
+                1024.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(eigenvalues(:, i_k))), &
+                                              MAXVAL(ABS(eigenvalues(:, i_minus_k))))) CYCLE
+         END IF
          plan%G_ll_source_k(i_source_minus_k) = i_source
          plan%n_G_ll_from_conjugate = plan%n_G_ll_from_conjugate + 1
       END DO

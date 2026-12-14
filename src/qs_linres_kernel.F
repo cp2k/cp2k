@@ -37,6 +37,8 @@ MODULE qs_linres_kernel
                                               hartree_local_type
    USE hfx_energy_potential,            ONLY: integrate_four_center
    USE hfx_ri,                          ONLY: hfx_ri_update_ks
+   USE hfx_ri_rs_kp,                    ONLY: add_hfx_response_forces_stress,&
+                                              add_hfx_response_matrix
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: do_admm_aux_exch_func_none,&
                                               do_admm_basis_projection,&
@@ -179,7 +181,10 @@ CONTAINS
       hfx_section => section_vals_get_subs_vals(input, "DFT%XC%HF")
       CALL section_vals_get(hfx_section, explicit=do_hfx)
       IF (do_hfx) THEN
-         CPABORT("The periodic AO Hartree-XC kernel currently excludes exact exchange")
+         IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN
+            CALL cp_abort(__LOCATION__, "The periodic AO Hartree-XC kernel includes exact "// &
+                          "exchange only with DFT%XC%HF%RI_RS")
+         END IF
       END IF
 
       nspins = dft_control%nspins
@@ -233,6 +238,13 @@ CONTAINS
       END SELECT
 
       CALL qs_rho_release(rho1_store)
+
+      ! RI-RS Hartree-Fock exchange: α K[ρ1]; with the force density matrix P the forces and stress
+      ! of Tr[ρ1 K[P]]
+      CALL add_hfx_response_matrix(qs_env, rho1_ao_kp, v1_ao_kp)
+      IF (PRESENT(force_density_matrix_kp)) THEN
+         CALL add_hfx_response_forces_stress(qs_env, force_density_matrix_kp, rho1_ao_kp)
+      END IF
 
       CALL timestop(handle)
    END SUBROUTINE apply_hxc_kernel_kp

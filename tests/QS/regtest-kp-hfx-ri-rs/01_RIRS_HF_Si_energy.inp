@@ -1,0 +1,76 @@
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 01_RIRS_HF_Si_energy
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    SORT_BASIS EXP
+    &KPOINTS
+      SCHEME MONKHORST-PACK 5 5 5
+    &END KPOINTS
+    &MGRID
+      CUTOFF 120
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-6
+      METHOD GPW
+    &END QS
+    &SCF
+      EPS_EIGVAL 1.0E-11
+      EPS_SCF 1.0E-5
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.4
+        BETA 0.5
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          POTENTIAL_TYPE COULOMB
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          EPS_FILTER 1.0E-2
+          &AUTO_RI
+            RI_AO_RATIO 2
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            MAX_ITER 2
+            RS_AO_RATIO 2
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      A 0.0 2.715 2.715
+      B 2.715 0.0 2.715
+      C 2.715 2.715 0.0
+    &END CELL
+    &COORD
+      SCALED
+      Si 0.00 0.00 0.00
+      Si 0.26 0.25 0.235
+    &END COORD
+    &KIND Si
+      BASIS_SET SZV-MOLOPT-SR-GTH
+      POTENTIAL GTH-PBE-q4
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

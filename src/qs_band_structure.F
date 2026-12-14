@@ -14,14 +14,18 @@
 MODULE qs_band_structure
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_release,&
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE cp_parser_methods,               ONLY: read_float_object
    USE dft_plus_u,                      ONLY: plus_u_kp_prepare,&
                                               tensorial_kp_projectors
+   USE hfx_ri_rs_kp,                    ONLY: hfx_matrices_at_band_kpoints
    USE input_constants,                 ONLY: soc_method_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -676,11 +680,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: kp_shift
       LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centered, alloc_dm
 
-      INTEGER                                            :: ik
+      INTEGER                                            :: ik, ispin
       LOGICAL                                            :: diis_step
       REAL(dp), POINTER                                  :: potential(:, :)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix(:, :)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_ks_bands, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -719,8 +724,22 @@ CONTAINS
             END DO
          END IF
       END IF
-      CALL do_general_diag_kp(matrix_ks, matrix_s, kpoint, scf_env, scf_control, .FALSE., diis_step, &
-                              potential=potential)
+      ! RI-RS HFX: K_μν(k) at every k point instead of the Fourier sum of the images K(R);
+      ! without DFT%XC%HF%RI_RS, hfx_matrix stays unallocated (absent in do_general_diag_kp)
+      CALL hfx_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, matrix_ks_bands, &
+                                        hfx_matrix)
+      CALL do_general_diag_kp(matrix_ks_bands, matrix_s, kpoint, scf_env, scf_control, .FALSE., &
+                              diis_step, &
+                              potential=potential, hfx_matrix=hfx_matrix)
+      IF (ALLOCATED(hfx_matrix)) THEN
+         CALL dbcsr_deallocate_matrix_set(matrix_ks_bands)
+         DO ispin = 1, SIZE(hfx_matrix, 2)
+            DO ik = 1, SIZE(hfx_matrix, 1)
+               CALL cp_cfm_release(hfx_matrix(ik, ispin))
+            END DO
+         END DO
+         DEALLOCATE (hfx_matrix)
+      END IF
 
    END SUBROUTINE calculate_kp_orbitals
 

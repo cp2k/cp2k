@@ -24,6 +24,11 @@ MODULE input_cp2k_hfx
         do_potential_mix_cl, do_potential_mix_cl_trunc, do_potential_mix_lg, do_potential_short, &
         do_potential_truncated, ehrenfest, gaussian, hfx_library_is_both, hfx_library_is_libGint, &
         hfx_library_is_libint, hfx_ri_do_2c_cholesky, hfx_ri_do_2c_diag, hfx_ri_do_2c_iter
+   USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
+                                              add_restart_file_name_keyword,&
+                                              add_ri_keywords,&
+                                              create_auto_ri_section,&
+                                              create_ri_rs_section
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
                                               keyword_type
@@ -144,6 +149,10 @@ CONTAINS
       CALL section_release(subsection)
 
       CALL create_hf_ri_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL create_hf_ri_rs_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
@@ -304,7 +313,15 @@ CONTAINS
                           "in a periodic cell, choose a radius compatible with the cell dimensions. If omitted for "// &
                           "a short-range potential, the default screening range is solved from "// &
                           "$\frac{\mathrm{erfc}(\omega \cdot r)}{r} = \epsilon_{\mathrm{schwarz}}$ "// &
-                          "by Newton-Raphson method, with $\epsilon_{\mathrm{schwarz}}$ set by SCREENING/EPS_SCHWARZ", &
+                          "by Newton-Raphson method, with $\epsilon_{\mathrm{schwarz}}$ set by "// &
+                          "SCREENING/EPS_SCHWARZ. With RI_RS (POTENTIAL_TYPE COULOMB or "// &
+                          "SHORTRANGE), CUTOFF_RADIUS is the distance beyond the overlap of "// &
+                          "the basis functions up to which atom pairs enter the exchange "// &
+                          "matrix $K_{\mu\nu}(\mathbf{R})$. Its default is half the shortest "// &
+                          "edge of the supercell of the k mesh ($N_i$ k-points along the "// &
+                          "cell vector $\mathbf{a}_i$ give the edge $N_i |\mathbf{a}_i|$), "// &
+                          "taken from the cell at the start of the run and kept during a "// &
+                          "cell optimization.", &
                           usage="CUTOFF_RADIUS 10.0", type_of_var=real_t, & ! default_r_val=10.0_dp,&
                           unit_str="angstrom")
       CALL section_add_keyword(section, keyword)
@@ -844,6 +861,63 @@ CONTAINS
       CALL section_release(subsection)
 
    END SUBROUTINE create_hf_ri_section
+
+! **************************************************************************************************
+!> \brief Creates the section of the Hartree-Fock exchange with k-points and the real-space
+!>        resolution of the identity (RI-RS): the RI-RS grid, the AUTO_RI basis and the RI metric
+!> \param section DFT%XC%HF%RI_RS input section
+! **************************************************************************************************
+   SUBROUTINE create_hf_ri_rs_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: subsection
+
+      NULLIFY (keyword, subsection)
+      ! section RI_RS with the keywords of the RI-RS grid, shared with RI_RS_RPA and GW: TIKHONOV,
+      ! GRID_SELECT, D_LP_COMPUTATION, CUTOFF_RADIUS_RL_AO, CUTOFF_RADIUS_RL_W and the subsection
+      ! GRID_OPTIMIZATION
+      CALL create_ri_rs_section(section)
+      ! EPS_FILTER
+      CALL add_eps_filter_keyword(section)
+      ! RI metric, shared with RI_RS_RPA and GW: REGULARIZATION_RI, CUTOFF_RADIUS_RI and
+      ! RI_CUTOFF_ATTENUATION; the RI basis itself is set in the subsection AUTO_RI below
+      CALL add_ri_keywords(section)
+      ! RESTART_FILE_NAME
+      CALL add_restart_file_name_keyword(section, "HF_RI_RS")
+      ! subsection AUTO_RI, shared with RI_RS_RPA and GW: RI_AO_RATIO and
+      ! OCC_EMPTY_FRONTIER_ORBITAL_WINDOW; only here: REBUILD_INTERVAL and REBUILD_EPS_SCF_FACTOR
+      CALL create_auto_ri_section(subsection)
+      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_INTERVAL", &
+                          description="Number N of SCF steps after which the AUTO_RI basis "// &
+                          "is built again from the current density matrix; the default 0 "// &
+                          "builds it once, from the density matrix of the SCF guess. One uses "// &
+                          "N > 0 when the SCF guess is far from the converged density, so "// &
+                          "that the RI basis fits orbitals close to the converged ones. A "// &
+                          "rebuild keeps the RI-RS grid and computes again the RI-RS fit "// &
+                          "coefficients $Z_{\ell P}$ and the Coulomb interaction of the grid "// &
+                          "points. Rebuilds happen only in the SCF of the first geometry and "// &
+                          "stop once the SCF error is below REBUILD_EPS_SCF_FACTOR times "// &
+                          "EPS_SCF; later geometries and runs that read RESTART_FILE_NAME use "// &
+                          "the last basis. Often simpler: start from a converged PBE "// &
+                          "calculation (SCF_GUESS RESTART), whose orbitals are close to the "// &
+                          "hybrid ones, and keep N = 0.", &
+                          usage="REBUILD_INTERVAL 10", default_i_val=0)
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_EPS_SCF_FACTOR", &
+                          description="Factor f: REBUILD_INTERVAL builds "// &
+                          "the AUTO_RI basis again only while the SCF error is above f times "// &
+                          "EPS_SCF. One uses it so that the SCF can converge: every rebuild "// &
+                          "changes the RI basis and with it the exchange energy by a small "// &
+                          "step, so the SCF converges only once the basis is fixed.", &
+                          usage="REBUILD_EPS_SCF_FACTOR 1000", default_r_val=1000.0_dp)
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+   END SUBROUTINE create_hf_ri_rs_section
 
    ! ACE Keyword section
 

@@ -704,11 +704,14 @@ CONTAINS
 !> \param probe ...
 !> \param added_mos_auto_grow true when the adaptive virtual-space buffer must grow
 !> \param potential Fixed on-site Hubbard potential for non-self-consistent k points.
+!> \param hfx_matrix HFX matrix K(k) of DFT%XC%HF%RI_RS added to H(k) of a band
+!>        structure, indexed (local k point, spin)
 !> \par History
 !>      08.2014 created [JGH]
 ! **************************************************************************************************
    SUBROUTINE do_general_diag_kp(matrix_ks, matrix_s, kpoints, scf_env, scf_control, update_p, &
-                                 diis_step, diis_error, qs_env, probe, added_mos_auto_grow, potential)
+                                 diis_step, diis_error, qs_env, probe, added_mos_auto_grow, &
+                                 potential, hfx_matrix)
 
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -722,6 +725,8 @@ CONTAINS
          POINTER                                         :: probe
       LOGICAL, INTENT(OUT), OPTIONAL                     :: added_mos_auto_grow
       REAL(dp), INTENT(IN), OPTIONAL, TARGET             :: potential(:, :)
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: hfx_matrix
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'do_general_diag_kp'
 
@@ -900,7 +905,8 @@ CONTAINS
          CALL qs_diis_b_check_i_alloc_kp(kpoints%scf_diis_buffer, matrix_struct, nspin, kplocal, scf_section)
          IF (use_local_kpoints) THEN
             CALL kp_diag_local_phase(op_ctx, kpoints, workspace, scf_env, scf_control, nspin, &
-                                     cache_smat, reuse_smat, use_adiis, ib, .TRUE., 1.0_dp, potential=effective_u)
+                                     cache_smat, reuse_smat, use_adiis, ib, .TRUE., 1.0_dp, &
+                                     potential=effective_u, hfx_matrix=hfx_matrix)
          ELSE
             DO ikp = 1, kpmax
                DO ispin = 1, nspin
@@ -961,7 +967,8 @@ CONTAINS
          ! Unallocated arrays and disassociated pointers are absent at nonpointer optional dummies.
          IF (do_diis) effective_u => adiis_u
          CALL kp_diag_local_phase(op_ctx, kpoints, workspace, scf_env, scf_control, nspin, &
-                                  cache_smat, reuse_smat, use_adiis, ib, .FALSE., diis_weight, coeffs, effective_u)
+                                  cache_smat, reuse_smat, use_adiis, ib, .FALSE., diis_weight, &
+                                  coeffs, effective_u, hfx_matrix)
       ELSE
          DO ikp = 1, kpmax
             DO ispin = 1, nspin
@@ -1063,6 +1070,10 @@ CONTAINS
             IF (round <= kplocal .AND. ASSOCIATED(effective_u)) THEN
                CALL plus_u_kp_apply(kpoints%kp_env(round), effective_u(:, spin), rmat=rksmat)
             END IF
+            IF (round <= kplocal .AND. PRESENT(hfx_matrix)) THEN
+               CALL cp_cfm_to_fm(hfx_matrix(round, spin), mtargetr=fmlocal)
+               CALL cp_fm_scale_and_add(1.0_dp, rksmat, 1.0_dp, fmlocal)
+            END IF
             IF (round <= kplocal .AND. do_diis) THEN
                CALL cp_cfm_scale_and_add_fm(z_zero, cksmat, z_one, rksmat)
                CALL cp_cfm_scale_and_add_fm(z_zero, csmat, z_one, rsmat)
@@ -1071,6 +1082,9 @@ CONTAINS
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, cksmat)
             IF (round <= kplocal .AND. ASSOCIATED(effective_u)) THEN
                CALL plus_u_kp_apply(kpoints%kp_env(round), effective_u(:, spin), cmat=cksmat)
+            END IF
+            IF (round <= kplocal .AND. PRESENT(hfx_matrix)) THEN
+               CALL cp_cfm_scale_and_add(z_one, cksmat, z_one, hfx_matrix(round, spin))
             END IF
             IF (.NOT. cache_smat .OR. (.NOT. reuse_smat .AND. spin == 1)) THEN
                CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_s, csmat)
@@ -1106,9 +1120,11 @@ CONTAINS
 !> \param diis_weight weight of the CDIIS candidate
 !> \param coeffs optional DIIS coefficients for the second phase
 !> \param potential Optional on-site Hubbard potential paired with the prepared Hamiltonian.
+!> \param hfx_matrix optional HFX matrix K(k) added to H(k), indexed (local k, spin)
 ! **************************************************************************************************
    SUBROUTINE kp_diag_local_phase(ctx, kpoints, workspace, scf_env, scf_control, nspin, &
-                                  cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, coeffs, potential)
+                                  cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                  coeffs, potential, hfx_matrix)
       TYPE(kpoint_operator_context_type), INTENT(IN) :: ctx
       TYPE(kpoint_type), POINTER :: kpoints
       TYPE(kp_diag_workspace_type), TARGET, INTENT(INOUT) :: workspace(:)
@@ -1119,6 +1135,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN) :: diis_weight
       COMPLEX(KIND=dp), OPTIONAL, INTENT(IN) :: coeffs(:)
       REAL(dp), OPTIONAL, INTENT(IN) :: potential(:, :)
+      TYPE(cp_cfm_type), DIMENSION(:, :), OPTIONAL, INTENT(IN) :: hfx_matrix
 
       COMPLEX(KIND=dp), ALLOCATABLE :: operators(:, :, :, :)
       REAL(KIND=dp), ALLOCATABLE :: block_work(:)
@@ -1141,7 +1158,8 @@ CONTAINS
       ! The second CDIIS phase combines history without allocating operator tiles.
 !$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
 !$OMP SHARED(ctx,kpoints,workspace,scf_env,scf_control,nspin,cache_smat,reuse_smat,use_adiis,ib, &
-!$OMP        store_error,diis_weight,coeffs,potential,kplocal,nworkers,build_h,build_s,nmatrices,width,work_size) &
+!$OMP        store_error,diis_weight,coeffs,potential,hfx_matrix,kplocal,nworkers,build_h, &
+!$OMP        build_s,nmatrices,width,work_size) &
 !$OMP PRIVATE(first,ik,ikp,ispin,j,nbatch,thread,kp,work,operators,block_work)
       thread = 1
 !$    thread = omp_get_thread_num() + 1
@@ -1166,9 +1184,13 @@ CONTAINS
                   IF (PRESENT(coeffs)) THEN
                      work%csmat_base%local_data(:, :) = operators(:, :, j, 1)
                      IF (PRESENT(potential)) CALL plus_u_kp_apply(kp, potential(:, ispin), cmat=work%csmat_base)
+                     IF (PRESENT(hfx_matrix)) work%csmat_base%local_data(:, :) = &
+                        work%csmat_base%local_data + hfx_matrix(ikp, ispin)%local_data
                   ELSE
                      work%cksmat%local_data(:, :) = operators(:, :, j, 1)
                      IF (PRESENT(potential)) CALL plus_u_kp_apply(kp, potential(:, ispin), cmat=work%cksmat)
+                     IF (PRESENT(hfx_matrix)) work%cksmat%local_data(:, :) = &
+                        work%cksmat%local_data + hfx_matrix(ikp, ispin)%local_data
                   END IF
                END IF
                IF (PRESENT(coeffs)) THEN

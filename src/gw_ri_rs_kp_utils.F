@@ -70,10 +70,11 @@ MODULE gw_ri_rs_kp_utils
         budget_after_reserve, bytes_per_GB, columns_per_mpi_batch, complex_bytes, &
         compute_G_ll_k_from_MOs, compute_K_q_from_metric_and_coulomb, &
         compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, hermitian_columns_from_real, &
-        image_weights_of_ll, library_bytes, ll_batch_cols, mo_coefficients_of_rank, &
-        neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, &
-        real_bytes, regularized_inverse_eigenvalues, ri_columns_per_batch, ri_matrix_of_q_type, &
-        ri_rs_kp_create, ri_rs_kp_release, unpack_ll_columns, write_ri_rs_progress
+        image_weights_of_ll, library_bytes, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
+        mo_coefficients_of_rank, neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, &
+        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
+        ri_columns_per_batch, ri_matrix_of_q_type, ri_rs_kp_create, ri_rs_kp_release, &
+        unpack_ll_columns, write_ri_rs_progress
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "./base/base_uses.f90"
@@ -102,7 +103,7 @@ MODULE gw_ri_rs_kp_utils
 
    ! Blocking limits and named slots in the six existing CP2K matrix workspaces.
    INTEGER, PARAMETER :: column_block_cols = 32
-   INTEGER, PARAMETER :: band_kpoints_per_pass = 512, ll_batch_size = 256, sigma_rhs_cols = 64
+   INTEGER, PARAMETER :: band_kpoints_per_pass = 512, sigma_rhs_cols = 64
    INTEGER, PARAMETER :: w_chi = 1, w_metric = 2, w_tmp = 3, w_dielectric = 4, &
                          w_output = 5, n_w_matrices = 5
 
@@ -1800,10 +1801,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_sigma_projection'
 
-      COMPLEX(KIND=dp)                                   :: phase
-      INTEGER :: c1, c2, c3, handle, i_image, i_kp, i_local, i_partner, i_rank, i_slot, ispin, &
-         n_cells, n_kp, n_mesh, n_off, n_partner, n_rank, n_requests, partner_rank
-      REAL(KIND=dp)                                      :: angle, xk(3)
+      INTEGER                                            :: handle, i_kp, i_local, i_partner, &
+                                                            i_rank, i_slot, ispin, n_kp, n_mesh, &
+                                                            n_partner, n_rank, n_requests, &
+                                                            partner_rank
       TYPE(mp_request_type), ALLOCATABLE                 :: requests(:)
 
       CALL timeset(routineN, handle)
@@ -1873,40 +1874,10 @@ CONTAINS
          END DO
       END DO
       !$OMP END PARALLEL DO
-      ! The image geometry and off-mesh phases are common to Σx and every Σc time slice.
-      n_off = COUNT(plan%mesh_index == 0)
-      IF (n_off > 0) THEN
+      ! The image geometry is common to Σx and every Σc time slice.
+      IF (ANY(plan%mesh_index == 0)) THEN
          CALL image_weights_of_ll(bs_env%ri_rs_kp, env, plan%first_image, plan%last_image, &
                                   plan%image_weights)
-         n_cells = PRODUCT(plan%last_image - plan%first_image + 1)
-         ALLOCATE (plan%offmesh_slot(n_kp), plan%phase_cos(n_cells, n_off), plan%phase_sin(n_cells, n_off))
-         plan%offmesh_slot(:) = 0
-         n_off = 0
-         DO i_kp = 1, n_kp
-            IF (plan%mesh_index(i_kp) /= 0) CYCLE
-            n_off = n_off + 1
-            plan%offmesh_slot(i_kp) = n_off
-         END DO
-         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-         !$OMP SHARED(bs_env, n_kp, plan) PRIVATE(angle, c1, c2, c3, i_image, i_kp, i_slot, phase, xk)
-         DO i_kp = 1, n_kp
-            i_slot = plan%offmesh_slot(i_kp)
-            IF (i_slot == 0) CYCLE
-            xk = bs_env%kpoints_DOS%xkp(:, i_kp)
-            i_image = 0
-            DO c3 = plan%first_image(3), plan%last_image(3)
-               DO c2 = plan%first_image(2), plan%last_image(2)
-                  DO c1 = plan%first_image(1), plan%last_image(1)
-                     i_image = i_image + 1
-                     angle = twopi*(xk(1)*c1 + xk(2)*c2 + xk(3)*c3)
-                     phase = EXP(CMPLX(0.0_dp, angle, KIND=dp))
-                     plan%phase_cos(i_image, i_slot) = REAL(phase, KIND=dp)
-                     plan%phase_sin(i_image, i_slot) = AIMAG(phase)
-                  END DO
-               END DO
-            END DO
-         END DO
-         !$OMP END PARALLEL DO
       END IF
       CALL timestop(handle)
    END SUBROUTINE prepare_sigma_projection
@@ -2097,8 +2068,9 @@ CONTAINS
       interpolation_bytes = integer_bytes*n_round
       IF (n_off > 0.0_dp) THEN
          n_c = REAL(n_images, dp)
-         interpolation_bytes = interpolation_bytes + real_bytes*((2.0_dp*n_c + 3.0_dp)*n_off + &
-                                                                 REAL(n_threads*ll_batch_size, dp)*(n_c + 2.0_dp*n_off))
+         interpolation_bytes = interpolation_bytes + &
+                               real_bytes*((2.0_dp*n_c + 3.0_dp)*n_off + &
+                                           REAL(n_threads*ll_images_batch, dp)*(n_c + 2.0_dp*n_off))
       END IF
       contraction_bytes = REAL(n_threads, dp)*complex_bytes*REAL(MIN(n_grid, ll_batch_cols), dp)* &
                           REAL(n_grid + MIN(sigma_rhs_cols, n_ao), dp) + &
@@ -2150,13 +2122,9 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(OUT)                      :: sigma_k(:, :)
       LOGICAL, INTENT(IN)                                :: apply_cutoff
 
-      INTEGER :: c1, c2, c3, first_c(3), i_c, i_col, i_first, i_ll, i_local, i_off, i_slot, &
-         last_c(3), lower(3), n_c, n_ll, n_off, native_iq, nmesh(3), shift(3), tied(3), wrapped(3)
+      INTEGER                                            :: i_col, n_off, native_iq
       INTEGER, ALLOCATABLE                               :: offmesh_col(:)
-      REAL(KIND=dp)                                      :: angle, cutoff_squared, distance(3), &
-                                                            weight
-      REAL(KIND=dp), ALLOCATABLE                         :: cos_c(:, :), images(:, :), sin_c(:, :), &
-                                                            sum_im(:, :), sum_re(:, :), xk(:, :)
+      REAL(KIND=dp)                                      :: cutoff_squared
 
       ALLOCATE (offmesh_col(SIZE(sigma_k, 2)))
       n_off = 0
@@ -2174,72 +2142,15 @@ CONTAINS
       END DO
       IF (n_off == 0) RETURN
 
-      nmesh = bs_env%kpoints_scf_desymm%nkp_grid
-      lower = -nmesh/2
       cutoff_squared = -1.0_dp
       IF (apply_cutoff .AND. bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
          cutoff_squared = bs_env%ri_rs%cutoff_radius_v_w**2
       END IF
-      first_c = plan%first_image
-      last_c = plan%last_image
-      n_c = SIZE(plan%phase_cos, 1)
-      ALLOCATE (xk(3, n_off), cos_c(n_c, n_off), sin_c(n_c, n_off))
-      DO i_off = 1, n_off
-         i_col = k_targets(offmesh_col(i_off))
-         i_slot = plan%offmesh_slot(i_col)
-         xk(:, i_off) = bs_env%kpoints_DOS%xkp(:, i_col)
-         cos_c(:, i_off) = plan%phase_cos(:, i_slot)
-         sin_c(:, i_off) = plan%phase_sin(:, i_slot)
-      END DO
-
-      !$OMP PARALLEL DEFAULT(NONE) &
-      !$OMP SHARED(bs_env, cutoff_squared, cos_c, first_c, last_c, lower, n_c, n_off, nmesh) &
-      !$OMP SHARED(fft, offmesh_col, plan, sigma_k, sigma_R, sin_c, xk) &
-      !$OMP PRIVATE(angle, c1, c2, c3, distance, i_c, i_first, i_local, i_off, i_ll, images, n_ll, shift, &
-      !$OMP         sum_im, sum_re, tied, weight, wrapped)
-      ALLOCATE (images(n_c, ll_batch_size), sum_re(ll_batch_size, n_off), sum_im(ll_batch_size, n_off))
-      !$OMP DO SCHEDULE(DYNAMIC)
-      DO i_first = 1, SIZE(sigma_R, 1), ll_batch_size
-         n_ll = MIN(ll_batch_size, SIZE(sigma_R, 1) - i_first + 1)
-         DO i_ll = 1, n_ll
-            i_local = i_first + i_ll - 1
-            shift = fft%image_shift(:, i_local)
-            tied = INT(fft%image_tie(:, i_local))
-            i_c = 0
-            DO c3 = first_c(3), last_c(3)
-               DO c2 = first_c(2), last_c(2)
-                  DO c1 = first_c(1), last_c(1)
-                     i_c = i_c + 1
-                     images(i_c, i_ll) = 0.0_dp
-                     weight = plan%image_weights(c1 - first_c(1) + 1, 1, tied(1))* &
-                              plan%image_weights(c2 - first_c(2) + 1, 2, tied(2))* &
-                              plan%image_weights(c3 - first_c(3) + 1, 3, tied(3))
-                     IF (weight == 0.0_dp) CYCLE
-                     IF (cutoff_squared > 0.0_dp) THEN
-                        distance = fft%displacement(:, i_local) - MATMUL(bs_env%hmat, REAL(shift + [c1, c2, c3], dp))
-                        IF (SUM(distance**2) > cutoff_squared) CYCLE
-                     END IF
-                     wrapped = MODULO(shift + [c1, c2, c3] - lower, nmesh) + lower
-                     images(i_c, i_ll) = weight*sigma_R(i_local, 1, 1 + wrapped(3) - lower(3) + &
-                                                        nmesh(3)*(wrapped(2) - lower(2) + nmesh(2)*(wrapped(1) - lower(1))))
-                  END DO
-               END DO
-            END DO
-         END DO
-         CALL dgemm('T', 'N', n_ll, n_off, n_c, 1.0_dp, images, n_c, cos_c, n_c, 0.0_dp, sum_re, ll_batch_size)
-         CALL dgemm('T', 'N', n_ll, n_off, n_c, 1.0_dp, images, n_c, sin_c, n_c, 0.0_dp, sum_im, ll_batch_size)
-         DO i_off = 1, n_off
-            DO i_ll = 1, n_ll
-               angle = twopi*DOT_PRODUCT(xk(:, i_off), REAL(fft%image_shift(:, i_first + i_ll - 1), dp))
-               sigma_k(i_first + i_ll - 1, offmesh_col(i_off)) = &
-                  EXP(CMPLX(0.0_dp, angle, KIND=dp))*CMPLX(sum_re(i_ll, i_off), sum_im(i_ll, i_off), KIND=dp)
-            END DO
-         END DO
-      END DO
-      !$OMP END DO
-      DEALLOCATE (images, sum_re, sum_im)
-      !$OMP END PARALLEL
-      DEALLOCATE (cos_c, offmesh_col, sin_c, xk)
+      CALL ll_images_at_k_points(fft, sigma_R, bs_env%kpoints_scf_desymm%nkp_grid, &
+                                 plan%first_image, plan%last_image, plan%image_weights, &
+                                 bs_env%kpoints_DOS%xkp(:, k_targets(offmesh_col(1:n_off))), &
+                                 sigma_k, offmesh_col(1:n_off), bs_env%hmat, cutoff_squared)
+      DEALLOCATE (offmesh_col)
    END SUBROUTINE band_self_energy
 
 ! **************************************************************************************************

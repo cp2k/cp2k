@@ -42,9 +42,10 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
         add_ll_matrices_times_vectors, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
         coulomb_interaction_of_ll, coulomb_matrix_from_K_q, &
         exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-        hermitian_columns_from_real, library_bytes, ll_batch_cols, mo_coefficients_of_rank, &
-        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
-        regularized_metric_inverse_adjoint, ri_matrix_of_q_type, similarity_transform
+        hermitian_columns_from_real, library_bytes, ll_batch_cols, mesh_points_in_exchange_order, &
+        metric_and_coulomb_adjoints, mo_coefficients_of_rank, project_ri_matrix_to_X_ll, &
+        real_bytes, regularized_inverse_eigenvalues, regularized_metric_inverse_adjoint, &
+        ri_matrix_of_q_type, similarity_transform
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -58,52 +59,6 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
              metric_coulomb_adjoint
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Order of the k or q points in the exchange of add_ll_matrices_times_vectors:
-!>        exchange j sends the j-th needed point of every rank, and the owner of point i is
-!>        MODULO(i - owner_shift, n_rank). On its owner, the j-th received point is its j-th own
-!>        point.
-!> \param needed points that are exchanged
-!> \param n_rank number of MPI ranks that own the points
-!> \param owner_shift 0 for the q points of χ and W, MOD(q,P); 1 for the k points of ψ_nk,
-!>        MOD(k-1,P)
-!> \param order needed points in exchange order
-!> \param counts counts(r), number of needed points of rank r
-! **************************************************************************************************
-   SUBROUTINE mesh_points_in_exchange_order(needed, n_rank, owner_shift, order, counts)
-      LOGICAL, INTENT(IN)                                :: needed(:)
-      INTEGER, INTENT(IN)                                :: n_rank, owner_shift
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: order(:), counts(:)
-
-      INTEGER                                            :: i, i_order, i_rank, job
-      INTEGER, ALLOCATABLE                               :: owned(:, :)
-
-      ALLOCATE (counts(0:n_rank - 1), SOURCE=0)
-      DO i = 1, SIZE(needed)
-         IF (.NOT. needed(i)) CYCLE
-         i_rank = MODULO(i - owner_shift, n_rank)
-         counts(i_rank) = counts(i_rank) + 1
-      END DO
-      ALLOCATE (owned(MAXVAL(counts), 0:n_rank - 1), order(SUM(counts)))
-      counts(:) = 0
-      DO i = 1, SIZE(needed)
-         IF (.NOT. needed(i)) CYCLE
-         i_rank = MODULO(i - owner_shift, n_rank)
-         counts(i_rank) = counts(i_rank) + 1
-         owned(counts(i_rank), i_rank) = i
-      END DO
-      i_order = 0
-      DO job = 1, MAXVAL(counts)
-         DO i_rank = 0, n_rank - 1
-            IF (job > counts(i_rank)) CYCLE
-            i_order = i_order + 1
-            order(i_order) = owned(job, i_rank)
-         END DO
-      END DO
-      DEALLOCATE (owned)
-
-   END SUBROUTINE mesh_points_in_exchange_order
 
 ! **************************************************************************************************
 !> \brief Fewest batches of grid columns of the packed (r_l, r_l') triangle for Θ or χ Z A of the
@@ -855,66 +810,24 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'metric_coulomb_adjoint'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: adjoint_inverse(:, :), &
-                                                            adjoint_metric(:, :), &
-                                                            inverse_gamma_K(:, :)
-      INTEGER                                            :: handle, i, ilocal, j, n_q_local, &
-                                                            n_q_solved, n_RI
-      REAL(KIND=dp), ALLOCATABLE                         :: f_lambda(:)
+      INTEGER                                            :: handle, n_q_solved
 
       CALL timeset(routineN, handle)
 
-      n_RI = bs_env%n_RI
       ! solved q points owned by this rank
       n_q_solved = SIZE(bs_env%ri_rs_kp%coulomb_in_metric_eigenbasis_q, 3)
-      n_q_local = n_q_solved
-      IF (ALLOCATED(gwkp_env%gamma_metric_zero)) THEN
-         ! Even k meshes: Γ^M(0) of chi_adjoint_to_time as the q point N_k + 1 on its owner, without
-         ! Γ^V
-         IF (MODULO(bs_env%nkp_scf_desymm + 1, &
-                    bs_env%para_env%num_pe) == bs_env%para_env%mepos) THEN
-            n_q_local = n_q_local + 1
-         END IF
+      CALL metric_and_coulomb_adjoints(bs_env%ri_rs_kp, gwkp_env%gamma_K, gamma_M, gamma_V)
+      ! Even k meshes: Γ^M(0) of chi_adjoint_to_time as the q point N_k + 1 on its owner,
+      ! without Γ^V
+      IF (SIZE(gamma_M, 3) > n_q_solved .AND. ALLOCATED(gwkp_env%gamma_metric_zero)) THEN
+         gamma_M(:, :, n_q_solved + 1) = gwkp_env%gamma_metric_zero
       END IF
-      ALLOCATE (gamma_M(n_RI, n_RI, n_q_local), gamma_V(n_RI, n_RI, n_q_local))
-      IF (n_q_local > n_q_solved) THEN
-         gamma_M(:, :, n_q_local) = gwkp_env%gamma_metric_zero
-         gamma_V(:, :, n_q_local) = z_zero
-      END IF
-      ALLOCATE (adjoint_inverse(n_RI, n_RI), adjoint_metric(n_RI, n_RI), &
-                inverse_gamma_K(n_RI, n_RI), f_lambda(n_RI))
-      DO ilocal = 1, n_q_solved
-         ASSOCIATE (U => bs_env%ri_rs_kp%metric_vectors(:, :, ilocal), &
-                    lambda => bs_env%ri_rs_kp%metric_eigenvalues(:, ilocal), &
-                    G_K => gwkp_env%gamma_K(:, :, ilocal))
-            f_lambda(:) = regularized_inverse_eigenvalues(lambda, bs_env%regularization_RI)
-            ! M^+ Γ_K, then V M^+ Γ_K + Γ_K M^+ V and Γ^V = M^+ Γ_K M^+ in the eigenbasis of M(q)
-            DO j = 1, n_RI
-               inverse_gamma_K(:, j) = f_lambda(:)*0.5_dp*(G_K(:, j) + CONJG(G_K(j, :)))
-            END DO
-            CALL ZGEMM("N", "N", n_RI, n_RI, n_RI, z_one, bs_env%ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, ilocal), n_RI, &
-                       inverse_gamma_K, n_RI, z_zero, &
-                       adjoint_inverse, n_RI)
-            adjoint_inverse(:, :) = adjoint_inverse + CONJG(TRANSPOSE(adjoint_inverse))
-            CALL regularized_metric_inverse_adjoint(lambda, bs_env%regularization_RI, &
-                                                    adjoint_inverse, adjoint_metric)
-            DO j = 1, n_RI
-               DO i = 1, n_RI
-                  inverse_gamma_K(i, j) = inverse_gamma_K(i, j)*f_lambda(j)
-               END DO
-            END DO
-            CALL similarity_transform(U, .FALSE., inverse_gamma_K, gamma_V(:, :, ilocal))
-            adjoint_metric(:, :) = adjoint_metric + inverse_gamma_K
-            CALL similarity_transform(U, .FALSE., adjoint_metric, gamma_M(:, :, ilocal))
-            gamma_M(:, :, ilocal) = gamma_M(:, :, ilocal) + gwkp_env%gamma_metric(:, :, ilocal)
-         END ASSOCIATE
-      END DO
+      gamma_M(:, :, 1:n_q_solved) = gamma_M(:, :, 1:n_q_solved) + gwkp_env%gamma_metric
       CALL bs_env%para_env%sum(gwkp_env%leak_bloch_phase_gradient)
       dE_dR(:, :) = dE_dR + MATMUL(TRANSPOSE(inv_3x3(bs_env%hmat)), &
                                    gwkp_env%leak_bloch_phase_gradient)/ &
                     REAL(bs_env%nkp_scf_desymm, dp)
-      DEALLOCATE (adjoint_inverse, adjoint_metric, inverse_gamma_K, f_lambda, &
-                  bs_env%ri_rs_kp%metric_vectors, &
+      DEALLOCATE (bs_env%ri_rs_kp%metric_vectors, &
                   bs_env%ri_rs_kp%metric_eigenvalues, bs_env%ri_rs_kp%coulomb_in_metric_eigenbasis_q, gwkp_env%gamma_K, &
                   gwkp_env%gamma_metric, gwkp_env%leak_charge_direction, gwkp_env%leak_x_zero, &
                   gwkp_env%leak_x_coefficients, &
