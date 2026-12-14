@@ -35,6 +35,7 @@ MODULE bibliography
    ! all reference keys
    INTEGER, PUBLIC, SAVE :: Richters2018, VandeVondele2005a, VandeVondele2003, &
                             Laino2005, Laino2006, Goedecker1996, Hartwigsen1998, Krack2005, &
+                            FloresMoreno2006, Oleynichenko2023, &
                             Lippert1997, Lippert1999, Krack2000, Krack2002, Iannuzzi2005, &
                             Iannuzzi2006, Iannuzzi2007, Toukmaji1996, Martyna1999, &
                             VandeVondele2005b, Perdew1981, Avezac2005, Porezag1995, &
@@ -503,6 +504,20 @@ CONTAINS
                          "Douglas-Kroll-Hess transformation", &
                          source="Phys. Rev. B", volume="62", pages="7809-7815", &
                          year=2000, doi="10.1103/PhysRevB.62.7809")
+
+      CALL add_reference(key=FloresMoreno2006, &
+                         authors=s2a("R. Flores-Moreno", "R. J. Alvarez-Mendez", "A. Vela", "A. M. Koster"), &
+                         title="Half-numerical evaluation of pseudopotential integrals", &
+                         source="J. Comput. Chem.", volume="27", pages="1009-1019", &
+                         year=2006, doi="10.1002/jcc.20410")
+
+      CALL add_reference(key=Oleynichenko2023, &
+                         authors=s2a("A. V. Oleynichenko", "A. Zaitsevskii", "N. S. Mosyagin", "A. N. Petrov", &
+                                     "E. Eliav", "A. V. Titov"), &
+                         title="LIBGRPP: A Library for the Evaluation of Molecular Integrals of the Generalized "// &
+                         "Relativistic Pseudopotential Operator over Gaussian Functions", &
+                         source="Symmetry", volume="15", pages="197", &
+                         year=2023, doi="10.3390/sym15010197")
 
       CALL add_reference(key=Krack2005, &
                          authors=s2a("M. Krack"), &

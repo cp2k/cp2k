@@ -199,16 +199,16 @@ MODULE external_potential_types
       REAL(KIND=dp), DIMENSION(:), POINTER       :: c_local => Null()
       ! ECP local
       INTEGER                                    :: nloc = 0 ! # terms
-      INTEGER, DIMENSION(1:10)                   :: nrloc = 0 ! r**(n-2)
-      REAL(dp), DIMENSION(1:10)                  :: aloc = 0.0_dp ! coefficient
-      REAL(dp), DIMENSION(1:10)                  :: bloc = 0.0_dp ! exponent
+      INTEGER, ALLOCATABLE :: nrloc(:) ! r**(n-2)
+      REAL(dp), ALLOCATABLE :: aloc(:) ! coefficient
+      REAL(dp), ALLOCATABLE :: bloc(:) ! exponent
       ! ECP semi-local
       LOGICAL                                    :: ecp_semi_local = .FALSE.
       INTEGER                                    :: sl_lmax = 0
       INTEGER, DIMENSION(0:10)                   :: npot = 0 ! # terms
-      INTEGER, DIMENSION(1:15, 0:10)             :: nrpot = 0 ! r**(n-2)
-      REAL(dp), DIMENSION(1:15, 0:10)            :: apot = 0.0_dp ! coefficient
-      REAL(dp), DIMENSION(1:15, 0:10)            :: bpot = 0.0_dp ! exponent
+      INTEGER, ALLOCATABLE :: nrpot(:, :) ! r**(n-2)
+      REAL(dp), ALLOCATABLE :: apot(:, :) ! coefficient
+      REAL(dp), ALLOCATABLE :: bpot(:, :) ! exponent
       ! NON-LOCAL
       INTEGER                                    :: n_nonlocal = 0
       INTEGER                                    :: nppnl = 0
@@ -922,13 +922,13 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: n_local
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: a_local, c_local
       INTEGER, INTENT(OUT), OPTIONAL                     :: nloc
-      INTEGER, DIMENSION(1:10), INTENT(OUT), OPTIONAL    :: nrloc
-      REAL(dp), DIMENSION(1:10), INTENT(OUT), OPTIONAL   :: aloc, bloc
+      INTEGER, DIMENSION(:), INTENT(OUT), OPTIONAL       :: nrloc
+      REAL(dp), DIMENSION(:), INTENT(OUT), OPTIONAL      :: aloc, bloc
       LOGICAL, INTENT(OUT), OPTIONAL                     :: ecp_semi_local
       INTEGER, INTENT(OUT), OPTIONAL                     :: sl_lmax
       INTEGER, DIMENSION(0:10), OPTIONAL                 :: npot
-      INTEGER, DIMENSION(1:15, 0:10), OPTIONAL           :: nrpot
-      REAL(dp), DIMENSION(1:15, 0:10), OPTIONAL          :: apot, bpot
+      INTEGER, DIMENSION(:, 0:), OPTIONAL                :: nrpot
+      REAL(dp), DIMENSION(:, 0:), OPTIONAL               :: apot, bpot
       INTEGER, INTENT(OUT), OPTIONAL                     :: n_nonlocal, nppnl, lmax
       LOGICAL, DIMENSION(0:5), OPTIONAL                  :: is_nonlocal
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: a_nonlocal
@@ -972,9 +972,21 @@ CONTAINS
       IF (PRESENT(c_local)) c_local => potential%c_local
 
       IF (PRESENT(nloc)) nloc = potential%nloc
-      IF (PRESENT(nrloc)) nrloc = potential%nrloc
-      IF (PRESENT(aloc)) aloc = potential%aloc
-      IF (PRESENT(bloc)) bloc = potential%bloc
+      IF (PRESENT(nrloc)) THEN
+         CPASSERT(SIZE(nrloc) >= potential%nloc)
+         nrloc = 0
+         IF (potential%nloc > 0) nrloc(:potential%nloc) = potential%nrloc(:potential%nloc)
+      END IF
+      IF (PRESENT(aloc)) THEN
+         CPASSERT(SIZE(aloc) >= potential%nloc)
+         aloc = 0
+         IF (potential%nloc > 0) aloc(:potential%nloc) = potential%aloc(:potential%nloc)
+      END IF
+      IF (PRESENT(bloc)) THEN
+         CPASSERT(SIZE(bloc) >= potential%nloc)
+         bloc = 0
+         IF (potential%nloc > 0) bloc(:potential%nloc) = potential%bloc(:potential%nloc)
+      END IF
 
       IF (PRESENT(ecp_semi_local)) ecp_semi_local = potential%ecp_semi_local
       IF (PRESENT(sl_lmax)) sl_lmax = potential%sl_lmax
@@ -2878,13 +2890,13 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: n_local
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: a_local, c_local
       INTEGER, INTENT(IN), OPTIONAL                      :: nloc
-      INTEGER, DIMENSION(1:10), INTENT(IN), OPTIONAL     :: nrloc
-      REAL(dp), DIMENSION(1:10), INTENT(IN), OPTIONAL    :: aloc, bloc
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: nrloc
+      REAL(dp), DIMENSION(:), INTENT(IN), OPTIONAL       :: aloc, bloc
       LOGICAL, INTENT(IN), OPTIONAL                      :: ecp_semi_local
       INTEGER, INTENT(IN), OPTIONAL                      :: sl_lmax
       INTEGER, DIMENSION(0:10), OPTIONAL                 :: npot
-      INTEGER, DIMENSION(1:15, 0:10), OPTIONAL           :: nrpot
-      REAL(dp), DIMENSION(1:15, 0:10), OPTIONAL          :: apot, bpot
+      INTEGER, DIMENSION(:, 0:), OPTIONAL                :: nrpot
+      REAL(dp), DIMENSION(:, 0:), OPTIONAL               :: apot, bpot
       INTEGER, INTENT(IN), OPTIONAL                      :: n_nonlocal, nppnl, lmax
       LOGICAL, DIMENSION(0:5), INTENT(IN), OPTIONAL      :: is_nonlocal
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: a_nonlocal
@@ -2923,16 +2935,34 @@ CONTAINS
       IF (PRESENT(c_local)) potential%c_local => c_local
 
       IF (PRESENT(nloc)) potential%nloc = nloc
-      IF (PRESENT(nrloc)) potential%nrloc = nrloc
-      IF (PRESENT(aloc)) potential%aloc = aloc
-      IF (PRESENT(bloc)) potential%bloc = bloc
+      IF (PRESENT(nrloc)) THEN
+         IF (ALLOCATED(potential%nrloc)) DEALLOCATE (potential%nrloc)
+         ALLOCATE (potential%nrloc, SOURCE=nrloc)
+      END IF
+      IF (PRESENT(aloc)) THEN
+         IF (ALLOCATED(potential%aloc)) DEALLOCATE (potential%aloc)
+         ALLOCATE (potential%aloc, SOURCE=aloc)
+      END IF
+      IF (PRESENT(bloc)) THEN
+         IF (ALLOCATED(potential%bloc)) DEALLOCATE (potential%bloc)
+         ALLOCATE (potential%bloc, SOURCE=bloc)
+      END IF
 
       IF (PRESENT(ecp_semi_local)) potential%ecp_semi_local = ecp_semi_local
       IF (PRESENT(sl_lmax)) potential%sl_lmax = sl_lmax
       IF (PRESENT(npot)) potential%npot = npot
-      IF (PRESENT(nrpot)) potential%nrpot = nrpot
-      IF (PRESENT(apot)) potential%apot = apot
-      IF (PRESENT(bpot)) potential%bpot = bpot
+      IF (PRESENT(nrpot)) THEN
+         IF (ALLOCATED(potential%nrpot)) DEALLOCATE (potential%nrpot)
+         ALLOCATE (potential%nrpot, SOURCE=nrpot)
+      END IF
+      IF (PRESENT(apot)) THEN
+         IF (ALLOCATED(potential%apot)) DEALLOCATE (potential%apot)
+         ALLOCATE (potential%apot, SOURCE=apot)
+      END IF
+      IF (PRESENT(bpot)) THEN
+         IF (ALLOCATED(potential%bpot)) DEALLOCATE (potential%bpot)
+         ALLOCATE (potential%bpot, SOURCE=bpot)
+      END IF
 
       IF (PRESENT(n_nonlocal)) potential%n_nonlocal = n_nonlocal
       IF (PRESENT(nppnl)) potential%nppnl = nppnl
@@ -3351,15 +3381,15 @@ CONTAINS
       pot_out%ecp_local = pot_in%ecp_local
       pot_out%n_local = pot_in%n_local
       pot_out%nloc = pot_in%nloc
-      pot_out%nrloc = pot_in%nrloc
-      pot_out%aloc = pot_in%aloc
-      pot_out%bloc = pot_in%bloc
+      IF (ALLOCATED(pot_in%nrloc)) ALLOCATE (pot_out%nrloc, SOURCE=pot_in%nrloc)
+      IF (ALLOCATED(pot_in%aloc)) ALLOCATE (pot_out%aloc, SOURCE=pot_in%aloc)
+      IF (ALLOCATED(pot_in%bloc)) ALLOCATE (pot_out%bloc, SOURCE=pot_in%bloc)
       pot_out%ecp_semi_local = pot_in%ecp_semi_local
       pot_out%sl_lmax = pot_in%sl_lmax
       pot_out%npot = pot_in%npot
-      pot_out%nrpot = pot_in%nrpot
-      pot_out%apot = pot_in%apot
-      pot_out%bpot = pot_in%bpot
+      IF (ALLOCATED(pot_in%nrpot)) ALLOCATE (pot_out%nrpot, SOURCE=pot_in%nrpot)
+      IF (ALLOCATED(pot_in%apot)) ALLOCATE (pot_out%apot, SOURCE=pot_in%apot)
+      IF (ALLOCATED(pot_in%bpot)) ALLOCATE (pot_out%bpot, SOURCE=pot_in%bpot)
       pot_out%n_nonlocal = pot_in%n_nonlocal
       pot_out%nppnl = pot_in%nppnl
       pot_out%lmax = pot_in%lmax

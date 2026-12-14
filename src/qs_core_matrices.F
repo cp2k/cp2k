@@ -82,6 +82,7 @@ MODULE qs_core_matrices
                                               cp_logger_type
    USE ec_env_types,                    ONLY: energy_correction_type
    USE input_constants,                 ONLY: do_ppl_analytic,&
+                                              do_ppl_grid,&
                                               rel_dkh,&
                                               rel_none,&
                                               rel_x2c,&
@@ -256,6 +257,10 @@ CONTAINS
       ! virial
       CALL get_qs_env(qs_env=qs_env, virial=virial)
       use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
+      IF (use_virial .AND. dft_control%qs_control%do_ppl_method == do_ppl_grid) THEN
+         CPWARN("CORE_PPL GRID does not support analytical stress. Using ANALYTIC instead.")
+         dft_control%qs_control%do_ppl_method = do_ppl_analytic
+      END IF
       ! lri/gpw
       use_lrigpw = .FALSE.
 
@@ -339,7 +344,7 @@ CONTAINS
                                    virial, calculate_forces, use_virial, nder, &
                                    qs_kind_set, atomic_kind_set, particle_set, &
                                    sab_orb, sac_ppl, nimages, cell_to_index, my_basis_type, &
-                                   deltaR=deltaR, atcore=atcore)
+                                   deltaR=deltaR, atcore=atcore, cache=qs_env%ecp_projections, rules=qs_env%ecp_rules)
                IF (debfor) THEN
                   fodeb(1:3) = force(1)%gth_ppl(1:3, 1) - fodeb(1:3)
                   CALL para_env%sum(fodeb)

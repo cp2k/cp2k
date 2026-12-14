@@ -154,6 +154,8 @@ MODULE qs_environment_types
                                               semi_empirical_si_type
    USE semi_empirical_types,            ONLY: se_taper_release,&
                                               se_taper_type
+   USE semilocal_ecp,                   ONLY: ecp_cache,&
+                                              ecp_rule_cache
    USE skala_env_types,                 ONLY: skala_env_create,&
                                               skala_env_finalize,&
                                               skala_env_release,&
@@ -339,6 +341,8 @@ MODULE qs_environment_types
       TYPE(mo_set_type), DIMENSION(:), POINTER              :: mos_last_converged => NULL()
       ! tblite
       TYPE(tblite_type), POINTER                            :: tb_tblite => Null()
+      TYPE(ecp_cache), ALLOCATABLE :: ecp_projections(:)
+      TYPE(ecp_rule_cache), ALLOCATABLE :: ecp_rules(:)
       TYPE(cp_gauxc_cache_type), POINTER                    :: gauxc_cache => NULL()
       TYPE(skala_gpw_state_type), POINTER                   :: skala => NULL()
       TYPE(xtb_ewald_type)                                  :: xtb_ewald_cache

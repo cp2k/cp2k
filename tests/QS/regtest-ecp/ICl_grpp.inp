@@ -1,0 +1,105 @@
+&GLOBAL
+  PROJECT ICl_grpp
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  @IF ${QS_METHOD-GPW} == GAPW_XC
+  STRESS_TENSOR ANALYTICAL
+  @ENDIF
+  &DFT
+    BASIS_SET_FILE_NAME ./ECP_BASIS_POT
+    POTENTIAL_FILE_NAME ./ECP_BASIS_POT
+    &MGRID
+      CUTOFF 160
+      NGRIDS 4
+      REL_CUTOFF 30
+    &END MGRID
+    &QS
+      CORE_PPL ${PPL_METHOD-ANALYTIC}
+      EPS_DEFAULT 1.0E-11
+      METHOD ${QS_METHOD-GPW}
+    &END QS
+    &SCF
+      ADDED_MOS -1
+      EPS_EIGVAL 1.0E-11
+      EPS_SCF 1.0E-8
+      MAX_SCF 60
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.3
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &SOC
+    &END SOC
+    &XC
+      &XC_FUNCTIONAL LDA
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 7.0 7.0 7.0
+    &END CELL
+    &COORD
+      Cl  3.45  3.45  2.25
+      I   3.55  3.55  4.74
+    &END COORD
+    &KIND I
+      BASIS_SET LANL2DZ
+      @IF ${CHANNELS-INLINE} == CARDS
+      POTENTIAL MOLECP I.molecp
+      @ENDIF
+      @IF ${CHANNELS-INLINE} == FILE
+      GRPP_CORE_ELECTRONS 46
+      POTENTIAL GRPP I_GRPP_TEST
+      @ENDIF
+      @IF ${CHANNELS-INLINE} == INLINE
+      POTENTIAL ECP LANL2DZ_ECP
+      ! Synthetic channel differences for integration tests only.
+      &GRPP_CHANNEL
+        COEFFICIENT 0.12 -0.02
+        EXPONENT 0.8 1.9
+        L 1
+        POWER 1 2
+      &END GRPP_CHANNEL
+      &GRPP_CHANNEL
+        COEFFICIENT 0.014
+        CORE_COEFFICIENT 0.6 -0.2
+        CORE_EXPONENT 0.5 0.25
+        EXPONENT 0.46
+        L 1
+        POWER 2
+        TWO_J 3
+      &END GRPP_CHANNEL
+      &GRPP_CHANNEL
+        COEFFICIENT -0.012
+        CORE_COEFFICIENT 1.0
+        CORE_EXPONENT 0.35
+        EXPONENT 0.81
+        L 1
+        POWER 2
+        TWO_J 1
+      &END GRPP_CHANNEL
+      @ENDIF
+    &END KIND
+    &KIND Cl
+      BASIS_SET LANL2DZ
+      @IF ${CHANNELS-INLINE} == CARDS
+      POTENTIAL GENECP Cl.genecp
+      @ENDIF
+      @IF ${CHANNELS-INLINE} /= CARDS
+      POTENTIAL ECP LANL2DZ_ECP
+      @ENDIF
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

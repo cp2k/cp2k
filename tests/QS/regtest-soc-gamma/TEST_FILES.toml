@@ -25,4 +25,8 @@
   {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.08878860982071},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -6.72955501E-04}
 ]
+"08_PBE_HI_soc_nlcc.inp"                                      = [
+  {matcher = "M011", tol = 1e-8, ref = -12.574234123959139},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -6.79584392E-03}
+]
 #EOF

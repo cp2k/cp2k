@@ -155,7 +155,7 @@ PROGRAM upf_projector_integrals_unittest
          INQUIRE (FILE=TRIM(filename)//"/tests/UNIT_TESTS", EXIST=source_root_argument)
          IF (source_root_argument) CYCLE
       END IF
-      CALL atom_read_upf(pot, TRIM(filename))
+      CALL atom_read_upf(pot, TRIM(filename), read_augmentation=.TRUE., read_paw=.TRUE.)
       IF (pot%number_of_proj > 0) THEN
          CALL upf_projector_init(pot, la + nder, projectors)
          IF (.NOT. ALL(ieee_is_finite(projectors%d))) ERROR STOP "Non-finite original UPF D matrix"

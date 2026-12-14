@@ -478,7 +478,7 @@ CONTAINS
 !> \param cexp ...
 !> \param zetc ...
 ! **************************************************************************************************
-   SUBROUTINE ecploc_aux(auxint, mmax, t, rho, nexp, cexp, zetc)
+   RECURSIVE SUBROUTINE ecploc_aux(auxint, mmax, t, rho, nexp, cexp, zetc)
       INTEGER, INTENT(IN)                                :: mmax
       REAL(KIND=dp), DIMENSION(0:mmax)                   :: auxint
       REAL(KIND=dp), INTENT(IN)                          :: t, rho
@@ -492,6 +492,27 @@ CONTAINS
       q = rho + zetc
       fa = zetc/q
       fr = rho/q
+      IF (nexp > 4) THEN
+         ! Raise the radial power by two via the contiguous relation for
+         ! 1F1((n+1)/2,3/2,fr*t). The auxiliary entries are (-d/dt)^i,
+         ! so differentiating the linear coefficient adds a lower-order term.
+         ALLOCATE (expder(0:mmax), funder(0:mmax), fdiff(0:mmax))
+         expder = 0.0_dp
+         funder = 0.0_dp
+         j = 4 - MOD(nexp, 2)
+         CALL ecploc_aux(expder, mmax, t, rho, j - 2, cexp, zetc)
+         CALL ecploc_aux(funder, mmax, t, rho, j, cexp, zetc)
+         DO i = j, nexp - 2, 2
+            fdiff(:) = ((i - 0.5_dp + fr*t)*funder - (i - 2.0_dp)*(i - 1.0_dp)/(4*q)*expder)/q
+            DO kf = 1, mmax
+               fdiff(kf) = fdiff(kf) - kf*fr*funder(kf - 1)/q
+            END DO
+            expder(:) = funder
+            funder(:) = fdiff
+         END DO
+         auxint = auxint + funder
+         RETURN
+      END IF
       !
       ALLOCATE (expder(0:mmax), funder(0:mmax + 1))
       !
@@ -586,7 +607,7 @@ CONTAINS
          END DO
          auxint(0:mmax) = auxint(0:mmax) + expder(0:mmax)
       CASE DEFAULT
-         CPABORT("nexp out of range [1..4]")
+         CPABORT("Local ECP radial powers must be nonnegative")
       END SELECT
       !
       DEALLOCATE (expder, funder)

@@ -145,6 +145,14 @@ CONTAINS
       maxl_orb = 0
       maxl_ri = 0
       DO ikind = 1, nkind
+         ! The RI potential contracts a scalar density and cannot represent
+         ! angular projectors. Keep density fitting but assemble PPL directly.
+         IF (lri_env%ppl_ri .AND. ASSOCIATED(qs_kind_set(ikind)%sgp_potential)) THEN
+            IF (qs_kind_set(ikind)%sgp_potential%ecp_semi_local) THEN
+               CPWARN("Semilocal ECPs require direct integration. Disabling PPL_RI.")
+               lri_env%ppl_ri = .FALSE.
+            END IF
+         END IF
          NULLIFY (orb_basis_set, ri_basis_set)
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis_set, basis_type="ORB")
          IF (ri_type == "LRI") THEN

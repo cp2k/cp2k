@@ -1390,7 +1390,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE ecp_potential_conversion(sgp_potential, ecp_atompot)
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
-      TYPE(atom_ecppot_type)                             :: ecp_atompot
+      TYPE(atom_ecppot_type), INTENT(OUT)                :: ecp_atompot
 
       INTEGER, DIMENSION(:), POINTER                     :: ppeconf
       LOGICAL                                            :: ecp_local, ecp_semi_local
@@ -1405,12 +1405,14 @@ CONTAINS
       ecp_atompot%zion = zeff
       ecp_atompot%econf(0:3) = ppeconf(0:3)
       CALL get_potential(sgp_potential, sl_lmax=ecp_atompot%lmax)
-      ! local
-      CALL get_potential(sgp_potential, nloc=ecp_atompot%nloc, nrloc=ecp_atompot%nrloc, &
-                         aloc=ecp_atompot%aloc, bloc=ecp_atompot%bloc)
-      ! nonlocal
-      CALL get_potential(sgp_potential, npot=ecp_atompot%npot, nrpot=ecp_atompot%nrpot, &
-                         apot=ecp_atompot%apot, bpot=ecp_atompot%bpot)
+      ecp_atompot%nloc = sgp_potential%nloc
+      ALLOCATE (ecp_atompot%nrloc, SOURCE=sgp_potential%nrloc)
+      ALLOCATE (ecp_atompot%aloc, SOURCE=sgp_potential%aloc)
+      ALLOCATE (ecp_atompot%bloc, SOURCE=sgp_potential%bloc)
+      ecp_atompot%npot = sgp_potential%npot
+      ALLOCATE (ecp_atompot%nrpot, SOURCE=sgp_potential%nrpot)
+      ALLOCATE (ecp_atompot%apot, SOURCE=sgp_potential%apot)
+      ALLOCATE (ecp_atompot%bpot, SOURCE=sgp_potential%bpot)
 
    END SUBROUTINE ecp_potential_conversion
 ! **************************************************************************************************

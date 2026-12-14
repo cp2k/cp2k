@@ -205,6 +205,9 @@ CONTAINS
             CYCLE
          END IF
          IF (ABS(zeff) < pseudo_tol) zeff = REAL(zatom, KIND=dp)
+         IF (write_pseudos .AND. ALLOCATED(kind_set(ikind)%grpp_channels)) THEN
+            CPABORT("CASINO cannot export GRPP channels. Disable WRITE_PSEUDOPOTENTIALS.")
+         END IF
          atomic_number(iatom) = zatom
          IF (ASSOCIATED(gth_potential) .OR. ASSOCIATED(sgp_potential)) THEN
             atomic_number(iatom) = zatom + 200

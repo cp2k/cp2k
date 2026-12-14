@@ -22,6 +22,8 @@ MODULE soc_pseudopotential_methods
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
+   USE grpp_methods,                    ONLY: build_core_grpp,&
+                                              has_grpp
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
@@ -76,7 +78,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_orb, sap_ppnl
+         POINTER                                         :: sab_orb, sac_ppl, sap_ppnl
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -88,7 +90,7 @@ CONTAINS
                cell_to_index)
       CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, dft_control=dft_control, &
                       matrix_s_kp=matrix_s, kpoints=kpoints, atomic_kind_set=atomic_kind_set, &
-                      particle_set=particle_set, sab_orb=sab_orb, sap_ppnl=sap_ppnl, do_kpoints=do_kp)
+                      particle_set=particle_set, sab_orb=sab_orb, sap_ppnl=sap_ppnl, sac_ppl=sac_ppl, do_kpoints=do_kp)
 
       eps_ppnl = dft_control%qs_control%eps_ppnl
       nimages = dft_control%nimages
@@ -109,9 +111,9 @@ CONTAINS
          END DO
       END DO
 
-      ! get mat_l; the next CPASSERT fails if the atoms do not have any SOC parameters, i.e.
-      ! SOC is zero and one should not activate the SOC section
-      CPASSERT(ASSOCIATED(sap_ppnl))
+      IF (.NOT. ASSOCIATED(sap_ppnl) .AND. .NOT. has_grpp(qs_kind_set)) THEN
+         CPABORT("SOC requires SOC-enabled GTH, NC UPF or GRPP data")
+      END IF
       nder = 0
       use_virial = .FALSE.
       calculate_forces = .FALSE.
@@ -125,11 +127,16 @@ CONTAINS
          CALL dbcsr_set(mat_pot_dummy(1, img)%matrix, 0.0_dp)
       END DO
 
-      CALL build_core_ppnl(mat_pot_dummy, matrix_dummy, force, virial, &
-                           calculate_forces, use_virial, nder, &
-                           qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
-                           eps_ppnl, nimages=nimages, cell_to_index=cell_to_index, &
-                           basis_type="ORB", matrix_l=mat_l)
+      IF (ASSOCIATED(sap_ppnl)) CALL build_core_ppnl(mat_pot_dummy, matrix_dummy, force, virial, &
+                                                     calculate_forces, use_virial, nder, &
+                                                     qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
+                                                     eps_ppnl, nimages=nimages, cell_to_index=cell_to_index, &
+                                                     basis_type="ORB", matrix_l=mat_l)
+      IF (has_grpp(qs_kind_set)) THEN
+         NULLIFY (matrix_dummy, force, virial)
+         CALL build_core_grpp(mat_l, matrix_dummy, force, virial, .FALSE., .FALSE., qs_kind_set, &
+                              atomic_kind_set, sab_orb, sac_ppl, nimages, cell_to_index, "ORB", .TRUE.)
+      END IF
 
       NULLIFY (mat_l_nosym)
       CALL dbcsr_allocate_matrix_set(mat_l_nosym, 3, nimages)

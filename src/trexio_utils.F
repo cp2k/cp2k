@@ -233,7 +233,13 @@ CONTAINS
          filename = TRIM(filename)//'.h5'
       END IF
 
-      CALL get_qs_env(qs_env, para_env=para_env)
+      ! Reject incomplete ECP exports before replacing any existing file.
+      CALL get_qs_env(qs_env, para_env=para_env, qs_kind_set=kind_set)
+      DO ikind = 1, SIZE(kind_set)
+         IF (ALLOCATED(kind_set(ikind)%grpp_channels)) THEN
+            CPABORT("TREXIO cannot export spin-orbit or outer-core GRPP channels")
+         END IF
+      END DO
       ionode = para_env%is_source()
       CALL get_qs_env(qs_env, do_kpoints=do_kpoints, kpoints=kpoints)
       trexio_kpoints => kpoints

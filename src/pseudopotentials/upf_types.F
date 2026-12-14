@@ -99,7 +99,8 @@ MODULE upf_types
       REAL(dp), DIMENSION(:), ALLOCATABLE            :: vlocal
       ! <NONLOCAL>: keep the tabulated projector amplitude; D includes Ry -> Hartree.
       ! beta stores beta(r), with the radial prefactor in PP_BETA removed.
-      REAL(dp), DIMENSION(:, :), ALLOCATABLE         :: dion
+      ! Scalar and L.S couplings after resolving fully relativistic NC channels.
+      REAL(dp), DIMENSION(:, :), ALLOCATABLE         :: dion, dion_so
       REAL(dp), DIMENSION(:, :), ALLOCATABLE         :: beta
       INTEGER, DIMENSION(:), ALLOCATABLE             :: lbeta
       ! <AUGMENTATION>: PP_Q and r**2*Q_ij^L(r), in the original beta convention.
@@ -116,7 +117,24 @@ MODULE upf_types
    PUBLIC :: upf_paw_type, upf_gipaw_orbitals_type
    PUBLIC :: upf_release, upf_has_complete_partial_waves
    PUBLIC :: upf_nlcc_kinetic, upf_uses_model_core_tau
+   PUBLIC :: split_j_projector
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Resolve P_j into a scalar and L.S using eigenvalues l/2 and -(l+1)/2.
+!> \param l Orbital angular momentum.
+!> \param twice_j Twice the total angular momentum.
+!> \param scalar Coefficient of the identity.
+!> \param spin_orbit Coefficient of L.S, with S = sigma/2.
+! **************************************************************************************************
+   PURE SUBROUTINE split_j_projector(l, twice_j, scalar, spin_orbit)
+      INTEGER, INTENT(IN)                                :: l, twice_j
+      REAL(dp), INTENT(OUT)                              :: scalar, spin_orbit
+
+      scalar = (twice_j + 1)/(2.0_dp*(2*l + 1))
+      spin_orbit = MERGE(2.0_dp, -2.0_dp, twice_j > 2*l)/(2*l + 1)
+      IF (l == 0) spin_orbit = 0.0_dp
+   END SUBROUTINE split_j_projector
 
 ! **************************************************************************************************
 !> \brief Select model-core tau for USPP and for NC with an explicitly supplied table.

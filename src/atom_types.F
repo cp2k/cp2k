@@ -138,13 +138,13 @@ MODULE atom_types
       REAL(dp)                                      :: zion = 0.0_dp
       INTEGER                                       :: lmax = 0
       INTEGER                                       :: nloc = 0 ! # terms
-      INTEGER, DIMENSION(1:15)                      :: nrloc = 0 ! r**(n-2)
-      REAL(dp), DIMENSION(1:15)                     :: aloc = 0.0_dp ! coefficient
-      REAL(dp), DIMENSION(1:15)                     :: bloc = 0.0_dp ! exponent
+      INTEGER, ALLOCATABLE :: nrloc(:) ! r**(n-2)
+      REAL(dp), ALLOCATABLE :: aloc(:) ! coefficient
+      REAL(dp), ALLOCATABLE :: bloc(:) ! exponent
       INTEGER, DIMENSION(0:10)                      :: npot = 0 ! # terms
-      INTEGER, DIMENSION(1:15, 0:10)                :: nrpot = 0 ! r**(n-2)
-      REAL(dp), DIMENSION(1:15, 0:10)               :: apot = 0.0_dp ! coefficient
-      REAL(dp), DIMENSION(1:15, 0:10)               :: bpot = 0.0_dp ! exponent
+      INTEGER, ALLOCATABLE :: nrpot(:, :) ! r**(n-2)
+      REAL(dp), ALLOCATABLE :: apot(:, :) ! coefficient
+      REAL(dp), ALLOCATABLE :: bpot(:, :) ! exponent
    END TYPE atom_ecppot_type
 
    TYPE atom_sgppot_type
@@ -335,7 +335,7 @@ MODULE atom_types
    PUBLIC :: create_atom_orbs, release_atom_orbs
    PUBLIC :: init_atom_basis, init_atom_basis_default_pp, atom_basis_gridrep, release_atom_basis
    PUBLIC :: init_atom_potential, release_atom_potential
-   PUBLIC :: read_atom_opt_section, read_ecp_potential
+   PUBLIC :: read_atom_opt_section, read_ecp_potential, ecp_electron_config
    PUBLIC :: Clementi_geobas
    PUBLIC :: GTO_BASIS, CGTO_BASIS, STO_BASIS, NUM_BASIS
    PUBLIC :: opmat_type, create_opmat, release_opmat
@@ -2915,12 +2915,12 @@ CONTAINS
       IF (PRESENT(potential_found)) potential_found = .FALSE.
       CALL get_ptable_info(symbol, number=ncore)
 
+      potential = atom_ecppot_type()
       potential%symbol = symbol
       potential%pname = apname
-      potential%econf = 0
-      potential%zion = 0
       potential%lmax = -1
-      potential%nloc = 0
+      ALLOCATE (potential%nrloc(15), potential%aloc(15), potential%bloc(15))
+      ALLOCATE (potential%nrpot(15, 0:10), potential%apot(15, 0:10), potential%bpot(15, 0:10))
       potential%nrloc = 0
       potential%aloc = 0.0_dp
       potential%bloc = 0.0_dp
@@ -2945,30 +2945,32 @@ CONTAINS
          ! local potential (mandatory block)
          is_ok = cp_sll_val_next(list, val)
          CPASSERT(is_ok)
-         CALL val_get(val, c_val=line_att)
-         DO i = 1, 10
-            IF (.NOT. cp_sll_val_next(list, val)) EXIT
+         ! A channel header starts the next angular momentum. A local-only
+         ! potential has no such header and terminates with the last term.
+         l = -1
+         DO WHILE (cp_sll_val_next(list, val))
             CALL val_get(val, c_val=line_att)
-            IF (INDEX(line_att, element_symbol) == 0) THEN
+            IF (INDEX(line_att, element_symbol) /= 0) THEN
+               l = l + 1
+               IF (l > UBOUND(potential%npot, 1)) THEN
+                  CPABORT("Too many angular channels in ECP")
+               END IF
+               potential%lmax = l
+            ELSE IF (l < 0) THEN
                potential%nloc = potential%nloc + 1
                ic = potential%nloc
+               IF (ic > SIZE(potential%nrloc)) THEN
+                  CPABORT("Too many local Gaussian terms in ECP")
+               END IF
                READ (line_att, *) potential%nrloc(ic), potential%bloc(ic), potential%aloc(ic)
             ELSE
-               EXIT
-            END IF
-         END DO
-         ! read potentials
-         DO
-            CALL val_get(val, c_val=line_att)
-            IF (INDEX(line_att, element_symbol) == 0) THEN
                potential%npot(l) = potential%npot(l) + 1
                ic = potential%npot(l)
+               IF (ic > SIZE(potential%nrpot, 1)) THEN
+                  CPABORT("Too many Gaussian terms in ECP channel")
+               END IF
                READ (line_att, *) potential%nrpot(ic, l), potential%bpot(ic, l), potential%apot(ic, l)
-            ELSE
-               potential%lmax = potential%lmax + 1
-               l = potential%lmax
             END IF
-            IF (.NOT. cp_sll_val_next(list, val)) EXIT
          END DO
 
       ELSE
@@ -2991,9 +2993,12 @@ CONTAINS
                         ! read local potential flag line "<XX> ul"
                         CALL parser_get_object(parser, line, newline=.TRUE.)
                         ! read local potential
-                        DO i = 1, 15
+                        DO i = 1, SIZE(potential%nrloc) + 1
                            CALL parser_read_line(parser, 1)
                            IF (parser_test_next_token(parser) == "STR") EXIT
+                           IF (i > SIZE(potential%nrloc)) THEN
+                              CPABORT("Too many local Gaussian terms in ECP")
+                           END IF
                            potential%nloc = potential%nloc + 1
                            ic = potential%nloc
                            CALL parser_get_object(parser, potential%nrloc(ic))
@@ -3001,14 +3006,20 @@ CONTAINS
                            CALL parser_get_object(parser, potential%aloc(ic))
                         END DO
                         ! read potentials (start with l loop)
-                        DO l = 0, 15
+                        DO l = 0, UBOUND(potential%npot, 1) + 1
                            CALL parser_get_object(parser, symbol)
                            IF (symbol == element_symbol) THEN
                               ! new l block
+                              IF (l > UBOUND(potential%npot, 1)) THEN
+                                 CPABORT("Too many angular channels in ECP")
+                              END IF
                               potential%lmax = potential%lmax + 1
-                              DO i = 1, 15
+                              DO i = 1, SIZE(potential%nrpot, 1) + 1
                                  CALL parser_read_line(parser, 1)
                                  IF (parser_test_next_token(parser) == "STR") EXIT
+                                 IF (i > SIZE(potential%nrpot, 1)) THEN
+                                    CPABORT("Too many Gaussian terms in ECP channel")
+                                 END IF
                                  potential%npot(l) = potential%npot(l) + 1
                                  ic = potential%npot(l)
                                  CALL parser_get_object(parser, potential%nrpot(ic, l))
@@ -3044,7 +3055,19 @@ CONTAINS
 
       IF (read_from_input .AND. PRESENT(potential_found)) potential_found = .TRUE.
 
-      ! set up econf
+      CALL ecp_electron_config(potential, ncore, nel)
+   END SUBROUTINE read_ecp_potential_file
+
+! **************************************************************************************************
+!> \brief Set the valence configuration for a specified ECP core.
+!> \param potential ECP being read.
+!> \param ncore Nuclear charge.
+!> \param nel Number of replaced core electrons.
+! **************************************************************************************************
+   SUBROUTINE ecp_electron_config(potential, ncore, nel)
+      TYPE(atom_ecppot_type), INTENT(INOUT)              :: potential
+      INTEGER, INTENT(IN)                                :: ncore, nel
+
       potential%econf(0:3) = ptable(ncore)%e_conv(0:3)
       SELECT CASE (nel)
       CASE DEFAULT
@@ -3081,7 +3104,7 @@ CONTAINS
       !
       CPASSERT(ALL(potential%econf >= 0))
 
-   END SUBROUTINE read_ecp_potential_file
+   END SUBROUTINE ecp_electron_config
 
 ! **************************************************************************************************
 !> \brief Read an ECP potential from an ordered list of library files.
