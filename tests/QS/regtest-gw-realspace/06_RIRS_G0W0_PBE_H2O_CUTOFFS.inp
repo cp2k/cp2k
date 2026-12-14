@@ -20,6 +20,11 @@
     &QS
       METHOD GAPW
     &END QS
+    &RI_RS
+      CUTOFF_RADIUS_RL_AO 1.5
+      CUTOFF_RADIUS_RL_W 1.5
+      GRID_SELECT 1
+    &END RI_RS
     &SCF
       EPS_SCF 1E-6
       MAX_SCF 500
@@ -43,11 +48,6 @@
     &BANDSTRUCTURE
       &GW
         NUM_TIME_FREQ_POINTS 10
-        &RI_RS
-          CUTOFF_RADIUS_RL_AO 1.5
-          CUTOFF_RADIUS_RL_W 1.5
-          GRID_SELECT 1
-        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

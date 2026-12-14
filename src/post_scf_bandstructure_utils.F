@@ -295,11 +295,11 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat
       TYPE(cell_type), POINTER                           :: cell
       TYPE(section_vals_type), POINTER                   :: dos_pdos_sec, floquet_sec, gw_sec, &
-                                                            kp_bs_sec, ldos_sec, soc_sec
+                                                            input, kp_bs_sec, ldos_sec, soc_sec
 
       CALL timeset(routineN, handle)
-      NULLIFY (cell)
-      CALL get_qs_env(qs_env=qs_env, cell=cell)
+      NULLIFY (cell, input)
+      CALL get_qs_env(qs_env=qs_env, cell=cell, input=input)
       cart_hmat(:, :) = cell%hmat(:, :)
       IF (cell%input_cell_canonicalized) cart_hmat(:, :) = cell%input_hmat(:, :)
 
@@ -307,7 +307,9 @@ CONTAINS
       gw_sec => section_vals_get_subs_vals(bs_sec, "GW")
       CALL section_vals_get(gw_sec, explicit=bs_env%do_gw)
       CALL section_vals_val_get(gw_sec, "COHSEX%_SECTION_PARAMETERS_", i_val=bs_env%cohsex_flavor)
-      CALL section_vals_val_get(gw_sec, "RI_RS%_SECTION_PARAMETERS_", l_val=bs_env%do_gw_ri_rs)
+      CALL section_vals_val_get(input, "DFT%RI_RS%_SECTION_PARAMETERS_", l_val=bs_env%do_gw_ri_rs)
+      ! a band structure without GW does not use RI-RS
+      bs_env%do_gw_ri_rs = bs_env%do_gw_ri_rs .AND. bs_env%do_gw
       CALL section_vals_val_get(gw_sec, "EVGW0%_SECTION_PARAMETERS_", l_val=do_evgw0)
       IF (do_evgw0) bs_env%gw_flavour = evGW0
       IF (do_ri_rs_rpa) bs_env%do_gw_ri_rs = .TRUE.
@@ -1244,7 +1246,7 @@ CONTAINS
       bs_env%do_periodic = ANY(bs_env%periodic /= 0)
       bs_env%hmat(1:3, 1:3) = hmat
       bs_env%nimages_scf = dft_control%nimages
-      ! static COHSEX (GW%COHSEX): its own implementation, tensor-based or RI-RS (&RI_RS), Γ-only
+      ! static COHSEX (GW%COHSEX): its own implementation, tensor-based or RI-RS (DFT%RI_RS), Γ-only
       static_cohsex = bs_env%cohsex_flavor /= cohsex_off
       IF (dft_control%nimages == 1) THEN
          IF (bs_env%do_gw_ri_rs .AND. bs_env%do_periodic) THEN
@@ -1266,7 +1268,7 @@ CONTAINS
                           "remove the section LDOS.")
          END IF
          IF (bs_env%do_gw_ri_rs .AND. static_cohsex) THEN
-            CALL cp_abort(__LOCATION__, "Static COHSEX (GW%COHSEX) with GW%RI_RS is "// &
+            CALL cp_abort(__LOCATION__, "Static COHSEX (GW%COHSEX) with DFT%RI_RS is "// &
                           "implemented for molecules and for Gamma-only periodic cells "// &
                           "(no k-points in the SCF)")
          ELSE IF (bs_env%do_gw_ri_rs) THEN

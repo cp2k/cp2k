@@ -53,14 +53,14 @@ MODULE gw_tensor_Gamma
                                               fm_read,&
                                               fm_write,&
                                               get_W_MIC
-   USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
-                                              fm_contract_ABA
+   USE gw_utils_fm,                     ONLY: cfm_contract_ABA
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
+                                              parallel_gemm
    USE post_scf_bandstructure_types,    ONLY: Sigma_n_name,&
                                               Sigma_p_name,&
                                               Sigma_x_name,&

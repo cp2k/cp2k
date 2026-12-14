@@ -33,7 +33,8 @@ MODULE gw_ri_rs_setup
                                               q0_corr_n_tab_rem,&
                                               q0_corr_tabulate
    USE input_constants,                 ONLY: ri_rs_Gamma_static_cohsex
-   USE input_section_types,             ONLY: section_vals_type
+   USE input_section_types,             ONLY: section_vals_type,&
+                                              section_vals_val_get
    USE kinds,                           ONLY: dp,&
                                               int_8,&
                                               max_line_length
@@ -57,15 +58,15 @@ MODULE gw_ri_rs_setup
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_setup'
 
-   PUBLIC :: gamma_only_q0_corr_setup, gamma_only_restore_work_matrices, gamma_only_setup, &
-             print_ri_rs_memory_estimate
+   PUBLIC :: build_ri_rs_grid_and_Z_lP, gamma_only_q0_corr_setup, &
+             gamma_only_restore_work_matrices, gamma_only_setup, print_ri_rs_memory_estimate
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Set-up of the periodic Γ-only RI-RS drivers: release of the unused work matrices, dense
 !>        memory estimate, Γ-point correction set-up and RI-RS grid r_l, ϕ_µ(r_l) and Z_lP
-!>        (q0_corr_init, build_ri_rs_grid_and_Z_lP_gamma), panel memory estimate and peak
+!>        (q0_corr_init, build_ri_rs_grid_and_Z_lP), panel memory estimate and peak
 !>        estimate of the whole run.
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment
@@ -92,7 +93,7 @@ CONTAINS
       ! the correction does not support before the grid and the Z_lP fit are computed)
       CALL q0_corr_init(bs_env)
 
-      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
+      CALL build_ri_rs_grid_and_Z_lP(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env, panels_GB=panels_GB)
 
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, &
@@ -105,6 +106,37 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE gamma_only_setup
+
+! **************************************************************************************************
+!> \brief Builds the RI-RS grid r_l, ϕ_μ(r_l) and Z_lP of the Γ-only / molecular RI-RS GW from the
+!>        settings of bs_env.
+!> \param qs_env QS environment
+!> \param bs_env band-structure environment
+! **************************************************************************************************
+   SUBROUTINE build_ri_rs_grid_and_Z_lP(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      LOGICAL                                            :: write_Z_lP_restart
+      REAL(KIND=dp)                                      :: cutoff_radius_w0
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(section_vals_type), POINTER                   :: input
+
+      NULLIFY (input)
+      CALL get_qs_env(qs_env, input=input)
+      ! a positive RT-BSE W0 cut radius makes the RI-RS build the grid-block centroids
+      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0", &
+                                r_val=cutoff_radius_w0)
+      logger => cp_get_default_logger()
+      write_Z_lP_restart = BTEST(cp_print_key_should_output(logger%iter_info, input, &
+                                                            'PROPERTIES%BANDSTRUCTURE%GW%PRINT%RESTART'), &
+                                 cp_p_file)
+
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env%ri_rs, bs_env%auto_ri, bs_env%mat_ao_ao%matrix, &
+                                           bs_env%eps_filter, bs_env%prefix, cutoff_radius_w0, &
+                                           write_Z_lP_restart)
+
+   END SUBROUTINE build_ri_rs_grid_and_Z_lP
 
 ! **************************************************************************************************
 !> \brief Releases the AO and RI work matrices of the generic GW set-up that the Γ-only RI-RS

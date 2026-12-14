@@ -1116,7 +1116,7 @@ CONTAINS
          CALL cp_warn(__LOCATION__, &
                       "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 has no effect with the atomic-orbital "// &
                       "RI kernel (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL_RI AO, or DEFAULT without "// &
-                      "PROPERTIES%BANDSTRUCTURE%GW%RI_RS), since the cut acts on the RI-RS grid only: set "// &
+                      "DFT%RI_RS), since the cut acts on the RI-RS grid only: set "// &
                       "KERNEL_RI RS, or remove CUTOFF_RADIUS_W0")
       END IF
       IF (rtbse_env%screening /= rtp_bse_screening_screened) THEN
@@ -1356,7 +1356,7 @@ CONTAINS
                       "exchange kernel (KERNEL%SCREENING NONE, the default of the header RPA): every RK4 stage "// &
                       "then builds the full grid density for its diagonal alone, which an exchange kernel would "// &
                       "provide from its own build. This costs run time, not accuracy, and EPS_FILTER_RHO has no "// &
-                      "effect. Without PROPERTIES%BANDSTRUCTURE%GW%AUTO_RI, KERNEL_RI AO avoids the grid")
+                      "effect. Without DFT%RI_RS%AUTO_RI, KERNEL_RI AO avoids the grid")
       END IF
 
       ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (the W of KERNEL%SCREENING)

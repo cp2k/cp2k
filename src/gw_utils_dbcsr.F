@@ -11,10 +11,13 @@
 !>      09.2026 created Jan Wilhelm
 ! **************************************************************************************************
 MODULE gw_utils_dbcsr
-   USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_create, dbcsr_get_block_p, dbcsr_iterator_blocks_left, &
-        dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
-        dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+                                              dbcsr_create,&
+                                              dbcsr_multiply,&
+                                              dbcsr_p_type,&
+                                              dbcsr_release,&
+                                              dbcsr_set,&
+                                              dbcsr_type
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_types,                     ONLY: cp_fm_type
    USE kinds,                           ONLY: dp
@@ -23,45 +26,11 @@ MODULE gw_utils_dbcsr
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: dbcsr_contract_ABA, dbcsr_weighted_sum_to_fm, hadamard_product_inplace
+   PUBLIC :: dbcsr_contract_ABA, dbcsr_weighted_sum_to_fm
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_dbcsr'
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Form A = factor * (A element-wise B) without changing A's block structure.
-!> \param matrix_A First factor, overwritten by the product.
-!> \param matrix_B Second factor; a missing block represents zero.
-!> \param factor Product scale factor.
-! **************************************************************************************************
-   SUBROUTINE hadamard_product_inplace(matrix_A, matrix_B, factor)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_A, matrix_B
-      REAL(KIND=dp), INTENT(IN)                          :: factor
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'hadamard_product_inplace'
-
-      INTEGER                                            :: handle, icol, irow
-      LOGICAL                                            :: found
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block_A, block_B
-      TYPE(dbcsr_iterator_type)                          :: iterator
-
-      CALL timeset(routineN, handle)
-
-      CALL dbcsr_iterator_start(iterator, matrix_A)
-      DO WHILE (dbcsr_iterator_blocks_left(iterator))
-         CALL dbcsr_iterator_next_block(iterator, irow, icol, block_A)
-         CALL dbcsr_get_block_p(matrix_B, irow, icol, block_B, found)
-         IF (found) THEN
-            block_A(:, :) = factor*block_A(:, :)*block_B(:, :)
-         ELSE
-            block_A(:, :) = 0.0_dp
-         END IF
-      END DO
-      CALL dbcsr_iterator_stop(iterator)
-
-      CALL timestop(handle)
-   END SUBROUTINE hadamard_product_inplace
 
 ! **************************************************************************************************
 !> \brief Computes C=A B A^T or C=A^T B A for DBCSR matrices.

@@ -35,7 +35,8 @@ MODULE gw_ri_rs_Gamma_static_cohsex
    USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c_static,&
                                               compute_Sigma_x,&
                                               get_mat_chi_Gamma_tau
-   USE gw_ri_rs_setup,                  ONLY: gamma_only_q0_corr_setup,&
+   USE gw_ri_rs_setup,                  ONLY: build_ri_rs_grid_and_Z_lP,&
+                                              gamma_only_q0_corr_setup,&
                                               gamma_only_restore_work_matrices,&
                                               gamma_only_setup,&
                                               print_ri_rs_memory_estimate
@@ -51,7 +52,6 @@ MODULE gw_ri_rs_Gamma_static_cohsex
    USE message_passing,                 ONLY: mp_print_mem_per_rank
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_setup,                     ONLY: build_ri_rs_grid_and_Z_lP_gamma
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -181,7 +181,7 @@ CONTAINS
       ! ==============================================================================
       ! 1. Set-up: RI-RS grid r_l, ϕ_µ(r_l), Z_lP (Σ_l' D_ll' Z_l'P = d_lP) and memory estimate
       ! ==============================================================================
-      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
+      CALL build_ri_rs_grid_and_Z_lP(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env)
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, &
                                  label='Memory per MPI process after computing Z_lP:')

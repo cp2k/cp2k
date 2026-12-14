@@ -39,12 +39,7 @@ MODULE gw_utils_fm
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_fm'
 
-   PUBLIC :: cfm_contract_ABA, fm_contract_ABA, fm_invert, fm_regularized_metric_inverse, &
-             fm_sqrt, local_add_on_diag
-
-   INTERFACE fm_contract_ABA
-      MODULE PROCEDURE fm_contract_ABA, fm_contract_ABA_set
-   END INTERFACE fm_contract_ABA
+   PUBLIC :: cfm_contract_ABA, fm_invert, fm_regularized_metric_inverse, fm_sqrt, local_add_on_diag
 
 CONTAINS
 
@@ -219,93 +214,6 @@ CONTAINS
       CALL cp_fm_release(work)
 
    END SUBROUTINE fm_sqrt
-
-! **************************************************************************************************
-!> \brief Computes A^T B A.
-!> \param matrix_A left and right matrix A
-!> \param matrix_B input matrix B; overwritten by A^T B A if matrix_C is absent
-!> \param matrix_C optional output matrix C=A^T B A
-!> \param workspace optional reusable scratch matrix with the same layout as A;
-!>        its contents are overwritten and it must not alias the input or output matrices
-! **************************************************************************************************
-   SUBROUTINE fm_contract_ABA(matrix_A, matrix_B, matrix_C, workspace)
-      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_A
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: matrix_B
-      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: matrix_C, workspace
-
-      INTEGER                                            :: ncol, nrow
-      LOGICAL                                            :: compatible_workspace
-      TYPE(cp_fm_type)                                   :: work
-
-      CPASSERT(ASSOCIATED(matrix_A%matrix_struct))
-      CPASSERT(ASSOCIATED(matrix_B%matrix_struct))
-      CALL cp_fm_get_info(matrix_A, nrow_global=nrow, ncol_global=ncol)
-      CPASSERT(nrow == ncol)
-      IF (PRESENT(workspace)) THEN
-         compatible_workspace = cp_fm_struct_equivalent(matrix_A%matrix_struct, workspace%matrix_struct)
-         compatible_workspace = compatible_workspace .AND. &
-                                ALL(matrix_A%matrix_struct%descriptor == workspace%matrix_struct%descriptor)
-         CPASSERT(compatible_workspace)
-         CPASSERT(ASSOCIATED(workspace%local_data))
-         CPASSERT(.NOT. ASSOCIATED(workspace%local_data, matrix_A%local_data))
-         CPASSERT(.NOT. ASSOCIATED(workspace%local_data, matrix_B%local_data))
-         IF (PRESENT(matrix_C)) THEN
-            CPASSERT(.NOT. ASSOCIATED(workspace%local_data, matrix_C%local_data))
-         END IF
-         work = workspace
-      ELSE
-         CALL cp_fm_create(work, matrix_A%matrix_struct)
-      END IF
-
-      CALL parallel_gemm("N", "N", nrow, nrow, nrow, 1.0_dp, matrix_B, matrix_A, &
-                         0.0_dp, work)
-      IF (PRESENT(matrix_C)) THEN
-         CPASSERT(ASSOCIATED(matrix_C%matrix_struct))
-         CALL parallel_gemm("T", "N", nrow, nrow, nrow, 1.0_dp, matrix_A, work, &
-                            0.0_dp, matrix_C)
-      ELSE
-         CALL parallel_gemm("T", "N", nrow, nrow, nrow, 1.0_dp, matrix_A, work, &
-                            0.0_dp, matrix_B)
-      END IF
-
-      IF (.NOT. PRESENT(workspace)) CALL cp_fm_release(work)
-
-   END SUBROUTINE fm_contract_ABA
-
-! **************************************************************************************************
-!> \brief Computes A^T B_i A for a set of matrices.
-!> \param matrix_A left and right matrix A
-!> \param matrix_B input matrices B_i; overwritten if matrix_C is absent
-!> \param matrix_C optional output matrices C_i=A^T B_i A
-! **************************************************************************************************
-   SUBROUTINE fm_contract_ABA_set(matrix_A, matrix_B, matrix_C)
-      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_A
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: matrix_B
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT), &
-         OPTIONAL                                        :: matrix_C
-
-      INTEGER                                            :: i, ncol, nrow
-      TYPE(cp_fm_type)                                   :: work
-
-      CPASSERT(ASSOCIATED(matrix_A%matrix_struct))
-      CALL cp_fm_get_info(matrix_A, nrow_global=nrow, ncol_global=ncol)
-      CPASSERT(nrow == ncol)
-      IF (PRESENT(matrix_C)) THEN
-         CPASSERT(SIZE(matrix_C) == SIZE(matrix_B))
-      END IF
-      CALL cp_fm_create(work, matrix_A%matrix_struct)
-
-      DO i = 1, SIZE(matrix_B)
-         IF (PRESENT(matrix_C)) THEN
-            CALL fm_contract_ABA(matrix_A, matrix_B(i), matrix_C(i), workspace=work)
-         ELSE
-            CALL fm_contract_ABA(matrix_A, matrix_B(i), workspace=work)
-         END IF
-      END DO
-
-      CALL cp_fm_release(work)
-
-   END SUBROUTINE fm_contract_ABA_set
 
 ! **************************************************************************************************
 !> \brief Smoothly regularized inverse of the real symmetric RI metric M = U diag(λ_i) Uᵀ, in place:

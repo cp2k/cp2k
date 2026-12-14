@@ -24,6 +24,14 @@
     &QS
       METHOD GAPW
     &END QS
+    &RI_RS
+      TIKHONOV 1.0E-8
+      &GRID_OPTIMIZATION
+        CUTOFF_ATOMIC_CLUSTER [angstrom] 3.0
+        MAX_ITER 1
+        RS_AO_RATIO 40
+      &END GRID_OPTIMIZATION
+    &END RI_RS
     &SCF
       EPS_SCF 1E-6
       MAX_SCF 500
@@ -51,14 +59,6 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
-        &RI_RS
-          TIKHONOV 1.0E-8
-          &GRID_OPTIMIZATION
-            CUTOFF_ATOMIC_CLUSTER [angstrom] 3.0
-            MAX_ITER 1
-            RS_AO_RATIO 40
-          &END GRID_OPTIMIZATION
-        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

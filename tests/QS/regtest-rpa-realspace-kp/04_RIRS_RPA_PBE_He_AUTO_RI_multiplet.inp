@@ -27,6 +27,19 @@
       EPS_PGF_ORB 1.0E-12
       METHOD GPW
     &END QS
+    &RI_RS
+      TIKHONOV 1.0E-8
+      &AUTO_RI
+        ! 0.5 x 6 AO functions requests 3 RI functions: one s mode and two of the three
+        ! degenerate p modes. AUTO_RI keeps the whole p triplet: 4 RI functions.
+        RI_AO_RATIO 0.5
+      &END AUTO_RI
+      &GRID_OPTIMIZATION
+        CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
+        MAX_ITER 20
+        RS_AO_RATIO 6
+      &END GRID_OPTIMIZATION
+    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-12
@@ -43,19 +56,6 @@
         &RI_RS_RPA
           EPS_FILTER 1.0E-10
           NUM_TIME_FREQ_POINTS 10
-          &AUTO_RI
-            ! 0.5 x 6 AO functions requests 3 RI functions: one s mode and two of the three
-            ! degenerate p modes. AUTO_RI keeps the whole p triplet: 4 RI functions.
-            RI_AO_RATIO 0.5
-          &END AUTO_RI
-          &RI_RS
-            TIKHONOV 1.0E-8
-            &GRID_OPTIMIZATION
-              CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
-              MAX_ITER 20
-              RS_AO_RATIO 6
-            &END GRID_OPTIMIZATION
-          &END RI_RS
         &END RI_RS_RPA
       &END WF_CORRELATION
       &XC_FUNCTIONAL PBE

@@ -35,14 +35,15 @@ MODULE rt_bse_ri_rs
         dbcsr_multiply, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_frobenius_norm,&
                                               dbcsr_get_diag,&
+                                              dbcsr_hadamard_product_inplace,&
                                               dbcsr_scale_by_vector
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE gw_utils_dbcsr,                  ONLY: dbcsr_contract_ABA,&
-                                              hadamard_product_inplace
+   USE gw_ri_rs_setup,                  ONLY: build_ri_rs_grid_and_Z_lP
+   USE gw_utils_dbcsr,                  ONLY: dbcsr_contract_ABA
    USE input_constants,                 ONLY: rtp_bse_screening_alpha,&
                                               rtp_bse_screening_screened
    USE kinds,                           ONLY: dp
@@ -54,7 +55,6 @@ MODULE rt_bse_ri_rs
                                               create_square_dbcsr_distribution,&
                                               release_dbcsr_distribution_and_matrices,&
                                               reserve_blocks_within_radius
-   USE ri_rs_setup,                     ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE rt_bse_types,                    ONLY: rtbse_env_type
 #include "../base/base_uses.f90"
 
@@ -99,7 +99,7 @@ CONTAINS
          RETURN
       END IF
 
-      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, rtbse_env%bs_env)
+      CALL build_ri_rs_grid_and_Z_lP(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
       ! Store the M^-1-sandwiched RI-basis Coulomb M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis
@@ -166,7 +166,7 @@ CONTAINS
       END IF
 
       ! 1. RI-RS representation and the grid×grid topology
-      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, rtbse_env%bs_env)
+      CALL build_ri_rs_grid_and_Z_lP(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
       CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
@@ -343,8 +343,8 @@ CONTAINS
 
       ! 4. Multiply element-wise by W^0
       ! ρ^grid_ll' <- ρ^grid_ll' * W^0_ll'   (in place; blocks without a W^0 partner zeroed)
-      CALL hadamard_product_inplace(matrix_rho_grid, rtbse_env%mat_W0_grid, &
-                                    1.0_dp)
+      CALL dbcsr_hadamard_product_inplace(matrix_rho_grid, rtbse_env%mat_W0_grid, &
+                                          1.0_dp)
 
       ! 5. Project back to the AO basis and scale by the prefactor and, under SCREENING ALPHA, by α
       ! Σ_µν = sum_ll' ϕ_lµ [ρ^grid ∘ W^0]_ll' ϕ_l'ν

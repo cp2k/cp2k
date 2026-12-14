@@ -636,8 +636,6 @@ CONTAINS
       INTEGER, OPTIONAL                                  :: nelectron_total
       INTEGER, DIMENSION(3), OPTIONAL                    :: nkp_grid
 
-      CHARACTER(LEN=*), DIMENSION(2), PARAMETER :: &
-         ri_rs_unread_keywords = ["CUTOFF_RADIUS_RI  ", "CUTOFF_RADIUS_RL_W"]
       CHARACTER(LEN=*), DIMENSION(4), PARAMETER :: &
          hf_sections_without_effect = ["SCREENING", "MEMORY   ", "PERIODIC ", "ACE      "]
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hfx_create'
@@ -721,17 +719,10 @@ CONTAINS
                IF (ANY(cell%perd /= 1)) CPABORT("DFT%XC%HF%RI_RS requires PERIODIC XYZ")
                ! the k-point SCF has no ROKS
                IF (dft_control%roks) CPABORT("DFT%XC%HF%RI_RS is not implemented with ROKS")
-               CALL section_vals_get(section_vals_get_subs_vals(hf_sub_section, "AUTO_RI"), &
-                                     explicit=explicit)
-               IF (.NOT. explicit) CPABORT("DFT%XC%HF%RI_RS requires the subsection AUTO_RI")
-               DO i = 1, SIZE(ri_rs_unread_keywords)
-                  CALL section_vals_val_get(hf_sub_section, ri_rs_unread_keywords(i), &
-                                            explicit=explicit)
-                  IF (explicit) CALL cp_abort(__LOCATION__, &
-                                              "DFT%XC%HF%RI_RS%"//TRIM(ri_rs_unread_keywords(i))// &
-                                              " has no effect in RI-RS Hartree-Fock exchange; "// &
-                                              "remove it")
-               END DO
+               CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS_RI", explicit=explicit)
+               IF (explicit) CALL cp_abort(__LOCATION__, &
+                                           "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RI has no effect in "// &
+                                           "RI-RS Hartree-Fock exchange; remove it")
                DO i = 1, SIZE(hf_sections_without_effect)
                   CALL section_vals_get(section_vals_get_subs_vals(hfx_section, &
                                                                    hf_sections_without_effect(i), &

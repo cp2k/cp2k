@@ -23,6 +23,15 @@
       EPS_PGF_ORB 1.0E-12
       METHOD GPW
     &END QS
+    &RI_RS
+      &AUTO_RI
+        RI_AO_RATIO 1.5
+      &END AUTO_RI
+      &GRID_OPTIMIZATION
+        MAX_ITER 20
+        RS_AO_RATIO 6
+      &END GRID_OPTIMIZATION
+    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-11
@@ -47,15 +56,6 @@
       &WF_CORRELATION
         &RI_RS_RPA
           NUM_TIME_FREQ_POINTS 6
-          &AUTO_RI
-            RI_AO_RATIO 1.5
-          &END AUTO_RI
-          &RI_RS
-            &GRID_OPTIMIZATION
-              MAX_ITER 20
-              RS_AO_RATIO 6
-            &END GRID_OPTIMIZATION
-          &END RI_RS
         &END RI_RS_RPA
       &END WF_CORRELATION
       &XC_FUNCTIONAL PBE
