@@ -1,9 +1,22 @@
 # Install on macOS
 
-This page describes how to run CP2K on a Mac with Apple Silicon (M1, M2, M3, M4, and later) using a
-pre-built CP2K container image and [Podman](https://podman.io/). The steps are:
+This page describes two ways to run CP2K on a Mac with Apple Silicon (M1, M2, M3, M4, and later):
 
-1. [Install Homebrew](#install-homebrew), the package manager for macOS
+- **Native build**: CP2K and all its dependencies are built from source on the Mac with
+  `make_cp2k.sh`. CP2K runs directly on macOS without a virtual machine and has direct access to all
+  files. This is the way to run the current development version of CP2K natively.
+- **Container**: a pre-built CP2K container image is run with [Podman](https://podman.io/). Nothing
+  has to be compiled, and the Linux environment is identical on every machine.
+
+Both ways start with the [installation of Homebrew](#install-homebrew), the package manager for
+macOS. The steps for the native build are:
+
+1. [Install the build prerequisites](#install-the-build-prerequisites)
+1. [Build CP2K](#build-cp2k) with `make_cp2k.sh`
+1. [Run the native CP2K build](#run-the-native-cp2k-build)
+
+The steps for the container are:
+
 1. [Install Podman](#install-podman) and create a Podman machine
 1. [Install CP2K](#install-cp2k) by pulling the CP2K container image
 1. [Run CP2K](#run-cp2k)
@@ -15,11 +28,10 @@ native virtualization framework of macOS. No emulation is involved, i.e. CP2K ru
 speed of the Apple Silicon CPU cores. The same container image runs on all Apple Silicon Macs.
 
 ```{note}
-A native macOS build of CP2K is also available via [Homebrew](./distributions.md#homebrew)
-(`brew install cp2k`), and CP2K can be built natively from source as well, see
-[](#native-build-on-macos). The container provides a Linux environment that is identical on every
-machine, which is convenient for reproducible results and for testing input files before running
-them on a Linux cluster.
+A native macOS build of the latest CP2K release is also available via
+[Homebrew](./distributions.md#homebrew) (`brew install cp2k`). The container provides a Linux
+environment that is identical on every machine, which is convenient for reproducible results and
+for testing input files before running them on a Linux cluster.
 ```
 
 ## Install Homebrew
@@ -43,6 +55,128 @@ Check the installation with
 brew --version
 brew doctor
 ```
+
+## Native build
+
+### Install the build prerequisites
+
+The commands `gcc` and `g++` of macOS are Apple Clang, and the BSD tools of macOS, like `make`,
+`patch`, and `sed`, are not compatible with their GNU counterparts. Therefore, install the GNU
+compilers, the GNU tools, a recent `bash`, and a few more tools with Homebrew
+
+```shell
+brew install gcc make gpatch cmake gnu-sed bash wget xz
+```
+
+Homebrew installs `gfortran`, but the C and C++ compilers only as `gcc-<version>` and
+`g++-<version>`, e.g. `gcc-16` and `g++-16`. Create links named `gcc` and `g++` to these in
+`/opt/homebrew/bin`, which precedes `/usr/bin` in the `PATH`
+
+```shell
+GCC_VERSION=$(gfortran -dumpversion | cut -d. -f1)
+ln -sf gcc-${GCC_VERSION} /opt/homebrew/bin/gcc
+ln -sf g++-${GCC_VERSION} /opt/homebrew/bin/g++
+hash -r
+```
+
+and prepend GNU sed to the `PATH`, e.g. in your `~/.zshrc`
+
+```shell
+export PATH="/opt/homebrew/opt/gnu-sed/libexec/gnubin:${PATH}"
+```
+
+Open a new Terminal window and check that `gcc`, `g++`, and `gfortran` report the same GCC version
+
+```shell
+gcc --version
+g++ --version
+gfortran --version
+```
+
+`make_cp2k.sh` checks all these prerequisites and prints a hint if one is missing.
+
+### Build CP2K
+
+Clone the CP2K repository from GitHub and run `make_cp2k.sh` in the CP2K root directory
+
+```shell
+git clone https://github.com/cp2k/cp2k.git
+cd cp2k
+./make_cp2k.sh
+```
+
+This builds all dependencies with [Spack](https://spack.readthedocs.io) and then CP2K (`psmp`) with
+MPICH and OpenMP support. All CPU cores are used by default, see `./make_cp2k.sh --help` for all
+options. The first build takes a while (up to a few hours, depending on the Mac), since all
+dependencies are built from scratch. They are kept in the folder `spack` of the CP2K root directory.
+Thus, subsequent builds, e.g. after a `git pull`, are much faster. CP2K is installed in the folder
+`install`.
+
+A build with Open MPI instead of MPICH is obtained with
+
+```shell
+./make_cp2k.sh -mpi openmpi
+```
+
+Add the flag `-bd` to rebuild all dependencies from scratch when switching the MPI implementation of
+an existing build. With Open MPI, the OpenMP threads are passed to the MPI processes with
+`mpiexec -x OMP_NUM_THREADS=2` instead of `mpiexec -genv OMP_NUM_THREADS=2` used below for MPICH.
+
+```{note}
+On macOS, LibTorch and the features requiring it (DeePMD-kit, GauXC) are not available yet, because
+PyTorch cannot be built with GCC on macOS. See [](./build-from-source.md#native-build-on-macos) for
+more details about the native build.
+```
+
+### Run the native CP2K build
+
+The script `install/bin/launch` runs a command within the environment of the CP2K installation, e.g.
+to print the CP2K version information
+
+```shell
+install/bin/launch cp2k.psmp --version
+```
+
+Run CP2K, e.g. with the input file `h2o.inp` from [](./first-calculation), with 4 MPI processes and
+2 OpenMP threads per process
+
+```shell
+/path/to/cp2k/install/bin/launch mpiexec -n 4 -genv OMP_NUM_THREADS=2 cp2k.psmp -i h2o.inp -o h2o.out
+```
+
+where `/path/to/cp2k` is the CP2K root directory. Unlike the container, the input files can be
+located anywhere on the Mac. The
+[choice of MPI processes and OpenMP threads](#choice-of-mpi-processes-and-openmp-threads) follows
+the same rules as for the container.
+
+```{note}
+MPICH selects the libfabric provider `sockets` by default on macOS, whose spinning progress threads
+slow down concurrent MPI runs drastically. Therefore, `install/bin/launch` sets
+`FI_PROVIDER=tcp`. Set `export FI_PROVIDER=tcp` also when running CP2K with MPICH on macOS in other
+ways.
+```
+
+The CP2K regression tests are run with
+
+```shell
+install/bin/launch run_tests
+```
+
+### Alternative: toolchain build
+
+CP2K can also be built natively on macOS with the
+[toolchain](./build-from-source.md#toolchain-based-build) instead of Spack, using the same
+prerequisites. The toolchain picks up an MPI installation found in the `PATH`, e.g. Open MPI from
+Homebrew. Select MPICH explicitly to build it with the toolchain
+
+```shell
+cd tools/toolchain
+./install_cp2k_toolchain.sh --with-mpich=install
+./build_cp2k.sh --preset native-gnu-arm64
+```
+
+which installs CP2K in the folder `install` of the CP2K root directory. Run CP2K and the regression
+tests with `install/bin/launch` as shown above.
 
 ## Install Podman
 
