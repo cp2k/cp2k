@@ -159,14 +159,19 @@ MODULE x2c_hamiltonian_correction
    ! of a cell with few atoms go to a few ranks, whose counts must stay default integers
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: numbers_per_round = 2_int_8**30
 
-   ! combinations of the primitive Gaussians of one l on one atom, and in the crystal combinations
-   ! of the primitive Gaussians at one k-point, with an overlap eigenvalue below this fraction of
-   ! the largest one are left out (canonical orthogonalisation)
+   ! combinations of the primitive Gaussians of one l on one atom with an overlap eigenvalue below
+   ! this fraction of the largest one are rounding noise and left out (canonical orthogonalisation);
+   ! atomic orbitals of all-electron basis sets need combinations down to 1e-13 (Cd s functions of
+   ! aug-DZVP-MOLOPT-GTH tier 2 with atomic orbitals: 8e-4 of their norm is lost with 1e-10)
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: one_centre_eigenvalue_threshold = 1.0E-14_dp
+
+   ! in the crystal, combinations of the primitive Gaussians at one k-point with an overlap
+   ! eigenvalue below this fraction of the largest one are left out (canonical orthogonalisation)
    REAL(KIND=dp), PARAMETER, PRIVATE    :: overlap_eigenvalue_threshold = 1.0E-10_dp
 
    ! largest weight of an atomic orbital ϕ_μ outside the space of the primitive Gaussians,
-   ! 1 - <ϕ_μ|P|ϕ_μ> with the projector P onto that space; rounding errors of the nearly dependent
-   ! combinations give up to 1e-6 (ZnO, aug-DZVP-MOLOPT-GTH tier 2 with atomic orbitals)
+   ! 1 - <ϕ_μ|P|ϕ_μ> with the projector P onto that space; the left-out combinations give up to
+   ! 2e-8 (Cd, aug-DZVP-MOLOPT-GTH tier 2 with atomic orbitals)
    REAL(KIND=dp), PARAMETER, PRIVATE    :: max_weight_outside = 1.0E-5_dp
 
    ! rows of the real-space matrices of the primitive Gaussians: S, T, V, W, Darwin term D and,
@@ -480,7 +485,7 @@ CONTAINS
                           first_old:first_old + (npgf - 1)*nso_l:nso_l)
          ! eigenvalues in ascending order, eigenvectors in the columns of s_l
          CALL diamat_all(s_l, eigenvalues)
-         nkeep = COUNT(eigenvalues > overlap_eigenvalue_threshold*eigenvalues(npgf))
+         nkeep = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(npgf))
          DO ishell = 1, nkeep
             i = npgf - nkeep + ishell
             DO m = 1, nso_l
