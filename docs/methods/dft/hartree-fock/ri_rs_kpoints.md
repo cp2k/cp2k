@@ -233,10 +233,9 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
 - **Spin-orbit coupling**: hybrid functionals work with [DFT%SOC](#CP2K_INPUT.FORCE_EVAL.DFT.SOC)
   `METHOD PERTURBATIVE`. `METHOD SELF_CONSISTENT` would need the exchange of all four spin blocks of
   the spinor density matrix and is not implemented.
-- **ADMM**: RI-RS HFX works together with [ADMM](./admm), which makes the calculation much faster
-  for large basis sets. The band structure
-  ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)) is not implemented together
-  with ADMM.
+- **ADMM**: RI-RS HFX works together with [ADMM](./admm) (`ADMM2`, `ADMMQ`, `ADMMP`, `ADMMS`), which
+  makes the calculation much faster for large basis sets, also for the band structure
+  ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)).
 - **k-point mesh**: at least 2 k-points along every direction are needed, for example
   `SCHEME MONKHORST-PACK 2 2 2`. The $\Gamma$-point alone is not implemented. The cell has to be
   periodic in all three directions.

@@ -36,6 +36,7 @@
 !>        and hfx_ri_rs_kp_forces_stress.
 ! **************************************************************************************************
 MODULE hfx_ri_rs_kp
+   USE admm_methods,                    ONLY: admm_ks_matrices_at_band_kpoints
    USE admm_types,                      ONLY: get_admm_env
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
@@ -596,14 +597,17 @@ CONTAINS
 !>        the same images R of every (r_l, r_l') as on the SCF k mesh, where K(k′) is the K(k) of
 !>        the SCF. Between the mesh points K(k′) replaces the Fourier sum of the images K(R), which
 !>        does not know S(k′): its error enters the band energies divided by the smallest eigenvalue
-!>        of S(k′). P(k′) is the Fourier sum of the images P(R); a = 0 for erfc(ω r)/r. Nothing
-!>        without DFT%XC%HF%RI_RS.
+!>        of S(k′). P(k′) is the Fourier sum of the images P(R); a = 0 for erfc(ω r)/r. With ADMM,
+!>        K(k′), S(k′) and P(k′) are those of the AUX_FIT basis, and admm_ks_matrices_at_band_kpoints
+!>        brings K(k′) together with the rest of the auxiliary Kohn-Sham matrix into the orbital
+!>        basis. Nothing without DFT%XC%HF%RI_RS.
 !> \param qs_env HF data and overlap images
 !> \param kpoint band-structure k points with their kp groups and matrix pools
 !> \param matrix_ks Kohn-Sham images H(R) of the SCF
-!> \param matrix_ks_bands H(R) - K(R); matrix_ks without DFT%XC%HF%RI_RS
-!> \param hfx_matrix K(k′) of the band k points of this kp group, indexed (local k′, spin);
-!>        not allocated without DFT%XC%HF%RI_RS
+!> \param matrix_ks_bands H(R) - K(R), with ADMM H(R) - M(R) (admm_ks_matrices_at_band_kpoints);
+!>        matrix_ks without DFT%XC%HF%RI_RS
+!> \param hfx_matrix K(k′) of the band k points of this kp group, with ADMM its orbital matrix
+!>        A(k′)† X^'(k′) A(k′), indexed (local k′, spin); not allocated without DFT%XC%HF%RI_RS
 ! **************************************************************************************************
    SUBROUTINE hfx_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, matrix_ks_bands, &
                                            hfx_matrix)
@@ -622,8 +626,9 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
       REAL(KIND=dp)                                      :: alpha_s
       REAL(KIND=dp), ALLOCATABLE                         :: D_R(:, :, :, :), image_weights(:, :, :)
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix_ao(:, :)
       TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
-      TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
+      TYPE(cp_fm_struct_type), POINTER                   :: ao_struct, matrix_struct
       TYPE(cp_fm_type)                                   :: fm_template
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -638,9 +643,6 @@ CONTAINS
       IF (.NOT. x_data(1, 1)%do_hfx_ri_rs) RETURN
       CALL timeset(routineN, handle)
       CALL get_qs_env(qs_env, dft_control=dft_control)
-      IF (dft_control%do_admm) THEN
-         CPABORT("BAND_STRUCTURE with DFT%XC%HF%RI_RS is not implemented with ADMM")
-      END IF
 
       ri_rs_hfx => x_data(1, 1)%ri_rs_hfx
       para_env => ri_rs_hfx%ri_rs%para_env
@@ -648,31 +650,31 @@ CONTAINS
       nimages = dft_control%nimages
       n_ao = ri_rs_hfx%ri_rs_kp%n_ao
       alpha_s = x_data(1, 1)%general_parameter%fraction*ri_rs_hfx%spin_factor
-      CALL get_qs_env(qs_env, matrix_s_kp=matrix_s)
+      IF (dft_control%do_admm) THEN
+         CALL get_admm_env(qs_env%admm_env, matrix_s_aux_fit_kp=matrix_s)
+      ELSE
+         CALL get_qs_env(qs_env, matrix_s_kp=matrix_s)
+      END IF
 
-      NULLIFY (matrix_ks_bands)
-      CALL dbcsr_allocate_matrix_set(matrix_ks_bands, nspins, nimages)
-      DO ispin = 1, nspins
-         DO i_img = 1, nimages
-            ALLOCATE (matrix_ks_bands(ispin, i_img)%matrix)
-            CALL dbcsr_copy(matrix_ks_bands(ispin, i_img)%matrix, matrix_ks(ispin, i_img)%matrix)
-            CALL dbcsr_add(matrix_ks_bands(ispin, i_img)%matrix, &
-                           ri_rs_hfx%hfx_matrix_images(ispin, i_img)%matrix, &
-                           1.0_dp, -1.0_dp)
-         END DO
-      END DO
-
+      ! K(k′) in the AO basis of the HFX: the orbital basis of H(k′), with ADMM the AUX_FIT basis
       CALL get_kpoint_info(kpoint, mpools=mpools)
       CALL mpools_get(mpools, ao_ao_fm_pool=ao_ao_fm_pool)
       CALL fm_pool_create_fm(ao_ao_fm_pool, fm_template)
       CALL cp_fm_get_info(fm_template, matrix_struct=matrix_struct)
-      ALLOCATE (hfx_matrix(kpoint%kp_range(2) - kpoint%kp_range(1) + 1, nspins))
+      IF (dft_control%do_admm) THEN
+         NULLIFY (ao_struct)
+         CALL cp_fm_struct_create(ao_struct, context=kpoint%blacs_env, &
+                                  para_env=kpoint%para_env_kp, nrow_global=n_ao, ncol_global=n_ao)
+      ELSE
+         ao_struct => matrix_struct
+      END IF
+      ALLOCATE (hfx_matrix_ao(kpoint%kp_range(2) - kpoint%kp_range(1) + 1, nspins))
       DO ispin = 1, nspins
          DO ik_local = 1, kpoint%kp_range(2) - kpoint%kp_range(1) + 1
-            CALL cp_cfm_create(hfx_matrix(ik_local, ispin), matrix_struct)
+            CALL cp_cfm_create(hfx_matrix_ao(ik_local, ispin), ao_struct)
          END DO
       END DO
-      CALL fm_pool_give_back_fm(ao_ao_fm_pool, fm_template)
+      IF (dft_control%do_admm) CALL cp_fm_struct_release(ao_struct)
 
       ! D_ll'(R) V_ll'(R) of each spin
       ALLOCATE (P_mesh(n_ao, n_ao, ri_rs_hfx%k_counts(para_env%mepos)), &
@@ -734,8 +736,8 @@ CONTAINS
                   CALL para_env%bcast(hfx_matrix_one_k, owner)
                   ik_band = first_band + ik - 1
                   IF (ik_band >= kpoint%kp_range(1) .AND. ik_band <= kpoint%kp_range(2)) THEN
-                     CALL cp_cfm_set_submatrix(hfx_matrix(ik_band - kpoint%kp_range(1) + 1, &
-                                                          ispin), hfx_matrix_one_k)
+                     CALL cp_cfm_set_submatrix(hfx_matrix_ao(ik_band - kpoint%kp_range(1) + 1, &
+                                                             ispin), hfx_matrix_one_k)
                   END IF
                END DO
             END DO
@@ -743,6 +745,37 @@ CONTAINS
          DEALLOCATE (S_band, P_band, exchange_times_ao, Y_band, phi_band, band_order, band_counts)
       END DO
       DEALLOCATE (D_R, hfx_matrix_one_k, image_weights)
+
+      NULLIFY (matrix_ks_bands)
+      IF (dft_control%do_admm) THEN
+         ALLOCATE (hfx_matrix(kpoint%kp_range(2) - kpoint%kp_range(1) + 1, nspins))
+         DO ispin = 1, nspins
+            DO ik_local = 1, kpoint%kp_range(2) - kpoint%kp_range(1) + 1
+               CALL cp_cfm_create(hfx_matrix(ik_local, ispin), matrix_struct)
+            END DO
+         END DO
+         CALL admm_ks_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, hfx_matrix_ao, &
+                                               matrix_ks_bands, hfx_matrix)
+         DO ispin = 1, nspins
+            DO ik_local = 1, kpoint%kp_range(2) - kpoint%kp_range(1) + 1
+               CALL cp_cfm_release(hfx_matrix_ao(ik_local, ispin))
+            END DO
+         END DO
+         DEALLOCATE (hfx_matrix_ao)
+      ELSE
+         CALL dbcsr_allocate_matrix_set(matrix_ks_bands, nspins, nimages)
+         DO ispin = 1, nspins
+            DO i_img = 1, nimages
+               ALLOCATE (matrix_ks_bands(ispin, i_img)%matrix)
+               CALL dbcsr_copy(matrix_ks_bands(ispin, i_img)%matrix, matrix_ks(ispin, i_img)%matrix)
+               CALL dbcsr_add(matrix_ks_bands(ispin, i_img)%matrix, &
+                              ri_rs_hfx%hfx_matrix_images(ispin, i_img)%matrix, &
+                              1.0_dp, -1.0_dp)
+            END DO
+         END DO
+         CALL MOVE_ALLOC(hfx_matrix_ao, hfx_matrix)
+      END IF
+      CALL fm_pool_give_back_fm(ao_ao_fm_pool, fm_template)
 
       CALL timestop(handle)
 
