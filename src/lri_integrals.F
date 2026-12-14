@@ -19,8 +19,7 @@
 MODULE lri_integrals
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE generic_os_integrals,            ONLY: int_overlap_ab_os,&
-                                              int_overlap_aba_os,&
-                                              int_overlap_abb_os
+                                              int_overlap_abc_2center_os
    USE generic_shg_integrals,           ONLY: get_abb_same_kind,&
                                               int_overlap_ab_shg_low,&
                                               int_overlap_aba_shg_low,&
@@ -199,13 +198,13 @@ CONTAINS
             END IF
             !*** (a,b,fa)
             IF (ALLOCATED(lriint%abaint)) THEN
-               CALL int_overlap_aba_os(lriint%abaint, dummy2, rab, obasa, obasb, fbasa, &
-                                       .FALSE., lri_env%debug, lrii%dmax_aba)
+               CALL int_overlap_abc_2center_os(values=lriint%abaint, rab=rab, basis_a=obasa, basis_b=obasb, basis_c=fbasa, &
+                                               c_on_a=.TRUE., calculate_forces=.FALSE., debug=lri_env%debug, dmax=lrii%dmax_aba)
             END IF
             !*** (a,b,fb)
             IF (ALLOCATED(lriint%abbint)) THEN
-               CALL int_overlap_abb_os(lriint%abbint, dummy2, rab, obasa, obasb, fbasb, &
-                                       .FALSE., lri_env%debug, lrii%dmax_abb)
+               CALL int_overlap_abc_2center_os(values=lriint%abbint, rab=rab, basis_a=obasa, basis_b=obasb, basis_c=fbasb, &
+                                               c_on_a=.FALSE., calculate_forces=.FALSE., debug=lri_env%debug, dmax=lrii%dmax_abb)
             END IF
          END IF
       END IF
@@ -360,17 +359,15 @@ CONTAINS
                END IF
                !*** (a,b,fa)
                IF (ALLOCATED(lridint%dabaint)) THEN
-                  ALLOCATE (dummy2(nba, nbb, nfa))
-                  CALL int_overlap_aba_os(dummy2, lridint%dabaint, rab, obasa, obasb, fbasa, &
-                                          .TRUE., lri_env%debug, lrii%dmax_aba)
-                  DEALLOCATE (dummy2)
+                  CALL int_overlap_abc_2center_os(derivatives=lridint%dabaint, rab=rab, basis_a=obasa, basis_b=obasb, &
+                                                  basis_c=fbasa, c_on_a=.TRUE., calculate_forces=.TRUE., &
+                                                  debug=lri_env%debug, dmax=lrii%dmax_aba)
                END IF
                !*** (a,b,fb)
                IF (ALLOCATED(lridint%dabbint)) THEN
-                  ALLOCATE (dummy2(nba, nbb, nfb))
-                  CALL int_overlap_abb_os(dummy2, lridint%dabbint, rab, obasa, obasb, fbasb, &
-                                          .TRUE., lri_env%debug, lrii%dmax_abb)
-                  DEALLOCATE (dummy2)
+                  CALL int_overlap_abc_2center_os(derivatives=lridint%dabbint, rab=rab, basis_a=obasa, basis_b=obasb, &
+                                                  basis_c=fbasb, c_on_a=.FALSE., calculate_forces=.TRUE., &
+                                                  debug=lri_env%debug, dmax=lrii%dmax_abb)
                END IF
             END IF
          END IF
@@ -424,9 +421,8 @@ CONTAINS
          !*** (a,a)
          lrii%soo(1:nba, 1:nba) = lri_env%bas_prop(ikind)%orb_ovlp(1:nba, 1:nba)
          !*** (a,a,fa)
-         CALL int_overlap_aba_os(lrii%abaint, rab=rab, oba=obasa, obb=obasb, &
-                                 fba=fbasa, calculate_forces=.FALSE., debug=lri_env%debug, &
-                                 dmax=lrii%dmax_aba)
+         CALL int_overlap_abc_2center_os(values=lrii%abaint, rab=rab, basis_a=obasa, basis_b=obasb, basis_c=fbasa, &
+                                         c_on_a=.TRUE., calculate_forces=.FALSE., debug=lri_env%debug, dmax=lrii%dmax_aba)
          IF (calculate_forces) THEN
             lrii%dsab = 0._dp
             lrii%dsoo = 0._dp
@@ -446,11 +442,11 @@ CONTAINS
          CALL int_overlap_ab_os(lrii%soo, lrii%dsoo, rab, obasa, obasb, &
                                 do_force, lri_env%debug, lrii%dmax_oo)
          !*** (a,b,fa)
-         CALL int_overlap_aba_os(lrii%abaint, lrii%dabdaint, rab, obasa, obasb, fbasa, &
-                                 do_force, lri_env%debug, lrii%dmax_aba)
+         CALL int_overlap_abc_2center_os(lrii%abaint, lrii%dabdaint, rab, obasa, obasb, fbasa, &
+                                         c_on_a=.TRUE., calculate_forces=do_force, debug=lri_env%debug, dmax=lrii%dmax_aba)
          !*** (a,b,fb)
-         CALL int_overlap_abb_os(lrii%abbint, lrii%dabbint, rab, obasa, obasb, fbasb, &
-                                 do_force, lri_env%debug, lrii%dmax_abb)
+         CALL int_overlap_abc_2center_os(lrii%abbint, lrii%dabbint, rab, obasa, obasb, fbasb, &
+                                         c_on_a=.FALSE., calculate_forces=do_force, debug=lri_env%debug, dmax=lrii%dmax_abb)
       END IF
 
       CALL timestop(handle)
