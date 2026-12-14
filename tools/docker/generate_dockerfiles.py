@@ -371,10 +371,6 @@ def main() -> None:
         f.write(install_deps_toolchain_hip_rocm(gpu_ver="Mi100"))
         f.write(test_build(f"toolchain_hip_Mi100", "psmp"))
 
-    with OutputFile(f"Dockerfile.test_conventions", args.check) as f:
-        f.write(install_deps_toolchain())
-        f.write(conventions())
-
     with OutputFile(f"Dockerfile.test_manual", args.check) as f:
         f.write(install_deps_toolchain())
         f.write(manual())
@@ -465,24 +461,6 @@ RUN ./tools/make_cp2k/test_coverage.sh \
     --exclude "/opt/cp2k-toolchain/*" \
     --gcov_timeout 10s \
     2>&1 | tee report.log
-"""
-        + print_cached_report()
-    )
-
-
-# ======================================================================================
-def conventions() -> str:
-    return (
-        f"""
-RUN apt-get update -qq && apt-get install -qq clang-tidy libomp-dev
-
-COPY ./tools/conventions/redirect_gfortran_output.py /usr/bin/
-"""
-        + install_cp2k(profile="toolchain_conventions", version="psmp")
-        + f"""
-# Run test for conventions.
-COPY ./tools/conventions ./tools/conventions
-RUN /bin/bash -ec "./tools/conventions/test_conventions.sh -j $(nproc) |& tee report.log"
 """
         + print_cached_report()
     )
@@ -740,14 +718,6 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
             everything
             + default_off
             + ["-DCP2K_USE_GAUXC=OFF", "-DCP2K_USE_SKALA_FTORCH=OFF"],
-            "",
-        )
-    if profile == "toolchain_conventions" and version == "psmp":
-        return (
-            "conventions",
-            ["-DCMAKE_Fortran_COMPILER_LAUNCHER=redirect_gfortran_output.py"]
-            + everything
-            + default_off,
             "",
         )
     if profile == "toolchain_coverage" and version == "psmp":
@@ -1140,6 +1110,16 @@ COPY ./tools/conventions ./tools/conventions
 RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
+    if test_type == "conventions":
+        # The build stage already holds everything needed and the status of the
+        # convention check is kept near the end of the log without an install stage.
+        output += rf"""
+# Create entrypoint and finalise container build
+WORKDIR /mnt
+ENTRYPOINT ["/opt/cp2k/install/bin/launch"]
+CMD ["cp2k", "--help", "--version"]
+"""
+        return output
     output += (
         install_base_image(
             base_image=base_image,
@@ -1200,12 +1180,6 @@ RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1
         output += rf"""
 # Install packages needed by ASE
 RUN /opt/cp2k/install/bin/launch pip install --ignore-installed --quiet matplotlib numpy packaging six spglib
-"""
-    elif test_type == "conventions":
-        output += rf"""
-# Copy data from convention check
-COPY --from=build_cp2k /opt/cp2k/build /opt/cp2k/build
-COPY --from=build_cp2k /opt/cp2k/tools/conventions /opt/cp2k/tools/conventions
 """
     elif test_type == "coverage":
         output += rf"""
@@ -1327,13 +1301,18 @@ RUN ${{APT_GET}} update && \
     ${{APT_GET}} install --no-install-recommends \
     bzip2 \
     ca-certificates \
-    cmake \
+"""
+            if test_type == "conventions":
+                output += f"    clang-tidy \\" + "\n"
+            output += rf"""    cmake \
     {gcc_compilers} \
     git \
     gnupg \
 """
             if test_type == "coverage":
                 output += f"    lcov \\" + "\n"
+            if test_type == "conventions":
+                output += f"    libomp-dev \\" + "\n"
             output += rf"""    libssh-dev \
     libssl-dev \
     libtool \
@@ -1346,7 +1325,10 @@ RUN ${{APT_GET}} update && \
     python3-dev \
     python3-pip \
     python3-venv \
-    unzip \
+"""
+            if test_type == "conventions":
+                output += f"    python3-yaml \\" + "\n"
+            output += rf"""    unzip \
     wget \
     xxd \
     xz-utils \

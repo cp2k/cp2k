@@ -998,7 +998,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: ispin
       CHARACTER(LEN=default_string_length), OPTIONAL     :: file_position
 
-      TYPE(cp_fm_type), POINTER                          :: squaredmat
+      TYPE(cp_fm_type)                                   :: squaredmat
 
       IF (PRESENT(mo_coeff)) THEN
          CPASSERT(.NOT. PRESENT(complex_mo_coeff))

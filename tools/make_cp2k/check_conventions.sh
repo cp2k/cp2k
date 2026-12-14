@@ -17,6 +17,32 @@ load_config "$@"
 activate_spack_env
 
 # Collect information from coding convention checks
+rm -f "${CMAKE_BUILD_PATH}"/tidy_diagnostics.yaml "${CMAKE_BUILD_PATH}"/tidy.issues
+if command -v run-clang-tidy &> /dev/null; then
+  # The analysis of the clang-tidy results requires PyYAML, which the Spack Python may lack
+  TIDY_PYTHON=""
+  for python in python3 /usr/bin/python3; do
+    if "${python}" -c "import yaml" &> /dev/null; then
+      TIDY_PYTHON="${python}"
+      break
+    fi
+  done
+  if [[ -n "${TIDY_PYTHON}" ]]; then
+    run-clang-tidy \
+      -config-file="${CP2K_ROOT}"/tools/conventions/clang-tidy.yaml \
+      -export-fixes="${CMAKE_BUILD_PATH}"/tidy_diagnostics.yaml \
+      -j "${NUM_PROCS}" \
+      -p "${CMAKE_BUILD_PATH}" \
+      '\.(c|cc|cpp|cxx)$' &> "${CMAKE_BUILD_PATH}"/clang-tidy.log
+    "${TIDY_PYTHON}" "${CP2K_ROOT}"/tools/conventions/analyze_clang_tidy.py "${CMAKE_BUILD_PATH}"/tidy_diagnostics.yaml \
+      &> "${CMAKE_BUILD_PATH}"/tidy.issues
+    ((VERBOSE > 0)) && cat "${CMAKE_BUILD_PATH}"/tidy.issues
+  else
+    echo "WARNING: Python module yaml not found: the C/C++ checks with clang-tidy are skipped"
+  fi
+else
+  echo "WARNING: run-clang-tidy not found: the C/C++ checks with clang-tidy are skipped"
+fi
 "${CP2K_ROOT}"/tools/conventions/analyze_gfortran_ast.py "${CMAKE_BUILD_PATH}"/*.ast --jobs "${NUM_PROCS}" \
   &> "${CMAKE_BUILD_PATH}"/ast.issues
 ((VERBOSE > 0)) && cat "${CMAKE_BUILD_PATH}"/ast.issues
