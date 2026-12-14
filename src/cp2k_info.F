@@ -225,9 +225,6 @@ CONTAINS
 #if defined(__SPGLIB)
       flags = TRIM(flags)//" spglib"
 #endif
-#if defined(__ACCELERATE)
-      flags = TRIM(flags)//" accelerate"
-#endif
 #if defined(__MKL)
       flags = TRIM(flags)//" mkl"
 #endif

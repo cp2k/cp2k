@@ -28,7 +28,7 @@ type of BLAS and SCALAPACK and then use the right configuration to ensure the co
 however, if detection is ambiguous, `-DCP2K_BLAS_VENDOR=MKL` and `-DCP2K_SCALAPACK_VENDOR=MKL` can
 be used for a oneMKL installation.
 
-On the Mac, BLAS and LAPACK can be provided by either OpenBLAS or Apple's Accelerate framework.
+On the Mac, BLAS and LAPACK are provided by OpenBLAS. Apple's Accelerate framework is not supported.
 
 ## FFTW (required, FFT implementation)
 
