@@ -874,15 +874,25 @@ CONTAINS
       TYPE(section_type), POINTER                        :: subsection
 
       NULLIFY (keyword, subsection)
+      ! section RI_RS with the keywords of the RI-RS grid, shared with RI_RS_RPA and GW: TIKHONOV,
+      ! GRID_SELECT, D_LP_COMPUTATION, CUTOFF_RADIUS_RL_AO, CUTOFF_RADIUS_RL_W and the subsection
+      ! GRID_OPTIMIZATION
       CALL create_ri_rs_section(section)
+      ! EPS_FILTER
       CALL add_eps_filter_keyword(section)
+      ! RI metric, shared with RI_RS_RPA and GW: REGULARIZATION_RI, CUTOFF_RADIUS_RI and
+      ! RI_CUTOFF_ATTENUATION; the RI basis itself is set in the subsection AUTO_RI below
       CALL add_ri_keywords(section)
+      ! RESTART_FILE_NAME
       CALL add_restart_file_name_keyword(section, "HF_RI_RS")
       CALL keyword_create(keyword, __LOCATION__, name="REBUILD_AUTO_RI_EVERY_N_SCF_STEPS", &
                           description="Number N of SCF steps (builds of the Kohn-Sham "// &
                           "matrix) after which the AUTO_RI basis is built again from the "// &
                           "current density matrix. The default 0 builds the basis once, from "// &
-                          "the density matrix of the SCF guess. One uses N > 0 when the SCF "// &
+                          "the density matrix of the SCF guess. Best start from a converged "// &
+                          "PBE calculation (SCF_GUESS RESTART): its orbitals are close to the "// &
+                          "hybrid ones, so the AUTO_RI basis fits well and the SCF needs few "// &
+                          "steps. One uses N > 0 when the SCF "// &
                           "guess is far from the converged density, so that the RI basis is "// &
                           "fitted to orbitals close to the converged ones. A rebuild keeps "// &
                           "the RI-RS grid and computes again what depends on the RI basis: "// &
@@ -904,6 +914,8 @@ CONTAINS
                           usage="REBUILD_AUTO_RI_ABOVE_EPS_SCF_TIMES 1000", default_r_val=1000.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
+      ! subsection AUTO_RI, shared with RI_RS_RPA and GW: RI_AO_RATIO and
+      ! OCC_EMPTY_FRONTIER_ORBITAL_WINDOW
       CALL create_auto_ri_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)

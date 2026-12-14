@@ -36,17 +36,18 @@ MODULE gw_ri_rs_kp_types
    END TYPE gamma_correction_type
 
    TYPE gamma_atom_projection_type
-      INTEGER :: first = 0
-      INTEGER, ALLOCATABLE :: positions(:)
+      INTEGER                    :: first = 0
+      INTEGER, ALLOCATABLE       :: positions(:)
       REAL(KIND=dp), ALLOCATABLE :: values(:, :)
    END TYPE gamma_atom_projection_type
 
    ! One matrix job per native inversion pair; every target keeps its own orbital.
    TYPE sigma_projection_type
-      INTEGER, ALLOCATABLE :: jobs(:, :), counts(:), mesh_index(:), partner(:), partner_slot(:)
+      INTEGER, ALLOCATABLE          :: jobs(:, :), counts(:), mesh_index(:), partner(:), &
+                                       partner_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE :: partner_orbitals(:, :, :, :)
-      INTEGER :: first_image(3) = 0, last_image(3) = 0
-      REAL(KIND=dp), ALLOCATABLE :: image_weights(:, :, :)
+      INTEGER                       :: first_image(3) = 0, last_image(3) = 0
+      REAL(KIND=dp), ALLOCATABLE    :: image_weights(:, :, :)
    END TYPE sigma_projection_type
 
    ! Work data shared by the periodic GW stages; input settings remain in bs_env.

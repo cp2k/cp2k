@@ -25,7 +25,7 @@ MODULE qs_band_structure
    USE cp_parser_methods,               ONLY: read_float_object
    USE dft_plus_u,                      ONLY: plus_u_kp_prepare,&
                                               tensorial_kp_projectors
-   USE hfx_ri_rs_kp,                    ONLY: exchange_matrices_at_band_kpoints
+   USE hfx_ri_rs_kp,                    ONLY: hfx_matrices_at_band_kpoints
    USE input_constants,                 ONLY: soc_method_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -684,7 +684,7 @@ CONTAINS
       LOGICAL                                            :: diis_step
       REAL(dp), POINTER                                  :: potential(:, :)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: exchange_matrix(:, :)
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_ks_bands, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
@@ -724,21 +724,21 @@ CONTAINS
             END DO
          END IF
       END IF
-      ! RI-RS exact exchange: K(k) at every k point instead of the Fourier sum of the images K(R);
-      ! without DFT%XC%HF%RI_RS, exchange_matrix stays unallocated (absent in do_general_diag_kp)
-      CALL exchange_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, matrix_ks_bands, &
-                                             exchange_matrix)
+      ! RI-RS HFX: K_μν(k) at every k point instead of the Fourier sum of the images K(R);
+      ! without DFT%XC%HF%RI_RS, hfx_matrix stays unallocated (absent in do_general_diag_kp)
+      CALL hfx_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, matrix_ks_bands, &
+                                        hfx_matrix)
       CALL do_general_diag_kp(matrix_ks_bands, matrix_s, kpoint, scf_env, scf_control, .FALSE., &
                               diis_step, &
-                              potential=potential, exchange_matrix=exchange_matrix)
-      IF (ALLOCATED(exchange_matrix)) THEN
+                              potential=potential, hfx_matrix=hfx_matrix)
+      IF (ALLOCATED(hfx_matrix)) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_ks_bands)
-         DO ispin = 1, SIZE(exchange_matrix, 2)
-            DO ik = 1, SIZE(exchange_matrix, 1)
-               CALL cp_cfm_release(exchange_matrix(ik, ispin))
+         DO ispin = 1, SIZE(hfx_matrix, 2)
+            DO ik = 1, SIZE(hfx_matrix, 1)
+               CALL cp_cfm_release(hfx_matrix(ik, ispin))
             END DO
          END DO
-         DEALLOCATE (exchange_matrix)
+         DEALLOCATE (hfx_matrix)
       END IF
 
    END SUBROUTINE calculate_kp_orbitals

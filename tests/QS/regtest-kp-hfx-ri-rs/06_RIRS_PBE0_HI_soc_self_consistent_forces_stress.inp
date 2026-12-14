@@ -20,7 +20,7 @@
       REL_CUTOFF 20
     &END MGRID
     &QS
-      EPS_DEFAULT 1.0E-10
+      EPS_DEFAULT 1.0E-6
       METHOD GPW
     &END QS
     &SCF
@@ -30,7 +30,7 @@
       MAX_SCF 500
       SCF_GUESS ATOMIC
       &MIXING
-        ALPHA 0.2
+        ALPHA 0.4
         BETA 0.5
         METHOD BROYDEN_MIXING
       &END MIXING
@@ -49,13 +49,13 @@
           POTENTIAL_TYPE COULOMB
         &END INTERACTION_POTENTIAL
         &RI_RS
-          EPS_FILTER 1.0E-5
+          EPS_FILTER 1.0E-2
           &AUTO_RI
             RI_AO_RATIO 2
           &END AUTO_RI
           &GRID_OPTIMIZATION
             MAX_ITER 2
-            RS_AO_RATIO 3
+            RS_AO_RATIO 2
           &END GRID_OPTIMIZATION
         &END RI_RS
       &END HF

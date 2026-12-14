@@ -579,7 +579,7 @@ MODULE hfx_types
       LOGICAL, DIMENSION(:, :), POINTER         :: atomic_pair_list_forces => NULL()
       LOGICAL                                   :: do_hfx_ri = .FALSE.
       TYPE(hfx_ri_type), POINTER                :: ri_data => NULL()
-      ! RI-RS exchange with k-points (DFT%XC%HF%RI_RS)
+      ! RI-RS HFX with k-points (DFT%XC%HF%RI_RS)
       LOGICAL                                   :: do_hfx_ri_rs = .FALSE.
       TYPE(hfx_ri_rs_kp_type), POINTER          :: ri_rs_hfx => NULL()
       ! RI-RS grid and AUTO_RI basis of the first geometry, used for all geometries of a run
@@ -2119,7 +2119,7 @@ CONTAINS
       use_cutoff = ANY(x_data%potential_parameter%potential_type == &
                        [do_potential_truncated, do_potential_mix_cl_trunc, do_potential_short])
 
-      ! ** Check some settings; RI-RS exchange sums the Coulomb and short-range potentials over
+      ! ** Check some settings; RI-RS HFX sums the Coulomb and short-range potentials over
       !    the lattice
       IF (i_thread == 1 .AND. .NOT. x_data%do_hfx_ri_rs) THEN
          IF (.NOT. use_cutoff .AND. x_data%potential_parameter%potential_type /= do_potential_id) THEN

@@ -11,7 +11,8 @@
 ! **************************************************************************************************
 MODULE ri_rs_api
    USE ri_rs_ao_on_grid,                     ONLY: min_screening_exponent
-   USE ri_rs_first_geometry_restart,         ONLY: grid_and_auto_ri_from_first_geometry,&
+   USE ri_rs_first_geometry_restart,         ONLY: discard_auto_ri_basis_of_first_geometry,&
+                                                   grid_and_auto_ri_from_first_geometry,&
                                                    store_grid_and_auto_ri_of_first_geometry
    USE ri_rs_grid_optimization,              ONLY: rs_ao_ratio_of_kind
    USE ri_rs_input,                          ONLY: read_rirs_grid_opt,&
@@ -140,6 +141,7 @@ MODULE ri_rs_api
              forces_stress_from_metric_and_coulomb, metric_and_coulomb_adjoints
 
    ! RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation
-   PUBLIC :: grid_and_auto_ri_from_first_geometry, store_grid_and_auto_ri_of_first_geometry
+   PUBLIC :: discard_auto_ri_basis_of_first_geometry, grid_and_auto_ri_from_first_geometry, &
+             store_grid_and_auto_ri_of_first_geometry
 
 END MODULE ri_rs_api

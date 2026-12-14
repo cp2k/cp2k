@@ -539,9 +539,6 @@ CONTAINS
 
       time_start = m_walltime()
       CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, kind_of=kind_of_atom)
-      IF (.NOT. ALLOCATED(auto_ri%U_Pp_atom)) THEN
-         CPABORT("RESTART_FILE_NAME: the file was written without AUTO_RI")
-      END IF
       DO iatom = 1, ri_rs%n_atom
          IF (auto_ri%sizes_ref_RI(iatom) /= &
              ri_rs%basis_set_RI(kind_of_atom(iatom))%gto_basis_set%nsgf) THEN

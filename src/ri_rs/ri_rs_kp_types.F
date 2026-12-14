@@ -83,7 +83,7 @@ MODULE ri_rs_kp_types
 
    ! One stencil representation: signed bytes with denominator 64 and a shared cell phase.
    TYPE X_ll_fft_batch_type
-      INTEGER(KIND=int_1), ALLOCATABLE :: weight(:, :)
+      INTEGER(KIND=int_1), ALLOCATABLE      :: weight(:, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:) => NULL()
    END TYPE X_ll_fft_batch_type
 
@@ -95,25 +95,28 @@ MODULE ri_rs_kp_types
    ! fraction_of_all_ll of all (r_l, r_l'); this rank owns the n_ll (r_l, r_l') from
    ! first_ll on.
    TYPE X_ll_fft_type
-      INTEGER :: first_col = 1, last_col = 0, first_ll = 1
-      REAL(KIND=dp) :: fraction_of_all_ll = 1.0_dp
-      INTEGER :: n_ll = 0, width = 0, k_batch = 0, n_G_ll_from_conjugate = 0, nmesh(3) = 0
-      INTEGER(KIND=int_8) :: nfft_grid = 0_int_8, spectrum_columns = 0_int_8
-      LOGICAL :: cache_hit = .FALSE.
-      COMPLEX(KIND=dp), ALLOCATABLE :: product_phase(:)
-      INTEGER, ALLOCATABLE :: grid_linear(:), partner_linear(:), extract_q(:), extract_partner(:), mirror_cell(:)
-      INTEGER, ALLOCATABLE :: input_to_native(:), G_ll_source_k(:), ll_counts(:), ll_displs(:), column_segments(:)
-      INTEGER, ALLOCATABLE :: q_source(:), local_index_of_q(:)
-      TYPE(ll_segment_type), ALLOCATABLE :: segments(:)
-      LOGICAL, ALLOCATABLE :: diagonal(:)
+      INTEGER                                :: first_col = 1, last_col = 0, first_ll = 1
+      REAL(KIND=dp)                          :: fraction_of_all_ll = 1.0_dp
+      INTEGER                                :: n_ll = 0, width = 0, k_batch = 0, &
+                                                n_G_ll_from_conjugate = 0, nmesh(3) = 0
+      INTEGER(KIND=int_8)                    :: nfft_grid = 0_int_8, spectrum_columns = 0_int_8
+      LOGICAL                                :: cache_hit = .FALSE.
+      COMPLEX(KIND=dp), ALLOCATABLE          :: product_phase(:)
+      INTEGER, ALLOCATABLE                   :: grid_linear(:), partner_linear(:), extract_q(:), &
+                                                extract_partner(:), mirror_cell(:)
+      INTEGER, ALLOCATABLE                   :: input_to_native(:), G_ll_source_k(:), &
+                                                ll_counts(:), ll_displs(:), column_segments(:)
+      INTEGER, ALLOCATABLE                   :: q_source(:), local_index_of_q(:)
+      TYPE(ll_segment_type), ALLOCATABLE     :: segments(:)
+      LOGICAL, ALLOCATABLE                   :: diagonal(:)
       ! Lattice shift of the nearest image, directions with two nearest images, and r_l - r_l'
-      INTEGER, ALLOCATABLE :: image_shift(:, :)
-      INTEGER(KIND=int_1), ALLOCATABLE :: image_tie(:, :)
-      REAL(KIND=dp), ALLOCATABLE :: displacement(:, :)
-      TYPE(k_grid_to_cell_work_type) :: inverse
+      INTEGER, ALLOCATABLE                   :: image_shift(:, :)
+      INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
+      REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
+      TYPE(k_grid_to_cell_work_type)         :: inverse
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
-      TYPE(lattice_fft_profile_type) :: profile = lattice_fft_profile_type()
-      REAL(KIND=dp) :: setup_seconds = 0.0_dp
+      TYPE(lattice_fft_profile_type)         :: profile = lattice_fft_profile_type()
+      REAL(KIND=dp)                          :: setup_seconds = 0.0_dp
    END TYPE X_ll_fft_type
 
    !> values(P,Q,j) stores the Hermitian matrix A(q) of one q point in real numbers, with j an
@@ -218,8 +221,8 @@ MODULE ri_rs_kp_types
    ! Cells with the same mesh residue differ only by the sign of the half-mesh twist.
    TYPE ri_rs_translation_map_type
       INTEGER, ALLOCATABLE :: cells(:, :), slot(:)
-      INTEGER :: n_stored = 0
-      LOGICAL :: separate_gamma = .FALSE.
+      INTEGER              :: n_stored = 0
+      LOGICAL              :: separate_gamma = .FALSE.
    END TYPE ri_rs_translation_map_type
 
 CONTAINS
