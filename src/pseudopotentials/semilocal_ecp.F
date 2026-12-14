@@ -729,7 +729,8 @@ CONTAINS
 
       INTEGER                                            :: col, edge, i, ia, ib, j, last, mu, nu, &
                                                             row, x, y
-      LOGICAL                                            :: in_a, in_b, transpose_block
+      LOGICAL                                            :: in_a, in_b, need_b, outside_a, &
+                                                            transpose_block
       REAL(dp)                                           :: factor, rho
       REAL(dp), POINTER                                  :: destination(:, :)
 
@@ -744,13 +745,18 @@ CONTAINS
                   IF (axis == 2) destination => pair%hy
                   IF (axis == 3) destination => pair%hz
                END IF
+               ! Only the response and density adjoint also use columns on B.
+               need_b = PRESENT(axis) .OR. (SIZE(d, 2) > 0 .AND. ASSOCIATED(pair%density))
                transpose_block = a%atom > b%atom
                DO ia = 1, SIZE(a%groups)
                   ASSOCIATE (ga => a%groups(ia))
                      IF (ga%offset < 0) CYCLE
+                     outside_a = ga%offset >= last .OR. ga%offset + ga%nsgf < first
+                     IF (outside_a .AND. .NOT. need_b) CYCLE
                      DO ib = 1, SIZE(b%groups)
                         ASSOCIATE (gb => b%groups(ib))
                            IF (gb%offset < 0) CYCLE
+                           IF (outside_a .AND. (gb%offset >= last .OR. gb%offset + gb%nsgf < first)) CYCLE
                            IF (ga%radius + gb%radius < pair%distance) CYCLE
                            IF (a%basis%set_radius(ga%iset) + b%basis%set_radius(gb%iset) < pair%distance) CYCLE
                            DO j = 1, gb%nsgf
