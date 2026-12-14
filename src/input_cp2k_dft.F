@@ -16,10 +16,10 @@ MODULE input_cp2k_dft
                                               basis_sort_zet
    USE bibliography,                    ONLY: &
         Andermatt2016, Andreussi2012, Andreussi2019, Avezac2005, Bengtsson1999, Blochl1995, &
-        Boettger2000, Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Dyall1997, Fattebert2002, &
-        Guidon2010, Hartwigsen1998, Hess1986, Iannuzzi2006, Kunert2003, Liu2009, Marek2025, &
-        Mattiat2022, Merlot2014, Perdew1981, VandeVondele2005b, Yin2017, vanLenthe1993, &
-        vanLenthe1994, vanWullen1998
+        Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Dyall1997, Fattebert2002, Guidon2010, &
+        Hartwigsen1998, Hess1986, Iannuzzi2006, Kunert2003, Liu2009, Marek2025, Mattiat2022, &
+        Merlot2014, Perdew1981, VandeVondele2005b, Yin2017, vanLenthe1993, vanLenthe1994, &
+        vanWullen1998
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               high_print_level,&
@@ -3285,24 +3285,14 @@ CONTAINS
                           "k point, the Kohn-Sham Hamiltonian plus the spin-orbit part of the GTH "// &
                           "pseudopotentials is diagonalised in the space of all Kohn-Sham orbitals times spin up "// &
                           "and spin down. The POTENTIAL file must contain the spin-orbit coefficients of every "// &
-                          "element. For all-electron atoms (METHOD GAPW), use RELATIVISTIC%METHOD X2C: "// &
-                          "the spin-orbit coupling then comes from the X2C Hamiltonian instead of the "// &
-                          "pseudopotentials. The one-electron spin-orbit operator uses the decoupling of "// &
-                          "the spin-free X2C Hamiltonian; the two-electron spin-orbit terms are "// &
-                          "approximated by screening the nuclear charges "// &
-                          "(screened-nuclear-spin-orbit approximation). With X2C, only METHOD "// &
-                          "PERTURBATIVE without forces and stress is implemented: spin-orbit coupling "// &
-                          "energy, spinor energies and band structure. "// &
-                          "For spin-restricted, non-magnetic systems with a band gap, "// &
-                          "Kohn-Sham DFT with METHOD GPW (with X2C: GAPW) and LDA or GGA functionals (meta-GGA: "// &
-                          "energy only), "// &
+                          "element. For spin-restricted, non-magnetic systems with a band gap, "// &
+                          "Kohn-Sham DFT with METHOD GPW and LDA or GGA functionals (meta-GGA: energy only), "// &
                           "with or without a pair-potential dispersion correction, and with DFT+U for METHOD "// &
                           "PERTURBATIVE (DFT+U%METHOD LOWDIN or TENSORIAL with k points, MULLIKEN). "// &
                           "All other settings "// &
                           "(for example UKS, SMEAR, hybrid functionals, non-local van der Waals "// &
                           "functionals, NLCC pseudopotentials, external fields) stop with an error message.", &
-                          n_keywords=3, n_subsections=1, repeats=.FALSE., &
-                          citations=[Hartwigsen1998, Boettger2000])
+                          n_keywords=3, n_subsections=1, repeats=.FALSE., citations=[Hartwigsen1998])
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &

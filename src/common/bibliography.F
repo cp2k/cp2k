@@ -107,7 +107,7 @@ MODULE bibliography
                             Fukaya2014, Schreder2024_3, Pizzi2020, Marzari1997, Souza2001, &
                             Hummel2017, Cheng2015, Fei2021, Bitzek2006, Guenole2020, Kaltak2020, &
                             Douglas1974, Hess1986, vanLenthe1993, vanLenthe1994, vanWullen1998, Dyall1997, &
-                            Liu2009, Boettger2000
+                            Liu2009
 
 CONTAINS
 
@@ -495,14 +495,6 @@ CONTAINS
                          title="Relativistic separable dual-space Gaussian pseudopotentials from H to Rn", &
                          source="Phys. Rev. B", volume="58", pages="3641-3662", &
                          year=1998, doi="10.1103/PhysRevB.58.3641")
-
-      CALL add_reference(key=Boettger2000, &
-                         authors=s2a("J. C. Boettger"), &
-                         title="Approximate two-electron spin-orbit coupling term for "// &
-                         "density-functional-theory DFT calculations using the "// &
-                         "Douglas-Kroll-Hess transformation", &
-                         source="Phys. Rev. B", volume="62", pages="7809", &
-                         year=2000, doi="10.1103/PhysRevB.62.7809")
 
       CALL add_reference(key=Krack2005, &
                          authors=s2a("M. Krack"), &

@@ -15,11 +15,4 @@
   {matcher = "E_total", tol = 1e-10, ref = -2598.791732223833},
   {matcher = "M031", tol = 1e-7, ref = -8621.67044253}
 ]
-# DFT%SOC with RELATIVISTIC%METHOD X2C: spin-orbit matrices of the X2C Hamiltonian,
-# HBr molecule and Ar crystal with k points
-"HBr-x2c-soc.inp"       = [
-  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00393190261934},
-  {matcher = "SOC_highest_occupied_spinor_energy_eV", tol = 1e-5, ref = -8.861624}
-]
-"Ar2-x2c-soc-kp.inp"    = [{matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00023581210834}]
 #EOF
