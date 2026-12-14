@@ -1,6 +1,6 @@
 ! The localization along RTP starts from the rotation of the previous step, which keeps the order of
 ! the localized orbitals. Started from the canonical orbitals in each step, the orbitals of the two
-! OH bonds are exchanged from step 3 on, and the test finds the spread of the other bond.
+! OH bonds are exchanged from step 3 on, and the ordered checksum sum_i i*s_i of the spreads changes.
 &GLOBAL
   PRINT_LEVEL LOW
   PROJECT H2O-rtp-loc-order

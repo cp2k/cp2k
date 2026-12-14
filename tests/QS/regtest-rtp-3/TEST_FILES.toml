@@ -28,7 +28,7 @@
 # localization of the complex orbitals after a delta kick in a triclinic cell
 "H2O-rtp-loc-tri.inp"    = [{matcher = "Spread_Berry", tol = 1e-8, ref = 6.1957896912}]
 # the localization starts from the last rotation and keeps the order of the orbitals
-"H2O-rtp-loc-order.inp"  = [{matcher = "Spread_orbital_1", tol = 1e-6, ref = 1.60517367}]
+"H2O-rtp-loc-order.inp"  = [{matcher = "Spread_checksum_Berry", tol = 1e-6, ref = 18.3840673654}]
 # localization along Ehrenfest dynamics
 "H2O-emd-loc.inp"        = [{matcher = "Spread_Berry", tol = 1e-8, ref = 7.0489480101}]
 #EOF

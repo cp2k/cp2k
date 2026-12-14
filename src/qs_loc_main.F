@@ -269,7 +269,8 @@ CONTAINS
       INTEGER                                            :: dim_op, handle, i, imo, j, nao, nmoloc, &
                                                             output_unit, sweeps
       REAL(dp), DIMENSION(6)                             :: weights
-      REAL(KIND=dp)                                      :: tolerance
+      REAL(KIND=dp)                                      :: checksum, tolerance
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: centers
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_struct_type), POINTER                   :: v_struct, z_struct
       TYPE(cp_fm_type)                                   :: vec_im, vec_re
@@ -282,7 +283,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       logger => cp_get_default_logger()
-      NULLIFY (cell, control, op_sm_set, para_env, v_struct, z_struct)
+      NULLIFY (cell, centers, control, op_sm_set, para_env, v_struct, z_struct)
       CALL get_qs_loc_env(qs_loc_env=qs_loc_env, localized_wfn_control=control, op_sm_set=op_sm_set, &
                           cell=cell, weights=weights, dim_op=dim_op, para_env=para_env)
       IF (control%operator_type /= op_loc_berry) THEN
@@ -341,6 +342,15 @@ CONTAINS
       END SELECT
 
       CALL centers_spreads_berry(qs_loc_env, nmoloc, cell, weights, ispin, print_loc_section, zij=zij)
+      ! sum_i i*s_i depends on the order of the localized orbitals, e.g. kept by the previous rotation
+      IF (output_unit > 0) THEN
+         centers => control%centers_set(ispin)%array
+         checksum = 0.0_dp
+         DO i = 1, nmoloc
+            checksum = checksum + REAL(i, KIND=dp)*centers(4, i)
+         END DO
+         WRITE (output_unit, '(T4,A,T58,F20.10)') " Ordered spread checksum (Berry) : ", checksum
+      END IF
       CALL cp_print_key_finished_output(output_unit, logger, print_loc_section, "PROGRAM_RUN_INFO")
 
       DO i = 1, nmoloc

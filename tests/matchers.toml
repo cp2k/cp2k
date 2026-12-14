@@ -1127,12 +1127,11 @@ class   = 'GenericMatcher'
 pattern = 'GW+SOC bandgap (eV)'
 column  = 4
 
-# spread of the first localized orbital from LOCALIZE%PRINT%WANNIER_SPREADS
-[Spread_orbital_1]
+# sum_i i*s_i of the spreads of the complex localized orbitals, changes with their order
+[Spread_checksum_Berry]
 class   = 'GenericMatcher'
-pattern = '^\s+1\s+\d+\.\d{8}\s+(\d+\.\d{8})\s*$'
-regex   = true
-column  = 3
+pattern = 'Ordered spread checksum (Berry) :'
+column  = 6
 
 [Spread_Berry]
 class   = 'GenericMatcher'
