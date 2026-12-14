@@ -14,12 +14,13 @@
 ! **************************************************************************************************
 MODULE input_cp2k_qs
    USE bibliography,                    ONLY: &
-        Andermatt2016, Brelaz1979, Dewar1977, Dewar1985, Golze2017a, Golze2017b, Iannuzzi2006, &
-        Kolafa2004, Krack2000, Kuhne2007, Lippert1997, Lippert1999, Repasky2002, Rocha2006, &
-        Schenter2008, Stewart1989, Stewart2007, Thiel1992, VanVoorhis2015, VandeVondele2005a, &
-        VandeVondele2006
+        Andermatt2016, Blochl1995, Brelaz1979, Dewar1977, Dewar1985, Golze2017a, Golze2017b, &
+        Iannuzzi2006, Kolafa2004, Krack2000, Kuhne2007, Lippert1997, Lippert1999, Repasky2002, &
+        Rocha2006, Schenter2008, Stewart1989, Stewart2007, Thiel1992, VanVoorhis2015, &
+        VandeVondele2005a, VandeVondele2006
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
+                                              high_print_level,&
                                               low_print_level
    USE input_constants,                 ONLY: &
         do_ddapc_constraint, do_ddapc_restraint, do_full_density, do_gapw_gcs, do_gapw_gct, &
@@ -595,6 +596,10 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
+      CALL create_ddapc_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
       CALL create_ddapc_restraint_section(subsection, "DDAPC_RESTRAINT")
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
@@ -733,6 +738,99 @@ CONTAINS
       CALL section_release(print_key)
 
    END SUBROUTINE create_ddapc_restraint_section
+
+! **************************************************************************************************
+!> \brief Creates the section with the settings of the fit of the DDAP charges
+!> \param section the section to create
+! **************************************************************************************************
+   SUBROUTINE create_ddapc_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: print_key
+
+      NULLIFY (keyword, print_key)
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="DDAPC", &
+                          description="Settings for the fit of density derived atomic point charges "// &
+                          "(DDAPC). These are charges, one per atom, obtained by fitting Gaussian "// &
+                          "functions centered on the atoms to the electron density of the calculation. "// &
+                          "This section alone computes nothing: the charges are computed only when "// &
+                          "PROPERTIES/FIT_CHARGE, DFT/QS/DDAPC_RESTRAINT, "// &
+                          "PROPERTIES/ET_COUPLING/DDAPC_RESTRAINT_A, DFT/POISSON with "// &
+                          "POISSON_SOLVER MULTIPOLE, QMMM/PERIODIC or DFT/SCRF asks for them.", &
+                          n_keywords=5, n_subsections=1, repeats=.FALSE., &
+                          citations=[Blochl1995])
+
+      CALL keyword_create(keyword, __LOCATION__, name="NUM_GAUSS", &
+                          description="Number of Gaussian functions placed on every atom for the fit "// &
+                          "of the charges. The charge of an atom is the sum of the charges of its "// &
+                          "Gaussians. More Gaussians follow the density more closely, but too many "// &
+                          "make the fit numerically unstable.", &
+                          usage="NUM_GAUSS 3", &
+                          n_var=1, type_of_var=integer_t, default_i_val=3)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="PFACTOR", &
+                          description="Factor between the radii of two successive Gaussians on an atom: "// &
+                          "the radii are MIN_RADIUS, MIN_RADIUS*PFACTOR, MIN_RADIUS*PFACTOR**2 and so on. "// &
+                          "It sets how fast the Gaussians get wider. Ignored if RADII is given.", &
+                          usage="PFACTOR 1.5", &
+                          n_var=1, type_of_var=real_t, default_r_val=1.5_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="MIN_RADIUS", &
+                          description="Radius of the narrowest Gaussian on every atom. A Gaussian of "// &
+                          "radius R has the form exp(-(r/R)^2), so R is the distance from the atom at "// &
+                          "which it has dropped to 1/e. The wider Gaussians follow from PFACTOR. "// &
+                          "Ignored if RADII is given.", &
+                          usage="MIN_RADIUS 0.3", &
+                          unit_str="angstrom", n_var=1, type_of_var=real_t, default_r_val=0.5_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="RADII", &
+                          description="List of the radii of all Gaussians on every atom, for full control "// &
+                          "of the fit. A Gaussian of radius R has the form exp(-(r/R)^2). If given, the "// &
+                          "number of values replaces NUM_GAUSS, and MIN_RADIUS and PFACTOR are ignored.", &
+                          usage="RADII 0.3 0.45 0.7", &
+                          unit_str="angstrom", n_var=-1, type_of_var=real_t)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="GCUT", &
+                          description="Largest length of the reciprocal lattice vectors G used in the "// &
+                          "fit, in units of 1/Bohr. The charges are fitted to the Fourier components of "// &
+                          "the density with |G| below GCUT; small |G| get the largest weight and the "// &
+                          "weight drops to zero at GCUT. These components describe the smooth part of "// &
+                          "the density, which decides the electrostatic potential far from the atoms.", &
+                          usage="GCUT 2.45", &
+                          n_var=1, type_of_var=real_t, default_r_val=SQRT(6.0_dp))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "PROGRAM_RUN_INFO", &
+                                       description="Controls the printing of short messages on the "// &
+                                       "progress of the charge fit, for example when the fit is set up. "// &
+                                       "The charges themselves are printed with PROPERTIES/FIT_CHARGE.", &
+                                       print_level=high_print_level, add_last=add_last_numeric, filename="__STD_OUT__")
+
+      CALL keyword_create(keyword, __LOCATION__, name="CONDITION_NUMBER", &
+                          description="Prints the eigenvalues and the condition number of the matrix A "// &
+                          "that is inverted in the fit, and the error of the inversion. The condition "// &
+                          "number is the ratio of the largest to the smallest eigenvalue; above 1.0E12 a "// &
+                          "warning is printed, because the charges are then not reliable.", &
+                          usage="CONDITION_NUMBER", &
+                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(print_key, keyword)
+      CALL keyword_release(keyword)
+
+      CALL section_add_subsection(section, print_key)
+      CALL section_release(print_key)
+
+   END SUBROUTINE create_ddapc_section
 
 ! **************************************************************************************************
 !> \brief ...

@@ -94,7 +94,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: auxbas_pool
       TYPE(qs_charges_type), POINTER                     :: qs_charges
       TYPE(qs_rho_type), POINTER                         :: rho
-      TYPE(section_vals_type), POINTER                   :: density_fit_section
+      TYPE(section_vals_type), POINTER                   :: ddapc_section
 
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
@@ -125,8 +125,8 @@ CONTAINS
                          cell=cell, &
                          super_cell=super_cell, &
                          para_env=para_env)
-         density_fit_section => section_vals_get_subs_vals(qs_env%input, "DFT%DENSITY_FITTING")
-         iw = cp_print_key_unit_nr(logger, density_fit_section, &
+         ddapc_section => section_vals_get_subs_vals(qs_env%input, "DFT%QS%DDAPC")
+         iw = cp_print_key_unit_nr(logger, ddapc_section, &
                                    "PROGRAM_RUN_INFO", ".FitCharge")
          IF (iw > 0) THEN
             WRITE (iw, '(/,A)') " Initializing the DDAPC Environment"
@@ -137,24 +137,24 @@ CONTAINS
          !
          ! Get Input Parameters
          !
-         CALL section_vals_val_get(density_fit_section, "RADII", n_rep_val=n_rep_val)
+         CALL section_vals_val_get(ddapc_section, "RADII", n_rep_val=n_rep_val)
          IF (n_rep_val /= 0) THEN
-            CALL section_vals_val_get(density_fit_section, "RADII", r_vals=inp_radii)
+            CALL section_vals_val_get(ddapc_section, "RADII", r_vals=inp_radii)
             num_gauss = SIZE(inp_radii)
             ALLOCATE (radii(num_gauss))
             radii = inp_radii
          ELSE
-            CALL section_vals_val_get(density_fit_section, "NUM_GAUSS", i_val=num_gauss)
-            CALL section_vals_val_get(density_fit_section, "MIN_RADIUS", r_val=rcmin)
-            CALL section_vals_val_get(density_fit_section, "PFACTOR", r_val=pfact)
+            CALL section_vals_val_get(ddapc_section, "NUM_GAUSS", i_val=num_gauss)
+            CALL section_vals_val_get(ddapc_section, "MIN_RADIUS", r_val=rcmin)
+            CALL section_vals_val_get(ddapc_section, "PFACTOR", r_val=pfact)
             ALLOCATE (radii(num_gauss))
             DO i = 1, num_gauss
                radii(i) = rcmin*pfact**(i - 1)
             END DO
          END IF
-         CALL section_vals_val_get(density_fit_section, "GCUT", r_val=gcut)
+         CALL section_vals_val_get(ddapc_section, "GCUT", r_val=gcut)
          ! Create DDAPC environment
-         iw2 = cp_print_key_unit_nr(logger, density_fit_section, &
+         iw2 = cp_print_key_unit_nr(logger, ddapc_section, &
                                     "PROGRAM_RUN_INFO/CONDITION_NUMBER", ".FitCharge")
          ! Initialization of the cp_ddapc_env and of the cp_ddapc_ewald environment
          !NB pass qs_env%para_env for parallelization of ewald_ddapc_pot()
@@ -171,7 +171,7 @@ CONTAINS
                               iw2, &
                               Vol, &
                               qs_env%input)
-         CALL cp_print_key_finished_output(iw2, logger, density_fit_section, &
+         CALL cp_print_key_finished_output(iw2, logger, ddapc_section, &
                                            "PROGRAM_RUN_INFO/CONDITION_NUMBER")
          DEALLOCATE (radii)
          CALL auxbas_pool%give_back_pw(rho_tot_g)
@@ -183,7 +183,7 @@ CONTAINS
 !> \brief Computes the Density Derived Atomic Point Charges
 !> \param qs_env ...
 !> \param calc_force ...
-!> \param density_fit_section ...
+!> \param ddapc_section ...
 !> \param density_type ...
 !> \param qout1 ...
 !> \param qout2 ...
@@ -196,12 +196,12 @@ CONTAINS
 !>      08.2005 created [tlaino]
 !> \author Teodoro Laino
 ! **************************************************************************************************
-   RECURSIVE SUBROUTINE get_ddapc(qs_env, calc_force, density_fit_section, &
+   RECURSIVE SUBROUTINE get_ddapc(qs_env, calc_force, ddapc_section, &
                                   density_type, qout1, qout2, out_radii, dq_out, ext_rho_tot_g, &
                                   Itype_of_density, iwc)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: calc_force
-      TYPE(section_vals_type), POINTER                   :: density_fit_section
+      TYPE(section_vals_type), POINTER                   :: ddapc_section
       INTEGER, OPTIONAL                                  :: density_type
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: qout1, qout2, out_radii
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
@@ -269,7 +269,7 @@ CONTAINS
       IF (PRESENT(iwc)) THEN
          iw = iwc
       ELSE
-         iw = cp_print_key_unit_nr(logger, density_fit_section, &
+         iw = cp_print_key_unit_nr(logger, ddapc_section, &
                                    "PROGRAM_RUN_INFO", ".FitCharge")
       END IF
       CALL pw_env_get(pw_env=pw_env, &
@@ -317,16 +317,16 @@ CONTAINS
       !
       ! Get Input Parameters
       !
-      CALL section_vals_val_get(density_fit_section, "RADII", n_rep_val=n_rep_val)
+      CALL section_vals_val_get(ddapc_section, "RADII", n_rep_val=n_rep_val)
       IF (n_rep_val /= 0) THEN
-         CALL section_vals_val_get(density_fit_section, "RADII", r_vals=inp_radii)
+         CALL section_vals_val_get(ddapc_section, "RADII", r_vals=inp_radii)
          num_gauss = SIZE(inp_radii)
          ALLOCATE (radii(num_gauss))
          radii = inp_radii
       ELSE
-         CALL section_vals_val_get(density_fit_section, "NUM_GAUSS", i_val=num_gauss)
-         CALL section_vals_val_get(density_fit_section, "MIN_RADIUS", r_val=rcmin)
-         CALL section_vals_val_get(density_fit_section, "PFACTOR", r_val=pfact)
+         CALL section_vals_val_get(ddapc_section, "NUM_GAUSS", i_val=num_gauss)
+         CALL section_vals_val_get(ddapc_section, "MIN_RADIUS", r_val=rcmin)
+         CALL section_vals_val_get(ddapc_section, "PFACTOR", r_val=pfact)
          ALLOCATE (radii(num_gauss))
          DO i = 1, num_gauss
             radii(i) = rcmin*pfact**(i - 1)
@@ -339,7 +339,7 @@ CONTAINS
          ALLOCATE (out_radii(SIZE(radii)))
          out_radii = radii
       END IF
-      CALL section_vals_val_get(density_fit_section, "GCUT", r_val=gcut)
+      CALL section_vals_val_get(ddapc_section, "GCUT", r_val=gcut)
       cp_ddapc_env => qs_env%cp_ddapc_env
       !
       ! Start with the linear system
@@ -490,7 +490,7 @@ CONTAINS
          END IF
          dq_out = dqv
          IF (debug_this_module) THEN
-            CALL debug_charge(dqv, qs_env, density_fit_section, &
+            CALL debug_charge(dqv, qs_env, ddapc_section, &
                               particle_set, radii, rho_tot_g, type_of_density)
             cp_ddapc_env => qs_env%cp_ddapc_env
          END IF
@@ -515,7 +515,7 @@ CONTAINS
       DEALLOCATE (qv)
       DEALLOCATE (qtot)
       IF (.NOT. PRESENT(iwc)) THEN
-         CALL cp_print_key_finished_output(iw, logger, density_fit_section, &
+         CALL cp_print_key_finished_output(iw, logger, ddapc_section, &
                                            "PROGRAM_RUN_INFO")
       END IF
       CALL auxbas_pool%give_back_pw(rho_tot_g)
@@ -525,7 +525,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief modify hartree potential to handle restraints in DDAPC scheme
 !> \param v_hartree_gspace ...
-!> \param density_fit_section ...
+!> \param ddapc_section ...
 !> \param particle_set ...
 !> \param AmI ...
 !> \param radii ...
@@ -536,10 +536,10 @@ CONTAINS
 !>      02.2006  modified [Teo]
 ! **************************************************************************************************
    SUBROUTINE restraint_functional_potential(v_hartree_gspace, &
-                                             density_fit_section, particle_set, AmI, radii, charges, &
+                                             ddapc_section, particle_set, AmI, radii, charges, &
                                              ddapc_restraint_control, energy_res)
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: v_hartree_gspace
-      TYPE(section_vals_type), POINTER                   :: density_fit_section
+      TYPE(section_vals_type), POINTER                   :: ddapc_section
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: AmI
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii, charges
@@ -563,7 +563,7 @@ CONTAINS
       CALL evaluate_restraint_functional(ddapc_restraint_control, n_gauss, uv, &
                                          charges, energy_res)
       !
-      CALL section_vals_val_get(density_fit_section, "GCUT", r_val=gcut)
+      CALL section_vals_val_get(ddapc_section, "GCUT", r_val=gcut)
       gcut2 = gcut*gcut
       ASSOCIATE (pw_grid => v_hartree_gspace%pw_grid)
          Vol = pw_grid%vol
@@ -603,7 +603,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Modify the Hartree potential
 !> \param v_hartree_gspace ...
-!> \param density_fit_section ...
+!> \param ddapc_section ...
 !> \param particle_set ...
 !> \param M ...
 !> \param AmI ...
@@ -613,10 +613,10 @@ CONTAINS
 !>      08.2005 created [tlaino]
 !> \author Teodoro Laino
 ! **************************************************************************************************
-   SUBROUTINE modify_hartree_pot(v_hartree_gspace, density_fit_section, &
+   SUBROUTINE modify_hartree_pot(v_hartree_gspace, ddapc_section, &
                                  particle_set, M, AmI, radii, charges)
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: v_hartree_gspace
-      TYPE(section_vals_type), POINTER                   :: density_fit_section
+      TYPE(section_vals_type), POINTER                   :: ddapc_section
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: M, AmI
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii, charges
@@ -630,7 +630,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cv, uv
 
       CALL timeset(routineN, handle)
-      CALL section_vals_val_get(density_fit_section, "GCUT", r_val=gcut)
+      CALL section_vals_val_get(ddapc_section, "GCUT", r_val=gcut)
       gcut2 = gcut*gcut
       ASSOCIATE (pw_grid => v_hartree_gspace%pw_grid)
          Vol = pw_grid%vol
@@ -831,7 +831,7 @@ CONTAINS
 !> \brief To Debug the fitted charges
 !> \param dqv ...
 !> \param qs_env ...
-!> \param density_fit_section ...
+!> \param ddapc_section ...
 !> \param particle_set ...
 !> \param radii ...
 !> \param rho_tot_g ...
@@ -840,11 +840,11 @@ CONTAINS
 !>      08.2005 created [tlaino]
 !> \author Teodoro Laino
 ! **************************************************************************************************
-   SUBROUTINE debug_charge(dqv, qs_env, density_fit_section, &
+   SUBROUTINE debug_charge(dqv, qs_env, ddapc_section, &
                            particle_set, radii, rho_tot_g, type_of_density)
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: dqv
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(section_vals_type), POINTER                   :: density_fit_section
+      TYPE(section_vals_type), POINTER                   :: ddapc_section
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_tot_g
@@ -870,10 +870,10 @@ CONTAINS
          rvec = particle_set(iparticle)%r
          DO i = 1, 3
             particle_set(iparticle)%r(i) = rvec(i) + dx
-            CALL get_ddapc(qs_env, .FALSE., density_fit_section, qout1=qtot1, &
+            CALL get_ddapc(qs_env, .FALSE., ddapc_section, qout1=qtot1, &
                            ext_rho_tot_g=rho_tot_g, Itype_of_density=type_of_density)
             particle_set(iparticle)%r(i) = rvec(i) - dx
-            CALL get_ddapc(qs_env, .FALSE., density_fit_section, qout1=qtot2, &
+            CALL get_ddapc(qs_env, .FALSE., ddapc_section, qout1=qtot2, &
                            ext_rho_tot_g=rho_tot_g, Itype_of_density=type_of_density)
             ddqv(:) = (qtot1 - qtot2)/(2.0_dp*dx)
             DO kk = 1, SIZE(qtot1) - 1, SIZE(radii)

@@ -240,7 +240,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell, super_cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(section_vals_type), POINTER                   :: density_fit_section, force_env_section, &
+      TYPE(section_vals_type), POINTER                   :: ddapc_section, force_env_section, &
                                                             multipole_section, poisson_section, &
                                                             qmmm_periodic_section
 
@@ -256,7 +256,7 @@ CONTAINS
                   force_env_section, &
                   particle_set, &
                   qmmm_periodic_section, &
-                  density_fit_section, &
+                  ddapc_section, &
                   charges, &
                   radii, &
                   dq, &
@@ -271,7 +271,7 @@ CONTAINS
          CPASSERT(ASSOCIATED(qs_env%cp_ddapc_ewald))
          poisson_section => section_vals_get_subs_vals(force_env_section, "DFT%POISSON")
 
-         density_fit_section => section_vals_get_subs_vals(force_env_section, "DFT%DENSITY_FITTING")
+         ddapc_section => section_vals_get_subs_vals(force_env_section, "DFT%QS%DDAPC")
 
          IF (qs_env%cp_ddapc_ewald%do_decoupling) THEN
             multipole_section => section_vals_get_subs_vals(poisson_section, "MULTIPOLE")
@@ -287,7 +287,7 @@ CONTAINS
          IF (need_f) THEN
             CALL get_ddapc(qs_env, &
                            need_f, &
-                           density_fit_section, &
+                           ddapc_section, &
                            qout1=charges, &
                            out_radii=radii, &
                            dq_out=dq, &
@@ -296,7 +296,7 @@ CONTAINS
          ELSE
             CALL get_ddapc(qs_env, &
                            need_f, &
-                           density_fit_section, &
+                           ddapc_section, &
                            qout1=charges, &
                            out_radii=radii, &
                            ext_rho_tot_g=rho_tot_gspace, &
@@ -312,7 +312,7 @@ CONTAINS
             WRITE (iw, FMT="(T3,A,T60,F20.10)") "Recoupling Energy: ", e_recpl
          END IF
          CALL modify_hartree_pot(v_hartree_gspace, &
-                                 density_fit_section, &
+                                 ddapc_section, &
                                  particle_set, &
                                  qs_env%cp_ddapc_env%Mt, &
                                  qs_env%cp_ddapc_env%AmI, &
@@ -373,12 +373,12 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(section_vals_type), POINTER                   :: density_fit_section, force_env_section, &
+      TYPE(section_vals_type), POINTER                   :: ddapc_section, force_env_section, &
                                                             restraint_section
 
       CALL timeset(routineN, handle)
       NULLIFY (dft_control, restraint_section, force_env_section, particle_set, &
-               charges, radii, dq, cell, density_fit_section, super_cell)
+               charges, radii, dq, cell, ddapc_section, super_cell)
       need_f = .FALSE.
 
       CALL get_qs_env(qs_env=qs_env, &
@@ -393,7 +393,7 @@ CONTAINS
       logger => cp_get_default_logger()
       IF (apply_restrain) THEN
          ! Initialize
-         density_fit_section => section_vals_get_subs_vals(force_env_section, "DFT%DENSITY_FITTING")
+         ddapc_section => section_vals_get_subs_vals(force_env_section, "DFT%QS%DDAPC")
          restraint_section => section_vals_get_subs_vals(force_env_section, "DFT%QS%DDAPC_RESTRAINT")
          iw = cp_print_key_unit_nr(logger, restraint_section, "PROGRAM_RUN_INFO", &
                                    extension=".fitChargeLog")
@@ -402,7 +402,7 @@ CONTAINS
          IF (need_f) THEN
             CALL get_ddapc(qs_env, &
                            need_f, &
-                           density_fit_section, &
+                           ddapc_section, &
                            density_type=my_id, &
                            qout1=charges, &
                            out_radii=radii, &
@@ -410,7 +410,7 @@ CONTAINS
          ELSE
             CALL get_ddapc(qs_env, &
                            need_f, &
-                           density_fit_section, &
+                           ddapc_section, &
                            density_type=my_id, &
                            qout1=charges, &
                            out_radii=radii, iwc=iw)
@@ -418,11 +418,11 @@ CONTAINS
 
          ! Modify the Hartree potential due to the restrain or the v_spin_ddapc_rest_g
          IF ((my_id == do_spin_density) .OR. dft_control%qs_control%et_coupling_calc) THEN
-            CALL restraint_functional_potential(v_spin_ddapc_rest_g, density_fit_section, &
+            CALL restraint_functional_potential(v_spin_ddapc_rest_g, ddapc_section, &
                                                 particle_set, qs_env%cp_ddapc_env%AmI, radii, charges, &
                                                 ddapc_restraint_control, energy_res)
          ELSE
-            CALL restraint_functional_potential(v_hartree_gspace, density_fit_section, &
+            CALL restraint_functional_potential(v_hartree_gspace, ddapc_section, &
                                                 particle_set, qs_env%cp_ddapc_env%AmI, radii, charges, &
                                                 ddapc_restraint_control, energy_res)
          END IF
@@ -478,7 +478,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell, super_cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(section_vals_type), POINTER                   :: density_fit_section, force_env_section, &
+      TYPE(section_vals_type), POINTER                   :: ddapc_section, force_env_section, &
                                                             solvation_section
 
       CALL timeset(routineN, handle)
@@ -501,12 +501,12 @@ CONTAINS
          ! Start the real calculation
          iw = cp_print_key_unit_nr(logger, solvation_section, "PROGRAM_RUN_INFO", &
                                    extension=".fitChargeLog")
-         density_fit_section => section_vals_get_subs_vals(force_env_section, "DFT%DENSITY_FITTING")
+         ddapc_section => section_vals_get_subs_vals(force_env_section, "DFT%QS%DDAPC")
          ! First we evaluate the charges at the corresponding SCF STEP
          IF (need_f) THEN
             CALL get_ddapc(qs_env, &
                            need_f, &
-                           density_fit_section, &
+                           ddapc_section, &
                            qout1=charges, &
                            out_radii=radii, &
                            dq_out=dq, &
@@ -515,7 +515,7 @@ CONTAINS
          ELSE
             CALL get_ddapc(qs_env, &
                            need_f, &
-                           density_fit_section, &
+                           ddapc_section, &
                            qout1=charges, &
                            out_radii=radii, &
                            ext_rho_tot_g=rho_tot_gspace, &
@@ -527,7 +527,7 @@ CONTAINS
             WRITE (iw, FMT="(T3,A,T60,F20.10)") "Solvation  Energy: ", e_recpl
          END IF
          CALL modify_hartree_pot(v_hartree_gspace, &
-                                 density_fit_section, &
+                                 ddapc_section, &
                                  particle_set, &
                                  qs_env%cp_ddapc_env%Ms, &
                                  qs_env%cp_ddapc_env%AmI, &
