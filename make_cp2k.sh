@@ -116,6 +116,17 @@ if [[ "${PRINT_CONFIG}" == "yes" ]]; then
   exec 3>&1 1>&2
 fi
 
+# Print only the system information and quit if requested. This is done before the checks of
+# the prerequisites, so that the information is also available when a prerequisite is missing
+for arg in "$@"; do
+  case "${arg}" in
+    -si | --system_info | --system-info)
+      print_system_info "${CP2K_ROOT:-${PWD}}"
+      exit 0
+      ;;
+  esac
+done
+
 # Check platform
 if [[ "$(uname -s)" == "Darwin" ]]; then
   IS_DARWIN="yes"
@@ -206,12 +217,6 @@ done
 export GIT_HTTP_LOW_SPEED_LIMIT=1000
 export GIT_HTTP_LOW_SPEED_TIME=60
 
-# Print OS info if available
-if [[ -f /etc/os-release ]]; then
-  echo ""
-  cat /etc/os-release
-fi
-
 # Check bash version
 if ((BASH_VERSINFO < 4)); then
   echo ""
@@ -224,8 +229,6 @@ if ((BASH_VERSINFO < 4)); then
   exit 1
 elif ((BASH_VERSINFO < 5)); then
   echo -e "\nWARNING: The employed bash version ${BASH_VERSION} is quite old (from 2009)"
-else
-  echo -e "\nINFO: Using bash version ${BASH_VERSION}"
 fi
 
 # Check if the python3 version is new enough for spack
@@ -234,8 +237,6 @@ if ! python3 -c "import sys; sys.exit(not(sys.version_info >= (3, 10)))"; then
   echo "ERROR: Python version is NOT >= 3.10 (needed for Spack)"
   echo "       Found only $(python3 -V)"
   exit 1
-else
-  echo -e "\nINFO: Found $(python3 -V)"
 fi
 
 # Convert a CMake build type to its canonical spelling (case-insensitive input),
@@ -757,6 +758,10 @@ while [[ $# -gt 0 ]]; do
       # Already handled by the pre-scan of the arguments
       shift 1
       ;;
+    -si | --system_info | --system-info)
+      # Already handled by the pre-scan of the arguments
+      shift 1
+      ;;
     -preset)
       if (($# > 1)); then
         case "${2}" in
@@ -983,8 +988,8 @@ export ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_SHARED_LIB
 # Show help if requested
 if [[ "${HELP}" == "yes" ]]; then
   echo ""
-  echo "Usage: ${SCRIPT_NAME} [-bd | --build_deps]"
-  echo "                    [-ase ASE_VERSION]"
+  echo "Usage: ${SCRIPT_NAME} [-ase ASE_VERSION]"
+  echo "                    [-bd | --build_deps]"
   echo "                    [-bd_only | --build_deps_only]"
   echo "                    [-bp | --build_path PATH]"
   echo "                    [-bsl | --build_static_libcp2k]"
@@ -1006,6 +1011,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-pc | --print_config]"
   echo "                    [-preset (asan | native-gnu-x86_64 | native-gnu-arm64 | native-intel | none)]"
   echo "                    [-rc | --rebuild_cp2k]"
+  echo "                    [-si | --system_info]"
   echo "                    [-t | --test \"TESTOPTS\"]"
   echo "                    [-ta | --test_ase]"
   echo "                    [-tc | --test_coverage]"
@@ -1025,22 +1031,24 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --check_conventions   : Check compliance with CP2K's coding conventions"
   echo " --cp2k_version        : CP2K version to be built (default: \"psmp\")"
   echo " -cray                 : Use Cray specific spack configuration"
-  echo " --enable_feature      : Enable feature or package (default: all)"
   echo " --disable_feature     : Disable feature or package"
-  echo " -gromacs              : Build GROMACS with CP2K support"
-  echo " --help                : Print this help information"
+  echo " --enable_feature      : Enable feature or package (default: all)"
   echo " --gcc_version         : Use the specified GCC version (default: automatically decided by spack)"
   echo " --gpu_model           : Select GPU model (default: none)"
+  echo " -gromacs              : Build GROMACS with CP2K support"
+  echo " --help                : Print this help information"
   echo " --install_path        : Define the CP2K installation path (default: ./install)"
   echo " -j                    : Maximum number of processes (CPU cores) used in parallel"
   echo "                         (default: number of available CPU cores independent of OMP_NUM_THREADS)"
   echo " --mpi_mode            : Set preferred MPI mode (default: \"mpich\")"
   echo " --num_packages        : Maximum number of packages built by spack in parallel (default: 2)"
   echo " -opencl               : Enable the use of the Open Computing Language (OpenCL)"
+  echo " -preset               : Use a CMake configure preset, see \"cmake --list-presets\" (default: native-gnu-x86_64)"
   echo " --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout"
   echo "                         and quit without building anything (all other output goes to stderr)"
-  echo " -preset               : Use a CMake configure preset, see \"cmake --list-presets\" (default: native-gnu-x86_64)"
   echo " --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)"
+  echo " --system_info         : Print information about the system (OS, hardware, tools) and quit,"
+  echo "                         e.g. to be included in a bug report"
   echo " --test                : Perform a regression test run after a successful build"
   echo " --test_ase            : Build and test CP2K with ASE support"
   echo " --test_coverage       : Analyse the code coverage and generate a coverage report"
@@ -1070,6 +1078,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo ""
   exit
 fi
+
+print_system_info "${BUILD_PATH}"
 
 echo ""
 if [[ -n ${ASE_VERSION} ]]; then

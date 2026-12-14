@@ -75,6 +75,105 @@ get_num_cores() {
   fi
 }
 
+# Print the first line of the version output of a command (default option --version) followed
+# by the path of the command, or "not found" if the command is not available
+tool_info() {
+  local cmd="$1" path
+  shift
+  if path="$(command -v "${cmd}" 2> /dev/null)"; then
+    if (($# == 0)); then
+      set -- --version
+    fi
+    echo "$("${cmd}" "$@" 2>&1 | head -n 1) (${path})"
+  else
+    echo "not found"
+  fi
+}
+
+# Print information about the operating system, the hardware, and the tools relevant for the
+# CP2K build, e.g. to be included in a bug report (see make_cp2k.sh --system_info). All probes
+# are fault-tolerant, i.e. a missing command only results in an empty or "not found" entry.
+print_system_info() {
+  local build_path="${1:-${PWD}}" cpu environment="" gpu="" memory os platform
+  # sysctl and other system commands are located in /usr/sbin or /sbin, which may be missing in PATH
+  local PATH="${PATH}:/usr/sbin:/sbin"
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    os="$(sw_vers -productName 2> /dev/null) $(sw_vers -productVersion 2> /dev/null)"
+    os+=" ($(sw_vers -buildVersion 2> /dev/null))"
+    cpu="$(sysctl -n machdep.cpu.brand_string 2> /dev/null), $(sysctl -n hw.ncpu) cores"
+    if sysctl -n hw.perflevel1.physicalcpu &> /dev/null; then
+      cpu+=" ($(sysctl -n hw.perflevel0.physicalcpu) performance"
+      cpu+=" + $(sysctl -n hw.perflevel1.physicalcpu) efficiency)"
+    fi
+    memory="$(sysctl -n hw.memsize 2> /dev/null | awk '{printf "%d GiB", $1 / 1024 ^ 3}')"
+    platform="macOS SDK $(xcrun --show-sdk-version 2> /dev/null || echo "not found")"
+    platform+=", $(tool_info brew)"
+  else
+    os="$(
+      # shellcheck source=/dev/null
+      source /etc/os-release 2> /dev/null && echo "${PRETTY_NAME:-${NAME:-}}"
+    )"
+    [[ -z "${os}" ]] && os="Linux (unknown distribution)"
+    if grep -qi microsoft /proc/version 2> /dev/null; then
+      os+=" (WSL)"
+    fi
+    cpu="$(lscpu 2> /dev/null | awk -F': +' '/^Model name/ {print $2; exit}')"
+    [[ -z "${cpu}" ]] && cpu="$(awk -F': +' '/^model name/ {print $2; exit}' /proc/cpuinfo 2> /dev/null)"
+    cpu+=", $(lscpu -p=Core,Socket 2> /dev/null | grep -v '#' | sort -u | wc -l) physical cores"
+    memory="$(awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2}
+      END {printf "%.1f GiB (%.1f GiB available)", t / 1024 ^ 2, a / 1024 ^ 2}' /proc/meminfo 2> /dev/null)"
+    platform="$(ldd --version 2>&1 | head -n 1)"
+  fi
+  if [[ -f /.dockerenv || -f /run/.containerenv ]]; then
+    environment+="container, "
+  fi
+  if [[ -f /etc/cray-release || -n "${CRAYPE_VERSION:-}" ]]; then
+    environment+="Cray PE ${CRAYPE_VERSION:-}, "
+  fi
+  if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+    environment+="Slurm job ${SLURM_JOB_ID}, "
+  elif [[ -n "${PBS_JOBID:-}" ]]; then
+    environment+="PBS job ${PBS_JOBID}, "
+  fi
+  environment="${environment%, }"
+  if command -v nvidia-smi &> /dev/null; then
+    gpu="$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2> /dev/null |
+      sort | uniq -c | awk '{n = $1; $1 = ""; printf "%s%d x%s", (NR > 1 ? ", " : ""), n, $0}')"
+  fi
+  echo ""
+  echo "System information"
+  echo "  OS            = ${os}, kernel $(uname -r), $(uname -m)"
+  echo "  Platform      = ${platform}"
+  echo "  Environment   = ${environment:-native}"
+  echo "  CPU           = ${cpu}, $(get_num_cores) usable"
+  echo "  Memory        = ${memory}"
+  [[ -n "${gpu}" ]] && echo "  GPU           = ${gpu}"
+  echo "  bash          = ${BASH_VERSION} (${BASH})"
+  echo "  Python        = $(tool_info python3 -V)"
+  echo "  gcc           = $(tool_info gcc)"
+  echo "  g++           = $(tool_info g++)"
+  echo "  gfortran      = $(tool_info gfortran)"
+  if command -v nvcc &> /dev/null; then
+    echo "  nvcc          = $(nvcc --version 2> /dev/null | tail -n 1) ($(command -v nvcc))"
+  fi
+  echo "  CMake         = $(tool_info cmake)"
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    echo "  Make          = $(tool_info gmake)"
+  else
+    echo "  Make          = $(tool_info make)"
+  fi
+  echo "  Git           = $(tool_info git)"
+  # File systems of the build path, the home folder, the temporary folder (e.g. used by Spack),
+  # and the shared memory (needed for the MPI communication), each file system printed only once
+  local disk_paths=("${build_path}" "${HOME:-/}" "${TMPDIR:-/tmp}")
+  if [[ -d /dev/shm ]]; then
+    disk_paths+=(/dev/shm)
+  fi
+  echo "  Disk space    = $(printf '%s, ' "${disk_paths[@]}" | sed 's/, $//')"
+  df -Ph "${disk_paths[@]}" 2> /dev/null | awk '!seen[$0]++ {print "    " $0}'
+  echo ""
+}
+
 # Activate the Spack environment with the CP2K dependencies
 activate_spack_env() {
   # shellcheck source=/dev/null
