@@ -378,7 +378,7 @@ CONTAINS
 
       CALL cp_fm_struct_create(struct_aux_orb, context=kpoints%blacs_env, para_env=kpoints%para_env_kp, &
                                nrow_global=nao_aux_fit, ncol_global=nao_orb)
-      CALL cp_fm_create(work_aux_orb, struct_orb_orb)
+      CALL cp_fm_create(work_aux_orb, struct_aux_orb)
 
       IF (.NOT. use_real_wfn) THEN
          CALL cp_cfm_create(cpmatrix, struct_orb_orb)
