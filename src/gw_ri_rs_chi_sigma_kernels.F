@@ -18,14 +18,12 @@ MODULE gw_ri_rs_chi_sigma_kernels
         dbcsr_release, dbcsr_scale, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_scale_and_add,&
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add,&
                                               cp_fm_transpose
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
-                                              cp_fm_to_fm,&
                                               cp_fm_type
-   USE gw_tensor_Gamma,                 ONLY: delete_unnecessary_files
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
    USE gw_utils,                        ONLY: G_occ_vir
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&
@@ -70,9 +68,8 @@ MODULE gw_ri_rs_chi_sigma_kernels
       ! (S C) diag(ΔΣ_n) (S C)ᵀ before the k-transform; not allocated without the correction
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: dSigma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_SC
-      ! work: Σ(k) and Σ(k) C(k) (complex AO x AO), (S C) diag(ΔΣ) (real AO x AO)
+      ! work: Σ(k) and Σ(k) C(k) (complex AO x AO)
       TYPE(cp_cfm_type)                                  :: cfm_ikp, cfm_work
-      TYPE(cp_fm_type)                                   :: fm_C_scaled
    END TYPE sigma_mo_diag_type
 CONTAINS
 
@@ -80,28 +77,29 @@ CONTAINS
 !> \brief Computes χ_PQ(iτ) from the occupied and virtual Green's functions.
 !> \param bs_env ...
 !> \param mat_chi_Gamma_tau Response matrices χ_PQ(iτ) to be computed
-!> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
 ! **************************************************************************************************
-   SUBROUTINE get_mat_chi_Gamma_tau(bs_env, mat_chi_Gamma_tau, cutoff)
+   SUBROUTINE get_mat_chi_Gamma_tau(bs_env, mat_chi_Gamma_tau)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
-      REAL(KIND=dp), INTENT(IN)                          :: cutoff
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_mat_chi_Gamma_tau'
 
       INTEGER                                            :: handle, i_t, ispin, n_panels
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
-      REAL(KIND=dp)                                      :: first_grid_occ, t1, tau
+      REAL(KIND=dp)                                      :: cutoff, first_grid_occ, t1, tau
       TYPE(dbcsr_type)                                   :: matrix_G_occ_ao(1), matrix_G_vir_ao
 
       CALL timeset(routineN, handle)
 
+      ! grid-centroid distance cutoff; zero disables geometric truncation
+      cutoff = bs_env%ri_rs%cutoff_radius_v_w
+
       ! Panel boundaries for the grid-streaming contraction.
       ! The panels are identical for χ, Σ^x and Σ^c, so the count is reported once here for all three stages.
 
-      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, cutoff, &
+                                     unit_nr=bs_env%unit_nr)
 
       n_panels = SIZE(pan_first)
       IF (bs_env%unit_nr > 0) THEN
@@ -123,10 +121,8 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
 
             ! AO-space Green's functions G^occ_µν, G^vir_µν (dense AO x AO, small)
-            CALL build_G_ao(bs_env, tau, ispin, .TRUE., .FALSE., &
-                            bs_env%ri_rs%mat_phi_mu_l, matrix_G_occ_ao(1))
-            CALL build_G_ao(bs_env, tau, ispin, .FALSE., .TRUE., &
-                            bs_env%ri_rs%mat_phi_mu_l, matrix_G_vir_ao)
+            CALL build_G_ao(bs_env, tau, ispin, .TRUE., .FALSE., matrix_G_occ_ao(1))
+            CALL build_G_ao(bs_env, tau, ispin, .FALSE., .TRUE., matrix_G_vir_ao)
 
             ! χ_PQ += g_s · Z^T ( (ϕ G^occ ϕ^T) ∘ (ϕ G^vir ϕ^T) ) Z
             IF (i_t == 1) THEN
@@ -160,8 +156,7 @@ CONTAINS
 
          ! Sparsity reports
          IF (i_t == 1) THEN
-            CALL print_matrix_occupation(bs_env%ri_rs%mat_Z_lP, 'Z_lP', bs_env%para_env, bs_env%unit_nr, &
-                                         bs_env%dbcsr_msg_elem_limit)
+            CALL print_matrix_occupation(bs_env%ri_rs%mat_Z_lP, 'Z_lP', bs_env%para_env, bs_env%unit_nr)
             IF (bs_env%unit_nr > 0) THEN
                WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
                   'Percentage of non-zero matrix elements in G_ll'', χ_ll'', W_ll''', &
@@ -169,8 +164,7 @@ CONTAINS
                CALL m_flush(bs_env%unit_nr)
             END IF
             CALL print_matrix_occupation(mat_chi_Gamma_tau(i_t)%matrix, 'χ_PQ', &
-                                         bs_env%para_env, bs_env%unit_nr, bs_env%dbcsr_msg_elem_limit, &
-                                         suffix=' for time point 1')
+                                         bs_env%para_env, bs_env%unit_nr, suffix=' for time point 1')
             IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') ' '
          END IF
 
@@ -196,25 +190,26 @@ CONTAINS
 !> \param bs_env ...
 !> \param qs_env ...
 !> \param fm_Sigma_x_Gamma ...
-!> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
 ! **************************************************************************************************
-   SUBROUTINE compute_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma, cutoff)
+   SUBROUTINE compute_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_x_Gamma
-      REAL(KIND=dp), INTENT(IN)                          :: cutoff
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_Sigma_x'
 
       INTEGER                                            :: handle, ispin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
-      REAL(KIND=dp)                                      :: t1
+      REAL(KIND=dp)                                      :: cutoff, t1
       TYPE(dbcsr_p_type)                                 :: mat_Sigma_x_Gamma(1)
       TYPE(dbcsr_type)                                   :: matrix_D_ao(1), matrix_V_aux
       TYPE(dbcsr_type), TARGET                           :: matrix_Sigma_x
 
       CALL timeset(routineN, handle)
+
+      ! grid-centroid distance cutoff; zero disables geometric truncation
+      cutoff = bs_env%ri_rs%cutoff_radius_v_w
 
       t1 = m_walltime()
 
@@ -226,8 +221,8 @@ CONTAINS
       mat_Sigma_x_Gamma(1)%matrix => matrix_Sigma_x
       CALL dbcsr_create(matrix_Sigma_x, template=bs_env%mat_ao_ao%matrix)
 
-      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, cutoff, &
+                                     unit_nr=bs_env%unit_nr)
 
       ! =========================================================================
       ! 1. COMPUTE V^tr_PQ (RI x RI)
@@ -244,8 +239,7 @@ CONTAINS
       DO ispin = 1, bs_env%n_spin
 
          ! AO-space density matrix D_µν = G^occ at τ = 0
-         CALL build_G_ao(bs_env, 0.0_dp, ispin, .TRUE., .FALSE., &
-                         bs_env%ri_rs%mat_phi_mu_l, matrix_D_ao(1))
+         CALL build_G_ao(bs_env, 0.0_dp, ispin, .TRUE., .FALSE., matrix_D_ao(1))
 
          CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_D_ao, &
                                           L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_V_aux, &
@@ -291,21 +285,18 @@ CONTAINS
 !> \param fm_W_time W_f(iτ_j), one dense RI x RI matrix per time point
 !> \param fm_Sigma_c_Gamma_time Σ^c_λσ(±i|τ_j|) at the Γ-point, (n_t, positive/negative time, n_spin);
 !>        allocated here unless mo_diag is present
-!> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
-!> \param keep_w_and_files keep W and scratch files for another Σ_c evaluation
 !> \param release_w_per_time release W_f(iτ_j) right after it was copied to DBCSR (a single
-!>        Σ^c evaluation, G0W0); scratch files are still governed by keep_w_and_files
+!>        Σ^c evaluation, G0W0); otherwise W_f(iτ_j) is kept for another Σ^c evaluation
 !> \param mo_diag if present, each Σ^c_µν(±i|τ_j|) is reduced to its MO diagonals at the band/DOS
 !>        k-points (sigma_mo_diag_type) and released; fm_Sigma_c_Gamma_time is then not allocated
 ! **************************************************************************************************
-   SUBROUTINE compute_Sigma_c(bs_env, fm_W_time, fm_Sigma_c_Gamma_time, cutoff, keep_w_and_files, &
-                              release_w_per_time, mo_diag)
+   SUBROUTINE compute_Sigma_c(bs_env, fm_W_time, fm_Sigma_c_Gamma_time, release_w_per_time, &
+                              mo_diag)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_time
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_Sigma_c_Gamma_time
-      REAL(KIND=dp), INTENT(IN)                          :: cutoff
-      LOGICAL, INTENT(IN), OPTIONAL                      :: keep_w_and_files, release_w_per_time
+      LOGICAL, INTENT(IN), OPTIONAL                      :: release_w_per_time
       TYPE(sigma_mo_diag_type), INTENT(INOUT), OPTIONAL  :: mo_diag
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_Sigma_c'
@@ -314,18 +305,17 @@ CONTAINS
       INTEGER                                            :: handle, i_sector, i_t, ispin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
-      LOGICAL                                            :: release_w, retain_work
-      REAL(KIND=dp)                                      :: t1, tau
+      LOGICAL                                            :: release_w
+      REAL(KIND=dp)                                      :: cutoff, t1, tau
       TYPE(cp_fm_type), DIMENSION(2)                     :: fm_Sigma_pair
       TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
-      TYPE(dbcsr_p_type)                                 :: mat_Sigma_tau(2)
-      TYPE(dbcsr_type)                                   :: matrix_G_ao(2), matrix_W_aux
-      TYPE(dbcsr_type), TARGET                           :: matrix_Sigma_tau(2)
+      TYPE(dbcsr_type)                                   :: matrix_Sigma_tau(2), matrix_W_aux
 
       CALL timeset(routineN, handle)
 
-      retain_work = .FALSE.
-      IF (PRESENT(keep_w_and_files)) retain_work = keep_w_and_files
+      ! grid-centroid distance cutoff; zero disables geometric truncation
+      cutoff = bs_env%ri_rs%cutoff_radius_v_w
+
       release_w = .FALSE.
       IF (PRESENT(release_w_per_time)) release_w = release_w_per_time
 
@@ -334,17 +324,14 @@ CONTAINS
       ! =========================================================================
       CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
 
-      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, cutoff, &
+                                     unit_nr=bs_env%unit_nr)
 
       ! Only the final FM time array persists; DBCSR outputs are streamed one time/spin at a time.
       ! With mo_diag, only the (+, −) pair of one time point and spin is held as dense matrices.
       IF (.NOT. PRESENT(mo_diag)) THEN
          ALLOCATE (fm_Sigma_c_Gamma_time(bs_env%num_time_freq_points, 2, bs_env%n_spin))
       END IF
-      DO i_sector = 1, 2
-         mat_Sigma_tau(i_sector)%matrix => matrix_Sigma_tau(i_sector)
-      END DO
 
       ! =========================================================================
       ! 2. IMAGINARY TIME LOOP
@@ -365,30 +352,14 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
             t1 = m_walltime()
 
-            ! AO-space Green's functions G^occ_µν, G^vir_µν (dense AO x AO, small)
-            CALL build_G_ao(bs_env, tau, ispin, .TRUE., .FALSE., &
-                            bs_env%ri_rs%mat_phi_mu_l, matrix_G_ao(1))
-            CALL build_G_ao(bs_env, tau, ispin, .FALSE., .TRUE., &
-                            bs_env%ri_rs%mat_phi_mu_l, matrix_G_ao(2))
-
-            DO i_sector = 1, 2
-               CALL dbcsr_create(matrix_Sigma_tau(i_sector), template=bs_env%mat_ao_ao%matrix)
-            END DO
-
-            ! Σ^c_neg and Σ^c_pos in a single panel loop: W_pan = Z_panel × W × Z^T built once
-            CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
-                                             L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
-                                             L_out=bs_env%ri_rs%mat_phi_mu_l, &
-                                             mat_out=mat_Sigma_tau, &
-                                             scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
-                                             pan_first=pan_first, pan_last=pan_last, &
-                                             lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
-                                             cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, cutoff=cutoff)
+            ! S^occ/vir_λσ(i|τ|) = Σ_ll' ϕ_λ(r_l) [(ϕ G^occ/vir ϕᵀ)_ll' ∘ (Z W_f Zᵀ)_ll'] ϕ_σ(r_l')
+            CALL sigma_occ_vir_on_grid(bs_env, tau, ispin, matrix_W_aux, matrix_Sigma_tau, &
+                                       pan_first, pan_last, cutoff)
+            ! Σ^c_neg = −S^occ, Σ^c_pos = S^vir
             CALL dbcsr_scale(matrix_Sigma_tau(1), -1.0_dp)
 
             ! FM time sector 1 is positive, sector 2 is negative.
             DO i_sector = 1, 2
-               CALL dbcsr_release(matrix_G_ao(i_sector))
                IF (PRESENT(mo_diag)) THEN
                   CALL cp_fm_create(fm_Sigma_pair(3 - i_sector), bs_env%fm_s_Gamma%matrix_struct)
                   CALL copy_dbcsr_to_fm(matrix_Sigma_tau(i_sector), fm_Sigma_pair(3 - i_sector))
@@ -407,10 +378,10 @@ CONTAINS
                IF (bs_env%n_spin == 2 .AND. ispin == 2) sigma_label = 'Σ^c_β'
                CALL print_matrix_occupation(matrix_Sigma_tau(2), &
                                             TRIM(sigma_label)//'(iτ)', bs_env%para_env, bs_env%unit_nr, &
-                                            bs_env%dbcsr_msg_elem_limit, suffix=' for time point 1')
+                                            suffix=' for time point 1')
                CALL print_matrix_occupation(matrix_Sigma_tau(1), &
                                             TRIM(sigma_label)//'(-iτ)', bs_env%para_env, bs_env%unit_nr, &
-                                            bs_env%dbcsr_msg_elem_limit, suffix=' for time point 1')
+                                            suffix=' for time point 1')
                IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') ' '
             END IF
             DO i_sector = 1, 2
@@ -440,12 +411,6 @@ CONTAINS
       ! The DBCSR topology is local to this contraction.
       CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
-      ! The non-periodic evGW0 path keeps these across Σ_c evaluations.
-      IF (.NOT. retain_work) THEN
-         CALL cp_fm_release(fm_W_time)
-         CALL delete_unnecessary_files(bs_env)
-      END IF
-
       CALL timestop(handle)
 
    END SUBROUTINE compute_Sigma_c
@@ -458,70 +423,51 @@ CONTAINS
 !>          G^occ_µν = Σ_n^occ C_µn C_νn,   G^vir_µν = Σ_n^vir C_µn C_νn   (G^occ/vir at τ = 0),
 !>        symmetrized, Σ^c ← ½ (Σ^c + Σ^cᵀ).
 !> \param bs_env band-structure environment (grid, Z_lP, ϕ_µ(r_l), MOs)
-!> \param fm_W_freq_zero W_f(iω=0) = M⁺ W^c(0) M⁺, dense RI x RI
+!> \param fm_W_freq_zero W_f(iω=0) = M⁺ W^c(0) M⁺, dense RI x RI, as the single element of the
+!>        array; released here
 !> \param fm_Sigma_c_Gamma Σ^c_λσ(iω=0, k=0) per spin, in the layout of fm_s_Gamma; allocated here
-!> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
 ! **************************************************************************************************
-   SUBROUTINE compute_Sigma_c_static(bs_env, fm_W_freq_zero, fm_Sigma_c_Gamma, cutoff)
+   SUBROUTINE compute_Sigma_c_static(bs_env, fm_W_freq_zero, fm_Sigma_c_Gamma)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_W_freq_zero
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_c_Gamma
-      REAL(KIND=dp), INTENT(IN)                          :: cutoff
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_freq_zero, fm_Sigma_c_Gamma
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_static'
 
       INTEGER                                            :: handle, i_sector, ispin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
-      REAL(KIND=dp)                                      :: t1
+      REAL(KIND=dp)                                      :: cutoff, t1
       TYPE(cp_fm_type)                                   :: fm_work
       TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
-      TYPE(dbcsr_p_type)                                 :: mat_Sigma(2)
-      TYPE(dbcsr_type)                                   :: matrix_G_ao(2), matrix_W_aux
-      TYPE(dbcsr_type), TARGET                           :: matrix_Sigma(2)
+      TYPE(dbcsr_type)                                   :: matrix_Sigma(2), matrix_W_aux
 
       CALL timeset(routineN, handle)
 
+      ! grid-centroid distance cutoff; zero disables geometric truncation
+      cutoff = bs_env%ri_rs%cutoff_radius_v_w
+
       ! RI x RI topology of W and the panels of the grid contraction (as in compute_Sigma_c)
       CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
-      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, cutoff, &
+                                     unit_nr=bs_env%unit_nr)
 
       ! W_f(iω=0) as DBCSR
       CALL dbcsr_create(matrix_W_aux, "W_aux", dist_aux_aux, dbcsr_type_no_symmetry, &
                         blk_aux, blk_aux)
-      CALL copy_fm_to_dbcsr(fm_W_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
+      CALL copy_fm_to_dbcsr(fm_W_freq_zero(1), matrix_W_aux, keep_sparsity=.FALSE.)
       CALL dbcsr_filter(matrix_W_aux, bs_env%eps_filter)
 
-      DO i_sector = 1, 2
-         mat_Sigma(i_sector)%matrix => matrix_Sigma(i_sector)
-      END DO
       CALL cp_fm_create(fm_work, bs_env%fm_s_Gamma%matrix_struct)
       ALLOCATE (fm_Sigma_c_Gamma(bs_env%n_spin))
 
       DO ispin = 1, bs_env%n_spin
          t1 = m_walltime()
 
-         ! G^occ_µν(τ=0) = Σ_n^occ C_µn C_νn,  G^vir_µν(τ=0) = Σ_n^vir C_µn C_νn
-         CALL build_G_ao(bs_env, 0.0_dp, ispin, .TRUE., .FALSE., &
-                         bs_env%ri_rs%mat_phi_mu_l, matrix_G_ao(1))
-         CALL build_G_ao(bs_env, 0.0_dp, ispin, .FALSE., .TRUE., &
-                         bs_env%ri_rs%mat_phi_mu_l, matrix_G_ao(2))
-         DO i_sector = 1, 2
-            CALL dbcsr_create(matrix_Sigma(i_sector), template=bs_env%mat_ao_ao%matrix)
-         END DO
-
-         ! S^occ/vir_λσ = Σ_ll' ϕ_λ(r_l) [(ϕ G^occ/vir ϕᵀ)_ll' ∘ (Z W_f(0) Zᵀ)_ll'] ϕ_σ(r_l'),
-         ! both in one panel loop (Z W Zᵀ built once per panel)
-         CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
-                                          L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
-                                          L_out=bs_env%ri_rs%mat_phi_mu_l, mat_out=mat_Sigma, &
-                                          scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
-                                          pan_first=pan_first, pan_last=pan_last, &
-                                          lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
-                                          cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
-                                          cutoff=cutoff)
+         ! G^occ_µν(τ=0) = Σ_n^occ C_µn C_νn,  G^vir_µν(τ=0) = Σ_n^vir C_µn C_νn,
+         ! S^occ/vir_λσ = Σ_ll' ϕ_λ(r_l) [(ϕ G^occ/vir ϕᵀ)_ll' ∘ (Z W_f(0) Zᵀ)_ll'] ϕ_σ(r_l')
+         CALL sigma_occ_vir_on_grid(bs_env, 0.0_dp, ispin, matrix_W_aux, matrix_Sigma, &
+                                    pan_first, pan_last, cutoff)
 
          ! Σ^c = ½ (Σ^pos + Σ^neg) = ½ S^vir − ½ S^occ
          CALL dbcsr_add(matrix_Sigma(2), matrix_Sigma(1), 0.5_dp, -0.5_dp)
@@ -533,7 +479,6 @@ CONTAINS
          CALL cp_fm_scale_and_add(0.5_dp, fm_Sigma_c_Gamma(ispin), 0.5_dp, fm_work)
 
          DO i_sector = 1, 2
-            CALL dbcsr_release(matrix_G_ao(i_sector))
             CALL dbcsr_release(matrix_Sigma(i_sector))
          END DO
 
@@ -549,10 +494,65 @@ CONTAINS
       CALL cp_fm_release(fm_work)
       CALL dbcsr_release(matrix_W_aux)
       CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
+      CALL cp_fm_release(fm_W_freq_zero)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_Sigma_c_static
+
+! **************************************************************************************************
+!> \brief Occupied and virtual grid contractions of the correlation self-energy at one |τ| and spin,
+!>        both in one panel loop (Z W_f Zᵀ built once per panel):
+!>          S^occ/vir_λσ = Σ_ll' ϕ_λ(r_l) [(ϕ G^occ/vir(i|τ|) ϕᵀ)_ll' ∘ (Z W_f Zᵀ)_ll'] ϕ_σ(r_l'),
+!>          G^occ/vir_µν(i|τ|) = Σ_n^occ/vir C_µn e^(-|(ϵ_n-ϵ_F)τ|) C_νn
+!> \param bs_env band-structure environment (grid, Z_lP, ϕ_µ(r_l), MOs)
+!> \param tau |τ| (0 for static COHSEX)
+!> \param ispin spin
+!> \param matrix_W_aux W_f in the RI x RI DBCSR layout
+!> \param matrix_Sigma S^occ, S^vir; created here
+!> \param pan_first first grid block of each panel
+!> \param pan_last last grid block of each panel
+!> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
+! **************************************************************************************************
+   SUBROUTINE sigma_occ_vir_on_grid(bs_env, tau, ispin, matrix_W_aux, matrix_Sigma, pan_first, &
+                                    pan_last, cutoff)
+
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: tau
+      INTEGER, INTENT(IN)                                :: ispin
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_W_aux
+      TYPE(dbcsr_type), DIMENSION(2), INTENT(INOUT), &
+         TARGET                                          :: matrix_Sigma
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: pan_first, pan_last
+      REAL(KIND=dp), INTENT(IN)                          :: cutoff
+
+      INTEGER                                            :: i_sector
+      TYPE(dbcsr_p_type)                                 :: mat_Sigma(2)
+      TYPE(dbcsr_type)                                   :: matrix_G_ao(2)
+
+      ! AO-space Green's functions G^occ_µν, G^vir_µν (dense AO x AO, small)
+      CALL build_G_ao(bs_env, tau, ispin, .TRUE., .FALSE., matrix_G_ao(1))
+      CALL build_G_ao(bs_env, tau, ispin, .FALSE., .TRUE., matrix_G_ao(2))
+
+      DO i_sector = 1, 2
+         CALL dbcsr_create(matrix_Sigma(i_sector), template=bs_env%mat_ao_ao%matrix)
+         mat_Sigma(i_sector)%matrix => matrix_Sigma(i_sector)
+      END DO
+
+      CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
+                                       L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
+                                       L_out=bs_env%ri_rs%mat_phi_mu_l, mat_out=mat_Sigma, &
+                                       scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
+                                       pan_first=pan_first, pan_last=pan_last, &
+                                       lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
+                                       cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
+                                       cutoff=cutoff)
+
+      DO i_sector = 1, 2
+         CALL dbcsr_release(matrix_G_ao(i_sector))
+      END DO
+
+   END SUBROUTINE sigma_occ_vir_on_grid
 
 ! **************************************************************************************************
 !> \brief Adds the 3D Γ-point correction to one Σ^c_µν(±i|τ_j|) pair of one spin and stores its MO
@@ -574,31 +574,18 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'sigma_mo_diag_add'
 
-      INTEGER                                            :: handle, i_kd, i_sector, n_ao, n_mo
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: scaling
+      INTEGER                                            :: handle, i_kd, i_sector
 
       CALL timeset(routineN, handle)
 
-      n_ao = bs_env%n_ao
-      ! work matrices of this step only: Σ(k), Σ(k) C(k) (complex) and, for the 3D shift,
-      ! (S C) diag(ΔΣ) (real)
+      ! work matrices of this step only: Σ(k), Σ(k) C(k) (complex)
       CALL cp_cfm_create(mo_diag%cfm_ikp, bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_create(mo_diag%cfm_work, bs_env%fm_s_Gamma%matrix_struct)
-      IF (ALLOCATED(mo_diag%dSigma)) THEN
-         CALL cp_fm_create(mo_diag%fm_C_scaled, bs_env%fm_mo_coeff_Gamma(1)%matrix_struct)
-      END IF
       DO i_sector = 1, 2
          ! ΔΣ^c_µν(±iτ) = (S C) diag(ΔΣ_n) (S C)ᵀ, folded onto the k-points like Σ^c (Cᵀ S C = 1)
          IF (ALLOCATED(mo_diag%dSigma)) THEN
-            n_mo = SIZE(mo_diag%dSigma, 1)
-            ALLOCATE (scaling(n_ao))
-            scaling(:) = 0.0_dp
-            scaling(1:n_mo) = mo_diag%dSigma(:, i_t, i_sector, ispin)
-            CALL cp_fm_to_fm(mo_diag%fm_SC(ispin), mo_diag%fm_C_scaled)
-            CALL cp_fm_column_scale(mo_diag%fm_C_scaled, scaling)
-            CALL parallel_gemm('N', 'T', n_ao, n_ao, n_mo, 1.0_dp, mo_diag%fm_C_scaled, &
-                               mo_diag%fm_SC(ispin), 1.0_dp, fm_Sigma_pair(i_sector))
-            DEALLOCATE (scaling)
+            CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, mo_diag%dSigma(:, i_t, i_sector, ispin), &
+                                           fm_Sigma_pair(i_sector), fm_SC=mo_diag%fm_SC(ispin))
          END IF
          DO i_kd = 1, mo_diag%n_kp_distinct
             CALL sigma_mo_diag_at_k(bs_env, mo_diag, fm_Sigma_pair(i_sector), i_kd, ispin, &
@@ -608,7 +595,6 @@ CONTAINS
 
       CALL cp_cfm_release(mo_diag%cfm_ikp)
       CALL cp_cfm_release(mo_diag%cfm_work)
-      CALL cp_fm_release(mo_diag%fm_C_scaled)
 
       CALL timestop(handle)
 
@@ -688,7 +674,6 @@ CONTAINS
       IF (ALLOCATED(mo_diag%fm_SC)) CALL cp_fm_release(mo_diag%fm_SC)
       CALL cp_cfm_release(mo_diag%cfm_ikp)
       CALL cp_cfm_release(mo_diag%cfm_work)
-      CALL cp_fm_release(mo_diag%fm_C_scaled)
       IF (ALLOCATED(mo_diag%ikp_distinct)) DEALLOCATE (mo_diag%ikp_distinct)
       IF (ALLOCATED(mo_diag%i_kd_of_ikp)) DEALLOCATE (mo_diag%i_kd_of_ikp)
       IF (ALLOCATED(mo_diag%Sigma_c_n_time)) DEALLOCATE (mo_diag%Sigma_c_n_time)
@@ -705,16 +690,14 @@ CONTAINS
 !> \param ispin ...
 !> \param occ ...
 !> \param vir ...
-!> \param template ...
 !> \param matrix_G_ao ...
 ! **************************************************************************************************
-   SUBROUTINE build_G_ao(bs_env, tau, ispin, occ, vir, template, matrix_G_ao)
+   SUBROUTINE build_G_ao(bs_env, tau, ispin, occ, vir, matrix_G_ao)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), INTENT(IN)                          :: tau
       INTEGER, INTENT(IN)                                :: ispin
       LOGICAL, INTENT(IN)                                :: occ, vir
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: template
       TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_G_ao
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_G_ao'
@@ -730,7 +713,8 @@ CONTAINS
       CALL cp_fm_create(fm_G, bs_env%fm_s_Gamma%matrix_struct)
       CALL G_occ_vir(bs_env, tau, fm_G, ispin, occ=occ, vir=vir)
 
-      CALL create_square_dbcsr_distribution(template, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
+      ! AO x AO topology from the AO columns of ϕ_µ(r_l)
+      CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
       CALL dbcsr_create(matrix_G_ao, name="G_ao", dist=dist_ao_ao, &
                         matrix_type=dbcsr_type_no_symmetry, &
                         row_blk_size=blk_ao, col_blk_size=blk_ao)

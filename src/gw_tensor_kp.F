@@ -31,9 +31,9 @@ MODULE gw_tensor_kp
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_fm,&
                                               cp_fm_to_dbt
    USE gw_utils,                        ONLY: add_R,&
-                                              analyt_conti_and_print,&
                                               de_init_bs_env,&
-                                              is_cell_in_index_to_cell
+                                              is_cell_in_index_to_cell,&
+                                              qp_energies_at_k
    USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
                                               local_add_on_diag
@@ -49,14 +49,16 @@ MODULE gw_tensor_kp
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE mathlib,                         ONLY: gemm_square
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
+                                              stabilize_exp,&
+                                              t_destroy_1d,&
+                                              t_destroy_2d
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_api,                       ONLY: local_complex_power
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE time_frequency_grids,            ONLY: negative_time,&
-                                              positive_time,&
-                                              transform_time_to_frequency
+                                              positive_time
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -199,11 +201,11 @@ CONTAINS
          CALL cp_dbt_to_fm(t_chi_R, bs_env%fm_chi_R_t(:, i_t), bs_env%mat_RI_RI, bs_env%mat_RI_RI_tensor, &
                            bs_env%para_env)
 
-         CALL destroy_t_1d(Gocc_S)
-         CALL destroy_t_1d(Gvir_S)
-         CALL destroy_t_1d(t_chi_R)
-         CALL destroy_t_2d(t_Gocc)
-         CALL destroy_t_2d(t_Gvir)
+         CALL t_destroy_1d(Gocc_S)
+         CALL t_destroy_1d(Gvir_S)
+         CALL t_destroy_1d(t_chi_R)
+         CALL t_destroy_2d(t_Gocc)
+         CALL t_destroy_2d(t_Gvir)
 
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,I13,A,I3,A,F7.1,A)') &
@@ -423,7 +425,7 @@ CONTAINS
          DO j = first_mo, last_mo
             ! 0.5 * |(ϵ_nk-ϵ_F)τ|
             tau_E = ABS(tau*0.5_dp*(bs_env%eigenval_scf(j, ikp, ispin) - bs_env%e_fermi(ispin)))
-            IF (tau_E < bs_env%stabilize_exp) THEN
+            IF (tau_E < stabilize_exp) THEN
                column_factors(j) = EXP(-tau_E)
             ELSE
                column_factors(j) = 0.0_dp
@@ -579,7 +581,7 @@ CONTAINS
 
       t1 = m_walltime()
 
-      CALL compute_Minv_and_Vsqrt(bs_env, qs_env, M_inv_V_sqrt, M_inv, V_sqrt)
+      CALL compute_Minv_and_Vsqrt(bs_env, qs_env, M_inv_V_sqrt, V_sqrt)
 
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
@@ -588,6 +590,9 @@ CONTAINS
       END IF
 
       t1 = m_walltime()
+
+      ! M^-1(k) on the SCF k-mesh, needed for Ŵ(iω,k) = M^-1(k) W(iω,k) M^-1(k) at every ω_j
+      CALL compute_Minv_scf_kp(bs_env, qs_env, M_inv)
 
       DO j_w = 1, bs_env%num_time_freq_points
 
@@ -645,7 +650,7 @@ CONTAINS
 
          ! 6. W^R(iω) -> W(iω,k) [k-mesh is not extrapolated for stable mult. with M^-1(k) ]
          !            -> M^-1(k)*W(iω,k)*M^-1(k) =: Ŵ(iω,k) -> Ŵ^R(iω) (stored in MWM_R)
-         CALL mult_W_with_Minv(W_R, MWM_R, bs_env, qs_env)
+         CALL mult_W_with_Minv(W_R, MWM_R, M_inv, bs_env)
 
          ! 7. Ŵ^R(iω) -> Ŵ^R(iτ) and to fully distributed fm matrix bs_env%fm_MWM_R_t
          DO i_t = 1, bs_env%num_time_freq_points
@@ -669,20 +674,20 @@ CONTAINS
    END SUBROUTINE compute_W_real_space
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief V^0.5(k) and M^-1(k)*V^0.5(k) on the χ/ε/W k-mesh, for the k-points of this MPI rank
 !> \param bs_env ...
 !> \param qs_env ...
-!> \param M_inv_V_sqrt ...
-!> \param M_inv ...
-!> \param V_sqrt ...
+!> \param M_inv_V_sqrt M^-1(k)*V^0.5(k)
+!> \param V_sqrt V^0.5(k)
 ! **************************************************************************************************
-   SUBROUTINE compute_Minv_and_Vsqrt(bs_env, qs_env, M_inv_V_sqrt, M_inv, V_sqrt)
+   SUBROUTINE compute_Minv_and_Vsqrt(bs_env, qs_env, M_inv_V_sqrt, V_sqrt)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: M_inv_V_sqrt, M_inv, V_sqrt
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: M_inv_V_sqrt, V_sqrt
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Minv_and_Vsqrt'
 
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: M_inv
       INTEGER                                            :: handle, ikp, ikp_local, n_RI, nkp, &
                                                             nkp_local, nkp_orig
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_R
@@ -700,11 +705,10 @@ CONTAINS
          nkp_local = nkp_local + 1
       END DO
 
-      ALLOCATE (M_inv_V_sqrt(n_RI, n_RI, nkp_local), M_inv(n_RI, n_RI, nkp_local), &
-                V_sqrt(n_RI, n_RI, nkp_local))
+      ALLOCATE (M_inv_V_sqrt(n_RI, n_RI, nkp_local), V_sqrt(n_RI, n_RI, nkp_local), &
+                M_inv(n_RI, n_RI))
 
       M_inv_V_sqrt(:, :, :) = z_zero
-      M_inv(:, :, :) = z_zero
       V_sqrt(:, :, :) = z_zero
 
       ! 1. 2c Coulomb integrals for the first "original" k-point grid
@@ -719,7 +723,7 @@ CONTAINS
                                             bs_env%size_lattice_sum_V, basis_type="RI_AUX", &
                                             ikp_start=nkp_orig + 1, ikp_end=nkp)
 
-      ! now get M^-1(k) and M^-1(k)*V^0.5(k)
+      ! now get M^-1(k)*V^0.5(k)
 
       ! compute M^R_PQ = <φ_P,0|V^tr(rc=3Å)|φ_Q,R> for RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
@@ -733,18 +737,18 @@ CONTAINS
          ikp_local = ikp_local + 1
 
          ! M(k) = sum_R e^ikR M^R
-         CALL rs_to_kp(M_R, M_inv(:, :, ikp_local), &
+         CALL rs_to_kp(M_R, M_inv, &
                        bs_env%kpoints_scf_desymm%index_to_cell, &
                        bs_env%kpoints_chi_eps_W%xkp(1:3, ikp))
 
          ! invert M_PQ(k)
-         CALL local_complex_power(M_inv(:, :, ikp_local), -1.0_dp, 0.0_dp)
+         CALL local_complex_power(M_inv, -1.0_dp, 0.0_dp)
 
          ! V^0.5(k)
          CALL local_complex_power(V_sqrt(:, :, ikp_local), 0.5_dp, 0.0_dp)
 
          ! M^-1(k)*V^0.5(k)
-         CALL gemm_square(M_inv(:, :, ikp_local), 'N', V_sqrt(:, :, ikp_local), 'C', M_inv_V_sqrt(:, :, ikp_local))
+         CALL gemm_square(M_inv, 'N', V_sqrt(:, :, ikp_local), 'C', M_inv_V_sqrt(:, :, ikp_local))
 
       END DO ! ikp
 
@@ -753,44 +757,88 @@ CONTAINS
    END SUBROUTINE compute_Minv_and_Vsqrt
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param W_R ...
-!> \param MWM_R ...
+!> \brief M^-1(k) with M(k) = sum_R e^ikR M^R on the SCF k-mesh, for the k-points of this MPI rank
 !> \param bs_env ...
 !> \param qs_env ...
+!> \param M_inv M^-1(k), (n_RI, n_RI, number of local SCF k-points)
 ! **************************************************************************************************
-   SUBROUTINE mult_W_with_Minv(W_R, MWM_R, bs_env, qs_env)
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: W_R, MWM_R
+   SUBROUTINE compute_Minv_scf_kp(bs_env, qs_env, M_inv)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: M_inv
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mult_W_with_Minv'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Minv_scf_kp'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: M_inv, W_k, work
-      INTEGER                                            :: handle, ikp, n_RI
+      INTEGER                                            :: handle, ikp, ikp_local, n_RI, nkp_local
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_R
 
       CALL timeset(routineN, handle)
 
-      ! compute M^R again
+      ! M^R_PQ = <φ_P,0|V^tr|φ_Q,R> for the RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
 
-      n_RI = bs_env%n_RI
-      ALLOCATE (M_inv(n_RI, n_RI), W_k(n_RI, n_RI), work(n_RI, n_RI))
-      MWM_R(:, :, :) = 0.0_dp
+      nkp_local = 0
+      DO ikp = 1, bs_env%nkp_scf_desymm
+         ! trivial parallelization over k-points
+         IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
+         nkp_local = nkp_local + 1
+      END DO
 
+      n_RI = bs_env%n_RI
+      ALLOCATE (M_inv(n_RI, n_RI, nkp_local))
+
+      ikp_local = 0
       DO ikp = 1, bs_env%nkp_scf_desymm
 
          ! trivial parallelization
          IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
 
+         ikp_local = ikp_local + 1
+
          ! M(k) = sum_R e^ikR M^R
-         CALL rs_to_kp(M_R, M_inv, &
+         CALL rs_to_kp(M_R, M_inv(:, :, ikp_local), &
                        bs_env%kpoints_scf_desymm%index_to_cell, &
                        bs_env%kpoints_scf_desymm%xkp(1:3, ikp))
 
          ! invert M_PQ(k)
-         CALL local_complex_power(M_inv, -1.0_dp, 0.0_dp)
+         CALL local_complex_power(M_inv(:, :, ikp_local), -1.0_dp, 0.0_dp)
+
+      END DO ! ikp
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_Minv_scf_kp
+
+! **************************************************************************************************
+!> \brief Ŵ^R = sum_k w_k e^-ikR M^-1(k) W(k) M^-1(k) with W(k) = sum_R e^ikR W^R on the SCF k-mesh
+!> \param W_R W^R
+!> \param MWM_R Ŵ^R
+!> \param M_inv M^-1(k) for the local SCF k-points, from compute_Minv_scf_kp
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE mult_W_with_Minv(W_R, MWM_R, M_inv, bs_env)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: W_R, MWM_R
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: M_inv
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mult_W_with_Minv'
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: W_k, work
+      INTEGER                                            :: handle, ikp, ikp_local, n_RI
+
+      CALL timeset(routineN, handle)
+
+      n_RI = bs_env%n_RI
+      ALLOCATE (W_k(n_RI, n_RI), work(n_RI, n_RI))
+      MWM_R(:, :, :) = 0.0_dp
+
+      ikp_local = 0
+      DO ikp = 1, bs_env%nkp_scf_desymm
+
+         ! trivial parallelization
+         IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
+
+         ikp_local = ikp_local + 1
 
          ! W(k) = sum_R e^ikR W^R [only R in the supercell that is determined by the SCF k-mesh]
          CALL rs_to_kp(W_R, W_k, &
@@ -798,7 +846,7 @@ CONTAINS
                        bs_env%kpoints_scf_desymm%xkp(1:3, ikp))
 
          ! Ŵ(k) = M^-1(k)*W^trunc(k)*M^-1(k)
-         CALL gemm_square(M_inv, 'N', W_k, 'N', M_inv, 'N', work)
+         CALL gemm_square(M_inv(:, :, ikp_local), 'N', W_k, 'N', M_inv(:, :, ikp_local), 'N', work)
          W_k(:, :) = work(:, :)
 
          ! Ŵ^R = sum_k w_k e^(-ikR) Ŵ^(k)
@@ -878,10 +926,10 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(A)') ' '
       END IF
 
-      CALL destroy_t_1d(Mi_Vtr_Mi_R)
-      CALL destroy_t_1d(D_S)
-      CALL destroy_t_1d(Sigma_x_R)
-      CALL destroy_t_2d(t_V)
+      CALL t_destroy_1d(Mi_Vtr_Mi_R)
+      CALL t_destroy_1d(D_S)
+      CALL t_destroy_1d(Sigma_x_R)
+      CALL t_destroy_2d(t_V)
 
       CALL timestop(handle)
 
@@ -970,12 +1018,12 @@ CONTAINS
 
       END DO ! i_t
 
-      CALL destroy_t_1d(Gocc_S)
-      CALL destroy_t_1d(Gvir_S)
-      CALL destroy_t_1d(W_R)
-      CALL destroy_t_1d(Sigma_c_R_neg_tau)
-      CALL destroy_t_1d(Sigma_c_R_pos_tau)
-      CALL destroy_t_2d(t_W)
+      CALL t_destroy_1d(Gocc_S)
+      CALL t_destroy_1d(Gvir_S)
+      CALL t_destroy_1d(W_R)
+      CALL t_destroy_1d(Sigma_c_R_neg_tau)
+      CALL t_destroy_1d(Sigma_c_R_pos_tau)
+      CALL t_destroy_2d(t_W)
 
       CALL timestop(handle)
 
@@ -1046,52 +1094,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE get_Minv_Vtr_Minv_R
-
-! **************************************************************************************************
-!> \brief ...
-!> \param t_1d ...
-! **************************************************************************************************
-   SUBROUTINE destroy_t_1d(t_1d)
-      TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: t_1d
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'destroy_t_1d'
-
-      INTEGER                                            :: handle, i
-
-      CALL timeset(routineN, handle)
-
-      DO i = 1, SIZE(t_1d)
-         CALL dbt_destroy(t_1d(i))
-      END DO
-      DEALLOCATE (t_1d)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE destroy_t_1d
-
-! **************************************************************************************************
-!> \brief ...
-!> \param t_2d ...
-! **************************************************************************************************
-   SUBROUTINE destroy_t_2d(t_2d)
-      TYPE(dbt_type), ALLOCATABLE, DIMENSION(:, :)       :: t_2d
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'destroy_t_2d'
-
-      INTEGER                                            :: handle, i, j
-
-      CALL timeset(routineN, handle)
-
-      DO i = 1, SIZE(t_2d, 1)
-      DO j = 1, SIZE(t_2d, 2)
-         CALL dbt_destroy(t_2d(i, j))
-      END DO
-      END DO
-      DEALLOCATE (t_2d)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE destroy_t_2d
 
 ! **************************************************************************************************
 !> \brief ...
@@ -1379,7 +1381,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: Sigma_c_ikp_n_freq
       INTEGER                                            :: handle, ikp, ispin, j_t
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
@@ -1391,7 +1392,6 @@ CONTAINS
       CALL cp_cfm_create(cfm_mo_coeff, bs_env%fm_s_Gamma%matrix_struct)
       ALLOCATE (Sigma_x_ikp_n(bs_env%n_ao))
       ALLOCATE (Sigma_c_ikp_n_time(bs_env%n_ao, bs_env%num_time_freq_points, 2))
-      ALLOCATE (Sigma_c_ikp_n_freq(bs_env%n_ao, bs_env%num_freq_points_fit))
 
       qp_summary%n_kpoints = bs_env%nkp_bs_and_DOS
       DO ispin = 1, bs_env%n_spin
@@ -1414,15 +1414,11 @@ CONTAINS
                                       Sigma_c_ikp_n_time(:, j_t, negative_time), cfm_mo_coeff, bs_env, ikp)
             END DO
 
-            ! 4. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ)
-            CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_ikp_n_time, Sigma_c_ikp_n_freq)
-            Sigma_c_ikp_n_freq(1:bs_env%n_occ(ispin), :) = CONJG(Sigma_c_ikp_n_freq(1:bs_env%n_occ(ispin), :))
-
-            ! 5. Analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
+            ! 4. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ), analytic continuation
+            !    Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
             !    ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
-            CALL analyt_conti_and_print(bs_env, Sigma_c_ikp_n_freq, Sigma_x_ikp_n, &
-                                        bs_env%v_xc_n(:, ikp, ispin), &
-                                        bs_env%eigenval_scf(:, ikp, ispin), ikp, ispin, qp_summary)
+            CALL qp_energies_at_k(bs_env, Sigma_c_ikp_n_time, Sigma_x_ikp_n, &
+                                  bs_env%v_xc_n(:, ikp, ispin), ikp, ispin, qp_summary)
 
          END DO ! ikp
 

@@ -18,6 +18,10 @@ MODULE gw_ri_rs_Gamma_q0_corr_kernels
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE cp_fm_types,                     ONLY: cp_fm_release
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk,&
+                                              q0_corr_slab,&
+                                              q0_corr_type,&
+                                              q0_corr_wire
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: euler,&
@@ -37,7 +41,6 @@ MODULE gw_ri_rs_Gamma_q0_corr_kernels
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE ri_rs_api,                       ONLY: gamma_corr_type
    USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
@@ -47,35 +50,35 @@ MODULE gw_ri_rs_Gamma_q0_corr_kernels
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_Gamma_q0_corr_kernels'
 
-   ! Out-of-plane form-factor classes (gamma_corr_classify_atoms): per kind, the atom heights d are
+   ! Out-of-plane form-factor classes (q0_corr_classify_atoms): per kind, the atom heights d are
    ! split into planes at gaps > class_plane_gap and binned within a plane at d̄ + k·class_bin_width
    ! (d̄ the plane mean), so |d − d_class| ≤ class_bin_width/2.
    REAL(KIND=dp), PARAMETER, PRIVATE :: class_bin_width = 0.1_dp, &
                                         class_plane_gap = 3.0_dp*class_bin_width
 
-   ! Points per direction of the slab zone-remainder tables (gamma_corr_tabulate); also used by
+   ! Points per direction of the slab zone-remainder tables (q0_corr_tabulate); also used by
    ! the memory estimate of the Γ-only driver.
-   INTEGER, PARAMETER, PUBLIC :: gamma_corr_n_tab_rem = 32
-   ! Points per direction of the slab head and wing tables (n_tab of gamma_corr_tabulate).
-   INTEGER, PARAMETER, PUBLIC :: gamma_corr_n_tab_slab = 128
+   INTEGER, PARAMETER, PUBLIC :: q0_corr_n_tab_rem = 32
+   ! Points per direction of the slab head and wing tables (q0_corr_tabulate).
+   INTEGER, PARAMETER, PUBLIC :: q0_corr_n_tab_slab = 128
 
-   ! Wire kernel tables (gamma_corr_tabulate_wire): n_tab = 2⌈L/wire_tab_spacing⌉ + 1 points over
+   ! Wire kernel tables (q0_corr_tabulate_wire): n_tab = 2⌈L/wire_tab_spacing⌉ + 1 points over
    ! R ∈ [−L/2, L/2], clipped to [wire_tab_min, wire_tab_max] (odd, so R = 0 is a table point).
    REAL(KIND=dp), PARAMETER, PRIVATE :: wire_tab_spacing = 0.2_dp
    INTEGER, PARAMETER, PRIVATE :: wire_tab_min = 257, wire_tab_max = 4097
 
    ! Fractional atom displacements with | |du| − 1/2 | ≤ eps_image_tie have two equally near
-   ! minimum images du = ±1/2; the kernel lookups average both (gamma_corr_image_stencil).
+   ! minimum images du = ±1/2; the kernel lookups average both (q0_corr_image_stencil).
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_image_tie = 1.0E-8_dp
 
-   PUBLIC :: gamma_corr_tabulate, &
-             gamma_corr_classify_atoms, &
-             gamma_corr_cell_geometry, &
-             gamma_corr_madelung_3d, &
-             gamma_corr_image_stencil, &
-             gamma_corr_z_moments, &
-             gamma_corr_slab_axes, &
-             gamma_corr_active_dirs
+   PUBLIC :: q0_corr_tabulate, &
+             q0_corr_classify_atoms, &
+             q0_corr_cell_geometry, &
+             q0_corr_madelung_3d, &
+             q0_corr_image_stencil, &
+             q0_corr_z_moments, &
+             q0_corr_slab_axes, &
+             q0_corr_active_dirs
 
 CONTAINS
 
@@ -87,7 +90,7 @@ CONTAINS
 !> \param i_par periodic axes; the layer is spanned by the cell vectors a_{i_par(1)}, a_{i_par(2)}
 !> \param i_normal axis of the layer normal
 ! **************************************************************************************************
-   PURE SUBROUTINE gamma_corr_slab_axes(periodic, i_par, i_normal)
+   PURE SUBROUTINE q0_corr_slab_axes(periodic, i_par, i_normal)
       INTEGER, DIMENSION(3), INTENT(IN)                  :: periodic
       INTEGER, DIMENSION(2), INTENT(OUT)                 :: i_par
       INTEGER, INTENT(OUT)                               :: i_normal
@@ -96,25 +99,28 @@ CONTAINS
       ! cyclic successors of the normal: i_par(1) = i_normal + 1, i_par(2) = i_normal + 2 (mod 3)
       i_par(1) = MODULO(i_normal, 3) + 1
       i_par(2) = MODULO(i_normal + 1, 3) + 1
-   END SUBROUTINE gamma_corr_slab_axes
+   END SUBROUTINE q0_corr_slab_axes
 
 ! **************************************************************************************************
 !> \brief Cartesian directions α of the dipoles, head and wings that the correction needs: all three
 !>        for bulk, α = i_wire for a wire, the in-plane axes i_par for a slab whose in-plane
 !>        reciprocal vectors have no component along the normal (all three otherwise).
-!> \param gc Γ-point correction data after gamma_corr_init
+!> \param qc Γ-point correction data after q0_corr_init
 !> \return active(α) for α = x, y, z
 ! **************************************************************************************************
-   PURE FUNCTION gamma_corr_active_dirs(gc) RESULT(active)
-      TYPE(gamma_corr_type), INTENT(IN)                  :: gc
+   PURE FUNCTION q0_corr_active_dirs(qc) RESULT(active)
+      TYPE(q0_corr_type), INTENT(IN)                     :: qc
       LOGICAL, DIMENSION(3)                              :: active
 
       active(:) = .TRUE.
-      IF (gc%wire) active(:) = [1, 2, 3] == gc%i_wire
-      IF (gc%slab) THEN
-         IF (ALL(gc%b_recip(gc%i_normal, 1:2) == 0.0_dp)) active(gc%i_normal) = .FALSE.
-      END IF
-   END FUNCTION gamma_corr_active_dirs
+      SELECT CASE (qc%geometry)
+      CASE (q0_corr_wire)
+         active(:) = [1, 2, 3] == qc%i_wire
+      CASE (q0_corr_slab)
+         IF (ALL(qc%b_recip(qc%i_normal, 1:2) == 0.0_dp)) active(qc%i_normal) = .FALSE.
+      CASE (q0_corr_bulk)
+      END SELECT
+   END FUNCTION q0_corr_active_dirs
 
 ! **************************************************************************************************
 !> \brief Madelung constant ξ of a 3D lattice in the Ewald convention of V(q = 0) (no G = 0 term),
@@ -127,7 +133,7 @@ CONTAINS
 !> \param hmat cell matrix, columns are the lattice vectors (bohr)
 !> \return ξ (1/bohr = Hartree for unit charges)
 ! **************************************************************************************************
-   FUNCTION gamma_corr_madelung_3d(hmat) RESULT(xi)
+   FUNCTION q0_corr_madelung_3d(hmat) RESULT(xi)
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: hmat
       REAL(KIND=dp)                                      :: xi
 
@@ -183,14 +189,14 @@ CONTAINS
 
       xi = 2.0_dp*omega/SQRT(pi) - sum_l - fourpi/volume*sum_g + pi/(volume*omega**2)
 
-   END FUNCTION gamma_corr_madelung_3d
+   END FUNCTION q0_corr_madelung_3d
 
 ! **************************************************************************************************
 !> \brief Measure and reciprocal vectors b_i (b_i · a_j = 2π δ_ij) of a periodic cell of any shape:
 !>        slab, the layer area A = |a_1 × a_2| and the in-plane b_1, b_2 of a_1 = a_{i_par(1)},
 !>        a_2 = a_{i_par(2)}; bulk, the cell volume Ω = |det h| and b_i = 2π (h⁻¹)ᵀ e_i; wire along
 !>        the Cartesian axis i_wire, the repeat L = |a_{i_wire}| and b_1 = 2π ê_{i_wire}/L.
-!> \param bs_env band-structure environment; the cell matrix hmat and, for a slab, gc%i_par
+!> \param bs_env band-structure environment; the cell matrix hmat and, for a slab, qc%i_par
 !> \param slab .TRUE. for a slab (PERIODIC XY, YZ or XZ), .FALSE. for PERIODIC XYZ (ignored for a
 !>        wire)
 !> \param measure L in bohr (wire), A in bohr² (slab) or Ω in bohr³ (bulk)
@@ -198,7 +204,7 @@ CONTAINS
 !>        columns 2 and 3 for a wire
 !> \param i_wire Cartesian axis of a wire; a wire if present and > 0
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_cell_geometry(bs_env, slab, measure, b_recip, i_wire)
+   SUBROUTINE q0_corr_cell_geometry(bs_env, slab, measure, b_recip, i_wire)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       LOGICAL, INTENT(IN)                                :: slab
       REAL(KIND=dp), INTENT(OUT)                         :: measure
@@ -231,9 +237,9 @@ CONTAINS
       END IF
 
       ! The columns of hmat are the Cartesian cell vectors (bohr); a_1, a_2 span the layer.
-      CPASSERT(bs_env%ri_rs%gamma_corr%i_normal > 0)
-      a_1 = bs_env%hmat(:, bs_env%ri_rs%gamma_corr%i_par(1))
-      a_2 = bs_env%hmat(:, bs_env%ri_rs%gamma_corr%i_par(2))
+      CPASSERT(bs_env%q0_corr%i_normal > 0)
+      a_1 = bs_env%hmat(:, bs_env%q0_corr%i_par(1))
+      a_2 = bs_env%hmat(:, bs_env%q0_corr%i_par(2))
 
       ! normal = a_1 × a_2; its length is the layer area A, its direction the layer normal n.
       normal = [a_1(2)*a_2(3) - a_1(3)*a_2(2), &
@@ -253,26 +259,26 @@ CONTAINS
                              normal(1)*a_1(2) - normal(2)*a_1(1)]/area
       measure = area
 
-   END SUBROUTINE gamma_corr_cell_geometry
+   END SUBROUTINE q0_corr_cell_geometry
 
 ! **************************************************************************************************
 !> \brief Ratio ρ(q, iω) = c(iω)/(1 + γ(iω) q²) of the in-plane head to q̂ᵀ S(iω) q̂
-!>        of a slab or wire (fitted in gamma_corr_finite_q_head_2d, c = 1 and γ = 0 where the fit is
+!>        of a slab or wire (fitted in q0_corr_finite_q_head_2d, c = 1 and γ = 0 where the fit is
 !>        not of screening form).
-!> \param gc Γ-point correction data
+!> \param qc Γ-point correction data
 !> \param q in-plane |q| (1/bohr)
 !> \param i_w frequency index
 !> \return ρ(q, iω)
 ! **************************************************************************************************
-   PURE FUNCTION gamma_corr_head_ratio(gc, q, i_w) RESULT(rho)
-      TYPE(gamma_corr_type), INTENT(IN)                  :: gc
+   PURE FUNCTION q0_corr_head_ratio(qc, q, i_w) RESULT(rho)
+      TYPE(q0_corr_type), INTENT(IN)                     :: qc
       REAL(KIND=dp), INTENT(IN)                          :: q
       INTEGER, INTENT(IN)                                :: i_w
       REAL(KIND=dp)                                      :: rho
 
       ! c/(1 + γ q²)
-      rho = gc%q_par(1, i_w)/(1.0_dp + gc%q_par(2, i_w)*q*q)
-   END FUNCTION gamma_corr_head_ratio
+      rho = qc%q_par(1, i_w)/(1.0_dp + qc%q_par(2, i_w)*q*q)
+   END FUNCTION q0_corr_head_ratio
 
 ! **************************************************************************************************
 !> \brief Slab: tabulates the head and wing kernels, integrated over the Brillouin-zone cell around
@@ -282,23 +288,22 @@ CONTAINS
 !>          K_w,α(R,iω) = (A/(2π)²) ∮dq̂ w(q̂) q̂_α ∫_0^{q_max} dq q · [2π/(1 + 2πq a)] sin(q q̂·R)
 !>
 !>        a = q̂ᵀ S q̂ · ρ(q, iω); K_h1, K_h2, K_w1,α have an extra factor q, q², q. Then calls
-!>        gamma_corr_tabulate_remainder_2d. Bulk: only calls gamma_corr_direction_coefficients.
-!>        Wire: only calls gamma_corr_tabulate_wire.
-!> \param bs_env band-structure environment; the tables are stored in its gamma_corr
-!> \param n_tab points per direction of the tabulation mesh (slab; a wire sets its own table size)
+!>        q0_corr_tabulate_remainder_2d. Bulk: only calls q0_corr_direction_coefficients.
+!>        Wire: only calls q0_corr_tabulate_wire.
+!> \param bs_env band-structure environment; the tables are stored in its q0_corr
 !> \param qs_env QS environment, for the atoms and the RI_AUX basis of the zone remainder
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_tabulate(bs_env, n_tab, qs_env)
+   SUBROUTINE q0_corr_tabulate(bs_env, qs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER, INTENT(IN)                                :: n_tab
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_tabulate'
-      INTEGER, PARAMETER :: n_face = 24, n_radial = 32, n_tab_rem = gamma_corr_n_tab_rem
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'q0_corr_tabulate'
+      INTEGER, PARAMETER                                 :: n_face = 24, n_radial = 32, &
+                                                            n_tab_rem = q0_corr_n_tab_rem
 
       COMPLEX(KIND=dp)                                   :: phase
       INTEGER                                            :: handle, i_dir, i_node, i_tab, i_u, i_v, &
-                                                            i_w, n_dir, n_w
+                                                            i_w, n_dir, n_tab, n_w
       REAL(KIND=dp)                                      :: a_q, a_scalar, area_bz, denom, jac, &
                                                             proj, q, q_max, radial_w, start_time, &
                                                             term_h, term_w
@@ -307,53 +312,56 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dir_hat, kw, kw1, q_node
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: coef_h, coef_w
       REAL(KIND=dp), DIMENSION(3)                        :: R_cart
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       ! n_tab_rem: points per direction of the remainder tables (the remainder is smooth in R)
 
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
-      gc => bs_env%ri_rs%gamma_corr
-      n_w = gc%n_w
+      qc => bs_env%q0_corr
+      n_w = qc%n_w
 
-      ! Bulk cell: no tables; head constant and A, B tensors by quadrature.
-      IF (gc%bulk) THEN
-         CALL gamma_corr_direction_coefficients(bs_env)
-         gc%wall_time = gc%wall_time + m_walltime() - start_time
+      SELECT CASE (qc%geometry)
+      CASE (q0_corr_bulk)
+         ! Bulk cell: no tables; head constant and A, B tensors by quadrature.
+         CALL q0_corr_direction_coefficients(bs_env)
+         qc%wall_time = qc%wall_time + m_walltime() - start_time
          CALL timestop(handle)
          RETURN
-      END IF
-
-      ! Wire: the five kernel tables K_i(R, iω); the head tensor is not needed afterwards.
-      IF (gc%wire) THEN
-         CALL gamma_corr_tabulate_wire(bs_env)
-         DEALLOCATE (gc%S_head)
-         gc%wall_time = gc%wall_time + m_walltime() - start_time
+      CASE (q0_corr_wire)
+         ! Wire: the five kernel tables K_i(R, iω); the head tensor is not needed afterwards.
+         CALL q0_corr_tabulate_wire(bs_env)
+         DEALLOCATE (qc%S_head)
+         qc%wall_time = qc%wall_time + m_walltime() - start_time
          CALL timestop(handle)
          RETURN
-      END IF
+      CASE (q0_corr_slab)
+         ! Slab: the tables below
+      CASE DEFAULT
+         CPABORT("Gamma-point correction: geometry not set")
+      END SELECT
 
       ! Area of the small Brillouin zone, (2π)²/A; dividing by it gives the A/(2π)² prefactor.
-      area_bz = twopi**2/gc%measure
+      area_bz = twopi**2/qc%measure
 
       ! Angular quadrature (q̂, w(q̂), q_max(q̂)) and the radial Gauss-Legendre rule on [−1, 1].
-      CALL gamma_corr_ws_cell(bs_env, .TRUE., n_face, dir_hat, dir_weight, dir_radius)
+      CALL q0_corr_ws_cell(bs_env, .TRUE., n_face, dir_hat, dir_weight, dir_radius)
       n_dir = SIZE(dir_weight)
       ALLOCATE (nodes(n_radial), rule(n_radial))
       CALL gauss_legendre(n_radial, nodes, rule)
 
       ! Square n_tab x n_tab table, flattened: K_head(i_R, i_w), K_wing(i_R, α, i_w).
-      gc%n_tab = [n_tab, n_tab]
-      ALLOCATE (gc%K_head(n_tab*n_tab, n_w), gc%K_wing(n_tab*n_tab, 3, n_w))
-      gc%K_head(:, :) = 0.0_dp
-      gc%K_wing(:, :, :) = 0.0_dp
+      n_tab = q0_corr_n_tab_slab
+      ALLOCATE (qc%K_head(n_tab*n_tab, n_w), qc%K_wing(n_tab*n_tab, 3, n_w))
+      qc%K_head(:, :) = 0.0_dp
+      qc%K_wing(:, :, :) = 0.0_dp
       ! Out-of-plane expansion: the same integrands times q and q² (K_h1, K_h2, K_w1).
-      ALLOCATE (gc%K_head1(n_tab*n_tab, n_w), gc%K_head2(n_tab*n_tab, n_w), &
-                gc%K_wing1(n_tab*n_tab, 3, n_w))
-      gc%K_head1(:, :) = 0.0_dp
-      gc%K_head2(:, :) = 0.0_dp
-      gc%K_wing1(:, :, :) = 0.0_dp
+      ALLOCATE (qc%K_head1(n_tab*n_tab, n_w), qc%K_head2(n_tab*n_tab, n_w), &
+                qc%K_wing1(n_tab*n_tab, 3, n_w))
+      qc%K_head1(:, :) = 0.0_dp
+      qc%K_head2(:, :) = 0.0_dp
+      qc%K_wing1(:, :, :) = 0.0_dp
 
       ! R-independent radial factors per direction, frequency and node x ∈ [−1, 1]:
       !   q = q_max (x + 1)/2,   a = q̂ᵀ S q̂ · ρ(q, iω),   radial_w = (q_max/2) w_GL · q / (1 + 2πq a)
@@ -367,10 +375,10 @@ CONTAINS
          END DO
          DO i_w = 1, n_w
             a_scalar = DOT_PRODUCT(dir_hat(:, i_dir), &
-                                   MATMUL(gc%S_head(:, :, i_w), dir_hat(:, i_dir)))
+                                   MATMUL(qc%S_head(:, :, i_w), dir_hat(:, i_dir)))
             DO i_node = 1, n_radial
                q = q_node(i_node, i_dir)
-               a_q = a_scalar*gamma_corr_head_ratio(gc, q, i_w)
+               a_q = a_scalar*q0_corr_head_ratio(qc, q, i_w)
                denom = 1.0_dp + twopi*q*a_q
                radial_w = 0.5_dp*q_max*rule(i_node)*q/denom
                coef_h(i_node, i_w, i_dir) = jac*radial_w*4.0_dp*pi**2*a_q
@@ -384,7 +392,7 @@ CONTAINS
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          PRIVATE(i_tab, i_u, i_v, R_cart, i_dir, proj, i_w, i_node, q, term_h, term_w, &
 !$OMP                  phase, cos_q, sin_q, kh, kh1, kh2, kw, kw1) &
-!$OMP          SHARED(gc, bs_env, n_tab, n_dir, n_w, dir_hat, q_node, coef_h, coef_w)
+!$OMP          SHARED(qc, bs_env, n_tab, n_dir, n_w, dir_hat, q_node, coef_h, coef_w)
       ALLOCATE (cos_q(n_radial), sin_q(n_radial), kh(n_w), kh1(n_w), kh2(n_w), kw(3, n_w), &
                 kw1(3, n_w))
 !$OMP DO SCHEDULE(dynamic, 16)
@@ -393,8 +401,8 @@ CONTAINS
          i_u = MODULO(i_tab - 1, n_tab)
          i_v = (i_tab - 1)/n_tab
          ! R = (i_u/(n_tab−1) − 1/2) a_1 + (i_v/(n_tab−1) − 1/2) a_2, a_k = a_{i_par(k)}, Cartesian, bohr.
-         R_cart = bs_env%hmat(:, gc%i_par(1))*(REAL(i_u, dp)/REAL(n_tab - 1, dp) - 0.5_dp) + &
-                  bs_env%hmat(:, gc%i_par(2))*(REAL(i_v, dp)/REAL(n_tab - 1, dp) - 0.5_dp)
+         R_cart = bs_env%hmat(:, qc%i_par(1))*(REAL(i_u, dp)/REAL(n_tab - 1, dp) - 0.5_dp) + &
+                  bs_env%hmat(:, qc%i_par(2))*(REAL(i_v, dp)/REAL(n_tab - 1, dp) - 0.5_dp)
          kh(:) = 0.0_dp
          kh1(:) = 0.0_dp
          kh2(:) = 0.0_dp
@@ -425,11 +433,11 @@ CONTAINS
                END DO
             END DO
          END DO
-         gc%K_head(i_tab, :) = kh(:)
-         gc%K_head1(i_tab, :) = kh1(:)
-         gc%K_head2(i_tab, :) = kh2(:)
-         gc%K_wing(i_tab, :, :) = kw(:, :)
-         gc%K_wing1(i_tab, :, :) = kw1(:, :)
+         qc%K_head(i_tab, :) = kh(:)
+         qc%K_head1(i_tab, :) = kh1(:)
+         qc%K_head2(i_tab, :) = kh2(:)
+         qc%K_wing(i_tab, :, :) = kw(:, :)
+         qc%K_wing1(i_tab, :, :) = kw1(:, :)
       END DO
 !$OMP END DO
       DEALLOCATE (cos_q, sin_q, kh, kh1, kh2, kw, kw1)
@@ -437,25 +445,25 @@ CONTAINS
       DEALLOCATE (q_node, coef_h, coef_w)
 
       ! Every table point was computed by exactly one rank (zeros elsewhere): sum = gather.
-      CALL bs_env%para_env%sum(gc%K_head)
-      CALL bs_env%para_env%sum(gc%K_wing)
-      CALL bs_env%para_env%sum(gc%K_head1)
-      CALL bs_env%para_env%sum(gc%K_head2)
-      CALL bs_env%para_env%sum(gc%K_wing1)
+      CALL bs_env%para_env%sum(qc%K_head)
+      CALL bs_env%para_env%sum(qc%K_wing)
+      CALL bs_env%para_env%sum(qc%K_head1)
+      CALL bs_env%para_env%sum(qc%K_head2)
+      CALL bs_env%para_env%sum(qc%K_wing1)
 
       ! remainder ∫_all − ∫_cell − (1/A) Σ_{g≠0} as separate tables, per class of atoms
-      CALL gamma_corr_tabulate_remainder_2d(bs_env, qs_env, n_tab_rem)
+      CALL q0_corr_tabulate_remainder_2d(bs_env, qs_env, n_tab_rem)
 
-      ! the tables are consumed by gamma_corr_add_folded_to_W; the head tensor is not needed any more
-      DEALLOCATE (gc%S_head)
+      ! the tables are consumed by q0_corr_add_folded_to_W; the head tensor is not needed any more
+      DEALLOCATE (qc%S_head)
 
       DEALLOCATE (dir_hat, dir_weight, dir_radius, nodes, rule)
 
-      gc%wall_time = gc%wall_time + m_walltime() - start_time
+      qc%wall_time = qc%wall_time + m_walltime() - start_time
 
       CALL timestop(handle)
 
-   END SUBROUTINE gamma_corr_tabulate
+   END SUBROUTINE q0_corr_tabulate
 
 ! **************************************************************************************************
 !> \brief Wire: tabulates the five kernels of ΔW on the n_tab points
@@ -472,12 +480,12 @@ CONTAINS
 !>        q = (h/2) t³, t ∈ [0, 1], and the panels [(j − 1/2)h, (j + 1/2)h], j = 1 .. j_max(η), with
 !>        Gauss-Legendre in each; η = L/16, L/20, L/24 and the quadratic extrapolation in η² to
 !>        η = 0 (linear in the results) is folded into the node weights.
-!> \param bs_env band-structure environment: gc%S_head, gc%C_eff, gc%q_par, gc%measure; sets gc%K_wire
+!> \param bs_env band-structure environment: qc%S_head, qc%C_eff, qc%q_par, qc%measure; sets qc%K_wire
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_tabulate_wire(bs_env)
+   SUBROUTINE q0_corr_tabulate_wire(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_tabulate_wire'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_tabulate_wire'
       INTEGER, PARAMETER                                 :: n_eta = 3, n_gl = 48
       REAL(KIND=dp), DIMENSION(n_eta), PARAMETER :: &
          eta_frac = [1.0_dp/16.0_dp, 1.0_dp/20.0_dp, 1.0_dp/24.0_dp]
@@ -485,25 +493,25 @@ CONTAINS
 
       CHARACTER(LEN=128)                                 :: message
       INTEGER                                            :: handle, i_eta, i_gl, i_kern, i_q, i_tab, &
-                                                            i_w, j, j_eta, n_j, n_q, n_tab, n_w
+                                                            i_w, j, n_j, n_q, n_tab, n_w
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: panel_of
       INTEGER, DIMENSION(n_eta)                          :: j_max
-      REAL(KIND=dp)                                      :: a_q, beta, h, lagrange, length, q, R, &
-                                                            s_head, t, v_q
+      REAL(KIND=dp)                                      :: a_q, beta, h, length, q, R, s_head, t, &
+                                                            v_q
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cos_q, nodes, q_node, rule, sin_q, &
                                                             w_node, w_quad
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: wgt
       REAL(KIND=dp), DIMENSION(5)                        :: f
       REAL(KIND=dp), DIMENSION(n_eta)                    :: eta2, extrap
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
 
-      gc => bs_env%ri_rs%gamma_corr
-      CPASSERT(gc%wire)
-      CPASSERT(ALLOCATED(gc%C_eff) .AND. ALLOCATED(gc%S_head))
-      n_w = gc%n_w
-      length = gc%measure
+      qc => bs_env%q0_corr
+      CPASSERT(qc%geometry == q0_corr_wire)
+      CPASSERT(ALLOCATED(qc%C_eff) .AND. ALLOCATED(qc%S_head))
+      n_w = qc%n_w
+      length = qc%measure
       h = twopi/length
 
       ! n_tab = 2⌈L/wire_tab_spacing⌉ + 1, clipped to [wire_tab_min, wire_tab_max] (all odd)
@@ -515,13 +523,7 @@ CONTAINS
          eta2(i_eta) = (eta_frac(i_eta)*length)**2
          j_max(i_eta) = CEILING(q_cut_eta/(eta_frac(i_eta)*length*h)) + 1
       END DO
-      DO i_eta = 1, n_eta
-         lagrange = 1.0_dp
-         DO j_eta = 1, n_eta
-            IF (j_eta /= i_eta) lagrange = lagrange*(0.0_dp - eta2(j_eta))/(eta2(i_eta) - eta2(j_eta))
-         END DO
-         extrap(i_eta) = lagrange
-      END DO
+      extrap(:) = lagrange_at_zero(eta2)
       n_j = MAXVAL(j_max)
 
       ! Nodes: n_gl on the graded panel [0, h/2], n_gl on each panel j = 1 .. n_j, then the lattice
@@ -569,18 +571,18 @@ CONTAINS
       ! wgt(q, i, iω) = w_node f_i(q, iω), R independent
       ALLOCATE (wgt(n_q, 5, n_w))
       DO i_w = 1, n_w
-         s_head = gc%S_head(gc%i_wire, gc%i_wire, i_w)
+         s_head = qc%S_head(qc%i_wire, qc%i_wire, i_w)
          IF (s_head <= 0.0_dp) THEN
             WRITE (message, '(A,ES9.2,A)') 'Gamma-point correction: the wire head S(i omega) is '// &
-               'not positive at omega = ', gc%freq(i_w), ' Hartree.'
+               'not positive at omega = ', qc%freq(i_w), ' Hartree.'
             CPABORT(TRIM(message))
          END IF
          ! β = e^{C_eff + γ_E}/(4L²): v(q) = E_1(q²/4β) = −2 ln(qL) + C_eff + O(q²)
-         beta = EXP(gc%C_eff(i_w) + euler)/(4.0_dp*length**2)
+         beta = EXP(qc%C_eff(i_w) + euler)/(4.0_dp*length**2)
          DO i_q = 1, n_q
             q = q_node(i_q)
             ! a = S ρ(q, iω), v = E_1(q²/4β), D = 1 + v q² a
-            a_q = s_head*gamma_corr_head_ratio(gc, q, i_w)
+            a_q = s_head*q0_corr_head_ratio(qc, q, i_w)
             v_q = expint(1, q*q/(4.0_dp*beta))
             f(:) = [-v_q**2*q*q*a_q, -v_q*q*q*a_q, -q*q*a_q, v_q*q, q]/(1.0_dp + v_q*q*q*a_q)
             wgt(i_q, :, i_w) = w_node(i_q)*f(:)
@@ -588,14 +590,14 @@ CONTAINS
       END DO
       DEALLOCATE (nodes, rule, w_quad, panel_of, w_node)
 
-      IF (ALLOCATED(gc%K_wire)) DEALLOCATE (gc%K_wire)
-      ALLOCATE (gc%K_wire(n_tab, 5, n_w))
-      gc%K_wire(:, :, :) = 0.0_dp
+      IF (ALLOCATED(qc%K_wire)) DEALLOCATE (qc%K_wire)
+      ALLOCATE (qc%K_wire(n_tab, 5, n_w))
+      qc%K_wire(:, :, :) = 0.0_dp
 
       ! Table points round-robin over the ranks, then over the threads:
       ! K_i(R_k, iω) = Σ_q wgt(q, i, iω) t_i(q R_k)
 !$OMP PARALLEL DEFAULT(NONE) PRIVATE(i_tab, R, i_q, i_w, i_kern, cos_q, sin_q) &
-!$OMP          SHARED(gc, bs_env, n_tab, n_q, n_w, length, q_node, wgt)
+!$OMP          SHARED(qc, bs_env, n_tab, n_q, n_w, length, q_node, wgt)
       ALLOCATE (cos_q(n_q), sin_q(n_q))
 !$OMP DO SCHEDULE(dynamic, 16)
       DO i_tab = bs_env%para_env%mepos + 1, n_tab, bs_env%para_env%num_pe
@@ -606,10 +608,10 @@ CONTAINS
          END DO
          DO i_w = 1, n_w
             DO i_kern = 1, 3
-               gc%K_wire(i_tab, i_kern, i_w) = DOT_PRODUCT(cos_q, wgt(:, i_kern, i_w))
+               qc%K_wire(i_tab, i_kern, i_w) = DOT_PRODUCT(cos_q, wgt(:, i_kern, i_w))
             END DO
             DO i_kern = 4, 5
-               gc%K_wire(i_tab, i_kern, i_w) = DOT_PRODUCT(sin_q, wgt(:, i_kern, i_w))
+               qc%K_wire(i_tab, i_kern, i_w) = DOT_PRODUCT(sin_q, wgt(:, i_kern, i_w))
             END DO
          END DO
       END DO
@@ -619,18 +621,18 @@ CONTAINS
       DEALLOCATE (q_node, wgt)
 
       ! Every table point was computed by exactly one rank (zeros elsewhere): sum = gather.
-      CALL bs_env%para_env%sum(gc%K_wire)
+      CALL bs_env%para_env%sum(qc%K_wire)
       ! R = ±L/2 are the same pair of images: the odd kernels K_4, K_5 vanish there
-      gc%K_wire(1, 4:5, :) = 0.0_dp
-      gc%K_wire(n_tab, 4:5, :) = 0.0_dp
+      qc%K_wire(1, 4:5, :) = 0.0_dp
+      qc%K_wire(n_tab, 4:5, :) = 0.0_dp
 
       CALL timestop(handle)
 
-   END SUBROUTINE gamma_corr_tabulate_wire
+   END SUBROUTINE q0_corr_tabulate_wire
 
 ! **************************************************************************************************
 !> \brief Slab: tabulates the remainder of the head and wing model outside the Brillouin-zone cell
-!>        for the form-factor classes A, B (form factors ζ_A from gamma_corr_form_factors):
+!>        for the form-factor classes A, B (form factors ζ_A from q0_corr_form_factors):
 !>
 !>          K^rem_AB(R, iω) = A [ ∫_all d²q/(2π)² f_h ζ_A ζ_B cos(q·R) − ∫_cell (…)
 !>                                − (1/A) Σ_{g≠0} f_h(g) ζ_A(g) ζ_B(g) cos(g·R) ] ,
@@ -640,16 +642,16 @@ CONTAINS
 !>        All terms are damped by e^{−σ²q²}, then extrapolated quadratically in σ² to σ = 0.
 !>        In-plane vectors q, R have two components along the axes i_par(1), i_par(2); the wing
 !>        tables store α = i_par(1), i_par(2) as 1, 2.
-!> \param bs_env band-structure environment: gc%S_head, gc%measure, hmat; sets gc%K_rem_head/wing
+!> \param bs_env band-structure environment: qc%S_head, qc%measure, hmat; sets qc%K_rem_head/wing
 !> \param qs_env QS environment, for the atoms and the RI_AUX basis of the form factors
 !> \param n_tab points per direction of the tabulation mesh
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_tabulate_remainder_2d(bs_env, qs_env, n_tab)
+   SUBROUTINE q0_corr_tabulate_remainder_2d(bs_env, qs_env, n_tab)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: n_tab
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_tabulate_remainder_2d'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_tabulate_remainder_2d'
       INTEGER, PARAMETER :: n_angle = 512, n_chunk = 32, n_face = 24, n_grid_phi = 4096, &
                             n_radial = 192, n_radial_cell = 32, n_sigma = 3
       REAL(KIND=dp), DIMENSION(n_sigma), PARAMETER :: &
@@ -658,12 +660,12 @@ CONTAINS
 
       INTEGER                                            :: i_item, last_pass, n_chunks
       INTEGER :: cls_a, cls_b, handle, i_a, i_c, i_dir, i_g, i_pair, i_pass, i_q, i_r, i_s, &
-                 i_tab, i_u, i_v, i_w, j_s, m1, m2, m_max, n_c, n_cell, n_dir, n_g, n_half, n_pair, n_pass, &
+                 i_tab, i_u, i_v, i_w, m1, m2, m_max, n_c, n_cell, n_dir, n_g, n_half, n_pair, n_pass, &
                  n_q, n_w, n_col
       COMPLEX(KIND=dp)                                   :: phase
-      REAL(KIND=dp)                                      :: a_q, area, b_len, denom, dq_phi, &
-                                                            lagrange, q, q_cut, q_cut_max, r_min, &
-                                                            theta, w_ang, w_node
+      REAL(KIND=dp)                                      :: a_q, area, b_len, denom, dq_phi, q, &
+                                                            q_cut, q_cut_max, r_min, theta, w_ang, &
+                                                            w_node
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dir_radius, dir_weight, extrap, nodes, &
                                                             phi_a, phi_b, q_abs, rule
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: base_h, base_wx, base_wy, dir_hat, &
@@ -671,14 +673,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2)                        :: b1, b2, g2, q_hat
       REAL(KIND=dp), DIMENSION(3)                        :: R_cart
       REAL(KIND=dp), DIMENSION(n_sigma)                  :: s2
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
-      gc => bs_env%ri_rs%gamma_corr
-      ! correction frequencies ω_k, k = 1 .. n_w (gamma_corr_init)
-      n_w = gc%n_w
-      area = gc%measure
-      gc%n_tab_rem = n_tab
+      qc => bs_env%q0_corr
+      ! correction frequencies ω_k, k = 1 .. n_w (q0_corr_init)
+      n_w = qc%n_w
+      area = qc%measure
       ! one weight column per (frequency, σ)
       n_col = n_w*n_sigma
 
@@ -688,11 +689,11 @@ CONTAINS
       DO m1 = -2, 2
          DO m2 = -2, 2
             IF (m1 == 0 .AND. m2 == 0) CYCLE
-            R_cart = REAL(m1, dp)*bs_env%hmat(:, gc%i_par(1)) + REAL(m2, dp)*bs_env%hmat(:, gc%i_par(2))
-            r_min = MIN(r_min, NORM2(R_cart(gc%i_par)))
+            R_cart = REAL(m1, dp)*bs_env%hmat(:, qc%i_par(1)) + REAL(m2, dp)*bs_env%hmat(:, qc%i_par(2))
+            r_min = MIN(r_min, NORM2(R_cart(qc%i_par)))
          END DO
       END DO
-      CALL gamma_corr_reciprocal_2d(bs_env%hmat(gc%i_par, gc%i_par), b1, b2)
+      CALL q0_corr_reciprocal_2d(bs_env%hmat(qc%i_par, qc%i_par), b1, b2)
       DO i_s = 1, n_sigma
          s2(i_s) = (sigma_frac(i_s)*r_min)**2
       END DO
@@ -700,7 +701,7 @@ CONTAINS
 
       ! form-factor classes and ζ_A(q) on a uniform grid [0, q_cut_max]
       dq_phi = q_cut_max/REAL(n_grid_phi, dp)
-      CALL gamma_corr_form_factors(qs_env, bs_env, n_grid_phi, dq_phi, phi)
+      CALL q0_corr_form_factors(qs_env, bs_env, n_grid_phi, dq_phi, phi)
 
       ! node set: (a) ∫_all, (b) −∫_cell, (c) −(1/A) Σ_{g≠0}; vectors in q_vec, the base weights
       ! (quadrature weight · damping · f, without form factors) per (frequency, σ) column
@@ -713,7 +714,7 @@ CONTAINS
             IF (NORM2(REAL(m1, dp)*b1 + REAL(m2, dp)*b2) < q_cut_max) n_g = n_g + 1
          END DO
       END DO
-      CALL gamma_corr_ws_cell(bs_env, .TRUE., n_face, dir_hat, dir_weight, dir_radius)
+      CALL q0_corr_ws_cell(bs_env, .TRUE., n_face, dir_hat, dir_weight, dir_radius)
       n_dir = SIZE(dir_weight)
       n_cell = n_dir*n_radial_cell
       n_q = (n_angle/2)*n_radial*n_sigma + n_cell*n_sigma + n_g
@@ -745,13 +746,13 @@ CONTAINS
       END DO
       DEALLOCATE (nodes, rule)
 
-      ! (b) −∫_cell d²q/(2π)²: the cell quadrature of gamma_corr_tabulate,
+      ! (b) −∫_cell d²q/(2π)²: the cell quadrature of q0_corr_tabulate,
       !     weight −w(q̂)/(2π)² (q_max/2) w_GL q
       ALLOCATE (nodes(n_radial_cell), rule(n_radial_cell))
       CALL gauss_legendre(n_radial_cell, nodes, rule)
       DO i_s = 1, n_sigma
          DO i_dir = 1, n_dir
-            q_hat = dir_hat(gc%i_par, i_dir)
+            q_hat = dir_hat(qc%i_par, i_dir)
             DO i_r = 1, n_radial_cell
                i_q = i_q + 1
                q = 0.5_dp*dir_radius(i_dir)*(nodes(i_r) + 1.0_dp)
@@ -785,22 +786,16 @@ CONTAINS
       END DO
 
       ! output tables: head per class pair, wing per class
-      n_pair = gc%n_class*(gc%n_class + 1)/2
-      IF (ALLOCATED(gc%K_rem_head)) DEALLOCATE (gc%K_rem_head)
-      IF (ALLOCATED(gc%K_rem_wing)) DEALLOCATE (gc%K_rem_wing)
-      ALLOCATE (gc%K_rem_head(n_tab*n_tab, n_w, n_pair), gc%K_rem_wing(n_tab*n_tab, 2, n_w, gc%n_class))
-      gc%K_rem_head(:, :, :) = 0.0_dp
-      gc%K_rem_wing(:, :, :, :) = 0.0_dp
+      n_pair = qc%n_class*(qc%n_class + 1)/2
+      IF (ALLOCATED(qc%K_rem_head)) DEALLOCATE (qc%K_rem_head)
+      IF (ALLOCATED(qc%K_rem_wing)) DEALLOCATE (qc%K_rem_wing)
+      ALLOCATE (qc%K_rem_head(n_tab*n_tab, n_w, n_pair), qc%K_rem_wing(n_tab*n_tab, 2, n_w, qc%n_class))
+      qc%K_rem_head(:, :, :) = 0.0_dp
+      qc%K_rem_wing(:, :, :, :) = 0.0_dp
 
       ! σ² → 0 extrapolation factors, times A
       ALLOCATE (extrap(n_sigma))
-      DO i_s = 1, n_sigma
-         lagrange = 1.0_dp
-         DO j_s = 1, n_sigma
-            IF (j_s /= i_s) lagrange = lagrange*(0.0_dp - s2(j_s))/(s2(i_s) - s2(j_s))
-         END DO
-         extrap(i_s) = lagrange*area
-      END DO
+      extrap(:) = lagrange_at_zero(s2)*area
 
       ! first half of the table points (the rest follows by R → −R symmetry)
       n_half = (n_tab*n_tab + 1)/2
@@ -808,7 +803,7 @@ CONTAINS
       ! pair (A ≤ B) for the head, then every class for the wing along i_par(1) and i_par(2).
       ALLOCATE (wgt(n_q, n_col), res(n_chunk, n_col), phase_qr(n_chunk, n_q), R_chunk(2, n_chunk))
       ALLOCATE (phi_a(n_q), phi_b(n_q))
-      n_pass = n_pair + 2*gc%n_class
+      n_pass = n_pair + 2*qc%n_class
       n_chunks = (n_half + n_chunk - 1)/n_chunk
       last_pass = 0
       DO i_item = bs_env%para_env%mepos + 1, n_pass*n_chunks, bs_env%para_env%num_pe
@@ -846,9 +841,9 @@ CONTAINS
          DO i_c = 1, n_c
             i_u = MODULO(i_tab + i_c - 2, n_tab)
             i_v = (i_tab + i_c - 2)/n_tab
-            R_cart = bs_env%hmat(:, gc%i_par(1))*(REAL(i_u, dp)/REAL(n_tab - 1, dp) - 0.5_dp) + &
-                     bs_env%hmat(:, gc%i_par(2))*(REAL(i_v, dp)/REAL(n_tab - 1, dp) - 0.5_dp)
-            R_chunk(:, i_c) = R_cart(gc%i_par)
+            R_cart = bs_env%hmat(:, qc%i_par(1))*(REAL(i_u, dp)/REAL(n_tab - 1, dp) - 0.5_dp) + &
+                     bs_env%hmat(:, qc%i_par(2))*(REAL(i_v, dp)/REAL(n_tab - 1, dp) - 0.5_dp)
+            R_chunk(:, i_c) = R_cart(qc%i_par)
          END DO
          ! Head passes use only the cosine, wing passes only the sine.
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(static) PRIVATE(i_q, i_c, theta) &
@@ -870,24 +865,24 @@ CONTAINS
             DO i_w = 1, n_w
                i_c = i_w + (i_s - 1)*n_w
                IF (i_pass <= n_pair) THEN
-                  gc%K_rem_head(i_tab:i_tab + n_c - 1, i_w, i_pair) = &
-                     gc%K_rem_head(i_tab:i_tab + n_c - 1, i_w, i_pair) + extrap(i_s)*res(1:n_c, i_c)
+                  qc%K_rem_head(i_tab:i_tab + n_c - 1, i_w, i_pair) = &
+                     qc%K_rem_head(i_tab:i_tab + n_c - 1, i_w, i_pair) + extrap(i_s)*res(1:n_c, i_c)
                ELSE IF (MODULO(i_pass - n_pair, 2) == 1) THEN
-                  gc%K_rem_wing(i_tab:i_tab + n_c - 1, 1, i_w, cls_a) = &
-                     gc%K_rem_wing(i_tab:i_tab + n_c - 1, 1, i_w, cls_a) + extrap(i_s)*res(1:n_c, i_c)
+                  qc%K_rem_wing(i_tab:i_tab + n_c - 1, 1, i_w, cls_a) = &
+                     qc%K_rem_wing(i_tab:i_tab + n_c - 1, 1, i_w, cls_a) + extrap(i_s)*res(1:n_c, i_c)
                ELSE
-                  gc%K_rem_wing(i_tab:i_tab + n_c - 1, 2, i_w, cls_a) = &
-                     gc%K_rem_wing(i_tab:i_tab + n_c - 1, 2, i_w, cls_a) + extrap(i_s)*res(1:n_c, i_c)
+                  qc%K_rem_wing(i_tab:i_tab + n_c - 1, 2, i_w, cls_a) = &
+                     qc%K_rem_wing(i_tab:i_tab + n_c - 1, 2, i_w, cls_a) + extrap(i_s)*res(1:n_c, i_c)
                END IF
             END DO
          END DO
       END DO
-      CALL bs_env%para_env%sum(gc%K_rem_head)
-      CALL bs_env%para_env%sum(gc%K_rem_wing)
+      CALL bs_env%para_env%sum(qc%K_rem_head)
+      CALL bs_env%para_env%sum(qc%K_rem_wing)
       ! mirror of the second half: K(−R) = K(R) for the head, K(−R) = −K(R) for the wing
       DO i_tab = n_half + 1, n_tab*n_tab
-         gc%K_rem_head(i_tab, :, :) = gc%K_rem_head(n_tab*n_tab + 1 - i_tab, :, :)
-         gc%K_rem_wing(i_tab, :, :, :) = -gc%K_rem_wing(n_tab*n_tab + 1 - i_tab, :, :, :)
+         qc%K_rem_head(i_tab, :, :) = qc%K_rem_head(n_tab*n_tab + 1 - i_tab, :, :)
+         qc%K_rem_wing(i_tab, :, :, :) = -qc%K_rem_wing(n_tab*n_tab + 1 - i_tab, :, :, :)
       END DO
       DEALLOCATE (wgt, res, phase_qr, R_chunk, phi_a, phi_b, base_h, base_wx, base_wy, q_vec, q_abs, &
                   extrap, phi)
@@ -915,7 +910,7 @@ CONTAINS
          INTEGER                                            :: ic, iw
 
          DO iw = 1, n_w
-            a_q = DOT_PRODUCT(qh, MATMUL(gc%S_head(gc%i_par, gc%i_par, iw), qh))*gamma_corr_head_ratio(gc, qq, iw)
+            a_q = DOT_PRODUCT(qh, MATMUL(qc%S_head(qc%i_par, qc%i_par, iw), qh))*q0_corr_head_ratio(qc, qq, iw)
             denom = 1.0_dp + twopi*qq*a_q
             ic = iw + (is - 1)*n_w
             base_h(i_q, ic) = w*(-4.0_dp*pi**2*a_q/denom)
@@ -944,11 +939,43 @@ CONTAINS
          END DO
       END SUBROUTINE interpolate_phi
 
-   END SUBROUTINE gamma_corr_tabulate_remainder_2d
+   END SUBROUTINE q0_corr_tabulate_remainder_2d
+
+! **************************************************************************************************
+!> \brief Atom heights of a slab along the layer normal ê_{i_normal} (q0_corr_slab_axes),
+!>        unwrapped relative to atom 1 by the minimum image with period l_z = (a_{i_normal})_{i_normal},
+!>          z_A = z_1 + d_A − l_z ANINT(d_A/l_z),   d_A = (r_A − r_1)_{i_normal},
+!>        and the sheet plane z_s = mean_A z_A.
+!> \param particles particles of the slab
+!> \param cell periodic cell
+!> \param z_atom z_A of every atom (n_atom)
+!> \param z_sheet z_s
+! **************************************************************************************************
+   SUBROUTINE slab_atom_heights(particles, cell, z_atom, z_sheet)
+      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particles
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: z_atom
+      REAL(KIND=dp), INTENT(OUT)                         :: z_sheet
+
+      INTEGER                                            :: i_normal, iatom, n_atom
+      INTEGER, DIMENSION(2)                              :: i_par
+      REAL(KIND=dp)                                      :: d, l_z
+
+      n_atom = SIZE(particles)
+      CALL q0_corr_slab_axes(cell%perd, i_par, i_normal)
+      l_z = cell%hmat(i_normal, i_normal)
+      DO iatom = 1, n_atom
+         d = particles(iatom)%r(i_normal) - particles(1)%r(i_normal)
+         IF (l_z > 0.0_dp) d = d - l_z*ANINT(d/l_z)
+         z_atom(iatom) = particles(1)%r(i_normal) + d
+      END DO
+      z_sheet = SUM(z_atom)/REAL(n_atom, dp)
+
+   END SUBROUTINE slab_atom_heights
 
 ! **************************************************************************************************
 !> \brief Form-factor classes of the atoms of a slab: per kind, the heights d = Z_A − z_s above the
-!>        sheet plane z_s (mean atom height; z along the layer normal ê_{i_normal}, gamma_corr_slab_axes)
+!>        sheet plane z_s (mean atom height; z along the layer normal ê_{i_normal}, q0_corr_slab_axes)
 !>        are split into planes at gaps > class_plane_gap and
 !>        binned around the plane mean d̄: class = (kind, plane, k), k = NINT((d − d̄)/w),
 !>        w = class_bin_width, class height d_class = d̄ + k w. The first atom of a class represents it.
@@ -958,7 +985,7 @@ CONTAINS
 !> \param d_class height d of every class (first n_class entries used)
 !> \param rep_atom representative atom of every class (first n_class entries used)
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
+   SUBROUTINE q0_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(OUT)                               :: n_class
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(INOUT)  :: atom_class
@@ -966,13 +993,12 @@ CONTAINS
          INTENT(OUT)                                     :: d_class
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: rep_atom
 
-      INTEGER                                            :: i_cls, i_first, i_kind, i_normal, i_s, &
-                                                            iatom, j_s, n_atom, n_k, n_kind, n_plane
+      INTEGER                                            :: i_cls, i_first, i_kind, i_s, iatom, j_s, &
+                                                            n_atom, n_k, n_kind, n_plane
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of, bin_of, kind_class, order, &
                                                             plane_class, plane_of
-      INTEGER, DIMENSION(2)                              :: i_par
       LOGICAL                                            :: found, new_plane
-      REAL(KIND=dp)                                      :: d, l_z, z_sheet
+      REAL(KIND=dp)                                      :: z_sheet
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_sorted, plane_mean, z_atom
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
@@ -984,16 +1010,8 @@ CONTAINS
                 rep_atom(n_atom), plane_of(n_atom), plane_mean(n_atom), bin_of(n_atom), &
                 order(n_atom), d_sorted(n_atom), plane_class(n_atom), atom_of(n_atom))
 
-      ! atom heights z = r_{i_normal}, unwrapped along the normal relative to atom 1 (period
-      ! l_z = (a_{i_normal})_{i_normal}), and the sheet plane z_s
-      CALL gamma_corr_slab_axes(cell%perd, i_par, i_normal)
-      l_z = cell%hmat(i_normal, i_normal)
-      DO iatom = 1, n_atom
-         d = particles(iatom)%r(i_normal) - particles(1)%r(i_normal)
-         IF (l_z > 0.0_dp) d = d - l_z*ANINT(d/l_z)
-         z_atom(iatom) = particles(1)%r(i_normal) + d
-      END DO
-      z_sheet = SUM(z_atom)/REAL(n_atom, dp)
+      ! atom heights z = r_{i_normal} and the sheet plane z_s
+      CALL slab_atom_heights(particles, cell, z_atom, z_sheet)
 
       ! planes per kind: sorted heights split at gaps > class_plane_gap; d̄ = d_1 + mean(d − d_1)
       n_plane = 0
@@ -1056,11 +1074,11 @@ CONTAINS
       DEALLOCATE (plane_of, plane_mean, bin_of, order, d_sorted, plane_class, atom_of)
       DEALLOCATE (z_atom, kind_class)
 
-   END SUBROUTINE gamma_corr_classify_atoms
+   END SUBROUTINE q0_corr_classify_atoms
 
 ! **************************************************************************************************
 !> \brief Out-of-plane form factors of the auxiliary functions per class of atoms
-!>        (gamma_corr_classify_atoms) on a uniform q grid, at the class height d:
+!>        (q0_corr_classify_atoms) on a uniform q grid, at the class height d:
 !>
 !>          ζ(q) = Σ_P ∫dr φ_P(r) e^{−q|z−z_s|} / Σ_P ∫dr φ_P(r) ,
 !>
@@ -1069,12 +1087,12 @@ CONTAINS
 !>        The Cartesian powers are read in the slab frame (x, y in-plane, z along the normal), so
 !>        the class sum over the spherical functions does not depend on the orientation of the layer.
 !> \param qs_env QS environment, for the particles, the cell and the RI_AUX basis
-!> \param bs_env band-structure environment; sets gc%n_class and gc%atom_class
+!> \param bs_env band-structure environment; sets qc%n_class and qc%atom_class
 !> \param n_grid number of grid intervals
 !> \param dq grid spacing (1/bohr)
 !> \param phi form factors ζ(q) indexed (0:n_grid, n_class), allocated here
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_form_factors(qs_env, bs_env, n_grid, dq, phi)
+   SUBROUTINE q0_corr_form_factors(qs_env, bs_env, n_grid, dq, phi)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: n_grid
@@ -1085,35 +1103,35 @@ CONTAINS
       INTEGER, PARAMETER                                 :: n_gl = 64
       REAL(KIND=dp), PARAMETER                           :: gauss_exp_cut = 40.0_dp
 
-      INTEGER                                            :: i_cls, i_gl, i_piece, i_q, ico, il, &
-                                                            ipgf, iset, isgf, jatom, lmax, ncart, &
-                                                            nz, offset
+      INTEGER                                            :: i_cls, i_gl, i_piece, i_q, ico, ipgf, &
+                                                            iset, isgf, jatom, lmax, ncart, nz, &
+                                                            offset
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rep_atom
       REAL(KIND=dp)                                      :: alpha, c_sum, d, hi, lo, u, w
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: c_prim, d_class, gl_w, gl_x, mom, num
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: g_prim
-      TYPE(gamma_corr_type), POINTER                     :: gc
       TYPE(gto_basis_set_type), POINTER                  :: basis
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
+      TYPE(q0_corr_type), POINTER                        :: qc
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kinds
 
-      gc => bs_env%ri_rs%gamma_corr
+      qc => bs_env%q0_corr
       CALL get_qs_env(qs_env, particle_set=particles, qs_kind_set=qs_kinds)
       ! classes (kind, height d above the sheet plane) and their representative atoms
-      CALL gamma_corr_classify_atoms(qs_env, gc%n_class, gc%atom_class, d_class, rep_atom)
+      CALL q0_corr_classify_atoms(qs_env, qc%n_class, qc%atom_class, d_class, rep_atom)
 
       ALLOCATE (gl_x(n_gl), gl_w(n_gl))
       CALL gauss_legendre(n_gl, gl_x, gl_w)
-      ALLOCATE (phi(0:n_grid, gc%n_class))
+      ALLOCATE (phi(0:n_grid, qc%n_class))
       ! Classes are independent and each fills its own column of ζ: one class per thread.
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          PRIVATE(i_cls, jatom, d, basis, num, c_sum, iset, lmax, ncart, mom, c_prim, g_prim, &
-!$OMP                  ipgf, alpha, il, ico, nz, i_piece, lo, hi, i_gl, u, w, i_q, offset, isgf) &
-!$OMP          SHARED(gc, rep_atom, d_class, qs_kinds, particles, n_grid, dq, gl_x, gl_w, phi, &
+!$OMP                  ipgf, alpha, ico, nz, i_piece, lo, hi, i_gl, u, w, i_q, offset, isgf) &
+!$OMP          SHARED(qc, rep_atom, d_class, qs_kinds, particles, n_grid, dq, gl_x, gl_w, phi, &
 !$OMP                 ncoset, indco)
       ALLOCATE (num(0:n_grid))
 !$OMP DO SCHEDULE(dynamic)
-      DO i_cls = 1, gc%n_class
+      DO i_cls = 1, qc%n_class
          jatom = rep_atom(i_cls)
          d = d_class(i_cls)
          CALL get_qs_kind(qs_kinds(particles(jatom)%atomic_kind%kind_number), &
@@ -1130,11 +1148,7 @@ CONTAINS
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
                ! μ_k = ∫du u^k e^{−αu²}
-               mom(:) = 0.0_dp
-               mom(0) = SQRT(pi/alpha)
-               DO il = 2, lmax, 2
-                  mom(il) = REAL(il - 1, dp)*mom(il - 2)/(2.0_dp*alpha)
-               END DO
+               CALL gauss_moments(alpha, mom)
                DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
                   nz = indco(3, ico)
                   ! only the charge-carrying components (even n_z) enter the class average
@@ -1180,7 +1194,48 @@ CONTAINS
 
       DEALLOCATE (d_class, rep_atom, gl_x, gl_w)
 
-   END SUBROUTINE gamma_corr_form_factors
+   END SUBROUTINE q0_corr_form_factors
+
+! **************************************************************************************************
+!> \brief Weights of the value at x = 0 of the polynomial through (x_s, f_s), s = 1 .. n, in
+!>        Lagrange form: f(0) = Σ_s λ_s f_s,  λ_s = Π_{r≠s} (0 − x_r)/(x_s − x_r).
+!> \param x the distinct abscissae x_s (here η² or σ² of a damped integral)
+!> \return λ_s
+! **************************************************************************************************
+   PURE FUNCTION lagrange_at_zero(x) RESULT(lambda)
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: x
+      REAL(KIND=dp), DIMENSION(SIZE(x))                  :: lambda
+
+      INTEGER                                            :: r, s
+      REAL(KIND=dp)                                      :: prod
+
+      DO s = 1, SIZE(x)
+         prod = 1.0_dp
+         DO r = 1, SIZE(x)
+            IF (r /= s) prod = prod*(0.0_dp - x(r))/(x(s) - x(r))
+         END DO
+         lambda(s) = prod
+      END DO
+   END FUNCTION lagrange_at_zero
+
+! **************************************************************************************************
+!> \brief Moments of a 1D Gaussian, μ_k = ∫du u^k e^{−αu²}: μ_0 = √(π/α), μ_k = (k−1)/(2α) μ_{k−2},
+!>        odd k zero.
+!> \param alpha Gaussian exponent
+!> \param mu μ_k, k = 0 .. UBOUND(mu, 1)
+! **************************************************************************************************
+   PURE SUBROUTINE gauss_moments(alpha, mu)
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      REAL(KIND=dp), DIMENSION(0:), INTENT(OUT)          :: mu
+
+      INTEGER                                            :: k
+
+      mu(:) = 0.0_dp
+      mu(0) = SQRT(pi/alpha)
+      DO k = 2, UBOUND(mu, 1), 2
+         mu(k) = REAL(k - 1, dp)*mu(k - 2)/(2.0_dp*alpha)
+      END DO
+   END SUBROUTINE gauss_moments
 
 ! **************************************************************************************************
 !> \brief In-plane reciprocal vectors b_1, b_2 of the in-plane cell vectors a_1, a_2:
@@ -1190,7 +1245,7 @@ CONTAINS
 !> \param b1 first reciprocal vector, in the same in-plane axes
 !> \param b2 second reciprocal vector, in the same in-plane axes
 ! **************************************************************************************************
-   PURE SUBROUTINE gamma_corr_reciprocal_2d(h_par, b1, b2)
+   PURE SUBROUTINE q0_corr_reciprocal_2d(h_par, b1, b2)
       REAL(KIND=dp), DIMENSION(2, 2), INTENT(IN)         :: h_par
       REAL(KIND=dp), DIMENSION(2), INTENT(OUT)           :: b1, b2
 
@@ -1200,7 +1255,7 @@ CONTAINS
       det = h_par(1, 1)*h_par(2, 2) - h_par(1, 2)*h_par(2, 1)
       b1 = twopi/det*[h_par(2, 2), -h_par(1, 2)]
       b2 = twopi/det*[-h_par(2, 1), h_par(1, 1)]
-   END SUBROUTINE gamma_corr_reciprocal_2d
+   END SUBROUTINE q0_corr_reciprocal_2d
 
 ! **************************************************************************************************
 !> \brief Linear-interpolation stencil of a table over the minimum-image fractional displacement
@@ -1212,7 +1267,7 @@ CONTAINS
 !> \param i_p 0-based table points
 !> \param w_p weights
 ! **************************************************************************************************
-   PURE SUBROUTINE gamma_corr_image_stencil(du, n, i_p, w_p)
+   PURE SUBROUTINE q0_corr_image_stencil(du, n, i_p, w_p)
       REAL(KIND=dp), INTENT(IN)                          :: du
       INTEGER, INTENT(IN)                                :: n
       INTEGER, DIMENSION(2), INTENT(OUT)                 :: i_p
@@ -1232,12 +1287,12 @@ CONTAINS
       f = f - REAL(i_p(1), dp)
       w_p(1) = 1.0_dp - f
       w_p(2) = f
-   END SUBROUTINE gamma_corr_image_stencil
+   END SUBROUTINE q0_corr_image_stencil
 
 ! **************************************************************************************************
 !> \brief Out-of-plane moments of the auxiliary functions about the sheet plane z_s (mean atom
 !>        height, minimum image along the normal relative to atom 1; z = r_{i_normal} and x, y the
-!>        in-plane axes i_par of gamma_corr_slab_axes),
+!>        in-plane axes i_par of q0_corr_slab_axes),
 !>
 !>          m_P = ∫dr φ_P(r) |z − z_s|,     s_P = ∫dr φ_P(r) (z − z_s)².
 !>
@@ -1249,15 +1304,15 @@ CONTAINS
 !> \param m_z m_P (n_RI)
 !> \param s_z s_P (n_RI)
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_z_moments(qs_env, m_z, s_z)
+   SUBROUTINE q0_corr_z_moments(qs_env, m_z, s_z)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: m_z, s_z
 
-      INTEGER                                            :: first, i_normal, iatom, ico, il, ipgf, &
-                                                            iset, isgf, lmax, n_atom, ncart, nx, ny, &
-                                                            nz, offset
+      INTEGER                                            :: first, i_normal, iatom, ico, ipgf, iset, &
+                                                            isgf, lmax, n_atom, ncart, nx, ny, nz, &
+                                                            offset
       INTEGER, DIMENSION(2)                              :: i_par
-      REAL(KIND=dp)                                      :: alpha, d, f_abs, f_sq, l_z, z_sheet
+      REAL(KIND=dp)                                      :: alpha, d, f_abs, f_sq, z_sheet
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: mom, p_abs, p_sq, z_atom
       TYPE(cell_type), POINTER                           :: cell
       TYPE(gto_basis_set_type), POINTER                  :: basis
@@ -1267,17 +1322,10 @@ CONTAINS
       CALL get_qs_env(qs_env, particle_set=particles, qs_kind_set=qs_kinds, cell=cell)
       n_atom = SIZE(particles)
 
-      ! Atom heights z = r_{i_normal}, unwrapped along the normal relative to atom 1 (minimum image,
-      ! period l_z = (a_{i_normal})_{i_normal}), and their mean z_s.
-      CALL gamma_corr_slab_axes(cell%perd, i_par, i_normal)
+      ! Atom heights z = r_{i_normal} and their mean z_s.
+      CALL q0_corr_slab_axes(cell%perd, i_par, i_normal)
       ALLOCATE (z_atom(n_atom))
-      l_z = cell%hmat(i_normal, i_normal)
-      DO iatom = 1, n_atom
-         d = particles(iatom)%r(i_normal) - particles(1)%r(i_normal)
-         IF (l_z > 0.0_dp) d = d - l_z*ANINT(d/l_z)
-         z_atom(iatom) = particles(1)%r(i_normal) + d
-      END DO
-      z_sheet = SUM(z_atom)/REAL(n_atom, dp)
+      CALL slab_atom_heights(particles, cell, z_atom, z_sheet)
 
       m_z(:) = 0.0_dp
       s_z(:) = 0.0_dp
@@ -1295,12 +1343,8 @@ CONTAINS
             p_sq(:) = 0.0_dp
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
-               ! μ_k = ∫du u^k e^{−αu²}: μ_0 = √(π/α), μ_k = (k−1)/(2α) μ_{k−2}, odd k zero
-               mom(:) = 0.0_dp
-               mom(0) = SQRT(pi/alpha)
-               DO il = 2, lmax + 2, 2
-                  mom(il) = REAL(il - 1, dp)*mom(il - 2)/(2.0_dp*alpha)
-               END DO
+               ! μ_k = ∫du u^k e^{−αu²}, k = 0 .. lmax + 2
+               CALL gauss_moments(alpha, mom)
                DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
                   ! powers along the in-plane axes and along the normal
                   nx = indco(i_par(1), ico)
@@ -1366,7 +1410,7 @@ CONTAINS
          f = j_sign(n + 1) + d*j_sign(n)
       END FUNCTION z_abs_moment
 
-   END SUBROUTINE gamma_corr_z_moments
+   END SUBROUTINE q0_corr_z_moments
 
 ! **************************************************************************************************
 !> \brief Directions q̂, angular weights and radii L(q̂) of the Wigner-Seitz cell of the supercell
@@ -1378,14 +1422,15 @@ CONTAINS
 !>        (c, v_k, v_k+1) with Gauss-Legendre in the Duffy map q(s, t) = c + s [(v_k − c) + t (v_k+1 − v_k)]
 !>        and dΩ = (q·ĝ) dA/|q|³. Slab: Gauss-Legendre along each edge with dθ = |q × dq|/|q|².
 !>        The −g faces are added as exact negative images, so the set is symmetric under q̂ → −q̂.
-!> \param bs_env band-structure environment, for the cell (via gamma_corr_cell_geometry)
-!> \param slab .TRUE. for a slab (PERIODIC XY, YZ or XZ), .FALSE. for bulk
+!> \param bs_env band-structure environment, for the measure and the reciprocal vectors of
+!>        q0_corr_init (qc%measure, qc%b_recip)
+!> \param slab .TRUE. for a slab (PERIODIC XY, YZ or XZ), .FALSE. for bulk; must match qc%geometry
 !> \param n_face Gauss-Legendre points per edge (slab) or per triangle side (bulk)
 !> \param dir_hat unit directions, 3 x n_dir, Cartesian
 !> \param dir_weight angular weights; they sum to 2π (slab) or 4π (bulk)
 !> \param dir_radius distance to the cell boundary along each direction (1/bohr)
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_ws_cell(bs_env, slab, n_face, dir_hat, dir_weight, dir_radius)
+   SUBROUTINE q0_corr_ws_cell(bs_env, slab, n_face, dir_hat, dir_weight, dir_radius)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       LOGICAL, INTENT(IN)                                :: slab
       INTEGER, INTENT(IN)                                :: n_face
@@ -1412,7 +1457,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3)                     :: b
       REAL(KIND=dp), DIMENSION(3, max_vert)              :: poly, poly_new
 
-      CALL gamma_corr_cell_geometry(bs_env, slab, measure, b)
+      ! A or Ω and the reciprocal vectors b_i of the cell (q0_corr_init)
+      CPASSERT(slab .EQV. (bs_env%q0_corr%geometry == q0_corr_slab))
+      measure = bs_env%q0_corr%measure
+      b(:, :) = bs_env%q0_corr%b_recip
       ALLOCATE (nodes(n_face), rule(n_face))
       CALL gauss_legendre(n_face, nodes, rule)
       n_per = 3
@@ -1594,25 +1642,25 @@ CONTAINS
                        'Gamma-point correction: Wigner-Seitz cell measure check failed')
       END IF
 
-   END SUBROUTINE gamma_corr_ws_cell
+   END SUBROUTINE q0_corr_ws_cell
 
 ! **************************************************************************************************
-!> \brief Bulk cell: head constant w(iω) (gamma_corr_head_zone_remainder) and the wing (A) and
+!> \brief Bulk cell: head constant w(iω) (q0_corr_head_zone_remainder) and the wing (A) and
 !>        head-dipole (B) tensors of the Γ-point correction, integrated over the Wigner-Seitz cell
-!>        around the Γ-point (gamma_corr_ws_cell: directions q̂, weights w(q̂), radii L(q̂)),
+!>        around the Γ-point (q0_corr_ws_cell: directions q̂, weights w(q̂), radii L(q̂)),
 !>
 !>          A_αβ(iω) = (1/(2π)³) Σ_q̂ w(q̂) ∫_0^{L(q̂)} dq q² 4π/(1 + 4πa) q̂_α q̂_β,
 !>          B_αβ(iω) = (1/(2π)³) Σ_q̂ w(q̂) ∫_0^{L(q̂)} dq q² 4π (1/(1 + 4πa) − 1) q̂_α q̂_β,
 !>
-!>        with the finite-q head a = q̂ᵀ S q̂/(1 + γ(iω) q²) (gamma_corr_finite_q_head), and the
+!>        with the finite-q head a = q̂ᵀ S q̂/(1 + γ(iω) q²) (q0_corr_finite_q_head), and the
 !>        TAIL_3D screening factor 1/ε_0(iω) − 1 = −4π ā/(1 + 4π ā), ā = tr S(iω)/3.
-!> \param bs_env band-structure environment; consumes gc%S_head, gc%head_gamma and sets gc%head_pot_freq,
-!>        gc%A_wing, gc%B_hd, gc%q_max, gc%tail_factor (TAIL_3D is switched off for an anisotropic head)
+!> \param bs_env band-structure environment; consumes qc%S_head, qc%head_gamma and sets qc%head_pot_freq,
+!>        qc%A_wing, qc%B_hd, qc%q_max, qc%tail_factor (TAIL_3D is switched off for an anisotropic head)
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_direction_coefficients(bs_env)
+   SUBROUTINE q0_corr_direction_coefficients(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_direction_coefficients'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_direction_coefficients'
       INTEGER, PARAMETER                                 :: n_face = 8, n_radial = 32
       REAL(KIND=dp), PARAMETER                           :: max_anisotropy = 0.01_dp
 
@@ -1621,59 +1669,59 @@ CONTAINS
       REAL(KIND=dp)                                      :: a_q, a_scalar, anisotropy, denom, &
                                                             int_inv, int_vol, L, q, w_q
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dir_weight, nodes, rule, w_zone
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
 
-      gc => bs_env%ri_rs%gamma_corr
-      CPASSERT(gc%bulk)
-      n_w = gc%n_w
+      qc => bs_env%q0_corr
+      CPASSERT(qc%geometry == q0_corr_bulk)
+      n_w = qc%n_w
 
-      CALL gamma_corr_ws_cell(bs_env, .FALSE., n_face, gc%dir_hat, dir_weight, gc%dir_radius)
+      CALL q0_corr_ws_cell(bs_env, .FALSE., n_face, qc%dir_hat, dir_weight, qc%dir_radius)
       n_dir = SIZE(dir_weight)
-      ALLOCATE (gc%A_wing(3, 3, n_w), gc%B_hd(3, 3, n_w))
-      gc%A_wing(:, :, :) = 0.0_dp
-      gc%B_hd(:, :, :) = 0.0_dp
+      ALLOCATE (qc%A_wing(3, 3, n_w), qc%B_hd(3, 3, n_w))
+      qc%A_wing(:, :, :) = 0.0_dp
+      qc%B_hd(:, :, :) = 0.0_dp
 
       ! Gauss-Legendre rule for the radial integrals on [0, L(q̂)]
-      CPASSERT(ALLOCATED(gc%head_gamma))
+      CPASSERT(ALLOCATED(qc%head_gamma))
       ALLOCATE (nodes(n_radial), rule(n_radial))
       CALL gauss_legendre(n_radial, nodes, rule)
 
       ! TAIL_3D screening factor 1/ε_0(iω) − 1 = −4π ā/(1 + 4π ā), ā = tr S(iω)/3. It needs an
       ! isotropic head (diagonal of S within 1 % of ā); otherwise fall back to the head-only treatment.
-      IF (gc%tail_3d) THEN
+      IF (qc%tail_3d) THEN
          DO i_w = 1, n_w
-            a_scalar = (gc%S_head(1, 1, i_w) + gc%S_head(2, 2, i_w) + gc%S_head(3, 3, i_w))/3.0_dp
-            anisotropy = MAXVAL(ABS([gc%S_head(1, 1, i_w), gc%S_head(2, 2, i_w), &
-                                     gc%S_head(3, 3, i_w)] - a_scalar))/ABS(a_scalar)
+            a_scalar = (qc%S_head(1, 1, i_w) + qc%S_head(2, 2, i_w) + qc%S_head(3, 3, i_w))/3.0_dp
+            anisotropy = MAXVAL(ABS([qc%S_head(1, 1, i_w), qc%S_head(2, 2, i_w), &
+                                     qc%S_head(3, 3, i_w)] - a_scalar))/ABS(a_scalar)
             IF (anisotropy > max_anisotropy) THEN
                WRITE (message, '(A,F0.3,A,ES9.2,A)') 'Gamma-point correction: the dielectric '// &
                   'head S(i omega) is anisotropic (max |S_aa - tr S/3|/(tr S/3) = ', anisotropy, &
-                  ' at omega = ', gc%freq(i_w), ' Hartree); the sphere-tail term needs isotropic '// &
+                  ' at omega = ', qc%freq(i_w), ' Hartree); the sphere-tail term needs isotropic '// &
                   'screening (cubic cells). Continuing with the head-only treatment.'
                CPWARN(TRIM(message))
-               gc%tail_3d = .FALSE.
-               IF (ALLOCATED(gc%tail_factor)) DEALLOCATE (gc%tail_factor)
-               CALL cp_fm_release(gc%fm_K_tail)
+               qc%tail_3d = .FALSE.
+               IF (ALLOCATED(qc%tail_factor)) DEALLOCATE (qc%tail_factor)
+               CALL cp_fm_release(qc%fm_K_tail)
                EXIT
             END IF
          END DO
       END IF
-      IF (gc%tail_3d) THEN
-         IF (ALLOCATED(gc%tail_factor)) DEALLOCATE (gc%tail_factor)
-         ALLOCATE (gc%tail_factor(n_w))
+      IF (qc%tail_3d) THEN
+         IF (ALLOCATED(qc%tail_factor)) DEALLOCATE (qc%tail_factor)
+         ALLOCATE (qc%tail_factor(n_w))
          DO i_w = 1, n_w
-            a_scalar = (gc%S_head(1, 1, i_w) + gc%S_head(2, 2, i_w) + gc%S_head(3, 3, i_w))/3.0_dp
-            gc%tail_factor(i_w) = -fourpi*a_scalar/(1.0_dp + fourpi*a_scalar)
+            a_scalar = (qc%S_head(1, 1, i_w) + qc%S_head(2, 2, i_w) + qc%S_head(3, 3, i_w))/3.0_dp
+            qc%tail_factor(i_w) = -fourpi*a_scalar/(1.0_dp + fourpi*a_scalar)
          END DO
       END IF
 
       DO i_w = 1, n_w
          DO i_dir = 1, n_dir
             ! a(q̂, iω) = q̂ᵀ S q̂ and the macroscopic denominator 1 + 4π a.
-            a_scalar = DOT_PRODUCT(gc%dir_hat(:, i_dir), &
-                                   MATMUL(gc%S_head(:, :, i_w), gc%dir_hat(:, i_dir)))
+            a_scalar = DOT_PRODUCT(qc%dir_hat(:, i_dir), &
+                                   MATMUL(qc%S_head(:, :, i_w), qc%dir_hat(:, i_dir)))
             denom = 1.0_dp + fourpi*a_scalar
             ! ε_M(q̂, iω) = 1 + 4π q̂ᵀ S q̂ must be positive in every direction
             IF (denom <= 0.0_dp) THEN
@@ -1685,44 +1733,44 @@ CONTAINS
             ! Radial integrals along q̂ with a(q) = a/(1 + γ q²), Gauss-Legendre on [0, L]:
             !   int_inv  = ∫_0^L dq q² /(1 + 4π a(q))            (wing tensor A)
             !   int_vol  = ∫_0^L dq q² [1/(1 + 4π a(q)) − 1]     (head-dipole tensor B)
-            L = gc%dir_radius(i_dir)
+            L = qc%dir_radius(i_dir)
             int_inv = 0.0_dp
             int_vol = 0.0_dp
             DO i_node = 1, n_radial
                ! node map x ∈ [−1, 1] → q = L (x + 1)/2, weight L/2 · w_GL
                q = 0.5_dp*L*(nodes(i_node) + 1.0_dp)
                w_q = 0.5_dp*L*rule(i_node)
-               a_q = a_scalar/(1.0_dp + gc%head_gamma(i_w)*q*q)
+               a_q = a_scalar/(1.0_dp + qc%head_gamma(i_w)*q*q)
                int_inv = int_inv + w_q*q*q/(1.0_dp + fourpi*a_q)
                int_vol = int_vol + w_q*q*q*(1.0_dp/(1.0_dp + fourpi*a_q) - 1.0_dp)
             END DO
             ! A_αβ += w(q̂) 4π int_inv q̂_α q̂_β/(2π)³,   B_αβ += w(q̂) 4π int_vol q̂_α q̂_β/(2π)³
-            gc%A_wing(:, :, i_w) = gc%A_wing(:, :, i_w) + &
+            qc%A_wing(:, :, i_w) = qc%A_wing(:, :, i_w) + &
                                    dir_weight(i_dir)*int_inv/twopi**3*fourpi* &
-                                   SPREAD(gc%dir_hat(:, i_dir), 2, 3)*SPREAD(gc%dir_hat(:, i_dir), 1, 3)
-            gc%B_hd(:, :, i_w) = gc%B_hd(:, :, i_w) + &
+                                   SPREAD(qc%dir_hat(:, i_dir), 2, 3)*SPREAD(qc%dir_hat(:, i_dir), 1, 3)
+            qc%B_hd(:, :, i_w) = qc%B_hd(:, :, i_w) + &
                                  dir_weight(i_dir)*int_vol/twopi**3*fourpi* &
-                                 SPREAD(gc%dir_hat(:, i_dir), 2, 3)*SPREAD(gc%dir_hat(:, i_dir), 1, 3)
+                                 SPREAD(qc%dir_hat(:, i_dir), 2, 3)*SPREAD(qc%dir_hat(:, i_dir), 1, 3)
          END DO
       END DO
-      ! Head constant w(iω) = ∫ d³q/(2π)³ W_h(q) − (1/Ω) Σ_{g≠0} W_h(g) (gamma_corr_head_zone_remainder)
+      ! Head constant w(iω) = ∫ d³q/(2π)³ W_h(q) − (1/Ω) Σ_{g≠0} W_h(g) (q0_corr_head_zone_remainder)
       ALLOCATE (w_zone(n_w))
-      CALL gamma_corr_head_zone_remainder(bs_env, dir_weight, gc%head_gamma, w_zone)
-      DEALLOCATE (nodes, rule, gc%head_gamma)
+      CALL q0_corr_head_zone_remainder(bs_env, dir_weight, qc%head_gamma, w_zone)
+      DEALLOCATE (nodes, rule, qc%head_gamma)
 
       ! Head potential w(iω) = w_zone.
-      ALLOCATE (gc%head_pot_freq(n_w))
-      gc%head_pot_freq(:) = w_zone(:)
+      ALLOCATE (qc%head_pot_freq(n_w))
+      qc%head_pot_freq(:) = w_zone(:)
 
-      ! Largest radius of the BZ cell; gamma_corr_sigma_shifts clips |d_nm| at 1/q_max
-      gc%q_max = MAXVAL(gc%dir_radius)
-      ! The direction data are consumed; T_RI, A_wing, B_hd and head_pot_freq are kept for gamma_corr_sigma_shifts
-      DEALLOCATE (gc%S_head, dir_weight, gc%dir_hat, gc%dir_radius)
+      ! Largest radius of the BZ cell; q0_corr_sigma_shifts clips |d_nm| at 1/q_max
+      qc%q_max = MAXVAL(qc%dir_radius)
+      ! The direction data are consumed; T_RI, A_wing, B_hd and head_pot_freq are kept for q0_corr_sigma_shifts
+      DEALLOCATE (qc%S_head, dir_weight, qc%dir_hat, qc%dir_radius)
       DEALLOCATE (w_zone)
 
       CALL timestop(handle)
 
-   END SUBROUTINE gamma_corr_direction_coefficients
+   END SUBROUTINE q0_corr_direction_coefficients
 
 ! **************************************************************************************************
 !> \brief Bulk cell: head constant w(iω) as the remainder of the zone sum of the head model
@@ -1734,37 +1782,37 @@ CONTAINS
 !>        Both terms are damped by e^{−σ²q²}; the damped difference D(σ) = w + c₁σ² + c₂σ⁴ +
 !>        O(e^{−R²/4σ²}) (R = shortest supercell lattice vector) is extrapolated to σ = 0 by a
 !>        quadratic fit in σ² through σ = R/8, R/10, R/12.
-!> \param bs_env band-structure environment: hmat and gc%S_head, gc%b_recip, gc%measure, gc%dir_hat
-!> \param dir_weight solid-angle weights of the BZ-cell cubature directions gc%dir_hat
+!> \param bs_env band-structure environment: hmat and qc%S_head, qc%b_recip, qc%measure, qc%dir_hat
+!> \param dir_weight solid-angle weights of the BZ-cell cubature directions qc%dir_hat
 !> \param head_gamma γ(iω) of the finite-q head (zero where no direction fit has screening form)
 !> \param w_zone w(iω) per frequency (Hartree)
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_head_zone_remainder(bs_env, dir_weight, head_gamma, w_zone)
+   SUBROUTINE q0_corr_head_zone_remainder(bs_env, dir_weight, head_gamma, w_zone)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: dir_weight, head_gamma
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: w_zone
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_head_zone_remainder'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_head_zone_remainder'
       INTEGER, PARAMETER                                 :: n_radial = 64, n_sigma = 3
       REAL(KIND=dp), DIMENSION(n_sigma), PARAMETER :: &
          sigma_frac = [0.125_dp, 0.1_dp, 1.0_dp/12.0_dp]
       REAL(KIND=dp), PARAMETER                           :: q_cut_sigma = 6.0_dp
 
       INTEGER                                            :: handle, i_dim, i_dir, i_node, i_s, i_w, &
-                                                            j_s, n1, n2, n3, n_dir, n_t
+                                                            n1, n2, n3, n_dir, n_t
       INTEGER, DIMENSION(3)                              :: n_max
-      REAL(KIND=dp)                                      :: a_dir, a_q, damp, g2, lagrange, q, &
-                                                            q_cut, r_min, sigma, w_q
+      REAL(KIND=dp)                                      :: a_dir, a_q, damp, g2, q, q_cut, r_min, &
+                                                            sigma, w_q
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: nodes, rule
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: D
       REAL(KIND=dp), DIMENSION(3)                        :: g_hat, g_vec, r_vec
-      REAL(KIND=dp), DIMENSION(n_sigma)                  :: s2
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      REAL(KIND=dp), DIMENSION(n_sigma)                  :: lagrange, s2
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
 
-      gc => bs_env%ri_rs%gamma_corr
-      CPASSERT(gc%bulk)
+      qc => bs_env%q0_corr
+      CPASSERT(qc%geometry == q0_corr_bulk)
       n_t = SIZE(w_zone)
       n_dir = SIZE(dir_weight)
 
@@ -1796,8 +1844,8 @@ CONTAINS
          DO i_dir = 1, n_dir
             DO i_w = 1, n_t
                ! a(q̂, iω) = q̂ᵀ S q̂
-               a_dir = DOT_PRODUCT(gc%dir_hat(:, i_dir), &
-                                   MATMUL(gc%S_head(:, :, i_w), gc%dir_hat(:, i_dir)))
+               a_dir = DOT_PRODUCT(qc%dir_hat(:, i_dir), &
+                                   MATMUL(qc%S_head(:, :, i_w), qc%dir_hat(:, i_dir)))
                DO i_node = 1, n_radial
                   ! node map x ∈ [−1, 1] → q = q_cut (x + 1)/2, weight q_cut/2 · w_GL
                   q = 0.5_dp*q_cut*(nodes(i_node) + 1.0_dp)
@@ -1818,17 +1866,17 @@ CONTAINS
             DO n2 = -n_max(2), n_max(2)
                DO n3 = -n_max(3), n_max(3)
                   IF (n1 == 0 .AND. n2 == 0 .AND. n3 == 0) CYCLE
-                  g_vec = MATMUL(gc%b_recip, REAL([n1, n2, n3], dp))
+                  g_vec = MATMUL(qc%b_recip, REAL([n1, n2, n3], dp))
                   g2 = SUM(g_vec**2)
                   IF (g2 >= q_cut**2) CYCLE
                   g_hat = g_vec/SQRT(g2)
                   damp = EXP(-sigma*sigma*g2)
                   DO i_w = 1, n_t
                      ! a_g = ĝᵀ S ĝ/(1 + γ g²);  −W_h(g)/Ω = +(4π/g²) 4π a_g/(1 + 4π a_g)/Ω
-                     a_q = DOT_PRODUCT(g_hat, MATMUL(gc%S_head(:, :, i_w), g_hat))/ &
+                     a_q = DOT_PRODUCT(g_hat, MATMUL(qc%S_head(:, :, i_w), g_hat))/ &
                            (1.0_dp + head_gamma(i_w)*g2)
                      D(i_w, i_s) = D(i_w, i_s) + (fourpi/g2)*fourpi*a_q/(1.0_dp + fourpi*a_q)* &
-                                   damp/gc%measure
+                                   damp/qc%measure
                   END DO
                END DO
             END DO
@@ -1837,18 +1885,15 @@ CONTAINS
 
       ! w = D(σ → 0): value at σ² = 0 of the quadratic through (σ_k², D_k), Lagrange form
       !   w = Σ_k D_k Π_{j≠k} (0 − σ_j²)/(σ_k² − σ_j²)
+      lagrange(:) = lagrange_at_zero(s2)
       w_zone(:) = 0.0_dp
       DO i_s = 1, n_sigma
-         lagrange = 1.0_dp
-         DO j_s = 1, n_sigma
-            IF (j_s /= i_s) lagrange = lagrange*(-s2(j_s))/(s2(i_s) - s2(j_s))
-         END DO
-         w_zone(:) = w_zone(:) + lagrange*D(:, i_s)
+         w_zone(:) = w_zone(:) + lagrange(i_s)*D(:, i_s)
       END DO
 
       DEALLOCATE (D, nodes, rule)
 
       CALL timestop(handle)
 
-   END SUBROUTINE gamma_corr_head_zone_remainder
+   END SUBROUTINE q0_corr_head_zone_remainder
 END MODULE gw_ri_rs_Gamma_q0_corr_kernels

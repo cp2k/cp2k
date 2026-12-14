@@ -31,6 +31,7 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
+                                              int_4,&
                                               int_8,&
                                               max_line_length
    USE machine,                         ONLY: m_flush
@@ -40,7 +41,8 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
-   USE ri_rs_types,                     ONLY: ri_rs_env
+   USE ri_rs_types,                     ONLY: ri_rs_ao_radius,&
+                                              ri_rs_env
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -49,9 +51,17 @@ MODULE ri_rs_gamma_dbcsr_matrices
              release_dbcsr_distribution_and_matrices, reserve_blocks_within_radius, &
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
-             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, place_blocks_on_owners
+             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, place_blocks_on_owners, &
+             pair_images
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
+
+   ! DBCSR stores each rank's matrix panel in one MPI message whose length is stored in a
+   ! 32-bit default INTEGER (dbcsr_mpiwrap.F: msglen = SIZE(buffer)). Exceeding this ceiling
+   ! overflows the count to a negative/garbage value and multiply_cannon segfaults. This is
+   ! that hard limit in elements (= HUGE(int_4) = 2^31-1), the same bound DBCSR uses
+   ! internally as mp_max_memory_size. Panel sizing keeps every per-rank message below it.
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: msg_elem_limit = INT(HUGE(0_int_4), int_8)
 
 CONTAINS
 
@@ -72,24 +82,39 @@ CONTAINS
    END FUNCTION pair_cutoff_periodic
 
 ! **************************************************************************************************
-!> \brief Lattice vectors h t_i, t_i ∈ {−1,0,1}^d over the d periodic directions, of the 3^d
-!>        neighbouring images for the minimum-image pair distance (the first one is t = 0).
+!> \brief Lattice vectors h t of all images of w = pbc(a − b) that can lie within a radius r,
+!>          t_i ∈ [−n_i, n_i],   n_i = ⌊1/2 + r |h⁻¹_i|⌋   along the periodic directions i,
+!>        n_i = 0 along the other directions and for an orthorhombic cell (w is the shortest image).
+!>        Every image v = w + h t has the fractional coordinates s_i(v) = s_i(w) + t_i with
+!>        |s_i(w)| ≤ 1/2 and |s_i(v)| ≤ |v| |h⁻¹_i|, so |v| ≤ r implies |t_i| ≤ 1/2 + r |h⁻¹_i|:
+!>        every minimum-image distance ≤ r is exact, larger ones stay > r. The first image is t = 0.
 !> \param cell simulation cell
-!> \param images h t_i, columns 1 .. n_img of a (3, 27) array
-!> \param n_img number of image vectors, 3^d
+!> \param radius r (bohr)
+!> \param images h t, (3, Π_i (2 n_i + 1)), allocated here
+!> \param n_img number of image vectors, Π_i (2 n_i + 1)
 ! **************************************************************************************************
-   SUBROUTINE pair_images(cell, images, n_img)
+   SUBROUTINE pair_images(cell, radius, images, n_img)
       TYPE(cell_type), POINTER                           :: cell
-      REAL(KIND=dp), DIMENSION(3, 27), INTENT(OUT)       :: images
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: images
       INTEGER, INTENT(OUT)                               :: n_img
 
-      INTEGER                                            :: t1, t2, t3
+      INTEGER                                            :: i, t1, t2, t3
+      INTEGER, DIMENSION(3)                              :: n_max
 
+      n_max(:) = 0
+      IF (.NOT. cell%orthorhombic) THEN
+         DO i = 1, 3
+            IF (cell%perd(i) == 1) n_max(i) = MAX(0, FLOOR(0.5_dp + radius*NORM2(cell%h_inv(i, :))))
+         END DO
+      END IF
+      ALLOCATE (images(3, PRODUCT(2*n_max + 1)))
       images(:, 1) = 0.0_dp
       n_img = 1
-      DO t1 = -cell%perd(1), cell%perd(1)
-         DO t2 = -cell%perd(2), cell%perd(2)
-            DO t3 = -cell%perd(3), cell%perd(3)
+      DO t1 = -n_max(1), n_max(1)
+         DO t2 = -n_max(2), n_max(2)
+            DO t3 = -n_max(3), n_max(3)
                IF (t1 == 0 .AND. t2 == 0 .AND. t3 == 0) CYCLE
                n_img = n_img + 1
                images(:, n_img) = REAL(t1, dp)*cell%hmat(:, 1) + REAL(t2, dp)*cell%hmat(:, 2) + &
@@ -101,8 +126,8 @@ CONTAINS
    END SUBROUTINE pair_images
 
 ! **************************************************************************************************
-!> \brief Squared minimum-image distance d²_mic(a, b) = min_t |pbc(a − b) + h t|², t ∈ {−1,0,1}^d;
-!>        the image search catches skewed cells, where pbc(a − b) is not always the shortest.
+!> \brief Squared minimum-image distance d²_mic(a, b) = min_t |pbc(a − b) + h t|² over the images
+!>        of pair_images: exact for d_mic(a, b) ≤ r, larger than r² otherwise.
 !> \param cell simulation cell
 !> \param images h t from pair_images
 !> \param n_img number of image vectors from pair_images
@@ -112,7 +137,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION pair_dist2(cell, images, n_img, a, b) RESULT(d2)
       TYPE(cell_type), POINTER                           :: cell
-      REAL(KIND=dp), DIMENSION(3, 27), INTENT(IN)        :: images
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: images
       INTEGER, INTENT(IN)                                :: n_img
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a, b
       REAL(KIND=dp)                                      :: d2
@@ -137,7 +162,6 @@ CONTAINS
 !> \param matrix_template template for the process grid and AO column block sizes
 !> \param para_env parallel environment
 !> \param eps_filter block screening threshold
-!> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param unit_nr output unit
 !> \param periodic_images select neighbouring-image summation for the Γ-point
 !> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
@@ -147,14 +171,13 @@ CONTAINS
 !>        block centres for the grid-pair cutoff CUTOFF_RADIUS_RL_W
 ! **************************************************************************************************
    SUBROUTINE build_ao_values_on_grid_dbcsr(ri_rs, basis_set_AO, matrix_template, &
-                                            para_env, eps_filter, msg_elem_limit, unit_nr, periodic_images, &
+                                            para_env, eps_filter, unit_nr, periodic_images, &
                                             cutoff_radius_w0, periodic_pair_cutoff)
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_template
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
-      INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: periodic_images
       REAL(KIND=dp), INTENT(IN)                          :: cutoff_radius_w0
@@ -173,7 +196,7 @@ CONTAINS
       LOGICAL                                            :: atom_blocks, mic_centres
       REAL(KIND=dp)                                      :: cutoff_squared, d2_max
       REAL(KIND=dp), ALLOCATABLE                         :: atom_col_buffer(:, :), batch_points(:, :)
-      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images
       TYPE(dbcsr_distribution_type)                      :: dist, template_dist
       TYPE(gto_basis_set_type), POINTER                  :: ao_basis
 
@@ -195,7 +218,7 @@ CONTAINS
       ! The cutoff is not applied (uniform blocking, no centres) when it keeps every atom pair,
       !   max_{A,B} d_mic(R_A, R_B) ≤ r_c .
       IF (mic_centres) THEN
-         CALL pair_images(ri_rs%cell, images, n_img)
+         CALL pair_images(ri_rs%cell, ri_rs%cutoff_radius_v_w, images, n_img)
          d2_max = 0.0_dp
          !$OMP PARALLEL DO DEFAULT(NONE) SHARED(natom, ri_rs, images, n_img) PRIVATE(ia, iatom) &
          !$OMP REDUCTION(MAX:d2_max) SCHEDULE(DYNAMIC, 16)
@@ -303,10 +326,7 @@ CONTAINS
       DO iatom = my_pcol + 1, natom, npcol
          c_size = c_blk_sizes(iatom)
          ALLOCATE (atom_col_buffer(SIZE(batch_points, 2), c_size))
-         cutoff_squared = ri_rs%radius_ao_per_atom(iatom)**2
-         IF (.NOT. periodic_images .AND. ri_rs%cutoff_radius_ri_ao > 0.0_dp) THEN
-            cutoff_squared = ri_rs%cutoff_radius_ri_ao**2
-         END IF
+         cutoff_squared = ri_rs_ao_radius(ri_rs, iatom)**2
          ikind = ri_rs%particle_set(iatom)%atomic_kind%kind_number
          ao_basis => basis_set_AO(ikind)%gto_basis_set
          i_blk = my_prow + 1
@@ -497,16 +517,14 @@ CONTAINS
 !> \param label Mathematical matrix label used in the output
 !> \param para_env communicator shared by all matrix ranks
 !> \param unit_nr output unit; nonpositive values suppress printing
-!> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param suffix Optional text appended to the matrix label
 ! **************************************************************************************************
-   SUBROUTINE print_matrix_occupation(matrix, label, para_env, unit_nr, msg_elem_limit, suffix)
+   SUBROUTINE print_matrix_occupation(matrix, label, para_env, unit_nr, suffix)
 
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix
       CHARACTER(LEN=*), INTENT(IN)                       :: label
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER, INTENT(IN)                                :: unit_nr
-      INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: suffix
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'print_matrix_occupation'
@@ -572,15 +590,15 @@ CONTAINS
 
       INTEGER                                            :: b, c, handle, k, n_img
       REAL(KIND=dp)                                      :: cutoff2, d2, dx
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images
       REAL(KIND=dp), DIMENSION(3)                        :: hi, lo
-      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
 
       CALL timeset(routineN, handle)
 
       cutoff2 = cutoff**2
 
       IF (pair_cutoff_periodic(cell)) THEN
-         CALL pair_images(cell, images, n_img)
+         CALL pair_images(cell, cutoff, images, n_img)
          ALLOCATE (used(SIZE(centroids, 2)))
          !$OMP PARALLEL DO DEFAULT(NONE) SHARED(centroids, blk0, blk1, cutoff2, used, cell, images, &
          !$OMP n_img) PRIVATE(b, c) SCHEDULE(DYNAMIC, 64)
@@ -642,7 +660,7 @@ CONTAINS
       INTEGER                                            :: c, handle, ib, n_img, n_used
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: used_idx
       REAL(KIND=dp)                                      :: cutoff2
-      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images
 
       CALL timeset(routineN, handle)
 
@@ -661,7 +679,7 @@ CONTAINS
       nze_tmpl = 0_int_8
       IF (pair_cutoff_periodic(cell)) THEN
          ! the same pair test as build_geo_template_batch: d²_mic(c_b, c_c) ≤ r_c²
-         CALL pair_images(cell, images, n_img)
+         CALL pair_images(cell, cutoff, images, n_img)
          !$OMP PARALLEL DO DEFAULT(NONE) SHARED(blk0, blk1, n_used, used_idx, centroids, cutoff2, &
          !$OMP r_blk_sizes, cell, images, n_img) PRIVATE(ib, c) REDUCTION(+:nze_tmpl)
          DO ib = blk0, blk1
@@ -736,7 +754,6 @@ CONTAINS
 !>          n = min( n_blocks, max( 1, ⌈V_all / (B − F)⌉, ⌈n_grid / s_msg⌉ ) )
 !>        (budget B, fixed and variable batch memory F and V_all, message-limited rows s_msg)
 !>        and growing n until every batch fits; infeasible if B ≤ F + V_1, V_1 = V_all / n_blocks.
-!> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param r_blk_sizes grid row-block sizes n_b
 !> \param min_dim smaller dimension of the DBCSR process grid
 !> \param pan_first pan_first(p): first grid block of batch p (allocated here)
@@ -753,11 +770,10 @@ CONTAINS
 !> \param fixed_GB the fixed part F per rank (optional)
 !> \param one_block_GB V_1, V of one average block per rank (optional)
 ! **************************************************************************************************
-   SUBROUTINE plan_grid_block_batches(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
+   SUBROUTINE plan_grid_block_batches(r_blk_sizes, min_dim, pan_first, pan_last, &
                                       n_RI, n_ao, n_procs, mem_budget_GB, nnz_row, centroids, cutoff, cell, &
                                       infeasible, fixed_GB, one_block_GB)
 
-      INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       INTEGER, DIMENSION(:), INTENT(IN)                  :: r_blk_sizes
       INTEGER, INTENT(IN)                                :: min_dim
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: pan_first, pan_last
@@ -927,14 +943,14 @@ CONTAINS
       LOGICAL                                            :: keep, periodic
       REAL(KIND=dp)                                      :: cutoff2
       REAL(KIND=dp), ALLOCATABLE                         :: zero_blk(:, :)
-      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images
       TYPE(dbcsr_distribution_type)                      :: dist
 
       CALL timeset(routineN, handle)
 
       cutoff2 = cutoff**2
       periodic = pair_cutoff_periodic(cell)
-      IF (periodic) CALL pair_images(cell, images, n_img)
+      IF (periodic) CALL pair_images(cell, cutoff, images, n_img)
       CALL dbcsr_get_info(L_pan, nblkrows_total=n_pan_blks, row_blk_size=pan_blk_sizes)
       CALL dbcsr_get_info(L_full, nblkrows_total=n_grid_blks, row_blk_size=grid_blk_sizes)
 
@@ -1545,17 +1561,15 @@ CONTAINS
 !>        if no plan fits it.
 !> \param ri_rs collocation and fitting matrices, grid geometry and owned batch cache
 !> \param para_env parallel environment
-!> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param pan_first pan_first(p): first grid row block of batch p (allocated here)
 !> \param pan_last pan_last(p): last grid row block of batch p (allocated here)
 !> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
 !> \param unit_nr output unit (optional); a periodic cutoff plan prints its pair statistics there
 ! **************************************************************************************************
-   SUBROUTINE choose_grid_block_batches(ri_rs, para_env, msg_elem_limit, pan_first, pan_last, cutoff, unit_nr)
+   SUBROUTINE choose_grid_block_batches(ri_rs, para_env, pan_first, pan_last, cutoff, unit_nr)
 
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: pan_first, pan_last
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
@@ -1616,12 +1630,12 @@ CONTAINS
       END IF
       periodic = use_cutoff .AND. pair_cutoff_periodic(ri_rs%cell)
       IF (periodic) THEN
-         CALL plan_grid_block_batches(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
+         CALL plan_grid_block_batches(r_blk_sizes, min_dim, pan_first, pan_last, &
                                       n_RI, n_ao, para_env%num_pe, mem_budget_GB, nnz_row, &
                                       centroids=ri_rs%chunk_centroids, cutoff=effective_cutoff, cell=ri_rs%cell, &
                                       infeasible=no_plan, fixed_GB=fix_GB, one_block_GB=one_GB)
       ELSE
-         CALL plan_grid_block_batches(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
+         CALL plan_grid_block_batches(r_blk_sizes, min_dim, pan_first, pan_last, &
                                       n_RI, n_ao, para_env%num_pe, mem_budget_GB, nnz_row, &
                                       centroids=ri_rs%chunk_centroids, cutoff=effective_cutoff, &
                                       infeasible=no_plan, fixed_GB=fix_GB, one_block_GB=one_GB)

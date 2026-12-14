@@ -13,7 +13,6 @@ MODULE post_scf_bandstructure_methods
                                               eval_bandstructure_properties,&
                                               soc
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE qs_scf,                          ONLY: scf
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

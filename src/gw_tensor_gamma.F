@@ -38,36 +38,39 @@ MODULE gw_tensor_Gamma
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_dbcsr,&
                                               cp_fm_to_dbt
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_tensor_Gamma_3c,              ONLY: check_dist,&
                                               get_3c_integrals,&
                                               store_3c_finish,&
                                               store_3c_init
-   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_gamma_corr_prepare,&
-                                              tensor_gamma_corr_sigma_shifts
+   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_q0_corr_prepare,&
+                                              tensor_q0_corr_sigma_shifts
    USE gw_utils,                        ONLY: G_occ_vir,&
-                                              analyt_conti_and_print,&
-                                              de_init_bs_env
-   USE gw_utils_compute_V_and_W,        ONLY: fm_read,&
+                                              de_init_bs_env,&
+                                              qp_energies_at_k
+   USE gw_utils_compute_V_and_W,        ONLY: delete_unnecessary_files,&
+                                              fm_read,&
                                               fm_write,&
                                               get_W_MIC
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
                                               fm_contract_ABA
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
-   USE input_constants,                 ONLY: G0W0
-   USE kinds,                           ONLY: default_path_length,&
-                                              dp,&
+   USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
-   USE message_passing,                 ONLY: mp_file_delete
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE post_scf_bandstructure_types,    ONLY: Sigma_n_name,&
+                                              Sigma_p_name,&
+                                              Sigma_x_name,&
+                                              chi_name,&
+                                              post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma,&
                                               get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
    USE time_frequency_grids,            ONLY: negative_time,&
-                                              positive_time,&
-                                              transform_time_to_frequency
+                                              positive_time
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -77,9 +80,6 @@ MODULE gw_tensor_Gamma
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_Gamma'
 
    PUBLIC :: gw_calc_tensor_Gamma, &
-             G_occ_vir, &
-             delete_unnecessary_files, &
-             compute_QP_energies, &
              get_mat_chi_Gamma_tau, &
              get_Sigma_x, &
              create_mat_for_Sigma_c, &
@@ -104,6 +104,7 @@ CONTAINS
 
       INTEGER                                            :: handle, i_t, ispin
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: dSigma
+      TYPE(cp_fm_type)                                   :: fm_SC
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_x_Gamma, fm_W_MIC_time
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_Sigma_c_Gamma_time
 
@@ -125,7 +126,7 @@ CONTAINS
       !   S_αβ(iω)  = Y_αβ − [Eᵀ B⁻¹ E]_αβ,   T_Pα(iω) = [G_extern B⁻¹ E]_Pα,   E = F_densityᵀ Zᵀ X
       !   1D, 2D: kernel tables over R;  3D: head constant w(iω), tensors A, B, tail operator K
       IF (bs_env%gamma_point_W) THEN
-         CALL tensor_gamma_corr_prepare(qs_env, bs_env, bs_env%mat_chi_Gamma_tau)
+         CALL tensor_q0_corr_prepare(qs_env, bs_env, bs_env%mat_chi_Gamma_tau)
       END IF
       CALL store_3c_finish(bs_env, bs_env%store_3c_chi)
 
@@ -134,7 +135,7 @@ CONTAINS
       ! single point k = 0, M⁺ W(q = 0) M⁺, plus
       !   1D, 2D: M⁺_c ΔW(iτ) M⁺_c, the head and wings,
       !   3D: [Σ_k γ̃^cos(τ, ω_k) (1/ε_0(iω_k) − 1)] M⁺ K M⁺, the sphere tail
-      CALL get_W_MIC(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, fm_W_MIC_time)
+      CALL get_W_MIC(bs_env, qs_env, fm_W_MIC_time)
 
       ! (νσ|P) and (λµ|Q) kept (compressed) for Σ^x and the time points of Σ^c if they fit
       CALL store_3c_init(bs_env, bs_env%store_3c_W, bs_env%n_intervals_i)
@@ -157,15 +158,22 @@ CONTAINS
       !   Σ^c_λσ(±i|τ|) += Σ_n (SC)_λn ΔΣ^c_n(±i|τ|) (SC)_σn
       ! The Σ^c(iτ) restart files hold Σ^c without the shift: it is recomputed in every run
       ! (χ(iτ) is then still computed or read, see check_for_restart_files).
-      IF (bs_env%gamma_point_W .AND. bs_env%ri_rs%gamma_corr%bulk) THEN
-         CALL tensor_gamma_corr_sigma_shifts(qs_env, bs_env, dSigma)
+      IF (bs_env%gamma_point_W .AND. bs_env%q0_corr%geometry == q0_corr_bulk) THEN
+         CALL tensor_q0_corr_sigma_shifts(qs_env, bs_env, dSigma)
          DO ispin = 1, bs_env%n_spin
+            ! S C, the same for all time points
+            CALL cp_fm_create(fm_SC, bs_env%fm_mo_coeff_Gamma(ispin)%matrix_struct)
+            CALL parallel_gemm('N', 'N', bs_env%n_ao, bs_env%n_ao, bs_env%n_ao, 1.0_dp, &
+                               bs_env%fm_s_Gamma, bs_env%fm_mo_coeff_Gamma(ispin), 0.0_dp, fm_SC)
             DO i_t = 1, bs_env%num_time_freq_points
-               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 1, ispin), &
-                                                 fm_Sigma_c_Gamma_time(i_t, positive_time, ispin))
-               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 2, ispin), &
-                                                 fm_Sigma_c_Gamma_time(i_t, negative_time, ispin))
+               CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 1, ispin), &
+                                              fm_Sigma_c_Gamma_time(i_t, positive_time, ispin), &
+                                              fm_SC=fm_SC)
+               CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 2, ispin), &
+                                              fm_Sigma_c_Gamma_time(i_t, negative_time, ispin), &
+                                              fm_SC=fm_SC)
             END DO
+            CALL cp_fm_release(fm_SC)
          END DO
          DEALLOCATE (dSigma)
       END IF
@@ -214,7 +222,7 @@ CONTAINS
 
          IF (bs_env%read_chi(i_t)) THEN
 
-            CALL fm_read(bs_env%fm_RI_RI, bs_env, bs_env%chi_name, i_t)
+            CALL fm_read(bs_env%fm_RI_RI, bs_env, chi_name, i_t)
 
             CALL copy_fm_to_dbcsr(bs_env%fm_RI_RI, mat_chi_Gamma_tau(i_t)%matrix, &
                                   keep_sparsity=.FALSE.)
@@ -346,7 +354,7 @@ CONTAINS
          CALL cp_dbt_to_dbcsr(bs_env%t_chi, bs_env%mat_RI_RI_tensor%matrix, &
                               mat_chi_Gamma_tau(i_t)%matrix, bs_env%para_env)
 
-         CALL fm_write(bs_env%fm_RI_RI, i_t, bs_env%chi_name, qs_env, &
+         CALL fm_write(bs_env%fm_RI_RI, i_t, chi_name, qs_env, &
                        matrix=mat_chi_Gamma_tau(i_t)%matrix)
 
          CALL destroy_tensors_chi(t_2c_Gocc, t_2c_Gvir, t_3c_for_Gocc, t_3c_for_Gvir, &
@@ -545,7 +553,7 @@ CONTAINS
 
       IF (bs_env%Sigma_x_exists) THEN
          DO ispin = 1, bs_env%n_spin
-            CALL fm_read(fm_Sigma_x_Gamma(ispin), bs_env, bs_env%Sigma_x_name, ispin)
+            CALL fm_read(fm_Sigma_x_Gamma(ispin), bs_env, Sigma_x_name, ispin)
          END DO
       ELSE
          CALL compute_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
@@ -627,7 +635,7 @@ CONTAINS
          CALL cp_dbt_to_dbcsr(t_2c_Sigma_x, bs_env%mat_ao_ao_tensor%matrix, &
                               mat_Sigma_x_Gamma, bs_env%para_env)
 
-         CALL fm_write(bs_env%fm_work_mo(1), ispin, bs_env%Sigma_x_name, qs_env, &
+         CALL fm_write(bs_env%fm_work_mo(1), ispin, Sigma_x_name, qs_env, &
                        matrix=mat_Sigma_x_Gamma)
 
          CALL copy_dbcsr_to_fm(mat_Sigma_x_Gamma, fm_Sigma_x_Gamma(ispin))
@@ -689,10 +697,10 @@ CONTAINS
 
             ! read self-energy from restart
             IF (bs_env%Sigma_c_exists(i_t, ispin)) THEN
-               CALL fm_read(bs_env%fm_work_mo(1), bs_env, bs_env%Sigma_p_name, read_write_index)
+               CALL fm_read(bs_env%fm_work_mo(1), bs_env, Sigma_p_name, read_write_index)
                CALL copy_fm_to_dbcsr(bs_env%fm_work_mo(1), mat_Sigma_pos_tau(i_t, ispin)%matrix, &
                                      keep_sparsity=.FALSE.)
-               CALL fm_read(bs_env%fm_work_mo(1), bs_env, bs_env%Sigma_n_name, read_write_index)
+               CALL fm_read(bs_env%fm_work_mo(1), bs_env, Sigma_n_name, read_write_index)
                CALL copy_fm_to_dbcsr(bs_env%fm_work_mo(1), mat_Sigma_neg_tau(i_t, ispin)%matrix, &
                                      keep_sparsity=.FALSE.)
                IF (bs_env%unit_nr > 0) THEN
@@ -714,9 +722,9 @@ CONTAINS
                                          mat_Sigma_pos_tau(i_t, ispin)%matrix, &
                                          count_skipped=(i_t == 2))
 
-            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, bs_env%Sigma_p_name, qs_env, &
+            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, Sigma_p_name, qs_env, &
                           matrix=mat_Sigma_pos_tau(i_t, ispin)%matrix)
-            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, bs_env%Sigma_n_name, qs_env, &
+            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, Sigma_n_name, qs_env, &
                           matrix=mat_Sigma_neg_tau(i_t, ispin)%matrix)
 
             IF (bs_env%unit_nr > 0) THEN
@@ -1263,70 +1271,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param bs_env ...
-! **************************************************************************************************
-   SUBROUTINE delete_unnecessary_files(bs_env)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'delete_unnecessary_files'
-
-      CHARACTER(LEN=default_path_length)                 :: f_chi, f_W_t, prefix
-      INTEGER                                            :: handle, i_t
-
-      CALL timeset(routineN, handle)
-
-      prefix = bs_env%prefix
-
-      DO i_t = 1, bs_env%num_time_freq_points
-
-         IF (i_t < 10) THEN
-            WRITE (f_chi, '(3A,I1,A)') TRIM(prefix), bs_env%chi_name, "_0", i_t, ".matrix"
-            WRITE (f_W_t, '(3A,I1,A)') TRIM(prefix), bs_env%W_time_name, "_0", i_t, ".matrix"
-         ELSE IF (i_t < 100) THEN
-            WRITE (f_chi, '(3A,I2,A)') TRIM(prefix), bs_env%chi_name, "_", i_t, ".matrix"
-            WRITE (f_W_t, '(3A,I2,A)') TRIM(prefix), bs_env%W_time_name, "_", i_t, ".matrix"
-         ELSE
-            CPABORT('Please implement more than 99 time/frequency points.')
-         END IF
-
-         CALL safe_delete(f_chi, bs_env)
-         CALL safe_delete(f_W_t, bs_env)
-
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE delete_unnecessary_files
-
-! **************************************************************************************************
-!> \brief ...
-!> \param filename ...
-!> \param bs_env ...
-! **************************************************************************************************
-   SUBROUTINE safe_delete(filename, bs_env)
-      CHARACTER(LEN=*)                                   :: filename
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'safe_delete'
-
-      INTEGER                                            :: handle
-      LOGICAL                                            :: file_exists
-
-      CALL timeset(routineN, handle)
-
-      IF (bs_env%para_env%mepos == 0) THEN
-
-         INQUIRE (file=TRIM(filename), exist=file_exists)
-         IF (file_exists) CALL mp_file_delete(TRIM(filename))
-
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE safe_delete
-
-! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
 !> \param qs_env ...
 !> \param fm_Sigma_x_Gamma ...
 !> \param fm_Sigma_c_Gamma_time ...
@@ -1340,7 +1284,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: Sigma_c_ikp_n_freq
       INTEGER                                            :: handle, ikp, ispin, j_t
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n, V_xc_ikp_n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
@@ -1355,7 +1298,6 @@ CONTAINS
       ! JW TODO: fully distribute these arrays at given time; also eigenvalues in bs_env
       ALLOCATE (V_xc_ikp_n(bs_env%n_ao), Sigma_x_ikp_n(bs_env%n_ao))
       ALLOCATE (Sigma_c_ikp_n_time(bs_env%n_ao, bs_env%num_time_freq_points, 2))
-      ALLOCATE (Sigma_c_ikp_n_freq(bs_env%n_ao, bs_env%num_freq_points_fit))
 
       qp_summary%n_kpoints = bs_env%nkp_bs_and_DOS
       DO ispin = 1, bs_env%n_spin
@@ -1392,14 +1334,10 @@ CONTAINS
                                   ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ks_ikp, cfm_work_ikp)
             END DO
 
-            ! 7. Σ^c_nn(k_i,iτ) -> Σ^c_nn(k_i,iω)
-            CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_ikp_n_time, Sigma_c_ikp_n_freq)
-            Sigma_c_ikp_n_freq(1:bs_env%n_occ(ispin), :) = CONJG(Sigma_c_ikp_n_freq(1:bs_env%n_occ(ispin), :))
-
-            ! 8. Analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
-            !    ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
-            CALL analyt_conti_and_print(bs_env, Sigma_c_ikp_n_freq, Sigma_x_ikp_n, V_xc_ikp_n, &
-                                        bs_env%eigenval_scf(:, ikp, ispin), ikp, ispin, qp_summary)
+            ! 7. Σ^c_nn(k_i,iτ) -> Σ^c_nn(k_i,iω), analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ)
+            !    and ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
+            CALL qp_energies_at_k(bs_env, Sigma_c_ikp_n_time, Sigma_x_ikp_n, V_xc_ikp_n, &
+                                  ikp, ispin, qp_summary)
 
          END DO ! ikp_DOS
 
@@ -1407,8 +1345,8 @@ CONTAINS
 
       CALL get_all_VBM_CBM_bandgaps(bs_env)
 
-      ! Σ^x is releases here in case of G0W0
-      IF (bs_env%gw_flavour == G0W0) CALL cp_fm_release(fm_Sigma_x_Gamma)
+      ! Σ^x is released here (the tensor code is G0W0 only, check_gw_input)
+      CALL cp_fm_release(fm_Sigma_x_Gamma)
       CALL cp_fm_release(fm_Sigma_c_Gamma_time)
       CALL cp_cfm_release(cfm_ks_ikp)
       CALL cp_cfm_release(cfm_s_ikp)

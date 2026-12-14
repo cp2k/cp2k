@@ -55,8 +55,7 @@ MODULE ri_rs_api
                                                    regularized_metric_inverse_adjoint,&
                                                    similarity_transform
    USE ri_rs_three_centre_integrals,         ONLY: build_3c_integral_block
-   USE ri_rs_types,                          ONLY: gamma_corr_type,&
-                                                   ri_rs_env,&
+   USE ri_rs_types,                          ONLY: ri_rs_env,&
                                                    ri_rs_first_geometry_type,&
                                                    ri_rs_grid_opt_type,&
                                                    ri_rs_set_basis_and_parallel_environment,&
@@ -67,7 +66,7 @@ MODULE ri_rs_api
    PRIVATE
 
    ! RI-RS environment, its basis sets and ranks
-   PUBLIC :: gamma_corr_type, ri_rs_env, ri_rs_first_geometry_type, ri_rs_grid_opt_type, &
+   PUBLIC :: ri_rs_env, ri_rs_first_geometry_type, ri_rs_grid_opt_type, &
              ri_rs_set_basis_and_parallel_environment, rows_of_rank
 
    ! sizes of stored numbers and the memory RI-RS arrays may use

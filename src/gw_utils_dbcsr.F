@@ -12,58 +12,22 @@
 ! **************************************************************************************************
 MODULE gw_utils_dbcsr
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_copy, dbcsr_create, dbcsr_get_block_p, dbcsr_iterator_blocks_left, &
+        dbcsr_add, dbcsr_create, dbcsr_get_block_p, dbcsr_iterator_blocks_left, &
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
-        dbcsr_multiply, dbcsr_release, dbcsr_type
+        dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
+   USE cp_fm_types,                     ONLY: cp_fm_type
    USE kinds,                           ONLY: dp
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: dbcsr_contract_ABA, hadamard_product, hadamard_product_inplace
+   PUBLIC :: dbcsr_contract_ABA, dbcsr_weighted_sum_to_fm, hadamard_product_inplace
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_dbcsr'
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Computes the scaled element-wise product C = factor (A ◦ B) while preserving the
-!>        block structure of A. Blocks absent from B are retained in C with zero values.
-!> \param matrix_A First factor and source of the block structure
-!> \param matrix_B Second factor
-!> \param matrix_C Scaled element-wise product
-!> \param factor Scaling factor
-! **************************************************************************************************
-   SUBROUTINE hadamard_product(matrix_A, matrix_B, matrix_C, factor)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_A, matrix_B, matrix_C
-      REAL(KIND=dp), INTENT(IN)                          :: factor
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hadamard_product'
-
-      INTEGER                                            :: handle, icol, irow
-      LOGICAL                                            :: found
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block_B, block_C
-      TYPE(dbcsr_iterator_type)                          :: iterator
-
-      CALL timeset(routineN, handle)
-
-      CALL dbcsr_copy(matrix_C, matrix_A)
-      CALL dbcsr_iterator_start(iterator, matrix_C)
-      DO WHILE (dbcsr_iterator_blocks_left(iterator))
-         CALL dbcsr_iterator_next_block(iterator, irow, icol, block_C)
-         CALL dbcsr_get_block_p(matrix_B, irow, icol, block_B, found)
-         IF (found) THEN
-            block_C(:, :) = factor*block_C(:, :)*block_B(:, :)
-         ELSE
-            block_C(:, :) = 0.0_dp
-         END IF
-      END DO
-      CALL dbcsr_iterator_stop(iterator)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE hadamard_product
 
 ! **************************************************************************************************
 !> \brief Form A = factor * (A element-wise B) without changing A's block structure.
@@ -151,5 +115,36 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE dbcsr_contract_ABA
+
+! **************************************************************************************************
+!> \brief Weighted sum of DBCSR matrices, copied to a full matrix, e.g. the time-to-frequency
+!>        transform χ_PQ(iω_j) = Σ_t w_jt χ_PQ(iτ_t):
+!>          mat_work = Σ_t weights(t) mat_terms(t),   fm_sum ← mat_work
+!> \param mat_work DBCSR work matrix with the structure of the terms; overwritten
+!> \param mat_terms terms of the sum, t = 1 .. SIZE(weights)
+!> \param weights weights of the terms
+!> \param fm_sum full matrix that receives the sum
+! **************************************************************************************************
+   SUBROUTINE dbcsr_weighted_sum_to_fm(mat_work, mat_terms, weights, fm_sum)
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: mat_work
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: mat_terms
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weights
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_sum
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_weighted_sum_to_fm'
+
+      INTEGER                                            :: handle, i_t
+
+      CALL timeset(routineN, handle)
+
+      CALL dbcsr_set(mat_work, 0.0_dp)
+      DO i_t = 1, SIZE(weights)
+         CALL dbcsr_add(mat_work, mat_terms(i_t)%matrix, 1.0_dp, weights(i_t))
+      END DO
+      CALL copy_dbcsr_to_fm(mat_work, fm_sum)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE dbcsr_weighted_sum_to_fm
 
 END MODULE gw_utils_dbcsr

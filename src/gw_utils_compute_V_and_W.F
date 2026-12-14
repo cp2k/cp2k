@@ -14,7 +14,7 @@ MODULE gw_utils_compute_V_and_W
    USE constants_operator,              ONLY: operator_coulomb
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_release, &
+        dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, &
         dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks
@@ -46,8 +46,8 @@ MODULE gw_utils_compute_V_and_W
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE distribution_2d_types,           ONLY: distribution_2d_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_folded_to_W,&
-                                              gamma_corr_chi_PQ_at_freq
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_folded_to_W
+   USE gw_utils_dbcsr,                  ONLY: dbcsr_weighted_sum_to_fm
    USE gw_utils_fm,                     ONLY: fm_sqrt
    USE input_constants,                 ONLY: ri_rs_non_periodic,&
                                               rtp_method_bse,&
@@ -58,10 +58,13 @@ MODULE gw_utils_compute_V_and_W
                                               dp
    USE kpoint_coulomb_2c,               ONLY: build_2c_coulomb_matrix_kp
    USE machine,                         ONLY: m_walltime
+   USE message_passing,                 ONLY: mp_file_delete
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: W_time_name,&
+                                              chi_name,&
+                                              post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: qs_kind_type
@@ -80,6 +83,8 @@ MODULE gw_utils_compute_V_and_W
              compute_W_MIC_freq_zero_Gamma, &
              fm_read, &
              fm_write, &
+             restart_file_name, &
+             delete_unnecessary_files, &
              get_V_tr_R
 
 CONTAINS
@@ -105,7 +110,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_W_freq_zero'
 
-      INTEGER                                            :: handle, i_t
+      INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: t1
       TYPE(cp_fm_type)                                   :: fm_Minv_coulomb_factor, fm_Minv_V_Minv
 
@@ -117,12 +122,9 @@ CONTAINS
       CALL compute_coulomb_factors(bs_env, qs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor)
 
       ! 2. χ_PQ(0) = Σ_t w⁰_t χ_PQ(iτ_t) -> bs_env%fm_chi_Gamma_freq
-      CALL dbcsr_set(bs_env%mat_RI_RI%matrix, 0.0_dp)
-      DO i_t = 1, bs_env%num_time_freq_points
-         CALL dbcsr_add(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau(i_t)%matrix, 1.0_dp, &
-                        bs_env%time_frequency_grid%time_weights_at_zero_frequency(i_t))
-      END DO
-      CALL copy_dbcsr_to_fm(bs_env%mat_RI_RI%matrix, bs_env%fm_chi_Gamma_freq)
+      CALL dbcsr_weighted_sum_to_fm(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau, &
+                                    bs_env%time_frequency_grid%time_weights_at_zero_frequency( &
+                                    1:bs_env%num_time_freq_points), bs_env%fm_chi_Gamma_freq)
 
       ! 3. ε(0) = Id + Aᵀ χ(0) A,  W_f(0) = A (ε⁻¹(0) − Id) Aᵀ
       ALLOCATE (fm_W_freq_zero(1))
@@ -147,16 +149,15 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief W_f(iτ_i) = M⁻¹ W^c(iτ_i) M⁻¹ of the large-cell Γ-point GW (tensor, periodic RI-RS):
-!>        read from the restart files if all exist, otherwise computed by compute_W.
+!>        read from the restart files if all exist, otherwise computed by compute_W from
+!>        χ_PQ(iτ_i, k = 0) = bs_env%mat_chi_Gamma_tau, which is deallocated here.
 !> \param bs_env band-structure environment
 !> \param qs_env QS environment
-!> \param mat_chi_Gamma_tau χ_PQ(iτ_i, k = 0) for every time point; deallocated here
 !> \param fm_W_MIC_time W_f(iτ_i) for every time point; allocated here
 ! **************************************************************************************************
-   SUBROUTINE get_W_MIC(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
+   SUBROUTINE get_W_MIC(bs_env, qs_env, fm_W_MIC_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_MIC_time
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_W_MIC'
@@ -166,9 +167,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       IF (bs_env%all_W_exist) THEN
-         CALL read_W_MIC_time(bs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
+         CALL read_W_MIC_time(bs_env, bs_env%mat_chi_Gamma_tau, fm_W_MIC_time)
       ELSE
-         CALL compute_W(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
+         CALL compute_W(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, fm_W_MIC_time)
       END IF
 
       CALL timestop(handle)
@@ -219,9 +220,9 @@ CONTAINS
          ! 2a. The Γ-point correction in the same folded representation,
          !       wires, slabs: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
          !       bulk:  W_f(iτ) += [Σ_k T^(ω→τ)(1/ε_0(iω_k) − 1)] M⁺ K M⁺  (sphere-tail term;
-         !              head and wings go to Σ^c, gamma_corr_sigma_shifts)
-         IF (bs_env%ri_rs%gamma_corr%enabled) THEN
-            CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_time)
+         !              head and wings go to Σ^c, q0_corr_sigma_shifts)
+         IF (bs_env%q0_corr%enabled) THEN
+            CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_time)
          END IF
 
       ELSE
@@ -240,7 +241,7 @@ CONTAINS
       !    them; not for the molecular RI-RS GW, which never reads them back
       IF (bs_env%gw_implementation /= ri_rs_non_periodic) THEN
          DO i_t = 1, bs_env%num_time_freq_points
-            CALL fm_write(fm_W_time(i_t), i_t, bs_env%W_time_name, qs_env)
+            CALL fm_write(fm_W_time(i_t), i_t, W_time_name, qs_env)
          END DO
       END IF
 
@@ -293,7 +294,9 @@ CONTAINS
 
       ! 2. Per frequency: χ(iω_j), W_f(iω_j) = A (ε⁻¹(iω_j) − Id) Aᵀ, added to W_f(iτ_i)
       DO j_w = 1, bs_env%num_time_freq_points
-         CALL compute_fm_chi_Gamma_freq(bs_env, bs_env%fm_chi_Gamma_freq, j_w, mat_chi_Gamma_tau)
+         CALL dbcsr_weighted_sum_to_fm(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau, &
+                                       bs_env%time_frequency_grid%cosine_time_to_frequency( &
+                                       j_w, 1:bs_env%num_time_freq_points), bs_env%fm_chi_Gamma_freq)
          CALL compute_fm_W_freq(bs_env, bs_env%fm_chi_Gamma_freq, fm_Minv_V_Minv, &
                                 fm_Minv_coulomb_factor, bs_env%fm_W_MIC_freq)
          CALL Fourier_transform_w_to_t(bs_env, fm_W_time, bs_env%fm_W_MIC_freq, j_w)
@@ -420,9 +423,9 @@ CONTAINS
 !>          χ_PQ(0) = Σ_t w⁰_t χ_PQ(Γ, iτ_t) ,   A = M⁺(0) Bᵀ ,   Bᵀ B = V(0) ,
 !>          ε(0) = Id + Aᵀ χ(0) A ,   W_f(0) = M⁺ W(0) M⁺ = A (ε⁻¹(0) − Id) Aᵀ ,
 !>
-!>        plus the Γ-point correction at ω = 0 (gamma_corr_add_folded_to_W, static frequency set):
+!>        plus the Γ-point correction at ω = 0 (q0_corr_add_folded_to_W, static frequency set):
 !>        1D, 2D W_f(0) += M⁺_c ΔW(0) M⁺_c; 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
-!>        Needs the correction prepared with the static frequency set (gc%ready, gc%static).
+!>        Needs the correction prepared with the static frequency set (qc%ready, qc%static).
 !> \param bs_env band-structure environment; time grid, M⁺(0), correction data
 !> \param qs_env QS environment
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ_t) for every time point; deallocated here
@@ -444,8 +447,8 @@ CONTAINS
 
       t1 = m_walltime()
       n_RI = bs_env%n_RI
-      CPASSERT(bs_env%ri_rs%gamma_corr%ready)
-      CPASSERT(bs_env%ri_rs%gamma_corr%static)
+      CPASSERT(bs_env%q0_corr%ready)
+      CPASSERT(bs_env%q0_corr%static)
       ! the W mesh is the single point k = 0 (setup_kpoints_chi_eps_W)
       CPASSERT(bs_env%nkp_chi_eps_W_orig_plus_extra == 1)
 
@@ -453,7 +456,9 @@ CONTAINS
       !    χ(iτ) is released
       ALLOCATE (fm_W_MIC_freq_zero(1))
       CALL cp_fm_create(fm_W_MIC_freq_zero(1), bs_env%fm_struct_RI_RI, set_zero=.TRUE.)
-      CALL gamma_corr_chi_PQ_at_freq(bs_env, fm_W_MIC_freq_zero(1), 1, mat_chi_Gamma_tau)
+      CALL dbcsr_weighted_sum_to_fm(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau, &
+                                    bs_env%q0_corr%t2w(1, 1:bs_env%num_time_freq_points), &
+                                    fm_W_MIC_freq_zero(1))
       CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
 
       ! 2. A = M⁺(0) Bᵀ and A Aᵀ (upper triangle) = M⁺ V(0) M⁺
@@ -467,7 +472,7 @@ CONTAINS
       CALL cp_fm_release(fm_AAt)
 
       ! 4. Γ-point correction at ω = 0 in the same folded representation
-      CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
+      CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
 
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
@@ -547,15 +552,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n_RI = bs_env%n_RI
-      CPASSERT(bs_env%ri_rs%gamma_corr%enabled)
-      CPASSERT(bs_env%ri_rs%gamma_corr%V_zero_cached)
+      CPASSERT(bs_env%q0_corr%enabled)
+      CPASSERT(bs_env%q0_corr%V_zero_cached)
 
       ! V(0) = Bᵀ B, upper Cholesky factor; for a slab or wire V(0) need not be positive definite
       ! and fm_sqrt returns the symmetric B = V_+^½ of the eigenvalues > 0.
       CALL cp_fm_create(fm_B, bs_env%fm_struct_RI_RI)
-      CALL fm_sqrt(bs_env%ri_rs%gamma_corr%fm_V_zero, fm_B)
-      CALL cp_fm_release(bs_env%ri_rs%gamma_corr%fm_V_zero)
-      bs_env%ri_rs%gamma_corr%V_zero_cached = .FALSE.
+      CALL fm_sqrt(bs_env%q0_corr%fm_V_zero, fm_B)
+      CALL cp_fm_release(bs_env%q0_corr%fm_V_zero)
+      bs_env%q0_corr%V_zero_cached = .FALSE.
 
       ! A = M⁺(0) Bᵀ
       CALL cp_fm_create(fm_A, bs_env%fm_struct_RI_RI)
@@ -592,7 +597,7 @@ CONTAINS
 
          t1 = m_walltime()
 
-         CALL fm_read(fm_W_MIC_time(i_t), bs_env, bs_env%W_time_name, i_t)
+         CALL fm_read(fm_W_MIC_time(i_t), bs_env, W_time_name, i_t)
 
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,I5,A,I3,A,F10.1,A)') &
@@ -719,8 +724,8 @@ CONTAINS
 !>        For ε = U^T U, solve Z U = A, then W = Z Z^T - A A^T.
 !>        If Cholesky fails, use the same eigenvalue cutoff as the inverse path:
 !>        Z = A ε^(-1/2), with discarded eigenmodes set to zero.
-!> \param bs_env ...
-!> \param fm_chi_freq_j ...
+!> \param bs_env band-structure environment
+!> \param fm_chi_freq_j χ(iω_j) in the RI basis
 !> \param fm_Minv_V_Minv full symmetric matrix M^-1 V M^-1 = A A^T
 !> \param fm_Minv_coulomb_factor RI metric and Coulomb factor A = M^-1 B^T
 !> \param fm_W_freq_j full symmetric metric-dressed correlation interaction W
@@ -818,13 +823,7 @@ CONTAINS
       unit_nr = -1
       IF (bs_env%para_env%is_source()) THEN
 
-         IF (idx < 10) THEN
-            WRITE (f_chi, '(3A,I1,A)') TRIM(bs_env%prefix), TRIM(mat_name), "_0", idx, ".matrix"
-         ELSE IF (idx < 100) THEN
-            WRITE (f_chi, '(3A,I2,A)') TRIM(bs_env%prefix), TRIM(mat_name), "_", idx, ".matrix"
-         ELSE
-            CPABORT('Please implement more than 99 time/frequency points.')
-         END IF
+         f_chi = restart_file_name(bs_env%prefix, mat_name, idx, ".matrix")
 
          CALL open_file(file_name=TRIM(f_chi), file_action="READ", file_form="UNFORMATTED", &
                         file_position="REWIND", file_status="OLD", unit_number=unit_nr)
@@ -875,13 +874,7 @@ CONTAINS
             CALL copy_dbcsr_to_fm(matrix, fm)
          END IF
 
-         IF (matrix_index < 10) THEN
-            WRITE (filename, '(3A,I1)') "RESTART_", matrix_name, "_0", matrix_index
-         ELSE IF (matrix_index < 100) THEN
-            WRITE (filename, '(3A,I2)') "RESTART_", matrix_name, "_", matrix_index
-         ELSE
-            CPABORT('Please implement more than 99 time/frequency points.')
-         END IF
+         filename = restart_file_name("RESTART_", matrix_name, matrix_index, "")
 
          unit_nr = cp_print_key_unit_nr(logger, input, key, extension=".matrix", &
                                         file_form="UNFORMATTED", middle_name=TRIM(filename), &
@@ -898,42 +891,80 @@ CONTAINS
    END SUBROUTINE fm_write
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
-!> \param fm_chi_Gamma_freq ...
-!> \param j_w ...
-!> \param mat_chi_Gamma_tau ...
+!> \brief Name of a GW restart matrix file, prefix + matrix name + "_" + two-digit index + extension,
+!>        e.g. "<project>-RESTART_chi_03.matrix".
+!> \param prefix file-name prefix
+!> \param mat_name matrix name, e.g. chi_name
+!> \param idx index (time/frequency point, spin or combined spin and time index), 0 .. 99
+!> \param extension appended after the index, e.g. ".matrix"
+!> \return the file name
 ! **************************************************************************************************
-   SUBROUTINE compute_fm_chi_Gamma_freq(bs_env, fm_chi_Gamma_freq, j_w, mat_chi_Gamma_tau)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(cp_fm_type)                                   :: fm_chi_Gamma_freq
-      INTEGER                                            :: j_w
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
+   FUNCTION restart_file_name(prefix, mat_name, idx, extension) RESULT(file_name)
+      CHARACTER(LEN=*), INTENT(IN)                       :: prefix, mat_name
+      INTEGER, INTENT(IN)                                :: idx
+      CHARACTER(LEN=*), INTENT(IN)                       :: extension
+      CHARACTER(LEN=default_path_length)                 :: file_name
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_fm_chi_Gamma_freq'
+      IF (idx < 10) THEN
+         WRITE (file_name, '(3A,I1,A)') TRIM(prefix), TRIM(mat_name), "_0", idx, extension
+      ELSE IF (idx < 100) THEN
+         WRITE (file_name, '(3A,I2,A)') TRIM(prefix), TRIM(mat_name), "_", idx, extension
+      ELSE
+         CPABORT('Please implement more than 99 time/frequency points.')
+      END IF
+
+   END FUNCTION restart_file_name
+
+! **************************************************************************************************
+!> \brief Deletes the χ(iτ) and W(iτ) restart files of all time points, if present.
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE delete_unnecessary_files(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'delete_unnecessary_files'
 
       INTEGER                                            :: handle, i_t
-      REAL(KIND=dp)                                      :: weight_ij
 
       CALL timeset(routineN, handle)
 
-      CALL dbcsr_set(bs_env%mat_RI_RI%matrix, 0.0_dp)
-
       DO i_t = 1, bs_env%num_time_freq_points
 
-         weight_ij = bs_env%time_frequency_grid%cosine_time_to_frequency(j_w, i_t)
-
-         ! Fourier transform
-         CALL dbcsr_add(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau(i_t)%matrix, &
-                        1.0_dp, weight_ij)
+         CALL safe_delete(restart_file_name(bs_env%prefix, chi_name, i_t, ".matrix"), bs_env)
+         CALL safe_delete(restart_file_name(bs_env%prefix, W_time_name, i_t, ".matrix"), bs_env)
 
       END DO
 
-      CALL copy_dbcsr_to_fm(bs_env%mat_RI_RI%matrix, fm_chi_Gamma_freq)
+      CALL timestop(handle)
+
+   END SUBROUTINE delete_unnecessary_files
+
+! **************************************************************************************************
+!> \brief ...
+!> \param filename ...
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE safe_delete(filename, bs_env)
+      CHARACTER(LEN=*)                                   :: filename
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'safe_delete'
+
+      INTEGER                                            :: handle
+      LOGICAL                                            :: file_exists
+
+      CALL timeset(routineN, handle)
+
+      IF (bs_env%para_env%mepos == 0) THEN
+
+         INQUIRE (file=TRIM(filename), exist=file_exists)
+         IF (file_exists) CALL mp_file_delete(TRIM(filename))
+
+      END IF
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_fm_chi_Gamma_freq
+   END SUBROUTINE safe_delete
 
 ! **************************************************************************************************
 !> \brief W_f(iω=0) = sum_j w_j W_f(iτ_j) with the time weights w_j of the grid at zero
