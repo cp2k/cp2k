@@ -106,7 +106,8 @@ MODULE bibliography
                             Olsen1988, Stratmann1998, Vecharynski2017, Stathopoulos1998, Bai2012, &
                             Fukaya2014, Schreder2024_3, Pizzi2020, Marzari1997, Souza2001, &
                             Hummel2017, Cheng2015, Fei2021, Bitzek2006, Guenole2020, Kaltak2020, &
-                            Douglas1974, Hess1986, vanLenthe1993, vanLenthe1994, vanWullen1998
+                            Douglas1974, Hess1986, vanLenthe1993, vanLenthe1994, vanWullen1998, Dyall1997, &
+                            Liu2009
 
 CONTAINS
 
@@ -2631,6 +2632,19 @@ CONTAINS
                          "fluorides and chlorides, and comparison with first-order relativistic calculations", &
                          source="J. Chem. Phys.", volume="109", pages="392-399", &
                          year=1998, doi="10.1063/1.476576")
+
+      CALL add_reference(key=Dyall1997, &
+                         authors=s2a("K. G. Dyall"), &
+                         title="Interfacing relativistic and nonrelativistic methods. I. Normalized "// &
+                         "elimination of the small component in the modified Dirac equation", &
+                         source="J. Chem. Phys.", volume="106", pages="9618-9626", &
+                         year=1997, doi="10.1063/1.473860")
+
+      CALL add_reference(key=Liu2009, &
+                         authors=s2a("W. Liu", "D. Peng"), &
+                         title="Exact two-component Hamiltonians revisited", &
+                         source="J. Chem. Phys.", volume="131", pages="031104", &
+                         year=2009, doi="10.1063/1.3159445")
 
    END SUBROUTINE add_all_references
 

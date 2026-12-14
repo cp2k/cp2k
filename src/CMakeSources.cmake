@@ -913,6 +913,7 @@ list(
   wannier90_projections.F
   wannier_states.F
   wannier_states_types.F
+  x2c_scalar_relativistic.F
   xas_control.F
   xas_env_types.F
   xas_methods.F
