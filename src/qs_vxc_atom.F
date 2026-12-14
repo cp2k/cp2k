@@ -98,7 +98,6 @@ MODULE qs_vxc_atom
                                               skala_periodic_partition_type,&
                                               skala_periodic_window_radius
    USE skala_gpw_functional,            ONLY: build_vxc_from_feature_grads,&
-                                              native_skala_gapw_density_partition,&
                                               skala_gapw_atom_composite_energy,&
                                               skala_gapw_atom_vxc_of_r_pair,&
                                               skala_gapw_density_partition_hard_minus_soft,&
@@ -106,8 +105,6 @@ MODULE qs_vxc_atom
                                               skala_gapw_density_partition_none,&
                                               skala_gapw_density_partition_soft_only
    USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              get_gauxc_section,&
-                                              get_skala_native_section,&
                                               skala_backend_descriptor_type,&
                                               skala_backend_native,&
                                               skala_env_backend,&
@@ -456,8 +453,7 @@ CONTAINS
       TYPE(rho_atom_coeff), DIMENSION(:, :), POINTER     :: r_h_d, r_s_d
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: my_rho_atom_set
       TYPE(rho_atom_type), POINTER                       :: rho_atom
-      TYPE(section_vals_type), POINTER                   :: input, model_section, my_xc_section, &
-                                                            native_section, xc_fun_section
+      TYPE(section_vals_type), POINTER                   :: input, my_xc_section, xc_fun_section
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
       TYPE(skala_backend_descriptor_type)                :: backend_desc
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
@@ -557,25 +553,13 @@ CONTAINS
       END IF
       skala_atom_grid = backend_desc%is_model
       native_skala_grid = backend_desc%kind == skala_backend_native
-      gapw_representation = skala_gapw_cp2k_default
-      atom_composite_diagnostic = .FALSE.
-      atom_composite_reference = .FALSE.
+      gapw_representation = backend_desc%gapw_representation
+      native_grid_diagnostics = backend_desc%diagnostics
+      atom_composite_diagnostic = backend_desc%gapw_atom_composite_diagnostic
+      atom_composite_reference = backend_desc%gapw_atom_composite_reference
+      atom_composite_components = backend_desc%gapw_atom_composite_components
+      feature_vxc_step = backend_desc%gapw_atom_composite_fd_step
       paw_pseudopotentials = .FALSE.
-      native_grid_diagnostics = .FALSE.
-      atom_composite_components = 1
-      feature_vxc_step = 3.0E-3_dp
-      IF (skala_atom_grid) THEN
-         native_section => get_skala_native_section(my_xc_section)
-         model_section => native_section
-         IF (.NOT. ASSOCIATED(model_section)) model_section => get_gauxc_section(my_xc_section)
-         CPASSERT(ASSOCIATED(model_section))
-         CALL section_vals_val_get(model_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
-                                   i_val=gapw_representation)
-         IF (ASSOCIATED(native_section)) THEN
-            CALL section_vals_val_get(native_section, "DIAGNOSTICS", &
-                                      l_val=native_grid_diagnostics)
-         END IF
-      END IF
       IF (skala_atom_grid) THEN
          DO ikind = 1, SIZE(my_kind_set)
             NULLIFY (gth_potential, sgp_potential)
@@ -585,22 +569,6 @@ CONTAINS
                                    (paw_atom .AND. (ASSOCIATED(gth_potential) .OR. &
                                                     ASSOCIATED(sgp_potential)))
          END DO
-      END IF
-      IF (skala_atom_grid .AND. native_skala_grid) THEN
-         native_section => get_skala_native_section(my_xc_section)
-         CPASSERT(ASSOCIATED(native_section))
-         CALL section_vals_val_get(native_section, &
-                                   "GAPW_ATOM_COMPOSITE_DIAGNOSTIC", &
-                                   l_val=atom_composite_diagnostic)
-         CALL section_vals_val_get(native_section, &
-                                   "GAPW_ATOM_COMPOSITE_REFERENCE", &
-                                   l_val=atom_composite_reference)
-         CALL section_vals_val_get(native_section, &
-                                   "GAPW_ATOM_COMPOSITE_COMPONENTS", &
-                                   i_val=atom_composite_components)
-         CALL section_vals_val_get(native_section, &
-                                   "GAPW_ATOM_COMPOSITE_FD_STEP", &
-                                   r_val=feature_vxc_step)
       END IF
       atom_composite_reference = atom_composite_reference .OR. &
                                  (gapw_representation == skala_gapw_paw_one_center .AND. &
@@ -621,10 +589,7 @@ CONTAINS
          use_atom_composite_tau = .FALSE.
       END IF
       IF (PRESENT(composite_reference_active)) composite_reference_active = atom_composite_reference
-      gapw_density_partition = skala_gapw_density_partition_hard_minus_soft
-      IF (skala_atom_grid) THEN
-         gapw_density_partition = native_skala_gapw_density_partition(my_xc_section)
-      END IF
+      gapw_density_partition = backend_desc%gapw_density_partition
       use_virial = ASSOCIATED(virial)
       IF (use_virial) use_virial = my_calculate_forces .AND. &
                                    virial%pv_calculate .AND. (.NOT. virial%pv_numer)

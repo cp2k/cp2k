@@ -48,10 +48,12 @@ MODULE skala_gpw_functional
         skala_response_reference_invalidate_subchunks, skala_weight_grad_cache_type, &
         smooth_partition_atomic_weight_scale_derivative, smooth_partition_derivative_action, &
         smooth_partition_weights, sort_chunks_by_padded_rows
-   USE skala_model_selection,           ONLY: &
-        describe_skala_backend, get_gauxc_section, get_skala_native_section, &
-        require_skala_model_key, resolve_skala_execution_target, resolve_skala_model_path, &
-        skala_backend_descriptor_type, skala_backend_none, xc_section_uses_skala_model
+   USE skala_model_selection,           ONLY: describe_skala_backend,&
+                                              require_skala_model_key,&
+                                              resolve_skala_execution_target,&
+                                              resolve_skala_model_path,&
+                                              skala_backend_descriptor_type,&
+                                              skala_backend_none
    USE skala_torch_api,                 ONLY: skala_torch_model_get_exc,&
                                               skala_torch_model_get_exc_device,&
                                               skala_torch_model_get_exc_segments,&
@@ -68,12 +70,10 @@ MODULE skala_gpw_functional
         torch_tensor_grad_batch_deferred, torch_tensor_hessian_vector, torch_tensor_item_double, &
         torch_tensor_narrow, torch_tensor_release, torch_tensor_set_requires_grad, &
         torch_tensor_to_device_leaf, torch_tensor_type, torch_use_cuda
-   USE xc_input_constants,              ONLY: skala_gapw_atom_composite_grid,&
-                                              skala_gapw_common_grid,&
-                                              skala_gapw_cp2k_default,&
-                                              skala_gapw_direct_valence,&
-                                              skala_gapw_paw_one_center,&
-                                              skala_gapw_paw_one_center_split,&
+   USE xc_input_constants,              ONLY: skala_gapw_density_partition_hard_minus_soft,&
+                                              skala_gapw_density_partition_hard_only,&
+                                              skala_gapw_density_partition_none,&
+                                              skala_gapw_density_partition_soft_only,&
                                               skala_gpw_atom_partition_hard,&
                                               skala_gpw_atom_partition_smooth
    USE xc_rho_cflags_types,             ONLY: xc_rho_cflags_type
@@ -97,18 +97,13 @@ MODULE skala_gpw_functional
                                            ngrad_per_point = skala_n_dynamic_per_point
    REAL(KIND=dp), PARAMETER, PRIVATE    :: weight_cache_cell_tol = 1.0E-12_dp
    REAL(KIND=dp), PARAMETER, PRIVATE    :: weight_cache_weight_tol = 1.0E-10_dp
-   INTEGER, PARAMETER, PUBLIC           :: skala_gapw_density_partition_hard_minus_soft = 1, &
-                                           skala_gapw_density_partition_hard_only = 2, &
-                                           skala_gapw_density_partition_soft_only = 3, &
-                                           skala_gapw_density_partition_none = 4
    PUBLIC :: build_vxc_from_feature_grads, ensure_native_skala_grid_scope, &
              skala_gapw_atom_composite_energy, skala_gapw_atom_vxc_of_r_pair, &
-             native_skala_gapw_atom_composite_requested, &
-             native_skala_uses_atom_composite_grid, &
-             native_skala_gapw_composite_direct_ao, native_skala_gapw_composite_reference, &
-             native_skala_gapw_density_partition, skala_gpw_eval, skala_gpw_weight_derivative, &
-             skala_execution_use_cuda, skala_gpw_release_caches, skala_gapw_representation, &
+             skala_gpw_eval, skala_gpw_weight_derivative, &
+             skala_execution_use_cuda, skala_gpw_release_caches, &
              skala_gpw_fxc, skala_gpw_fxc_prep
+   PUBLIC :: skala_gapw_density_partition_hard_minus_soft, skala_gapw_density_partition_hard_only, &
+             skala_gapw_density_partition_soft_only, skala_gapw_density_partition_none
 
 CONTAINS
 
@@ -136,197 +131,6 @@ CONTAINS
       END IF
 
    END SUBROUTINE ensure_skala_torch_threads
-! **************************************************************************************************
-!> \brief Read the shared SKALA_NATIVE chunk/partition controls in one place.
-!> \param xc_section ...
-!> \param atom_chunks ...
-!> \param max_rows ...
-!> \param atom_partition optional mapped partition id
-! **************************************************************************************************
-   SUBROUTINE read_skala_native_controls(xc_section, atom_chunks, max_rows, atom_partition)
-      TYPE(section_vals_type), POINTER                   :: xc_section
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: atom_chunks
-      INTEGER, INTENT(OUT)                               :: max_rows
-      INTEGER, INTENT(OUT), OPTIONAL                     :: atom_partition
-
-      INTEGER                                            :: partition
-      LOGICAL                                            :: atom_chunks_local
-      TYPE(section_vals_type), POINTER                   :: native_section
-
-      atom_chunks_local = .TRUE.
-      max_rows = -1
-      partition = skala_gpw_atom_partition_smooth
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "ATOM_CHUNKS", l_val=atom_chunks_local)
-         CALL section_vals_val_get(native_section, "ATOM_CHUNK_MAX_ROWS", i_val=max_rows)
-         CALL section_vals_val_get(native_section, "ATOM_PARTITION", i_val=partition)
-      END IF
-      IF (max_rows < -1) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
-      END IF
-      IF (PRESENT(atom_chunks)) atom_chunks = atom_chunks_local
-      IF (PRESENT(atom_partition)) atom_partition = partition
-
-   END SUBROUTINE read_skala_native_controls
-! **************************************************************************************************
-!> \brief Return the pseudopotential GAPW representation selected for an active model.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION skala_gapw_representation(xc_section) RESULT(representation)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      INTEGER                                            :: representation
-
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
-
-      representation = skala_gapw_cp2k_default
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
-                                   i_val=representation)
-      ELSE
-         IF (.NOT. xc_section_uses_skala_model(xc_section)) RETURN
-         gauxc_section => get_gauxc_section(xc_section)
-         IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
-         CALL section_vals_val_get(gauxc_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
-                                   i_val=representation)
-      END IF
-
-      SELECT CASE (representation)
-      CASE (skala_gapw_direct_valence, skala_gapw_paw_one_center, &
-            skala_gapw_cp2k_default, skala_gapw_paw_one_center_split)
-         CONTINUE
-      CASE DEFAULT
-         CALL cp_abort(__LOCATION__, "Unknown pseudopotential GAPW representation.")
-      END SELECT
-
-   END FUNCTION skala_gapw_representation
-
-! **************************************************************************************************
-!> \brief Return true if native SKALA should use the full GAPW ORB density on one common grid.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION native_skala_gapw_composite_reference(xc_section) RESULT(use_composite_reference)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: use_composite_reference
-
-      TYPE(section_vals_type), POINTER                   :: native_section
-
-      use_composite_reference = .FALSE.
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "GAPW_COMPOSITE_REFERENCE", &
-                                   l_val=use_composite_reference)
-      END IF
-
-   END FUNCTION native_skala_gapw_composite_reference
-
-! **************************************************************************************************
-!> \brief Return true when the explicit atom-centered composite reference is requested.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION native_skala_gapw_atom_composite_requested(xc_section) RESULT(use_atom_composite)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: use_atom_composite
-
-      TYPE(section_vals_type), POINTER                   :: native_section
-
-      use_atom_composite = .FALSE.
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, &
-                                   "GAPW_ATOM_COMPOSITE_REFERENCE", &
-                                   l_val=use_atom_composite)
-      END IF
-
-   END FUNCTION native_skala_gapw_atom_composite_requested
-
-! **************************************************************************************************
-!> \brief Return true when native Skala uses atom-centered grids.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION native_skala_uses_atom_composite_grid(xc_section) RESULT(use_atom_composite)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: use_atom_composite
-
-      INTEGER                                            :: composite_grid
-      TYPE(section_vals_type), POINTER                   :: native_section
-
-      use_atom_composite = .FALSE.
-      composite_grid = skala_gapw_atom_composite_grid
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "LAYOUT", &
-                                   i_val=composite_grid)
-      END IF
-      SELECT CASE (composite_grid)
-      CASE (skala_gapw_common_grid)
-         CONTINUE
-      CASE (skala_gapw_atom_composite_grid)
-         use_atom_composite = .TRUE.
-      CASE DEFAULT
-         CALL cp_abort(__LOCATION__, "Unknown native-grid layout.")
-      END SELECT
-
-   END FUNCTION native_skala_uses_atom_composite_grid
-
-! **************************************************************************************************
-!> \brief Return true if the GAPW composite reference uses direct full-ORB collocation.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION native_skala_gapw_composite_direct_ao(xc_section) RESULT(use_direct_ao)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: use_direct_ao
-
-      TYPE(section_vals_type), POINTER                   :: native_section
-
-      use_direct_ao = .FALSE.
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "GAPW_COMPOSITE_DIRECT_AO", &
-                                   l_val=use_direct_ao)
-      END IF
-      use_direct_ao = native_skala_gapw_composite_reference(xc_section) .AND. use_direct_ao
-
-   END FUNCTION native_skala_gapw_composite_direct_ao
-
-! **************************************************************************************************
-!> \brief Return the hard/soft GAPW one-center density partition for native SKALA.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION native_skala_gapw_density_partition(xc_section) RESULT(partition)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      INTEGER                                            :: partition
-
-      TYPE(section_vals_type), POINTER                   :: native_section
-
-      partition = skala_gapw_density_partition_hard_minus_soft
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "GAPW_DENSITY_PARTITION", &
-                                   i_val=partition)
-      END IF
-
-      SELECT CASE (partition)
-      CASE (skala_gapw_density_partition_hard_minus_soft, &
-            skala_gapw_density_partition_hard_only, &
-            skala_gapw_density_partition_soft_only, &
-            skala_gapw_density_partition_none)
-         CONTINUE
-      CASE DEFAULT
-         CALL cp_abort(__LOCATION__, &
-                       "Unknown SKALA_NATIVE%GAPW_DENSITY_PARTITION value.")
-      END SELECT
-
-   END FUNCTION native_skala_gapw_density_partition
-
 ! **************************************************************************************************
 !> \brief Enforce the currently implemented native SKALA GPW input scope.
 !> \param xc_section ...
@@ -429,7 +233,6 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: atom_coord_grad_p, density_grad, &
                                                             grid_coord_grad_p, kin_grad
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grad_grad
-      TYPE(section_vals_type), POINTER                   :: native_section
       TYPE(skala_gpw_feature_type), POINTER              :: features
       TYPE(torch_tensor_type)                            :: exc_tensor
       TYPE(torch_tensor_type), DIMENSION(4)              :: static_grad_batch_t, &
@@ -462,9 +265,9 @@ CONTAINS
       lsd = (nspins /= 1)
       CALL ensure_model_context(xc_section, rho_r(1)%pw_grid%para%group, &
                                 cuda_device=selected_cuda_device, skala_state=skala_state)
-      CALL read_skala_native_controls(xc_section, native_grid_atom_chunks, &
-                                      native_grid_atom_chunk_max_rows, native_grid_atom_partition)
-      native_section => get_skala_native_section(xc_section)
+      native_grid_atom_chunks = skala_state%backend%atom_chunks
+      native_grid_atom_chunk_max_rows = skala_state%backend%atom_chunk_max_rows
+      native_grid_atom_partition = skala_state%backend%atom_partition
       IF (needs_atom_force .OR. compute_virial) THEN
          IF (native_grid_atom_partition == skala_gpw_atom_partition_hard) THEN
             CALL cp_abort(__LOCATION__, &
@@ -494,7 +297,7 @@ CONTAINS
       CALL xc_rho_set_update(rho_set, rho_r, rho_g, tau, needs, &
                              xc_deriv_method_id, xc_rho_smooth_id, pw_pool)
 
-      CALL section_vals_val_get(native_section, "DIAGNOSTICS", l_val=native_grid_diagnostics)
+      native_grid_diagnostics = skala_state%backend%diagnostics
       features => skala_state%features
       CALL skala_gpw_feature_build(features, rho_set, rho_r, particle_set, cell, &
                                    requires_grad=(.NOT. my_just_energy), weights=weights, &
@@ -829,8 +632,9 @@ CONTAINS
       lsd = (nspins /= 1)
       CALL ensure_model_context(xc_section, rho_r(1)%pw_grid%para%group, &
                                 cuda_device=selected_cuda_device, skala_state=skala_state)
-      CALL read_skala_native_controls(xc_section, native_grid_atom_chunks, chunk_max_rows, &
-                                      native_grid_atom_partition)
+      native_grid_atom_chunks = skala_state%backend%atom_chunks
+      chunk_max_rows = skala_state%backend%atom_chunk_max_rows
+      native_grid_atom_partition = skala_state%backend%atom_partition
       IF (.NOT. native_grid_atom_chunks) chunk_max_rows = 0
       IF (native_grid_atom_partition == skala_gpw_atom_partition_hard) THEN
          CALL cp_abort(__LOCATION__, &
@@ -1502,7 +1306,8 @@ CONTAINS
 
       CALL get_skala_model_path(xc_section, model_path, skala_state=skala_state)
       native_grid_use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
-      CALL read_skala_native_controls(xc_section, native_grid_atom_chunks, chunk_max_rows)
+      native_grid_atom_chunks = skala_state%backend%atom_chunks
+      chunk_max_rows = skala_state%backend%atom_chunk_max_rows
       IF (.NOT. native_grid_atom_chunks) chunk_max_rows = 0
       IF (chunk_max_rows == -1) THEN
          chunk_max_rows = auto_atom_composite_chunk_max_rows(atomic_grid_sizes, group)
@@ -3007,17 +2812,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: density_grad, kin_grad, resp_density, &
                                                             resp_kin, sub_density, sub_kin
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grad_grad, resp_grad, sub_grad
-      TYPE(section_vals_type), POINTER                   :: native_section
       TYPE(skala_gpw_feature_type)                       :: dir_sub, direction, ref_sub, reference
       TYPE(torch_tensor_type)                            :: exc_sub_t, sub_resp(3)
       TYPE(xc_rho_set_type)                              :: rho1_set
 
-      fp64 = .TRUE.
-      CALL read_skala_native_controls(xc_section, max_rows=max_rows, atom_partition=partition)
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "MODEL_FP64", l_val=fp64)
-      END IF
+      max_rows = skala_state%backend%atom_chunk_max_rows
+      partition = skala_state%backend%atom_partition
+      fp64 = skala_state%backend%model_fp64
       IF (.NOT. fp64) THEN
          CALL cp_abort(__LOCATION__, "Native Skala response requires MODEL_FP64.")
       END IF
@@ -4144,16 +3945,10 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: model_stamp
       INTEGER                                            :: iw
       LOGICAL                                            :: fp64, prepare_derivatives
-      TYPE(section_vals_type), POINTER                   :: native_section
 
-      fp64 = .TRUE.
       prepare_derivatives = .FALSE.
       IF (PRESENT(higher_derivatives)) prepare_derivatives = higher_derivatives
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "MODEL_FP64", l_val=fp64)
-      END IF
-      fp64 = fp64 .OR. prepare_derivatives
+      fp64 = skala_state%backend%model_fp64 .OR. prepare_derivatives
       CALL torch_file_stamp(TRIM(model_path), model_stamp)
 
       IF (skala_state%model_loaded) THEN

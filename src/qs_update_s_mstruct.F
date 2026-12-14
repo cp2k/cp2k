@@ -22,8 +22,7 @@ MODULE qs_update_s_mstruct
                                               kg_tnadd_embed,&
                                               kg_tnadd_embed_ri
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
-                                              section_vals_type,&
-                                              section_vals_val_get
+                                              section_vals_type
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE pw_methods,                      ONLY: pw_transfer
@@ -44,10 +43,6 @@ MODULE qs_update_s_mstruct
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: scf_env_did_change
    USE qs_upf_inverse_core,             ONLY: qs_upf_nc_core_prepare
-   USE skala_gpw_functional,            ONLY: native_skala_gapw_composite_direct_ao,&
-                                              native_skala_gapw_composite_reference,&
-                                              skala_gapw_representation
-   USE skala_model_selection,           ONLY: get_skala_native_section
    USE task_list_methods,               ONLY: generate_qs_task_list
    USE task_list_types,                 ONLY: allocate_task_list,&
                                               deallocate_task_list,&
@@ -202,25 +197,20 @@ CONTAINS
          paw_one_center, skip_load_balance_distributed, soft_valid
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, input, xc_section
+      TYPE(section_vals_type), POINTER                   :: input, xc_section
       TYPE(task_list_type), POINTER                      :: task_list
 
       CALL timeset(routineN, handle)
-      NULLIFY (ks_env, dft_control, gauxc_section, input, xc_section)
+      NULLIFY (ks_env, dft_control, input, xc_section)
       CALL get_qs_env(qs_env, ks_env=ks_env, dft_control=dft_control, input=input)
 
       soft_valid = (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc)
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
-      composite_reference = native_skala_gapw_composite_reference(xc_section)
+      composite_reference = qs_env%skala%backend%gapw_composite_reference
       composite_direct_ao = composite_reference .AND. &
-                            native_skala_gapw_composite_direct_ao(xc_section)
-      paw_one_center = skala_gapw_representation(xc_section) == skala_gapw_paw_one_center
-      native_grid_diagnostics = .FALSE.
-      gauxc_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(gauxc_section)) THEN
-         CALL section_vals_val_get(gauxc_section, "DIAGNOSTICS", &
-                                   l_val=native_grid_diagnostics)
-      END IF
+                            qs_env%skala%backend%gapw_composite_direct_ao
+      paw_one_center = qs_env%skala%backend%gapw_representation == skala_gapw_paw_one_center
+      native_grid_diagnostics = qs_env%skala%backend%diagnostics
       skip_load_balance_distributed = dft_control%qs_control%skip_load_balance_distributed
       IF (.NOT. (dft_control%qs_control%semi_empirical &
                  .OR. dft_control%qs_control%xtb &

@@ -21,7 +21,11 @@ MODULE skala_env_types
    USE skala_torch_api,                 ONLY: skala_torch_model_type
    USE torch_api,                       ONLY: torch_dict_type,&
                                               torch_tensor_type
-   USE xc_input_constants,              ONLY: skala_gpw_atom_partition_hard
+   USE xc_input_constants,              ONLY: skala_gapw_atom_composite_grid,&
+                                              skala_gapw_cp2k_default,&
+                                              skala_gapw_density_partition_hard_minus_soft,&
+                                              skala_gpw_atom_partition_hard,&
+                                              skala_gpw_atom_partition_smooth
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -88,6 +92,23 @@ MODULE skala_env_types
       INTEGER :: gpu_mode = do_gpu_auto
       CHARACTER(LEN=default_string_length) :: dispersion_reference = ""
       TYPE(skala_backend_needs_type) :: needs
+      ! Model evaluation options (common)
+      INTEGER :: gapw_representation = skala_gapw_cp2k_default
+      LOGICAL :: model_fp64 = .FALSE.
+      LOGICAL :: diagnostics = .FALSE.
+      ! Native-grid options
+      INTEGER :: atom_partition = skala_gpw_atom_partition_smooth
+      LOGICAL :: atom_chunks = .TRUE.
+      INTEGER :: atom_chunk_max_rows = -1
+      INTEGER :: layout = skala_gapw_atom_composite_grid
+      INTEGER :: gapw_density_partition = skala_gapw_density_partition_hard_minus_soft
+      LOGICAL :: gapw_composite_reference = .FALSE.
+      LOGICAL :: gapw_composite_direct_ao = .FALSE.
+      LOGICAL :: gapw_atom_composite_reference = .FALSE.
+      LOGICAL :: gapw_atom_composite_diagnostic = .FALSE.
+      INTEGER :: gapw_atom_composite_components = 1
+      REAL(dp) :: gapw_atom_composite_fd_step = 3.0E-3_dp
+      LOGICAL :: uses_atom_composite_grid = .FALSE.
    END TYPE skala_backend_descriptor_type
 
    TYPE :: skala_execution_target_type

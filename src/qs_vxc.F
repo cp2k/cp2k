@@ -63,12 +63,10 @@ MODULE qs_vxc
    USE qs_upf_inverse_scf_xc,           ONLY: qs_upf_inverse_scf_xc_evaluate
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE skala_env_types,                 ONLY: skala_gpw_state_type
-   USE skala_gpw_functional,            ONLY: native_skala_gapw_composite_direct_ao,&
-                                              native_skala_gapw_composite_reference,&
-                                              native_skala_uses_atom_composite_grid,&
-                                              skala_gpw_eval
-   USE skala_model_selection,           ONLY: get_skala_native_section,&
-                                              xc_section_uses_native_skala_grid
+   USE skala_gpw_functional,            ONLY: skala_gpw_eval
+   USE skala_model_selection,           ONLY: describe_skala_backend,&
+                                              skala_backend_descriptor_type,&
+                                              skala_backend_native
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: calc_xc_density,&
                                               xc_exc_calc,&
@@ -180,7 +178,7 @@ CONTAINS
                                                             weights_xc
       TYPE(qs_energy_type), POINTER                      :: inverse_energy
       TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
-      TYPE(section_vals_type), POINTER                   :: gauxc_section
+      TYPE(skala_backend_descriptor_type)                :: model_info
       TYPE(skala_gpw_state_type), POINTER                :: skala_env_state
       TYPE(virial_type), POINTER                         :: virial
 
@@ -196,7 +194,7 @@ CONTAINS
                weights_use, weights_xc, particle_set, rho_ao_kp, rho_direct_g, rho_direct_r, &
                rho_hard_g, rho_hard_r, rho_smooth_g, rho_smooth_model_g, rho_smooth_model_r, &
                rho_smooth_r, tau_direct_g, tau_direct_r, tau_hard_g, tau_hard_r, tau_smooth_g, &
-               tau_smooth_model_g, tau_smooth_model_r, tau_smooth_r, gauxc_section)
+               tau_smooth_model_g, tau_smooth_model_r, tau_smooth_r)
 
       exc = 0.0_dp
       my_just_energy = .FALSE.
@@ -254,7 +252,8 @@ CONTAINS
          vdW_nl = .FALSE.
       END IF
       IF (PRESENT(edisp)) edisp = 0.0_dp
-      native_skala_grid = xc_section_uses_native_skala_grid(xc_section)
+      model_info = describe_skala_backend(xc_section)
+      native_skala_grid = model_info%kind == skala_backend_native
       defer_native_skala_to_atom_composite = .FALSE.
       IF (PRESENT(native_skala_defer_to_atom_composite)) THEN
          defer_native_skala_to_atom_composite = native_skala_defer_to_atom_composite
@@ -263,13 +262,13 @@ CONTAINS
       upf_atom_xc = .FALSE.
       IF (qs_upf_inverse_scf_active(ks_env)) THEN
          CALL get_ks_env(ks_env, upf_inverse=upf)
-         IF (native_skala_grid) upf_atom_model = native_skala_uses_atom_composite_grid(xc_section)
+         IF (native_skala_grid) upf_atom_model = model_info%uses_atom_composite_grid
          upf_atom_xc = dft_control%qs_control%gapw_xc .OR. upf_atom_model .OR. (native_skala_grid .AND. ALLOCATED(upf%paw))
          IF (upf_atom_model) defer_native_skala_to_atom_composite = .TRUE.
       END IF
       CPASSERT(.NOT. defer_native_skala_to_atom_composite .OR. native_skala_grid)
       native_gapw_composite_reference = native_skala_grid .AND. &
-                                        native_skala_gapw_composite_reference(xc_section) .AND. &
+                                        model_info%gapw_composite_reference .AND. &
                                         (dft_control%qs_control%gapw .OR. &
                                          dft_control%qs_control%gapw_xc)
       IF (PRESENT(native_gapw_composite_override)) THEN
@@ -279,14 +278,8 @@ CONTAINS
                                             dft_control%qs_control%gapw_xc)
       END IF
       native_gapw_composite_direct_ao = native_gapw_composite_reference .AND. &
-                                        native_skala_gapw_composite_direct_ao(xc_section)
-      native_grid_diagnostics = .FALSE.
-      IF (native_gapw_composite_reference) THEN
-         gauxc_section => get_skala_native_section(xc_section)
-         CPASSERT(ASSOCIATED(gauxc_section))
-         CALL section_vals_val_get(gauxc_section, "DIAGNOSTICS", &
-                                   l_val=native_grid_diagnostics)
-      END IF
+                                        model_info%gapw_composite_direct_ao
+      native_grid_diagnostics = model_info%diagnostics
       IF (native_gapw_composite_reference) NULLIFY (weights_use)
 
       IF (myfun /= xc_none .OR. vdW_nl) THEN

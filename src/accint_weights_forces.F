@@ -55,11 +55,7 @@ MODULE accint_weights_forces
                                               rs_grid_zero,&
                                               transfer_pw2rs,&
                                               transfer_rs2pw
-   USE skala_gpw_functional,            ONLY: native_skala_gapw_atom_composite_requested,&
-                                              native_skala_gapw_composite_reference,&
-                                              native_skala_uses_atom_composite_grid,&
-                                              skala_gapw_representation,&
-                                              skala_gpw_weight_derivative
+   USE skala_gpw_functional,            ONLY: skala_gpw_weight_derivative
    USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: xc_exc_pw_create,&
@@ -129,15 +125,15 @@ CONTAINS
       ! Composite references replace the PW XC quadrature and its Gaussian weight derivative.
       ! The public selector applies only when a pseudopotential kind actually uses PAW one-center
       ! data; it must not change all-electron GAPW integration.
-      composite_reference = native_skala_gapw_composite_reference(xc_section) .OR. &
-                            native_skala_gapw_atom_composite_requested(xc_section)
+      composite_reference = qs_env%skala%backend%gapw_composite_reference .OR. &
+                            qs_env%skala%backend%gapw_atom_composite_reference
       IF (.NOT. composite_reference) THEN
-         composite_reference = skala_gapw_representation(xc_section) == &
+         composite_reference = qs_env%skala%backend%gapw_representation == &
             skala_gapw_paw_one_center .AND. &
             gauxc_gapw_has_paw_pseudopotentials(qs_kind_set)
       END IF
       IF (.NOT. composite_reference .AND. xc_section_uses_native_skala_grid(xc_section)) THEN
-         composite_reference = native_skala_uses_atom_composite_grid(xc_section)
+         composite_reference = qs_env%skala%backend%uses_atom_composite_grid
       END IF
       IF (composite_reference) THEN
          CALL timestop(handle)

@@ -33,6 +33,11 @@ MODULE skala_model_selection
    USE torch_api,                       ONLY: torch_cuda_device_count,&
                                               torch_cuda_is_available,&
                                               torch_use_cuda
+   USE xc_input_constants,              ONLY: &
+        skala_gapw_atom_composite_grid, skala_gapw_common_grid, skala_gapw_cp2k_default, &
+        skala_gapw_density_partition_hard_minus_soft, skala_gapw_density_partition_hard_only, &
+        skala_gapw_density_partition_none, skala_gapw_density_partition_soft_only, &
+        skala_gapw_direct_valence, skala_gapw_paw_one_center, skala_gapw_paw_one_center_split
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -275,11 +280,14 @@ CONTAINS
          ! The native backend always evaluates a SKALA/OneDFT model.
          CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
+         CALL read_native_model_options(native_section, desc)
       ELSE IF (ASSOCIATED(gauxc_section)) THEN
          CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional, &
                                    explicit=desc%base_functional_explicit)
          CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
+         CALL section_vals_val_get(gauxc_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
+                                   i_val=desc%gapw_representation)
          desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
          IF (desc%is_model) THEN
             desc%kind = skala_backend_gauxc_model
@@ -288,11 +296,79 @@ CONTAINS
          END IF
       END IF
 
+      desc%uses_atom_composite_grid = desc%layout == skala_gapw_atom_composite_grid
+      CALL validate_model_options(desc)
       desc%uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
       desc%needs = skala_backend_needs(desc%kind)
       desc%dispersion_reference = dispersion_reference_name(desc)
 
    END SUBROUTINE fill_skala_backend_descriptor
+
+! **************************************************************************************************
+!> \brief Read the native-grid model evaluation options from the SKALA_NATIVE section.
+!> \param section the SKALA_NATIVE subsection
+!> \param desc backend descriptor (options filled in place)
+! **************************************************************************************************
+   SUBROUTINE read_native_model_options(section, desc)
+      TYPE(section_vals_type), POINTER                   :: section
+      TYPE(skala_backend_descriptor_type), INTENT(INOUT) :: desc
+
+      CALL section_vals_val_get(section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
+                                i_val=desc%gapw_representation)
+      CALL section_vals_val_get(section, "MODEL_FP64", l_val=desc%model_fp64)
+      CALL section_vals_val_get(section, "DIAGNOSTICS", l_val=desc%diagnostics)
+      CALL section_vals_val_get(section, "ATOM_PARTITION", i_val=desc%atom_partition)
+      CALL section_vals_val_get(section, "ATOM_CHUNKS", l_val=desc%atom_chunks)
+      CALL section_vals_val_get(section, "ATOM_CHUNK_MAX_ROWS", i_val=desc%atom_chunk_max_rows)
+      CALL section_vals_val_get(section, "LAYOUT", i_val=desc%layout)
+      CALL section_vals_val_get(section, "GAPW_DENSITY_PARTITION", i_val=desc%gapw_density_partition)
+      CALL section_vals_val_get(section, "GAPW_COMPOSITE_REFERENCE", l_val=desc%gapw_composite_reference)
+      CALL section_vals_val_get(section, "GAPW_COMPOSITE_DIRECT_AO", l_val=desc%gapw_composite_direct_ao)
+      CALL section_vals_val_get(section, "GAPW_ATOM_COMPOSITE_REFERENCE", &
+                                l_val=desc%gapw_atom_composite_reference)
+      CALL section_vals_val_get(section, "GAPW_ATOM_COMPOSITE_DIAGNOSTIC", &
+                                l_val=desc%gapw_atom_composite_diagnostic)
+      CALL section_vals_val_get(section, "GAPW_ATOM_COMPOSITE_COMPONENTS", &
+                                i_val=desc%gapw_atom_composite_components)
+      CALL section_vals_val_get(section, "GAPW_ATOM_COMPOSITE_FD_STEP", &
+                                r_val=desc%gapw_atom_composite_fd_step)
+
+   END SUBROUTINE read_native_model_options
+
+! **************************************************************************************************
+!> \brief Validate the enum-like model evaluation options read into the descriptor.
+!> \param desc backend descriptor
+! **************************************************************************************************
+   SUBROUTINE validate_model_options(desc)
+      TYPE(skala_backend_descriptor_type), INTENT(IN)    :: desc
+
+      SELECT CASE (desc%gapw_representation)
+      CASE (skala_gapw_direct_valence, skala_gapw_paw_one_center, &
+            skala_gapw_cp2k_default, skala_gapw_paw_one_center_split)
+         CONTINUE
+      CASE DEFAULT
+         CALL cp_abort(__LOCATION__, "Unknown pseudopotential GAPW representation.")
+      END SELECT
+      IF (desc%kind /= skala_backend_native) RETURN
+
+      IF (desc%atom_chunk_max_rows < -1) THEN
+         CALL cp_abort(__LOCATION__, "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
+      END IF
+      SELECT CASE (desc%layout)
+      CASE (skala_gapw_common_grid, skala_gapw_atom_composite_grid)
+         CONTINUE
+      CASE DEFAULT
+         CALL cp_abort(__LOCATION__, "Unknown native-grid layout.")
+      END SELECT
+      SELECT CASE (desc%gapw_density_partition)
+      CASE (skala_gapw_density_partition_hard_minus_soft, skala_gapw_density_partition_hard_only, &
+            skala_gapw_density_partition_soft_only, skala_gapw_density_partition_none)
+         CONTINUE
+      CASE DEFAULT
+         CALL cp_abort(__LOCATION__, "Unknown SKALA_NATIVE%GAPW_DENSITY_PARTITION value.")
+      END SELECT
+
+   END SUBROUTINE validate_model_options
 
 ! **************************************************************************************************
 !> \brief Resolve the dispersion reference functional name for a backend descriptor.
