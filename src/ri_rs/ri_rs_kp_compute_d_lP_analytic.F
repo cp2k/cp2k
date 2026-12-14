@@ -71,11 +71,10 @@ MODULE ri_rs_kp_compute_d_lP_analytic
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_analytic'
 
-   ! A product ϕ_μ ϕ_ν (μ0 νS'|P T') is skipped below this fraction of the d_lP accuracy.
-   REAL(dp), PARAMETER :: screening_fraction = 1.0E-3_dp
-   ! The same for runs with RPA forces or stress: the fit Z_lP = Σ_l' [D⁻¹]_ll' d_l'P amplifies
-   ! the skipped products in ∂Z_lP/∂R_A.
-   REAL(dp), PARAMETER :: screening_fraction_derivative = 1.0E-8_dp
+   ! A product ϕ_μ ϕ_ν (μ0 νS'|P T') is skipped below this fraction of the d_lP accuracy. The fit
+   ! Z_lP = Σ_l' [D⁻¹]_ll' d_l'P amplifies the skipped products, in energies (MgO with 1e-3:
+   ! SCF of HFX diverges) as in forces and stress.
+   REAL(dp), PARAMETER :: screening_fraction = 1.0E-8_dp
    ! ∂d_lP/∂R_A takes the blocks (μ0 νS'|P T') above this fraction of the screening threshold.
    REAL(dp), PARAMETER :: derivative_block_fraction = 1.0E-2_dp
    ! Rank groups keep the memory reserve max(min_reserve_GB, reserve_share*available) per rank; the sum of the
@@ -88,9 +87,10 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    ! Cost of the integrals (μ ν|p) of one pair of AO primitives for one reference RI function p, in units of the
    ! cost of contracting one integral at one grid row (used by flops_of_integral_block).
    REAL(dp), PARAMETER :: integral_cost_per_primitive_pair = 10.0_dp
-   ! Estimated time of the d_lP blocks of a reference RI set with n functions and radius r (bohr) relative to one
-   ! function: n + set_cost_offset + (r/set_cost_radius)², fitted to the measured time per set of Si8, GaAs8 and
-   ! MgO8 with aug-DZVP-MOLOPT-GTH (used by reference_ri_sets_of_rank_in_group).
+   ! Estimated time of the d_lP blocks of a reference RI set with n functions and radius r (bohr)
+   ! relative to one function: n + set_cost_offset + (r/set_cost_radius)², fitted to the measured
+   ! time per set of Si8, GaAs8 and MgO8 with aug-DZVP-MOLOPT-GTH (used by
+   ! reference_ri_sets_of_rank_in_group).
    REAL(dp), PARAMETER :: set_cost_offset = 19.0_dp, set_cost_radius = 2.26_dp
    ! Below this distance*ρ, envelope_bound uses the distance -> 0 limit of the erf difference.
    REAL(dp), PARAMETER :: eps_rho_distance = 1.0E-6_dp
@@ -113,7 +113,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
              reference_ri_sets_of_block, &
              reference_ri_sets_of_rank_in_group, &
              rotate_solid_harmonic_index, &
-             screening_fraction_derivative, &
+             screening_fraction, &
              unique_integral_block, &
              unique_integral_blocks_of_rank, &
              unique_integral_blocks_of_rank_group
@@ -224,7 +224,6 @@ CONTAINS
       rpa_derivative = .FALSE.
       rpa_derivative = ri_rs_kp%keep_derivative_intermediates
       threshold = screening_fraction*accuracy
-      IF (ri_rs_kp%ri_rs%forces_in_run) threshold = screening_fraction_derivative*accuracy
       CALL prepare_ao_images(ri_rs_kp, grid_points, images)
       CALL compute_d_lP_cutoffs(ri_rs_kp, cutoffs)
       CALL index_images_and_cells(ri_rs_kp, images, cells_R_d_lP, image_of, row_of, cell_of_T)
@@ -2105,13 +2104,14 @@ CONTAINS
    END FUNCTION flops_of_integral_block
 
 ! **************************************************************************************************
-!> \brief The smallest rank group (consecutive ranks) whose largest range of grid rows fits into the available
-!> memory minus the reserve max(min_reserve_GB, reserve_share*available), the available memory being the free
-!> memory of the node per rank rounded down to a whole GB. The rank at position t of the group holds
-!> the grid rows row_bounds(t) + 1, ..., row_bounds(t + 1), consecutive rows with an equal share of the estimated
-!> cost, and in every OpenMP thread the integral buffers of one RI atom; it also holds three messages of at most
-!> message_chunk_GB (reduction, sent and received rows). If no group fits, the group with the least memory per
-!> rank is taken.
+!> \brief The smallest rank group (consecutive ranks) whose largest range of grid rows fits into the
+!>        available memory minus the reserve max(min_reserve_GB, reserve_share*available), the
+!>        available memory being the free memory of the node per rank rounded down to a whole GB.
+!>        The rank at position t of the group holds the grid rows row_bounds(t) + 1, ...,
+!>        row_bounds(t + 1), consecutive rows with an equal share of the estimated cost, and in
+!>        every OpenMP thread the integral buffers of one RI atom; it also holds three messages of
+!>        at most message_chunk_GB (reduction, sent and received rows). If no group fits, the group
+!>        with the least memory per rank is taken.
 !> \param ri_rs_kp ...
 !> \param estimated_cost_of_row Estimated cost of every grid row.
 !> \param GB_per_row Memory of one grid row of the array held by the rank group [GB].
@@ -2176,12 +2176,14 @@ CONTAINS
    END SUBROUTINE rank_group_size_and_grid_rows_per_rank
 
 ! **************************************************************************************************
-!> \brief Symmetry-unique blocks of this rank group and their positions in it. All ranks deal the
-!> blocks of all ranks in the same way: the blocks of each RI-atom kind in the order of decreasing flops, each to the
-!> rank group with the smallest flops of the kind so far (the first such group), so every rank group gets the same
-!> flops of every kind up to about one block; blocks without flops are dropped. All ranks of a rank group receive
-!> the blocks of the rank group. The position of a block is the fraction of the flops of its kind in the rank group,
-!> in the order of the codes, up to the middle of the block (reference_ri_sets_of_block).
+!> \brief Symmetry-unique blocks of this rank group and their positions in it. All ranks assign the
+!>        blocks of all ranks in the same way: the blocks of each RI-atom kind in the order of
+!>        decreasing flops, each to the rank group with the smallest flops of the kind so far (the
+!>        first such group), so every rank group gets the same flops of every kind up to about one
+!>        block; blocks without flops are dropped. All ranks of a rank group receive the blocks of
+!>        the rank group. The position of a block is the fraction of the flops of its kind in the
+!>        rank group, in the order of the codes, up to the middle of the block
+!>        (reference_ri_sets_of_block).
 !> \param ri_rs_kp ...
 !> \param group Space group of the crystal.
 !> \param n_ranks_per_group Ranks per rank group, consecutive ranks.
@@ -2189,7 +2191,8 @@ CONTAINS
 !> \param flops Estimated flops of these blocks (flops_of_integral_block).
 !> \param codes_of_rank_group Sorted codes of the blocks of the rank group of this rank.
 !> \param position_in_rank_group Position of every block, in [0, 1).
-!> \param largest_first Indices of the blocks in the order of decreasing flops, the order of the loop over the blocks.
+!> \param largest_first Indices of the blocks in the order of decreasing flops, the order of the
+!>        loop over the blocks.
 ! **************************************************************************************************
    SUBROUTINE unique_integral_blocks_of_rank_group(ri_rs_kp, group, n_ranks_per_group, codes, flops, &
                                                    codes_of_rank_group, position_in_rank_group, &
@@ -2207,7 +2210,7 @@ CONTAINS
 
       INTEGER                                            :: block(9), handle, i, i_order, ikind, &
                                                             n_all, n_of_rank, n_of_rank_group, &
-                                                            n_rank_groups
+                                                            n_rank_groups, offset_of_rank
       INTEGER, ALLOCATABLE :: all_largest_first(:), block_count(:), block_offset(:), &
          code_order(:), group_of_all_blocks(:), kind_of_all_blocks(:), kind_of_block(:), &
          kind_of_received_block(:), rank_group_of_block(:)
@@ -2223,7 +2226,8 @@ CONTAINS
          block = decode_integral_block(group, codes(i))
          kind_of_block(i) = ri_rs_kp%ri_rs%particle_set(block(6))%atomic_kind%kind_number
       END DO
-      ALLOCATE (block_count(ri_rs_kp%ri_rs%para_env%num_pe), block_offset(ri_rs_kp%ri_rs%para_env%num_pe))
+      ALLOCATE (block_count(ri_rs_kp%ri_rs%para_env%num_pe), &
+                block_offset(ri_rs_kp%ri_rs%para_env%num_pe))
       CALL ri_rs_kp%ri_rs%para_env%allgather(n_of_rank, block_count)
       block_offset(1) = 0
       DO i = 2, SIZE(block_count)
@@ -2234,7 +2238,8 @@ CONTAINS
                 all_largest_first(n_all), group_of_all_blocks(n_all), &
                 flops_of_group(0:n_rank_groups - 1, SIZE(ri_rs_kp%ri_rs%basis_set_RI)))
       CALL ri_rs_kp%ri_rs%para_env%allgatherv(flops, flops_of_all_blocks, block_count, block_offset)
-      CALL ri_rs_kp%ri_rs%para_env%allgatherv(kind_of_block, kind_of_all_blocks, block_count, block_offset)
+      CALL ri_rs_kp%ri_rs%para_env%allgatherv(kind_of_block, kind_of_all_blocks, block_count, &
+                                              block_offset)
       minus_flops(:) = -flops_of_all_blocks
       IF (n_all > 0) CALL sort(minus_flops, n_all, all_largest_first)
       flops_of_group(:, :) = 0.0_dp
@@ -2242,11 +2247,11 @@ CONTAINS
          i = all_largest_first(i_order)
          ikind = kind_of_all_blocks(i)
          group_of_all_blocks(i) = MINLOC(flops_of_group(:, ikind), DIM=1) - 1
-         flops_of_group(group_of_all_blocks(i), ikind) = flops_of_group(group_of_all_blocks(i), ikind) + &
-                                                         flops_of_all_blocks(i)
+         flops_of_group(group_of_all_blocks(i), ikind) = &
+            flops_of_group(group_of_all_blocks(i), ikind) + flops_of_all_blocks(i)
       END DO
-      rank_group_of_block(:) = group_of_all_blocks(block_offset(ri_rs_kp%ri_rs%para_env%mepos + 1) + 1: &
-                                                   block_offset(ri_rs_kp%ri_rs%para_env%mepos + 1) + n_of_rank)
+      offset_of_rank = block_offset(ri_rs_kp%ri_rs%para_env%mepos + 1)
+      rank_group_of_block(:) = group_of_all_blocks(offset_of_rank + 1:offset_of_rank + n_of_rank)
 
       ! Every block with flops goes to all ranks of its rank group
       CALL send_block_codes_to_ranks(ri_rs_kp, PACK(codes, flops > 0.0_dp), &
@@ -3036,9 +3041,10 @@ CONTAINS
       DO ikind = 1, SIZE(kind_flops)
          kind_start(ikind) = length
          ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set)
-            length = length + kind_flops(ikind)*SUM(REAL(basis%nsgf_set(1:basis%nset), dp) + &
-                                                    set_cost_offset + &
-                                                    (basis%set_radius(1:basis%nset)/set_cost_radius)**2)
+            length = length + &
+                     kind_flops(ikind)*SUM(REAL(basis%nsgf_set(1:basis%nset), dp) + &
+                                           set_cost_offset + &
+                                           (basis%set_radius(1:basis%nset)/set_cost_radius)**2)
          END ASSOCIATE
       END DO
       lower = length*REAL(rank_in_group, dp)/REAL(n_ranks_per_group, dp)
@@ -3054,8 +3060,9 @@ CONTAINS
             sets(:, c) = [basis%nset + 1, basis%nset]
             set_share(:, c) = [0.0_dp, 1.0_dp]
             ALLOCATE (set_length(basis%nset))
-            set_length(:) = kind_flops(ikind)*(REAL(basis%nsgf_set(1:basis%nset), dp) + set_cost_offset + &
-                                               (basis%set_radius(1:basis%nset)/set_cost_radius)**2)
+            set_length(:) = kind_flops(ikind)* &
+                            (REAL(basis%nsgf_set(1:basis%nset), dp) + set_cost_offset + &
+                             (basis%set_radius(1:basis%nset)/set_cost_radius)**2)
             last = kind_start(ikind)
             DO iset = 1, basis%nset
                first = last

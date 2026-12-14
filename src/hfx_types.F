@@ -798,9 +798,10 @@ CONTAINS
             ! run, kept in a cell optimisation (the same atom pairs at all cells)
             IF (actual_x_data%do_hfx_ri_rs) THEN
                IF (actual_x_data%potential_parameter%potential_type /= do_potential_coulomb .AND. &
-                   actual_x_data%potential_parameter%potential_type /= do_potential_short) THEN
+                   actual_x_data%potential_parameter%potential_type /= do_potential_short .AND. &
+                   actual_x_data%potential_parameter%potential_type /= do_potential_mix_cl) THEN
                   CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS is implemented for "// &
-                                "POTENTIAL_TYPE COULOMB and SHORTRANGE")
+                                "POTENTIAL_TYPE COULOMB, SHORTRANGE and MIX_CL")
                END IF
                CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", explicit=explicit)
                IF (explicit) THEN
@@ -2929,7 +2930,7 @@ CONTAINS
          CALL hfx_print_ri_info(x_data%ri_data, hfx_section)
       ELSE IF (x_data%do_hfx_ri_rs) THEN
          ! the cutoff radius sets the range of the images K(R); SHORTRANGE prints it above
-         IF (iw > 0 .AND. x_data%potential_parameter%potential_type == do_potential_coulomb) THEN
+         IF (iw > 0 .AND. x_data%potential_parameter%potential_type /= do_potential_short) THEN
             rc_ang = cp_unit_from_cp2k(x_data%potential_parameter%cutoff_radius, "angstrom")
             WRITE (iw, '(T3,A,T61,F20.10)') &
                "HFX_INFO| Cutoff Radius [angstrom]:     ", rc_ang

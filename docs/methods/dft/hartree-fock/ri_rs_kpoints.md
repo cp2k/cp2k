@@ -45,9 +45,10 @@ functions $P$ and $Q$ ($\omega$ is
 inverse is regularized
 ([REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REGULARIZATION_RI)).
 $V^\text{x}_{PQ}(\mathbf{q})$ is the matrix of the exchange interaction between $P$ and $Q$: the
-Coulomb interaction $1/r$ (`COULOMB`) or the short-range interaction
-$\text{erfc}(\omega_\text{x} r)/r$ (`SHORTRANGE`). All three quantities are computed once for every
-geometry. They do not depend on the density matrix.
+Coulomb interaction $1/r$ (`COULOMB`), the short-range interaction
+$\text{erfc}(\omega_\text{x} r)/r$ (`SHORTRANGE`) or the mixture
+$a/r + b\,\text{erf}(\omega_\text{x} r)/r$ (`MIX_CL`). All three quantities are computed once for
+every geometry. They do not depend on the density matrix.
 
 **k-points and cells.** Matrices at k-points and in the cells $\mathbf{R}$ are related by the
 Fourier transform
@@ -104,8 +105,12 @@ matrix. The forces and the stress tensor are the analytic derivatives of $E_\tex
 to the atomic positions and the cell; the grid points move with their atoms. For `COULOMB`, the
 interaction diverges as $1/q^2$ for $\mathbf{q} \to \mathbf{0}$. This term is left out of the sum
 over the mesh and added analytically to $E_\text{x}$ and $K^\sigma_{\mu\nu}(\mathbf{k})$. For
-`SHORTRANGE`, there is no such term. The formulas are written for one spin $\sigma$ (UKS); in a
-spin-restricted calculation both spins are equal.
+`MIX_CL`, the term is $a + b$ times the one of `COULOMB`; for `SHORTRANGE`, there is no such term.
+The long-range part $b\,\text{erf}(\omega_\text{x} r)/r$ (also in `SHORTRANGE`, where $a = 1$,
+$b = -1$) has the finite value $-\pi b/(\Omega\,\omega_\text{x}^2)$ at $\mathbf{q} + \mathbf{G} =
+\mathbf{0}$ ($\Omega$: cell volume). It is also left out of the sum and added analytically, since it
+would make the RI Coulomb matrix at $\mathbf{q} = \mathbf{0}$ indefinite for $b > 0$. The formulas
+are written for one spin $\sigma$ (UKS); in a spin-restricted calculation both spins are equal.
 
 The formula for $V^\text{x}_{\ell\ell'}(\mathbf{q})$ is the one of the exchange energy of RI-RS RPA
 in CP2K. The formulas for $D^\sigma_{\ell\ell'}(\mathbf{k})$, $K^\sigma_{\mu\nu}(\mathbf{k})$ and
@@ -206,8 +211,8 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI) is fitted to the orbitals of the SCF
   guess. The PBE orbitals are already close to the hybrid ones, so the RI basis fits well and the
   SCF needs few steps. Without such a restart file,
-  [REBUILD_AUTO_RI_EVERY_N_SCF_STEPS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REBUILD_AUTO_RI_EVERY_N_SCF_STEPS)
-  builds the RI basis again during the SCF.
+  [REBUILD_AUTO_RI_EVERY](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REBUILD_AUTO_RI_EVERY) builds the
+  RI basis again during the SCF.
 - **Size of the RI basis**:
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.RI_AO_RATIO) is the number of RI
   functions per AO basis function (default 3). Larger values are more accurate and need more time
@@ -219,9 +224,15 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   forces and stress. More grid points are more accurate and need more time and memory.
 - **Interaction**:
   [POTENTIAL_TYPE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.POTENTIAL_TYPE) `COULOMB`
-  (Hartree-Fock, PBE0) and `SHORTRANGE` (HSE06, with
-  [OMEGA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.OMEGA)) are implemented. Other
-  interactions stop with an error message.
+  (Hartree-Fock, PBE0), `SHORTRANGE` (HSE06, with
+  [OMEGA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.OMEGA)) and `MIX_CL` (CAM-B3LYP,
+  ωB97X, with OMEGA,
+  [SCALE_COULOMB](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.SCALE_COULOMB) and
+  [SCALE_LONGRANGE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.SCALE_LONGRANGE)) are
+  implemented. Other interactions stop with an error message.
+- **Spin-orbit coupling**: hybrid functionals work with [DFT%SOC](#CP2K_INPUT.FORCE_EVAL.DFT.SOC)
+  `METHOD PERTURBATIVE`. `METHOD SELF_CONSISTENT` would need the exchange of all four spin blocks of
+  the spinor density matrix and is not implemented.
 - **ADMM**: RI-RS HFX works together with [ADMM](./admm), which makes the calculation much faster
   for large basis sets. The band structure
   ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)) is not implemented together

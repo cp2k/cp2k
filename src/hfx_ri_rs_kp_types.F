@@ -62,7 +62,7 @@ MODULE hfx_ri_rs_kp_types
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp => NULL()
       TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct => NULL()
       ! (r_l, r_l') and cells R of V_ll'(R) and D_ll'(R)
-      TYPE(X_ll_fft_type)                                :: plan
+      TYPE(X_ll_fft_type)                                :: ll_fft
       ! number of k points owned by each rank, k on rank MODULO(k-1, ranks), indexed (rank) from 0
       INTEGER, ALLOCATABLE                               :: k_counts(:)
       ! V_ll'(R), indexed ((l,l') of this rank, 1, cell)
@@ -81,11 +81,14 @@ MODULE hfx_ri_rs_kp_types
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: hfx_matrix_images => NULL()
       ! density matrix P_μν(R) of that build, indexed (spin, image)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_images => NULL()
-      ! ω of the short-range interaction erfc(ω r)/r (HSE), 0 for the Coulomb interaction
-      REAL(KIND=dp)                                      :: omega_short_range = 0.0_dp
+      ! interaction v(r) = a/r + b erf(ω r)/r: COULOMB a = 1, b = 0; SHORTRANGE erfc(ω r)/r
+      ! a = 1, b = -1; MIX_CL a = SCALE_COULOMB, b = SCALE_LONGRANGE
+      REAL(KIND=dp)                                      :: scale_coulomb = 1.0_dp, &
+                                                            scale_long_range = 0.0_dp, &
+                                                            omega_long_range = 0.0_dp
       ! s = 1/2 for the density matrix of both spins, 1 for the density matrix of one spin
       REAL(KIND=dp)                                      :: spin_factor = 0.0_dp
-      ! REBUILD_AUTO_RI_EVERY_N_SCF_STEPS (0: never) and REBUILD_AUTO_RI_ABOVE_EPS_SCF_TIMES
+      ! REBUILD_AUTO_RI_EVERY (0: never) and REBUILD_AUTO_RI_EPS_FACTOR
       INTEGER                                            :: rebuild_auto_ri_every_n_scf_steps = 0
       REAL(KIND=dp)                                      :: rebuild_auto_ri_above_eps_scf_times = &
                                                             0.0_dp
@@ -112,7 +115,7 @@ CONTAINS
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
 
       IF (.NOT. ASSOCIATED(ri_rs_hfx)) RETURN
-      CALL X_ll_fft_release(ri_rs_hfx%plan)
+      CALL X_ll_fft_release(ri_rs_hfx%ll_fft)
       CALL ri_rs_kp_release(ri_rs_hfx%ri_rs_kp)
       CALL ri_rs_release(ri_rs_hfx%ri_rs)
       CALL kpoint_release(ri_rs_hfx%kpoints)

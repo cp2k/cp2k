@@ -49,7 +49,7 @@ MODULE ri_rs_kp_exchange_energy
              add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
              compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
-             exchange_plan_and_coulomb_of_ll, exchange_energy_and_derivative_from_Phi_PQ, &
+             ll_fft_and_coulomb_matrices, exchange_energy_and_derivative_from_Phi_PQ, &
              exchange_operator_times_orbitals, exchange_singular_correction_virial
 
 CONTAINS
@@ -100,8 +100,8 @@ CONTAINS
 
       para_env => ri_rs_kp%ri_rs%para_env
       nkp = ri_rs_kp%nkp
-      CALL exchange_plan_and_coulomb_of_ll(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
-                                           occupations_follow_eigenvalues)
+      CALL ll_fft_and_coulomb_matrices(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
+                                       occupations_follow_eigenvalues)
       DEALLOCATE (coulomb_q)
       ALLOCATE (D_R(plan%n_ll, 1, SIZE(V_R, 3)), D_k(plan%n_ll, 1, nkp))
       e_exx = 0.0_dp
@@ -604,8 +604,8 @@ CONTAINS
 !> \param eigenvalues of G_ll_minus_k_from_conjugate_G_ll_k, with weights_follow_eigenvalues
 !> \param weights_follow_eigenvalues of G_ll_minus_k_from_conjugate_G_ll_k
 ! **************************************************************************************************
-   SUBROUTINE exchange_plan_and_coulomb_of_ll(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
-                                              weights_follow_eigenvalues)
+   SUBROUTINE ll_fft_and_coulomb_matrices(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
+                                          weights_follow_eigenvalues)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
@@ -627,6 +627,6 @@ CONTAINS
       CALL coulomb_interaction_of_ll(ri_rs_kp, coulomb_q, plan, V_ll_q, V_R)
       DEALLOCATE (V_ll_q)
 
-   END SUBROUTINE exchange_plan_and_coulomb_of_ll
+   END SUBROUTINE ll_fft_and_coulomb_matrices
 
 END MODULE ri_rs_kp_exchange_energy

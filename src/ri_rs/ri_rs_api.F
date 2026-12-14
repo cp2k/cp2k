@@ -32,8 +32,8 @@ MODULE ri_rs_api
         add_exchange_energy_singular_correction, &
         add_exchange_singular_correction_orbital_energy_derivative, compute_exchange_energy_ri_rs, &
         coulomb_interaction_of_ll, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_plan_and_coulomb_of_ll, &
-        exchange_singular_correction_virial
+        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+        ll_fft_and_coulomb_matrices
    USE ri_rs_kp_forces_stress,               ONLY: forces_stress_from_ao_values,&
                                                    forces_stress_from_fit_coefficients,&
                                                    forces_stress_from_metric_and_coulomb,&
@@ -132,7 +132,7 @@ MODULE ri_rs_api
    PUBLIC :: add_exchange_energy_derivative_Z_lP, add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
              compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
-             exchange_plan_and_coulomb_of_ll, exchange_energy_and_derivative_from_Phi_PQ, &
+             ll_fft_and_coulomb_matrices, exchange_energy_and_derivative_from_Phi_PQ, &
              exchange_operator_times_orbitals, exchange_singular_correction_virial, &
              Z_lP_times_coulomb_matrix
 

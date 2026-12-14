@@ -48,9 +48,8 @@ MODULE ri_rs_kp_forces_stress
         distinct_integral_blocks_of_orbit, flops_of_integral_block, function_ranges_of_l_blocks, &
         message_chunk_GB, nsgf_ri, order_ao_products_by_rows_needing_them, &
         rank_group_size_for_ri_columns, reference_ri_sets_of_block, &
-        reference_ri_sets_of_rank_in_group, rotate_solid_harmonic_index, &
-        screening_fraction_derivative, unique_integral_block, unique_integral_blocks_of_rank, &
-        unique_integral_blocks_of_rank_group
+        reference_ri_sets_of_rank_in_group, rotate_solid_harmonic_index, screening_fraction, &
+        unique_integral_block, unique_integral_blocks_of_rank, unique_integral_blocks_of_rank_group
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: compute_d_lP_cutoffs,&
                                                    contract_selected_ri_potentials,&
                                                    d_lP_integration_accuracy,&
@@ -311,16 +310,20 @@ CONTAINS
 !> \param gamma_V Γ^V(q), same layout
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), summed over all ranks on return
 !> \param virial adds -dE/dε (CP2K convention of pv_virial)
-!> \param omega_short_range ω > 0 of erfc(ω r)/r if V(q) is the short-range interaction (HSE)
+!> \param scale_coulomb a of the interaction v(r) = a/r + b erf(ω r)/r (default 1, Coulomb):
+!>        V(q) = a (M(q) + V_rec(q)) + b V_rec^erf(q), so Γ^M gets a Γ^V instead of Γ^V
+!> \param scale_long_range b (default 0)
+!> \param omega_long_range ω
 ! **************************************************************************************************
    SUBROUTINE forces_stress_from_metric_and_coulomb(ri_rs_kp, qs_env, gamma_M, gamma_V, dE_dR, &
-                                                    virial, &
-                                                    omega_short_range)
+                                                    virial, scale_coulomb, scale_long_range, &
+                                                    omega_long_range)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: gamma_M(:, :, :), gamma_V(:, :, :)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: omega_short_range
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
+                                                            omega_long_range
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_and_coulomb'
 
@@ -333,12 +336,18 @@ CONTAINS
                                                             nkp
       INTEGER, ALLOCATABLE                               :: index_of_minus_q(:), metric_cells(:, :), &
                                                             owned_q(:)
-      REAL(KIND=dp)                                      :: available_GB, virial_local(3, 3)
+      REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
+                                                            virial_local(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_local(:, :), &
                                                             gamma_lattice(:, :, :), q_weights(:)
       TYPE(cp_fm_type), ALLOCATABLE                      :: fm_metric(:)
 
       CALL timeset(routineN, handle)
+
+      a_coulomb = 1.0_dp
+      b_long_range = 0.0_dp
+      IF (PRESENT(scale_coulomb)) a_coulomb = scale_coulomb
+      IF (PRESENT(scale_long_range)) b_long_range = scale_long_range
 
       nkp = ri_rs_kp%nkp
       CALL q_points_with_partners(ri_rs_kp, index_of_minus_q, owned_q)
@@ -368,6 +377,8 @@ CONTAINS
          ALLOCATE (gamma_M_ref, SOURCE=gamma_M)
          ALLOCATE (gamma_V_ref, SOURCE=gamma_V)
       END IF
+      ! ∂V(q)/∂M(q) = a
+      IF (a_coulomb /= 1.0_dp) gamma_M_ref(:, :, :) = gamma_M_ref + (a_coulomb - 1.0_dp)*gamma_V_ref
 
       CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, ri_rs_kp%ri_rs%ri_metric, 0.0_dp, qs_env, &
                                         ri_rs_kp%ri_rs%basis_set_RI, &
@@ -401,19 +412,19 @@ CONTAINS
                                                     dE_dR_local, virial_local)
          DEALLOCATE (gamma_lattice)
       END DO
-      CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
-                                          ri_rs_kp%ri_rs%ri_metric%omega, owned_q, &
-                                          q_weights/REAL(nkp, &
-                                                         dp), &
-                                          dE_dR_local, virial_local)
-      ! erfc(ω r)/r: V(q) lacks the reciprocal part of erf(ω r)/r
-      IF (PRESENT(omega_short_range)) THEN
-         IF (omega_short_range > 0.0_dp) THEN
-            CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
-                                                omega_short_range, owned_q, -q_weights/REAL(nkp, &
-                                                                                            dp), &
-                                                dE_dR_local, virial_local)
-         END IF
+      IF (a_coulomb /= 0.0_dp) THEN
+         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
+                                             ri_rs_kp%ri_rs%ri_metric%omega, owned_q, &
+                                             a_coulomb*q_weights/REAL(nkp, dp), &
+                                             dE_dR_local, virial_local)
+      END IF
+      ! b erf(ω r)/r
+      IF (b_long_range /= 0.0_dp) THEN
+         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
+                                             omega_long_range, owned_q, &
+                                             b_long_range*q_weights/REAL(nkp, dp), &
+                                             dE_dR_local, virial_local, &
+                                             without_q_plus_G_zero=.TRUE.)
       END IF
       CALL ri_rs_kp%ri_rs%para_env%sum(dE_dR_local)
       dE_dR(:, :) = dE_dR + dE_dR_local
@@ -1143,7 +1154,7 @@ CONTAINS
                                        B_lattice)
       DEALLOCATE (B_lP_q, class_phases)
       IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
-         'RPA forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
+         'RI-RS forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
       CALL unique_integral_blocks_of_rank_group(ri_rs_kp, space_group, n_ranks_per_rank_group, &
                                                 unique_block_indices, flops, owned_unique_block_indices, &
                                                 positions_in_rank_group, largest_first)
@@ -1174,7 +1185,7 @@ CONTAINS
                                    0:omp_get_max_threads() - 1))
       dE_dR_thread(:, :, :) = 0.0_dp
       virial_thread(:, :, :) = 0.0_dp
-      threshold = screening_fraction_derivative*d_lP_integration_accuracy(ri_rs_kp)
+      threshold = screening_fraction*d_lP_integration_accuracy(ri_rs_kp)
       ! Largest AO value or AO gradient of every row of every image (a, R_i)
       ALLOCATE (row_max(SIZE(rows_of)))
       !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) SCHEDULE(DYNAMIC) SHARED(ri_rs_kp, n_active_cells, &

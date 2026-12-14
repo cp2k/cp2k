@@ -885,33 +885,30 @@ CONTAINS
       CALL add_ri_keywords(section)
       ! RESTART_FILE_NAME
       CALL add_restart_file_name_keyword(section, "HF_RI_RS")
-      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_AUTO_RI_EVERY_N_SCF_STEPS", &
-                          description="Number N of SCF steps (builds of the Kohn-Sham "// &
-                          "matrix) after which the AUTO_RI basis is built again from the "// &
-                          "current density matrix. The default 0 builds the basis once, from "// &
-                          "the density matrix of the SCF guess. Best start from a converged "// &
-                          "PBE calculation (SCF_GUESS RESTART): its orbitals are close to the "// &
-                          "hybrid ones, so the AUTO_RI basis fits well and the SCF needs few "// &
-                          "steps. One uses N > 0 when the SCF "// &
-                          "guess is far from the converged density, so that the RI basis is "// &
-                          "fitted to orbitals close to the converged ones. A rebuild keeps "// &
-                          "the RI-RS grid and computes again what depends on the RI basis: "// &
-                          "the RI-RS fit coefficients $Z_{\ell P}$ and the Coulomb "// &
-                          "interaction of the grid points. The rebuilds happen only in the "// &
-                          "SCF of the first geometry and stop once the SCF error is below "// &
-                          "REBUILD_AUTO_RI_ABOVE_EPS_SCF_TIMES times EPS_SCF. Later "// &
-                          "geometries and runs that read RESTART_FILE_NAME use the last "// &
-                          "basis of the first geometry.", &
-                          usage="REBUILD_AUTO_RI_EVERY_N_SCF_STEPS 10", default_i_val=0)
+      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_AUTO_RI_EVERY", &
+                          description="Number N of SCF steps after which the AUTO_RI basis "// &
+                          "is built again from the current density matrix; the default 0 "// &
+                          "builds it once, from the density matrix of the SCF guess. One uses "// &
+                          "N > 0 when the SCF guess is far from the converged density, so "// &
+                          "that the RI basis fits orbitals close to the converged ones. A "// &
+                          "rebuild keeps the RI-RS grid and computes again the RI-RS fit "// &
+                          "coefficients $Z_{\ell P}$ and the Coulomb interaction of the grid "// &
+                          "points. Rebuilds happen only in the SCF of the first geometry and "// &
+                          "stop once the SCF error is below REBUILD_AUTO_RI_EPS_FACTOR times "// &
+                          "EPS_SCF; later geometries and runs that read RESTART_FILE_NAME use "// &
+                          "the last basis. Often simpler: start from a converged PBE "// &
+                          "calculation (SCF_GUESS RESTART), whose orbitals are close to the "// &
+                          "hybrid ones, and keep N = 0.", &
+                          usage="REBUILD_AUTO_RI_EVERY 10", default_i_val=0)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
-      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_AUTO_RI_ABOVE_EPS_SCF_TIMES", &
-                          description="Factor f: REBUILD_AUTO_RI_EVERY_N_SCF_STEPS builds "// &
+      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_AUTO_RI_EPS_FACTOR", &
+                          description="Factor f: REBUILD_AUTO_RI_EVERY builds "// &
                           "the AUTO_RI basis again only while the SCF error is above f times "// &
                           "EPS_SCF. One uses it so that the SCF can converge: every rebuild "// &
                           "changes the RI basis and with it the exchange energy by a small "// &
                           "step, so the SCF converges only once the basis is fixed.", &
-                          usage="REBUILD_AUTO_RI_ABOVE_EPS_SCF_TIMES 1000", default_r_val=1000.0_dp)
+                          usage="REBUILD_AUTO_RI_EPS_FACTOR 1000", default_r_val=1000.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
       ! subsection AUTO_RI, shared with RI_RS_RPA and GW: RI_AO_RATIO and

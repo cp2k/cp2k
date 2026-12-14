@@ -12,7 +12,7 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0106090823},
   {matcher = "M031", tol = 1e-4, ref = -40913.30399}
 ]
-"03_RIRS_HSE06_Si_ADMM2_UKS_energy.inp"            = [{matcher = "M011", tol = 1e-8, ref = -7.858599483}]
+"03_RIRS_HSE06_Si_ADMM2_UKS_energy.inp"            = [{matcher = "M011", tol = 1e-8, ref = -7.858204478}]
 "04_RIRS_PBE0_Si_ADMMQ_smearing_forces_stress.inp" = [
   {matcher = "M011", tol = 1e-8, ref = -7.872298791},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0104194988},
