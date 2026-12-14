@@ -24,6 +24,7 @@ MODULE gw_utils_nevanlinna
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE mathlib,                         ONLY: diag_complex
+   USE physcon,                         ONLY: evolt
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -38,37 +39,37 @@ MODULE gw_utils_nevanlinna
                                                                   1.0E-4_dp, 1.0E-3_dp, 1.0E-2_dp]
    REAL(KIND=dp), PARAMETER :: tiny_schur = 1.0E-40_dp
 
-   PUBLIC :: gw_nevanlinna_env_type, gw_qp_summary_type, nevanlinna_type, nevanlinna_create, &
-             nevanlinna_evaluate, nevanlinna_evaluate_real_grid, nevanlinna_release
-   PUBLIC :: nevanlinna_window_grid_type, nevanlinna_prepare_window_grid, nevanlinna_create_windows
+   ! Parameters of the quasiparticle solution with the Nevanlinna continuation:
+   ! relative SVD cutoff of the least-squares minimax weights of Σ^c(iτ) -> Σ^c(iω); the
+   ! truncated SVD keeps Σ^c(iω) causal, which the Nevanlinna interpolant requires
+   REAL(KIND=dp), PARAMETER :: nevanlinna_rcond_weights = 1.0E-10_dp
+   ! the weights of Σ^c(iτ) -> Σ^c(iω) are fitted up to nevanlinna_sigma_fit_scale times the
+   ! largest KS transition energy: the poles of Σ^c at ϵ_a + Ω_s reach beyond it
+   REAL(KIND=dp), PARAMETER :: nevanlinna_sigma_fit_scale = 2.0_dp
+   ! fit windows: the lowest k >= nevanlinna_window_min_points imaginary frequencies, with the
+   ! highest one in [nevanlinna_window_freq_min, nevanlinna_window_freq_max]; the quasiparticle
+   ! energy is the median over windows
+   INTEGER, PARAMETER :: nevanlinna_window_min_points = 6
+   REAL(KIND=dp), PARAMETER :: nevanlinna_window_freq_min = 10.0_dp/evolt, &
+                               nevanlinna_window_freq_max = 100.0_dp/evolt
+   ! a level is marked unstable if its window solutions spread more than nevanlinna_window_spread
+   REAL(KIND=dp), PARAMETER :: nevanlinna_window_spread = 0.05_dp/evolt
+   ! Newton search from the DFT eigenvalue with steps of at most nevanlinna_qp_newton_max_step,
+   ! then the solution of largest weight Z within nevanlinna_qp_maxz_radius of the Newton solution
+   REAL(KIND=dp), PARAMETER :: nevanlinna_qp_newton_max_step = 1.0_dp/evolt, &
+                               nevanlinna_qp_maxz_radius = 1.5_dp/evolt
+   ! a level is also marked multi-solution if a solution of larger weight Z exists in
+   ! [min(ϵ_DFT, ϵ_Newton) - nevanlinna_qp_wide_below, max(ϵ_DFT, ϵ_Newton) + nevanlinna_qp_wide_above]
+   REAL(KIND=dp), PARAMETER :: nevanlinna_qp_wide_below = 8.0_dp/evolt, &
+                               nevanlinna_qp_wide_above = 5.0_dp/evolt
 
-! **************************************************************************************************
-!> \brief Parameters of the quasiparticle solution with the Nevanlinna continuation; they are set
-!>        in set_heuristic_parameters (gw_utils.F) and stay zero for the Padé continuation
-! **************************************************************************************************
-   TYPE gw_nevanlinna_env_type
-      ! relative SVD cutoff of the least-squares minimax weights of Σ^c(iτ) -> Σ^c(iω); the
-      ! truncated SVD keeps Σ^c(iω) causal, which the Nevanlinna interpolant requires
-      REAL(KIND=dp)                                      :: rcond_weights = 0.0_dp
-      ! the weights of Σ^c(iτ) -> Σ^c(iω) are fitted up to sigma_fit_scale times the largest KS
-      ! transition energy: the poles of Σ^c at ϵ_a + Ω_s reach beyond it
-      REAL(KIND=dp)                                      :: sigma_fit_scale = 0.0_dp
-      ! fit windows: the lowest k >= window_min_points imaginary frequencies, with the highest one
-      ! in [window_freq_min, window_freq_max]; the quasiparticle energy is the median over windows
-      INTEGER                                            :: window_min_points = 0
-      REAL(KIND=dp)                                      :: window_freq_min = 0.0_dp, &
-                                                            window_freq_max = 0.0_dp
-      ! a level is marked unstable if its window solutions spread more than window_spread
-      REAL(KIND=dp)                                      :: window_spread = 0.0_dp
-      ! Newton search from the DFT eigenvalue with steps of at most qp_newton_max_step, then the
-      ! solution of largest weight Z within qp_maxz_radius of the Newton solution
-      REAL(KIND=dp)                                      :: qp_newton_max_step = 0.0_dp, &
-                                                            qp_maxz_radius = 0.0_dp
-      ! a level is also marked multi-solution if a solution of larger weight Z exists in
-      ! [min(ϵ_DFT, ϵ_Newton) - qp_wide_below, max(ϵ_DFT, ϵ_Newton) + qp_wide_above]
-      REAL(KIND=dp)                                      :: qp_wide_below = 0.0_dp, &
-                                                            qp_wide_above = 0.0_dp
-   END TYPE gw_nevanlinna_env_type
+   PUBLIC :: gw_qp_summary_type, nevanlinna_type, nevanlinna_create, &
+             nevanlinna_evaluate, nevanlinna_evaluate_real_grid, nevanlinna_release
+   PUBLIC :: nevanlinna_rcond_weights, nevanlinna_sigma_fit_scale, nevanlinna_window_min_points, &
+             nevanlinna_window_freq_min, nevanlinna_window_freq_max, nevanlinna_window_spread, &
+             nevanlinna_qp_newton_max_step, nevanlinna_qp_maxz_radius, nevanlinna_qp_wide_below, &
+             nevanlinna_qp_wide_above
+   PUBLIC :: nevanlinna_window_grid_type, nevanlinna_prepare_window_grid, nevanlinna_create_windows
 
 ! **************************************************************************************************
 !> \brief Schur parameters of one Nevanlinna interpolant

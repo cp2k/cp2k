@@ -19,10 +19,7 @@ MODULE ri_rs_ao_on_grid
    USE kinds,                           ONLY: dp
    USE orbital_pointers,                ONLY: indco,&
                                               ncoset
-   USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
    USE ri_rs_types,                     ONLY: ri_rs_env
 #include "../base/base_uses.f90"
 
@@ -32,73 +29,17 @@ MODULE ri_rs_ao_on_grid
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_ao_on_grid'
 
-   PUBLIC :: evaluate_ao_basis_on_grid, evaluate_ao_on_grid, min_screening_exponent, &
+   PUBLIC :: evaluate_ao_basis_on_grid, min_screening_exponent, &
              compute_ao_and_ri_support_radii
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Evaluate contracted spherical AOs, and optionally their grid-coordinate derivatives.
-!>
-!> For atom A and displacement d(α)=r_l(α)-R_A(α), the value is
-!>
-!>   ϕ_μ(r_l) = Σ_(p,c) S_(pc,μ) d_x^lx d_y^ly d_z^lz exp(-ζ_p |d|²).
-!>
-!> The optional derivative is evaluated analytically as
-!>
-!>   d ϕ_μ(r_l)/d r_(l,α)
-!>     = sum_(p,c) S_(pc,μ) exp(-ζ_p |d|²)
-!>       [d polynomial_c/d d_α - 2 ζ_p d_α polynomial_c].
-!>
-!> \param phi AO values ϕ_μ(r_l), accumulated into phi(l,μ).
-!> \param grid_points Cartesian grid points, indexed (α,l).
-!> \param iatom Source atom whose contracted AOs are evaluated.
-!> \param particle_set Molecular particles.
-!> \param qs_kind_set Quickstep atomic kinds containing the ORB bases.
-!> \param cell Simulation cell used for the minimum-image displacement.
-!> \param dphi Optional AO derivatives, accumulated into dphi(α,l,μ).
-!> \param cutoff_squared Optional squared AO cutoff radius.
-! **************************************************************************************************
-   SUBROUTINE evaluate_ao_on_grid(phi, grid_points, iatom, particle_set, qs_kind_set, cell, &
-                                  dphi, cutoff_squared)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: phi
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
-      INTEGER, INTENT(IN)                                :: iatom
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(cell_type), POINTER                           :: cell
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT), &
-         OPTIONAL                                        :: dphi
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff_squared
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_ao_on_grid'
-
-      INTEGER                                            :: handle, ikind
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-
-      CALL timeset(routineN, handle)
-      CPASSERT(SIZE(grid_points, 1) == 3)
-      CPASSERT(SIZE(phi, 1) == SIZE(grid_points, 2))
-      IF (PRESENT(dphi)) THEN
-         CPASSERT(SIZE(dphi, 1) == 3)
-         CPASSERT(SIZE(dphi, 2) == SIZE(phi, 1))
-         CPASSERT(SIZE(dphi, 3) == SIZE(phi, 2))
-      END IF
-
-      ikind = particle_set(iatom)%atomic_kind%kind_number
-      CALL get_qs_kind(qs_kind_set(ikind), basis_set=basis, basis_type='ORB')
-      IF (.NOT. ASSOCIATED(basis)) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-      CALL evaluate_ao_basis_on_grid(phi, grid_points, basis, &
-                                     particle_set(iatom)%r, cell, dphi, cutoff_squared)
-      CALL timestop(handle)
-
-   END SUBROUTINE evaluate_ao_on_grid
-
-! **************************************************************************************************
-!> \brief Evaluate one explicitly supplied contracted Gaussian basis on Cartesian points.
+!> \brief Evaluate one explicitly supplied contracted Gaussian basis on Cartesian points, and
+!>        optionally the grid-coordinate derivatives. For the displacement d = r_l − R_A,
+!>          ϕ_μ(r_l) = Σ_(p,c) S_(pc,μ) d_x^lx d_y^ly d_z^lz exp(−ζ_p |d|²),
+!>          ∂ϕ_μ(r_l)/∂r_(l,α) = Σ_(p,c) S_(pc,μ) exp(−ζ_p |d|²) [∂P_c/∂d_α − 2 ζ_p d_α P_c],
+!>        P_c = d_x^lx d_y^ly d_z^lz.
 !> \param phi AO values ϕ_μ(r_l), accumulated into phi(l,μ).
 !> \param grid_points Cartesian grid points, indexed (α,l).
 !> \param basis Contracted Gaussian basis to evaluate.

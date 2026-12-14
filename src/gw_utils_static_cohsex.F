@@ -56,7 +56,8 @@ MODULE gw_utils_static_cohsex
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: Sigma_c_freq_zero_name,&
+                                              post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE pw_env_methods,                  ONLY: pw_env_create,&
                                               pw_env_rebuild
@@ -112,7 +113,7 @@ CONTAINS
       DO ispin = 1, bs_env%n_spin
          t1 = m_walltime()
          CALL cp_fm_create(fm_Sigma_c_Gamma(ispin), bs_env%fm_s_Gamma%matrix_struct)
-         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, bs_env%Sigma_c_freq_zero_name, ispin)
+         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, Sigma_c_freq_zero_name, ispin)
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,T55,A,F10.1,A)') &
                'Read Σ^c(k=0) from file,', ' Execution time', m_walltime() - t1, ' s'
@@ -139,7 +140,7 @@ CONTAINS
       INTEGER                                            :: ispin
 
       DO ispin = 1, bs_env%n_spin
-         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, bs_env%Sigma_c_freq_zero_name, qs_env)
+         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, Sigma_c_freq_zero_name, qs_env)
       END DO
 
    END SUBROUTINE write_Sigma_c_freq_zero

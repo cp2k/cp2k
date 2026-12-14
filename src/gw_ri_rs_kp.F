@@ -18,8 +18,8 @@ MODULE gw_ri_rs_kp
                                               compute_sigma_c_from_w_pq,&
                                               prepare_ri_rs,&
                                               release_gw_work
-   USE gw_utils,                        ONLY: analyt_conti_and_print,&
-                                              de_init_bs_env
+   USE gw_utils,                        ONLY: de_init_bs_env,&
+                                              qp_energies_at_k
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE input_constants,                 ONLY: evGW0
    USE kinds,                           ONLY: dp
@@ -28,10 +28,8 @@ MODULE gw_ri_rs_kp
                                               post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_VBM_CBM_bandgaps,&
                                               get_all_VBM_CBM_bandgaps,&
-                                              states_below_chemical_potential,&
                                               write_band_edges
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE time_frequency_grids,            ONLY: transform_time_to_frequency
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -338,8 +336,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: Sigma_c_ikp_n_freq(:, :)
-      INTEGER                                            :: handle, ikp, ispin, n_below
+      INTEGER                                            :: handle, ikp, ispin
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
       TYPE(gw_qp_summary_type)                           :: qp_summary
@@ -356,7 +353,6 @@ CONTAINS
 
       ALLOCATE (Sigma_x_ikp_n(bs_env%n_ao))
       ALLOCATE (Sigma_c_ikp_n_time(bs_env%n_ao, bs_env%num_time_freq_points, 2))
-      ALLOCATE (Sigma_c_ikp_n_freq(bs_env%n_ao, bs_env%num_freq_points_fit))
 
       qp_summary%n_kpoints = bs_env%nkp_bs_and_DOS
       DO ispin = 1, bs_env%n_spin
@@ -370,18 +366,10 @@ CONTAINS
             ! 2. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ); for k_B T > 0, we use
             !    fermionic Matsubara frequencies iω and the integral runs over (-β/2, β/2). States
             !    below μ are continued from -iω.
-            CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_ikp_n_time, Sigma_c_ikp_n_freq)
-            n_below = states_below_chemical_potential(bs_env, bs_env%eigenval_scf(:, ikp, ispin), &
-                                                      ispin)
-            Sigma_c_ikp_n_freq(1:n_below, :) = CONJG(Sigma_c_ikp_n_freq(1:n_below, :))
-
             ! 3. Analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
             !    ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
-            CALL analyt_conti_and_print(bs_env, &
-                                        Sigma_c_ikp_n_freq, &
-                                        Sigma_x_ikp_n, &
-                                        bs_env%v_xc_n(:, ikp, ispin), &
-                                        bs_env%eigenval_scf(:, ikp, ispin), ikp, ispin, qp_summary, i_iter)
+            CALL qp_energies_at_k(bs_env, Sigma_c_ikp_n_time, Sigma_x_ikp_n, &
+                                  bs_env%v_xc_n(:, ikp, ispin), ikp, ispin, qp_summary, i_iter)
 
          END DO ! ikp
 

@@ -291,20 +291,12 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: screened
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
 
-      INTEGER :: block_end_i, block_end_j, block_end_k, block_start_i, block_start_j, &
-         block_start_k, first_iset, ikind, iset, jkind, jset, kkind, kset, last_iset, my_i_offset, &
-         my_j_offset, my_k_offset, ncoi, ncoj, ncok, nseti, nsetj, nsetk, sgfi, sgfj, sgfk
+      INTEGER                                            :: my_i_offset, my_j_offset, my_k_offset
       INTEGER, DIMENSION(3)                              :: my_cell_i, my_cell_j, my_cell_k
-      INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
-                                                            lmin_k, npgfi, npgfj, npgfk, nsgfi, &
-                                                            nsgfj, nsgfk
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
       REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
-                                                            kind_radius_j, kind_radius_k, sijk_ext
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: sijk, sijk_contr
+                                                            kind_radius_j, kind_radius_k
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rij, rik, rj, rjk, rk
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
+      REAL(KIND=dp), DIMENSION(3, 1)                     :: img_dist, img_rj, img_rk
 
       IF (PRESENT(screened)) screened = .FALSE.
 
@@ -333,22 +325,9 @@ CONTAINS
       dij = NORM2(rij)
       dik = NORM2(rik)
 
-      ikind = ctx%kind_of(atom_i)
-      jkind = ctx%kind_of(atom_j)
-      kkind = ctx%kind_of(atom_k)
-
-      CALL get_gto_basis_set(ctx%basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, &
-                             lmax=lmax_i, lmin=lmin_i, npgf=npgfi, nset=nseti, &
-                             nsgf_set=nsgfi, pgf_radius=rpgf_i, set_radius=set_radius_i, &
-                             zet=zeti, kind_radius=kind_radius_i)
-      CALL get_gto_basis_set(ctx%basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, &
-                             lmax=lmax_j, lmin=lmin_j, npgf=npgfj, nset=nsetj, &
-                             nsgf_set=nsgfj, pgf_radius=rpgf_j, set_radius=set_radius_j, &
-                             zet=zetj, kind_radius=kind_radius_j)
-      CALL get_gto_basis_set(ctx%basis_k(kkind)%gto_basis_set, first_sgf=first_sgf_k, &
-                             lmax=lmax_k, lmin=lmin_k, npgf=npgfk, nset=nsetk, &
-                             nsgf_set=nsgfk, pgf_radius=rpgf_k, set_radius=set_radius_k, &
-                             zet=zetk, kind_radius=kind_radius_k)
+      kind_radius_i = ctx%basis_i(ctx%kind_of(atom_i))%gto_basis_set%kind_radius
+      kind_radius_j = ctx%basis_j(ctx%kind_of(atom_j))%gto_basis_set%kind_radius
+      kind_radius_k = ctx%basis_k(ctx%kind_of(atom_k))%gto_basis_set%kind_radius
 
       IF (kind_radius_j + kind_radius_i + ctx%dr_ij < dij .OR. &
           kind_radius_j + kind_radius_k + ctx%dr_jk < djk .OR. &
@@ -357,62 +336,11 @@ CONTAINS
          RETURN
       END IF
 
-      first_iset = 1
-      last_iset = nseti
-      IF (PRESENT(i_sets)) THEN
-         first_iset = i_sets(1)
-         last_iset = i_sets(2)
-      END IF
-      DO iset = first_iset, last_iset
-         DO jset = 1, nsetj
-            IF (set_radius_j(jset) + set_radius_i(iset) + ctx%dr_ij < dij) CYCLE
-            DO kset = 1, nsetk
-               IF (set_radius_j(jset) + set_radius_k(kset) + ctx%dr_jk < djk) CYCLE
-               IF (set_radius_k(kset) + set_radius_i(iset) + ctx%dr_ik < dik) CYCLE
-
-               ncoi = npgfi(iset)*ncoset(lmax_i(iset))
-               ncoj = npgfj(jset)*ncoset(lmax_j(jset))
-               ncok = npgfk(kset)*ncoset(lmax_k(kset))
-
-               sgfi = first_sgf_i(1, iset)
-               sgfj = first_sgf_j(1, jset)
-               sgfk = first_sgf_k(1, kset)
-
-               IF (ncoj*ncok*ncoi <= 0) CYCLE
-               ALLOCATE (sijk(ncoj, ncok, ncoi))
-               sijk(:, :, :) = 0.0_dp
-
-               CALL compute_coulomb_3c(ws%integrals, lmin_j(jset), lmax_j(jset), lmin_k(kset), lmax_k(kset), &
-                                       lmin_i(iset), lmax_i(iset), npgfj(jset), npgfk(kset), npgfi(iset), zetj(:, jset), &
-                                      zetk(:, kset), zeti(:, iset), rpgf_j(:, jset), rpgf_k(:, kset), rpgf_i(:, iset), rj, rk, ri, &
-                                       sijk, ctx%potential_parameter, dab=djk, dac=dij, dbc=dik, int_abc_ext=sijk_ext)
-
-               ALLOCATE (sijk_contr(nsgfj(jset), nsgfk(kset), nsgfi(iset)))
-               CALL abc_contract_xsmm(sijk_contr, sijk, ctx%tspj(jset, jkind)%array, &
-                                      ctx%spk(kset, kkind)%array, ctx%spi(iset, ikind)%array, &
-                                      ncoj, ncok, ncoi, nsgfj(jset), nsgfk(kset), &
-                                      nsgfi(iset), ws%cpp_buffer, ws%ccp_buffer)
-               DEALLOCATE (sijk)
-
-               block_start_j = sgfj + my_j_offset
-               block_end_j = sgfj + nsgfj(jset) - 1 + my_j_offset
-               block_start_k = sgfk + my_k_offset
-               block_end_k = sgfk + nsgfk(kset) - 1 + my_k_offset
-               block_start_i = sgfi + my_i_offset
-               block_end_i = sgfi + nsgfi(iset) - 1 + my_i_offset
-
-               int_3c(block_start_j:block_end_j, &
-                      block_start_k:block_end_k, &
-                      block_start_i:block_end_i) = &
-                  int_3c(block_start_j:block_end_j, &
-                         block_start_k:block_end_k, &
-                         block_start_i:block_end_i) + &
-                  sijk_contr(:, :, :)
-               DEALLOCATE (sijk_contr)
-
-            END DO
-         END DO
-      END DO
+      img_rj(:, 1) = rj
+      img_rk(:, 1) = rk
+      img_dist(:, 1) = [djk, dij, dik]
+      CALL build_3c_set_triples(int_3c, ctx, ws, atom_j, atom_k, atom_i, ri, img_rj, img_rk, &
+                                img_dist, 1, .FALSE., my_j_offset, my_k_offset, my_i_offset, i_sets)
 
    END SUBROUTINE three_centre_integrals_of_atom_triple
 
@@ -440,36 +368,15 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: image_extent
       LOGICAL, INTENT(OUT)                               :: any_kept
 
-      INTEGER :: ikind, img, iset, ix_R, ix_S, iy_R, iy_S, iz_R, iz_S, jkind, jset, kkind, kset, &
-         n_img, n_used, ncoi, ncoj, ncok, nseti, nsetj, nsetk, sgfi, sgfj, sgfk
-      INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
-                                                            lmin_k, npgfi, npgfj, npgfk, nsgfi, &
-                                                            nsgfj, nsgfk
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
+      INTEGER                                            :: ix_R, ix_S, iy_R, iy_S, iz_R, iz_S, n_img
       REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
                                                             kind_radius_j, kind_radius_k
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: img_dist, img_rj, img_rk
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: sijk, sijk_contr, sijk_sum
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rj0, rk, rk0
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
 
-      ikind = ctx%kind_of(atom_i)
-      jkind = ctx%kind_of(atom_j)
-      kkind = ctx%kind_of(atom_k)
-
-      CALL get_gto_basis_set(ctx%basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, &
-                             lmax=lmax_i, lmin=lmin_i, npgf=npgfi, nset=nseti, &
-                             nsgf_set=nsgfi, pgf_radius=rpgf_i, set_radius=set_radius_i, &
-                             zet=zeti, kind_radius=kind_radius_i)
-      CALL get_gto_basis_set(ctx%basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, &
-                             lmax=lmax_j, lmin=lmin_j, npgf=npgfj, nset=nsetj, &
-                             nsgf_set=nsgfj, pgf_radius=rpgf_j, set_radius=set_radius_j, &
-                             zet=zetj, kind_radius=kind_radius_j)
-      CALL get_gto_basis_set(ctx%basis_k(kkind)%gto_basis_set, first_sgf=first_sgf_k, &
-                             lmax=lmax_k, lmin=lmin_k, npgf=npgfk, nset=nsetk, &
-                             nsgf_set=nsgfk, pgf_radius=rpgf_k, set_radius=set_radius_k, &
-                             zet=zetk, kind_radius=kind_radius_k)
+      kind_radius_i = ctx%basis_i(ctx%kind_of(atom_i))%gto_basis_set%kind_radius
+      kind_radius_j = ctx%basis_j(ctx%kind_of(atom_j))%gto_basis_set%kind_radius
+      kind_radius_k = ctx%basis_k(ctx%kind_of(atom_k))%gto_basis_set%kind_radius
 
       ! Image triples that pass the kind-radius triangle screen, in the loop order R, S.
       ri = pbc(ctx%particle_set(atom_i)%r(1:3), ctx%cell)
@@ -504,7 +411,82 @@ CONTAINS
       END DO
       any_kept = n_img > 0
 
-      DO iset = 1, nseti
+      CALL build_3c_set_triples(int_3c, ctx, ws, atom_j, atom_k, atom_i, ri, img_rj, img_rk, &
+                                img_dist, n_img, .TRUE., 0, 0, 0)
+
+      DEALLOCATE (img_rj, img_rk, img_dist)
+
+   END SUBROUTINE three_centre_integrals_of_atom_triple_images
+
+! **************************************************************************************************
+!> \brief Set-triple loop shared by the 3c block builders: for every (iset, jset, kset)
+!>          int_3c(j, k, i) += Σ_img C_j C_k C_i (j(r_j^img) k(r_k^img) | i(r_i)),
+!>        primitive integrals of the images that pass the set-radius screens summed first
+!>        (sum_images) or, for one image, contracted directly.
+!> \param int_3c accumulated target
+!> \param ctx shared context from three_centre_context_create
+!> \param ws per-thread workspace from three_centre_workspace_create
+!> \param atom_j ...
+!> \param atom_k ...
+!> \param atom_i ...
+!> \param ri position of the RI atom
+!> \param img_rj positions of the AO atom j per image
+!> \param img_rk positions of the AO atom k per image
+!> \param img_dist distances |r_k - r_j|, |r_j - r_i|, |r_k - r_i| per image
+!> \param n_img number of images
+!> \param sum_images .TRUE.: sum the primitive integrals over the images; .FALSE.: n_img = 1
+!> \param j_offset block offset in int_3c dim 1
+!> \param k_offset block offset in int_3c dim 2
+!> \param i_offset block offset in int_3c dim 3
+!> \param i_sets only the RI sets i_sets(1), ..., i_sets(2) of atom_i (default all sets)
+! **************************************************************************************************
+   SUBROUTINE build_3c_set_triples(int_3c, ctx, ws, atom_j, atom_k, atom_i, ri, img_rj, img_rk, &
+                                   img_dist, n_img, sum_images, j_offset, k_offset, i_offset, i_sets)
+
+      REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
+      TYPE(three_centre_context_type), INTENT(IN)        :: ctx
+      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
+      INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ri
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: img_rj, img_rk, img_dist
+      INTEGER, INTENT(IN)                                :: n_img
+      LOGICAL, INTENT(IN)                                :: sum_images
+      INTEGER, INTENT(IN)                                :: j_offset, k_offset, i_offset
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
+
+      INTEGER :: block_end_i, block_end_j, block_end_k, block_start_i, block_start_j, &
+         block_start_k, first_iset, ikind, img, iset, jkind, jset, kkind, kset, last_iset, n_used, &
+         ncoi, ncoj, ncok, nseti, nsetj, nsetk, sgfi, sgfj, sgfk
+      INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
+                                                            lmin_k, npgfi, npgfj, npgfk, nsgfi, &
+                                                            nsgfj, nsgfk
+      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
+      REAL(KIND=dp)                                      :: dij, dik, djk
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: sijk, sijk_contr, sijk_sum
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
+
+      ikind = ctx%kind_of(atom_i)
+      jkind = ctx%kind_of(atom_j)
+      kkind = ctx%kind_of(atom_k)
+
+      CALL get_gto_basis_set(ctx%basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, &
+                             lmax=lmax_i, lmin=lmin_i, npgf=npgfi, nset=nseti, &
+                             nsgf_set=nsgfi, pgf_radius=rpgf_i, set_radius=set_radius_i, zet=zeti)
+      CALL get_gto_basis_set(ctx%basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, &
+                             lmax=lmax_j, lmin=lmin_j, npgf=npgfj, nset=nsetj, &
+                             nsgf_set=nsgfj, pgf_radius=rpgf_j, set_radius=set_radius_j, zet=zetj)
+      CALL get_gto_basis_set(ctx%basis_k(kkind)%gto_basis_set, first_sgf=first_sgf_k, &
+                             lmax=lmax_k, lmin=lmin_k, npgf=npgfk, nset=nsetk, &
+                             nsgf_set=nsgfk, pgf_radius=rpgf_k, set_radius=set_radius_k, zet=zetk)
+
+      first_iset = 1
+      last_iset = nseti
+      IF (PRESENT(i_sets)) THEN
+         first_iset = i_sets(1)
+         last_iset = i_sets(2)
+      END IF
+      DO iset = first_iset, last_iset
          DO jset = 1, nsetj
             DO kset = 1, nsetk
                ncoi = npgfi(iset)*ncoset(lmax_i(iset))
@@ -522,8 +504,11 @@ CONTAINS
                   IF (set_radius_j(jset) + set_radius_k(kset) + ctx%dr_jk < djk) CYCLE
                   IF (set_radius_k(kset) + set_radius_i(iset) + ctx%dr_ik < dik) CYCLE
                   IF (n_used == 0) THEN
-                     ALLOCATE (sijk(ncoj, ncok, ncoi), sijk_sum(ncoj, ncok, ncoi))
-                     sijk_sum(:, :, :) = 0.0_dp
+                     ALLOCATE (sijk(ncoj, ncok, ncoi))
+                     IF (sum_images) THEN
+                        ALLOCATE (sijk_sum(ncoj, ncok, ncoi))
+                        sijk_sum(:, :, :) = 0.0_dp
+                     END IF
                   END IF
                   n_used = n_used + 1
                   ! compute_coulomb_3c writes only the primitives that pass its own screen
@@ -533,31 +518,42 @@ CONTAINS
                                           zetj(:, jset), zetk(:, kset), zeti(:, iset), rpgf_j(:, jset), &
                                           rpgf_k(:, kset), rpgf_i(:, iset), img_rj(:, img), img_rk(:, img), ri, &
                                           sijk, ctx%potential_parameter, dab=djk, dac=dij, dbc=dik)
-                  sijk_sum(:, :, :) = sijk_sum(:, :, :) + sijk(:, :, :)
+                  IF (sum_images) sijk_sum(:, :, :) = sijk_sum(:, :, :) + sijk(:, :, :)
                END DO
                IF (n_used == 0) CYCLE
+               IF (.NOT. sum_images) CALL MOVE_ALLOC(sijk, sijk_sum)
 
                ALLOCATE (sijk_contr(nsgfj(jset), nsgfk(kset), nsgfi(iset)))
                CALL abc_contract_xsmm(sijk_contr, sijk_sum, ctx%tspj(jset, jkind)%array, &
                                       ctx%spk(kset, kkind)%array, ctx%spi(iset, ikind)%array, &
                                       ncoj, ncok, ncoi, nsgfj(jset), nsgfk(kset), &
                                       nsgfi(iset), ws%cpp_buffer, ws%ccp_buffer)
-               DEALLOCATE (sijk, sijk_sum)
+               IF (ALLOCATED(sijk)) DEALLOCATE (sijk)
+               DEALLOCATE (sijk_sum)
 
                sgfi = first_sgf_i(1, iset)
                sgfj = first_sgf_j(1, jset)
                sgfk = first_sgf_k(1, kset)
-               int_3c(sgfj:sgfj + nsgfj(jset) - 1, sgfk:sgfk + nsgfk(kset) - 1, sgfi:sgfi + nsgfi(iset) - 1) = &
-                  int_3c(sgfj:sgfj + nsgfj(jset) - 1, sgfk:sgfk + nsgfk(kset) - 1, sgfi:sgfi + nsgfi(iset) - 1) + &
+               block_start_j = sgfj + j_offset
+               block_end_j = sgfj + nsgfj(jset) - 1 + j_offset
+               block_start_k = sgfk + k_offset
+               block_end_k = sgfk + nsgfk(kset) - 1 + k_offset
+               block_start_i = sgfi + i_offset
+               block_end_i = sgfi + nsgfi(iset) - 1 + i_offset
+
+               int_3c(block_start_j:block_end_j, &
+                      block_start_k:block_end_k, &
+                      block_start_i:block_end_i) = &
+                  int_3c(block_start_j:block_end_j, &
+                         block_start_k:block_end_k, &
+                         block_start_i:block_end_i) + &
                   sijk_contr(:, :, :)
                DEALLOCATE (sijk_contr)
             END DO
          END DO
       END DO
 
-      DEALLOCATE (img_rj, img_rk, img_dist)
-
-   END SUBROUTINE three_centre_integrals_of_atom_triple_images
+   END SUBROUTINE build_3c_set_triples
 
 ! **************************************************************************************************
 !> \brief Derivatives of the 3c integrals (μ(atom_j) ν(atom_k) | P(atom_i)) of ONE atom triple

@@ -22,7 +22,6 @@ MODULE gw_tensor_Gamma_static_cohsex
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao
    USE gw_tensor_Gamma,                 ONLY: compute_Sigma_c_occ_vir,&
                                               create_mat_for_Sigma_c,&
-                                              delete_unnecessary_files,&
                                               destroy_mat_Sigma_c,&
                                               get_Sigma_x,&
                                               get_mat_chi_Gamma_tau,&
@@ -33,7 +32,8 @@ MODULE gw_tensor_Gamma_static_cohsex
                                               tensor_gamma_corr_sigma_shifts
    USE gw_utils,                        ONLY: de_init_bs_env
    USE gw_utils_compute_V_and_W,        ONLY: compute_W_MIC_freq_zero_Gamma,&
-                                              compute_W_freq_zero
+                                              compute_W_freq_zero,&
+                                              delete_unnecessary_files
    USE gw_utils_static_cohsex,          ONLY: cite_static_cohsex,&
                                               read_Sigma_c_freq_zero,&
                                               static_cohsex_QP_energies,&
@@ -148,7 +148,7 @@ CONTAINS
          ! Γ-point correction set-up at ω = 0: response, kernel tables (1D, 2D) or coefficients and
          ! the sphere-tail operator (3D)
          CALL tensor_gamma_corr_prepare(qs_env, bs_env, mat_chi_Gamma_tau)
-         CPASSERT(bs_env%ri_rs%gamma_corr%static)
+         CPASSERT(bs_env%gamma_corr%static)
          ! W_f(iω=0) = A (ε⁻¹(0) − Id) Aᵀ + Γ-point correction at ω = 0
          CALL compute_W_MIC_freq_zero_Gamma(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_freq_zero)
       ELSE
@@ -192,7 +192,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! 3D Γ-point W: ΔΣ^c_n(iω=0) per spin, directly at ω = 0
-      add_gamma_shift = bs_env%gamma_point_W .AND. bs_env%ri_rs%gamma_corr%bulk
+      add_gamma_shift = bs_env%gamma_point_W .AND. bs_env%gamma_corr%bulk
       IF (add_gamma_shift) THEN
          CALL tensor_gamma_corr_sigma_shifts(qs_env, bs_env, dSigma_static=dSigma_static)
       END IF

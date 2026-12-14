@@ -29,7 +29,8 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE mathlib,                         ONLY: inv_3x3
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
+                                              stabilize_exp
    USE post_scf_bandstructure_utils,    ONLY: greens_function_half_exponent,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
@@ -759,7 +760,7 @@ CONTAINS
             tau_E = gwkp_env%eigenvalues_G(first_band + m - 1, ikp, ispin) - bs_env%e_fermi(ispin)
             tau_E = greens_function_half_exponent(bs_env, MERGE(tau_E, -tau_E, occupied), &
                                                   bs_env%time_frequency_grid%imaginary_time(i_t))
-            IF (tau_E < bs_env%stabilize_exp) band_weights(m) = EXP(-2.0_dp*tau_E)
+            IF (tau_E < stabilize_exp) band_weights(m) = EXP(-2.0_dp*tau_E)
          END DO
          ASSOCIATE (psi => gwkp_env%psi_lm_k(:, :, ikp_local, ispin), &
                     psi_of_G => gwkp_env%psi_lm_k(:, first_band:first_band + n_bands - 1, &

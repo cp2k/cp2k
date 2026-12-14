@@ -106,7 +106,8 @@ MODULE post_scf_bandstructure_utils
    USE post_scf_bandstructure_types,    ONLY: band_edges_type,&
                                               eps_qp_gap,&
                                               max_qp_gap,&
-                                              post_scf_bandstructure_type
+                                              post_scf_bandstructure_type,&
+                                              stabilize_exp
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_pool_types,                   ONLY: pw_pool_type
@@ -149,9 +150,9 @@ MODULE post_scf_bandstructure_utils
 
    PUBLIC :: create_and_init_bs_env, &
              eval_bandstructure_properties, cfm_ikp_from_fm_Gamma, &
-             MIC_contribution_from_ikp, compute_xkp, kpoint_init_cell_index_simple, &
+             compute_xkp, &
              rsmat_to_kp, create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
-             get_all_VBM_CBM_bandgaps, diagonalize_ks_matrix, gw_flavour_label, write_band_edges, &
+             get_all_VBM_CBM_bandgaps, gw_flavour_label, write_band_edges, &
              orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
              greens_function_half_exponent
 
@@ -460,8 +461,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_Gamma'
       REAL(KIND=dp), PARAMETER                           :: eps_kp_is_gamma = 1.0E-8_dp
 
-      INTEGER                                            :: handle, i_dim, i_kp_in_line, &
-                                                            i_special_kp, ikk, n_kp_in_line, &
+      INTEGER                                            :: handle, i_dim, n_kp_in_line, &
                                                             n_special_kp, nkp, nkp_only_bs, &
                                                             nkp_only_DOS, u
       INTEGER, DIMENSION(3)                              :: nkp_grid, periodic
@@ -547,20 +547,7 @@ CONTAINS
 
       CALL compute_xkp(kpoints%xkp, 1, nkp_only_DOS, nkp_grid)
 
-      IF (n_special_kp > 0) THEN
-         kpoints%xkp(1:3, nkp_only_DOS + 1) = bs_env%xkp_special(1:3, 1)
-         ikk = nkp_only_DOS + 1
-         DO i_special_kp = 2, n_special_kp
-            DO i_kp_in_line = 1, n_kp_in_line
-               ikk = ikk + 1
-               kpoints%xkp(1:3, ikk) = bs_env%xkp_special(1:3, i_special_kp - 1) + &
-                                       REAL(i_kp_in_line, KIND=dp)/REAL(n_kp_in_line, KIND=dp)* &
-                                       (bs_env%xkp_special(1:3, i_special_kp) - &
-                                        bs_env%xkp_special(1:3, i_special_kp - 1))
-               kpoints%wkp(ikk) = 0.0_dp
-            END DO
-         END DO
-      END IF
+      IF (n_special_kp > 0) CALL add_bandstructure_path_kpoints(kpoints, bs_env, nkp_only_DOS)
 
       CALL kpoint_init_cell_index_simple(kpoints, qs_env)
 
@@ -582,6 +569,40 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE setup_kpoints_DOS_Gamma
+
+! **************************************************************************************************
+!> \brief Band-structure path after the first nkp_before k-points: the special points k_1, ..., k_n
+!>        joined by straight lines of n_kp_in_line points each, k = k_{i-1} + j/n_kp_in_line
+!>        (k_i - k_{i-1}); all path k-points have weight 0
+!> \param kpoints k-points; xkp and wkp are allocated with at least nkp_before + nkp_only_bs entries
+!> \param bs_env ...
+!> \param nkp_before number of k-points (DOS mesh) in front of the path
+! **************************************************************************************************
+   SUBROUTINE add_bandstructure_path_kpoints(kpoints, bs_env, nkp_before)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: nkp_before
+
+      INTEGER                                            :: i_kp_in_line, i_special_kp, ikk, &
+                                                            n_kp_in_line
+
+      n_kp_in_line = bs_env%input_kp_bs_npoints
+
+      kpoints%xkp(1:3, nkp_before + 1) = bs_env%xkp_special(1:3, 1)
+      kpoints%wkp(nkp_before + 1) = 0.0_dp
+      ikk = nkp_before + 1
+      DO i_special_kp = 2, bs_env%input_kp_bs_n_sp_pts
+         DO i_kp_in_line = 1, n_kp_in_line
+            ikk = ikk + 1
+            kpoints%xkp(1:3, ikk) = bs_env%xkp_special(1:3, i_special_kp - 1) + &
+                                    REAL(i_kp_in_line, KIND=dp)/REAL(n_kp_in_line, KIND=dp)* &
+                                    (bs_env%xkp_special(1:3, i_special_kp) - &
+                                     bs_env%xkp_special(1:3, i_special_kp - 1))
+            kpoints%wkp(ikk) = 0.0_dp
+         END DO
+      END DO
+
+   END SUBROUTINE add_bandstructure_path_kpoints
 
 ! **************************************************************************************************
 !> \brief ...
@@ -696,8 +717,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_kp'
 
-      INTEGER                                            :: handle, i_kp_in_line, i_special_kp, ikk, &
-                                                            n_kp_in_line, n_special_kp, nkp, &
+      INTEGER                                            :: handle, n_kp_in_line, n_special_kp, nkp, &
                                                             nkp_only_bs, nkp_scf_desymm, u
 
       CALL timeset(routineN, handle)
@@ -729,21 +749,7 @@ CONTAINS
       kpoints%xkp(1:3, 1:nkp_scf_desymm) = bs_env%kpoints_scf_desymm%xkp(1:3, 1:nkp_scf_desymm)
       kpoints%wkp(1:nkp_scf_desymm) = 1.0_dp/REAL(nkp_scf_desymm, KIND=dp)
 
-      IF (n_special_kp > 0) THEN
-         kpoints%xkp(1:3, bs_env%nkp_only_DOS + 1) = bs_env%xkp_special(1:3, 1)
-         kpoints%wkp(bs_env%nkp_only_DOS + 1) = 0.0_dp
-         ikk = bs_env%nkp_only_DOS + 1
-         DO i_special_kp = 2, n_special_kp
-            DO i_kp_in_line = 1, n_kp_in_line
-               ikk = ikk + 1
-               kpoints%xkp(1:3, ikk) = bs_env%xkp_special(1:3, i_special_kp - 1) + &
-                                       REAL(i_kp_in_line, KIND=dp)/REAL(n_kp_in_line, KIND=dp)* &
-                                       (bs_env%xkp_special(1:3, i_special_kp) - &
-                                        bs_env%xkp_special(1:3, i_special_kp - 1))
-               kpoints%wkp(ikk) = 0.0_dp
-            END DO
-         END DO
-      END IF
+      IF (n_special_kp > 0) CALL add_bandstructure_path_kpoints(kpoints, bs_env, bs_env%nkp_only_DOS)
 
       IF (ASSOCIATED(kpoints%index_to_cell)) DEALLOCATE (kpoints%index_to_cell)
 
@@ -1483,25 +1489,23 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'eval_bandstructure_properties'
 
       CHARACTER(LEN=default_string_length)               :: gw_label, gw_soc_label
-      INTEGER                                            :: handle, homo, homo_1, homo_2, &
-                                                            homo_spinor, ikp, ikp_for_file, ispin, &
-                                                            n_ao, n_E, nkind, nkp
+      INTEGER                                            :: handle, homo, homo_1, homo_2, ikp, &
+                                                            ikp_for_file, ispin, n_ao, n_E, nkind, &
+                                                            nkp
       LOGICAL                                            :: is_bandstruc_kpoint, print_DOS_kpoints, &
                                                             print_ikp
       REAL(KIND=dp) :: broadening, E_CBM_at_ikp, E_max, E_max_GW, E_min, E_min_GW, E_total_window, &
          E_VBM_at_ikp, energy_step_DOS, energy_window_DOS, n_el_spinor, t1
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: DOS_G0W0_SOC, DOS_GW, DOS_GW_SOC, DOS_scf, &
-         DOS_scf_SOC, eigenval, eigenval_spinor, eigenval_spinor_G0W0, eigenval_spinor_GW, &
-         eigenval_spinor_no_SOC
+         DOS_scf_SOC, eigenval, eigenval_spinor, eigenval_spinor_G0W0, eigenval_spinor_GW
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: PDOS_G0W0_SOC, PDOS_GW, PDOS_GW_SOC, &
                                                             PDOS_scf, PDOS_scf_SOC, proj_mo_on_kind
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :) :: eigenval_spinor_all_G0W0, &
          eigenval_spinor_all_gw, eigenval_spinor_all_scf, LDOS_GW_2d, LDOS_scf_2d, LDOS_scf_2d_SOC
       TYPE(band_edges_type) :: band_edges_G0W0, band_edges_G0W0_SOC, band_edges_GW, &
          band_edges_GW_SOC, band_edges_scf, band_edges_scf_guess, band_edges_scf_SOC
-      TYPE(cp_cfm_type) :: cfm_ks_ikp, cfm_ks_ikp_spinor, cfm_mos_ikp_spinor, cfm_s_ikp, &
-         cfm_s_ikp_copy, cfm_s_ikp_spinor, cfm_s_ikp_spinor_copy, cfm_SOC_ikp_spinor, &
-         cfm_spinor_wf_ikp, cfm_work_ikp, cfm_work_ikp_spinor
+      TYPE(cp_cfm_type)                                  :: cfm_ks_ikp, cfm_s_ikp, cfm_s_ikp_copy, &
+                                                            cfm_spinor_wf_ikp, cfm_work_ikp
       TYPE(cp_cfm_type), DIMENSION(2)                    :: cfm_mos_ikp
 
       CALL timeset(routineN, handle)
@@ -1574,7 +1578,6 @@ CONTAINS
 
       ALLOCATE (eigenval(n_ao))
       ALLOCATE (eigenval_spinor(2*n_ao))
-      ALLOCATE (eigenval_spinor_no_SOC(2*n_ao))
       ALLOCATE (eigenval_spinor_GW(2*n_ao))
       IF (bs_env%do_soc .AND. bs_env%do_gw .AND. bs_env%gw_flavour == evGW0) THEN
          ALLOCATE (eigenval_spinor_G0W0(2*n_ao))
@@ -1639,15 +1642,7 @@ CONTAINS
 
       IF (bs_env%do_soc) THEN
 
-         CALL cp_cfm_create(cfm_mos_ikp_spinor, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
-         CALL cp_cfm_create(cfm_work_ikp_spinor, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
-         CALL cp_cfm_create(cfm_s_ikp_spinor_copy, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
-         CALL cp_cfm_create(cfm_ks_ikp_spinor, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
-         CALL cp_cfm_create(cfm_SOC_ikp_spinor, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
-         CALL cp_cfm_create(cfm_s_ikp_spinor, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
          CALL cp_cfm_create(cfm_spinor_wf_ikp, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
-
-         homo_spinor = bs_env%n_occ(1) + bs_env%n_occ(bs_env%n_spin)
 
          SELECT CASE (bs_env%n_spin)
          CASE (1)
@@ -1902,8 +1897,8 @@ CONTAINS
       IF (bs_env%do_soc) THEN
          band_edges_scf_SOC%IDBG = band_edges_scf_SOC%CBM - band_edges_scf_SOC%VBM
          ! SOC merges both spins into 2*n_ao spinor states, each holding at most one
-         ! electron (maxocc=1); homo_spinor = n_occ(1)+n_occ(n_spin) is the total spinor
-         ! electron count, same quantity SOC_ev uses to locate the occupied/unoccupied edge
+         ! electron (maxocc=1); n_el_spinor is the total spinor electron count, the same
+         ! quantity SOC_ev uses to locate the occupied/unoccupied edge
          CALL get_fermi_level(bs_env, eigenval_spinor_all_scf, &
                               n_el_spinor, 1.0_dp, &
                               band_edges_scf_SOC%VBM, band_edges_scf_SOC%CBM, &
@@ -1987,12 +1982,6 @@ CONTAINS
       CALL cp_cfm_release(cfm_work_ikp)
       CALL cp_cfm_release(cfm_s_ikp_copy)
 
-      CALL cp_cfm_release(cfm_s_ikp_spinor)
-      CALL cp_cfm_release(cfm_ks_ikp_spinor)
-      CALL cp_cfm_release(cfm_SOC_ikp_spinor)
-      CALL cp_cfm_release(cfm_mos_ikp_spinor)
-      CALL cp_cfm_release(cfm_work_ikp_spinor)
-      CALL cp_cfm_release(cfm_s_ikp_spinor_copy)
       CALL cp_cfm_release(cfm_spinor_wf_ikp)
 
       CALL timestop(handle)
@@ -3151,31 +3140,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE write_SOC_eigenvalues
-
-! **************************************************************************************************
-!> \brief ...
-!> \param int_number ...
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION count_digits(int_number)
-
-      INTEGER, INTENT(IN)                                :: int_number
-      INTEGER                                            :: count_digits
-
-      INTEGER                                            :: digitCount, tempInt
-
-      digitCount = 0
-
-      tempInt = int_number
-
-      DO WHILE (tempInt /= 0)
-         tempInt = tempInt/10
-         digitCount = digitCount + 1
-      END DO
-
-      count_digits = digitCount
-
-   END FUNCTION count_digits
 
 ! **************************************************************************************************
 !> \brief Print the band edges (molecules: HOMO, LUMO and HOMO-LUMO gap). An open-shell system
@@ -4539,9 +4503,9 @@ CONTAINS
             xi(:) = eigenvalues(n, :) - bs_env%e_fermi(ispin)
             DO i_tau = 1, 2
                IF (ANY(greens_function_half_exponent(bs_env, xi, tau(i_tau)) < &
-                       bs_env%stabilize_exp)) last_occupied = n
+                       stabilize_exp)) last_occupied = n
                IF (ANY(greens_function_half_exponent(bs_env, -xi, tau(i_tau)) < &
-                       bs_env%stabilize_exp)) first_empty = MIN(first_empty, n)
+                       stabilize_exp)) first_empty = MIN(first_empty, n)
             END DO
          END DO
       END IF

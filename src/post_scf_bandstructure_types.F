@@ -27,20 +27,18 @@ MODULE post_scf_bandstructure_types
                                               cp_fm_type
    USE dbt_api,                         ONLY: dbt_destroy,&
                                               dbt_type
+   USE gw_gamma_q0_corr_types,          ONLY: gamma_corr_release,&
+                                              gamma_corr_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
-   USE gw_utils_nevanlinna,             ONLY: gw_nevanlinna_env_type
    USE hfx_types,                       ONLY: dealloc_containers,&
                                               hfx_compression_type
    USE input_constants,                 ONLY: G0W0,&
                                               cohsex_off,&
-                                              gw_ac_nevanlinna,&
-                                              tensor_kp
+                                              gw_ac_nevanlinna
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
-                                              dp,&
-                                              int_4,&
-                                              int_8
+                                              dp
    USE kpoint_types,                    ONLY: kpoint_release,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_release,&
@@ -62,7 +60,7 @@ MODULE post_scf_bandstructure_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_types'
 
    PUBLIC :: post_scf_bandstructure_type, band_edges_type, bs_env_release, store_3c_release, &
-             store_3c_type
+             store_3c_type, t_destroy_1d, t_destroy_2d
 
    ! valence band maximum (VBM), conduction band minimum (CBM), direct band gap (DBG),
    ! indirect band gap (IDBG)
@@ -138,6 +136,9 @@ MODULE post_scf_bandstructure_types
       ! parameters for RI-RS implementation of GW
       TYPE(ri_rs_env)                                 :: ri_rs
 
+      ! Γ-point (q→0) head-and-wing correction of W (Γ-only GW, RI-RS and tensor-based)
+      TYPE(gamma_corr_type)                           :: gamma_corr
+
       ! Work data of periodic RI-RS GW with full k-point sampling
       TYPE(gwkp_type), ALLOCATABLE                    :: gwkp_env
 
@@ -150,14 +151,6 @@ MODULE post_scf_bandstructure_types
 
       ! Parameters for automatic RI basis set optimization.
       TYPE(auto_ri_type)                              :: auto_ri = auto_ri_type()
-
-      ! DBCSR stores each rank's matrix panel in one MPI message whose length is stored in a
-      ! 32-bit default INTEGER (dbcsr_mpiwrap.F: msglen = SIZE(buffer)). Exceeding this ceiling
-      ! overflows the count to a negative/garbage value and multiply_cannon segfaults. This is
-      ! that hard limit in elements (= HUGE(int_4) = 2^31-1), the same bound DBCSR uses
-      ! internally as mp_max_memory_size. Panel sizing keeps every per-rank message below it.
-      INTEGER(KIND=int_8)                             :: dbcsr_msg_elem_limit = &
-                                                         INT(HUGE(0_int_4), int_8)
 
       ! general parameters on molecular orbitals and basis sets
       ! Number of real states; entries above it are linear-dependency placeholders, not states.
@@ -181,7 +174,6 @@ MODULE post_scf_bandstructure_types
       ! electronic temperature k_B T (Hartree) of G, χ and the RPA energy: 0 for T = 0 (states below
       ! or above the Fermi level), else the temperature of the Fermi-Dirac smearing of the SCF
       REAL(KIND=dp)                                :: temperature = 0.0_dp
-      REAL(KIND=dp)                                :: fixed_mag_mom = -1.0_dp
       REAL(KIND=dp)                                :: spin_degeneracy = -1.0_dp
       REAL(KIND=dp), DIMENSION(2)                  :: e_fermi = -1.0_dp
       ! mid-gap energy of the alpha and beta levels together: centre of the SOC energy window
@@ -223,19 +215,16 @@ MODULE post_scf_bandstructure_types
       ! fitted by a truncated SVD; χ and W always use time_frequency_grid
       TYPE(time_frequency_grid_type)               :: time_frequency_grid_sigma
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE     :: imag_freq_points_fit
-      INTEGER                                      :: nparam_pade = -1, &
-                                                      num_points_per_magnitude = -1
+      INTEGER                                      :: nparam_pade = -1
       REAL(KIND=dp)                                :: freq_max_fit = -1.0_dp, &
                                                       input_regularization_minimax = -1.0_dp, &
-                                                      regularization_minimax = -1.0_dp, &
-                                                      stabilize_exp = -1.0_dp
+                                                      regularization_minimax = -1.0_dp
 
       ! RPA: energy range of the minimax grids stored in the input as WF_CORRELATION%E_GAP and E_RANGE
       LOGICAL                                      :: minimax_energy_range_kept_in_input = .FALSE.
 
-      ! analytic continuation of Σ^c(iω): Padé or Nevanlinna, with the parameters of the latter
+      ! analytic continuation of Σ^c(iω): Padé or Nevanlinna (parameters in gw_utils_nevanlinna)
       INTEGER                                      :: ac_method = gw_ac_nevanlinna
-      TYPE(gw_nevanlinna_env_type)                 :: nevanlinna
 
       ! filter threshold for matrix-tensor operations
       REAL(KIND=dp)                                :: eps_filter = -1.0_dp, &
@@ -246,10 +235,6 @@ MODULE post_scf_bandstructure_types
                                                       eps_eigval_mat_RI = -1.0_dp, &
                                                       input_regularization_RI = -1.0_dp, &
                                                       regularization_RI = -1.0_dp
-      ! metric_smooth_inverse: Γ-point W (gamma_point_W) and molecular RI-RS GW invert the RI metric
-      ! M(0) as the smooth regularized inverse with ε = regularization_RI (no Tikhonov shift); see
-      ! compute_Minv_Gamma
-      LOGICAL                                      :: metric_smooth_inverse = .FALSE.
 
       ! global full cfm_1d used in GW
       TYPE(cp_fm_type)                             :: fm_s_Gamma = cp_fm_type(), &
@@ -303,8 +288,7 @@ MODULE post_scf_bandstructure_types
                                                       para_env_tensor => NULL()
       TYPE(cp_blacs_env_type), POINTER             :: blacs_env_tensor => NULL()
       REAL(KIND=dp)                                :: occupation_3c_int = -1.0_dp, &
-                                                      max_dist_AO_atoms = -1.0_dp, &
-                                                      safety_factor_memory = -1.0_dp
+                                                      max_dist_AO_atoms = -1.0_dp
 
       ! parallelization: atom range i and atom range j for tensor group
       INTEGER, DIMENSION(2)                        :: atoms_i = -1, &
@@ -335,19 +319,13 @@ MODULE post_scf_bandstructure_types
       LOGICAL                                      :: keep_W_freq_zero = .FALSE., &
                                                       keep_3c_nl = .FALSE.
 
-      ! check-arrays and names for restarting
+      ! check-arrays for restarting
       LOGICAL, DIMENSION(:), ALLOCATABLE           :: read_chi, &
                                                       calc_chi
       LOGICAL, DIMENSION(:, :), ALLOCATABLE        :: Sigma_c_exists
       LOGICAL                                      :: all_W_exist = .FALSE., &
                                                       Sigma_x_exists = .FALSE., &
                                                       Sigma_c_freq_zero_exists = .FALSE.
-      CHARACTER(LEN=3)                             :: chi_name = "chi"
-      CHARACTER(LEN=6)                             :: W_time_name = "W_time"
-      CHARACTER(LEN=7)                             :: Sigma_x_name = "Sigma_x"
-      CHARACTER(LEN=17)                            :: Sigma_c_freq_zero_name = "Sigma_c_freq_zero"
-      CHARACTER(LEN=13)                            :: Sigma_p_name = "Sigma_pos_tau", &
-                                                      Sigma_n_name = "Sigma_neg_tau"
       CHARACTER(LEN=default_path_length)           :: prefix = ""
       INTEGER                                      :: unit_nr = -1
 
@@ -416,9 +394,7 @@ MODULE post_scf_bandstructure_types
       INTEGER, DIMENSION(3)                        :: cell_grid_scf_desymm = -1
       INTEGER, DIMENSION(:, :), ALLOCATABLE        :: index_to_cell_3c, &
                                                       index_to_cell_Delta_R
-      INTEGER, DIMENSION(:, :, :), POINTER         :: cell_to_index_3c => NULL(), &
-                                                      cell_to_index_Delta_R => NULL()
-      REAL(KIND=dp)                                :: heuristic_filter_factor = -1.0_dp
+      INTEGER, DIMENSION(:, :, :), POINTER         :: cell_to_index_3c => NULL()
 
       ! tensor_kp parallelization
       INTEGER                                      :: n_tasks_Delta_R_local = -1
@@ -451,6 +427,17 @@ MODULE post_scf_bandstructure_types
    ! Sanity bounds on a quasiparticle gap (Hartree): inverted below -eps_qp_gap, diverged above max_qp_gap
    REAL(KIND=dp), PARAMETER, PUBLIC                   :: eps_qp_gap = 0.01_dp/evolt, &
                                                          max_qp_gap = 200.0_dp/evolt
+
+   ! e^(-x) is evaluated only for x < stabilize_exp (numerical stability of G(iτ))
+   REAL(KIND=dp), PARAMETER, PUBLIC                   :: stabilize_exp = 70.0_dp
+
+   ! matrix names in the GW restart file names
+   CHARACTER(LEN=3), PARAMETER, PUBLIC                :: chi_name = "chi"
+   CHARACTER(LEN=6), PARAMETER, PUBLIC                :: W_time_name = "W_time"
+   CHARACTER(LEN=7), PARAMETER, PUBLIC                :: Sigma_x_name = "Sigma_x"
+   CHARACTER(LEN=17), PARAMETER, PUBLIC               :: Sigma_c_freq_zero_name = "Sigma_c_freq_zero"
+   CHARACTER(LEN=13), PARAMETER, PUBLIC               :: Sigma_p_name = "Sigma_pos_tau", &
+                                                         Sigma_n_name = "Sigma_neg_tau"
 
 CONTAINS
 
@@ -507,7 +494,6 @@ CONTAINS
       IF (ALLOCATED(bs_env%index_to_cell_3c)) DEALLOCATE (bs_env%index_to_cell_3c)
       IF (ALLOCATED(bs_env%index_to_cell_Delta_R)) DEALLOCATE (bs_env%index_to_cell_Delta_R)
       IF (ASSOCIATED(bs_env%cell_to_index_3c)) DEALLOCATE (bs_env%cell_to_index_3c)
-      IF (ASSOCIATED(bs_env%cell_to_index_Delta_R)) DEALLOCATE (bs_env%cell_to_index_Delta_R)
       IF (ALLOCATED(bs_env%task_Delta_R)) DEALLOCATE (bs_env%task_Delta_R)
       IF (ALLOCATED(bs_env%nblocks_3c)) DEALLOCATE (bs_env%nblocks_3c)
       IF (ALLOCATED(bs_env%skip_DR_chi)) DEALLOCATE (bs_env%skip_DR_chi)
@@ -540,13 +526,13 @@ CONTAINS
       CALL cp_cfm_release(bs_env%cfm_work_mo)
       CALL cp_cfm_release(bs_env%cfm_work_mo_2)
 
-      CALL safe_fm_destroy_1d(bs_env%fm_G_S)
-      CALL safe_fm_destroy_1d(bs_env%fm_Sigma_x_R)
-      CALL safe_fm_destroy_2d(bs_env%fm_V_xc_R)
-      CALL safe_fm_destroy_2d(bs_env%fm_chi_R_t)
-      CALL safe_fm_destroy_2d(bs_env%fm_MWM_R_t)
-      CALL safe_fm_destroy_3d(bs_env%fm_Sigma_c_R_neg_tau)
-      CALL safe_fm_destroy_3d(bs_env%fm_Sigma_c_R_pos_tau)
+      CALL cp_fm_release(bs_env%fm_G_S)
+      CALL cp_fm_release(bs_env%fm_Sigma_x_R)
+      CALL cp_fm_release(bs_env%fm_V_xc_R)
+      CALL cp_fm_release(bs_env%fm_chi_R_t)
+      CALL cp_fm_release(bs_env%fm_MWM_R_t)
+      CALL cp_fm_release(bs_env%fm_Sigma_c_R_neg_tau)
+      CALL cp_fm_release(bs_env%fm_Sigma_c_R_pos_tau)
 
       CALL t_destroy_2d(bs_env%t_3c_int)
 
@@ -564,6 +550,7 @@ CONTAINS
 
       CALL ri_rs_release(bs_env%ri_rs)
       CALL ri_rs_kp_release(bs_env%ri_rs_kp)
+      CALL gamma_corr_release(bs_env%gamma_corr)
       CALL mp_para_env_release(bs_env%para_env)
       IF (ASSOCIATED(bs_env%para_env_tensor)) CALL mp_para_env_release(bs_env%para_env_tensor)
 
@@ -680,66 +667,6 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
-!> \param fm_1d ...
-! **************************************************************************************************
-   SUBROUTINE safe_fm_destroy_1d(fm_1d)
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_1d
-
-      INTEGER                                            :: i
-
-      IF (ALLOCATED(fm_1d)) THEN
-         DO i = 1, SIZE(fm_1d, 1)
-            CALL cp_fm_release(fm_1d(i))
-         END DO
-         DEALLOCATE (fm_1d)
-      END IF
-
-   END SUBROUTINE safe_fm_destroy_1d
-
-! **************************************************************************************************
-!> \brief ...
-!> \param fm_2d ...
-! **************************************************************************************************
-   SUBROUTINE safe_fm_destroy_2d(fm_2d)
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_2d
-
-      INTEGER                                            :: i, j
-
-      IF (ALLOCATED(fm_2d)) THEN
-         DO i = 1, SIZE(fm_2d, 1)
-         DO j = 1, SIZE(fm_2d, 2)
-            CALL cp_fm_release(fm_2d(i, j))
-         END DO
-         END DO
-         DEALLOCATE (fm_2d)
-      END IF
-
-   END SUBROUTINE safe_fm_destroy_2d
-
-! **************************************************************************************************
-!> \brief ...
-!> \param fm_3d ...
-! **************************************************************************************************
-   SUBROUTINE safe_fm_destroy_3d(fm_3d)
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_3d
-
-      INTEGER                                            :: i, j, k
-
-      IF (ALLOCATED(fm_3d)) THEN
-         DO i = 1, SIZE(fm_3d, 1)
-         DO j = 1, SIZE(fm_3d, 2)
-         DO k = 1, SIZE(fm_3d, 3)
-            CALL cp_fm_release(fm_3d(i, j, k))
-         END DO
-         END DO
-         END DO
-         DEALLOCATE (fm_3d)
-      END IF
-
-   END SUBROUTINE safe_fm_destroy_3d
-
-! **************************************************************************************************
-!> \brief ...
 !> \param cfm_1d ...
 ! **************************************************************************************************
    SUBROUTINE safe_cfm_destroy_1d(cfm_1d)
@@ -777,7 +704,25 @@ CONTAINS
    END SUBROUTINE safe_cfm_destroy_2d
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Destroys the tensors of a 1D array and deallocates it.
+!> \param t_1d ...
+! **************************************************************************************************
+   SUBROUTINE t_destroy_1d(t_1d)
+      TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: t_1d
+
+      INTEGER                                            :: i
+
+      IF (ALLOCATED(t_1d)) THEN
+         DO i = 1, SIZE(t_1d)
+            CALL dbt_destroy(t_1d(i))
+         END DO
+         DEALLOCATE (t_1d)
+      END IF
+
+   END SUBROUTINE t_destroy_1d
+
+! **************************************************************************************************
+!> \brief Destroys the tensors of a 2D array and deallocates it.
 !> \param t_2d ...
 ! **************************************************************************************************
    SUBROUTINE t_destroy_2d(t_2d)

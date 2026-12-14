@@ -14,12 +14,8 @@ MODULE ri_rs_types
    USE cell_types,                      ONLY: cell_type
    USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
-                                              dbcsr_release,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_release,&
                                               dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
-   USE cp_fm_types,                     ONLY: cp_fm_release,&
-                                              cp_fm_type
    USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
@@ -31,7 +27,7 @@ MODULE ri_rs_types
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, ri_rs_atomic_grid_type, ri_rs_release, &
-             gamma_corr_type, ri_rs_first_geometry_type, three_centre_context_type, &
+             ri_rs_ao_radius, ri_rs_first_geometry_type, three_centre_context_type, &
              three_centre_workspace_type, rows_of_rank, atom_ao_block_type, &
              ri_rs_set_basis_and_parallel_environment
 
@@ -57,72 +53,6 @@ MODULE ri_rs_types
                                                           U_Pp_atom_offset(:)
       REAL(KIND=dp), ALLOCATABLE                       :: U_Pp_atom(:)
    END TYPE ri_rs_first_geometry_type
-
-   TYPE gamma_corr_type
-      LOGICAL                                          :: enabled = .FALSE.
-      LOGICAL                                          :: slab = .TRUE.
-      ! wire: exactly one periodic direction, the Cartesian axis i_wire; bulk: PERIODIC XYZ
-      LOGICAL                                          :: wire = .FALSE.
-      LOGICAL                                          :: bulk = .FALSE.
-      INTEGER                                          :: i_wire = 0
-      ! slab: exactly two periodic directions; Cartesian axis i_normal of the layer normal and
-      ! periodic axes i_par, (i_par(1), i_par(2), i_normal) a cyclic permutation of (1, 2, 3);
-      ! the layer is spanned by the cell vectors a_{i_par(1)}, a_{i_par(2)}; 0 if not a slab
-      INTEGER                                          :: i_normal = 0
-      INTEGER, DIMENSION(2)                            :: i_par = 0
-      LOGICAL                                          :: ready = .FALSE.
-      ! Frequency set of the correction (gamma_corr_init): ω_k, k = 1 .. n_w, with
-      !   f(iω_k) = Σ_t t2w(k, t) f(iτ_t)   and   f_out(i) = Σ_k w2t(i, k) f(iω_k) .
-      ! Dynamic (G0W0, evGW0): the minimax grid, outputs at the τ points. Static (static COHSEX):
-      ! n_w = 1, ω = 0, t2w(1, t) = w⁰_t, w2t = 1, the output is ω = 0.
-      LOGICAL                                          :: static = .FALSE.
-      INTEGER                                          :: n_w = 0
-      REAL(KIND=dp), ALLOCATABLE                       :: freq(:)
-      REAL(KIND=dp), ALLOCATABLE                       :: t2w(:, :), w2t(:, :)
-      REAL(KIND=dp)                                    :: regularization_RI_corr = 0.0_dp
-      REAL(KIND=dp)                                    :: wall_time = 0.0_dp
-      REAL(KIND=dp)                                    :: measure = 0.0_dp
-      REAL(KIND=dp), DIMENSION(3, 3)                   :: b_recip = 0.0_dp
-      REAL(KIND=dp)                                    :: ewald_omega = 0.0_dp
-      LOGICAL                                          :: V_zero_cached = .FALSE.
-      TYPE(cp_fm_type)                                 :: fm_V_zero = cp_fm_type()
-      REAL(KIND=dp), ALLOCATABLE                       :: charge(:)
-      REAL(KIND=dp)                                    :: charge_norm = 0.0_dp
-      TYPE(cp_fm_type)                                 :: fm_F_density = cp_fm_type()
-      TYPE(cp_fm_type)                                 :: fm_G_extern = cp_fm_type()
-      REAL(KIND=dp), ALLOCATABLE                       :: T_RI(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: S_head(:, :, :)
-      INTEGER, DIMENSION(2)                            :: n_tab = 0
-      REAL(KIND=dp), ALLOCATABLE                       :: K_head(:, :), K_wing(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: K_head1(:, :), K_head2(:, :), &
-                                                          K_wing1(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: q_par(:, :)
-      INTEGER                                          :: n_class = 0, n_tab_rem = 0
-      INTEGER, ALLOCATABLE                             :: atom_class(:)
-      REAL(KIND=dp), ALLOCATABLE                       :: K_rem_head(:, :, :), K_rem_wing(:, :, :, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: dir_hat(:, :), dir_radius(:)
-      REAL(KIND=dp), ALLOCATABLE                       :: head_pot_freq(:)
-      REAL(KIND=dp)                                    :: q_max = 0.0_dp
-      REAL(KIND=dp), ALLOCATABLE                       :: A_wing(:, :, :), B_hd(:, :, :)
-      REAL(KIND=dp)                                    :: xi_madelung = 0.0_dp
-      LOGICAL                                          :: tail_3d = .TRUE.
-      REAL(KIND=dp), ALLOCATABLE                       :: tail_factor(:)
-      TYPE(cp_fm_type)                                 :: fm_K_tail = cp_fm_type()
-      ! M⁺_c, smooth inverse of the RI metric with ε_c = regularization_RI_corr; only created if larger
-      ! than REGULARIZATION_RI, otherwise the correction uses M⁺ = fm_Minv_Gamma
-      TYPE(cp_fm_type)                                 :: fm_Minv_corr = cp_fm_type()
-      REAL(KIND=dp), ALLOCATABLE                       :: eigenval_dipole(:, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: head_gamma(:)
-      ! Wire: profile p (n_RI), π̂(P, iω), C_eff(iω) and the kernel tables K_i(R, iω),
-      ! K_wire(n_tab, 5, n_freq)
-      REAL(KIND=dp), ALLOCATABLE                       :: profile(:)
-      REAL(KIND=dp), ALLOCATABLE                       :: pi_hat(:, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: C_eff(:)
-      REAL(KIND=dp), ALLOCATABLE                       :: K_wire(:, :, :)
-      ! AO matrices of [H, r^α] = −∂^α + [V_nl, r^α], α = x, y, z, built before GW releases the
-      ! SCF environment (needs the neighbor list sap_ppnl)
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mat_commutator => NULL()
-   END TYPE gamma_corr_type
 
    ! User input for the in-memory RI-RS grid optimization.
    TYPE ri_rs_grid_opt_type
@@ -209,8 +139,6 @@ MODULE ri_rs_types
       ! or on-demand by the RT-BSE RI-RS kernel path).
       LOGICAL                                          :: grid_built = .FALSE.
 
-      TYPE(gamma_corr_type)                            :: gamma_corr = gamma_corr_type()
-
    END TYPE ri_rs_env
 
 ! **************************************************************************************************
@@ -257,6 +185,23 @@ MODULE ri_rs_types
 CONTAINS
 
 ! **************************************************************************************************
+!> \brief AO cutoff radius of an atom for the values ϕ_μ(r_l):
+!>          r_AO(A) = CUTOFF_RADIUS_RL_AO if it is positive, else the automatic radius r_AO^auto(A)
+!> \param ri_rs RI-RS settings and per-atom radii
+!> \param iatom atom A
+!> \return r_AO(A) (bohr)
+! **************************************************************************************************
+   PURE FUNCTION ri_rs_ao_radius(ri_rs, iatom) RESULT(radius)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: iatom
+      REAL(KIND=dp)                                      :: radius
+
+      radius = ri_rs%radius_ao_per_atom(iatom)
+      IF (ri_rs%cutoff_radius_ri_ao > 0.0_dp) radius = ri_rs%cutoff_radius_ri_ao
+
+   END FUNCTION ri_rs_ao_radius
+
+! **************************************************************************************************
 !> \brief Release owned RI-RS matrices and grid data, then clear construction state.
 !>        Input settings and restart-file availability are retained. Geometry references are
 !>        borrowed from qs_env and are only nullified. Repeated calls are safe.
@@ -299,48 +244,6 @@ CONTAINS
       ri_rs%fit_peak_bytes = 0.0_dp
       ri_rs%n_grid_points = 0
       ri_rs%grid_built = .FALSE.
-
-      IF (ri_rs%gamma_corr%V_zero_cached) THEN
-         CALL cp_fm_release(ri_rs%gamma_corr%fm_V_zero)
-         ri_rs%gamma_corr%V_zero_cached = .FALSE.
-      END IF
-      IF (ALLOCATED(ri_rs%gamma_corr%charge)) DEALLOCATE (ri_rs%gamma_corr%charge)
-      CALL cp_fm_release(ri_rs%gamma_corr%fm_F_density)
-      CALL cp_fm_release(ri_rs%gamma_corr%fm_G_extern)
-      IF (ALLOCATED(ri_rs%gamma_corr%T_RI)) DEALLOCATE (ri_rs%gamma_corr%T_RI)
-      IF (ALLOCATED(ri_rs%gamma_corr%S_head)) DEALLOCATE (ri_rs%gamma_corr%S_head)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_head)) DEALLOCATE (ri_rs%gamma_corr%K_head)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_wing)) DEALLOCATE (ri_rs%gamma_corr%K_wing)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_head1)) DEALLOCATE (ri_rs%gamma_corr%K_head1)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_head2)) DEALLOCATE (ri_rs%gamma_corr%K_head2)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_wing1)) DEALLOCATE (ri_rs%gamma_corr%K_wing1)
-      IF (ALLOCATED(ri_rs%gamma_corr%q_par)) DEALLOCATE (ri_rs%gamma_corr%q_par)
-      IF (ALLOCATED(ri_rs%gamma_corr%atom_class)) DEALLOCATE (ri_rs%gamma_corr%atom_class)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_rem_head)) DEALLOCATE (ri_rs%gamma_corr%K_rem_head)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_rem_wing)) DEALLOCATE (ri_rs%gamma_corr%K_rem_wing)
-      IF (ALLOCATED(ri_rs%gamma_corr%dir_hat)) DEALLOCATE (ri_rs%gamma_corr%dir_hat)
-      IF (ALLOCATED(ri_rs%gamma_corr%dir_radius)) DEALLOCATE (ri_rs%gamma_corr%dir_radius)
-      IF (ALLOCATED(ri_rs%gamma_corr%head_pot_freq)) DEALLOCATE (ri_rs%gamma_corr%head_pot_freq)
-      IF (ALLOCATED(ri_rs%gamma_corr%A_wing)) DEALLOCATE (ri_rs%gamma_corr%A_wing)
-      IF (ALLOCATED(ri_rs%gamma_corr%B_hd)) DEALLOCATE (ri_rs%gamma_corr%B_hd)
-      IF (ALLOCATED(ri_rs%gamma_corr%tail_factor)) DEALLOCATE (ri_rs%gamma_corr%tail_factor)
-      CALL cp_fm_release(ri_rs%gamma_corr%fm_K_tail)
-      IF (ASSOCIATED(ri_rs%gamma_corr%mat_commutator)) THEN
-         CALL dbcsr_deallocate_matrix_set(ri_rs%gamma_corr%mat_commutator)
-      END IF
-      CALL cp_fm_release(ri_rs%gamma_corr%fm_Minv_corr)
-      IF (ALLOCATED(ri_rs%gamma_corr%eigenval_dipole)) DEALLOCATE (ri_rs%gamma_corr%eigenval_dipole)
-      IF (ALLOCATED(ri_rs%gamma_corr%head_gamma)) DEALLOCATE (ri_rs%gamma_corr%head_gamma)
-      IF (ALLOCATED(ri_rs%gamma_corr%profile)) DEALLOCATE (ri_rs%gamma_corr%profile)
-      IF (ALLOCATED(ri_rs%gamma_corr%pi_hat)) DEALLOCATE (ri_rs%gamma_corr%pi_hat)
-      IF (ALLOCATED(ri_rs%gamma_corr%C_eff)) DEALLOCATE (ri_rs%gamma_corr%C_eff)
-      IF (ALLOCATED(ri_rs%gamma_corr%K_wire)) DEALLOCATE (ri_rs%gamma_corr%K_wire)
-      IF (ALLOCATED(ri_rs%gamma_corr%freq)) DEALLOCATE (ri_rs%gamma_corr%freq)
-      IF (ALLOCATED(ri_rs%gamma_corr%t2w)) DEALLOCATE (ri_rs%gamma_corr%t2w)
-      IF (ALLOCATED(ri_rs%gamma_corr%w2t)) DEALLOCATE (ri_rs%gamma_corr%w2t)
-      ri_rs%gamma_corr%n_w = 0
-      ri_rs%gamma_corr%static = .FALSE.
-      ri_rs%gamma_corr%ready = .FALSE.
 
       CALL timestop(handle)
 

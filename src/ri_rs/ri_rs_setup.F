@@ -29,7 +29,6 @@ MODULE ri_rs_setup
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_should_output
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_init
    USE input_constants,                 ONLY: ri_rs_Gamma,&
                                               ri_rs_Gamma_static_cohsex
    USE input_section_types,             ONLY: section_vals_type,&
@@ -45,11 +44,10 @@ MODULE ri_rs_setup
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE qs_kind_types,                   ONLY: qs_kind_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii,&
-                                              evaluate_ao_basis_on_grid,&
-                                              evaluate_ao_on_grid
+                                              evaluate_ao_basis_on_grid
    USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_ao_values_on_grid_dbcsr,&
+                                              pair_images,&
                                               place_blocks_on_owners,&
                                               print_matrix_occupation
    USE ri_rs_grid_optimization,         ONLY: solve_Z_lP_of_cluster,&
@@ -61,7 +59,8 @@ MODULE ri_rs_setup
                                               three_centre_integrals_of_atom_triple_images,&
                                               three_centre_workspace_create,&
                                               three_centre_workspace_release
-   USE ri_rs_types,                     ONLY: ri_rs_env,&
+   USE ri_rs_types,                     ONLY: ri_rs_ao_radius,&
+                                              ri_rs_env,&
                                               three_centre_context_type,&
                                               three_centre_workspace_type
    USE util,                            ONLY: sort
@@ -72,7 +71,7 @@ MODULE ri_rs_setup
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_setup'
 
-   PUBLIC :: compute_Z_lP_gamma, build_ri_rs_grid_and_Z_lP_gamma
+   PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma
 
    ! Fitted Z_lP columns of one atom on the sphere rows grid_idx, kept for its translated images
    TYPE z_lp_fit_type
@@ -130,14 +129,13 @@ CONTAINS
          ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for the Γ-point.
          CALL build_ao_values_on_grid_dbcsr(bs_env%ri_rs, bs_env%basis_set_AO, &
                                             bs_env%mat_ao_ao%matrix, bs_env%para_env, bs_env%eps_filter, &
-                                            bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
+                                            bs_env%unit_nr, &
                                             periodic_images=bs_env%do_periodic, &
                                             cutoff_radius_w0=cutoff_radius_w0, &
                                             periodic_pair_cutoff=(gamma_only .AND. &
                                                                   bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp))
          CALL print_matrix_occupation(bs_env%ri_rs%mat_phi_mu_l, 'ϕ_μ(r_l)', &
-                                      bs_env%para_env, bs_env%unit_nr, bs_env%dbcsr_msg_elem_limit)
-         CALL gamma_corr_init(bs_env)
+                                      bs_env%para_env, bs_env%unit_nr)
          ! Fit Z_lP using the integration domains and RI basis described in compute_Z_lP_gamma below.
          CALL compute_Z_lP_gamma(qs_env, bs_env, bs_env%ri_rs%grid_points, &
                                  bs_env%ri_rs%mat_phi_mu_l, bs_env%ri_rs%mat_Z_lP, &
@@ -221,7 +219,6 @@ CONTAINS
       TYPE(dbcsr_distribution_type)                      :: dist_phi, dist_Z
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(three_centre_context_type)                    :: ctx_3c
       TYPE(z_lp_fit_type), ALLOCATABLE, DIMENSION(:)     :: fits
@@ -231,7 +228,7 @@ CONTAINS
       t1 = m_walltime()
 
       CALL get_qs_env(qs_env, para_env=para_env, particle_set=particle_set, input=input, &
-                      qs_kind_set=qs_kind_set, cell=cell)
+                      cell=cell)
 
       NULLIFY (para_env_sub, blacs_env_sub)
 
@@ -419,7 +416,7 @@ CONTAINS
                !    |r_l - R_P| <= cutoff_ri(P), using minimum-image distances for the Γ-point.
                !    The molecular path drops rows below EPS_FILTER; the Γ-point path keeps all sphere rows.
                ! ---------------------------------------------------------------------
-               CALL build_phi_on_sphere(bs_env, qs_kind_set, &
+               CALL build_phi_on_sphere(bs_env, &
                                         ri_rs_grid_points, atom_P, cutoff_ri, &
                                         local_grid_idx, n_local_grid, phi_local, &
                                         ao_atoms, ao_col_start, periodic_images=periodic_images, ao_nonzero=ao_nonzero)
@@ -1080,8 +1077,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: budget_bytes, cutoff_ri, dlp_bytes, &
                                                             mem_avail_GB, ng, nri, peak_bytes, &
                                                             phi_bytes
-      REAL(KIND=dp), DIMENSION(3)                        :: pos_P, displacement
       LOGICAL :: sum_images
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
@@ -1102,17 +1099,15 @@ CONTAINS
       n_local_grid_atom(:) = 0
       DO P_loop_atom = 1, natom
          IF (.NOT. fit_atom(P_loop_atom)) CYCLE
-         pos_P(:) = particle_set(P_loop_atom)%r(:)
          cutoff_ri = cutoff_ri_per_atom(P_loop_atom)
+         CALL fit_sphere_images(bs_env%ri_rs%cell, cutoff_ri, sum_images, images)
          n_local_grid = 0
          DO l = 1, n_grid_total
-            displacement = ri_rs_grid_points(:, l) - pos_P
-            IF (sum_images) displacement = pbc(ri_rs_grid_points(:, l), pos_P, bs_env%ri_rs%cell)
-            IF (NORM2(displacement) <= cutoff_ri) THEN
-               n_local_grid = n_local_grid + 1
-            END IF
+            IF (in_fit_sphere(ri_rs_grid_points(:, l), particle_set(P_loop_atom)%r, cutoff_ri, &
+                              bs_env%ri_rs%cell, sum_images, images)) n_local_grid = n_local_grid + 1
          END DO
          n_local_grid_atom(P_loop_atom) = n_local_grid
+         DEALLOCATE (images)
       END DO
 
       nthreads_cls = 1
@@ -1191,18 +1186,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_n_ao_in_sphere'
 
       INTEGER                                            :: handle, ri_atom
-      REAL(KIND=dp)                                      :: displacement(3)
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images
 
       CALL timeset(routineN, handle)
 
-      particle_set => bs_env%ri_rs%particle_set
+      CALL fit_sphere_images(bs_env%ri_rs%cell, cutoff_ri + MAXVAL(bs_env%ri_rs%radius_ao_per_atom), &
+                             periodic_images, images)
       n_ao_used = 0
       DO ri_atom = 1, bs_env%n_atom
-         displacement = particle_set(ri_atom)%r - particle_set(atom_P)%r
-         IF (periodic_images) displacement = pbc(particle_set(ri_atom)%r, particle_set(atom_P)%r, bs_env%ri_rs%cell)
-         IF (NORM2(displacement) > &
-             bs_env%ri_rs%radius_ao_per_atom(ri_atom) + cutoff_ri) CYCLE
+         IF (.NOT. ao_atom_in_fit_sphere(bs_env, ri_atom, atom_P, cutoff_ri, periodic_images, images)) CYCLE
          n_ao_used = n_ao_used + bs_env%i_ao_end_from_atom(ri_atom) - &
                      bs_env%i_ao_start_from_atom(ri_atom) + 1
       END DO
@@ -1214,7 +1206,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Builds the sphere-local AO matrix phi_local(l, μ) = ϕ_μ(r_l) for one RI atom P
 !> \param bs_env ...
-!> \param qs_kind_set ...
 !> \param ri_rs_grid_points ...
 !> \param atom_P ...
 !> \param cutoff_ri ...
@@ -1223,16 +1214,14 @@ CONTAINS
 !> \param phi_local ...
 !> \param ao_atoms global indices of the active AO atoms
 !> \param ao_col_start first column of every active AO atom in the local ϕ_μ(r_l); last entry: n_AO + 1
-!> \param center ...
 !> \param periodic_images select Γ-point image-summed AO values and minimum-image sphere distances
 !> \param ao_nonzero exact nonzero AO support on the retained grid rows
 ! **************************************************************************************************
-   SUBROUTINE build_phi_on_sphere(bs_env, qs_kind_set, ri_rs_grid_points, &
+   SUBROUTINE build_phi_on_sphere(bs_env, ri_rs_grid_points, &
                                   atom_P, cutoff_ri, local_grid_idx, n_local_grid, &
-                                  phi_local, ao_atoms, ao_col_start, center, periodic_images, ao_nonzero)
+                                  phi_local, ao_atoms, ao_col_start, periodic_images, ao_nonzero)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: ri_rs_grid_points
       INTEGER, INTENT(IN)                                :: atom_P
       REAL(KIND=dp), INTENT(IN)                          :: cutoff_ri
@@ -1241,7 +1230,6 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: phi_local
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: ao_atoms, ao_col_start
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: center
       LOGICAL, INTENT(IN), OPTIONAL                      :: periodic_images
       LOGICAL, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ao_nonzero(:, :)
 
@@ -1250,12 +1238,11 @@ CONTAINS
       INTEGER                                            :: col_end, col_start, handle, iactive, j, &
                                                             k, l, loc_idx, n_active, n_ao_used, &
                                                             n_grid_total, n_keep, ri_atom
-      INTEGER, ALLOCATABLE                               :: atom_candidates(:)
+      INTEGER, ALLOCATABLE                               :: atom_candidates(:), grid_candidates(:)
       LOGICAL                                            :: sum_images
-      REAL(KIND=dp)                                      :: d_sP, dist, r2_threshold
+      REAL(KIND=dp)                                      :: r2_threshold
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: w_pt
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: phi_keep, sphere_grid
-      REAL(KIND=dp), DIMENSION(3)                        :: displacement, pos_P
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images, phi_keep, sphere_grid
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
@@ -1267,32 +1254,19 @@ CONTAINS
       particle_set => bs_env%ri_rs%particle_set
       ! AUTO_RI may pass only the global grid points needed for the current atom block.
       n_grid_total = SIZE(ri_rs_grid_points, 2)
-      IF (PRESENT(center)) THEN
-         pos_P(:) = center(:)
-      ELSE
-         pos_P(:) = particle_set(atom_P)%r(:)
-      END IF
 
+      CALL fit_sphere_images(cell, cutoff_ri, sum_images, images)
+      ALLOCATE (grid_candidates(n_grid_total))
       n_local_grid = 0
       DO l = 1, n_grid_total
-         displacement = ri_rs_grid_points(:, l) - pos_P
-         IF (sum_images) displacement = pbc(ri_rs_grid_points(:, l), pos_P, cell)
-         dist = NORM2(displacement)
-         IF (dist <= cutoff_ri) n_local_grid = n_local_grid + 1
-      END DO
-
-      ALLOCATE (local_grid_idx(n_local_grid))
-
-      n_local_grid = 0
-      DO l = 1, n_grid_total
-         displacement = ri_rs_grid_points(:, l) - pos_P
-         IF (sum_images) displacement = pbc(ri_rs_grid_points(:, l), pos_P, cell)
-         dist = NORM2(displacement)
-         IF (dist <= cutoff_ri) THEN
+         IF (in_fit_sphere(ri_rs_grid_points(:, l), particle_set(atom_P)%r, cutoff_ri, cell, &
+                           sum_images, images)) THEN
             n_local_grid = n_local_grid + 1
-            local_grid_idx(n_local_grid) = l
+            grid_candidates(n_local_grid) = l
          END IF
       END DO
+      ALLOCATE (local_grid_idx(n_local_grid), SOURCE=grid_candidates(:n_local_grid))
+      DEALLOCATE (grid_candidates, images)
 
       ALLOCATE (sphere_grid(3, n_local_grid))
       DO loc_idx = 1, n_local_grid
@@ -1300,19 +1274,17 @@ CONTAINS
       END DO
 
       ! Keep atoms in global order; the columns of ϕ_μ(r_l) are contiguous within each active atom.
+      CALL fit_sphere_images(cell, cutoff_ri + MAXVAL(bs_env%ri_rs%radius_ao_per_atom), sum_images, images)
       ALLOCATE (atom_candidates(bs_env%n_atom))
       n_active = 0
       DO ri_atom = 1, bs_env%n_atom
-         displacement = particle_set(ri_atom)%r - pos_P
-         IF (sum_images) displacement = pbc(particle_set(ri_atom)%r, pos_P, cell)
-         d_sP = NORM2(displacement)
-         IF (d_sP > bs_env%ri_rs%radius_ao_per_atom(ri_atom) + cutoff_ri) CYCLE
+         IF (.NOT. ao_atom_in_fit_sphere(bs_env, ri_atom, atom_P, cutoff_ri, sum_images, images)) CYCLE
          IF (bs_env%i_ao_end_from_atom(ri_atom) < bs_env%i_ao_start_from_atom(ri_atom)) CYCLE
          n_active = n_active + 1
          atom_candidates(n_active) = ri_atom
       END DO
       ALLOCATE (ao_atoms(n_active), SOURCE=atom_candidates(:n_active))
-      DEALLOCATE (atom_candidates)
+      DEALLOCATE (atom_candidates, images)
       ALLOCATE (ao_col_start(n_active + 1))
       ao_col_start(1) = 1
       DO iactive = 1, n_active
@@ -1327,25 +1299,14 @@ CONTAINS
          ri_atom = ao_atoms(iactive)
          col_start = ao_col_start(iactive)
          col_end = ao_col_start(iactive + 1) - 1
-         ! A positive CUTOFF_RADIUS_RI_AO overrides the per-atom Gaussian radius
-         ! with a user-defined hard cutoff.
-         IF (.NOT. sum_images .AND. bs_env%ri_rs%cutoff_radius_ri_ao > 0.0_dp) THEN
-            r2_threshold = bs_env%ri_rs%cutoff_radius_ri_ao**2
-         ELSE
-            r2_threshold = bs_env%ri_rs%radius_ao_per_atom(ri_atom)**2
-         END IF
-
-         IF (sum_images) THEN
-            CALL evaluate_ao_basis_on_grid(phi_local(:, col_start:col_end), sphere_grid, &
-                                           bs_env%basis_set_AO( &
-                                           particle_set(ri_atom)%atomic_kind%kind_number)%gto_basis_set, &
-                                           particle_set(ri_atom)%r, cell, &
-                                           cutoff_squared=r2_threshold, periodic_images=.TRUE.)
-         ELSE
-            CALL evaluate_ao_on_grid(phi_local(:, col_start:col_end), sphere_grid, &
-                                     ri_atom, particle_set, qs_kind_set, cell, &
-                                     cutoff_squared=r2_threshold)
-         END IF
+         ! ϕ_μ(r_l − R_μ − T) = 0 for |r_l − R_μ − T| > r_AO(A); a positive CUTOFF_RADIUS_RL_AO
+         ! replaces the automatic radius, for every image term T of the Γ-point path as well.
+         r2_threshold = ri_rs_ao_radius(bs_env%ri_rs, ri_atom)**2
+         CALL evaluate_ao_basis_on_grid(phi_local(:, col_start:col_end), sphere_grid, &
+                                        bs_env%basis_set_AO( &
+                                        particle_set(ri_atom)%atomic_kind%kind_number)%gto_basis_set, &
+                                        particle_set(ri_atom)%r, cell, &
+                                        cutoff_squared=r2_threshold, periodic_images=sum_images)
       END DO
 
       DEALLOCATE (sphere_grid)
@@ -1398,6 +1359,96 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_phi_on_sphere
+
+! **************************************************************************************************
+!> \brief Image set of the fit-sphere tests for a radius r: h t of pair_images for the Γ-point
+!>        (minimum-image distances), only t = 0 for the molecular path.
+!> \param cell simulation cell
+!> \param radius largest radius r of the tests (bohr)
+!> \param sum_images Γ-point path
+!> \param images h t, allocated here
+! **************************************************************************************************
+   SUBROUTINE fit_sphere_images(cell, radius, sum_images, images)
+      TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      LOGICAL, INTENT(IN)                                :: sum_images
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: images
+
+      INTEGER                                            :: n_img
+
+      IF (sum_images) THEN
+         CALL pair_images(cell, radius, images, n_img)
+      ELSE
+         ALLOCATE (images(3, 1), SOURCE=0.0_dp)
+      END IF
+
+   END SUBROUTINE fit_sphere_images
+
+! **************************************************************************************************
+!> \brief Whether the point a lies in the fit sphere of radius r about b,
+!>          Γ-point:   min_t |pbc(a, b) + h t| ≤ r,   molecular:   |a − b| ≤ r .
+!>        pbc(a, b) is the shortest of the 27 nearest images; the further images h t of
+!>        pair_images (exact for distances ≤ r, see there) are tested only if it is outside.
+!> \param a point (bohr)
+!> \param b centre of the sphere (bohr)
+!> \param radius r (bohr)
+!> \param cell simulation cell
+!> \param sum_images Γ-point path
+!> \param images h t from fit_sphere_images for a radius ≥ r
+!> \return .TRUE. if a is inside the sphere
+! **************************************************************************************************
+   FUNCTION in_fit_sphere(a, b, radius, cell, sum_images, images) RESULT(inside)
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a, b
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      TYPE(cell_type), POINTER                           :: cell
+      LOGICAL, INTENT(IN)                                :: sum_images
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: images
+      LOGICAL                                            :: inside
+
+      INTEGER                                            :: i_img
+      REAL(KIND=dp), DIMENSION(3)                        :: displacement
+
+      IF (.NOT. sum_images) THEN
+         displacement = a - b
+         inside = NORM2(displacement) <= radius
+         RETURN
+      END IF
+      displacement = pbc(a, b, cell)
+      inside = NORM2(displacement) <= radius
+      IF (inside .OR. SIZE(images, 2) == 1) RETURN
+      displacement = pbc(a - b, cell)
+      DO i_img = 1, SIZE(images, 2)
+         inside = NORM2(displacement + images(:, i_img)) <= radius
+         IF (inside) RETURN
+      END DO
+
+   END FUNCTION in_fit_sphere
+
+! **************************************************************************************************
+!> \brief Whether the AO functions of atom A can be non-zero in the fit sphere of atom P,
+!>          d(R_A, R_P) ≤ r_AO^auto(A) + cutoff_ri(P)   (minimum-image distance for the Γ-point)
+!> \param bs_env ...
+!> \param atom_A AO atom A
+!> \param atom_P RI atom P
+!> \param cutoff_ri radius cutoff_ri(P) of the fit sphere
+!> \param sum_images Γ-point path
+!> \param images h t from fit_sphere_images for the radius cutoff_ri(P) + max_A r_AO^auto(A)
+!> \return .TRUE. if A is a candidate
+! **************************************************************************************************
+   FUNCTION ao_atom_in_fit_sphere(bs_env, atom_A, atom_P, cutoff_ri, sum_images, images) RESULT(candidate)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: atom_A, atom_P
+      REAL(KIND=dp), INTENT(IN)                          :: cutoff_ri
+      LOGICAL, INTENT(IN)                                :: sum_images
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: images
+      LOGICAL                                            :: candidate
+
+      candidate = in_fit_sphere(bs_env%ri_rs%particle_set(atom_A)%r, bs_env%ri_rs%particle_set(atom_P)%r, &
+                                bs_env%ri_rs%radius_ao_per_atom(atom_A) + cutoff_ri, bs_env%ri_rs%cell, &
+                                sum_images, images)
+
+   END FUNCTION ao_atom_in_fit_sphere
 
 ! **************************************************************************************************
 !> \brief Record the memory of an RI-RS fit: dense D_ll', AO values ϕ_μ(r_l) and d_lP with one copy

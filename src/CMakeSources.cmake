@@ -264,10 +264,12 @@ list(
   gw_ri_rs_kp_q0_corr.F
   gw_ri_rs_kp_types.F
   gw_ri_rs_kp_utils.F
+  gw_gamma_q0_corr_types.F
   gw_utils_compute_V_and_W.F
   gw_utils_dbcsr.F
   gw_utils_fm.F
   gw_utils_nevanlinna.F
+  gw_utils_ri_rs.F
   gw_utils_static_cohsex.F
   gw.F
   gw_tensor_gamma.F

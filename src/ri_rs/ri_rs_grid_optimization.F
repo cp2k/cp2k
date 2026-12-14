@@ -72,8 +72,7 @@ MODULE ri_rs_grid_optimization
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: optimize_ri_rs_grid, select_ri_rs_grid_by_cholesky, &
-             find_translation_equivalent_atoms, rs_ao_ratio_of_kind, &
+   PUBLIC :: optimize_ri_rs_grid, select_ri_rs_grid_by_cholesky, rs_ao_ratio_of_kind, &
              translation_equivalent_atom_images, ri_rs_fit_error_and_grid_gradient, &
              solve_Z_lP_of_cluster, store_Z_lP_columns
 
