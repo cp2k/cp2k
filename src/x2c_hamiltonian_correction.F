@@ -37,6 +37,8 @@
 !>      12.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
 MODULE x2c_hamiltonian_correction
+   USE ai_contraction,                  ONLY: ab_contract,&
+                                              decontraction
    USE ai_kinetic,                      ONLY: kinetic
    USE ai_overlap,                      ONLY: overlap_ab
    USE ai_overlap3,                     ONLY: overlap3
@@ -106,7 +108,9 @@ MODULE x2c_hamiltonian_correction
                                               kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi
+   USE mathconstants,                   ONLY: pi,&
+                                              z_one,&
+                                              z_zero
    USE mathlib,                         ONLY: diamat_all
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: coset,&
@@ -190,28 +194,34 @@ MODULE x2c_hamiltonian_correction
    INTEGER, PARAMETER, PRIVATE          :: kernel_sqrt = 1, kernel_inverse_sqrt = 2, &
                                            kernel_inverse_energy_gap = 3
 
-   PUBLIC :: add_x2c_correction_to_kinetic_matrix, &
-             add_x2c_correction_to_kinetic_matrix_and_forces
+   PUBLIC :: add_x2c_correction_to_kinetic_matrix
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Adds the X2C correction Δh_μν(R) to the kinetic energy matrix T_μν(R).
+!> \brief Adds the X2C correction Δh_μν(R) to the kinetic energy matrix T_μν(R); with matrix_p
+!>        also the derivatives of E = Σ_R Σ_μν P_μν(R) Δh_μν(R) with respect to the positions of
+!>        the atoms and the cell to the forces and the virial.
 !> \param qs_env ...
 !> \param matrix_t kinetic energy matrix, one matrix per cell R
 !> \param sab_nl symmetric neighbor list of the orbital basis that defines the blocks of matrix_t
+!> \param matrix_p density matrix P_μν(R) (spin, cell R), spin 1 summed over the spins; forces
+!>        and virial are computed when present
 ! **************************************************************************************************
-   SUBROUTINE add_x2c_correction_to_kinetic_matrix(qs_env, matrix_t, sab_nl)
+   SUBROUTINE add_x2c_correction_to_kinetic_matrix(qs_env, matrix_t, sab_nl, matrix_p)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_t
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: matrix_p
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_x2c_correction_to_kinetic_matrix'
 
       INTEGER                                            :: handle, ikind, nimg_prim, nkind
+      LOGICAL                                            :: calculate_forces
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: correction_rs, primitive_rs
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: adjoint_rs, correction_rs, primitive_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: prim_basis
@@ -220,6 +230,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, nkind=nkind, dft_control=dft_control)
+      calculate_forces = PRESENT(matrix_p)
 
       ! 1. uncontracted primitive Gaussians χ_p of every kind and the contraction coefficients
       !
@@ -229,41 +240,84 @@ CONTAINS
       CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
 
       ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, full mesh without symmetry; a k-point
-      !    group holds S, T, V, W of all cells R and about 40 complex matrices of one k-point,
-      !    and Δh(k) of every k-point of the group; Γ point only: k = 0, cells R summed in one matrix
+      !    group holds S, T, V, W (with forces also P̃) of all cells R and about 40 (72) complex
+      !    matrices of one k-point, and Δh(k) (with forces also Ḡ^S(k), Ḡ^T(k), Ḡ^V(k), Ḡ^W(k))
+      !    of every k-point of the group; Γ point only: k = 0, cells R summed in one matrix
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
-      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 40, 1, &
-                                                           x2c_kpoints, nimg_prim)
+      IF (dft_control%nimages > 1) THEN
+         IF (calculate_forces) THEN
+            CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 5, 72, 5, x2c_kpoints, nimg_prim)
+         ELSE
+            CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 40, 1, x2c_kpoints, nimg_prim)
+         END IF
+      END IF
 
       ! 3. S_pq(R), T_pq(R), V_pq(R) and W_pq(R) = <∇χ_p|V|∇χ_q(R)> of the primitive Gaussians,
       !    V = Σ_A -Z_A erfc(α |r - R_A|)/|r - R_A| (screened nuclei), and the Darwin term of the
       !    smooth nuclear charges Z_A erf(α |r - R_A|)/|r - R_A| left out of V,
       !
-      !      D_pq(R) = π/(2c^2) Σ_A Z_A (α^2/π)^(3/2) <χ_p|exp(-α^2 |r - R_A|^2)|χ_q(R)>
+      !      D_pq(R) = π/(2c^2) Σ_A Z_A (α^2/π)^(3/2) <χ_p|exp(-α^2 |r - R_A|^2)|χ_q(R)>,
       !
-      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
-                                     nimg_prim, primitive_rs)
+      !    with forces also the density matrix in the primitive Gaussians,
+      !
+      !      P̃_pq(R) = Σ_μν C_pμ P_μν(R) C_qν
+      !
+      IF (calculate_forces) THEN
+         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, density_row, nimg_prim, &
+                                        primitive_rs)
+      ELSE
+         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
+                                        nimg_prim, primitive_rs)
+      END IF
       CALL primitive_matrices_real_space(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg_prim, &
                                          primitive_rs)
+      IF (calculate_forces) THEN
+         CALL density_matrix_in_primitive_gaussians(qs_env, matrix_p, x2c_kpoints, nimg_prim, &
+                                                    contraction, primitive_rs(density_row, :))
+      END IF
 
       ! 4. modified Dirac equation at every k-point k of the mesh,
       !
       !      Δh_pq(k) = [h^X2C(k) - T(k) - V(k)]_pq,
-      !      Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k)
+      !      Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k),
+      !
+      !    with forces also the derivatives of E(k) = Re Tr[P̃(k) Δh(k)] with respect to
+      !    M = S, T, V, W,
+      !
+      !      Ḡ^M_pq(R) = Σ_k w_k e^(-ik·R) ∂E(k)/∂M_qp(k)
       !
       CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, 1, nimg_prim, correction_rs)
-      IF (dft_control%nimages == 1) THEN
-         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs)
+      IF (calculate_forces) THEN
+         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
+                                        nimg_prim, adjoint_rs)
+         IF (dft_control%nimages == 1) THEN
+            CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, adjoint_rs)
+         ELSE
+            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, &
+                                        correction_rs, adjoint_rs)
+         END IF
       ELSE
-         CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs)
+         IF (dft_control%nimages == 1) THEN
+            CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs)
+         ELSE
+            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs)
+         END IF
       END IF
 
       ! 5. T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν
       !
       CALL add_correction_to_kinetic_matrix(qs_env, matrix_t, x2c_kpoints, nimg_prim, &
                                             contraction, primitive_rs, correction_rs)
+
+      ! 6. forces dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A, M = S, T, V, W, D, and virial
+      !
+      IF (calculate_forces) THEN
+         CALL x2c_forces_and_virial(qs_env, prim_basis, x2c_kpoints, nimg_prim, sab_nl, &
+                                    primitive_rs, adjoint_rs)
+         CALL dbcsr_deallocate_matrix_set(adjoint_rs)
+      END IF
 
       CALL dbcsr_deallocate_matrix_set(primitive_rs)
       CALL dbcsr_deallocate_matrix_set(correction_rs)
@@ -275,107 +329,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE add_x2c_correction_to_kinetic_matrix
-
-! **************************************************************************************************
-!> \brief Adds the X2C correction Δh_μν(R) to the kinetic energy matrix T_μν(R) and the
-!>        derivatives of E = Σ_R Σ_μν P_μν(R) Δh_μν(R) with respect to the positions of the atoms
-!>        and the cell to the forces and the virial.
-!> \param qs_env ...
-!> \param matrix_t kinetic energy matrix, one matrix per cell R
-!> \param sab_nl symmetric neighbor list of the orbital basis that defines the blocks of matrix_t
-!> \param matrix_p density matrix P_μν(R) (spin, cell R), spin 1 summed over the spins
-! **************************************************************************************************
-   SUBROUTINE add_x2c_correction_to_kinetic_matrix_and_forces(qs_env, matrix_t, sab_nl, matrix_p)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_t
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_x2c_correction_to_kinetic_matrix_and_forces'
-
-      INTEGER                                            :: handle, ikind, nimg_prim, nkind
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: adjoint_rs, correction_rs, primitive_rs
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
-         DIMENSION(:)                                    :: prim_basis
-      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
-
-      CALL timeset(routineN, handle)
-
-      CALL get_qs_env(qs_env, nkind=nkind, dft_control=dft_control)
-
-      ! 1. uncontracted primitive Gaussians χ_p of every kind and the contraction coefficients
-      !
-      !      ϕ_μ(r) = Σ_p C_pμ χ_p(r)
-      !
-      ALLOCATE (prim_basis(nkind))
-      CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
-
-      ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, full mesh without symmetry; a k-point
-      !    group holds S, T, V, W, P̃ of all cells R and about 72 complex matrices of one k-point,
-      !    and Δh(k), Ḡ^S(k), Ḡ^T(k), Ḡ^V(k), Ḡ^W(k) of every k-point of the group; Γ point only:
-      !    k = 0, cells R summed in one matrix
-      !
-      NULLIFY (x2c_kpoints)
-      nimg_prim = 1
-      IF (dft_control%nimages > 1) CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 5, 72, 5, &
-                                                           x2c_kpoints, nimg_prim)
-
-      ! 3. S_pq(R), T_pq(R), V_pq(R), W_pq(R) and the Darwin term D_pq(R) of the primitive
-      !    Gaussians as in add_x2c_correction_to_kinetic_matrix, and the density matrix in the
-      !    primitive Gaussians,
-      !
-      !      P̃_pq(R) = Σ_μν C_pμ P_μν(R) C_qν
-      !
-      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, density_row, nimg_prim, &
-                                     primitive_rs)
-      CALL primitive_matrices_real_space(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg_prim, &
-                                         primitive_rs)
-      CALL density_matrix_in_primitive_gaussians(qs_env, matrix_p, x2c_kpoints, nimg_prim, &
-                                                 contraction, primitive_rs(density_row, :))
-
-      ! 4. modified Dirac equation at every k-point k of the mesh,
-      !
-      !      Δh_pq(k) = [h^X2C(k) - T(k) - V(k)]_pq,
-      !      Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k),
-      !
-      !    and the derivatives of E(k) = Re Tr[P̃(k) Δh(k)] with respect to M = S, T, V, W,
-      !
-      !      Ḡ^M_pq(R) = Σ_k w_k e^(-ik·R) ∂E(k)/∂M_qp(k)
-      !
-      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, 1, nimg_prim, correction_rs)
-      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
-                                     nimg_prim, adjoint_rs)
-      IF (dft_control%nimages == 1) THEN
-         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, adjoint_rs)
-      ELSE
-         CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs, &
-                                     adjoint_rs)
-      END IF
-
-      ! 5. T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν
-      !
-      CALL add_correction_to_kinetic_matrix(qs_env, matrix_t, x2c_kpoints, nimg_prim, &
-                                            contraction, primitive_rs, correction_rs)
-
-      ! 6. forces dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A, M = S, T, V, W, D, and virial
-      !
-      CALL x2c_forces_and_virial(qs_env, prim_basis, x2c_kpoints, nimg_prim, sab_nl, &
-                                 primitive_rs, adjoint_rs)
-
-      CALL dbcsr_deallocate_matrix_set(primitive_rs)
-      CALL dbcsr_deallocate_matrix_set(correction_rs)
-      CALL dbcsr_deallocate_matrix_set(adjoint_rs)
-      IF (ASSOCIATED(x2c_kpoints)) CALL kpoint_release(x2c_kpoints)
-      DO ikind = 1, nkind
-         CALL deallocate_gto_basis_set(prim_basis(ikind)%gto_basis_set)
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE add_x2c_correction_to_kinetic_matrix_and_forces
 
 ! **************************************************************************************************
 !> \brief Orthonormalised primitive Gaussians χ_p of every kind and contraction coefficients C_pμ
@@ -556,14 +509,14 @@ CONTAINS
 !> \brief K-points of the X2C decoupling: full Monkhorst-Pack mesh N_i = 2 max|R_i| + 1 without
 !>        symmetry (it covers all cells R of the neighbor list exactly once, transforms R <-> k by
 !>        FFT) and one full matrix of the primitive Gaussians per group-local k-point. The k-point
-!>        groups are as small as the memory allows, so that the many small eigenvalue problems run in parallel and the time
-!>        drops with the number of nodes. Every group holds a copy of S, T, V, W of all cells R
-!>        (n_R elements each, both triangles) and about 40 complex n x n matrices for the
-!>        decoupling (n primitive Gaussians in the cell); with forces also P̃ in all cells R and
-!>        about 72 complex n x n matrices. Per MPI rank this is at most decoupling_memory_per_rank
-!>        bytes. The results Δh(k) (with forces also Ḡ^M(k)) of all k-points of a group are kept
-!>        until the transform k -> R; per MPI rank they take N_k n_kp 16 n^2/N_ranks bytes
-!>        whatever the group size, printed with the memory of the decoupling.
+!>        groups are as small as the memory allows, so that the many small eigenvalue problems run
+!>        in parallel and the time drops with the number of nodes. Every group holds a copy of S, T,
+!>        V, W of all cells R (n_R elements each, both triangles) and about 40 complex n x n
+!>        matrices for the decoupling (n primitive Gaussians in the cell); with forces also P̃ in
+!>        all cells R and about 72 complex n x n matrices. Per MPI rank this is at most
+!>        decoupling_memory_per_rank bytes. The results Δh(k) (with forces also Ḡ^M(k)) of all
+!>        k-points of a group are kept until the transform k -> R; per MPI rank they take N_k n_kp
+!>        16 n^2/N_ranks bytes whatever the group size, printed with the memory of the decoupling.
 !> \param qs_env ...
 !> \param sab_nl ...
 !> \param prim_basis ...
@@ -1039,8 +992,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief The atom pairs (A, B, R) ipair_cell = mepos + 1, mepos + 1 + num_pe, ... that this
-!>        MPI rank computes, the rank that owns the block (min(A, B), max(A, B)) of each pair and the
-!>        position of each block among the blocks for (or from) that owner.
+!>        MPI rank computes, the rank that owns the block (min(A, B), max(A, B)) of each pair and
+!>        the position of each block among the blocks for (or from) that owner.
 !> \param template matrix with the distribution of the blocks
 !> \param pair_atoms_cell (A, B, R_1, R_2, R_3) of all pairs
 !> \param prim_basis ...
@@ -1296,9 +1249,9 @@ CONTAINS
       IF (compact) ncob = ncob - basis_b%npgf(jset)*ncoset(basis_b%lmin(jset) - 1)
       sgfb = basis_b%first_sgf(1, jset)
       nsb = basis_b%nsgf_set(jset)
-      spherical(sgfa:sgfa + nsa - 1, sgfb:sgfb + nsb - 1) = &
-         MATMUL(TRANSPOSE(coef_a(1:ncoa, sgfa:sgfa + nsa - 1)), &
-                MATMUL(cartesian(1:ncoa, 1:ncob), coef_b(1:ncob, sgfb:sgfb + nsb - 1)))
+      CALL ab_contract(spherical(sgfa:sgfa + nsa - 1, sgfb:sgfb + nsb - 1), cartesian, &
+                       coef_a(:, sgfa:sgfa + nsa - 1), coef_b(:, sgfb:sgfb + nsb - 1), ncoa, ncob, &
+                       nsa, nsb)
 
    END SUBROUTINE contract_to_spherical
 
@@ -1517,9 +1470,9 @@ CONTAINS
 !> \brief X2C at one k-point, full matrices of one k-point group. In the crystal, diffuse primitive
 !>        Gaussians of neighbouring atoms can be nearly linearly dependent although every atom's own
 !>        set is orthonormal. The metric of the modified Dirac equation then contains T(k)/(2c^2)
-!>        with eigenvalues down to λ_min(S) T/(2c^2), and its Cholesky decomposition loses all digits
-!>        of the large components. The equation is therefore solved in the orthonormal basis of the
-!>        eigenvectors U_pi of S_pq(k) with eigenvalues λ_i above the threshold:
+!>        with eigenvalues down to λ_min(S) T/(2c^2), and its Cholesky decomposition loses all
+!>        digits of the large components. The equation is therefore solved in the orthonormal basis
+!>        of the eigenvectors U_pi of S_pq(k) with eigenvalues λ_i above the threshold:
 !>
 !>          X_pi = U_pi λ_i^(-1/2),   M'_ij = Σ_pq X*_pi M_pq X_qj   (M = T, V, W),   S' = 1,
 !>
@@ -1544,8 +1497,6 @@ CONTAINS
          OPTIONAL                                        :: adjoint
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_at_k'
-      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
-                                                            z_zero = (0.0_dp, 0.0_dp)
 
       INTEGER                                            :: handle, m, m_s, n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, kinetic_eigenvalues
@@ -1579,8 +1530,9 @@ CONTAINS
          CALL cp_cfm_create(work_nm, struct_nm)
          CALL cp_cfm_create(t_m, struct_m)
          CALL cp_cfm_create(kinetic_vectors, struct_m)
-         CALL copy_cfm_block(eigenvectors, x_s, n, m, 1, n - m + 1, 1, 1)
-         CALL cp_cfm_column_scale(x_s, CMPLX(1.0_dp/SQRT(eigenvalues(n - m + 1:n)), 0.0_dp, KIND=dp))
+         CALL cp_cfm_to_cfm(eigenvectors, x_s, m, n - m + 1, 1)
+         CALL cp_cfm_column_scale(x_s, CMPLX(1.0_dp/SQRT(eigenvalues(n - m + 1:n)), 0.0_dp, &
+                                             KIND=dp))
 
          ! X ← X U^T with the eigenvectors U^T_ij of T'_ij above the kinetic threshold
          ALLOCATE (kinetic_eigenvalues(m))
@@ -1650,9 +1602,6 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, x
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: work, matrix_orthonormal
 
-      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
-                                                            z_zero = (0.0_dp, 0.0_dp)
-
       INTEGER                                            :: m, n
 
       CALL cp_cfm_get_info(x, nrow_global=n, ncol_global=m)
@@ -1687,8 +1636,6 @@ CONTAINS
          OPTIONAL                                        :: adjoint
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'modified_dirac_equation_at_k'
-      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
-                                                            z_zero = (0.0_dp, 0.0_dp)
 
       INTEGER                                            :: handle, n, n_dependent
       REAL(KIND=dp)                                      :: c2
@@ -1796,8 +1743,6 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT)     :: adjoint
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'x2c_adjoint_at_k'
-      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
-                                                            z_zero = (0.0_dp, 0.0_dp)
 
       INTEGER                                            :: handle, imatrix, n
       REAL(KIND=dp)                                      :: c2
@@ -1867,12 +1812,15 @@ CONTAINS
       ! Q = S^(1/2), Q^-1 = S^(-1/2), Y = Z^(-1/2), L' = Q^-1 L Q^-1
       CALL cp_cfm_to_cfm(s, work)
       CALL cp_cfm_heevd(work, s_vec, s_eig)
-      CALL hermitian_matrix_power(s_vec, s_eig, 0.5_dp, q, work)
-      CALL hermitian_matrix_power(s_vec, s_eig, -0.5_dp, qi, work)
+      CALL cp_cfm_column_scale(work, CMPLX(SQRT(s_eig), 0.0_dp, KIND=dp), source=s_vec)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, s_vec, z_zero, q)
+      CALL cp_cfm_column_scale(work, CMPLX(1.0_dp/SQRT(s_eig), 0.0_dp, KIND=dp), source=s_vec)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, s_vec, z_zero, qi)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, st, qi, z_zero, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, work, z_zero, work2)
       CALL cp_cfm_heevd(work2, z_vec, z_eig)
-      CALL hermitian_matrix_power(z_vec, z_eig, -0.5_dp, y, work)
+      CALL cp_cfm_column_scale(work, CMPLX(1.0_dp/SQRT(z_eig), 0.0_dp, KIND=dp), source=z_vec)
+      CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, z_vec, z_zero, y)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, l, qi, z_zero, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, work, z_zero, lp)
 
@@ -2012,30 +1960,6 @@ CONTAINS
    END SUBROUTINE hermitian_part
 
 ! **************************************************************************************************
-!> \brief f(A) = U diag(a^power) U^† of a Hermitian matrix A = U diag(a) U^†.
-!> \param eigenvectors U
-!> \param eigenvalues a
-!> \param power ...
-!> \param matrix_power f(A)
-!> \param work ...
-! **************************************************************************************************
-   SUBROUTINE hermitian_matrix_power(eigenvectors, eigenvalues, power, matrix_power, work)
-      TYPE(cp_cfm_type), INTENT(IN)                      :: eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenvalues
-      REAL(KIND=dp), INTENT(IN)                          :: power
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_power, work
-
-      INTEGER                                            :: n
-
-      n = SIZE(eigenvalues)
-      CALL cp_cfm_to_cfm(eigenvectors, work)
-      CALL cp_cfm_column_scale(work, CMPLX(eigenvalues**power, 0.0_dp, KIND=dp))
-      CALL cp_cfm_gemm('N', 'C', n, n, n, (1.0_dp, 0.0_dp), work, eigenvectors, (0.0_dp, 0.0_dp), &
-                       matrix_power)
-
-   END SUBROUTINE hermitian_matrix_power
-
-! **************************************************************************************************
 !> \brief Derivative of f(A) = A^(1/2) or A^(-1/2) of a Hermitian matrix A = U diag(a) U^† in
 !>        reverse mode (Daleckii and Krein): Ḡ_A = U [(U^† Ḡ_f U) ∘ Γ] U^†,
 !>        Γ_ij = (f(a_i) - f(a_j))/(a_i - a_j).
@@ -2052,9 +1976,6 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: kernel
       TYPE(cp_cfm_type), INTENT(IN)                      :: g_f
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: g_a, work
-
-      COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
-                                                            z_zero = (0.0_dp, 0.0_dp)
 
       INTEGER                                            :: n
 
@@ -2111,7 +2032,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Copies the nrow x ncol block of a complex matrix that starts at (source_row, source_col)
 !>        to the block of another complex matrix that starts at (destination_row, destination_col)
-!>        (same BLACS context), as cp_fm_to_fm_submat_general for real matrices.
+!>        (same BLACS context) as the product with the unit matrix, which is exact.
 !> \param source ...
 !> \param destination ...
 !> \param nrow ...
@@ -2123,21 +2044,24 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE copy_cfm_block(source, destination, nrow, ncol, source_row, source_col, &
                              destination_row, destination_col)
-      TYPE(cp_cfm_type), INTENT(IN)                      :: source, destination
+      TYPE(cp_cfm_type), INTENT(IN)                      :: source
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: destination
       INTEGER, INTENT(IN)                                :: nrow, ncol, source_row, source_col, &
                                                             destination_row, destination_col
 
-#if defined(__parallel)
-      ! ScaLAPACK redistribution of the block, without copies of the whole matrices
-      CALL pzgemr2d(nrow, ncol, source%local_data, source_row, source_col, &
-                    source%matrix_struct%descriptor, destination%local_data, destination_row, &
-                    destination_col, destination%matrix_struct%descriptor, &
-                    source%matrix_struct%context%get_handle())
-#else
-      destination%local_data(destination_row:destination_row + nrow - 1, &
-                             destination_col:destination_col + ncol - 1) = &
-         source%local_data(source_row:source_row + nrow - 1, source_col:source_col + ncol - 1)
-#endif
+      TYPE(cp_cfm_type)                                  :: unit_matrix
+      TYPE(cp_fm_struct_type), POINTER                   :: struct
+
+      NULLIFY (struct)
+      CALL cp_fm_struct_create(struct, template_fmstruct=source%matrix_struct, nrow_global=nrow, &
+                               ncol_global=nrow)
+      CALL cp_cfm_create(unit_matrix, struct)
+      CALL cp_fm_struct_release(struct)
+      CALL cp_cfm_set_all(unit_matrix, z_zero, z_one)
+      CALL cp_cfm_gemm('N', 'N', nrow, ncol, nrow, z_one, unit_matrix, source, z_zero, &
+                       destination, b_first_row=source_row, b_first_col=source_col, &
+                       c_first_row=destination_row, c_first_col=destination_col)
+      CALL cp_cfm_release(unit_matrix)
 
    END SUBROUTINE copy_cfm_block
 
@@ -2484,12 +2408,11 @@ CONTAINS
          pos_real = my_pos_real(imy)
          DO imatrix = 1, n_primitive_matrices
             IF (iatom <= jatom) THEN
-               weight_block(1:nsa, 1:nsb, imatrix) = RESHAPE(recv_real(pos_real + 1: &
-                                                                       pos_real + nsa*nsb), [nsa, nsb])
+               weight_block(1:nsa, 1:nsb, imatrix) = &
+                  RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsa, nsb])
             ELSE
-               weight_block(1:nsa, 1:nsb, imatrix) = TRANSPOSE(RESHAPE(recv_real(pos_real + 1: &
-                                                                                 pos_real + nsa*nsb), &
-                                                                       [nsb, nsa]))
+               weight_block(1:nsa, 1:nsb, imatrix) = &
+                  TRANSPOSE(RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsb, nsa]))
             END IF
             pos_real = pos_real + nsa*nsb
          END DO
@@ -2617,7 +2540,8 @@ CONTAINS
       gradient(:, :) = gradient(:, :) + gradient_thread(:, :)
 !$OMP END CRITICAL(x2c_forces_critical)
       DEALLOCATE (weight_block, weight, weight_transposed, sab, dsab, vab_plus, vnab_plus, &
-                  pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, ff, gradient_thread)
+                  pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, ff, &
+                  gradient_thread)
 !$OMP END PARALLEL
       CALL neighbor_list_iterator_release(nucleus_iterator)
       CALL release_neighbor_list_sets(sac_x2c)
@@ -2679,9 +2603,9 @@ CONTAINS
       IF (compact) ncob = ncob - basis_b%npgf(jset)*ncoset(basis_b%lmin(jset) - 1)
       sgfb = basis_b%first_sgf(1, jset)
       nsb = basis_b%nsgf_set(jset)
-      cartesian(1:ncoa, 1:ncob) = MATMUL(coef_a(1:ncoa, sgfa:sgfa + nsa - 1), &
-                                         MATMUL(spherical(sgfa:sgfa + nsa - 1, sgfb:sgfb + nsb - 1), &
-                                                TRANSPOSE(coef_b(1:ncob, sgfb:sgfb + nsb - 1))))
+      CALL decontraction(spherical(sgfa:sgfa + nsa - 1, sgfb:sgfb + nsb - 1), cartesian, &
+                         coef_a(:, sgfa:sgfa + nsa - 1), ncoa, nsa, &
+                         coef_b(:, sgfb:sgfb + nsb - 1), ncob, nsb)
 
    END SUBROUTINE spherical_weights_to_cartesian
 

@@ -107,8 +107,7 @@ MODULE qs_core_matrices
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE virial_methods,                  ONLY: one_third_sum_diag
    USE virial_types,                    ONLY: virial_type
-   USE x2c_hamiltonian_correction,      ONLY: add_x2c_correction_to_kinetic_matrix,&
-                                              add_x2c_correction_to_kinetic_matrix_and_forces
+   USE x2c_hamiltonian_correction,      ONLY: add_x2c_correction_to_kinetic_matrix
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -575,8 +574,7 @@ CONTAINS
             CPABORT("X2C needs the kinetic energy matrix of the orbital basis")
          END IF
          IF (calculate_forces) THEN
-            CALL add_x2c_correction_to_kinetic_matrix_and_forces(qs_env, matrixkp_t(1, :), &
-                                                                 sab_nl, matrix_p)
+            CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, matrix_p)
          ELSE
             CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl)
          END IF
