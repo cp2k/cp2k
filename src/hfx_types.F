@@ -708,11 +708,11 @@ CONTAINS
                                                     l_val=actual_x_data%do_hfx_ri_rs)
             IF (actual_x_data%do_hfx_ri_rs) THEN
                IF (.NOT. PRESENT(nkp_grid)) CPABORT("DFT%XC%HF%RI_RS requires DFT%KPOINTS")
-               IF (ANY(nkp_grid < 3)) THEN
+               IF (ANY(nkp_grid < 2)) THEN
                   CALL cp_abort(__LOCATION__, &
-                                "DFT%XC%HF%RI_RS needs at least 3 k points along every "// &
-                                "direction (e.g. KPOINTS%SCHEME MONKHORST-PACK 3 3 3); the "// &
-                                "Gamma point alone and 2x2x2 meshes are not implemented")
+                                "DFT%XC%HF%RI_RS needs at least 2 k points along every "// &
+                                "direction (e.g. KPOINTS%SCHEME MONKHORST-PACK 2 2 2); the "// &
+                                "Gamma point alone is not implemented")
                END IF
                IF (actual_x_data%do_hfx_ri) CPABORT("DFT%XC%HF: use either RI or RI_RS")
                IF (n_rep_hf > 1) THEN

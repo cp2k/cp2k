@@ -237,9 +237,9 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   for large basis sets. The band structure
   ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)) is not implemented together
   with ADMM.
-- **k-point mesh**: at least 3 k-points along every direction are needed, for example
-  `SCHEME MONKHORST-PACK 3 3 3`. The $\Gamma$-point alone and 2x2x2 meshes are not implemented. The
-  cell has to be periodic in all three directions.
+- **k-point mesh**: at least 2 k-points along every direction are needed, for example
+  `SCHEME MONKHORST-PACK 2 2 2`. The $\Gamma$-point alone is not implemented. The cell has to be
+  periodic in all three directions.
 - **Integrals** $d_{\ell P}$:
   [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.D_LP_COMPUTATION) selects how they are
   computed. `ANALYTIC` uses analytic three-center integrals with lattice sums, `NUMERIC` integrates
