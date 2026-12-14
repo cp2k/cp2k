@@ -712,9 +712,7 @@ CONTAINS
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT)                                   :: augmentation
 
-      TYPE(qs_upf_inverse_augmentation_type)             :: empty
-
-      augmentation = empty
+      IF (ALLOCATED(augmentation%kinds)) DEALLOCATE (augmentation%kinds)
    END SUBROUTINE qs_upf_inverse_augmentation_release
 
 ! **************************************************************************************************

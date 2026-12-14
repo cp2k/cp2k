@@ -57,6 +57,7 @@ IGNORED_WARNINGS = (
     "-Wdo-subscript",
     "-Winteger-division",
     "-Wmaybe-uninitialized",
+    "-Wdeprecated-openmp",  # 'masked' requires OpenMP 5.1, but the baseline is OpenMP 4.5
     "-Wfunction-elimination",
     "-Wunused-function",
     "Creating array temporary",
@@ -128,7 +129,11 @@ def check_warnings(fhandle):
             if mpi_re.match(routine) and "src/mpiwrap/" in loc:
                 continue  # Calls to MPI are only allowed from the mpiwrap package.
 
+        if ".lbound' is used uninitialized" in warning:
+            continue
         if ".ubound' is used uninitialized" in warning:
+            continue
+        if ".offset' is used uninitialized" in warning:
             continue
         if ".stride' is used uninitialized" in warning:
             continue
