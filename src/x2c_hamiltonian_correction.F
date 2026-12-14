@@ -54,6 +54,7 @@ MODULE x2c_hamiltonian_correction
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
                                               cp_cfm_gemm,&
+                                              cp_cfm_hermitian_part,&
                                               cp_cfm_lu_invert,&
                                               cp_cfm_scale,&
                                               cp_cfm_scale_and_add,&
@@ -61,14 +62,9 @@ MODULE x2c_hamiltonian_correction
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig,&
                                               cp_cfm_heevd,&
                                               cp_cfm_power
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
-                                              cp_cfm_release,&
-                                              cp_cfm_set_all,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+   USE cp_cfm_types,                    ONLY: &
+        cp_cfm_create, cp_cfm_get_info, cp_cfm_release, cp_cfm_set_all, cp_cfm_to_cfm, &
+        cp_cfm_to_cfm_submat_general, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_type, &
@@ -1640,11 +1636,14 @@ CONTAINS
       INTEGER                                            :: handle, n, n_dependent
       REAL(KIND=dp)                                      :: c2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: energies
+      TYPE(cp_blacs_env_type), POINTER                   :: context
       TYPE(cp_cfm_type)                                  :: a, dirac, eigenvectors, metric, &
                                                             metric_c_l, work, work_n
       TYPE(cp_fm_struct_type), POINTER                   :: struct_2n, struct_n
 
       CALL timeset(routineN, handle)
+
+      context => s%matrix_struct%context
 
       CALL cp_cfm_get_info(s, nrow_global=n, matrix_struct=struct_n)
       c2 = c_light_au**2
@@ -1663,16 +1662,16 @@ CONTAINS
       ! modified Dirac equation
       CALL cp_cfm_set_all(dirac, z_zero)
       CALL cp_cfm_set_all(metric, z_zero)
-      CALL copy_cfm_block(v, dirac, n, n, 1, 1, 1, 1)
-      CALL copy_cfm_block(t, dirac, n, n, 1, 1, 1, n + 1)
-      CALL copy_cfm_block(t, dirac, n, n, 1, 1, n + 1, 1)
+      CALL cp_cfm_to_cfm_submat_general(v, dirac, n, n, 1, 1, 1, 1, context)
+      CALL cp_cfm_to_cfm_submat_general(t, dirac, n, n, 1, 1, 1, n + 1, context)
+      CALL cp_cfm_to_cfm_submat_general(t, dirac, n, n, 1, 1, n + 1, 1, context)
       CALL cp_cfm_to_cfm(w, work_n)
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp/(4.0_dp*c2), 0.0_dp, KIND=dp), work_n, -z_one, t)
-      CALL copy_cfm_block(work_n, dirac, n, n, 1, 1, n + 1, n + 1)
-      CALL copy_cfm_block(s, metric, n, n, 1, 1, 1, 1)
+      CALL cp_cfm_to_cfm_submat_general(work_n, dirac, n, n, 1, 1, n + 1, n + 1, context)
+      CALL cp_cfm_to_cfm_submat_general(s, metric, n, n, 1, 1, 1, 1, context)
       CALL cp_cfm_to_cfm(t, work_n)
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp/(2.0_dp*c2), 0.0_dp, KIND=dp), work_n)
-      CALL copy_cfm_block(work_n, metric, n, n, 1, 1, n + 1, n + 1)
+      CALL cp_cfm_to_cfm_submat_general(work_n, metric, n, n, 1, 1, n + 1, n + 1, context)
       CALL cp_cfm_geeig(dirac, metric, eigenvectors, energies, work)
 
       ! S C_L and C_L^† S C_L, C_L = rows 1..n, columns n+1..2n of the eigenvectors
@@ -1747,12 +1746,15 @@ CONTAINS
       INTEGER                                            :: handle, imatrix, n
       REAL(KIND=dp)                                      :: c2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: s_eig, z_eig
+      TYPE(cp_blacs_env_type), POINTER                   :: context
       TYPE(cp_cfm_type)                                  :: b, bx, cl_inv, cl_neg, cl_pos, cs_neg, &
                                                             cs_pos, g_l, g_lp, g_q, g_qi, g_st, &
                                                             g_y, g_z, k_x, l, lp, q, qi, s_vec, &
                                                             st, tx, work, work2, x, y, z_vec
 
       CALL timeset(routineN, handle)
+
+      context => eigenvectors%matrix_struct%context
 
       CALL cp_cfm_get_info(s, nrow_global=n)
       c2 = c_light_au**2
@@ -1787,10 +1789,10 @@ CONTAINS
 
       ! large and small components of the negative (-) and positive (+) solutions,
       ! X = C_S+ C_L+^-1
-      CALL copy_cfm_block(eigenvectors, cl_neg, n, n, 1, 1, 1, 1)
-      CALL copy_cfm_block(eigenvectors, cs_neg, n, n, n + 1, 1, 1, 1)
-      CALL copy_cfm_block(eigenvectors, cl_pos, n, n, 1, n + 1, 1, 1)
-      CALL copy_cfm_block(eigenvectors, cs_pos, n, n, n + 1, n + 1, 1, 1)
+      CALL cp_cfm_to_cfm_submat_general(eigenvectors, cl_neg, n, n, 1, 1, 1, 1, context)
+      CALL cp_cfm_to_cfm_submat_general(eigenvectors, cs_neg, n, n, n + 1, 1, 1, 1, context)
+      CALL cp_cfm_to_cfm_submat_general(eigenvectors, cl_pos, n, n, 1, n + 1, 1, 1, context)
+      CALL cp_cfm_to_cfm_submat_general(eigenvectors, cs_pos, n, n, n + 1, n + 1, 1, 1, context)
       CALL cp_cfm_to_cfm(cl_pos, cl_inv)
       CALL cp_cfm_lu_invert(cl_inv)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, cs_pos, cl_inv, z_zero, x)
@@ -1802,7 +1804,7 @@ CONTAINS
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, b, x, z_zero, bx)
       CALL cp_cfm_gemm('C', 'N', n, n, n, z_one, x, bx, z_zero, l)
       CALL cp_cfm_to_cfm(tx, work)
-      CALL hermitian_part(work, work2)
+      CALL cp_cfm_hermitian_part(work, work2)
       CALL cp_cfm_scale_and_add(z_one, l, CMPLX(2.0_dp, 0.0_dp, KIND=dp), work)
       CALL cp_cfm_scale_and_add(z_one, l, z_one, v)
       CALL cp_cfm_to_cfm(s, st)
@@ -1831,13 +1833,13 @@ CONTAINS
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, y, work, z_zero, g_lp)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, y, work2, z_zero, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), lp, work, z_zero, g_y)
-      CALL hermitian_part(g_y, work)
+      CALL cp_cfm_hermitian_part(g_y, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, lp, y, z_zero, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, y, work, z_zero, work2)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, q, work2, z_zero, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), density, work, z_zero, &
                        g_q)
-      CALL hermitian_part(g_q, work)
+      CALL cp_cfm_hermitian_part(g_q, work)
 
       ! Z = Q^-1 S̃ Q^-1: Ḡ_S̃ = Q^-1 Ḡ_Z Q^-1, Ḡ_Q^-1 = Ḡ_Z Q^-1 S̃ + Ḡ_L' Q^-1 L + h.c.,
       ! Ḡ_L = Q^-1 Ḡ_L' Q^-1
@@ -1850,7 +1852,7 @@ CONTAINS
       CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), g_z, work, z_zero, g_qi)
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, qi, l, z_zero, work)
       CALL cp_cfm_gemm('N', 'N', n, n, n, CMPLX(2.0_dp, 0.0_dp, KIND=dp), g_lp, work, z_one, g_qi)
-      CALL hermitian_part(g_qi, work)
+      CALL cp_cfm_hermitian_part(g_qi, work)
 
       ! Ḡ^S = DK(S^(1/2))[Ḡ_Q] + DK(S^(-1/2))[Ḡ_Q^-1] + Ḡ_S̃
       CALL daleckii_krein(s_vec, s_eig, kernel_sqrt, g_q, adjoint(1), work)
@@ -1864,7 +1866,7 @@ CONTAINS
                        z_zero, adjoint(2))
       CALL cp_cfm_gemm('N', 'N', n, n, n, z_one, x, g_l, z_zero, work)
       CALL cp_cfm_to_cfm(work, work2)
-      CALL hermitian_part(work2, k_x)
+      CALL cp_cfm_hermitian_part(work2, k_x)
       CALL cp_cfm_scale_and_add(z_one, adjoint(2), CMPLX(2.0_dp, 0.0_dp, KIND=dp), work2)
       CALL cp_cfm_gemm('N', 'C', n, n, n, z_one, work, x, z_zero, work2)
       CALL cp_cfm_scale_and_add(z_one, adjoint(2), -z_one, work2)
@@ -1910,7 +1912,7 @@ CONTAINS
       CALL cp_cfm_scale_and_add(z_one, adjoint(2), -z_one, density)
       CALL cp_cfm_scale_and_add(z_one, adjoint(3), -z_one, density)
       DO imatrix = 1, 4
-         CALL hermitian_part(adjoint(imatrix), work)
+         CALL cp_cfm_hermitian_part(adjoint(imatrix), work)
       END DO
 
       CALL cp_cfm_release(b)
@@ -1944,20 +1946,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE x2c_adjoint_at_k
-
-! **************************************************************************************************
-!> \brief matrix = (matrix + matrix^†)/2
-!> \param matrix ...
-!> \param work ...
-! **************************************************************************************************
-   SUBROUTINE hermitian_part(matrix, work)
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix, work
-
-      CALL cp_cfm_transpose(matrix, 'C', work)
-      CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, KIND=dp), matrix, &
-                                CMPLX(0.5_dp, 0.0_dp, KIND=dp), work)
-
-   END SUBROUTINE hermitian_part
 
 ! **************************************************************************************************
 !> \brief Derivative of f(A) = A^(1/2) or A^(-1/2) of a Hermitian matrix A = U diag(a) U^† in
@@ -2028,42 +2016,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE scale_elements_by_eigenvalue_kernel
-
-! **************************************************************************************************
-!> \brief Copies the nrow x ncol block of a complex matrix that starts at (source_row, source_col)
-!>        to the block of another complex matrix that starts at (destination_row, destination_col)
-!>        (same BLACS context) as the product with the unit matrix, which is exact.
-!> \param source ...
-!> \param destination ...
-!> \param nrow ...
-!> \param ncol ...
-!> \param source_row ...
-!> \param source_col ...
-!> \param destination_row ...
-!> \param destination_col ...
-! **************************************************************************************************
-   SUBROUTINE copy_cfm_block(source, destination, nrow, ncol, source_row, source_col, &
-                             destination_row, destination_col)
-      TYPE(cp_cfm_type), INTENT(IN)                      :: source
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: destination
-      INTEGER, INTENT(IN)                                :: nrow, ncol, source_row, source_col, &
-                                                            destination_row, destination_col
-
-      TYPE(cp_cfm_type)                                  :: unit_matrix
-      TYPE(cp_fm_struct_type), POINTER                   :: struct
-
-      NULLIFY (struct)
-      CALL cp_fm_struct_create(struct, template_fmstruct=source%matrix_struct, nrow_global=nrow, &
-                               ncol_global=nrow)
-      CALL cp_cfm_create(unit_matrix, struct)
-      CALL cp_fm_struct_release(struct)
-      CALL cp_cfm_set_all(unit_matrix, z_zero, z_one)
-      CALL cp_cfm_gemm('N', 'N', nrow, ncol, nrow, z_one, unit_matrix, source, z_zero, &
-                       destination, b_first_row=source_row, b_first_col=source_col, &
-                       c_first_row=destination_row, c_first_col=destination_col)
-      CALL cp_cfm_release(unit_matrix)
-
-   END SUBROUTINE copy_cfm_block
 
 ! **************************************************************************************************
 !> \brief T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν for every block of the kinetic energy
