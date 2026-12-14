@@ -213,8 +213,8 @@ MODULE qs_environment
    USE semi_empirical_types,            ONLY: se_taper_create,&
                                               se_taper_type
    USE semi_empirical_utils,            ONLY: se_cutoff_compatible
-   USE skala_model_selection,           ONLY: skala_env_backend,&
-                                              skala_env_configure,&
+   USE skala_model_selection,           ONLY: skala_env_configure,&
+                                              skala_env_model,&
                                               skala_env_uses_skala_checkpoint,&
                                               xc_section_uses_native_skala_grid
    USE tblite_interface,                ONLY: tb_get_basis,&
@@ -1225,6 +1225,9 @@ CONTAINS
       ! Resolve the fixed XC model/backend selection once for later readers.
       xc_section => section_vals_get_subs_vals(dft_section, "XC")
       CALL skala_env_configure(qs_env%skala, xc_section)
+      IF (qs_env%skala%backend%needs%kinetic_energy_density) THEN
+         dft_control%use_kinetic_energy_density = .TRUE.
+      END IF
 
       ! Set periodicity flag
       dft_control%qs_control%periodicity = SUM(cell%perd)
@@ -1688,7 +1691,8 @@ CONTAINS
       IF (dft_control%qs_control%method_id == do_method_gapw .OR. &
           dft_control%qs_control%method_id == do_method_gapw_xc) THEN
          qs_control => dft_control%qs_control
-         CALL init_gapw_basis_set(qs_kind_set, qs_control, qs_env%input)
+         CALL init_gapw_basis_set(qs_kind_set, qs_control, qs_env%input, &
+                                  gapw_representation=qs_env%skala%backend%gapw_representation)
       END IF
 
       ! Initialise CNEO nuclear soft basis
@@ -2034,9 +2038,7 @@ CONTAINS
           dft_control%qs_control%method_id == do_method_rigpw .OR. &
           dft_control%qs_control%method_id == do_method_ofgpw) THEN
          ALLOCATE (dispersion_env)
-         NULLIFY (xc_section)
-         xc_section => section_vals_get_subs_vals(dft_section, "XC")
-         CALL qs_dispersion_env_set(dispersion_env, xc_section, skala_env_backend(qs_env%skala))
+         CALL qs_dispersion_env_set(dispersion_env, xc_section, skala_env_model(qs_env%skala))
          IF (dispersion_env%type == xc_vdw_fun_pairpot) THEN
             NULLIFY (pp_section)
             pp_section => section_vals_get_subs_vals(xc_section, "VDW_POTENTIAL%PAIR_POTENTIAL")

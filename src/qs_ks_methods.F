@@ -156,9 +156,9 @@ MODULE qs_ks_methods
    USE skala_model_selection,           ONLY: describe_skala_backend,&
                                               gauxc_model_none_selected,&
                                               get_gauxc_section,&
-                                              skala_backend_descriptor_type,&
-                                              skala_env_backend,&
                                               skala_env_configured,&
+                                              skala_env_model,&
+                                              skala_model_info_type,&
                                               xc_section_uses_native_skala_grid
    USE smeagol_interface,               ONLY: smeagol_shift_v_hartree
    USE surface_dipole,                  ONLY: calc_dipsurf_potential
@@ -286,7 +286,7 @@ CONTAINS
                                                             adiabatic_rescaling_section, &
                                                             gauxc_section, hfx_sections, input, &
                                                             scf_section, xc_section
-      TYPE(skala_backend_descriptor_type)                :: model_info
+      TYPE(skala_model_info_type)                        :: model_info
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
@@ -691,7 +691,7 @@ CONTAINS
       IF (PRESENT(ext_xc_section) .OR. .NOT. skala_env_configured(qs_env%skala)) THEN
          model_info = describe_skala_backend(xc_section)
       ELSE
-         model_info = skala_env_backend(qs_env%skala)
+         model_info = skala_env_model(qs_env%skala)
       END IF
       IF (dft_control%use_model_backend .AND. .NOT. native_skala_evaluator .AND. &
           use_virial .AND. calculate_forces) THEN

@@ -21,12 +21,12 @@ MODULE skala_model_selection
                                               default_string_length
    USE offload_api,                     ONLY: offload_get_chosen_device,&
                                               offload_get_device_count
-   USE skala_env_types,                 ONLY: skala_backend_descriptor_type,&
-                                              skala_backend_gauxc_conventional,&
+   USE skala_env_types,                 ONLY: skala_backend_gauxc_conventional,&
                                               skala_backend_gauxc_model,&
                                               skala_backend_native,&
                                               skala_backend_needs_type,&
-                                              skala_backend_none
+                                              skala_backend_none,&
+                                              skala_model_info_type
    USE skala_gpw_features,              ONLY: skala_execution_target_type,&
                                               skala_gpw_state_type
    USE string_utilities,                ONLY: uppercase
@@ -48,11 +48,10 @@ MODULE skala_model_selection
              gauxc_model_none_selected, get_gauxc_section, get_skala_native_section, &
              model_key_is_none, require_skala_model_key, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
-             skala_backend_descriptor_type, skala_backend_kind, skala_backend_needs, &
-             skala_backend_needs_type, &
+             skala_model_info_type, skala_backend_kind, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
-             skala_env_backend, skala_env_configure, skala_env_configured, &
+             skala_env_model, skala_env_configure, skala_env_configured, &
              skala_env_uses_skala_checkpoint, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
              xc_section_uses_skala_checkpoint, xc_section_uses_skala_model, &
@@ -148,17 +147,19 @@ CONTAINS
 !>        Native always evaluates the SKALA model; a GauXC section selects either a
 !>        conventional functional (MODEL NONE / MODEL == FUNCTIONAL) or a model.
 !> \param xc_section ...
+!> \param read_options ...
 !> \return descriptor with backend kind, model identity and SKALA-key classification
 ! **************************************************************************************************
-   FUNCTION describe_skala_backend(xc_section) RESULT(desc)
+   FUNCTION describe_skala_backend(xc_section, read_options) RESULT(desc)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      TYPE(skala_backend_descriptor_type)                :: desc
+      LOGICAL, INTENT(IN), OPTIONAL                      :: read_options
+      TYPE(skala_model_info_type)                        :: desc
 
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       native_section => get_skala_native_section(xc_section)
       gauxc_section => get_gauxc_section(xc_section)
-      CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc)
+      CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc, read_options)
 
    END FUNCTION describe_skala_backend
 
@@ -171,7 +172,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION describe_skala_functional_section(func_section) RESULT(desc)
       TYPE(section_vals_type), POINTER                   :: func_section
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
@@ -228,15 +229,15 @@ CONTAINS
 !> \param skala_state the qs_env-owned SKALA state
 !> \return backend descriptor
 ! **************************************************************************************************
-   FUNCTION skala_env_backend(skala_state) RESULT(desc)
+   FUNCTION skala_env_model(skala_state) RESULT(desc)
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
       CPASSERT(ASSOCIATED(skala_state))
       CPASSERT(skala_state%backend_resolved)
       desc = skala_state%backend
 
-   END FUNCTION skala_env_backend
+   END FUNCTION skala_env_model
 
 ! **************************************************************************************************
 !> \brief Return true when the cached primary backend is native SKALA or MODEL SKALA.
@@ -247,9 +248,9 @@ CONTAINS
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: uses_skala_checkpoint
 
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
-      desc = skala_env_backend(skala_state)
+      desc = skala_env_model(skala_state)
       uses_skala_checkpoint = desc%uses_skala_checkpoint
 
    END FUNCTION skala_env_uses_skala_checkpoint
@@ -259,10 +260,14 @@ CONTAINS
 !> \param native_section ...
 !> \param gauxc_section ...
 !> \param desc ...
+!> \param read_options ...
 ! **************************************************************************************************
-   SUBROUTINE fill_skala_backend_descriptor(native_section, gauxc_section, desc)
+   SUBROUTINE fill_skala_backend_descriptor(native_section, gauxc_section, desc, read_options)
       TYPE(section_vals_type), POINTER                   :: native_section, gauxc_section
-      TYPE(skala_backend_descriptor_type), INTENT(OUT)   :: desc
+      TYPE(skala_model_info_type), INTENT(OUT)           :: desc
+      LOGICAL, INTENT(IN), OPTIONAL                      :: read_options
+
+      LOGICAL                                            :: my_read_options
 
       desc%kind = skala_backend_none
       desc%is_model = .FALSE.
@@ -273,6 +278,8 @@ CONTAINS
       desc%gpu_mode = do_gpu_auto
       desc%dispersion_reference = ""
       desc%needs = skala_backend_needs(skala_backend_none)
+      my_read_options = .TRUE.
+      IF (PRESENT(read_options)) my_read_options = read_options
 
       IF (ASSOCIATED(native_section)) THEN
          desc%kind = skala_backend_native
@@ -280,27 +287,32 @@ CONTAINS
          ! The native backend always evaluates a SKALA/OneDFT model.
          CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
-         CALL read_native_model_options(native_section, desc)
+         IF (my_read_options) CALL read_native_model_options(native_section, desc)
       ELSE IF (ASSOCIATED(gauxc_section)) THEN
          CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional, &
                                    explicit=desc%base_functional_explicit)
          CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
-         CALL section_vals_val_get(gauxc_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
-                                   i_val=desc%gapw_representation)
          desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
          IF (desc%is_model) THEN
             desc%kind = skala_backend_gauxc_model
+            ! The representation only applies to an active model, not conventional GauXC.
+            IF (my_read_options) THEN
+               CALL section_vals_val_get(gauxc_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
+                                         i_val=desc%gapw_representation)
+            END IF
          ELSE
             desc%kind = skala_backend_gauxc_conventional
          END IF
       END IF
 
       desc%uses_atom_composite_grid = desc%layout == skala_gapw_atom_composite_grid
-      CALL validate_model_options(desc)
       desc%uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
-      desc%needs = skala_backend_needs(desc%kind)
-      desc%dispersion_reference = dispersion_reference_name(desc)
+      IF (my_read_options) THEN
+         CALL validate_model_options(desc)
+         desc%needs = skala_backend_needs(desc%kind)
+         desc%dispersion_reference = dispersion_reference_name(desc)
+      END IF
 
    END SUBROUTINE fill_skala_backend_descriptor
 
@@ -311,7 +323,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_native_model_options(section, desc)
       TYPE(section_vals_type), POINTER                   :: section
-      TYPE(skala_backend_descriptor_type), INTENT(INOUT) :: desc
+      TYPE(skala_model_info_type), INTENT(INOUT)         :: desc
 
       CALL section_vals_val_get(section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
                                 i_val=desc%gapw_representation)
@@ -340,7 +352,7 @@ CONTAINS
 !> \param desc backend descriptor
 ! **************************************************************************************************
    SUBROUTINE validate_model_options(desc)
-      TYPE(skala_backend_descriptor_type), INTENT(IN)    :: desc
+      TYPE(skala_model_info_type), INTENT(IN)            :: desc
 
       SELECT CASE (desc%gapw_representation)
       CASE (skala_gapw_direct_valence, skala_gapw_paw_one_center, &
@@ -378,7 +390,7 @@ CONTAINS
 !> \return reference functional name
 ! **************************************************************************************************
    FUNCTION dispersion_reference_name(desc) RESULT(ref_name)
-      TYPE(skala_backend_descriptor_type), INTENT(IN)    :: desc
+      TYPE(skala_model_info_type), INTENT(IN)            :: desc
       CHARACTER(LEN=default_string_length)               :: ref_name
 
       IF (desc%kind == skala_backend_none) THEN
@@ -412,7 +424,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(OUT)                      :: ref_name
       LOGICAL, INTENT(OUT)                               :: found
 
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
       desc = describe_skala_backend(xc_section)
       found = (desc%kind /= skala_backend_none)
@@ -427,7 +439,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION descriptor_uses_skala_checkpoint(desc) RESULT(is_skala)
-      TYPE(skala_backend_descriptor_type), INTENT(IN)    :: desc
+      TYPE(skala_model_info_type), INTENT(IN)            :: desc
       LOGICAL                                            :: is_skala
 
       is_skala = desc%kind == skala_backend_native .OR. &
@@ -476,9 +488,9 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       INTEGER                                            :: kind
 
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
-      desc = describe_skala_backend(xc_section)
+      desc = describe_skala_backend(xc_section, read_options=.FALSE.)
       kind = desc%kind
 
    END FUNCTION skala_backend_kind
@@ -554,9 +566,9 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_skala_checkpoint
 
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
-      desc = describe_skala_backend(xc_section)
+      desc = describe_skala_backend(xc_section, read_options=.FALSE.)
       uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
 
    END FUNCTION xc_section_uses_skala_checkpoint
@@ -573,9 +585,9 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_skala_model
 
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
-      desc = describe_skala_backend(xc_section)
+      desc = describe_skala_backend(xc_section, read_options=.FALSE.)
       uses_skala_model = desc%is_model
 
    END FUNCTION xc_section_uses_skala_model

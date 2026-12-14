@@ -38,7 +38,7 @@ MODULE skala_env_types
    PUBLIC :: route_exchange_plan_type
    PUBLIC :: skala_grad_scratch_type, skala_model_context_type, skala_weight_grad_cache_type
    PUBLIC :: native_atom_cache_type, native_need_entry_type, native_geometry_key_type
-   PUBLIC :: skala_backend_descriptor_type, skala_backend_needs_type
+   PUBLIC :: skala_model_info_type, skala_backend_needs_type
    PUBLIC :: skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
              skala_backend_gauxc_model
 
@@ -82,7 +82,7 @@ MODULE skala_env_types
 !>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
 !>        \var dispersion_reference resolved D3 reference functional name (""/none when unknown)
 !>        \var needs density/derivative requirements of the backend kind
-   TYPE :: skala_backend_descriptor_type
+   TYPE :: skala_model_info_type
       INTEGER :: kind = skala_backend_none
       LOGICAL :: is_model = .FALSE.
       LOGICAL :: uses_skala_checkpoint = .FALSE.
@@ -109,7 +109,7 @@ MODULE skala_env_types
       INTEGER :: gapw_atom_composite_components = 1
       REAL(dp) :: gapw_atom_composite_fd_step = 3.0E-3_dp
       LOGICAL :: uses_atom_composite_grid = .FALSE.
-   END TYPE skala_backend_descriptor_type
+   END TYPE skala_model_info_type
 
    TYPE :: skala_execution_target_type
       LOGICAL                                            :: use_cuda = .FALSE.
@@ -424,7 +424,7 @@ MODULE skala_env_types
       LOGICAL                                    :: execution_resolved = .FALSE.
       TYPE(skala_execution_target_type)          :: execution_target
       LOGICAL                                    :: backend_resolved = .FALSE.
-      TYPE(skala_backend_descriptor_type)        :: backend
+      TYPE(skala_model_info_type)        :: backend
       TYPE(native_grid_cache_type)                       :: native_grid_cache
       TYPE(native_atom_cache_type)                       :: native_atom
    END TYPE skala_gpw_state_type

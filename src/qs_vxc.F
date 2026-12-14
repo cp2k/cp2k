@@ -65,8 +65,8 @@ MODULE qs_vxc
    USE skala_env_types,                 ONLY: skala_gpw_state_type
    USE skala_gpw_functional,            ONLY: skala_gpw_eval
    USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_descriptor_type,&
-                                              skala_backend_native
+                                              skala_backend_native,&
+                                              skala_model_info_type
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: calc_xc_density,&
                                               xc_exc_calc,&
@@ -178,8 +178,8 @@ CONTAINS
                                                             weights_xc
       TYPE(qs_energy_type), POINTER                      :: inverse_energy
       TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
-      TYPE(skala_backend_descriptor_type)                :: model_info
       TYPE(skala_gpw_state_type), POINTER                :: skala_env_state
+      TYPE(skala_model_info_type)                        :: model_info
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)

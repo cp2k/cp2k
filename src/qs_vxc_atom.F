@@ -105,10 +105,10 @@ MODULE qs_vxc_atom
                                               skala_gapw_density_partition_none,&
                                               skala_gapw_density_partition_soft_only
    USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_descriptor_type,&
                                               skala_backend_native,&
-                                              skala_env_backend,&
-                                              skala_env_configured
+                                              skala_env_configured,&
+                                              skala_env_model,&
+                                              skala_model_info_type
    USE spherical_harmonics,             ONLY: y_lm
    USE util,                            ONLY: get_limit
    USE virial_types,                    ONLY: virial_type
@@ -455,8 +455,8 @@ CONTAINS
       TYPE(rho_atom_type), POINTER                       :: rho_atom
       TYPE(section_vals_type), POINTER                   :: input, my_xc_section, xc_fun_section
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
-      TYPE(skala_backend_descriptor_type)                :: backend_desc
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      TYPE(skala_model_info_type)                        :: backend_desc
       TYPE(skala_partition_workspace_type), ALLOCATABLE  :: partition_ws(:)
       TYPE(skala_periodic_partition_type)                :: composite_partition_layout
       TYPE(tau_basis_cache_type)                         :: tau_basis_cache
@@ -547,7 +547,7 @@ CONTAINS
       IF (PRESENT(xc_section_external)) THEN
          backend_desc = describe_skala_backend(my_xc_section)
       ELSE IF (skala_env_configured(qs_env%skala)) THEN
-         backend_desc = skala_env_backend(qs_env%skala)
+         backend_desc = skala_env_model(qs_env%skala)
       ELSE
          backend_desc = describe_skala_backend(my_xc_section)
       END IF

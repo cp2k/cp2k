@@ -52,8 +52,8 @@ MODULE skala_gpw_functional
                                               require_skala_model_key,&
                                               resolve_skala_execution_target,&
                                               resolve_skala_model_path,&
-                                              skala_backend_descriptor_type,&
-                                              skala_backend_none
+                                              skala_backend_none,&
+                                              skala_model_info_type
    USE skala_torch_api,                 ONLY: skala_torch_model_get_exc,&
                                               skala_torch_model_get_exc_device,&
                                               skala_torch_model_get_exc_segments,&
@@ -3823,8 +3823,8 @@ CONTAINS
       LOGICAL                                            :: use_cuda
 
       LOGICAL                                            :: backend_has_gpu
-      TYPE(skala_backend_descriptor_type)                :: desc
       TYPE(skala_execution_target_type)                  :: target
+      TYPE(skala_model_info_type)                        :: desc
 
       desc = describe_skala_backend(xc_section)
 
@@ -3993,7 +3993,7 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: model_name
       LOGICAL                                            :: use_cuda
-      TYPE(skala_backend_descriptor_type)                :: desc
+      TYPE(skala_model_info_type)                        :: desc
 
       use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
       desc = describe_skala_backend(xc_section)

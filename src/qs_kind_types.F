@@ -1505,13 +1505,16 @@ CONTAINS
 !> \param qs_control ...
 !> \param force_env_section ...
 !> \param modify_qs_control  whether the qs_control should be modified
+!> \param gapw_representation ...
 ! **************************************************************************************************
-   SUBROUTINE init_gapw_basis_set(qs_kind_set, qs_control, force_env_section, modify_qs_control)
+   SUBROUTINE init_gapw_basis_set(qs_kind_set, qs_control, force_env_section, modify_qs_control, &
+                                  gapw_representation)
 
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_control_type), POINTER                     :: qs_control
       TYPE(section_vals_type), POINTER                   :: force_env_section
       LOGICAL, OPTIONAL                                  :: modify_qs_control
+      INTEGER, OPTIONAL                                  :: gapw_representation
 
       CHARACTER(LEN=default_string_length)               :: bsname
       INTEGER                                            :: bas1c, ikind, ilevel, nkind, &
@@ -1530,7 +1533,11 @@ CONTAINS
       IF (PRESENT(modify_qs_control)) THEN
          my_mod_control = modify_qs_control
       END IF
-      representation = skala_gapw_representation_from_input(force_env_section)
+      IF (PRESENT(gapw_representation)) THEN
+         representation = gapw_representation
+      ELSE
+         representation = skala_gapw_representation_from_input(force_env_section)
+      END IF
 
       IF (ASSOCIATED(qs_kind_set)) THEN
 
