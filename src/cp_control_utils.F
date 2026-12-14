@@ -87,7 +87,6 @@ MODULE cp_control_utils
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
    USE skala_model_selection,           ONLY: describe_skala_backend,&
                                               skala_backend_descriptor_type,&
-                                              skala_backend_needs,&
                                               skala_backend_needs_type
    USE smeagol_control_types,           ONLY: read_smeagol_control
    USE string_utilities,                ONLY: uppercase
@@ -236,7 +235,7 @@ CONTAINS
       dft_control%use_kinetic_energy_density = xc_uses_kinetic_energy_density(xc_fun_section, dft_control%lsd)
       IF (dft_control%use_model_backend) THEN
          backend_desc = describe_skala_backend(xc_section)
-         backend_needs = skala_backend_needs(backend_desc%kind)
+         backend_needs = backend_desc%needs
          IF (backend_needs%kinetic_energy_density) THEN
             dft_control%use_kinetic_energy_density = .TRUE.
          END IF

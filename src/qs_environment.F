@@ -213,7 +213,8 @@ MODULE qs_environment
    USE semi_empirical_types,            ONLY: se_taper_create,&
                                               se_taper_type
    USE semi_empirical_utils,            ONLY: se_cutoff_compatible
-   USE skala_model_selection,           ONLY: skala_env_configure,&
+   USE skala_model_selection,           ONLY: skala_env_backend,&
+                                              skala_env_configure,&
                                               skala_env_uses_skala_checkpoint,&
                                               xc_section_uses_native_skala_grid
    USE tblite_interface,                ONLY: tb_get_basis,&
@@ -2035,7 +2036,7 @@ CONTAINS
          ALLOCATE (dispersion_env)
          NULLIFY (xc_section)
          xc_section => section_vals_get_subs_vals(dft_section, "XC")
-         CALL qs_dispersion_env_set(dispersion_env, xc_section)
+         CALL qs_dispersion_env_set(dispersion_env, xc_section, skala_env_backend(qs_env%skala))
          IF (dispersion_env%type == xc_vdw_fun_pairpot) THEN
             NULLIFY (pp_section)
             pp_section => section_vals_get_subs_vals(xc_section, "VDW_POTENTIAL%PAIR_POTENTIAL")

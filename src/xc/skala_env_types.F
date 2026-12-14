@@ -50,15 +50,6 @@ MODULE skala_env_types
 !>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
 !>        \var base_functional_explicit whether GauXC FUNCTIONAL was set explicitly by the user
 !>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
-   TYPE :: skala_backend_descriptor_type
-      INTEGER :: kind = skala_backend_none
-      LOGICAL :: is_model = .FALSE.
-      CHARACTER(LEN=default_path_length) :: model_name = ""
-      CHARACTER(LEN=default_string_length) :: base_functional = ""
-      LOGICAL :: base_functional_explicit = .FALSE.
-      INTEGER :: gpu_mode = do_gpu_auto
-   END TYPE skala_backend_descriptor_type
-
 !> \brief Density/derivative requirements and capabilities of a backend kind.
 !>        \var rho whether the plain density is needed
 !>        \var drho whether the density gradient is needed
@@ -74,6 +65,30 @@ MODULE skala_env_types
       LOGICAL :: kinetic_energy_density = .FALSE.
       INTEGER :: max_deriv = 0
    END TYPE skala_backend_needs_type
+
+!> \brief Single record of the active SKALA/GauXC model selection and dispersion reference.
+!>        Filled once per run by the unified reader (skala_model_info_read); it is immutable
+!>        for the lifetime of the qs_env.
+!>        \var kind one of skala_backend_none/native/gauxc_conventional/gauxc_model
+!>        \var is_model true when a SKALA/OneDFT model (not a conventional functional) is evaluated
+!>        \var uses_skala_checkpoint native backend or literal MODEL SKALA
+!>        \var model_name the raw MODEL keyword value
+!>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
+!>        \var base_functional_explicit whether GauXC FUNCTIONAL was set explicitly by the user
+!>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
+!>        \var dispersion_reference resolved D3 reference functional name (""/none when unknown)
+!>        \var needs density/derivative requirements of the backend kind
+   TYPE :: skala_backend_descriptor_type
+      INTEGER :: kind = skala_backend_none
+      LOGICAL :: is_model = .FALSE.
+      LOGICAL :: uses_skala_checkpoint = .FALSE.
+      CHARACTER(LEN=default_path_length) :: model_name = ""
+      CHARACTER(LEN=default_string_length) :: base_functional = ""
+      LOGICAL :: base_functional_explicit = .FALSE.
+      INTEGER :: gpu_mode = do_gpu_auto
+      CHARACTER(LEN=default_string_length) :: dispersion_reference = ""
+      TYPE(skala_backend_needs_type) :: needs
+   END TYPE skala_backend_descriptor_type
 
    TYPE :: skala_execution_target_type
       LOGICAL                                            :: use_cuda = .FALSE.
@@ -389,7 +404,6 @@ MODULE skala_env_types
       TYPE(skala_execution_target_type)          :: execution_target
       LOGICAL                                    :: backend_resolved = .FALSE.
       TYPE(skala_backend_descriptor_type)        :: backend
-      TYPE(skala_backend_needs_type)             :: needs
       TYPE(native_grid_cache_type)                       :: native_grid_cache
       TYPE(native_atom_cache_type)                       :: native_atom
    END TYPE skala_gpw_state_type

@@ -48,8 +48,8 @@ MODULE xc_gauxc_functional
         describe_skala_backend, describe_skala_functional_section, &
         find_single_functional_subsection, resolve_skala_execution_target, &
         resolve_skala_model_path, skala_backend_descriptor_type, skala_backend_gauxc_conventional, &
-        skala_backend_gauxc_model, skala_backend_native, skala_backend_needs, &
-        skala_backend_needs_type, skala_execution_target_type
+        skala_backend_gauxc_model, skala_backend_native, skala_backend_needs_type, &
+        skala_execution_target_type
    USE string_utilities,                ONLY: uppercase
    USE xc_gauxc_cache,                  ONLY: cp_gauxc_cache_params,&
                                               cp_gauxc_cache_type,&
@@ -1336,7 +1336,7 @@ CONTAINS
          IF (PRESENT(shortform)) shortform = "GAUXC ("//TRIM(desc%base_functional)//")"
       END IF
 
-      backend_needs = skala_backend_needs(kind)
+      backend_needs = desc%needs
       IF (PRESENT(needs)) THEN
          IF (lsd) THEN
             IF (backend_needs%rho) needs%rho_spin = .TRUE.

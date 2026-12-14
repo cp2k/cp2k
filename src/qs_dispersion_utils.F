@@ -35,7 +35,9 @@ MODULE qs_dispersion_utils
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE skala_model_selection,           ONLY: skala_dispersion_reference
+   USE skala_model_selection,           ONLY: skala_backend_descriptor_type,&
+                                              skala_backend_none,&
+                                              skala_dispersion_reference
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
 #include "./base/base_uses.f90"
@@ -176,10 +178,13 @@ CONTAINS
 !> \brief ...
 !> \param dispersion_env ...
 !> \param xc_section ...
+!> \param model_info ...
 ! **************************************************************************************************
-   SUBROUTINE qs_dispersion_env_set(dispersion_env, xc_section)
+   SUBROUTINE qs_dispersion_env_set(dispersion_env, xc_section, model_info)
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(skala_backend_descriptor_type), INTENT(IN), &
+         OPTIONAL                                        :: model_info
 
       CHARACTER(LEN=default_string_length)               :: xc_functional_name
       INTEGER                                            :: xc_functional_id
@@ -208,7 +213,12 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", i_val=xc_functional_id)
       IF (xc_functional_id == xc_funct_no_shortcut .OR. xc_functional_id == xc_none) THEN
-         CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference)
+         IF (PRESENT(model_info)) THEN
+            xc_functional_name = model_info%dispersion_reference
+            skala_reference = model_info%kind /= skala_backend_none
+         ELSE
+            CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference)
+         END IF
          IF (.NOT. skala_reference) THEN
             CALL xc_functional_detect_expanded(xc_fun_section, xc_functional_name)
          END IF

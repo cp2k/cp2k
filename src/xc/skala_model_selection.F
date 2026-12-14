@@ -17,7 +17,8 @@ MODULE skala_model_selection
                                               section_vals_get_subs_vals2,&
                                               section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: default_path_length
+   USE kinds,                           ONLY: default_path_length,&
+                                              default_string_length
    USE offload_api,                     ONLY: offload_get_chosen_device,&
                                               offload_get_device_count
    USE skala_env_types,                 ONLY: skala_backend_descriptor_type,&
@@ -47,8 +48,7 @@ MODULE skala_model_selection
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
              skala_env_backend, skala_env_configure, skala_env_configured, &
-             skala_env_is_model, skala_env_kind, &
-             skala_env_needs, skala_env_uses_native_grid, skala_env_uses_skala_checkpoint, &
+             skala_env_uses_skala_checkpoint, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
              xc_section_uses_skala_checkpoint, xc_section_uses_skala_model, &
              skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
@@ -200,7 +200,6 @@ CONTAINS
       IF (skala_state%backend_resolved) RETURN
 
       skala_state%backend = describe_skala_backend(xc_section)
-      skala_state%needs = skala_backend_needs(skala_state%backend%kind)
       skala_state%backend_resolved = .TRUE.
 
    END SUBROUTINE skala_env_configure
@@ -235,66 +234,6 @@ CONTAINS
    END FUNCTION skala_env_backend
 
 ! **************************************************************************************************
-!> \brief Return the cached density/derivative needs of the run's primary XC model.
-!> \param skala_state the qs_env-owned SKALA state
-!> \return needs descriptor
-! **************************************************************************************************
-   FUNCTION skala_env_needs(skala_state) RESULT(needs)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      TYPE(skala_backend_needs_type)                     :: needs
-
-      CPASSERT(ASSOCIATED(skala_state))
-      CPASSERT(skala_state%backend_resolved)
-      needs = skala_state%needs
-
-   END FUNCTION skala_env_needs
-
-! **************************************************************************************************
-!> \brief Return true when the cached primary backend evaluates a SKALA/OneDFT model.
-!> \param skala_state the qs_env-owned SKALA state
-!> \return ...
-! **************************************************************************************************
-   FUNCTION skala_env_is_model(skala_state) RESULT(is_model)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      LOGICAL                                            :: is_model
-
-      TYPE(skala_backend_descriptor_type)                :: desc
-
-      desc = skala_env_backend(skala_state)
-      is_model = desc%is_model
-
-   END FUNCTION skala_env_is_model
-
-! **************************************************************************************************
-!> \brief Return the cached primary backend kind.
-!> \param skala_state the qs_env-owned SKALA state
-!> \return skala_backend_none/native/gauxc_conventional/gauxc_model
-! **************************************************************************************************
-   FUNCTION skala_env_kind(skala_state) RESULT(kind)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      INTEGER                                            :: kind
-
-      TYPE(skala_backend_descriptor_type)                :: desc
-
-      desc = skala_env_backend(skala_state)
-      kind = desc%kind
-
-   END FUNCTION skala_env_kind
-
-! **************************************************************************************************
-!> \brief Return true when the cached primary backend uses the native SKALA grid.
-!> \param skala_state the qs_env-owned SKALA state
-!> \return ...
-! **************************************************************************************************
-   FUNCTION skala_env_uses_native_grid(skala_state) RESULT(uses_native_grid)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      LOGICAL                                            :: uses_native_grid
-
-      uses_native_grid = skala_env_kind(skala_state) == skala_backend_native
-
-   END FUNCTION skala_env_uses_native_grid
-
-! **************************************************************************************************
 !> \brief Return true when the cached primary backend is native SKALA or MODEL SKALA.
 !> \param skala_state the qs_env-owned SKALA state
 !> \return ...
@@ -306,7 +245,7 @@ CONTAINS
       TYPE(skala_backend_descriptor_type)                :: desc
 
       desc = skala_env_backend(skala_state)
-      uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
+      uses_skala_checkpoint = desc%uses_skala_checkpoint
 
    END FUNCTION skala_env_uses_skala_checkpoint
 
@@ -322,9 +261,13 @@ CONTAINS
 
       desc%kind = skala_backend_none
       desc%is_model = .FALSE.
+      desc%uses_skala_checkpoint = .FALSE.
       desc%model_name = ""
       desc%base_functional = ""
       desc%base_functional_explicit = .FALSE.
+      desc%gpu_mode = do_gpu_auto
+      desc%dispersion_reference = ""
+      desc%needs = skala_backend_needs(skala_backend_none)
 
       IF (ASSOCIATED(native_section)) THEN
          desc%kind = skala_backend_native
@@ -332,23 +275,48 @@ CONTAINS
          ! The native backend always evaluates a SKALA/OneDFT model.
          CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
-         RETURN
+      ELSE IF (ASSOCIATED(gauxc_section)) THEN
+         CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional, &
+                                   explicit=desc%base_functional_explicit)
+         CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
+         CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
+         desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
+         IF (desc%is_model) THEN
+            desc%kind = skala_backend_gauxc_model
+         ELSE
+            desc%kind = skala_backend_gauxc_conventional
+         END IF
       END IF
 
-      IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
-
-      CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional, &
-                                explicit=desc%base_functional_explicit)
-      CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
-      CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
-      desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
-      IF (desc%is_model) THEN
-         desc%kind = skala_backend_gauxc_model
-      ELSE
-         desc%kind = skala_backend_gauxc_conventional
-      END IF
+      desc%uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
+      desc%needs = skala_backend_needs(desc%kind)
+      desc%dispersion_reference = dispersion_reference_name(desc)
 
    END SUBROUTINE fill_skala_backend_descriptor
+
+! **************************************************************************************************
+!> \brief Resolve the dispersion reference functional name for a backend descriptor.
+!>        Native and MODEL SKALA use SKALA; a GauXC-identified FUNCTIONAL (or explicit) is used as
+!>        is; an unidentified custom model is ambiguous and yields "none".
+!> \param desc backend descriptor
+!> \return reference functional name
+! **************************************************************************************************
+   FUNCTION dispersion_reference_name(desc) RESULT(ref_name)
+      TYPE(skala_backend_descriptor_type), INTENT(IN)    :: desc
+      CHARACTER(LEN=default_string_length)               :: ref_name
+
+      IF (desc%kind == skala_backend_none) THEN
+         ref_name = ""
+      ELSE IF (desc%uses_skala_checkpoint) THEN
+         ref_name = "SKALA"
+      ELSE IF (desc%kind == skala_backend_gauxc_conventional .OR. desc%base_functional_explicit) THEN
+         ref_name = ADJUSTL(desc%base_functional)
+      ELSE
+         ! A custom model's dispersion reference cannot be inferred from its name.
+         ref_name = "none"
+      END IF
+
+   END FUNCTION dispersion_reference_name
 
 ! **************************************************************************************************
 !> \brief Return the dispersion reference functional for the active SKALA/GauXC backend.
@@ -372,16 +340,7 @@ CONTAINS
 
       desc = describe_skala_backend(xc_section)
       found = (desc%kind /= skala_backend_none)
-      IF (.NOT. found) THEN
-         ref_name = ""
-      ELSE IF (descriptor_uses_skala_checkpoint(desc)) THEN
-         ref_name = "SKALA"
-      ELSE IF (desc%kind == skala_backend_gauxc_conventional .OR. desc%base_functional_explicit) THEN
-         ref_name = ADJUSTL(desc%base_functional)
-      ELSE
-         ! A custom model's dispersion reference cannot be inferred from its name.
-         ref_name = "none"
-      END IF
+      ref_name = desc%dispersion_reference
 
    END SUBROUTINE skala_dispersion_reference
 
