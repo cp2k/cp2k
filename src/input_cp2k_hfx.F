@@ -357,7 +357,7 @@ CONTAINS
          name="EPS_SCHWARZ_FORCES", &
          description="Schwarz threshold used for force-related electronic repulsion integrals. "// &
          "This is approximately the force accuracy and should normally be similar to EPS_SCF. "// &
-         "Default value is 100*EPS_SCHWARZ.", &
+         "Defaults to EPS_SCHWARZ for four-center exchange with k-points and to 100*EPS_SCHWARZ otherwise.", &
          usage="EPS_SCHWARZ_FORCES 1.0E-5", &
          default_r_val=1.0E-6_dp)
       CALL section_add_keyword(section, keyword)

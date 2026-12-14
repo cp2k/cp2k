@@ -50,7 +50,6 @@
         &END INTERACTION_POTENTIAL
         &SCREENING
           EPS_SCHWARZ 1.0E-6
-          EPS_SCHWARZ_FORCES 1.0E-8
           SCREEN_P_FORCES T
         &END SCREENING
       &END HF

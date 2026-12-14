@@ -1526,7 +1526,6 @@ CONTAINS
                         END IF
                      END IF
                      IF (derivatives) THEN
-                        ! Share the threshold among the primitives and angular components of the shell quartet.
                         IF (contraction_bound == 0.0_dp .OR. derivative_bound*contraction_bound < eps_force*max_contraction) CYCLE
                      END IF
                      CALL prepare_four_center_image(context, g%exponents, h%exponents, g%image, h%image, &
@@ -1534,8 +1533,7 @@ CONTAINS
                      IF (derivatives) THEN
                         CALL contract_image_derivatives(context, lmin, lmax, &
                                                         [g%exponents%ipgf, g%exponents%jpgf, h%exponents%ipgf, h%exponents%jpgf], &
-                                                        cart(:, :, :, slot_ac, 1), cart(:, :, :, slot_bd, 2), &
-                                                        contraction_bound, eps_force, g_image, work)
+                                                        cart(:, :, :, slot_ac, 1), cart(:, :, :, slot_bd, 2), g_image, work)
                         CYCLE
                      END IF
                      CALL accumulate_eri4_shell(context, lmin, lmax, block, ba%contraction(:, ia), bb%contraction(:, ib), &
