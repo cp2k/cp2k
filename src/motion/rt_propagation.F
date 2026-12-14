@@ -44,14 +44,10 @@ MODULE rt_propagation
                                               force_env_type
    USE global_types,                    ONLY: global_environment_type
    USE hfx_admm_utils,                  ONLY: hfx_admm_init
-   USE input_constants,                 ONLY: do_admm_basis_projection,&
-                                              do_admm_exch_scaling_none,&
-                                              do_admm_purify_none,&
-                                              do_loc_none,&
-                                              real_time_propagation,&
-                                              use_restart_wfn,&
-                                              use_rt_restart,&
-                                              use_scf_wfn
+   USE input_constants,                 ONLY: &
+        do_admm_basis_projection, do_admm_exch_scaling_none, do_admm_purify_none, do_loc_jacobi, &
+        do_loc_none, op_loc_berry, real_time_propagation, use_restart_wfn, use_rt_restart, &
+        use_scf_wfn
    USE input_cp2k_restarts,             ONLY: write_restart
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -242,6 +238,8 @@ CONTAINS
       ! Setup the MO projection environment if required
       IF (rtp_control%is_proj_mo) CALL init_mo_projection(qs_env, rtp_control)
 
+      IF (.NOT. rtp%linear_scaling) CALL check_localization_input(input, dft_control)
+
       CALL init_propagation_run(qs_env)
       IF (.NOT. rtp_control%fixed_ions) THEN
          !derivativs of the overlap needed for EMD
@@ -381,15 +379,11 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_propagation'
-      CHARACTER(LEN=17), DIMENSION(9), PARAMETER :: loc_print_keys = ["MOLECULAR_DIPOLES", &
-         "TOTAL_DIPOLE     ", "WANNIER_CENTERS  ", "WANNIER_SPREADS  ", "WANNIER_CUBES    ", &
-         "MOLECULAR_STATES ", "MOLECULAR_MOMENTS", "LOCALIZED_MOMENTS", "WANNIER_STATES   "]
 
       INTEGER                                            :: aspc_order, handle, i_iter, i_step, &
-                                                            ikey, loc_method, max_iter, max_steps, &
-                                                            output_unit, unit_nr
-      LOGICAL                                            :: explicit, loc_print, magnetic, &
-                                                            moments_read, should_stop, vel_reprs
+                                                            max_iter, max_steps, output_unit, &
+                                                            unit_nr
+      LOGICAL                                            :: moments_read, should_stop
       REAL(KIND=dp)                                      :: eps_ener, time_iter_start, &
                                                             time_iter_stop, used_time
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -399,10 +393,7 @@ CONTAINS
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(rtp_control_type), POINTER                    :: rtp_control
-      TYPE(section_vals_type), POINTER                   :: input, loc_print_section, &
-                                                            moments_section, print_key, rtp_section
-
-! print keys of DFT%LOCALIZE%PRINT that trigger the localization in rtp_localize
+      TYPE(section_vals_type), POINTER                   :: input, moments_section, rtp_section
 
       should_stop = .FALSE.
       CALL timeset(routineN, handle)
@@ -436,34 +427,6 @@ CONTAINS
       rtp_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION")
       output_unit = cp_print_key_unit_nr(logger, rtp_section, "PRINT%PROGRAM_RUN_INFO", &
                                          extension=".scfLog")
-
-      ! The localization along the propagation (rtp_localize) acts on the real part of the MOs only
-      loc_print_section => section_vals_get_subs_vals(input, "DFT%LOCALIZE%PRINT")
-      loc_print = .FALSE.
-      DO ikey = 1, SIZE(loc_print_keys)
-         print_key => section_vals_get_subs_vals(loc_print_section, TRIM(loc_print_keys(ikey)))
-         CALL section_vals_get(print_key, explicit=explicit)
-         loc_print = loc_print .OR. explicit
-      END DO
-      IF (loc_print .AND. .NOT. rtp%linear_scaling) THEN
-         CALL cp_warn(__LOCATION__, "DFT%LOCALIZE%PRINT along RTP: the localization uses only the "// &
-                      "real part of the propagated MOs, and always the occupied MOs (STATES and "// &
-                      "LIST_UNOCCUPIED are ignored). The localized properties (Wannier centers and "// &
-                      "spreads, dipoles, moments) can deviate strongly from those of the time-dependent "// &
-                      "density, compare e.g. LOCALIZE%PRINT%TOTAL_DIPOLE with DFT%PRINT%MOMENTS.")
-         ! Operators that couple the real and imaginary parts need a unitary localization of
-         ! the complex MOs, which is not implemented
-         print_key => section_vals_get_subs_vals(loc_print_section, "LOCALIZED_MOMENTS")
-         CALL section_vals_get(print_key, explicit=explicit)
-         CALL section_vals_val_get(print_key, "MAGNETIC", l_val=magnetic)
-         CALL section_vals_val_get(print_key, "VEL_REPRS", l_val=vel_reprs)
-         CALL section_vals_val_get(input, "DFT%LOCALIZE%METHOD", i_val=loc_method)
-         IF (explicit .AND. (magnetic .OR. vel_reprs) .AND. loc_method /= do_loc_none) THEN
-            CALL cp_abort(__LOCATION__, "LOCALIZE%PRINT%LOCALIZED_MOMENTS with MAGNETIC or "// &
-                          "VEL_REPRS is not implemented along RTP with a localization method: "// &
-                          "the localization of the complex propagated MOs is not implemented")
-         END IF
-      END IF
 
       ! Add the zero iteration moments to the moment trace
       IF (rtp_control%save_local_moments) THEN
@@ -540,6 +503,56 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE run_propagation
+
+! **************************************************************************************************
+!> \brief Checks DFT%LOCALIZE for the localization of the complex orbitals along the propagation.
+!>        The same section also controls the localization after the SCF and of the initial orbitals,
+!>        which have no such restrictions: print keys without effect along RTP/EMD only give a warning.
+!> \param input ...
+!> \param dft_control ...
+! **************************************************************************************************
+   SUBROUTINE check_localization_input(input, dft_control)
+      TYPE(section_vals_type), POINTER                   :: input
+      TYPE(dft_control_type), POINTER                    :: dft_control
+
+      CHARACTER(LEN=17), DIMENSION(9), PARAMETER :: keys = ["MOLECULAR_DIPOLES", &
+         "TOTAL_DIPOLE     ", "WANNIER_CENTERS  ", "WANNIER_SPREADS  ", "LOCALIZED_MOMENTS", &
+         "WANNIER_CUBES    ", "MOLECULAR_STATES ", "MOLECULAR_MOMENTS", "WANNIER_STATES   "]
+
+      INTEGER                                            :: ikey, loc_method, loc_operator
+      LOGICAL                                            :: second_moments
+      LOGICAL, DIMENSION(9)                              :: explicit
+      TYPE(section_vals_type), POINTER                   :: print_key, print_section
+
+      print_section => section_vals_get_subs_vals(input, "DFT%LOCALIZE%PRINT")
+      DO ikey = 1, SIZE(keys)
+         print_key => section_vals_get_subs_vals(print_section, TRIM(keys(ikey)))
+         CALL section_vals_get(print_key, explicit=explicit(ikey))
+      END DO
+      CALL section_vals_val_get(print_section, "WANNIER_SPREADS%SECOND_MOMENTS", l_val=second_moments)
+
+      ! the first five print keys are available for complex orbitals
+      IF (ANY(explicit(6:9)) .OR. second_moments) THEN
+         CALL cp_warn(__LOCATION__, "DFT%LOCALIZE%PRINT: WANNIER_CUBES, WANNIER_STATES, "// &
+                      "MOLECULAR_STATES, MOLECULAR_MOMENTS and WANNIER_SPREADS%SECOND_MOMENTS are "// &
+                      "not available for the complex orbitals along RTP/EMD and are not printed there.")
+      END IF
+
+      IF (ANY(explicit(1:5))) THEN
+         CALL section_vals_val_get(input, "DFT%LOCALIZE%METHOD", i_val=loc_method)
+         CALL section_vals_val_get(input, "DFT%LOCALIZE%OPERATOR", i_val=loc_operator)
+         IF (loc_operator /= op_loc_berry .OR. .NOT. &
+             ANY(loc_method == [do_loc_none, do_loc_jacobi])) THEN
+            CALL cp_abort(__LOCATION__, "DFT%LOCALIZE%PRINT along RTP/EMD requires OPERATOR BERRY "// &
+                          "and METHOD JACOBI or NONE, other methods are not implemented for "// &
+                          "the complex orbitals")
+         END IF
+         IF (dft_control%restricted) THEN
+            CALL cp_abort(__LOCATION__, "DFT%LOCALIZE%PRINT along RTP/EMD is not implemented for ROKS")
+         END IF
+      END IF
+
+   END SUBROUTINE check_localization_input
 
 ! **************************************************************************************************
 !> \brief overwrites some values in the input file such that the .restart

@@ -107,7 +107,8 @@ MODULE integrator
                                               REFTRAJ_WRAP_POSITIVE,&
                                               reftraj_type
    USE reftraj_util,                    ONLY: compute_msd_reftraj
-   USE rt_propagation_methods,          ONLY: propagation_step
+   USE rt_propagation_methods,          ONLY: propagation_step,&
+                                              rtp_localize
    USE rt_propagation_output,           ONLY: rt_prop_output
    USE rt_propagation_types,            ONLY: rt_prop_type
    USE shell_opt,                       ONLY: optimize_shell_core
@@ -685,6 +686,13 @@ CONTAINS
          END IF
 
       END DO
+
+      ! Localize the converged orbitals at the new positions
+      IF (ehrenfest_md) THEN
+         IF (rtp%converged .AND. MODULO(itimes, dft_control%localize_each) == 0) THEN
+            CALL rtp_localize(force_env%qs_env, rtp)
+         END IF
+      END IF
 
       ! Update virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &

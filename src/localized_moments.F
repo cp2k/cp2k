@@ -163,7 +163,7 @@ CONTAINS
       nspins = dft_control%nspins
       zwfc = 3.0_dp - REAL(nspins, KIND=dp)
       ! mo_local is sized nspins for SCF and 2*nspins for RTP (real, imag interleaved per spin)
-      do_rtp = qs_env%run_rtp .OR. (SIZE(mo_local) == 2*nspins)
+      do_rtp = (SIZE(mo_local) == 2*nspins)
 
       nmom = MIN(max_moment, current_maxl)
       ! number of independent multipole components for orders 1..nmom

@@ -92,6 +92,9 @@ MODULE rt_propagation_types
       TYPE(dbcsr_type), POINTER                     :: local_moments_work => NULL()
       TYPE(rtp_rho_type), POINTER                   :: rho => NULL()
       TYPE(rtp_mos_type), POINTER                   :: mos => NULL()
+      ! Rotation of the propagated MOs to the localized orbitals in the last localization,
+      ! real and imaginary part for each spin
+      TYPE(cp_fm_type), POINTER, DIMENSION(:)       :: loc_rotation => NULL()
       ! Moment trace, Indices : Spin, direction, time index
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER   :: moments => NULL()
       ! Fields do not have a spin index
@@ -489,6 +492,7 @@ CONTAINS
       END IF
 
       CALL rt_prop_release_mos(rtp)
+      IF (ASSOCIATED(rtp%loc_rotation)) CALL cp_fm_release(rtp%loc_rotation)
 
       CALL dbcsr_deallocate_matrix(rtp%S_inv)
       CALL dbcsr_deallocate_matrix(rtp%S_half)

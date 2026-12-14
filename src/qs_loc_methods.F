@@ -24,14 +24,10 @@ MODULE qs_loc_methods
                                               set_atomic_kind
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_element,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_get_element,&
                                               cp_cfm_get_info,&
                                               cp_cfm_p_type,&
-                                              cp_cfm_release,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_deallocate_matrix,&
@@ -66,8 +62,8 @@ MODULE qs_loc_methods
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
    USE cp_units,                        ONLY: cp_unit_from_cp2k
    USE input_constants,                 ONLY: &
-        do_loc_crazy, do_loc_cs, do_loc_direct, do_loc_gapo, do_loc_jacobi, do_loc_l1_norm_sd, &
-        do_loc_none, do_loc_scdm, dump_dcd, dump_dcd_aligned_cell, dump_xmol
+        do_loc_crazy, do_loc_direct, do_loc_gapo, do_loc_jacobi, do_loc_l1_norm_sd, do_loc_none, &
+        do_loc_scdm, dump_dcd, dump_dcd_aligned_cell, dump_xmol
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_get_ivals,&
                                               section_vals_get_subs_vals,&
@@ -102,11 +98,15 @@ MODULE qs_loc_methods
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_loc_types,                    ONLY: get_qs_loc_env,&
-                                              loc_coeff_index,&
                                               qs_loc_env_type
-   USE qs_localization_methods,         ONLY: &
-        approx_l1_norm_sd, cardoso_souloumiac, crazy_rotations, direct_mini, jacobi_cg_edf_ls, &
-        jacobi_rotations, rotate_orbitals, scdm_qrfact, zij_matrix
+   USE qs_localization_methods,         ONLY: approx_l1_norm_sd,&
+                                              crazy_rotations,&
+                                              direct_mini,&
+                                              jacobi_cg_edf_ls,&
+                                              jacobi_rotations,&
+                                              rotate_orbitals,&
+                                              scdm_qrfact,&
+                                              zij_matrix
    USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_moments,                      ONLY: build_local_moment_matrix
    USE qs_subsys_types,                 ONLY: qs_subsys_get,&
@@ -180,18 +180,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_loc_berry'
 
-      INTEGER                                            :: handle, idim1, idim2, max_iter, nao, &
-                                                            nmoloc, out_each, output_unit, sweeps
+      INTEGER                                            :: handle, max_iter, nao, nmoloc, out_each, &
+                                                            output_unit, sweeps
       LOGICAL                                            :: converged, crazy_use_diag, &
                                                             do_jacobi_refinement, my_do_mixed
       REAL(dp)                                           :: crazy_scale, eps_localization, &
                                                             max_crazy_angle, start_time, &
                                                             target_time
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: my_zij_cfm_set
-      TYPE(cp_cfm_type), POINTER                         :: complex_vectors
       TYPE(cp_logger_type), POINTER                      :: logger
-
-      NULLIFY (complex_vectors)
 
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
@@ -292,31 +288,6 @@ CONTAINS
             ! here we need to set zij for the computation of the centers and spreads
             CALL zij_matrix(vectors, op_sm_set, zij_fm_set)
          END IF
-      CASE (do_loc_cs)
-         ALLOCATE (my_zij_cfm_set(SIZE(zij_fm_set, 1), SIZE(zij_fm_set, 2)))
-         DO idim1 = 1, SIZE(zij_fm_set, 1)
-            DO idim2 = 1, SIZE(zij_fm_set, 2)
-               CALL cp_cfm_create(my_zij_cfm_set(idim1, idim2), zij_fm_set(idim1, idim2)%matrix_struct)
-               CALL cp_fm_to_cfm(msourcer=zij_fm_set(idim1, idim2), mtarget=my_zij_cfm_set(idim1, idim2))
-            END DO
-         END DO
-         ALLOCATE (complex_vectors)
-         CALL cp_cfm_create(complex_vectors, vectors%matrix_struct)
-         CALL cp_fm_to_cfm(msourcer=vectors, mtarget=complex_vectors)
-
-         CALL cardoso_souloumiac(weights, my_zij_cfm_set, max_iter, eps_localization, sweeps, &
-                                 out_each, complex_vectors)
-
-         CALL cp_cfm_to_fm(complex_vectors, mtargetr=vectors)
-         CALL cp_cfm_release(complex_vectors)
-         DEALLOCATE (complex_vectors)
-         DO idim1 = 1, SIZE(my_zij_cfm_set, 1)
-            DO idim2 = 1, SIZE(my_zij_cfm_set, 2)
-               CALL cp_cfm_release(my_zij_cfm_set(idim1, idim2))
-            END DO
-         END DO
-         DEALLOCATE (my_zij_cfm_set)
-
       CASE (do_loc_none)
          IF (output_unit > 0) THEN
             WRITE (output_unit, '(T4,A,I6,A)') " No MOS localization applied "
@@ -451,8 +422,6 @@ CONTAINS
          CPABORT("L1 norm and Pipek not implemented.")
       CASE (do_loc_direct)
          CPABORT("Direct and Pipek not implemented.")
-      CASE (do_loc_cs)
-         CPABORT("Cardoso-Souloumiac and Pipek not implemented.")
       CASE (do_loc_none)
          IF (output_unit > 0) WRITE (output_unit, '(A,I6,A)') " No MOS localization applied "
       CASE DEFAULT
@@ -1174,8 +1143,8 @@ CONTAINS
       LOGICAL, PARAMETER :: debug_this_subroutine = .FALSE.
 
       CHARACTER(LEN=default_path_length)                 :: file_tmp
-      INTEGER                                            :: icoeff, imoment, istate, ncol_global, &
-                                                            nm, nmoloc, nrow_global, output_unit, &
+      INTEGER                                            :: imoment, istate, ncol_global, nm, &
+                                                            nmoloc, nrow_global, output_unit, &
                                                             output_unit_sm
       REAL(dp), DIMENSION(:, :), POINTER                 :: centers
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: moment_set
@@ -1187,7 +1156,6 @@ CONTAINS
       TYPE(cp_fm_type), POINTER                          :: mo_localized
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments
-      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       logger => cp_get_default_logger()
@@ -1210,9 +1178,7 @@ CONTAINS
       CALL get_qs_loc_env(qs_loc_env=qs_loc_env, moloc_coeff=moloc_coeff)
       centers => qs_loc_env%localized_wfn_control%centers_set(ispin)%array
 
-      CALL get_qs_env(qs_env, dft_control=dft_control, matrix_s=matrix_s)
-      ! in RTP moloc_coeff holds the real and imaginary parts of each spin
-      icoeff = loc_coeff_index(SIZE(moloc_coeff), dft_control%nspins, ispin)
+      CALL get_qs_env(qs_env, matrix_s=matrix_s)
 
       nm = ncoset(norder) - 1
 
@@ -1220,11 +1186,11 @@ CONTAINS
       !particle_set => qs_loc_env%particle_set
       para_env => qs_loc_env%para_env
 
-      CALL cp_fm_get_info(moloc_coeff(icoeff), ncol_global=nmoloc)
+      CALL cp_fm_get_info(moloc_coeff(ispin), ncol_global=nmoloc)
       ALLOCATE (moment_set(nm, nmoloc))
       moment_set = 0.0_dp
 
-      mo_localized => moloc_coeff(icoeff)
+      mo_localized => moloc_coeff(ispin)
 
       DO istate = 1, nmoloc
          rcc = centers(1:3, istate)
@@ -1321,10 +1287,9 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: file_tmp
       COMPLEX(KIND=dp)                                   :: z
-      INTEGER                                            :: icoeff, icov, imoment, istate, &
-                                                            ncol_global, nm, nmoloc, norder, &
-                                                            nrow_global, output_unit, &
-                                                            output_unit_sm
+      INTEGER                                            :: icov, imoment, istate, ncol_global, nm, &
+                                                            nmoloc, norder, nrow_global, &
+                                                            output_unit, output_unit_sm
       REAL(dp), DIMENSION(:, :), POINTER                 :: centers
       REAL(KIND=dp)                                      :: imagpart, Lx, Ly, Lz, realpart
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: moment_set
@@ -1337,7 +1302,6 @@ CONTAINS
       TYPE(cp_fm_type), POINTER                          :: mo_localized
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments
-      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
 ! two pointers, one to each spin channel's coeff. matrix (nao x nmoloc)
@@ -1372,16 +1336,14 @@ CONTAINS
 
       para_env => qs_loc_env%para_env
 
-      CALL get_qs_env(qs_env, dft_control=dft_control, matrix_s=matrix_s)
-      ! in RTP moloc_coeff holds the real and imaginary parts of each spin
-      icoeff = loc_coeff_index(SIZE(moloc_coeff), dft_control%nspins, ispin)
+      CALL get_qs_env(qs_env, matrix_s=matrix_s)
 
-      CALL cp_fm_get_info(moloc_coeff(icoeff), ncol_global=nmoloc)
+      CALL cp_fm_get_info(moloc_coeff(ispin), ncol_global=nmoloc)
 
       ALLOCATE (moment_set(nm, nmoloc))
       moment_set = 0.0_dp
 
-      mo_localized => moloc_coeff(icoeff)
+      mo_localized => moloc_coeff(ispin)
 
       DO istate = 1, nmoloc
          rcc = centers(1:3, istate)
