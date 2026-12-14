@@ -18,8 +18,7 @@ MODULE semilocal_ecp
    USE ecp_gpu, ONLY: cp2k_ecp_job, cp2k_ecp_batch, cp2k_ecp_release, cp2k_ecp_relativistic
    USE offload_api, ONLY: offload_get_device_count
 #endif
-   USE ai_cartesian_operators, ONLY: cartesian_ladder, &
-                                     cartesian_ladder_map
+   USE ai_cartesian_operators, ONLY: cartesian_ladder_map
    USE basis_set_types, ONLY: gto_basis_set_type
    USE external_potential_types, ONLY: sgp_potential_type
    USE kinds, ONLY: dp
@@ -1780,13 +1779,10 @@ CONTAINS
       TYPE(cp2k_ecp_job), INTENT(OUT)                    :: job
       TYPE(ecp_plan), INTENT(IN), OPTIONAL, TARGET       :: plan
 
-      INTEGER                                            :: axis, column, degree, extra, first, g, &
-                                                            i, ip, iset, j, k, nangle, nc, nh, np, &
-                                                            nr, ns, nt, offset, order, s, t, term
-      INTEGER, ALLOCATABLE                               :: map(:, :, :)
+      INTEGER                                            :: column, degree, extra, g, i, ip, iset, &
+                                                            j, k, nangle, nc, nh, np, nr, ns, nt, &
+                                                            offset, order, s, term
       REAL(dp)                                           :: empty(0, 0), unused
-      REAL(dp), ALLOCATABLE                              :: contracted(:, :, :, :), &
-                                                            transform(:, :, :)
 
       pack_device = .FALSE.
       nr = SIZE(buf%nodes)
@@ -1841,49 +1837,31 @@ CONTAINS
                ns = ncoset(degree)
                nangle = ns*nh*(degree + lmax + 1)
                buf%angles(offset + 1:offset + nangle) = RESHAPE(site%angular(:ns, :, :degree + lmax), [nangle])
-               ALLOCATE (transform(ns, ns, 0:3*extra), map(4, ns, 3*extra))
-               transform(:, :, 0) = site%shift(:ns, :ns)
                DO g = 1, SIZE(site%groups)
                   ASSOCIATE (group => site%groups(g))
                      iset = group%iset
-                     degree = basis%lmax(iset)
-                     nc = ncoset(degree + extra)
-                     t = ncoset(degree)
-                     DO axis = 1, 3*extra
-                        CALL cartesian_ladder_map(degree, 0, axis, map(:, :t, axis))
-                     END DO
-                     ALLOCATE (contracted(group%nsgf, nc, 0:3*extra, group%first:group%last))
+                     CALL project_coefficients(basis, site%shift, site%r, group, extra)
+                     nc = SIZE(group%coeff, 1)
                      DO ip = group%first, group%last
-                        first = (ip - 1)*t + 1
                         buf%exps(:, np + ip - group%first + 1) = [basis%zet(ip, iset), site%dist]
-                        DO axis = 0, 3*extra
-                           IF (axis > 0) THEN
-                              CALL cartesian_ladder(site%shift(:nc, :nc), transform(:t, :nc, axis), &
-                                                    map(:, :t, axis), .TRUE., basis%zet(ip, iset), 0.0_dp, .FALSE.)
-                           END IF
-                           CALL DGEMM("T", "N", group%nsgf, nc, t, 1.0_dp, basis%sphi(first, group%start), &
-                                      SIZE(basis%sphi, 1), transform(1, 1, axis), ns, 0.0_dp, &
-                                      contracted(1, 1, axis, ip), group%nsgf)
-                        END DO
                      END DO
                      DO j = 1, group%nsgf
                         column = group%offset + j
                         buf%columns(column - 1) = term
                         DO ip = group%first, group%last
                            DO s = 1, nc
-                              IF (ALL(contracted(j, s, :, ip) == 0.0_dp)) CYCLE
+                              IF (ALL(group%coeff(s, j, :, ip) == 0.0_dp)) CYCLE
                               term = term + 1
                               buf%terms(:, term) = [np + ip - group%first, offset + s - 1, ns, SUM(indco(:, s))]
                               buf%coeff(:, term) = 0.0_dp
-                              buf%coeff(0:3*extra, term) = contracted(j, s, :, ip)
+                              buf%coeff(0:3*extra, term) = group%coeff(s, j, :, ip)
                            END DO
                         END DO
                      END DO
-                     DEALLOCATE (contracted)
+                     DEALLOCATE (group%coeff)
                      np = np + group%last - group%first + 1
                   END ASSOCIATE
                END DO
-               DEALLOCATE (transform, map)
                offset = offset + nangle
             END ASSOCIATE
          END ASSOCIATE
