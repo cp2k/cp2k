@@ -72,9 +72,9 @@ MODULE environment
    USE header,                          ONLY: cp2k_footer,&
                                               cp2k_header
    USE input_constants,                 ONLY: &
-        callgraph_all, callgraph_none, do_cosma, do_cp2k, do_dgemm_blas, do_dgemm_spla, do_eip, &
-        do_farming, do_fist, do_qs, do_scalapack, do_sirius, do_test, energy_run, mol_dyn_run, &
-        none_run, real_time_propagation, rtp_method_bse
+        callgraph_all, callgraph_none, cell_opt_run, do_cosma, do_cp2k, do_dgemm_blas, &
+        do_dgemm_spla, do_eip, do_farming, do_fist, do_qs, do_scalapack, do_sirius, do_test, &
+        energy_run, geo_opt_run, mol_dyn_run, none_run, real_time_propagation, rtp_method_bse
    USE input_cp2k_global,               ONLY: create_global_section
    USE input_enumeration_types,         ONLY: enum_i2c,&
                                               enumeration_type
@@ -577,7 +577,7 @@ CONTAINS
          SReclaimable_avr, SReclaimable_max, SReclaimable_min
       INTEGER, DIMENSION(:), POINTER                     :: i_force_eval
       LOGICAL :: ata, direct_explicit, do_echo_all_hosts, explicit, flag, linearized_rtbse, &
-         report_maxloc, trace, trace_master, walltime_from_slurm
+         report_maxloc, slurm_default, trace, trace_master, walltime_from_slurm
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum1, enum2
       TYPE(keyword_type), POINTER                        :: keyword
@@ -623,15 +623,24 @@ CONTAINS
       CALL section_vals_val_get(global_section, "RUN_TYPE", i_val=globenv%run_type_id)
       CALL cp2k_get_walltime(section=global_section, keyword_name="WALLTIME", &
                              walltime=globenv%cp2k_target_time)
-      ! a linearized RT-BSE run without a WALLTIME takes WALLTIME SLURM, with no warning outside a Slurm job;
-      ! the condition read_rtp_section resolves to rtp_method_bse_linearized
+      ! without a WALLTIME, MD, GEO_OPT, CELL_OPT and linearized RT-BSE take WALLTIME SLURM, with no warning outside a
+      ! Slurm job, as their loops drop the step a stop cuts short or still leave a valid restart; the RTP condition is
+      ! the one read_rtp_section resolves to rtp_method_bse_linearized
       CALL section_vals_val_get(global_section, "WALLTIME", explicit=explicit)
       walltime_from_slurm = .FALSE.
-      IF (.NOT. explicit .AND. globenv%run_type_id == real_time_propagation) THEN
-         rtp_section => section_vals_get_subs_vals(root_section, "FORCE_EVAL%DFT%REAL_TIME_PROPAGATION")
-         CALL section_vals_val_get(rtp_section, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
-         CALL section_vals_val_get(rtp_section, "RTBSE%LINEARIZED_BSE_PROPAGATION", l_val=linearized_rtbse)
-         IF (rtp_method == rtp_method_bse .AND. linearized_rtbse) THEN
+      IF (.NOT. explicit) THEN
+         SELECT CASE (globenv%run_type_id)
+         CASE (mol_dyn_run, geo_opt_run, cell_opt_run)
+            slurm_default = .TRUE.
+         CASE (real_time_propagation)
+            rtp_section => section_vals_get_subs_vals(root_section, "FORCE_EVAL%DFT%REAL_TIME_PROPAGATION")
+            CALL section_vals_val_get(rtp_section, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
+            CALL section_vals_val_get(rtp_section, "RTBSE%LINEARIZED_BSE_PROPAGATION", l_val=linearized_rtbse)
+            slurm_default = rtp_method == rtp_method_bse .AND. linearized_rtbse
+         CASE DEFAULT
+            slurm_default = .FALSE.
+         END SELECT
+         IF (slurm_default) THEN
             globenv%cp2k_target_time = m_slurm_time_left()
             walltime_from_slurm = globenv%cp2k_target_time > 0.0_dp
          END IF

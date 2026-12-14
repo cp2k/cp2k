@@ -495,8 +495,10 @@ CONTAINS
                           variants=["WALLTI"], &
                           description="Maximum execution time for this run. Time in seconds, in HH:MM:SS, "// &
                           "or SLURM for the time left until the end of the Slurm job, read from the "// &
-                          "environment variable SLURM_JOB_END_TIME. The linearized "// &
-                          "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE) uses SLURM by default.", &
+                          "environment variable SLURM_JOB_END_TIME. Without WALLTIME, SLURM is the default for "// &
+                          "the [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) values MD, GEO_OPT and CELL_OPT and for the "// &
+                          "linearized [RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE); "// &
+                          "outside a Slurm job it sets no limit.", &
                           usage="WALLTIME {real}, {HH:MM:SS} or SLURM", default_lc_val="")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
