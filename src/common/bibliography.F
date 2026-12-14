@@ -501,7 +501,7 @@ CONTAINS
                          title="Approximate two-electron spin-orbit coupling term for "// &
                          "density-functional-theory DFT calculations using the "// &
                          "Douglas-Kroll-Hess transformation", &
-                         source="Phys. Rev. B", volume="62", pages="7809", &
+                         source="Phys. Rev. B", volume="62", pages="7809-7815", &
                          year=2000, doi="10.1103/PhysRevB.62.7809")
 
       CALL add_reference(key=Krack2005, &

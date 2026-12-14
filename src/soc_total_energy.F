@@ -527,9 +527,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Aborts if DFT%SOC is combined with a setting it is not implemented for: WF_CORRELATION,
 !>        UKS/ROKS, an odd number of electrons, GAPW_XC, GAPW with METHOD SELF_CONSISTENT, forces
-!>        with RELATIVISTIC%METHOD X2C, hybrid functionals, forces with meta-GGA functionals, k points
-!>        reduced by spatial symmetry, real orbitals at k points. Forces with SCF%SMEAR: the Z-vector equation stops for smearing
-!>        methods other than Fermi-Dirac.
+!>        with RELATIVISTIC%METHOD X2C, hybrid functionals, forces with meta-GGA functionals, k
+!>        points reduced by spatial symmetry, real orbitals at k points. Forces with SCF%SMEAR: the
+!>        Z-vector equation stops for smearing methods other than Fermi-Dirac.
 !> \param qs_env ...
 !> \param calc_forces ...
 ! **************************************************************************************************

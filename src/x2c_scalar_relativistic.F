@@ -222,7 +222,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_x2c_correction_to_kinetic_matrix'
 
-      INTEGER                                            :: handle, ikind, nimg_prim, nkind
+      INTEGER                                            :: handle, ikind, img, nimg_prim, nkind
       LOGICAL                                            :: calculate_forces
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: adjoint_rs, correction_rs, primitive_rs
@@ -312,8 +312,12 @@ CONTAINS
 
       ! 5. T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν
       !
-      CALL add_correction_to_kinetic_matrix(qs_env, matrix_t, x2c_kpoints, nimg_prim, &
-                                            contraction, primitive_rs, correction_rs)
+      DO img = 1, nimg_prim
+         CALL dbcsr_add(correction_rs(1, img)%matrix, primitive_rs(darwin_row, img)%matrix, &
+                        1.0_dp, 1.0_dp)
+      END DO
+      CALL add_primitive_matrix_in_atomic_orbitals(qs_env, x2c_kpoints, nimg_prim, contraction, &
+                                                   correction_rs(1, :), matrix_t)
 
       ! 6. forces dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A, M = S, T, V, W, D, and virial
       !
@@ -333,104 +337,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE add_x2c_correction_to_kinetic_matrix
-
-! **************************************************************************************************
-!> \brief Spin-orbit matrices L^α_μν(R), α = x, y, z, of the X2C Hamiltonian in the atomic orbitals
-!>        ϕ_μ, ϕ_ν for all cells R of the SCF, with the sign and storage of the spin-orbit matrices
-!>        of the GTH pseudopotentials (V_SOC_xyz_from_pseudopotential).
-!> \param qs_env ...
-!> \param soc_matrix_rs L^α_μν(R), (α, cell R of the SCF); allocated here, the caller deallocates
-! **************************************************************************************************
-   SUBROUTINE spin_orbit_matrices_from_x2c(qs_env, soc_matrix_rs)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: soc_matrix_rs
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'spin_orbit_matrices_from_x2c'
-
-      INTEGER                                            :: handle, ikind, nimages, nimg_prim, nkind
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: correction_rs, primitive_rs, &
-                                                            spin_orbit_rs, w_so_rs
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
-         DIMENSION(:)                                    :: prim_basis
-      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_orb
-
-      CALL timeset(routineN, handle)
-
-      CALL get_qs_env(qs_env, nkind=nkind, dft_control=dft_control, sab_orb=sab_orb)
-      nimages = dft_control%nimages
-
-      ! 1. uncontracted primitive Gaussians χ_p of every kind and the contraction coefficients
-      !
-      !      ϕ_μ(r) = Σ_p C_pμ χ_p(r)
-      !
-      ALLOCATE (prim_basis(nkind))
-      CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
-
-      ! 2. k-mesh of the decoupling as for the spin-free X2C Hamiltonian; a k-point group holds
-      !    S, T, V, W, W^x, W^y, W^z of all cells R and about 54 complex matrices of one k-point,
-      !    and Δh(k), L̃^x(k), L̃^y(k), L̃^z(k) of every k-point of the group; Γ point only: k = 0,
-      !    cells R summed in one matrix
-      !
-      NULLIFY (x2c_kpoints)
-      nimg_prim = 1
-      IF (nimages > 1) CALL create_x2c_kpoints(qs_env, sab_orb, prim_basis, 7, 54, 4, &
-                                               x2c_kpoints, nimg_prim)
-
-      ! 3. S_pq(R), T_pq(R), V_pq(R), W_pq(R) of the spin-free decoupling (the Darwin term D_pq(R)
-      !    is computed with them and not used here) and, with the same integrals of V,
-      !
-      !      W^α_pq(R) = Σ_βγ ε_αβγ <∂_β χ_p|V|∂_γ χ_q(R)>,   W^α_qp(-R) = -W^α_pq(R)
-      !
-      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, n_primitive_matrices, nimg_prim, &
-                                     primitive_rs)
-      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 3, nimg_prim, w_so_rs, &
-                                     dbcsr_type_antisymmetric)
-      CALL primitive_matrices_real_space(qs_env, sab_orb, prim_basis, x2c_kpoints, nimg_prim, &
-                                         primitive_rs, w_so_rs)
-
-      ! 4. modified Dirac equation at every k-point k of the mesh, B(k) = C_S(k) A^†(k),
-      !
-      !      L̃^α_pq(k) = -[B^†(k) W^α(k) B(k)]_pq/(4c^2),
-      !      L̃^α_pq(R) = Σ_k w_k e^(-ik·R) L̃^α_pq(k),
-      !
-      !    with the decoupling of the spin-free X2C Hamiltonian, which also gives its correction
-      !    h^X2C - T - V (correction_rs, not used here).
-      !    L̃^α_qp(-R) = -L̃^α_pq(R): spin_orbit_rs holds the blocks of atoms A ≤ B only, in DBCSR
-      !    matrices of symmetric type, and only these blocks are read in step 5
-      !
-      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 3, nimg_prim, spin_orbit_rs)
-      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 1, nimg_prim, correction_rs)
-      IF (nimages == 1) THEN
-         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, w_so_rs=w_so_rs, &
-                                   spin_orbit_rs=spin_orbit_rs)
-      ELSE
-         CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_orb, primitive_rs, correction_rs, &
-                                     w_so_rs=w_so_rs, spin_orbit_rs=spin_orbit_rs)
-      END IF
-
-      ! 5. contraction to the atomic orbitals and screened-nuclear-spin-orbit factor f_μν
-      !
-      !      L^α_μν(R) = f_μν Σ_pq C_pμ L̃^α_pq(R) C_qν
-      !
-      CALL contract_with_screened_nuclear_factor(qs_env, x2c_kpoints, nimg_prim, contraction, &
-                                                 spin_orbit_rs, soc_matrix_rs)
-
-      CALL dbcsr_deallocate_matrix_set(primitive_rs)
-      CALL dbcsr_deallocate_matrix_set(w_so_rs)
-      CALL dbcsr_deallocate_matrix_set(spin_orbit_rs)
-      CALL dbcsr_deallocate_matrix_set(correction_rs)
-      IF (ASSOCIATED(x2c_kpoints)) CALL kpoint_release(x2c_kpoints)
-      DO ikind = 1, nkind
-         CALL deallocate_gto_basis_set(prim_basis(ikind)%gto_basis_set)
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE spin_orbit_matrices_from_x2c
 
 ! **************************************************************************************************
 !> \brief Orthonormalised primitive Gaussians χ_p of every kind and contraction coefficients C_pμ
@@ -2292,30 +2198,29 @@ CONTAINS
    END SUBROUTINE scale_elements_by_eigenvalue_kernel
 
 ! **************************************************************************************************
-!> \brief T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν for every block of the kinetic energy
-!>        matrix; C is block diagonal in the atoms, so every DBCSR block is contracted on its own.
+!> \brief M_μν(R) += Σ_pq C_pμ M̃_pq(R) C_qν for every block of a matrix M̃_pq(R) of the primitive
+!>        Gaussians; C is block diagonal in the atoms, so every DBCSR block is contracted on its
+!>        own.
 !> \param qs_env ...
-!> \param matrix_t ...
 !> \param x2c_kpoints cells R of the primitive matrices (not associated: Γ point)
 !> \param nimg number of cells R of the primitive matrices
 !> \param contraction C_pμ of every kind
-!> \param primitive_rs S, T, V, W, D of the primitive Gaussians
-!> \param correction_rs Δh_pq(R)
+!> \param matrix_primitive M̃_pq(R), one matrix per cell R of the primitive matrices
+!> \param matrix_ao M_μν(R), one matrix per cell R of the SCF
 ! **************************************************************************************************
-   SUBROUTINE add_correction_to_kinetic_matrix(qs_env, matrix_t, x2c_kpoints, nimg, &
-                                               contraction, primitive_rs, correction_rs)
+   SUBROUTINE add_primitive_matrix_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, contraction, &
+                                                      matrix_primitive, matrix_ao)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_t
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, correction_rs
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_primitive, matrix_ao
 
-      INTEGER                                            :: iatom, ikind, img, img_t, jatom, jkind, &
+      INTEGER                                            :: iatom, ikind, img, img_ao, jatom, jkind, &
                                                             nsa, nsb
       INTEGER, DIMENSION(3)                              :: cell
       LOGICAL                                            :: found
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_t
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_ao
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -2323,35 +2228,34 @@ CONTAINS
       CALL get_qs_env(qs_env, particle_set=particle_set, kpoints=scf_kpoints)
 
       DO img = 1, nimg
-         CALL dbcsr_add(correction_rs(1, img)%matrix, primitive_rs(darwin_row, img)%matrix, &
-                        1.0_dp, 1.0_dp)
-         img_t = 1
+         img_ao = 1
          IF (ASSOCIATED(x2c_kpoints)) THEN
             cell(:) = x2c_kpoints%index_to_cell(:, img)
-            img_t = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
+            img_ao = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
          END IF
-         CALL dbcsr_iterator_start(iter, correction_rs(1, img)%matrix)
+         CALL dbcsr_iterator_start(iter, matrix_primitive(img)%matrix)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
-            CALL dbcsr_get_block_p(matrix=matrix_t(img_t)%matrix, row=iatom, col=jatom, &
-                                   block=block_t, found=found)
+            CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=iatom, col=jatom, &
+                                   block=block_ao, found=found)
             CPASSERT(found)
             ikind = particle_set(iatom)%atomic_kind%kind_number
             jkind = particle_set(jatom)%atomic_kind%kind_number
             nsa = SIZE(block, 1)
             nsb = SIZE(block, 2)
-            block_t(:, :) = block_t(:, :) + &
-                            MATMUL(TRANSPOSE(contraction(1:nsa, 1:SIZE(block_t, 1), ikind)), &
-                                   MATMUL(block, contraction(1:nsb, 1:SIZE(block_t, 2), jkind)))
+            block_ao(:, :) = block_ao(:, :) + &
+                             MATMUL(TRANSPOSE(contraction(1:nsa, 1:SIZE(block_ao, 1), ikind)), &
+                                    MATMUL(block, contraction(1:nsb, 1:SIZE(block_ao, 2), jkind)))
          END DO
          CALL dbcsr_iterator_stop(iter)
       END DO
 
-   END SUBROUTINE add_correction_to_kinetic_matrix
+   END SUBROUTINE add_primitive_matrix_in_atomic_orbitals
 
 ! **************************************************************************************************
 !> \brief Density matrix in the primitive Gaussians, P̃_pq(R) = Σ_μν C_pμ P_μν(R) C_qν, for every
-!>        block of the primitive matrices; the inverse of add_correction_to_kinetic_matrix, so that
+!>        block of the primitive matrices; the inverse of
+!>        add_primitive_matrix_in_atomic_orbitals, so that
 !>        Σ_R Σ_μν P_μν(R) ΔT_μν(R) = Σ_R Σ_pq P̃_pq(R) [Δh_pq(R) + D_pq(R)].
 !> \param qs_env ...
 !> \param matrix_p density matrix P_μν(R) (spin, cell R), spin 1 summed over the spins
@@ -2917,6 +2821,104 @@ CONTAINS
    END FUNCTION gradient_of_first_function
 
 ! **************************************************************************************************
+!> \brief Spin-orbit matrices L^α_μν(R), α = x, y, z, of the X2C Hamiltonian in the atomic orbitals
+!>        ϕ_μ, ϕ_ν for all cells R of the SCF, with the sign and storage of the spin-orbit matrices
+!>        of the GTH pseudopotentials (V_SOC_xyz_from_pseudopotential).
+!> \param qs_env ...
+!> \param soc_matrix_rs L^α_μν(R), (α, cell R of the SCF); allocated here, the caller deallocates
+! **************************************************************************************************
+   SUBROUTINE spin_orbit_matrices_from_x2c(qs_env, soc_matrix_rs)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: soc_matrix_rs
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'spin_orbit_matrices_from_x2c'
+
+      INTEGER                                            :: handle, ikind, nimages, nimg_prim, nkind
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: correction_rs, primitive_rs, &
+                                                            spin_orbit_rs, w_so_rs
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: prim_basis
+      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, nkind=nkind, dft_control=dft_control, sab_orb=sab_orb)
+      nimages = dft_control%nimages
+
+      ! 1. uncontracted primitive Gaussians χ_p of every kind and the contraction coefficients
+      !
+      !      ϕ_μ(r) = Σ_p C_pμ χ_p(r)
+      !
+      ALLOCATE (prim_basis(nkind))
+      CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
+
+      ! 2. k-mesh of the decoupling as for the spin-free X2C Hamiltonian; a k-point group holds
+      !    S, T, V, W, W^x, W^y, W^z of all cells R and about 54 complex matrices of one k-point,
+      !    and Δh(k), L̃^x(k), L̃^y(k), L̃^z(k) of every k-point of the group; Γ point only: k = 0,
+      !    cells R summed in one matrix
+      !
+      NULLIFY (x2c_kpoints)
+      nimg_prim = 1
+      IF (nimages > 1) CALL create_x2c_kpoints(qs_env, sab_orb, prim_basis, 7, 54, 4, &
+                                               x2c_kpoints, nimg_prim)
+
+      ! 3. S_pq(R), T_pq(R), V_pq(R), W_pq(R) of the spin-free decoupling (the Darwin term D_pq(R)
+      !    is computed with them and not used here) and, with the same integrals of V,
+      !
+      !      W^α_pq(R) = Σ_βγ ε_αβγ <∂_β χ_p|V|∂_γ χ_q(R)>,   W^α_qp(-R) = -W^α_pq(R)
+      !
+      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, n_primitive_matrices, nimg_prim, &
+                                     primitive_rs)
+      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 3, nimg_prim, w_so_rs, &
+                                     dbcsr_type_antisymmetric)
+      CALL primitive_matrices_real_space(qs_env, sab_orb, prim_basis, x2c_kpoints, nimg_prim, &
+                                         primitive_rs, w_so_rs)
+
+      ! 4. modified Dirac equation at every k-point k of the mesh, B(k) = C_S(k) A^†(k),
+      !
+      !      L̃^α_pq(k) = -[B^†(k) W^α(k) B(k)]_pq/(4c^2),
+      !      L̃^α_pq(R) = Σ_k w_k e^(-ik·R) L̃^α_pq(k),
+      !
+      !    with the decoupling of the spin-free X2C Hamiltonian, which also gives its correction
+      !    h^X2C - T - V (correction_rs, not used here).
+      !    L̃^α_qp(-R) = -L̃^α_pq(R): spin_orbit_rs holds the blocks of atoms A ≤ B only, in DBCSR
+      !    matrices of symmetric type, and only these blocks are read in step 5
+      !
+      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 3, nimg_prim, spin_orbit_rs)
+      CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 1, nimg_prim, correction_rs)
+      IF (nimages == 1) THEN
+         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, w_so_rs=w_so_rs, &
+                                   spin_orbit_rs=spin_orbit_rs)
+      ELSE
+         CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_orb, primitive_rs, correction_rs, &
+                                     w_so_rs=w_so_rs, spin_orbit_rs=spin_orbit_rs)
+      END IF
+
+      ! 5. contraction to the atomic orbitals and screened-nuclear-spin-orbit factor f_μν
+      !
+      !      L^α_μν(R) = f_μν Σ_pq C_pμ L̃^α_pq(R) C_qν
+      !
+      CALL spin_orbit_matrices_in_atomic_orbitals(qs_env, x2c_kpoints, nimg_prim, contraction, &
+                                                  spin_orbit_rs, soc_matrix_rs)
+
+      CALL dbcsr_deallocate_matrix_set(primitive_rs)
+      CALL dbcsr_deallocate_matrix_set(w_so_rs)
+      CALL dbcsr_deallocate_matrix_set(spin_orbit_rs)
+      CALL dbcsr_deallocate_matrix_set(correction_rs)
+      IF (ASSOCIATED(x2c_kpoints)) CALL kpoint_release(x2c_kpoints)
+      DO ikind = 1, nkind
+         CALL deallocate_gto_basis_set(prim_basis(ikind)%gto_basis_set)
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE spin_orbit_matrices_from_x2c
+
+! **************************************************************************************************
 !> \brief L^α_μν(R) = f_μν Σ_pq C_pμ L̃^α_pq(R) C_qν, α = x, y, z, in the atomic orbitals
 !>        ϕ_μ = Σ_p C_pμ χ_p, with the screened-nuclear-spin-orbit factor
 !>        f_μν = 1 - sqrt(Q(l_μ)/Z_μ) sqrt(Q(l_ν)/Z_ν) for the two-electron spin-orbit terms
@@ -2932,36 +2934,31 @@ CONTAINS
 !>        DBCSR matrices, Γ point only: matrices without symmetry, both as
 !>        V_SOC_xyz_from_pseudopotential
 ! **************************************************************************************************
-   SUBROUTINE contract_with_screened_nuclear_factor(qs_env, x2c_kpoints, nimg, contraction, &
-                                                    spin_orbit_rs, soc_matrix_rs)
+   SUBROUTINE spin_orbit_matrices_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, contraction, &
+                                                     spin_orbit_rs, soc_matrix_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: contraction
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: spin_orbit_rs, soc_matrix_rs
 
-      INTEGER                                            :: alpha, iatom, ikind, img, img_t, iset, &
-                                                            ishell, jatom, jkind, mu, nimages, &
-                                                            nkind, nsa, nsb, nu
-      INTEGER, DIMENSION(3)                              :: cell
-      LOGICAL                                            :: found
+      INTEGER                                            :: alpha, iatom, ikind, img, iset, ishell, &
+                                                            jatom, jkind, mu, nimages, nkind, nu
       REAL(KIND=dp)                                      :: zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: sqrt_q_over_z
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_t
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(all_potential_type), POINTER                  :: all_potential
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, soc_antisymmetric
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
-      TYPE(kpoint_type), POINTER                         :: scf_kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL get_qs_env(qs_env, nkind=nkind, particle_set=particle_set, qs_kind_set=qs_kind_set, &
-                      matrix_s_kp=matrix_s, sab_orb=sab_orb, dft_control=dft_control, &
-                      kpoints=scf_kpoints)
+                      matrix_s_kp=matrix_s, sab_orb=sab_orb, dft_control=dft_control)
       nimages = dft_control%nimages
 
       ! sqrt(Q(l_μ)/Z_μ) of every atomic orbital ϕ_μ of every kind (every kind has an all-electron
@@ -2980,7 +2977,8 @@ CONTAINS
          END DO
       END DO
 
-      ! antisymmetric matrices with the blocks of the overlap matrix S_μν(R) of the SCF
+      ! antisymmetric matrices with the blocks of the overlap matrix S_μν(R) of the SCF, then
+      ! Σ_pq C_pμ L̃^α_pq(R) C_qν and the factor f_μν of every element
       NULLIFY (soc_antisymmetric)
       CALL dbcsr_allocate_matrix_set(soc_antisymmetric, 3, nimages)
       DO alpha = 1, 3
@@ -2992,32 +2990,19 @@ CONTAINS
             CALL cp_dbcsr_alloc_block_from_nbl(soc_antisymmetric(alpha, img)%matrix, sab_orb)
             CALL dbcsr_set(soc_antisymmetric(alpha, img)%matrix, 0.0_dp)
          END DO
-      END DO
-
-      ! every block (A, B) of cell R: C^T L̃^α C, then the factor f_μν of every element
-      DO img = 1, nimg
-         img_t = 1
-         IF (nimages > 1) THEN
-            cell(:) = x2c_kpoints%index_to_cell(:, img)
-            img_t = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
-         END IF
-         DO alpha = 1, 3
-            CALL dbcsr_iterator_start(iter, spin_orbit_rs(alpha, img)%matrix)
+         CALL add_primitive_matrix_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, contraction, &
+                                                      spin_orbit_rs(alpha, :), &
+                                                      soc_antisymmetric(alpha, :))
+         DO img = 1, nimages
+            CALL dbcsr_iterator_start(iter, soc_antisymmetric(alpha, img)%matrix)
             DO WHILE (dbcsr_iterator_blocks_left(iter))
                CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
-               CALL dbcsr_get_block_p(matrix=soc_antisymmetric(alpha, img_t)%matrix, row=iatom, &
-                                      col=jatom, block=block_t, found=found)
-               CPASSERT(found)
                ikind = particle_set(iatom)%atomic_kind%kind_number
                jkind = particle_set(jatom)%atomic_kind%kind_number
-               nsa = SIZE(block, 1)
-               nsb = SIZE(block, 2)
-               block_t(:, :) = MATMUL(TRANSPOSE(contraction(1:nsa, 1:SIZE(block_t, 1), ikind)), &
-                                      MATMUL(block, contraction(1:nsb, 1:SIZE(block_t, 2), jkind)))
-               DO nu = 1, SIZE(block_t, 2)
-                  DO mu = 1, SIZE(block_t, 1)
-                     block_t(mu, nu) = block_t(mu, nu)* &
-                                       (1.0_dp - sqrt_q_over_z(mu, ikind)*sqrt_q_over_z(nu, jkind))
+               DO nu = 1, SIZE(block, 2)
+                  DO mu = 1, SIZE(block, 1)
+                     block(mu, nu) = block(mu, nu)* &
+                                     (1.0_dp - sqrt_q_over_z(mu, ikind)*sqrt_q_over_z(nu, jkind))
                   END DO
                END DO
             END DO
@@ -3042,7 +3027,7 @@ CONTAINS
          soc_matrix_rs => soc_antisymmetric
       END IF
 
-   END SUBROUTINE contract_with_screened_nuclear_factor
+   END SUBROUTINE spin_orbit_matrices_in_atomic_orbitals
 
 ! **************************************************************************************************
 !> \brief Charge Q(l) that screens the nucleus of charge Z in the spin-orbit matrix elements of

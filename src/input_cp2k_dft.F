@@ -3290,7 +3290,11 @@ CONTAINS
                           "pseudopotentials. The one-electron spin-orbit operator uses the decoupling of "// &
                           "the spin-free X2C Hamiltonian; the two-electron spin-orbit terms are "// &
                           "approximated by screening the nuclear charges "// &
-                          "(screened-nuclear-spin-orbit approximation). With X2C, only METHOD "// &
+                          "(screened-nuclear-spin-orbit approximation): for orbitals with angular "// &
+                          "momentum l = 0, 1, 2, 3, the nuclear charge Z is reduced by Q(l) = 0, 2, "// &
+                          "10, 28 electrons (Boettger); here also Q(4) = 60 and Q(5) = 110, and "// &
+                          "where Q(l) is not smaller than Z (for example d functions of carbon), "// &
+                          "the largest Q below Z is used. With X2C, only METHOD "// &
                           "PERTURBATIVE without forces and stress is implemented: spin-orbit coupling "// &
                           "energy, spinor energies and band structure. "// &
                           "For spin-restricted, non-magnetic systems with an even number of "// &
