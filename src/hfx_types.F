@@ -2063,6 +2063,7 @@ CONTAINS
             END IF
 
             CALL hfx_ri_rs_kp_release(actual_x_data%ri_rs_hfx)
+            actual_x_data%ri_rs_first_geometry = ri_rs_first_geometry_type()
 
             ! ACE cleanup — just reset scalars, ace_W is managed elsewhere
             actual_x_data%use_ace = .FALSE.
