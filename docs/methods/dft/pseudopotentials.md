@@ -80,6 +80,12 @@ The CP2K data directory contains several pseudopotential libraries:
 - `POTENTIAL_UZH` contains the UZH protocol GTH potentials designed to be used with matching UZH
   basis sets.
 - `NLCC_POTENTIALS` and `GTH_SOC_POTENTIALS` contain more specialized potentials.
+- `HF_POTENTIALS` contains GTH potentials fitted to Hartree-Fock atoms (`GTH-HF-q<n>`, H-Rn without
+  La-Lu), for RPA, MP2 and hybrid-functional calculations. Use them with the matching basis sets of
+  `BASIS_QZ_RPA` (`QZ-RPA` for the potential with the alias `GTH-HF`, `QZ-RPA-q<n>` for a further
+  potential `GTH-HF-q<n>`).
+- `HF_SOC_POTENTIALS` contains the same potentials with spin-orbit coefficients, for `&DFT &SOC`, in
+  the same way as `GTH_SOC_POTENTIALS` belongs to `GTH_POTENTIALS`.
 - `ECP_POTENTIALS` contains effective core potentials for Gaussian integral based calculations.
 
 For new GPW production inputs, prefer a matching UZH protocol pair from `POTENTIAL_UZH` and
