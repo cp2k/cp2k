@@ -10,8 +10,10 @@
 !>        cached XC section pointers, with create/release helpers.
 ! **************************************************************************************************
 MODULE skala_env_types
+   USE input_constants,                 ONLY: do_gpu_auto
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: default_path_length,&
+                                              default_string_length,&
                                               dp,&
                                               int_8
    USE qs_native_grid_cache,            ONLY: native_grid_cache_type,&
@@ -32,6 +34,46 @@ MODULE skala_env_types
    PUBLIC :: route_exchange_plan_type
    PUBLIC :: skala_grad_scratch_type, skala_model_context_type, skala_weight_grad_cache_type
    PUBLIC :: native_atom_cache_type, native_need_entry_type, native_geometry_key_type
+   PUBLIC :: skala_backend_descriptor_type, skala_backend_needs_type
+   PUBLIC :: skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
+             skala_backend_gauxc_model
+
+   INTEGER, PARAMETER :: skala_backend_none = 0, &
+                         skala_backend_native = 1, &
+                         skala_backend_gauxc_conventional = 2, &
+                         skala_backend_gauxc_model = 3
+
+!> \brief Single identification of the active SKALA/GauXC backend and selected model.
+!>        \var kind one of skala_backend_none/native/gauxc_conventional/gauxc_model
+!>        \var is_model true when a SKALA/OneDFT model (not a conventional functional) is evaluated
+!>        \var model_name the raw MODEL keyword value
+!>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
+!>        \var base_functional_explicit whether GauXC FUNCTIONAL was set explicitly by the user
+!>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
+   TYPE :: skala_backend_descriptor_type
+      INTEGER :: kind = skala_backend_none
+      LOGICAL :: is_model = .FALSE.
+      CHARACTER(LEN=default_path_length) :: model_name = ""
+      CHARACTER(LEN=default_string_length) :: base_functional = ""
+      LOGICAL :: base_functional_explicit = .FALSE.
+      INTEGER :: gpu_mode = do_gpu_auto
+   END TYPE skala_backend_descriptor_type
+
+!> \brief Density/derivative requirements and capabilities of a backend kind.
+!>        \var rho whether the plain density is needed
+!>        \var drho whether the density gradient is needed
+!>        \var tau whether the kinetic-energy density must be supplied to the XC evaluator
+!>        \var scalar_always set scalar needs flags also in spin-polarised (lsd) runs
+!>        \var kinetic_energy_density whether CP2K's tau machinery is enabled (may differ from tau)
+!>        \var max_deriv maximum supported derivative order
+   TYPE :: skala_backend_needs_type
+      LOGICAL :: rho = .FALSE.
+      LOGICAL :: drho = .FALSE.
+      LOGICAL :: tau = .FALSE.
+      LOGICAL :: scalar_always = .FALSE.
+      LOGICAL :: kinetic_energy_density = .FALSE.
+      INTEGER :: max_deriv = 0
+   END TYPE skala_backend_needs_type
 
    TYPE :: skala_execution_target_type
       LOGICAL                                            :: use_cuda = .FALSE.
@@ -345,6 +387,9 @@ MODULE skala_env_types
       TYPE(skala_weight_grad_cache_type)         :: weight_grad
       LOGICAL                                    :: execution_resolved = .FALSE.
       TYPE(skala_execution_target_type)          :: execution_target
+      LOGICAL                                    :: backend_resolved = .FALSE.
+      TYPE(skala_backend_descriptor_type)        :: backend
+      TYPE(skala_backend_needs_type)             :: needs
       TYPE(native_grid_cache_type)                       :: native_grid_cache
       TYPE(native_atom_cache_type)                       :: native_atom
    END TYPE skala_gpw_state_type

@@ -158,11 +158,11 @@ MODULE qs_ks_methods
                                               native_skala_uses_atom_composite_grid,&
                                               skala_execution_use_cuda,&
                                               skala_gapw_representation
-   USE skala_model_selection,           ONLY: get_gauxc_section,&
+   USE skala_model_selection,           ONLY: gauxc_model_none_selected,&
+                                              get_gauxc_section,&
                                               get_skala_native_section,&
                                               xc_section_uses_native_skala_grid
    USE smeagol_interface,               ONLY: smeagol_shift_v_hartree
-   USE string_utilities,                ONLY: uppercase
    USE surface_dipole,                  ONLY: calc_dipsurf_potential
    USE tblite_ks_matrix,                ONLY: build_tblite_ks_matrix
    USE virial_types,                    ONLY: virial_type
@@ -223,7 +223,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ks_build_kohn_sham_matrix'
 
-      CHARACTER(LEN=default_string_length)               :: gauxc_model_name, name
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER :: ace_rebuild_frequency, atom_a, gapw_representation, handle, iatom, ikind, img, &
          ispin, natom, nimages, nspins, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
@@ -686,7 +686,8 @@ CONTAINS
          IF (PRESENT(ext_xc_section)) xc_section => ext_xc_section
       END IF
 
-      IF (dft_control%use_model_backend .AND. .NOT. xc_section_uses_native_skala_grid(xc_section) .AND. &
+      native_skala_evaluator = xc_section_uses_native_skala_grid(xc_section)
+      IF (dft_control%use_model_backend .AND. .NOT. native_skala_evaluator .AND. &
           use_virial .AND. calculate_forces) THEN
          CALL cp_abort(__LOCATION__, &
                        "Analytical stress is not supported for GauXC. GauXC uses a molecular "// &
@@ -716,10 +717,9 @@ CONTAINS
          END IF
 
          ! Everything else, either via GauXC or manual XC computation
-         native_skala_evaluator = xc_section_uses_native_skala_grid(xc_section)
          paw_composite_representation = .FALSE.
          IF (gapw .OR. gapw_xc) THEN
-            paw_composite_representation = xc_section_uses_native_skala_grid(xc_section) .AND. &
+            paw_composite_representation = native_skala_evaluator .AND. &
                                            skala_gapw_representation(xc_section) == skala_gapw_paw_one_center .AND. &
                                            gauxc_gapw_has_paw_pseudopotentials(qs_kind_set)
          END IF
@@ -739,7 +739,7 @@ CONTAINS
                END IF
                ! Augmented UPFs assemble their atom fields and AO response in qs_vxc_create.
                native_direct_valence_atom_composite = .NOT. qs_upf_inverse_scf_active(ks_env) .AND. &
-                                                      xc_section_uses_native_skala_grid(xc_section) .AND. &
+                                                      native_skala_evaluator .AND. &
                                                       native_skala_uses_atom_composite_grid(xc_section) .AND. &
                                                       ((.NOT. gapw .AND. .NOT. gapw_xc) .OR. &
                                                        (gapw_representation == skala_gapw_direct_valence .AND. &
@@ -1284,11 +1284,7 @@ CONTAINS
                   gauxc_model_none = .FALSE.
                   gauxc_section => get_gauxc_section(xc_section)
                   IF (ASSOCIATED(gauxc_section)) THEN
-                     CALL section_vals_val_get(gauxc_section, "MODEL", c_val=gauxc_model_name)
-                     gauxc_model_name = ADJUSTL(gauxc_model_name)
-                     CALL uppercase(gauxc_model_name)
-                     gauxc_model_none = (TRIM(gauxc_model_name) == "" .OR. &
-                                         TRIM(gauxc_model_name) == "NONE")
+                     gauxc_model_none = gauxc_model_none_selected(gauxc_section)
                   END IF
                   IF (gauxc_model_none .AND. &
                       (gapw_xc .OR. gauxc_gapw_has_paw_pseudopotentials(qs_kind_set))) THEN

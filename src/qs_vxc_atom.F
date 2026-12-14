@@ -105,10 +105,13 @@ MODULE qs_vxc_atom
                                               skala_gapw_density_partition_hard_only,&
                                               skala_gapw_density_partition_none,&
                                               skala_gapw_density_partition_soft_only
-   USE skala_model_selection,           ONLY: get_gauxc_section,&
+   USE skala_model_selection,           ONLY: describe_skala_backend,&
+                                              get_gauxc_section,&
                                               get_skala_native_section,&
-                                              xc_section_uses_native_skala_grid,&
-                                              xc_section_uses_skala_model
+                                              skala_backend_descriptor_type,&
+                                              skala_backend_native,&
+                                              skala_env_backend,&
+                                              skala_env_configured
    USE spherical_harmonics,             ONLY: y_lm
    USE util,                            ONLY: get_limit
    USE virial_types,                    ONLY: virial_type
@@ -356,9 +359,9 @@ CONTAINS
       LOGICAL :: accint, atom_composite_active, atom_composite_diagnostic, &
          atom_composite_reference, comp_geometry_valid, composite_partition_layout_valid, &
          direct_valence_atom_composite, donlcc, evaluate_hard, evaluate_soft, gradient_f, lsd, &
-         my_calculate_forces, native_grid_diagnostics, nlcc, one_center_kind, paw_atom, &
-         paw_pseudopotentials, requested_atom_composite_grid, rho_g_valid, skala_atom_grid, &
-         source_matrix_local, tau_f, tau_r_valid, use_atom_composite_density, &
+         my_calculate_forces, native_grid_diagnostics, native_skala_grid, nlcc, one_center_kind, &
+         paw_atom, paw_pseudopotentials, requested_atom_composite_grid, rho_g_valid, &
+         skala_atom_grid, source_matrix_local, tau_f, tau_r_valid, use_atom_composite_density, &
          use_atom_composite_gradient, use_atom_composite_tau, use_virial
       REAL(dp) :: agr, alpha, atom_composite_exc, atom_composite_nelec, coefficient, &
          composite_cross_cutoff_max, composite_cross_density_max, composite_cross_grad_max, &
@@ -456,6 +459,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input, model_section, my_xc_section, &
                                                             native_section, xc_fun_section
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
+      TYPE(skala_backend_descriptor_type)                :: backend_desc
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
       TYPE(skala_partition_workspace_type), ALLOCATABLE  :: partition_ws(:)
       TYPE(skala_periodic_partition_type)                :: composite_partition_layout
@@ -544,7 +548,15 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(my_xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", &
                                 i_val=myfun)
-      skala_atom_grid = xc_section_uses_skala_model(my_xc_section)
+      IF (PRESENT(xc_section_external)) THEN
+         backend_desc = describe_skala_backend(my_xc_section)
+      ELSE IF (skala_env_configured(qs_env%skala)) THEN
+         backend_desc = skala_env_backend(qs_env%skala)
+      ELSE
+         backend_desc = describe_skala_backend(my_xc_section)
+      END IF
+      skala_atom_grid = backend_desc%is_model
+      native_skala_grid = backend_desc%kind == skala_backend_native
       gapw_representation = skala_gapw_cp2k_default
       atom_composite_diagnostic = .FALSE.
       atom_composite_reference = .FALSE.
@@ -574,7 +586,7 @@ CONTAINS
                                                     ASSOCIATED(sgp_potential)))
          END DO
       END IF
-      IF (skala_atom_grid .AND. xc_section_uses_native_skala_grid(my_xc_section)) THEN
+      IF (skala_atom_grid .AND. native_skala_grid) THEN
          native_section => get_skala_native_section(my_xc_section)
          CPASSERT(ASSOCIATED(native_section))
          CALL section_vals_val_get(native_section, &

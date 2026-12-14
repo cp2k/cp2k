@@ -17,10 +17,15 @@ MODULE skala_model_selection
                                               section_vals_get_subs_vals2,&
                                               section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length
+   USE kinds,                           ONLY: default_path_length
    USE offload_api,                     ONLY: offload_get_chosen_device,&
                                               offload_get_device_count
+   USE skala_env_types,                 ONLY: skala_backend_descriptor_type,&
+                                              skala_backend_gauxc_conventional,&
+                                              skala_backend_gauxc_model,&
+                                              skala_backend_native,&
+                                              skala_backend_needs_type,&
+                                              skala_backend_none
    USE skala_gpw_features,              ONLY: skala_execution_target_type,&
                                               skala_gpw_state_type
    USE string_utilities,                ONLY: uppercase
@@ -33,58 +38,21 @@ MODULE skala_model_selection
 
    PRIVATE
 
-   INTEGER, PARAMETER, PUBLIC :: skala_backend_none = 0, &
-                                 skala_backend_native = 1, &
-                                 skala_backend_gauxc_conventional = 2, &
-                                 skala_backend_gauxc_model = 3
-
    PUBLIC :: find_single_functional_subsection, &
              gauxc_model_none_selected, get_gauxc_section, get_skala_native_section, &
              model_key_is_none, require_skala_model_key, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
-             skala_backend_kind, skala_backend_needs, &
+             skala_backend_descriptor_type, skala_backend_kind, skala_backend_needs, &
+             skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
+             skala_env_backend, skala_env_configure, skala_env_configured, &
+             skala_env_is_model, skala_env_kind, &
+             skala_env_needs, skala_env_uses_native_grid, skala_env_uses_skala_checkpoint, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
-             xc_section_uses_skala_checkpoint, xc_section_uses_skala_model
-
-!> \brief Single identification of the active SKALA/GauXC backend and selected model.
-!>        All backend/model predicates derive from a descriptor of this type so the
-!>        native and GauXC classification rules live in one place.
-!>        \var kind one of skala_backend_none/native/gauxc_conventional/gauxc_model
-!>        \var is_model true when a SKALA/OneDFT model (not a conventional functional) is evaluated
-!>        \var model_name the raw MODEL keyword value
-!>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
-!>        \var base_functional_explicit whether GauXC FUNCTIONAL was set explicitly by the user
-!>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
-   TYPE, PUBLIC :: skala_backend_descriptor_type
-      INTEGER :: kind = skala_backend_none
-      LOGICAL :: is_model = .FALSE.
-      CHARACTER(LEN=default_path_length) :: model_name = ""
-      CHARACTER(LEN=default_string_length) :: base_functional = ""
-      LOGICAL :: base_functional_explicit = .FALSE.
-      INTEGER :: gpu_mode = do_gpu_auto
-   END TYPE skala_backend_descriptor_type
-
-!> \brief Density/derivative requirements and capabilities of a backend kind.
-!>        Single source for the needs contract consumed by skala_info and the DFT control.
-!>        \var rho whether the plain density is needed
-!>        \var drho whether the density gradient is needed
-!>        \var tau whether the kinetic-energy density must be supplied to the XC evaluator
-!>        \var scalar_always set scalar needs flags also in spin-polarised (lsd) runs
-!>        \var kinetic_energy_density whether CP2K's tau machinery is enabled (may differ from tau)
-!>        \var max_deriv maximum supported derivative order
-   TYPE, PUBLIC :: skala_backend_needs_type
-      LOGICAL :: rho = .FALSE.
-      LOGICAL :: drho = .FALSE.
-      LOGICAL :: tau = .FALSE.
-      LOGICAL :: scalar_always = .FALSE.
-      !> CP2K kinetic-energy-density machinery. Distinct from tau: GauXC models
-      !> build tau internally from the density matrix, so the XC evaluator needs no
-      !> tau even though CP2K's tau machinery is enabled.
-      LOGICAL :: kinetic_energy_density = .FALSE.
-      INTEGER :: max_deriv = 0
-   END TYPE skala_backend_needs_type
+             xc_section_uses_skala_checkpoint, xc_section_uses_skala_model, &
+             skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
+             skala_backend_gauxc_model
 
 CONTAINS
 
@@ -216,6 +184,131 @@ CONTAINS
       CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc)
 
    END FUNCTION describe_skala_functional_section
+
+! **************************************************************************************************
+!> \brief Resolve and cache the run's primary backend/model selection once.
+!>        The XC model is fixed for the whole calculation, so this is called once during setup and
+!>        subsequent readers use the accessors below instead of re-scanning the input sections.
+!> \param skala_state the qs_env-owned SKALA state
+!> \param xc_section the primary XC section
+! **************************************************************************************************
+   SUBROUTINE skala_env_configure(skala_state, xc_section)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      TYPE(section_vals_type), POINTER                   :: xc_section
+
+      CPASSERT(ASSOCIATED(skala_state))
+      IF (skala_state%backend_resolved) RETURN
+
+      skala_state%backend = describe_skala_backend(xc_section)
+      skala_state%needs = skala_backend_needs(skala_state%backend%kind)
+      skala_state%backend_resolved = .TRUE.
+
+   END SUBROUTINE skala_env_configure
+
+! **************************************************************************************************
+!> \brief Whether the primary backend selection has already been cached.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return ...
+! **************************************************************************************************
+   FUNCTION skala_env_configured(skala_state) RESULT(configured)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      LOGICAL                                            :: configured
+
+      configured = ASSOCIATED(skala_state)
+      IF (configured) configured = skala_state%backend_resolved
+
+   END FUNCTION skala_env_configured
+
+! **************************************************************************************************
+!> \brief Return the cached backend descriptor of the run's primary XC model.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return backend descriptor
+! **************************************************************************************************
+   FUNCTION skala_env_backend(skala_state) RESULT(desc)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      CPASSERT(ASSOCIATED(skala_state))
+      CPASSERT(skala_state%backend_resolved)
+      desc = skala_state%backend
+
+   END FUNCTION skala_env_backend
+
+! **************************************************************************************************
+!> \brief Return the cached density/derivative needs of the run's primary XC model.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return needs descriptor
+! **************************************************************************************************
+   FUNCTION skala_env_needs(skala_state) RESULT(needs)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      TYPE(skala_backend_needs_type)                     :: needs
+
+      CPASSERT(ASSOCIATED(skala_state))
+      CPASSERT(skala_state%backend_resolved)
+      needs = skala_state%needs
+
+   END FUNCTION skala_env_needs
+
+! **************************************************************************************************
+!> \brief Return true when the cached primary backend evaluates a SKALA/OneDFT model.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return ...
+! **************************************************************************************************
+   FUNCTION skala_env_is_model(skala_state) RESULT(is_model)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      LOGICAL                                            :: is_model
+
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      desc = skala_env_backend(skala_state)
+      is_model = desc%is_model
+
+   END FUNCTION skala_env_is_model
+
+! **************************************************************************************************
+!> \brief Return the cached primary backend kind.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return skala_backend_none/native/gauxc_conventional/gauxc_model
+! **************************************************************************************************
+   FUNCTION skala_env_kind(skala_state) RESULT(kind)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      INTEGER                                            :: kind
+
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      desc = skala_env_backend(skala_state)
+      kind = desc%kind
+
+   END FUNCTION skala_env_kind
+
+! **************************************************************************************************
+!> \brief Return true when the cached primary backend uses the native SKALA grid.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return ...
+! **************************************************************************************************
+   FUNCTION skala_env_uses_native_grid(skala_state) RESULT(uses_native_grid)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      LOGICAL                                            :: uses_native_grid
+
+      uses_native_grid = skala_env_kind(skala_state) == skala_backend_native
+
+   END FUNCTION skala_env_uses_native_grid
+
+! **************************************************************************************************
+!> \brief Return true when the cached primary backend is native SKALA or MODEL SKALA.
+!> \param skala_state the qs_env-owned SKALA state
+!> \return ...
+! **************************************************************************************************
+   FUNCTION skala_env_uses_skala_checkpoint(skala_state) RESULT(uses_skala_checkpoint)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      LOGICAL                                            :: uses_skala_checkpoint
+
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      desc = skala_env_backend(skala_state)
+      uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
+
+   END FUNCTION skala_env_uses_skala_checkpoint
 
 ! **************************************************************************************************
 !> \brief Fill a descriptor from already-resolved native and GauXC subsections.
