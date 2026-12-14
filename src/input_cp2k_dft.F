@@ -15,11 +15,11 @@ MODULE input_cp2k_dft
    USE basis_set_types,                 ONLY: basis_sort_default,&
                                               basis_sort_zet
    USE bibliography,                    ONLY: &
-        Andermatt2016, Andreussi2012, Andreussi2019, Avezac2005, Bengtsson1999, Blochl1995, &
-        Boettger2000, Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Dyall1997, Fattebert2002, &
-        Guidon2010, Hartwigsen1998, Hess1986, Iannuzzi2006, Kunert2003, Liu2009, Marek2025, &
-        Mattiat2022, Merlot2014, Perdew1981, VandeVondele2005b, Yin2017, vanLenthe1993, &
-        vanLenthe1994, vanWullen1998
+        Andermatt2016, Andreussi2012, Andreussi2019, Avezac2005, Bengtsson1999, Boettger2000, &
+        Brelaz1979, Chai2024a, Chai2025a, Douglas1974, Dyall1997, Fattebert2002, Guidon2010, &
+        Hartwigsen1998, Hess1986, Iannuzzi2006, Kunert2003, Liu2009, Marek2025, Mattiat2022, &
+        Merlot2014, Perdew1981, VandeVondele2005b, Yin2017, vanLenthe1993, vanLenthe1994, &
+        vanWullen1998
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               high_print_level,&
@@ -488,10 +488,6 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
-      CALL create_density_fitting_section(subsection)
-      CALL section_add_subsection(section, subsection)
-      CALL section_release(subsection)
-
       CALL create_xas_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
@@ -873,77 +869,6 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_admm_section
-
-! **************************************************************************************************
-!> \brief ...
-!> \param section ...
-! **************************************************************************************************
-   SUBROUTINE create_density_fitting_section(section)
-      TYPE(section_type), POINTER                        :: section
-
-      TYPE(keyword_type), POINTER                        :: keyword
-      TYPE(section_type), POINTER                        :: print_key
-
-      NULLIFY (keyword, print_key)
-      CPASSERT(.NOT. ASSOCIATED(section))
-      CALL section_create(section, __LOCATION__, name="DENSITY_FITTING", &
-                          description="Setup parameters for density fitting (Bloechl charges or density derived "// &
-                          "atomic point charges (DDAPC) charges)", &
-                          n_keywords=7, n_subsections=0, repeats=.FALSE., &
-                          citations=[Blochl1995])
-
-      CALL keyword_create(keyword, __LOCATION__, name="NUM_GAUSS", &
-                          description="Specifies the numbers of gaussian used to fit the QM density for each atomic site.", &
-                          usage="NUM_GAUSS {integer}", &
-                          n_var=1, type_of_var=integer_t, default_i_val=3)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="PFACTOR", &
-                          description="Specifies the progression factor for the gaussian exponent for each atomic site.", &
-                          usage="PFACTOR {real}", &
-                          n_var=1, type_of_var=real_t, default_r_val=1.5_dp)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="MIN_RADIUS", &
-                          description="Specifies the smallest radius of the gaussian used in the fit. All other radius are"// &
-                          " obtained with the progression factor.", &
-                          usage="MIN_RADIUS {real}", &
-                          unit_str="angstrom", n_var=1, type_of_var=real_t, default_r_val=0.5_dp)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="RADII", &
-                          description="Specifies all the radius of the gaussian used in the fit for each atomic site. The use"// &
-                          " of this keyword disables all other keywords of this section.", &
-                          usage="RADII {real} {real} .. {real}", &
-                          unit_str="angstrom", n_var=-1, type_of_var=real_t)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="GCUT", &
-                          description="Cutoff for charge fit in G-space.", &
-                          usage="GCUT {real}", &
-                          n_var=1, type_of_var=real_t, default_r_val=SQRT(6.0_dp))
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL cp_print_key_section_create(print_key, __LOCATION__, "program_run_info", &
-                                       description="Controls the printing of basic information during the run", &
-                                       print_level=high_print_level, add_last=add_last_numeric, filename="__STD_OUT__")
-
-      CALL keyword_create(keyword, __LOCATION__, name="CONDITION_NUMBER", &
-                          description="Prints information regarding the condition numbers of the A matrix (to be inverted)", &
-                          usage="CONDITION_NUMBER <LOGICAL>", &
-                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
-      CALL section_add_keyword(print_key, keyword)
-      CALL keyword_release(keyword)
-
-      CALL section_add_subsection(section, print_key)
-      CALL section_release(print_key)
-
-   END SUBROUTINE create_density_fitting_section
 
 ! **************************************************************************************************
 !> \brief creates the input section for the relativistic part
