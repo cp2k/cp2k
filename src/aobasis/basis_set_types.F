@@ -334,6 +334,7 @@ CONTAINS
             IF (ABS(zet0 - zet(i, l)) > 1.e-6_dp) THEN
                ip = ip + 1
                zeta(ip, l + 1) = zet(i, l)
+               zet0 = zet(i, l)
             END IF
          END DO
          nprim(l) = ip

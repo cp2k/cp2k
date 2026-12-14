@@ -1,0 +1,97 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O_ecprim_split_sets
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  &DFT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &ENERGY_CORRECTION
+      ENERGY_FUNCTIONAL HARRIS
+      HARRIS_BASIS PRIMITIVE
+      &XC
+        &XC_FUNCTIONAL PBE
+        &END XC_FUNCTIONAL
+      &END XC
+    &END ENERGY_CORRECTION
+    &MGRID
+      CUTOFF 300
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER MT
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.E-7
+      MAX_SCF 50
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 9.0 9.0 9.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      O     0.0000     0.0000     0.1173
+      H     0.0000     0.7572    -0.4692
+      H     0.0000    -0.7572    -0.4692
+    &END COORD
+    &KIND O
+      POTENTIAL GTH-PBE-q6
+      ! DZVP-GTH with one set per l and contraction: the exponents appear in several sets
+      &BASIS ORB
+        5
+        2 0 0 4 1
+        8.3043855492 0.1510165999
+        2.4579484191 -0.0393195364
+        0.7597373434 -0.6971724029
+        0.2136388632 -0.3841133622
+        2 0 0 4 1
+        8.3043855492 0.0000000000
+        2.4579484191 0.0000000000
+        0.7597373434 0.0000000000
+        0.2136388632 1.0000000000
+        2 1 1 4 1
+        8.3043855492 -0.0995679273
+        2.4579484191 -0.3011422449
+        0.7597373434 -0.4750857083
+        0.2136388632 -0.3798777957
+        2 1 1 4 1
+        8.3043855492 0.0000000000
+        2.4579484191 0.0000000000
+        0.7597373434 0.0000000000
+        0.2136388632 1.0000000000
+        3 2 2 1 1
+        1.1850000000 1.0000000000
+      &END BASIS
+    &END KIND
+    &KIND H
+      POTENTIAL GTH-PBE-q1
+      ! DZVP-GTH with one set per l and contraction: the exponents appear in several sets
+      &BASIS ORB
+        3
+        1 0 0 4 1
+        8.3744350009 -0.0283380461
+        1.8058681460 -0.1333810052
+        0.4852528328 -0.3995676063
+        0.1658236932 -0.5531027541
+        1 0 0 4 1
+        8.3744350009 0.0000000000
+        1.8058681460 0.0000000000
+        0.4852528328 0.0000000000
+        0.1658236932 1.0000000000
+        2 1 1 1 1
+        0.7270000000 1.0000000000
+      &END BASIS
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
