@@ -136,6 +136,10 @@ spack:
         - "~valgrind"
         - "~xnnpack"
 
+    python:
+      require:
+        - "+ssl"
+
     trexio:
       require:
         - "+hdf5"

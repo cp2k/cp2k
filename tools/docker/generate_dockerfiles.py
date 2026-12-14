@@ -378,7 +378,7 @@ def main() -> None:
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
-    for name in "ase", "aiida", "i-pi", "phonopy", "gromacs":
+    for name in "aiida", "i-pi", "phonopy", "gromacs":
         with OutputFile(f"Dockerfile.test_{name}", args.check) as f:
             f.write(install_deps_toolchain(mpi_mode="no"))
             f.write(test_3rd_party(name))
@@ -1110,9 +1110,9 @@ COPY ./tools/conventions ./tools/conventions
 RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
-    if test_type == "conventions":
+    if test_type in ("ase", "conventions"):
         # The build stage already holds everything needed and the status of the
-        # convention check is kept near the end of the log without an install stage.
+        # test is kept near the end of the log without an install stage.
         output += rf"""
 # Create entrypoint and finalise container build
 WORKDIR /mnt
@@ -1175,11 +1175,6 @@ RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark
 # Run CP2K regression test
 RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1 | tee report.log; \
     grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log
-"""
-    elif test_type == "ase":
-        output += rf"""
-# Install packages needed by ASE
-RUN /opt/cp2k/install/bin/launch pip install --ignore-installed --quiet matplotlib numpy packaging six spglib
 """
     elif test_type == "coverage":
         output += rf"""
@@ -1383,17 +1378,7 @@ RUN dnf -y install dnf-plugins-core && \
             output += rf"""
 ARG APT_GET="apt-get -o APT::Sandbox::User=root -qq"
 """
-            if test_type == "ase":
-                # ASE requires ca-certificates
-                output += rf"""
-RUN ${{APT_GET}} update && \
-    ${{APT_GET}} install --no-install-recommends \
-    ca-certificates \
-    {gcc_compilers} \
-    python3 \
-    && rm -rf /var/lib/apt/lists/*
-"""
-            elif test_type == "gromacs":
+            if test_type == "gromacs":
                 # GROMACS requires the shared C-library version of Python at runtime
                 output += rf"""
 RUN ${{APT_GET}} update && \
