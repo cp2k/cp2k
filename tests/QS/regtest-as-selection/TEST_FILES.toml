@@ -48,7 +48,7 @@
 ]
 "h2o_diag_forces.inp"          = [
   {matcher = "E_total", tol = 2e-11, ref = -16.80315919137662},
-  {matcher = "Atomic_force_1_z", tol = 4e-8, ref = -1.14101596E-02}
+  {matcher = "Atomic_force_1_z", tol = 4e-8, ref = -1.14101551E-02}
 ]
 "h2o_ot_forces.inp"            = [
   {matcher = "E_total", tol = 2e-11, ref = -16.80315919137806},

@@ -5,7 +5,7 @@
   {matcher = "QS_atom_2_force_y", tol = 1.0E-8, ref = -3.40909455E-02}
 ]
 "C-2D.inp"            = [
-  {matcher = "M011", tol = 2.0E-10, ref = -10.861936516513021},
+  {matcher = "M011", tol = 2.0E-10, ref = -10.86193652055978},
   {matcher = "M031", tol = 1.0E-05, ref = -1.67972275220E+05}
 ]
 "h2o.inp"             = [

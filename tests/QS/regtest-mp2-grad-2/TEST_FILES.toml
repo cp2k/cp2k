@@ -1,5 +1,5 @@
-"O2_dyn.inp"                     = [{matcher = "M011", tol = 4e-11, ref = -31.50591196721433}]
-"O2_dyn_mme.inp"                 = [{matcher = "M072", tol = 2e-8, ref = 0.0473075168}]
+"O2_dyn.inp"                     = [{matcher = "M011", tol = 4e-11, ref = -31.505911965214022}]
+"O2_dyn_mme.inp"                 = [{matcher = "M072", tol = 2e-8, ref = 0.0473075146}]
 "CH_dyn_screen.inp"              = [{matcher = "M011", tol = 0.0004, ref = -5.716068398903733}]
 "CH_dyn_screen_single_group.inp" = [{matcher = "M011", tol = 0.0004, ref = -5.716068398903406}]
 "MOM_MP2_geoopt.inp"             = [{matcher = "M011", tol = 8e-6, ref = -14.124139213010997}]

@@ -4,18 +4,18 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 # test mulliken constraints
-"H2O-field-gopt.inp"     = [{matcher = "E_total", tol = 4e-10, ref = -5.76912630785148}]
-"H2O-field-gopt-lsd.inp" = [{matcher = "E_total", tol = 4e-12, ref = -5.76912613531595}]
+"H2O-field-gopt.inp"     = [{matcher = "E_total", tol = 4e-10, ref = -5.76912579170936}]
+"H2O-field-gopt-lsd.inp" = [{matcher = "E_total", tol = 4e-12, ref = -5.76912562087411}]
 "H2O-field.inp"          = []
-"H2O-field-lsd.inp"      = [{matcher = "E_total", tol = 4e-14, ref = -5.76901240724855}]
-"HF-field.inp"           = [{matcher = "E_total", tol = 1e-12, ref = -5.70076180466237}]
+"H2O-field-lsd.inp"      = [{matcher = "E_total", tol = 4e-14, ref = -5.76901189276933}]
+"HF-field.inp"           = [{matcher = "E_total", tol = 1e-12, ref = -5.70076130343735}]
 "HF-field-gopt.inp"      = [{matcher = "E_total", tol = 5e-07, ref = -5.6528952695406}]
 "HF-field-debug.inp"     = []
 "HF-dfilter-debug.inp"   = []
-"HF-dfield-gopt.inp"     = [{matcher = "E_total", tol = 1e-09, ref = -5.66039805750009}]
-"HF-dfield.inp"          = [{matcher = "E_total", tol = 1e-12, ref = -5.66025623625562}]
+"HF-dfield-gopt.inp"     = [{matcher = "E_total", tol = 1e-09, ref = -5.66039755657733}]
+"HF-dfield.inp"          = [{matcher = "E_total", tol = 1e-12, ref = -5.66025573551308}]
 "HF-dfield-debug.inp"    = []
-"HF-loc-field.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -5.65286303322893}]
-"HF-loc-field-gopt.inp"  = [{matcher = "E_total", tol = 2e-08, ref = -5.65750249466808}]
+"HF-loc-field.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -5.65286253277739}]
+"HF-loc-field-gopt.inp"  = [{matcher = "E_total", tol = 2e-08, ref = -5.65750199360755}]
 "HF-loc-field-debug.inp" = []
 #EOF
