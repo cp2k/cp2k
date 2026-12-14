@@ -115,7 +115,7 @@ PROGRAM upf_projector_integrals_unittest
                p = p + 2*l + 1
             END DO
          END DO
-         CALL upf_projector_overlap(projectors, la, alpha, rac, nder, integrals)
+         CALL upf_projector_overlap(projectors, la, alpha, rac, nder, integrals, use_device=.TRUE.)
          DO id = 1, ncoset(nder)
             scale = MAX(1.0_dp, MAXVAL(ABS(reference(:, :, id))))
             error = MAXVAL(ABS(integrals(:, :, id) - reference(:, :, id)))/scale
@@ -160,15 +160,28 @@ PROGRAM upf_projector_integrals_unittest
          CALL upf_projector_init(pot, la + nder, projectors)
          IF (.NOT. ALL(ieee_is_finite(projectors%d))) ERROR STOP "Non-finite original UPF D matrix"
          ALLOCATE (integrals(na*ncoset(la), projectors%nproj, ncoset(nder)))
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+         ALLOCATE (reference, MOLD=integrals)
+#endif
          DO geometry = 1, 2
             rac = 0.0_dp
             IF (geometry == 2) rac = [0.3_dp, -0.5_dp, 1.0_dp]
             CALL upf_projector_overlap(projectors, la, alpha, rac, nder, integrals)
             IF (.NOT. ALL(ieee_is_finite(integrals))) ERROR STOP "Non-finite native UPF projector integrals"
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+            CALL upf_projector_overlap(projectors, la, alpha, rac, nder, reference, use_device=.TRUE.)
+            IF (.NOT. ALL(ieee_is_finite(reference))) ERROR STOP "Non-finite GPU UPF projector integrals"
+            DO id = 1, ncoset(nder)
+               scale = MAX(1.0_dp, MAXVAL(ABS(integrals(:, :, id))))
+               error = MAXVAL(ABS(integrals(:, :, id) - reference(:, :, id)))/scale
+               IF (error > 1.e-10_dp) ERROR STOP "CPU and GPU UPF projector integrals disagree"
+            END DO
+#endif
          END DO
          IF (io_unit > 0) WRITE (io_unit, '(A,1X,A,1X,I6,1X,ES16.7)') "UPF native integrals:", TRIM(filename), &
             projectors%nproj, MAXVAL(ABS(integrals))
          DEALLOCATE (integrals)
+         IF (ALLOCATED(reference)) DEALLOCATE (reference)
       END IF
       CALL atom_release_upf(pot)
    END DO

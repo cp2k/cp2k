@@ -9,27 +9,30 @@
 !> \brief Neighbour screening and matrix assembly for relativistic ECP channels.
 ! **************************************************************************************************
 MODULE grpp_methods
-   USE ao_util,                         ONLY: exp_radius
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind_set
-   USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
-                                              dbcsr_p_type
-   USE kinds,                           ONLY: dp
-   USE qs_force_types,                  ONLY: qs_force_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
-   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
-                                              neighbor_list_iterator_create,&
-                                              neighbor_list_iterator_p_type,&
-                                              neighbor_list_iterator_release,&
-                                              neighbor_list_set_p_type,&
-                                              nl_set_sub_iterator,&
-                                              nl_sub_iterate
-   USE relativistic_ecp,                ONLY: ecp_rel_channel,&
-                                              ecp_relativistic_block
-   USE virial_methods,                  ONLY: virial_pair_force
-   USE virial_types,                    ONLY: virial_type
+   USE ao_util, ONLY: exp_radius
+   USE atomic_kind_types, ONLY: atomic_kind_type, &
+                                get_atomic_kind_set
+   USE basis_set_types, ONLY: gto_basis_set_type
+   USE cp_dbcsr_api, ONLY: dbcsr_get_block_p, &
+                           dbcsr_p_type
+   USE kinds, ONLY: dp
+   USE qs_force_types, ONLY: qs_force_type
+   USE qs_kind_types, ONLY: get_qs_kind, &
+                            qs_kind_type
+   USE qs_neighbor_list_types, ONLY: get_iterator_info, &
+                                     neighbor_list_iterator_create, &
+                                     neighbor_list_iterator_p_type, &
+                                     neighbor_list_iterator_release, &
+                                     neighbor_list_set_p_type, &
+                                     nl_set_sub_iterator, &
+                                     nl_sub_iterate
+   USE relativistic_ecp, ONLY: ecp_rel_channel, &
+                               ecp_relativistic_block
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   USE ecp_gpu, ONLY: cp2k_ecp_release
+#endif
+   USE virial_methods, ONLY: virial_pair_force
+   USE virial_types, ONLY: virial_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -221,6 +224,9 @@ CONTAINS
          END ASSOCIATE
       END DO
       CALL neighbor_list_iterator_release(it)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      CALL cp2k_ecp_release()
+#endif
       IF (forces .AND. stress) THEN
          virial%pv_ppl = virial%pv_ppl + pv
          virial%pv_virial = virial%pv_virial + pv

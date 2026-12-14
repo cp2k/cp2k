@@ -13,43 +13,46 @@
 !>      - Extended by the derivatives for DFPT [Sandra Luber, Edward Ditler, 2021]
 ! **************************************************************************************************
 MODULE core_ppnl
-   USE ai_overlap,                      ONLY: overlap
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind_set
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
-                                              gto_basis_set_type
-   USE block_p_types,                   ONLY: block_p_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
-                                              dbcsr_get_block_p,&
-                                              dbcsr_p_type
-   USE external_potential_types,        ONLY: gth_potential_p_type,&
-                                              gth_potential_type,&
-                                              sgp_potential_p_type,&
-                                              sgp_potential_type
-   USE kinds,                           ONLY: dp,&
-                                              int_8
-   USE orbital_pointers,                ONLY: coset,&
-                                              indco,&
-                                              init_orbital_pointers,&
-                                              nco,&
-                                              ncoset
-   USE particle_types,                  ONLY: particle_type
-   USE qs_force_types,                  ONLY: qs_force_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              get_qs_kind_set,&
-                                              qs_kind_type
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE sap_kind_types,                  ONLY: alist_type,&
-                                              clist_type,&
-                                              get_alist,&
-                                              release_sap_int,&
-                                              sap_int_type,&
-                                              sap_sort
-   USE upf_projector_integrals,         ONLY: upf_projector_init,&
-                                              upf_projector_overlap,&
-                                              upf_projector_type
-   USE virial_methods,                  ONLY: virial_pair_force
-   USE virial_types,                    ONLY: virial_type
+   USE ai_overlap, ONLY: overlap
+   USE atomic_kind_types, ONLY: atomic_kind_type, &
+                                get_atomic_kind_set
+   USE basis_set_types, ONLY: gto_basis_set_p_type, &
+                              gto_basis_set_type
+   USE block_p_types, ONLY: block_p_type
+   USE cp_dbcsr_api, ONLY: dbcsr_add, &
+                           dbcsr_get_block_p, &
+                           dbcsr_p_type
+   USE external_potential_types, ONLY: gth_potential_p_type, &
+                                       gth_potential_type, &
+                                       sgp_potential_p_type, &
+                                       sgp_potential_type
+   USE kinds, ONLY: dp, &
+                    int_8
+   USE orbital_pointers, ONLY: coset, &
+                               indco, &
+                               init_orbital_pointers, &
+                               nco, &
+                               ncoset
+   USE particle_types, ONLY: particle_type
+   USE qs_force_types, ONLY: qs_force_type
+   USE qs_kind_types, ONLY: get_qs_kind, &
+                            get_qs_kind_set, &
+                            qs_kind_type
+   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
+   USE sap_kind_types, ONLY: alist_type, &
+                             clist_type, &
+                             get_alist, &
+                             release_sap_int, &
+                             sap_int_type, &
+                             sap_sort
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   USE ecp_gpu, ONLY: cp2k_ecp_release
+#endif
+   USE upf_projector_integrals, ONLY: upf_projector_init, &
+                                      upf_projector_overlap, &
+                                      upf_projector_type
+   USE virial_methods, ONLY: virial_pair_force
+   USE virial_types, ONLY: virial_type
 
 !$ USE OMP_LIB, ONLY: omp_lock_kind, &
 !$                    omp_init_lock, omp_set_lock, &
@@ -120,6 +123,7 @@ CONTAINS
          POINTER                                         :: matrix_p_l
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_core_ppnl'
+      INTEGER, PARAMETER                                 :: min_device_moments = 8192
 
       INTEGER :: atom_a, first_col, handle, i, i_dim, iac, iatom, ib, ibc, icol, ikind, ilist, &
          img, irow, iset, j, jatom, jb, jkind, jneighbor, kac, katom, kbc, kkind, l, lc_max, &
@@ -163,6 +167,9 @@ CONTAINS
       TYPE(sgp_potential_p_type), DIMENSION(:), POINTER  :: spotential
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
       TYPE(upf_projector_type), POINTER                  :: upf
+
+! Radial nodes times primitives times Bessel orders. Below this work
+! estimate the launch and transfers can outweigh offloading the moments.
 
 !$    INTEGER(kind=omp_lock_kind), &
 !$       ALLOCATABLE, DIMENSION(:) :: locks
@@ -472,7 +479,8 @@ CONTAINS
                   np = ncoa
                   ALLOCATE (upf_int(np, nb, maxder))
                   CALL upf_projector_overlap(upf, la_max(iset), zeta(:npgfa(iset), iset), &
-                                             rac, nder, upf_int)
+                                             rac, nder, upf_int, use_device=SIZE(upf%r)*npgfa(iset)* &
+                                             (la_max(iset) + nder + upf%lmax + 1) >= min_device_moments)
                   DO i = 1, maxder
                      clist%acint(sgfa:sgfa + na - 1, 1:nb, i) = &
                         MATMUL(TRANSPOSE(sphi_a(1:np, sgfa:sgfa + na - 1)), upf_int(:, :, i))
@@ -519,6 +527,9 @@ CONTAINS
 
          DEALLOCATE (sab, ai_work, work)
          IF (do_soc) DEALLOCATE (work_l)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+         CALL cp2k_ecp_release()
+#endif
 !$OMP END PARALLEL
 
          ! Set up a sorting index

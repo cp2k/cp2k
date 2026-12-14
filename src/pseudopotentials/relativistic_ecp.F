@@ -529,6 +529,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE ecp_relativistic_block(l, channels, a, b, rac, rbc, block)
       USE semilocal_ecp, ONLY: ecp_project_basis, ecp_tail_exponent, ecp_extra_nodes
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      USE semilocal_ecp, ONLY: ecp_rel_device
+#endif
       INTEGER, INTENT(IN)                                :: l
       TYPE(ecp_rel_channel), INTENT(IN)                  :: channels(:)
       TYPE(gto_basis_set_type), INTENT(IN)               :: a, b
@@ -657,6 +660,9 @@ CONTAINS
          END DO
       END DO
       DEALLOCATE (phi, u)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      IF (ecp_rel_device(a, b, rac, rbc, angular, r, metric, scale, op, block)) RETURN
+#endif
 
       ! Tile the radial axis on the host. The outer-core overlaps must
       ! be accumulated over all panels before forming their products.

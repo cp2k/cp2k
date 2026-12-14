@@ -183,6 +183,11 @@ cmake_dependent_option(
   "CP2K_USE_ACCEL MATCHES \"HIP|CUDA\"" OFF)
 
 cmake_dependent_option(
+  CP2K_ENABLE_ECP_GPU
+  "Enable GPU acceleration of semilocal ECPs and UPF projectors." ON
+  "CP2K_USE_ACCEL MATCHES \"HIP|CUDA\"" OFF)
+
+cmake_dependent_option(
   CP2K_ENABLE_NNP_GPU "Enable the GPU backend of the NNP force evaluation." ON
   "CP2K_USE_ACCEL MATCHES \"HIP|CUDA\"" OFF)
 
@@ -1076,6 +1081,7 @@ if(CP2K_USE_ACCEL MATCHES "CUDA" OR CP2K_USE_ACCEL MATCHES "HIP")
     "      - DBM: ${CP2K_ENABLE_DBM_GPU}\n"
     "      - FFT: ${CP2K_ENABLE_FFT_GPU}\n"
     "      - LIBXC: ${CP2K_ENABLE_LIBXC_GPU}\n"
+    "      - ECP: ${CP2K_ENABLE_ECP_GPU}\n"
     "      - NNP: ${CP2K_ENABLE_NNP_GPU}\n")
 endif()
 
