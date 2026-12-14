@@ -493,8 +493,16 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="WALLTIME", &
                           variants=["WALLTI"], &
-                          description="Maximum execution time for this run. Time in seconds or in HH:MM:SS.", &
-                          usage="WALLTIME {real} or {HH:MM:SS}", default_lc_val="")
+                          description="Maximum execution time for this run. Time in seconds, in HH:MM:SS, "// &
+                          "or SLURM for the time left until the end of the Slurm job, read from the "// &
+                          "environment variable SLURM_JOB_END_TIME. Without WALLTIME, SLURM is the default for "// &
+                          "the [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) values MD, GEO_OPT and CELL_OPT and for the "// &
+                          "linearized [RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE); "// &
+                          "outside a Slurm job it sets no limit. SLURM_JOB_END_TIME is read once at the start, "// &
+                          "so a later move of the job's end, by an extension or a suspension, is not taken into "// &
+                          "account. A run stopped by WALLTIME ends normally, so Slurm records the job as "// &
+                          "COMPLETED, not TIMEOUT.", &
+                          usage="WALLTIME {real}, {HH:MM:SS} or SLURM", default_lc_val="")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
