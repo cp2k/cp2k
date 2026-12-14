@@ -114,8 +114,8 @@ CONTAINS
       INTEGER                                            :: handle, ikind, nimages, nimg_prim, nkind
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: correction_rs, no_adjoint_rs, &
-                                                            primitive_rs, spin_orbit_rs, w_so_rs
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: correction_rs, primitive_rs, &
+                                                            spin_orbit_rs, w_so_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: prim_basis
@@ -144,7 +144,7 @@ CONTAINS
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
-      IF (nimages > 1) CALL create_x2c_kpoints(qs_env, sab_orb, prim_basis, .TRUE., x2c_kpoints, &
+      IF (nimages > 1) CALL create_x2c_kpoints(qs_env, sab_orb, prim_basis, 7, 72, x2c_kpoints, &
                                                nimg_prim)
 
       ! 3. S_pq(R), T_pq(R), V_pq(R), W_pq(R) of the spin-free decoupling (the Darwin term D_pq(R)
@@ -165,19 +165,18 @@ CONTAINS
       !      L̃^α_pq(R) = Σ_k w_k e^(-ik·R) L̃^α_pq(k),
       !
       !    with the decoupling of the spin-free X2C Hamiltonian, which also gives its correction
-      !    h^X2C - T - V (correction_rs, not used here); no forces: no_adjoint_rs is not associated.
+      !    h^X2C - T - V (correction_rs, not used here).
       !    L̃^α_qp(-R) = -L̃^α_pq(R): spin_orbit_rs holds the blocks of atoms A ≤ B only, in DBCSR
       !    matrices of symmetric type, and only these blocks are read in step 5
       !
       CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 3, nimg_prim, spin_orbit_rs)
       CALL create_primitive_matrices(qs_env, sab_orb, prim_basis, 1, nimg_prim, correction_rs)
-      NULLIFY (no_adjoint_rs)
       IF (nimages == 1) THEN
-         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, no_adjoint_rs, w_so_rs, &
-                                   spin_orbit_rs)
+         CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, w_so_rs=w_so_rs, &
+                                   spin_orbit_rs=spin_orbit_rs)
       ELSE
          CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_orb, primitive_rs, correction_rs, &
-                                     no_adjoint_rs, w_so_rs, spin_orbit_rs)
+                                     w_so_rs=w_so_rs, spin_orbit_rs=spin_orbit_rs)
       END IF
 
       ! 5. contraction to the atomic orbitals and screened-nuclear-spin-orbit factor f_μν

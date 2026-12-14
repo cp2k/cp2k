@@ -112,7 +112,8 @@ MODULE qs_core_matrices
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE virial_methods,                  ONLY: one_third_sum_diag
    USE virial_types,                    ONLY: virial_type
-   USE x2c_hamiltonian_correction,      ONLY: add_x2c_correction_to_kinetic_matrix
+   USE x2c_hamiltonian_correction,      ONLY: add_x2c_correction_to_kinetic_matrix,&
+                                              add_x2c_correction_to_kinetic_matrix_and_forces
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -540,16 +541,8 @@ CONTAINS
             'STRESS| P*dT', one_third_sum_diag(stdeb), det_3x3(stdeb)
       END IF
 
-      IF (calculate_forces) THEN
-         IF (SIZE(matrix_p, 1) == 2) THEN
-            DO img = 1, SIZE(matrix_p, 2)
-               CALL dbcsr_add(matrix_p(1, img)%matrix, matrix_p(2, img)%matrix, &
-                              alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
-            END DO
-         END IF
-      END IF
-
-      ! scalar-relativistic correction of the kinetic energy
+      ! scalar-relativistic correction of the kinetic energy; for forces matrix_p(1, :) is still
+      ! the density matrix summed over the spins
       SELECT CASE (qs_env%rel_control%rel_method)
       CASE (rel_none)
       CASE (rel_dkh, rel_zora)
@@ -580,33 +573,22 @@ CONTAINS
          IF (ext_kp .OR. my_basis_type /= "ORB" .OR. .NOT. PRESENT(matrixkp_t)) THEN
             CPABORT("X2C needs the kinetic energy matrix of the orbital basis")
          END IF
-         nimages = dft_control%nimages
-         NULLIFY (cell_to_index)
-         IF (nimages > 1) THEN
-            CALL get_ks_env(ks_env=ks_env, kpoints=kpoints)
-            CALL get_kpoint_info(kpoint=kpoints, cell_to_index=cell_to_index)
-         END IF
          IF (calculate_forces) THEN
-            ! forces and virial with the density matrix summed over the spins
-            IF (SIZE(matrix_p, 1) == 2) THEN
-               DO img = 1, SIZE(matrix_p, 2)
-                  CALL dbcsr_add(matrix_p(1, img)%matrix, matrix_p(2, img)%matrix, &
-                                 alpha_scalar=1.0_dp, beta_scalar=1.0_dp)
-               END DO
-            END IF
-            CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, nimages, &
-                                                      cell_to_index, matrix_p)
-            IF (SIZE(matrix_p, 1) == 2) THEN
-               DO img = 1, SIZE(matrix_p, 2)
-                  CALL dbcsr_add(matrix_p(1, img)%matrix, matrix_p(2, img)%matrix, &
-                                 alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
-               END DO
-            END IF
+            CALL add_x2c_correction_to_kinetic_matrix_and_forces(qs_env, matrixkp_t(1, :), &
+                                                                 sab_nl, matrix_p)
          ELSE
-            CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl, nimages, &
-                                                      cell_to_index)
+            CALL add_x2c_correction_to_kinetic_matrix(qs_env, matrixkp_t(1, :), sab_nl)
          END IF
       END SELECT
+
+      IF (calculate_forces) THEN
+         IF (SIZE(matrix_p, 1) == 2) THEN
+            DO img = 1, SIZE(matrix_p, 2)
+               CALL dbcsr_add(matrix_p(1, img)%matrix, matrix_p(2, img)%matrix, &
+                              alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
+            END DO
+         END IF
+      END IF
 
    END SUBROUTINE kinetic_energy_matrix
 
