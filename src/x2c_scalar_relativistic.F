@@ -36,7 +36,7 @@
 !> \par History
 !>      12.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
-MODULE x2c_hamiltonian_correction
+MODULE x2c_scalar_relativistic
    USE ai_contraction,                  ONLY: ab_contract,&
                                               decontraction
    USE ai_kinetic,                      ONLY: kinetic
@@ -144,7 +144,7 @@ MODULE x2c_hamiltonian_correction
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'x2c_hamiltonian_correction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'x2c_scalar_relativistic'
 
    ! exponent α^2 of the screened nucleus -Z erfc(α r)/r in the decoupling, α = 0.3 bohr^-1;
    ! with the Darwin term of the smooth part, ZnO changes by less than 0.4 meV against
@@ -2642,4 +2642,4 @@ CONTAINS
 
    END FUNCTION gradient_of_first_function
 
-END MODULE x2c_hamiltonian_correction
+END MODULE x2c_scalar_relativistic
