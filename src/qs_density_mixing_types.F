@@ -78,6 +78,7 @@ MODULE qs_density_mixing_types
       ! Spin-channel-specific mixing parameters (for nspin==2, ispin=2 is the magnetization channel)
       REAL(KIND=dp)                                     :: alpha_mag = -1.0_dp, beta_mag = -1.0_dp
       REAL(KIND=dp), DIMENSION(:), POINTER              :: p_metric => NULL()
+      REAL(KIND=dp), ALLOCATABLE                        :: broyden_gram(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER              :: kerker_factor => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER              :: kerker_factor_mag => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER              :: special_metric => NULL()
@@ -252,6 +253,7 @@ CONTAINS
       INTEGER                                            :: i, j, k
 
       IF (ALLOCATED(mixing_store%aux_buffer)) DEALLOCATE (mixing_store%aux_buffer)
+      IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
       mixing_store%naux = 0
 
       IF (ASSOCIATED(mixing_store%kerker_factor)) THEN

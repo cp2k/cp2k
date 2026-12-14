@@ -700,6 +700,8 @@ CONTAINS
             END IF
          END IF
 
+         ! History vectors may survive a change of metric, their overlaps do not.
+         IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
          IF (ASSOCIATED(mixing_store%p_metric)) DEALLOCATE (mixing_store%p_metric)
          ALLOCATE (mixing_store%p_metric(nvec))
          mixing_store%p_metric = 1.0_dp

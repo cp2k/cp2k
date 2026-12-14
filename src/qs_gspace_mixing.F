@@ -685,16 +685,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'broyden_mixing'
 
-      COMPLEX(dp)                                        :: cc_mix
-      COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: res_rho
+      COMPLEX(dp)                                        :: cc_mix, residual
       INTEGER                                            :: handle, i, iatom, ib, ig, ispin, j, jb, &
                                                             n1, n2, natom, nb, nbuffer, ng, nspin
       LOGICAL                                            :: gapw, only_kerker
       REAL(dp)                                           :: alpha_eff, dcpc_h_res, dcpc_s_res, &
                                                             delta_norm, f_mix, inv_err, res_norm, &
                                                             valh, vals, w0
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: c, c_spin, g
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: a, a_spin, b
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: c, g
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: a, b
       REAL(dp), DIMENSION(2)                             :: norms
       REAL(dp), DIMENSION(:), POINTER                    :: kerker_eff
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -715,8 +714,6 @@ CONTAINS
       w0 = mixing_store%broy_w0
       nbuffer = mixing_store%nbuffer
       gapw = dft_control%qs_control%gapw
-
-      ALLOCATE (res_rho(ng, nspin))
 
       mixing_store%ncall = mixing_store%ncall + 1
       IF (mixing_store%ncall == 1) THEN
@@ -741,13 +738,13 @@ CONTAINS
             alpha_eff = MERGE(mixing_store%alpha_mag, mixing_store%alpha, ispin == 2)
             kerker_eff => mixing_store%kerker_factor
             IF (ispin == 2) kerker_eff => mixing_store%kerker_factor_mag
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, f_mix) &
-!$OMP SHARED(ng, ispin, mixing_store, density, res_rho, alpha_eff, kerker_eff)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, f_mix, residual) &
+!$OMP SHARED(ng, ispin, mixing_store, density, alpha_eff, kerker_eff)
             DO ig = 1, ng
-               res_rho(ig, ispin) = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
-               mixing_store%last_res(ispin)%cc(ig) = res_rho(ig, ispin)
+               residual = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
+               mixing_store%last_res(ispin)%cc(ig) = residual
                f_mix = alpha_eff*kerker_eff(ig)
-               density(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig) + f_mix*res_rho(ig, ispin)
+               density(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig) + f_mix*residual
                mixing_store%rhoin_old(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig)
                mixing_store%rhoin(ispin)%cc(ig) = density(ispin)%cc(ig)
             END DO
@@ -778,7 +775,7 @@ CONTAINS
          END DO
       ELSE
 
-         ALLOCATE (a(nb, nb), a_spin(nb, nb), b(nb, nb), c(nb), c_spin(nb), g(nb))
+         ALLOCATE (a(nb, nb), b(nb, nb), c(nb), g(nb))
          a = 0.0_dp
          b = 0.0_dp
          c = 0.0_dp
@@ -788,15 +785,15 @@ CONTAINS
          delta_norm = 0.0_dp
          res_norm = 0.0_dp
          DO ispin = 1, nspin
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig) &
-!$OMP SHARED(ng, ib, ispin, mixing_store, density, res_rho) REDUCTION(+:delta_norm, res_norm)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, residual) &
+!$OMP SHARED(ng, ib, ispin, mixing_store, density) REDUCTION(+:delta_norm, res_norm)
             DO ig = 1, ng
-               res_rho(ig, ispin) = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
-               mixing_store%res_buffer(ib, ispin)%cc(ig) = res_rho(ig, ispin) - mixing_store%last_res(ispin)%cc(ig)
-               mixing_store%last_res(ispin)%cc(ig) = res_rho(ig, ispin)
+               residual = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
+               mixing_store%res_buffer(ib, ispin)%cc(ig) = residual - mixing_store%last_res(ispin)%cc(ig)
+               mixing_store%last_res(ispin)%cc(ig) = residual
                res_norm = res_norm + &
-                          REAL(res_rho(ig, ispin), dp)*REAL(res_rho(ig, ispin), dp) + &
-                          AIMAG(res_rho(ig, ispin))*AIMAG(res_rho(ig, ispin))
+                          REAL(residual, dp)*REAL(residual, dp) + &
+                          AIMAG(residual)*AIMAG(residual)
                delta_norm = delta_norm + &
                             REAL(mixing_store%res_buffer(ib, ispin)%cc(ig), dp)* &
                             REAL(mixing_store%res_buffer(ib, ispin)%cc(ig), dp) + &
@@ -866,20 +863,16 @@ CONTAINS
                      END IF
                   END DO
                END IF
-
-               CALL broyden_history_products(mixing_store%res_buffer(1:nb, ispin), res_rho(:, ispin), &
-                                             mixing_store%p_metric, mixing_store%ig_max, a_spin, c_spin)
-               a(:, :) = a(:, :) + a_spin(:, :)
-               c(:) = c(:) + c_spin(:)
             END DO
-            CALL para_env%sum(a)
-            CALL para_env%sum(c)
+            CALL broyden_history_products(mixing_store, ib, para_env, a, c)
             DO jb = 1, nb
                a(jb, jb) = w0 + a(jb, jb)
             END DO
             CALL invert_matrix(a, b, inv_err)
 
             CALL dgemv('T', nb, nb, 1.0_dp, B, nb, C, 1, 0.0_dp, G, 1)
+         ELSE
+            IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
          END IF
 
          DO ispin = 1, nspin
@@ -887,7 +880,7 @@ CONTAINS
             kerker_eff => mixing_store%kerker_factor
             IF (ispin == 2) kerker_eff => mixing_store%kerker_factor_mag
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, jb, cc_mix, f_mix) &
-!$OMP SHARED(ng, nb, ispin, mixing_store, density, res_rho, res_norm, g, alpha_eff, kerker_eff)
+!$OMP SHARED(ng, nb, ispin, mixing_store, density, res_norm, g, alpha_eff, kerker_eff)
             DO ig = 1, ng
                cc_mix = z_zero
                DO jb = 1, nb
@@ -896,7 +889,7 @@ CONTAINS
                f_mix = alpha_eff*kerker_eff(ig)
 
                IF (res_norm > 1.E-14_dp) density(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig) + &
-                                                                 f_mix*res_rho(ig, ispin) + cc_mix
+                                                                 f_mix*mixing_store%last_res(ispin)%cc(ig) + cc_mix
                mixing_store%rhoin_old(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig)
                mixing_store%rhoin(ispin)%cc(ig) = density(ispin)%cc(ig)
             END DO
@@ -937,10 +930,8 @@ CONTAINS
             END IF
          END DO
 
-         DEALLOCATE (a, a_spin, b, c, c_spin, g)
+         DEALLOCATE (a, b, c, g)
       END IF
-
-      DEALLOCATE (res_rho)
 
       CALL timestop(handle)
 
@@ -966,16 +957,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'modified_broyden_mixing'
 
-      COMPLEX(dp)                                        :: cc_mix
-      COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: res_rho
+      COMPLEX(dp)                                        :: cc_mix, residual
       INTEGER                                            :: handle, i, iatom, ib, ig, ispin, j, jb, &
                                                             kb, n1, n2, natom, nb, nbuffer, ng, &
                                                             nspin
       LOGICAL                                            :: can_update, gapw, only_kerker
       REAL(dp) :: alpha_eff, broy_w0, broy_wmax, broy_wmin, broy_wref, dcpc_h_res, dcpc_s_res, &
          delta_norm, f_mix, inv_err, res_norm, valh, vals
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: c, c_spin, g
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: a, a_spin, b
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: c, g
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: a, b
       REAL(dp), DIMENSION(2)                             :: norms
       REAL(dp), DIMENSION(:), POINTER                    :: kerker_eff
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1001,8 +991,6 @@ CONTAINS
       nbuffer = mixing_store%nbuffer
       gapw = dft_control%qs_control%gapw
 
-      ALLOCATE (res_rho(ng, nspin))
-
       mixing_store%ncall = mixing_store%ncall + 1
       IF (mixing_store%ncall == 1) THEN
          only_kerker = .TRUE.
@@ -1026,13 +1014,13 @@ CONTAINS
             alpha_eff = MERGE(mixing_store%alpha_mag, mixing_store%alpha, ispin == 2)
             kerker_eff => mixing_store%kerker_factor
             IF (ispin == 2) kerker_eff => mixing_store%kerker_factor_mag
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, f_mix) &
-!$OMP SHARED(ng, ispin, mixing_store, density, res_rho, alpha_eff, kerker_eff)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, f_mix, residual) &
+!$OMP SHARED(ng, ispin, mixing_store, density, alpha_eff, kerker_eff)
             DO ig = 1, ng
-               res_rho(ig, ispin) = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
-               mixing_store%last_res(ispin)%cc(ig) = res_rho(ig, ispin)
+               residual = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
+               mixing_store%last_res(ispin)%cc(ig) = residual
                f_mix = alpha_eff*kerker_eff(ig)
-               density(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig) + f_mix*res_rho(ig, ispin)
+               density(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig) + f_mix*residual
                mixing_store%rhoin_old(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig)
                mixing_store%rhoin(ispin)%cc(ig) = density(ispin)%cc(ig)
             END DO
@@ -1063,7 +1051,7 @@ CONTAINS
          END DO
       ELSE
 
-         ALLOCATE (a(nb, nb), a_spin(nb, nb), b(nb, nb), c(nb), c_spin(nb), g(nb))
+         ALLOCATE (a(nb, nb), b(nb, nb), c(nb), g(nb))
          a = 0.0_dp
          b = 0.0_dp
          c = 0.0_dp
@@ -1073,15 +1061,15 @@ CONTAINS
          delta_norm = 0.0_dp
          res_norm = 0.0_dp
          DO ispin = 1, nspin
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig) &
-!$OMP SHARED(ng, ib, ispin, mixing_store, density, res_rho) REDUCTION(+:delta_norm, res_norm)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, residual) &
+!$OMP SHARED(ng, ib, ispin, mixing_store, density) REDUCTION(+:delta_norm, res_norm)
             DO ig = 1, ng
-               res_rho(ig, ispin) = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
-               mixing_store%res_buffer(ib, ispin)%cc(ig) = res_rho(ig, ispin) - mixing_store%last_res(ispin)%cc(ig)
-               mixing_store%last_res(ispin)%cc(ig) = res_rho(ig, ispin)
+               residual = density(ispin)%cc(ig) - mixing_store%rhoin(ispin)%cc(ig)
+               mixing_store%res_buffer(ib, ispin)%cc(ig) = residual - mixing_store%last_res(ispin)%cc(ig)
+               mixing_store%last_res(ispin)%cc(ig) = residual
                res_norm = res_norm + &
-                          REAL(res_rho(ig, ispin), dp)*REAL(res_rho(ig, ispin), dp) + &
-                          AIMAG(res_rho(ig, ispin))*AIMAG(res_rho(ig, ispin))
+                          REAL(residual, dp)*REAL(residual, dp) + &
+                          AIMAG(residual)*AIMAG(residual)
                delta_norm = delta_norm + &
                             REAL(mixing_store%res_buffer(ib, ispin)%cc(ig), dp)* &
                             REAL(mixing_store%res_buffer(ib, ispin)%cc(ig), dp) + &
@@ -1160,14 +1148,8 @@ CONTAINS
                      END IF
                   END DO
                END IF
-
-               CALL broyden_history_products(mixing_store%res_buffer(1:nb, ispin), res_rho(:, ispin), &
-                                             mixing_store%p_metric, mixing_store%ig_max, a_spin, c_spin)
-               a(:, :) = a(:, :) + a_spin(:, :)
-               c(:) = c(:) + c_spin(:)
             END DO
-            CALL para_env%sum(a)
-            CALL para_env%sum(c)
+            CALL broyden_history_products(mixing_store, ib, para_env, a, c)
             DO jb = 1, nb
                c(jb) = mixing_store%weight(jb, 1)*c(jb)
                DO kb = 1, nb
@@ -1179,6 +1161,7 @@ CONTAINS
 
             CALL dgemv('T', nb, nb, 1.0_dp, B, nb, C, 1, 0.0_dp, G, 1)
          ELSE
+            IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
             DO ispin = 1, nspin
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig) SHARED(ng, ib, ispin, mixing_store)
                DO ig = 1, ng
@@ -1194,7 +1177,7 @@ CONTAINS
             kerker_eff => mixing_store%kerker_factor
             IF (ispin == 2) kerker_eff => mixing_store%kerker_factor_mag
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(ig, jb, cc_mix, f_mix) &
-!$OMP SHARED(ng, nb, ispin, mixing_store, density, res_rho, res_norm, g, alpha_eff, kerker_eff)
+!$OMP SHARED(ng, nb, ispin, mixing_store, density, res_norm, g, alpha_eff, kerker_eff)
             DO ig = 1, ng
                cc_mix = z_zero
                DO jb = 1, nb
@@ -1203,7 +1186,7 @@ CONTAINS
                f_mix = alpha_eff*kerker_eff(ig)
 
                IF (res_norm > 1.E-14_dp) density(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig) + &
-                                                                 f_mix*res_rho(ig, ispin) + cc_mix
+                                                                 f_mix*mixing_store%last_res(ispin)%cc(ig) + cc_mix
                mixing_store%rhoin_old(ispin)%cc(ig) = mixing_store%rhoin(ispin)%cc(ig)
                mixing_store%rhoin(ispin)%cc(ig) = density(ispin)%cc(ig)
             END DO
@@ -1246,68 +1229,72 @@ CONTAINS
             END IF
          END DO
 
-         DEALLOCATE (a, a_spin, b, c, c_spin, g)
+         DEALLOCATE (a, b, c, g)
       END IF
-
-      DEALLOCATE (res_rho)
 
       CALL timestop(handle)
 
    END SUBROUTINE modified_broyden_mixing
 
 ! **************************************************************************************************
-!> \brief Local metric products for Broyden history vectors and the current residual.
-!> \param history Normalized residual differences.
-!> \param residual Current residual.
-!> \param metric Mixing metric.
-!> \param ng Number of local entries included in the metric.
-!> \param a Symmetric history overlap matrix.
+!> \brief Update the metric products for the replaced Broyden history entry.
+!> \param mixing_store Mixing history and unweighted overlap matrix.
+!> \param ib Ring buffer entry replaced in this iteration.
+!> \param para_env Parallel environment.
+!> \param a Symmetric history overlap matrix, before weights and regularization.
 !> \param c History projections of the current residual.
 ! **************************************************************************************************
-   SUBROUTINE broyden_history_products(history, residual, metric, ng, a, c)
-      TYPE(cp_1d_z_p_type), INTENT(IN)                   :: history(:)
-      COMPLEX(dp), INTENT(IN)                            :: residual(:)
-      REAL(dp), INTENT(IN)                               :: metric(:)
-      INTEGER, INTENT(IN)                                :: ng
+   SUBROUTINE broyden_history_products(mixing_store, ib, para_env, a, c)
+      TYPE(mixing_storage_type), INTENT(INOUT)           :: mixing_store
+      INTEGER, INTENT(IN)                                :: ib
+      TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(dp), INTENT(OUT)                              :: a(:, :), c(:)
 
-      INTEGER                                            :: ig, jb, kb, nb
-      REAL(dp)                                           :: prod
+      COMPLEX(dp)                                        :: history_j, history_k, residual
+      INTEGER                                            :: first, ig, ispin, jb, kb, last, nb, ng
+      REAL(dp)                                           :: overlap, projection, products(SIZE(c), 2)
 
-      nb = SIZE(history)
-      a(:, :) = 0.0_dp
-      c(:) = 0.0_dp
-      ! Partition the long vectors; each thread accumulates private small arrays.
-!$OMP PARALLEL DEFAULT(NONE) SHARED(history, residual, metric, ng, nb) &
-!$OMP PRIVATE(ig, jb, kb, prod) REDUCTION(+:A, c)
-      DO jb = 1, nb
-         DO kb = jb, nb
-            prod = 0.0_dp
+      nb = SIZE(c)
+      ng = mixing_store%ig_max
+      first = ib
+      last = ib
+      IF (.NOT. ALLOCATED(mixing_store%broyden_gram)) THEN
+         ALLOCATE (mixing_store%broyden_gram(mixing_store%nbuffer, mixing_store%nbuffer))
+         ! Reconstruct any retained history after a metric change or a skipped step.
+         first = 1
+         last = nb
+      END IF
+
+      DO kb = first, last
+         products = 0.0_dp
+         DO ispin = 1, SIZE(mixing_store%last_res)
+!$OMP PARALLEL DEFAULT(NONE) SHARED(mixing_store, ispin, ng, nb, kb) &
+!$OMP PRIVATE(ig, jb, history_j, history_k, residual, overlap, projection) REDUCTION(+:products)
+            DO jb = 1, nb
+               overlap = 0.0_dp
+               projection = 0.0_dp
 !$OMP DO SCHEDULE(STATIC)
-            DO ig = 1, ng
-               prod = prod + metric(ig)*( &
-                      REAL(history(jb)%cc(ig), dp)*REAL(history(kb)%cc(ig), dp) + &
-                      AIMAG(history(jb)%cc(ig))*AIMAG(history(kb)%cc(ig)))
+               DO ig = 1, ng
+                  history_j = mixing_store%res_buffer(jb, ispin)%cc(ig)
+                  history_k = mixing_store%res_buffer(kb, ispin)%cc(ig)
+                  residual = mixing_store%last_res(ispin)%cc(ig)
+                  overlap = overlap + mixing_store%p_metric(ig)*( &
+                            REAL(history_j, dp)*REAL(history_k, dp) + AIMAG(history_j)*AIMAG(history_k))
+                  projection = projection + mixing_store%p_metric(ig)*( &
+                               REAL(history_j, dp)*REAL(residual, dp) + AIMAG(history_j)*AIMAG(residual))
+               END DO
+!$OMP END DO NOWAIT
+               products(jb, 1) = overlap
+               products(jb, 2) = projection
             END DO
-!$OMP END DO NOWAIT
-            a(kb, jb) = prod
-         END DO
-         prod = 0.0_dp
-!$OMP DO SCHEDULE(STATIC)
-         DO ig = 1, ng
-            prod = prod + metric(ig)*( &
-                   REAL(history(jb)%cc(ig), dp)*REAL(residual(ig), dp) + &
-                   AIMAG(history(jb)%cc(ig))*AIMAG(residual(ig)))
-         END DO
-!$OMP END DO NOWAIT
-         c(jb) = prod
-      END DO
 !$OMP END PARALLEL
-      DO jb = 1, nb
-         DO kb = jb + 1, nb
-            a(jb, kb) = a(kb, jb)
          END DO
+         CALL para_env%sum(products)
+         mixing_store%broyden_gram(:nb, kb) = products(:, 1)
+         mixing_store%broyden_gram(kb, :nb) = products(:, 1)
       END DO
+      a = mixing_store%broyden_gram(:nb, :nb)
+      c = products(:, 2)
    END SUBROUTINE broyden_history_products
 
 ! **************************************************************************************************
