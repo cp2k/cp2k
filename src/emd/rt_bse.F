@@ -12,6 +12,7 @@
 ! **************************************************************************************************
 
 MODULE rt_bse
+   USE bandstructure_api,               ONLY: post_scf_bandstructure_type
    USE bibliography,                    ONLY: Marek2025,&
                                               cite_reference
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
@@ -72,7 +73,6 @@ MODULE rt_bse
    USE message_passing,                 ONLY: mp_para_env_type
    USE moments_utils,                   ONLY: get_reference_point
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env
    USE qs_moments,                      ONLY: build_local_moment_matrix
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&

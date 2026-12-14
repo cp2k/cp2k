@@ -13,8 +13,8 @@ MODULE cp_dbcsr_contrib
         dbcsr_get_occupation, dbcsr_get_readonly_block_p, dbcsr_get_stored_coordinates, &
         dbcsr_has_symmetry, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
         dbcsr_iterator_readonly_start, dbcsr_iterator_start, dbcsr_iterator_stop, &
-        dbcsr_iterator_type, dbcsr_p_type, dbcsr_put_block, dbcsr_reserve_blocks, dbcsr_type, &
-        dbcsr_work_create
+        dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, dbcsr_release, &
+        dbcsr_reserve_blocks, dbcsr_type, dbcsr_work_create
    USE dbm_tests,                       ONLY: generate_larnv_seed
    USE kinds,                           ONLY: default_string_length,&
                                               dp
@@ -27,6 +27,7 @@ MODULE cp_dbcsr_contrib
 
    PUBLIC :: dbcsr_hadamard_product
    PUBLIC :: dbcsr_hadamard_product_inplace
+   PUBLIC :: dbcsr_contract_ABA
    PUBLIC :: dbcsr_maxabs
    PUBLIC :: dbcsr_frobenius_norm
    PUBLIC :: dbcsr_gershgorin_norm
@@ -143,6 +144,58 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE dbcsr_hadamard_product_inplace
+
+! **************************************************************************************************
+!> \brief Computes C = op(A) B op(A)^T for DBCSR matrices, with op(A) = A or op(A) = A^T.
+!> \param trans_A "N": op(A) = A, C = A B A^T; "T": op(A) = A^T, C = A^T B A
+!> \param matrix_A left and right matrix A
+!> \param matrix_B input matrix B
+!> \param matrix_C output matrix C
+!> \param eps_filter filtering threshold for both matrix multiplications
+!> \param retain_sparsity if true, only existing blocks of C are filled
+! **************************************************************************************************
+   SUBROUTINE dbcsr_contract_ABA(trans_A, matrix_A, matrix_B, matrix_C, eps_filter, retain_sparsity)
+      CHARACTER(LEN=1), INTENT(IN)                       :: trans_A
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_A, matrix_B, matrix_C
+      REAL(KIND=dp), INTENT(IN)                          :: eps_filter
+      LOGICAL, INTENT(IN), OPTIONAL                      :: retain_sparsity
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_contract_ABA'
+
+      INTEGER                                            :: handle
+      LOGICAL                                            :: my_retain_sparsity
+      TYPE(dbcsr_type)                                   :: work
+
+      CALL timeset(routineN, handle)
+
+      my_retain_sparsity = .FALSE.
+      IF (PRESENT(retain_sparsity)) my_retain_sparsity = retain_sparsity
+
+      CALL dbcsr_create(work, template=matrix_A)
+
+      SELECT CASE (trans_A)
+      CASE ("N")
+         ! C = A B A^T
+         CALL dbcsr_multiply("N", "N", 1.0_dp, matrix_A, matrix_B, &
+                             0.0_dp, work, filter_eps=eps_filter)
+         CALL dbcsr_multiply("N", "T", 1.0_dp, work, matrix_A, &
+                             0.0_dp, matrix_C, filter_eps=eps_filter, &
+                             retain_sparsity=my_retain_sparsity)
+      CASE ("T")
+         ! C = A^T B A
+         CALL dbcsr_multiply("N", "N", 1.0_dp, matrix_B, matrix_A, &
+                             0.0_dp, work, filter_eps=eps_filter)
+         CALL dbcsr_multiply("T", "N", 1.0_dp, matrix_A, work, &
+                             0.0_dp, matrix_C, filter_eps=eps_filter, &
+                             retain_sparsity=my_retain_sparsity)
+      CASE DEFAULT
+         CPABORT("trans_A of dbcsr_contract_ABA must be N or T")
+      END SELECT
+      CALL dbcsr_release(work)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE dbcsr_contract_ABA
 
 ! **************************************************************************************************
 !> \brief Compute the maxabs norm of a dbcsr matrix

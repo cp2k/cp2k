@@ -17,6 +17,7 @@ MODULE mp2
                                               admm_uncorrect_for_eigenvalues
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
+   USE bandstructure_api,               ONLY: run_ri_rs_rpa
    USE bibliography,                    ONLY: Bussy2023,&
                                               DelBen2012,&
                                               DelBen2015b,&
@@ -97,7 +98,6 @@ MODULE mp2
                                               eigensolver_symm
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE rpa_gw_sigma_x,                  ONLY: compute_vec_Sigma_x_minus_vxc_gw
-   USE rpa_ri_rs_kp,                    ONLY: run_ri_rs_rpa
    USE scf_control_types,               ONLY: scf_control_type
    USE virial_types,                    ONLY: virial_type
 

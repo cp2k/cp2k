@@ -86,7 +86,6 @@ list(
   atom_utils.F
   atom_xc.F
   auto_basis.F
-  post_scf_bandstructure_methods.F
   soc_pseudopotential_methods.F
   soc_pseudopotential_utils.F
   soc_spinor_output.F
@@ -230,9 +229,6 @@ list(
   fist_nonbond_env_types.F
   fist_nonbond_force.F
   fist_pol_scf.F
-  floquet_main.F
-  floquet_types.F
-  floquet_utils.F
   force_env_methods.F
   force_env_types.F
   force_env_utils.F
@@ -259,34 +255,6 @@ list(
   group_dist_types.F
   grrm_utils.F
   gapw_1c_basis_set.F
-  gw_ri_rs_chi_sigma_kernels.F
-  gw_ri_rs_evgw0.F
-  gw_ri_rs_kp.F
-  gw_ri_rs_kp_q0_corr.F
-  gw_ri_rs_kp_types.F
-  gw_ri_rs_kp_utils.F
-  gw_ri_rs_setup.F
-  gw_gamma_q0_corr.F
-  gw_gamma_q0_corr_types.F
-  gw_utils_compute_V_and_W.F
-  gw_utils_dbcsr.F
-  gw_utils_fm.F
-  gw_utils_nevanlinna.F
-  gw_utils_static_cohsex.F
-  gw.F
-  gw_tensor_gamma.F
-  gw_tensor_gamma_3c.F
-  gw_tensor_gamma_q0_corr.F
-  gw_tensor_gamma_static_cohsex.F
-  gw_tensor_kp.F
-  gw_ri_rs_non_periodic.F
-  gw_ri_rs_gamma.F
-  gw_ri_rs_gamma_q0_corr.F
-  gw_ri_rs_gamma_q0_corr_kernels.F
-  gw_ri_rs_gamma_static_cohsex.F
-  post_scf_bandstructure_types.F
-  post_scf_bandstructure_utils.F
-  gw_utils.F
   hairy_probes.F
   hartree_local_methods.F
   hartree_local_types.F
@@ -839,9 +807,6 @@ list(
   rpa_gw_static_cohsex.F
   rpa_im_time.F
   rpa_main.F
-  rpa_ri_rs_kp.F
-  rpa_ri_rs_kp_forces_stress.F
-  rpa_ri_rs_kp_forces_stress_utils.F
   rpa_sigma_functional.F
   rpa_rse.F
   rpa_im_time_force_types.F
@@ -978,6 +943,46 @@ list(
   arnoldi/arnoldi_methods.F
   arnoldi/arnoldi_types.F
   arnoldi/arnoldi_vector.F)
+
+list(
+  APPEND
+  CP2K_SRCS_F
+  bandstructure/bandstructure_api.F
+  bandstructure/floquet_main.F
+  bandstructure/floquet_types.F
+  bandstructure/floquet_utils.F
+  bandstructure/gw.F
+  bandstructure/gw_gamma_q0_corr.F
+  bandstructure/gw_gamma_q0_corr_types.F
+  bandstructure/gw_ri_rs_chi_sigma_kernels.F
+  bandstructure/gw_ri_rs_evgw0.F
+  bandstructure/gw_ri_rs_gamma.F
+  bandstructure/gw_ri_rs_gamma_q0_corr.F
+  bandstructure/gw_ri_rs_gamma_q0_corr_kernels.F
+  bandstructure/gw_ri_rs_gamma_static_cohsex.F
+  bandstructure/gw_ri_rs_kp.F
+  bandstructure/gw_ri_rs_kp_q0_corr.F
+  bandstructure/gw_ri_rs_kp_types.F
+  bandstructure/gw_ri_rs_kp_utils.F
+  bandstructure/gw_ri_rs_non_periodic.F
+  bandstructure/gw_ri_rs_setup.F
+  bandstructure/gw_tensor_gamma.F
+  bandstructure/gw_tensor_gamma_3c.F
+  bandstructure/gw_tensor_gamma_q0_corr.F
+  bandstructure/gw_tensor_gamma_static_cohsex.F
+  bandstructure/gw_tensor_kp.F
+  bandstructure/gw_utils.F
+  bandstructure/gw_utils_compute_V_and_W.F
+  bandstructure/gw_utils_dbcsr.F
+  bandstructure/gw_utils_fm.F
+  bandstructure/gw_utils_nevanlinna.F
+  bandstructure/gw_utils_static_cohsex.F
+  bandstructure/post_scf_bandstructure_methods.F
+  bandstructure/post_scf_bandstructure_types.F
+  bandstructure/post_scf_bandstructure_utils.F
+  bandstructure/rpa_ri_rs_kp.F
+  bandstructure/rpa_ri_rs_kp_forces_stress.F
+  bandstructure/rpa_ri_rs_kp_forces_stress_utils.F)
 
 list(
   APPEND

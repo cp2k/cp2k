@@ -79,26 +79,20 @@ CONTAINS
 !>        Periodic systems use the same neighbouring-image convention for ϕ_μ(r_l) and Z_lP.
 !>        The basis sets, ranks, output unit, RI metric and sizes_AO are those of
 !>        ri_rs_set_basis_and_parallel_environment.
+!>        The settings of the build are those stored in ri_rs by the caller: eps_filter (filter
+!>        threshold of ϕ_μ(r_l) and Z_lP), restart_prefix and write_Z_lP_restart (Z_lP restart file
+!>        <restart_prefix>Z_lP.matrix) and cutoff_radius_w0 (a positive value builds the grid-block
+!>        centroids that a cut of grid-block pairs needs, e.g. the W0 cut of RT-BSE).
 !> \param qs_env electronic-structure environment
 !> \param ri_rs RI-RS settings, geometry and owned output matrices
 !> \param auto_ri AUTO_RI basis: the RI functions of an atom are its optimized contractions
 !> \param matrix_ao_template AO x AO matrix whose distribution the matrix ϕ_μ(r_l) follows
-!> \param eps_filter filter threshold of the AO values ϕ_μ(r_l) and of Z_lP
-!> \param restart_prefix prefix of the Z_lP restart file <prefix>Z_lP.matrix
-!> \param cutoff_radius_w0 a positive value builds the grid-block centroids that a cut of grid-block
-!>        pairs needs, e.g. the W0 cut of RT-BSE
-!> \param write_Z_lP_restart write Z_lP to <restart_prefix>Z_lP.matrix after the fit
 ! **************************************************************************************************
-   SUBROUTINE build_ri_rs_grid_and_Z_lP_gamma(qs_env, ri_rs, auto_ri, matrix_ao_template, eps_filter, &
-                                              restart_prefix, cutoff_radius_w0, write_Z_lP_restart)
+   SUBROUTINE build_ri_rs_grid_and_Z_lP_gamma(qs_env, ri_rs, auto_ri, matrix_ao_template)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_ao_template
-      REAL(KIND=dp), INTENT(IN)                          :: eps_filter
-      CHARACTER(LEN=*), INTENT(IN)                       :: restart_prefix
-      REAL(KIND=dp), INTENT(IN)                          :: cutoff_radius_w0
-      LOGICAL, INTENT(IN)                                :: write_Z_lP_restart
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_ri_rs_grid_and_Z_lP_gamma'
 
@@ -118,7 +112,7 @@ CONTAINS
          ! AO/RI support radii determine which atoms and grid points enter each local fit.
          IF (.NOT. ALLOCATED(ri_rs%radius_ao_per_atom)) THEN
             CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
-                                                 eps_filter, ri_rs%unit_nr)
+                                                 ri_rs%eps_filter, ri_rs%unit_nr)
          END IF
          ! Place atom-centered RI-RS grids at r_l = R_A + r_l^(A), then flatten them into one grid.
          CALL setup_ri_rs_grid(ri_rs)
@@ -133,16 +127,17 @@ CONTAINS
          END IF
          ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for the Γ-point.
          CALL build_ao_values_on_grid_dbcsr(ri_rs, ri_rs%basis_set_AO, &
-                                            matrix_ao_template, ri_rs%para_env, eps_filter, &
+                                            matrix_ao_template, ri_rs%para_env, ri_rs%eps_filter, &
                                             ri_rs%unit_nr, &
                                             periodic_images=periodic_images, &
-                                            cutoff_radius_w0=cutoff_radius_w0, &
+                                            cutoff_radius_w0=ri_rs%cutoff_radius_w0, &
                                             periodic_pair_cutoff=(ri_rs%periodic_chi_and_W .AND. &
                                                                   ri_rs%cutoff_radius_v_w > 0.0_dp))
          CALL print_matrix_occupation(ri_rs%mat_phi_mu_l, 'ϕ_μ(r_l)', &
                                       ri_rs%para_env, ri_rs%unit_nr)
          ! Fit Z_lP using the integration domains and RI basis described in compute_Z_lP_gamma below.
-         CALL compute_Z_lP_gamma(qs_env, ri_rs, auto_ri, sizes_RI, eps_filter, restart_prefix, write_Z_lP_restart, &
+         CALL compute_Z_lP_gamma(qs_env, ri_rs, auto_ri, sizes_RI, ri_rs%eps_filter, ri_rs%restart_prefix, &
+                                 ri_rs%write_Z_lP_restart, &
                                  ri_rs%grid_points, ri_rs%mat_phi_mu_l, ri_rs%mat_Z_lP, &
                                  periodic_images=periodic_images)
          DEALLOCATE (sizes_RI)

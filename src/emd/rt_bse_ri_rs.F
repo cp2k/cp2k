@@ -33,7 +33,8 @@ MODULE rt_bse_ri_rs
         dbcsr_get_info, dbcsr_get_occupation, dbcsr_iterator_blocks_left, &
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
         dbcsr_multiply, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_frobenius_norm,&
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_contract_ABA,&
+                                              dbcsr_frobenius_norm,&
                                               dbcsr_get_diag,&
                                               dbcsr_hadamard_product_inplace,&
                                               dbcsr_scale_by_vector
@@ -42,8 +43,6 @@ MODULE rt_bse_ri_rs
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE gw_ri_rs_setup,                  ONLY: build_ri_rs_grid_and_Z_lP
-   USE gw_utils_dbcsr,                  ONLY: dbcsr_contract_ABA
    USE input_constants,                 ONLY: rtp_bse_screening_alpha,&
                                               rtp_bse_screening_screened
    USE kinds,                           ONLY: dp
@@ -51,6 +50,7 @@ MODULE rt_bse_ri_rs
    USE message_passing,                 ONLY: mp_para_env_type
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: qs_environment_type
+   USE ri_rs_api,                       ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_coulomb_matrix_in_ri_basis,&
                                               create_square_dbcsr_distribution,&
                                               release_dbcsr_distribution_and_matrices,&
@@ -99,7 +99,8 @@ CONTAINS
          RETURN
       END IF
 
-      CALL build_ri_rs_grid_and_Z_lP(qs_env, rtbse_env%bs_env)
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, rtbse_env%bs_env%ri_rs, rtbse_env%bs_env%auto_ri, &
+                                           rtbse_env%bs_env%mat_ao_ao%matrix)
       t1 = m_walltime()
 
       ! Store the M^-1-sandwiched RI-basis Coulomb M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis
@@ -166,7 +167,8 @@ CONTAINS
       END IF
 
       ! 1. RI-RS representation and the grid×grid topology
-      CALL build_ri_rs_grid_and_Z_lP(qs_env, rtbse_env%bs_env)
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, rtbse_env%bs_env%ri_rs, rtbse_env%bs_env%auto_ri, &
+                                           rtbse_env%bs_env%mat_ao_ao%matrix)
       t1 = m_walltime()
 
       CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
@@ -208,11 +210,11 @@ CONTAINS
                                            rtbse_env%cutoff_radius_w0)
          ! under retain_sparsity DBCSR does not filter the second multiply (dbcsr_mm_multrec.F),
          ! so a radius wider than the cell equals the uncut build only while eps_filter prunes nothing on W0
-         CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
+         CALL dbcsr_contract_ABA("N", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
                                  rtbse_env%mat_W0_grid, rtbse_env%bs_env%eps_filter, &
                                  retain_sparsity=.TRUE.)
       ELSE
-         CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
+         CALL dbcsr_contract_ABA("N", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
                                  rtbse_env%mat_W0_grid, rtbse_env%bs_env%eps_filter)
       END IF
 
@@ -323,7 +325,7 @@ CONTAINS
       CALL dbcsr_create(matrix_rho_grid, template=rtbse_env%mat_W0_grid)
       CALL dbcsr_copy(matrix_rho_grid, rtbse_env%mat_W0_grid)
       CALL dbcsr_set(matrix_rho_grid, 0.0_dp)
-      CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
+      CALL dbcsr_contract_ABA("N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
                               matrix_rho_grid, 0.0_dp, retain_sparsity=.TRUE.)
 
       ! 3. Harvest the grid density n_l for the Hartree
@@ -350,7 +352,7 @@ CONTAINS
       ! Σ_µν = sum_ll' ϕ_lµ [ρ^grid ∘ W^0]_ll' ϕ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
       ! Unfiltered for self-adjointness, as the forward projection above.
-      CALL dbcsr_contract_ABA("T", "N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
+      CALL dbcsr_contract_ABA("T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
                               matrix_Sigma_AO, 0.0_dp)
 
       ! Σ is linear in W, so ALPHA scales Σ here and its W^0 keeps V's block pattern, which the
@@ -480,7 +482,7 @@ CONTAINS
       ! pairs and breaks Hartree self-adjointness (L non-Hermitian).
       ! TODO: this full grid×grid is built only for its diagonal n_l; a diagonal-only build would
       ! avoid it, once a performance test confirms the gain.
-      CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
+      CALL dbcsr_contract_ABA("N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
                               matrix_rho_grid, 0.0_dp)
       n_vec = 0.0_dp
       CALL dbcsr_get_diag(matrix_rho_grid, n_vec)

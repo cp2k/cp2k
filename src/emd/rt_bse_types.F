@@ -12,7 +12,10 @@
 
 MODULE rt_bse_types
 
+   USE bandstructure_api,               ONLY: compute_3c_integrals,&
+                                              post_scf_bandstructure_type
    USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE bse_bs_env_link,                 ONLY: report_gw_level_marks
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
                                               cp_cfm_set_all,&
@@ -36,12 +39,10 @@ MODULE rt_bse_types
                                               dbt_destroy,&
                                               dbt_type
    USE force_env_types,                 ONLY: force_env_type
-   USE gw_tensor_Gamma_3c,              ONLY: compute_3c_integrals
-   USE gw_utils,                        ONLY: report_gw_level_marks,&
-                                              rtbse_resolve_rirs_flag
    USE input_constants,                 ONLY: &
         do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
-        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_rs, rtp_bse_screening_bare, &
+        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse_linearized, &
         use_mom_ref_coac, xc_funct_no_shortcut, xc_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -58,9 +59,6 @@ MODULE rt_bse_types
                                               mo_window_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: eps_qp_gap,&
-                                              max_qp_gap,&
-                                              post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
@@ -511,9 +509,11 @@ CONTAINS
                                      .AND. rtbse_env%screening /= rtp_bse_screening_none
       END IF
       ! RI-RS kernel switch (KERNEL_RI: DEFAULT=do_gw_ri_rs, RS/AO force, full-RTBSE force-off)
-      ! is resolved by the shared helper so de_init_bs_env reaches the same verdict when
-      ! deciding whether to retain nl_3c.
       CALL rtbse_resolve_rirs_flag(force_env%qs_env, bs_env, rirs_kernel=rtbse_env%rirs_kernel)
+      ! the GW keeps its 3c neighbour list for the RT-BSE; the RI-RS kernels do not read it
+      IF (rtbse_env%rirs_kernel .AND. ASSOCIATED(bs_env%nl_3c%ij_list) .AND. .NOT. bs_env%keep_3c_nl) THEN
+         CALL neighbor_list_3c_destroy(bs_env%nl_3c)
+      END IF
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG", &
                                 l_val=rtbse_env%diagnose_liouvillian_eig)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%EPS_FILTER_RHO", &
@@ -1090,6 +1090,51 @@ CONTAINS
    END SUBROUTINE release_kernel_workspaces
 
 ! **************************************************************************************************
+!> \brief Resolve the linRTBSE RI-RS kernel switch from the KERNEL_RI input and the GW default.
+!> \param qs_env ...
+!> \param bs_env ...
+!> \param rirs_kernel (optional) .TRUE. if the Hartree + SEX kernels use the RI-RS grid backend
+!> \author Maximilian Graml
+!> \note KERNEL_RI=DEFAULT follows bs_env%do_gw_ri_rs; RS/AO force; forced .FALSE. for
+!>       non-linearized (full) RT-BSE (warn on explicit RS).
+! **************************************************************************************************
+   SUBROUTINE rtbse_resolve_rirs_flag(qs_env, bs_env, rirs_kernel)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: rirs_kernel
+
+      INTEGER                                            :: kernel_ri
+      LOGICAL                                            :: my_rirs_kernel
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(section_vals_type), POINTER                   :: input
+
+      NULLIFY (dft_control, input)
+      CALL get_qs_env(qs_env, dft_control=dft_control, input=input)
+
+      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL_RI", &
+                                i_val=kernel_ri)
+      SELECT CASE (kernel_ri)
+      CASE (rtp_bse_kernel_ri_rs)
+         my_rirs_kernel = .TRUE.
+      CASE (rtp_bse_kernel_ri_ao)
+         my_rirs_kernel = .FALSE.
+      CASE DEFAULT  ! rtp_bse_kernel_ri_default
+         my_rirs_kernel = bs_env%do_gw_ri_rs
+      END SELECT
+
+      ! RI-RS kernels are implemented for linearized RT-BSE only; full RT-BSE always uses AO-RI.
+      IF (dft_control%rtp_control%rtp_method /= rtp_method_bse_linearized) THEN
+         IF (kernel_ri == rtp_bse_kernel_ri_rs) THEN
+            CPWARN("RI-RS kernels are implemented for linearized RT-BSE only; forcing AO")
+         END IF
+         my_rirs_kernel = .FALSE.
+      END IF
+
+      IF (PRESENT(rirs_kernel)) rirs_kernel = my_rirs_kernel
+
+   END SUBROUTINE rtbse_resolve_rirs_flag
+
+! **************************************************************************************************
 !> \brief Abort if the quasiparticle spectrum handed to the propagator is inverted or has diverged.
 !>
 !> Tests the fundamental gap per spin channel - not E(HOMO+1) - E(HOMO), since GW reorders levels -
@@ -1128,14 +1173,14 @@ CONTAINS
                    MAXVAL(bs_env%eigenval_scf_Gamma(1:homo, ispin))
 
          ! requiring a healthy SCF gap keeps the inversion test from firing on a genuine metal
-         IF (gap < -eps_qp_gap .AND. gap_scf > eps_qp_gap) THEN
+         IF (gap < -bs_env%eps_qp_gap .AND. gap_scf > bs_env%eps_qp_gap) THEN
             CALL cp_abort(__LOCATION__, &
                           "RTBSE: the quasiparticle gap of PROPERTIES%BANDSTRUCTURE%GW for spin "// &
                           TRIM(ADJUSTL(cp_to_string(ispin)))//" is negative ("// &
                           TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
                           " eV): propagating an inverted spectrum is meaningless. Check the GW "// &
                           "numerical parameters, or set "//TRIM(remedy))
-         ELSE IF (ABS(gap) > max_qp_gap) THEN
+         ELSE IF (ABS(gap) > bs_env%max_qp_gap) THEN
             CALL cp_abort(__LOCATION__, &
                           "RTBSE: the quasiparticle gap of PROPERTIES%BANDSTRUCTURE%GW for spin "// &
                           TRIM(ADJUSTL(cp_to_string(ispin)))//" is implausibly large ("// &
