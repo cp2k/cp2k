@@ -166,8 +166,15 @@ MODULE x2c_hamiltonian_correction
    REAL(KIND=dp), PARAMETER, PRIVATE    :: one_centre_eigenvalue_threshold = 1.0E-14_dp
 
    ! in the crystal, combinations of the primitive Gaussians at one k-point with an overlap
-   ! eigenvalue below this fraction of the largest one are left out (canonical orthogonalisation)
-   REAL(KIND=dp), PARAMETER, PRIVATE    :: overlap_eigenvalue_threshold = 1.0E-10_dp
+   ! eigenvalue below this fraction of the largest one are left out (canonical orthogonalisation);
+   ! V(k) and W(k) of the remaining combinations are accurate enough for the decoupling
+   ! (1e-10 gave positive eigenvalues of W(k) and a spurious solution, AlSb)
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: overlap_eigenvalue_threshold = 1.0E-8_dp
+
+   ! of these, combinations with a kinetic energy below this fraction of the largest one (Bloch sums
+   ! of diffuse functions close to a constant function at Γ) have no small component σ·p χ and
+   ! make the metric of the modified Dirac equation singular; they are left out as well
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: kinetic_eigenvalue_threshold = 1.0E-12_dp
 
    ! largest weight of an atomic orbital ϕ_μ outside the space of the primitive Gaussians,
    ! 1 - <ϕ_μ|P|ϕ_μ> with the projector P onto that space; the left-out combinations give up to
@@ -1635,15 +1642,18 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief X2C at one k-point, full matrices of one k-point group. In the crystal, diffuse primitive
 !>        Gaussians of neighbouring atoms can be nearly linearly dependent although every atom's own
-!>        set is orthonormal; then the modified Dirac equation is solved in the orthonormal basis
-!>        of the eigenvectors U_pi of S_pq(k) with eigenvalues λ_i above the threshold:
+!>        set is orthonormal. The metric of the modified Dirac equation then contains T(k)/(2c^2)
+!>        with eigenvalues down to λ_min(S) T/(2c^2), and its Cholesky decomposition loses all digits
+!>        of the large components. The equation is therefore solved in the orthonormal basis of the
+!>        eigenvectors U_pi of S_pq(k) with eigenvalues λ_i above the threshold:
 !>
 !>          X_pi = U_pi λ_i^(-1/2),   M'_ij = Σ_pq X*_pi M_pq X_qj   (M = T, V, W, W^α),   S' = 1,
 !>
 !>          Δh_pq = Σ_ij [S X]_pi Δh'_ij [S X]*_qj,
 !>
-!>        and the same for L̃^α. Without linear dependence the equation is solved in the primitive
-!>        Gaussians, which is the same result.
+!>        and the same for L̃^α. Of the X_pi, the combinations with a kinetic energy far below the
+!>        largest one are left out as well (eigenvectors of T'_ij). Forces are computed in the
+!>        primitive Gaussians and need all λ_i above the threshold.
 !> \param s S_pq(k)
 !> \param t T_pq(k)
 !> \param v V_pq(k)
@@ -1669,10 +1679,11 @@ CONTAINS
       COMPLEX(KIND=dp), PARAMETER                        :: z_one = (1.0_dp, 0.0_dp), &
                                                             z_zero = (0.0_dp, 0.0_dp)
 
-      INTEGER                                            :: alpha, handle, m, n
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
-      TYPE(cp_cfm_type)                                  :: correction_m, eigenvectors, metric_x, &
-                                                            s_m, t_m, v_m, w_m, work_n, work_nm, x
+      INTEGER                                            :: alpha, handle, m, m_s, n
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, kinetic_eigenvalues
+      TYPE(cp_cfm_type)                                  :: correction_m, eigenvectors, &
+                                                            kinetic_vectors, metric_x, s_m, t_m, &
+                                                            v_m, w_m, work_n, work_nm, x, x_s
       TYPE(cp_cfm_type), DIMENSION(3)                    :: spin_orbit_m, w_so_m
       TYPE(cp_fm_struct_type), POINTER                   :: struct_m, struct_n, struct_nm
 
@@ -1687,17 +1698,44 @@ CONTAINS
       CALL cp_cfm_heevd(work_n, eigenvectors, eigenvalues)
       m = COUNT(eigenvalues > overlap_eigenvalue_threshold*eigenvalues(n))
 
-      IF (m == n) THEN
-         CALL modified_dirac_equation_at_k(s, t, v, w, correction, density, adjoint, w_so, &
-                                           spin_orbit)
+      IF (PRESENT(adjoint)) THEN
+         IF (m < n) CPABORT("X2C forces: linearly dependent primitive Gaussians")
+         CALL modified_dirac_equation_at_k(s, t, v, w, correction, density, adjoint)
       ELSE
-         IF (PRESENT(adjoint)) CPABORT("X2C forces: linearly dependent primitive Gaussians")
+         ! X = U λ^(-1/2) of the m largest eigenvalues of S(k)
          NULLIFY (struct_m, struct_nm)
          CALL cp_fm_struct_create(struct_m, template_fmstruct=struct_n, nrow_global=m, &
                                   ncol_global=m)
          CALL cp_fm_struct_create(struct_nm, template_fmstruct=struct_n, nrow_global=n, &
                                   ncol_global=m)
+         CALL cp_cfm_create(x_s, struct_nm)
+         CALL cp_cfm_create(work_nm, struct_nm)
+         CALL cp_cfm_create(t_m, struct_m)
+         CALL cp_cfm_create(kinetic_vectors, struct_m)
+         CALL copy_cfm_block(eigenvectors, x_s, n, m, 1, n - m + 1, 1, 1)
+         CALL cp_cfm_column_scale(x_s, CMPLX(1.0_dp/SQRT(eigenvalues(n - m + 1:n)), 0.0_dp, KIND=dp))
+
+         ! X ← X U^T with the eigenvectors U^T_ij of T'_ij above the kinetic threshold
+         ALLOCATE (kinetic_eigenvalues(m))
+         CALL orthonormal_basis_matrix(t, x_s, work_nm, t_m)
+         CALL cp_cfm_heevd(t_m, kinetic_vectors, kinetic_eigenvalues)
+         m_s = m
+         m = COUNT(kinetic_eigenvalues > kinetic_eigenvalue_threshold*kinetic_eigenvalues(m_s))
+         CALL cp_cfm_release(t_m)
+         CALL cp_cfm_release(work_nm)
+         CALL cp_fm_struct_release(struct_m)
+         CALL cp_fm_struct_release(struct_nm)
+         CALL cp_fm_struct_create(struct_m, template_fmstruct=struct_n, nrow_global=m, &
+                                  ncol_global=m)
+         CALL cp_fm_struct_create(struct_nm, template_fmstruct=struct_n, nrow_global=n, &
+                                  ncol_global=m)
          CALL cp_cfm_create(x, struct_nm)
+         CALL cp_cfm_gemm('N', 'N', n, m, m_s, z_one, x_s, kinetic_vectors, z_zero, x, &
+                          b_first_col=m_s - m + 1)
+         CALL cp_cfm_release(x_s)
+         CALL cp_cfm_release(kinetic_vectors)
+         DEALLOCATE (kinetic_eigenvalues)
+
          CALL cp_cfm_create(metric_x, struct_nm)
          CALL cp_cfm_create(work_nm, struct_nm)
          CALL cp_cfm_create(s_m, struct_m)
@@ -1705,10 +1743,6 @@ CONTAINS
          CALL cp_cfm_create(v_m, struct_m)
          CALL cp_cfm_create(w_m, struct_m)
          CALL cp_cfm_create(correction_m, struct_m)
-
-         ! X = U λ^(-1/2) of the m largest eigenvalues, S X
-         CALL copy_cfm_block(eigenvectors, x, n, m, 1, n - m + 1, 1, 1)
-         CALL cp_cfm_column_scale(x, CMPLX(1.0_dp/SQRT(eigenvalues(n - m + 1:n)), 0.0_dp, KIND=dp))
          CALL cp_cfm_gemm('N', 'N', n, m, n, z_one, s, x, z_zero, metric_x)
 
          CALL cp_cfm_set_all(s_m, z_zero, z_one)
