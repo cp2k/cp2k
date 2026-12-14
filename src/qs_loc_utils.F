@@ -980,10 +980,12 @@ CONTAINS
 !> \param evals ...
 !> \param tot_zeff_corr ...
 !> \param do_mixed ...
+!> \param do_mo_eig if .FALSE., the subspace eigenvalues of the MOs of qs_env are not computed
+!>        (make_mo_eig with OT), which would also rotate these MOs; default .TRUE.
 ! **************************************************************************************************
    SUBROUTINE qs_loc_init(qs_env, qs_loc_env, localize_section, mos_localized, &
                           do_homo, do_mo_cubes, mo_loc_history, evals, &
-                          tot_zeff_corr, do_mixed)
+                          tot_zeff_corr, do_mixed, do_mo_eig)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_loc_env_type), POINTER                     :: qs_loc_env
@@ -994,14 +996,14 @@ CONTAINS
       TYPE(cp_1d_r_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: evals
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: tot_zeff_corr
-      LOGICAL, OPTIONAL                                  :: do_mixed
+      LOGICAL, OPTIONAL                                  :: do_mixed, do_mo_eig
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_loc_init'
 
       INTEGER :: handle, homo, i, ilast_intocc, ilow, ispin, iup, n_mo(2), n_mos(2), nao, &
          nelectron, nextra, nmoloc(2), nocc, npocc, nspin, output_unit
       LOGICAL                                            :: my_do_homo, my_do_mixed, my_do_mo_cubes, &
-                                                            restart_found
+                                                            my_do_mo_eig, restart_found
       REAL(KIND=dp)                                      :: maxocc, my_tot_zeff_corr
       REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues, occupation
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -1040,6 +1042,11 @@ CONTAINS
          my_do_mo_cubes = do_mo_cubes
       ELSE
          my_do_mo_cubes = .FALSE.
+      END IF
+      IF (PRESENT(do_mo_eig)) THEN
+         my_do_mo_eig = do_mo_eig
+      ELSE
+         my_do_mo_eig = .TRUE.
       END IF
       IF (PRESENT(do_mixed)) THEN
          my_do_mixed = do_mixed
@@ -1101,7 +1108,7 @@ CONTAINS
                                mo_coeff=mo_coeff, eigenvalues=mo_eigenvalues, occupation_numbers=occupation, &
                                maxocc=maxocc)
                ! Get eigenstates (only needed if not already calculated before)
-               IF ((.NOT. my_do_mo_cubes) &
+               IF (my_do_mo_eig .AND. (.NOT. my_do_mo_cubes) &
                    .AND. my_do_homo .AND. ASSOCIATED(qs_env%scf_env) &
                    .AND. qs_env%scf_env%method == ot_method_nr .AND. (.NOT. dft_control%restricted)) THEN
                   CALL make_mo_eig(mos, nspin, ks_rmpv, scf_control, mo_derivs)

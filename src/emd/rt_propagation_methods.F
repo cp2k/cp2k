@@ -948,9 +948,10 @@ CONTAINS
                mo_real(ispin) = mo_localized(2*ispin - 1)
             END DO
 
-            ! set up the operators and the list of states, do_mo_cubes: do not change the MOs of qs_env
+            ! set up the operators and the list of states. do_mo_eig=.FALSE.: the eigenvalues of the
+            ! real KS matrix mean nothing during the propagation, and the MOs of qs_env are not rotated
             CALL qs_loc_init(qs_env, qs_loc_env, loc_section, mo_real, do_homo=.TRUE., &
-                             do_mo_cubes=.TRUE.)
+                             do_mo_eig=.FALSE.)
             qs_loc_env%tag_mo = "HOMO"
 
             ! The propagator acts on all MOs in the same way, also if the atoms move: the last rotation

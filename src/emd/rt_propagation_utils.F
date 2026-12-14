@@ -189,8 +189,7 @@ CONTAINS
          CALL cp_abort(__LOCATION__, "LOCALIZE_INITIAL_WFN requires the DFT%LOCALIZE section "// &
                        "with a localization METHOD")
       END IF
-      CALL qs_loc_init(qs_env, qs_loc_env, loc_section, mo_localized, do_homo=.TRUE., &
-                       do_mo_cubes=.FALSE.)
+      CALL qs_loc_init(qs_env, qs_loc_env, loc_section, mo_localized, do_homo=.TRUE.)
 
       CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool)
       CALL auxbas_pw_pool%create_pw(wf_r)
