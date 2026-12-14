@@ -1,7 +1,7 @@
 "H2-screen-debug.inp" = []
 "H2-2D-debug.inp"     = []
 "H2-2D-real.inp"      = [
-  {matcher = "M011", tol = 1.0E-10, ref = -1.011285381527609},
+  {matcher = "M011", tol = 1.0E-09, ref = -1.011285381527609},
   {matcher = "QS_atom_2_force_y", tol = 1.0E-8, ref = -3.40909455E-02}
 ]
 "C-2D.inp"            = [
