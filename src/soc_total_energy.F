@@ -26,7 +26,7 @@
 !>        L^α_μν(R): spin-orbit part of the GTH pseudopotentials in the atomic-orbital basis
 !>        [Hartwigsen, Goedecker, Hutter, Phys. Rev. B 58, 3641 (1998), Eqs. (18), (19)]; spin
 !>        blocks as in H_KS_spinor_kp. With METHOD X2C, L^α_μν(R) are the spin-orbit
-!>        matrices of the X2C Hamiltonian in the same convention (module x2c_scalar_relativistic).
+!>        matrices of the X2C Hamiltonian in the same convention (module x2c_relativistic_hamiltonian).
 !>        σ = ↑, ↓ label the row blocks 1..n_AO and n_AO+1..2n_AO of h;
 !>        they are the spin functions of a frame rotated by π about y. Spins along the Cartesian z
 !>        axis: module soc_spinor_output.
@@ -586,9 +586,6 @@ CONTAINS
             END IF
          END DO
       CASE (soc_method_x2c)
-         IF (qs_env%rel_control%rel_method /= rel_x2c) THEN
-            CPABORT("DFT%SOC%METHOD X2C needs DFT%RELATIVISTIC%METHOD X2C")
-         END IF
          IF (calc_forces) THEN
             CALL cp_abort(__LOCATION__, "Forces and stress of the spin-orbit coupling energy "// &
                           "are not implemented with DFT%SOC%METHOD X2C.")
