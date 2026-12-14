@@ -10,6 +10,9 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_kp_q0_corr
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_all_atoms,&
+                                              auto_ri_contraction_of_atom,&
+                                              auto_ri_type
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
@@ -41,17 +44,12 @@ MODULE gw_ri_rs_kp_q0_corr
                                               cp_fm_release,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
-   USE gw_auto_ri_types,                ONLY: auto_ri_type
-   USE gw_ri_rs_kp_lattice,             ONLY: &
-        assemble_AA_contraction, block_range, build_full_cell_grid, build_ri_2c_lattice, &
-        complex_bytes, gamma_auxiliary_charges, grid_pair_indices, grid_pair_shift, &
-        owned_mo_coefficients, ri_2c_lattice_to_kp, ri_metric_head_zero
    USE gw_ri_rs_kp_types,               ONLY: gamma_atom_projection_type,&
                                               gamma_correction_type,&
                                               gwkp_type
-   USE gw_utils_fm,                     ONLY: local_complex_power,&
-                                              regularized_inverse_eigenvalues,&
-                                              regularized_metric_inverse
+   USE input_constants,                 ONLY: do_potential_short,&
+                                              do_potential_truncated
+   USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal,&
@@ -82,13 +80,17 @@ MODULE gw_ri_rs_kp_q0_corr
    USE physcon,                         ONLY: angstrom,&
                                               evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: green_function_half_exponent,&
+   USE post_scf_bandstructure_utils,    ONLY: greens_function_half_exponent,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE ri_rs_api,                       ONLY: &
+        X_ll_fft_type, charges_of_ri_functions, complex_bytes, ll_indices, local_complex_power, &
+        mo_coefficients_of_rank, regularized_inverse_eigenvalues, regularized_metric_inverse, &
+        ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells, rows_of_rank
    USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
@@ -97,11 +99,8 @@ MODULE gw_ri_rs_kp_q0_corr
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_q0_corr'
 
-   PUBLIC :: add_gamma_corr_pairs, &
-             gamma_point_correction, &
-             prepare_ri_rs_gamma_correction, &
-             q_mesh_and_gamma_shell_average, &
-             singular_head_cell_factors
+   PUBLIC :: add_gamma_corr_ll, gamma_point_correction, prepare_ri_rs_gamma_correction, &
+             q_mesh_and_gamma_shell_average, singular_head_cell_coefficients, ri_metric_head_zero
 
    ! Below |a L| = taylor_switch, radial phase moments use their Taylor series.
    REAL(KIND=dp), PARAMETER :: taylor_switch = 1.0E-4_dp
@@ -247,31 +246,31 @@ CONTAINS
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
       ! The singular full-Coulomb Γ-correction head is integrated separately.
       ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI), F_zero(bs_env%n_RI, bs_env%n_RI))
-      CALL build_ri_2c_lattice(fm_metric, metric_cells, bs_env%ri_metric, &
-                               0.0_dp, bs_env, qs_env, reference_basis=bs_env%auto_ri%enabled)
+      CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, bs_env%ri_metric, &
+                                        0.0_dp, qs_env, bs_env%basis_set_RI, bs_env%fm_RI_RI%matrix_struct, bs_env%auto_ri%enabled)
       IF (bs_env%auto_ri%enabled) THEN
          CALL gamma_metric_contract_atoms(fm_metric, bs_env%auto_ri, metric_zero)
          IF (.NOT. is_slab) THEN
             ALLOCATE (metric_ref_zero(SUM(bs_env%auto_ri%sizes_ref_RI), SUM(bs_env%auto_ri%sizes_ref_RI)))
-            CALL ri_2c_lattice_to_kp(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_ref_zero)
+            CALL ri_2c_integrals_cells_to_q(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_ref_zero)
          END IF
       ELSE
-         CALL ri_2c_lattice_to_kp(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_zero)
+         CALL ri_2c_integrals_cells_to_q(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_zero)
          IF (.NOT. is_slab) ALLOCATE (metric_ref_zero, SOURCE=metric_zero)
       END IF
       CALL cp_fm_release(fm_metric)
       DEALLOCATE (metric_cells)
       IF (is_slab) THEN
-         CALL slab_gamma_factors(qs_env, bs_env, metric_zero, F_zero, F_external)
+         CALL slab_gamma_F_density_and_F_external(qs_env, bs_env, metric_zero, F_zero, F_external)
       ELSE
          CALL coulomb_matrix_gamma(qs_env, bs_env, V_sqrt_zero, metric_ref_zero)
          DEALLOCATE (metric_ref_zero)
-         CALL gamma_metric_factor_distributed(bs_env%para_env, bs_env%regularization_RI, &
-                                              metric_zero, V_sqrt_zero, F_zero)
+         CALL F_from_metric_and_coulomb_distributed(bs_env%para_env, bs_env%regularization_RI, &
+                                                    metric_zero, V_sqrt_zero, F_zero)
          DEALLOCATE (V_sqrt_zero)
       END IF
       DEALLOCATE (metric_zero)
-      ! In 3D the two factors of the Γ-point correction are equal, F_external = F_density.
+      ! In 3D the two matrices of the Γ-point correction are equal, F_external = F_density.
       IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
       ! Bands 1, ..., last_occupied enter G(-iτ), bands first_empty, ..., n_mo G(+iτ); at T = 0
@@ -331,7 +330,7 @@ CONTAINS
       n_grid = bs_env%ri_rs%n_grid_points
       CALL accumulate_time_state(bs_env, gwkp_env%psi_lm_k, dipole, volume, last_occupied, &
                                  first_empty, first_row, time_response, time_head)
-      CALL metric_grid_rows(gwkp_env%Z_lP_zero(:, 2:, 1), F_zero, first_row, SIZE(time_response, 1), metric_rows)
+      CALL metric_grid_rows(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), F_zero, first_row, SIZE(time_response, 1), metric_rows)
       DO j_w = 1, bs_env%num_time_freq_points
          CALL gamma_ao_time_response(bs_env, time_response(:, :n_grid, :), time_response(:, n_grid + 1:, :), &
                                      time_head, metric_rows, first_row, j_w, &
@@ -347,8 +346,8 @@ CONTAINS
                     F_external, bs_env%n_RI, response_cartesian, bs_env%n_RI, &
                     z_zero, F_response_cartesian, bs_env%n_RI)
          CALL zgemm('N', 'N', bs_env%ri_rs%n_grid_points, 3, bs_env%n_RI, &
-                    CMPLX(MERGE(twopi, fourpi, is_slab)/ri_metric_head_zero(bs_env), 0.0_dp, dp), &
-                    gwkp_env%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, F_response_cartesian, bs_env%n_RI, &
+                    CMPLX(MERGE(twopi, fourpi, is_slab)/ri_metric_head_zero(bs_env%ri_metric), 0.0_dp, dp), &
+                    bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, F_response_cartesian, bs_env%n_RI, &
                     z_zero, gwkp_env%gamma_correction%wing_cartesian(:, :, j_w), bs_env%ri_rs%n_grid_points)
          DO i_direction = 1, n_directions
             q_direction_complex(:) = CMPLX(directions(:, i_direction), 0.0_dp, dp)
@@ -445,7 +444,7 @@ CONTAINS
       DEALLOCATE (gamma_kp%xkp)
       DEALLOCATE (gamma_kp, V_owned)
       IF (bs_env%auto_ri%enabled) THEN
-         CALL assemble_AA_contraction(bs_env, U)
+         CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
          ALLOCATE (V_contracted(bs_env%n_RI, bs_env%n_RI))
          V_contracted(:, :) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(V_zero, U))
          CALL MOVE_ALLOC(V_contracted, V_zero)
@@ -527,25 +526,25 @@ CONTAINS
 !> \param values_q values on the χ/W mesh, last index q; the value at q = 0 is replaced by the
 !>        weighted shell average
 !> \param q_order native q index of each column of values_q
-!> \param pair_displacement r_l - r_l' of each row of values_q; the rows carry the phase
+!> \param ll_displacement r_l - r_l' of each row of values_q; the rows carry the phase
 !>        exp(i q·(r_l - r_l')) of the grid points folded into the cell, so the average runs over
 !>        exp(-i q·(r_l - r_l')) values_q, which is smooth in q
 ! **************************************************************************************************
    SUBROUTINE q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights, values_q, q_order, &
-                                             pair_displacement)
+                                             ll_displacement)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: q_mesh(:, :), shell_weights(:)
       COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: values_q(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: q_order(:)
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pair_displacement(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ll_displacement(:, :)
 
-      INTEGER                                            :: col, i, i_pair, i_q0, iq, m1, m2, m3, &
+      INTEGER                                            :: col, i, i_ll, i_q0, iq, m1, m2, m3, &
                                                             m_max(3), n_dim, nk
       INTEGER, ALLOCATABLE                               :: shell_columns(:)
       LOGICAL, ALLOCATABLE                               :: in_shells(:), neighbour(:)
       REAL(KIND=dp) :: area, basis(3, 3), bmat(3, 3), cell_volume, d(3), dyad_gamma(6), &
-         gram(6, 6), gram_inverse(6, 6), mesh_vectors(3, 3), normal(3), projector(3, 3), r2, &
-         radius, sigma, x(3)
+         dyad_overlap(6, 6), dyad_overlap_inverse(6, 6), mesh_vectors(3, 3), normal(3), &
+         projector(3, 3), r2, radius, sigma, x(3)
       REAL(KIND=dp), ALLOCATABLE                         :: dyads(:, :), q(:, :), q_frac(:, :), &
                                                             q_norm(:), shell_dyads(:, :), &
                                                             weights(:)
@@ -617,23 +616,23 @@ CONTAINS
             in_shells(:) = neighbour .AND. q_norm < radius*(1.0_dp + 1.0E-6_dp)
             ! Minimum-norm weights w = Aᵀ (A Aᵀ)⁺ T with the unit dyads A of the selected shells.
             shell_dyads(:, :) = dyads*SPREAD(MERGE(1.0_dp, 0.0_dp, in_shells), 1, 6)
-            gram(:, :) = MATMUL(shell_dyads, TRANSPOSE(shell_dyads))
-            CALL get_pseudo_inverse_diag(gram, gram_inverse, 1.0E-10_dp)
-            weights(:) = MATMUL(MATMUL(gram_inverse, dyad_gamma), shell_dyads)
+            dyad_overlap(:, :) = MATMUL(shell_dyads, TRANSPOSE(shell_dyads))
+            CALL get_pseudo_inverse_diag(dyad_overlap, dyad_overlap_inverse, 1.0E-10_dp)
+            weights(:) = MATMUL(MATMUL(dyad_overlap_inverse, dyad_gamma), shell_dyads)
             IF (NORM2(MATMUL(shell_dyads, weights) - dyad_gamma) < 1.0E-8_dp .OR. &
                 ALL(in_shells .EQV. neighbour)) EXIT
          END DO
          IF (PRESENT(values_q)) THEN
-            CPASSERT(PRESENT(q_order) .AND. PRESENT(pair_displacement))
+            CPASSERT(PRESENT(q_order) .AND. PRESENT(ll_displacement))
             CPASSERT(SIZE(q_order) == nk)
             i_q0 = FINDLOC(q_order, i_q0, DIM=1)
             CPASSERT(i_q0 > 0)
             ALLOCATE (shell_columns(COUNT(weights(q_order) /= 0.0_dp)))
             shell_columns(:) = PACK([(col, col=1, nk)], weights(q_order) /= 0.0_dp)
-            DO i_pair = 1, SIZE(values_q, 1)
-               values_q(i_pair, 1, i_q0) = SUM(weights(q_order(shell_columns))*values_q(i_pair, 1, shell_columns)* &
-                                               EXP(CMPLX(0.0_dp, -MATMUL(pair_displacement(:, i_pair), &
-                                                                         q(:, q_order(shell_columns))), KIND=dp)))
+            DO i_ll = 1, SIZE(values_q, 1)
+               values_q(i_ll, 1, i_q0) = SUM(weights(q_order(shell_columns))*values_q(i_ll, 1, shell_columns)* &
+                                             EXP(CMPLX(0.0_dp, -MATMUL(ll_displacement(:, i_ll), &
+                                                                       q(:, q_order(shell_columns))), KIND=dp)))
             END DO
          END IF
       END IF
@@ -680,12 +679,12 @@ CONTAINS
 !> without evaluating q=0.
 !> \param bs_env ...
 !> \param cells ...
-!> \param factors ...
+!> \param coefficients ...
 ! **************************************************************************************************
-   SUBROUTINE singular_head_cell_factors(bs_env, cells, factors)
+   SUBROUTINE singular_head_cell_coefficients(bs_env, cells, coefficients)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: cells(:, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: factors(:)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: coefficients(:)
 
       COMPLEX(KIND=dp)                                   :: f0
       COMPLEX(KIND=dp), ALLOCATABLE                      :: mesh_cells(:, :, :), mesh_values(:, :, :)
@@ -705,15 +704,15 @@ CONTAINS
          CALL gamma_cell_face_directions(bs_env, directions, weights, radii)
          scale = bs_env%ri_rs%cell%deth*fourpi/(twopi**3)
       END IF
-      ALLOCATE (factors(SIZE(cells, 2)), SOURCE=z_zero)
+      ALLOCATE (coefficients(SIZE(cells, 2)), SOURCE=z_zero)
       DO icell = bs_env%para_env%mepos + 1, SIZE(cells, 2), bs_env%para_env%num_pe
          rcart = MATMUL(bs_env%hmat, REAL(cells(:, icell), dp))
          DO idir = 1, SIZE(weights)
             CALL radial_phase_moments(DOT_PRODUCT(directions(:, idir), rcart), radii(idir), f0)
-            factors(icell) = factors(icell) + scale*weights(idir)*f0
+            coefficients(icell) = coefficients(icell) + scale*weights(idir)*f0
          END DO
       END DO
-      CALL bs_env%para_env%sum(factors)
+      CALL bs_env%para_env%sum(coefficients)
 
       ! (1/N_q) Σ_q≠0 exp(-iqR)/|q|^(d-1) for all cells R at once
       CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
@@ -725,12 +724,12 @@ CONTAINS
       END DO
       CALL k_grid_to_cell_fft(mesh_values, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk), &
                               bs_env%nkp_grid_chi_eps_W_orig, cells, mesh_cells)
-      factors(:) = factors - mesh_cells(1, 1, :) - SUM(shell_weights*mesh_values(1, 1, :))/REAL(nk, dp)
+      coefficients(:) = coefficients - mesh_cells(1, 1, :) - SUM(shell_weights*mesh_values(1, 1, :))/REAL(nk, dp)
       DEALLOCATE (directions, weights, radii, q_mesh, shell_weights, mesh_values, mesh_cells)
-   END SUBROUTINE singular_head_cell_factors
+   END SUBROUTINE singular_head_cell_coefficients
 
 ! **************************************************************************************************
-!> \brief 2D slab: the two factors F_density and F_external of the Γ-point correction.
+!> \brief 2D slab: the two matrices F_density and F_external of the Γ-point correction.
 !> With the vector f of the charges of the RI functions, P=I-ff†/(f†f) removes the net charge
 !> and V_b=P V_reg(0) P is the Coulomb matrix at the Γ-point between neutral RI densities.
 !> F_density = M⁺ P V_b¹ᐟ² multiplies the induced density, F_external = M⁺ V_reg P V_b⁻¹ᐟ² the
@@ -743,14 +742,14 @@ CONTAINS
 !> \param F_density ...
 !> \param F_external ...
 ! **************************************************************************************************
-   SUBROUTINE slab_gamma_factors(qs_env, bs_env, metric, F_density, F_external)
+   SUBROUTINE slab_gamma_F_density_and_F_external(qs_env, bs_env, metric, F_density, F_external)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: metric(:, :)
       COMPLEX(KIND=dp), INTENT(OUT)                      :: F_density(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: F_external(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'slab_gamma_factors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'slab_gamma_F_density_and_F_external'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: body_inverse(:, :), body_sqrt(:, :), charge(:), &
          charge_contracted(:), metric_inverse(:, :), projector(:, :), U(:, :), V_regular(:, :)
@@ -763,9 +762,9 @@ CONTAINS
       IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
       CALL coulomb_matrix_gamma(qs_env, bs_env, V_regular)
       ALLOCATE (charge(n_ref))
-      CALL gamma_auxiliary_charges(qs_env, charge)
+      CALL charges_of_ri_functions(qs_env, charge)
       IF (bs_env%auto_ri%enabled) THEN
-         CALL assemble_AA_contraction(bs_env, U)
+         CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
          ALLOCATE (charge_contracted(n_ri))
          charge_contracted(:) = MATMUL(CONJG(TRANSPOSE(U)), charge)
          CALL MOVE_ALLOC(charge_contracted, charge)
@@ -792,7 +791,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE slab_gamma_factors
+   END SUBROUTINE slab_gamma_F_density_and_F_external
 
 ! **************************************************************************************************
 !> \brief In-plane reciprocal vectors and area for an arbitrary XY cell.
@@ -910,12 +909,12 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       is_slab = ALL(bs_env%periodic == [1, 1, 0])
-      CALL build_full_cell_grid(bs_env, cells)
+      ALLOCATE (cells, SOURCE=bs_env%ri_rs_kp%cells_R_of_k_mesh)
       nk = SIZE(q_mesh, 2)
       n_angular = SIZE(weights)
       n_cells = SIZE(cells, 2)
       n_frequency = bs_env%num_time_freq_points
-      head_scale = 1.0_dp/ri_metric_head_zero(bs_env)**2
+      head_scale = 1.0_dp/ri_metric_head_zero(bs_env%ri_metric)**2
       ! Volume element of the angular rule: Ω/(2π)³ times the 4π of the solid angle in 3D,
       ! A/(2π)² in 2D.
       IF (is_slab) THEN
@@ -1056,7 +1055,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! Apply the existing cosine coefficients to the local cache, without rebuilding Green matrices.
+      ! Apply the existing cosine coefficients to the local cache, without rebuilding the Green's
+      ! functions.
       nr = SIZE(chi_tau, 1)
       ALLOCATE (chi_frequency(nr, SIZE(chi_tau, 2)), wing_frequency(nr, 3), SOURCE=z_zero)
       P = z_zero
@@ -1143,7 +1143,7 @@ CONTAINS
 !> between the highest occupied and lowest virtual eigenvalue at each k/spin.
 !> Gocc_ll'(τ)=sum_i ψ_li conjg(ψ_l'i) exp[(ε_i-m)τ].
 !> Gvir_ll'(τ)=sum_a ψ_la conjg(ψ_l'a) exp[-(ε_a-m)τ].
-!> These are the projected AO Green matrices, evaluated associatively.
+!> These are the projected Green's functions in the AO basis, evaluated associatively.
 !> With f_k=spin_degeneracy*w_k and d_ia,c=-i dipole_ia,c/sqrt(volume):
 !> B_ll'(τ)=sum_k f_k conjg(Gocc_ll') Gvir_ll'.
 !> E_lc(τ)=sum_kia f_k conjg(ψ_li) ψ_la d_ia,c exp[-Δ_ia τ].
@@ -1271,7 +1271,7 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(T2,A,I0,A,I0,A)') 'GW Gamma response: ', n_groups, &
             ' k group(s) of ', group_size, ' MPI rank(s)'
       END IF
-      CALL block_range(n_grid, row_rank, group_size, first_group_row, n_rows)
+      CALL rows_of_rank(n_grid, row_rank, group_size, first_group_row, n_rows=n_rows)
       ALLOCATE (partial(n_rows, n_grid + 3, n_time), head_tau(3, 3, n_time), SOURCE=z_zero)
       ! at the electronic temperature, the transform error is reported by
       ! build_finite_temperature_minimax_grid
@@ -1323,7 +1323,8 @@ CONTAINS
             CALL column_env%from_split(bs_env%para_env, row_rank, key=group)
             ! Subdivide each group's row block among the ranks of this column communicator.
             DO g = 0, n_groups - 1
-               CALL block_range(n_grid, row_rank*n_groups + g, n_rank, starts(g), widths(g))
+               CALL rows_of_rank(n_grid, row_rank*n_groups + g, n_rank, starts(g), &
+                                 n_rows=widths(g))
             END DO
             first_row = starts(group)
             n_rows_local = widths(group)
@@ -1361,10 +1362,11 @@ CONTAINS
    END SUBROUTINE accumulate_time_state
 
 ! **************************************************************************************************
-!> \brief Weight only owned orbital rows in Green and Γ-point correction products; accumulate the tiny head once.
+!> \brief Weight only owned orbital rows in the products of the Green's function and of the Γ-point
+!> correction; accumulate the tiny head once.
 !> Gocc_ll'=sum_i [ψ_li exp(-2h_i)] conjg(ψ_l'i) over the bands i of G(-iτ), and analogously for
-!> Gvir, exp(-2h_i) = f_i exp(τ(ε_i-μ)) and (1-f_a) exp(-τ(ε_a-μ)) (green_function_half_exponent).
-!> The wing uses both fully weighted local factors: conjg(ψ_li) ψ_la d_ia exp(-2h_i-2h_a).
+!> Gvir, exp(-2h_i) = f_i exp(τ(ε_i-μ)) and (1-f_a) exp(-τ(ε_a-μ)) (greens_function_half_exponent).
+!> The wing uses both fully weighted orbital values: conjg(ψ_li) ψ_la d_ia exp(-2h_i-2h_a).
 !> Global orbitals remain unweighted, avoiding a replicated time-weighted orbital array.
 !> \param bs_env ...
 !> \param orbitals all bands at the RI-RS grid points
@@ -1390,7 +1392,7 @@ CONTAINS
                                                             scaled(:, :)
       INTEGER                                            :: a, c, d, first, i, last, ng, nr, nv, t
       REAL(KIND=dp)                                      :: head_weight, tau, weight
-      REAL(KIND=dp), ALLOCATABLE                         :: occ_factor(:), vir_factor(:), xi(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: occ_weight(:), vir_weight(:), xi(:)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
       gwkp_env => bs_env%gwkp_env
@@ -1401,18 +1403,18 @@ CONTAINS
       first = first_row
       last = first + nr - 1
       weight = bs_env%spin_degeneracy*bs_env%kpoints_scf_desymm%wkp(k)
-      ALLOCATE (xi(bs_env%n_mo_retained), occ_factor(no), vir_factor(nv), scaled(nr, no + nv))
+      ALLOCATE (xi(bs_env%n_mo_retained), occ_weight(no), vir_weight(nv), scaled(nr, no + nv))
       xi(:) = gwkp_env%eigenvalues_G(1:bs_env%n_mo_retained, k, spin) - bs_env%e_fermi(spin)
       ALLOCATE (go(nr, ng), gv(nr, ng), block(nr, no))
       DO t = 1, bs_env%num_time_freq_points
          tau = bs_env%time_frequency_grid%imaginary_time(t)
-         occ_factor(:) = EXP(-green_function_half_exponent(bs_env, xi(1:no), tau))
-         vir_factor(:) = EXP(-green_function_half_exponent(bs_env, -xi(first_empty:), tau))
+         occ_weight(:) = EXP(-greens_function_half_exponent(bs_env, xi(1:no), tau))
+         vir_weight(:) = EXP(-greens_function_half_exponent(bs_env, -xi(first_empty:), tau))
          DO i = 1, no
-            scaled(:, i) = orbitals(first:last, i)*occ_factor(i)**2
+            scaled(:, i) = orbitals(first:last, i)*occ_weight(i)**2
          END DO
          DO a = 1, nv
-            scaled(:, no + a) = orbitals(first:last, first_empty + a - 1)*vir_factor(a)**2
+            scaled(:, no + a) = orbitals(first:last, first_empty + a - 1)*vir_weight(a)**2
          END DO
          IF (nr > 0) THEN
             CALL zgemm('N', 'C', nr, ng, no, z_one, scaled, nr, &
@@ -1430,7 +1432,7 @@ CONTAINS
          IF (bs_env%para_env%mepos == owner) THEN
             DO a = 1, nv
                DO i = 1, no
-                  head_weight = weight*(occ_factor(i)*vir_factor(a))**2
+                  head_weight = weight*(occ_weight(i)*vir_weight(a))**2
                   DO d = 1, 3
                      DO c = 1, 3
                         head_tau(c, d, t) = head_tau(c, d, t) + &
@@ -1441,7 +1443,7 @@ CONTAINS
             END DO
          END IF
       END DO
-      DEALLOCATE (occ_factor, vir_factor, scaled, go, gv, block, xi)
+      DEALLOCATE (occ_weight, vir_weight, scaled, go, gv, block, xi)
    END SUBROUTINE accumulate_k_time_rows
 
 ! **************************************************************************************************
@@ -1666,8 +1668,9 @@ CONTAINS
       TYPE(gamma_atom_projection_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: blocks(:)
 
-      INTEGER                                            :: first_opt, first_ref, iatom, icol, &
-                                                            ilocal, ipos, irow, nopt, nref, offset
+      INTEGER                                            :: first_opt, first_ref, iatom, ilocal, &
+                                                            ipos, irow, nopt, nref
+      REAL(KIND=dp), ALLOCATABLE                         :: U_Pp(:, :)
 
       ALLOCATE (blocks(SIZE(auto_ri%sizes_ref_RI)))
       first_ref = 1
@@ -1675,9 +1678,7 @@ CONTAINS
       DO iatom = 1, SIZE(blocks)
          nref = auto_ri%sizes_ref_RI(iatom)
          nopt = auto_ri%sizes_opt_RI(iatom)
-         offset = auto_ri%U_Pp_atom_offset(iatom)
-         CPASSERT(offset > 0 .AND. nref <= HUGE(0)/nopt)
-         CPASSERT(offset - 1 <= SIZE(auto_ri%U_Pp_atom) - nref*nopt)
+         CALL auto_ri_contraction_of_atom(auto_ri, iatom, U_Pp)
          ALLOCATE (blocks(iatom)%positions(COUNT(indices >= first_ref .AND. indices < first_ref + nref)))
          ALLOCATE (blocks(iatom)%values(SIZE(blocks(iatom)%positions), nopt))
          blocks(iatom)%first = first_opt
@@ -1687,9 +1688,7 @@ CONTAINS
             IF (irow < 1 .OR. irow > nref) CYCLE
             ipos = ipos + 1
             blocks(iatom)%positions(ipos) = ilocal
-            DO icol = 1, nopt
-               blocks(iatom)%values(ipos, icol) = auto_ri%U_Pp_atom(offset + irow - 1 + (icol - 1)*nref)
-            END DO
+            blocks(iatom)%values(ipos, :) = U_Pp(irow, :)
          END DO
          first_ref = first_ref + nref
          first_opt = first_opt + nopt
@@ -1757,19 +1756,19 @@ CONTAINS
 !> \param relative_eps ε of REGULARIZATION_RI
 !> \param metric ...
 !> \param coulomb ...
-!> \param factor ...
+!> \param F_matrix ...
 ! **************************************************************************************************
-   SUBROUTINE gamma_metric_factor_distributed(para_env, relative_eps, metric, coulomb, factor)
+   SUBROUTINE F_from_metric_and_coulomb_distributed(para_env, relative_eps, metric, coulomb, F_matrix)
       TYPE(mp_para_env_type), INTENT(INOUT), TARGET      :: para_env
       REAL(KIND=dp), INTENT(IN)                          :: relative_eps
       COMPLEX(KIND=dp), INTENT(IN)                       :: metric(:, :), coulomb(:, :)
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: factor(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: F_matrix(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_metric_factor_distributed'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'F_from_metric_and_coulomb_distributed'
 
       INTEGER                                            :: handle, n
       TYPE(cp_blacs_env_type), POINTER                   :: blacs
-      TYPE(cp_cfm_type)                                  :: coulomb_d, factor_d, metric_d, work_d
+      TYPE(cp_cfm_type)                                  :: coulomb_d, F_d, metric_d, work_d
       TYPE(cp_fm_struct_type), POINTER                   :: structure
 
       CALL timeset(routineN, handle)
@@ -1780,23 +1779,23 @@ CONTAINS
       CALL cp_cfm_create(metric_d, structure)
       CALL cp_cfm_create(coulomb_d, structure)
       CALL cp_cfm_create(work_d, structure)
-      CALL cp_cfm_create(factor_d, structure)
+      CALL cp_cfm_create(F_d, structure)
       CALL cp_cfm_set_submatrix(metric_d, metric)
       CALL cp_cfm_set_submatrix(coulomb_d, coulomb)
-      CALL hermitian_spectral_function(metric_d, work_d, factor_d, n, relative_eps, metric_inverse=.TRUE.)
-      CALL hermitian_spectral_function(coulomb_d, work_d, factor_d, n, relative_eps, metric_inverse=.FALSE.)
-      CALL parallel_gemm('N', 'C', n, n, n, z_one, metric_d, coulomb_d, z_zero, factor_d)
-      CALL collect_factor_columns(factor_d, factor)
+      CALL hermitian_spectral_function(metric_d, work_d, F_d, n, relative_eps, metric_inverse=.TRUE.)
+      CALL hermitian_spectral_function(coulomb_d, work_d, F_d, n, relative_eps, metric_inverse=.FALSE.)
+      CALL parallel_gemm('N', 'C', n, n, n, z_one, metric_d, coulomb_d, z_zero, F_d)
+      CALL collect_matrix_columns(F_d, F_matrix)
       CALL cp_cfm_release(metric_d)
       CALL cp_cfm_release(coulomb_d)
       CALL cp_cfm_release(work_d)
-      CALL cp_cfm_release(factor_d)
+      CALL cp_cfm_release(F_d)
       CALL cp_fm_struct_release(structure)
       CALL cp_blacs_env_release(blacs)
 
       CALL timestop(handle)
 
-   END SUBROUTINE gamma_metric_factor_distributed
+   END SUBROUTINE F_from_metric_and_coulomb_distributed
 
 ! **************************************************************************************************
 !> \brief Hermitization (1), then A := U diag(g(λ)) Uᴴ with g(λ) = λ/(λ²+μ²) (smooth regularized inverse of
@@ -1833,28 +1832,28 @@ CONTAINS
    END SUBROUTINE hermitian_spectral_function
 
 ! **************************************************************************************************
-!> \brief Collect factor (3) by BLACS column blocks with bounded MPI element counts.
+!> \brief Collect the matrix (3) by BLACS column blocks with bounded MPI element counts.
 !> \param matrix ...
-!> \param factor ...
+!> \param F_matrix ...
 ! **************************************************************************************************
-   SUBROUTINE collect_factor_columns(matrix, factor)
+   SUBROUTINE collect_matrix_columns(matrix, F_matrix)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: factor(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: F_matrix(:, :)
 
       INTEGER                                            :: i_column, i_last, n_columns, n_rows
 
-      n_rows = SIZE(factor, 1)
+      n_rows = SIZE(F_matrix, 1)
       CPASSERT(n_rows > 0)
       n_columns = MIN(matrix%matrix_struct%ncol_block, HUGE(0)/n_rows)
       CPASSERT(n_columns > 0)
       i_column = 1
       DO
-         i_last = i_column + (MIN(n_columns, SIZE(factor, 2) - i_column + 1) - 1)
-         CALL cp_cfm_get_submatrix(matrix, factor(:, i_column:i_last), start_col=i_column)
-         IF (i_last == SIZE(factor, 2)) EXIT
+         i_last = i_column + (MIN(n_columns, SIZE(F_matrix, 2) - i_column + 1) - 1)
+         CALL cp_cfm_get_submatrix(matrix, F_matrix(:, i_column:i_last), start_col=i_column)
+         IF (i_last == SIZE(F_matrix, 2)) EXIT
          i_column = i_last + 1
       END DO
-   END SUBROUTINE collect_factor_columns
+   END SUBROUTINE collect_matrix_columns
 
 ! **************************************************************************************************
 !> \brief Form Γ-point correction d_ia^α(k) for cyclically owned SCF k points.
@@ -1976,7 +1975,7 @@ CONTAINS
       CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_d)
       gwkp_env%gamma_corr_plan = kp_transform_plan_type()
       gwkp_env%gamma_corr_scf_plan = kp_transform_plan_type()
-      CALL block_range(n_ao, para_env%mepos, para_env%num_pe, first_col, n_col)
+      CALL rows_of_rank(n_ao, para_env%mepos, para_env%num_pe, first_col, n_rows=n_col)
       ALLOCATE (cell_cartesian(3, n_img))
       cell_cartesian(:, :) = MATMUL(hmat, REAL(index_to_cell, dp))
       ALLOCATE (phase_angle(n_img, n_k))
@@ -1986,7 +1985,7 @@ CONTAINS
       ALLOCATE (dipole(n_spin, n_k_local, 3, MAXVAL(last_occupied), &
                        MAXVAL(nmo_spin - first_empty + 1)), source=z_zero)
       ! Each rank works only on its own k points, with their MO coefficients redistributed to it.
-      CALL owned_mo_coefficients(bs_env, mo_coeff(1:n_k, :), coeff_owned)
+      CALL mo_coefficients_of_rank(bs_env%para_env, mo_coeff(1:n_k, :), coeff_owned)
       ! Per direction α: ∂S/∂k_α, the moment d_α and ∂H/∂k_α of each spin.
       n_mat = 3*(2 + n_spin)
       ALLOCATE (bloch(n_ao, n_col, n_mat, para_env%num_pe), operators_k(n_ao, n_ao, n_mat), &
@@ -2022,7 +2021,7 @@ CONTAINS
          DO i_rank = 0, para_env%num_pe - 1
             send_displs(i_rank) = n_ao*n_col*n_mat*i_rank
             send_counts(i_rank) = MERGE(n_ao*n_col*n_mat, 0, i_rank < n_batch)
-            CALL block_range(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rank_col)
+            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
             recv_displs(i_rank) = n_ao*(first_rank_col - 1)*n_mat
             recv_counts(i_rank) = MERGE(n_ao*n_rank_col*n_mat, 0, para_env%mepos < n_batch)
          END DO
@@ -2030,7 +2029,7 @@ CONTAINS
                                 recv_buffer, recv_counts, recv_displs)
          IF (para_env%mepos >= n_batch) CYCLE
          DO i_rank = 0, para_env%num_pe - 1
-            CALL block_range(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rank_col)
+            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
             operators_k(:, first_rank_col:first_rank_col + n_rank_col - 1, :) = &
                RESHAPE(recv_buffer(recv_displs(i_rank) + 1:recv_displs(i_rank) + recv_counts(i_rank)), &
                        [n_ao, n_rank_col, n_mat])
@@ -2129,43 +2128,42 @@ CONTAINS
    END SUBROUTINE gw_gamma_transition_moments
 
 ! **************************************************************************************************
-!> \brief Scatter cell panels of the low-rank Γ-point correction into centred grid-pair images.
+!> \brief Scatter cell panels of the low-rank Γ-point correction into centred (r_l, r_l') images.
 !> For s=nearest_integer[H^{-1}(r_l-r_l')], C_ll'(R)=C0_ll'(R-s).
 !> R-s is wrapped into the finite FFT cell with its transfer-mesh Bloch twist. Half-cell
 !> ties average adjacent integer images, retaining Hermiticity and cell-wrapping covariance.
 !> The mirrored conjugate-transpose contribution enforces reciprocity also on Nyquist faces.
-!> No grid-pair angular tensor is formed. values_R holds flattened column-major pairs
-!> beginning at first_pair.
+!> No (r_l, r_l') angular tensor is formed. values_R holds the (r_l, r_l') of this rank in the batch
+!> of the plan.
 !> \param bs_env ...
 !> \param cells ...
 !> \param head_scalar head amplitude at each source cell
 !> \param head_vector ...
-!> \param first_pair ...
+!> \param plan (r_l, r_l') of this rank in the batch, their nearest lattice images s and
+!>        the directions with two equidistant images (X_ll_fft_create)
 !> \param values_R ...
 !> \param model optional frequency-domain wings for the correlation correction
 !> \param i_t time point of the optional wing correction
 ! **************************************************************************************************
-   SUBROUTINE add_gamma_corr_pairs(bs_env, cells, head_scalar, head_vector, first_pair, values_R, model, i_t)
+   SUBROUTINE add_gamma_corr_ll(bs_env, cells, head_scalar, head_vector, plan, values_R, model, i_t)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: cells(:, :)
       COMPLEX(KIND=dp), INTENT(IN)                       :: head_scalar(:), head_vector(:)
-      INTEGER, INTENT(IN)                                :: first_pair
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: plan
       REAL(KIND=dp), INTENT(INOUT)                       :: values_R(:, :, :)
       TYPE(gamma_correction_type), INTENT(IN), OPTIONAL  :: model
       INTEGER, INTENT(IN), OPTIONAL                      :: i_t
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_gamma_corr_pairs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_gamma_corr_ll'
 
-      COMPLEX(KIND=dp)                                   :: amplitude(2), head_pair
+      COMPLEX(KIND=dp)                                   :: amplitude(2), head_ll
       COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficient(:, :, :, :), twist(:, :, :), &
                                                             wing(:, :, :)
-      INTEGER :: cell_first, cell_width, handle, high(3), icell, idir, iimage, il, ilocal, ilp, &
-         imirror, ipair, ix, iy, iz, j_w, jcell, jlocal, low(3), lower(3), ncell, nfrequency, &
-         ngrid, nmesh(3), shift(3), translated(3), wrapped(3)
+      INTEGER :: cell_first, cell_width, handle, high(3), icell, iimage, il, ilocal, ilp, imirror, &
+         ix, iy, iz, j_w, jcell, jlocal, low(3), lower(3), ncell, nfrequency, ngrid, nmesh(3), &
+         shift(3), translated(3), wrapped(3)
       INTEGER, ALLOCATABLE                               :: destination(:, :, :)
-      LOGICAL                                            :: tie(3)
       REAL(KIND=dp)                                      :: cell_bytes, qoffset(3), weight
-      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
 
       CALL timeset(routineN, handle)
       CPASSERT(PRESENT(model) .EQV. PRESENT(i_t))
@@ -2182,11 +2180,7 @@ CONTAINS
       nmesh = bs_env%kpoints_scf_desymm%nkp_grid
       lower = -nmesh/2
       qoffset = bs_env%kpoints_chi_eps_W%xkp(1:3, 1)
-      ALLOCATE (fractional_grid(3, ngrid))
-      fractional_grid(:, :) = MATMUL(bs_env%ri_rs%cell%h_inv, bs_env%ri_rs%grid_points)
-      DO idir = 1, 3
-         IF (bs_env%periodic(idir) == 0) fractional_grid(idir, :) = 0.0_dp
-      END DO
+      CPASSERT(SIZE(values_R, 1) == plan%n_ll)
       DO cell_first = 1, SIZE(cells, 2), cell_width
          ncell = MIN(cell_width, SIZE(cells, 2) - cell_first + 1)
          DO jcell = 1, ncell
@@ -2221,24 +2215,24 @@ CONTAINS
                        coefficient, 3*nfrequency, z_zero, wing, ngrid)
             wing(:, 2, :ncell) = CONJG(wing(:, 2, :ncell))
          END IF
-         ! Every local pair row receives its own images, so threads never share an element.
+         ! Every (r_l, r_l') of this rank receives its own images, so threads never share an
+         ! element.
          !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) SCHEDULE(STATIC) &
-         !$OMP SHARED(values_R, first_pair, ngrid, fractional_grid, head_scalar, head_vector, &
+         !$OMP SHARED(values_R, plan, head_scalar, head_vector, &
          !$OMP        model, wing, destination, twist, cell_first, ncell) &
-         !$OMP PRIVATE(jlocal, ilocal, ipair, il, ilp, low, high, tie, weight, amplitude, iz, iy, ix, iimage, imirror) &
-         !$OMP PRIVATE(jcell, icell, head_pair)
+         !$OMP PRIVATE(jlocal, ilocal, il, ilp, low, high, weight, amplitude, iz, iy, ix, iimage, imirror) &
+         !$OMP PRIVATE(jcell, icell, head_ll)
          DO jlocal = 1, SIZE(values_R, 2)
             DO ilocal = 1, SIZE(values_R, 1)
-               ipair = first_pair + ilocal - 1
-               CALL grid_pair_indices(ipair, il, ilp)
-               CALL grid_pair_shift(il, ilp, fractional_grid, low, tie)
-               high = low + MERGE(1, 0, tie)
+               CALL ll_indices(plan%first_ll + ilocal - 1, il, ilp)
+               low = plan%image_shift(:, ilocal)
+               high = low + plan%image_tie(:, ilocal)
                weight = 0.5_dp/REAL(PRODUCT(high - low + 1), dp)
-               head_pair = head_vector(il)*CONJG(head_vector(ilp))
+               head_ll = head_vector(il)*CONJG(head_vector(ilp))
                DO jcell = 1, ncell
                   icell = cell_first + jcell - 1
-                  amplitude(1) = head_scalar(icell)*head_pair
-                  amplitude(2) = CONJG(head_scalar(icell))*head_pair
+                  amplitude(1) = head_scalar(icell)*head_ll
+                  amplitude(2) = CONJG(head_scalar(icell))*head_ll
                   IF (PRESENT(model)) THEN
                      amplitude(1) = amplitude(1) + &
                                     head_vector(il)*wing(ilp, 2, jcell) + wing(il, 1, jcell)*CONJG(head_vector(ilp))
@@ -2263,11 +2257,11 @@ CONTAINS
          !$OMP END PARALLEL DO
       END DO
       CALL timestop(handle)
-   END SUBROUTINE add_gamma_corr_pairs
+   END SUBROUTINE add_gamma_corr_ll
 
 ! **************************************************************************************************
 !> \brief Gather the sparse Γ-point correction AO images as column slices of their dense form.
-!> Rank r receives all rows and images of its AO columns block_range(n_ao, r), so no rank holds
+!> Rank r receives all rows and images of its AO columns rows_of_rank(n_ao, r), so no rank holds
 !> all images. Blocks keep the block and mirror conventions of replicate_rs_matrices.
 !> \param matrices Distributed sparse AO image matrices, indexed (component, source image).
 !> \param plan Prepared source image and atom-pair traversal.
@@ -2304,10 +2298,10 @@ CONTAINS
       n_rank = para_env%num_pe
       ALLOCATE (col_owner(n_ao))
       DO i_rank = 0, n_rank - 1
-         CALL block_range(n_ao, i_rank, n_rank, first, n_local)
+         CALL rows_of_rank(n_ao, i_rank, n_rank, first, n_rows=n_local)
          col_owner(first:first + n_local - 1) = i_rank
       END DO
-      CALL block_range(n_ao, para_env%mepos, n_rank, first_col, n_col)
+      CALL rows_of_rank(n_ao, para_env%mepos, n_rank, first_col, n_rows=n_col)
       CALL dbcsr_get_info(matrices(1, 1)%matrix, matrix_type=symmetry, &
                           row_blk_offset=row_offsets, col_blk_offset=col_offsets)
       mirror_sign = MERGE(-1.0_dp, 1.0_dp, symmetry == dbcsr_type_antisymmetric)
@@ -2553,5 +2547,27 @@ CONTAINS
       index_to_cell = list(:, 1:n)
       DEALLOCATE (list)
    END SUBROUTINE gw_gamma_cell_index_union
+
+! **************************************************************************************************
+!> \brief Zero-wave-vector Fourier value of the selected RI metric kernel.
+!> \param ri_metric ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION ri_metric_head_zero(ri_metric) RESULT(head)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
+      REAL(KIND=dp)                                      :: head
+
+      IF (ri_metric%potential_type == do_potential_short) THEN
+         IF (ri_metric%omega <= 0.0_dp) THEN
+            CPABORT('RI attenuation must be positive')
+         END IF
+         head = pi/ri_metric%omega**2
+      ELSE
+         IF (ri_metric%potential_type /= do_potential_truncated) THEN
+            CPABORT('Unsupported RI metric')
+         END IF
+         head = twopi*ri_metric%cutoff_radius**2
+      END IF
+   END FUNCTION ri_metric_head_zero
 
 END MODULE gw_ri_rs_kp_q0_corr

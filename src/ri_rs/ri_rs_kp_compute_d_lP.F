@@ -18,22 +18,22 @@ MODULE ri_rs_kp_compute_d_lP
    USE message_passing,                 ONLY: mp_print_mem_per_rank
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE ri_rs_kp_compute_d_lP_analytic,  ONLY: compute_d_lP_R_analytic
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_R_numeric,&
                                               compute_d_lP_cutoffs,&
-                                              estimated_d_lP_quadrature_time
-   USE ri_rs_utils,                     ONLY: get_local_l_range,&
-                                              make_translation_map,&
+                                              estimated_d_lP_quadrature_time,&
+                                              map_cells_under_lattice_translations
+   USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type,&
                                               ri_rs_translation_map_type
-#include "./base/base_uses.f90"
+   USE ri_rs_types,                     ONLY: rows_of_rank
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP'
 
-   PUBLIC :: build_cells_R_for_d_lP_R, &
+   PUBLIC :: cells_R_of_d_lP, &
              compute_d_lP_R
 
 CONTAINS
@@ -43,7 +43,7 @@ CONTAINS
 !>        Q_l at q = 0. D_LP_COMPUTATION AUTO takes the analytic integrals when their estimated
 !>        time is smaller than the one of the quadrature and their accumulator fits into memory,
 !>        both times including the derivative of d_lP for RPA forces and stress.
-!> \param bs_env Band-structure environment.
+!> \param ri_rs_kp RI-RS k-point data.
 !> \param grid_points Reference-cell RI-RS points r_l.
 !> \param cells_R_d_lP Integer cell vectors T of d_lP(T), indexed (3,T).
 !> \param d_lP_R d_lP(T) indexed by local point l, RI function P and cell T.
@@ -53,8 +53,8 @@ CONTAINS
 !>        and the last d_lP_R block holds the sum over all T without signs (q = 0, the Γ-point)
 !>        if q = 0 is not a point of the mesh.
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, mesh_qpoints)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+   SUBROUTINE compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, mesh_qpoints)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells_R_d_lP(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: d_lP_R(:, :, :)
@@ -67,60 +67,65 @@ CONTAINS
       REAL(dp)                                           :: block_mib
       TYPE(ri_rs_translation_map_type)                   :: map
 
-      CALL build_cells_R_for_d_lP_R(bs_env, grid_points, cells_R_d_lP)
+      CALL cells_R_of_d_lP(ri_rs_kp, grid_points, cells_R_d_lP)
       CPASSERT(SIZE(cells_R_d_lP, 2) > 0)
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T72,I9)') 'RI-RS d_lP^R cells R:', SIZE(cells_R_d_lP, 2)
+      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') 'RI-RS d_lP^R cells R:', &
+            SIZE(cells_R_d_lP, 2)
       END IF
       IF (PRESENT(mesh_qpoints)) THEN
-         CALL make_translation_map(cells_R_d_lP, map, bs_env%kpoints_scf_desymm%nkp_grid, mesh_qpoints)
+         CALL map_cells_under_lattice_translations(cells_R_d_lP, map, ri_rs_kp%kpoints%nkp_grid, mesh_qpoints)
       ELSE
-         CALL make_translation_map(cells_R_d_lP, map)
+         CALL map_cells_under_lattice_translations(cells_R_d_lP, map)
       END IF
-      IF (ALLOCATED(map%cells) .AND. bs_env%unit_nr > 0) THEN
-         CALL get_local_l_range(SIZE(grid_points, 2), bs_env%para_env%num_pe, bs_env%para_env%mepos, first_l, last_l)
-         block_mib = REAL(STORAGE_SIZE(0.0_dp)/8, dp)*(last_l - first_l + 1)*bs_env%n_RI/1024.0_dp**2
-         WRITE (bs_env%unit_nr, '(T2,A,I0,A,I0,A,I0)') "RI-RS d_lP translations: ", SIZE(cells_R_d_lP, 2), &
+      IF (ALLOCATED(map%cells) .AND. ri_rs_kp%ri_rs%unit_nr > 0) THEN
+         CALL rows_of_rank(SIZE(grid_points, 2), ri_rs_kp%ri_rs%para_env%mepos, &
+                           ri_rs_kp%ri_rs%para_env%num_pe, first_l, last_l)
+         block_mib = REAL(STORAGE_SIZE(0.0_dp)/8, dp)*(last_l - first_l + 1)*ri_rs_kp%n_RI/1024.0_dp**2
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,I0,A,I0,A,I0)') "RI-RS d_lP translations: ", &
+            SIZE(cells_R_d_lP, 2), &
             " folded into ", SIZE(map%cells, 2), " mesh blocks. Extra Gamma blocks: ", MERGE(1, 0, map%separate_gamma)
-         WRITE (bs_env%unit_nr, '(T2,A,F10.2,A,F10.2)') "d_lP output storage on rank 0 [MiB], explicit / folded: ", &
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,F10.2,A,F10.2)') &
+            "d_lP output storage on rank 0 [MiB], explicit / folded: ", &
             block_mib*SIZE(cells_R_d_lP, 2), " / ", block_mib*map%n_stored
-         FLUSH (bs_env%unit_nr)
+         FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
 
-      SELECT CASE (bs_env%ri_rs%d_lP_computation)
+      SELECT CASE (ri_rs_kp%ri_rs%d_lP_computation)
       CASE (ri_rs_d_lP_auto)
-         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
+         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
                                       charge_lq, map, analytic_d_lP, &
-                                      estimated_d_lP_quadrature_time(bs_env, grid_points, &
+                                      estimated_d_lP_quadrature_time(ri_rs_kp, grid_points, &
                                                                      cells_R_d_lP))
       CASE (ri_rs_d_lP_analytic)
-         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
+         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
                                       charge_lq, map, analytic_d_lP)
       CASE DEFAULT
          analytic_d_lP = .FALSE.
       END SELECT
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', &
+      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', &
             MERGE('ANALYTIC', ' NUMERIC', analytic_d_lP)
-         FLUSH (bs_env%unit_nr)
+         FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
-      bs_env%ri_rs%d_lP_by_quadrature = .NOT. analytic_d_lP
+      ri_rs_kp%ri_rs%d_lP_by_quadrature = .NOT. analytic_d_lP
       IF (.NOT. analytic_d_lP) THEN
-         CALL compute_d_lP_R_numeric(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
+         CALL compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
       END IF
       IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)
-      CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, 'After RI-RS d_lP computation')
+      CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &
+                                 'After RI-RS d_lP computation')
 
    END SUBROUTINE compute_d_lP_R
 
 ! **************************************************************************************************
 !> \brief Enumerate translations T that survive the R_cut^(lP) criterion for at least one (l,P).
-!> \param bs_env ...
+!> \param ri_rs_kp ...
 !> \param grid_points ...
 !> \param cells_R_d_lP ...
 ! **************************************************************************************************
-   SUBROUTINE build_cells_R_for_d_lP_R(bs_env, grid_points, cells_R_d_lP)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+   SUBROUTINE cells_R_of_d_lP(ri_rs_kp, grid_points, cells_R_d_lP)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells_R_d_lP(:, :)
 
@@ -132,17 +137,17 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: automatic_cutoffs(:)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      particle_set => bs_env%ri_rs%particle_set
-      CALL compute_d_lP_cutoffs(bs_env, automatic_cutoffs)
+      particle_set => ri_rs_kp%ri_rs%particle_set
+      CALL compute_d_lP_cutoffs(ri_rs_kp, automatic_cutoffs)
       max_cutoff = MAXVAL(automatic_cutoffs)
       DO ix = 1, 3
-         IF (bs_env%periodic(ix) == 1) THEN
+         IF (ri_rs_kp%ri_rs%cell%perd(ix) == 1) THEN
             ! If |h T + δ| <= R, then every fractional component obeys
             ! |T_i| <= R*|(h^-1)_i| + |(h^-1 δ)_i|.  Both the atom and the
             ! grid point are mapped into the reference cell, so the last term
             ! is smaller than one.  This reciprocal-vector bound remains safe
             ! for skewed cells, unlike a bound based on direct-vector lengths.
-            n_max(ix) = CEILING(max_cutoff*NORM2(bs_env%ri_rs%cell%h_inv(ix, :))) + 1
+            n_max(ix) = CEILING(max_cutoff*NORM2(ri_rs_kp%ri_rs%cell%h_inv(ix, :))) + 1
          ELSE
             n_max(ix) = 0
          END IF
@@ -156,11 +161,11 @@ CONTAINS
             DO iz = -n_max(3), n_max(3)
                cell_index = [ix, iy, iz]
                keep = .FALSE.
-               DO i_atom = 1, bs_env%n_atom
+               DO i_atom = 1, ri_rs_kp%ri_rs%n_atom
                   cutoff = automatic_cutoffs(i_atom)
-                  center = pbc(particle_set(i_atom)%r, bs_env%ri_rs%cell) + &
-                           MATMUL(bs_env%hmat, REAL(cell_index, dp))
-                  DO i_l = 1, bs_env%ri_rs%n_grid_points
+                  center = pbc(particle_set(i_atom)%r, ri_rs_kp%ri_rs%cell) + &
+                           MATMUL(ri_rs_kp%ri_rs%cell%hmat, REAL(cell_index, dp))
+                  DO i_l = 1, ri_rs_kp%ri_rs%n_grid_points
                      IF (NORM2(center - grid_points(:, i_l)) <= cutoff) THEN
                         keep = .TRUE.
                         EXIT
@@ -177,13 +182,13 @@ CONTAINS
 
       ALLOCATE (cells_R_d_lP(3, n_RI))
       cells_R_d_lP(:, :) = cells_work(:, 1:n_RI)
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T69,F10.1,A)') &
+      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
             'Periodic RI-RS automatic R_cut^(lP):', &
             max_cutoff*angstrom, ' Å'
       END IF
       DEALLOCATE (automatic_cutoffs, cells_work)
 
-   END SUBROUTINE build_cells_R_for_d_lP_R
+   END SUBROUTINE cells_R_of_d_lP
 
 END MODULE ri_rs_kp_compute_d_lP

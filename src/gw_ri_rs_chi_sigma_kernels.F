@@ -36,12 +36,12 @@ MODULE gw_ri_rs_chi_sigma_kernels
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_matrices,                  ONLY: build_ri_rs_bare_aux_interaction,&
-                                              contract_grid_panels,&
+   USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_coulomb_matrix_in_ri_basis,&
+                                              choose_grid_block_batches,&
+                                              contract_grid_block_batches,&
+                                              create_square_dbcsr_distribution,&
                                               print_matrix_occupation,&
-                                              release_dbcsr_topology_and_matrices,&
-                                              resolve_grid_panels,&
-                                              setup_square_topology
+                                              release_dbcsr_distribution_and_matrices
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -100,8 +100,8 @@ CONTAINS
       ! Panel boundaries for the grid-streaming contraction.
       ! The panels are identical for χ, Σ^x and Σ^c, so the count is reported once here for all three stages.
 
-      CALL resolve_grid_panels(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                               pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
+                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
 
       n_panels = SIZE(pan_first)
       IF (bs_env%unit_nr > 0) THEN
@@ -130,27 +130,27 @@ CONTAINS
 
             ! χ_PQ += g_s · Z^T ( (ϕ G^occ ϕ^T) ∘ (ϕ G^vir ϕ^T) ) Z
             IF (i_t == 1) THEN
-               CALL contract_grid_panels(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_occ_ao, &
-                                         L_B=bs_env%ri_rs%mat_phi_mu_l, M_B=matrix_G_vir_ao, &
-                                         L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_Gamma_tau(i_t:i_t), &
-                                         scale=bs_env%spin_degeneracy, eps=bs_env%eps_filter, &
-                                         para_env=bs_env%para_env, &
-                                         pan_first=pan_first, pan_last=pan_last, &
-                                         lb_eq_la=.TRUE., lout_eq_la=.FALSE., &
-                                         zero_out=(ispin == 1), &
-                                         cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
-                                         cutoff=cutoff, grid_occupation=first_grid_occ)
+               CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_occ_ao, &
+                                                L_B=bs_env%ri_rs%mat_phi_mu_l, M_B=matrix_G_vir_ao, &
+                                                L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_Gamma_tau(i_t:i_t), &
+                                                scale=bs_env%spin_degeneracy, eps=bs_env%eps_filter, &
+                                                para_env=bs_env%para_env, &
+                                                pan_first=pan_first, pan_last=pan_last, &
+                                                lb_eq_la=.TRUE., lout_eq_la=.FALSE., &
+                                                zero_out=(ispin == 1), &
+                                                cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
+                                                cutoff=cutoff, grid_occupation=first_grid_occ)
             ELSE
-               CALL contract_grid_panels(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_occ_ao, &
-                                         L_B=bs_env%ri_rs%mat_phi_mu_l, M_B=matrix_G_vir_ao, &
-                                         L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_Gamma_tau(i_t:i_t), &
-                                         scale=bs_env%spin_degeneracy, eps=bs_env%eps_filter, &
-                                         para_env=bs_env%para_env, &
-                                         pan_first=pan_first, pan_last=pan_last, &
-                                         lb_eq_la=.TRUE., lout_eq_la=.FALSE., &
-                                         zero_out=(ispin == 1), &
-                                         cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
-                                         cutoff=cutoff)
+               CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_occ_ao, &
+                                                L_B=bs_env%ri_rs%mat_phi_mu_l, M_B=matrix_G_vir_ao, &
+                                                L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_Gamma_tau(i_t:i_t), &
+                                                scale=bs_env%spin_degeneracy, eps=bs_env%eps_filter, &
+                                                para_env=bs_env%para_env, &
+                                                pan_first=pan_first, pan_last=pan_last, &
+                                                lb_eq_la=.TRUE., lout_eq_la=.FALSE., &
+                                                zero_out=(ispin == 1), &
+                                                cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
+                                                cutoff=cutoff)
             END IF
 
             CALL dbcsr_release(matrix_G_occ_ao(1))
@@ -226,13 +226,13 @@ CONTAINS
       mat_Sigma_x_Gamma(1)%matrix => matrix_Sigma_x
       CALL dbcsr_create(matrix_Sigma_x, template=bs_env%mat_ao_ao%matrix)
 
-      CALL resolve_grid_panels(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                               pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
+                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
 
       ! =========================================================================
       ! 1. COMPUTE V^tr_PQ (RI x RI)
       ! =========================================================================
-      CALL build_ri_rs_bare_aux_interaction(qs_env, bs_env%fm_Minv_Gamma, bs_env%trunc_coulomb, &
+      CALL build_coulomb_matrix_in_ri_basis(qs_env, bs_env%fm_Minv_Gamma, bs_env%trunc_coulomb, &
                                             bs_env%auto_ri, bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
       CALL dbcsr_filter(matrix_V_aux, bs_env%eps_filter)
 
@@ -247,15 +247,15 @@ CONTAINS
          CALL build_G_ao(bs_env, 0.0_dp, ispin, .TRUE., .FALSE., &
                          bs_env%ri_rs%mat_phi_mu_l, matrix_D_ao(1))
 
-         CALL contract_grid_panels(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_D_ao, &
-                                   L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_V_aux, &
-                                   L_out=bs_env%ri_rs%mat_phi_mu_l, mat_out=mat_Sigma_x_Gamma, &
-                                   scale=1.0_dp, eps=bs_env%eps_filter, &
-                                   para_env=bs_env%para_env, &
-                                   pan_first=pan_first, pan_last=pan_last, &
-                                   lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
-                                   cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
-                                   cutoff=cutoff)
+         CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_D_ao, &
+                                          L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_V_aux, &
+                                          L_out=bs_env%ri_rs%mat_phi_mu_l, mat_out=mat_Sigma_x_Gamma, &
+                                          scale=1.0_dp, eps=bs_env%eps_filter, &
+                                          para_env=bs_env%para_env, &
+                                          pan_first=pan_first, pan_last=pan_last, &
+                                          lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
+                                          cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
+                                          cutoff=cutoff)
          CALL dbcsr_scale(matrix_Sigma_x, -1.0_dp)
 
          CALL dbcsr_release(matrix_D_ao(1))
@@ -332,10 +332,10 @@ CONTAINS
       ! =========================================================================
       ! 1. SETUP AUXILIARY TOPOLOGY AND PRE-ALLOCATE OUTPUT ARRAYS
       ! =========================================================================
-      CALL setup_square_topology(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
+      CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
 
-      CALL resolve_grid_panels(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                               pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
+                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
 
       ! Only the final FM time array persists; DBCSR outputs are streamed one time/spin at a time.
       ! With mo_diag, only the (+, −) pair of one time point and spin is held as dense matrices.
@@ -376,14 +376,14 @@ CONTAINS
             END DO
 
             ! Σ^c_neg and Σ^c_pos in a single panel loop: W_pan = Z_panel × W × Z^T built once
-            CALL contract_grid_panels(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
-                                      L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
-                                      L_out=bs_env%ri_rs%mat_phi_mu_l, &
-                                      mat_out=mat_Sigma_tau, &
-                                      scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
-                                      pan_first=pan_first, pan_last=pan_last, &
-                                      lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
-                                      cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, cutoff=cutoff)
+            CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
+                                             L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
+                                             L_out=bs_env%ri_rs%mat_phi_mu_l, &
+                                             mat_out=mat_Sigma_tau, &
+                                             scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
+                                             pan_first=pan_first, pan_last=pan_last, &
+                                             lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
+                                             cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, cutoff=cutoff)
             CALL dbcsr_scale(matrix_Sigma_tau(1), -1.0_dp)
 
             ! FM time sector 1 is positive, sector 2 is negative.
@@ -438,7 +438,7 @@ CONTAINS
       END DO ! i_t
 
       ! The DBCSR topology is local to this contraction.
-      CALL release_dbcsr_topology_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
       ! The non-periodic evGW0 path keeps these across Σ_c evaluations.
       IF (.NOT. retain_work) THEN
@@ -484,9 +484,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! RI x RI topology of W and the panels of the grid contraction (as in compute_Sigma_c)
-      CALL setup_square_topology(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
-      CALL resolve_grid_panels(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                               pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
+      CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
+                                     pan_first, pan_last, cutoff, unit_nr=bs_env%unit_nr)
 
       ! W_f(iω=0) as DBCSR
       CALL dbcsr_create(matrix_W_aux, "W_aux", dist_aux_aux, dbcsr_type_no_symmetry, &
@@ -514,14 +514,14 @@ CONTAINS
 
          ! S^occ/vir_λσ = Σ_ll' ϕ_λ(r_l) [(ϕ G^occ/vir ϕᵀ)_ll' ∘ (Z W_f(0) Zᵀ)_ll'] ϕ_σ(r_l'),
          ! both in one panel loop (Z W Zᵀ built once per panel)
-         CALL contract_grid_panels(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
-                                   L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
-                                   L_out=bs_env%ri_rs%mat_phi_mu_l, mat_out=mat_Sigma, &
-                                   scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
-                                   pan_first=pan_first, pan_last=pan_last, &
-                                   lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
-                                   cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
-                                   cutoff=cutoff)
+         CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_ao, &
+                                          L_B=bs_env%ri_rs%mat_Z_lP, M_B=matrix_W_aux, &
+                                          L_out=bs_env%ri_rs%mat_phi_mu_l, mat_out=mat_Sigma, &
+                                          scale=1.0_dp, eps=bs_env%eps_filter, para_env=bs_env%para_env, &
+                                          pan_first=pan_first, pan_last=pan_last, &
+                                          lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
+                                          cell=bs_env%ri_rs%cell, centroids=bs_env%ri_rs%chunk_centroids, &
+                                          cutoff=cutoff)
 
          ! Σ^c = ½ (Σ^pos + Σ^neg) = ½ S^vir − ½ S^occ
          CALL dbcsr_add(matrix_Sigma(2), matrix_Sigma(1), 0.5_dp, -0.5_dp)
@@ -548,7 +548,7 @@ CONTAINS
 
       CALL cp_fm_release(fm_work)
       CALL dbcsr_release(matrix_W_aux)
-      CALL release_dbcsr_topology_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
       CALL timestop(handle)
 
@@ -730,7 +730,7 @@ CONTAINS
       CALL cp_fm_create(fm_G, bs_env%fm_s_Gamma%matrix_struct)
       CALL G_occ_vir(bs_env, tau, fm_G, ispin, occ=occ, vir=vir)
 
-      CALL setup_square_topology(template, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
+      CALL create_square_dbcsr_distribution(template, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
       CALL dbcsr_create(matrix_G_ao, name="G_ao", dist=dist_ao_ao, &
                         matrix_type=dbcsr_type_no_symmetry, &
                         row_blk_size=blk_ao, col_blk_size=blk_ao)
@@ -740,7 +740,7 @@ CONTAINS
       CALL dbcsr_filter(matrix_G_ao, bs_env%eps_filter)
 
       ! release only the topology; keep matrix_G_ao for the caller
-      CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao)
 
       CALL timestop(handle)
 

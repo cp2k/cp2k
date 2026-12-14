@@ -50,11 +50,11 @@ MODULE rt_bse_ri_rs
    USE message_passing,                 ONLY: mp_para_env_type
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_matrices,                  ONLY: build_ri_rs_bare_aux_interaction,&
-                                              release_dbcsr_topology_and_matrices,&
-                                              reserve_blocks_within_radius,&
-                                              setup_square_topology
-   USE ri_rs_setup,                     ONLY: ensure_ri_rs_representation
+   USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_coulomb_matrix_in_ri_basis,&
+                                              create_square_dbcsr_distribution,&
+                                              release_dbcsr_distribution_and_matrices,&
+                                              reserve_blocks_within_radius
+   USE ri_rs_setup,                     ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE rt_bse_types,                    ONLY: rtbse_env_type
 #include "../base/base_uses.f90"
 
@@ -99,12 +99,12 @@ CONTAINS
          RETURN
       END IF
 
-      CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
       ! Store the M^-1-sandwiched RI-basis Coulomb M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis
       ! if AUTO_RI is active; the grid kernel Z V Z^T is applied factorized.
-      CALL build_ri_rs_bare_aux_interaction(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
+      CALL build_coulomb_matrix_in_ri_basis(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
                                             rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
                                             rtbse_env%bs_env%ri_rs%mat_Z_lP, rtbse_env%mat_V_aux)
 
@@ -166,15 +166,15 @@ CONTAINS
       END IF
 
       ! 1. RI-RS representation and the grid×grid topology
-      CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
-      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
-                                 blk_grid, dist_col_grid)
+      CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
+                                            blk_grid, dist_col_grid)
 
       ! 2. Bare interaction V^aux in the RI basis
       ! M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis if AUTO_RI is active
-      CALL build_ri_rs_bare_aux_interaction(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
+      CALL build_coulomb_matrix_in_ri_basis(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
                                             rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
                                             rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
 
@@ -243,8 +243,8 @@ CONTAINS
       END IF
 
       ! 6. Release the temporaries
-      CALL release_dbcsr_topology_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
-                                               m1=matrix_V_aux, m2=matrix_W_aux)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
+                                                   m1=matrix_V_aux, m2=matrix_W_aux)
 
       CALL timestop(handle)
 
@@ -300,8 +300,8 @@ CONTAINS
 
       ! 1. Δρ as an AO DBCSR matrix, filtered by EPS_FILTER_RHO
       ! Only the AO×AO topology is built here; ρ^grid takes its grid×grid one from W^0's template.
-      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
-                                 dist_row_ao)
+      CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
+                                            dist_row_ao)
 
       CALL dbcsr_create(matrix_rho_AO, "rho_AO_ri_rs", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
@@ -364,9 +364,9 @@ CONTAINS
       CALL copy_dbcsr_to_fm(matrix_Sigma_AO, sigma_AO_fm)
 
       ! 6. Release the temporaries
-      CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
-                                               m1=matrix_rho_AO, m2=matrix_Sigma_AO)
-      CALL release_dbcsr_topology_and_matrices(m1=matrix_rho_grid)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
+                                                   m1=matrix_rho_AO, m2=matrix_Sigma_AO)
+      CALL release_dbcsr_distribution_and_matrices(m1=matrix_rho_grid)
 
       CALL timestop(handle)
 
@@ -459,10 +459,10 @@ CONTAINS
          CPABORT("RI-RS Hartree needs the V_aux kernel built at init")
       END IF
 
-      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
-                                 dist_row_ao)
-      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
-                                 blk_grid, dist_col_grid)
+      CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
+                                            dist_row_ao)
+      CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
+                                            blk_grid, dist_col_grid)
 
       CALL dbcsr_create(matrix_rho_AO, "rho_AO_hartree", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
@@ -485,10 +485,10 @@ CONTAINS
       n_vec = 0.0_dp
       CALL dbcsr_get_diag(matrix_rho_grid, n_vec)
       CALL rtbse_env%bs_env%para_env%sum(n_vec)
-      CALL release_dbcsr_topology_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
-                                               m1=matrix_rho_grid)
-      CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
-                                               m1=matrix_rho_AO)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
+                                                   m1=matrix_rho_grid)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
+                                                   m1=matrix_rho_AO)
 
       ! stages 2-3: factorized Coulomb v = Z V^aux Z^T n, then V^H = ϕ^T diag(v) ϕ.
       CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_vec, V_H_AO_fm)
@@ -530,8 +530,8 @@ CONTAINS
          CPABORT("RI-RS Hartree needs the V_aux kernel built at init")
       END IF
 
-      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
-                                 dist_row_ao)
+      CALL create_square_dbcsr_distribution(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
+                                            dist_row_ao)
       ALLOCATE (v_vec(SIZE(n_vec)))
 
       ! stage 2: v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'  (factorized; helper zeroes each output)
@@ -563,8 +563,8 @@ CONTAINS
 
       DEALLOCATE (v_vec)
 
-      CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
-                                               m1=matrix_V_H_AO)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
+                                                   m1=matrix_V_H_AO)
 
       CALL timestop(handle)
 

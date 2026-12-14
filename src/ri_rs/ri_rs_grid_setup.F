@@ -15,11 +15,11 @@ MODULE ri_rs_grid_setup
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE ri_rs_grid_from_file,            ONLY: read_ri_rs_grid_from_file
    USE ri_rs_grid_optimization,         ONLY: optimize_ri_rs_grid
+   USE ri_rs_grid_read_from_file,       ONLY: read_ri_rs_grid_from_file
+   USE ri_rs_types,                     ONLY: ri_rs_env
    USE util,                            ONLY: sort
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -31,144 +31,131 @@ MODULE ri_rs_grid_setup
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Get RI-RS grid points {r_l}, either by on-the-fly optimization or
-!>        reading pretabulated atomic grids
-!> \param bs_env Band-structure environment containing GW RI-RS parameters.
-!> \param grid_points x,y,z RI-RS grid coordinates, size (3, ngrid)
+!> \brief Get the RI-RS grid points {r_l} (ri_rs%grid_points), either by on-the-fly optimization
+!>        or by reading pretabulated atomic grids.
+!> \param ri_rs RI-RS settings, cell, atoms and the data of
+!>        ri_rs_set_basis_and_parallel_environment; the grid on exit
 ! **************************************************************************************************
-   SUBROUTINE setup_ri_rs_grid(bs_env, grid_points)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: grid_points(:, :)
+   SUBROUTINE setup_ri_rs_grid(ri_rs)
+      TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
 
-      IF (bs_env%ri_rs%use_grid_and_ri_of_first_geometry) THEN
+      CPASSERT(ASSOCIATED(ri_rs%basis_set_AO))
+
+      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
 
          ! RI_RS_RPA, later geometries of an MD or optimisation: atomic_grids of the first geometry
-         IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A)') &
+         IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') &
             'RI-RS grid: grid of the first geometry, fixed relative to the atoms'
 
-      ELSE IF (bs_env%ri_rs%grid_opt%enabled) THEN
+      ELSE IF (ri_rs%grid_opt%enabled) THEN
 
          ! Initialize Lebedev grids for every element from CP2K routines and then
          ! optimize the coordinates of these grid points to minimize the RIRS error
          !
          ! [(μν|P) - Σ_l ϕ_μ(r_l) ϕ_ν(r_l) Z_lP^(A)]²
          !
-         CALL optimize_ri_rs_grid(bs_env)
+         CALL optimize_ri_rs_grid(ri_rs)
 
       ELSE
 
          ! Read pretabulated atom-relative RI-RS grids from the data files
-         CALL read_ri_rs_grid_from_file(bs_env)
+         CALL read_ri_rs_grid_from_file(ri_rs)
 
       END IF
 
       ! Move atom-relative grids to their atomic centres and collect the global grid.
-      CALL assemble_ri_rs_grid(bs_env, grid_points)
+      CALL assemble_ri_rs_grid_points(ri_rs)
 
    END SUBROUTINE setup_ri_rs_grid
 
 ! **************************************************************************************************
-!> \brief Move atom-relative RI-RS grids to their atomic centres and assemble the global grid.
-!> \param bs_env ...
-!> \param ri_rs_grid_points ...
-! **************************************************************************************************
-   SUBROUTINE assemble_ri_rs_grid(bs_env, ri_rs_grid_points)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: ri_rs_grid_points(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'assemble_ri_rs_grid'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(ALLOCATED(bs_env%ri_rs%atomic_grids))
-      CALL assemble_ri_rs_grid_points(bs_env, ri_rs_grid_points)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE assemble_ri_rs_grid
-
-! **************************************************************************************************
 !> \brief Assemble the global RI-RS grid in spatial atom order from atom-relative grids, and store
 !>        for every grid point its atom, its offset from the atom and its index in input atom order
-!>        (bs_env%ri_rs%grid_point_atom, grid_point_offset, grid_point_input_order).
-!> \param bs_env band-structure environment with the atom-relative grids
-!> \param ri_rs_grid_points Cartesian RI-RS grid points r_l, indexed (direction, l)
+!>        (ri_rs%grid_point_atom, grid_point_offset, grid_point_input_order).
+!>        The Cartesian grid points r_l go to ri_rs%grid_points, indexed (direction, l).
+!> \param ri_rs RI-RS environment with the atom-relative grids
 ! **************************************************************************************************
-   SUBROUTINE assemble_ri_rs_grid_points(bs_env, ri_rs_grid_points)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: ri_rs_grid_points(:, :)
+   SUBROUTINE assemble_ri_rs_grid_points(ri_rs)
+      TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'assemble_ri_rs_grid_points'
 
       INTEGER                                            :: atom_grid_end, atom_grid_start, &
-                                                            first_in_input_order, iatom, &
+                                                            first_in_input_order, handle, iatom, &
                                                             igrid_point, ilayout, natom
       INTEGER, ALLOCATABLE                               :: atom_grid_offsets(:), atom_order(:)
       REAL(KIND=dp)                                      :: atom_center(3)
 
-      natom = bs_env%n_atom
-      CALL spatial_atom_order(bs_env%ri_rs%particle_set, atom_order)
+      CALL timeset(routineN, handle)
 
-      ALLOCATE (bs_env%ri_rs%grid_atom_boundaries(natom + 1), atom_grid_offsets(natom))
-      bs_env%ri_rs%n_grid_points = 0
+      CPASSERT(ALLOCATED(ri_rs%atomic_grids))
+      natom = ri_rs%n_atom
+      CALL spatial_atom_order(ri_rs%particle_set, atom_order)
+
+      ALLOCATE (ri_rs%grid_atom_boundaries(natom + 1), atom_grid_offsets(natom))
+      ri_rs%n_grid_points = 0
       DO ilayout = 1, natom
          iatom = atom_order(ilayout)
-         atom_grid_offsets(iatom) = bs_env%ri_rs%n_grid_points + 1
-         bs_env%ri_rs%grid_atom_boundaries(ilayout) = bs_env%ri_rs%n_grid_points + 1
-         bs_env%ri_rs%n_grid_points = bs_env%ri_rs%n_grid_points + &
-                                      bs_env%ri_rs%atomic_grids(iatom)%npts
+         atom_grid_offsets(iatom) = ri_rs%n_grid_points + 1
+         ri_rs%grid_atom_boundaries(ilayout) = ri_rs%n_grid_points + 1
+         ri_rs%n_grid_points = ri_rs%n_grid_points + &
+                               ri_rs%atomic_grids(iatom)%npts
       END DO
-      bs_env%ri_rs%grid_atom_boundaries(natom + 1) = bs_env%ri_rs%n_grid_points + 1
-      IF (ALLOCATED(bs_env%ri_rs%grid_atom_order)) DEALLOCATE (bs_env%ri_rs%grid_atom_order)
-      ALLOCATE (bs_env%ri_rs%grid_atom_order, SOURCE=atom_order)
+      ri_rs%grid_atom_boundaries(natom + 1) = ri_rs%n_grid_points + 1
+      IF (ALLOCATED(ri_rs%grid_atom_order)) DEALLOCATE (ri_rs%grid_atom_order)
+      ALLOCATE (ri_rs%grid_atom_order, SOURCE=atom_order)
 
-      IF (bs_env%unit_nr > 0 .AND. .NOT. bs_env%ri_rs%grid_opt%enabled) THEN
-         WRITE (bs_env%unit_nr, FMT="(T2,A,T69,I12)") &
-            'Total grid points used for RI-RS:', bs_env%ri_rs%n_grid_points
-         WRITE (bs_env%unit_nr, "(A)") ' '
+      IF (ri_rs%unit_nr > 0 .AND. .NOT. ri_rs%grid_opt%enabled) THEN
+         WRITE (ri_rs%unit_nr, FMT="(T2,A,T69,I12)") &
+            'Total grid points used for RI-RS:', ri_rs%n_grid_points
+         WRITE (ri_rs%unit_nr, "(A)") ' '
       END IF
 
-      ALLOCATE (ri_rs_grid_points(3, bs_env%ri_rs%n_grid_points))
-      IF (ALLOCATED(bs_env%ri_rs%grid_point_atom)) DEALLOCATE (bs_env%ri_rs%grid_point_atom)
-      IF (ALLOCATED(bs_env%ri_rs%grid_point_offset)) DEALLOCATE (bs_env%ri_rs%grid_point_offset)
-      IF (ALLOCATED(bs_env%ri_rs%grid_point_input_order)) THEN
-         DEALLOCATE (bs_env%ri_rs%grid_point_input_order)
+      IF (ALLOCATED(ri_rs%grid_points)) DEALLOCATE (ri_rs%grid_points)
+      ALLOCATE (ri_rs%grid_points(3, ri_rs%n_grid_points))
+      IF (ALLOCATED(ri_rs%grid_point_atom)) DEALLOCATE (ri_rs%grid_point_atom)
+      IF (ALLOCATED(ri_rs%grid_point_offset)) DEALLOCATE (ri_rs%grid_point_offset)
+      IF (ALLOCATED(ri_rs%grid_point_input_order)) THEN
+         DEALLOCATE (ri_rs%grid_point_input_order)
       END IF
-      ALLOCATE (bs_env%ri_rs%grid_point_atom(bs_env%ri_rs%n_grid_points), &
-                bs_env%ri_rs%grid_point_offset(3, bs_env%ri_rs%n_grid_points), &
-                bs_env%ri_rs%grid_point_input_order(bs_env%ri_rs%n_grid_points))
+      ALLOCATE (ri_rs%grid_point_atom(ri_rs%n_grid_points), &
+                ri_rs%grid_point_offset(3, ri_rs%n_grid_points), &
+                ri_rs%grid_point_input_order(ri_rs%n_grid_points))
       first_in_input_order = 1
       DO iatom = 1, natom
-         DO igrid_point = 1, bs_env%ri_rs%atomic_grids(iatom)%npts
-            bs_env%ri_rs%grid_point_input_order(atom_grid_offsets(iatom) + igrid_point - 1) = &
+         DO igrid_point = 1, ri_rs%atomic_grids(iatom)%npts
+            ri_rs%grid_point_input_order(atom_grid_offsets(iatom) + igrid_point - 1) = &
                first_in_input_order + igrid_point - 1
          END DO
-         first_in_input_order = first_in_input_order + bs_env%ri_rs%atomic_grids(iatom)%npts
+         first_in_input_order = first_in_input_order + ri_rs%atomic_grids(iatom)%npts
       END DO
       !$OMP PARALLEL DO DEFAULT(NONE) &
-      !$OMP SHARED(ri_rs_grid_points, atom_grid_offsets, bs_env, natom) &
+      !$OMP SHARED(atom_grid_offsets, ri_rs, natom) &
       !$OMP PRIVATE(iatom, igrid_point, atom_center, atom_grid_start, atom_grid_end) &
       !$OMP SCHEDULE(DYNAMIC, 1)
       DO iatom = 1, natom
-         atom_center(:) = bs_env%ri_rs%particle_set(iatom)%r(:)
+         atom_center(:) = ri_rs%particle_set(iatom)%r(:)
          atom_grid_start = atom_grid_offsets(iatom)
-         atom_grid_end = atom_grid_start + bs_env%ri_rs%atomic_grids(iatom)%npts - 1
-         bs_env%ri_rs%grid_point_atom(atom_grid_start:atom_grid_end) = iatom
-         bs_env%ri_rs%grid_point_offset(:, atom_grid_start:atom_grid_end) = &
-            bs_env%ri_rs%atomic_grids(iatom)%raw_points
+         atom_grid_end = atom_grid_start + ri_rs%atomic_grids(iatom)%npts - 1
+         ri_rs%grid_point_atom(atom_grid_start:atom_grid_end) = iatom
+         ri_rs%grid_point_offset(:, atom_grid_start:atom_grid_end) = &
+            ri_rs%atomic_grids(iatom)%raw_points
 
-         ri_rs_grid_points(1, atom_grid_start:atom_grid_end) = &
-            bs_env%ri_rs%atomic_grids(iatom)%raw_points(1, :) + atom_center(1)
-         ri_rs_grid_points(2, atom_grid_start:atom_grid_end) = &
-            bs_env%ri_rs%atomic_grids(iatom)%raw_points(2, :) + atom_center(2)
-         ri_rs_grid_points(3, atom_grid_start:atom_grid_end) = &
-            bs_env%ri_rs%atomic_grids(iatom)%raw_points(3, :) + atom_center(3)
+         ri_rs%grid_points(1, atom_grid_start:atom_grid_end) = &
+            ri_rs%atomic_grids(iatom)%raw_points(1, :) + atom_center(1)
+         ri_rs%grid_points(2, atom_grid_start:atom_grid_end) = &
+            ri_rs%atomic_grids(iatom)%raw_points(2, :) + atom_center(2)
+         ri_rs%grid_points(3, atom_grid_start:atom_grid_end) = &
+            ri_rs%atomic_grids(iatom)%raw_points(3, :) + atom_center(3)
          DO igrid_point = atom_grid_start, atom_grid_end
-            ri_rs_grid_points(:, igrid_point) = &
-               pbc(ri_rs_grid_points(:, igrid_point), bs_env%ri_rs%cell)
+            ri_rs%grid_points(:, igrid_point) = &
+               pbc(ri_rs%grid_points(:, igrid_point), ri_rs%cell)
          END DO
       END DO
       !$OMP END PARALLEL DO
+
+      CALL timestop(handle)
+
    END SUBROUTINE assemble_ri_rs_grid_points
 
 ! **************************************************************************************************

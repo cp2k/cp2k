@@ -1,0 +1,237 @@
+!--------------------------------------------------------------------------------------------------!
+!   CP2K: A general program to perform molecular dynamics simulations                              !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!                                                                                                  !
+!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
+!--------------------------------------------------------------------------------------------------!
+
+! **************************************************************************************************
+!> \brief Data of RI-RS with k-points: fit coefficients Z_lP(q), metric and K(q) = M(q)^-1 V(q)^1/2
+!>        of the
+!>        RI basis, and the integration grid, AO images and radial tables of the integrals d_lP(R).
+!> \author Jan Wilhelm
+! **************************************************************************************************
+MODULE ri_rs_kp_types
+   USE auto_ri_types,                   ONLY: auto_ri_type
+   USE basis_set_types,                 ONLY: gto_basis_set_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_release,&
+                                              cp_fm_type
+   USE kinds,                           ONLY: dp,&
+                                              int_1,&
+                                              int_8
+   USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_work_type,&
+                                              lattice_fft_profile_type
+   USE kpoint_types,                    ONLY: kpoint_type
+   USE ri_rs_types,                     ONLY: ri_rs_env
+#include "../base/base_uses.f90"
+
+   IMPLICIT NONE
+   PRIVATE
+
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_types'
+
+   PUBLIC :: analytic_pair_type, ao_image_type, quadrature_block_values_type, X_ll_fft_batch_type, &
+             X_ll_fft_type, ll_segment_type, grid_blocks_type, &
+             radial_interpolation_type, ri_matrix_of_q_type, ri_rs_kp_type, space_group_type, &
+             d_lP_quadrature_grid_type, ri_rs_kp_release, ri_rs_translation_map_type
+
+   ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
+   TYPE ri_rs_kp_type
+      ! References to data of the caller, never released here; kpoints is also the q mesh. ri_rs
+      ! holds the ranks, output unit, atoms, cell, basis sets and RI metric
+      TYPE(kpoint_type), POINTER                :: kpoints => NULL()
+      TYPE(ri_rs_env), POINTER                  :: ri_rs => NULL()
+      TYPE(auto_ri_type), POINTER               :: auto_ri => NULL()
+      TYPE(cp_fm_struct_type), POINTER          :: ri_matrix_struct => NULL()
+      INTEGER                                   :: nkp = 0, n_ao = 0, n_RI = 0
+      ! First and last AO and RI function of each atom
+      INTEGER, ALLOCATABLE                      :: i_ao_start_from_atom(:), i_ao_end_from_atom(:), &
+                                                   i_RI_start_from_atom(:), i_RI_end_from_atom(:)
+      ! Cells R of the AO images ϕ_μ(r - R) on the RI-RS grid, indexed (1:3, image)
+      INTEGER, ALLOCATABLE                      :: ao_image_cells(:, :)
+      ! Filter threshold of the AOs and regularization of the RI metric
+      REAL(dp)                                  :: eps_filter = 0.0_dp, regularization_RI = 0.0_dp
+      ! Keep the intermediates of the derivatives with respect to Z_lP, M and V (forces, stress)
+      LOGICAL                                   :: keep_derivative_intermediates = .FALSE.
+      ! Rank MOD(q,P) owns q; of ±q only q <= index_of_minus_q(q) is kept, in the local column
+      ! local_index_of_q(q)
+      INTEGER, ALLOCATABLE                      :: index_of_minus_q(:), local_index_of_q(:)
+      ! Index of q = 0 in the q mesh, 0 if q = 0 is not a mesh point (even k meshes)
+      INTEGER                                   :: iq_zero = 0
+      ! Cells R of the lattice transforms between the k mesh and real space, indexed (1:3, cell)
+      INTEGER, ALLOCATABLE                      :: cells_R_of_k_mesh(:, :)
+      ! Z_lP(q) of the owned q and the fit at q = 0 with the charge column
+      COMPLEX(dp), ALLOCATABLE                  :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
+      ! K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
+      COMPLEX(dp), ALLOCATABLE                  :: K_q(:, :, :)
+      ! Derivatives: M(q) = U λ Uᴴ of the owned q, Uᴴ V(q) U, M(0) = U λ Uᴴ
+      COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
+                                                   coulomb_in_metric_eigenbasis_q(:, :, :), &
+                                                   metric_zero_vectors(:, :)
+      REAL(dp), ALLOCATABLE                     :: metric_eigenvalues(:, :), metric_zero_eigenvalues(:)
+      ! Blocks (a 0, b S'|c T') of the analytic d_lP of this rank that enter its derivative
+      INTEGER(KIND=int_8), ALLOCATABLE          :: d_lP_derivative_blocks(:)
+      ! M_PQ(R) of the RI metric, from compute_metric_inverse_at_q_zero to
+      ! compute_K_q_from_metric_and_coulomb
+      TYPE(cp_fm_type), ALLOCATABLE             :: metric_lattice(:)
+      INTEGER, ALLOCATABLE                      :: metric_lattice_cells(:, :)
+   END TYPE ri_rs_kp_type
+
+   ! One stencil representation: signed bytes with denominator 64 and a shared cell phase.
+   TYPE X_ll_fft_batch_type
+      INTEGER(KIND=int_1), ALLOCATABLE :: weight(:, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:) => NULL()
+   END TYPE X_ll_fft_batch_type
+
+   TYPE ll_segment_type
+      INTEGER :: rank = -1, first_row = 0, last_row = 0, displacement = 0
+   END TYPE ll_segment_type
+
+   ! The (r_l, r_l') of the grid columns first_col, ..., last_col of the packed triangle, the share
+   ! fraction_of_all_ll of all (r_l, r_l'); this rank owns the n_ll (r_l, r_l') from
+   ! first_ll on.
+   TYPE X_ll_fft_type
+      INTEGER :: first_col = 1, last_col = 0, first_ll = 1
+      REAL(KIND=dp) :: fraction_of_all_ll = 1.0_dp
+      INTEGER :: n_ll = 0, width = 0, k_batch = 0, n_G_ll_from_conjugate = 0, nmesh(3) = 0
+      INTEGER(KIND=int_8) :: nfft_grid = 0_int_8, spectrum_columns = 0_int_8
+      LOGICAL :: cache_hit = .FALSE.
+      COMPLEX(KIND=dp), ALLOCATABLE :: product_phase(:)
+      INTEGER, ALLOCATABLE :: grid_linear(:), partner_linear(:), extract_q(:), extract_partner(:), mirror_cell(:)
+      INTEGER, ALLOCATABLE :: input_to_native(:), G_ll_source_k(:), ll_counts(:), ll_displs(:), column_segments(:)
+      INTEGER, ALLOCATABLE :: q_source(:), local_index_of_q(:)
+      TYPE(ll_segment_type), ALLOCATABLE :: segments(:)
+      LOGICAL, ALLOCATABLE :: diagonal(:)
+      ! Lattice shift of the nearest image, directions with two nearest images, and r_l - r_l'
+      INTEGER, ALLOCATABLE :: image_shift(:, :)
+      INTEGER(KIND=int_1), ALLOCATABLE :: image_tie(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: displacement(:, :)
+      TYPE(k_grid_to_cell_work_type) :: inverse
+      TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
+      TYPE(lattice_fft_profile_type) :: profile = lattice_fft_profile_type()
+      REAL(KIND=dp) :: setup_seconds = 0.0_dp
+   END TYPE X_ll_fft_type
+
+   !> values(P,Q,j) stores the Hermitian matrix A(q) of one q point in real numbers, with j an
+   !> imaginary frequency or time: Re A_PQ at (P,Q) and Im A_PQ at (Q,P) for P <= Q.
+   !> Each q allocation can be released after its last use independently.
+   TYPE ri_matrix_of_q_type
+      REAL(KIND=dp), ALLOCATABLE :: values(:, :, :)
+   END TYPE ri_matrix_of_q_type
+
+   TYPE d_lP_quadrature_grid_type
+      REAL(dp)                          :: accuracy = 0.0_dp, &
+                                           spacing = 0.0_dp, padding = 0.0_dp, &
+                                           l_block_edge = 0.0_dp
+      INTEGER                           :: counts(3) = 0, subdivisions(3) = 0
+      REAL(dp)                          :: lower(3) = 0.0_dp, &
+                                           origin(3) = 0.0_dp, &
+                                           step(3, 3) = 0.0_dp, &
+                                           weight = 0.0_dp
+   END TYPE d_lP_quadrature_grid_type
+
+   TYPE grid_blocks_type
+      INTEGER                           :: nblocks = 0
+      INTEGER, ALLOCATABLE              :: first(:), indices(:)
+      REAL(dp), ALLOCATABLE             :: lower(:, :), upper(:, :)
+   END TYPE grid_blocks_type
+
+   ! Values of atom-centred functions at r - R_A - hT on the points of one class of cell-aligned
+   ! quadrature blocks: the RI potentials V_P (with point bounds) or the AO values ϕ_μ. A block
+   ! shifted by the lattice vector hT' gives the same values at U = T - T', so all lattice copies
+   ! of the class share them. Slots are indexed by (U, A).
+   TYPE quadrature_block_values_type
+      INTEGER                           :: block_class = -1, n_slots = 0, n_used = 0
+      INTEGER, ALLOCATABLE              :: keys(:, :), slot(:, :, :, :)
+      LOGICAL, ALLOCATABLE              :: evaluated(:, :)
+      REAL(dp), ALLOCATABLE             :: point_bound(:, :), values(:, :, :)
+   END TYPE quadrature_block_values_type
+
+   TYPE ao_image_type
+      TYPE(gto_basis_set_type), POINTER :: basis => NULL()
+      ! Atom A and cell R of the image, centred at R_A + hR.
+      INTEGER                           :: atom = 0, cell(3) = 0
+      REAL(dp)                          :: center(3) = 0.0_dp
+      REAL(dp)                          :: bound = 0.0_dp, decay = 0.0_dp
+      REAL(dp), ALLOCATABLE             :: primary(:, :)
+      INTEGER, ALLOCATABLE              :: primary_l(:)
+      REAL(dp), ALLOCATABLE             :: envelope_exponents(:), &
+                                           radial_envelope(:, :)
+   END TYPE ao_image_type
+
+   ! Unique AO pair (a 0, b S') of the analytic d_lP: segments, i.e. image cells R with points r_l
+   ! shared by the images (a, R) and (b, R+S'), their rows, screening data
+   ! (bounding spheres, largest AO values, bound weights, primitive-pair envelopes) and the
+   ! candidate integral blocks (c, T') of this rank, block_list(1:4, i) = (c, T'). seg_n_rows is the number
+   ! of shared grid rows of each segment.
+   TYPE analytic_pair_type
+      INTEGER                           :: atom_a = 0, atom_b = 0, cell(3) = 0, &
+                                           n_a = 0, n_b = 0, n_seg = 0, n_block = 0
+      REAL(dp)                          :: fac = 0.0_dp
+      INTEGER, ALLOCATABLE              :: block_list(:, :), seg_cell(:, :), seg_image(:, :), seg_n_rows(:)
+      REAL(dp), ALLOCATABLE             :: amax_a(:, :), amax_b(:, :), pair_envelope(:, :), seg_amax(:), &
+                                           seg_center(:, :), seg_radius(:), seg_weight(:)
+   END TYPE analytic_pair_type
+
+   ! Space group of the crystal for the analytic d_lP. Operation g maps atom a to atom
+   ! atom_map(a, g) in cell atom_cell(:, a, g), lattice vectors with the integer matrix
+   ! frac_rot(:, :, g) and the real solid harmonics of angular momentum l with sph_rot(:, :, l, g).
+   ! is_pure_translation(g): frac_rot(:, :, g) is the unit matrix, the functions keep their orientation.
+   ! A block (a 0, b S'|c T') is coded as one integer; cell components lie in [-cell_range, cell_range].
+   TYPE space_group_type
+      INTEGER                           :: n_op = 0, n_atom = 0, cell_range = 0, identity = 0
+      INTEGER, ALLOCATABLE              :: atom_map(:, :), atom_cell(:, :, :), frac_rot(:, :, :)
+      LOGICAL, ALLOCATABLE              :: is_pure_translation(:)
+      REAL(dp), ALLOCATABLE             :: sph_rot(:, :, :, :)
+   END TYPE space_group_type
+
+   ! Per-atom interpolation tables for the erfc kernel.
+   TYPE radial_interpolation_type
+      REAL(dp), ALLOCATABLE             :: short_abscissae(:)
+      REAL(dp), ALLOCATABLE             :: coefficients(:, :), &
+                                           series(:, :, :), &
+                                           short_series(:, :, :), &
+                                           short_moments(:, :, :, :)
+      ! Radial value and derivative, indexed (2, primitive/angular channel,
+      ! squared-radius index).
+      REAL(dp), ALLOCATABLE             :: mesh_moments(:, :, :)
+      INTEGER, ALLOCATABLE              :: mesh_first(:, :), &
+                                           spherical_mesh_first(:, :)
+      ! An optional exact factorization of primitive Cartesian rows through
+      ! spherical RI functions.
+      REAL(dp), ALLOCATABLE             :: spherical_selection(:, :), &
+                                           spherical_angular(:, :, :, :), &
+                                           spherical_primitive(:, :, :)
+      LOGICAL                           :: spherical_factorized = .FALSE.
+      REAL(dp)                          :: mesh_spacing = 0.0_dp, &
+                                           mesh_offset = 0.0_dp, &
+                                           mesh_exponent = 0.0_dp
+      REAL(dp)                          :: attenuation = 0.0_dp
+      ! Bound on all |V_P(r)| of the atom on radial intervals, indexed from r = 0.
+      REAL(dp), ALLOCATABLE             :: short_bounds(:)
+   END TYPE radial_interpolation_type
+
+   ! Cells with the same mesh residue differ only by the sign of the half-mesh twist.
+   TYPE ri_rs_translation_map_type
+      INTEGER, ALLOCATABLE :: cells(:, :), slot(:)
+      INTEGER :: n_stored = 0
+      LOGICAL :: separate_gamma = .FALSE.
+   END TYPE ri_rs_translation_map_type
+
+CONTAINS
+
+! **************************************************************************************************
+!> \brief Releases the RI-RS k-point data.
+!> \param ri_rs_kp ...
+! **************************************************************************************************
+   SUBROUTINE ri_rs_kp_release(ri_rs_kp)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+
+      IF (.NOT. ASSOCIATED(ri_rs_kp)) RETURN
+      IF (ALLOCATED(ri_rs_kp%metric_lattice)) CALL cp_fm_release(ri_rs_kp%metric_lattice)
+      DEALLOCATE (ri_rs_kp)
+
+   END SUBROUTINE ri_rs_kp_release
+
+END MODULE ri_rs_kp_types

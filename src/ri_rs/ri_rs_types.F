@@ -10,29 +10,38 @@
 ! **************************************************************************************************
 MODULE ri_rs_types
    USE atomic_kind_types,               ONLY: atomic_kind_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type
    USE cell_types,                      ONLY: cell_type
+   USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_release,&
                                               dbcsr_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
-   USE kinds,                           ONLY: dp
+   USE input_constants,                 ONLY: do_potential_id
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: dp,&
+                                              int_8
+   USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, rirs_grid_type, ri_rs_release, gamma_corr_type, &
-             ri_rs_first_geometry_type
+   PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, ri_rs_atomic_grid_type, ri_rs_release, &
+             gamma_corr_type, ri_rs_first_geometry_type, three_centre_context_type, &
+             three_centre_workspace_type, rows_of_rank, atom_ao_block_type, &
+             ri_rs_set_basis_and_parallel_environment
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
    ! Atom-relative RI-RS grids
-   TYPE rirs_grid_type
+   TYPE ri_rs_atomic_grid_type
       INTEGER                    :: npts = 0
       REAL(KIND=dp), ALLOCATABLE :: raw_points(:, :)
-   END TYPE rirs_grid_type
+   END TYPE ri_rs_atomic_grid_type
 
    ! RI_RS_RPA: RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation. All
    ! later geometries use them, so that energies, forces and stress belong to one energy surface.
@@ -41,7 +50,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: forces_in_run = .FALSE.
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
       ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
-      TYPE(rirs_grid_type), ALLOCATABLE                :: atomic_grids(:)
+      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE                :: atomic_grids(:)
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid(:, :)
       ! AUTO_RI contraction U_Pp of every atom, as in auto_ri_type
       INTEGER, ALLOCATABLE                             :: sizes_opt_RI(:), sizes_ref_RI(:), &
@@ -149,6 +158,16 @@ MODULE ri_rs_types
       TYPE(cell_type), POINTER                         :: cell => NULL()
       TYPE(particle_type), DIMENSION(:), POINTER       :: particle_set => NULL()
       TYPE(atomic_kind_type), DIMENSION(:), POINTER    :: atomic_kind_set => NULL()
+      ! Set by ri_rs_set_basis_and_parallel_environment: references to data of the caller,
+      ! number of AOs of each atom
+      TYPE(mp_para_env_type), POINTER                  :: para_env => NULL()
+      INTEGER                                          :: unit_nr = -1, n_atom = 0
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER :: basis_set_AO => NULL(), &
+                                                           basis_set_RI => NULL()
+      TYPE(coulomb_operator_type)                      :: ri_metric = coulomb_operator_type()
+      INTEGER, ALLOCATABLE                             :: sizes_AO(:)
+      ! Default RS_AO_RATIO by basis set name (rs_ao_ratio_of_kind), for RI-RS with k-points
+      LOGICAL                                          :: basis_specific_rs_ao_ratio = .FALSE.
 
       ! Data types for cutoffs based DBCSR matrices
       REAL(KIND=dp), ALLOCATABLE                       :: chunk_centroids(:, :)
@@ -162,11 +181,11 @@ MODULE ri_rs_types
       ! spatial order of the current geometry (spatial_atom_order)
       INTEGER, ALLOCATABLE                             :: grid_point_input_order(:)
       INTEGER, ALLOCATABLE                             :: pan_first(:), pan_last(:)
-      REAL(KIND=dp)                                    :: panel_plan_cutoff = 0.0_dp
-      REAL(KIND=dp)                                    :: panel_reserve_GB = 0.0_dp
+      REAL(KIND=dp)                                    :: batch_plan_cutoff = 0.0_dp
+      REAL(KIND=dp)                                    :: batch_reserve_GB = 0.0_dp
 
       ! Atom-specific grids used directly by the grid assembler
-      TYPE(rirs_grid_type), ALLOCATABLE                :: atomic_grids(:)
+      TYPE(ri_rs_atomic_grid_type), ALLOCATABLE                :: atomic_grids(:)
       ! Fractional grid points of the first geometry, which fix the cells R of every grid-point
       ! pair on k meshes without the Γ-point
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid_first_geometry(:, :)
@@ -193,6 +212,47 @@ MODULE ri_rs_types
       TYPE(gamma_corr_type)                            :: gamma_corr = gamma_corr_type()
 
    END TYPE ri_rs_env
+
+! **************************************************************************************************
+!> \brief Shared read-only context for repeated 3-center integral block builds: screening
+!>        parameters, basis maxima, contracted sphi tables, and the one-time Γ-function /
+!>        truncated-Coulomb table initializations. Create and release OUTSIDE any OMP parallel
+!>        region; creation is MPI-collective when the potential is truncated.
+! **************************************************************************************************
+   TYPE three_centre_context_type
+      TYPE(coulomb_operator_type)                        :: potential_parameter = coulomb_operator_type()
+      INTEGER                                            :: op_ij = do_potential_id, &
+                                                            op_jk = do_potential_id
+      REAL(KIND=dp)                                      :: dr_ij = 0.0_dp, dr_jk = 0.0_dp, &
+                                                            dr_ik = 0.0_dp
+      INTEGER                                            :: maxli = 0, maxlj = 0, maxlk = 0, &
+                                                            max_am = 0, m_max = 0
+      INTEGER                                            :: max_ncoi = 0, max_ncoj = 0, max_ncok = 0
+      INTEGER                                            :: max_nsgfi = 0, max_nsgfj = 0, &
+                                                            max_nsgfk = 0, max_nset = 0, natom = 0
+      TYPE(cp_2d_r_p_type), DIMENSION(:, :), POINTER     :: spi => NULL(), tspj => NULL(), &
+                                                            spk => NULL()
+      TYPE(gto_basis_set_p_type), DIMENSION(:), ALLOCATABLE :: basis_i, basis_j, basis_k
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set => NULL()
+      TYPE(cell_type), POINTER                           :: cell => NULL()
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat = 0.0_dp
+   END TYPE three_centre_context_type
+
+! **************************************************************************************************
+!> \brief Per-thread workspace for 3-center integral block builds: libint object + contraction
+!>        buffers. Each thread creates its own (inside the parallel region is fine).
+! **************************************************************************************************
+   TYPE three_centre_workspace_type
+      TYPE(coulomb_integral_context_type)                :: integrals = coulomb_integral_context_type()
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cpp_buffer, ccp_buffer
+   END TYPE three_centre_workspace_type
+
+   ! AO values on the grid points of one atom that are active in the Cholesky selection
+   TYPE atom_ao_block_type
+      INTEGER, ALLOCATABLE                 :: point_indices(:)
+      REAL(KIND=dp), ALLOCATABLE           :: values(:, :) ! (AO, active point)
+   END TYPE atom_ao_block_type
 
 CONTAINS
 
@@ -223,6 +283,7 @@ CONTAINS
          DEALLOCATE (ri_rs%fractional_grid_first_geometry)
       END IF
       IF (ALLOCATED(ri_rs%radius_ao_per_atom)) DEALLOCATE (ri_rs%radius_ao_per_atom)
+      IF (ALLOCATED(ri_rs%sizes_AO)) DEALLOCATE (ri_rs%sizes_AO)
       IF (ALLOCATED(ri_rs%radius_ri_per_atom)) DEALLOCATE (ri_rs%radius_ri_per_atom)
       IF (ALLOCATED(ri_rs%chunk_centroids)) DEALLOCATE (ri_rs%chunk_centroids)
       IF (ALLOCATED(ri_rs%grid_atom_boundaries)) DEALLOCATE (ri_rs%grid_atom_boundaries)
@@ -232,7 +293,7 @@ CONTAINS
       IF (ALLOCATED(ri_rs%grid_point_input_order)) DEALLOCATE (ri_rs%grid_point_input_order)
       IF (ALLOCATED(ri_rs%pan_first)) DEALLOCATE (ri_rs%pan_first)
       IF (ALLOCATED(ri_rs%pan_last)) DEALLOCATE (ri_rs%pan_last)
-      ri_rs%panel_plan_cutoff = 0.0_dp
+      ri_rs%batch_plan_cutoff = 0.0_dp
       NULLIFY (ri_rs%atomic_kind_set, ri_rs%cell, ri_rs%particle_set)
       ri_rs%fit_max_grid = 0
       ri_rs%fit_peak_bytes = 0.0_dp
@@ -284,5 +345,69 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE ri_rs_release
+
+! **************************************************************************************************
+!> \brief Contiguous rows first, ..., last of 1, ..., n owned by one rank of a block distribution;
+!>        a rank may own no row (last = first - 1).
+!> \param n number of distributed rows (grid points, (r_l, r_l'), cells, columns)
+!> \param rank zero-based rank
+!> \param n_rank number of ranks
+!> \param first first owned row
+!> \param last last owned row
+!> \param n_rows number of owned rows
+! **************************************************************************************************
+   PURE SUBROUTINE rows_of_rank(n, rank, n_rank, first, last, n_rows)
+      INTEGER, INTENT(IN)                                :: n, rank, n_rank
+      INTEGER, INTENT(OUT)                               :: first
+      INTEGER, INTENT(OUT), OPTIONAL                     :: last, n_rows
+
+      INTEGER                                            :: last_row
+
+      first = INT(INT(n, int_8)*rank/n_rank) + 1
+      last_row = INT(INT(n, int_8)*(rank + 1)/n_rank)
+      IF (PRESENT(last)) last = last_row
+      IF (PRESENT(n_rows)) n_rows = last_row - first + 1
+
+   END SUBROUTINE rows_of_rank
+
+! **************************************************************************************************
+!> \brief Stores in ri_rs the references to the data of the caller that the RI-RS grid and AUTO_RI
+!>        use: ranks, output unit, basis sets, RI metric and the number of AOs of every atom.
+!> \param ri_rs RI-RS settings with cell and atoms
+!> \param para_env ranks of the caller
+!> \param unit_nr output unit
+!> \param basis_set_AO AO basis sets of the kinds
+!> \param basis_set_RI RI basis sets of the kinds
+!> \param ri_metric RI metric
+!> \param basis_specific_rs_ao_ratio default RS_AO_RATIO of k-point RI-RS (rs_ao_ratio_of_kind)
+! **************************************************************************************************
+   SUBROUTINE ri_rs_set_basis_and_parallel_environment(ri_rs, para_env, unit_nr, basis_set_AO, &
+                                                       basis_set_RI, ri_metric, &
+                                                       basis_specific_rs_ao_ratio)
+      TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      INTEGER, INTENT(IN)                                :: unit_nr
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN), POINTER                             :: basis_set_AO, basis_set_RI
+      TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
+      LOGICAL, INTENT(IN)                                :: basis_specific_rs_ao_ratio
+
+      INTEGER                                            :: iatom, ikind
+
+      ri_rs%para_env => para_env
+      ri_rs%unit_nr = unit_nr
+      ri_rs%basis_set_AO => basis_set_AO
+      ri_rs%basis_set_RI => basis_set_RI
+      ri_rs%ri_metric = ri_metric
+      ri_rs%basis_specific_rs_ao_ratio = basis_specific_rs_ao_ratio
+      ri_rs%n_atom = SIZE(ri_rs%particle_set)
+      IF (ALLOCATED(ri_rs%sizes_AO)) DEALLOCATE (ri_rs%sizes_AO)
+      ALLOCATE (ri_rs%sizes_AO(ri_rs%n_atom))
+      DO iatom = 1, ri_rs%n_atom
+         ikind = ri_rs%particle_set(iatom)%atomic_kind%kind_number
+         ri_rs%sizes_AO(iatom) = basis_set_AO(ikind)%gto_basis_set%nsgf
+      END DO
+
+   END SUBROUTINE ri_rs_set_basis_and_parallel_environment
 
 END MODULE ri_rs_types

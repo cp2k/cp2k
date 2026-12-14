@@ -31,10 +31,9 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               open_file
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
-   USE gw_ri_rs_kp_lattice,             ONLY: owned_mo_coefficients
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               rpa_forces_stress_type
-   USE gw_ri_rs_kp_utils,               ONLY: transform_with_vectors
+   USE gw_ri_rs_kp_utils,               ONLY: sum_of_squared_occupations
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -79,13 +78,16 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_vxc,                          ONLY: qs_vxc_create
-   USE ri_rs_types,                     ONLY: ri_rs_first_geometry_type
-   USE rpa_ri_rs_kp_forces_stress_utils,ONLY: compute_chi_z_adjoint,&
-                                              compute_rpa_theta,&
-                                              exchange_singular_correction_virial,&
+   USE ri_rs_api,                       ONLY: exchange_singular_correction_virial,&
                                               forces_stress_from_ao_values,&
                                               forces_stress_from_fit_coefficients,&
                                               forces_stress_from_metric_and_coulomb,&
+                                              mo_coefficients_of_rank,&
+                                              ri_rs_first_geometry_type,&
+                                              similarity_transform
+   USE rpa_ri_rs_kp_forces_stress_utils,ONLY: chi_adjoint_to_time,&
+                                              compute_chi_z_adjoint,&
+                                              compute_rpa_theta,&
                                               metric_coulomb_adjoint
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
@@ -130,42 +132,52 @@ CONTAINS
 
       ALLOCATE (fs)
 
-      ! 1. Forces and stress of -E^xc[n] at the fixed SCF density matrix; -E^xc[n] enters the
+      ! 1. Derivative of E_c^RPA with respect to χ_PQ(q,iτ) from the derivative with respect to
+      !    the charge-neutralised χ_PQ(q,iω) of compute_W0, with the cosine weights c_jt of
+      !    χ(iτ_t) -> χ(iω_j),
+      !
+      !      dE_c/dχ_PQ(q,iτ_t) = Σ_j c_jt dE_c/dχ_PQ(q,iω_j)
+      !
+      CALL chi_adjoint_to_time(bs_env, gwkp_env)
+
+      ! 2. Forces and stress of -E^xc[n] at the fixed SCF density matrix; -E^xc[n] enters the
       !    unrelaxed density matrix as the one-body operator -⟨ψ^σ_pk|v^xc_σ|ψ^σ_qk⟩
       !
       CALL forces_stress_and_operator_of_minus_xc_energy(qs_env, bs_env, fs%minus_xc_mo)
 
-      ! 2. Unrelaxed density matrices Θ^σ_pq(k), Θ̃^σ_pq(k) (Eq. 49) and the adjoint Ξ of the
+      ! 3. Unrelaxed density matrices Θ^σ_pq(k), Θ̃^σ_pq(k) (Eq. 49) and the adjoint Ξ of the
       !    AO values on the grid
       !
       CALL compute_rpa_theta(bs_env, gwkp_env, fs%minus_xc_mo, fs%theta, fs%theta_energy, fs%xi)
 
-      ! 3. Forces and stress of E_c^RPA + E^EXX at fixed orbitals (Eq. 56) from the AO
+      ! 4. Forces and stress of E_c^RPA + E^EXX at fixed orbitals (Eq. 56) from the AO
       !    values ϕ_μ(r_l) on the grid; the strain derivative moves the grid points with their atoms
       !
-      CALL forces_stress_from_ao_values(bs_env, fs%xi, fs%dE_dR, fs%virial)
+      CALL forces_stress_from_ao_values(bs_env%ri_rs_kp, fs%xi, fs%dE_dR, fs%virial)
 
-      ! 4. Derivative dE_c/dZ_lP(q) of E_c^RPA with respect to the fit coefficients Z_lP(q)
+      ! 5. Derivative dE_c/dZ_lP(q) of E_c^RPA with respect to the fit coefficients Z_lP(q)
       !
       CALL compute_chi_z_adjoint(bs_env, gwkp_env, fs%chi_z_adjoint)
 
-      ! 5. Derivatives Γ^M_PQ(q) = dE/dM_PQ(q), Γ^V_PQ(q) = dE/dV_PQ(q) with respect to the RI
+      ! 6. Derivatives Γ^M_PQ(q) = dE/dM_PQ(q), Γ^V_PQ(q) = dE/dV_PQ(q) with respect to the RI
       !    metric and the Coulomb matrix, and the forces and stress from ∂M_PQ(q), ∂V_PQ(q)
       !
       CALL metric_coulomb_adjoint(bs_env, gwkp_env, fs%gamma_M, fs%gamma_V, fs%dE_dR)
-      CALL forces_stress_from_metric_and_coulomb(bs_env, qs_env, fs%gamma_M, fs%gamma_V, &
+      CALL forces_stress_from_metric_and_coulomb(bs_env%ri_rs_kp, qs_env, fs%gamma_M, fs%gamma_V, &
                                                  fs%dE_dR, fs%virial)
 
-      ! 6. Derivative of the fit coefficients Z_lP(q) (B, Eq. 59) and strain derivative of the
+      ! 7. Derivative of the fit coefficients Z_lP(q) (B, Eq. 59) and strain derivative of the
       !    correction of the 1/q² singularity of E^EXX
       !
-      CALL forces_stress_from_fit_coefficients(bs_env, gwkp_env%Z_lP_q, fs%chi_z_adjoint, &
-                                               gwkp_env%Z_lP_zero, &
+      CALL forces_stress_from_fit_coefficients(bs_env%ri_rs_kp, bs_env%ri_rs_kp%Z_lP_q, fs%chi_z_adjoint, &
+                                               bs_env%ri_rs_kp%Z_lP_zero, &
                                                gwkp_env%chi_z_adjoint_zero, fs%dE_dR, fs%virial)
-      CALL exchange_singular_correction_virial(bs_env, fs%virial)
+      CALL exchange_singular_correction_virial( &
+         bs_env%hmat, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &
+         sum_of_squared_occupations(bs_env), fs%virial)
       CALL add_forces_and_stress_to_qs_env(qs_env, bs_env, fs%dE_dR, fs%virial)
 
-      ! 7. Unrelaxed density matrices in the basis of the SCF orbitals ψ_pk of the k points of the
+      ! 8. Unrelaxed density matrices in the basis of the SCF orbitals ψ_pk of the k points of the
       !    SCF (coefficients C^SCF_μp(k), ADDED_MOS -1), as kpoint_z_vector_solver needs them
       !
       !      P⁰_pq(k) = (N_k/s) Σ_μν [C^SCF(k)ᴴ S(k)]_pμ [C(k) Θ(k) C(k)ᴴ]_μν [S(k) C^SCF(k)]_νq
@@ -173,8 +185,8 @@ CONTAINS
       !    and W⁰_pq(k) the same with Θ̃(k); C(k): orbitals of bs_env, s: spin degeneracy
       !
       CALL get_qs_env(qs_env, kpoints=kpoints)
-      CALL owned_mo_coefficients(bs_env, bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
-                                 fs%mo_coeff)
+      CALL mo_coefficients_of_rank(bs_env%para_env, bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
+                                   fs%mo_coeff)
       CALL unrelaxed_density_matrices_in_scf_orbitals(qs_env, bs_env, kpoints, fs%mo_coeff, &
                                                       fs%theta, fs%theta_energy, unrelaxed, &
                                                       unrelaxed_energy_weighted)
@@ -190,7 +202,7 @@ CONTAINS
       CALL keep_electron_number_fixed(kpoints, scf_electronic_temperature(qs_env), unrelaxed, &
                                       unrelaxed_energy_weighted)
 
-      ! 8. Z-vector equation, relaxed density matrices P_pq(k) and W_pq(k) (Eqs. 51-55) and the
+      ! 9. Z-vector equation, relaxed density matrices P_pq(k) and W_pq(k) (Eqs. 51-55) and the
       !    force and stress
       !
       !      s Σ_k w_k Σ_pq [P_pq(k) ⟨ψ_qk|∂H(k)|ψ_pk⟩ - W_pq(k) ⟨ψ_qk|∂S(k)|ψ_pk⟩]
@@ -211,7 +223,7 @@ CONTAINS
       CALL orbital_basis_matrices_release(relaxed)
       CALL orbital_basis_matrices_release(energy_weighted)
 
-      ! 9. Energy-weighted density matrix W_μν(R) of the SCF, for the forces of E^DFT in qs_forces
+      ! 10. Energy-weighted density matrix W_μν(R) of the SCF, for the forces of E^DFT in qs_forces
       !
       CALL compute_matrix_w(qs_env, .TRUE.)
 
@@ -618,11 +630,11 @@ CONTAINS
                ikp_local = (ikp_mesh - 1)/bs_env%para_env%num_pe + 1
                CALL ZGEMM("N", "N", n_ao, n_ao, n_ao, z_one, overlap, n_ao, &
                           coefficients(:, :, ikp_local, ispin), n_ao, z_zero, s_times_c, n_ao)
-               CALL transform_with_vectors(s_times_c, .FALSE., theta(:, :, ikp_local, ispin), &
-                                           ao_matrices(:, :, 1))
-               CALL transform_with_vectors(s_times_c, .FALSE., &
-                                           theta_energy(:, :, ikp_local, ispin), &
-                                           ao_matrices(:, :, 2))
+               CALL similarity_transform(s_times_c, .FALSE., theta(:, :, ikp_local, ispin), &
+                                         ao_matrices(:, :, 1))
+               CALL similarity_transform(s_times_c, .FALSE., &
+                                         theta_energy(:, :, ikp_local, ispin), &
+                                         ao_matrices(:, :, 2))
                ao_matrices(:, :, :) = scale*ao_matrices
             END IF
             CALL bs_env%para_env%bcast(ao_matrices, owner)

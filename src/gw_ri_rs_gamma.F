@@ -62,8 +62,8 @@ MODULE gw_ri_rs_Gamma
                                               get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE ri_rs_grid_initialization,       ONLY: rs_ao_ratio_of_kind
-   USE ri_rs_setup,                     ONLY: ensure_ri_rs_representation
+   USE ri_rs_api,                       ONLY: rs_ao_ratio_of_kind
+   USE ri_rs_setup,                     ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE time_frequency_grids,            ONLY: transform_time_to_frequency
 #include "./base/base_uses.f90"
 
@@ -118,7 +118,7 @@ CONTAINS
       !      Σ_l' D_ll' Z_l'P = d_lP                               (Tikhonov-regularized)
       !    and the Γ-point correction set-up (gamma_corr_init)
       ! ==============================================================================
-      CALL ensure_ri_rs_representation(qs_env, bs_env)
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env, panels_GB=panels_GB)
 
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, &
@@ -355,7 +355,7 @@ CONTAINS
       n_occ = MAXVAL(bs_env%n_occ(1:bs_env%n_spin))
       n_vir = n_mo - MINVAL(bs_env%n_occ(1:bs_env%n_spin))
       ! N_r = α N_AO grid points; α = RS_AO_RATIO is the same for every kind outside full-k GW
-      d_grid = rs_ao_ratio_of_kind(bs_env, 1)*REAL(bs_env%n_ao, dp)
+      d_grid = rs_ao_ratio_of_kind(bs_env%ri_rs, 1)*REAL(bs_env%n_ao, dp)
       d_occ = REAL(n_occ, dp)
       d_vir = REAL(n_vir, dp)
       ! the Γ-point correction is always on in this driver: wire (1D), slab (2D) or bulk (3D)
@@ -418,8 +418,8 @@ CONTAINS
       dense_GB = peak_GB
 
       ! Dense memory held during the panel contractions (the larger of the χ and Σ^c loops, plus
-      ! the replicated arrays), reserved before resolve_grid_panels sets the panel budget.
-      bs_env%ri_rs%panel_reserve_GB = MAX(REAL(n_t, dp)*R + REAL(2 + 3*bs_env%n_spin, dp)*A, qp_GB) + &
+      ! the replicated arrays), reserved before choose_grid_block_batches sets the panel budget.
+      bs_env%ri_rs%batch_reserve_GB = MAX(REAL(n_t, dp)*R + REAL(2 + 3*bs_env%n_spin, dp)*A, qp_GB) + &
                                       repl_GB + rem_GB
 
       qp_work = REAL(n_k, dp)*REAL(2*n_t + 2, dp)*8.0_dp*REAL(bs_env%n_ao, dp)**3

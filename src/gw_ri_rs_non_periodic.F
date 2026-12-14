@@ -40,11 +40,11 @@ MODULE gw_ri_rs_non_periodic
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_matrices,                  ONLY: mask_grid_blocks_near_panel,&
-                                              panel_mem_estimate_GB,&
-                                              panel_template_elems,&
-                                              resolve_grid_panels
-   USE ri_rs_setup,                     ONLY: ensure_ri_rs_representation
+   USE ri_rs_gamma_dbcsr_matrices,      ONLY: choose_grid_block_batches,&
+                                              count_elements_of_batch_template,&
+                                              mask_grid_blocks_near_batch,&
+                                              memory_of_grid_block_batch_GB
+   USE ri_rs_setup,                     ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time,&
                                               transform_time_to_frequency
@@ -81,7 +81,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Build the RI-RS grid r_l, the AO values ϕ_μ(r_l) and Z_lP with the system's boundary conditions.
-      CALL ensure_ri_rs_representation(qs_env, bs_env)
+      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env)
 
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, &
@@ -446,31 +446,31 @@ CONTAINS
       ! Peak panel memory during Σ^c: two G panels (A_occ, A_vir) + one W panel, the work buffers
       ! of dbcsr_multiply and the grid × RI / grid × AO intermediates. With the CUTOFF_RADIUS_RL_W
       ! restriction the panel matrices only allocate the geo-template blocks, so use the same
-      ! nze-aware model as the panel planner (panel_mem_estimate_GB); without the cutoff, dense
+      ! nze-aware model as the panel planner (memory_of_grid_block_batch_GB); without the cutoff, dense
       ! panel_rows × n_grid. Distributed over n_procs ranks.
       use_cutoff = bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp .AND. &
                    ALLOCATED(bs_env%ri_rs%chunk_centroids)
-      CALL resolve_grid_panels(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
-                               pan_first, pan_last, bs_env%ri_rs%cutoff_radius_v_w, unit_nr=bs_env%unit_nr)
+      CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
+                                     pan_first, pan_last, bs_env%ri_rs%cutoff_radius_v_w, unit_nr=bs_env%unit_nr)
       nnz_row = dbcsr_get_occupation(bs_env%ri_rs%mat_phi_mu_l)*REAL(bs_env%n_ao, dp) + &
                 dbcsr_get_occupation(bs_env%ri_rs%mat_Z_lP)*REAL(n_RI, dp)
       mem_panels_GB = 0.0_dp
       DO ipan = 1, SIZE(pan_first)
          pan_rows = SUM(r_blk_sizes(pan_first(ipan):pan_last(ipan)))
          IF (use_cutoff) THEN
-            CALL mask_grid_blocks_near_panel(bs_env%ri_rs%chunk_centroids, pan_first(ipan), &
+            CALL mask_grid_blocks_near_batch(bs_env%ri_rs%chunk_centroids, pan_first(ipan), &
                                              pan_last(ipan), bs_env%ri_rs%cutoff_radius_v_w, &
                                              grid_used, cell=bs_env%ri_rs%cell)
             pan_width = SUM(r_blk_sizes, MASK=grid_used)
-            CALL panel_template_elems(r_blk_sizes, bs_env%ri_rs%chunk_centroids, &
-                                      grid_used, pan_first(ipan), pan_last(ipan), &
-                                      bs_env%ri_rs%cutoff_radius_v_w, nze_tmpl, cell=bs_env%ri_rs%cell)
+            CALL count_elements_of_batch_template(r_blk_sizes, bs_env%ri_rs%chunk_centroids, &
+                                                  grid_used, pan_first(ipan), pan_last(ipan), &
+                                                  bs_env%ri_rs%cutoff_radius_v_w, nze_tmpl, cell=bs_env%ri_rs%cell)
          ELSE
             pan_width = n_grid_total
             nze_tmpl = INT(pan_rows, int_8)*INT(pan_width, int_8)
          END IF
-         CALL panel_mem_estimate_GB(nze_tmpl, pan_rows, pan_width, n_grid_total, &
-                                    n_RI, bs_env%n_ao, n_procs, mem_pan_GB, nnz_row)
+         CALL memory_of_grid_block_batch_GB(nze_tmpl, pan_rows, pan_width, n_grid_total, &
+                                            n_RI, bs_env%n_ao, n_procs, mem_pan_GB, nnz_row)
          mem_panels_GB = MAX(mem_panels_GB, mem_pan_GB)
       END DO
       IF (PRESENT(panels_GB)) panels_GB = mem_panels_GB

@@ -106,7 +106,7 @@ CONTAINS
 !> Γ-point corrections are included as ΔWᶜ_Γ and ΔV_Γ; their construction is not shown here:
 !> gamma_point_correction prepares ΔWᶜ_Γ.
 !> compute_Sigma_c_from_W_PQ adds it to Wᶜ before forming Σᶜ.
-!> compute_Sigma_x_from_V computes and applies ΔV_Γ via singular_head_cell_factors.
+!> compute_Sigma_x_from_V computes and applies ΔV_Γ via singular_head_cell_coefficients.
 !>
 !> \param qs_env Quickstep environment containing the converged SCF state.
 !> \param bs_env Band-structure settings, orbitals, and quasiparticle results.
@@ -237,7 +237,7 @@ CONTAINS
    END SUBROUTINE print_first_cycle_band_edges
 
 ! **************************************************************************************************
-!> \brief Build the eigenvalues used by the next Green function from the current QP solution.
+!> \brief Build the eigenvalues used by the next Green's function from the current QP solution.
 !> The 5 eV windows use the DFT VBM/CBM on the full SCF mesh, separately for each spin.
 !> Outside them, a mean shift of the window states is applied at each k point and spin.
 !> If a window is empty at one k point, its nearest band supplies the shift.

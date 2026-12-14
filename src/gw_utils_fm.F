@@ -30,9 +30,8 @@ MODULE gw_utils_fm
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
-   USE mathlib,                         ONLY: diag_complex,&
-                                              gemm_square
    USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE ri_rs_api,                       ONLY: regularized_inverse_eigenvalues
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -41,8 +40,7 @@ MODULE gw_utils_fm
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_fm'
 
    PUBLIC :: cfm_contract_ABA, fm_contract_ABA, fm_invert, fm_regularized_metric_inverse, &
-             fm_sqrt, local_add_on_diag, local_complex_power, regularized_inverse_eigenvalues, &
-             regularized_metric_inverse
+             fm_sqrt, local_add_on_diag
 
    INTERFACE fm_contract_ABA
       MODULE PROCEDURE fm_contract_ABA, fm_contract_ABA_set
@@ -121,119 +119,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE local_add_on_diag
-
-! **************************************************************************************************
-!> \brief Compute a spectral power of a local complex Hermitian matrix.
-!>        Eigenvalues not larger than eps (or relative_eps times the largest one) are discarded.
-!> \param matrix input/output matrix
-!> \param exponent matrix exponent
-!> \param eps eigenvalue threshold
-!> \param cond_nr optional condition number
-!> \param min_ev optional minimum absolute eigenvalue
-!> \param max_ev optional maximum absolute eigenvalue
-!> \param relative_eps optional threshold relative to the largest eigenvalue
-! **************************************************************************************************
-   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps)
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: matrix
-      REAL(KIND=dp), INTENT(IN)                          :: exponent, eps
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: cond_nr, min_ev, max_ev
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_eps
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'local_complex_power'
-
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: eigenvectors
-      INTEGER                                            :: handle, i, n
-      REAL(KIND=dp)                                      :: eigenvalue_cutoff, sqrt_power_eval
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
-
-      CALL timeset(routineN, handle)
-
-      n = SIZE(matrix, 1)
-      CPASSERT(n == SIZE(matrix, 2))
-      matrix(:, :) = 0.5_dp*(matrix(:, :) + CONJG(TRANSPOSE(matrix(:, :))))
-
-      ALLOCATE (eigenvalues(n), eigenvectors(n, n))
-      CALL diag_complex(matrix, eigenvectors, eigenvalues)
-
-      IF (PRESENT(cond_nr)) cond_nr = MAXVAL(ABS(eigenvalues))/MINVAL(ABS(eigenvalues))
-      IF (PRESENT(min_ev)) min_ev = MINVAL(ABS(eigenvalues))
-      IF (PRESENT(max_ev)) max_ev = MAXVAL(ABS(eigenvalues))
-      eigenvalue_cutoff = eps
-      IF (PRESENT(relative_eps)) eigenvalue_cutoff = MAX(eps, relative_eps*MAXVAL(eigenvalues))
-
-      ! Reconstruct matrix**exponent as X X^H, where
-      ! X = U*diag(eigenvalues**(exponent/2)).
-      DO i = 1, n
-         IF (eigenvalue_cutoff < eigenvalues(i)) THEN
-            sqrt_power_eval = eigenvalues(i)**(0.5_dp*exponent)
-         ELSE
-            sqrt_power_eval = 0.0_dp
-         END IF
-         eigenvectors(:, i) = eigenvectors(:, i)*sqrt_power_eval
-      END DO
-
-      ! X X^H = U*diag(eigenvalues**exponent)*U^H.
-      CALL gemm_square(eigenvectors, 'N', eigenvectors, 'C', matrix)
-
-      DEALLOCATE (eigenvalues, eigenvectors)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE local_complex_power
-
-! **************************************************************************************************
-!> \brief Smoothly regularized inverse M^+ = Σ_i f(λ_i) u_i u_i^H of the Hermitian RI metric M = U λ U^H with
-!>        f(λ) of regularized_inverse_eigenvalues.
-!> \param matrix Hermitian M
-!> \param relative_eps ε
-!> \param inverse M^+
-!> \param vectors eigenvectors U of M (optional)
-!> \param eigenvalues eigenvalues λ of M (optional)
-! **************************************************************************************************
-   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse, vectors, eigenvalues)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: relative_eps
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: inverse(:, :)
-      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: vectors(:, :)
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: eigenvalues(:)
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), work(:, :)
-      INTEGER                                            :: j, n
-      REAL(KIND=dp), ALLOCATABLE                         :: f(:), lambda(:)
-
-      n = SIZE(matrix, 1)
-      ALLOCATE (work(n, n), U(n, n), lambda(n), f(n))
-      work(:, :) = 0.5_dp*(matrix + CONJG(TRANSPOSE(matrix)))
-      CALL diag_complex(work, U, lambda)
-      f(:) = regularized_inverse_eigenvalues(lambda, relative_eps)
-      DO j = 1, n
-         work(:, j) = U(:, j)*f(j)
-      END DO
-      inverse(:, :) = MATMUL(work, CONJG(TRANSPOSE(U)))
-      IF (PRESENT(vectors)) vectors(:, :) = U
-      IF (PRESENT(eigenvalues)) eigenvalues(:) = lambda
-      DEALLOCATE (work, U, lambda, f)
-
-   END SUBROUTINE regularized_metric_inverse
-
-! **************************************************************************************************
-!> \brief Eigenvalues f(λ) = λ/(λ² + μ²), μ = ε Tr(M)/n, of the smoothly regularized inverse of the RI metric.
-!>        f is 1/λ for λ >> μ and goes to 0 without a step for λ << μ, so E(geometry) has no jumps when
-!>        an eigenvalue crosses a hard cutoff. μ follows Tr(M), which is smooth also where λ_max is degenerate.
-!> \param eigenvalues λ of M
-!> \param relative_eps ε
-!> \return f(λ)
-! **************************************************************************************************
-   PURE FUNCTION regularized_inverse_eigenvalues(eigenvalues, relative_eps) RESULT(inverse_eigenvalues)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:), relative_eps
-      REAL(KIND=dp) :: inverse_eigenvalues(SIZE(eigenvalues))
-
-      REAL(KIND=dp)                                      :: mu
-
-      mu = relative_eps*SUM(eigenvalues)/REAL(SIZE(eigenvalues), dp)
-      inverse_eigenvalues(:) = eigenvalues/(eigenvalues**2 + mu**2)
-
-   END FUNCTION regularized_inverse_eigenvalues
 
 ! **************************************************************************************************
 !> \brief Inverts a symmetric matrix. First, Cholesky decomposition is tried.
