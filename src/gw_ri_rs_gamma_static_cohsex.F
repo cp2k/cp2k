@@ -29,19 +29,20 @@
 MODULE gw_ri_rs_Gamma_static_cohsex
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao,&
-                                              gamma_corr_sigma_shifts
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_sigma_shifts
    USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c_static,&
                                               compute_Sigma_x,&
                                               get_mat_chi_Gamma_tau
+   USE gw_ri_rs_setup,                  ONLY: gamma_only_q0_corr_setup,&
+                                              gamma_only_restore_work_matrices,&
+                                              gamma_only_setup,&
+                                              print_ri_rs_memory_estimate
    USE gw_utils,                        ONLY: de_init_bs_env
    USE gw_utils_compute_V_and_W,        ONLY: compute_W_MIC_freq_zero_Gamma,&
                                               compute_W_freq_zero,&
                                               delete_unnecessary_files
-   USE gw_utils_ri_rs,                  ONLY: gamma_only_gamma_corr_setup,&
-                                              gamma_only_restore_work_matrices,&
-                                              gamma_only_setup,&
-                                              print_ri_rs_memory_estimate
    USE gw_utils_static_cohsex,          ONLY: cite_static_cohsex,&
                                               read_Sigma_c_freq_zero,&
                                               static_cohsex_QP_energies,&
@@ -90,7 +91,7 @@ CONTAINS
 
       ! ==============================================================================
       ! 1. Set-up as in gw_calc_ri_rs_Gamma: release of unused work matrices, dense
-      !    estimate, gamma_corr_init, RI-RS grid r_l, ϕ_µ(r_l), Z_lP (Σ_l' D_ll' Z_l'P = d_lP),
+      !    estimate, q0_corr_init, RI-RS grid r_l, ϕ_µ(r_l), Z_lP (Σ_l' D_ll' Z_l'P = d_lP),
       !    memory and peak estimates
       ! ==============================================================================
       NULLIFY (fm_struct_ao)
@@ -112,8 +113,8 @@ CONTAINS
          ! 3. Γ-point correction at ω = 0: S_αβ(0), T_Pα(0) from Y(0) = Σ_t w⁰_t Y(iτ_t),
          !    X(0) = Σ_t w⁰_t X(iτ_t); 1D, 2D kernel tables, 3D coefficients and tail operator
          ! ===========================================================================
-         CALL gamma_only_gamma_corr_setup(qs_env, bs_env)
-         CPASSERT(bs_env%gamma_corr%static)
+         CALL gamma_only_q0_corr_setup(qs_env, bs_env)
+         CPASSERT(bs_env%q0_corr%static)
 
          ! ===========================================================================
          ! 4. W_f(0) = A (ε⁻¹(0) − 1) Aᵀ + M⁺_c ΔW(0) M⁺_c (1D, 2D) or (1/ε_0(0) − 1) M⁺ K M⁺ (3D);
@@ -130,11 +131,11 @@ CONTAINS
          !      ΔΣ^c_n(0) = ½ Σ_m sgn(ϵ_m − ϵ_F) Ŵ_nm(iω=0)
          !      Σ^c_λσ(0) += Σ_n (S C)_λn ΔΣ^c_n(0) (S C)_σn
          ! ===========================================================================
-         IF (bs_env%gamma_corr%bulk) THEN
-            CALL gamma_corr_sigma_shifts(bs_env, dSigma_static=dSigma_static)
+         IF (bs_env%q0_corr%geometry == q0_corr_bulk) THEN
+            CALL q0_corr_sigma_shifts(bs_env, dSigma_static=dSigma_static)
             DO ispin = 1, bs_env%n_spin
-               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma_static(:, ispin), &
-                                                 fm_Sigma_c_Gamma(ispin))
+               CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma_static(:, ispin), &
+                                              fm_Sigma_c_Gamma(ispin))
             END DO
             DEALLOCATE (dSigma_static)
          END IF

@@ -67,9 +67,9 @@ MODULE gw_utils
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
         dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_gamma_q0_corr_types,          ONLY: gamma_corr_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_commutator_matrices
-   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: gamma_corr_slab_axes
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_commutator_matrices
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_type
+   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_slab_axes
    USE gw_ri_rs_kp_q0_corr,             ONLY: prepare_ri_rs_gamma_correction
    USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R,&
                                               restart_file_name
@@ -194,7 +194,7 @@ MODULE gw_utils
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils'
 
    ! ε_c of the smooth inverse M⁺_c of the RI metric in the Γ-point correction of W (gamma_point_W)
-   REAL(KIND=dp), PARAMETER, PRIVATE :: regularization_ri_gamma_correction = 1.0E-4_dp
+   REAL(KIND=dp), PARAMETER, PRIVATE :: regularization_ri_q0_correction = 1.0E-4_dp
 
    ! grid points per order of magnitude of the energy range: numerically stable weights of the
    ! minimax Fourier integration
@@ -312,10 +312,10 @@ CONTAINS
       ! Γ-point W correction: [H, r^α] = −∂^α + [V_nl, r^α] needs the neighbor list sap_ppnl of the
       ! nonlocal pseudopotential, which is released below
       IF (bs_env%gamma_point_W) THEN
-         IF (ASSOCIATED(bs_env%gamma_corr%mat_commutator)) THEN
-            CALL dbcsr_deallocate_matrix_set(bs_env%gamma_corr%mat_commutator)
+         IF (ASSOCIATED(bs_env%q0_corr%mat_commutator)) THEN
+            CALL dbcsr_deallocate_matrix_set(bs_env%q0_corr%mat_commutator)
          END IF
-         CALL gamma_corr_commutator_matrices(qs_env, bs_env%gamma_corr%mat_commutator)
+         CALL q0_corr_commutator_matrices(qs_env, bs_env%q0_corr%mat_commutator)
       END IF
 
       ! Free memory in qs_env. SCF real-space grids, task  lists, neighbor
@@ -606,7 +606,7 @@ CONTAINS
       ! Γ-point W of a slab (periodic axes i_par, normal i_normal): the periodic cell vectors lie
       ! in the layer, |(a_{i_par(k)})_{i_normal}| ≤ eps_slab_plane |a_{i_par(k)}|, k = 1, 2
       IF (bs_env%gamma_point_W .AND. COUNT(bs_env%periodic == 1) == 2) THEN
-         CALL gamma_corr_slab_axes(bs_env%periodic, i_par, i_normal)
+         CALL q0_corr_slab_axes(bs_env%periodic, i_par, i_normal)
          DO k = 1, 2
             IF (ABS(bs_env%hmat(i_normal, i_par(k))) > eps_slab_plane*NORM2(bs_env%hmat(:, i_par(k)))) THEN
                CALL cp_abort(__LOCATION__, "Gamma-point correction: the periodic cell vectors of a "// &
@@ -618,7 +618,7 @@ CONTAINS
       ! Γ-point W: W = W(q = 0) plus the Γ-point head-and-wing correction
       ! (gw_ri_rs_Gamma_q0_corr), so KPOINTS_W must be 1 1 1 or the input default
       ! -1 -1 -1. No RT-BSE on top: RT-BSE is set up for non-periodic cells only, and in 3D the
-      ! head and wings enter Σ^c (gamma_corr_sigma_shifts), not W(iω = 0).
+      ! head and wings enter Σ^c (q0_corr_sigma_shifts), not W(iω = 0).
       IF (bs_env%gamma_point_W) THEN
          IF (ANY(bs_env%nkp_grid_chi_eps_W_input /= 1) .AND. &
              ANY(bs_env%nkp_grid_chi_eps_W_input /= -1)) THEN
@@ -2037,8 +2037,8 @@ CONTAINS
 !>        ε = REGULARIZATION_RI > 0, M^-1 is the smooth regularized inverse of the RI metric,
 !>        M⁺ = U diag(f(λ_i)) Uᵀ, f(λ) = λ/(λ² + μ²), μ = ε Tr(M)/n, used for M^-1 everywhere,
 !>        with no diagonal shift; it damps near-linear dependences of the RI basis. For a periodic
-!>        cell and ε_c = regularization_ri_gamma_correction > ε, the Γ-point correction gets its
-!>        own inverse M⁺_c with ε_c, kept in bs_env%gamma_corr.
+!>        cell and ε_c = regularization_ri_q0_correction > ε, the Γ-point correction gets its
+!>        own inverse M⁺_c with ε_c, kept in bs_env%q0_corr.
 !> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -2053,7 +2053,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: eigenvalue_threshold, &
                                                             metric_regularization
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_M
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
 
@@ -2077,10 +2077,10 @@ CONTAINS
          IF (smooth_inverse) THEN
             ! Γ-point W and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
             ! (compute_coulomb_factor_Gamma)
-            gc => bs_env%gamma_corr
-            IF (bs_env%do_periodic .AND. bs_env%regularization_RI < regularization_ri_gamma_correction) THEN
+            qc => bs_env%q0_corr
+            IF (bs_env%do_periodic .AND. bs_env%regularization_RI < regularization_ri_q0_correction) THEN
                CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI, &
-                                                  regularization_ri_gamma_correction, gc%fm_Minv_corr)
+                                                  regularization_ri_q0_correction, qc%fm_Minv_corr)
             ELSE
                CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI)
             END IF
@@ -2088,10 +2088,10 @@ CONTAINS
                WRITE (bs_env%unit_nr, '(A)') ' '
                WRITE (bs_env%unit_nr, '(T2,A,T71,ES10.2)') &
                   'RI metric: ε of the smooth regularized inverse', bs_env%regularization_RI
-               IF (ASSOCIATED(gc%fm_Minv_corr%matrix_struct)) THEN
+               IF (ASSOCIATED(qc%fm_Minv_corr%matrix_struct)) THEN
                   WRITE (bs_env%unit_nr, '(T2,A,T72,ES10.2)') &
                      'RI metric: ε of the smooth regularized inverse of the Γ-point correction', &
-                     regularization_ri_gamma_correction
+                     regularization_ri_q0_correction
                END IF
             END IF
          ELSE
@@ -2847,7 +2847,7 @@ CONTAINS
                                                             prefix, project_name, Z_lP_name
       INTEGER                                            :: handle, i_spin, i_t_or_w, ind, n_spin, &
                                                             num_time_freq_points
-      LOGICAL :: chi_exists, chi_for_gamma_corr, Sigma_neg_time_exists, Sigma_pos_time_exists, &
+      LOGICAL :: chi_exists, chi_for_q0_corr, Sigma_neg_time_exists, Sigma_pos_time_exists, &
          Sigma_x_spin_exists, W_time_exists, Z_lP_exists
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: input, print_key
@@ -2928,9 +2928,9 @@ CONTAINS
 
       ! Tensor GW with the 3D Γ-point W: the Γ-point correction of Σ^c needs χ(iτ) also when all
       ! W(iτ) are read, so χ is still read or computed per time point.
-      chi_for_gamma_corr = bs_env%gw_implementation == tensor_Gamma .AND. &
-                           bs_env%gamma_point_W .AND. ALL(bs_env%periodic == 1)
-      IF (bs_env%all_W_exist .AND. .NOT. chi_for_gamma_corr) THEN
+      chi_for_q0_corr = bs_env%gw_implementation == tensor_Gamma .AND. &
+                        bs_env%gamma_point_W .AND. ALL(bs_env%periodic == 1)
+      IF (bs_env%all_W_exist .AND. .NOT. chi_for_q0_corr) THEN
          bs_env%read_chi(:) = .FALSE.
          bs_env%calc_chi(:) = .FALSE.
       END IF

@@ -19,25 +19,26 @@ MODULE gw_ri_rs_Gamma
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_sigma_shifts
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_sigma_shifts
    USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c,&
                                               compute_Sigma_x,&
                                               get_mat_chi_Gamma_tau,&
                                               sigma_mo_diag_at_k,&
                                               sigma_mo_diag_release,&
                                               sigma_mo_diag_type
+   USE gw_ri_rs_evgw0,                  ONLY: init_evGW0,&
+                                              print_evGW0_band_edges,&
+                                              reset_and_clean_bs_env,&
+                                              update_eigenvalues_G
+   USE gw_ri_rs_setup,                  ONLY: gamma_only_q0_corr_setup,&
+                                              gamma_only_restore_work_matrices,&
+                                              gamma_only_setup
    USE gw_utils,                        ONLY: de_init_bs_env,&
                                               qp_energies_at_k
    USE gw_utils_compute_V_and_W,        ONLY: delete_unnecessary_files,&
                                               get_W_MIC
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
-   USE gw_utils_ri_rs,                  ONLY: gamma_only_gamma_corr_setup,&
-                                              gamma_only_restore_work_matrices,&
-                                              gamma_only_setup,&
-                                              init_evGW0,&
-                                              print_evGW0_band_edges,&
-                                              reset_and_clean_bs_env,&
-                                              update_eigenvalues_G
    USE input_constants,                 ONLY: G0W0
    USE kinds,                           ONLY: dp
    USE parallel_gemm_api,               ONLY: parallel_gemm
@@ -85,7 +86,7 @@ CONTAINS
       !      D_ll'     = [Σ_µ ϕ_µ(r_l) ϕ_µ(r_l')]²
       !      d_lP      = Σ_µν ϕ_µ(r_l) ϕ_ν(r_l) (µν|P)_m           (RI metric m)
       !      Σ_l' D_ll' Z_l'P = d_lP                               (Tikhonov-regularized)
-      !    and the Γ-point correction set-up (gamma_corr_init), with the memory estimates
+      !    and the Γ-point correction set-up (q0_corr_init), with the memory estimates
       ! ==============================================================================
       CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao)
 
@@ -120,7 +121,7 @@ CONTAINS
       !          K_1 .. K_5 (R, iω) tabulated on displacements R along the wire
       !    (A: repeat L in 1D, cell area in 2D, volume Ω in 3D; α, β Cartesian; i occupied, a empty.)
       ! ==============================================================================
-      CALL gamma_only_gamma_corr_setup(qs_env, bs_env)
+      CALL gamma_only_q0_corr_setup(qs_env, bs_env)
 
       ! ==============================================================================
       ! 6. Screened Coulomb interaction, real at k = 0 and folded with M⁺ (W_f = M⁺ W M⁺)
@@ -216,8 +217,8 @@ CONTAINS
          ! 3D Γ-point correction through the orbital-pair kernel Ŵ_nm, per iteration (it depends on
          ! the energies in G): ΔΣ^c_n(∓i|τ|) = ∓ Σ_m^occ/vir e^(-|τ||ϵ_m-ϵ_F|) Ŵ_nm(iτ).
          ! The 1D and 2D corrections are already part of W_f.
-         IF (bs_env%gamma_corr%bulk) THEN
-            CALL gamma_corr_sigma_shifts(bs_env, mo_diag%dSigma)
+         IF (bs_env%q0_corr%geometry == q0_corr_bulk) THEN
+            CALL q0_corr_sigma_shifts(bs_env, mo_diag%dSigma)
          END IF
 
          ! W_ll'(iτ)   =  Σ_PQ Z_lP W_PQ(iτ) Z_l'Q
@@ -356,8 +357,8 @@ CONTAINS
       CALL cp_fm_release(fm_Sigma_x_Gamma)
 
       ! 3D: S C for Σ^c_µν += (S C) diag(ΔΣ^c_n) (S C)ᵀ per time point; ΔΣ^c_n itself is
-      ! computed per evGW0 iteration (gamma_corr_sigma_shifts)
-      IF (bs_env%gamma_corr%bulk) THEN
+      ! computed per evGW0 iteration (q0_corr_sigma_shifts)
+      IF (bs_env%q0_corr%geometry == q0_corr_bulk) THEN
          ALLOCATE (mo_diag%fm_SC(bs_env%n_spin))
          DO ispin = 1, bs_env%n_spin
             CALL cp_fm_create(mo_diag%fm_SC(ispin), bs_env%fm_mo_coeff_Gamma(1)%matrix_struct)

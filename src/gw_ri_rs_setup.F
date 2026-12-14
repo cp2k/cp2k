@@ -6,10 +6,11 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Helpers shared by the GW drivers with RI-RS (molecules and periodic cells at the Γ-point):
-!>        set-up of the periodic Γ-only drivers, memory estimates and the bookkeeping of evGW0.
+!> \brief Set-up of the Γ-only RI-RS GW drivers (periodic cells at the Γ-point): release and
+!>        restore of the work matrices, set-up of the Γ-point (q→0) correction and of the RI-RS
+!>        grid, and the memory estimates of the RI-RS GW drivers (molecules and Γ-only).
 ! **************************************************************************************************
-MODULE gw_utils_ri_rs
+MODULE gw_ri_rs_setup
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
@@ -18,21 +19,20 @@ MODULE gw_utils_ri_rs
                                               cp_fm_struct_retain,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_release,&
-                                              cp_fm_type
+                                              cp_fm_release
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_should_output
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_build_coulomb_maps,&
-                                              gamma_corr_init,&
-                                              gamma_corr_response,&
-                                              gamma_corr_tail_operator
-   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: gamma_corr_classify_atoms,&
-                                              gamma_corr_n_tab_rem,&
-                                              gamma_corr_tabulate
-   USE input_constants,                 ONLY: evGW0,&
-                                              ri_rs_Gamma_static_cohsex
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps,&
+                                              q0_corr_init,&
+                                              q0_corr_tail_operator
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_response
+   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_classify_atoms,&
+                                              q0_corr_n_tab_rem,&
+                                              q0_corr_tabulate
+   USE input_constants,                 ONLY: ri_rs_Gamma_static_cohsex
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8,&
@@ -40,7 +40,6 @@ MODULE gw_utils_ri_rs
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_mem_used_per_rank_GB,&
                                               mp_print_mem_per_rank
-   USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -56,18 +55,17 @@ MODULE gw_utils_ri_rs
 
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_setup'
 
-   PUBLIC :: gamma_only_gamma_corr_setup, gamma_only_restore_work_matrices, gamma_only_setup, &
-             init_evGW0, print_evGW0_band_edges, print_ri_rs_memory_estimate, &
-             reset_and_clean_bs_env, update_eigenvalues_G
+   PUBLIC :: gamma_only_q0_corr_setup, gamma_only_restore_work_matrices, gamma_only_setup, &
+             print_ri_rs_memory_estimate
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Set-up of the periodic Γ-only RI-RS drivers: release of the unused work matrices, dense
 !>        memory estimate, Γ-point correction set-up and RI-RS grid r_l, ϕ_µ(r_l) and Z_lP
-!>        (gamma_corr_init, build_ri_rs_grid_and_Z_lP_gamma), panel memory estimate and peak
+!>        (q0_corr_init, build_ri_rs_grid_and_Z_lP_gamma), panel memory estimate and peak
 !>        estimate of the whole run.
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment
@@ -92,7 +90,7 @@ CONTAINS
 
       ! Γ-point correction: frequency set and wire, slab or bulk geometry (aborts for a cell that
       ! the correction does not support before the grid and the Z_lP fit are computed)
-      CALL gamma_corr_init(bs_env)
+      CALL q0_corr_init(bs_env)
 
       CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env, panels_GB=panels_GB)
@@ -160,7 +158,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Γ-point head-and-wing correction set-up on the RI-RS grid route (step 5 of
-!>        gw_calc_ri_rs_Gamma), on the frequency set of gamma_corr_init: the minimax
+!>        gw_calc_ri_rs_Gamma), on the frequency set of q0_corr_init: the minimax
 !>        ω_k (G0W0, evGW0) or ω = 0 (static COHSEX):
 !>          V(0), ĉ, Π, F_density = M⁺_c Π V_b^(1/2), G_extern = V(0) Π V_b^(-1/2)
 !>          S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ,  T_Pα(iω) = [G_extern B⁻¹ E]_Pα,  E = F_densityᵀ Zᵀ X
@@ -169,42 +167,42 @@ CONTAINS
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment; χ_PQ(iτ) in bs_env%mat_chi_Gamma_tau
 ! **************************************************************************************************
-   SUBROUTINE gamma_only_gamma_corr_setup(qs_env, bs_env)
+   SUBROUTINE gamma_only_q0_corr_setup(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_only_gamma_corr_setup'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_only_q0_corr_setup'
 
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
 
       ! check_gw_input admits PERIODIC X, Y, Z, XY, XZ, YZ or XYZ only and setup_kpoints_chi_eps_W sets
-      ! the single-point mesh, so gamma_corr_init has switched the correction on.
-      CPASSERT(bs_env%gamma_corr%enabled)
+      ! the single-point mesh, so q0_corr_init has switched the correction on.
+      CPASSERT(bs_env%q0_corr%enabled)
       ! V(0), c, Π, V_b^(±1/2) and the maps F_density = M⁺_c Π V_b^(1/2),
       ! G_extern = V(0) Π V_b^(-1/2) (Π = 1 in 3D), all as distributed n_RI x n_RI matrices.
-      CALL gamma_corr_build_coulomb_maps(qs_env, bs_env)
+      CALL q0_corr_build_coulomb_maps(qs_env, bs_env)
       ! Head S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ, RI wing vector T_Pα(iω) = [G_extern B⁻¹ E]_Pα and
       ! the finite-q pair weights that give the head its |q| dependence.
-      CALL gamma_corr_response(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
-      ! 2D: cell integrals K_h(R,iω), K_w,α(R,iω) on a gamma_corr_n_tab_slab² mesh of in-plane
+      CALL q0_corr_response(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
+      ! 2D: cell integrals K_h(R,iω), K_w,α(R,iω) on a q0_corr_n_tab_slab² mesh of in-plane
       ! minimum-image displacements R; 3D: head constant and the A, B tensors by quadrature;
       ! 1D: kernels K_1 .. K_5 (R,iω) on a table of its own size (n_tab is not used).
-      CALL gamma_corr_tabulate(bs_env, qs_env=qs_env)
-      ! From here on get_W_MIC may add ΔW to W_f (gamma_corr_add_folded_to_W asserts this).
-      bs_env%gamma_corr%ready = .TRUE.
-      ! 3D sphere-tail operator K = V^tr − V^E − ξ c cᵀ (built while gc%fm_V_zero exists), used
+      CALL q0_corr_tabulate(bs_env, qs_env=qs_env)
+      ! From here on get_W_MIC may add ΔW to W_f (q0_corr_add_folded_to_W asserts this).
+      bs_env%q0_corr%ready = .TRUE.
+      ! 3D sphere-tail operator K = V^tr − V^E − ξ c cᵀ (built while qc%fm_V_zero exists), used
       ! in get_W_MIC. Not needed for a W read from file: the W restart files are written after
       ! the tail (and the 1D or 2D ΔW) has been added. Static COHSEX never reads W files.
-      IF (bs_env%gamma_corr%bulk .AND. bs_env%gamma_corr%tail_3d .AND. &
+      IF (bs_env%q0_corr%geometry == q0_corr_bulk .AND. bs_env%q0_corr%tail_3d .AND. &
           .NOT. bs_env%all_W_exist) THEN
-         CALL gamma_corr_tail_operator(qs_env, bs_env, bs_env%gamma_corr%fm_K_tail)
+         CALL q0_corr_tail_operator(qs_env, bs_env, bs_env%q0_corr%fm_K_tail)
       END IF
 
       CALL timestop(handle)
 
-   END SUBROUTINE gamma_only_gamma_corr_setup
+   END SUBROUTINE gamma_only_q0_corr_setup
 
 ! **************************************************************************************************
 !> \brief Memory estimate of the Γ-only RI-RS GW run per MPI process, printed before the RI-RS
@@ -222,7 +220,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: dense_GB
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_only_memory_estimate'
-      INTEGER, PARAMETER :: n_ao_dos_warn = 10000, n_tab_rem = gamma_corr_n_tab_rem, n_w_extra = 9
+      INTEGER, PARAMETER :: n_ao_dos_warn = 10000, n_tab_rem = q0_corr_n_tab_rem, n_w_extra = 9
       REAL(KIND=dp), PARAMETER :: bytes_dp = 8.0_dp, eps_kp_duplicate = 1.0E-10_dp, &
          mem_fraction = 0.9_dp, to_GB = 1.0E-9_dp, W_restart_warn_GB = 100.0_dp
 
@@ -299,7 +297,7 @@ CONTAINS
       rem_GB = 0.0_dp
       n_class = 0
       IF (slab) THEN
-         CALL gamma_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
+         CALL q0_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
          DEALLOCATE (atom_class, d_class, rep_atom)
          rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)* &
                   (REAL(n_class*(n_class + 1)/2, dp) + 2.0_dp*REAL(n_class, dp))*bytes_dp*to_GB
@@ -601,201 +599,4 @@ CONTAINS
 
    END SUBROUTINE print_ri_rs_memory_estimate
 
-! **************************************************************************************************
-!> \brief Sets up the evGW0 eigenvalue self-consistency loop: the cycle count, the eigenvalues
-!>        the first Green's function is built from, and the DFT reference that the loop
-!>        overwrites. A G0W0 run reduces to a single cycle and needs none of it.
-!> \param bs_env ...
-!> \param n_iter ...
-!> \param band_prev ...
-!> \param eigenval_scf_Gamma_dft ...
-!> \param e_fermi_dft ...
-! **************************************************************************************************
-   SUBROUTINE init_evGW0(bs_env, n_iter, band_prev, eigenval_scf_Gamma_dft, e_fermi_dft)
-
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER, INTENT(OUT)                               :: n_iter
-      REAL(KIND=dp), DIMENSION(3, 2), INTENT(OUT)        :: band_prev
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: eigenval_scf_Gamma_dft
-      REAL(KIND=dp), DIMENSION(2), INTENT(OUT)           :: e_fermi_dft
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_evGW0'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      n_iter = bs_env%evgw0_n_iter
-      band_prev(:, :) = 0.0_dp
-      e_fermi_dft(:) = 0.0_dp
-
-      IF (bs_env%gw_flavour == evGW0) THEN
-
-         ! eigenvalues currently in G; the first cycle starts is a plain G0W0 step
-         bs_env%eigenval_evGW0(:, :, :) = bs_env%eigenval_scf(:, :, :)
-         ! the loop overwrites these; post-GW printing expects the DFT values back
-         ALLOCATE (eigenval_scf_Gamma_dft, SOURCE=bs_env%eigenval_scf_Gamma)
-         e_fermi_dft(:) = bs_env%e_fermi(:)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE init_evGW0
-
-! **************************************************************************************************
-!> \brief Feeds the quasiparticle energies of the current evGW0 cycle back into the Green's
-!>        function used by the next one, and re-centres the Fermi level between the new
-!>        quasiparticle HOMO and LUMO.
-!> \param bs_env ...
-! **************************************************************************************************
-   SUBROUTINE update_eigenvalues_G(bs_env)
-
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'update_eigenvalues_G'
-
-      INTEGER                                            :: handle, i_mo, ispin
-
-      CALL timeset(routineN, handle)
-
-      ! record this cycle's evGW0 result; it is also what the next Green's function is built from
-      bs_env%eigenval_evGW0(:, :, :) = bs_env%eigenval_GW(:, :, :)
-
-      DO ispin = 1, bs_env%n_spin
-         ! Update all physical states; exclude linear-dependency placeholders.
-         DO i_mo = 1, bs_env%n_mo_retained
-            bs_env%eigenval_scf_Gamma(i_mo, ispin) = bs_env%eigenval_GW(i_mo, 1, ispin)
-         END DO
-         bs_env%e_fermi(ispin) = &
-            0.5_dp*(bs_env%eigenval_GW(bs_env%n_occ(ispin), 1, ispin) + &
-                    bs_env%eigenval_GW(bs_env%n_occ(ispin) + 1, 1, ispin))
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE update_eigenvalues_G
-
-! **************************************************************************************************
-!> \brief Print the quasiparticle HOMO, LUMO and HOMO-LUMO gap of the current evGW0 cycle
-!> \param bs_env ...
-!> \param band_prev ...
-!> \param i_iter ...
-!> \param n_iter ...
-!> \param converged ...
-! **************************************************************************************************
-   SUBROUTINE print_evGW0_band_edges(bs_env, band_prev, i_iter, n_iter, converged)
-
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), DIMENSION(3, 2), INTENT(INOUT)      :: band_prev
-      INTEGER, INTENT(IN)                                :: i_iter, n_iter
-      LOGICAL, INTENT(OUT)                               :: converged
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_evGW0_band_edges'
-      CHARACTER(LEN=6), DIMENSION(2), PARAMETER :: spin_name = [" alpha", " beta "]
-
-      CHARACTER(LEN=6)                                   :: spin
-      INTEGER                                            :: handle, homo, ispin, u
-      REAL(KIND=dp)                                      :: max_delta
-      REAL(KIND=dp), DIMENSION(3)                        :: band
-
-      CALL timeset(routineN, handle)
-
-      u = bs_env%unit_nr
-
-      converged = (i_iter > 1)
-      max_delta = 0.0_dp
-
-      IF (u > 0) THEN
-         WRITE (u, '(A)') ' '
-         WRITE (u, '(T2,A)') REPEAT('-', 79)
-         WRITE (u, '(T2,A,I4,A,I4)') 'evGW0 cycle', i_iter, ' /', n_iter
-         WRITE (u, '(T2,A)') REPEAT('-', 79)
-      END IF
-
-      DO ispin = 1, bs_env%n_spin
-
-         homo = bs_env%n_occ(ispin)
-         band(1) = bs_env%eigenval_GW(homo, 1, ispin)
-         band(2) = bs_env%eigenval_GW(homo + 1, 1, ispin)
-         band(3) = band(2) - band(1)
-
-         IF (i_iter > 1) THEN
-            max_delta = MAX(max_delta, MAXVAL(ABS(band(:) - band_prev(:, ispin))))
-         END IF
-
-         IF (u > 0) THEN
-            ! open shell: the lines carry the name of the spin channel
-            spin = ''
-            IF (bs_env%n_spin == 2) spin = spin_name(ispin)
-            WRITE (u, '(T2,3A,T61,F20.3)') 'evGW0', TRIM(spin), ' HOMO (eV)', band(1)*evolt
-            WRITE (u, '(T2,3A,T61,F20.3)') 'evGW0', TRIM(spin), ' LUMO (eV)', band(2)*evolt
-            WRITE (u, '(T2,3A,T61,F20.3)') 'evGW0', TRIM(spin), ' HOMO-LUMO gap (eV)', band(3)*evolt
-         END IF
-
-         band_prev(:, ispin) = band(:)
-
-      END DO
-
-      IF (i_iter > 1) THEN
-         converged = (max_delta < bs_env%evgw0_eps_iter)
-         IF (u > 0) WRITE (u, '(T2,A,T61,F20.6)') 'Max. change to previous cycle (eV)', &
-            max_delta*evolt
-      END IF
-
-      IF (u > 0) WRITE (u, '(T2,A)') REPEAT('-', 79)
-
-      IF (converged) THEN
-         IF (u > 0) THEN
-            WRITE (u, '(A)') ' '
-            WRITE (u, '(T2,A,I4,A)') &
-               'evGW0 eigenvalue self-consistency reached in', i_iter, ' cycles.'
-            WRITE (u, '(A)') ' '
-         END IF
-      ELSE IF (i_iter == n_iter) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "The evGW0 eigenvalue self-consistency cycle did not converge "// &
-                      "within MAX_ITER cycles. The reported quasiparticle energies are "// &
-                      "those of the last cycle.")
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE print_evGW0_band_edges
-
-! **************************************************************************************************
-!> \brief Restores the DFT reference that the evGW0 loop overwrote and cleanup
-!> \param bs_env ...
-!> \param eigenval_scf_Gamma_dft ...
-!> \param e_fermi_dft ...
-!> \param fm_Sigma_x_Gamma ..
-! **************************************************************************************************
-   SUBROUTINE reset_and_clean_bs_env(bs_env, eigenval_scf_Gamma_dft, e_fermi_dft, fm_Sigma_x_Gamma)
-
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(INOUT)                                   :: eigenval_scf_Gamma_dft
-      REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: e_fermi_dft
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_x_Gamma
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'reset_and_clean_bs_env'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      IF (bs_env%gw_flavour == evGW0) THEN
-         ! Update array with final evGW0 result
-         bs_env%eigenval_evGW0(:, :, :) = bs_env%eigenval_GW(:, :, :)
-         ! put the DFT reference back for the post-GW DOS/band-edge printing
-         bs_env%eigenval_scf_Gamma(:, :) = eigenval_scf_Gamma_dft(:, :)
-         bs_env%e_fermi(:) = e_fermi_dft(:)
-         DEALLOCATE (eigenval_scf_Gamma_dft)
-         CALL cp_fm_release(fm_Sigma_x_Gamma)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE reset_and_clean_bs_env
-
-END MODULE gw_utils_ri_rs
+END MODULE gw_ri_rs_setup

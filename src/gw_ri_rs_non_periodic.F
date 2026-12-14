@@ -21,17 +21,17 @@ MODULE gw_ri_rs_non_periodic
    USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c,&
                                               compute_Sigma_x,&
                                               get_mat_chi_Gamma_tau
+   USE gw_ri_rs_evgw0,                  ONLY: init_evGW0,&
+                                              print_evGW0_band_edges,&
+                                              reset_and_clean_bs_env,&
+                                              update_eigenvalues_G
+   USE gw_ri_rs_setup,                  ONLY: print_ri_rs_memory_estimate
    USE gw_utils,                        ONLY: de_init_bs_env,&
                                               qp_energies_at_k
    USE gw_utils_compute_V_and_W,        ONLY: compute_W,&
                                               delete_unnecessary_files
    USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
-   USE gw_utils_ri_rs,                  ONLY: init_evGW0,&
-                                              print_evGW0_band_edges,&
-                                              print_ri_rs_memory_estimate,&
-                                              reset_and_clean_bs_env,&
-                                              update_eigenvalues_G
    USE input_constants,                 ONLY: G0W0
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_print_mem_per_rank

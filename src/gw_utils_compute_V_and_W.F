@@ -46,7 +46,7 @@ MODULE gw_utils_compute_V_and_W
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE distribution_2d_types,           ONLY: distribution_2d_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_folded_to_W
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_folded_to_W
    USE gw_utils_dbcsr,                  ONLY: dbcsr_weighted_sum_to_fm
    USE gw_utils_fm,                     ONLY: fm_sqrt
    USE input_constants,                 ONLY: ri_rs_non_periodic,&
@@ -129,7 +129,8 @@ CONTAINS
       ! 3. ε(0) = Id + Aᵀ χ(0) A,  W_f(0) = A (ε⁻¹(0) − Id) Aᵀ
       ALLOCATE (fm_W_freq_zero(1))
       CALL cp_fm_create(fm_W_freq_zero(1), bs_env%fm_struct_RI_RI)
-      CALL compute_fm_W_freq(bs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor, fm_W_freq_zero(1))
+      CALL compute_fm_W_freq(bs_env, bs_env%fm_chi_Gamma_freq, fm_Minv_V_Minv, &
+                             fm_Minv_coulomb_factor, fm_W_freq_zero(1))
 
       ! 4. χ(iτ) and the work matrices are released
       CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
@@ -219,9 +220,9 @@ CONTAINS
          ! 2a. The Γ-point correction in the same folded representation,
          !       wires, slabs: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
          !       bulk:  W_f(iτ) += [Σ_k T^(ω→τ)(1/ε_0(iω_k) − 1)] M⁺ K M⁺  (sphere-tail term;
-         !              head and wings go to Σ^c, gamma_corr_sigma_shifts)
-         IF (bs_env%gamma_corr%enabled) THEN
-            CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_time)
+         !              head and wings go to Σ^c, q0_corr_sigma_shifts)
+         IF (bs_env%q0_corr%enabled) THEN
+            CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_time)
          END IF
 
       ELSE
@@ -296,7 +297,8 @@ CONTAINS
          CALL dbcsr_weighted_sum_to_fm(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau, &
                                        bs_env%time_frequency_grid%cosine_time_to_frequency( &
                                        j_w, 1:bs_env%num_time_freq_points), bs_env%fm_chi_Gamma_freq)
-         CALL compute_fm_W_freq(bs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor, bs_env%fm_W_MIC_freq)
+         CALL compute_fm_W_freq(bs_env, bs_env%fm_chi_Gamma_freq, fm_Minv_V_Minv, &
+                                fm_Minv_coulomb_factor, bs_env%fm_W_MIC_freq)
          CALL Fourier_transform_w_to_t(bs_env, fm_W_time, bs_env%fm_W_MIC_freq, j_w)
       END DO
 
@@ -421,9 +423,9 @@ CONTAINS
 !>          χ_PQ(0) = Σ_t w⁰_t χ_PQ(Γ, iτ_t) ,   A = M⁺(0) Bᵀ ,   Bᵀ B = V(0) ,
 !>          ε(0) = Id + Aᵀ χ(0) A ,   W_f(0) = M⁺ W(0) M⁺ = A (ε⁻¹(0) − Id) Aᵀ ,
 !>
-!>        plus the Γ-point correction at ω = 0 (gamma_corr_add_folded_to_W, static frequency set):
+!>        plus the Γ-point correction at ω = 0 (q0_corr_add_folded_to_W, static frequency set):
 !>        1D, 2D W_f(0) += M⁺_c ΔW(0) M⁺_c; 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
-!>        Needs the correction prepared with the static frequency set (gc%ready, gc%static).
+!>        Needs the correction prepared with the static frequency set (qc%ready, qc%static).
 !> \param bs_env band-structure environment; time grid, M⁺(0), correction data
 !> \param qs_env QS environment
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ_t) for every time point; deallocated here
@@ -445,8 +447,8 @@ CONTAINS
 
       t1 = m_walltime()
       n_RI = bs_env%n_RI
-      CPASSERT(bs_env%gamma_corr%ready)
-      CPASSERT(bs_env%gamma_corr%static)
+      CPASSERT(bs_env%q0_corr%ready)
+      CPASSERT(bs_env%q0_corr%static)
       ! the W mesh is the single point k = 0 (setup_kpoints_chi_eps_W)
       CPASSERT(bs_env%nkp_chi_eps_W_orig_plus_extra == 1)
 
@@ -455,7 +457,7 @@ CONTAINS
       ALLOCATE (fm_W_MIC_freq_zero(1))
       CALL cp_fm_create(fm_W_MIC_freq_zero(1), bs_env%fm_struct_RI_RI, set_zero=.TRUE.)
       CALL dbcsr_weighted_sum_to_fm(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau, &
-                                    bs_env%gamma_corr%t2w(1, 1:bs_env%num_time_freq_points), &
+                                    bs_env%q0_corr%t2w(1, 1:bs_env%num_time_freq_points), &
                                     fm_W_MIC_freq_zero(1))
       CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
 
@@ -470,7 +472,7 @@ CONTAINS
       CALL cp_fm_release(fm_AAt)
 
       ! 4. Γ-point correction at ω = 0 in the same folded representation
-      CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
+      CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
 
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
@@ -550,15 +552,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n_RI = bs_env%n_RI
-      CPASSERT(bs_env%gamma_corr%enabled)
-      CPASSERT(bs_env%gamma_corr%V_zero_cached)
+      CPASSERT(bs_env%q0_corr%enabled)
+      CPASSERT(bs_env%q0_corr%V_zero_cached)
 
       ! V(0) = Bᵀ B, upper Cholesky factor; for a slab or wire V(0) need not be positive definite
       ! and fm_sqrt returns the symmetric B = V_+^½ of the eigenvalues > 0.
       CALL cp_fm_create(fm_B, bs_env%fm_struct_RI_RI)
-      CALL fm_sqrt(bs_env%gamma_corr%fm_V_zero, fm_B)
-      CALL cp_fm_release(bs_env%gamma_corr%fm_V_zero)
-      bs_env%gamma_corr%V_zero_cached = .FALSE.
+      CALL fm_sqrt(bs_env%q0_corr%fm_V_zero, fm_B)
+      CALL cp_fm_release(bs_env%q0_corr%fm_V_zero)
+      bs_env%q0_corr%V_zero_cached = .FALSE.
 
       ! A = M⁺(0) Bᵀ
       CALL cp_fm_create(fm_A, bs_env%fm_struct_RI_RI)
@@ -722,14 +724,16 @@ CONTAINS
 !>        For ε = U^T U, solve Z U = A, then W = Z Z^T - A A^T.
 !>        If Cholesky fails, use the same eigenvalue cutoff as the inverse path:
 !>        Z = A ε^(-1/2), with discarded eigenmodes set to zero.
-!> \param bs_env band-structure environment; χ(iω_j) in bs_env%fm_chi_Gamma_freq
+!> \param bs_env band-structure environment
+!> \param fm_chi_freq_j χ(iω_j) in the RI basis
 !> \param fm_Minv_V_Minv full symmetric matrix M^-1 V M^-1 = A A^T
 !> \param fm_Minv_coulomb_factor RI metric and Coulomb factor A = M^-1 B^T
 !> \param fm_W_freq_j full symmetric metric-dressed correlation interaction W
 ! **************************************************************************************************
-   SUBROUTINE compute_fm_W_freq(bs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor, fm_W_freq_j)
+   SUBROUTINE compute_fm_W_freq(bs_env, fm_chi_freq_j, fm_Minv_V_Minv, fm_Minv_coulomb_factor, fm_W_freq_j)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_Minv_V_Minv, fm_Minv_coulomb_factor
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_chi_freq_j, fm_Minv_V_Minv, &
+                                                            fm_Minv_coulomb_factor
       TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_W_freq_j
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_fm_W_freq'
@@ -741,15 +745,15 @@ CONTAINS
 
       n_RI = bs_env%n_RI
 
-      CALL cp_fm_create(fm_eps_freq_j, bs_env%fm_chi_Gamma_freq%matrix_struct)
-      CALL cp_fm_create(fm_work, bs_env%fm_chi_Gamma_freq%matrix_struct)
+      CALL cp_fm_create(fm_eps_freq_j, fm_chi_freq_j%matrix_struct)
+      CALL cp_fm_create(fm_work, fm_chi_freq_j%matrix_struct)
 
       ! -----------------------------------------------------------------------
       ! 1. ε(iω_j) = Id + A^T χ(iω_j) A, where A = M^-1 B^T and V = B^T B.
       ! -----------------------------------------------------------------------
       ! work = χ(iω_j) A
       CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, &
-                         bs_env%fm_chi_Gamma_freq, fm_Minv_coulomb_factor, 0.0_dp, fm_work)
+                         fm_chi_freq_j, fm_Minv_coulomb_factor, 0.0_dp, fm_work)
 
       ! eps_work = A^T work
       CALL parallel_gemm('T', 'N', n_RI, n_RI, n_RI, 1.0_dp, &

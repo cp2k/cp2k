@@ -19,7 +19,8 @@ MODULE gw_tensor_Gamma_static_cohsex
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_type
    USE dbt_api,                         ONLY: dbt_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_tensor_Gamma,                 ONLY: compute_Sigma_c_occ_vir,&
                                               create_mat_for_Sigma_c,&
                                               destroy_mat_Sigma_c,&
@@ -28,8 +29,8 @@ MODULE gw_tensor_Gamma_static_cohsex
                                               print_skipping
    USE gw_tensor_Gamma_3c,              ONLY: store_3c_finish,&
                                               store_3c_init
-   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_gamma_corr_prepare,&
-                                              tensor_gamma_corr_sigma_shifts
+   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_q0_corr_prepare,&
+                                              tensor_q0_corr_sigma_shifts
    USE gw_utils,                        ONLY: de_init_bs_env
    USE gw_utils_compute_V_and_W,        ONLY: compute_W_MIC_freq_zero_Gamma,&
                                               compute_W_freq_zero,&
@@ -147,8 +148,8 @@ CONTAINS
       IF (bs_env%gamma_point_W) THEN
          ! Γ-point correction set-up at ω = 0: response, kernel tables (1D, 2D) or coefficients and
          ! the sphere-tail operator (3D)
-         CALL tensor_gamma_corr_prepare(qs_env, bs_env, mat_chi_Gamma_tau)
-         CPASSERT(bs_env%gamma_corr%static)
+         CALL tensor_q0_corr_prepare(qs_env, bs_env, mat_chi_Gamma_tau)
+         CPASSERT(bs_env%q0_corr%static)
          ! W_f(iω=0) = A (ε⁻¹(0) − Id) Aᵀ + Γ-point correction at ω = 0
          CALL compute_W_MIC_freq_zero_Gamma(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_freq_zero)
       ELSE
@@ -165,7 +166,7 @@ CONTAINS
 !>                 = 1/2 (Σ^neg_λσ(iτ=0) + Σ^pos_λσ(iτ=0))   with W = W_f(iω=0),
 !>        i.e. the occupied and virtual self-energy parts of G0W0 at τ = 0 (compute_Sigma_c_occ_vir),
 !>        symmetrized. The Γ-point W in 3D adds the head and wings of the Γ-point correction
-!>        (gamma_corr_sigma_shifts, static frequency set: Ŵ_nm evaluated directly at ω = 0) as an
+!>        (q0_corr_sigma_shifts, static frequency set: Ŵ_nm evaluated directly at ω = 0) as an
 !>        orbital-diagonal shift,
 !>          Σ^c_λσ += sum_n (SC)_λn ΔΣ^c_n(iω=0) (SC)_σn,
 !>          ΔΣ^c_n(iω=0) = 1/2 sum_m sgn(ϵ_m - ϵ_F) Ŵ_nm(iω=0)
@@ -192,9 +193,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! 3D Γ-point W: ΔΣ^c_n(iω=0) per spin, directly at ω = 0
-      add_gamma_shift = bs_env%gamma_point_W .AND. bs_env%gamma_corr%bulk
+      add_gamma_shift = bs_env%gamma_point_W .AND. bs_env%q0_corr%geometry == q0_corr_bulk
       IF (add_gamma_shift) THEN
-         CALL tensor_gamma_corr_sigma_shifts(qs_env, bs_env, dSigma_static=dSigma_static)
+         CALL tensor_q0_corr_sigma_shifts(qs_env, bs_env, dSigma_static=dSigma_static)
       END IF
 
       CALL create_mat_for_Sigma_c(bs_env, t_2c_Gocc, t_2c_Gvir, t_2c_W, t_2c_Sigma_neg, &
@@ -221,8 +222,8 @@ CONTAINS
 
          ! Σ^c_λσ += sum_n (SC)_λn ΔΣ^c_n(iω=0) (SC)_σn, before the restart file is written
          IF (add_gamma_shift) THEN
-            CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma_static(:, ispin), &
-                                              fm_Sigma_c_Gamma(ispin))
+            CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma_static(:, ispin), &
+                                           fm_Sigma_c_Gamma(ispin))
          END IF
 
          IF (bs_env%unit_nr > 0) THEN

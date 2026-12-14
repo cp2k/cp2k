@@ -27,8 +27,8 @@ MODULE post_scf_bandstructure_types
                                               cp_fm_type
    USE dbt_api,                         ONLY: dbt_destroy,&
                                               dbt_type
-   USE gw_gamma_q0_corr_types,          ONLY: gamma_corr_release,&
-                                              gamma_corr_type
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_release,&
+                                              q0_corr_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
    USE hfx_types,                       ONLY: dealloc_containers,&
                                               hfx_compression_type
@@ -137,7 +137,7 @@ MODULE post_scf_bandstructure_types
       TYPE(ri_rs_env)                                 :: ri_rs
 
       ! Γ-point (q→0) head-and-wing correction of W (Γ-only GW, RI-RS and tensor-based)
-      TYPE(gamma_corr_type)                           :: gamma_corr
+      TYPE(q0_corr_type)                              :: q0_corr
 
       ! Work data of periodic RI-RS GW with full k-point sampling
       TYPE(gwkp_type), ALLOCATABLE                    :: gwkp_env
@@ -550,7 +550,7 @@ CONTAINS
 
       CALL ri_rs_release(bs_env%ri_rs)
       CALL ri_rs_kp_release(bs_env%ri_rs_kp)
-      CALL gamma_corr_release(bs_env%gamma_corr)
+      CALL q0_corr_release(bs_env%q0_corr)
       CALL mp_para_env_release(bs_env%para_env)
       IF (ASSOCIATED(bs_env%para_env_tensor)) CALL mp_para_env_release(bs_env%para_env_tensor)
 

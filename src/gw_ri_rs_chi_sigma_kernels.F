@@ -23,7 +23,7 @@ MODULE gw_ri_rs_chi_sigma_kernels
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
    USE gw_utils,                        ONLY: G_occ_vir
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&
@@ -584,8 +584,8 @@ CONTAINS
       DO i_sector = 1, 2
          ! ΔΣ^c_µν(±iτ) = (S C) diag(ΔΣ_n) (S C)ᵀ, folded onto the k-points like Σ^c (Cᵀ S C = 1)
          IF (ALLOCATED(mo_diag%dSigma)) THEN
-            CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, mo_diag%dSigma(:, i_t, i_sector, ispin), &
-                                              fm_Sigma_pair(i_sector), fm_SC=mo_diag%fm_SC(ispin))
+            CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, mo_diag%dSigma(:, i_t, i_sector, ispin), &
+                                           fm_Sigma_pair(i_sector), fm_SC=mo_diag%fm_SC(ispin))
          END IF
          DO i_kd = 1, mo_diag%n_kp_distinct
             CALL sigma_mo_diag_at_k(bs_env, mo_diag, fm_Sigma_pair(i_sector), i_kd, ispin, &

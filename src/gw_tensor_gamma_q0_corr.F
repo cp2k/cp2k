@@ -50,14 +50,22 @@ MODULE gw_tensor_Gamma_q0_corr
         dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, dbt_nd_mp_comm, &
         dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_put_block, dbt_reserve_blocks, &
         dbt_type
-   USE gw_gamma_q0_corr_types,          ONLY: gamma_corr_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: &
-        gamma_corr_build_coulomb_maps, gamma_corr_eh_weights, gamma_corr_init, &
-        gamma_corr_minv_c_rep, gamma_corr_mo_exponentials, gamma_corr_response, &
-        gamma_corr_sigma_shifts, gamma_corr_tail_operator, gamma_corr_transition_dipoles, &
-        gamma_corr_vir_dipole_product
-   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: gamma_corr_active_dirs,&
-                                              gamma_corr_tabulate
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps,&
+                                              q0_corr_eh_weights,&
+                                              q0_corr_init,&
+                                              q0_corr_minv_c_rep,&
+                                              q0_corr_mo_exponentials,&
+                                              q0_corr_tail_operator,&
+                                              q0_corr_transition_dipoles,&
+                                              q0_corr_vir_dipole_product
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk,&
+                                              q0_corr_slab,&
+                                              q0_corr_type,&
+                                              q0_corr_wire
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_response,&
+                                              q0_corr_sigma_shifts
+   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_active_dirs,&
+                                              q0_corr_tabulate
    USE gw_tensor_Gamma_3c,              ONLY: check_dist,&
                                               get_3c_integrals
    USE kinds,                           ONLY: dp
@@ -75,8 +83,8 @@ MODULE gw_tensor_Gamma_q0_corr
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_Gamma_q0_corr'
 
-   PUBLIC :: tensor_gamma_corr_prepare, &
-             tensor_gamma_corr_sigma_shifts
+   PUBLIC :: tensor_q0_corr_prepare, &
+             tensor_q0_corr_sigma_shifts
 
 CONTAINS
 
@@ -84,111 +92,112 @@ CONTAINS
 !> \brief Γ-point correction before W: charge maps, response with the wing projection Zᵀ X (and,
 !>        1D, the profile vector Zρ) from the 3-center integrals, kernel tables (1D, 2D) or
 !>        coefficients (3D) and, if W is computed, the 3D sphere-tail operator
-!>        K = V^tr − V^E − ξ c cᵀ, all on the frequency set of gamma_corr_init: the minimax ω_k
+!>        K = V^tr − V^E − ξ c cᵀ, all on the frequency set of q0_corr_init: the minimax ω_k
 !>        (G0W0) or ω = 0 for static COHSEX, where (Zᵀ X)(0) = Σ_t w⁰_t (Zᵀ X)(iτ_t). A dynamic
 !>        1D or 2D run that reads all W(iτ) needs nothing: the W restart files contain ΔW. Static
 !>        COHSEX never reads W files (check_for_restart_files).
 !> \param qs_env QS environment
-!> \param bs_env band-structure environment; fills bs_env%gamma_corr
+!> \param bs_env band-structure environment; fills bs_env%q0_corr
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ) of the tensor driver
 ! **************************************************************************************************
-   SUBROUTINE tensor_gamma_corr_prepare(qs_env, bs_env, mat_chi_Gamma_tau)
+   SUBROUTINE tensor_q0_corr_prepare(qs_env, bs_env, mat_chi_Gamma_tau)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_gamma_corr_prepare'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_q0_corr_prepare'
 
       INTEGER                                            :: handle, n_dir
       REAL(KIND=dp)                                      :: t_start
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Zrho
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: ZX_time
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_mu
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
 
-      gc => bs_env%gamma_corr
+      qc => bs_env%q0_corr
 
       ! enabled, wire/slab/bulk, sphere-tail switch, measure L (A, Ω) and reciprocal vectors
-      CALL gamma_corr_init(bs_env)
-      CPASSERT(gc%enabled)
+      CALL q0_corr_init(bs_env)
+      CPASSERT(qc%enabled)
 
       ! 1D, 2D: ΔW is part of the W(iτ) restart files and no other step uses the correction
       ! (dynamic only: static COHSEX builds W(iω = 0) here and has no W files)
-      IF ((gc%slab .OR. gc%wire) .AND. bs_env%all_W_exist .AND. .NOT. gc%static) THEN
+      IF ((qc%geometry == q0_corr_slab .OR. qc%geometry == q0_corr_wire) .AND. bs_env%all_W_exist .AND. &
+          .NOT. qc%static) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
       ! V(0), ĉ, F_density = M⁺_c Π V_b^(1/2), G_extern = V(0) Π V_b^(−1/2)
-      CALL gamma_corr_build_coulomb_maps(qs_env, bs_env)
+      CALL q0_corr_build_coulomb_maps(qs_env, bs_env)
 
-      ! µ^α_ia, α = 1 .. n_dir (the last direction of gamma_corr_active_dirs), for the wings here
-      ! and the head in gamma_corr_response
+      ! µ^α_ia, α = 1 .. n_dir (the last direction of q0_corr_active_dirs), for the wings here
+      ! and the head in q0_corr_response
       ! (Zᵀ X)_Pα(iτ) = (2/n_spin/√A) Σ_σ Σ_µν (P|µν)_m Q^α_µν(iτ)
       ! 1D: Zρ_P = Σ_µν (P|µν)_m D^eh_µν
       t_start = m_walltime()
-      n_dir = FINDLOC(gamma_corr_active_dirs(gc), .TRUE., DIM=1, BACK=.TRUE.)
-      CALL gamma_corr_transition_dipoles(bs_env, n_dir, fm_mu)
+      n_dir = FINDLOC(q0_corr_active_dirs(qc), .TRUE., DIM=1, BACK=.TRUE.)
+      CALL q0_corr_transition_dipoles(bs_env, n_dir, fm_mu)
       ALLOCATE (ZX_time(bs_env%n_RI, 3, bs_env%num_time_freq_points))
-      IF (gc%wire) THEN
+      IF (qc%geometry == q0_corr_wire) THEN
          ALLOCATE (Zrho(bs_env%n_RI))
-         CALL tensor_gamma_corr_wing_projection(qs_env, bs_env, fm_mu, ZX_time, Zrho)
+         CALL tensor_q0_corr_wing_projection(qs_env, bs_env, fm_mu, ZX_time, Zrho)
       ELSE
-         CALL tensor_gamma_corr_wing_projection(qs_env, bs_env, fm_mu, ZX_time)
+         CALL tensor_q0_corr_wing_projection(qs_env, bs_env, fm_mu, ZX_time)
       END IF
-      gc%wall_time = gc%wall_time + m_walltime() - t_start
+      qc%wall_time = qc%wall_time + m_walltime() - t_start
 
       ! S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ,  T_Pα(iω) = [G_extern B⁻¹ E]_Pα,  E = F_densityᵀ Zᵀ X,
-      ! with (Zᵀ X)(iω_k) = Σ_t gc%t2w(k, t) (Zᵀ X)(iτ_t) at the correction frequencies ω_k;
+      ! with (Zᵀ X)(iω_k) = Σ_t qc%t2w(k, t) (Zᵀ X)(iτ_t) at the correction frequencies ω_k;
       ! µ^α_ia is taken over and released there
-      IF (gc%wire) THEN
-         CALL gamma_corr_response(bs_env, qs_env, mat_chi_Gamma_tau, ZX_time=ZX_time, Zrho=Zrho, &
-                                  fm_dipoles=fm_mu)
+      IF (qc%geometry == q0_corr_wire) THEN
+         CALL q0_corr_response(bs_env, qs_env, mat_chi_Gamma_tau, ZX_time=ZX_time, Zrho=Zrho, &
+                               fm_dipoles=fm_mu)
          DEALLOCATE (Zrho)
       ELSE
-         CALL gamma_corr_response(bs_env, qs_env, mat_chi_Gamma_tau, ZX_time=ZX_time, &
-                                  fm_dipoles=fm_mu)
+         CALL q0_corr_response(bs_env, qs_env, mat_chi_Gamma_tau, ZX_time=ZX_time, &
+                               fm_dipoles=fm_mu)
       END IF
       DEALLOCATE (ZX_time)
 
       ! 1D, 2D: kernel tables over R; 3D: head constant and the A, B tensors
-      CALL gamma_corr_tabulate(bs_env, qs_env=qs_env)
-      gc%ready = .TRUE.
+      CALL q0_corr_tabulate(bs_env, qs_env=qs_env)
+      qc%ready = .TRUE.
 
-      IF (gc%bulk) THEN
-         IF (bs_env%all_W_exist .AND. .NOT. gc%static) THEN
+      IF (qc%geometry == q0_corr_bulk) THEN
+         IF (bs_env%all_W_exist .AND. .NOT. qc%static) THEN
             ! W(iτ) is read with its sphere-tail term: the cached V(0) has no consumer
-            IF (gc%V_zero_cached) THEN
-               CALL cp_fm_release(gc%fm_V_zero)
-               gc%V_zero_cached = .FALSE.
+            IF (qc%V_zero_cached) THEN
+               CALL cp_fm_release(qc%fm_V_zero)
+               qc%V_zero_cached = .FALSE.
             END IF
-         ELSE IF (gc%tail_3d) THEN
+         ELSE IF (qc%tail_3d) THEN
             ! K = V^tr − V^E − ξ c cᵀ, added to W by get_W_MIC (static: compute_W_MIC_freq_zero_Gamma);
             ! needs the cached V(0)
-            CALL gamma_corr_tail_operator(qs_env, bs_env, gc%fm_K_tail)
+            CALL q0_corr_tail_operator(qs_env, bs_env, qc%fm_K_tail)
          END IF
       END IF
 
       CALL timestop(handle)
 
-   END SUBROUTINE tensor_gamma_corr_prepare
+   END SUBROUTINE tensor_q0_corr_prepare
 
 ! **************************************************************************************************
-!> \brief 3D Γ-point shifts ΔΣ^c_n of gamma_corr_sigma_shifts with the wing potential from the
+!> \brief 3D Γ-point shifts ΔΣ^c_n of q0_corr_sigma_shifts with the wing potential from the
 !>        3-center integrals, per correction frequency ω_w (minimax grid, or ω = 0 for static
 !>        COHSEX):
 !>
 !>          u_Qα(iω_w)  = [M⁺_c T(iω_w)]_Qα ,
 !>          Ω^α_µν(iω_w) = Σ_Q (µν|Q)_m u_Qα(iω_w) .
 !> \param qs_env QS environment
-!> \param bs_env band-structure environment, after tensor_gamma_corr_prepare
+!> \param bs_env band-structure environment, after tensor_q0_corr_prepare
 !> \param dSigma ΔΣ^c_n(±i|τ_t|), (n_mo, n_t, sector 1 = + / 2 = −, n_spin); allocated here;
 !>        G0W0 only
 !> \param dSigma_static ΔΣ^c_n(iω = 0), (n_mo, n_spin); allocated here; static COHSEX only
 ! **************************************************************************************************
-   SUBROUTINE tensor_gamma_corr_sigma_shifts(qs_env, bs_env, dSigma, dSigma_static)
+   SUBROUTINE tensor_q0_corr_sigma_shifts(qs_env, bs_env, dSigma, dSigma_static)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), ALLOCATABLE, &
@@ -196,27 +205,27 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT), OPTIONAL                           :: dSigma_static
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_gamma_corr_sigma_shifts'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_q0_corr_sigma_shifts'
 
       INTEGER                                            :: handle, i_dir, i_w, n_RI, n_w
       REAL(KIND=dp)                                      :: t_start
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: u_RI
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_wing_ao
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
       t_start = m_walltime()
 
-      gc => bs_env%gamma_corr
-      CPASSERT(gc%ready .AND. gc%bulk)
-      CPASSERT(ALLOCATED(gc%T_RI))
+      qc => bs_env%q0_corr
+      CPASSERT(qc%ready .AND. qc%geometry == q0_corr_bulk)
+      CPASSERT(ALLOCATED(qc%T_RI))
       n_RI = bs_env%n_RI
-      n_w = gc%n_w
+      n_w = qc%n_w
 
       ! u(iω_w) = M⁺_c T(iω_w), replicated n_RI x 3 per frequency
       ALLOCATE (u_RI(n_RI, 3, n_w))
       DO i_w = 1, n_w
-         CALL gamma_corr_minv_c_rep(bs_env, gc%T_RI(:, :, i_w), u_RI(:, :, i_w))
+         CALL q0_corr_minv_c_rep(bs_env, qc%T_RI(:, :, i_w), u_RI(:, :, i_w))
       END DO
 
       ! Ω^α_µν(iω_w) = Σ_Q (µν|Q)_m u_Qα(iω_w), non-symmetric AO matrices
@@ -228,19 +237,19 @@ CONTAINS
             CALL dbcsr_create(mat_wing_ao(i_dir, i_w)%matrix, template=bs_env%mat_ao_ao%matrix)
          END DO
       END DO
-      CALL tensor_gamma_corr_3c_contract(qs_env, bs_env, mat_wing_ao, n_RI, 3*n_w, u_RI, project=.FALSE.)
+      CALL tensor_q0_corr_3c_contract(qs_env, bs_env, mat_wing_ao, n_RI, 3*n_w, u_RI, project=.FALSE.)
       DEALLOCATE (u_RI)
-      gc%wall_time = gc%wall_time + m_walltime() - t_start
+      qc%wall_time = qc%wall_time + m_walltime() - t_start
 
       ! ΔΣ^c_n(±i|τ|) (G0W0) or ΔΣ^c_n(iω = 0) (static COHSEX) from the orbital-pair kernel Ŵ_nm
-      CALL gamma_corr_sigma_shifts(bs_env, dSigma, mat_wing_ao=mat_wing_ao, &
-                                   dSigma_static=dSigma_static)
+      CALL q0_corr_sigma_shifts(bs_env, dSigma, mat_wing_ao=mat_wing_ao, &
+                                dSigma_static=dSigma_static)
 
       CALL dbcsr_deallocate_matrix_set(mat_wing_ao)
 
       CALL timestop(handle)
 
-   END SUBROUTINE tensor_gamma_corr_sigma_shifts
+   END SUBROUTINE tensor_q0_corr_sigma_shifts
 
 ! **************************************************************************************************
 !> \brief Wing projection of the response from the 3-center integrals,
@@ -257,20 +266,20 @@ CONTAINS
 !>        is built, on the sparsity pattern of the overlap matrix.
 !> \param qs_env QS environment, for the overlap pattern of S
 !> \param bs_env band-structure environment, for MOs, levels, τ grid and the measure A
-!> \param fm_mu µ^α_ia, α = 1 .. n_dir, n_dir the last direction of gamma_corr_active_dirs
-!>        (gamma_corr_transition_dipoles)
+!> \param fm_mu µ^α_ia, α = 1 .. n_dir, n_dir the last direction of q0_corr_active_dirs
+!>        (q0_corr_transition_dipoles)
 !> \param ZX_time (Zᵀ X)_Pα(iτ_t), n_RI x 3 x n_t, complete on every rank; zero for the directions
-!>        that gamma_corr_active_dirs leaves out (α = i_normal of a slab, α ≠ i_wire of a wire)
+!>        that q0_corr_active_dirs leaves out (α = i_normal of a slab, α ≠ i_wire of a wire)
 !> \param Zrho Zρ_P, n_RI, complete on every rank; wire only (unnormalised)
 ! **************************************************************************************************
-   SUBROUTINE tensor_gamma_corr_wing_projection(qs_env, bs_env, fm_mu, ZX_time, Zrho)
+   SUBROUTINE tensor_q0_corr_wing_projection(qs_env, bs_env, fm_mu, ZX_time, Zrho)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: fm_mu
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)     :: ZX_time
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: Zrho
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_gamma_corr_wing_projection'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_q0_corr_wing_projection'
 
       INTEGER                                            :: handle, i_dir, i_mat, i_spin, i_t, n_ao, &
                                                             n_dir, n_mat, n_mo, n_occ, n_RI, n_t, &
@@ -282,11 +291,11 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: struct_ao_occ
       TYPE(cp_fm_type)                                   :: fm_C_occ, fm_D, fm_G, fm_V
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_Q
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
 
-      gc => bs_env%gamma_corr
+      qc => bs_env%q0_corr
       n_ao = bs_env%n_ao
       n_RI = bs_env%n_RI
       n_t = bs_env%num_time_freq_points
@@ -295,23 +304,23 @@ CONTAINS
       CPASSERT(SIZE(ZX_time, 1) == n_RI)
       CPASSERT(SIZE(ZX_time, 2) == 3)
       CPASSERT(SIZE(ZX_time, 3) == n_t)
-      CPASSERT(gc%wire .EQV. PRESENT(Zrho))
+      CPASSERT((qc%geometry == q0_corr_wire) .EQV. PRESENT(Zrho))
 
-      ! Cartesian directions α = dirs(1 .. n_mat) as in gamma_corr_response: the in-plane axes i_par
+      ! Cartesian directions α = dirs(1 .. n_mat) as in q0_corr_response: the in-plane axes i_par
       ! of a slab, only α = i_wire for a wire; dipoles are built for α = 1 .. n_dir = dirs(n_mat)
-      n_mat = COUNT(gamma_corr_active_dirs(gc))
+      n_mat = COUNT(q0_corr_active_dirs(qc))
       ALLOCATE (dirs(n_mat))
-      dirs(:) = PACK([1, 2, 3], gamma_corr_active_dirs(gc))
+      dirs(:) = PACK([1, 2, 3], q0_corr_active_dirs(qc))
       n_dir = dirs(n_mat)
       ! mat_Q(:, n_t + 1) holds D^eh of a wire (first index 1)
       n_t_eh = n_t
-      IF (gc%wire) n_t_eh = n_t + 1
+      IF (qc%geometry == q0_corr_wire) n_t_eh = n_t + 1
 
       CPASSERT(SIZE(fm_mu, 1) == n_dir)
 
       ! Q^α(iτ_t), summed over the spins, as symmetric AO matrices with the pattern of S
       NULLIFY (mat_Q)
-      CALL tensor_gamma_corr_create_matrices(qs_env, mat_Q, n_mat, n_t_eh)
+      CALL tensor_q0_corr_create_matrices(qs_env, mat_Q, n_mat, n_t_eh)
 
       DO i_spin = 1, bs_env%n_spin
          n_occ = bs_env%n_occ(i_spin)
@@ -333,14 +342,14 @@ CONTAINS
          DO i_t = 1, n_t
             ! e_i = e^(−|ε_i − ε_F| τ), e_a = e^(−|ε_a − ε_F| τ); e_i e_a = e^(−Δ_ia τ)
             tau = bs_env%time_frequency_grid%imaginary_time(i_t)
-            CALL gamma_corr_mo_exponentials(bs_env, i_spin, tau, exp_occ, exp_vir)
+            CALL q0_corr_mo_exponentials(bs_env, i_spin, tau, exp_occ, exp_vir)
 
             DO i_mat = 1, n_mat
                i_dir = dirs(i_mat)
                ! G = C_vir Dᵀ (n_AO x n_occ), D_ia = e_i µ^α_ia e_a, C_vir the MO columns
                ! n_occ+1 .. n_mo
-               CALL gamma_corr_vir_dipole_product(bs_env, i_spin, fm_mu(i_dir, i_spin), exp_occ, &
-                                                  exp_vir, fm_D, fm_G)
+               CALL q0_corr_vir_dipole_product(bs_env, i_spin, fm_mu(i_dir, i_spin), exp_occ, &
+                                               exp_vir, fm_D, fm_G)
                ! Q^α += ½ (C_occ Gᵀ + G C_occᵀ) on the pattern (symmetry_mode 1 halves alpha)
                CALL cp_dbcsr_plus_fm_fm_t(mat_Q(i_mat, i_t)%matrix, &
                                           matrix_v=fm_C_occ, matrix_g=fm_G, ncol=n_occ, &
@@ -348,11 +357,11 @@ CONTAINS
             END DO
          END DO
 
-         IF (gc%wire) THEN
+         IF (qc%geometry == q0_corr_wire) THEN
             ! y_i = Σ_a (µ_ia)² 2/Δ_ia, y_a = Σ_i (µ_ia)² 2/Δ_ia (y_mo(n_occ + a)); columns
             ! n_mo+1 .. n_AO of C get weight 0
             ALLOCATE (y_mo(n_ao))
-            CALL gamma_corr_eh_weights(bs_env, i_spin, fm_mu(n_dir, i_spin), y_mo)
+            CALL q0_corr_eh_weights(bs_env, i_spin, fm_mu(n_dir, i_spin), y_mo)
             ! D^eh += V Vᵀ on the pattern, V = C diag(√y) (n_AO x n_mo)
             CALL cp_fm_create(fm_V, bs_env%fm_mo_coeff_Gamma(i_spin)%matrix_struct)
             CALL cp_fm_column_scale(fm_V, SQRT(y_mo), source=bs_env%fm_mo_coeff_Gamma(i_spin))
@@ -371,19 +380,19 @@ CONTAINS
       ! b_P,(α,t) = Σ_µν (P|µν)_m Q^α_µν(iτ_t) and, for a wire, b_P,(1,n_t+1) = Zρ_P,
       ! complete on every rank
       ALLOCATE (b_RI(n_RI, n_mat, n_t_eh))
-      CALL tensor_gamma_corr_3c_contract(qs_env, bs_env, mat_Q, n_RI, n_mat*n_t_eh, b_RI, project=.TRUE.)
+      CALL tensor_q0_corr_3c_contract(qs_env, bs_env, mat_Q, n_RI, n_mat*n_t_eh, b_RI, project=.TRUE.)
       CALL bs_env%para_env%sum(b_RI)
       CALL dbcsr_deallocate_matrix_set(mat_Q)
 
       ! (Zᵀ X)_Pα(iτ_t) = (2/n_spin/√A) b_P,(α,t)
       ZX_time(:, :, :) = 0.0_dp
-      ZX_time(:, dirs, :) = 2.0_dp/REAL(bs_env%n_spin, dp)/SQRT(gc%measure)*b_RI(:, :, 1:n_t)
-      IF (gc%wire) Zrho(:) = b_RI(:, 1, n_t_eh)
+      ZX_time(:, dirs, :) = 2.0_dp/REAL(bs_env%n_spin, dp)/SQRT(qc%measure)*b_RI(:, :, 1:n_t)
+      IF (qc%geometry == q0_corr_wire) Zrho(:) = b_RI(:, 1, n_t_eh)
       DEALLOCATE (b_RI, dirs)
 
       CALL timestop(handle)
 
-   END SUBROUTINE tensor_gamma_corr_wing_projection
+   END SUBROUTINE tensor_q0_corr_wing_projection
 
 ! **************************************************************************************************
 !> \brief Zero symmetric AO matrices with the sparsity pattern of the overlap matrix S: the
@@ -393,7 +402,7 @@ CONTAINS
 !> \param n1 first dimension of mats
 !> \param n2 second dimension of mats
 ! **************************************************************************************************
-   SUBROUTINE tensor_gamma_corr_create_matrices(qs_env, mats, n1, n2)
+   SUBROUTINE tensor_q0_corr_create_matrices(qs_env, mats, n1, n2)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mats
       INTEGER, INTENT(IN)                                :: n1, n2
@@ -414,7 +423,7 @@ CONTAINS
          END DO
       END DO
 
-   END SUBROUTINE tensor_gamma_corr_create_matrices
+   END SUBROUTINE tensor_q0_corr_create_matrices
 
 ! **************************************************************************************************
 !> \brief Contraction of n_k AO matrices or RI vectors with the 3-center integrals (µν|P) of the
@@ -438,7 +447,7 @@ CONTAINS
 !> \param vec b (project; complete after a sum over bs_env%para_env) or u (not project; replicated)
 !> \param project .TRUE.: b from mats; .FALSE.: mats from u
 ! **************************************************************************************************
-   SUBROUTINE tensor_gamma_corr_3c_contract(qs_env, bs_env, mats, n_RI, n_k, vec, project)
+   SUBROUTINE tensor_q0_corr_3c_contract(qs_env, bs_env, mats, n_RI, n_k, vec, project)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: mats
@@ -446,7 +455,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(n_RI, n_k), INTENT(INOUT) :: vec
       LOGICAL, INTENT(IN)                                :: project
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_gamma_corr_3c_contract'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tensor_q0_corr_3c_contract'
 
       INTEGER :: atom_a, atom_b, atom_c, comm_handle, handle, i1, i2, i_blk, i_group, i_ivl, &
          IL_ivl, k, my_col, my_group, n_blk, n_col, proc_m, proc_t, r0
@@ -705,6 +714,6 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE tensor_gamma_corr_3c_contract
+   END SUBROUTINE tensor_q0_corr_3c_contract
 
 END MODULE gw_tensor_Gamma_q0_corr

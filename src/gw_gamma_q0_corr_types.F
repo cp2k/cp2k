@@ -21,14 +21,17 @@ MODULE gw_gamma_q0_corr_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_gamma_q0_corr_types'
 
-   PUBLIC :: gamma_corr_release, gamma_corr_type
+   PUBLIC :: q0_corr_bulk, q0_corr_release, q0_corr_slab, q0_corr_type, q0_corr_unset, q0_corr_wire
 
-   TYPE gamma_corr_type
+   ! Geometry of the correction (q0_corr_type%geometry, set by q0_corr_init): not set, wire
+   ! (one periodic direction), slab (two periodic directions) or bulk (PERIODIC XYZ)
+   INTEGER, PARAMETER :: q0_corr_unset = 0, q0_corr_wire = 1, q0_corr_slab = 2, q0_corr_bulk = 3
+
+   TYPE q0_corr_type
       LOGICAL                                          :: enabled = .FALSE.
-      LOGICAL                                          :: slab = .TRUE.
-      ! wire: exactly one periodic direction, the Cartesian axis i_wire; bulk: PERIODIC XYZ
-      LOGICAL                                          :: wire = .FALSE.
-      LOGICAL                                          :: bulk = .FALSE.
+      ! q0_corr_wire: exactly one periodic direction, the Cartesian axis i_wire;
+      ! q0_corr_slab: two periodic directions (i_normal, i_par); q0_corr_bulk: PERIODIC XYZ
+      INTEGER                                          :: geometry = q0_corr_unset
       INTEGER                                          :: i_wire = 0
       ! slab: exactly two periodic directions; Cartesian axis i_normal of the layer normal and
       ! periodic axes i_par, (i_par(1), i_par(2), i_normal) a cyclic permutation of (1, 2, 3);
@@ -36,7 +39,7 @@ MODULE gw_gamma_q0_corr_types
       INTEGER                                          :: i_normal = 0
       INTEGER, DIMENSION(2)                            :: i_par = 0
       LOGICAL                                          :: ready = .FALSE.
-      ! Frequency set of the correction (gamma_corr_init): ω_k, k = 1 .. n_w, with
+      ! Frequency set of the correction (q0_corr_init): ω_k, k = 1 .. n_w, with
       !   f(iω_k) = Σ_t t2w(k, t) f(iτ_t)   and   f_out(i) = Σ_k w2t(i, k) f(iω_k) .
       ! Dynamic (G0W0, evGW0): the minimax grid, outputs at the τ points. Static (static COHSEX):
       ! n_w = 1, ω = 0, t2w(1, t) = w⁰_t, w2t = 1, the output is ω = 0.
@@ -83,59 +86,59 @@ MODULE gw_gamma_q0_corr_types
       ! AO matrices of [H, r^α] = −∂^α + [V_nl, r^α], α = x, y, z, built before GW releases the
       ! SCF environment (needs the neighbor list sap_ppnl)
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mat_commutator => NULL()
-   END TYPE gamma_corr_type
+   END TYPE q0_corr_type
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Releases all data owned by the Γ-point (q→0) correction of W
-!> \param gamma_corr data of the Γ-point correction
+!> \param q0_corr data of the Γ-point correction
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_release(gamma_corr)
-      TYPE(gamma_corr_type), INTENT(INOUT)               :: gamma_corr
+   SUBROUTINE q0_corr_release(q0_corr)
+      TYPE(q0_corr_type), INTENT(INOUT)                  :: q0_corr
 
-      IF (gamma_corr%V_zero_cached) THEN
-         CALL cp_fm_release(gamma_corr%fm_V_zero)
-         gamma_corr%V_zero_cached = .FALSE.
+      IF (q0_corr%V_zero_cached) THEN
+         CALL cp_fm_release(q0_corr%fm_V_zero)
+         q0_corr%V_zero_cached = .FALSE.
       END IF
-      IF (ALLOCATED(gamma_corr%charge)) DEALLOCATE (gamma_corr%charge)
-      CALL cp_fm_release(gamma_corr%fm_F_density)
-      CALL cp_fm_release(gamma_corr%fm_G_extern)
-      IF (ALLOCATED(gamma_corr%T_RI)) DEALLOCATE (gamma_corr%T_RI)
-      IF (ALLOCATED(gamma_corr%S_head)) DEALLOCATE (gamma_corr%S_head)
-      IF (ALLOCATED(gamma_corr%K_head)) DEALLOCATE (gamma_corr%K_head)
-      IF (ALLOCATED(gamma_corr%K_wing)) DEALLOCATE (gamma_corr%K_wing)
-      IF (ALLOCATED(gamma_corr%K_head1)) DEALLOCATE (gamma_corr%K_head1)
-      IF (ALLOCATED(gamma_corr%K_head2)) DEALLOCATE (gamma_corr%K_head2)
-      IF (ALLOCATED(gamma_corr%K_wing1)) DEALLOCATE (gamma_corr%K_wing1)
-      IF (ALLOCATED(gamma_corr%q_par)) DEALLOCATE (gamma_corr%q_par)
-      IF (ALLOCATED(gamma_corr%atom_class)) DEALLOCATE (gamma_corr%atom_class)
-      IF (ALLOCATED(gamma_corr%K_rem_head)) DEALLOCATE (gamma_corr%K_rem_head)
-      IF (ALLOCATED(gamma_corr%K_rem_wing)) DEALLOCATE (gamma_corr%K_rem_wing)
-      IF (ALLOCATED(gamma_corr%dir_hat)) DEALLOCATE (gamma_corr%dir_hat)
-      IF (ALLOCATED(gamma_corr%dir_radius)) DEALLOCATE (gamma_corr%dir_radius)
-      IF (ALLOCATED(gamma_corr%head_pot_freq)) DEALLOCATE (gamma_corr%head_pot_freq)
-      IF (ALLOCATED(gamma_corr%A_wing)) DEALLOCATE (gamma_corr%A_wing)
-      IF (ALLOCATED(gamma_corr%B_hd)) DEALLOCATE (gamma_corr%B_hd)
-      IF (ALLOCATED(gamma_corr%tail_factor)) DEALLOCATE (gamma_corr%tail_factor)
-      CALL cp_fm_release(gamma_corr%fm_K_tail)
-      IF (ASSOCIATED(gamma_corr%mat_commutator)) THEN
-         CALL dbcsr_deallocate_matrix_set(gamma_corr%mat_commutator)
+      IF (ALLOCATED(q0_corr%charge)) DEALLOCATE (q0_corr%charge)
+      CALL cp_fm_release(q0_corr%fm_F_density)
+      CALL cp_fm_release(q0_corr%fm_G_extern)
+      IF (ALLOCATED(q0_corr%T_RI)) DEALLOCATE (q0_corr%T_RI)
+      IF (ALLOCATED(q0_corr%S_head)) DEALLOCATE (q0_corr%S_head)
+      IF (ALLOCATED(q0_corr%K_head)) DEALLOCATE (q0_corr%K_head)
+      IF (ALLOCATED(q0_corr%K_wing)) DEALLOCATE (q0_corr%K_wing)
+      IF (ALLOCATED(q0_corr%K_head1)) DEALLOCATE (q0_corr%K_head1)
+      IF (ALLOCATED(q0_corr%K_head2)) DEALLOCATE (q0_corr%K_head2)
+      IF (ALLOCATED(q0_corr%K_wing1)) DEALLOCATE (q0_corr%K_wing1)
+      IF (ALLOCATED(q0_corr%q_par)) DEALLOCATE (q0_corr%q_par)
+      IF (ALLOCATED(q0_corr%atom_class)) DEALLOCATE (q0_corr%atom_class)
+      IF (ALLOCATED(q0_corr%K_rem_head)) DEALLOCATE (q0_corr%K_rem_head)
+      IF (ALLOCATED(q0_corr%K_rem_wing)) DEALLOCATE (q0_corr%K_rem_wing)
+      IF (ALLOCATED(q0_corr%dir_hat)) DEALLOCATE (q0_corr%dir_hat)
+      IF (ALLOCATED(q0_corr%dir_radius)) DEALLOCATE (q0_corr%dir_radius)
+      IF (ALLOCATED(q0_corr%head_pot_freq)) DEALLOCATE (q0_corr%head_pot_freq)
+      IF (ALLOCATED(q0_corr%A_wing)) DEALLOCATE (q0_corr%A_wing)
+      IF (ALLOCATED(q0_corr%B_hd)) DEALLOCATE (q0_corr%B_hd)
+      IF (ALLOCATED(q0_corr%tail_factor)) DEALLOCATE (q0_corr%tail_factor)
+      CALL cp_fm_release(q0_corr%fm_K_tail)
+      IF (ASSOCIATED(q0_corr%mat_commutator)) THEN
+         CALL dbcsr_deallocate_matrix_set(q0_corr%mat_commutator)
       END IF
-      CALL cp_fm_release(gamma_corr%fm_Minv_corr)
-      IF (ALLOCATED(gamma_corr%eigenval_dipole)) DEALLOCATE (gamma_corr%eigenval_dipole)
-      IF (ALLOCATED(gamma_corr%head_gamma)) DEALLOCATE (gamma_corr%head_gamma)
-      IF (ALLOCATED(gamma_corr%profile)) DEALLOCATE (gamma_corr%profile)
-      IF (ALLOCATED(gamma_corr%pi_hat)) DEALLOCATE (gamma_corr%pi_hat)
-      IF (ALLOCATED(gamma_corr%C_eff)) DEALLOCATE (gamma_corr%C_eff)
-      IF (ALLOCATED(gamma_corr%K_wire)) DEALLOCATE (gamma_corr%K_wire)
-      IF (ALLOCATED(gamma_corr%freq)) DEALLOCATE (gamma_corr%freq)
-      IF (ALLOCATED(gamma_corr%t2w)) DEALLOCATE (gamma_corr%t2w)
-      IF (ALLOCATED(gamma_corr%w2t)) DEALLOCATE (gamma_corr%w2t)
-      gamma_corr%n_w = 0
-      gamma_corr%static = .FALSE.
-      gamma_corr%ready = .FALSE.
+      CALL cp_fm_release(q0_corr%fm_Minv_corr)
+      IF (ALLOCATED(q0_corr%eigenval_dipole)) DEALLOCATE (q0_corr%eigenval_dipole)
+      IF (ALLOCATED(q0_corr%head_gamma)) DEALLOCATE (q0_corr%head_gamma)
+      IF (ALLOCATED(q0_corr%profile)) DEALLOCATE (q0_corr%profile)
+      IF (ALLOCATED(q0_corr%pi_hat)) DEALLOCATE (q0_corr%pi_hat)
+      IF (ALLOCATED(q0_corr%C_eff)) DEALLOCATE (q0_corr%C_eff)
+      IF (ALLOCATED(q0_corr%K_wire)) DEALLOCATE (q0_corr%K_wire)
+      IF (ALLOCATED(q0_corr%freq)) DEALLOCATE (q0_corr%freq)
+      IF (ALLOCATED(q0_corr%t2w)) DEALLOCATE (q0_corr%t2w)
+      IF (ALLOCATED(q0_corr%w2t)) DEALLOCATE (q0_corr%w2t)
+      q0_corr%n_w = 0
+      q0_corr%static = .FALSE.
+      q0_corr%ready = .FALSE.
 
-   END SUBROUTINE gamma_corr_release
+   END SUBROUTINE q0_corr_release
 
 END MODULE gw_gamma_q0_corr_types

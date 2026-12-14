@@ -38,13 +38,14 @@ MODULE gw_tensor_Gamma
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_dbcsr,&
                                               cp_fm_to_dbt
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_tensor_Gamma_3c,              ONLY: check_dist,&
                                               get_3c_integrals,&
                                               store_3c_finish,&
                                               store_3c_init
-   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_gamma_corr_prepare,&
-                                              tensor_gamma_corr_sigma_shifts
+   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_q0_corr_prepare,&
+                                              tensor_q0_corr_sigma_shifts
    USE gw_utils,                        ONLY: G_occ_vir,&
                                               de_init_bs_env,&
                                               qp_energies_at_k
@@ -125,7 +126,7 @@ CONTAINS
       !   S_αβ(iω)  = Y_αβ − [Eᵀ B⁻¹ E]_αβ,   T_Pα(iω) = [G_extern B⁻¹ E]_Pα,   E = F_densityᵀ Zᵀ X
       !   1D, 2D: kernel tables over R;  3D: head constant w(iω), tensors A, B, tail operator K
       IF (bs_env%gamma_point_W) THEN
-         CALL tensor_gamma_corr_prepare(qs_env, bs_env, bs_env%mat_chi_Gamma_tau)
+         CALL tensor_q0_corr_prepare(qs_env, bs_env, bs_env%mat_chi_Gamma_tau)
       END IF
       CALL store_3c_finish(bs_env, bs_env%store_3c_chi)
 
@@ -157,20 +158,20 @@ CONTAINS
       !   Σ^c_λσ(±i|τ|) += Σ_n (SC)_λn ΔΣ^c_n(±i|τ|) (SC)_σn
       ! The Σ^c(iτ) restart files hold Σ^c without the shift: it is recomputed in every run
       ! (χ(iτ) is then still computed or read, see check_for_restart_files).
-      IF (bs_env%gamma_point_W .AND. bs_env%gamma_corr%bulk) THEN
-         CALL tensor_gamma_corr_sigma_shifts(qs_env, bs_env, dSigma)
+      IF (bs_env%gamma_point_W .AND. bs_env%q0_corr%geometry == q0_corr_bulk) THEN
+         CALL tensor_q0_corr_sigma_shifts(qs_env, bs_env, dSigma)
          DO ispin = 1, bs_env%n_spin
             ! S C, the same for all time points
             CALL cp_fm_create(fm_SC, bs_env%fm_mo_coeff_Gamma(ispin)%matrix_struct)
             CALL parallel_gemm('N', 'N', bs_env%n_ao, bs_env%n_ao, bs_env%n_ao, 1.0_dp, &
                                bs_env%fm_s_Gamma, bs_env%fm_mo_coeff_Gamma(ispin), 0.0_dp, fm_SC)
             DO i_t = 1, bs_env%num_time_freq_points
-               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 1, ispin), &
-                                                 fm_Sigma_c_Gamma_time(i_t, positive_time, ispin), &
-                                                 fm_SC=fm_SC)
-               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 2, ispin), &
-                                                 fm_Sigma_c_Gamma_time(i_t, negative_time, ispin), &
-                                                 fm_SC=fm_SC)
+               CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 1, ispin), &
+                                              fm_Sigma_c_Gamma_time(i_t, positive_time, ispin), &
+                                              fm_SC=fm_SC)
+               CALL q0_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 2, ispin), &
+                                              fm_Sigma_c_Gamma_time(i_t, negative_time, ispin), &
+                                              fm_SC=fm_SC)
             END DO
             CALL cp_fm_release(fm_SC)
          END DO
