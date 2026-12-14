@@ -282,8 +282,9 @@ CONTAINS
                           "standard logger (stdout)."//newline// &
                           "* Use `filename` to obtain `projectname-filename` with "// &
                           "`projectname` defined by &GLOBAL/PROJECT_NAME."//newline// &
-                          "* Use `./filename` to get a filename with a middle name (if present), "// &
-                          "iteration numbers and extension always added to the filename."//newline// &
+                          "* Use `./filename` (or any path that contains at least one `/`) to get "// &
+                          "a filename with a middle name (if present), iteration numbers and "// &
+                          "extension always added, i.e. `./filename[-middlename]-iteration.extension`."//newline// &
                           "* Use `=filename` to get `filename` always exactly as typed, but "// &
                           "please note that this can lead to clashes of filenames.", &
                           usage="FILENAME ./filename ", &

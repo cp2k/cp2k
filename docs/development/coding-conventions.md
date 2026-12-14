@@ -5,7 +5,7 @@ Conventions which are easily testible by reading the source files, are tested in
 `tools/precommit/precommit.py`. Checks needing to run the compiler are performed by
 `./make_cp2k.sh --check_conventions` (`-cc`), which builds CP2K with the `conventions` preset and
 analyzes the gfortran output and, if `run-clang-tidy` is available, the C/C++ sources with
-clang-tidy.
+clang-tidy; see `tools/conventions/README.md` for details.
 
 ## Stick to the standard
 

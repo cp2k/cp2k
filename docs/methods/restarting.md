@@ -46,7 +46,14 @@ $ file ./project-RESTART.wfn
 /path/to/project-RESTART.wfn: SIMH tape data
 ```
 
-### Iteration levels in CP2K
+### Printkey and iteration levels
+
+A section of the [first calculation](../getting-started/first-calculation.md#printing-information)
+page introduces the concept of **printkeys**, which is revisited to explain **iteration levels**. To
+control the output of information or properties, often printkeys are used; recall that a printkey is
+a section that has a default value that says at which print level to start printing the
+corresponding values, and keywords to control their output. Normally printkeys are kept together in
+a `PRINT` section.
 
 Many methods use an iterative procedure to obtain the results, which may be nested into layers; for
 example, when using Quickstep KS-DFT for a geometry optimization task, the optimizer refreshes the
@@ -54,23 +61,37 @@ geometry with the energy and gradient (force) information in a step-by-step mann
 evaluating energy and gradient with KS-DFT requires several SCF cycles of updating the wavefunction.
 
 In CP2K, **iteration levels** are used to manage layers of iterative procedures and control the
-frequency of printing output files. The names and descriptions of iteration levels can be found in
-the input reference under any section named `EACH`, such as `QS_SCF` for the SCF cycles in Quickstep
-module, `GEO_OPT` for the steps of fixed-cell geometry optimization, `CELL_OPT` for those of cell
-optimization, `MD` for timesteps of molecular dynamics, etc. So for `GEO_OPT`, a value of 1 set in
-the `EACH` section means printing once every 1 step of geometry optimization, 5 means once every 5
-steps, and a non-positive integer means no printing at all. Different `EACH` sections can have
-different default values for each iteration level, as can be checked in the input reference.
+frequency of printing output files for printkeys. During the calculations CP2K keeps a global stack
+of iteration levels consisting of a set of integers that keep track which iteration one is doing at
+that moment. The names and descriptions of iteration levels can be found in the input reference for
+any printkey under a section named `EACH`, such as `QS_SCF` for the SCF cycles in Quickstep module,
+`GEO_OPT` for the steps of fixed-cell geometry optimization, `CELL_OPT` for those of cell-relaxed
+optimization, `MD` for timesteps of molecular dynamics, etc.
 
-The presence of iteration levels depends primarily, but not solely, on the type of current task as
-specified by [GLOBAL/RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE); for instance, a `GEO_OPT` task may
-target a local minimum or a saddle point, the latter of which has the `ROT_OPT` iteration level as
-defined by the dimer method in addition to the `GEO_OPT` level. To understand what iteration levels
-are involved, adjust [ITER_LEVEL_VERBOSITY](#CP2K_INPUT.GLOBAL.ITER_LEVEL_VERBOSITY). The `EACH`
-sections will ignore iteration levels not present in the current task even if specified. Also, while
-the control of output files uses input sections with the `EACH` section, non-default settings of
-`EACH` are only meaningful when the output is actually available *during* iterations; some like the
-[FINAL_STRUCTURE](#CP2K_INPUT.MOTION.PRINT.FINAL_STRUCTURE) are only meant for a finished iteration.
+The exact meaning of each iteration level depends on the [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE).
+For example, when doing an MD with the QS method, an iteration level of 1_4_5 means that the program
+is doing the 5th SCF step of the 4th MD step, whereas 1_9 means the we are at the 9th MD step
+(outside the SCF loop). The first 1 is a root iteration level that stays always 1 during a normal
+run. The iteration level will be used in the output filename of the printkeys. To understand what
+iteration levels are involved in a certain task, set `NOTICE` or `STACK` for the keyword
+[GLOBAL/ITER_LEVEL_VERBOSITY](#CP2K_INPUT.GLOBAL.ITER_LEVEL_VERBOSITY).
+
+With these in mind, some crucial settings in a printkey can be explained.
+
+- The `EACH` section: How often this proprety is printed. A value of 1 set for an iteration level
+  means printing once every 1 step, 5 means once every 5 steps, and a non-positive integer means no
+  printing at all. It will ignore iteration levels not present in the current task even if specified
+  such as `GEO_OPT` in a MD task; different printkeys can have different default `EACH` values as
+  can be checked in the input reference. Also, note that non-default settings of `EACH` are only
+  meaningful when the output is actually available *during* iterations; some information or property
+  are only meant for an iteration level that is about to start or has just finished.
+- The `COMMON_ITERATION_LEVELS` keyword: How many iterations levels should be written in the same
+  file (no extra information about the actual iteration level is written to the file). If it is 0
+  then all iterations go to different files. If it is 1 then an iteration goes to the same file: for
+  example, when doing an MD task and the printkey in question controls an SCF property, then each MD
+  step goes to a separate file but different SCF steps are in the same file.
+- The `ADD_LAST` keyword: How to handle the last iteration. This is treated separately, meaning that
+  setting 0 to an iteration level in `EACH` might still print the last iteration.
 
 ## Motion restart
 
