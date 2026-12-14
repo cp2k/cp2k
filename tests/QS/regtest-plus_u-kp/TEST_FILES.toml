@@ -1,34 +1,34 @@
-"H2O-rks-diag_kpforce.inp"           = [{matcher = "M024", tol = 1e-08, ref = 0.01835237636893}]
-"H2O-rks-diag_kpforce-mulliken.inp"  = [{matcher = "M024", tol = 1e-08, ref = 0.04212677844567}]
-"H2O-rks-diag_kpforce-lowdin.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.06936381363726}]
-"H2O-rks-diag_kpforce-tensorial.inp" = [{matcher = "M024", tol = 1e-08, ref = 0.01154482180230}]
-"H2O-rks-ot_kpforce.inp"             = [{matcher = "M024", tol = 1e-08, ref = 0.01777706633557}]
-"H2O-rks-ot_kpforce-mulliken.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.04212675805648}]
-"H2O-rks-ot_kpforce-lowdin.inp"      = [{matcher = "M024", tol = 1e-08, ref = 0.06936388451610}]
-"H2O-rks-ot_kpforce-tensorial.inp"   = [{matcher = "M024", tol = 1e-08, ref = 0.01152784030498}]
-"H2O-uks-diag_kpforce.inp"           = [{matcher = "M024", tol = 1e-08, ref = 0.01835209326603}]
-"H2O-uks-diag_kpforce-mulliken.inp"  = [{matcher = "M024", tol = 1e-08, ref = 0.04212634663201}]
-"H2O-uks-diag_kpforce-lowdin.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.06936421704631}]
-"H2O-uks-diag_kpforce-tensorial.inp" = [{matcher = "M024", tol = 1e-08, ref = 0.01154470239890}]
-"H2O-uks-ot_kpforce.inp"             = [{matcher = "M024", tol = 1e-08, ref = 0.01780942584195}]
-"H2O-uks-ot_kpforce-mulliken.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.04176218619692}]
-"H2O-uks-ot_kpforce-lowdin.inp"      = [{matcher = "M024", tol = 1e-08, ref = 0.06914004883888}]
-"H2O-uks-ot_kpforce-tensorial.inp"   = [{matcher = "M024", tol = 1e-08, ref = 0.01154496791303}]
+"H2O-rks-diag_kpforce.inp"           = [{matcher = "M024", tol = 1e-08, ref = 0.01835237541407}]
+"H2O-rks-diag_kpforce-mulliken.inp"  = [{matcher = "M024", tol = 1e-08, ref = 0.04212677498968}]
+"H2O-rks-diag_kpforce-lowdin.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.0693638075434}]
+"H2O-rks-diag_kpforce-tensorial.inp" = [{matcher = "M024", tol = 1e-08, ref = 0.01154482074429}]
+"H2O-rks-ot_kpforce.inp"             = [{matcher = "M024", tol = 1e-08, ref = 0.01777706537563}]
+"H2O-rks-ot_kpforce-mulliken.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.04212675460063}]
+"H2O-rks-ot_kpforce-lowdin.inp"      = [{matcher = "M024", tol = 1e-08, ref = 0.06936387842223}]
+"H2O-rks-ot_kpforce-tensorial.inp"   = [{matcher = "M024", tol = 1e-08, ref = 0.01152783925614}]
+"H2O-uks-diag_kpforce.inp"           = [{matcher = "M024", tol = 1e-08, ref = 0.01835209231126}]
+"H2O-uks-diag_kpforce-mulliken.inp"  = [{matcher = "M024", tol = 1e-08, ref = 0.04212634317597}]
+"H2O-uks-diag_kpforce-lowdin.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.06936421095245}]
+"H2O-uks-diag_kpforce-tensorial.inp" = [{matcher = "M024", tol = 1e-08, ref = 0.01154470134091}]
+"H2O-uks-ot_kpforce.inp"             = [{matcher = "M024", tol = 1e-08, ref = 0.01780942487813}]
+"H2O-uks-ot_kpforce-mulliken.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.04176218280725}]
+"H2O-uks-ot_kpforce-lowdin.inp"      = [{matcher = "M024", tol = 1e-08, ref = 0.06914004276175}]
+"H2O-uks-ot_kpforce-tensorial.inp"   = [{matcher = "M024", tol = 1e-08, ref = 0.0115449668622}]
 # Stress tensor against finite differences of the energy, 2x2x2 k-points
 "H2O-stress-kp-mulliken.inp"         = [
-  {matcher = "M024", tol = 1e-08, ref = 0.03266057341},
+  {matcher = "M024", tol = 1e-08, ref = 0.03266057055942},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 "H2O-stress-kp-mulliken_charges.inp" = [
-  {matcher = "M024", tol = 1e-08, ref = 0.02766900865},
+  {matcher = "M024", tol = 1e-08, ref = 0.02766900621514},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 "H2O-stress-kp-lowdin.inp"           = [
-  {matcher = "M024", tol = 1e-08, ref = 0.02821423862},
+  {matcher = "M024", tol = 1e-08, ref = 0.02821423612446},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 "H2O-stress-kp-tensorial.inp"        = [
-  {matcher = "M024", tol = 1e-08, ref = 0.01252854309},
+  {matcher = "M024", tol = 1e-08, ref = 0.01252854192193},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 #EOF

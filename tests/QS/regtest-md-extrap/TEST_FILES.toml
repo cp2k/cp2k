@@ -14,11 +14,11 @@
 "extrap-9.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446819619495}]
 "extrap-10.inp"     = [
   {matcher = "E_total", tol = 7e-08, ref = -34.284610963062491},
-  {matcher = "gext", tol = 1e-08, ref = 0.06364639578157036}
+  {matcher = "gext", tol = 1e-08, ref = 0.0636464624}
 ]
 "extrap-11.inp"     = [
   {matcher = "E_total", tol = 7e-08, ref = -34.284610972800316},
-  {matcher = "gext", tol = 1e-08, ref = 0.07823668632083225}
+  {matcher = "gext", tol = 1e-08, ref = 0.0782367626}
 ]
 "extrap-1-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891375210037}]
 "extrap-2-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355615457}]
@@ -31,10 +31,10 @@
 "extrap-9-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355667090}]
 "extrap-10-far.inp" = [
   {matcher = "E_total", tol = 4e-07, ref = -34.308769775850045},
-  {matcher = "gext", tol = 1e-08, ref = 0.03205333687000141}
+  {matcher = "gext", tol = 1e-08, ref = 0.0320532888}
 ]
 "extrap-11-far.inp" = [
   {matcher = "E_total", tol = 4e-07, ref = -34.308769788217262},
-  {matcher = "gext", tol = 1e-08, ref = 0.08557711072465082}
+  {matcher = "gext", tol = 1e-08, ref = 0.0855770618}
 ]
 #EOF

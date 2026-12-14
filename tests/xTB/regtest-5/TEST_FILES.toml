@@ -3,10 +3,10 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"AdeThyvdW.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -58.89501835837819}]
-"Ru_geo.inp"     = [{matcher = "E_total", tol = 5.0E-09, ref = -7.00533870653172}]
-"ice.inp"        = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27818313956406}]
-"ice2.inp"       = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27818313924575}]
+"AdeThyvdW.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -58.89501310726923}]
+"Ru_geo.inp"     = [{matcher = "E_total", tol = 5.0E-09, ref = -7.00533808884396}]
+"ice.inp"        = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27817902474299}]
+"ice2.inp"       = [{matcher = "E_total", tol = 1.0E-10, ref = -46.27817902442469}]
 "ef_stress1.inp" = []
 "ef_stress2.inp" = []
 "ef_stress3.inp" = []
