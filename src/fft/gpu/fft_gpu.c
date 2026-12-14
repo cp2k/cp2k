@@ -43,6 +43,8 @@ static omp_lock_t cache_lock;
 typedef struct {
   double *dev_buffer_1, *dev_buffer_2;
   int *dev_map;
+  int map_grid_id;
+  size_t valid_map_entries;
   size_t buffer_size, map_size;
   offloadStream_t dev_stream;
   bool initialized;
@@ -68,11 +70,31 @@ static void init_thread_data(gpu_thread_data *data) {
   offload_activate_chosen_device();
   data->buffer_size = 1;
   data->map_size = 1;
+  data->map_grid_id = -1;
+  data->valid_map_entries = 0;
   offloadMalloc((void **)&data->dev_buffer_1, data->buffer_size);
   offloadMalloc((void **)&data->dev_buffer_2, data->buffer_size);
   offloadMalloc((void **)&data->dev_map, data->map_size);
   offloadStreamCreate(&data->dev_stream);
   data->initialized = true;
+}
+
+// The index map is immutable for a grid's lifetime. Gather needs only the
+// first column; a subsequent half-space scatter may need the second as well.
+static void upload_grid_map(const int *map, const int grid_id,
+                            const size_t bytes) {
+  gpu_thread_data *data = &gpu_data[GPU_THREAD_ID];
+  if (grid_id <= 0 || data->map_grid_id != grid_id) {
+    data->map_grid_id = grid_id;
+    data->valid_map_entries = 0;
+  }
+  const size_t start = data->valid_map_entries;
+  const size_t count = bytes / sizeof(int);
+  if (count > start) {
+    offloadMemcpyAsyncHtoD(data->dev_map + start, map + start,
+                           (count - start) * sizeof(int), stream);
+    data->valid_map_entries = count;
+  }
 }
 
 static gpu_thread_data *ensure_thread_data(void) {
@@ -169,6 +191,7 @@ void ensure_memory_sizes(const size_t requested_buffer_size,
     offloadFree(ghatmap_dev);
     offloadMalloc((void **)&ghatmap_dev, requested_map_size);
     allocated_map_size = requested_map_size;
+    gpu_data[GPU_THREAD_ID].valid_map_entries = 0;
   }
 #else
   (void)requested_buffer_size;
@@ -1071,13 +1094,16 @@ void fft_gpu_register_2d_r2c_local(const bool dir, const int n[2], const int m,
  * \param din Input data buffer.
  * \param zout Output complex data.
  * \param ghatmap Index map for reciprocal-space points.
+ * \param grid_id Identifier of the grid owning the index map.
  * \param npts Transform grid dimensions.
  * \param ngpts Number of grid points.
+ * \param nmaps Number of index maps.
  * \param scale Scaling factor.
  * \author  Andreas Gloess, Ole Schuett
  ******************************************************************************/
 void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
-                   const int *npts, const int ngpts, const double scale) {
+                   const int grid_id, const int *npts, const int ngpts,
+                   const int nmaps, const double scale) {
   // Check inputs.
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
   const int nrpts = npts[0] * npts[1] * npts[2];
@@ -1088,22 +1114,23 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
 
   // Allocate device memory.
   offload_activate_chosen_device();
-  const size_t buffer_size = 2 * sizeof(double) * nrpts;
-  const size_t map_size = sizeof(int) * ngpts;
+  const int nspectrum =
+      nmaps == 2 ? (npts[0] / 2 + 1) * npts[1] * npts[2] : nrpts;
+  const size_t buffer_size = 2 * sizeof(double) * nspectrum;
+  const size_t map_size = sizeof(int) * nmaps * ngpts;
+  cp_assert(ngpts <= nspectrum);
   ensure_memory_sizes(buffer_size, map_size);
-
-  // Upload REAL input and convert to COMPLEX on device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, din, buffer_size / 2, stream);
-  fft_gpu_launch_real_to_complex(buffer_dev_1, buffer_dev_2, nrpts, stream);
-
-  // Run FFT on the device.
-  fft_gpu_3d(OFFLOAD_FFT_FORWARD, npts[2], npts[1], npts[0], 1, false, false,
-             buffer_dev_2, buffer_dev_2);
-
-  // Upload map and run gather on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
-  fft_gpu_launch_gather(buffer_dev_1, buffer_dev_2, scale, ngpts, ghatmap_dev,
-                        stream);
+  offloadMemcpyAsyncHtoD(buffer_dev_1, din, sizeof(double) * nrpts, stream);
+  upload_grid_map(ghatmap, grid_id, map_size);
+  fft_gpu_r2c_3d(OFFLOAD_FFT_FORWARD, npts[2], npts[1], npts[0], 1, false,
+                 false, buffer_dev_1, buffer_dev_2);
+  if (nmaps == 2) {
+    fft_gpu_launch_half_gather(buffer_dev_1, buffer_dev_2, scale, ngpts,
+                               ghatmap_dev, npts[0], stream);
+  } else {
+    fft_gpu_launch_full_gather(buffer_dev_1, buffer_dev_2, scale, ngpts,
+                               ghatmap_dev, npts, stream);
+  }
 
   // Download COMPLEX results to host.
   offloadMemcpyAsyncDtoH(zout, buffer_dev_1, 2 * sizeof(double) * ngpts,
@@ -1113,6 +1140,8 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
   (void)din;
   (void)zout;
   (void)ghatmap;
+  (void)grid_id;
+  (void)nmaps;
   (void)npts;
   (void)ngpts;
   (void)scale;
@@ -1125,6 +1154,7 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
  * \param zin Input complex data.
  * \param dout Output data buffer.
  * \param ghatmap Index map for reciprocal-space points.
+ * \param grid_id Identifier of the grid owning the index map.
  * \param npts Transform grid dimensions.
  * \param ngpts Number of grid points.
  * \param nmaps Number of index maps.
@@ -1132,8 +1162,8 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
  * \author  Andreas Gloess, Ole Schuett
  ******************************************************************************/
 void fft_gpu_sfffc(const double *zin, double *dout, const int *ghatmap,
-                   const int *npts, const int ngpts, const int nmaps,
-                   const double scale) {
+                   const int grid_id, const int *npts, const int ngpts,
+                   const int nmaps, const double scale) {
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
   // Check inputs.
   const int nrpts = npts[0] * npts[1] * npts[2];
@@ -1144,31 +1174,42 @@ void fft_gpu_sfffc(const double *zin, double *dout, const int *ghatmap,
 
   // Allocate device memory.
   offload_activate_chosen_device();
-  const size_t buffer_size = 2 * sizeof(double) * nrpts;
+  const int nspectrum =
+      nmaps == 2 ? (npts[0] / 2 + 1) * npts[1] * npts[2] : nrpts;
+  const size_t buffer_size = 2 * sizeof(double) * nspectrum;
   const size_t map_size = sizeof(int) * nmaps * ngpts;
+  cp_assert(ngpts <= nspectrum);
   ensure_memory_sizes(buffer_size, map_size);
 
   // Upload COMPLEX inputs to device.
   offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * sizeof(double) * ngpts, stream);
 
   // Upload map and run scatter on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+  upload_grid_map(ghatmap, grid_id, map_size);
   offloadMemsetAsync(buffer_dev_2, 0, buffer_size, stream);
-  fft_gpu_launch_scatter(buffer_dev_2, buffer_dev_1, scale, ngpts, nmaps,
-                         ghatmap_dev, stream);
-
-  // Run FFT on the device.
-  fft_gpu_3d(OFFLOAD_FFT_INVERSE, npts[2], npts[1], npts[0], 1, false, false,
-             buffer_dev_2, buffer_dev_2);
-
-  // Convert COMPLEX results to REAL and download to host.
-  fft_gpu_launch_complex_to_real(buffer_dev_2, buffer_dev_1, nrpts, stream);
-  offloadMemcpyAsyncDtoH(dout, buffer_dev_1, buffer_size / 2, stream);
+  double *out = buffer_dev_1;
+  if (nmaps == 2) {
+    fft_gpu_launch_half_scatter(buffer_dev_2, buffer_dev_1, scale, ngpts,
+                                ghatmap_dev, npts[0], stream);
+    fft_gpu_r2c_3d(OFFLOAD_FFT_INVERSE, npts[2], npts[1], npts[0], 1, false,
+                   false, buffer_dev_2, buffer_dev_1);
+  } else {
+    fft_gpu_launch_scatter(buffer_dev_2, buffer_dev_1, scale, ngpts, nmaps,
+                           ghatmap_dev, stream);
+    // Taking the real part of an inverse complex FFT amounts to retaining
+    // just the Hermitian part of its input. Reuse the consumed PW buffer.
+    fft_gpu_launch_project(buffer_dev_1, buffer_dev_2, npts, stream);
+    fft_gpu_r2c_3d(OFFLOAD_FFT_INVERSE, npts[2], npts[1], npts[0], 1, false,
+                   false, buffer_dev_1, buffer_dev_2);
+    out = buffer_dev_2;
+  }
+  offloadMemcpyAsyncDtoH(dout, out, sizeof(double) * nrpts, stream);
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
   (void)dout;
   (void)ghatmap;
+  (void)grid_id;
   (void)npts;
   (void)ngpts;
   (void)nmaps;
@@ -1673,6 +1714,7 @@ void fft_gpu_2d_r2c_local(const double *zin, double *zout, const bool dir,
  * \param zin Input complex data.
  * \param zout Output complex data.
  * \param ghatmap Index map for reciprocal-space points.
+ * \param grid_id Identifier of the grid owning the index map.
  * \param npts Transform grid dimensions.
  * \param mmax Maximum Miller index.
  * \param ngpts Number of grid points.
@@ -1680,8 +1722,8 @@ void fft_gpu_2d_r2c_local(const double *zin, double *zout, const bool dir,
  * \author  Andreas Gloess, Ole Schuett
  ******************************************************************************/
 void fft_gpu_fg(const double *zin, double *zout, const int *ghatmap,
-                const int *npts, const int mmax, const int ngpts,
-                const double scale) {
+                const int grid_id, const int *npts, const int mmax,
+                const int ngpts, const double scale) {
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
   // Check inputs.
   const int nrpts = npts[0] * mmax;
@@ -1704,7 +1746,7 @@ void fft_gpu_fg(const double *zin, double *zout, const int *ghatmap,
              buffer_dev_1, buffer_dev_2);
 
   // Upload map and run gather on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+  upload_grid_map(ghatmap, grid_id, map_size);
   fft_gpu_launch_gather(buffer_dev_1, buffer_dev_2, scale, ngpts, ghatmap_dev,
                         stream);
 
@@ -1716,6 +1758,7 @@ void fft_gpu_fg(const double *zin, double *zout, const int *ghatmap,
   (void)zin;
   (void)zout;
   (void)ghatmap;
+  (void)grid_id;
   (void)npts;
   (void)mmax;
   (void)ngpts;
@@ -1729,6 +1772,7 @@ void fft_gpu_fg(const double *zin, double *zout, const int *ghatmap,
  * \param zin Input complex data.
  * \param zout Output complex data.
  * \param ghatmap Index map for reciprocal-space points.
+ * \param grid_id Identifier of the grid owning the index map.
  * \param npts Transform grid dimensions.
  * \param mmax Maximum Miller index.
  * \param ngpts Number of grid points.
@@ -1737,8 +1781,8 @@ void fft_gpu_fg(const double *zin, double *zout, const int *ghatmap,
  * \author  Andreas Gloess, Ole Schuett
  ******************************************************************************/
 void fft_gpu_sf(const double *zin, double *zout, const int *ghatmap,
-                const int *npts, const int mmax, const int ngpts,
-                const int nmaps, const double scale) {
+                const int grid_id, const int *npts, const int mmax,
+                const int ngpts, const int nmaps, const double scale) {
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
   // Check inputs.
   const int nrpts = npts[0] * mmax;
@@ -1757,7 +1801,7 @@ void fft_gpu_sf(const double *zin, double *zout, const int *ghatmap,
   offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * sizeof(double) * ngpts, stream);
 
   // Upload map and run scatter on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+  upload_grid_map(ghatmap, grid_id, map_size);
   offloadMemsetAsync(buffer_dev_2, 0, buffer_size, stream);
   fft_gpu_launch_scatter(buffer_dev_2, buffer_dev_1, scale, ngpts, nmaps,
                          ghatmap_dev, stream);
@@ -1773,6 +1817,7 @@ void fft_gpu_sf(const double *zin, double *zout, const int *ghatmap,
   (void)zin;
   (void)zout;
   (void)ghatmap;
+  (void)grid_id;
   (void)npts;
   (void)mmax;
   (void)ngpts;

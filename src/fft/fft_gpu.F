@@ -73,13 +73,14 @@ CONTAINS
       REAL(KIND=dp)                                      :: scale
       REAL(KIND=dp), POINTER                             :: ptr_pwin
       INTERFACE
-         SUBROUTINE fft_gpu_cfffg_c(din, zout, ghatmap, npts, ngpts, scale) BIND(C, name="fft_gpu_cfffg")
+         SUBROUTINE fft_gpu_cfffg_c(din, zout, ghatmap, grid_id, npts, ngpts, nmaps, scale) BIND(C, name="fft_gpu_cfffg")
             IMPORT
             TYPE(C_PTR), INTENT(IN), VALUE               :: din
             TYPE(C_PTR), VALUE                           :: zout
             TYPE(C_PTR), INTENT(IN), VALUE               :: ghatmap
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: grid_id
             INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts
-            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: ngpts
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: ngpts, nmaps
             REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: scale
 
          END SUBROUTINE fft_gpu_cfffg_c
@@ -104,7 +105,8 @@ CONTAINS
 
       ! invoke the combined transformation
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-      CALL fft_gpu_cfffg_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), npts, ngpts, scale)
+      CALL fft_gpu_cfffg_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), pw2%pw_grid%id_nr, &
+                           npts, ngpts, SIZE(pw2%pw_grid%g_hatmap, 2), scale)
 #else
       CPABORT("Compiled without pw offloading.")
 #endif
@@ -131,11 +133,12 @@ CONTAINS
       REAL(KIND=dp)                                      :: scale
       REAL(KIND=dp), POINTER                             :: ptr_pwout
       INTERFACE
-         SUBROUTINE fft_gpu_sfffc_c(zin, dout, ghatmap, npts, ngpts, nmaps, scale) BIND(C, name="fft_gpu_sfffc")
+         SUBROUTINE fft_gpu_sfffc_c(zin, dout, ghatmap, grid_id, npts, ngpts, nmaps, scale) BIND(C, name="fft_gpu_sfffc")
             IMPORT
             TYPE(C_PTR), INTENT(IN), VALUE               :: zin
             TYPE(C_PTR), VALUE                           :: dout
             TYPE(C_PTR), INTENT(IN), VALUE               :: ghatmap
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: grid_id
             INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts
             INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: ngpts, nmaps
             REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: scale
@@ -162,7 +165,7 @@ CONTAINS
 
       ! invoke the combined transformation
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-      CALL fft_gpu_sfffc_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), npts, ngpts, nmaps, scale)
+      CALL fft_gpu_sfffc_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), pw1%pw_grid%id_nr, npts, ngpts, nmaps, scale)
 #else
       CPABORT("Compiled without pw offloading")
 #endif
@@ -773,11 +776,12 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: npts
       INTEGER, POINTER                                   :: ptr_ghatmap
       INTERFACE
-         SUBROUTINE fft_gpu_fg_c(zin, zout, ghatmap, npts, mmax, ngpts, scale) BIND(C, name="fft_gpu_fg")
+         SUBROUTINE fft_gpu_fg_c(zin, zout, ghatmap, grid_id, npts, mmax, ngpts, scale) BIND(C, name="fft_gpu_fg")
             IMPORT
             TYPE(C_PTR), INTENT(IN), VALUE               :: zin
             TYPE(C_PTR), VALUE                           :: zout
             TYPE(C_PTR), INTENT(IN), VALUE               :: ghatmap
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: grid_id
             INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts
             INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: mmax, ngpts
             REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: scale
@@ -803,7 +807,7 @@ CONTAINS
 
          ! invoke the combined transformation
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-         CALL fft_gpu_fg_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), npts, mmax, ngpts, scale)
+         CALL fft_gpu_fg_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), pw2%pw_grid%id_nr, npts, mmax, ngpts, scale)
 #else
          MARK_USED(scale)
          CPABORT("Compiled without pw offloading")
@@ -833,11 +837,12 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: npts
       INTEGER, POINTER                                   :: ptr_ghatmap
       INTERFACE
-         SUBROUTINE fft_gpu_sf_c(zin, zout, ghatmap, npts, mmax, ngpts, nmaps, scale) BIND(C, name="fft_gpu_sf")
+         SUBROUTINE fft_gpu_sf_c(zin, zout, ghatmap, grid_id, npts, mmax, ngpts, nmaps, scale) BIND(C, name="fft_gpu_sf")
             IMPORT
             TYPE(C_PTR), INTENT(IN), VALUE               :: zin
             TYPE(C_PTR), VALUE                           :: zout
             TYPE(C_PTR), INTENT(IN), VALUE               :: ghatmap
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: grid_id
             INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts
             INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: mmax, ngpts, nmaps
             REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: scale
@@ -864,7 +869,7 @@ CONTAINS
 
          ! invoke the combined transformation
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-         CALL fft_gpu_sf_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), npts, mmax, ngpts, nmaps, scale)
+        CALL fft_gpu_sf_c(c_loc(ptr_pwin), c_loc(ptr_pwout), c_loc(ptr_ghatmap), pw1%pw_grid%id_nr, npts, mmax, ngpts, nmaps, scale)
 #else
          MARK_USED(scale)
          CPABORT("Compiled without pw offloading")
