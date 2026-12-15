@@ -20,13 +20,10 @@ MODULE ri_rs_kp_X_ll_fft
                                               int_1,&
                                               int_1_size,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled,&
-                                              k_grid_to_cell_execute,&
-                                              k_grid_to_cell_panel_width,&
-                                              k_grid_to_cell_prepare,&
-                                              lattice_fft_execute_pair_major,&
-                                              lattice_fft_profile_type,&
-                                              lattice_fft_real_sink_type
+   USE kpoint_lattice_fft,              ONLY: &
+        fft_profile_enabled, k_grid_to_cell_execute, k_grid_to_cell_panel_width, &
+        k_grid_to_cell_prepare, k_grid_to_cell_release, k_grid_to_cell_work_type, &
+        lattice_fft_execute_pair_major, lattice_fft_profile_type, lattice_fft_real_sink_type
    USE kpoint_types,                    ONLY: kpoint_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: twopi,&
@@ -503,7 +500,7 @@ CONTAINS
 !> the packed triangle, where last_col is the column of the (r_l, r_l') n_ll i_batch/n_batches of
 !> all n_ll (r_l, r_l').
 !> \param ri_rs_kp RI-RS grid points and cell (for RI_RS_RPA the grid of the first geometry),
-!>        k mesh (also the q mesh) and its cells R
+!>        k mesh, q mesh and their cells R
 !> \param i_batch batch of grid columns of the unordered (r_l, r_l')
 !> \param n_batches number of batches of grid columns
 !> \param env ranks sharing the k points and the (r_l, r_l') of the batch
@@ -511,15 +508,20 @@ CONTAINS
 !> \param apply_cutoff apply the configured W distance cutoff to the centered product images
 !> \param q_indices requested output q points
 !> \param index_of_minus_q inversion partners in the native W mesh
+!> \param inverse_on_q_mesh the inverse transform X_ll'(R) = Σ_q e^{-iq·R} X_ll'(q) and the
+!>        forward transform are on the q mesh instead of the k mesh
+!> \param forward_on_q_mesh the inverse transform is on the k mesh, the forward transform
+!>        X_ll'(q) = Σ_R e^{iq·R} X_ll'(R) on the q mesh
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       TYPE(X_ll_fft_type), INTENT(INOUT), TARGET         :: plan
       LOGICAL, INTENT(IN)                                :: apply_cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: q_indices(:), index_of_minus_q(:)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
 
       INTEGER :: count, fft_count, first, first_col, first_ll, half_shift(3), i, i_col, i_extract, &
          i_first, i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, &
@@ -534,7 +536,9 @@ CONTAINS
       REAL(KIND=dp)                                      :: cutoff_squared, hmat(3, 3), started, &
                                                             total_started
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
-      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(k_grid_to_cell_work_type), POINTER            :: forward
+      TYPE(k_grid_to_cell_work_type), TARGET             :: forward_on_other_mesh
+      TYPE(kpoint_type), POINTER                         :: forward_mesh, kpoints
       TYPE(ri_rs_env), POINTER                           :: ri_rs
       TYPE(X_ll_fft_batch_type), POINTER                 :: batch
 
@@ -542,6 +546,13 @@ CONTAINS
       CPASSERT(.NOT. ALLOCATED(plan%batches))
       ri_rs => ri_rs_kp%ri_rs
       kpoints => ri_rs_kp%kpoints
+      IF (PRESENT(inverse_on_q_mesh)) THEN
+         IF (inverse_on_q_mesh) kpoints => ri_rs_kp%qpoints
+      END IF
+      forward_mesh => kpoints
+      IF (PRESENT(forward_on_q_mesh)) THEN
+         IF (forward_on_q_mesh) forward_mesh => ri_rs_kp%qpoints
+      END IF
       cells => ri_rs_kp%cells_R_of_k_mesh
       ngrid = ri_rs%n_grid_points
       nmesh = kpoints%nkp_grid
@@ -613,6 +624,15 @@ CONTAINS
                                   cell_phase_forward=plan%product_phase)
       CPASSERT(ALL(plan%inverse%nfft == nmesh([3, 2, 1])))
       CPASSERT(ALLOCATED(plan%inverse%k_partner))
+      ! The forward transform on another mesh than the inverse: its points and Bloch phases
+      forward => plan%inverse
+      IF (.NOT. ASSOCIATED(forward_mesh, kpoints)) THEN
+         CALL k_grid_to_cell_prepare(forward_on_other_mesh, forward_mesh%xkp(:, input_to_native), &
+                                     nmesh, cells, cell_phase_forward=plan%product_phase)
+         CPASSERT(ALL(forward_on_other_mesh%nfft == plan%inverse%nfft))
+         CPASSERT(ALLOCATED(forward_on_other_mesh%k_partner))
+         forward => forward_on_other_mesh
+      END IF
       IF (PRESENT(index_of_minus_q)) THEN
          ALLOCATE (plan%q_source(n_k))
          CALL local_index_of_q_points_of_rank(index_of_minus_q, n_rank, plan%local_index_of_q)
@@ -623,7 +643,9 @@ CONTAINS
       END IF
       ! The packed forward transform keeps its factor of 1/2 for the two-real unpacking.
       plan%product_phase(:) = plan%product_phase/(2.0_dp*ll_stencil_denominator)
-      half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*kpoints%xkp(:, 1)), 2)
+      ! Half a mesh step of the q mesh: the summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil
+      ! products are then antiperiodic over the supercell, otherwise periodic
+      half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*ri_rs_kp%qpoints%xkp(:, 1)), 2)
       ! Forward FFT extraction follows the requested q order, independently of the inverse input layout.
       n_extract = n_k
       IF (PRESENT(q_indices)) THEN
@@ -638,9 +660,10 @@ CONTAINS
          ik = iq
          IF (PRESENT(q_indices)) ik = q_indices(iq)
          isource = native_to_input(ik)
-         grid_linear(iq) = plan%inverse%k_slot(isource)
-         partner_linear(iq) = plan%inverse%k_slot(plan%inverse%k_partner(isource))
+         grid_linear(iq) = forward%k_slot(isource)
+         partner_linear(iq) = forward%k_slot(forward%k_partner(isource))
       END DO
+      CALL k_grid_to_cell_release(forward_on_other_mesh)
       CPASSERT(SIZE(cells, 2, KIND=int_8) == PRODUCT(INT(nmesh, int_8)))
       ALLOCATE (plan%mirror_cell(SIZE(cells, 2)), plan%diagonal(n_ll))
       ALLOCATE (plan%image_shift(3, n_ll), plan%image_tie(3, n_ll), plan%displacement(3, n_ll))
@@ -1456,12 +1479,14 @@ CONTAINS
 !> \brief Range of the cells c around the nearest lattice image of a (r_l, r_l')
 !>        (r_l, r_l') that enter a sum over the images of the supercell of the k mesh, and the
 !>        weight of every such cell: 1 inside the supercell, the boundary weight
-!>        (1 + cos(2π k_1 N))/4 of the first mesh point k_1 on its two end points, averaged over
-!>        the two nearest images in the directions in which a (r_l, r_l') has two equidistant
-!>        images.
+!>        (1 + cos(2π q_1 N))/4 of the first point q_1 of the q mesh on its two end points (the
+!>        summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil products are periodic on a Γ-centred
+!>        q mesh), averaged
+!>        over the two nearest images in the directions in which a (r_l, r_l') has two
+!>        equidistant images.
 !>        All (r_l, r_l') share one range, with one more cell in every direction in which any (r_l,
 !>        r_l') has two equidistant images.
-!> \param ri_rs_kp RI-RS grid points, cell and k mesh
+!> \param ri_rs_kp RI-RS grid points, cell and q mesh
 !> \param env ranks that share all (r_l, r_l')
 !> \param first_image first cell c in every direction
 !> \param last_image last cell c in every direction
@@ -1503,8 +1528,8 @@ CONTAINS
       CALL env%max(tied_directions)
       DEALLOCATE (fractional_grid)
 
-      nmesh = ri_rs_kp%kpoints%nkp_grid
-      boundary = 0.25_dp*(1.0_dp + COS(twopi*ri_rs_kp%kpoints%xkp(:, 1)*nmesh))
+      nmesh = ri_rs_kp%qpoints%nkp_grid
+      boundary = 0.25_dp*(1.0_dp + COS(twopi*ri_rs_kp%qpoints%xkp(:, 1)*nmesh))
       ! Leave out the end points with zero weight for both nearest images.
       first_image = -nmesh/2
       DO i_dim = 1, 3
@@ -1542,10 +1567,11 @@ CONTAINS
 !> \param columns column of values_k of every k point
 !> \param hmat cell matrix, given with cutoff_squared
 !> \param cutoff_squared images with |r_l - r_l' - R|² above this value are left out
+!> \param antiperiodic directions i in which X_ll'(R + N_i a_i) = -X_ll'(R)
 ! **************************************************************************************************
    SUBROUTINE ll_images_at_k_points(fft, values_R, nmesh, first_image, last_image, image_weights, &
                                     xkp, &
-                                    values_k, columns, hmat, cutoff_squared)
+                                    values_k, columns, hmat, cutoff_squared, antiperiodic)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
       REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :)
       INTEGER, INTENT(IN)                                :: nmesh(3), first_image(3), last_image(3)
@@ -1553,10 +1579,12 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: values_k(:, :)
       INTEGER, INTENT(IN)                                :: columns(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: hmat(3, 3), cutoff_squared
+      LOGICAL, INTENT(IN), OPTIONAL                      :: antiperiodic(3)
 
       INTEGER                                            :: c1, c2, c3, i_c, i_first, i_k, i_ll, &
                                                             i_local, lower(3), n_c, n_k, n_ll, &
-                                                            shift(3), tied(3), wrapped(3)
+                                                            shift(3), sign_of_wrap(3), tied(3), &
+                                                            wrapped(3)
       REAL(KIND=dp)                                      :: angle, cell(3, 3), cutoff, distance(3), &
                                                             weight
       REAL(KIND=dp), ALLOCATABLE                         :: cos_c(:, :), images(:, :), sin_c(:, :), &
@@ -1571,6 +1599,9 @@ CONTAINS
          cell(:, :) = hmat
       END IF
       lower = -nmesh/2
+      ! X_ll'(R + n N_i a_i) = (-1)^(n sign_of_wrap(i)) X_ll'(R)
+      sign_of_wrap(:) = 0
+      IF (PRESENT(antiperiodic)) sign_of_wrap(:) = MERGE(1, 0, antiperiodic)
       n_c = PRODUCT(last_image - first_image + 1)
       ALLOCATE (cos_c(n_c, n_k), sin_c(n_c, n_k))
       DO i_k = 1, n_k
@@ -1589,7 +1620,7 @@ CONTAINS
 
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(cell, columns, cos_c, cutoff, fft, first_image, image_weights, last_image) &
-      !$OMP SHARED(lower, n_c, n_k, nmesh, sin_c, values_k, values_R, xkp) &
+      !$OMP SHARED(lower, n_c, n_k, nmesh, sign_of_wrap, sin_c, values_k, values_R, xkp) &
       !$OMP PRIVATE(angle, c1, c2, c3, distance, i_c, i_first, i_k, i_ll, i_local, images) &
       !$OMP PRIVATE(n_ll, shift) &
       !$OMP PRIVATE(sum_im, sum_re, tied, weight, wrapped)
@@ -1618,6 +1649,10 @@ CONTAINS
                         IF (SUM(distance**2) > cutoff) CYCLE
                      END IF
                      wrapped = MODULO(shift + [c1, c2, c3] - lower, nmesh) + lower
+                     IF (MODULO(DOT_PRODUCT(sign_of_wrap, &
+                                            (shift + [c1, c2, c3] - wrapped)/nmesh), 2) /= 0) THEN
+                        weight = -weight
+                     END IF
                      images(i_c, i_ll) = &
                         weight*values_R(i_local, 1, 1 + wrapped(3) - lower(3) + &
                                         nmesh(3)*(wrapped(2) - lower(2) + &

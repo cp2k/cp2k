@@ -117,7 +117,7 @@ CONTAINS
 
       CALL add_exchange_energy_singular_correction(ri_rs_kp%ri_rs%cell%hmat, &
                                                    ri_rs_kp%ri_rs%cell%perd, &
-                                                   ri_rs_kp%kpoints%xkp(1:3, 1:nkp), &
+                                                   ri_rs_kp%qpoints%xkp(1:3, 1:nkp), &
                                                    squared_occupation_sum, &
                                                    ri_rs_kp%ri_rs%unit_nr, e_exx)
 
@@ -595,8 +595,8 @@ CONTAINS
 !> \brief Plan of all (r_l, r_l') of the k mesh, with D_ll'(-k) = D_ll'(k)* from the conjugate
 !>        (G_ll_minus_k_from_conjugate_G_ll_k), the RI Coulomb matrix V_PQ(q) = [K(q) K(q)†]_PQ
 !>        (K(q) is released) and the Coulomb interaction V_ll'(R) of the grid points
-!>        (coulomb_interaction_of_ll): the setup of the exchange energy of RPA and of the
-!>        Hartree-Fock exchange
+!>        (coulomb_interaction_of_ll, transformed on the q mesh): the setup of the exchange
+!>        energy of RPA and of the Hartree-Fock exchange
 !> \param ri_rs_kp Z_lP(q) and K(q) = M(q)^-1 V(q)^1/2 of the owned q points
 !> \param plan plan of all (r_l, r_l'), created here
 !> \param coulomb_q V_PQ(q) of the q points owned by this rank, allocated here
@@ -617,8 +617,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: V_ll_q(:, :, :)
 
       CALL X_ll_fft_create(ri_rs_kp, 1, 1, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
-                           index_of_minus_q=ri_rs_kp%index_of_minus_q)
-      CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
+                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE.)
       CPASSERT(ALLOCATED(ri_rs_kp%K_q))
       CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
       DEALLOCATE (ri_rs_kp%K_q)
@@ -626,6 +625,12 @@ CONTAINS
                 V_ll_q(plan%n_ll, 1, ri_rs_kp%nkp))
       CALL coulomb_interaction_of_ll(ri_rs_kp, coulomb_q, plan, V_ll_q, V_R)
       DEALLOCATE (V_ll_q)
+      ! The plan of D_ll'(k) -> D_ll'(R) on a k mesh shifted against the q mesh
+      IF (.NOT. ASSOCIATED(ri_rs_kp%qpoints, ri_rs_kp%kpoints)) THEN
+         CALL X_ll_fft_release(plan)
+         CALL X_ll_fft_create(ri_rs_kp, 1, 1, ri_rs_kp%ri_rs%para_env, plan, .FALSE.)
+      END IF
+      CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
 
    END SUBROUTINE ll_fft_and_coulomb_matrices
 

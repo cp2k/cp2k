@@ -413,14 +413,14 @@ CONTAINS
          DEALLOCATE (gamma_lattice)
       END DO
       IF (a_coulomb /= 0.0_dp) THEN
-         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
+         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%qpoints, 'RI_AUX', &
                                              ri_rs_kp%ri_rs%ri_metric%omega, owned_q, &
                                              a_coulomb*q_weights/REAL(nkp, dp), &
                                              dE_dR_local, virial_local)
       END IF
       ! b erf(ω r)/r
       IF (b_long_range /= 0.0_dp) THEN
-         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%kpoints, 'RI_AUX', &
+         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%qpoints, 'RI_AUX', &
                                              omega_long_range, owned_q, &
                                              b_long_range*q_weights/REAL(nkp, dp), &
                                              dE_dR_local, virial_local, &
@@ -651,7 +651,7 @@ CONTAINS
 !>        the sum for its cells only.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param values_q values(q) of the owned q points
-!> \param owned_q indices of the owned q points; N_k + 1 is q = 0 on even k meshes
+!> \param owned_q indices of the owned q points; N_k + 1 is q = 0 on shifted q meshes
 !> \param q_weights w_q of the owned q points
 !> \param cells integer cell vectors T, indexed (3, cell)
 !> \param lattice result for the cells of this rank, indexed as values_q with the cell as last index
@@ -716,7 +716,7 @@ CONTAINS
 !> \param cells_D translations Δ = R - R' of D_ll'(Δ)
 !> \param Y_rows Y(q) of the weighted q on the rows of this rank, see Y_q_on_owned_rows
 !> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on even k meshes
+!>        q = 0 on shifted q meshes
 !> \param index_of_minus_q index of -q of every q point
 !> \param prefactor factor in front of the sum
 !> \param dE_dR dE/dR_A of this rank, indexed (Cartesian direction, atom); the term is added
@@ -946,10 +946,10 @@ CONTAINS
 !> \param cells_d cells T of d(T)
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P); deallocated once B(T) of the
 !>        columns of this rank is formed (B_lattice_of_own_ri_columns)
-!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on even k
+!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on shifted q
 !>        meshes
 !> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on even k meshes
+!>        q = 0 on shifted q meshes
 !> \param index_of_minus_q index of -q of every q point
 !> \param prefactor factor in front of the sum
 !> \param dE_dR dE/dR_A of this rank, indexed (Cartesian direction, atom); the term is added
@@ -2279,10 +2279,10 @@ CONTAINS
 !>        another rank.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P)
-!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on even k
+!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on shifted q
 !>        meshes
 !> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on even k meshes
+!>        q = 0 on shifted q meshes
 !> \param class_phases weighted phases of the cells with different phases, indexed (2m, class)
 !> \param n_ranks_per_rank_group ranks per rank group, consecutive ranks
 !> \param rank_in_rank_group position of this rank in its rank group, counted from zero
@@ -2652,7 +2652,7 @@ CONTAINS
 !>        cell_to_k_transform, so that for X(q) with real and imaginary parts at 2m - 1 and 2m, Σ_m
 !>        X_m cell_phases(m, T) = Re Σ_q w_q X(q)* p(q,T).
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
-!> \param weighted_q indices of the q points with w_q > 0; N_k + 1 is q = 0 on even k meshes
+!> \param weighted_q indices of the q points with w_q > 0; N_k + 1 is q = 0 on shifted q meshes
 !> \param index_of_minus_q index of -q
 !> \param cells integer cell vectors T, indexed (3, cell)
 !> \param cell_phases weighted phases, indexed (2m - 1 and 2m for the m-th q point, cell T)
@@ -2698,7 +2698,7 @@ CONTAINS
       phases(:, n_mesh + 1:) = z_one
       IF (n_mesh == 0) RETURN
       CALL cell_phases_at_k_points(ri_rs_kp, cells, &
-                                   ri_rs_kp%kpoints%xkp(:, q_indices(1:n_mesh)), &
+                                   ri_rs_kp%qpoints%xkp(:, q_indices(1:n_mesh)), &
                                    phases_mesh)
       phases(:, 1:n_mesh) = phases_mesh
 

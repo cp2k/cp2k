@@ -624,6 +624,7 @@ CONTAINS
       INTEGER :: first_band, first_image(3), handle, i_img, ik, ik_band, ik_local, ispin, &
          last_image(3), n_ao, n_band, n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
       INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
+      LOGICAL                                            :: antiperiodic(3)
       REAL(KIND=dp)                                      :: alpha_s
       REAL(KIND=dp), ALLOCATABLE                         :: D_R(:, :, :, :), image_weights(:, :, :)
       TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix_ao(:, :)
@@ -690,6 +691,11 @@ CONTAINS
       END DO
       DEALLOCATE (P_mesh)
       CALL image_weights_of_ll(ri_rs_hfx%ri_rs_kp, para_env, first_image, last_image, image_weights)
+      ! D_ll'(R + N_i a_i) = -D_ll'(R) in the directions i where the k mesh is shifted by half a
+      ! mesh step against the Γ-centred q mesh, V_ll'(R + N_i a_i) = V_ll'(R)
+      antiperiodic(:) = MODULO(NINT(2.0_dp*REAL(ri_rs_hfx%kpoints%nkp_grid, dp)* &
+                                    (ri_rs_hfx%kpoints%xkp(:, 1) - &
+                                     ri_rs_hfx%qpoints%xkp(:, 1))), 2) == 1
 
       ! batches of band k points whose Y_ll'(k′) take at most band_batch_bytes on the rank with
       ! the most ll' pairs, so that all ranks make the same passes; in a batch the band k point i
@@ -715,7 +721,7 @@ CONTAINS
                                           ri_rs_hfx%kpoints%nkp_grid, &
                                           first_image, last_image, image_weights, &
                                           xkp_batch(:, band_order), Y_band(:, 1, :), &
-                                          [(ik, ik=1, n_band)])
+                                          [(ik, ik=1, n_band)], antiperiodic=antiperiodic)
                exchange_times_ao(:, :, :) = z_zero
                CALL add_ll_matrices_times_vectors(Y_band, para_env, ri_rs_hfx%ll_fft, band_counts, &
                                                   phi_band, exchange_times_ao)
@@ -950,7 +956,7 @@ CONTAINS
 !> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
 !> \param hf_fraction fraction α of the HFX
 !> \param dE_dZ R_lP(q), allocated here, indexed (l, P, owned q)
-!> \param dE_dZ_zero R_lP(q=0) on even k meshes, where q = 0 is not a point of the mesh but the
+!> \param dE_dZ_zero R_lP(q=0) when q = 0 is not a point of the q mesh but the
 !>        q point N_k + 1 of forces_stress_from_fit_coefficients; allocated here, zero because E_x
 !>        does not depend on Z_lP(q=0)
 !> \param Phi_PQ Φ_PQ(q), allocated here, indexed (owned q)
@@ -984,7 +990,8 @@ CONTAINS
       ! (r_l, r_l') and Fourier transforms of the q points of Z_lP(q)
       CALL mesh_points_in_exchange_order(ri_rs_hfx%ri_rs_kp%local_index_of_q > 0, &
                                          para_env%num_pe, 0, q_in_send_order, q_counts)
-      CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, 1, 1, para_env, plan_q, .FALSE., q_in_send_order)
+      CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, 1, 1, para_env, plan_q, .FALSE., q_in_send_order, &
+                           forward_on_q_mesh=.TRUE.)
       CALL G_ll_minus_k_from_conjugate_G_ll_k(plan_q)
 
       ALLOCATE (Z_times_V(n_grid, n_RI, n_q_solved), dE_dZ(n_grid, n_RI, n_q_solved), &
@@ -1115,7 +1122,7 @@ CONTAINS
       scale_a_b = ri_rs_hfx%scale_coulomb + ri_rs_hfx%scale_long_range
       IF (scale_a_b /= 0.0_dp) THEN
          CALL exchange_singular_correction_virial(ri_rs_hfx%ri_rs%cell%hmat, &
-                                                  ri_rs_hfx%kpoints%xkp(1:3, 1:nkp), &
+                                                  ri_rs_hfx%qpoints%xkp(1:3, 1:nkp), &
                                                   scale_a_b*squared_occupation_sum, virial)
       END IF
       energy_at_q_zero = squared_occupation_sum* &
@@ -1147,8 +1154,9 @@ CONTAINS
 !>        V(q = 0) (with it, V(q = 0) is indefinite for b > 0). With the pair densities ψ_nk ψ*_mk
 !>        of charge δ_nm at q + G = 0,
 !>
-!>          E_0 = -v_0 Ω/(2 Ω N_q) = π b/(2 Ω ω² N_q)   if q = 0 is a point of the mesh, else 0.
+!>          E_0 = -v_0 Ω/(2 Ω N_q) = π b/(2 Ω ω² N_q),
 !>
+!>        where q = 0 is a point of the Γ-centred q mesh.
 !> \param ri_rs_hfx b, ω, the cell and the q mesh
 !> \return E_0
 ! **************************************************************************************************
@@ -1156,14 +1164,11 @@ CONTAINS
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       REAL(KIND=dp)                                      :: energy
 
-      INTEGER                                            :: nkp
-
       energy = 0.0_dp
       IF (ri_rs_hfx%scale_long_range == 0.0_dp) RETURN
-      nkp = ri_rs_hfx%kpoints%nkp
-      IF (.NOT. ANY(ALL(ABS(ri_rs_hfx%kpoints%xkp(:, 1:nkp)) < 1.0E-8_dp, DIM=1))) RETURN
       energy = pi*ri_rs_hfx%scale_long_range/ &
-               (2.0_dp*ri_rs_hfx%ri_rs%cell%deth*ri_rs_hfx%omega_long_range**2*REAL(nkp, dp))
+               (2.0_dp*ri_rs_hfx%ri_rs%cell%deth*ri_rs_hfx%omega_long_range**2* &
+                REAL(ri_rs_hfx%qpoints%nkp, dp))
 
    END FUNCTION long_range_energy_at_q_zero_per_occupation
 
@@ -1316,7 +1321,7 @@ CONTAINS
       !    AUTO_RI contracts the RI basis φ_P
       CALL ao_basis_and_ri_reference_basis(qs_env, ri_metric, ri_rs_hfx)
 
-      ! 3. Full N1 x N2 x N3 k mesh of the SCF, which is also the q mesh, and the overlap,
+      ! 3. Full N1 x N2 x N3 k mesh of the SCF, the Γ-centred q mesh and the overlap,
       !
       !      S_μν(k) = Σ_R e^{ik·R} S_μν(R)
       !
@@ -1371,7 +1376,7 @@ CONTAINS
       IF (ri_rs_hfx%scale_coulomb + ri_rs_hfx%scale_long_range /= 0.0_dp) THEN
          CALL add_exchange_energy_singular_correction(ri_rs_hfx%ri_rs%cell%hmat, &
                                                       ri_rs_hfx%ri_rs%cell%perd, &
-                                                      ri_rs_hfx%kpoints%xkp, &
+                                                      ri_rs_hfx%qpoints%xkp, &
                                                       ri_rs_hfx%scale_coulomb + &
                                                       ri_rs_hfx%scale_long_range, -1, &
                                                       ri_rs_hfx%singular_energy_per_occupation)
@@ -1508,15 +1513,17 @@ CONTAINS
    END SUBROUTINE ao_basis_and_ri_reference_basis
 
 ! **************************************************************************************************
-!> \brief Full N1 x N2 x N3 k mesh of the SCF (also the q mesh) with the k point k on the rank
-!>        MODULO(k-1, ranks), the blocks of the matrices X_μν(R) of the SCF with their weights
-!>        (image_blocks_and_supercell_weights) and the overlap at the owned k points,
+!> \brief Full N1 x N2 x N3 k mesh of the SCF and the Γ-centred q mesh of the same size, with the
+!>        k point k on the rank MODULO(k-1, ranks), the blocks of the matrices X_μν(R) of the SCF
+!>        with their weights (image_blocks_and_supercell_weights) and the overlap at the owned k
+!>        points,
 !>
 !>          S_μν(k) = Σ_R e^{ik·R} S_μν(R)
 !>
 !> \param qs_env k points of the SCF, overlap matrix S_μν(R) and neighbour lists
 !> \param rho_ao density matrix P_μν(R), indexed (spin, image), for the blocks of X_μν(R)
-!> \param ri_rs_hfx RI-RS HFX data; kpoints, k_counts, n_ao, the blocks and overlap_k on exit
+!> \param ri_rs_hfx RI-RS HFX data; kpoints, qpoints, k_counts, n_ao, the blocks and overlap_k on
+!>        exit
 ! **************************************************************************************************
    SUBROUTINE full_k_mesh_and_overlap_at_k_points(qs_env, rho_ao, ri_rs_hfx)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -1536,6 +1543,8 @@ CONTAINS
       CALL ao_basis_overlap_and_neighbor_list(qs_env, ao_basis_type, matrix_s, sab_ao)
       para_env => ri_rs_hfx%ri_rs%para_env
       CALL full_k_mesh_of_scf(kpoints_scf, ri_rs_hfx%kpoints)
+      ! q = k - k' runs over the Γ-centred mesh also when the k mesh is shifted
+      CALL full_k_mesh_of_scf(kpoints_scf, ri_rs_hfx%qpoints, gamma_centred=.TRUE.)
       ALLOCATE (ri_rs_hfx%k_counts(0:para_env%num_pe - 1), SOURCE=0)
       DO ikp = 1, ri_rs_hfx%kpoints%nkp
          i_rank = MODULO(ikp - 1, para_env%num_pe)
@@ -1643,7 +1652,8 @@ CONTAINS
       CALL ri_rs_kp_create(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%ri_rs, ri_rs_hfx%kpoints, &
                            ri_rs_hfx%kpoints%nkp, ri_rs_hfx%auto_ri, ao_image_cells, &
                            ri_rs_hfx%ri_matrix_struct, ri_rs_hfx%eps_filter, &
-                           ri_rs_hfx%regularization_RI, ri_rs_hfx%ri_rs%forces_in_run)
+                           ri_rs_hfx%regularization_RI, ri_rs_hfx%ri_rs%forces_in_run, &
+                           qpoints=ri_rs_hfx%qpoints)
       CALL ri_2c_integrals_of_all_cells(ri_rs_hfx%ri_rs_kp%metric_lattice, &
                                         ri_rs_hfx%ri_rs_kp%metric_lattice_cells, &
                                         ri_rs_hfx%ri_rs%ri_metric, 0.0_dp, qs_env, &
