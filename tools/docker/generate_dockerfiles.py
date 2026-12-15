@@ -378,7 +378,7 @@ def main() -> None:
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
-    for name in "aiida", "i-pi", "phonopy", "gromacs":
+    for name in "aiida", "i-pi", "phonopy":
         with OutputFile(f"Dockerfile.test_{name}", args.check) as f:
             f.write(install_deps_toolchain(mpi_mode="no"))
             f.write(test_3rd_party(name))

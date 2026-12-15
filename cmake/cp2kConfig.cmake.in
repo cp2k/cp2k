@@ -79,6 +79,7 @@ if(NOT TARGET cp2k::cp2k)
   endif()
   set(CP2K_USE_ELPA @CP2K_USE_ELPA@)
   if(CP2K_USE_ELPA)
+    set(CP2K_ENABLE_ELPA_OPENMP_SUPPORT @CP2K_ENABLE_ELPA_OPENMP_SUPPORT@)
     find_dependency(Elpa REQUIRED)
   endif()
 
