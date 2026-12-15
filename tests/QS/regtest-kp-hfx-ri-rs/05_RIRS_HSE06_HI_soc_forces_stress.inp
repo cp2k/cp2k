@@ -1,6 +1,6 @@
 &GLOBAL
   PRINT_LEVEL MEDIUM
-  PROJECT 05_RIRS_PBE0_HI_soc_forces_stress
+  PROJECT 05_RIRS_HSE06_HI_soc_forces_stress
   RUN_TYPE ENERGY_FORCE
 &END GLOBAL
 
@@ -45,7 +45,8 @@
       &HF
         FRACTION 0.25
         &INTERACTION_POTENTIAL
-          POTENTIAL_TYPE COULOMB
+          OMEGA 0.11
+          POTENTIAL_TYPE SHORTRANGE
         &END INTERACTION_POTENTIAL
         &RI_RS
           EPS_FILTER 1.0E-2
@@ -58,10 +59,16 @@
           &END GRID_OPTIMIZATION
         &END RI_RS
       &END HF
-      &XC_FUNCTIONAL PBE
+      &XC_FUNCTIONAL
         &PBE
-          SCALE_X 0.75
+          SCALE_C 1.0
+          SCALE_X 0.0
         &END PBE
+        &XWPBE
+          OMEGA 0.11
+          SCALE_X -0.25
+          SCALE_X0 1.0
+        &END XWPBE
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
