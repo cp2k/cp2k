@@ -62,7 +62,8 @@ MODULE xc
                                   xc_derivative_type
    USE xc_derivatives, ONLY: xc_functionals_eval, &
                              xc_functionals_get_needs
-   USE skala_model_selection, ONLY: xc_section_uses_gauxc
+   USE skala_model_selection, ONLY: skala_functionals_kinetic_energy_density,&
+                                    xc_section_uses_gauxc
 #if defined(__LIBXC)
    USE xc_libxc, ONLY: libxc_set_backend
 #endif
@@ -108,6 +109,7 @@ CONTAINS
                                        lsd=lsd, &
                                        calc_potential=.FALSE.)
       res = (needs%tau_spin .OR. needs%tau)
+      IF (.NOT. res) res = skala_functionals_kinetic_energy_density(xc_fun_section)
 
    END FUNCTION xc_uses_kinetic_energy_density
 

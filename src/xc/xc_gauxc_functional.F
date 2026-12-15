@@ -47,9 +47,9 @@ MODULE xc_gauxc_functional
    USE skala_model_selection,           ONLY: &
         describe_skala_backend, describe_skala_functional_section, &
         find_single_functional_subsection, resolve_skala_execution_target, &
-        resolve_skala_model_path, skala_backend_descriptor_type, skala_backend_gauxc_conventional, &
-        skala_backend_gauxc_model, skala_backend_native, skala_backend_needs, &
-        skala_backend_needs_type, skala_execution_target_type
+        resolve_skala_model_path, skala_backend_gauxc_conventional, skala_backend_gauxc_model, &
+        skala_backend_native, skala_backend_needs_type, skala_execution_target_type, &
+        skala_model_info_type
    USE string_utilities,                ONLY: uppercase
    USE xc_gauxc_cache,                  ONLY: cp_gauxc_cache_params,&
                                               cp_gauxc_cache_type,&
@@ -1319,8 +1319,8 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       INTEGER                                            :: kind
-      TYPE(skala_backend_descriptor_type)                :: desc
       TYPE(skala_backend_needs_type)                     :: backend_needs
+      TYPE(skala_model_info_type)                        :: desc
 
       desc = describe_skala_functional_section(functional)
       kind = desc%kind
@@ -1336,7 +1336,7 @@ CONTAINS
          IF (PRESENT(shortform)) shortform = "GAUXC ("//TRIM(desc%base_functional)//")"
       END IF
 
-      backend_needs = skala_backend_needs(kind)
+      backend_needs = desc%needs
       IF (PRESENT(needs)) THEN
          IF (lsd) THEN
             IF (backend_needs%rho) needs%rho_spin = .TRUE.
@@ -1419,8 +1419,8 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho, rho_use, rho_xc
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(section_vals_type), POINTER                   :: gauxc_functional_section
-      TYPE(skala_backend_descriptor_type)                :: backend_desc
       TYPE(skala_execution_target_type)                  :: execution_target
+      TYPE(skala_model_info_type)                        :: backend_desc
 
       external_density = PRESENT(rho_ao_external)
       CPASSERT(PRESENT(exc_external) .EQV. external_density)

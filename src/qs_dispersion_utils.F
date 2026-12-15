@@ -35,7 +35,8 @@ MODULE qs_dispersion_utils
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE skala_model_selection,           ONLY: skala_dispersion_reference
+   USE skala_model_selection,           ONLY: skala_dispersion_reference,&
+                                              skala_model_info_type
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
 #include "./base/base_uses.f90"
@@ -49,7 +50,7 @@ MODULE qs_dispersion_utils
    PUBLIC :: qs_dispersion_env_set, qs_write_dispersion, &
              qs_scaling_dftd3, qs_scaling_dftd3bj
    PUBLIC :: cellhash, dispersion_smooth_cutoff, xc_functional_to_d_name, &
-             xc_functional_to_d4_name_int, xc_functional_detect_expanded
+             xc_functional_to_d_reference, xc_functional_detect_expanded
 
 ! **************************************************************************************************
 CONTAINS
@@ -76,7 +77,7 @@ CONTAINS
 !> \param xc_functional_id ...
 !> \param xc_functional_name ...
 ! **************************************************************************************************
-   SUBROUTINE xc_functional_to_d4_name_int(xc_functional_id, xc_functional_name)
+   SUBROUTINE xc_functional_to_d_reference(xc_functional_id, xc_functional_name)
       INTEGER, INTENT(IN)                                :: xc_functional_id
       CHARACTER(LEN=*), INTENT(OUT)                      :: xc_functional_name
 
@@ -97,7 +98,7 @@ CONTAINS
          xc_functional_name = "NONE"
       END SELECT
 
-   END SUBROUTINE xc_functional_to_d4_name_int
+   END SUBROUTINE xc_functional_to_d_reference
 
 ! **************************************************************************************************
 !> \brief ...
@@ -176,10 +177,12 @@ CONTAINS
 !> \brief ...
 !> \param dispersion_env ...
 !> \param xc_section ...
+!> \param model_info ...
 ! **************************************************************************************************
-   SUBROUTINE qs_dispersion_env_set(dispersion_env, xc_section)
+   SUBROUTINE qs_dispersion_env_set(dispersion_env, xc_section, model_info)
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(skala_model_info_type), INTENT(IN), OPTIONAL  :: model_info
 
       CHARACTER(LEN=default_string_length)               :: xc_functional_name
       INTEGER                                            :: xc_functional_id
@@ -208,12 +211,12 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", i_val=xc_functional_id)
       IF (xc_functional_id == xc_funct_no_shortcut .OR. xc_functional_id == xc_none) THEN
-         CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference)
+         CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference, model_info)
          IF (.NOT. skala_reference) THEN
             CALL xc_functional_detect_expanded(xc_fun_section, xc_functional_name)
          END IF
       ELSE
-         CALL xc_functional_to_d4_name_int(xc_functional_id, xc_functional_name)
+         CALL xc_functional_to_d_reference(xc_functional_id, xc_functional_name)
       END IF
       CALL section_vals_val_get(vdw_section, "POTENTIAL_TYPE", i_val=dispersion_env%type)
       IF (dispersion_env%type == xc_vdw_fun_pairpot) THEN

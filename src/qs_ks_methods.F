@@ -152,17 +152,13 @@ MODULE qs_ks_methods
                                               rtp_admm_merge_ks_matrix
    USE se_fock_matrix,                  ONLY: build_se_fock_matrix
    USE skala_gpw_functional,            ONLY: ensure_native_skala_grid_scope,&
-                                              native_skala_gapw_atom_composite_requested,&
-                                              native_skala_gapw_composite_direct_ao,&
-                                              native_skala_gapw_composite_reference,&
-                                              native_skala_uses_atom_composite_grid,&
-                                              skala_execution_use_cuda,&
-                                              skala_gapw_representation
-   USE skala_model_selection,           ONLY: get_gauxc_section,&
-                                              get_skala_native_section,&
-                                              xc_section_uses_native_skala_grid
+                                              skala_execution_use_cuda
+   USE skala_model_selection,           ONLY: gauxc_model_none_selected,&
+                                              get_gauxc_section,&
+                                              skala_backend_native,&
+                                              skala_model_for_section,&
+                                              skala_model_info_type
    USE smeagol_interface,               ONLY: smeagol_shift_v_hartree
-   USE string_utilities,                ONLY: uppercase
    USE surface_dipole,                  ONLY: calc_dipsurf_potential
    USE tblite_ks_matrix,                ONLY: build_tblite_ks_matrix
    USE virial_types,                    ONLY: virial_type
@@ -223,7 +219,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ks_build_kohn_sham_matrix'
 
-      CHARACTER(LEN=default_string_length)               :: gauxc_model_name, name
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER :: ace_rebuild_frequency, atom_a, gapw_representation, handle, iatom, ikind, img, &
          ispin, natom, nimages, nspins, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
@@ -284,8 +280,11 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho1, rho_struct, rho_xc
-      TYPE(section_vals_type), POINTER :: ace_section, adiabatic_rescaling_section, gauxc_section, &
-         hfx_sections, input, native_section, scf_section, xc_section
+      TYPE(section_vals_type), POINTER                   :: ace_section, &
+                                                            adiabatic_rescaling_section, &
+                                                            gauxc_section, hfx_sections, input, &
+                                                            scf_section, xc_section
+      TYPE(skala_model_info_type)                        :: model_info
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
@@ -293,7 +292,7 @@ CONTAINS
                rho_struct, para_env, pw_env, virial, vppl_rspace, &
                ace_section, &
                adiabatic_rescaling_section, hfx_sections, input, scf_section, &
-               xc_section, gauxc_section, native_section, matrix_h, matrix_h_im, matrix_s, &
+               xc_section, gauxc_section, matrix_h, matrix_h_im, matrix_s, &
                auxbas_pw_pool, poisson_env, &
                v_rspace_new, v_rspace_new_aux_fit, v_tau_rspace, v_tau_rspace_aux_fit, matrix_vxc, &
                matrix_vhxc, &
@@ -686,7 +685,9 @@ CONTAINS
          IF (PRESENT(ext_xc_section)) xc_section => ext_xc_section
       END IF
 
-      IF (dft_control%use_model_backend .AND. .NOT. xc_section_uses_native_skala_grid(xc_section) .AND. &
+      model_info = skala_model_for_section(xc_section, qs_env%skala)
+      native_skala_evaluator = model_info%kind == skala_backend_native
+      IF (dft_control%use_model_backend .AND. .NOT. native_skala_evaluator .AND. &
           use_virial .AND. calculate_forces) THEN
          CALL cp_abort(__LOCATION__, &
                        "Analytical stress is not supported for GauXC. GauXC uses a molecular "// &
@@ -716,11 +717,10 @@ CONTAINS
          END IF
 
          ! Everything else, either via GauXC or manual XC computation
-         native_skala_evaluator = xc_section_uses_native_skala_grid(xc_section)
          paw_composite_representation = .FALSE.
          IF (gapw .OR. gapw_xc) THEN
-            paw_composite_representation = xc_section_uses_native_skala_grid(xc_section) .AND. &
-                                           skala_gapw_representation(xc_section) == skala_gapw_paw_one_center .AND. &
+            paw_composite_representation = native_skala_evaluator .AND. &
+                                           model_info%gapw_representation == skala_gapw_paw_one_center .AND. &
                                            gauxc_gapw_has_paw_pseudopotentials(qs_kind_set)
          END IF
          IF (dft_control%use_model_backend) THEN
@@ -730,7 +730,7 @@ CONTAINS
                                 "GAPW low spin ROKS requires the molecular GauXC grid, not native Skala grids.")
                END IF
                CALL ensure_native_skala_grid_scope(xc_section)
-               gapw_representation = skala_gapw_representation(xc_section)
+               gapw_representation = model_info%gapw_representation
                IF (gapw .OR. gapw_xc) THEN
                   gapw_all_all_electron = gauxc_gapw_all_all_electron(qs_kind_set)
                   gapw_all_pseudopotentials = gauxc_gapw_all_pseudopotentials(qs_kind_set)
@@ -739,20 +739,20 @@ CONTAINS
                END IF
                ! Augmented UPFs assemble their atom fields and AO response in qs_vxc_create.
                native_direct_valence_atom_composite = .NOT. qs_upf_inverse_scf_active(ks_env) .AND. &
-                                                      xc_section_uses_native_skala_grid(xc_section) .AND. &
-                                                      native_skala_uses_atom_composite_grid(xc_section) .AND. &
+                                                      native_skala_evaluator .AND. &
+                                                      model_info%uses_atom_composite_grid .AND. &
                                                       ((.NOT. gapw .AND. .NOT. gapw_xc) .OR. &
                                                        (gapw_representation == skala_gapw_direct_valence .AND. &
                                                         gapw_all_pseudopotentials))
                native_gapw_composite_reference = &
-                  native_skala_gapw_composite_reference(xc_section) .AND. (gapw .OR. gapw_xc)
+                  model_info%gapw_composite_reference .AND. (gapw .OR. gapw_xc)
                native_gapw_atom_composite_requested = &
-                  native_skala_gapw_atom_composite_requested(xc_section) .AND. &
+                  model_info%gapw_atom_composite_reference .AND. &
                   (gapw .OR. gapw_xc)
                native_gapw_atom_composite_reference = &
                   native_gapw_atom_composite_requested .OR. paw_composite_representation
                native_gapw_periodic_atom_composite = &
-                  native_skala_uses_atom_composite_grid(xc_section)
+                  model_info%uses_atom_composite_grid
                IF (gapw_mixed_core_representations .AND. &
                    .NOT. native_gapw_periodic_atom_composite) THEN
                   CALL cp_abort(__LOCATION__, &
@@ -788,12 +788,8 @@ CONTAINS
                                 "Select only one native-grid GAPW composite reference route.")
                END IF
                native_gapw_composite_direct_ao = native_gapw_composite_reference .AND. &
-                                                 native_skala_gapw_composite_direct_ao(xc_section)
-               native_section => get_skala_native_section(xc_section)
-               IF (ASSOCIATED(native_section)) THEN
-                  CALL section_vals_val_get(native_section, "DIAGNOSTICS", &
-                                            l_val=native_grid_diagnostics)
-               END IF
+                                                 model_info%gapw_composite_direct_ao
+               native_grid_diagnostics = model_info%diagnostics
                IF ((.NOT. do_kpoints) .AND. nimages /= 1) THEN
                   CALL cp_abort(__LOCATION__, &
                                 "Native SKALA grid evaluation supports multiple images only "// &
@@ -1284,18 +1280,16 @@ CONTAINS
                   gauxc_model_none = .FALSE.
                   gauxc_section => get_gauxc_section(xc_section)
                   IF (ASSOCIATED(gauxc_section)) THEN
-                     CALL section_vals_val_get(gauxc_section, "MODEL", c_val=gauxc_model_name)
-                     gauxc_model_name = ADJUSTL(gauxc_model_name)
-                     CALL uppercase(gauxc_model_name)
-                     gauxc_model_none = (TRIM(gauxc_model_name) == "" .OR. &
-                                         TRIM(gauxc_model_name) == "NONE")
+                     gauxc_model_none = gauxc_model_none_selected(gauxc_section)
                   END IF
                   IF (gauxc_model_none .AND. &
                       (gapw_xc .OR. gauxc_gapw_has_paw_pseudopotentials(qs_kind_set))) THEN
-                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section)
+                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, &
+                                              model_info=model_info)
                   END IF
                ELSE
-                  CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section)
+                  CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, &
+                                           model_info=model_info)
                END IF
                !
                IF (dft_control%do_admm) THEN

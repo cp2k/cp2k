@@ -55,10 +55,11 @@ MODULE qs_fxc
                                               qs_rho_type
    USE qs_upf_inverse_core,             ONLY: qs_upf_core_kinetic_add
    USE qs_vxc,                          ONLY: qs_vxc_create
-   USE skala_gpw_functional,            ONLY: native_skala_uses_atom_composite_grid,&
-                                              skala_gpw_fxc,&
+   USE skala_gpw_functional,            ONLY: skala_gpw_fxc,&
                                               skala_gpw_fxc_prep
-   USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid
+   USE skala_model_selection,           ONLY: skala_model_for_section,&
+                                              skala_model_info_type,&
+                                              xc_section_uses_native_skala_grid
    USE xc,                              ONLY: xc_calc_2nd_deriv_analytical,&
                                               xc_calc_2nd_deriv_numerical,&
                                               xc_prep_2nd_deriv
@@ -149,6 +150,7 @@ CONTAINS
                                                             fxc_tau_uf, fxc_vdw, rho1_r, rho_r
       TYPE(pw_r3d_rs_type), POINTER                      :: rho_nlcc, weights, weights_uf
       TYPE(qs_rho_type), POINTER                         :: rho0_uf, rho1_uf
+      TYPE(skala_model_info_type)                        :: model_info
 
       CALL timeset(routineN, handle)
 
@@ -160,7 +162,8 @@ CONTAINS
          IF (do_onecenter .OR. dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
             CALL cp_abort(__LOCATION__, "Native Skala response requires GPW without atom-centred corrections.")
          END IF
-         IF (native_skala_uses_atom_composite_grid(xc_section)) THEN
+         model_info = skala_model_for_section(xc_section, qs_env%skala)
+         IF (model_info%uses_atom_composite_grid) THEN
             CALL cp_abort(__LOCATION__, "Native Skala response requires NATIVE_GRID_LAYOUT COMMON_GRID.")
          END IF
       END IF
@@ -803,6 +806,7 @@ CONTAINS
                                                             fxc_tau_uf
       TYPE(pw_r3d_rs_type), POINTER                      :: weights, weights_uf
       TYPE(qs_rho_type), POINTER                         :: rho1_uf
+      TYPE(skala_model_info_type)                        :: model_info
 
       CALL timeset(routineN, handle)
 
@@ -814,7 +818,8 @@ CONTAINS
          IF (do_onecenter .OR. dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
             CALL cp_abort(__LOCATION__, "Native Skala response requires GPW without atom-centred corrections.")
          END IF
-         IF (native_skala_uses_atom_composite_grid(xc_section)) THEN
+         model_info = skala_model_for_section(xc_section, qs_env%skala)
+         IF (model_info%uses_atom_composite_grid) THEN
             CALL cp_abort(__LOCATION__, "Native Skala response requires NATIVE_GRID_LAYOUT COMMON_GRID.")
          END IF
       END IF

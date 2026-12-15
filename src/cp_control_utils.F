@@ -85,10 +85,8 @@ MODULE cp_control_utils
    USE pair_potential_types,            ONLY: pair_potential_reallocate
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
-   USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_descriptor_type,&
-                                              skala_backend_needs,&
-                                              skala_backend_needs_type
+   USE skala_model_selection,           ONLY: get_gauxc_section,&
+                                              get_skala_native_section
    USE smeagol_control_types,           ONLY: read_smeagol_control
    USE string_utilities,                ONLY: uppercase
    USE util,                            ONLY: sort
@@ -137,7 +135,7 @@ CONTAINS
                                                             kg_tnadd_method, method_id, n_rep, &
                                                             nrep, xc_deriv_method_id
       LOGICAL :: at_end, do_hfx, do_ot, do_rpa_admm, do_rtp, exopt1, exopt2, exopt3, explicit, &
-         is_present, l_param, local_moment_possible, native_skala_grid, not_SE, was_present
+         is_present, l_param, local_moment_possible, not_SE, was_present
       REAL(KIND=dp)                                      :: density_cut, gradient_cut, tau_cut
       REAL(KIND=dp), DIMENSION(:), POINTER               :: pol
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -145,8 +143,6 @@ CONTAINS
       TYPE(section_vals_type), POINTER :: hairy_probes_section, hfx_section, kg_xc_fun_section, &
          kg_xc_section, maxwell_section, sccs_section, scf_section, tmp_section, xc_fun_section, &
          xc_gauxc_subsection, xc_section, xc_skala_native_subsection
-      TYPE(skala_backend_descriptor_type)                :: backend_desc
-      TYPE(skala_backend_needs_type)                     :: backend_needs
 
       was_present = .FALSE.
 
@@ -205,22 +201,14 @@ CONTAINS
       END IF
 
       dft_control%use_model_backend = .FALSE.
-      native_skala_grid = .FALSE.
       IF (is_present) THEN
-         xc_gauxc_subsection => section_vals_get_subs_vals(xc_fun_section, "GAUXC")
-         IF (ASSOCIATED(xc_gauxc_subsection)) THEN
-            CALL section_vals_val_get(xc_gauxc_subsection, "_SECTION_PARAMETERS_", &
-                                      l_val=dft_control%use_model_backend)
-         END IF
-         xc_skala_native_subsection => section_vals_get_subs_vals(xc_fun_section, "SKALA_NATIVE")
-         IF (ASSOCIATED(xc_skala_native_subsection)) THEN
-            CALL section_vals_val_get(xc_skala_native_subsection, "_SECTION_PARAMETERS_", &
-                                      l_val=native_skala_grid)
-         END IF
-         IF (dft_control%use_model_backend .AND. native_skala_grid) THEN
+         xc_gauxc_subsection => get_gauxc_section(xc_section)
+         xc_skala_native_subsection => get_skala_native_section(xc_section)
+         IF (ASSOCIATED(xc_gauxc_subsection) .AND. ASSOCIATED(xc_skala_native_subsection)) THEN
             CPABORT("GAUXC and SKALA_NATIVE are mutually exclusive XC functionals.")
          END IF
-         dft_control%use_model_backend = dft_control%use_model_backend .OR. native_skala_grid
+         dft_control%use_model_backend = ASSOCIATED(xc_gauxc_subsection) .OR. &
+                                         ASSOCIATED(xc_skala_native_subsection)
       END IF
 
       scf_section => section_vals_get_subs_vals(dft_section, "SCF")
@@ -234,13 +222,6 @@ CONTAINS
 
       dft_control%lsd = (dft_control%nspins > 1)
       dft_control%use_kinetic_energy_density = xc_uses_kinetic_energy_density(xc_fun_section, dft_control%lsd)
-      IF (dft_control%use_model_backend) THEN
-         backend_desc = describe_skala_backend(xc_section)
-         backend_needs = skala_backend_needs(backend_desc%kind)
-         IF (backend_needs%kinetic_energy_density) THEN
-            dft_control%use_kinetic_energy_density = .TRUE.
-         END IF
-      END IF
       tmp_section => section_vals_get_subs_vals(dft_section, "KG_METHOD")
       CALL section_vals_get(tmp_section, explicit=explicit)
       IF (explicit) THEN

@@ -37,6 +37,11 @@ MODULE xc_input_constants
    INTEGER, PARAMETER, PUBLIC               :: skala_gpw_atom_partition_hard = 1, &
                                                skala_gpw_atom_partition_smooth = 2
 
+   INTEGER, PARAMETER, PUBLIC               :: skala_gapw_density_partition_hard_minus_soft = 1, &
+                                               skala_gapw_density_partition_hard_only = 2, &
+                                               skala_gapw_density_partition_soft_only = 3, &
+                                               skala_gapw_density_partition_none = 4
+
    !VWN xc functional flavours
    INTEGER, PARAMETER, PUBLIC               :: do_vwn5 = 1, &
                                                do_vwn3 = 2

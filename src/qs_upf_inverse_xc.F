@@ -38,8 +38,9 @@ MODULE qs_upf_inverse_xc
                                               qs_upf_inverse_type,&
                                               qs_upf_inverse_xc_type
    USE skala_env_types,                 ONLY: skala_gpw_state_type
-   USE skala_gpw_functional,            ONLY: native_skala_uses_atom_composite_grid,&
-                                              skala_gapw_atom_composite_energy
+   USE skala_gpw_functional,            ONLY: skala_gapw_atom_composite_energy
+   USE skala_model_selection,           ONLY: skala_model_for_section,&
+                                              skala_model_info_type
    USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
    USE upf_inverse_quadrature,          ONLY: upf_inverse_semilocal_pair,&
                                               upf_inverse_semilocal_response,&
@@ -257,6 +258,7 @@ CONTAINS
       REAL(dp)                                           :: part, scale, sign
       REAL(dp), ALLOCATABLE :: centers(:, :), datoms(:, :), dbase(:), dpoints(:, :), dweights(:), &
          grad(:, :, :), rho(:, :), tau(:, :), vg(:, :, :), vr(:, :), vt(:, :)
+      TYPE(skala_model_info_type)                        :: model_info
 
       np = SIZE(grid%atoms)
       ns = SIZE(kinetic, 2)
@@ -280,7 +282,8 @@ CONTAINS
       state%background_vdensity = 0.0_dp
       state%background_vgradient = 0.0_dp
       state%background_vtau = 0.0_dp
-      DO side = 1, MERGE(1, 2, native_skala_uses_atom_composite_grid(xc_section))
+      model_info = skala_model_for_section(xc_section, skala)
+      DO side = 1, MERGE(1, 2, model_info%uses_atom_composite_grid)
          sign = MERGE(1.0_dp, -1.0_dp, side == 1)
          DO spin = 1, 2
             channel = MIN(spin, ns)

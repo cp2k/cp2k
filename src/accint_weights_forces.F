@@ -55,12 +55,10 @@ MODULE accint_weights_forces
                                               rs_grid_zero,&
                                               transfer_pw2rs,&
                                               transfer_rs2pw
-   USE skala_gpw_functional,            ONLY: native_skala_gapw_atom_composite_requested,&
-                                              native_skala_gapw_composite_reference,&
-                                              native_skala_uses_atom_composite_grid,&
-                                              skala_gapw_representation,&
-                                              skala_gpw_weight_derivative
-   USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid
+   USE skala_gpw_functional,            ONLY: skala_gpw_weight_derivative
+   USE skala_model_selection,           ONLY: skala_model_for_section,&
+                                              skala_model_info_type,&
+                                              xc_section_uses_native_skala_grid
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: xc_exc_pw_create,&
                                               xc_vxc_pw_create
@@ -89,14 +87,17 @@ CONTAINS
 !> \param xc_section ...
 !> \param triplet ...
 !> \param force_scale ...
+!> \param model_info ...
 ! **************************************************************************************************
-   SUBROUTINE accint_weight_force(qs_env, rho, rho1, order, xc_section, triplet, force_scale)
+   SUBROUTINE accint_weight_force(qs_env, rho, rho1, order, xc_section, triplet, force_scale, &
+                                  model_info)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho1
       INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: triplet
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: force_scale
+      TYPE(skala_model_info_type), INTENT(IN), OPTIONAL  :: model_info
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'accint_weight_force'
 
@@ -120,24 +121,30 @@ CONTAINS
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(skala_model_info_type)                        :: info
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, dft_control=dft_control, qs_kind_set=qs_kind_set)
+      IF (PRESENT(model_info)) THEN
+         info = model_info
+      ELSE
+         info = skala_model_for_section(xc_section, qs_env%skala)
+      END IF
 
       ! Composite references replace the PW XC quadrature and its Gaussian weight derivative.
       ! The public selector applies only when a pseudopotential kind actually uses PAW one-center
       ! data; it must not change all-electron GAPW integration.
-      composite_reference = native_skala_gapw_composite_reference(xc_section) .OR. &
-                            native_skala_gapw_atom_composite_requested(xc_section)
+      composite_reference = info%gapw_composite_reference .OR. &
+                            info%gapw_atom_composite_reference
       IF (.NOT. composite_reference) THEN
-         composite_reference = skala_gapw_representation(xc_section) == &
+         composite_reference = info%gapw_representation == &
             skala_gapw_paw_one_center .AND. &
             gauxc_gapw_has_paw_pseudopotentials(qs_kind_set)
       END IF
       IF (.NOT. composite_reference .AND. xc_section_uses_native_skala_grid(xc_section)) THEN
-         composite_reference = native_skala_uses_atom_composite_grid(xc_section)
+         composite_reference = info%uses_atom_composite_grid
       END IF
       IF (composite_reference) THEN
          CALL timestop(handle)
