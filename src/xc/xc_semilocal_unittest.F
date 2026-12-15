@@ -812,8 +812,9 @@ CONTAINS
             DO i = 1, 5
                DO j = 1, 5
                   IF (i == 3 .OR. j == 3) CYCLE
-                  IF (MOD(i, 3) /= MOD(j, 3) .AND. ABS(hessian(i, j)) > 0.0_dp) &
+                  IF (MOD(i, 3) /= MOD(j, 3) .AND. ABS(hessian(i, j)) > 0.0_dp) THEN
                      ERROR STOP 'XWPBE has a second derivative that mixes the spins'
+                  END IF
                   IF (MOD(i, 3) /= MOD(j, 3)) CYCLE
                   error = MAX(error, ABS(hessian(i, j) - reference(i, j))/SQRT(ABS(reference(i, i)*reference(j, j))))
                END DO
