@@ -726,6 +726,8 @@ CONTAINS
       CALL compose(string, "mesh_size", ival=nr)
       WRITE (iw, '(T8,A)') TRIM(string)
       nwfc = SUM(atom%state%maxn_occ)
+      ! with spin-orbit coupling, every orbital with l > 0 is written twice: j = l - 1/2 and l + 1/2
+      IF (soc) nwfc = nwfc + SUM(atom%state%maxn_occ(1:))
       CALL compose(string, "number_of_wfc", ival=nwfc)
       WRITE (iw, '(T8,A)') TRIM(string)
       IF (soc) THEN
@@ -827,6 +829,8 @@ CONTAINS
             WRITE (iw, '(T12,A)') 'type="real"'
             CALL compose(string, "size", ival=nr)
             WRITE (iw, '(T12,A)') TRIM(string)
+            CALL compose(string, "cutoff_radius_index", ival=nr)
+            WRITE (iw, '(T12,A)') TRIM(string)
             WRITE (iw, '(T12,A)') 'columns="4">'
             IF (up) THEN
                WRITE (iw, '(T12,4ES25.12E3)') (2._dp*beta(j), j=1, nr)
@@ -843,6 +847,8 @@ CONTAINS
                WRITE (iw, '(T12,A)') TRIM(string)
                WRITE (iw, '(T12,A)') 'type="real"'
                CALL compose(string, "size", ival=nr)
+               WRITE (iw, '(T12,A)') TRIM(string)
+               CALL compose(string, "cutoff_radius_index", ival=nr)
                WRITE (iw, '(T12,A)') TRIM(string)
                WRITE (iw, '(T12,A)') 'columns="4">'
                IF (up) THEN
