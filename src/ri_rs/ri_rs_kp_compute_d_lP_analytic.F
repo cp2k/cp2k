@@ -2608,16 +2608,15 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_rows_per_dgemm = 256, &
                                                             min_rows_per_dgemm = 32
 
-      INTEGER :: first_entry_of_slot, first_row_of_chunk, i_P, i_row, i_slot, il, last_col, n_ab, &
-         n_ao_unique_1, n_ao_unique_2, n_products_kept, n_products_of_chunk, n_rows, &
+      INTEGER :: first_entry_of_slot, first_row_of_chunk, i_P, i_row, i_slot, il, is, last_col, &
+         n_ab, n_ao_unique_1, n_ao_unique_2, n_products_kept, n_products_of_chunk, n_rows, &
          n_rows_of_chunk, n_rows_with_products, row
       INTEGER, ALLOCATABLE                               :: last_product_needed_at_row(:), &
                                                             mu_of_product(:), nu_of_product(:), &
                                                             rows_most_products_first(:)
       REAL(dp)                                           :: sign_of_T
-      REAL(dp), ALLOCATABLE                              :: ao_values_a(:, :), ao_values_b(:, :), &
-                                                            ao_values_unique_1(:, :), &
-                                                            ao_values_unique_2(:, :)
+      REAL(dp), ALLOCATABLE :: ao_values_a(:, :), ao_values_b(:, :), ao_values_unique_1(:, :), &
+         ao_values_unique_2(:, :), norm_1(:, :), norm_2(:, :)
 
       n_rows = SIZE(l_of_row)
       n_ao_unique_1 = basis_unique_1%nsgf
@@ -2654,7 +2653,14 @@ CONTAINS
          ao_values_unique_2(:, :) = ao_values_a
       END IF
 
-      CALL order_ao_products_by_rows_needing_them(ao_values_unique_1, ao_values_unique_2, l_block_range_1, &
+      ALLOCATE (norm_1(n_rows, SIZE(l_block_range_1, 2)), norm_2(n_rows, SIZE(l_block_range_2, 2)))
+      DO is = 1, SIZE(l_block_range_1, 2)
+         norm_1(:, is) = NORM2(ao_values_unique_1(:, l_block_range_1(1, is):l_block_range_1(2, is)), DIM=2)
+      END DO
+      DO is = 1, SIZE(l_block_range_2, 2)
+         norm_2(:, is) = NORM2(ao_values_unique_2(:, l_block_range_2(1, is):l_block_range_2(2, is)), DIM=2)
+      END DO
+      CALL order_ao_products_by_rows_needing_them(norm_1, norm_2, l_block_range_1, &
                                                   l_block_range_2, l_block_pair_bound, threshold, n_products_kept, &
                                                   mu_of_product, nu_of_product, last_product_needed_at_row, &
                                                   rows_most_products_first, n_rows_with_products)
@@ -2721,12 +2727,12 @@ CONTAINS
 !> \brief Order of the AO products μ' ν' and of the grid rows for the contraction of one segment
 !> (contract_block_at_segment). A pair of angular-momentum blocks (one of each atom of the unique block) is needed
 !> at a grid row if fac |ϕ'_1(r_l)| |ϕ'_2(r_l)| times the bound of its integrals is above the threshold, with the
-!> norms |ϕ'| over the functions of an angular-momentum block (invariant under the rotation); with the AO gradients
-!> present, the norms are over the AO values and the AO gradients (derivative of d_lP). The products are
-!> ordered by pairs of angular-momentum blocks, the pairs needed at most rows first, so that each row contracts the
-!> products 1, ..., last_product_needed_at_row(row); the rows are ordered by decreasing last_product_needed_at_row.
-!> \param ao_values_unique_1 AO values of the first atom of the unique block, indexed (row, function).
-!> \param ao_values_unique_2 AO values of the second atom of the unique block, indexed (row, function).
+!> norms |ϕ'| over the functions of an angular-momentum block. For the derivative of d_lP they include the
+!> AO gradients. Order the products by pairs of angular-momentum blocks, the pairs needed at most rows first.
+!> Each row contracts products 1, ..., last_product_needed_at_row(row). The rows are ordered by decreasing
+!> last_product_needed_at_row.
+!> \param norm_1 Norms of the first atom, indexed (row, angular-momentum block).
+!> \param norm_2 Norms of the second atom, indexed (row, angular-momentum block).
 !> \param l_block_range_1 First and last function of every angular-momentum block of the first atom.
 !> \param l_block_range_2 First and last function of every angular-momentum block of the second atom.
 !> \param l_block_pair_bound Bound fac |(μ' ν'|P)| of every pair of angular-momentum blocks, index
@@ -2738,16 +2744,12 @@ CONTAINS
 !> \param last_product_needed_at_row Last kept product needed at every row, zero if the row needs none.
 !> \param rows_most_products_first Rows in the order of decreasing last_product_needed_at_row.
 !> \param n_rows_with_products Number of rows that need one product or more.
-!> \param ao_gradients_unique_1 ∇ϕ of the first atom of the unique block, indexed (row, x/y/z, function).
-!> \param ao_gradients_unique_2 ∇ϕ of the second atom of the unique block, indexed (row, x/y/z, function).
 ! **************************************************************************************************
-   SUBROUTINE order_ao_products_by_rows_needing_them(ao_values_unique_1, ao_values_unique_2, l_block_range_1, &
+   SUBROUTINE order_ao_products_by_rows_needing_them(norm_1, norm_2, l_block_range_1, &
                                                      l_block_range_2, l_block_pair_bound, threshold, n_products_kept, &
                                                      mu_of_product, nu_of_product, last_product_needed_at_row, &
-                                                     rows_most_products_first, n_rows_with_products, &
-                                                     ao_gradients_unique_1, ao_gradients_unique_2)
-      REAL(dp), INTENT(IN)                               :: ao_values_unique_1(:, :), &
-                                                            ao_values_unique_2(:, :)
+                                                     rows_most_products_first, n_rows_with_products)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: norm_1(:, :), norm_2(:, :)
       INTEGER, INTENT(IN)                                :: l_block_range_1(:, :), &
                                                             l_block_range_2(:, :)
       REAL(dp), INTENT(IN)                               :: l_block_pair_bound(:), threshold
@@ -2756,52 +2758,26 @@ CONTAINS
                                                             last_product_needed_at_row(:), &
                                                             rows_most_products_first(:)
       INTEGER, INTENT(OUT)                               :: n_rows_with_products
-      REAL(dp), INTENT(IN), OPTIONAL                     :: ao_gradients_unique_1(:, :, :), &
-                                                            ao_gradients_unique_2(:, :, :)
 
       INTEGER :: i_l_block_1, i_l_block_2, i_l_block_pair, i_order, i_row, mu, n_l_block_pairs, &
-         n_l_blocks_1, n_l_blocks_2, n_rows, nu
+         n_l_blocks_1, n_l_blocks_2, n_products, n_rows, nu
       INTEGER, ALLOCATABLE :: l_block_pairs_most_rows_first(:), last_product_of_l_block_pair(:), &
          minus_last_product_needed(:), minus_n_rows_needing(:), n_rows_needing_l_block_pair(:)
-      REAL(dp), ALLOCATABLE                              :: norm_1(:, :), norm_2(:, :)
 
-      n_rows = SIZE(ao_values_unique_1, 1)
+      n_rows = SIZE(norm_1, 1)
       n_l_blocks_1 = SIZE(l_block_range_1, 2)
       n_l_blocks_2 = SIZE(l_block_range_2, 2)
       n_l_block_pairs = n_l_blocks_1*n_l_blocks_2
-      ALLOCATE (norm_1(n_rows, n_l_blocks_1), norm_2(n_rows, n_l_blocks_2), &
-                n_rows_needing_l_block_pair(n_l_block_pairs), &
+      n_products = SUM(l_block_range_1(2, :) - l_block_range_1(1, :) + 1)* &
+                   SUM(l_block_range_2(2, :) - l_block_range_2(1, :) + 1)
+      ALLOCATE (n_rows_needing_l_block_pair(n_l_block_pairs), &
                 minus_n_rows_needing(n_l_block_pairs), l_block_pairs_most_rows_first(n_l_block_pairs), &
                 last_product_of_l_block_pair(n_l_block_pairs), &
-                mu_of_product(SIZE(ao_values_unique_1, 2)*SIZE(ao_values_unique_2, 2)), &
-                nu_of_product(SIZE(ao_values_unique_1, 2)*SIZE(ao_values_unique_2, 2)), &
+                mu_of_product(n_products), &
+                nu_of_product(n_products), &
                 last_product_needed_at_row(n_rows), minus_last_product_needed(n_rows), &
                 rows_most_products_first(n_rows))
 
-      DO i_l_block_1 = 1, n_l_blocks_1
-         norm_1(:, i_l_block_1) = NORM2(ao_values_unique_1(:, l_block_range_1(1, i_l_block_1): &
-                                                           l_block_range_1(2, i_l_block_1)), DIM=2)
-      END DO
-      DO i_l_block_2 = 1, n_l_blocks_2
-         norm_2(:, i_l_block_2) = NORM2(ao_values_unique_2(:, l_block_range_2(1, i_l_block_2): &
-                                                           l_block_range_2(2, i_l_block_2)), DIM=2)
-      END DO
-      IF (PRESENT(ao_gradients_unique_1) .AND. PRESENT(ao_gradients_unique_2)) THEN
-         DO i_l_block_1 = 1, n_l_blocks_1
-            DO i_row = 1, n_rows
-               norm_1(i_row, i_l_block_1) = NORM2([norm_1(i_row, i_l_block_1), &
-                                                   NORM2(ao_gradients_unique_1(i_row, :, l_block_range_1(1, i_l_block_1): &
-                                                                               l_block_range_1(2, i_l_block_1)))])
-            END DO
-         END DO
-         DO i_l_block_2 = 1, n_l_blocks_2
-            DO i_row = 1, n_rows
-               norm_2(i_row, i_l_block_2) = NORM2([norm_2(i_row, i_l_block_2), &
-                                                   NORM2(ao_gradients_unique_2(i_row, :, l_block_range_2(1, i_l_block_2): &
-                                                                               l_block_range_2(2, i_l_block_2)))])
-            END DO
-         END DO
-      END IF
       DO i_l_block_2 = 1, n_l_blocks_2
          DO i_l_block_1 = 1, n_l_blocks_1
             i_l_block_pair = i_l_block_1 + (i_l_block_2 - 1)*n_l_blocks_1
