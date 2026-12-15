@@ -269,7 +269,8 @@ CONTAINS
       IF (qs_upf_inverse_scf_active(ks_env)) THEN
          CALL get_ks_env(ks_env, upf_inverse=upf)
          IF (native_skala_grid) upf_atom_model = model_info%uses_atom_composite_grid
-         upf_atom_xc = dft_control%qs_control%gapw_xc .OR. upf_atom_model .OR. (native_skala_grid .AND. ALLOCATED(upf%paw))
+         upf_atom_xc = dft_control%qs_control%gapw_xc .OR. dft_control%qs_control%gapw .OR. &
+                       upf_atom_model .OR. (native_skala_grid .AND. ALLOCATED(upf%paw))
          IF (upf_atom_model) defer_native_skala_to_atom_composite = .TRUE.
       END IF
       CPASSERT(.NOT. defer_native_skala_to_atom_composite .OR. native_skala_grid)
@@ -689,8 +690,8 @@ CONTAINS
             IF (do_adiabatic_rescaling .OR. my_scaling /= 1.0_dp) THEN
                CPABORT("Inverse atom XC functional rescaling is not implemented")
             END IF
-            ! Only the PW contribution to exc carries a volume derivative. Keep the
-            ! Cartesian atom quadrature in exc1 for both GPW and GAPW_XC.
+            ! Only the PW contribution to exc carries a volume derivative.
+            ! Keep the Cartesian atom quadrature in exc1.
             CALL get_ks_env(ks_env, energy=inverse_energy)
             IF (my_just_energy) THEN
                CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1, kinetic=tau)

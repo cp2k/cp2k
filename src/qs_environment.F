@@ -176,7 +176,7 @@ MODULE qs_environment
                                               write_ppl_radii,&
                                               write_ppnl_radii
    USE qs_kind_types,                   ONLY: &
-        check_qs_kind_set, get_qs_kind, get_qs_kind_set, has_uspp, init_cneo_basis_set, &
+        check_qs_kind_set, get_qs_kind, get_qs_kind_set, has_augmented_upf, init_cneo_basis_set, &
         init_gapw_basis_set, init_gapw_nlcc, init_qs_kind_set, qs_kind_type, set_qs_kind, &
         write_gto_basis_sets, write_qs_kind_set
    USE qs_ks_types,                     ONLY: qs_ks_env_create,&
@@ -628,7 +628,9 @@ CONTAINS
       CALL kpoint_initialize(kpoints, particle_set, my_cell)
       IF (owned_kpoints) THEN
          IF (sample_bands) THEN
-            IF (.NOT. has_uspp(qs_kind_set)) CPABORT("SAMPLE_IN_SCF requires original USPP or PAW.")
+            IF (.NOT. has_augmented_upf(qs_kind_set)) THEN
+               CPABORT("SAMPLE_IN_SCF requires original USPP or PAW.")
+            END IF
             CALL section_vals_val_get(qs_env%input, "DFT%SCF%OT%_SECTION_PARAMETERS_", l_val=use_ot)
             xc_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC")
             IF (.NOT. qs_env%single_point_run .OR. my_qmmm .OR. use_ot .OR. do_hfx .OR. mp2_present .OR. &

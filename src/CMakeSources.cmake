@@ -65,6 +65,7 @@ list(
   aobasis/gaussian_basis_fields.F
   pseudopotentials/upf_core.F
   pseudopotentials/upf_inverse.F
+  pseudopotentials/upf_inverse_coulomb.F
   pseudopotentials/upf_inverse_lattice.F
   pseudopotentials/upf_inverse_quadrature.F
   pseudopotentials/upf_radial_fields.F
@@ -76,8 +77,11 @@ list(
   qs_upf/qs_upf_inverse_atom_grid.F
   qs_upf/qs_upf_inverse_augmentation.F
   qs_upf/qs_upf_inverse_core.F
+  qs_upf/qs_upf_inverse_coulomb.F
+  qs_upf/qs_upf_inverse_density.F
   qs_upf/qs_upf_inverse_forces.F
   qs_upf/qs_upf_inverse_gaussian.F
+  qs_upf/qs_upf_inverse_gaussian_pairs.F
   qs_upf/qs_upf_inverse_grid.F
   qs_upf/qs_upf_inverse_gth.F
   qs_upf/qs_upf_inverse_hfx.F
