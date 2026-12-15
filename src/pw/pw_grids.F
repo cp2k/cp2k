@@ -71,6 +71,7 @@ MODULE pw_grids
    PUBLIC :: pw_grid_change, pw_grid_map_global_point
 
    INTEGER :: grid_tag = 0
+   INTEGER, PARAMETER :: sort_grain = 16384
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_grids'
 
    ! Distribution in g-space can be
@@ -589,7 +590,7 @@ CONTAINS
       CALL pw_grid_assign(cell_h_inv, pw_grid, ecut)
 
       ! Sort g vector wrt length (only local for each processor)
-      CALL pw_grid_sort(pw_grid, ref_grid)
+      CALL pw_grid_sort(pw_grid, cell_h_inv, ref_grid)
 
       CALL pw_grid_remap(pw_grid, yz_mask)
 
@@ -1532,9 +1533,6 @@ CONTAINS
 
                   IF (0.5_dp*length <= cutoff) THEN
                      gpt = gpt + 1
-                     pw_grid%g(1, gpt) = length_x
-                     pw_grid%g(2, gpt) = length_y
-                     pw_grid%g(3, gpt) = length_z
                      pw_grid%gsq(gpt) = length
                      pw_grid%g_hat(1, gpt) = l
                      pw_grid%g_hat(2, gpt) = m
@@ -1566,9 +1564,6 @@ CONTAINS
 
                   IF (0.5_dp*length <= cutoff) THEN
                      gpt = gpt + 1
-                     pw_grid%g(1, gpt) = length_x
-                     pw_grid%g(2, gpt) = length_y
-                     pw_grid%g(3, gpt) = length_z
                      pw_grid%gsq(gpt) = length
                      pw_grid%g_hat(1, gpt) = l
                      pw_grid%g_hat(2, gpt) = m
@@ -1607,9 +1602,6 @@ CONTAINS
                      CALL pw_vec_length(h_inv, length_x, length_y, length_z, length, l, m, n)
 
                      gpt = gpt + 1
-                     pw_grid%g(1, gpt) = length_x
-                     pw_grid%g(2, gpt) = length_y
-                     pw_grid%g(3, gpt) = length_z
                      pw_grid%gsq(gpt) = length
                      pw_grid%g_hat(1, gpt) = l
                      pw_grid%g_hat(2, gpt) = m
@@ -1788,6 +1780,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sort g-vectors according to length
 !> \param pw_grid ...
+!> \param h_inv Inverse cell matrix used to form the Cartesian vectors.
 !> \param ref_grid ...
 !> \par History
 !>      JGH (20-12-2000) : allocate idx, ng = SIZE ( pw_grid % gsq ) the
@@ -1804,10 +1797,11 @@ CONTAINS
 !> \author apsi
 !>      Christopher Mundy
 ! **************************************************************************************************
-   SUBROUTINE pw_grid_sort(pw_grid, ref_grid)
+   SUBROUTINE pw_grid_sort(pw_grid, h_inv, ref_grid)
 
       ! Argument
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
+      REAL(dp), INTENT(IN)                               :: h_inv(3, 3)
       TYPE(pw_grid_type), INTENT(IN), OPTIONAL           :: ref_grid
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_grid_sort'
@@ -1816,8 +1810,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: int_tmp
       LOGICAL                                            :: g_found
-      REAL(KIND=dp)                                      :: gig, gigr
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: real_tmp
+      REAL(KIND=dp)                                      :: gig, gigr, length
 
       CALL timeset(routineN, handle)
 
@@ -1825,35 +1818,19 @@ CONTAINS
       ALLOCATE (idx(ng))
 
       ! grids are (locally) ordered by length of G-vectors
-      CALL sort(pw_grid%gsq, ng, idx)
-      ! within shells order wrt x,y,z
-      CALL sort_shells(pw_grid%gsq, pw_grid%g_hat, idx)
-
-      ALLOCATE (real_tmp(3, ng))
-      DO i = 1, ng
-         real_tmp(1, i) = pw_grid%g(1, idx(i))
-         real_tmp(2, i) = pw_grid%g(2, idx(i))
-         real_tmp(3, i) = pw_grid%g(3, idx(i))
-      END DO
-      DO i = 1, ng
-         pw_grid%g(1, i) = real_tmp(1, i)
-         pw_grid%g(2, i) = real_tmp(2, i)
-         pw_grid%g(3, i) = real_tmp(3, i)
-      END DO
-      DEALLOCATE (real_tmp)
-
+      CALL sort_lengths(pw_grid%gsq, idx)
+      ! Gather the Miller indices while the sorted shell blocks are still hot.
       ALLOCATE (int_tmp(3, ng))
+      CALL sort_shells(pw_grid%gsq, pw_grid%g_hat, idx, int_tmp)
+      CALL MOVE_ALLOC(int_tmp, pw_grid%g_hat)
+
+      ! Form the Cartesian vectors directly in their final order.
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(ng, pw_grid, h_inv) PRIVATE(length) IF(ng > sort_grain)
       DO i = 1, ng
-         int_tmp(1, i) = pw_grid%g_hat(1, idx(i))
-         int_tmp(2, i) = pw_grid%g_hat(2, idx(i))
-         int_tmp(3, i) = pw_grid%g_hat(3, idx(i))
+         CALL pw_vec_length(h_inv, pw_grid%g(1, i), pw_grid%g(2, i), pw_grid%g(3, i), length, &
+                            pw_grid%g_hat(1, i), pw_grid%g_hat(2, i), pw_grid%g_hat(3, i))
       END DO
-      DO i = 1, ng
-         pw_grid%g_hat(1, i) = int_tmp(1, i)
-         pw_grid%g_hat(2, i) = int_tmp(2, i)
-         pw_grid%g_hat(3, i) = int_tmp(3, i)
-      END DO
-      DEALLOCATE (int_tmp)
+!$OMP END PARALLEL DO
 
       DEALLOCATE (idx)
 
@@ -1978,45 +1955,117 @@ CONTAINS
    END SUBROUTINE pw_grid_sort
 
 ! **************************************************************************************************
+!> \brief Stably partition squared lengths into ordered ranges, then sort each range independently.
+!> \param gsq Squared lengths, sorted on return.
+!> \param idx Original index of each sorted length.
+! **************************************************************************************************
+   SUBROUTINE sort_lengths(gsq, idx)
+!$    USE omp_lib, ONLY: omp_get_max_threads
+
+      REAL(dp), INTENT(INOUT)                            :: gsq(:)
+      INTEGER, INTENT(OUT)                               :: idx(:)
+
+      INTEGER                                            :: b, first, i, last, n, nb
+      INTEGER, ALLOCATABLE                               :: offset(:), perm(:)
+      REAL(dp)                                           :: scale
+      REAL(dp), ALLOCATABLE                              :: original(:)
+
+      n = SIZE(gsq)
+      nb = 0
+!$    IF (omp_get_max_threads() > 1) nb = n/sort_grain
+      IF (nb < 2) THEN
+         CALL sort(gsq, n, idx)
+         RETURN
+      END IF
+
+      ! Use the bins only for partitioning. The comparisons still use
+      ! the original FP64 values, including for nearly degenerate shells.
+      scale = REAL(nb, dp)/MAX(1.0_dp, MAXVAL(gsq))
+      ALLOCATE (offset(nb + 1), perm(n))
+      offset = 0
+      DO i = 1, n
+         b = MIN(nb, 1 + INT(scale*gsq(i)))
+         idx(i) = b
+         offset(b) = offset(b) + 1
+      END DO
+      DO b = 2, nb
+         offset(b) = offset(b) + offset(b - 1)
+      END DO
+      offset(nb + 1) = n
+      ! Fill from the end so ties enter the local sorts in input order.
+      DO i = n, 1, -1
+         b = idx(i)
+         perm(offset(b)) = i
+         offset(b) = offset(b) - 1
+      END DO
+      ALLOCATE (original, SOURCE=gsq)
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(nb, gsq, idx, perm, offset, original) &
+!$OMP PRIVATE(first, last, i) SCHEDULE(DYNAMIC)
+      DO b = 1, nb
+         first = offset(b) + 1
+         last = offset(b + 1)
+         IF (last < first) CYCLE
+         gsq(first:last) = original(perm(first:last))
+         CALL sort(gsq(first:last), last - first + 1, idx(first:last))
+         DO i = first, last
+            idx(i) = perm(first - 1 + idx(i))
+         END DO
+      END DO
+!$OMP END PARALLEL DO
+   END SUBROUTINE sort_lengths
+
+! **************************************************************************************************
 !> \brief ...
 !> \param gsq ...
 !> \param g_hat ...
 !> \param idx ...
+!> \param sorted_hat Miller indices in the final shell order.
 ! **************************************************************************************************
-   SUBROUTINE sort_shells(gsq, g_hat, idx)
+   SUBROUTINE sort_shells(gsq, g_hat, idx, sorted_hat)
 
       ! Argument
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: gsq
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: g_hat
       INTEGER, DIMENSION(:), INTENT(INOUT)               :: idx
+      INTEGER, INTENT(OUT)                               :: sorted_hat(:, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'sort_shells'
       REAL(KIND=dp), PARAMETER                           :: small = 5.e-16_dp
 
-      INTEGER                                            :: handle, ig, ng, s1, s2
-      REAL(KIND=dp)                                      :: s_begin
+      INTEGER                                            :: block, first, handle, ig, last, ng, s1
 
       CALL timeset(routineN, handle)
 
-! Juergs temporary hack to get the grids sorted for large (4000Ry) cutoffs.
-! might need to call lapack for machine precision.
-
       ng = SIZE(gsq)
-      s_begin = -1.0_dp
-      s1 = 0
-      s2 = 0
-      ig = 1
-      DO ig = 1, ng
-         IF (ABS(gsq(ig) - s_begin) < small) THEN
-            s2 = ig
-         ELSE
-            CALL redist(g_hat, idx, s1, s2)
-            s_begin = gsq(ig)
-            s1 = ig
-            s2 = ig
+      ! Split only across a gap at least as large as the shell tolerance.
+      ! This preserves the serial comparison to the first value of a shell.
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(ng, gsq, g_hat, idx, sorted_hat) PRIVATE(first, last, ig, s1) IF(ng > sort_grain)
+      DO block = 1, ng, sort_grain
+         first = block
+         last = block + MIN(ng - block, sort_grain - 1)
+         IF (first > 1) THEN
+            DO WHILE (first <= last)
+               IF (gsq(first) - gsq(first - 1) >= small) EXIT
+               first = first + 1
+            END DO
          END IF
+         IF (first > last) CYCLE
+         DO WHILE (last < ng)
+            IF (gsq(last + 1) - gsq(last) >= small) EXIT
+            last = last + 1
+         END DO
+         s1 = first
+         DO ig = first + 1, last
+            IF (gsq(ig) - gsq(s1) < small) CYCLE
+            CALL redist(g_hat, idx, s1, ig - 1)
+            s1 = ig
+         END DO
+         CALL redist(g_hat, idx, s1, last)
+         DO ig = first, last
+            sorted_hat(:, ig) = g_hat(:, idx(ig))
+         END DO
       END DO
-      CALL redist(g_hat, idx, s1, s2)
+!$OMP END PARALLEL DO
 
       CALL timestop(handle)
 
