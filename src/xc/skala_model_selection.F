@@ -53,8 +53,8 @@ MODULE skala_model_selection
              skala_model_info_type, skala_backend_kind, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
-             skala_env_configure_model, skala_env_uses_skala_checkpoint, &
-             skala_model_for_section, skala_functionals_kinetic_energy_density, &
+             skala_env_configure_model, skala_model_for_section, &
+             skala_functionals_kinetic_energy_density, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
              skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
              skala_backend_gauxc_model
@@ -206,11 +206,10 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_section
 
       CPASSERT(ASSOCIATED(skala_state))
-      IF (skala_state%backend_resolved) RETURN
+      IF (ASSOCIATED(skala_state%primary_xc_section)) RETURN
 
       skala_state%backend = describe_skala_backend(xc_section)
       skala_state%primary_xc_section => xc_section
-      skala_state%backend_resolved = .TRUE.
 
    END SUBROUTINE skala_env_configure_model
 
@@ -229,7 +228,7 @@ CONTAINS
       TYPE(skala_model_info_type)                        :: desc
 
       IF (ASSOCIATED(skala_state)) THEN
-         IF (skala_state%backend_resolved .AND. &
+         IF (ASSOCIATED(skala_state%primary_xc_section) .AND. &
              ASSOCIATED(skala_state%primary_xc_section, xc_section)) THEN
             desc = skala_state%backend
             RETURN
@@ -249,42 +248,26 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_fun_section
       LOGICAL                                            :: res
 
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      CHARACTER(LEN=*), DIMENSION(2), PARAMETER :: &
+         skala_sections = ["GAUXC       ", "SKALA_NATIVE"]
+
+      INTEGER                                            :: i
+      TYPE(section_vals_type), POINTER                   :: section
       TYPE(skala_backend_needs_type)                     :: needs
       TYPE(skala_model_info_type)                        :: desc
 
       res = .FALSE.
       IF (.NOT. ASSOCIATED(xc_fun_section)) RETURN
 
-      gauxc_section => section_vals_get_subs_vals(xc_fun_section, "GAUXC")
-      IF (ASSOCIATED(gauxc_section)) THEN
-         desc = describe_skala_functional_section(gauxc_section, read_options=.FALSE.)
+      DO i = 1, SIZE(skala_sections)
+         section => section_vals_get_subs_vals(xc_fun_section, TRIM(skala_sections(i)))
+         IF (.NOT. ASSOCIATED(section)) CYCLE
+         desc = describe_skala_functional_section(section, read_options=.FALSE.)
          needs = skala_backend_needs(desc%kind)
          res = res .OR. needs%kinetic_energy_density
-      END IF
-      native_section => section_vals_get_subs_vals(xc_fun_section, "SKALA_NATIVE")
-      IF (ASSOCIATED(native_section)) THEN
-         desc = describe_skala_functional_section(native_section, read_options=.FALSE.)
-         needs = skala_backend_needs(desc%kind)
-         res = res .OR. needs%kinetic_energy_density
-      END IF
+      END DO
 
    END FUNCTION skala_functionals_kinetic_energy_density
-
-! **************************************************************************************************
-!> \brief Return true when the cached primary backend is native SKALA or MODEL SKALA.
-!> \param skala_state the qs_env-owned SKALA state
-!> \return ...
-! **************************************************************************************************
-   FUNCTION skala_env_uses_skala_checkpoint(skala_state) RESULT(uses_skala_checkpoint)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      LOGICAL                                            :: uses_skala_checkpoint
-
-      CPASSERT(ASSOCIATED(skala_state))
-      CPASSERT(skala_state%backend_resolved)
-      uses_skala_checkpoint = skala_state%backend%uses_skala_checkpoint
-
-   END FUNCTION skala_env_uses_skala_checkpoint
 
 ! **************************************************************************************************
 !> \brief Fill a descriptor from already-resolved native and GauXC subsections.
@@ -356,7 +339,9 @@ CONTAINS
          IF (desc%kind == skala_backend_native) THEN
             desc%uses_atom_composite_grid = desc%layout == skala_gapw_atom_composite_grid
          END IF
-         desc%uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
+         desc%uses_skala_checkpoint = desc%kind == skala_backend_native .OR. &
+                                      (desc%kind == skala_backend_gauxc_model .AND. &
+                                       model_key_is_skala(desc%model_name))
          CALL validate_model_options(desc)
          desc%needs = skala_backend_needs(desc%kind)
          desc%dispersion_reference = dispersion_reference_name(desc)
@@ -485,21 +470,6 @@ CONTAINS
       ref_name = desc%dispersion_reference
 
    END SUBROUTINE skala_dispersion_reference
-
-! **************************************************************************************************
-!> \brief Return true when a descriptor selects the SKALA checkpoint (native or literal MODEL SKALA).
-!>        Custom .fun paths and model names are generic OneDFT models, not the SKALA checkpoint.
-!> \param desc backend descriptor
-!> \return ...
-! **************************************************************************************************
-   FUNCTION descriptor_uses_skala_checkpoint(desc) RESULT(is_skala)
-      TYPE(skala_model_info_type), INTENT(IN)            :: desc
-      LOGICAL                                            :: is_skala
-
-      is_skala = desc%kind == skala_backend_native .OR. &
-                 (desc%kind == skala_backend_gauxc_model .AND. model_key_is_skala(desc%model_name))
-
-   END FUNCTION descriptor_uses_skala_checkpoint
 
 ! **************************************************************************************************
 !> \brief Return true if a MODEL keyword value is the literal SKALA keyword.

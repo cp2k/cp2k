@@ -425,7 +425,6 @@ MODULE skala_env_types
       TYPE(skala_weight_grad_cache_type)         :: weight_grad
       LOGICAL                                    :: execution_resolved = .FALSE.
       TYPE(skala_execution_target_type)          :: execution_target
-      LOGICAL                                    :: backend_resolved = .FALSE.
       TYPE(skala_model_info_type)        :: backend
       TYPE(section_vals_type), POINTER            :: primary_xc_section => NULL()
       TYPE(native_grid_cache_type)                       :: native_grid_cache

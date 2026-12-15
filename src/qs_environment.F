@@ -214,7 +214,6 @@ MODULE qs_environment
                                               se_taper_type
    USE semi_empirical_utils,            ONLY: se_cutoff_compatible
    USE skala_model_selection,           ONLY: skala_env_configure_model,&
-                                              skala_env_uses_skala_checkpoint,&
                                               skala_model_for_section,&
                                               skala_model_info_type,&
                                               xc_section_uses_native_skala_grid
@@ -2049,7 +2048,7 @@ CONTAINS
             CALL qs_dispersion_nonloc_init(dispersion_env, para_env)
          END IF
          IF (dispersion_env%type == xc_vdw_fun_none .AND. &
-             skala_env_uses_skala_checkpoint(qs_env%skala)) THEN
+             model_info%uses_skala_checkpoint) THEN
             CALL cp_warn(__LOCATION__, &
                          "SKALA models were optimized with a D3(BJ) dispersion "// &
                          "correction, but no dispersion correction is active. Add "// &

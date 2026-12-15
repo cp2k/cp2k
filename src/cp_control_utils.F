@@ -85,6 +85,8 @@ MODULE cp_control_utils
    USE pair_potential_types,            ONLY: pair_potential_reallocate
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
+   USE skala_model_selection,           ONLY: get_gauxc_section,&
+                                              get_skala_native_section
    USE smeagol_control_types,           ONLY: read_smeagol_control
    USE string_utilities,                ONLY: uppercase
    USE util,                            ONLY: sort
@@ -133,7 +135,7 @@ CONTAINS
                                                             kg_tnadd_method, method_id, n_rep, &
                                                             nrep, xc_deriv_method_id
       LOGICAL :: at_end, do_hfx, do_ot, do_rpa_admm, do_rtp, exopt1, exopt2, exopt3, explicit, &
-         is_present, l_param, local_moment_possible, native_skala_grid, not_SE, was_present
+         is_present, l_param, local_moment_possible, not_SE, was_present
       REAL(KIND=dp)                                      :: density_cut, gradient_cut, tau_cut
       REAL(KIND=dp), DIMENSION(:), POINTER               :: pol
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -199,22 +201,14 @@ CONTAINS
       END IF
 
       dft_control%use_model_backend = .FALSE.
-      native_skala_grid = .FALSE.
       IF (is_present) THEN
-         xc_gauxc_subsection => section_vals_get_subs_vals(xc_fun_section, "GAUXC")
-         IF (ASSOCIATED(xc_gauxc_subsection)) THEN
-            CALL section_vals_val_get(xc_gauxc_subsection, "_SECTION_PARAMETERS_", &
-                                      l_val=dft_control%use_model_backend)
-         END IF
-         xc_skala_native_subsection => section_vals_get_subs_vals(xc_fun_section, "SKALA_NATIVE")
-         IF (ASSOCIATED(xc_skala_native_subsection)) THEN
-            CALL section_vals_val_get(xc_skala_native_subsection, "_SECTION_PARAMETERS_", &
-                                      l_val=native_skala_grid)
-         END IF
-         IF (dft_control%use_model_backend .AND. native_skala_grid) THEN
+         xc_gauxc_subsection => get_gauxc_section(xc_section)
+         xc_skala_native_subsection => get_skala_native_section(xc_section)
+         IF (ASSOCIATED(xc_gauxc_subsection) .AND. ASSOCIATED(xc_skala_native_subsection)) THEN
             CPABORT("GAUXC and SKALA_NATIVE are mutually exclusive XC functionals.")
          END IF
-         dft_control%use_model_backend = dft_control%use_model_backend .OR. native_skala_grid
+         dft_control%use_model_backend = ASSOCIATED(xc_gauxc_subsection) .OR. &
+                                         ASSOCIATED(xc_skala_native_subsection)
       END IF
 
       scf_section => section_vals_get_subs_vals(dft_section, "SCF")
