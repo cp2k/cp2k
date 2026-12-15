@@ -341,12 +341,18 @@ target_link_libraries(
   cp2k PRIVATE $<$<BOOL:${CP2K_USE_GAUXC}>:gauxc::gauxc>
                $<$<BOOL:${CP2K_USE_LIBTORCH}>:${TORCH_LIBRARIES}>)
 
-# Libtorch bundles MKL and if it is linked before openblas, some symbols, including zdotc_
-# are taken from libtorch's bundled MKL instead of openblas. Since these have different ABI,
-# this can lead to segfaults
-# This line ensures that lapack and blas are the first linked entries of libcp2k
-if((CP2K_USE_LIBTORCH OR CP2K_USE_DEEPMD OR CP2K_USE_GAUXC) AND NOT CP2K_BLAS_VENDOR STREQUAL "MKL")
-  target_link_options(cp2k PRIVATE "LINKER:--push-state,--no-as-needed" ${CP2K_LAPACK_LINK_LIBRARIES} ${CP2K_BLAS_LINK_LIBRARIES} "LINKER:--pop-state")
+# Libtorch bundles MKL and if it is linked before openblas, some symbols,
+# including zdotc_ are taken from libtorch's bundled MKL instead of openblas.
+# Since these have different ABI, this can lead to segfaults This line ensures
+# that lapack and blas are the first linked entries of libcp2k
+if((CP2K_USE_LIBTORCH
+    OR CP2K_USE_DEEPMD
+    OR CP2K_USE_GAUXC)
+   AND NOT CP2K_BLAS_VENDOR STREQUAL "MKL")
+  target_link_options(
+    cp2k PRIVATE "LINKER:--push-state,--no-as-needed"
+    ${CP2K_LAPACK_LINK_LIBRARIES} ${CP2K_BLAS_LINK_LIBRARIES}
+    "LINKER:--pop-state")
 endif()
 
 target_compile_definitions(
