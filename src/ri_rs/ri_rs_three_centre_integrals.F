@@ -586,16 +586,16 @@ CONTAINS
 
       INTEGER                                            :: first_iset, i_xyz, ikind, iset, jkind, &
                                                             jset, kkind, kset, last_iset, ncoi, &
-                                                            ncoj, ncok, nseti, nsetj, nsetk, sgfi, &
-                                                            sgfj, sgfk
+                                                            ncoj, ncok, ni, nj, nk, nseti, nsetj, &
+                                                            nsetk, sgfi, sgfj, sgfk
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
                                                             lmin_k, npgfi, npgfj, npgfk, nsgfi, &
                                                             nsgfj, nsgfk
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
       REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
                                                             kind_radius_j, kind_radius_k
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contracted
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: dijk_j, dijk_k
+      REAL(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :)                        :: contracted, dijk
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rk
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
@@ -647,8 +647,8 @@ CONTAINS
                sgfi = first_sgf_i(1, iset) - first_sgf_i(1, first_iset) + 1
                sgfj = first_sgf_j(1, jset)
                sgfk = first_sgf_k(1, kset)
-               ALLOCATE (dijk_j(ncoj, ncok, ncoi, 3), dijk_k(ncoj, ncok, ncoi, 3), SOURCE=0.0_dp)
-               CALL compute_coulomb_3c_derivs(dijk_j, dijk_k, &
+               ALLOCATE (dijk(ncoj, ncok, ncoi, 3, 2), SOURCE=0.0_dp)
+               CALL compute_coulomb_3c_derivs(dijk(:, :, :, :, 1), dijk(:, :, :, :, 2), &
                                               lmin_j(jset), lmax_j(jset), npgfj(jset), &
                                               zetj(:, jset), rpgf_j(:, jset), rj, &
                                               lmin_k(kset), lmax_k(kset), npgfk(kset), &
@@ -656,24 +656,33 @@ CONTAINS
                                               lmin_i(iset), lmax_i(iset), npgfi(iset), &
                                               zeti(:, iset), rpgf_i(:, iset), ri, &
                                               djk, dij, dik, ws%integrals, ctx%potential_parameter)
-               ALLOCATE (contracted(nsgfj(jset), nsgfk(kset), nsgfi(iset)))
+               ! Contract both centres and all three directions together. Moving the contracted
+               ! index to the end leaves the next primitive index contiguous for the next DGEMM.
+               nj = nsgfj(jset)
+               nk = nsgfk(kset)
+               ni = nsgfi(iset)
+               IF (SIZE(ws%cpp_buffer) < 6*ncok*ncoi*nj) THEN
+                  DEALLOCATE (ws%cpp_buffer)
+                  ALLOCATE (ws%cpp_buffer(6*ncok*ncoi*nj))
+               END IF
+               IF (SIZE(ws%ccp_buffer) < 6*ncoi*nj*nk) THEN
+                  DEALLOCATE (ws%ccp_buffer)
+                  ALLOCATE (ws%ccp_buffer(6*ncoi*nj*nk))
+               END IF
+               ALLOCATE (contracted(3, 2, nj, nk, ni))
+               CALL dgemm('T', 'T', ncok*ncoi*6, nj, ncoj, 1.0_dp, dijk, ncoj, &
+                          ctx%tspj(jset, jkind)%array, nj, 0.0_dp, ws%cpp_buffer, ncok*ncoi*6)
+               CALL dgemm('T', 'N', ncoi*6*nj, nk, ncok, 1.0_dp, ws%cpp_buffer, ncok, &
+                          ctx%spk(kset, kkind)%array, ncok, 0.0_dp, ws%ccp_buffer, ncoi*6*nj)
+               CALL dgemm('T', 'N', 6*nj*nk, ni, ncoi, 1.0_dp, ws%ccp_buffer, ncoi, &
+                          ctx%spi(iset, ikind)%array, ncoi, 0.0_dp, contracted, 6*nj*nk)
                DO i_xyz = 1, 3
-                  CALL abc_contract_xsmm(contracted, dijk_j(:, :, :, i_xyz), &
-                                         ctx%tspj(jset, jkind)%array, &
-                                         ctx%spk(kset, kkind)%array, ctx%spi(iset, ikind)%array, &
-                                         ncoj, ncok, ncoi, nsgfj(jset), nsgfk(kset), &
-                                         nsgfi(iset), ws%cpp_buffer, ws%ccp_buffer)
-                  der_j(sgfj:sgfj + nsgfj(jset) - 1, sgfk:sgfk + nsgfk(kset) - 1, &
-                        sgfi:sgfi + nsgfi(iset) - 1, i_xyz) = contracted
-                  CALL abc_contract_xsmm(contracted, dijk_k(:, :, :, i_xyz), &
-                                         ctx%tspj(jset, jkind)%array, &
-                                         ctx%spk(kset, kkind)%array, ctx%spi(iset, ikind)%array, &
-                                         ncoj, ncok, ncoi, nsgfj(jset), nsgfk(kset), &
-                                         nsgfi(iset), ws%cpp_buffer, ws%ccp_buffer)
-                  der_k(sgfj:sgfj + nsgfj(jset) - 1, sgfk:sgfk + nsgfk(kset) - 1, &
-                        sgfi:sgfi + nsgfi(iset) - 1, i_xyz) = contracted
+                  der_j(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1, i_xyz) = &
+                     contracted(i_xyz, 1, :, :, :)
+                  der_k(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1, i_xyz) = &
+                     contracted(i_xyz, 2, :, :, :)
                END DO
-               DEALLOCATE (dijk_j, dijk_k, contracted)
+               DEALLOCATE (dijk, contracted)
             END DO
          END DO
       END DO
