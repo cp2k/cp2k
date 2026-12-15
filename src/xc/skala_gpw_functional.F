@@ -1317,7 +1317,7 @@ CONTAINS
       exc = 0.0_dp
       IF (active_rank) THEN
          CALL timeset("skala_atom_tensor_setup", phase_handle)
-         CALL ensure_model_loaded(model_path, selected_cuda_device, xc_section, skala_state=skala_state)
+         CALL ensure_model_loaded(model_path, selected_cuda_device, skala_state=skala_state)
          CALL ensure_atom_chunk_layout(atomic_grid_sizes, chunk_max_rows, skala_state=skala_state)
          chunk_atom_begin => skala_state%chunk_layout%atom_begin
          chunk_atom_count => skala_state%chunk_layout%atom_count
@@ -3906,7 +3906,7 @@ CONTAINS
          IF (ASSOCIATED(skala_state%model_context%xc_section, xc_section)) THEN
             IF (prepare_derivatives .AND. .NOT. skala_state%model_higher_derivatives) THEN
                CALL get_skala_model_path(xc_section, model_path, skala_state=skala_state)
-               CALL ensure_model_loaded(model_path, skala_state%model_context%device, xc_section, &
+               CALL ensure_model_loaded(model_path, skala_state%model_context%device, &
                                         higher_derivatives=.TRUE., skala_state=skala_state)
             END IF
             IF (PRESENT(use_cuda)) use_cuda = skala_state%model_context%use_cuda
@@ -3918,7 +3918,7 @@ CONTAINS
       CALL get_skala_model_path(xc_section, model_path, skala_state=skala_state)
       skala_state%model_context%use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
    skala_state%model_context%device = configure_native_grid_cuda(skala_state%model_context%use_cuda, group, skala_state=skala_state)
-      CALL ensure_model_loaded(model_path, skala_state%model_context%device, xc_section, &
+      CALL ensure_model_loaded(model_path, skala_state%model_context%device, &
                                higher_derivatives=prepare_derivatives, skala_state=skala_state)
       skala_state%model_context%xc_section => xc_section
       skala_state%model_context%valid = .TRUE.
@@ -3931,14 +3931,12 @@ CONTAINS
 !> \brief Load and cache the TorchScript SKALA model.
 !> \param model_path ...
 !> \param cuda_device ...
-!> \param xc_section XC settings, including the native model precision.
 !> \param higher_derivatives ...
 !> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_model_loaded(model_path, cuda_device, xc_section, higher_derivatives, skala_state)
+   SUBROUTINE ensure_model_loaded(model_path, cuda_device, higher_derivatives, skala_state)
       CHARACTER(LEN=*), INTENT(IN)                       :: model_path
       INTEGER, INTENT(IN)                                :: cuda_device
-      TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: higher_derivatives
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
