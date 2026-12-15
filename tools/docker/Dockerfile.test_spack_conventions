@@ -79,7 +79,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv psmp  -gpu none -j${NUM_PROCS} -mpi mpich --check_conventions
+RUN ./make_cp2k.sh -cv psmp  -gpu none -j${NUM_PROCS} -mpi mpich --check_conventions && find ./build -type f ! -name '*.issues' -delete
 
 # Create entrypoint and finalise container build
 WORKDIR /mnt

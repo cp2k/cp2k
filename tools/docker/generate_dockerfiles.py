@@ -1060,8 +1060,15 @@ def install_cp2k_spack(
     use_externals = "-ue"
     if mpi_mode == "openmpi":
         use_externals = ""
-    # Regression images copy the installation, not the CMake build tree.
-    cleanup = " && rm -rf ./build" if test_type == "regression" else ""
+    # Remove the CMake build tree within the build step to keep the images small. Regression images
+    # copy only the installation, ASE images need only the installation, and convention images keep
+    # only the issue lists used by install/bin/summarize_issues.
+    if test_type in ("ase", "regression"):
+        cleanup = " && rm -rf ./build"
+    elif test_type == "conventions":
+        cleanup = " && find ./build -type f ! -name '*.issues' -delete"
+    else:
+        cleanup = ""
     # Assemble docker file
     output = (
         install_base_image(
