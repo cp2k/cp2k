@@ -1,7 +1,7 @@
 # Hartree-Fock exchange with k-points and RI-RS (DFT%XC%HF%RI_RS) with ADMM, Si, 3x3x3 k mesh:
 # 01 ADMMP and 02 ADMMS PBE0 forces and stress; 03 ADMM2 HSE06 UKS energy with TIKHONOV,
 # REGULARIZATION_RI, RI_CUTOFF_ATTENUATION and CUTOFF_RADIUS_RL_AO; 04 ADMMQ PBE0 with
-# Fermi-Dirac smearing, forces and stress
+# Fermi-Dirac smearing, forces and stress; 05 ADMMS HSE06 band structure
 "01_RIRS_PBE0_Si_ADMMP_forces_stress.inp"          = [
   {matcher = "M011", tol = 1e-8, ref = -7.869517427},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0106159489},
@@ -18,3 +18,4 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0104194988},
   {matcher = "M031", tol = 1e-4, ref = -42534.53113}
 ]
+"05_RIRS_HSE06_Si_ADMMS_band_structure.inp"        = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 6.55950519}]
