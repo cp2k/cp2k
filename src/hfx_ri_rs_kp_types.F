@@ -42,6 +42,12 @@ MODULE hfx_ri_rs_kp_types
    ! eigenvalues λ of P_μν(k) with |λ| below this fraction of max |λ| do not enter D_ll'(k)
    REAL(KIND=dp), PARAMETER, PUBLIC :: eps_density_matrix_eigenvalue = 1.0E-12_dp
 
+   ! A batch owns its grid columns and their local part of the Coulomb interaction.
+   TYPE hfx_ll_batch_type
+      TYPE(X_ll_fft_type)                                :: plan
+      REAL(KIND=dp), ALLOCATABLE                         :: V_R(:, :, :)
+   END TYPE hfx_ll_batch_type
+
    ! RI-RS HFX of the current geometry: RI-RS grid, AUTO_RI basis, Coulomb interaction
    ! V_ll'(R) of the grid points and the AO Bloch sums ϕ_μ(k,r_l) on the full k mesh
    TYPE hfx_ri_rs_kp_type
@@ -63,11 +69,9 @@ MODULE hfx_ri_rs_kp_types
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp => NULL()
       TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct => NULL()
       ! (r_l, r_l') and cells R of V_ll'(R) and D_ll'(R)
-      TYPE(X_ll_fft_type)                                :: ll_fft
+      TYPE(hfx_ll_batch_type), ALLOCATABLE              :: ll(:)
       ! number of k points owned by each rank, k on rank MODULO(k-1, ranks), indexed (rank) from 0
       INTEGER, ALLOCATABLE                               :: k_counts(:)
-      ! V_ll'(R), indexed ((l,l') of this rank, 1, cell)
-      REAL(KIND=dp), ALLOCATABLE                         :: V_R(:, :, :)
       ! RI Coulomb matrix M(q)⁺ V(q) M(q)⁺ of the owned q points, kept for the forces
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
       ! ϕ_μ(k,r_l) of the owned k points, indexed (l, μ, local k)
@@ -114,8 +118,14 @@ CONTAINS
    SUBROUTINE hfx_ri_rs_kp_release(ri_rs_hfx)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
 
+      INTEGER                                            :: i
+
       IF (.NOT. ASSOCIATED(ri_rs_hfx)) RETURN
-      CALL X_ll_fft_release(ri_rs_hfx%ll_fft)
+      IF (ALLOCATED(ri_rs_hfx%ll)) THEN
+         DO i = SIZE(ri_rs_hfx%ll), 1, -1
+            CALL X_ll_fft_release(ri_rs_hfx%ll(i)%plan)
+         END DO
+      END IF
       CALL ri_rs_kp_release(ri_rs_hfx%ri_rs_kp)
       CALL ri_rs_release(ri_rs_hfx%ri_rs)
       CALL kpoint_release(ri_rs_hfx%kpoints)

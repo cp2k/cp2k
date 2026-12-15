@@ -231,7 +231,7 @@ CONTAINS
       END IF
       IF (fft_profile_enabled) ALLOCATE (profile)
       CALL k_grid_to_cell_execute(work%inverse, values_k, require_fft=.TRUE., profile=profile, &
-                                  max_workspace_bytes=X_ll_fft_batch_bytes, real_sink=sink)
+                                  max_workspace_bytes=X_ll_fft_batch_bytes/work%n_resident, real_sink=sink)
       IF (PRESENT(norm_squared)) THEN
          norm_squared = sink%norms(1, :) + sink%norms(2, work%mirror_cell)
       END IF
@@ -512,9 +512,11 @@ CONTAINS
 !>        forward transform are on the q mesh instead of the k mesh
 !> \param forward_on_q_mesh the inverse transform is on the k mesh, the forward transform
 !>        X_ll'(q) = Σ_R e^{iq·R} X_ll'(R) on the q mesh
+!> \param reuse earlier plan whose FFT inputs may be reused. The plans run in sequence and
+!>        are released in reverse order.
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
@@ -522,6 +524,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: apply_cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: q_indices(:), index_of_minus_q(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
+      TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
 
       INTEGER :: count, fft_count, first, first_col, first_ll, half_shift(3), i, i_col, i_extract, &
          i_first, i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, &
@@ -691,7 +694,8 @@ CONTAINS
          IF (ri_rs%cell%perd(idir) == 0) fractional_grid(idir, :) = 0.0_dp
       END DO
       nfft_grid = PRODUCT(INT(plan%inverse%nfft, int_8))
-      width = MAX(1, k_grid_to_cell_panel_width(plan%inverse, INT(n_ll, int_8), X_ll_fft_batch_bytes, real_output=.TRUE.))
+      width = MAX(1, k_grid_to_cell_panel_width(plan%inverse, INT(n_ll, int_8), &
+                                                X_ll_fft_batch_bytes/plan%n_resident, real_output=.TRUE.))
       CPASSERT(nfft_grid*width <= HUGE(0))
       ALLOCATE (extract_q(n_extract), extract_partner(n_extract), SOURCE=0)
       spectrum_columns = 0_int_8
@@ -733,7 +737,15 @@ CONTAINS
          ibatch = (first - 1)/width + 1
          batch => plan%batches(ibatch)
          IF (fft_profile_enabled) started = m_walltime()
-         CALL fft_allocate(batch%input, [INT(nfft_grid)*fft_count])
+         IF (PRESENT(reuse)) THEN
+            IF (ibatch <= SIZE(reuse%batches)) THEN
+               IF (SIZE(reuse%batches(ibatch)%input) >= nfft_grid*fft_count) THEN
+                  batch%input => reuse%batches(ibatch)%input
+                  batch%owns_input = .FALSE.
+               END IF
+            END IF
+         END IF
+         IF (batch%owns_input) CALL fft_allocate(batch%input, [INT(nfft_grid)*fft_count])
          IF (fft_profile_enabled) plan%profile%seconds(3) = plan%profile%seconds(3) + m_walltime() - started
          IF (fft_profile_enabled) started = m_walltime()
          ALLOCATE (batch%weight(count, SIZE(cells, 2)))

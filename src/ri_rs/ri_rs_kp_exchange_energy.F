@@ -100,7 +100,7 @@ CONTAINS
 
       para_env => ri_rs_kp%ri_rs%para_env
       nkp = ri_rs_kp%nkp
-      CALL ll_fft_and_coulomb_matrices(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
+      CALL ll_fft_and_coulomb_matrices(ri_rs_kp, 1, 1, plan, coulomb_q, V_R, eigenvalues, &
                                        occupations_follow_eigenvalues)
       DEALLOCATE (coulomb_q)
       ALLOCATE (D_R(plan%n_ll, 1, SIZE(V_R, 3)), D_k(plan%n_ll, 1, nkp))
@@ -439,7 +439,7 @@ CONTAINS
 !> \param para_env ranks that own the k points
 !> \param k_counts number of k points of each rank, indexed (rank), from 0
 !> \param orbitals ψ_n(k,r_l), indexed (l, n, own k)
-!> \param exchange_times_orbitals [K ψ_nk]_l of the (r_l, r_l') of the plan, same layout
+!> \param exchange_times_orbitals [K ψ_nk]_l, incremented by the grid columns of the plan
 ! **************************************************************************************************
    SUBROUTINE exchange_operator_times_orbitals(plan, V_R, D_ll_k, para_env, k_counts, orbitals, &
                                                exchange_times_orbitals)
@@ -449,14 +449,13 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: k_counts(0:)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: orbitals(:, :, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT) :: exchange_times_orbitals(:, :, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT) :: exchange_times_orbitals(:, :, :)
 
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
 
       ALLOCATE (cell_active(SIZE(V_R, 3)), SOURCE=.TRUE.)
       CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp)
       CALL X_ll_fft_execute(plan, D_ll_k, cell_active, 'E^EXX: product V D of the exchange operator')
-      exchange_times_orbitals(:, :, :) = z_zero
       CALL add_ll_matrices_times_vectors(D_ll_k, para_env, plan, k_counts, orbitals, &
                                          exchange_times_orbitals)
       DEALLOCATE (cell_active)
@@ -592,35 +591,43 @@ CONTAINS
    END SUBROUTINE exchange_energy_and_derivative_from_Phi_PQ
 
 ! **************************************************************************************************
-!> \brief Plan of all (r_l, r_l') of the k mesh, with D_ll'(-k) = D_ll'(k)* from the conjugate
+!> \brief Plan for one batch of (r_l, r_l') of the k mesh, with D_ll'(-k) = D_ll'(k)* from the conjugate
 !>        (G_ll_minus_k_from_conjugate_G_ll_k), the RI Coulomb matrix V_PQ(q) = [K(q) K(q)†]_PQ
 !>        (K(q) is released) and the Coulomb interaction V_ll'(R) of the grid points
 !>        (coulomb_interaction_of_ll, transformed on the q mesh): the setup of the exchange
 !>        energy of RPA and of the Hartree-Fock exchange
 !> \param ri_rs_kp Z_lP(q) and K(q) = M(q)^-1 V(q)^1/2 of the owned q points
-!> \param plan plan of all (r_l, r_l'), created here
-!> \param coulomb_q V_PQ(q) of the q points owned by this rank, allocated here
+!> \param i_batch batch of grid columns
+!> \param n_batches number of batches
+!> \param plan plan of this batch, created here
+!> \param coulomb_q V_PQ(q) of the q points owned by this rank, built in the first batch
 !> \param V_R V_ll'(R), allocated here, indexed ((l,l') of this rank, 1, cell)
 !> \param eigenvalues of G_ll_minus_k_from_conjugate_G_ll_k, with weights_follow_eigenvalues
 !> \param weights_follow_eigenvalues of G_ll_minus_k_from_conjugate_G_ll_k
+!> \param reuse FFT inputs of the previous batch
 ! **************************************************************************************************
-   SUBROUTINE ll_fft_and_coulomb_matrices(ri_rs_kp, plan, coulomb_q, V_R, eigenvalues, &
-                                          weights_follow_eigenvalues)
+   SUBROUTINE ll_fft_and_coulomb_matrices(ri_rs_kp, i_batch, n_batches, plan, coulomb_q, V_R, &
+                                          eigenvalues, weights_follow_eigenvalues, reuse)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
-         INTENT(OUT)                                     :: coulomb_q(:)
+         INTENT(INOUT)                                   :: coulomb_q(:)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: V_R(:, :, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eigenvalues(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: weights_follow_eigenvalues(:)
+      TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: V_ll_q(:, :, :)
 
-      CALL X_ll_fft_create(ri_rs_kp, 1, 1, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
-                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE.)
-      CPASSERT(ALLOCATED(ri_rs_kp%K_q))
-      CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
-      DEALLOCATE (ri_rs_kp%K_q)
+      plan%n_resident = n_batches
+      CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
+                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., reuse=reuse)
+      IF (i_batch == 1) THEN
+         CPASSERT(ALLOCATED(ri_rs_kp%K_q))
+         CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
+         DEALLOCATE (ri_rs_kp%K_q)
+      END IF
       ALLOCATE (V_R(plan%n_ll, 1, SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), &
                 V_ll_q(plan%n_ll, 1, ri_rs_kp%nkp))
       CALL coulomb_interaction_of_ll(ri_rs_kp, coulomb_q, plan, V_ll_q, V_R)
@@ -628,7 +635,8 @@ CONTAINS
       ! The plan of D_ll'(k) -> D_ll'(R) on a k mesh shifted against the q mesh
       IF (.NOT. ASSOCIATED(ri_rs_kp%qpoints, ri_rs_kp%kpoints)) THEN
          CALL X_ll_fft_release(plan)
-         CALL X_ll_fft_create(ri_rs_kp, 1, 1, ri_rs_kp%ri_rs%para_env, plan, .FALSE.)
+         plan%n_resident = n_batches
+         CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., reuse=reuse)
       END IF
       CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
 
