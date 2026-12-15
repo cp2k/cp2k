@@ -59,7 +59,7 @@
       KERNEL FULL
       MAX_ITER 20
       MAX_KV 900
-      NLUMO 19
+      NLUMO -1
       NSTATES 10
       &DIPOLE_MOMENTS
         DIPOLE_FORM LENGTH

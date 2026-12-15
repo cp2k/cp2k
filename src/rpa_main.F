@@ -47,6 +47,7 @@ MODULE rpa_main
    USE dgemm_counter_types,             ONLY: dgemm_counter_init,&
                                               dgemm_counter_type,&
                                               dgemm_counter_write
+   USE exstates_types,                  ONLY: excited_energy_type
    USE group_dist_types,                ONLY: get_group_dist,&
                                               group_dist_d1_type,&
                                               maxsize,&
@@ -1149,6 +1150,7 @@ CONTAINS
                                                             t_3c_overl_nnP_ic, &
                                                             t_3c_overl_nnP_ic_reflected
       TYPE(dgemm_counter_type)                           :: dgemm_counter
+      TYPE(excited_energy_type), POINTER                 :: ex_env
       TYPE(hfx_compression_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: t_3c_O_mo_compressed
       TYPE(im_time_force_type)                           :: force_data
@@ -1770,6 +1772,18 @@ CONTAINS
 
          END IF
 
+      END IF
+
+      ! quasiparticle energies for BSE in the TDDFPT module, also without a &BSE section
+      ! (static COHSEX fills Eigenval only for the BSE)
+      IF (my_do_gw .AND. nspins == 1 .AND. (do_bse .OR. .NOT. do_static_cohsex)) THEN
+         NULLIFY (ex_env)
+         CALL get_qs_env(qs_env, exstate_env=ex_env)
+         IF (ASSOCIATED(ex_env)) THEN
+            IF (ALLOCATED(ex_env%gw_eigen)) DEALLOCATE (ex_env%gw_eigen)
+            ALLOCATE (ex_env%gw_eigen(nmo))
+            ex_env%gw_eigen(:) = Eigenval(1:nmo, 1, 1)
+         END IF
       END IF
 
       ! postprocessing after GW for Bethe-Salpeter

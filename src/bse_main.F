@@ -458,7 +458,7 @@ CONTAINS
          CALL create_A_and_B(bse_env%fm_S_ia, bse_env%fm_S_ij, bse_env%fm_S_ab, &
                              bse_env%fm_S_bar_ia, bse_env%fm_S_bar_ij, fm_A_BSE, fm_B_BSE, &
                              bse_env%do_abba, eigenval_joint, unit_nr, bse_env%homo_red, &
-                             bse_env%virt_red, bse_env%dimen_RI, bse_env)
+                             bse_env%virt_red, bse_env%dimen_RI, bse_env, mo_coeff)
          IF (bse_env%do_abba) THEN
             CALL create_hermitian_form_of_ABBA(fm_A_BSE, fm_B_BSE, fm_C_BSE, fm_chol_A_minus_B, &
                                                fm_A_plus_B, unit_nr, bse_env)
