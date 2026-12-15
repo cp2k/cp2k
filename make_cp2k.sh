@@ -157,6 +157,13 @@ if [[ "${IS_DARWIN}" == "yes" ]]; then
     echo "       gcc $(gcc -dumpfullversion), g++ $(g++ -dumpfullversion), gfortran $(gfortran -dumpfullversion)"
     exit 1
   fi
+  # Only GCC 16 or later is supported, because older GCC versions fail with the C++ headers of the
+  # macOS SDK (e.g. _Static_assert in mach/message.h)
+  if (($(gcc -dumpversion | cut -d. -f1) < 16)); then
+    echo "ERROR: The GNU compiler gcc $(gcc -dumpfullversion) is too old (GCC 16 or later is needed on macOS)"
+    echo "HINT:  Install the newest GNU compilers with \"brew install gcc\""
+    exit 1
+  fi
   # GNU Make 4.2 or later is needed, because the make of macOS is too old and Spack fails to
   # build GNU Make with the C23 default of GCC 15 and later
   if ! command -v gmake &> /dev/null; then
@@ -660,6 +667,14 @@ while [[ $# -gt 0 ]]; do
         case "${2}" in
           1[0-6])
             GCC_VERSION="${2}"
+            # On macOS, only the default GCC of the host (gcc) is supported
+            if [[ "${IS_DARWIN}" == "yes" ]]; then
+              if [[ "${2}" != "$(gcc -dumpversion | cut -d. -f1)" ]]; then
+                echo "ERROR: Only the default GCC version $(gcc -dumpversion | cut -d. -f1) can be selected on macOS"
+                exit 1
+              fi
+              GCC_VERSION="auto"
+            fi
             ;;
           *)
             echo "ERROR: Invalid GCC version \"${2}\" specified (choose from 10 to 16)"
@@ -1034,6 +1049,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --disable_feature     : Disable feature or package"
   echo " --enable_feature      : Enable feature or package (default: all)"
   echo " --gcc_version         : Use the specified GCC version (default: automatically decided by spack)"
+  echo "                         On macOS, only the default GCC (16 or later) of the host is supported"
   echo " --gpu_model           : Select GPU model (default: none)"
   echo " -gromacs              : Build GROMACS with CP2K support"
   echo " --help                : Print this help information"
