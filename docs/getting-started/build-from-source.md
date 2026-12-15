@@ -293,6 +293,7 @@ Flags:
  --disable_feature     : Disable feature or package
  --enable_feature      : Enable feature or package (default: all)
  --gcc_version         : Use the specified GCC version (default: automatically decided by spack)
+                         On macOS, only the default GCC (16 or later) of the host is supported
  --gpu_model           : Select GPU model (default: none)
  -gromacs              : Build GROMACS with CP2K support
  --help                : Print this help information
@@ -369,10 +370,11 @@ Please include this output when reporting a build problem.
 
 `make_cp2k.sh` also builds CP2K natively on macOS with Apple Silicon. Since `gcc` and `g++` of macOS
 are Apple Clang and the BSD tools of macOS are not GNU compatible, the GNU compilers and GNU tools
-have to be installed first, e.g. with [Homebrew](https://brew.sh):
+have to be installed first, together with a recent `bash` and Python (the `python3` of macOS is too
+old for Spack), e.g. with [Homebrew](https://brew.sh):
 
 ```shell
-brew install gcc make gpatch cmake gnu-sed
+brew install gcc make gpatch cmake gnu-sed bash python wget xz
 ```
 
 The commands `gcc`, `g++`, and `gfortran` have to refer to the GNU compilers of the same version.
@@ -380,6 +382,12 @@ Homebrew installs `gfortran`, but only `gcc-<version>` and `g++-<version>`, thus
 `gcc` and `g++` to these in a folder that precedes `/usr/bin` in the `PATH`, e.g.
 `/opt/homebrew/bin`. Likewise, prepend `/opt/homebrew/opt/gnu-sed/libexec/gnubin` to the `PATH` for
 GNU sed. `make_cp2k.sh` checks these prerequisites and prints a hint if one is missing.
+
+On macOS, GCC 16 or later is required, because older GCC versions fail to compile the C++ headers of
+the current macOS SDK. Only this default GCC of the host is used for CP2K and all its dependencies,
+even if other GCC versions are installed (e.g. `gcc@14` from Homebrew), since several GCC versions
+known to Spack make the concretization of the dependencies explode. Thus, the flag `-gv` accepts
+only the version of the default GCC on macOS.
 
 On macOS, the CMake preset `native-gnu-arm64` is used by default. LibTorch and the features
 requiring it (DeePMD-kit, GauXC) are disabled for the time being, because PyTorch cannot be built
