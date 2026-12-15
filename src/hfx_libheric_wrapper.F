@@ -99,7 +99,7 @@ MODULE hfx_libheric_wrapper
    END TYPE hfx_libheric_acc_device
 
    TYPE hfx_libheric_atom_quartet
-      INTEGER                                  :: quartet_id(4)
+      INTEGER                                  :: quartet_id(4) = 0
       REAL(dp), DIMENSION(:, :), POINTER       :: integrals => NULL()
       INTEGER(int_1), DIMENSION(:, :), POINTER :: shellset_ids => NULL()
    END TYPE hfx_libheric_atom_quartet

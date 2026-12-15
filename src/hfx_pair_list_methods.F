@@ -53,16 +53,16 @@ MODULE hfx_pair_list_methods
    END TYPE Bra_t
 
    TYPE hfx_libheric_atom_params_type
-      INTEGER        :: atom_idx
-      INTEGER        :: kind_idx
-      REAL(dp)       :: R(3)
+      INTEGER        :: atom_idx = 0
+      INTEGER        :: kind_idx = 0
+      REAL(dp)       :: R(3) = 0.0_dp
    END TYPE hfx_libheric_atom_params_type
 
    TYPE hfx_libheric_atom_pair_type
       TYPE(hfx_libheric_atom_params_type)  :: atom1, atom2
       REAL(dp)                             :: dist2 = -1.0_dp
-      INTEGER                              :: atom2_off(3)
-      INTEGER(int_8)                       :: set_bounds(2)
+      INTEGER                              :: atom2_off(3) = 0
+      INTEGER(int_8)                       :: set_bounds(2) = 0_int_8
    END TYPE hfx_libheric_atom_pair_type
 
    TYPE hfx_libheric_set_pair_type
@@ -75,20 +75,20 @@ MODULE hfx_pair_list_methods
          DIMENSION(:), ALLOCATABLE          :: atom_list
       TYPE(hfx_libheric_set_pair_type), &
          DIMENSION(:), ALLOCATABLE          :: set_list
-      INTEGER(int_8)                        :: atom_list_size = 0
-      INTEGER(int_8)                        :: set_list_size = 0
+      INTEGER(int_8)                        :: atom_list_size = 0_int_8
+      INTEGER(int_8)                        :: set_list_size = 0_int_8
    END TYPE hfx_libheric_atom_pair_list_type
 
    TYPE hfx_libheric_pgf_pair_type
       INTEGER                                 :: pgf1 = 0, pgf2 = 0
-      REAL(dp)                                :: zet1, zet2, oozet12
+      REAL(dp)                                :: zet1 = 0.0_dp, zet2 = 0.0_dp, oozet12 = 0.0_dp
       TYPE(hfx_screen_coeff_type)             :: pgf_model, R_model
    END TYPE hfx_libheric_pgf_pair_type
 
    TYPE hfx_libheric_pgf_pair_list_type
       TYPE(hfx_libheric_pgf_pair_type), &
          DIMENSION(:), POINTER             :: pair_list => NULL()
-      INTEGER                              :: size
+      INTEGER                              :: size = 0
    END TYPE hfx_libheric_pgf_pair_list_type
 
 CONTAINS
@@ -526,7 +526,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: natom, nkind, l_max
       TYPE(hfx_libheric_atom_pair_list_type), &
          ALLOCATABLE, DIMENSION(:, :), INTENT(OUT)       :: atom_pairs
-      INTEGER, INTENT(IN)                                :: kind_of(*)
+      INTEGER, INTENT(IN)                                :: kind_of(:)
       TYPE(particle_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: particle_set
       TYPE(hfx_libheric_basis_type), &
