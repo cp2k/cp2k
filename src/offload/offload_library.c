@@ -102,6 +102,20 @@ void offload_set_chosen_device(int device_id) { chosen_device_id = device_id; }
  ******************************************************************************/
 int offload_get_chosen_device(void) { return chosen_device_id; }
 
+bool offload_direct_host_access(void) {
+#if defined(__OFFLOAD_CUDA)
+  if (chosen_device_id < 0)
+    return false;
+  struct cudaDeviceProp prop;
+  OFFLOAD_CHECK(cudaGetDeviceProperties(&prop, chosen_device_id));
+  return prop.integrated && prop.unifiedAddressing &&
+         prop.pageableMemoryAccess &&
+         prop.pageableMemoryAccessUsesHostPageTables;
+#else
+  return false;
+#endif
+}
+
 /*******************************************************************************
  * \brief Activates the device selected via offload_set_chosen_device()
  * \author Ole Schuett

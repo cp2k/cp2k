@@ -11,6 +11,9 @@
 - Use `-DCP2K_ENABLE_DBM_GPU=OFF` to disable the GPU backend of the sparse tensor library.
 - Use `-DCP2K_ENABLE_FFT_GPU=OFF` to disable the GPU backend of FFTs and associated gather/scatter
   operations.
+- Use `-DCP2K_USE_UNIFIED_MEMORY=ON` to let local FFTs and gather/scatter operations use host
+  buffers directly on integrated CUDA GPUs with pageable memory access. The default is `OFF`.
+  Discrete GPUs and buffers that require staging still use explicit copies.
 - Use `-DCP2K_ENABLE_LIBXC_GPU=OFF` to build without the LibXC device/GPU path (by default the
   device path is compiled in when building with `-DCP2K_USE_ACCEL=CUDA` and a CUDA-capable libxc).
 - At runtime the LibXC backend is selected with `&XC/LIBXC_GPU_BACKEND = DEVICE` or `HOST`. The

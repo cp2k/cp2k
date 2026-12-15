@@ -7,6 +7,7 @@
 #ifndef OFFLOAD_LIBRARY_H
 #define OFFLOAD_LIBRARY_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -35,6 +36,10 @@ void offload_set_chosen_device(int device_id);
  * \author Ole Schuett
  ******************************************************************************/
 int offload_get_chosen_device(void);
+
+// Can kernels on the chosen integrated device directly access pageable host
+// memory?
+bool offload_direct_host_access(void);
 
 /*******************************************************************************
  * \brief Activates the device selected via offload_set_chosen_device()
