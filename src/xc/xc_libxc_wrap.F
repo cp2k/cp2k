@@ -1468,18 +1468,12 @@ CONTAINS
 !> \param n ...
 ! **************************************************************************************************
    SUBROUTINE libxc_host_to_device(buffer, host, n)
-      USE ISO_C_BINDING, ONLY: C_PTR, C_F_POINTER
-      USE offload_api, ONLY: offload_buffer_h2d, offload_get_buffer_host_pointer
+      USE offload_api, ONLY: offload_buffer_h2d
       TYPE(libxc_device_buffer_type), INTENT(INOUT)      :: buffer
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: host
       INTEGER, INTENT(IN)                                :: n
 
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: host_p
-      TYPE(C_PTR)                                        :: hptr
-
-      hptr = offload_get_buffer_host_pointer(buffer%buffer)
-      CALL C_F_POINTER(hptr, host_p, [n])
-      host_p(1:n) = host(1:n)
+      buffer%buffer%host_buffer(1:n) = host(1:n)
       CALL offload_buffer_h2d(buffer%buffer, n)
    END SUBROUTINE libxc_host_to_device
 ! **************************************************************************************************
@@ -1501,18 +1495,11 @@ CONTAINS
 !> \param n ...
 ! **************************************************************************************************
    SUBROUTINE libxc_d2h_read(host, buffer, n)
-      USE ISO_C_BINDING, ONLY: C_PTR, C_F_POINTER
-      USE offload_api, ONLY: offload_get_buffer_host_pointer
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT)           :: host
       TYPE(libxc_device_buffer_type), INTENT(IN)         :: buffer
       INTEGER, INTENT(IN)                                :: n
 
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: host_p
-      TYPE(C_PTR)                                        :: hptr
-
-      hptr = offload_get_buffer_host_pointer(buffer%buffer)
-      CALL C_F_POINTER(hptr, host_p, [n])
-      host(1:n) = host_p(1:n)
+      host(1:n) = buffer%buffer%host_buffer(1:n)
    END SUBROUTINE libxc_d2h_read
 
 ! **************************************************************************************************
@@ -1530,7 +1517,7 @@ CONTAINS
 
       TYPE(C_PTR)                                        :: dptr
 
-      dptr = offload_get_buffer_device_pointer(buffer%buffer)
+      CALL offload_get_buffer_device_pointer(buffer%buffer, dptr)
       CALL C_F_POINTER(dptr, fptr, [n])
    END SUBROUTINE libxc_device_buffer_get_ptr
 
