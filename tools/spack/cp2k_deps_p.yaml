@@ -187,6 +187,10 @@ spack:
         - "~valgrind"
         - "~xnnpack"
 
+    python:
+      require:
+        - "+ssl"
+
     sirius:
       require:
         - "~apps"
