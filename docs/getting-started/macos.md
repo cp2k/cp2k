@@ -62,10 +62,11 @@ brew doctor
 
 The commands `gcc` and `g++` of macOS are Apple Clang, and the BSD tools of macOS, like `make`,
 `patch`, and `sed`, are not compatible with their GNU counterparts. Therefore, install the GNU
-compilers, the GNU tools, a recent `bash`, and a few more tools with Homebrew
+compilers, the GNU tools, a recent `bash`, a recent Python (the `python3` of macOS is too old for
+Spack), and a few more tools with Homebrew
 
 ```shell
-brew install gcc make gpatch cmake gnu-sed bash wget xz
+brew install gcc make gpatch cmake gnu-sed bash python wget xz
 ```
 
 Homebrew installs `gfortran`, but the C and C++ compilers only as `gcc-<version>` and
@@ -86,11 +87,21 @@ export PATH="/opt/homebrew/opt/gnu-sed/libexec/gnubin:${PATH}"
 ```
 
 Open a new Terminal window and check that `gcc`, `g++`, and `gfortran` report the same GCC version
+(16 or later)
 
 ```shell
 gcc --version
 g++ --version
 gfortran --version
+```
+
+```{important}
+The native build requires GCC 16 or later, because older GCC versions fail to compile the C++
+headers of the current macOS SDK. Therefore, `gcc`, `g++`, and `gfortran` have to be the newest GCC
+from Homebrew (`brew install gcc`, or `brew upgrade gcc` for an older version), and only this
+default GCC is used for CP2K and all its dependencies. Other GCC versions installed with Homebrew,
+e.g. `gcc@14`, are ignored, and the flag `-gv` of `make_cp2k.sh` accepts only the version of the
+default GCC on macOS.
 ```
 
 `make_cp2k.sh` checks all these prerequisites and prints a hint if one is missing.
@@ -108,9 +119,9 @@ cd cp2k
 This builds all dependencies with [Spack](https://spack.readthedocs.io) and then CP2K (`psmp`) with
 MPICH and OpenMP support. All CPU cores are used by default, see `./make_cp2k.sh --help` for all
 options. The first build takes a while (up to a few hours, depending on the Mac), since all
-dependencies are built from scratch. They are kept in the folder `spack` of the CP2K root directory.
-Thus, subsequent builds, e.g. after a `git pull`, are much faster. CP2K is installed in the folder
-`install`.
+dependencies are built from scratch. They are kept in the folder `spack` of the CP2K root directory,
+and as binary packages in the local Spack cache, the folder `spack_cache`. Thus, subsequent builds,
+e.g. after a `git pull`, are much faster. CP2K is installed in the folder `install`.
 
 A build with Open MPI instead of MPICH is obtained with
 
@@ -118,9 +129,11 @@ A build with Open MPI instead of MPICH is obtained with
 ./make_cp2k.sh -mpi openmpi
 ```
 
-Add the flag `-bd` to rebuild all dependencies from scratch when switching the MPI implementation of
-an existing build. With Open MPI, the OpenMP threads are passed to the MPI processes with
-`mpiexec -x OMP_NUM_THREADS=2` instead of `mpiexec -genv OMP_NUM_THREADS=2` used below for MPICH.
+Add the flag `-bd` to rebuild all dependencies when switching the MPI implementation of an existing
+build. The flag `-bd` removes the folder `spack`, but unchanged packages are taken from the folder
+`spack_cache`. Remove also the folder `spack_cache` to rebuild all dependencies from scratch. With
+Open MPI, the OpenMP threads are passed to the MPI processes with `mpiexec -x OMP_NUM_THREADS=2`
+instead of `mpiexec -genv OMP_NUM_THREADS=2` used below for MPICH.
 
 ```{note}
 On macOS, LibTorch and the features requiring it (DeePMD-kit, GauXC) are not available yet, because
