@@ -73,14 +73,13 @@ MODULE hfx_energy_potential
                                               calc_screening_functions,&
                                               update_pmax_mat
    USE hfx_types,                       ONLY: &
-        alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, &
-        hfx_block_range_type, hfx_cache_type, hfx_cell_type, hfx_container_type, &
-        hfx_create_neighbor_cells, hfx_distribution, hfx_general_type, hfx_init_container, &
-        hfx_init_eri_storage, hfx_libheric_basis_type, hfx_libheric_create_basis_types, &
-        hfx_libheric_free_basis_types, hfx_load_balance_type, hfx_memory_type, hfx_p_kind, &
-        hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
-        hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
-        pair_set_list_type
+        alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
+        hfx_cell_type, hfx_container_type, hfx_create_neighbor_cells, hfx_distribution, &
+        hfx_general_type, hfx_init_container, hfx_init_eri_storage, hfx_libheric_basis_type, &
+        hfx_libheric_create_basis_types, hfx_libheric_free_basis_types, hfx_load_balance_type, &
+        hfx_memory_type, hfx_p_kind, hfx_pgf_list, hfx_potential_type, &
+        hfx_reset_memory_usage_counter, hfx_screen_coeff_type, hfx_screening_type, &
+        hfx_task_list_type, hfx_type, log_zero, pair_list_type, pair_set_list_type
    USE input_constants,                 ONLY: &
         do_potential_coulomb, do_potential_mix_cl_trunc, do_potential_short, &
         do_potential_truncated, hfx_do_eval_energy, hfx_library_is_both, hfx_library_is_libGint, &
@@ -3001,7 +3000,6 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(hfx_basis_type), DIMENSION(:), POINTER        :: basis_parameter
-      TYPE(hfx_block_range_type), DIMENSION(:), POINTER  :: blocks
       TYPE(hfx_libheric_acc_device), ALLOCATABLE, &
          DIMENSION(:)                                    :: acc_devices
       TYPE(hfx_libheric_acc_kind), ALLOCATABLE, &
@@ -3218,19 +3216,22 @@ CONTAINS
                                antisymmetric=is_anti_symmetric)
       END IF
 
-      !! Needed for MP2-direct
+      !! Both pmax_block and blocks needed for MP2-direct
       IF (.NOT. ASSOCIATED(x_data%pmax_block)) ALLOCATE (x_data%pmax_block(natom, natom), SOURCE=0.0_dp)
-      IF (my_geo_change) THEN
-         ALLOCATE (blocks(natom))
+      IF (.NOT. ASSOCIATED(x_data%blocks)) THEN
+         ALLOCATE (x_data%blocks(natom))
          DO iatom = 1, natom
-            blocks(iatom)%istart = iatom
-            blocks(iatom)%iend = iatom
+            x_data%blocks(iatom)%istart = iatom
+            x_data%blocks(iatom)%iend = iatom
          END DO
+      END IF
+      !! Hack to deallocate pmax_block and blocks in hfx_release
+      x_data%load_balance_parameter%blocks_initialized = .TRUE.
+      IF (my_geo_change) THEN
          CALL build_atomic_pair_list(natom, x_data%atomic_pair_list, kind_of, basis_parameter, particle_set, &
                                      do_periodic, x_data%screen_funct_coeffs_kind, &
                                      MAXVAL(x_data%screen_funct_coeffs_kind(:, :)%x(2)), log10_eps_schwarz, &
-                                     cell, blocks)
-         DEALLOCATE (blocks)
+                                     cell, x_data%blocks)
       END IF
 
       ALLOCATE (x_data%full_ks_alpha(x_data%block_offset(para_env%num_pe + 1), 1))
@@ -3454,21 +3455,16 @@ CONTAINS
                      END IF
                   END IF
 
-                  ASSOCIATE (bas_lai => basis_parameter_l(ikind, la), &
-                             bas_lbj => basis_parameter_l(jkind, lb), &
-                             bas_lck => basis_parameter_l(kkind, lc), &
-                             bas_ldl => basis_parameter_l(lkind, ld))
-                     IF (.NOT. hfx_libheric_prefetch_cached_atom_quartet( &
-                         local_ctx, iatom - 1, jatom - 1, katom - 1, latom - 1)) THEN
-                        CALL hfx_libheric_set_atom_ids(local_ctx, iatom - 1, jatom - 1, katom - 1, latom - 1)
-                        CALL hfx_libheric_submit_shellset_quartets(local_ctx, x_data, atom_pairs(lb, la), atom_pairs(ld, lc), &
-                                                                   atom_pair_ij, atom_pair_kl, bas_lai, bas_lbj, bas_lck, &
-                                                                   bas_ldl, ptr_p_1, ptr_p_2, ptr_p_3, ptr_p_4, swap_id, &
-                                                                   screen_kind_kl, pmax_atom, log10_eps_schwarz, &
-                                                                   do_p_screening, cell, P_list, Q_list, &
-                                                                   n_quartets_local)
-                     END IF
-                  END ASSOCIATE
+                  IF (.NOT. hfx_libheric_prefetch_cached_atom_quartet( &
+                      local_ctx, iatom - 1, jatom - 1, katom - 1, latom - 1)) THEN
+                     CALL hfx_libheric_set_atom_ids(local_ctx, iatom - 1, jatom - 1, katom - 1, latom - 1)
+                     CALL hfx_libheric_submit_shellset_quartets(local_ctx, x_data, atom_pairs(lb, la), atom_pairs(ld, lc), &
+                                                                atom_pair_ij, atom_pair_kl, basis_parameter_l(ikind, la), &
+                                                                basis_parameter_l(jkind, lb), basis_parameter_l(kkind, lc), &
+                                                                basis_parameter_l(lkind, ld), ptr_p_1, ptr_p_2, ptr_p_3, &
+                                                                ptr_p_4, swap_id, screen_kind_kl, pmax_atom, log10_eps_schwarz, &
+                                                                do_p_screening, cell, P_list, Q_list, n_quartets_local)
+                  END IF
                   DO WHILE (hfx_libheric_get_next_staged_atom_quartet(local_ctx, atom_quartet))
                      CALL hfx_libheric_digest_atom_quartet(atom_quartet, basis_parameter, basis_parameter_l, la, lb, lc, ld, &
                                                   fac, is_anti_symmetric, x_data, kind_of, pbd, pbc, pad, pac, kbd, kbc, kad, kac, &
