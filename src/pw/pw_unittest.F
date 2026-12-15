@@ -10,15 +10,22 @@ PROGRAM pw_unittest
                                               open_file
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
+   USE fft_api,                         ONLY: FFT_LIBRARY_BACKEND_DEFAULT,&
+                                              FFT_LIBRARY_FFTW_MODE_ESTIMATE
+   USE fft_tools,                       ONLY: finalize_fft,&
+                                              init_fft
    USE kinds,                           ONLY: dp
    USE libcp2k,                         ONLY: cp2k_finalize,&
                                               cp2k_init
    USE mathconstants,                   ONLY: fourpi,&
                                               pi
-   USE message_passing,                 ONLY: mp_comm_type,&
+   USE message_passing,                 ONLY: mp_comm_self,&
+                                              mp_comm_type,&
                                               mp_comm_world,&
                                               mp_para_env_type
    USE mt_util,                         ONLY: mt2d_kernel_strain
+   USE offload_api,                     ONLY: offload_get_device_count,&
+                                              offload_set_chosen_device
    USE pw_copy_all,                     ONLY: pw_copy_match
    USE pw_grid_types,                   ONLY: FULLSPACE,&
                                               HALFSPACE,&
@@ -29,13 +36,15 @@ PROGRAM pw_unittest
    USE pw_methods,                      ONLY: do_accurate_sum,&
                                               do_standard_sum,&
                                               pw_integral_ab,&
-                                              pw_real_fourier_aliases
+                                              pw_real_fourier_aliases,&
+                                              pw_transfer
    USE pw_poisson_methods,              ONLY: pw_poisson_set,&
                                               pw_poisson_solve
    USE pw_poisson_types,                ONLY: pw_poisson_mt,&
                                               pw_poisson_type
    USE pw_pool_types,                   ONLY: pw_pool_create
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_c3d_rs_type,&
                                               pw_r1d_gs_type,&
                                               pw_r3d_rs_type
    USE realspace_grid_cube,             ONLY: cube_to_pw,&
@@ -58,12 +67,59 @@ PROGRAM pw_unittest
    CALL check_grid_mapping()
    max_error = 0.0_dp
    CALL check_real_fourier_aliases()
+   CALL check_real_fft()
    CALL check_pw_integral_and_poisson()
    CALL check_mt2d_kernel()
    PRINT '(A,ES16.7)', 'PW integral and MT2D kernel maximum scaled error: ', max_error
    CALL cp2k_finalize()
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Compare local real transforms with the complex FFT, including non-Hermitian inputs.
+! **************************************************************************************************
+   SUBROUTINE check_real_fft()
+      INTEGER                                            :: i, span, status
+      REAL(dp)                                           :: cell(3, 3)
+      TYPE(pw_c1d_gs_type)                               :: coefficients, reference
+      TYPE(pw_c3d_rs_type)                               :: complex_grid
+      TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(pw_r3d_rs_type)                               :: real_grid
+
+      IF (offload_get_device_count() > 0) CALL offload_set_chosen_device(MOD(para_env%mepos, offload_get_device_count()))
+      CALL init_fft(FFT_LIBRARY_BACKEND_DEFAULT, alltoall=.FALSE., pool_limit=4, wisdom_file="", &
+                    plan_style=FFT_LIBRARY_FFTW_MODE_ESTIMATE, status=status)
+      IF (status /= 0) ERROR STOP "FFT library initialization failed"
+      cell = 0.0_dp
+      DO i = 1, 3
+         cell(i, i) = 6.0_dp
+      END DO
+      NULLIFY (grid)
+      DO span = FULLSPACE, HALFSPACE, -1
+         CALL pw_grid_create(grid, mp_comm_self, cell, grid_span=span, npts=[6, 8, 4], &
+                             odd=span == HALFSPACE, fft_usage=.TRUE.)
+         CALL coefficients%create(grid)
+         CALL reference%create(grid)
+         CALL real_grid%create(grid)
+         CALL complex_grid%create(grid)
+         DO i = 1, SIZE(coefficients%array)
+            coefficients%array(i) = CMPLX(i, -1, dp)/SIZE(coefficients%array)
+         END DO
+         CALL pw_transfer(coefficients, complex_grid)
+         CALL pw_transfer(coefficients, real_grid)
+         IF (.NOT. ALL(ABS(real_grid%array - REAL(complex_grid%array, dp)) < 1.e-11_dp)) ERROR STOP "Inverse real FFT"
+         complex_grid%array = CMPLX(real_grid%array, 0.0_dp, dp)
+         CALL pw_transfer(complex_grid, reference)
+         CALL pw_transfer(real_grid, coefficients)
+         IF (.NOT. ALL(ABS(coefficients%array - reference%array) < 1.e-11_dp)) ERROR STOP "Forward real FFT"
+         CALL complex_grid%release()
+         CALL real_grid%release()
+         CALL reference%release()
+         CALL coefficients%release()
+         CALL pw_grid_release(grid)
+      END DO
+      CALL finalize_fft("")
+   END SUBROUTINE check_real_fft
 
 ! **************************************************************************************************
 !> \brief Preserve independent reflection symmetry on even real-grid Fourier boundaries.
