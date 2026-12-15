@@ -269,7 +269,7 @@ CONTAINS
 
       IF (x_data(irep, 1)%general_parameter%hfx_library == hfx_library_is_libheric) THEN
          CALL hfx_libheric_integrate_four_center(qs_env, x_data(irep, 1), ks_matrix, ehfx, rho_ao, &
-                                                 hfx_section, para_env, geometry_did_change, irep, &
+                                                 hfx_section, para_env, geometry_did_change, &
                                                  distribute_fock_matrix, ispin, nspins)
          RETURN
       END IF
@@ -2957,7 +2957,6 @@ CONTAINS
 !> \param hfx_section input_section HFX
 !> \param para_env MPI environment
 !> \param geometry_did_change flag that indicates we have to recalc integrals
-!> \param irep index for the HF section replica
 !> \param distribute_fock_matrix flag that indicates whether to communicate the
 !>        new fock matrix or not
 !> \param ispin spin index of this call, 1 for alpha, 2 for beta
@@ -2967,7 +2966,7 @@ CONTAINS
 !> \author Johannes Menzel
 ! **************************************************************************************************
    SUBROUTINE hfx_libheric_integrate_four_center(qs_env, x_data, ks_matrix, ehfx, rho_ao, &
-                                                 hfx_section, para_env, geometry_did_change, irep, &
+                                                 hfx_section, para_env, geometry_did_change, &
                                                  distribute_fock_matrix, ispin, nspins)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -2978,7 +2977,6 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: hfx_section
       TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL                                            :: geometry_did_change
-      INTEGER                                            :: irep
       LOGICAL, INTENT(IN)                                :: distribute_fock_matrix
       INTEGER, INTENT(IN)                                :: ispin
       INTEGER, INTENT(IN), OPTIONAL                      :: nspins
