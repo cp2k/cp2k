@@ -4,6 +4,7 @@
 
 import argparse
 import collections
+import gzip
 import io
 import re
 import sys
@@ -22,7 +23,7 @@ re_conv = re.compile(
 
 # ======================================================================================
 def process_log_file(fhandle: TextIO) -> None:
-    short_filename = path.basename(fhandle.name)[:-4]
+    short_filename = path.basename(fhandle.name).removesuffix(".ast.gz")
     is_unittest = short_filename.endswith("_unittest.F")
 
     def msg(message: str, conv_num: int) -> None:
@@ -173,9 +174,9 @@ def process_log_file(fhandle: TextIO) -> None:
 
 # ======================================================================================
 def process_file(fn: str) -> str:
-    assert fn.endswith(".ast")
+    assert fn.endswith(".ast.gz")
     output = io.StringIO()
-    with open(fn, encoding="utf8") as fhandle, redirect_stdout(output):
+    with gzip.open(fn, "rt", encoding="utf8") as fhandle, redirect_stdout(output):
         process_log_file(fhandle)
     return output.getvalue()
 
@@ -204,20 +205,13 @@ def parse_args(line: str) -> List[str]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Checks the given ASTs for violations of the coding conventions",
-        epilog="""\
-For generating the abstract syntax tree (ast) run gfortran
-with "-fdump-fortran-original" and redirect output to file.
-This can be achieved by putting
-    FCLOGPIPE = >$(notdir $<).ast
-in the cp2k arch-file.
-""",
     )
     parser.add_argument(
         "files",
         metavar="<ast-file>",
         type=str,
         nargs="+",
-        help="files containing dumps of the AST",
+        help="gzip-compressed AST dumps from redirect_gfortran_output.py",
     )
     parser.add_argument(
         "-j",
@@ -233,9 +227,7 @@ in the cp2k arch-file.
 
     if args.jobs == 1 or len(args.files) == 1:
         for fn in args.files:
-            assert fn.endswith(".ast")
-            with open(fn, encoding="utf8") as fhandle:
-                process_log_file(fhandle)
+            sys.stdout.write(process_file(fn))
     else:
         max_workers = None if args.jobs == 0 else min(args.jobs, len(args.files))
         with ProcessPoolExecutor(max_workers=max_workers) as executor:

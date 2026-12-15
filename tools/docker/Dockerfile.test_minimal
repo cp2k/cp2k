@@ -118,7 +118,7 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
     --install_prefix /opt/cp2k/install \
     --ci_report --fail_on_warnings \
     --cmake_args ' \
-      -DCMAKE_BUILD_TYPE=Debug'
+      -DCMAKE_BUILD_TYPE=Debug' && rm -rf ./build
 
 # Run regression tests.
 # The TESTOPTS are passed in addition to the test options of the run_tests script.

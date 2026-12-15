@@ -43,7 +43,7 @@ if command -v run-clang-tidy &> /dev/null; then
 else
   echo "WARNING: run-clang-tidy not found: the C/C++ checks with clang-tidy are skipped"
 fi
-"${CP2K_ROOT}"/tools/conventions/analyze_gfortran_ast.py "${CMAKE_BUILD_PATH}"/*.ast --jobs "${NUM_PROCS}" \
+"${CP2K_ROOT}"/tools/conventions/analyze_gfortran_ast.py "${CMAKE_BUILD_PATH}"/*.ast.gz --jobs "${NUM_PROCS}" \
   &> "${CMAKE_BUILD_PATH}"/ast.issues
 ((VERBOSE > 0)) && cat "${CMAKE_BUILD_PATH}"/ast.issues
 "${CP2K_ROOT}"/tools/conventions/analyze_gfortran_warnings.py "${CMAKE_BUILD_PATH}"/*.warn --jobs "${NUM_PROCS}" \

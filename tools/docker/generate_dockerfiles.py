@@ -589,6 +589,8 @@ def install_cp2k(
     # expanded by build_cp2k.sh only after sourcing the toolchain setup file.
     preset_flag = f"    --preset {preset} \\\n" if preset else ""
     cmake_lines = " \\\n".join(f"      {arg}" for arg in cmake_args)
+    # Debug regtests run from the installation, not the large build tree.
+    cleanup = " && rm -rf ./build" if install and version.endswith("dbg") else ""
     output += rf"""
 # Install CP2K sources.
 WORKDIR /opt/cp2k
@@ -605,7 +607,7 @@ COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/build_cp2k.sh ./tools/make_cp
     --setup /opt/cp2k-toolchain/install/setup \
 {preset_flag}{install_flags}    {no_install_flag}--ci_report --fail_on_warnings{extra_flags} \
     --cmake_args ' \
-{cmake_lines}'
+{cmake_lines}'{cleanup}
 """
     return output
 
