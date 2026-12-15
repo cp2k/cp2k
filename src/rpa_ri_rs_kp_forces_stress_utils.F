@@ -294,6 +294,7 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
                                     ispin, .TRUE., fft_work, values_k)
+            J_psi(:, :, :) = z_zero
             CALL exchange_operator_times_orbitals(fft_work, W_R, values_k, para_env, k_counts, &
                                                   gwkp_env%psi_lm_k(:, :, :, ispin), J_psi)
             CALL band_weights_of_greens_function(bs_env, para_env, ispin, 0.0_dp, .TRUE., &

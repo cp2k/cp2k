@@ -87,6 +87,7 @@ MODULE ri_rs_kp_types
    TYPE X_ll_fft_batch_type
       INTEGER(KIND=int_1), ALLOCATABLE      :: weight(:, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:) => NULL()
+      LOGICAL                               :: owns_input = .TRUE.
    END TYPE X_ll_fft_batch_type
 
    TYPE ll_segment_type
@@ -115,6 +116,8 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: image_shift(:, :)
       INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
       REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
+      ! Plans kept together share the memory budget for the inverse FFT buffers.
+      INTEGER                                :: n_resident = 1
       TYPE(k_grid_to_cell_work_type)         :: inverse
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
       TYPE(lattice_fft_profile_type)         :: profile = lattice_fft_profile_type()
@@ -256,7 +259,7 @@ CONTAINS
       CALL k_grid_to_cell_release(work%inverse)
       IF (ALLOCATED(work%batches)) THEN
          DO ibatch = 1, SIZE(work%batches)
-            IF (ASSOCIATED(work%batches(ibatch)%input)) THEN
+            IF (work%batches(ibatch)%owns_input .AND. ASSOCIATED(work%batches(ibatch)%input)) THEN
                CALL fft_deallocate(work%batches(ibatch)%input)
             END IF
          END DO
@@ -268,6 +271,7 @@ CONTAINS
       END IF
       IF (ALLOCATED(work%q_source)) DEALLOCATE (work%q_source, work%local_index_of_q)
       work%profile = lattice_fft_profile_type()
+      work%n_resident = 1
       work%setup_seconds = 0.0_dp
       work%cache_hit = .FALSE.
       work%n_G_ll_from_conjugate = 0
