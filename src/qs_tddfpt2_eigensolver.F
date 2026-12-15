@@ -46,6 +46,7 @@ MODULE qs_tddfpt2_eigensolver
                                               kernel_env_type
    USE qs_scf_methods,                  ONLY: eigensolver
    USE qs_tddfpt2_bse_utils,            ONLY: tddfpt_apply_bse,&
+                                              tddfpt_apply_bse_explicit,&
                                               zeroth_order_gw
    USE qs_tddfpt2_fhxc,                 ONLY: fhxc_kernel,&
                                               stda_kernel
@@ -375,10 +376,8 @@ CONTAINS
 
       INTEGER                                            :: handle, ispin, ivect, nspins, nvects
       INTEGER, DIMENSION(maxspins)                       :: nmo_occ
-      LOGICAL                                            :: do_admm, do_bse, do_bse_gw_only, &
-                                                            do_bse_w_only, do_hfx, &
-                                                            do_lri_response, is_rks_triplets, &
-                                                            re_int
+      LOGICAL :: do_admm, do_bse, do_bse_explicit, do_bse_gw_only, do_bse_w_only, do_hfx, &
+         do_lri_response, is_rks_triplets, re_int
       REAL(KIND=dp)                                      :: rcut, scale
       TYPE(cp_fm_type)                                   :: fm_dummy
       TYPE(full_kernel_env_type), POINTER                :: kernel_env_admm_aux
@@ -400,9 +399,11 @@ CONTAINS
       do_bse = tddfpt_control%do_bse
       do_bse_w_only = tddfpt_control%do_bse_w_only
       do_bse_gw_only = tddfpt_control%do_bse_gw_only
+      do_bse_explicit = tddfpt_control%bse_control%do_explicit
       IF (do_bse) do_hfx = .FALSE.
       IF (do_bse_w_only) do_hfx = .FALSE.
       IF (do_bse_gw_only) do_hfx = .FALSE.
+      IF (do_bse_explicit) do_hfx = .FALSE.
 
       IF (debug_this_module) THEN
          CPASSERT(nspins > 0)
@@ -500,7 +501,7 @@ CONTAINS
          END IF
 
          ! orbital energy difference term
-         IF ((.NOT. do_bse) .AND. (.NOT. do_bse_gw_only)) THEN
+         IF ((.NOT. do_bse) .AND. (.NOT. do_bse_gw_only) .AND. (.NOT. do_bse_explicit)) THEN
             CALL tddfpt_apply_energy_diff(Aop_evects=Aop_evects, evects=evects, S_evects=S_evects, &
                                           gs_mos=gs_mos, matrix_ks=matrix_ks, tddfpt_control=tddfpt_control)
          ELSE
@@ -564,8 +565,13 @@ CONTAINS
          IF ((do_bse) .OR. (do_bse_w_only)) THEN
             ! add dynamical screening
             ! CALL tddfpt_apply_bse_debug(Aop_evects=Aop_evects, evects=evects, gs_mos=gs_mos, qs_env=qs_env)
-            CALL tddfpt_apply_bse(Aop_evects=Aop_evects, evects=evects, gs_mos=gs_mos, qs_env=qs_env, &
-                                  S_evects=S_evects)
+            IF (do_bse_explicit) THEN
+               CALL tddfpt_apply_bse_explicit(Aop_evects=Aop_evects, evects=evects, gs_mos=gs_mos, &
+                                              qs_env=qs_env, work_matrices=work_matrices)
+            ELSE
+               CALL tddfpt_apply_bse(Aop_evects=Aop_evects, evects=evects, gs_mos=gs_mos, qs_env=qs_env, &
+                                     S_evects=S_evects)
+            END IF
          END IF
 
       END IF

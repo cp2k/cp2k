@@ -99,6 +99,7 @@ MODULE qs_tddfpt2_methods
    USE qs_scf_methods,                  ONLY: eigensolver
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE qs_tddfpt2_assign,               ONLY: assign_state
+   USE qs_tddfpt2_bse_utils,            ONLY: get_screenedex
    USE qs_tddfpt2_densities,            ONLY: tddfpt_construct_aux_fit_density,&
                                               tddfpt_construct_ground_state_orb_density
    USE qs_tddfpt2_eigensolver,          ONLY: tddfpt_davidson_solver,&
@@ -115,6 +116,7 @@ MODULE qs_tddfpt2_methods
    USE qs_tddfpt2_restart,              ONLY: tddfpt_read_restart,&
                                               tddfpt_write_newtonx_output,&
                                               tddfpt_write_restart
+   USE qs_tddfpt2_sbse_utils,           ONLY: release_sbse_integrals
    USE qs_tddfpt2_smearing_methods,     ONLY: tddfpt_smeared_occupation
    USE qs_tddfpt2_soc,                  ONLY: tddfpt_soc
    USE qs_tddfpt2_stda_types,           ONLY: allocate_stda_env,&
@@ -437,6 +439,9 @@ CONTAINS
             ! calculate S_half and Lowdin MO coefficients
             CALL get_lowdin_mo_coefficients(qs_env, sub_env, work_matrices)
          END IF
+         IF (tddfpt_control%bse_control%do_explicit .AND. (.NOT. tddfpt_control%bse_control%do_ao)) THEN
+            CALL get_screenedex(qs_env, work_matrices, gs_mos, kernel_env)
+         END IF
       ELSE IF (tddfpt_control%kernel == tddfpt_kernel_stda) THEN
          ! setup for kernel_stda outside tddfpt_energies
          CALL cp_fm_get_info(gs_mos(1)%mos_occ, nrow_global=nao)
@@ -449,11 +454,14 @@ CONTAINS
          CALL stda_create_work_matrices(work_matrices, gs_mos, nstates, qs_env, sub_env)
          !
          CALL stda_init_matrices(qs_env, stda_kernel, sub_env, &
-                                 work_matrices, tddfpt_control)
+                                 work_matrices, tddfpt_control, gs_mos)
          !
          kernel_env%stda_kernel => stda_kernel
          NULLIFY (kernel_env%full_kernel)
          NULLIFY (kernel_env%admm_kernel)
+         IF (tddfpt_control%bse_control%do_explicit .AND. (.NOT. tddfpt_control%bse_control%do_ao)) THEN
+            CALL get_screenedex(qs_env, work_matrices, gs_mos, kernel_env)
+         END IF
       ELSE IF (tddfpt_control%kernel == tddfpt_kernel_none) THEN
          ! allocate pools and work matrices
          nstates = tddfpt_control%nstates
@@ -623,6 +631,9 @@ CONTAINS
          END IF
          CALL release_kernel_env(kernel_env%full_kernel)
       ELSE IF (tddfpt_control%kernel == tddfpt_kernel_stda) THEN
+         IF (tddfpt_control%do_bse) THEN
+            CALL release_sbse_integrals(stda_kernel, work_matrices)
+         END IF
          CALL deallocate_stda_env(stda_kernel)
       ELSE IF (tddfpt_control%kernel == tddfpt_kernel_none) THEN
          !
