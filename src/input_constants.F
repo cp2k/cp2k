@@ -1526,9 +1526,9 @@ MODULE input_constants
    INTEGER, PARAMETER, PUBLIC               :: smeagol_runtype_bulktransport = 0, &
                                                smeagol_runtype_emtransport = 1
 
-   ! DFT%SOC%METHOD: spin-orbit coupling once after the SCF or in every SCF step
+   ! DFT%SOC%METHOD: source of the spin-orbit matrices
    INTEGER, PARAMETER, PUBLIC               :: soc_method_none = 0, &
-                                               soc_method_perturbative = 1, &
-                                               soc_method_self_consistent = 2
+                                               soc_method_gth = 1, &
+                                               soc_method_x2c = 2
 
 END MODULE input_constants

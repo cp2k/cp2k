@@ -934,9 +934,13 @@ CONTAINS
       tmp_section => section_vals_get_subs_vals(dft_section, "SMEAGOL")
       CALL read_smeagol_control(dft_control%smeagol_control, tmp_section)
 
-      ! spin-orbit coupling of the GTH pseudopotentials in the total energy, forces and stress
+      ! spin-orbit coupling of the GTH pseudopotentials or of X2C in the total energy
       CALL section_vals_val_get(dft_section, "SOC%_SECTION_PARAMETERS_", l_val=is_present)
-      IF (is_present) CALL section_vals_val_get(dft_section, "SOC%METHOD", i_val=dft_control%soc_method)
+      IF (is_present) THEN
+         CALL section_vals_val_get(dft_section, "SOC%METHOD", i_val=dft_control%soc_method)
+         CALL section_vals_val_get(dft_section, "SOC%SELF_CONSISTENT", &
+                                   l_val=dft_control%soc_self_consistent)
+      END IF
 
    END SUBROUTINE read_dft_control
 

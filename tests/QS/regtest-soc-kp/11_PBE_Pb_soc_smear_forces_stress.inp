@@ -46,7 +46,6 @@
       &END SMEAR
     &END SCF
     &SOC
-      METHOD PERTURBATIVE
     &END SOC
     &XC
       &XC_FUNCTIONAL PBE

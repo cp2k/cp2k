@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Z-vector equation with k-points (GPW or GAPW, LDA and GGA functionals): forces and stress
 !>        of an energy that is not variational in the SCF orbitals. Designed for general use
-!>        (currently used by DFT%SOC with METHOD PERTURBATIVE and by RI_RS_RPA).
+!>        (currently used by DFT%SOC without SELF_CONSISTENT and by RI_RS_RPA).
 !>
 !>        A converged SCF gives the orbitals ψ_p(k,r) = Σ_μ C_μp(k) φ_μ(k,r) and orbital energies
 !>        ε_p(k). An energy ΔE (e.g. the spin-orbit coupling energy) is computed from C_μp(k) and

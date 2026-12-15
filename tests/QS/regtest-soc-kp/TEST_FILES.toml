@@ -1,5 +1,5 @@
 # DFT%SOC: spin-orbit coupling of the GTH pseudopotentials added to the PBE total energy, forces and stress (HI, 3x3x3 k mesh; 02 and 03 with 2x2x2);
-# 04: SOC%METHOD SELF_CONSISTENT; 05: AuH, spin-orbit coupling of the Au 5d orbitals;
+# 04: SOC%SELF_CONSISTENT; 05: AuH, spin-orbit coupling of the Au 5d orbitals;
 # 06 and 08: with DFT+U (HI, U on I 5p; 06: METHOD LOWDIN, 08: METHOD MULLIKEN), diagonal stress and force on H compared with finite differences of the energy;
 # 09: METHOD GAPW with all-electron H, stress and force on H compared with finite differences of the energy;
 # 10: SELF_CONSISTENT, spinor bands with spin texture (PRINT%BAND_STRUCTURE) and spinor cubes (PRINT%MO_CUBES), polar hexagonal HI;

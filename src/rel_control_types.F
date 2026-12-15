@@ -14,6 +14,8 @@
 ! **************************************************************************************************
 MODULE rel_control_types
 
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE input_constants,                 ONLY: rel_none,&
                                               rel_sczora_mp
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
@@ -43,6 +45,9 @@ MODULE rel_control_types
 !> \param method used relativistic method (NONE, DKH, ZORA)
 !> \param DKH_order order of the DKH transformation (0, 1, 2, 3)
 !> \param ZORA_type ZORA with atomic model potential, unscaled or scaled (MP, SCMP)
+!> \param x2c_spin_orbit_matrices spin-orbit matrices L^α_μν(R) of the X2C Hamiltonian in the
+!>        atomic orbitals, (α = x, y, z; cell R), computed with the X2C correction of the kinetic
+!>        energy matrix when DFT%SOC%METHOD is X2C
 !> \par History
 !>      09.2002 created [fawzi] for scf_control_type
 !>      10.2008 copied to rel_control_type [JT]
@@ -52,6 +57,7 @@ MODULE rel_control_types
       INTEGER                               :: rel_method = -1
       INTEGER                               :: rel_DKH_order = -1
       INTEGER                               :: rel_ZORA_type = -1
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: x2c_spin_orbit_matrices => NULL()
    END TYPE rel_control_type
 
 CONTAINS
@@ -83,14 +89,12 @@ CONTAINS
 !>      09.2002 created [fawzi] for scf_control_type
 !>      10.2008 copied to rel_control_type [JT]
 !> \author Fawzi Mohamed
-!> \note
-!>      at the moment does nothing
 ! **************************************************************************************************
    SUBROUTINE rel_c_release(rel_control)
 
-      TYPE(rel_control_type), INTENT(IN)                 :: rel_control
+      TYPE(rel_control_type), INTENT(INOUT)              :: rel_control
 
-      MARK_USED(rel_control)
+      CALL dbcsr_deallocate_matrix_set(rel_control%x2c_spin_orbit_matrices)
 
    END SUBROUTINE rel_c_release
 
