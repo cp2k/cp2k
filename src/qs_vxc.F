@@ -64,8 +64,8 @@ MODULE qs_vxc
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE skala_env_types,                 ONLY: skala_gpw_state_type
    USE skala_gpw_functional,            ONLY: skala_gpw_eval
-   USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_native,&
+   USE skala_model_selection,           ONLY: skala_backend_native,&
+                                              skala_model_for_section,&
                                               skala_model_info_type
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: calc_xc_density,&
@@ -252,7 +252,7 @@ CONTAINS
          vdW_nl = .FALSE.
       END IF
       IF (PRESENT(edisp)) edisp = 0.0_dp
-      model_info = describe_skala_backend(xc_section)
+      model_info = skala_model_for_section(xc_section, skala_env_state)
       native_skala_grid = model_info%kind == skala_backend_native
       defer_native_skala_to_atom_composite = .FALSE.
       IF (PRESENT(native_skala_defer_to_atom_composite)) THEN

@@ -132,6 +132,8 @@ MODULE qs_ks_utils
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active,&
                                               qs_upf_inverse_scf_integrate
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
+   USE skala_model_selection,           ONLY: skala_model_for_section,&
+                                              skala_model_info_type
    USE task_list_types,                 ONLY: task_list_type
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: xc_exc_calc,&
@@ -1563,6 +1565,7 @@ CONTAINS
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
       TYPE(section_vals_type), POINTER                   :: input, xc_section
+      TYPE(skala_model_info_type)                        :: model_info
       TYPE(task_list_type), POINTER                      :: task_list
 
       CALL timeset(routineN, handle)
@@ -1585,10 +1588,11 @@ CONTAINS
       gapw = dft_control%qs_control%gapw
       gapw_xc = dft_control%qs_control%gapw_xc
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
-      gapw_composite_reference = qs_env%skala%backend%gapw_composite_reference .AND. &
+      model_info = skala_model_for_section(xc_section, qs_env%skala)
+      gapw_composite_reference = model_info%gapw_composite_reference .AND. &
                                  (gapw .OR. gapw_xc)
       gapw_composite_direct_ao = gapw_composite_reference .AND. &
-                                 qs_env%skala%backend%gapw_composite_direct_ao
+                                 model_info%gapw_composite_direct_ao
       do_ppl = dft_control%qs_control%do_ppl_method == do_ppl_grid
 
       rigpw = dft_control%qs_control%rigpw

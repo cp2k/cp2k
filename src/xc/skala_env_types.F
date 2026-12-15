@@ -83,20 +83,18 @@ MODULE skala_env_types
 !>        \var dispersion_reference resolved D3 reference functional name (""/none when unknown)
 !>        \var needs density/derivative requirements of the backend kind
    TYPE :: skala_model_info_type
+      ! Backend/model selection read from the active XC_FUNCTIONAL subsection
       INTEGER :: kind = skala_backend_none
       LOGICAL :: is_model = .FALSE.
-      LOGICAL :: uses_skala_checkpoint = .FALSE.
       CHARACTER(LEN=default_path_length) :: model_name = ""
       CHARACTER(LEN=default_string_length) :: base_functional = ""
       LOGICAL :: base_functional_explicit = .FALSE.
       INTEGER :: gpu_mode = do_gpu_auto
-      CHARACTER(LEN=default_string_length) :: dispersion_reference = ""
-      TYPE(skala_backend_needs_type) :: needs
-      ! Model evaluation options (common)
+      ! Model evaluation options read from the active subsection
       INTEGER :: gapw_representation = skala_gapw_cp2k_default
       LOGICAL :: model_fp64 = .FALSE.
       LOGICAL :: diagnostics = .FALSE.
-      ! Native-grid options
+      ! Native-grid options read from SKALA_NATIVE
       INTEGER :: atom_partition = skala_gpw_atom_partition_smooth
       LOGICAL :: atom_chunks = .TRUE.
       INTEGER :: atom_chunk_max_rows = -1
@@ -108,7 +106,11 @@ MODULE skala_env_types
       LOGICAL :: gapw_atom_composite_diagnostic = .FALSE.
       INTEGER :: gapw_atom_composite_components = 1
       REAL(dp) :: gapw_atom_composite_fd_step = 3.0E-3_dp
+      ! Derived from the fields above by the unified reader
       LOGICAL :: uses_atom_composite_grid = .FALSE.
+      LOGICAL :: uses_skala_checkpoint = .FALSE.
+      CHARACTER(LEN=default_string_length) :: dispersion_reference = ""
+      TYPE(skala_backend_needs_type) :: needs
    END TYPE skala_model_info_type
 
    TYPE :: skala_execution_target_type
@@ -425,6 +427,7 @@ MODULE skala_env_types
       TYPE(skala_execution_target_type)          :: execution_target
       LOGICAL                                    :: backend_resolved = .FALSE.
       TYPE(skala_model_info_type)        :: backend
+      TYPE(section_vals_type), POINTER            :: primary_xc_section => NULL()
       TYPE(native_grid_cache_type)                       :: native_grid_cache
       TYPE(native_atom_cache_type)                       :: native_atom
    END TYPE skala_gpw_state_type

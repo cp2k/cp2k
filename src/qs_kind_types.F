@@ -64,7 +64,6 @@ MODULE qs_kind_types
         gapw_1c_orb, gapw_1c_small, gapw_1c_very_large, plus_u_lowdin, plus_u_tensorial
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
-                                              section_vals_get_subs_vals2,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
@@ -1453,68 +1452,21 @@ CONTAINS
    END SUBROUTINE init_qs_kind_set
 
 ! **************************************************************************************************
-!> \brief Resolve the active model's pseudopotential GAPW representation.
-!> \param force_env_section ...
-!> \return CP2K default when no GauXC model replaces the XC functional
-! **************************************************************************************************
-   FUNCTION skala_gapw_representation_from_input(force_env_section) RESULT(representation)
-      TYPE(section_vals_type), POINTER                   :: force_env_section
-      INTEGER                                            :: representation
-
-      CHARACTER(LEN=default_path_length)                 :: model_key, model_name
-      CHARACTER(LEN=default_string_length)               :: functional_key, functional_name
-      INTEGER                                            :: ifun
-      TYPE(section_vals_type), POINTER                   :: functional, functionals
-
-      representation = skala_gapw_cp2k_default
-      functionals => section_vals_get_subs_vals(force_env_section, "DFT%XC%XC_FUNCTIONAL")
-      IF (.NOT. ASSOCIATED(functionals)) RETURN
-
-      ifun = 0
-      DO
-         ifun = ifun + 1
-         functional => section_vals_get_subs_vals2(functionals, i_section=ifun)
-         IF (.NOT. ASSOCIATED(functional)) EXIT
-
-         IF (functional%section%name == "SKALA_NATIVE") THEN
-            CALL section_vals_val_get(functional, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
-                                      i_val=representation)
-            RETURN
-         END IF
-         IF (functional%section%name /= "GAUXC") CYCLE
-
-         CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
-         CALL section_vals_val_get(functional, "FUNCTIONAL", c_val=functional_name)
-         model_key = ADJUSTL(model_name)
-         functional_key = ADJUSTL(functional_name)
-         CALL uppercase(model_key)
-         CALL uppercase(functional_key)
-         IF (TRIM(model_key) /= "" .AND. TRIM(model_key) /= "NONE" .AND. &
-             TRIM(model_key) /= TRIM(functional_key)) THEN
-            CALL section_vals_val_get(functional, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
-                                      i_val=representation)
-         END IF
-         RETURN
-      END DO
-
-   END FUNCTION skala_gapw_representation_from_input
-
-! **************************************************************************************************
 !> \brief ...
 !> \param qs_kind_set ...
 !> \param qs_control ...
 !> \param force_env_section ...
-!> \param modify_qs_control  whether the qs_control should be modified
 !> \param gapw_representation ...
+!> \param modify_qs_control  whether the qs_control should be modified
 ! **************************************************************************************************
-   SUBROUTINE init_gapw_basis_set(qs_kind_set, qs_control, force_env_section, modify_qs_control, &
-                                  gapw_representation)
+   SUBROUTINE init_gapw_basis_set(qs_kind_set, qs_control, force_env_section, gapw_representation, &
+                                  modify_qs_control)
 
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_control_type), POINTER                     :: qs_control
       TYPE(section_vals_type), POINTER                   :: force_env_section
+      INTEGER, INTENT(IN)                                :: gapw_representation
       LOGICAL, OPTIONAL                                  :: modify_qs_control
-      INTEGER, OPTIONAL                                  :: gapw_representation
 
       CHARACTER(LEN=default_string_length)               :: bsname
       INTEGER                                            :: bas1c, ikind, ilevel, nkind, &
@@ -1533,11 +1485,7 @@ CONTAINS
       IF (PRESENT(modify_qs_control)) THEN
          my_mod_control = modify_qs_control
       END IF
-      IF (PRESENT(gapw_representation)) THEN
-         representation = gapw_representation
-      ELSE
-         representation = skala_gapw_representation_from_input(force_env_section)
-      END IF
+      representation = gapw_representation
 
       IF (ASSOCIATED(qs_kind_set)) THEN
 

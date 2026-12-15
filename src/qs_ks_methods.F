@@ -153,13 +153,11 @@ MODULE qs_ks_methods
    USE se_fock_matrix,                  ONLY: build_se_fock_matrix
    USE skala_gpw_functional,            ONLY: ensure_native_skala_grid_scope,&
                                               skala_execution_use_cuda
-   USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              gauxc_model_none_selected,&
+   USE skala_model_selection,           ONLY: gauxc_model_none_selected,&
                                               get_gauxc_section,&
-                                              skala_env_configured,&
-                                              skala_env_model,&
-                                              skala_model_info_type,&
-                                              xc_section_uses_native_skala_grid
+                                              skala_backend_native,&
+                                              skala_model_for_section,&
+                                              skala_model_info_type
    USE smeagol_interface,               ONLY: smeagol_shift_v_hartree
    USE surface_dipole,                  ONLY: calc_dipsurf_potential
    USE tblite_ks_matrix,                ONLY: build_tblite_ks_matrix
@@ -687,12 +685,8 @@ CONTAINS
          IF (PRESENT(ext_xc_section)) xc_section => ext_xc_section
       END IF
 
-      native_skala_evaluator = xc_section_uses_native_skala_grid(xc_section)
-      IF (PRESENT(ext_xc_section) .OR. .NOT. skala_env_configured(qs_env%skala)) THEN
-         model_info = describe_skala_backend(xc_section)
-      ELSE
-         model_info = skala_env_model(qs_env%skala)
-      END IF
+      model_info = skala_model_for_section(xc_section, qs_env%skala)
+      native_skala_evaluator = model_info%kind == skala_backend_native
       IF (dft_control%use_model_backend .AND. .NOT. native_skala_evaluator .AND. &
           use_virial .AND. calculate_forces) THEN
          CALL cp_abort(__LOCATION__, &

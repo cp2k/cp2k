@@ -213,7 +213,7 @@ MODULE qs_environment
    USE semi_empirical_types,            ONLY: se_taper_create,&
                                               se_taper_type
    USE semi_empirical_utils,            ONLY: se_cutoff_compatible
-   USE skala_model_selection,           ONLY: skala_env_configure,&
+   USE skala_model_selection,           ONLY: skala_env_configure_model,&
                                               skala_env_model,&
                                               skala_env_uses_skala_checkpoint,&
                                               xc_section_uses_native_skala_grid
@@ -1224,10 +1224,7 @@ CONTAINS
       CALL read_dft_control(dft_control, dft_section, cell)
       ! Resolve the fixed XC model/backend selection once for later readers.
       xc_section => section_vals_get_subs_vals(dft_section, "XC")
-      CALL skala_env_configure(qs_env%skala, xc_section)
-      IF (qs_env%skala%backend%needs%kinetic_energy_density) THEN
-         dft_control%use_kinetic_energy_density = .TRUE.
-      END IF
+      CALL skala_env_configure_model(qs_env%skala, xc_section)
 
       ! Set periodicity flag
       dft_control%qs_control%periodicity = SUM(cell%perd)

@@ -104,10 +104,8 @@ MODULE qs_vxc_atom
                                               skala_gapw_density_partition_hard_only,&
                                               skala_gapw_density_partition_none,&
                                               skala_gapw_density_partition_soft_only
-   USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_native,&
-                                              skala_env_configured,&
-                                              skala_env_model,&
+   USE skala_model_selection,           ONLY: skala_backend_native,&
+                                              skala_model_for_section,&
                                               skala_model_info_type
    USE spherical_harmonics,             ONLY: y_lm
    USE util,                            ONLY: get_limit
@@ -544,13 +542,7 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(my_xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", &
                                 i_val=myfun)
-      IF (PRESENT(xc_section_external)) THEN
-         backend_desc = describe_skala_backend(my_xc_section)
-      ELSE IF (skala_env_configured(qs_env%skala)) THEN
-         backend_desc = skala_env_model(qs_env%skala)
-      ELSE
-         backend_desc = describe_skala_backend(my_xc_section)
-      END IF
+      backend_desc = skala_model_for_section(my_xc_section, qs_env%skala)
       skala_atom_grid = backend_desc%is_model
       native_skala_grid = backend_desc%kind == skala_backend_native
       gapw_representation = backend_desc%gapw_representation

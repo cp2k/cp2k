@@ -51,8 +51,8 @@ MODULE skala_model_selection
              skala_model_info_type, skala_backend_kind, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
-             skala_env_model, skala_env_configure, skala_env_configured, &
-             skala_env_uses_skala_checkpoint, &
+             skala_env_model, skala_env_configure_model, skala_env_uses_skala_checkpoint, &
+             skala_model_for_section, skala_functionals_kinetic_energy_density, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
              xc_section_uses_skala_checkpoint, xc_section_uses_skala_model, &
              skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
@@ -168,10 +168,12 @@ CONTAINS
 !>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
 !>        available rather than the full XC section.
 !> \param func_section ...
+!> \param read_options ...
 !> \return backend descriptor
 ! **************************************************************************************************
-   FUNCTION describe_skala_functional_section(func_section) RESULT(desc)
+   FUNCTION describe_skala_functional_section(func_section, read_options) RESULT(desc)
       TYPE(section_vals_type), POINTER                   :: func_section
+      LOGICAL, INTENT(IN), OPTIONAL                      :: read_options
       TYPE(skala_model_info_type)                        :: desc
 
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
@@ -187,7 +189,7 @@ CONTAINS
             END SELECT
          END IF
       END IF
-      CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc)
+      CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc, read_options)
 
    END FUNCTION describe_skala_functional_section
 
@@ -198,7 +200,7 @@ CONTAINS
 !> \param skala_state the qs_env-owned SKALA state
 !> \param xc_section the primary XC section
 ! **************************************************************************************************
-   SUBROUTINE skala_env_configure(skala_state, xc_section)
+   SUBROUTINE skala_env_configure_model(skala_state, xc_section)
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
       TYPE(section_vals_type), POINTER                   :: xc_section
 
@@ -206,23 +208,67 @@ CONTAINS
       IF (skala_state%backend_resolved) RETURN
 
       skala_state%backend = describe_skala_backend(xc_section)
+      skala_state%primary_xc_section => xc_section
       skala_state%backend_resolved = .TRUE.
 
-   END SUBROUTINE skala_env_configure
+   END SUBROUTINE skala_env_configure_model
 
 ! **************************************************************************************************
-!> \brief Whether the primary backend selection has already been cached.
-!> \param skala_state the qs_env-owned SKALA state
+!> \brief Return the model record for the given XC section.
+!>        Uses the cached primary record when the section matches it, otherwise reads the section.
+!>        Keeps callers that accept arbitrary XC sections (EC, response, ADMM, ...) correct without
+!>        exposing the cache layout to them.
+!> \param xc_section the XC section to resolve
+!> \param skala_state the qs_env-owned SKALA state (may be unassociated)
+!> \return backend descriptor
+! **************************************************************************************************
+   FUNCTION skala_model_for_section(xc_section, skala_state) RESULT(desc)
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      TYPE(skala_model_info_type)                        :: desc
+
+      IF (ASSOCIATED(skala_state)) THEN
+         IF (skala_state%backend_resolved .AND. &
+             ASSOCIATED(skala_state%primary_xc_section, xc_section)) THEN
+            desc = skala_state%backend
+            RETURN
+         END IF
+      END IF
+      desc = describe_skala_backend(xc_section)
+
+   END FUNCTION skala_model_for_section
+
+! **************************************************************************************************
+!> \brief Whether the XC_FUNCTIONAL subsection selects a model that enables CP2K's tau machinery.
+!>        Handles the native and GauXC model backends without requiring callers to know the record.
+!> \param xc_fun_section the XC_FUNCTIONAL section
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION skala_env_configured(skala_state) RESULT(configured)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      LOGICAL                                            :: configured
+   FUNCTION skala_functionals_kinetic_energy_density(xc_fun_section) RESULT(res)
+      TYPE(section_vals_type), POINTER                   :: xc_fun_section
+      LOGICAL                                            :: res
 
-      configured = ASSOCIATED(skala_state)
-      IF (configured) configured = skala_state%backend_resolved
+      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      TYPE(skala_backend_needs_type)                     :: needs
+      TYPE(skala_model_info_type)                        :: desc
 
-   END FUNCTION skala_env_configured
+      res = .FALSE.
+      IF (.NOT. ASSOCIATED(xc_fun_section)) RETURN
+
+      gauxc_section => section_vals_get_subs_vals(xc_fun_section, "GAUXC")
+      IF (ASSOCIATED(gauxc_section)) THEN
+         desc = describe_skala_functional_section(gauxc_section, read_options=.FALSE.)
+         needs = skala_backend_needs(desc%kind)
+         res = res .OR. needs%kinetic_energy_density
+      END IF
+      native_section => section_vals_get_subs_vals(xc_fun_section, "SKALA_NATIVE")
+      IF (ASSOCIATED(native_section)) THEN
+         desc = describe_skala_functional_section(native_section, read_options=.FALSE.)
+         needs = skala_backend_needs(desc%kind)
+         res = res .OR. needs%kinetic_energy_density
+      END IF
+
+   END FUNCTION skala_functionals_kinetic_energy_density
 
 ! **************************************************************************************************
 !> \brief Return the cached backend descriptor of the run's primary XC model.

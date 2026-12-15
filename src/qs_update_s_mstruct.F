@@ -43,6 +43,8 @@ MODULE qs_update_s_mstruct
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: scf_env_did_change
    USE qs_upf_inverse_core,             ONLY: qs_upf_nc_core_prepare
+   USE skala_model_selection,           ONLY: skala_model_for_section,&
+                                              skala_model_info_type
    USE task_list_methods,               ONLY: generate_qs_task_list
    USE task_list_types,                 ONLY: allocate_task_list,&
                                               deallocate_task_list,&
@@ -198,6 +200,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(section_vals_type), POINTER                   :: input, xc_section
+      TYPE(skala_model_info_type)                        :: model_info
       TYPE(task_list_type), POINTER                      :: task_list
 
       CALL timeset(routineN, handle)
@@ -206,11 +209,11 @@ CONTAINS
 
       soft_valid = (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc)
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
-      composite_reference = qs_env%skala%backend%gapw_composite_reference
-      composite_direct_ao = composite_reference .AND. &
-                            qs_env%skala%backend%gapw_composite_direct_ao
-      paw_one_center = qs_env%skala%backend%gapw_representation == skala_gapw_paw_one_center
-      native_grid_diagnostics = qs_env%skala%backend%diagnostics
+      model_info = skala_model_for_section(xc_section, qs_env%skala)
+      composite_reference = model_info%gapw_composite_reference
+      composite_direct_ao = composite_reference .AND. model_info%gapw_composite_direct_ao
+      paw_one_center = model_info%gapw_representation == skala_gapw_paw_one_center
+      native_grid_diagnostics = model_info%diagnostics
       skip_load_balance_distributed = dft_control%qs_control%skip_load_balance_distributed
       IF (.NOT. (dft_control%qs_control%semi_empirical &
                  .OR. dft_control%qs_control%xtb &

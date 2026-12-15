@@ -56,7 +56,9 @@ MODULE accint_weights_forces
                                               transfer_pw2rs,&
                                               transfer_rs2pw
    USE skala_gpw_functional,            ONLY: skala_gpw_weight_derivative
-   USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid
+   USE skala_model_selection,           ONLY: skala_model_for_section,&
+                                              skala_model_info_type,&
+                                              xc_section_uses_native_skala_grid
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: xc_exc_pw_create,&
                                               xc_vxc_pw_create
@@ -116,24 +118,26 @@ CONTAINS
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(skala_model_info_type)                        :: model_info
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, dft_control=dft_control, qs_kind_set=qs_kind_set)
+      model_info = skala_model_for_section(xc_section, qs_env%skala)
 
       ! Composite references replace the PW XC quadrature and its Gaussian weight derivative.
       ! The public selector applies only when a pseudopotential kind actually uses PAW one-center
       ! data; it must not change all-electron GAPW integration.
-      composite_reference = qs_env%skala%backend%gapw_composite_reference .OR. &
-                            qs_env%skala%backend%gapw_atom_composite_reference
+      composite_reference = model_info%gapw_composite_reference .OR. &
+                            model_info%gapw_atom_composite_reference
       IF (.NOT. composite_reference) THEN
-         composite_reference = qs_env%skala%backend%gapw_representation == &
+         composite_reference = model_info%gapw_representation == &
             skala_gapw_paw_one_center .AND. &
             gauxc_gapw_has_paw_pseudopotentials(qs_kind_set)
       END IF
       IF (.NOT. composite_reference .AND. xc_section_uses_native_skala_grid(xc_section)) THEN
-         composite_reference = qs_env%skala%backend%uses_atom_composite_grid
+         composite_reference = model_info%uses_atom_composite_grid
       END IF
       IF (composite_reference) THEN
          CALL timestop(handle)

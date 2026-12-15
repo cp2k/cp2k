@@ -138,6 +138,8 @@ MODULE hfx_admm_utils
                                               qs_rho_get,&
                                               qs_rho_type
    USE rt_propagation_types,            ONLY: rt_prop_type
+   USE skala_model_selection,           ONLY: describe_skala_backend,&
+                                              skala_model_info_type
    USE task_list_methods,               ONLY: generate_qs_task_list
    USE task_list_types,                 ONLY: allocate_task_list,&
                                               deallocate_task_list
@@ -512,6 +514,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: admm_kind_set, qs_kind_set
       TYPE(section_vals_type), POINTER                   :: input
+      TYPE(skala_model_info_type)                        :: admm_model_info
 
       NULLIFY (admm_kind_set, aux_fit_basis, atomic_kind_set, aux_fit_soft_basis, &
                dft_control, input, orb_basis, para_env, qs_kind_set, soft_basis)
@@ -564,9 +567,12 @@ CONTAINS
          CALL add_basis_set_to_container(admm_kind_set(ikind)%basis_sets, orb_basis, "ORB")
       END DO
 
-      !Create the corresponding soft basis set (and projectors)
+      !Create the corresponding soft basis set (and projectors); the aux XC section determines
+      !the pseudopotential GAPW representation, not the primary functional.
+      admm_model_info = describe_skala_backend(admm_env%xc_section_aux)
       CALL init_gapw_basis_set(admm_kind_set, dft_control%qs_control, input, &
-                               modify_qs_control=.FALSE.)
+                               modify_qs_control=.FALSE., &
+                               gapw_representation=admm_model_info%gapw_representation)
 
       !Make sure the basis and the projectors are well initialized
       CALL init_interaction_radii(dft_control%qs_control, admm_kind_set)
