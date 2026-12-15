@@ -236,6 +236,8 @@ It is worth mentioning that the `MEDIUM` level implicitly used in `h2o.inp` will
 non-negligible additional time for a large system or a long simulation. Therefore, setting a `LOW`
 or even `SILENT` level and selectively enabling individual printkeys would be a better practice.
 
+For more details on printkeys, see [](../methods/restarting.md#printkey-and-iteration-levels).
+
 ## Checking the Result
 
 At the end of `h2o.out`, CP2K prints the total energy in Hartree:
