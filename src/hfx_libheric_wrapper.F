@@ -95,7 +95,7 @@ MODULE hfx_libheric_wrapper
       CHARACTER(LEN=default_string_length) :: bdf = ""
       CHARACTER(LEN=default_string_length) :: cpu_name = ""
       INTEGER                              :: num_cores = 0
-      TYPE(hfx_libheric_acc_kind)          :: kind
+      TYPE(hfx_libheric_acc_kind)          :: kind = hfx_libheric_acc_kind()
    END TYPE hfx_libheric_acc_device
 
    TYPE hfx_libheric_atom_quartet

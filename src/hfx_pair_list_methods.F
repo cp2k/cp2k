@@ -59,7 +59,8 @@ MODULE hfx_pair_list_methods
    END TYPE hfx_libheric_atom_params_type
 
    TYPE hfx_libheric_atom_pair_type
-      TYPE(hfx_libheric_atom_params_type)  :: atom1, atom2
+      TYPE(hfx_libheric_atom_params_type)  :: atom1 = hfx_libheric_atom_params_type()
+      TYPE(hfx_libheric_atom_params_type)  :: atom2 = hfx_libheric_atom_params_type()
       REAL(dp)                             :: dist2 = -1.0_dp
       INTEGER                              :: atom2_off(3) = 0
       INTEGER(int_8)                       :: set_bounds(2) = 0_int_8
@@ -82,7 +83,8 @@ MODULE hfx_pair_list_methods
    TYPE hfx_libheric_pgf_pair_type
       INTEGER                                 :: pgf1 = 0, pgf2 = 0
       REAL(dp)                                :: zet1 = 0.0_dp, zet2 = 0.0_dp, oozet12 = 0.0_dp
-      TYPE(hfx_screen_coeff_type)             :: pgf_model, R_model
+      TYPE(hfx_screen_coeff_type)             :: pgf_model = hfx_screen_coeff_type()
+      TYPE(hfx_screen_coeff_type)             :: R_model = hfx_screen_coeff_type()
    END TYPE hfx_libheric_pgf_pair_type
 
    TYPE hfx_libheric_pgf_pair_list_type
