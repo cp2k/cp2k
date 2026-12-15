@@ -10,7 +10,8 @@
 !>        folder uses is re-exported here. Files in the folder never use this module.
 ! **************************************************************************************************
 MODULE ri_rs_api
-   USE ri_rs_ao_on_grid,                     ONLY: min_screening_exponent
+   USE ri_rs_ao_on_grid,                     ONLY: evaluate_ao_basis_on_grid,&
+                                                   min_screening_exponent
    USE ri_rs_first_geometry_restart,         ONLY: discard_auto_ri_basis_of_first_geometry,&
                                                    grid_and_auto_ri_from_first_geometry,&
                                                    store_grid_and_auto_ri_of_first_geometry
@@ -87,7 +88,7 @@ MODULE ri_rs_api
    PUBLIC :: budget_after_reserve, bytes_per_GB, complex_bytes, library_bytes, real_bytes
 
    ! AO values on the RI-RS grid
-   PUBLIC :: min_screening_exponent
+   PUBLIC :: evaluate_ao_basis_on_grid, min_screening_exponent
 
    ! RI-RS grid
    PUBLIC :: rs_ao_ratio_of_kind
