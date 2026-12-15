@@ -1,6 +1,6 @@
 &GLOBAL
   PRINT_LEVEL MEDIUM
-  PROJECT periodic-h3-uks-rpa-k3-forces
+  PROJECT periodic-h2-rpa-k3-forces-d-lP-quadrature
   RUN_TYPE ENERGY_FORCE
 &END GLOBAL
 
@@ -8,10 +8,8 @@
   METHOD Quickstep
   &DFT
     BASIS_SET_FILE_NAME REGTEST_BASIS
-    MULTIPLICITY 2
     POTENTIAL_FILE_NAME GTH_POTENTIALS
     SORT_BASIS EXP
-    UKS
     &KPOINTS
       PARALLEL_GROUP_SIZE -1
       SCHEME MONKHORST-PACK 3 3 3
@@ -52,6 +50,7 @@
           EPS_FILTER 1.0E-10
           NUM_TIME_FREQ_POINTS 6
           &RI_RS
+            D_LP_COMPUTATION NUMERIC
             GRID_SELECT 1
             TIKHONOV 1.0E-8
           &END RI_RS
@@ -67,17 +66,16 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC 3.4 3.3 3.2
+      ABC 3.0 3.0 3.0
       PERIODIC XYZ
     &END CELL
     &COORD
-      H 3.40 4.00 4.00
-      H 4.15 4.06 3.97
-      H 4.95 3.93 4.05
+      H 3.63 4.0 4.0
+      H 4.37 4.0 4.0
     &END COORD
     &KIND H
-      BASIS_SET RIRS-KP-TEST
-      BASIS_SET RI_AUX RI-RIRS-KP-TEST
+      BASIS_SET RIRS-KP-TEST-SOFT
+      BASIS_SET RI_AUX RI-RIRS-KP-TEST-SOFT
       POTENTIAL GTH-PBE-q1
     &END KIND
   &END SUBSYS
