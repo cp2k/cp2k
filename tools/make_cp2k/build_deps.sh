@@ -131,6 +131,15 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
   # shellcheck source=/dev/null
   source "${SPACK_ROOT}/share/spack/setup-env.sh"
 
+  # Keep the Spack bootstrap store (e.g. clingo) outside of the Spack folder, which is removed by
+  # the (-bd | --build_deps) flag, because a bootstrap from source can take several minutes
+  SPACK_BOOTSTRAP_ROOT="${CP2K_ROOT}/spack_cache/bootstrap"
+  if ! spack bootstrap root "${SPACK_BOOTSTRAP_ROOT}" &> /dev/null; then
+    echo "ERROR: Setting the Spack bootstrap store to ${SPACK_BOOTSTRAP_ROOT} failed"
+    exit 1
+  fi
+  echo "Spack bootstrap store: $(spack bootstrap root)"
+
   # Add spack cache as mirror if possible
   if [[ "${USE_CACHE}" == @("folder"|"minio") ]]; then
     echo "SPACK_CACHE = \"${SPACK_CACHE}\""
@@ -292,6 +301,27 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     sed -E -e "s/gcc@10:/gcc@${GCC_VERSION}/" -i "${CP2K_CONFIG_FILE}"
   fi
 
+  # On macOS, Homebrew provides several GCC versions (e.g. gcc-14 and gcc for the newest one). If Spack
+  # knows all of them, it may select any GCC version for each package, which lets the concretization
+  # explode (e.g. with Open MPI). Thus, restrict Spack to the default GCC of the host, which is also
+  # employed for the CP2K build (make_cp2k.sh checks that it is GCC 16 or later).
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    GCC_SPEC="gcc@$(gcc -dumpfullversion)"
+    GCC_BLOCK="    gcc::
+      buildable: false
+      externals:
+        - spec: ${GCC_SPEC} languages:='c,c++,fortran'
+          prefix: $(dirname "$(dirname "$(command -v gcc)")")
+          extra_attributes:
+            compilers:
+              c: $(command -v gcc)
+              cxx: $(command -v g++)
+              fortran: $(command -v gfortran)"
+    GCC_BLOCK="${GCC_BLOCK}" awk '{print} /^  packages:$/ {print ENVIRON["GCC_BLOCK"]}' "${CP2K_CONFIG_FILE}" \
+      > "${CP2K_CONFIG_FILE}.tmp" && mv -f "${CP2K_CONFIG_FILE}.tmp" "${CP2K_CONFIG_FILE}"
+    echo "Spack uses only the external GCC compiler ${GCC_SPEC} ($(command -v gcc))"
+  fi
+
   # Create CP2K environment if needed
   if spack env list | grep -q "${CP2K_ENV}"; then
     echo "The Spack environment \"${CP2K_ENV}\" exists already"
@@ -390,12 +420,6 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
       echo "HINT:  Try to re-run the build without the (-ue | --use_externals) flag which avoids"
       echo "       errors or conflicts caused by externals from the host system"
     fi
-    exit 1
-  fi
-
-  # Find all compilers
-  if ! spack compiler find; then
-    echo "ERROR: The compiler detection of spack failed"
     exit 1
   fi
 
