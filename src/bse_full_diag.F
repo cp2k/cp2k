@@ -90,10 +90,12 @@ CONTAINS
 !> \param virtual ...
 !> \param dimen_RI ...
 !> \param bse_env the BSE environment (settings; para_env, dft_control, exstate_env)
+!> \param fm_S_ij ...
+!> \param mo_coeff ...
 ! **************************************************************************************************
    SUBROUTINE create_A(fm_S_ia, fm_S_bar_ij, fm_S_ab, &
                        fm_A, Eigenval, unit_nr, &
-                       homo, virtual, dimen_RI, bse_env)
+                       homo, virtual, dimen_RI, bse_env, fm_S_ij, mo_coeff)
 
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_S_ia, fm_S_bar_ij, fm_S_ab
       TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_A
@@ -102,6 +104,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: homo, virtual
       INTEGER, INTENT(IN)                                :: dimen_RI
       TYPE(bse_env_type), INTENT(IN)                     :: bse_env
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_S_ij, mo_coeff
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_A'
 
@@ -112,9 +115,11 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: col_indices_A, row_indices_A
       REAL(KIND=dp)                                      :: alpha, alpha_screening, eigen_diff
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_A, fm_struct_S_joint, &
-                                                            fm_struct_W
-      TYPE(cp_fm_type)                                   :: fm_A_copy, fm_S_joint, fm_W
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_A, fm_struct_mixed, &
+                                                            fm_struct_mixedtwo, fm_struct_mocoeff, &
+                                                            fm_struct_S_joint, fm_struct_W
+      TYPE(cp_fm_type)                                   :: fm_A_copy, fm_S_joint, fm_V, fm_Via, &
+                                                            fm_viabc, fm_vijia, fm_W
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(excited_energy_type), POINTER                 :: ex_env
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
@@ -177,30 +182,40 @@ CONTAINS
          CALL cp_fm_create(fm_A_copy, fm_struct_A, name="fm_A_iajb")
          CALL cp_fm_set_all(fm_A_copy, 0.0_dp)
       END IF
+      IF (tddfpt_control%bse_control%do_explicit) THEN
+         CALL cp_fm_create(fm_Via, fm_struct_A, name="fm_W_ijab")
+         CALL cp_fm_set_all(fm_Via, 0.0_dp)
+      END IF
 
       ! Create A matrix from GW Energies, v_ia,jb and W_ij,ab
       ! v_ia,jb = \sum_P B^P_ia B^P_jb  (Coulomb)
       IF ((.NOT. tddfpt_control%do_bse) .AND. (.NOT. tddfpt_control%do_bse_w_only)) THEN
-         IF (nspins > 1) THEN
-            ! Assemble joint ia-slab for a single Coulomb gemm across all spin blocks
-            CALL cp_fm_struct_create(fm_struct_S_joint, &
-                                     context=fm_S_ia(1)%matrix_struct%context, &
-                                     nrow_global=dimen_RI, ncol_global=n_ov_joint, &
-                                     para_env=fm_S_ia(1)%matrix_struct%para_env)
-            CALL cp_fm_create(fm_S_joint, fm_struct_S_joint, name="fm_S_ia_joint")
-            CALL cp_fm_set_all(fm_S_joint, 0.0_dp)
-            CALL assemble_joint_ov_slab(fm_S_ia, offsets, n_ov, dimen_RI, fm_S_joint)
-            CALL parallel_gemm(transa="T", transb="N", m=n_ov_joint, n=n_ov_joint, k=dimen_RI, &
-                               alpha=alpha, matrix_a=fm_S_joint, matrix_b=fm_S_joint, beta=0.0_dp, &
-                               matrix_c=fm_A)
-            CALL cp_fm_release(fm_S_joint)
-            CALL cp_fm_struct_release(fm_struct_S_joint)
-         ELSE
-            CALL parallel_gemm(transa="T", transb="N", m=homo(1)*virtual(1), n=homo(1)*virtual(1), &
-                               k=dimen_RI, alpha=alpha, &
-                               matrix_a=fm_S_ia(1), matrix_b=fm_S_ia(1), &
-                               beta=0.0_dp, matrix_c=fm_A)
-         END IF
+      IF (nspins > 1) THEN
+         ! Assemble joint ia-slab for a single Coulomb gemm across all spin blocks
+         CALL cp_fm_struct_create(fm_struct_S_joint, &
+                                  context=fm_S_ia(1)%matrix_struct%context, &
+                                  nrow_global=dimen_RI, ncol_global=n_ov_joint, &
+                                  para_env=fm_S_ia(1)%matrix_struct%para_env)
+         CALL cp_fm_create(fm_S_joint, fm_struct_S_joint, name="fm_S_ia_joint")
+         CALL cp_fm_set_all(fm_S_joint, 0.0_dp)
+         CALL assemble_joint_ov_slab(fm_S_ia, offsets, n_ov, dimen_RI, fm_S_joint)
+         CALL parallel_gemm(transa="T", transb="N", m=n_ov_joint, n=n_ov_joint, k=dimen_RI, &
+                            alpha=alpha, matrix_a=fm_S_joint, matrix_b=fm_S_joint, beta=0.0_dp, &
+                            matrix_c=fm_A)
+         CALL cp_fm_release(fm_S_joint)
+         CALL cp_fm_struct_release(fm_struct_S_joint)
+      ELSE
+         CALL parallel_gemm(transa="T", transb="N", m=homo(1)*virtual(1), n=homo(1)*virtual(1), &
+                            k=dimen_RI, alpha=alpha, &
+                            matrix_a=fm_S_ia(1), matrix_b=fm_S_ia(1), &
+                            beta=0.0_dp, matrix_c=fm_A)
+      END IF
+      END IF
+      IF (tddfpt_control%bse_control%do_explicit) THEN
+         CALL parallel_gemm(transa="T", transb="N", m=homo(1)*virtual(1), n=homo(1)*virtual(1), &
+                            k=dimen_RI, alpha=alpha, &
+                            matrix_a=fm_S_ia(1), matrix_b=fm_S_ia(1), &
+                            beta=0.0_dp, matrix_c=fm_Via)
       END IF
 
       IF (unit_nr > 0 .AND. bse_env%bse_debug_print) THEN
@@ -222,6 +237,31 @@ CONTAINS
                                k=dimen_RI, alpha=alpha_screening, &
                                matrix_a=fm_S_bar_ij(isp), matrix_b=fm_S_ab(isp), &
                                beta=0.0_dp, matrix_c=fm_W)
+            IF (tddfpt_control%bse_control%do_explicit) THEN
+               CALL cp_fm_create(fm_V, fm_struct_W, name="fm_W_ijab")
+               CALL cp_fm_struct_create(fm_struct_mixed, context=fm_S_ab(isp)%matrix_struct%context, &
+                                        nrow_global=homo(isp)**2, ncol_global=virtual(isp)*homo(isp), &
+                                        para_env=fm_S_ab(isp)%matrix_struct%para_env)
+               CALL cp_fm_create(fm_Vijia, fm_struct_mixed, name="fm_V_ijia")
+               CALL cp_fm_set_all(fm_Vijia, 0.0_dp)
+               CALL cp_fm_struct_create(fm_struct_mixedtwo, context=fm_S_ab(isp)%matrix_struct%context, &
+                                        nrow_global=homo(isp)*virtual(isp), ncol_global=virtual(isp)**2, &
+                                        para_env=fm_S_ab(isp)%matrix_struct%para_env)
+               CALL cp_fm_create(fm_Viabc, fm_struct_mixedtwo, name="fm_V_iabc")
+               CALL cp_fm_set_all(fm_Viabc, 0.0_dp)
+               CALL parallel_gemm(transa="T", transb="N", m=homo(isp)**2, n=virtual(isp)**2, &
+                                  k=dimen_RI, alpha=1.0_dp, &
+                                  matrix_a=fm_S_ij(isp), matrix_b=fm_S_ab(isp), &
+                                  beta=0.0_dp, matrix_c=fm_V)
+               CALL parallel_gemm(transa="T", transb="N", m=homo(1)*homo(1), n=homo(1)*virtual(1), &
+                                  k=dimen_RI, alpha=1.0_dp, &
+                                  matrix_a=fm_S_ij(1), matrix_b=fm_S_ia(1), &
+                                  beta=0.0_dp, matrix_c=fm_Vijia)
+               CALL parallel_gemm(transa="T", transb="N", m=homo(1)*virtual(1), n=virtual(1)*virtual(1), &
+                                  k=dimen_RI, alpha=1.0_dp, &
+                                  matrix_a=fm_S_ia(1), matrix_b=fm_S_ab(1), &
+                                  beta=0.0_dp, matrix_c=fm_Viabc)
+            END IF
             reordering = [1, 3, 2, 4]
             CALL cp_fm_permute(fm_A, fm_W, -1.0_dp, homo(isp), virtual(isp), virtual(isp), virtual(isp), reordering, &
                                row_offset=offsets(isp), col_offset=offsets(isp))
@@ -242,16 +282,40 @@ CONTAINS
                      CALL cp_fm_to_fm(fm_W, ex_env%bse_w_matrix_MO(1, 1))
                      IF (tddfpt_control%do_bse_w_only) THEN
                         CALL cp_fm_to_fm(fm_A_copy, ex_env%bse_a_matrix_MO(1, 1))
+                     ELSE IF (tddfpt_control%bse_control%do_explicit) THEN
+                        ALLOCATE (ex_env%bse_v_matrix_MO(1, 1))
+                        ALLOCATE (ex_env%bse_vijia_matrix_MO(1, 1))
+                        ALLOCATE (ex_env%bse_viabc_matrix_MO(1, 1))
+                        ALLOCATE (ex_env%bse_mocoeffs(1, 1))
+                        CALL cp_fm_create(ex_env%bse_v_matrix_MO(1, 1), fm_struct_A)
+                        CALL cp_fm_create(ex_env%bse_vijia_matrix_MO(1, 1), fm_struct_mixed)
+                        CALL cp_fm_create(ex_env%bse_viabc_matrix_MO(1, 1), fm_struct_mixedtwo)
+                        CALL cp_fm_get_info(mo_coeff(1), matrix_struct=fm_struct_mocoeff)
+                        CALL cp_fm_create(ex_env%bse_mocoeffs(1, 1), fm_struct_mocoeff)
+                        CALL cp_fm_to_fm(mo_coeff(1), ex_env%bse_mocoeffs(1, 1))
+                        CALL cp_fm_to_fm(fm_V, ex_env%bse_w_matrix_MO(1, 1))
+                        CALL cp_fm_to_fm(fm_Via, ex_env%bse_v_matrix_MO(1, 1))
+                        CALL cp_fm_to_fm(fm_Vijia, ex_env%bse_vijia_matrix_MO(1, 1))
+                        CALL cp_fm_to_fm(fm_Viabc, ex_env%bse_viabc_matrix_MO(1, 1))
                      ELSE
                         CALL cp_fm_to_fm(fm_A, ex_env%bse_a_matrix_MO(1, 1))
                      END IF
                   END IF
                END IF
             END IF
+            IF (nspins == 1 .AND. tddfpt_control%bse_control%do_explicit) THEN
+               CALL cp_fm_release(fm_V)
+               CALL cp_fm_release(fm_Vijia)
+               CALL cp_fm_release(fm_Viabc)
+               CALL cp_fm_struct_release(fm_struct_mixed)
+               CALL cp_fm_struct_release(fm_struct_mixedtwo)
+            END IF
+
             CALL cp_fm_release(fm_W)
             CALL cp_fm_struct_release(fm_struct_W)
          END IF
       END DO
+      IF (nspins == 1 .AND. tddfpt_control%bse_control%do_explicit) CALL cp_fm_release(fm_Via)
 
       IF (unit_nr > 0 .AND. bse_env%bse_debug_print) THEN
          WRITE (unit_nr, '(T2,A10,T13,A16)') 'BSE|DEBUG|', 'Allocated W_ijab'
@@ -262,30 +326,32 @@ CONTAINS
       CALL cp_fm_get_info(matrix=fm_A, nrow_local=nrow_local_A, ncol_local=ncol_local_A, &
                           row_indices=row_indices_A, col_indices=col_indices_A)
 
-      !Add (ε_a-ε_i) on the diagonal of each sigma-block; cross-spin blocks have no ε contribution.
-      IF (.NOT. tddfpt_control%do_bse) THEN
-         DO ii = 1, nrow_local_A
-            i_row_global = row_indices_A(ii)
-            DO jj = 1, ncol_local_A
-               j_col_global = col_indices_A(jj)
-               IF (i_row_global == j_col_global) THEN
-                  ! Decode spin: isp such that i_row_global in [offsets(isp)+1, offsets(isp)+n_ov(isp)]
-                  isp = nspins
-                  DO k_isp = 1, nspins - 1
-                     IF (i_row_global <= offsets(k_isp) + n_ov(k_isp)) THEN
-                        isp = k_isp
-                        EXIT
-                     END IF
-                  END DO
-                  k_ov = i_row_global - offsets(isp)
-                  i_occ_row = occ_of_ia(k_ov, virtual(isp))
-                  a_virt_row = virt_of_ia(k_ov, virtual(isp))
-                  eigen_diff = Eigenval(eig_offsets(isp) + a_virt_row + homo(isp)) - &
-                               Eigenval(eig_offsets(isp) + i_occ_row)
-                  fm_A%local_data(ii, jj) = fm_A%local_data(ii, jj) + eigen_diff
-               END IF
-            END DO
+      !Now add the energy differences (ε_a-ε_i) on the diagonal (i.e. δ_ij δ_ab) of A_ia,jb
+      IF ((.NOT. tddfpt_control%do_bse)) THEN
+      IF ((.NOT. tddfpt_control%bse_control%do_explicit)) THEN
+      DO ii = 1, nrow_local_A
+         i_row_global = row_indices_A(ii)
+         DO jj = 1, ncol_local_A
+            j_col_global = col_indices_A(jj)
+            IF (i_row_global == j_col_global) THEN
+               ! Decode spin: isp such that i_row_global in [offsets(isp)+1, offsets(isp)+n_ov(isp)]
+               isp = nspins
+               DO k_isp = 1, nspins - 1
+                  IF (i_row_global <= offsets(k_isp) + n_ov(k_isp)) THEN
+                     isp = k_isp
+                     EXIT
+                  END IF
+               END DO
+               k_ov = i_row_global - offsets(isp)
+               i_occ_row = occ_of_ia(k_ov, virtual(isp))
+               a_virt_row = virt_of_ia(k_ov, virtual(isp))
+               eigen_diff = Eigenval(eig_offsets(isp) + a_virt_row + homo(isp)) - &
+                            Eigenval(eig_offsets(isp) + i_occ_row)
+               fm_A%local_data(ii, jj) = fm_A%local_data(ii, jj) + eigen_diff
+            END IF
          END DO
+      END DO
+      END IF
       END IF
 
       ! GW eigenvalue stash for TDDFPT path (closed-shell only)
@@ -449,10 +515,11 @@ CONTAINS
 !> \param virtual ...
 !> \param dimen_RI ...
 !> \param bse_env the BSE environment (settings)
+!> \param mo_coeff ...
 ! **************************************************************************************************
    SUBROUTINE create_A_and_B(fm_S_ia, fm_S_ij, fm_S_ab, fm_S_bar_ia, &
                              fm_S_bar_ij, fm_A, fm_B, do_abba, Eigenval, unit_nr, &
-                             homo, virtual, dimen_RI, bse_env)
+                             homo, virtual, dimen_RI, bse_env, mo_coeff)
 
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_S_ia, fm_S_ij, fm_S_ab, fm_S_bar_ia, &
                                                             fm_S_bar_ij
@@ -463,18 +530,19 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: homo, virtual
       INTEGER, INTENT(IN)                                :: dimen_RI
       TYPE(bse_env_type), INTENT(IN)                     :: bse_env
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
 
       ! RPA skips the W term; TDHF and ALPHA use the bare slabs.
       IF (bse_env%screening_method /= bse_screening_w0) THEN
          CALL create_A(fm_S_ia, fm_S_ij, fm_S_ab, fm_A, Eigenval, unit_nr, &
-                       homo, virtual, dimen_RI, bse_env)
+                       homo, virtual, dimen_RI, bse_env, fm_S_ij, mo_coeff)
          IF (do_abba) THEN
             CALL create_B(fm_S_ia, fm_S_ia, fm_B, homo, virtual, dimen_RI, unit_nr, &
                           bse_env)
          END IF
       ELSE
          CALL create_A(fm_S_ia, fm_S_bar_ij, fm_S_ab, fm_A, Eigenval, unit_nr, &
-                       homo, virtual, dimen_RI, bse_env)
+                       homo, virtual, dimen_RI, bse_env, fm_S_ij, mo_coeff)
          IF (do_abba) THEN
             CALL create_B(fm_S_ia, fm_S_bar_ia, fm_B, homo, virtual, dimen_RI, unit_nr, &
                           bse_env)

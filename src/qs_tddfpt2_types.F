@@ -192,6 +192,8 @@ MODULE qs_tddfpt2_types
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: gamma_exchange => NULL()
       !Lowdin MO coefficients: NAO*NOCC
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ctransformed => NULL()
+      ! NAO*NVIRT
+      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ctransformedvirt => NULL()
       !S^1/2
       TYPE(dbcsr_type), POINTER                          :: shalf => NULL()
       !Eigenvalues/eigenvectors of the overlap matrix, used in sTDA forces (Lowdin derivatives)
@@ -265,6 +267,7 @@ CONTAINS
       NULLIFY (work_matrices%ewald_pw)
       NULLIFY (work_matrices%gamma_exchange)
       NULLIFY (work_matrices%ctransformed)
+      NULLIFY (work_matrices%ctransformedvirt)
       NULLIFY (work_matrices%S_eigenvalues)
       NULLIFY (work_matrices%S_eigenvectors)
       NULLIFY (work_matrices%slambda)
