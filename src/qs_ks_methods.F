@@ -1284,10 +1284,12 @@ CONTAINS
                   END IF
                   IF (gauxc_model_none .AND. &
                       (gapw_xc .OR. gauxc_gapw_has_paw_pseudopotentials(qs_kind_set))) THEN
-                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section)
+                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, &
+                                              model_info=model_info)
                   END IF
                ELSE
-                  CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section)
+                  CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, &
+                                           model_info=model_info)
                END IF
                !
                IF (dft_control%do_admm) THEN

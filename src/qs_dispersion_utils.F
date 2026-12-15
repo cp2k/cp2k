@@ -35,8 +35,7 @@ MODULE qs_dispersion_utils
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE skala_model_selection,           ONLY: skala_backend_none,&
-                                              skala_dispersion_reference,&
+   USE skala_model_selection,           ONLY: skala_dispersion_reference,&
                                               skala_model_info_type
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
@@ -212,12 +211,7 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", i_val=xc_functional_id)
       IF (xc_functional_id == xc_funct_no_shortcut .OR. xc_functional_id == xc_none) THEN
-         IF (PRESENT(model_info)) THEN
-            xc_functional_name = model_info%dispersion_reference
-            skala_reference = model_info%kind /= skala_backend_none
-         ELSE
-            CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference)
-         END IF
+         CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference, model_info)
          IF (.NOT. skala_reference) THEN
             CALL xc_functional_detect_expanded(xc_fun_section, xc_functional_name)
          END IF

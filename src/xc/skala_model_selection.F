@@ -18,7 +18,8 @@ MODULE skala_model_selection
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length
+                                              default_string_length,&
+                                              dp
    USE offload_api,                     ONLY: offload_get_chosen_device,&
                                               offload_get_device_count
    USE skala_env_types,                 ONLY: skala_backend_gauxc_conventional,&
@@ -37,7 +38,8 @@ MODULE skala_model_selection
         skala_gapw_atom_composite_grid, skala_gapw_common_grid, skala_gapw_cp2k_default, &
         skala_gapw_density_partition_hard_minus_soft, skala_gapw_density_partition_hard_only, &
         skala_gapw_density_partition_none, skala_gapw_density_partition_soft_only, &
-        skala_gapw_direct_valence, skala_gapw_paw_one_center, skala_gapw_paw_one_center_split
+        skala_gapw_direct_valence, skala_gapw_paw_one_center, skala_gapw_paw_one_center_split, &
+        skala_gpw_atom_partition_smooth
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -51,10 +53,9 @@ MODULE skala_model_selection
              skala_model_info_type, skala_backend_kind, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
              describe_skala_functional_section, skala_dispersion_reference, &
-             skala_env_model, skala_env_configure_model, skala_env_uses_skala_checkpoint, &
+             skala_env_configure_model, skala_env_uses_skala_checkpoint, &
              skala_model_for_section, skala_functionals_kinetic_energy_density, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
-             xc_section_uses_skala_checkpoint, xc_section_uses_skala_model, &
              skala_backend_none, skala_backend_native, skala_backend_gauxc_conventional, &
              skala_backend_gauxc_model
 
@@ -271,21 +272,6 @@ CONTAINS
    END FUNCTION skala_functionals_kinetic_energy_density
 
 ! **************************************************************************************************
-!> \brief Return the cached backend descriptor of the run's primary XC model.
-!> \param skala_state the qs_env-owned SKALA state
-!> \return backend descriptor
-! **************************************************************************************************
-   FUNCTION skala_env_model(skala_state) RESULT(desc)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-      TYPE(skala_model_info_type)                        :: desc
-
-      CPASSERT(ASSOCIATED(skala_state))
-      CPASSERT(skala_state%backend_resolved)
-      desc = skala_state%backend
-
-   END FUNCTION skala_env_model
-
-! **************************************************************************************************
 !> \brief Return true when the cached primary backend is native SKALA or MODEL SKALA.
 !> \param skala_state the qs_env-owned SKALA state
 !> \return ...
@@ -294,10 +280,9 @@ CONTAINS
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: uses_skala_checkpoint
 
-      TYPE(skala_model_info_type)                        :: desc
-
-      desc = skala_env_model(skala_state)
-      uses_skala_checkpoint = desc%uses_skala_checkpoint
+      CPASSERT(ASSOCIATED(skala_state))
+      CPASSERT(skala_state%backend_resolved)
+      uses_skala_checkpoint = skala_state%backend%uses_skala_checkpoint
 
    END FUNCTION skala_env_uses_skala_checkpoint
 
@@ -324,6 +309,21 @@ CONTAINS
       desc%gpu_mode = do_gpu_auto
       desc%dispersion_reference = ""
       desc%needs = skala_backend_needs(skala_backend_none)
+      desc%gapw_representation = skala_gapw_cp2k_default
+      desc%model_fp64 = .FALSE.
+      desc%diagnostics = .FALSE.
+      desc%atom_partition = skala_gpw_atom_partition_smooth
+      desc%atom_chunks = .TRUE.
+      desc%atom_chunk_max_rows = -1
+      desc%layout = skala_gapw_atom_composite_grid
+      desc%gapw_density_partition = skala_gapw_density_partition_hard_minus_soft
+      desc%gapw_composite_reference = .FALSE.
+      desc%gapw_composite_direct_ao = .FALSE.
+      desc%gapw_atom_composite_reference = .FALSE.
+      desc%gapw_atom_composite_diagnostic = .FALSE.
+      desc%gapw_atom_composite_components = 1
+      desc%gapw_atom_composite_fd_step = 3.0E-3_dp
+      desc%uses_atom_composite_grid = .FALSE.
       my_read_options = .TRUE.
       IF (PRESENT(read_options)) my_read_options = read_options
 
@@ -352,9 +352,11 @@ CONTAINS
          END IF
       END IF
 
-      desc%uses_atom_composite_grid = desc%layout == skala_gapw_atom_composite_grid
-      desc%uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
       IF (my_read_options) THEN
+         IF (desc%kind == skala_backend_native) THEN
+            desc%uses_atom_composite_grid = desc%layout == skala_gapw_atom_composite_grid
+         END IF
+         desc%uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
          CALL validate_model_options(desc)
          desc%needs = skala_backend_needs(desc%kind)
          desc%dispersion_reference = dispersion_reference_name(desc)
@@ -464,15 +466,21 @@ CONTAINS
 !> \param xc_section ...
 !> \param ref_name ...
 !> \param found ...
+!> \param model_info ...
 ! **************************************************************************************************
-   SUBROUTINE skala_dispersion_reference(xc_section, ref_name, found)
+   SUBROUTINE skala_dispersion_reference(xc_section, ref_name, found, model_info)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       CHARACTER(LEN=*), INTENT(OUT)                      :: ref_name
       LOGICAL, INTENT(OUT)                               :: found
+      TYPE(skala_model_info_type), INTENT(IN), OPTIONAL  :: model_info
 
       TYPE(skala_model_info_type)                        :: desc
 
-      desc = describe_skala_backend(xc_section)
+      IF (PRESENT(model_info)) THEN
+         desc = model_info
+      ELSE
+         desc = describe_skala_backend(xc_section)
+      END IF
       found = (desc%kind /= skala_backend_none)
       ref_name = desc%dispersion_reference
 
@@ -601,42 +609,6 @@ CONTAINS
       uses_native_grid = skala_backend_kind(xc_section) == skala_backend_native
 
    END FUNCTION xc_section_uses_native_skala_grid
-
-! **************************************************************************************************
-!> \brief Return true if the XC section selects the SKALA checkpoint (native or MODEL SKALA).
-!>        Custom OneDFT models and conventional GauXC do not qualify.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION xc_section_uses_skala_checkpoint(xc_section) RESULT(uses_skala_checkpoint)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: uses_skala_checkpoint
-
-      TYPE(skala_model_info_type)                        :: desc
-
-      desc = describe_skala_backend(xc_section, read_options=.FALSE.)
-      uses_skala_checkpoint = descriptor_uses_skala_checkpoint(desc)
-
-   END FUNCTION xc_section_uses_skala_checkpoint
-
-! **************************************************************************************************
-!> \brief Return true if the XC section requests a SKALA/OneDFT model.
-!>        This is true for the native backend (always a SKALA model) and for any active
-!>        GauXC MODEL (including custom .fun paths), but false for conventional GauXC
-!>        (MODEL NONE or MODEL == FUNCTIONAL).
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION xc_section_uses_skala_model(xc_section) RESULT(uses_skala_model)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: uses_skala_model
-
-      TYPE(skala_model_info_type)                        :: desc
-
-      desc = describe_skala_backend(xc_section, read_options=.FALSE.)
-      uses_skala_model = desc%is_model
-
-   END FUNCTION xc_section_uses_skala_model
 
 ! **************************************************************************************************
 !> \brief Return true when a model key selects NONE or the functional itself.
