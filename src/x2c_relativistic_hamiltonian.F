@@ -40,8 +40,10 @@
 !>
 !>        Parallelisation: the matrices of the primitive Gaussians in real space are DBCSR matrices
 !>        with the blocks of the orbital neighbor list. The decoupling uses full matrices: at the
-!>        Γ point distributed over all MPI ranks, with k-points one k-point at a time in each
-!>        k-point group; the groups are as small as the memory allows.
+!>        Γ point distributed over all MPI ranks; with k-points, S(k), T(k), V(k), W(k) come from
+!>        Bloch sums in k-point groups that are as small as the memory allows, and for the energy
+!>        every k-point is then decoupled by one OpenMP thread of one MPI rank of its group (forces:
+!>        one k-point at a time in each group).
 !> \par History
 !>      12.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
@@ -117,7 +119,8 @@ MODULE x2c_relativistic_hamiltonian
    USE mathconstants,                   ONLY: pi,&
                                               z_one,&
                                               z_zero
-   USE mathlib,                         ONLY: diamat_all
+   USE mathlib,                         ONLY: diag_complex,&
+                                              diamat_all
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: coset,&
                                               init_orbital_pointers,&
@@ -255,7 +258,7 @@ CONTAINS
       ALLOCATE (prim_basis(nkind))
       CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
 
-      ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, full mesh without symmetry; a k-point
+      ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, k and -k counted once; a k-point
       !    group holds S, T, V, W (with forces also P̃) of all cells R and about 40 (72) complex
       !    matrices of one k-point, and Δh(k) (with forces also Ḡ^S(k), Ḡ^T(k), Ḡ^V(k), Ḡ^W(k))
       !    of every k-point of the group; with the spin-orbit matrices S, T, V, W, W^x, W^y, W^z
@@ -572,12 +575,14 @@ CONTAINS
    END SUBROUTINE one_centre_overlap
 
 ! **************************************************************************************************
-!> \brief K-points of the X2C decoupling: full Monkhorst-Pack mesh N_i = 2 max|R_i| + 1 without
-!>        symmetry (it covers all cells R of the neighbor list exactly once, transforms R <-> k by
-!>        FFT) and one full matrix of the primitive Gaussians per group-local k-point. The k-point
-!>        groups are as small as the memory allows, so that the many small eigenvalue problems run
-!>        in parallel and the time drops with the number of nodes. Every group holds a copy of S, T,
-!>        V, W of all cells R (n_R elements each, both triangles) and about 40 complex n x n
+!> \brief K-points of the X2C decoupling: Monkhorst-Pack mesh N_i = 2 max|R_i| + 1 (it covers all
+!>        cells R of the neighbor list exactly once, transforms R <-> k by FFT) and one full matrix
+!>        of the primitive Gaussians per group-local k-point. S, T, V, W(R) are real, so
+!>        Δh(-k) = Δh(k)^*, and of k and -k only one is kept with twice the weight (time reversal,
+!>        no other symmetry). The k-point groups are as small as the memory allows, so that the
+!>        many small eigenvalue problems run in parallel and the time drops with the number of
+!>        nodes. Every group holds a copy of S, T, V, W of all cells R (n_R elements each, both
+!>        triangles) and about 40 complex n x n
 !>        matrices for the decoupling (n primitive Gaussians in the cell); with forces also P̃ in
 !>        all cells R and about 72 complex n x n matrices. Per MPI rank this is at most
 !>        decoupling_memory_per_rank bytes. The results Δh(k) (with forces also Ḡ^M(k)) of all
@@ -639,8 +644,8 @@ CONTAINS
       CALL kpoint_create(x2c_kpoints)
       x2c_kpoints%kp_scheme = "MONKHORST-PACK"
       x2c_kpoints%nkp_grid(:) = 2*max_cell(:) + 1
-      x2c_kpoints%full_grid = .TRUE.
-      ! transforms R <-> k of the full mesh by FFT: the k -> R transform by GEMM holds every block
+      x2c_kpoints%full_grid = .FALSE.
+      ! transforms R <-> k of the mesh by FFT: the k -> R transform by GEMM holds every block
       ! of all cells R on every MPI rank (ZnO 4x4x4: 955 instead of 277 GB per node)
       x2c_kpoints%rskp_transform = rskp_backend_fft
       CALL kpoint_initialize(x2c_kpoints, particle_set, cell_ptr)
@@ -777,23 +782,24 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'primitive_matrices_real_space'
 
       INTEGER :: alpha, first_pair, handle, iatom, icol, ikind, imatrix, img, imy, imy_first, &
-         ipair_cell, irow, iset, jatom, jkind, jset, katom, kkind, last_pair, ldai, maxco, maxl, &
-         mepos, ncoa, ncob, nkind, nmatrix, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
+         ipair_cell, irow, iset, jatom, jkind, jmg, jset, katom, kkind, last_pair, ldai, maxco, &
+         maxl, mepos, ncoa, ncob, nkind, nmatrix, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
          nspin_orbit, nthread, owner, pos_int, pos_real
       INTEGER(KIND=int_8)                                :: numbers_in_round, numbers_of_pair
       INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pos_block, my_pos_int, &
          my_pos_real, recv_count_int, recv_count_real, recv_displ_int, recv_displ_real, recv_int, &
          send_count_int, send_count_real, send_displ_int, send_displ_real, send_int
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
-      LOGICAL                                            :: found
-      REAL(KIND=dp)                                      :: background, c2, dab, dac, dbc
+      LOGICAL                                            :: found, found_minus_r
+      REAL(KIND=dp)                                      :: background, c2, dab, dac, dbc, &
+                                                            transpose_sign
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ff, nucleus_radius, recv_real, &
                                                             send_real, zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dar, kab, pab, pair_rab, pvp_work, sab, &
                                                             vab, vnab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: pair_block, sabc, verf, vnuc, wab
       REAL(KIND=dp), DIMENSION(3)                        :: rab, rac, rbc
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_minus_r
       TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_iterator_p_type), &
@@ -1077,6 +1083,48 @@ CONTAINS
             END DO
          END DO
          DEALLOCATE (recv_int, recv_real)
+      END DO
+
+      ! M_AA(R) and M_AA(-R)^T of one atom A are computed apart and with the large coefficients of
+      ! the orthonormalised primitive Gaussians, so they differ by rounding (ZnSe: 5e-5 in S_AA(0));
+      ! their mean makes S(k), T(k), V(k), W(k) Hermitian, which the decoupling assumes (W^α of
+      ! spin-orbit coupling: W^α_AA(-R)^T = -W^α_AA(R))
+      DO img = 1, nimg
+         jmg = 1
+         IF (ASSOCIATED(x2c_kpoints)) THEN
+            jmg = x2c_kpoints%cell_to_index(-x2c_kpoints%index_to_cell(1, img), &
+                                            -x2c_kpoints%index_to_cell(2, img), &
+                                            -x2c_kpoints%index_to_cell(3, img))
+         END IF
+         IF (jmg < img) CYCLE
+         DO iatom = 1, SIZE(particle_set)
+            DO imatrix = 1, nmatrix
+               IF (imatrix <= n_primitive_matrices) THEN
+                  transpose_sign = 1.0_dp
+                  CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, img)%matrix, row=iatom, &
+                                         col=iatom, block=block, found=found)
+                  IF (found) CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, jmg)%matrix, &
+                                                    row=iatom, col=iatom, block=block_minus_r, &
+                                                    found=found_minus_r)
+               ELSE
+                  alpha = imatrix - n_primitive_matrices
+                  transpose_sign = -1.0_dp
+                  CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, img)%matrix, row=iatom, &
+                                         col=iatom, block=block, found=found)
+                  IF (found) CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, jmg)%matrix, &
+                                                    row=iatom, col=iatom, block=block_minus_r, &
+                                                    found=found_minus_r)
+               END IF
+               IF (.NOT. found) CYCLE
+               CPASSERT(found_minus_r)
+               IF (jmg == img) THEN
+                  block(:, :) = 0.5_dp*(block + transpose_sign*TRANSPOSE(block))
+               ELSE
+                  block(:, :) = 0.5_dp*(block + transpose_sign*TRANSPOSE(block_minus_r))
+                  block_minus_r(:, :) = transpose_sign*TRANSPOSE(block)
+               END IF
+            END DO
+         END DO
       END DO
 
       ! 3d-periodic cell: D_pq(R) -> D_pq(R) - π/(2c^2) Σ_A Z_A/Ω S_pq(R)
@@ -1535,7 +1583,6 @@ CONTAINS
       DO imatrix = 1, nmatrix
          CALL cp_cfm_create(operator_k(imatrix), fm_struct)
       END DO
-      CALL cp_cfm_create(correction_k, fm_struct)
 
       ! spin-orbit matrices: W^α_pq(k) from the stored blocks and minus their transposes, and
       ! L̃^α_pq(k) kept for every k-point of the group
@@ -1557,45 +1604,48 @@ CONTAINS
          END DO
       END IF
 
-      DO ikp = 1, kplocal
-         t1 = m_walltime()
-         ik = x2c_kpoints%kp_range(1) + ikp - 1
-         DO imatrix = 1, nmatrix
-            CALL rskp_transform_evaluate(transform, imatrix, ik, x2c_kpoints%xkp, &
-                                         cfm=operator_k(imatrix))
+      IF (PRESENT(adjoint_rs) .OR. PRESENT(spin_orbit_rs)) THEN
+         CALL cp_cfm_create(correction_k, fm_struct)
+         DO ikp = 1, kplocal
+            t1 = m_walltime()
+            ik = x2c_kpoints%kp_range(1) + ikp - 1
+            DO imatrix = 1, nmatrix
+               CALL rskp_transform_evaluate(transform, imatrix, ik, x2c_kpoints%xkp, &
+                                            cfm=operator_k(imatrix))
+            END DO
+            IF (PRESENT(adjoint_rs)) THEN
+               CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
+                                        correction_k, operator_k(5), adjoint_k)
+               DO imatrix = 1, 4
+                  CALL cp_cfm_to_fm(adjoint_k(imatrix), adjoint_kp(ikp, 1, imatrix), &
+                                    adjoint_kp(ikp, 2, imatrix))
+               END DO
+            ELSE IF (PRESENT(spin_orbit_rs)) THEN
+               DO alpha = 1, 3
+                  CALL rskp_transform_evaluate(transform_so, alpha, ik, x2c_kpoints%xkp, &
+                                               cfm=w_so_k(alpha))
+               END DO
+               CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
+                                        correction_k, w_so=w_so_k, spin_orbit=spin_orbit_k)
+               DO alpha = 1, 3
+                  CALL cp_cfm_to_fm(spin_orbit_k(alpha), spin_orbit_kp(ikp, 1, alpha), &
+                                    spin_orbit_kp(ikp, 2, alpha))
+               END DO
+            END IF
+            kp => x2c_kpoints%kp_env(ikp)
+            CALL cp_cfm_to_fm(correction_k, kp%pmat(1, 1), kp%pmat(2, 1))
+            IF (unit_nr > 0) WRITE (unit_nr, '(T3,A,T41,I8,A,I8,T64,A,F9.1)') &
+               "X2C| Decoupling at k-point", ik, " of", x2c_kpoints%nkp, "Time [s]", m_walltime() - t1
          END DO
-         IF (PRESENT(adjoint_rs)) THEN
-            CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                     correction_k, operator_k(5), adjoint_k)
-            DO imatrix = 1, 4
-               CALL cp_cfm_to_fm(adjoint_k(imatrix), adjoint_kp(ikp, 1, imatrix), &
-                                 adjoint_kp(ikp, 2, imatrix))
-            END DO
-         ELSE IF (PRESENT(spin_orbit_rs)) THEN
-            DO alpha = 1, 3
-               CALL rskp_transform_evaluate(transform_so, alpha, ik, x2c_kpoints%xkp, &
-                                            cfm=w_so_k(alpha))
-            END DO
-            CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                     correction_k, w_so=w_so_k, spin_orbit=spin_orbit_k)
-            DO alpha = 1, 3
-               CALL cp_cfm_to_fm(spin_orbit_k(alpha), spin_orbit_kp(ikp, 1, alpha), &
-                                 spin_orbit_kp(ikp, 2, alpha))
-            END DO
-         ELSE
-            CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                     correction_k)
-         END IF
-         kp => x2c_kpoints%kp_env(ikp)
-         CALL cp_cfm_to_fm(correction_k, kp%pmat(1, 1), kp%pmat(2, 1))
-         IF (unit_nr > 0) WRITE (unit_nr, '(T3,A,T41,I8,A,I8,T64,A,F9.1)') &
-            "X2C| Decoupling at k-point", ik, " of", x2c_kpoints%nkp, "Time [s]", m_walltime() - t1
-      END DO
+         CALL cp_cfm_release(correction_k)
+      ELSE
+         ! energy only: every k-point decoupled by one OpenMP thread with LAPACK
+         CALL x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k)
+      END IF
       CALL rskp_transform_release(transform)
       DO imatrix = 1, nmatrix
          CALL cp_cfm_release(operator_k(imatrix))
       END DO
-      CALL cp_cfm_release(correction_k)
       IF (PRESENT(spin_orbit_rs)) THEN
          CALL rskp_transform_release(transform_so)
          DO alpha = 1, 3
@@ -1645,6 +1695,292 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE x2c_correction_kpoints
+
+! **************************************************************************************************
+!> \brief Δh_pq(k) at the k-points of this k-point group, every k-point decoupled with LAPACK by one
+!>        OpenMP thread of one MPI rank of the group. The k-points go in batches of (ranks in the
+!>        group) x (threads) k-points: S(k), T(k), V(k), W(k) of every k-point of a batch are
+!>        evaluated distributed over the group as before and their blocks are sent to the rank
+!>        that decouples the k-point; Δh(k) is sent back to the distributed kp_env(:)%pmat.
+!> \param x2c_kpoints ...
+!> \param transform Bloch sums of S, T, V, W (rows 1-4 of the transform)
+!> \param operator_k distributed S(k), T(k), V(k), W(k), work matrices
+! **************************************************************************************************
+   SUBROUTINE x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k)
+      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
+      TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: transform
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: operator_k
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_kpoints_one_thread_each'
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: received, sent
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: correction
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :)                           :: operators
+      INTEGER :: first, handle, ikp, imatrix, irank, islot, j, kplocal, my_rank, nbatch, &
+         ncol_local, nprim, nrank, nrow_local, nslot, nthread, offset, unit_nr
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: k_of_rank, ncol_of_rank, nrow_of_rank, &
+                                                            rcount, rdisp, scount, sdisp
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: col_of_rank, row_of_rank
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp)                                      :: t1
+      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(mp_para_env_type), POINTER                    :: para_env_kp
+
+      CALL timeset(routineN, handle)
+
+      unit_nr = cp_logger_get_default_io_unit()
+      para_env_kp => x2c_kpoints%para_env_kp
+      nrank = para_env_kp%num_pe
+      my_rank = para_env_kp%mepos
+      nthread = 1
+!$    nthread = omp_get_max_threads()
+      kplocal = x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
+
+      ! rows and columns of the distributed matrices on every rank of the group
+      CALL cp_cfm_get_info(operator_k(1), nrow_global=nprim, nrow_local=nrow_local, &
+                           ncol_local=ncol_local, &
+                           row_indices=row_indices, col_indices=col_indices)
+      ALLOCATE (nrow_of_rank(0:nrank - 1), ncol_of_rank(0:nrank - 1), &
+                row_of_rank(nprim, 0:nrank - 1), col_of_rank(nprim, 0:nrank - 1))
+      nrow_of_rank(:) = 0
+      ncol_of_rank(:) = 0
+      row_of_rank(:, :) = 0
+      col_of_rank(:, :) = 0
+      nrow_of_rank(my_rank) = nrow_local
+      ncol_of_rank(my_rank) = ncol_local
+      row_of_rank(1:nrow_local, my_rank) = row_indices(1:nrow_local)
+      col_of_rank(1:ncol_local, my_rank) = col_indices(1:ncol_local)
+      CALL para_env_kp%sum(nrow_of_rank)
+      CALL para_env_kp%sum(ncol_of_rank)
+      CALL para_env_kp%sum(row_of_rank)
+      CALL para_env_kp%sum(col_of_rank)
+
+      ALLOCATE (operators(nprim, nprim, 4, nthread), correction(nprim, nprim, nthread), &
+                k_of_rank(0:nrank - 1), scount(0:nrank - 1), sdisp(0:nrank - 1), &
+                rcount(0:nrank - 1), rdisp(0:nrank - 1))
+
+      ! batch of k-points first, ..., first + nbatch - 1 of the group; its j-th k-point is
+      ! decoupled on rank MOD(j - 1, nrank) by thread (j - 1)/nrank + 1
+      DO first = 1, kplocal, nrank*nthread
+         t1 = m_walltime()
+         nbatch = MIN(nrank*nthread, kplocal - first + 1)
+         DO irank = 0, nrank - 1
+            k_of_rank(irank) = (nbatch - irank + nrank - 1)/nrank
+         END DO
+         nslot = k_of_rank(my_rank)
+
+         ! blocks of S(k), T(k), V(k), W(k) of the batch to the ranks that decouple the k-points
+         DO irank = 0, nrank - 1
+            scount(irank) = k_of_rank(irank)*4*nrow_local*ncol_local
+            rcount(irank) = nslot*4*nrow_of_rank(irank)*ncol_of_rank(irank)
+         END DO
+         sdisp(0) = 0
+         rdisp(0) = 0
+         DO irank = 1, nrank - 1
+            sdisp(irank) = sdisp(irank - 1) + scount(irank - 1)
+            rdisp(irank) = rdisp(irank - 1) + rcount(irank - 1)
+         END DO
+         ALLOCATE (sent(SUM(scount)), received(SUM(rcount)))
+         DO j = 1, nbatch
+            irank = MOD(j - 1, nrank)
+            islot = (j - 1)/nrank + 1
+            DO imatrix = 1, 4
+               CALL rskp_transform_evaluate(transform, imatrix, &
+                                            x2c_kpoints%kp_range(1) + first + j - 2, &
+                                            x2c_kpoints%xkp, cfm=operator_k(imatrix))
+               offset = sdisp(irank) + ((islot - 1)*4 + imatrix - 1)* &
+                        nrow_local*ncol_local
+               sent(offset + 1:offset + nrow_local*ncol_local) = &
+                  RESHAPE(operator_k(imatrix)%local_data(1:nrow_local, &
+                                                         1:ncol_local), &
+                          [nrow_local*ncol_local])
+            END DO
+         END DO
+         CALL para_env_kp%alltoall(sent, scount, sdisp, received, rcount, rdisp)
+         DO irank = 0, nrank - 1
+            DO islot = 1, nslot
+               DO imatrix = 1, 4
+                  offset = rdisp(irank) + ((islot - 1)*4 + imatrix - 1)* &
+                           nrow_of_rank(irank)*ncol_of_rank(irank)
+                  operators(row_of_rank(1:nrow_of_rank(irank), irank), &
+                            col_of_rank(1:ncol_of_rank(irank), irank), imatrix, islot) = &
+                     RESHAPE(received(offset + 1:offset + nrow_of_rank(irank)*ncol_of_rank(irank)), &
+                             [nrow_of_rank(irank), ncol_of_rank(irank)])
+               END DO
+            END DO
+         END DO
+         DEALLOCATE (sent, received)
+
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(nslot, operators, correction) PRIVATE(islot) &
+!$OMP             SCHEDULE(DYNAMIC, 1)
+         DO islot = 1, nslot
+            CALL x2c_correction_at_k_one_thread(operators(:, :, 1, islot), operators(:, :, 2, islot), &
+                                                operators(:, :, 3, islot), operators(:, :, 4, islot), &
+                                                correction(:, :, islot))
+         END DO
+!$OMP END PARALLEL DO
+
+         ! blocks of Δh(k) back to the distributed kp_env(:)%pmat
+         DO irank = 0, nrank - 1
+            scount(irank) = nslot*nrow_of_rank(irank)*ncol_of_rank(irank)
+            rcount(irank) = k_of_rank(irank)*nrow_local*ncol_local
+         END DO
+         DO irank = 1, nrank - 1
+            sdisp(irank) = sdisp(irank - 1) + scount(irank - 1)
+            rdisp(irank) = rdisp(irank - 1) + rcount(irank - 1)
+         END DO
+         ALLOCATE (sent(SUM(scount)), received(SUM(rcount)))
+         DO irank = 0, nrank - 1
+            DO islot = 1, nslot
+               offset = sdisp(irank) + (islot - 1)*nrow_of_rank(irank)*ncol_of_rank(irank)
+               sent(offset + 1:offset + nrow_of_rank(irank)*ncol_of_rank(irank)) = &
+                  RESHAPE(correction(row_of_rank(1:nrow_of_rank(irank), irank), &
+                                     col_of_rank(1:ncol_of_rank(irank), irank), islot), &
+                          [nrow_of_rank(irank)*ncol_of_rank(irank)])
+            END DO
+         END DO
+         CALL para_env_kp%alltoall(sent, scount, sdisp, received, rcount, rdisp)
+         DO j = 1, nbatch
+            irank = MOD(j - 1, nrank)
+            islot = (j - 1)/nrank + 1
+            ikp = first + j - 1
+            kp => x2c_kpoints%kp_env(ikp)
+            offset = rdisp(irank) + (islot - 1)*nrow_local*ncol_local
+            kp%pmat(1, 1)%local_data(1:nrow_local, 1:ncol_local) = &
+               RESHAPE(REAL(received(offset + 1:offset + nrow_local*ncol_local), &
+                            KIND=dp), [nrow_local, ncol_local])
+            kp%pmat(2, 1)%local_data(1:nrow_local, 1:ncol_local) = &
+               RESHAPE(AIMAG(received(offset + 1:offset + nrow_local*ncol_local)), &
+                       [nrow_local, ncol_local])
+         END DO
+         DEALLOCATE (sent, received)
+
+         IF (unit_nr > 0) WRITE (unit_nr, '(T3,A,T35,I7,A,I7,A,I7,T64,A,F9.1)') &
+            "X2C| Decoupling at k-points", x2c_kpoints%kp_range(1) + first - 1, " -", &
+            x2c_kpoints%kp_range(1) + first + nbatch - 2, " of", x2c_kpoints%nkp, &
+            "Time [s]", m_walltime() - t1
+      END DO
+
+      DEALLOCATE (operators, correction, nrow_of_rank, ncol_of_rank, row_of_rank, col_of_rank, &
+                  k_of_rank, scount, sdisp, rcount, rdisp)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE x2c_correction_kpoints_one_thread_each
+
+! **************************************************************************************************
+!> \brief X2C at one k-point as x2c_correction_at_k (energy only), whole matrices on one thread,
+!>        LAPACK. Orthonormal basis X = X_S K: X_S = U λ^(-1/2) of the eigenvalues λ of S(k) above
+!>        the threshold, K the eigenvectors of T' = X_S^† T X_S with eigenvalues κ above the
+!>        kinetic threshold, so that X^† S X = 1 and X^† T X = diag(κ). The metric of the modified
+!>        Dirac equation is then diag(1, κ/(2c^2)) and the equation becomes the standard eigenvalue
+!>        problem (C_L, C̃_S) with C_S = (2c^2/κ)^(1/2) C̃_S,
+!>
+!>          [ V'                       diag((2c^2 κ)^(1/2))              ]
+!>          [ diag((2c^2 κ)^(1/2))     W'_ij/(2 (κ_i κ_j)^(1/2)) - 2c^2 δ_ij ],
+!>
+!>        V' = X^† V X, W' = X^† W X. With C_L of the positive-energy solutions,
+!>
+!>          A = C_L (C_L^† C_L)^(-1/2),   Δh' = A ε_+ A^† - diag(κ) - V',
+!>          Δh = [S X] Δh' [S X]^†.
+!> \param s S_pq(k)
+!> \param t T_pq(k)
+!> \param v V_pq(k)
+!> \param w W_pq(k)
+!> \param correction h^X2C_pq(k) - T_pq(k) - V_pq(k)
+! **************************************************************************************************
+   SUBROUTINE x2c_correction_at_k_one_thread(s, t, v, w, correction)
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: s, t, v, w
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: correction
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: a, correction_m, dirac, dirac_vectors, &
+                                                            eigenvectors, metric_x, t_s, v_m, w_m, &
+                                                            work_m, work_nm, x, x_s
+      INTEGER                                            :: i, j, m, m_s, n
+      REAL(KIND=dp)                                      :: c2
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dirac_energies, eigenvalues, kinetic
+
+      n = SIZE(s, 1)
+      c2 = c_light_au**2
+
+      ! X_S = U λ^(-1/2) of the m_s largest eigenvalues of S(k), ascending order
+      ALLOCATE (eigenvectors(n, n), eigenvalues(n))
+      CALL diag_complex(s, eigenvectors, eigenvalues)
+      m_s = COUNT(eigenvalues > overlap_eigenvalue_threshold*eigenvalues(n))
+      ALLOCATE (x_s(n, m_s))
+      DO i = 1, m_s
+         x_s(:, i) = eigenvectors(:, n - m_s + i)/SQRT(eigenvalues(n - m_s + i))
+      END DO
+      DEALLOCATE (eigenvectors, eigenvalues)
+
+      ! T' = X_S^† T X_S = K diag(κ) K^†, X = X_S K of the κ above the kinetic threshold
+      ALLOCATE (work_nm(n, m_s), t_s(m_s, m_s), eigenvectors(m_s, m_s), eigenvalues(m_s))
+      CALL zgemm('N', 'N', n, m_s, n, z_one, t, n, x_s, n, z_zero, work_nm, n)
+      CALL zgemm('C', 'N', m_s, m_s, n, z_one, x_s, n, work_nm, n, z_zero, t_s, m_s)
+      CALL diag_complex(t_s, eigenvectors, eigenvalues)
+      m = COUNT(eigenvalues > kinetic_eigenvalue_threshold*eigenvalues(m_s))
+      ALLOCATE (x(n, m), kinetic(m))
+      kinetic(:) = eigenvalues(m_s - m + 1:m_s)
+      CALL zgemm('N', 'N', n, m, m_s, z_one, x_s, n, eigenvectors(1, m_s - m + 1), m_s, z_zero, &
+                 x, n)
+      DEALLOCATE (work_nm, t_s, eigenvectors, eigenvalues, x_s)
+
+      ! V' = X^† V X, W' = X^† W X
+      ALLOCATE (work_nm(n, m), v_m(m, m), w_m(m, m))
+      CALL zgemm('N', 'N', n, m, n, z_one, v, n, x, n, z_zero, work_nm, n)
+      CALL zgemm('C', 'N', m, m, n, z_one, x, n, work_nm, n, z_zero, v_m, m)
+      CALL zgemm('N', 'N', n, m, n, z_one, w, n, x, n, z_zero, work_nm, n)
+      CALL zgemm('C', 'N', m, m, n, z_one, x, n, work_nm, n, z_zero, w_m, m)
+
+      ! modified Dirac equation as a standard eigenvalue problem, energies in ascending order
+      ALLOCATE (dirac(2*m, 2*m), dirac_vectors(2*m, 2*m), dirac_energies(2*m))
+      dirac(:, :) = z_zero
+      dirac(1:m, 1:m) = v_m(:, :)
+      DO j = 1, m
+         dirac(j, m + j) = SQRT(2.0_dp*c2*kinetic(j))
+         dirac(m + j, j) = dirac(j, m + j)
+         DO i = 1, m
+            dirac(m + i, m + j) = w_m(i, j)/(2.0_dp*SQRT(kinetic(i)*kinetic(j)))
+         END DO
+         dirac(m + j, m + j) = dirac(m + j, m + j) - 2.0_dp*c2
+      END DO
+      CALL diag_complex(dirac, dirac_vectors, dirac_energies)
+      DEALLOCATE (dirac, w_m)
+
+      ! A = C_L (C_L^† C_L)^(-1/2), C_L = rows 1..m, columns m+1..2m of the eigenvectors
+      ALLOCATE (work_m(m, m), eigenvectors(m, m), eigenvalues(m), a(m, m))
+      CALL zgemm('C', 'N', m, m, m, z_one, dirac_vectors(1, m + 1), 2*m, dirac_vectors(1, m + 1), &
+                 2*m, z_zero, work_m, m)
+      CALL diag_complex(work_m, eigenvectors, eigenvalues)
+      IF (eigenvalues(1) <= 0.0_dp) CPABORT("X2C: large components are linearly dependent")
+      DO i = 1, m
+         eigenvectors(:, i) = eigenvectors(:, i)*eigenvalues(i)**(-0.25_dp)
+      END DO
+      CALL zgemm('N', 'C', m, m, m, z_one, eigenvectors, m, eigenvectors, m, z_zero, work_m, m)
+      CALL zgemm('N', 'N', m, m, m, z_one, dirac_vectors(1, m + 1), 2*m, work_m, m, z_zero, a, m)
+
+      ! Δh' = A ε_+ A^† - diag(κ) - V'
+      ALLOCATE (correction_m(m, m))
+      DO i = 1, m
+         work_m(:, i) = a(:, i)*dirac_energies(m + i)
+      END DO
+      CALL zgemm('N', 'C', m, m, m, z_one, work_m, m, a, m, z_zero, correction_m, m)
+      correction_m(:, :) = correction_m(:, :) - v_m(:, :)
+      DO i = 1, m
+         correction_m(i, i) = correction_m(i, i) - kinetic(i)
+      END DO
+
+      ! Δh = [S X] Δh' [S X]^†
+      ALLOCATE (metric_x(n, m))
+      CALL zgemm('N', 'N', n, m, n, z_one, s, n, x, n, z_zero, metric_x, n)
+      CALL zgemm('N', 'N', n, m, m, z_one, metric_x, n, correction_m, m, z_zero, work_nm, n)
+      CALL zgemm('N', 'C', n, n, m, z_one, work_nm, n, metric_x, n, z_zero, correction, n)
+
+      DEALLOCATE (a, correction_m, dirac_vectors, dirac_energies, eigenvectors, eigenvalues, &
+                  kinetic, metric_x, v_m, work_m, work_nm, x)
+
+   END SUBROUTINE x2c_correction_at_k_one_thread
 
 ! **************************************************************************************************
 !> \brief X2C at one k-point, full matrices of one k-point group. In the crystal, diffuse primitive
