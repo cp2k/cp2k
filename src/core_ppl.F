@@ -32,6 +32,7 @@ MODULE core_ppl
    USE external_potential_types,        ONLY: get_potential,&
                                               gth_potential_type,&
                                               sgp_potential_type
+   USE gamma,                           ONLY: init_md_ftable
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE libgrpp_integrals,               ONLY: libgrpp_semilocal_forces_ref,&
@@ -222,6 +223,9 @@ CONTAINS
 
       maxl = MAX(maxlgto, maxlppl)
       CALL init_orbital_pointers(2*maxl + 2*nder + 1)
+      ! ecploc_integral calls fgamma up to order la + lb + 2; the table must not grow inside the
+      ! parallel region below, where other threads read it
+      CALL init_md_ftable(2*maxlgto + 2)
 
       ldsab = MAX(maxco, ncoset(maxlppl), maxsgf, maxlppl)
       ldai = ncoset(maxl + nder + 1)
