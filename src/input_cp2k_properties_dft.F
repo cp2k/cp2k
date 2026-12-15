@@ -26,18 +26,19 @@ MODULE input_cp2k_properties_dft
                                               silent_print_level
    USE cp_units,                        ONLY: cp_unit_to_cp2k
    USE input_constants,                 ONLY: &
-        G0W0, cohsex_diagonal, cohsex_off, cohsex_qp_update, current_gauge_atom, current_gauge_r, &
-        current_gauge_r_and_step_func, current_orb_center_atom, current_orb_center_box, &
-        current_orb_center_common, current_orb_center_wannier, do_et_ddapc, do_full_density, &
-        do_no_et, do_spin_density, evGW0, gto_cartesian, gto_spherical, gw_ac_nevanlinna, &
-        gw_ac_pade, int_ldos_none, int_ldos_x, int_ldos_y, int_ldos_z, no_sf_tddfpt, oe_gllb, &
-        oe_lb, oe_none, oe_saop, oe_shift, ot_precond_full_all, ot_precond_full_kinetic, &
-        ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
-        ot_precond_s_inverse, scan_x, scan_xy, scan_xyz, scan_xz, scan_y, scan_yz, scan_z, &
-        tddfpt_dipole_berry, tddfpt_dipole_length, tddfpt_dipole_scf_moment, &
-        tddfpt_dipole_velocity, tddfpt_dipole_velocity_old, tddfpt_kernel_full, &
-        tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, use_mom_ref_coac, &
-        use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
+        G0W0, bse_ao_cg, bse_ao_cholesky, bse_ao_ri, bse_ao_ri_cholesky, bse_denominator_default, &
+        bse_denominator_gw, bse_denominator_ks, cohsex_diagonal, cohsex_off, cohsex_qp_update, &
+        current_gauge_atom, current_gauge_r, current_gauge_r_and_step_func, &
+        current_orb_center_atom, current_orb_center_box, current_orb_center_common, &
+        current_orb_center_wannier, do_et_ddapc, do_full_density, do_no_et, do_spin_density, &
+        evGW0, gto_cartesian, gto_spherical, gw_ac_nevanlinna, gw_ac_pade, int_ldos_none, &
+        int_ldos_x, int_ldos_y, int_ldos_z, no_sf_tddfpt, oe_gllb, oe_lb, oe_none, oe_saop, &
+        oe_shift, ot_precond_full_all, ot_precond_full_kinetic, ot_precond_full_single, &
+        ot_precond_full_single_inverse, ot_precond_none, ot_precond_s_inverse, scan_x, scan_xy, &
+        scan_xyz, scan_xz, scan_y, scan_yz, scan_z, tddfpt_dipole_berry, tddfpt_dipole_length, &
+        tddfpt_dipole_scf_moment, tddfpt_dipole_velocity, tddfpt_dipole_velocity_old, &
+        tddfpt_kernel_full, tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, &
+        tddfpt_sf_noncol, use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
    USE input_cp2k_atprop,               ONLY: create_atprop_section
    USE input_cp2k_dft,                  ONLY: create_interp_section,&
                                               create_mgrid_section
@@ -2065,6 +2066,11 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      ! BSE subsection
+      CALL create_tddfpt_bse_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
       ! LRI subsection
       CALL create_lrigpw_section(subsection)
       CALL section_add_subsection(section, subsection)
@@ -2360,6 +2366,91 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_stda_section
+! **************************************************************************************************
+!> \brief creates the (s)bse input section ((simplified) Bethe-Salpeter)
+!> \param section the section to create
+! **************************************************************************************************
+   SUBROUTINE create_tddfpt_bse_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="BSE", &
+                          description="parameters needed and setup for (s)BSE calculations", &
+                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
+      NULLIFY (keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DO_EXPLICIT", &
+                          description="Compute dynamic correlation from scratch.", &
+                          usage="DO_EXPLICIT", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DO_AO", &
+                          description="Compute Sternheimer dynamic correlation from scratch. With KERNEL sTDA: "// &
+                          "build the polarizability of W_AB without virtual orbitals.", &
+                          usage="DO_AO", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="AO_METHOD", &
+                          description="Screened exchange of exact BSE with DO_AO: RI uses AO three-center "// &
+                          "factors of the GW step (needs its &BSE section), CG solves the response "// &
+                          "equations with GPW Coulomb builds iteratively, CHOLESKY solves them directly. "// &
+                          "RI_CHOLESKY is RI with Q(0) built by one Cholesky factorization per occupied "// &
+                          "orbital, K_i = F - e_i S, F from the virtual energies (needs NLUMO -1).", &
+                          usage="AO_METHOD RI", &
+                          enum_c_vals=s2a("RI", "CG", "CHOLESKY", "RI_CHOLESKY"), &
+                          enum_i_vals=[bse_ao_ri, bse_ao_cg, bse_ao_cholesky, bse_ao_ri_cholesky], &
+                          default_i_val=bse_ao_ri)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DEBUG_MO_SCREENING", &
+                          description="Debug option for sBSE (KERNEL sTDA, requires DO_EXPLICIT): "// &
+                          "apply the screening with explicit MO integrals instead of the atomic W_AB.", &
+                          usage="DEBUG_MO_SCREENING", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SBSE_LAPLACE", &
+                          description="sBSE (KERNEL sTDA): build the polarizability of W_AB by a Laplace "// &
+                          "transform without virtual orbitals. With DENOMINATOR GW the virtual "// &
+                          "orbitals enter the GW Hamiltonian (needs NLUMO -1).", &
+                          usage="SBSE_LAPLACE", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SBSE_CHOLESKY", &
+                          description="sBSE (KERNEL sTDA): solve for the polarizability of W_AB without "// &
+                          "q_ia by Cholesky factorizations in the Loewdin basis, H_v from the "// &
+                          "virtual energies (needs NLUMO -1).", &
+                          usage="SBSE_CHOLESKY", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SBSE_CHOLESKY_AO", &
+                          description="sBSE (KERNEL sTDA): polarizability of W_AB from the AO-indexed "// &
+                          "charges q_(i mu)^A by one Cholesky factorization of F - e_i S per occupied "// &
+                          "orbital, F from the virtual energies (needs NLUMO -1). q_ia is not formed.", &
+                          usage="SBSE_CHOLESKY_AO", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DENOMINATOR", type_of_var=enum_t, &
+                          description="Orbital energies in the denominators of the static screened "// &
+                          "interaction of the sBSE and BSE kernels.", &
+                          usage="DENOMINATOR GW", &
+                          enum_c_vals=s2a("DEFAULT", "KS", "GW"), &
+                          enum_i_vals=[bse_denominator_default, bse_denominator_ks, bse_denominator_gw], &
+                          enum_desc=s2a("GW for sBSE with DO_AO, Kohn-Sham otherwise.", &
+                                        "Kohn-Sham energies.", "GW quasiparticle energies."), &
+                          default_i_val=bse_denominator_default)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_tddfpt_bse_section
 
 ! **************************************************************************************************
 !> \brief creates the RES input section (Reduced Excitation Space)

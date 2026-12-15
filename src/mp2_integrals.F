@@ -36,6 +36,7 @@ MODULE mp2_integrals
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
+                                              cp_fm_get_submatrix,&
                                               cp_fm_release,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
@@ -45,17 +46,19 @@ MODULE mp2_integrals
         dbt_distribution_new, dbt_distribution_type, dbt_filter, dbt_get_block, dbt_get_info, &
         dbt_get_stored_coordinates, dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, &
         dbt_pgrid_type, dbt_put_block, dbt_reserve_blocks, dbt_scale, dbt_split_blocks, dbt_type
+   USE exstates_types,                  ONLY: excited_energy_type
    USE group_dist_types,                ONLY: create_group_dist,&
                                               get_group_dist,&
                                               group_dist_d0_type,&
-                                              group_dist_d1_type
+                                              group_dist_d1_type,&
+                                              release_group_dist
    USE hfx_types,                       ONLY: alloc_containers,&
                                               block_ind_type,&
                                               hfx_compression_type
    USE input_constants,                 ONLY: &
-        do_eri_gpw, do_eri_mme, do_eri_os, do_potential_coulomb, do_potential_id, &
-        do_potential_long, do_potential_short, do_potential_truncated, kp_weights_W_auto, &
-        kp_weights_W_tailored, kp_weights_W_uniform
+        bse_ao_ri, bse_ao_ri_cholesky, do_eri_gpw, do_eri_mme, do_eri_os, do_potential_coulomb, &
+        do_potential_id, do_potential_long, do_potential_short, do_potential_truncated, &
+        kp_weights_W_auto, kp_weights_W_tailored, kp_weights_W_uniform, tddfpt_kernel_stda
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -259,8 +262,8 @@ CONTAINS
 
       INTEGER :: cm, cut_memory, cut_memory_int, eri_method, gw_corr_lev_total, handle, handle2, &
          handle4, i, i_counter, i_mem, ibasis, ispin, itmp(2), j, jcell, kcell, LLL, min_bsize, &
-         my_group_L_end, my_group_L_size, my_group_L_start, n_rep, natom, ngroup, nimg, nkind, &
-         nspins, potential_type, ri_metric_type
+         my_group_L_end, my_group_L_size, my_group_L_start, n_rep, nao_ri, natom, ngroup, nimg, &
+         nkind, nspins, potential_type, ri_metric_type
       INTEGER(int_8)                                     :: nze
       INTEGER, ALLOCATABLE, DIMENSION(:) :: dist_AO_1, dist_AO_2, dist_RI, &
          ends_array_mc_block_int, ends_array_mc_int, sizes_AO, sizes_AO_split, sizes_RI, &
@@ -268,20 +271,23 @@ CONTAINS
       INTEGER, DIMENSION(2, 3)                           :: bounds
       INTEGER, DIMENSION(3)                              :: bounds_3c, pcoord, pdims, pdims_t3c, &
                                                             periodic
-      LOGICAL                                            :: do_gpw, do_kpoints_from_Gamma, do_svd, &
-                                                            memory_info
+      LOGICAL                                            :: ao_ri, do_gpw, do_kpoints_from_Gamma, &
+                                                            do_svd, memory_info
       REAL(KIND=dp) :: compression_factor, cutoff_old, eps_pgf_orb, eps_pgf_orb_old, eps_svd, &
          mem_for_abK, mem_for_iaK, mem_for_ijK, memory_3c, occ, omega_pot, rc_ang, &
          relative_cutoff_old
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: e_cutoff_old
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: my_Lrows, my_Vrows
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: ao_tmp, my_Lrows, my_Vrows
       TYPE(cp_eri_mme_param), POINTER                    :: eri_param
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_ao
+      TYPE(cp_fm_type)                                   :: fm_ao
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_munu_local_L
       TYPE(dbt_pgrid_type)                               :: pgrid_t3c_M, pgrid_t3c_overl
       TYPE(dbt_type)                                     :: t_3c_overl_int_template, t_3c_tmp
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:, :)       :: t_3c_overl_int
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_3d_type)                         :: dist_3d
+      TYPE(excited_energy_type), POINTER                 :: ex_env
       TYPE(group_dist_d0_type)                           :: my_B_all, my_B_occ_bse(SIZE(homo)), &
                                                             my_B_virt_bse(SIZE(homo)), &
                                                             my_B_virtual(SIZE(homo))
@@ -305,6 +311,19 @@ CONTAINS
       CALL cite_reference(DelBen2013)
 
       nspins = SIZE(homo)
+
+      ! TDDFPT BSE with DO_AO and AO_METHOD RI keeps (K|mu nu) and needs no virt-virt integrals
+      ao_ri = .FALSE.
+      IF (do_bse) THEN
+         NULLIFY (dft_control)
+         CALL get_qs_env(qs_env, dft_control=dft_control)
+         ASSOCIATE (tc => dft_control%tddfpt2_control)
+            ao_ri = (tc%do_bse .OR. tc%do_bse_w_only) .AND. tc%bse_control%do_ao .AND. &
+                    tc%kernel /= tddfpt_kernel_stda .AND. &
+                    ANY(tc%bse_control%ao_method == [bse_ao_ri, bse_ao_ri_cholesky])
+         END ASSOCIATE
+         qs_env%mp2_env%bse%ao_ri = ao_ri
+      END IF
 
       ALLOCATE (virtual(nspins))
       virtual(:) = nmo - homo(:)
@@ -344,12 +363,12 @@ CONTAINS
          IF (do_im_time) THEN
             CALL cp_abort(__LOCATION__, "BSE calculations are not implemented for low-scaling GW.")
          END IF
-         ! GPW integrals have to be implemented later
-         IF (eri_method == do_eri_gpw) THEN
+         ! GPW integrals only give B^P_mn and B^P_ij, which AO_METHOD RI and RI_CHOLESKY need
+         IF (eri_method == do_eri_gpw .AND. .NOT. ao_ri) THEN
             CALL cp_abort(__LOCATION__, &
-                          "BSE calculations are not implemented for GPW integrals. "// &
-                          "This is probably caused by invoking a periodic calculation. "// &
-                          "Use PERIODIC NONE for BSE calculations.")
+                          "BSE calculations are not implemented for GPW integrals, except TDDFPT BSE "// &
+                          "with DO_AO and AO_METHOD RI or RI_CHOLESKY. Periodic calculations use GPW "// &
+                          "integrals by default.")
          END IF
       END IF
 
@@ -499,11 +518,13 @@ CONTAINS
                DO ispin = 1, nspins
                   CALL create_group_dist(gd_B_virt_bse(ispin), para_env_sub%num_pe, bse_lev_virt(ispin))
                   CALL get_group_dist(gd_B_virt_bse(ispin), para_env_sub%mepos, group_dist_ext=my_B_virt_bse(ispin))
-                  ! virt x virt matrices
-                  CALL create_intermediate_matrices(intermed_mat_bse_ab(ispin), mo_coeff_v_bse(ispin)%matrix, &
-                                                    bse_lev_virt(ispin), bse_lev_virt(ispin), &
-                                                    "bse_ab_"//TRIM(ADJUSTL(cp_to_string(ispin))), &
-                                                    blacs_env_sub, para_env_sub, need_fm=.TRUE.)
+                  IF (.NOT. ao_ri) THEN
+                     ! virt x virt matrices
+                     CALL create_intermediate_matrices(intermed_mat_bse_ab(ispin), mo_coeff_v_bse(ispin)%matrix, &
+                                                       bse_lev_virt(ispin), bse_lev_virt(ispin), &
+                                                       "bse_ab_"//TRIM(ADJUSTL(cp_to_string(ispin))), &
+                                                       blacs_env_sub, para_env_sub, need_fm=.TRUE.)
+                  END IF
 
                   ! occ x occ matrices
                   ! We do not implement bse_lev_occ here, because the small number of occupied levels
@@ -545,6 +566,7 @@ CONTAINS
                ALLOCATE (BIb_C_bse_ij(ispin)%array(my_group_L_size, my_B_occ_bse(ispin)%sizes, homo(ispin)))
                BIb_C_bse_ij(ispin)%array = 0.0_dp
 
+               IF (ao_ri) CYCLE
                ALLOCATE (BIb_C_bse_ab(ispin)%array(my_group_L_size, my_B_virt_bse(ispin)%sizes, bse_lev_virt(ispin)))
                BIb_C_bse_ab(ispin)%array = 0.0_dp
             END DO
@@ -581,6 +603,13 @@ CONTAINS
                                       basis_type_c="RI_AUX", &
                                       sab_nl=sab_orb_sub, eri_method=eri_method)
 
+            IF (ao_ri) THEN
+               CALL get_qs_env(qs_env, exstate_env=ex_env)
+               CALL bse_store_ri_ao(ex_env, mat_munu_local_L, my_Lrows, gd_array%sizes, &
+                                    qs_env%mp2_env%eri_blksize, ngroup, color_sub, my_group_L_start, &
+                                    para_env, para_env_sub, blacs_env_sub)
+            END IF
+
             DO ispin = 1, nspins
                DO LLL = 1, my_group_L_size
                   CALL ao_to_mo_and_store_B(para_env_sub, mat_munu_local_L(LLL), intermed_mat(ispin), &
@@ -611,15 +640,17 @@ CONTAINS
             IF (do_bse) THEN
 
                DO ispin = 1, nspins
-                  ! B^ab_P matrix elements for BSE
-                  DO LLL = 1, my_group_L_size
-                     CALL ao_to_mo_and_store_B(para_env_sub, mat_munu_local_L(LLL), intermed_mat_bse_ab(ispin), &
-                                               BIb_C_bse_ab(ispin)%array(LLL, :, :), &
-                                               mo_coeff_v_bse(ispin)%matrix, mo_coeff_v_bse(ispin)%matrix, eps_filter, &
-                                               my_B_virt_bse(ispin))
-                  END DO
-                  CALL contract_B_L(BIb_C_bse_ab(ispin)%array, my_Lrows, gd_B_virt_bse(ispin)%sizes, gd_array%sizes, &
-                                    qs_env%mp2_env%eri_blksize, ngroup, color_sub, para_env, para_env_sub)
+                  IF (.NOT. ao_ri) THEN
+                     ! B^ab_P matrix elements for BSE
+                     DO LLL = 1, my_group_L_size
+                        CALL ao_to_mo_and_store_B(para_env_sub, mat_munu_local_L(LLL), intermed_mat_bse_ab(ispin), &
+                                                  BIb_C_bse_ab(ispin)%array(LLL, :, :), &
+                                                  mo_coeff_v_bse(ispin)%matrix, mo_coeff_v_bse(ispin)%matrix, eps_filter, &
+                                                  my_B_virt_bse(ispin))
+                     END DO
+                     CALL contract_B_L(BIb_C_bse_ab(ispin)%array, my_Lrows, gd_B_virt_bse(ispin)%sizes, gd_array%sizes, &
+                                       qs_env%mp2_env%eri_blksize, ngroup, color_sub, para_env, para_env_sub)
+                  END IF
 
                   ! B^ij_P matrix elements for BSE
                   DO LLL = 1, my_group_L_size
@@ -644,11 +675,33 @@ CONTAINS
             CALL prepare_gpw(qs_env, dft_control, e_cutoff_old, cutoff_old, relative_cutoff_old, para_env_sub, pw_env_sub, &
                              auxbas_pw_pool, poisson_env, task_list_sub, rho_r, rho_g, pot_g, psi_L, sab_orb_sub)
 
+            IF (ao_ri) THEN
+               CALL get_qs_env(qs_env, exstate_env=ex_env)
+               CALL dbcsr_get_info(mat_munu%matrix, nfullrows_total=nao_ri)
+               IF (ALLOCATED(ex_env%bse_ri_ao)) DEALLOCATE (ex_env%bse_ri_ao)
+               ! one rank of each integral group stores the functions of its group
+               ALLOCATE (ex_env%bse_ri_ao(nao_ri, nao_ri, &
+                                          MERGE(my_group_L_size, 0, para_env_sub%mepos == 0)))
+               ex_env%bse_ri_first = my_group_L_start
+               ALLOCATE (ao_tmp(nao_ri, nao_ri))
+               NULLIFY (fm_struct_ao)
+               CALL cp_fm_struct_create(fm_struct_ao, context=blacs_env_sub, para_env=para_env_sub, &
+                                        nrow_global=nao_ri, ncol_global=nao_ri)
+               CALL cp_fm_create(fm_ao, fm_struct_ao)
+               CALL cp_fm_struct_release(fm_struct_ao)
+            END IF
+
             DO i_counter = 1, my_group_L_size
 
                CALL mp2_eri_3c_integrate_gpw(psi_L, rho_g, atomic_kind_set, qs_kind_set, cell, dft_control, &
                                              particle_set, pw_env_sub, my_Lrows(:, i_counter), poisson_env, rho_r, pot_g, &
                                              ri_metric, mat_munu, qs_env, task_list_sub)
+
+               IF (ao_ri) THEN
+                  CALL copy_dbcsr_to_fm(mat_munu%matrix, fm_ao)
+                  CALL cp_fm_get_submatrix(fm_ao, ao_tmp)
+                  IF (para_env_sub%mepos == 0) ex_env%bse_ri_ao(:, :, i_counter) = ao_tmp(:, :)
+               END IF
 
                DO ispin = 1, nspins
                   CALL ao_to_mo_and_store_B(para_env_sub, mat_munu, intermed_mat(ispin), &
@@ -669,7 +722,22 @@ CONTAINS
                   END DO
                END IF
 
+               ! B^P_ij for the screened exchange of AO BSE; the RI metric is already in mat_munu
+               IF (ao_ri) THEN
+                  DO ispin = 1, nspins
+                     CALL ao_to_mo_and_store_B(para_env_sub, mat_munu, intermed_mat_bse_ij(ispin), &
+                                               BIb_C_bse_ij(ispin)%array(i_counter, :, :), &
+                                               mo_coeff_o(ispin)%matrix, mo_coeff_o(ispin)%matrix, eps_filter, &
+                                               my_B_occ_bse(ispin))
+                  END DO
+               END IF
+
             END DO
+
+            IF (ao_ri) THEN
+               CALL cp_fm_release(fm_ao)
+               DEALLOCATE (ao_tmp)
+            END IF
 
             CALL cleanup_gpw(qs_env, e_cutoff_old, cutoff_old, relative_cutoff_old, para_env_sub, pw_env_sub, &
                              task_list_sub, auxbas_pw_pool, rho_r, rho_g, pot_g, psi_L)
@@ -695,7 +763,7 @@ CONTAINS
 
          IF (do_bse) THEN
             DO ispin = 1, nspins
-               CALL release_intermediate_matrices(intermed_mat_bse_ab(ispin))
+               IF (.NOT. ao_ri) CALL release_intermediate_matrices(intermed_mat_bse_ab(ispin))
                CALL release_intermediate_matrices(intermed_mat_bse_ij(ispin))
             END DO
             DEALLOCATE (intermed_mat_bse_ab, intermed_mat_bse_ij)
@@ -942,6 +1010,86 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE mp2_ri_gpw_compute_in
+
+! **************************************************************************************************
+!> \brief AO factors B^P_mn = sum_R (mn|R) L_RP of the Obara-Saika integrals for AO_METHOD RI
+!> \param ex_env receives bse_ri_ao (one rank of each integral group) and bse_ri_first
+!> \param mat_ab (mn|R) of the RI functions of this group
+!> \param my_Lrows (R|P), the RI metric factor
+!> \param sizes_L number of RI functions per group
+!> \param blk_size ...
+!> \param ngroup number of groups
+!> \param igroup group color
+!> \param first_L first RI function of this group
+!> \param para_env ...
+!> \param para_env_sub ...
+!> \param blacs_env_sub ...
+! **************************************************************************************************
+   SUBROUTINE bse_store_ri_ao(ex_env, mat_ab, my_Lrows, sizes_L, blk_size, ngroup, igroup, first_L, &
+                              para_env, para_env_sub, blacs_env_sub)
+
+      TYPE(excited_energy_type), POINTER                 :: ex_env
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: mat_ab
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: my_Lrows
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: sizes_L
+      INTEGER, DIMENSION(2), INTENT(IN)                  :: blk_size
+      INTEGER, INTENT(IN)                                :: ngroup, igroup, first_L
+      TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_sub
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bse_store_ri_ao'
+
+      INTEGER                                            :: handle, iL, mu_end, mu_start, my_nmu, &
+                                                            nao, nL
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: ao_tmp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: b_ao
+      TYPE(cp_fm_struct_type), POINTER                   :: fmstruct
+      TYPE(cp_fm_type)                                   :: fm_ao
+      TYPE(group_dist_d1_type)                           :: gd_ao
+
+      CALL timeset(routineN, handle)
+
+      nL = SIZE(mat_ab)
+      CALL dbcsr_get_info(mat_ab(1)%matrix, nfullrows_total=nao)
+
+      ! the first AO index is distributed over the ranks of the group, as required by contract_B_L
+      CALL create_group_dist(gd_ao, para_env_sub%num_pe, nao)
+      CALL get_group_dist(gd_ao, para_env_sub%mepos, starts=mu_start, ends=mu_end, sizes=my_nmu)
+
+      NULLIFY (fmstruct)
+      CALL cp_fm_struct_create(fmstruct, context=blacs_env_sub, para_env=para_env_sub, &
+                               nrow_global=nao, ncol_global=nao)
+      CALL cp_fm_create(fm_ao, fmstruct)
+      CALL cp_fm_struct_release(fmstruct)
+
+      ALLOCATE (ao_tmp(nao, nao), b_ao(nL, my_nmu, nao))
+      DO iL = 1, nL
+         CALL copy_dbcsr_to_fm(mat_ab(iL)%matrix, fm_ao)
+         CALL cp_fm_get_submatrix(fm_ao, ao_tmp)
+         b_ao(iL, :, :) = ao_tmp(mu_start:mu_end, :)
+      END DO
+
+      ! apply the RI metric, P is contracted over all groups
+      CALL contract_B_L(b_ao, my_Lrows, gd_ao%sizes, sizes_L, blk_size, ngroup, igroup, para_env, &
+                        para_env_sub)
+
+      IF (ALLOCATED(ex_env%bse_ri_ao)) DEALLOCATE (ex_env%bse_ri_ao)
+      ALLOCATE (ex_env%bse_ri_ao(nao, nao, MERGE(nL, 0, para_env_sub%mepos == 0)))
+      ex_env%bse_ri_first = first_L
+      DO iL = 1, nL
+         ao_tmp(:, :) = 0.0_dp
+         ao_tmp(mu_start:mu_end, :) = b_ao(iL, :, :)
+         CALL para_env_sub%sum(ao_tmp)
+         IF (para_env_sub%mepos == 0) ex_env%bse_ri_ao(:, :, iL) = ao_tmp(:, :)
+      END DO
+
+      DEALLOCATE (ao_tmp, b_ao)
+      CALL cp_fm_release(fm_ao)
+      CALL release_group_dist(gd_ao)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE bse_store_ri_ao
 
 ! **************************************************************************************************
 !> \brief Contract (P|ai) = (R|P) x (R|ai)

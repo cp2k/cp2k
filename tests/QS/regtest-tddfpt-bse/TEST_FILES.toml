@@ -3,6 +3,29 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"H2O.inp"        = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 2.14632}]
-"H2O_W_only.inp" = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.952977}]
+# using W from WF_CORRELATION
+"H2O.inp"                       = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 2.14632}]
+# only W (no Coulomb) from WF_CORRELATION
+"H2O_W_only.inp"                = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.952977}]
+# constructing W independent of WF_CORRELATION
+"H2O_bse_exp.inp"               = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.28681104}]
+# constructing W independent of WF_CORRELATION implying no virtuals
+"H2O_bse_exp_ao.inp"            = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.28613689}]
+# explicit with RI and Cholesky
+#"H2O_bse_exp_ao_cholesky.inp"   = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 2.1663484}] # 10 states
+"H2O_bse_exp_ao_cholesky.inp"   = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.28680305}]  # 10 states
+# constructing W, exact, periodic setups
+"H2O_bse_ao.inp"                = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.28679883}]
+#"H2O_bse_exp_ao_chol_gpw.inp"   = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 2.1655860}] # 10 states
+"H2O_bse_exp_ao_chol_gpw.inp"   = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.28670805}]  # 10 states
+# constructing W independent of WF_CORRELATION using semi-empirical integrals
+"H2O_sbse_debug.inp"            = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.44869815}]
+# constructing W independent of WF_CORRELATION using semi-empirical integrals just modifying gamma
+"H2O_sbse.inp"                  = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.44869815}]
+# constructing W independent of WF_CORRELATION using semi-empirical integrals implying no virtuals
+"H2O_sbse_ao.inp"               = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.44869815}]
+# constructing W independent of WF_CORRELATION using semi-empirical integrals, no virt, beta adjusted for W
+"H2O_sbse_ao_beta.inp"          = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 1.7825550}]
+# constructing W independent of WF_CORRELATION, semi-empirical kernel, no virt, beta adjusted for W, Cholesky
+"H2O_sbse_ao_beta_cholesky.inp" = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 1.7825550}]
 #EOF

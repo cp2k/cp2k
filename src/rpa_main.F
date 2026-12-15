@@ -47,6 +47,7 @@ MODULE rpa_main
    USE dgemm_counter_types,             ONLY: dgemm_counter_init,&
                                               dgemm_counter_type,&
                                               dgemm_counter_write
+   USE exstates_types,                  ONLY: excited_energy_type
    USE group_dist_types,                ONLY: get_group_dist,&
                                               group_dist_d1_type,&
                                               maxsize,&
@@ -566,11 +567,13 @@ CONTAINS
          ! bse_lev_virt(ispin) (hence dimen_virt_square) and gd_B_virt_bse(ispin) are per-spin
          DO ispin = 1, nspins
             dimen_virt_square = bse_lev_virt(ispin)**2
-            CALL calculate_BIb_C_2D(BIb_C_2D_bse_ab(ispin)%array, BIb_C_bse_ab(ispin)%array, para_env_sub, &
-                                    dimen_virt_square, bse_lev_virt(ispin), bse_lev_virt(ispin), gd_B_virt_bse(ispin), &
-                                    my_ab_comb_bse_size(ispin), my_ab_comb_bse_start(ispin), &
-                                    my_ab_comb_bse_end(ispin), my_group_L_size)
-            DEALLOCATE (BIb_C_bse_ab(ispin)%array)
+            IF (.NOT. mp2_env%bse%ao_ri) THEN
+               CALL calculate_BIb_C_2D(BIb_C_2D_bse_ab(ispin)%array, BIb_C_bse_ab(ispin)%array, para_env_sub, &
+                                       dimen_virt_square, bse_lev_virt(ispin), bse_lev_virt(ispin), gd_B_virt_bse(ispin), &
+                                       my_ab_comb_bse_size(ispin), my_ab_comb_bse_start(ispin), &
+                                       my_ab_comb_bse_end(ispin), my_group_L_size)
+               DEALLOCATE (BIb_C_bse_ab(ispin)%array)
+            END IF
             CALL release_group_dist(gd_B_virt_bse(ispin))
          END DO
 
@@ -627,12 +630,14 @@ CONTAINS
                                fm_mat_S_ij_bse, nrow_block_mat, ncol_block_mat, &
                                fm_mat_Q(1)%matrix_struct%context, fm_mat_Q(1)%matrix_struct%context)
 
-         CALL create_integ_mat(BIb_C_2D_bse_ab, para_env, dimen_RI_red, &
-                               [(bse_lev_virt(ispin)**2, ispin=1, nspins)], mp2_env%block_size_row, &
-                               mp2_env%block_size_col, unit_nr, my_ab_comb_bse_start, my_ab_comb_bse_end, &
-                               my_group_L_start, my_group_L_end, para_env_RPA, fm_mat_S_ab_bse, &
-                               nrow_block_mat, ncol_block_mat, fm_mat_Q(1)%matrix_struct%context, &
-                               fm_mat_Q(1)%matrix_struct%context)
+         IF (.NOT. mp2_env%bse%ao_ri) THEN
+            CALL create_integ_mat(BIb_C_2D_bse_ab, para_env, dimen_RI_red, &
+                                  [(bse_lev_virt(ispin)**2, ispin=1, nspins)], mp2_env%block_size_row, &
+                                  mp2_env%block_size_col, unit_nr, my_ab_comb_bse_start, my_ab_comb_bse_end, &
+                                  my_group_L_start, my_group_L_end, para_env_RPA, fm_mat_S_ab_bse, &
+                                  nrow_block_mat, ncol_block_mat, fm_mat_Q(1)%matrix_struct%context, &
+                                  fm_mat_Q(1)%matrix_struct%context)
+         END IF
 
       END IF
 
@@ -1149,6 +1154,7 @@ CONTAINS
                                                             t_3c_overl_nnP_ic, &
                                                             t_3c_overl_nnP_ic_reflected
       TYPE(dgemm_counter_type)                           :: dgemm_counter
+      TYPE(excited_energy_type), POINTER                 :: ex_env
       TYPE(hfx_compression_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: t_3c_O_mo_compressed
       TYPE(im_time_force_type)                           :: force_data
@@ -1772,6 +1778,18 @@ CONTAINS
 
       END IF
 
+      ! quasiparticle energies for BSE in the TDDFPT module, also without a &BSE section
+      ! (static COHSEX fills Eigenval only for the BSE)
+      IF (my_do_gw .AND. nspins == 1 .AND. (do_bse .OR. .NOT. do_static_cohsex)) THEN
+         NULLIFY (ex_env)
+         CALL get_qs_env(qs_env, exstate_env=ex_env)
+         IF (ASSOCIATED(ex_env)) THEN
+            IF (ALLOCATED(ex_env%gw_eigen)) DEALLOCATE (ex_env%gw_eigen)
+            ALLOCATE (ex_env%gw_eigen(nmo))
+            ex_env%gw_eigen(:) = Eigenval(1:nmo, 1, 1)
+         END IF
+      END IF
+
       ! postprocessing after GW for Bethe-Salpeter
       IF (do_bse) THEN
          ! Check used GW flavor; in Case of evGW we use W0 for BSE
@@ -1818,11 +1836,13 @@ CONTAINS
                CALL rotate_bse_slab(fm_mat_S_ij_bse(ispin), dimen_RI_red, homo(ispin), homo(ispin), &
                                     static_cohsex_u(1:homo(ispin), 1:homo(ispin), ispin), &
                                     static_cohsex_u(1:homo(ispin), 1:homo(ispin), ispin))
-               CALL rotate_bse_slab(fm_mat_S_ab_bse(ispin), dimen_RI_red, bse_lev_virt(ispin), bse_lev_virt(ispin), &
-                                    static_cohsex_u(homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), &
-                                                    homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), ispin), &
-                                    static_cohsex_u(homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), &
-                                                    homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), ispin))
+               IF (.NOT. mp2_env%bse%ao_ri) THEN
+                  CALL rotate_bse_slab(fm_mat_S_ab_bse(ispin), dimen_RI_red, bse_lev_virt(ispin), bse_lev_virt(ispin), &
+                                       static_cohsex_u(homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), &
+                                                       homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), ispin), &
+                                       static_cohsex_u(homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), &
+                                                       homo(ispin) + 1:homo(ispin) + bse_lev_virt(ispin), ispin))
+               END IF
                ! transition dipoles, NTOs and exciton descriptors with C^QP
                CALL get_static_cohsex_mo_coeff(mo_coeff(ispin), static_cohsex_u(:, :, ispin), mo_coeff_bse(ispin))
             END DO

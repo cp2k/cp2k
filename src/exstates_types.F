@@ -73,8 +73,21 @@ MODULE exstates_types
       TYPE(local_rho_type), POINTER                      :: local_rho_set_admm => NULL()
       TYPE(wfn_history_type)                             :: wfn_history = wfn_history_type()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_w_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_v_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_vijia_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_viabc_matrix_MO => NULL()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_a_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_mocoeffs => NULL()
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: gw_eigen
+      ! screened potentials W^ij of the AO version of BSE (nao x nao x occupied pairs)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: bse_w_ao
+      ! from the GW step: (1) (1+Q)^-1 B_ij, (2) the MO coefficients they refer to
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: bse_ri_fm
+      ! AO three-center factors B^P_mn of the RI functions bse_ri_first, bse_ri_first+1, ... of this rank
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: bse_ri_ao
+      INTEGER                                            :: bse_ri_first = 1
+      ! AO_METHOD RI_CHOLESKY: (1+Q(0))^-1 B_ij in the orbitals of TDDFPT, replicated
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bse_ri_wbar
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks => NULL()
    END TYPE excited_energy_type
 
@@ -92,8 +105,24 @@ CONTAINS
          CALL cp_fm_release(ex_env%evect)
          CALL cp_fm_release(ex_env%cpmos)
          !
-         CALL cp_fm_release(ex_env%bse_w_matrix_MO)
-         CALL cp_fm_release(ex_env%bse_a_matrix_MO)
+         IF (ASSOCIATED(ex_env%bse_w_matrix_MO)) THEN
+            CALL cp_fm_release(ex_env%bse_w_matrix_MO)
+         END IF
+         IF (ASSOCIATED(ex_env%bse_v_matrix_MO)) THEN
+            CALL cp_fm_release(ex_env%bse_v_matrix_MO)
+         END IF
+         IF (ASSOCIATED(ex_env%bse_vijia_matrix_MO)) THEN
+            CALL cp_fm_release(ex_env%bse_vijia_matrix_MO)
+         END IF
+         IF (ASSOCIATED(ex_env%bse_viabc_matrix_MO)) THEN
+            CALL cp_fm_release(ex_env%bse_viabc_matrix_MO)
+         END IF
+         IF (ASSOCIATED(ex_env%bse_mocoeffs)) THEN
+            CALL cp_fm_release(ex_env%bse_mocoeffs)
+         END IF
+         IF (ASSOCIATED(ex_env%bse_a_matrix_MO)) THEN
+            CALL cp_fm_release(ex_env%bse_a_matrix_MO)
+         END IF
          !
          CALL exstate_matrix_release(ex_env)
          !
@@ -105,6 +134,14 @@ CONTAINS
          IF (ALLOCATED(ex_env%gw_eigen)) THEN
             DEALLOCATE (ex_env%gw_eigen)
          END IF
+
+         IF (ALLOCATED(ex_env%bse_ri_fm)) THEN
+            CALL cp_fm_release(ex_env%bse_ri_fm(1))
+            CALL cp_fm_release(ex_env%bse_ri_fm(2))
+            DEALLOCATE (ex_env%bse_ri_fm)
+         END IF
+         IF (ALLOCATED(ex_env%bse_ri_ao)) DEALLOCATE (ex_env%bse_ri_ao)
+         IF (ALLOCATED(ex_env%bse_ri_wbar)) DEALLOCATE (ex_env%bse_ri_wbar)
 
          DEALLOCATE (ex_env)
 

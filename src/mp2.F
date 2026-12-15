@@ -60,8 +60,9 @@ MODULE mp2
         hfx_container_type, hfx_create_basis_types, hfx_init_container, hfx_release_basis_types, &
         hfx_type
    USE input_constants,                 ONLY: &
-        bse_fulldiag, cholesky_inverse, cholesky_off, do_eri_gpw, do_eri_mme, ri_rs_rpa_method, &
-        rpa_exchange_axk, rpa_exchange_none, rpa_exchange_sosex, sigma_none
+        bse_fulldiag, bse_screening_rpa, bse_tda, cholesky_inverse, cholesky_off, &
+        do_admm_purify_none, do_eri_gpw, do_eri_mme, ri_rs_rpa_method, rpa_exchange_axk, &
+        rpa_exchange_none, rpa_exchange_sosex, sigma_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type
@@ -236,7 +237,26 @@ CONTAINS
 
       ! IF DO_BSE In TDDFT, SAVE ks_matrix to ex_env
       IF (dft_control%tddfpt2_control%do_bse .OR. dft_control%tddfpt2_control%do_bse_w_only .OR. &
-          dft_control%tddfpt2_control%do_bse_gw_only) THEN
+          dft_control%tddfpt2_control%do_bse_gw_only .OR. &
+          dft_control%tddfpt2_control%bse_control%do_explicit) THEN
+         ! the other purification methods keep part of the KS matrix outside matrix_ks, so that
+         ! v_xc in GW and the virtual orbitals in TDDFPT would not match the SCF eigenvalues
+         IF (dft_control%do_admm) THEN
+            IF (dft_control%admm_control%purification_method /= do_admm_purify_none) THEN
+               CALL cp_abort(__LOCATION__, "BSE in TDDFPT with ADMM needs "// &
+                             "DFT%AUXILIARY_DENSITY_MATRIX_METHOD%ADMM_PURIFICATION_METHOD NONE")
+            END IF
+         END IF
+         ! settings of the &BSE section of the GW step which TDDFPT BSE cannot use
+         IF ((dft_control%tddfpt2_control%do_bse .OR. dft_control%tddfpt2_control%do_bse_w_only) .AND. &
+             mp2_env%bse%do_bse) THEN
+            IF (mp2_env%bse%screening_method == bse_screening_rpa) THEN
+               CPABORT("BSE in TDDFPT does not work with GW%BSE%SCREENING_IN_W RPA")
+            END IF
+            IF (mp2_env%bse%flag_tda /= bse_tda) THEN
+               CPABORT("BSE in TDDFPT needs GW%BSE%TDA ON")
+            END IF
+         END IF
          NULLIFY (ex_env)
          CALL get_qs_env(qs_env, exstate_env=ex_env)
          nspins = 1 ! for now only open-shell
