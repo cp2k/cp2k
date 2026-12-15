@@ -104,7 +104,8 @@ MODULE ri_rs_kp_compute_d_lP_analytic
 
    PUBLIC :: compute_d_lP_R_analytic
 
-   PUBLIC :: cell_bounds, &
+   PUBLIC :: block_with_exchanged_ao_atoms, &
+             cell_bounds, &
              flops_of_integral_block, &
              contracted_ri_coefficients, &
              crystal_space_group, &

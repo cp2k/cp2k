@@ -573,6 +573,10 @@ CONTAINS
             ELSE
                CALL ao_image_values_on_grid(ri_rs_kp, grid_points(:, first:last), j_R, phi)
             END IF
+            ! At fixed j each i contributes to a distinct translation. Keep the sum over j in order.
+            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC, 4) &
+            !$OMP SHARED(ri_rs_kp, active_cells, n_active, j_R, cell_to_index, n_rows, phi, blocks) &
+            !$OMP PRIVATE(i_R, cell_A, i_A) REDUCTION(+:n_done)
             DO i = 1, n_active
                i_R = active_cells(i)%index
                cell_A = ri_rs_kp%ao_image_cells(:, i_R) - ri_rs_kp%ao_image_cells(:, j_R)
@@ -581,9 +585,10 @@ CONTAINS
                CALL dgemm('N', 'T', n_rows, SIZE(phi, 1), ri_rs_kp%n_ao, 1.0_dp, active_cells(i)%phi_local, n_rows, &
                           phi, SIZE(phi, 1), 1.0_dp, blocks(:, :, i_A), n_rows)
                n_done = n_done + 1
-               CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, "D_ll'^R Cell-image pairs", &
-                                         n_done, n_total, next_progress, progress_start)
             END DO
+            !$OMP END PARALLEL DO
+            CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, "D_ll'^R Cell-image pairs", &
+                                      n_done, n_total, next_progress, progress_start)
          END DO
          DEALLOCATE (phi)
          DO i_A = 1, SIZE(slot)

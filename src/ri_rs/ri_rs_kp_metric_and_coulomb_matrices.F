@@ -320,7 +320,9 @@ CONTAINS
          DEALLOCATE (M_ref, V_ref)
       END DO
       CALL cp_fm_release(ri_rs_kp%metric_lattice)
-      DEALLOCATE (ri_rs_kp%metric_lattice_cells, q_slot_batch)
+      ! Derivatives use the same lattice cells, but do not need the two-centre integrals.
+      IF (.NOT. ri_rs_kp%keep_derivative_intermediates) DEALLOCATE (ri_rs_kp%metric_lattice_cells)
+      DEALLOCATE (q_slot_batch)
       DEALLOCATE (M_inv, M_metric, V_sqrt)
       IF (ALLOCATED(U_Pp)) DEALLOCATE (U_Pp)
 
