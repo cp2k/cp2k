@@ -61,8 +61,8 @@
 #              Spack if needed and write cp2k/install/config/deps.conf
 #          (3) tools/make_cp2k/build_cp2k.sh: CMake configuration, build, and
 #              installation of CP2K and write cp2k/install/config/build.conf
-#          (4) tools/make_cp2k/{check_conventions,run_regtests,test_coverage,
-#              test_performance,build_gromacs,build_ase}.sh:
+#          (4) tools/make_cp2k/{test_cmake_config,check_conventions,run_regtests,
+#              test_coverage,test_performance,build_gromacs,build_ase}.sh:
 #              Optional checks, tests, and builds as requested by the flags
 #              (the run_benchmarks script for psmp is created in step 3)
 #
@@ -315,6 +315,7 @@ RUN_TEST="no"
 SED_PATTERN_LIST=""
 TESTOPTS=""
 TEST_ASE="no"
+TEST_CMAKE_CONFIG="yes"
 TEST_COVERAGE="no"
 TEST_GROMACS="no"
 USE_CACHE="folder"
@@ -794,6 +795,10 @@ while [[ $# -gt 0 ]]; do
       fi
       shift 2
       ;;
+    -ntcc | --no_test_cmake_config)
+      TEST_CMAKE_CONFIG="no"
+      shift 1
+      ;;
     -rc | --rebuild_cp2k)
       REBUILD_CP2K="yes"
       shift 1
@@ -997,7 +1002,7 @@ CMAKE_FEATURE_FLAGS="$(unique_cmake_flags "${CMAKE_FEATURE_FLAGS}")"
 export ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_SHARED_LIBS CHECK_CONVENTIONS CMAKE_FEATURE_FLAGS \
   CMAKE_FEATURE_FLAGS_GPU CP2K_BUILD_TYPE CP2K_REVISION CRAY CUDA_SM_CODE DEPS_BUILD_TYPE Fortran_COMPILER_LAUNCHER \
   GCC_VERSION GPU_MODEL GROMACS_VERSION IN_CONTAINER INSTALL_MESSAGE MPI_MODE NUM_PACKAGES NUM_PROCS \
-  REBUILD_CP2K RUN_BENCHMARK RUN_TEST TEST_COVERAGE TEST_ASE TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
+  REBUILD_CP2K RUN_BENCHMARK RUN_TEST TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
   VERBOSE_FLAG VERBOSE_MAKEFILE VERBOSE_SPACK
 
 # Show help if requested
@@ -1022,6 +1027,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-j #PROCESSES]"
   echo "                    [-mpi | --mpi_mode (mpich | no | openmpi)]"
   echo "                    [-np | --num_packages #PACKAGES]"
+  echo "                    [-ntcc | --no_test_cmake_config]"
   echo "                    [-opencl]"
   echo "                    [-pc | --print_config]"
   echo "                    [-preset (asan | native-gnu-x86_64 | native-gnu-arm64 | native-intel | none)]"
@@ -1058,6 +1064,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                         (default: number of available CPU cores independent of OMP_NUM_THREADS)"
   echo " --mpi_mode            : Set preferred MPI mode (default: \"mpich\")"
   echo " --num_packages        : Maximum number of packages built by spack in parallel (default: 2)"
+  echo " --no_test_cmake_config: Skip the test of the installed CMake package config of CP2K (find_package(cp2k))"
   echo " -opencl               : Enable the use of the Open Computing Language (OpenCL)"
   echo " -preset               : Use a CMake configure preset, see \"cmake --list-presets\" (default: native-gnu-x86_64)"
   echo " --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout"
@@ -1145,6 +1152,7 @@ if [[ "${RUN_TEST}" == "yes" ]]; then
   echo "TESTOPTS            = \"${TESTOPTS}\""
 fi
 echo "TEST_ASE            = ${TEST_ASE}"
+echo "TEST_CMAKE_CONFIG   = ${TEST_CMAKE_CONFIG}"
 echo "TEST_COVERAGE       = ${TEST_COVERAGE}"
 echo "TEST_GROMACS        = ${TEST_GROMACS}"
 echo "USE_CACHE           = ${USE_CACHE}"
@@ -1361,7 +1369,7 @@ OPTIONS_CONFIG="ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_P
   CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
   IMAGE_TAG IN_CONTAINER INSTALL_MESSAGE INSTALL_PREFIX MPI_MODE NUM_PACKAGES NUM_PROCS NVCC_VERSION
   REBUILD_CP2K RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
-  SPACK_ROOT SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_COVERAGE TEST_GROMACS
+  SPACK_ROOT SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
   TESTOPTS USE_CACHE USE_CUSOLVER_MP USE_EXTERNALS USE_MPI USE_OPENCL VERBOSE VERBOSE_FLAG VERBOSE_MAKEFILE
   VERBOSE_SPACK VERSION"
 
@@ -1457,6 +1465,11 @@ fi
 run_step() {
   "${MAKE_CP2K_PATH}/${1}" "${CONFIG_PATH}/options.conf" "${CONFIG_PATH}/deps.conf" "${CONFIG_PATH}/build.conf" || exit $?
 }
+
+# Test the installed CMake package config of CP2K
+if [[ "${TEST_CMAKE_CONFIG}" == "yes" ]]; then
+  run_step test_cmake_config.sh
+fi
 
 # Check coding conventions
 if [[ "${CHECK_CONVENTIONS}" == "yes" ]]; then
