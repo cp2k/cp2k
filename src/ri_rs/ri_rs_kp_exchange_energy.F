@@ -177,18 +177,17 @@ CONTAINS
                                                             spin_degeneracy
       REAL(KIND=dp), INTENT(INOUT)                       :: e_exx
 
-      INTEGER                                            :: first, i_batch, i_cell, last
+      INTEGER                                            :: first, i_cell, last
       REAL(KIND=dp), ALLOCATABLE                         :: ll_weight(:)
 
       ALLOCATE (ll_weight(plan%n_ll))
       ll_weight(:) = MERGE(1.0_dp, 2.0_dp, plan%diagonal)
-      DO i_batch = 1, SIZE(plan%batches)
-         first = (i_batch - 1)*plan%width + 1
+      DO first = 1, plan%n_ll, plan%width
          last = MIN(first + plan%width - 1, plan%n_ll)
          DO i_cell = 1, SIZE(V_R, 3)
-            IF (ALLOCATED(plan%batches(i_batch)%weight)) THEN
+            IF (ALLOCATED(plan%weight)) THEN
                e_exx = e_exx - 0.5_dp*spin_degeneracy/REAL(ll_stencil_denominator, dp)* &
-                       SUM(ll_weight(first:last)*REAL(plan%batches(i_batch)%weight(:, i_cell), dp)* &
+                       SUM(ll_weight(first:last)*REAL(plan%weight(first:last, i_cell), dp)* &
                            V_R(first:last, 1, i_cell)*D_R(first:last, 1, i_cell)**2)
             ELSE
                e_exx = e_exx - 0.5_dp*spin_degeneracy* &

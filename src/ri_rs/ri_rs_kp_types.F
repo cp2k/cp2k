@@ -83,9 +83,7 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                      :: metric_lattice_cells(:, :)
    END TYPE ri_rs_kp_type
 
-   ! Signed stencil numerators with denominator 64. Unit weights need no array.
    TYPE X_ll_fft_batch_type
-      INTEGER(KIND=int_1), ALLOCATABLE      :: weight(:, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:) => NULL()
       LOGICAL                               :: owns_input = .TRUE.
    END TYPE X_ll_fft_batch_type
@@ -112,6 +110,8 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: q_source(:), local_index_of_q(:)
       TYPE(ll_segment_type), ALLOCATABLE     :: segments(:)
       LOGICAL, ALLOCATABLE                   :: diagonal(:)
+      ! Signed stencil numerators with denominator 64. Unit weights need no array.
+      INTEGER(KIND=int_1), ALLOCATABLE :: weight(:, :)
       ! Lattice shift of the nearest image, directions with two nearest images, and r_l - r_l'
       INTEGER, ALLOCATABLE                   :: image_shift(:, :)
       INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
@@ -261,17 +261,8 @@ CONTAINS
                CALL fft_deallocate(work%batches(ibatch)%input)
             END IF
          END DO
-         DEALLOCATE (work%batches, work%product_phase, work%grid_linear, work%partner_linear, &
-                     work%extract_q, work%extract_partner, work%mirror_cell, work%diagonal, &
-                     work%input_to_native, work%G_ll_source_k, work%ll_counts, work%ll_displs, &
-                     work%column_segments, work%segments, work%image_shift, work%image_tie, &
-                     work%displacement)
       END IF
-      IF (ALLOCATED(work%q_source)) DEALLOCATE (work%q_source, work%local_index_of_q)
-      work%profile = lattice_fft_profile_type()
-      work%setup_seconds = 0.0_dp
-      work%cache_hit = .FALSE.
-      work%n_G_ll_from_conjugate = 0
+      work = X_ll_fft_type()
    END SUBROUTINE X_ll_fft_release
 
 END MODULE ri_rs_kp_types

@@ -84,6 +84,11 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_metric_and_coulomb_matrices'
 
+   ! Global RI indices of one rank's block of the distributed metric.
+   TYPE metric_block_type
+      INTEGER, ALLOCATABLE :: rows(:), cols(:)
+   END TYPE metric_block_type
+
    PUBLIC :: compute_K_q_from_metric_and_coulomb, compute_metric_inverse_at_q_zero, &
              coulomb_matrix_from_K_q, &
              ri_2c_integrals_of_all_cells, charges_of_ri_functions, ri_2c_integrals_cells_to_q, &
@@ -201,9 +206,10 @@ CONTAINS
       TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
                                                             ilocal, n_batch_local, n_q_batch, n_workers, &
-                                                            n_RI, nkp, nkp_local, &
+                                                            n_RI, nkp_local, &
                                                             nkp_local_max
-      INTEGER, ALLOCATABLE                               :: layout(:, :), q_slot_batch(:)
+      INTEGER, ALLOCATABLE                               :: q_by_rank(:, :)
+      TYPE(metric_block_type), ALLOCATABLE               :: blocks(:)
       REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
                                                             budget, q_bytes, work_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: local_q(:, :), values_R(:, :, :)
@@ -219,16 +225,18 @@ CONTAINS
       para_env => ri_rs_kp%ri_rs%para_env
       n_RI = ri_rs_kp%n_RI
       CALL atom_contractions(ri_rs_kp%auto_ri, contraction)
-      nkp = ri_rs_kp%nkp
+      ! The same cyclic map defines the local q coordinates and each batch's send order.
       nkp_local = SIZE(ri_rs_kp%Z_lP_q, 3)
-      ALLOCATE (local_q(3, nkp_local))
-      DO ikp = 1, nkp
-         IF (MODULO(ikp, para_env%num_pe) /= para_env%mepos) CYCLE
+      nkp_local_max = MAXVAL(ri_rs_kp%local_index_of_q)
+      ALLOCATE (q_by_rank(nkp_local_max, 0:para_env%num_pe - 1), SOURCE=0)
+      DO ikp = 1, ri_rs_kp%nkp
          ilocal = ri_rs_kp%local_index_of_q(ikp)
-         IF (ilocal > 0) local_q(:, ilocal) = ri_rs_kp%qpoints%xkp(:, ikp)
+         IF (ilocal > 0) q_by_rank(ilocal, MODULO(ikp, para_env%num_pe)) = ikp
       END DO
+      ALLOCATE (local_q(3, nkp_local))
+      local_q(:, :) = ri_rs_kp%qpoints%xkp(:, q_by_rank(:nkp_local, para_env%mepos))
       ! All q batches use the same packed lattice and BLACS distribution.
-      CALL pack_metric_lattice(ri_rs_kp%metric_lattice, values_R, layout)
+      CALL pack_metric_lattice(ri_rs_kp%metric_lattice, values_R, blocks)
       CALL cp_fm_release(ri_rs_kp%metric_lattice)
       ! Filled with zeros, so that the free memory read below already excludes K(q).
       ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
@@ -249,8 +257,6 @@ CONTAINS
       budget = budget_after_reserve(available_GB)
       q_bytes = MERGE(5.0_dp, 4.0_dp, b_long_range /= 0.0_dp)*complex_bytes*REAL(n_RI, dp)**2
       work_bytes = 5.0_dp*complex_bytes*REAL(n_RI, dp)**2
-      nkp_local_max = nkp_local
-      CALL para_env%max(nkp_local_max)
       n_workers = 1
 !$    n_workers = MIN(omp_get_max_threads(), nkp_local_max, MAX(1, INT(budget/(q_bytes + work_bytes))))
       n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget - n_workers*work_bytes)/q_bytes)))
@@ -259,14 +265,11 @@ CONTAINS
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T71,I10)') &
             'GW K(q): batches of q points', (nkp_local_max + n_q_batch - 1)/n_q_batch
       END IF
-      ALLOCATE (q_slot_batch(nkp))
       DO first_local = 1, nkp_local_max, n_q_batch
-         ! The q points of each rank with local slots first_local, ..., first_local + n_q_batch - 1
-         q_slot_batch(:) = MERGE(ri_rs_kp%local_index_of_q - first_local + 1, 0, &
-                                 ri_rs_kp%local_index_of_q >= first_local .AND. ri_rs_kp%local_index_of_q < first_local + n_q_batch)
          n_batch_local = MAX(0, MIN(n_q_batch, nkp_local - first_local + 1))
          ALLOCATE (M_q(n_RI, n_RI, n_batch_local), V_q(n_RI, n_RI, n_batch_local))
-         CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, layout, q_slot_batch, M_q)
+         CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, blocks, &
+                                                 q_by_rank(first_local:MIN(first_local + n_q_batch - 1, nkp_local_max), :), M_q)
          ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
          ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
          V_q(:, :, :) = M_q
@@ -293,10 +296,8 @@ CONTAINS
          !$OMP END PARALLEL DO
          DEALLOCATE (M_q, V_q)
       END DO
-      DEALLOCATE (values_R, layout)
       ! Derivatives use the same lattice cells, but do not need the two-centre integrals.
       IF (.NOT. ri_rs_kp%keep_derivative_intermediates) DEALLOCATE (ri_rs_kp%metric_lattice_cells)
-      DEALLOCATE (q_slot_batch)
 
       CALL timestop(handle)
 
@@ -370,127 +371,109 @@ CONTAINS
 !> \brief Pack the local two-centre blocks and collect their row and column maps once.
 !> \param fm_R distributed two-centre matrices, all with the same distribution
 !> \param values_R contiguous local blocks of all lattice cells
-!> \param layout local dimensions and global row and column indices of each rank
+!> \param blocks global rows and columns owned by each MPI rank
 ! **************************************************************************************************
-   SUBROUTINE pack_metric_lattice(fm_R, values_R, layout)
+   SUBROUTINE pack_metric_lattice(fm_R, values_R, blocks)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_R(:)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: values_R(:, :, :)
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: layout(:, :)
+      TYPE(metric_block_type), ALLOCATABLE, INTENT(OUT)  :: blocks(:)
 
-      INTEGER                                            :: icell, n, ncols, nrows
-      INTEGER, ALLOCATABLE                               :: block(:)
-      INTEGER, POINTER                                   :: cols(:), rows(:)
-      TYPE(mp_para_env_type), POINTER                    :: para_env
+      INTEGER                                            :: i, icell, ncols, nrows, pcol, prow, rank
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
 
       CPASSERT(SIZE(fm_R) > 0)
-      CALL cp_fm_get_info(fm_R(1), nrow_global=n, nrow_local=nrows, ncol_local=ncols, &
-                          row_indices=rows, col_indices=cols, para_env=para_env)
-      ALLOCATE (block(2 + 2*n), SOURCE=0)
-      block(1:2) = [nrows, ncols]
-      block(3:2 + nrows) = rows(:nrows)
-      block(3 + n:2 + n + ncols) = cols(:ncols)
-      ALLOCATE (layout(SIZE(block), 0:para_env%num_pe - 1))
-      CALL para_env%allgather(block, layout)
-
+      CALL cp_fm_get_info(fm_R(1), nrow_local=nrows, ncol_local=ncols, matrix_struct=layout)
       ALLOCATE (values_R(nrows, ncols, SIZE(fm_R)))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(fm_R, values_R, nrows, ncols)
       DO icell = 1, SIZE(fm_R)
          values_R(:, :, icell) = fm_R(icell)%local_data(1:nrows, 1:ncols)
       END DO
       !$OMP END PARALLEL DO
+
+      ! Every rank already has the BLACS distribution, including empty rows and columns.
+      ALLOCATE (blocks(0:layout%para_env%num_pe - 1))
+      DO rank = 0, SIZE(blocks) - 1
+         prow = layout%context%mpi2blacs(1, rank)
+         pcol = layout%context%mpi2blacs(2, rank)
+         ALLOCATE (blocks(rank)%rows, SOURCE=[(layout%l2g_row(i, prow), i=1, layout%nrow_locals(prow))])
+         ALLOCATE (blocks(rank)%cols, SOURCE=[(layout%l2g_col(i, pcol), i=1, layout%ncol_locals(pcol))])
+      END DO
    END SUBROUTINE pack_metric_lattice
 
 ! **************************************************************************************************
-!> \brief Fourier transform distributed real RI lattice blocks to cyclic q owners in one exchange.
+!> \brief Fourier transform distributed RI blocks and send each q matrix to its cyclic owner.
 !> \param ri_rs_kp lattice cells, q mesh, communicator and transform backend
 !> \param values_R local blocks from pack_metric_lattice
-!> \param layout local dimensions and global indices from pack_metric_lattice
-!> \param local_index_of_q compact owner-local indices; zero omits a q point
-!> \param matrices_q ...
+!> \param blocks global indices from pack_metric_lattice
+!> \param points global q indices in this batch by destination rank, padded with zeros
+!> \param matrices_q complete matrices at this rank's q points
 ! **************************************************************************************************
-   SUBROUTINE ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, layout, local_index_of_q, matrices_q)
+   SUBROUTINE ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, blocks, points, matrices_q)
       TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
       REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :)
-      INTEGER, INTENT(IN)                                :: layout(:, 0:), local_index_of_q(:)
+      TYPE(metric_block_type), INTENT(IN)                :: blocks(0:)
+      INTEGER, INTENT(IN)                                :: points(:, 0:)
       COMPLEX(KIND=dp), INTENT(OUT)                      :: matrices_q(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_integrals_cells_to_q_of_rank'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: recv_buffer(:)
-      COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: send_buffer(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: received(:)
+      COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: sent(:)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: values_q(:, :, :)
-      INTEGER                                            :: dest, handle, icol, iq, iq_local, irow, &
-                                                            n_q, n_q_local, n_RI, n_selected, &
-                                                            ncols, nprocs, nrecv, nrows, nsend, &
-                                                            pos, source
+      INTEGER                                            :: handle, icol, iq, n_local, n_rank, &
+                                                            n_recv, n_send, ncols, nrows, pos, rank
       INTEGER, ALLOCATABLE                               :: q_order(:), recv_counts(:), &
                                                             recv_displs(:), send_counts(:), &
                                                             send_displs(:)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
-
-      n_q = SIZE(local_index_of_q)
-      n_RI = SIZE(matrices_q, 1)
       para_env => ri_rs_kp%ri_rs%para_env
-      nprocs = para_env%num_pe
-      n_q_local = SIZE(matrices_q, 3)
-      CPASSERT(SIZE(layout, 1) == 2 + 2*n_RI)
-      n_selected = COUNT(local_index_of_q > 0)
+      n_rank = para_env%num_pe
+      n_local = SIZE(matrices_q, 3)
       nrows = SIZE(values_R, 1)
       ncols = SIZE(values_R, 2)
-
-      ! The q points sorted by owner make the transformed blocks the send buffer itself.
-      ALLOCATE (q_order(n_selected), send_counts(0:nprocs - 1), recv_counts(0:nprocs - 1), &
-                send_displs(0:nprocs - 1), recv_displs(0:nprocs - 1))
-      pos = 0
-      DO dest = 0, nprocs - 1
-         send_displs(dest) = pos*nrows*ncols
-         DO iq = MODULO(dest - 1, nprocs) + 1, n_q, nprocs
-            IF (local_index_of_q(iq) == 0) CYCLE
-            pos = pos + 1
-            q_order(pos) = iq
-         END DO
-         send_counts(dest) = pos*nrows*ncols - send_displs(dest)
+      ALLOCATE (send_counts(0:n_rank - 1), recv_counts(0:n_rank - 1), &
+                send_displs(0:n_rank - 1), recv_displs(0:n_rank - 1))
+      ! PACK preserves local order within each rank.
+      ALLOCATE (q_order, SOURCE=PACK(points, points > 0))
+      send_counts(:) = COUNT(points > 0, DIM=1)*nrows*ncols
+      n_send = 0
+      n_recv = 0
+      DO rank = 0, n_rank - 1
+         send_displs(rank) = n_send
+         n_send = n_send + send_counts(rank)
+         recv_displs(rank) = n_recv
+         recv_counts(rank) = SIZE(blocks(rank)%rows)*SIZE(blocks(rank)%cols)*n_local
+         n_recv = n_recv + recv_counts(rank)
       END DO
-      nsend = n_selected*nrows*ncols
-      CPASSERT(send_counts(para_env%mepos) == n_q_local*nrows*ncols)
-      recv_counts(:) = layout(1, :)*layout(2, :)*n_q_local
-      recv_displs(0) = 0
-      DO source = 1, nprocs - 1
-         recv_displs(source) = recv_displs(source - 1) + recv_counts(source - 1)
-      END DO
-      nrecv = recv_displs(nprocs - 1) + recv_counts(nprocs - 1)
-      ALLOCATE (send_buffer(MAX(1, nsend)), recv_buffer(MAX(1, nrecv)))
-      IF (nsend > 0) THEN
-         values_q(1:nrows, 1:ncols, 1:n_selected) => send_buffer(1:nsend)
-         CALL cell_to_k_transform(values_R, ri_rs_kp%metric_lattice_cells, ri_rs_kp%qpoints%xkp(1:3, q_order), &
+      CPASSERT(send_counts(para_env%mepos) == n_local*nrows*ncols)
+      CPASSERT(n_recv == SIZE(matrices_q))
+      ALLOCATE (sent(MAX(1, n_send)), received(MAX(1, n_recv)))
+      IF (n_send > 0) THEN
+         values_q(1:nrows, 1:ncols, 1:SIZE(q_order)) => sent
+         CALL cell_to_k_transform(values_R, ri_rs_kp%metric_lattice_cells, ri_rs_kp%qpoints%xkp(:, q_order), &
                                   ri_rs_kp%kpoints%nkp_grid, values_q, ri_rs_kp%kpoints%rskp_transform, &
                                   profile_fft=fft_profile_enabled)
       END IF
-      CALL para_env%alltoall(send_buffer, send_counts, send_displs, &
-                             recv_buffer, recv_counts, recv_displs)
-      ! Each BLACS block owns disjoint entries. A single team unpacks all sources.
-      !$OMP PARALLEL DEFAULT(NONE) SHARED(nprocs, n_q_local, layout, n_RI, matrices_q, recv_buffer, recv_displs) &
-      !$OMP PRIVATE(source, nrows, ncols, iq_local, icol, irow, pos)
-      DO source = 0, nprocs - 1
-         nrows = layout(1, source)
-         ncols = layout(2, source)
+      CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
+
+      !$OMP PARALLEL DEFAULT(NONE) SHARED(n_rank, n_local, blocks, matrices_q, received, recv_displs) &
+      !$OMP PRIVATE(rank, nrows, ncols, iq, icol, pos)
+      DO rank = 0, n_rank - 1
+         nrows = SIZE(blocks(rank)%rows)
+         ncols = SIZE(blocks(rank)%cols)
          !$OMP DO COLLAPSE(2) SCHEDULE(STATIC)
-         DO iq_local = 1, n_q_local
+         DO iq = 1, n_local
             DO icol = 1, ncols
-               pos = recv_displs(source) + ((iq_local - 1)*ncols + icol - 1)*nrows
-               DO irow = 1, nrows
-                  matrices_q(layout(2 + irow, source), layout(2 + n_RI + icol, source), iq_local) = recv_buffer(pos + irow)
-               END DO
+               pos = recv_displs(rank) + ((iq - 1)*ncols + icol - 1)*nrows
+               matrices_q(blocks(rank)%rows, blocks(rank)%cols(icol), iq) = received(pos + 1:pos + nrows)
             END DO
          END DO
          !$OMP END DO NOWAIT
       END DO
       !$OMP END PARALLEL
-
       CALL timestop(handle)
-
    END SUBROUTINE ri_2c_integrals_cells_to_q_of_rank
 
 ! **************************************************************************************************
@@ -577,9 +560,8 @@ CONTAINS
 
       INTEGER                                            :: bounds(3), cell_index(3), handle, icell, &
                                                             ix, iy, iz, ncells
-      INTEGER, ALLOCATABLE                               :: occupied(:, :, :), occupied_flat(:), &
-                                                            sizes(:)
-      INTEGER, CONTIGUOUS, POINTER                       :: col_sizes(:), row_sizes(:)
+      INTEGER, ALLOCATABLE, TARGET                       :: cell_map(:, :, :)
+      INTEGER, CONTIGUOUS, POINTER                       :: col_sizes(:), occupied(:), sizes(:)
       TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
@@ -617,44 +599,37 @@ CONTAINS
       END DO
       CALL neighbor_list_iterator_release(iterator)
       CALL para%max(bounds)
-      ALLOCATE (occupied(-bounds(1):bounds(1), -bounds(2):bounds(2), -bounds(3):bounds(3)))
-      occupied = 0
+      ! Mark occupied cells on all ranks, then replace each mark by its global index.
+      ALLOCATE (cell_map(-bounds(1):bounds(1), -bounds(2):bounds(2), -bounds(3):bounds(3)), SOURCE=0)
       CALL neighbor_list_iterator_create(iterator, neighbors)
       DO WHILE (neighbor_list_iterate(iterator) == 0)
          CALL get_iterator_info(iterator, cell=cell_index)
-         occupied(cell_index(1), cell_index(2), cell_index(3)) = 1
+         cell_map(cell_index(1), cell_index(2), cell_index(3)) = 1
       END DO
       CALL neighbor_list_iterator_release(iterator)
-      ALLOCATE (occupied_flat(SIZE(occupied)))
-      occupied_flat(:) = RESHAPE(occupied, [SIZE(occupied)])
-      CALL para%max(occupied_flat)
-      occupied(:, :, :) = RESHAPE(occupied_flat, SHAPE(occupied))
-      DEALLOCATE (occupied_flat)
+      occupied(1:SIZE(cell_map)) => cell_map
+      CALL para%max(occupied)
       ncells = SUM(occupied)
       CPASSERT(ncells > 0)
       ALLOCATE (cells(3, ncells), fm_R(ncells))
-      ALLOCATE (kpoints%cell_to_index(-bounds(1):bounds(1), -bounds(2):bounds(2), -bounds(3):bounds(3)))
-      kpoints%cell_to_index = 0
       icell = 0
       DO ix = -bounds(1), bounds(1)
          DO iy = -bounds(2), bounds(2)
             DO iz = -bounds(3), bounds(3)
-               IF (occupied(ix, iy, iz) == 0) CYCLE
+               IF (cell_map(ix, iy, iz) == 0) CYCLE
                icell = icell + 1
                cells(:, icell) = [ix, iy, iz]
-               kpoints%cell_to_index(ix, iy, iz) = icell
+               cell_map(ix, iy, iz) = icell
             END DO
          END DO
       END DO
-      DEALLOCATE (occupied)
+      kpoints%cell_to_index => cell_map
       kpoints_ptr => kpoints
       ALLOCATE (matrices(ncells))
       CALL cp_dbcsr_dist2d_to_dist(dist_2d, distribution)
-      ALLOCATE (row_sizes(SIZE(sizes)), col_sizes(SIZE(sizes)))
-      row_sizes = sizes
-      col_sizes = sizes
-      CALL dbcsr_create(matrices(1), "full RI two-center", distribution, dbcsr_type_no_symmetry, row_sizes, col_sizes)
-      DEALLOCATE (row_sizes, col_sizes)
+      ALLOCATE (col_sizes, SOURCE=sizes)
+      CALL dbcsr_create(matrices(1), "full RI two-center", distribution, dbcsr_type_no_symmetry, sizes, col_sizes)
+      DEALLOCATE (col_sizes)
       DO icell = 2, ncells
          CALL dbcsr_create(matrices(icell), template=matrices(1))
       END DO
@@ -677,7 +652,7 @@ CONTAINS
       CALL dbcsr_distribution_release(distribution)
       CALL release_neighbor_list_sets(neighbors)
       IF (.NOT. PRESENT(ri_matrix_struct)) CALL cp_fm_struct_release(matrix_struct)
-      DEALLOCATE (matrices, sizes, kpoints%cell_to_index)
+      DEALLOCATE (matrices, sizes)
 
       CALL timestop(handle)
 
