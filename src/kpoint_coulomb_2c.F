@@ -20,6 +20,7 @@ MODULE kpoint_coulomb_2c
                                               get_cell,&
                                               pbc
    USE constants_operator,              ONLY: operator_coulomb
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_init_p, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
         dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, &
@@ -1119,19 +1120,21 @@ CONTAINS
 !> \param basis_type ...
 !> \param omega range-separation parameter of the Ewald splitting
 !> \param without_q_plus_G_zero leave out the finite term -π/(Ω ω²) of q + G = 0 (default: kept)
+!> \param contraction Atom-local reference-to-optimized basis transformations.
 ! **************************************************************************************************
-   SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega, without_q_plus_G_zero)
+   SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega, without_q_plus_G_zero, contraction)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: V_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(IN)                          :: local_q(:, :)
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CPASSERT(SIZE(local_q, 1) == 3 .AND. SIZE(local_q, 2) == SIZE(V_k, 3))
       IF (SIZE(V_k, 3) == 0) RETURN
       CALL sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k=V_k, &
-                                without_q_plus_G_zero=without_q_plus_G_zero)
+                                without_q_plus_G_zero=without_q_plus_G_zero, contraction=contraction)
    END SUBROUTINE add_ewald_dense
 
 ! **************************************************************************************************
@@ -1164,22 +1167,29 @@ CONTAINS
 !> \param V_k locally owned complex matrices
 !> \param fm_V distributed real matrix at Gamma
 !> \param without_q_plus_G_zero leave out the term of q + G = 0 (3D only, default: kept)
+!> \param contraction Atom-local reference-to-optimized basis transformations.
 ! **************************************************************************************************
    SUBROUTINE sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k, fm_V, &
-                                   without_q_plus_G_zero)
+                                   without_q_plus_G_zero, contraction)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega, local_q(:, :)
       COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: V_k(:, :, :)
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_V
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
+      TYPE(cp_2d_r_p_type), OPTIONAL, INTENT(IN)         :: contraction(:)
 
+      TYPE atom_transform
+         COMPLEX(KIND=dp), ALLOCATABLE :: U(:, :)
+      END TYPE atom_transform
       TYPE column_pairs
+         COMPLEX(KIND=dp), ALLOCATABLE :: ref_left(:, :), ref_right(:, :)
          COMPLEX(KIND=dp), ALLOCATABLE :: left(:, :), right(:, :)
          REAL(KIND=dp), ALLOCATABLE    :: rows(:, :), cols(:, :)
       END TYPE column_pairs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_ewald_reciprocal'
+      TYPE(atom_transform), ALLOCATABLE :: transforms(:)
       INTEGER :: axis(3), handle, i, iq, lmax, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
@@ -1219,6 +1229,16 @@ CONTAINS
             atom_needed(i) = ANY(row_indices(1:nr) >= bf_start(i) .AND. row_indices(1:nr) <= bf_end(i)) .OR. &
                              ANY(col_indices(1:nc) >= bf_start(i) .AND. col_indices(1:nc) <= bf_end(i))
          END DO
+      ELSE IF (PRESENT(contraction)) THEN
+         ALLOCATE (transforms(natom))
+         nr = 0
+         DO i = 1, natom
+            CPASSERT(SIZE(contraction(i)%array, 1) == bf_end(i) - bf_start(i) + 1)
+            ALLOCATE (transforms(i)%U, SOURCE=CMPLX(contraction(i)%array, 0.0_dp, KIND=dp))
+            nr = nr + SIZE(contraction(i)%array, 2)
+         END DO
+         nc = nr
+         CPASSERT(SIZE(V_k, 1) == nr .AND. SIZE(V_k, 2) == nc)
       END IF
       lmax = basis_lmax(qs_kinds, basis_type)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*REAL(lmax, dp))
@@ -1316,7 +1336,11 @@ CONTAINS
          IF (distributed) THEN
             ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nc, 2*nt))
          ELSE
-            ALLOCATE (pairs%left(nb, nt), pairs%right(nb, nt))
+            ALLOCATE (pairs%left(nr, nt), pairs%right(nr, nt))
+            IF (ALLOCATED(transforms)) THEN
+               ALLOCATE (pairs%ref_right(nb, nt))
+               IF (ndim < 3) ALLOCATE (pairs%ref_left(nb, nt))
+            END IF
          END IF
          ALLOCATE (f0(nb), plus(nb), minus(nb))
          IF (ndim == 3) THEN
@@ -1346,7 +1370,7 @@ CONTAINS
                         CALL add_term(pairs, j, factors(j), plus, plus)
                      END DO
 !$OMP END PARALLEL DO
-                     CALL ewald_flush_batch(pairs, nt, iq)
+                     CALL ewald_flush_batch(pairs, nt, iq, factors)
                      nt = 0
                   END DO
                END DO
@@ -1449,6 +1473,9 @@ CONTAINS
             pairs%rows(:, 2*j) = weight*AIMAG(x(row_indices(1:nr)))
             pairs%cols(:, 2*j - 1) = REAL(y(col_indices(1:nc)), dp)
             pairs%cols(:, 2*j) = AIMAG(y(col_indices(1:nc)))
+         ELSE IF (ALLOCATED(pairs%ref_right)) THEN
+            pairs%ref_right(:, j) = y
+            IF (ALLOCATED(pairs%ref_left)) pairs%ref_left(:, j) = weight*x
          ELSE
             pairs%left(:, j) = CMPLX(weight*REAL(x, dp), weight*AIMAG(x), KIND=dp)
             pairs%right(:, j) = y
@@ -1456,21 +1483,58 @@ CONTAINS
       END SUBROUTINE add_term
 
 ! **************************************************************************************************
+!> \brief Project a panel of Fourier vectors before forming their outer products.
+!> \param ref Reference basis vectors, one per column
+!> \param opt Contracted vectors in atom order
+!> \param nt Number of columns in the current panel
+! **************************************************************************************************
+      SUBROUTINE contract_panel(ref, opt, nt)
+         COMPLEX(KIND=dp), INTENT(IN)                       :: ref(nb, *)
+         COMPLEX(KIND=dp), INTENT(OUT)                      :: opt(nr, *)
+         INTEGER, INTENT(IN)                                :: nt
+
+         INTEGER                                            :: atom, first, nopt, nref
+
+         first = 1
+         DO atom = 1, natom
+            nref = SIZE(transforms(atom)%U, 1)
+            nopt = SIZE(transforms(atom)%U, 2)
+            CALL zgemm('T', 'N', nopt, nt, nref, z_one, transforms(atom)%U, nref, &
+                       ref(bf_start(atom), 1), nb, z_zero, opt(first, 1), nr)
+            first = first + nopt
+         END DO
+      END SUBROUTINE contract_panel
+
+! **************************************************************************************************
 !> \brief Apply the n assembled rank-one terms to the selected matrix.
 !> \param pairs column panels
 !> \param nt number of terms
 !> \param iq owned matrix
+!> \param factors In 3D both factors use the same Fourier vector, up to this weight.
 ! **************************************************************************************************
-      SUBROUTINE ewald_flush_batch(pairs, nt, iq)
-         TYPE(column_pairs), INTENT(IN)                     :: pairs
+      SUBROUTINE ewald_flush_batch(pairs, nt, iq, factors)
+         TYPE(column_pairs), INTENT(INOUT)                  :: pairs
          INTEGER, INTENT(IN)                                :: nt, iq
+         REAL(KIND=dp), INTENT(IN), OPTIONAL                :: factors(:)
+
+         INTEGER                                            :: j
 
          IF (distributed) THEN
             CALL dgemm('N', 'T', nr, nc, 2*nt, 1.0_dp, pairs%rows, nr, pairs%cols, nc, &
                        1.0_dp, fm_V%local_data, SIZE(fm_V%local_data, 1))
          ELSE
-            CALL zgemm('N', 'C', nb, nb, nt, z_one, pairs%left, nb, pairs%right, nb, &
-                       z_one, V_k(:, :, iq), nb)
+            IF (ALLOCATED(transforms)) THEN
+               CALL contract_panel(pairs%ref_right, pairs%right, nt)
+               IF (PRESENT(factors)) THEN
+                  DO j = 1, nt
+                     pairs%left(:, j) = factors(j)*pairs%right(:, j)
+                  END DO
+               ELSE
+                  CALL contract_panel(pairs%ref_left, pairs%left, nt)
+               END IF
+            END IF
+            CALL zgemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
+                       z_one, V_k(:, :, iq), nr)
          END IF
       END SUBROUTINE ewald_flush_batch
 

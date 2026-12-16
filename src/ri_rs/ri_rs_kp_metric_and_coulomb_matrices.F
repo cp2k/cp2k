@@ -19,6 +19,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE cell_types,                      ONLY: cell_type,&
                                               pbc,&
                                               real_to_scaled
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
                                               dbcsr_distribution_release,&
@@ -46,6 +47,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
                                               twopi,&
                                               z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: gemm_square
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
    USE orbital_pointers,                ONLY: indco,&
@@ -73,6 +75,8 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE ri_rs_regularized_metric_inverse,ONLY: local_complex_power,&
                                               regularized_metric_inverse,&
                                               similarity_transform
+
+!$ USE omp_lib, ONLY: omp_get_max_threads
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -108,8 +112,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_metric_inverse_at_q_zero'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: charge(:), M_metric(:, :), M_zero(:, :), &
-                                                            U_Pp(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: charge(:), M_metric(:, :), U_Pp(:, :)
       INTEGER                                            :: handle, n_ref, n_RI
 
       CALL timeset(routineN, handle)
@@ -121,21 +124,19 @@ CONTAINS
       CALL ri_2c_integrals_of_all_cells(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
                                         ri_rs_kp%ri_rs%ri_metric, &
                                         0.0_dp, qs_env, ri_rs_kp%ri_rs%basis_set_RI, &
-                                        ri_rs_kp%ri_matrix_struct, &
-                                        ri_rs_kp%auto_ri%enabled)
-      ALLOCATE (M_zero(n_ref, n_ref), charge(n_ref), charge_direction(n_RI))
-      CALL ri_2c_integrals_cells_to_q(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, [0.0_dp, 0.0_dp, 0.0_dp], M_zero)
+                                        ri_rs_kp%ri_matrix_struct, ri_rs_kp%auto_ri)
+      ALLOCATE (charge(n_ref), charge_direction(n_RI))
+      CALL ri_2c_integrals_cells_to_q(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
+                                      [0.0_dp, 0.0_dp, 0.0_dp], M_metric)
       CALL charges_of_ri_functions(qs_env, charge)
       IF (ri_rs_kp%auto_ri%enabled) THEN
          CALL auto_ri_contraction_of_all_atoms(ri_rs_kp%auto_ri, U_Pp)
-         M_metric(:, :) = MATMUL(CONJG(TRANSPOSE(U_Pp)), MATMUL(M_zero, U_Pp))
          charge_direction(:) = MATMUL(CONJG(TRANSPOSE(U_Pp)), charge)
          DEALLOCATE (U_Pp)
       ELSE
-         M_metric(:, :) = M_zero
          charge_direction(:) = charge
       END IF
-      DEALLOCATE (M_zero, charge)
+      DEALLOCATE (charge)
       charge_norm = SQRT(REAL(DOT_PRODUCT(charge_direction, charge_direction), dp))
       charge_direction(:) = charge_direction/charge_norm
       IF (ri_rs_kp%keep_derivative_intermediates) THEN
@@ -155,7 +156,7 @@ CONTAINS
 !> \brief Build K(q) = M(q)^-1 V(q)^1/2 of the owned q points from the Gaussian RI metric M (lattice
 !>        sum of compute_metric_inverse_at_q_zero, released here) and the Ewald Coulomb matrix V.
 !>        M(q)⁻¹ is the smoothly regularized inverse of regularized_metric_inverse; with derivatives
-!>        its eigenvectors and eigenvalues and Uᴴ V(q) U are kept. M(q) and V(q) in the reference
+!>        its eigenvectors and eigenvalues and Uᴴ V(q) U are kept. M(q) and V(q) in the working
 !>        RI basis are formed for batches of the q points of each rank that fit into the free
 !>        memory. Optionally the vectors of the charge neutralisation of a matrix A_PQ(q) built
 !>        from fitted functions of (r_l, r_l') (neutralise_fitted_ll_charge),
@@ -185,7 +186,7 @@ CONTAINS
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
-         fitted_charge_coefficients(:, :)
+                                                fitted_charge_coefficients(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
          OPTIONAL                                        :: e_q(:, :), X_q(:, :, :), &
                                                             bloch_phases(:, :)
@@ -195,17 +196,16 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :), M_metric(:, :), &
-                                                            M_ref(:, :, :), U_Pp(:, :), &
-                                                            V_long_range(:, :, :), V_ref(:, :, :), &
-                                                            V_sqrt(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: M_q(:, :, :), V_q(:, :, :), &
+                                                            V_long_range(:, :, :)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
-                                                            ilocal, j, n_batch_local, n_q_batch, &
-                                                            n_ref, n_RI, nkp, nkp_local, &
+                                                            ilocal, n_batch_local, n_q_batch, n_workers, &
+                                                            n_RI, nkp, nkp_local, &
                                                             nkp_local_max
       INTEGER, ALLOCATABLE                               :: layout(:, :), q_slot_batch(:)
       REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
-                                                            q_bytes, work_bytes
+                                                            budget, q_bytes, work_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: local_q(:, :), values_R(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -218,8 +218,7 @@ CONTAINS
 
       para_env => ri_rs_kp%ri_rs%para_env
       n_RI = ri_rs_kp%n_RI
-      n_ref = n_RI
-      IF (ri_rs_kp%auto_ri%enabled) n_ref = SUM(ri_rs_kp%auto_ri%sizes_ref_RI)
+      CALL atom_contractions(ri_rs_kp%auto_ri, contraction)
       nkp = ri_rs_kp%nkp
       nkp_local = SIZE(ri_rs_kp%Z_lP_q, 3)
       ALLOCATE (local_q(3, nkp_local))
@@ -235,8 +234,8 @@ CONTAINS
       ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
       IF (ri_rs_kp%keep_derivative_intermediates) THEN
          ALLOCATE (ri_rs_kp%metric_vectors(n_RI, n_RI, nkp_local), &
-                   ri_rs_kp%metric_eigenvalues(n_RI, nkp_local), &
-                   ri_rs_kp%coulomb_in_metric_eigenbasis_q(n_RI, n_RI, nkp_local))
+                   ri_rs_kp%coulomb_in_metric_eigenbasis_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
+         ALLOCATE (ri_rs_kp%metric_eigenvalues(n_RI, nkp_local), SOURCE=0.0_dp)
       END IF
       IF (PRESENT(charge_direction)) THEN
          CALL ri_function_bloch_phases(qs_env, ri_rs_kp%ri_rs%basis_set_RI, ri_rs_kp%auto_ri, &
@@ -244,18 +243,17 @@ CONTAINS
          ALLOCATE (e_q(n_RI, nkp_local), &
                    X_q(n_RI, SIZE(fitted_charge_coefficients, 2), nkp_local), SOURCE=z_zero)
       END IF
-      ALLOCATE (M_inv(n_RI, n_RI), M_metric(n_RI, n_RI), V_sqrt(n_RI, n_RI))
-      IF (ri_rs_kp%auto_ri%enabled) CALL auto_ri_contraction_of_all_atoms(ri_rs_kp%auto_ri, U_Pp)
-      ! Per q point of a batch: M(q) and V(q) in the reference basis and the send and receive buffers of
-      ! ri_2c_integrals_cells_to_q_of_rank, 4 n_ref² complex numbers. The packed lattice is already
-      ! resident. Reserve the MATMUL temporaries and the eigenvectors and work of local_complex_power.
+      ! M(q), V(q) and the send/receive buffers all use the contracted dimension.
+      ! Each concurrent inverse needs M_inv, two matrices and the ZHEEVD workspace.
       CALL mp_mem_avail_per_rank_GB(para_env, available_GB)
-      q_bytes = 4.0_dp*complex_bytes*REAL(n_ref, dp)**2
-      IF (b_long_range /= 0.0_dp) q_bytes = 5.0_dp*complex_bytes*REAL(n_ref, dp)**2
-      work_bytes = complex_bytes*(2.0_dp*REAL(n_ref, dp)*REAL(n_RI, dp) + 4.0_dp*REAL(n_RI, dp)**2)
+      budget = budget_after_reserve(available_GB)
+      q_bytes = MERGE(5.0_dp, 4.0_dp, b_long_range /= 0.0_dp)*complex_bytes*REAL(n_RI, dp)**2
+      work_bytes = 5.0_dp*complex_bytes*REAL(n_RI, dp)**2
       nkp_local_max = nkp_local
       CALL para_env%max(nkp_local_max)
-      n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget_after_reserve(available_GB) - work_bytes)/q_bytes)))
+      n_workers = 1
+!$    n_workers = MIN(omp_get_max_threads(), nkp_local_max, MAX(1, INT(budget/(q_bytes + work_bytes))))
+      n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget - n_workers*work_bytes)/q_bytes)))
       CALL para_env%min(n_q_batch)
       IF (ri_rs_kp%ri_rs%unit_nr > 0 .AND. n_q_batch < nkp_local_max) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T71,I10)') &
@@ -267,64 +265,76 @@ CONTAINS
          q_slot_batch(:) = MERGE(ri_rs_kp%local_index_of_q - first_local + 1, 0, &
                                  ri_rs_kp%local_index_of_q >= first_local .AND. ri_rs_kp%local_index_of_q < first_local + n_q_batch)
          n_batch_local = MAX(0, MIN(n_q_batch, nkp_local - first_local + 1))
-         ALLOCATE (M_ref(n_ref, n_ref, n_batch_local), V_ref(n_ref, n_ref, n_batch_local))
-         CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, layout, q_slot_batch, M_ref)
+         ALLOCATE (M_q(n_RI, n_RI, n_batch_local), V_q(n_RI, n_RI, n_batch_local))
+         CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, layout, q_slot_batch, M_q)
          ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
          ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
-         V_ref(:, :, :) = M_ref
-         CALL add_ewald_reciprocal(V_ref, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
-                                   'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega)
+         V_q(:, :, :) = M_q
+         CALL add_ewald_reciprocal(V_q, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
+                                   'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega, contraction=contraction)
          ! v(r) = a/r + b erf(ω r)/r. The finite term -π b/(Ω ω²) of erf(ω r)/r at q + G = 0
          ! would make V(q = 0) indefinite for b > 0; it is added exactly to the energy of the
          ! 1/q² singularity (long_range_energy_at_q_zero_per_occupation in hfx_ri_rs_kp).
-         IF (a_coulomb /= 1.0_dp) V_ref(:, :, :) = a_coulomb*V_ref
+         IF (a_coulomb /= 1.0_dp) V_q(:, :, :) = a_coulomb*V_q
          IF (b_long_range /= 0.0_dp) THEN
-            ALLOCATE (V_long_range(n_ref, n_ref, n_batch_local), SOURCE=z_zero)
+            ALLOCATE (V_long_range(n_RI, n_RI, n_batch_local), SOURCE=z_zero)
             CALL add_ewald_reciprocal(V_long_range, qs_env, &
                                       local_q(:, first_local:first_local + n_batch_local - 1), &
-                                      'RI_AUX', omega_long_range, without_q_plus_G_zero=.TRUE.)
-            V_ref(:, :, :) = V_ref + b_long_range*V_long_range
+                                      'RI_AUX', omega_long_range, without_q_plus_G_zero=.TRUE., &
+                                      contraction=contraction)
+            V_q(:, :, :) = V_q + b_long_range*V_long_range
             DEALLOCATE (V_long_range)
          END IF
+         !$OMP PARALLEL DO DEFAULT(NONE) IF(n_batch_local > 1) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
+         !$OMP SHARED(n_batch_local, first_local, M_q, V_q) PRIVATE(i_batch_q)
          DO i_batch_q = 1, n_batch_local
-            ilocal = first_local + i_batch_q - 1
-            IF (ri_rs_kp%auto_ri%enabled) THEN
-               M_inv(:, :) = MATMUL(CONJG(TRANSPOSE(U_Pp)), MATMUL(M_ref(:, :, i_batch_q), U_Pp))
-               V_sqrt(:, :) = MATMUL(CONJG(TRANSPOSE(U_Pp)), MATMUL(V_ref(:, :, i_batch_q), U_Pp))
-            ELSE
-               M_inv(:, :) = M_ref(:, :, i_batch_q)
-               V_sqrt(:, :) = V_ref(:, :, i_batch_q)
-            END IF
-            IF (PRESENT(charge_direction)) THEN
-               e_q(:, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)*charge_direction)
-               DO j = 1, SIZE(fitted_charge_coefficients, 2)
-                  X_q(:, j, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)* &
-                                             fitted_charge_coefficients(:, j))
-               END DO
-            END IF
-            M_metric(:, :) = M_inv
-            IF (ri_rs_kp%keep_derivative_intermediates) THEN
-               ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, ilocal))
-                  CALL regularized_metric_inverse(M_metric, ri_rs_kp%regularization_RI, M_inv, U, &
-                                                  ri_rs_kp%metric_eigenvalues(:, ilocal))
-                  CALL similarity_transform(U, .TRUE., V_sqrt, ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, ilocal))
-               END ASSOCIATE
-            ELSE
-               CALL regularized_metric_inverse(M_metric, ri_rs_kp%regularization_RI, M_inv)
-            END IF
-            CALL local_complex_power(V_sqrt, 0.5_dp, 0.0_dp)
-            ri_rs_kp%K_q(:, :, ilocal) = MATMUL(M_inv, V_sqrt)
+            CALL factorize_q(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
          END DO
-         DEALLOCATE (M_ref, V_ref)
+         !$OMP END PARALLEL DO
+         DEALLOCATE (M_q, V_q)
       END DO
       DEALLOCATE (values_R, layout)
       ! Derivatives use the same lattice cells, but do not need the two-centre integrals.
       IF (.NOT. ri_rs_kp%keep_derivative_intermediates) DEALLOCATE (ri_rs_kp%metric_lattice_cells)
       DEALLOCATE (q_slot_batch)
-      DEALLOCATE (M_inv, M_metric, V_sqrt)
-      IF (ALLOCATED(U_Pp)) DEALLOCATE (U_Pp)
 
       CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Compute K for one owned q using private eigensolver workspace.
+!> \param metric M(q)
+!> \param coulomb V(q), overwritten with its square root
+!> \param iq Local q slot
+! **************************************************************************************************
+      RECURSIVE SUBROUTINE factorize_q(metric, coulomb, iq)
+         COMPLEX(KIND=dp), INTENT(IN)                       :: metric(:, :)
+         COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
+         INTEGER, INTENT(IN)                                :: iq
+
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :)
+         INTEGER                                            :: j
+
+         IF (PRESENT(charge_direction)) THEN
+            e_q(:, iq) = MATMUL(metric, bloch_phases(:, iq)*charge_direction)
+            DO j = 1, SIZE(fitted_charge_coefficients, 2)
+               X_q(:, j, iq) = MATMUL(metric, bloch_phases(:, iq)*fitted_charge_coefficients(:, j))
+            END DO
+         END IF
+         ALLOCATE (M_inv(n_RI, n_RI))
+         IF (ri_rs_kp%keep_derivative_intermediates) THEN
+            ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, iq))
+               CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, U, &
+                                               ri_rs_kp%metric_eigenvalues(:, iq))
+               CALL similarity_transform(U, .TRUE., coulomb, ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, iq))
+            END ASSOCIATE
+         ELSE
+            CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv)
+         END IF
+         CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp)
+         CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
+      END SUBROUTINE factorize_q
 
    END SUBROUTINE compute_K_q_from_metric_and_coulomb
 
@@ -511,6 +521,31 @@ CONTAINS
    END SUBROUTINE coulomb_matrix_from_K_q
 
 ! **************************************************************************************************
+!> \brief View the stored atom blocks without assembling a dense block-diagonal matrix.
+!> \param auto_ri Optimized RI basis
+!> \param contraction Left unallocated for an explicit RI basis
+! **************************************************************************************************
+   SUBROUTINE atom_contractions(auto_ri, contraction)
+      TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: contraction(:)
+
+      INTEGER                                            :: first, i, nopt, nref
+
+      IF (.NOT. auto_ri%enabled) RETURN
+      CPASSERT(auto_ri%ready .AND. ALLOCATED(auto_ri%sizes_ref_RI))
+      ALLOCATE (contraction(SIZE(auto_ri%sizes_opt_RI)))
+      DO i = 1, SIZE(contraction)
+         first = auto_ri%U_Pp_atom_offset(i)
+         nref = auto_ri%sizes_ref_RI(i)
+         nopt = auto_ri%sizes_opt_RI(i)
+         contraction(i)%array(1:nref, 1:nopt) => auto_ri%U_Pp_atom(first:first + nref*nopt - 1)
+         IF (ANY(SUM(contraction(i)%array**2, DIM=1) <= TINY(1.0_dp))) THEN
+            CPABORT('Empty AUTO_RI contraction column')
+         END IF
+      END DO
+   END SUBROUTINE atom_contractions
+
+! **************************************************************************************************
 !> \brief Form distributed I_PQ(R) = (φ_P,0 | v | φ_Q,R) over every screened neighbor cell.
 !>
 !> The finite-range potential v and the Gaussian screening radii determine the cell set.
@@ -523,11 +558,11 @@ CONTAINS
 !> \param regularization ...
 !> \param qs_env ...
 !> \param basis_set_RI RI basis per kind (with AUTO_RI the reference pool)
-!> \param ri_matrix_struct layout of fm_R without reference_basis
-!> \param reference_basis fm_R in a layout of the size of basis_set_RI (AUTO_RI pool)
+!> \param ri_matrix_struct Layout of the working RI basis, created from the basis sizes if absent
+!> \param auto_ri Contract the metric before storing each lattice image. Omit for the GW reference metric.
 ! **************************************************************************************************
    SUBROUTINE ri_2c_integrals_of_all_cells(fm_R, cells, potential, regularization, qs_env, basis_set_RI, &
-                                           ri_matrix_struct, reference_basis)
+                                           ri_matrix_struct, auto_ri)
       TYPE(cp_fm_type), ALLOCATABLE, INTENT(OUT)         :: fm_R(:)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells(:, :)
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential
@@ -535,8 +570,8 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN)                                      :: basis_set_RI
-      TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct
-      LOGICAL, INTENT(IN)                                :: reference_basis
+      TYPE(cp_fm_struct_type), OPTIONAL, POINTER         :: ri_matrix_struct
+      TYPE(auto_ri_type), INTENT(IN), OPTIONAL, TARGET   :: auto_ri
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_integrals_of_all_cells'
 
@@ -545,8 +580,9 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: occupied(:, :, :), occupied_flat(:), &
                                                             sizes(:)
       INTEGER, CONTIGUOUS, POINTER                       :: col_sizes(:), row_sizes(:)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs
-      TYPE(cp_fm_struct_type), POINTER                   :: reference_matrix_struct
+      TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
       TYPE(dbcsr_distribution_type)                      :: distribution
       TYPE(dbcsr_type), ALLOCATABLE                      :: matrices(:)
       TYPE(distribution_2d_type), POINTER                :: dist_2d
@@ -560,11 +596,16 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (blacs, para, reference_matrix_struct)
+      NULLIFY (blacs, para, matrix_struct)
       CALL get_qs_env(qs_env, distribution_2d=dist_2d, particle_set=particles, qs_kind_set=qs_kinds, &
                       blacs_env=blacs, para_env=para)
       ALLOCATE (sizes(SIZE(particles)))
       CALL get_particle_set(particles, qs_kinds, nsgf=sizes, basis=basis_set_RI)
+      IF (PRESENT(auto_ri)) CALL atom_contractions(auto_ri, contraction)
+      IF (ALLOCATED(contraction)) THEN
+         CPASSERT(ALL(sizes == auto_ri%sizes_ref_RI))
+         sizes(:) = auto_ri%sizes_opt_RI
+      END IF
       NULLIFY (neighbors, iterator)
       CALL build_2c_neighbor_lists(neighbors, basis_set_RI, basis_set_RI, &
                                    potential, "full_2c_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d)
@@ -619,23 +660,23 @@ CONTAINS
       END DO
       CALL build_2c_integrals(matrices, 0.0_dp, qs_env, neighbors, basis_set_RI, &
                               basis_set_RI, potential, do_kpoints=.TRUE., &
-                              ext_kpoints=kpoints_ptr, regularization_RI=regularization)
+                              ext_kpoints=kpoints_ptr, regularization_RI=regularization, &
+                              contraction=contraction)
+      IF (PRESENT(ri_matrix_struct)) THEN
+         matrix_struct => ri_matrix_struct
+      ELSE
+         ! The separate GW Gamma correction needs the uncontracted metric.
+         CALL cp_fm_struct_create(matrix_struct, context=blacs, nrow_global=SUM(sizes), &
+                                  ncol_global=SUM(sizes), para_env=para)
+      END IF
       DO icell = 1, ncells
-         IF (reference_basis) THEN
-            IF (.NOT. ASSOCIATED(reference_matrix_struct)) THEN
-               CALL cp_fm_struct_create(reference_matrix_struct, context=blacs, nrow_global=SUM(sizes), &
-                                        ncol_global=SUM(sizes), para_env=para)
-            END IF
-            CALL cp_fm_create(fm_R(icell), reference_matrix_struct)
-         ELSE
-            CALL cp_fm_create(fm_R(icell), ri_matrix_struct)
-         END IF
+         CALL cp_fm_create(fm_R(icell), matrix_struct)
          CALL copy_dbcsr_to_fm(matrices(icell), fm_R(icell))
          CALL dbcsr_release(matrices(icell))
       END DO
       CALL dbcsr_distribution_release(distribution)
       CALL release_neighbor_list_sets(neighbors)
-      IF (ASSOCIATED(reference_matrix_struct)) CALL cp_fm_struct_release(reference_matrix_struct)
+      IF (.NOT. PRESENT(ri_matrix_struct)) CALL cp_fm_struct_release(matrix_struct)
       DEALLOCATE (matrices, sizes, kpoints%cell_to_index)
 
       CALL timestop(handle)

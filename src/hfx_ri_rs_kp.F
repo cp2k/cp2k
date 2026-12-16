@@ -1710,7 +1710,7 @@ CONTAINS
                                         ri_rs_hfx%ri_rs_kp%metric_lattice_cells, &
                                         ri_rs_hfx%ri_rs%ri_metric, 0.0_dp, qs_env, &
                                         ri_rs_hfx%ri_rs%basis_set_RI, &
-                                        ri_rs_hfx%ri_matrix_struct, ri_rs_hfx%auto_ri%enabled)
+                                        ri_rs_hfx%ri_matrix_struct, ri_rs_hfx%auto_ri)
 
    END SUBROUTINE ri_rs_grid_and_fit_coefficients
 

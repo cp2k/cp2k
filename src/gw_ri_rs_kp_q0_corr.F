@@ -246,7 +246,7 @@ CONTAINS
       ! The singular full-Coulomb Γ-correction head is integrated separately.
       ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI), F_zero(bs_env%n_RI, bs_env%n_RI))
       CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, bs_env%ri_metric, &
-                                        0.0_dp, qs_env, bs_env%basis_set_RI, bs_env%fm_RI_RI%matrix_struct, bs_env%auto_ri%enabled)
+                                        0.0_dp, qs_env, bs_env%basis_set_RI)
       IF (bs_env%auto_ri%enabled) THEN
          CALL gamma_metric_contract_atoms(fm_metric, bs_env%auto_ri, metric_zero)
          IF (.NOT. is_slab) THEN
