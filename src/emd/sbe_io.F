@@ -56,10 +56,10 @@ MODULE sbe_io
 
 CONTAINS
 ! **************************************************************************************************
-!> \brief Prints the current field and vector potential components into a file provided by input
+!> \brief Prints the electric field and the vector potential at the given time to the FIELD file
 !> \param timestep current timestep
 !> \param field field values
-!> \param vector_potential vector potential at the same time
+!> \param vector_potential A(t), at the time of the field
 !> \param field_section input section corresponding to the field output
 !> \param header_opt when true, prints the header to a file, defaults to false
 ! **************************************************************************************************

@@ -37,8 +37,9 @@ MODULE sbe_methods
 
 CONTAINS
 ! **************************************************************************************************
-!> \brief Populates the density matrix, at the current kpoint
-!> \param densmat Densitry matrix to be populated (specific spin and kpoint)
+!> \brief Builds C f C^H from the eigenvectors C of H^0 at the current kpoint and the aufbau
+!>        occupations f of the initial state: the initial density matrix, and P^0 of the induced current
+!> \param densmat Density matrix to be populated (specific spin and kpoint)
 !> \param ispin Spin index of the given density matrix (needed to retrieve relevant occupation)
 !> \param qs_env QS environment, needed to get occupations
 !> \param sbe_env SBE environment, provides workspace
@@ -177,39 +178,41 @@ CONTAINS
       END DO
    END SUBROUTINE add_occ_numbers_kp
 ! **************************************************************************************************
-!> \brief Calculates the current contributions from a given k-point as k-derivative of H
+!> \brief Adds the current of the given k-point, j_a += g_s w_k sum_ij rho_ij J^a_ji with
+!>        J^a = -d_a H^0 - i (H^0 S^-1 (d^a)^H - d^a S^-1 H^0) and g_s = 3 - n_spin;
+!>        the induced current takes rho - P^0 in place of rho
 !> \param sbe_env SBE environment with current RS Hamiltonian
 !> \param densmat Current kp density matrix
 !> \param ispin Current spin index
 !> \param current Current vector contribution from the current kpoint
 !> \param ikp Current kpoint index
-!> \param densmat_ground Initially filled bands at the shifted kpoint, subtracted for current_induced
-!> \param current_induced Contribution of densmat - densmat_ground, from the same current operator
+!> \param densmat_zero P^0, the initially filled bands at the shifted kpoint
+!> \param current_induced Contribution of densmat - densmat_zero, from the same current operator
 !> \date 02.2025
 !> \author Stepan Marek
 !> \note Interprocess k-sum has to be done outside
 ! **************************************************************************************************
-   SUBROUTINE add_current_kp(sbe_env, densmat, ispin, current, ikp, densmat_ground, current_induced)
+   SUBROUTINE add_current_kp(sbe_env, densmat, ispin, current, ikp, densmat_zero, current_induced)
       TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: densmat
       INTEGER, INTENT(IN)                                :: ispin
       COMPLEX(KIND=dp), DIMENSION(3), INTENT(INOUT)      :: current
       INTEGER                                            :: ikp
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: densmat_ground
+         OPTIONAL                                        :: densmat_zero
       COMPLEX(KIND=dp), DIMENSION(3), INTENT(INOUT), &
          OPTIONAL                                        :: current_induced
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_current_kp'
 
-      COMPLEX(KIND=dp)                                   :: current_element
+      COMPLEX(KIND=dp)                                   :: current_op_ji
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp), DIMENSION(3)                        :: xkp
 
       CALL timeset(routineN, handle)
 
       ! the induced current needs both the subtracted matrix and its accumulator
-      CPASSERT(PRESENT(densmat_ground) .EQV. PRESENT(current_induced))
+      CPASSERT(PRESENT(densmat_zero) .EQV. PRESENT(current_induced))
 
       ! Determine the offset xkp
       xkp(:) = sbe_env%kpoints%xkp(:, ikp) + sbe_env%xkp_shift(:)
@@ -236,16 +239,17 @@ CONTAINS
          CALL gemm_square(sbe_env%densmat_work(4, :, :), "N", sbe_env%ham_zero_kp(ispin, :, :), "N", &
                           sbe_env%densmat_work(3, :, :))
 
+         ! j_a += sum_ij rho_ij J^a_ji and j_ind_a += sum_ij (rho - P^0)_ij J^a_ji, weighted and spin-summed
          DO j = 1, SIZE(densmat, 2)
             DO i = 1, SIZE(densmat, 1)
-               current_element = sbe_env%kpoints%wkp(ikp)*( &
-                                 -sbe_env%densmat_work(1, j, i) + & ! intraband current term
-                                 CMPLX(0.0, -1.0, KIND=dp)*( & ! interband current term
-                                 sbe_env%densmat_work(2, j, i) - sbe_env%densmat_work(3, j, i) &
-                                 ))*(3.0_dp - REAL(sbe_env%n_spin, KIND=dp)) ! Spin multiplicity
-               current(k) = current(k) + densmat(i, j)*current_element
+               current_op_ji = sbe_env%kpoints%wkp(ikp)*( &
+                               -sbe_env%densmat_work(1, j, i) + & ! intraband current term
+                               CMPLX(0.0, -1.0, KIND=dp)*( & ! interband current term
+                               sbe_env%densmat_work(2, j, i) - sbe_env%densmat_work(3, j, i) &
+                               ))*(3.0_dp - REAL(sbe_env%n_spin, KIND=dp)) ! Spin multiplicity
+               current(k) = current(k) + densmat(i, j)*current_op_ji
                IF (PRESENT(current_induced)) current_induced(k) = current_induced(k) + &
-                                                                  (densmat(i, j) - densmat_ground(i, j))*current_element
+                                                                  (densmat(i, j) - densmat_zero(i, j))*current_op_ji
             END DO
          END DO
       END DO
