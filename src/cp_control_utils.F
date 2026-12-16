@@ -485,20 +485,19 @@ CONTAINS
 
       ! With smearing, both spins share one Fermi level and the magnetic moment is free, unless
       ! SCF%SMEAR%FIXED_MAGNETIC_MOMENT fixes it. MULTIPLICITY then only sets the start of the SCF,
-      ! and the input has to say so with an explicit FIXED_MAGNETIC_MOMENT
+      ! which an explicit FIXED_MAGNETIC_MOMENT confirms
       CALL section_vals_val_get(dft_section, "MULTIPLICITY", explicit=multiplicity_explicit)
       CALL section_vals_val_get(scf_section, "SMEAR%_SECTION_PARAMETERS_", l_val=do_smear)
       CALL section_vals_val_get(scf_section, "SMEAR%FIXED_MAGNETIC_MOMENT", &
                                 explicit=fixed_magnetic_moment_explicit)
       IF (multiplicity_explicit .AND. dft_control%uks .AND. do_smear .AND. &
           .NOT. fixed_magnetic_moment_explicit) THEN
-         CALL cp_abort(__LOCATION__, "MULTIPLICITY is not kept with SCF%SMEAR: both spins "// &
-                       "share one Fermi level and the magnetic moment is free. Set "// &
-                       "SCF%SMEAR%FIXED_MAGNETIC_MOMENT to the magnetic moment "// &
-                       "n(up) - n(down) to fix the moment, to -1 to keep the numbers of "// &
-                       "spin-up and spin-down electrons given by MULTIPLICITY, or to -100 "// &
-                       "for a free magnetic moment, where MULTIPLICITY only sets the start "// &
-                       "of the SCF.")
+         CALL cp_warn(__LOCATION__, "MULTIPLICITY only sets the start of the SCF with SCF%SMEAR: "// &
+                      "both spins share one Fermi level and the magnetic moment is free. Set "// &
+                      "SCF%SMEAR%FIXED_MAGNETIC_MOMENT to the magnetic moment n(up) - n(down) "// &
+                      "to fix the moment, to -1 to keep the numbers of spin-up and spin-down "// &
+                      "electrons given by MULTIPLICITY, or to -100 for a free magnetic moment "// &
+                      "without this warning.")
       END IF
 
       !Read the HAIR PROBES input section if present
