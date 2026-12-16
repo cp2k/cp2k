@@ -731,6 +731,15 @@ CONTAINS
                nelec = mo_set%n_el_f
             END IF
          END IF
+         ! FIXED_MAGNETIC_MOMENT can leave this spin without electrons
+         IF (nelec < EPSILON(nelec)) THEN
+            mo_set%occupation_numbers(:) = 0.0_dp
+            mo_set%homo = 0
+            mo_set%lfomo = 1
+            mo_set%kTS = 0.0_dp
+            CALL timestop(handle)
+            RETURN
+         END IF
          SELECT CASE (smear%method)
          CASE (smear_fermi_dirac)
             IF (.NOT. PRESENT(eval_deriv)) THEN
