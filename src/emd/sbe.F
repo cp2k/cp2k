@@ -185,7 +185,7 @@ CONTAINS
          END IF
          ! Output the field value to the file/to the __STDOUT__
          ! Default field is zero, so should be safe
-         CALL output_field(sbe_env%sim_time, sbe_env%field, &
+         CALL output_field(sbe_env%sim_time, sbe_env%field, sbe_env%vector_potential, &
                            sbe_env%field_section, i_step == sbe_env%sim_start_orig)
 
          ! Propagate matrices and log observables from the local kpoint group

@@ -56,15 +56,16 @@ MODULE sbe_io
 
 CONTAINS
 ! **************************************************************************************************
-!> \brief Prints the current field components into a file provided by input
+!> \brief Prints the current field and vector potential components into a file provided by input
 !> \param timestep current timestep
 !> \param field field values
+!> \param vector_potential vector potential at the same time
 !> \param field_section input section corresponding to the field output
 !> \param header_opt when true, prints the header to a file, defaults to false
 ! **************************************************************************************************
-   SUBROUTINE output_field(timestep, field, field_section, header_opt)
+   SUBROUTINE output_field(timestep, field, vector_potential, field_section, header_opt)
       REAL(KIND=dp)                                      :: timestep
-      REAL(KIND=dp), DIMENSION(3)                        :: field
+      REAL(KIND=dp), DIMENSION(3)                        :: field, vector_potential
       TYPE(section_vals_type), POINTER                   :: field_section
       LOGICAL, OPTIONAL                                  :: header_opt
 
@@ -81,12 +82,13 @@ CONTAINS
 
       IF (field_unit > 0) THEN
          IF (header) THEN
-            WRITE (field_unit, '('//col_name_format//','//col_name_format//','// &
-                   col_name_format//','//col_name_format//')') &
-               "#          Time [fs]", "E_x[at.u.]", "E_y[at.u.]", "E_z[at.u.]"
+            WRITE (field_unit, '(7'//col_name_format//')') &
+               "#          Time [fs]", "E_x[at.u.]", "E_y[at.u.]", "E_z[at.u.]", &
+               "A_x[at.u.]", "A_y[at.u.]", "A_z[at.u.]"
          END IF
-         WRITE (field_unit, '('//dformat//','//dformat//','//dformat//','//dformat//')') &
-            timestep*femtoseconds, field(1), field(2), field(3)
+         WRITE (field_unit, '(7'//dformat//')') &
+            timestep*femtoseconds, field(1), field(2), field(3), &
+            vector_potential(1), vector_potential(2), vector_potential(3)
       END IF
 
       CALL cp_print_key_finished_output(field_unit, logger, field_section)
