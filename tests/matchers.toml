@@ -1453,6 +1453,12 @@ pattern = 'SBE_CURRENT\|\s+0\.200+'
 column  = 5
 regex   = true
 
+[SBE_GRAPHENE_CURR_IND]
+class   = 'GenericMatcher'
+pattern = 'SBE_CURRENT_INDUCED\|\s+0\.200+'
+column  = 3
+regex   = true
+
 [M126]
 class   = 'GenericMatcher'
 pattern = ' # Total charge '
