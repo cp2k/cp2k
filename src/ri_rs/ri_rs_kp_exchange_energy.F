@@ -25,10 +25,14 @@ MODULE ri_rs_kp_exchange_energy
    USE message_passing,                      ONLY: mp_para_env_type
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
-   USE ri_rs_kp_X_ll_fft,                    ONLY: &
-        X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, add_ll_matrices_times_vectors, &
-        hermitian_columns_from_real, ll_indices, ll_stencil_denominator, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll
+   USE ri_rs_kp_X_ll_fft,                    ONLY: X_ll_fft_create,&
+                                                   X_ll_fft_execute,&
+                                                   X_ll_k_to_cells,&
+                                                   add_ll_matrices_times_vectors,&
+                                                   hermitian_columns_from_real,&
+                                                   ll_stencil_denominator,&
+                                                   project_X_ll_to_ri_basis,&
+                                                   project_ri_matrix_to_X_ll
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: coulomb_matrix_from_K_q
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
@@ -173,24 +177,22 @@ CONTAINS
                                                             spin_degeneracy
       REAL(KIND=dp), INTENT(INOUT)                       :: e_exx
 
-      INTEGER                                            :: first_in_batch, i_batch, i_cell, i_ll, &
-                                                            il, ilp, last_in_batch
+      INTEGER                                            :: first, i_cell, last
       REAL(KIND=dp), ALLOCATABLE                         :: ll_weight(:)
 
       ALLOCATE (ll_weight(plan%n_ll))
-      DO i_ll = 1, plan%n_ll
-         CALL ll_indices(plan%first_ll + i_ll - 1, il, ilp)
-         ll_weight(i_ll) = MERGE(1.0_dp, 2.0_dp, il == ilp)
-      END DO
-      DO i_batch = 1, SIZE(plan%batches)
-         first_in_batch = (i_batch - 1)*plan%width + 1
-         last_in_batch = first_in_batch + SIZE(plan%batches(i_batch)%weight, 1) - 1
+      ll_weight(:) = MERGE(1.0_dp, 2.0_dp, plan%diagonal)
+      DO first = 1, plan%n_ll, plan%width
+         last = MIN(first + plan%width - 1, plan%n_ll)
          DO i_cell = 1, SIZE(V_R, 3)
-            e_exx = e_exx - 0.5_dp*spin_degeneracy/REAL(ll_stencil_denominator, dp)* &
-                    SUM(ll_weight(first_in_batch:last_in_batch)* &
-                        REAL(plan%batches(i_batch)%weight(:, i_cell), dp)* &
-                        V_R(first_in_batch:last_in_batch, 1, i_cell)* &
-                        D_R(first_in_batch:last_in_batch, 1, i_cell)**2)
+            IF (ALLOCATED(plan%weight)) THEN
+               e_exx = e_exx - 0.5_dp*spin_degeneracy/REAL(ll_stencil_denominator, dp)* &
+                       SUM(ll_weight(first:last)*REAL(plan%weight(first:last, i_cell), dp)* &
+                           V_R(first:last, 1, i_cell)*D_R(first:last, 1, i_cell)**2)
+            ELSE
+               e_exx = e_exx - 0.5_dp*spin_degeneracy* &
+                       SUM(ll_weight(first:last)*V_R(first:last, 1, i_cell)*D_R(first:last, 1, i_cell)**2)
+            END IF
          END DO
       END DO
       DEALLOCATE (ll_weight)
@@ -439,10 +441,11 @@ CONTAINS
 !> \param para_env ranks that own the k points
 !> \param k_counts number of k points of each rank, indexed (rank), from 0
 !> \param orbitals ψ_n(k,r_l), indexed (l, n, own k)
-!> \param exchange_times_orbitals [K ψ_nk]_l, incremented by the grid columns of the plan
+!> \param exchange_times_orbitals Kψ or its one-sided projection, incremented by the grid columns of the plan
+!> \param project accumulate ψ† U† ψ for K = U + U† instead of Kψ
 ! **************************************************************************************************
    SUBROUTINE exchange_operator_times_orbitals(plan, V_R, D_ll_k, para_env, k_counts, orbitals, &
-                                               exchange_times_orbitals)
+                                               exchange_times_orbitals, project)
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: V_R(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: D_ll_k(:, :, :)
@@ -450,6 +453,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: k_counts(0:)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: orbitals(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT) :: exchange_times_orbitals(:, :, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: project
 
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
 
@@ -457,7 +461,7 @@ CONTAINS
       CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp)
       CALL X_ll_fft_execute(plan, D_ll_k, cell_active, 'E^EXX: product V D of the exchange operator')
       CALL add_ll_matrices_times_vectors(D_ll_k, para_env, plan, k_counts, orbitals, &
-                                         exchange_times_orbitals)
+                                         exchange_times_orbitals, plan%output_batch, project)
       DEALLOCATE (cell_active)
 
    END SUBROUTINE exchange_operator_times_orbitals
@@ -620,9 +624,9 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: V_ll_q(:, :, :)
 
-      plan%n_resident = n_batches
       CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
-                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., reuse=reuse)
+                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., &
+                           reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
       IF (i_batch == 1) THEN
          CPASSERT(ALLOCATED(ri_rs_kp%K_q))
          CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
@@ -635,8 +639,8 @@ CONTAINS
       ! The plan of D_ll'(k) -> D_ll'(R) on a k mesh shifted against the q mesh
       IF (.NOT. ASSOCIATED(ri_rs_kp%qpoints, ri_rs_kp%kpoints)) THEN
          CALL X_ll_fft_release(plan)
-         plan%n_resident = n_batches
-         CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., reuse=reuse)
+         CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
+                              reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
       END IF
       CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
 

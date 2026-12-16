@@ -3100,11 +3100,12 @@ CONTAINS
 !> this routine requires that libint has been static initialised somewhere else
 !> \param ext_kpoints ...
 !> \param regularization_RI ...
+!> \param contraction Optional atom-local basis transformations applied to each image block.
 ! **************************************************************************************************
    SUBROUTINE build_2c_integrals(t2c, filter_eps, qs_env, &
                                  nl_2c, basis_i, basis_j, &
                                  potential_parameter, do_kpoints, &
-                                 do_hfx_kpoints, ext_kpoints, regularization_RI)
+                                 do_hfx_kpoints, ext_kpoints, regularization_RI, contraction)
 
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: t2c
       REAL(KIND=dp), INTENT(IN)                          :: filter_eps
@@ -3116,6 +3117,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_kpoints, do_hfx_kpoints
       TYPE(kpoint_type), OPTIONAL, POINTER               :: ext_kpoints
       REAL(KIND=dp), OPTIONAL                            :: regularization_RI
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_2c_integrals'
 
@@ -3135,8 +3137,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, sphi_i, sphi_j, zeti, &
                                                             zetj
+      REAL(KIND=dp), POINTER                             :: block(:, :), target_block(:, :)
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(block_p_type)                                 :: block_t
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_integral_context_type)                :: integral_context
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -3165,7 +3167,7 @@ CONTAINS
 
       op_prv = potential_parameter%potential_type
 
-      NULLIFY (qs_kind_set, atomic_kind_set, block_t%block, cell_to_index)
+      NULLIFY (qs_kind_set, atomic_kind_set, target_block, cell_to_index)
 
       ! get stuff
       CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set, cell=cell, &
@@ -3256,9 +3258,14 @@ CONTAINS
          dab = NORM2(rij)
 
          CALL dbcsr_get_block_p(matrix=t2c(img), &
-                                row=irow, col=icol, BLOCK=block_t%block, found=found)
+                                row=irow, col=icol, BLOCK=target_block, found=found)
          CPASSERT(found)
          trans = do_symmetric .AND. (iatom > jatom)
+         IF (PRESENT(contraction)) THEN
+            ALLOCATE (block(SIZE(contraction(irow)%array, 1), SIZE(contraction(icol)%array, 1)), SOURCE=0.0_dp)
+         ELSE
+            block => target_block
+         END IF
 
          DO iset = 1, nseti
 
@@ -3287,14 +3294,9 @@ CONTAINS
 
                   DEALLOCATE (sij)
                   IF (trans) THEN
-                     ALLOCATE (sij_rs(nsgfj(jset), nsgfi(iset)))
-                     sij_rs(:, :) = TRANSPOSE(sij_contr)
-                  ELSE
-                     ALLOCATE (sij_rs(nsgfi(iset), nsgfj(jset)))
-                     sij_rs(:, :) = sij_contr
+                     ALLOCATE (sij_rs, SOURCE=TRANSPOSE(sij_contr))
+                     CALL MOVE_ALLOC(sij_rs, sij_contr)
                   END IF
-
-                  DEALLOCATE (sij_contr)
 
                   ! RI regularization
                   IF (.NOT. do_hfx_kpoints_prv .AND. PRESENT(regularization_RI) .AND. &
@@ -3303,19 +3305,27 @@ CONTAINS
                      DO i_diag = 1, nsgfi(iset)
                         min_zet = MINVAL(zeti(1:npgfi(iset), iset))
                         CPASSERT(min_zet > 1.0E-10_dp)
-                        sij_rs(i_diag, i_diag) = sij_rs(i_diag, i_diag) + &
-                                                 regularization_RI*MAX(1.0_dp, 1.0_dp/min_zet)
+                        sij_contr(i_diag, i_diag) = sij_contr(i_diag, i_diag) + &
+                                                    regularization_RI*MAX(1.0_dp, 1.0_dp/min_zet)
                      END DO
                   END IF
 
-                  CALL block_add("IN", sij_rs, &
-                                 nsgfi(iset), nsgfj(jset), block_t%block, &
+                  CALL block_add("IN", sij_contr, &
+                                 nsgfi(iset), nsgfj(jset), block, &
                                  sgfi, sgfj, trans=trans)
-                  DEALLOCATE (sij_rs)
+                  DEALLOCATE (sij_contr)
 
                END IF
             END DO
          END DO
+         IF (PRESENT(contraction)) THEN
+            ! Accumulate U_i^T M_ij(R) U_j only after collecting all shell pairs.
+            ALLOCATE (sij_contr(SIZE(target_block, 1), SIZE(target_block, 2)))
+            CALL ab_contract(sij_contr, block, contraction(irow)%array, contraction(icol)%array, &
+                             SIZE(block, 1), SIZE(block, 2), SIZE(sij_contr, 1), SIZE(sij_contr, 2))
+            target_block(:, :) = target_block + sij_contr
+            DEALLOCATE (block, sij_contr)
+         END IF
       END DO
 
       CALL coulomb_integral_cleanup(integral_context)

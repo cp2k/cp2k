@@ -101,29 +101,26 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: input_phase, phase, raw, saved
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :)
-      INTEGER                                            :: fft_count, i, i_ll, ia, ib, icell, j_ll, &
-                                                            slot
+      INTEGER                                            :: fft_count, i, i_ll, icell, j_ll, slot
       LOGICAL                                            :: collect_norm
       REAL(KIND=dp)                                      :: a, b, norm, offnorm, product_a, product_b
-      TYPE(X_ll_fft_batch_type), POINTER                 :: batch
       TYPE(X_ll_fft_type), POINTER                       :: plan
 
       fft_count = (nbatch + 1)/2
       IF (.NOT. sink%two_real) THEN
          CPASSERT(nbatch == 1)
       END IF
-      NULLIFY (input, batch)
+      NULLIFY (input)
       collect_norm = ALLOCATED(sink%norms)
       plan => sink%fft
       IF (ASSOCIATED(plan)) THEN
          CPASSERT(MODULO(INT(first) - 1, plan%width) == 0)
-         batch => plan%batches((INT(first) - 1)/plan%width + 1)
-         input(1:fft_count, 1:INT(plan%nfft_grid)) => batch%input
+         input(1:fft_count, 1:INT(plan%nfft_grid)) => plan%batches((INT(first) - 1)/plan%width + 1)%input
       END IF
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(sink, first, nbatch, fft_count, spectrum, cell_slot, cell_phase, plan, batch, input) &
+      !$OMP SHARED(sink, first, nbatch, fft_count, spectrum, cell_slot, cell_phase, plan, input) &
       !$OMP SHARED(collect_norm) &
-      !$OMP PRIVATE(icell, slot, phase, i, ia, ib, i_ll, j_ll, raw, saved, A, b, product_a, product_b, norm, offnorm) &
+      !$OMP PRIVATE(icell, slot, phase, i, i_ll, j_ll, raw, saved, A, b, product_a, product_b, norm, offnorm) &
       !$OMP PRIVATE(input_phase)
       DO icell = 1, SIZE(cell_slot)
          slot = cell_slot(icell)
@@ -132,28 +129,24 @@ CONTAINS
          offnorm = 0.0_dp
          IF (sink%product) input_phase = plan%product_phase(icell)
          !$OMP SIMD REDUCTION(+:norm, offnorm) &
-         !$OMP PRIVATE(ia, ib, i_ll, j_ll, raw, saved, A, b, product_a, product_b)
+         !$OMP PRIVATE(i_ll, j_ll, raw, saved, A, b, product_a, product_b)
          DO i = 1, fft_count
-            ia = 2*i - 1
-            ib = MIN(2*i, nbatch)
-            i_ll = INT(first) + ia - 1
-            j_ll = INT(first) + ib - 1
+            i_ll = INT(first) + 2*(i - 1)
+            j_ll = MIN(i_ll + 1, INT(first) + nbatch - 1)
             raw = phase*spectrum(i, slot)
             a = REAL(raw, dp)
             b = 0.0_dp
-            IF (ib > ia) b = AIMAG(raw)
+            IF (j_ll > i_ll) b = AIMAG(raw)
             IF (collect_norm) THEN
                norm = norm + a*a + b*b
                IF (.NOT. plan%diagonal(i_ll)) offnorm = offnorm + a*a
-               IF (ib > ia) THEN
-                  IF (.NOT. plan%diagonal(j_ll)) offnorm = offnorm + b*b
-               END IF
+               IF (j_ll > i_ll .AND. .NOT. plan%diagonal(j_ll)) offnorm = offnorm + b*b
             END IF
             product_a = a
             product_b = b
             IF (ASSOCIATED(sink%multiply)) THEN
                product_a = (sink%scale*a)*sink%multiply(i_ll, 1, icell)
-               IF (ib > ia) product_b = (sink%scale*b)*sink%multiply(j_ll, 1, icell)
+               IF (j_ll > i_ll) product_b = (sink%scale*b)*sink%multiply(j_ll, 1, icell)
             ELSE IF (sink%product) THEN
                saved = input(i, slot)
                product_a = (sink%scale*REAL(saved, dp))*a
@@ -161,15 +154,18 @@ CONTAINS
             END IF
             IF (ASSOCIATED(sink%values)) THEN
                sink%values(i_ll, 1, icell) = product_a
-               IF (ib > ia) sink%values(j_ll, 1, icell) = product_b
+               IF (j_ll > i_ll) sink%values(j_ll, 1, icell) = product_b
             END IF
             IF (.NOT. ASSOCIATED(plan)) CYCLE
             IF (.NOT. sink%product) THEN
                input(i, slot) = CMPLX(a, b, dp)
                CYCLE
             END IF
-            input(i, slot) = input_phase* &
-                             CMPLX(REAL(batch%weight(ia, icell), dp)*product_a, REAL(batch%weight(ib, icell), dp)*product_b, dp)
+            IF (ALLOCATED(plan%weight)) THEN
+               product_a = REAL(plan%weight(i_ll, icell), dp)*product_a
+               product_b = REAL(plan%weight(j_ll, icell), dp)*product_b
+            END IF
+            input(i, slot) = input_phase*CMPLX(product_a, product_b, dp)
          END DO
          IF (collect_norm) THEN
             sink%norms(1, icell) = sink%norms(1, icell) + norm
@@ -231,7 +227,7 @@ CONTAINS
       END IF
       IF (fft_profile_enabled) ALLOCATE (profile)
       CALL k_grid_to_cell_execute(work%inverse, values_k, require_fft=.TRUE., profile=profile, &
-                                  max_workspace_bytes=X_ll_fft_batch_bytes/work%n_resident, real_sink=sink)
+                                  max_workspace_bytes=X_ll_fft_batch_bytes, real_sink=sink)
       IF (PRESENT(norm_squared)) THEN
          norm_squared = sink%norms(1, :) + sink%norms(2, work%mirror_cell)
       END IF
@@ -512,11 +508,12 @@ CONTAINS
 !>        forward transform are on the q mesh instead of the k mesh
 !> \param forward_on_q_mesh the inverse transform is on the k mesh, the forward transform
 !>        X_ll'(q) = Σ_R e^{iq·R} X_ll'(R) on the q mesh
-!> \param reuse earlier plan whose FFT inputs may be reused. The plans run in sequence and
+!> \param reuse earlier plan sharing FFT buffers and packed inputs. The plans run in sequence and
 !>        are released in reverse order.
+!> \param batch_output return the full mesh in the same rank blocks as the inverse FFT input
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
@@ -525,6 +522,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: q_indices(:), index_of_minus_q(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
       TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
+      LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output
 
       INTEGER :: count, fft_count, first, first_col, first_ll, half_shift(3), i, i_col, i_extract, &
          i_first, i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, &
@@ -535,7 +533,7 @@ CONTAINS
       INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), &
          input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
       INTEGER, POINTER                                   :: cells(:, :)
-      LOGICAL                                            :: tie(3)
+      LOGICAL                                            :: tie(3), weighted
       REAL(KIND=dp)                                      :: cutoff_squared, hmat(3, 3), started, &
                                                             total_started
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
@@ -577,6 +575,15 @@ CONTAINS
       n_ll_in_batch = INT(last_col, int_8)*(last_col + 1)/2 - ll_before
       plan%fraction_of_all_ll = REAL(n_ll_in_batch, dp)/REAL(n_ll_of_grid, dp)
       plan%k_batch = columns_per_mpi_batch(n_ll_in_batch, n_k, n_rank)
+      plan%output_batch = 1
+      IF (PRESENT(batch_output)) THEN
+         IF (batch_output) THEN
+            CPASSERT(.NOT. PRESENT(q_indices))
+            ! Reuse the inverse permutation in both directions. Keep the receive buffer bounded.
+            plan%k_batch = MIN(plan%k_batch, MAX(1, INT(X_ll_fft_batch_bytes/(complex_bytes*n_ll_in_batch))))
+            plan%output_batch = plan%k_batch
+         END IF
+      END IF
       CALL ll_of_ranks(INT(n_ll_in_batch), n_rank, plan%ll_counts, plan%ll_displs)
       first_ll = INT(ll_before) + plan%ll_displs(env%mepos) + 1
       n_ll = plan%ll_counts(env%mepos)
@@ -623,8 +630,13 @@ CONTAINS
       END DO
       CPASSERT(i_extract == n_k)
       ALLOCATE (plan%product_phase(SIZE(cells, 2)))
-      CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
-                                  cell_phase_forward=plan%product_phase)
+      IF (PRESENT(reuse)) THEN
+         CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
+                                     cell_phase_forward=plan%product_phase, reuse=reuse%inverse)
+      ELSE
+         CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
+                                     cell_phase_forward=plan%product_phase)
+      END IF
       CPASSERT(ALL(plan%inverse%nfft == nmesh([3, 2, 1])))
       CPASSERT(ALLOCATED(plan%inverse%k_partner))
       ! The forward transform on another mesh than the inverse: its points and Bloch phases
@@ -644,12 +656,10 @@ CONTAINS
             plan%q_source(isource) = native_to_input(MIN(ik, index_of_minus_q(ik)))
          END DO
       END IF
-      ! The packed forward transform keeps its factor of 1/2 for the two-real unpacking.
-      plan%product_phase(:) = plan%product_phase/(2.0_dp*ll_stencil_denominator)
       ! Half a mesh step of the q mesh: the summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil
       ! products are then antiperiodic over the supercell, otherwise periodic
       half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*ri_rs_kp%qpoints%xkp(:, 1)), 2)
-      ! Forward FFT extraction follows the requested q order, independently of the inverse input layout.
+      ! Use the requested q order, or the inverse rank blocks for batched HFX back-projection.
       n_extract = n_k
       IF (PRESENT(q_indices)) THEN
          IF (ANY(q_indices < 1 .OR. q_indices > n_k)) THEN
@@ -663,6 +673,7 @@ CONTAINS
          ik = iq
          IF (PRESENT(q_indices)) ik = q_indices(iq)
          isource = native_to_input(ik)
+         IF (plan%output_batch > 1) isource = iq
          grid_linear(iq) = forward%k_slot(isource)
          partner_linear(iq) = forward%k_slot(forward%k_partner(isource))
       END DO
@@ -695,7 +706,7 @@ CONTAINS
       END DO
       nfft_grid = PRODUCT(INT(plan%inverse%nfft, int_8))
       width = MAX(1, k_grid_to_cell_panel_width(plan%inverse, INT(n_ll, int_8), &
-                                                X_ll_fft_batch_bytes/plan%n_resident, real_output=.TRUE.))
+                                                X_ll_fft_batch_bytes, real_output=.TRUE.))
       CPASSERT(nfft_grid*width <= HUGE(0))
       ALLOCATE (extract_q(n_extract), extract_partner(n_extract), SOURCE=0)
       spectrum_columns = 0_int_8
@@ -730,13 +741,18 @@ CONTAINS
       IF (apply_cutoff .AND. ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
          cutoff_squared = ri_rs%cutoff_radius_v_w**2
       END IF
+      ! Without a cutoff or a q-mesh twist the image weights sum to one. The factor
+      ! of 1/2 for unpacking two real transforms is needed in both cases.
+      weighted = cutoff_squared > 0.0_dp .OR. ANY(half_shift /= 0)
+      plan%product_phase(:) = 0.5_dp*plan%product_phase
+      IF (weighted) plan%product_phase(:) = plan%product_phase/REAL(ll_stencil_denominator, dp)
+      IF (fft_profile_enabled) started = m_walltime()
       ALLOCATE (plan%batches((n_ll + width - 1)/width))
       DO first = 1, n_ll, width
          count = MIN(width, n_ll - first + 1)
          fft_count = (count + 1)/2
          ibatch = (first - 1)/width + 1
          batch => plan%batches(ibatch)
-         IF (fft_profile_enabled) started = m_walltime()
          IF (PRESENT(reuse)) THEN
             IF (ibatch <= SIZE(reuse%batches)) THEN
                IF (SIZE(reuse%batches(ibatch)%input) >= nfft_grid*fft_count) THEN
@@ -746,28 +762,27 @@ CONTAINS
             END IF
          END IF
          IF (batch%owns_input) CALL fft_allocate(batch%input, [INT(nfft_grid)*fft_count])
-         IF (fft_profile_enabled) plan%profile%seconds(3) = plan%profile%seconds(3) + m_walltime() - started
-         IF (fft_profile_enabled) started = m_walltime()
-         ALLOCATE (batch%weight(count, SIZE(cells, 2)))
-         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-         !$OMP SHARED(first, count, first_ll, fractional_grid, batch, ri_rs, cells, nmesh, half_shift, cutoff_squared, plan, &
-         !$OMP        hmat) &
-         !$OMP PRIVATE(i, il, ilp, tie, icell)
-         DO i = 1, count
-            CALL ll_indices(first_ll + first + i - 2, il, ilp)
-            plan%diagonal(first + i - 1) = il == ilp
-            CALL ll_nearest_image(il, ilp, fractional_grid, plan%image_shift(:, first + i - 1), tie)
-            plan%image_tie(:, first + i - 1) = MERGE(1_int_1, 0_int_1, tie)
-            plan%displacement(:, first + i - 1) = ri_rs%grid_points(:, il) - ri_rs%grid_points(:, ilp)
-            DO icell = 1, SIZE(cells, 2)
-               batch%weight(i, icell) = INT(ll_stencil_weight(cells(:, icell), plan%image_shift(:, first + i - 1), &
-                                                              tie, nmesh, half_shift, plan%displacement(:, first + i - 1), &
-                                                              hmat, cutoff_squared), int_1)
-            END DO
-         END DO
-         !$OMP END PARALLEL DO
-         IF (fft_profile_enabled) plan%setup_seconds = plan%setup_seconds + m_walltime() - started
       END DO
+      IF (fft_profile_enabled) plan%profile%seconds(3) = plan%profile%seconds(3) + m_walltime() - started
+      IF (fft_profile_enabled) started = m_walltime()
+      IF (weighted) ALLOCATE (plan%weight(n_ll, SIZE(cells, 2)))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+      !$OMP SHARED(n_ll, first_ll, fractional_grid, ri_rs, cells, nmesh, half_shift, cutoff_squared, plan, hmat, weighted) &
+      !$OMP PRIVATE(i, il, ilp, tie, icell)
+      DO i = 1, n_ll
+         CALL ll_indices(first_ll + i - 1, il, ilp)
+         plan%diagonal(i) = il == ilp
+         CALL ll_nearest_image(il, ilp, fractional_grid, plan%image_shift(:, i), tie)
+         plan%image_tie(:, i) = MERGE(1_int_1, 0_int_1, tie)
+         plan%displacement(:, i) = ri_rs%grid_points(:, il) - ri_rs%grid_points(:, ilp)
+         IF (.NOT. weighted) CYCLE
+         DO icell = 1, SIZE(cells, 2)
+            plan%weight(i, icell) = INT(ll_stencil_weight(cells(:, icell), plan%image_shift(:, i), tie, nmesh, &
+                                                          half_shift, plan%displacement(:, i), hmat, cutoff_squared), int_1)
+         END DO
+      END DO
+      !$OMP END PARALLEL DO
+      IF (fft_profile_enabled) plan%setup_seconds = plan%setup_seconds + m_walltime() - started
       CALL MOVE_ALLOC(grid_linear, plan%grid_linear)
       CALL MOVE_ALLOC(partner_linear, plan%partner_linear)
       CALL MOVE_ALLOC(input_to_native, plan%input_to_native)
@@ -802,7 +817,8 @@ CONTAINS
                                                             nmesh(3), partner_output, unit_nr, &
                                                             width
       INTEGER(KIND=int_8)                                :: extract_reads, fft_transforms, &
-                                                            nfft_grid, spectrum_columns
+                                                            nfft_grid, spectrum_columns, &
+                                                            stencil_bytes
       INTEGER, POINTER                                   :: extract_partner(:), extract_q(:), &
                                                             grid_linear(:), partner_linear(:)
       REAL(KIND=dp)                                      :: elapsed, other_seconds, &
@@ -957,8 +973,9 @@ CONTAINS
             profile%elements, profile%batches, profile%tile_min, profile%tile_max
          WRITE (unit_nr, '(T2,A,9F12.6)') 'R2K_FFT_PROFILE| init/geometry/buffers/fill/X/Y/Z/extract/release: ', profile%seconds
          WRITE (unit_nr, '(T2,A,F14.6)') 'R2K_FFT_PROFILE| stencil-setup (included in geometry): ', plan%setup_seconds
-         WRITE (unit_nr, '(T2,A,I16)') 'R2K_FFT_PROFILE| cached real stencil [bytes]: ', &
-            INT(int_1_size, int_8)*INT(plan%n_ll, int_8)*SIZE(cell_active, KIND=int_8)
+         stencil_bytes = 0_int_8
+         IF (ALLOCATED(plan%weight)) stencil_bytes = int_1_size*SIZE(plan%weight, KIND=int_8)
+         WRITE (unit_nr, '(T2,A,I16)') 'R2K_FFT_PROFILE| cached real stencil [bytes]: ', stencil_bytes
          WRITE (unit_nr, '(T2,A,L2)') 'R2K_FFT_PROFILE| reused stencil cache: ', plan%cache_hit
          WRITE (unit_nr, '(T2,A,5F12.6)') 'R2K_FFT_PROFILE| grid-fill/FFT+plan/extract/other/total: ', &
             profile%seconds(4), SUM(profile%seconds(5:7)), profile%seconds(8), other_seconds, elapsed
@@ -968,6 +985,51 @@ CONTAINS
       plan%setup_seconds = 0.0_dp
       plan%cache_hit = .TRUE.
    END SUBROUTINE X_ll_fft_execute
+
+! **************************************************************************************************
+!> \brief Exchange a batch of grid columns stored in destination-rank order.
+!> \param X_ll_q packed columns of all points on this rank
+!> \param para_env ...
+!> \param fft ...
+!> \param counts number of points of each rank
+!> \param first first local point of the batch
+!> \param batch_width maximum points per destination
+!> \param i_column number of points sent so far
+!> \param received packed data from each source rank
+!> \param recv_displs offsets of the source ranks
+!> \param n_recv number of local points received
+! **************************************************************************************************
+   SUBROUTINE receive_ll_batch(X_ll_q, para_env, fft, counts, first, batch_width, i_column, &
+                               received, recv_displs, n_recv)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: X_ll_q(:, :, :)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      INTEGER, INTENT(IN)                                :: counts(0:), first, batch_width
+      INTEGER, INTENT(INOUT)                             :: i_column
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: received(:)
+      INTEGER, INTENT(OUT)                               :: recv_displs(0:), n_recv
+
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: sent(:)
+      COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
+      INTEGER :: i_rank, n_local, n_selected, send_displs(0:para_env%num_pe - 1), &
+         send_counts(0:para_env%num_pe - 1)
+
+      n_local = SIZE(X_ll_q, 1)
+      send_counts(:) = MAX(0, MIN(batch_width, counts - first + 1))
+      n_recv = send_counts(para_env%mepos)
+      n_selected = SUM(send_counts)
+      send_counts(:) = n_local*send_counts
+      send_displs(0) = 0
+      DO i_rank = 1, para_env%num_pe - 1
+         send_displs(i_rank) = send_displs(i_rank - 1) + send_counts(i_rank - 1)
+      END DO
+      unused_send = z_zero
+      sent => unused_send
+      IF (n_local > 0) sent(1:n_local*n_selected) => X_ll_q(:, :, i_column + 1:i_column + n_selected)
+      i_column = i_column + n_selected
+      recv_displs(:) = fft%ll_displs*n_recv
+      CALL para_env%alltoall(sent, send_counts, send_displs, received, fft%ll_counts*n_recv, recv_displs)
+   END SUBROUTINE receive_ll_batch
 
 ! **************************************************************************************************
 !> \brief Transfer unordered (r_l, r_l') into bounded q batches and consume the Hermitian
@@ -1000,23 +1062,17 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_batch(:, :), column_batch(:, :), &
                                                             received(:), work(:, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: sent(:)
-      COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
       INTEGER :: capacity, first_col, first_q, first_row, handle, i_column, i_job, i_needed, &
-         i_rank, last_col, last_ri_batch, n_cols, n_local, n_rank, n_recv, n_rows, n_selected, &
-         n_send
+         last_col, last_ri_batch, n_cols, n_recv, n_rows
       REAL(KIND=dp)                                      :: started
-      INTEGER :: send_displs(0:para_env%num_pe - 1), send_counts(0:para_env%num_pe - 1), &
-         recv_displs(0:para_env%num_pe - 1), recv_counts(0:para_env%num_pe - 1)
+      INTEGER :: recv_displs(0:para_env%num_pe - 1)
 
       CALL timeset(routineN, handle)
 
-      n_rank = para_env%num_pe
-      n_local = SIZE(X_ll_q, 1)
       CPASSERT(SIZE(X_ll_q, 2) == 1)
       CPASSERT(SIZE(X_ll_q, 3) == SUM(q_counts))
       CPASSERT(SIZE(chi_q) == q_counts(para_env%mepos))
-      CPASSERT(batch_width > 0)
+      CPASSERT(batch_width > 0 .AND. n_workers > 0)
       ! T = U^H Z has rows only in the grid columns of the batch.
       first_row = fft%first_col
       n_rows = fft%last_col - fft%first_col + 1
@@ -1024,25 +1080,11 @@ CONTAINS
       ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*capacity)), work(n_rows, MERGE(n_aux, 0, capacity > 0)), &
                 chi_batch(MERGE(n_aux, 0, capacity > 0), n_aux))
       last_ri_batch = 1 + (n_aux - 1)/ri_columns_per_batch*ri_columns_per_batch
-      unused_send = z_zero
       i_column = 0
       projection_seconds = 0.0_dp
       DO first_q = 1, MAXVAL(q_counts), batch_width
-         n_selected = 0
-         DO i_rank = 0, n_rank - 1
-            n_send = MAX(0, MIN(batch_width, q_counts(i_rank) - first_q + 1))
-            send_counts(i_rank) = n_local*n_send
-            send_displs(i_rank) = n_local*n_selected
-            n_selected = n_selected + n_send
-         END DO
-         sent => unused_send
-         IF (n_local > 0) sent(1:n_local*n_selected) => X_ll_q(:, :, i_column + 1:i_column + n_selected)
-         i_column = i_column + n_selected
-         n_recv = MAX(0, MIN(batch_width, q_counts(para_env%mepos) - first_q + 1))
-         recv_counts(:) = fft%ll_counts*n_recv
-         recv_displs(:) = fft%ll_displs*n_recv
-         CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
-
+         CALL receive_ll_batch(X_ll_q, para_env, fft, q_counts, first_q, batch_width, i_column, &
+                               received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
          IF (fft_profile_enabled) started = m_walltime()
          !$OMP PARALLEL DEFAULT(NONE) IF(n_workers > 1) NUM_THREADS(n_workers) &
@@ -1231,90 +1273,124 @@ CONTAINS
 !>        owner, which adds the grid columns of the batch, H Y = U Y + Uᴴ Y with
 !>        U = triu(H,1) + diag(H)/2 of unpack_ll_columns.
 !> \param X_ll_q H_ll'(p), indexed
-!>        ((r_l, r_l') of this rank, 1, point p in the order of mesh_points_in_exchange_order)
+!>        ((r_l, r_l') of this rank, 1, point p in destination order within each batch)
 !> \param para_env parallel environment of the ranks that own the points
 !> \param fft (r_l, r_l') and grid columns of the batch
 !> \param counts number of points of each rank, indexed (rank), from 0
 !> \param vectors Y(p), indexed (grid point l, vector, own point)
-!> \param products H(p) Y(p) is added, same layout as vectors
+!> \param products accumulate H Y on the grid or Y† U† Y in the vector basis
+!> \param batch_width points per rank per exchange (one for mesh_points_in_exchange_order)
+!> \param project accumulate Y† U† Y only. Complete the Hermitian sum after all batches.
 ! **************************************************************************************************
    SUBROUTINE add_ll_matrices_times_vectors(X_ll_q, para_env, fft, counts, vectors, &
-                                            products)
+                                            products, batch_width, project)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: X_ll_q(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
       INTEGER, INTENT(IN)                                :: counts(0:)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: vectors(:, :, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
-         TARGET                                          :: products(:, :, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: vectors(:, :, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: products(:, :, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
+      LOGICAL, INTENT(IN), OPTIONAL                      :: project
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_ll_matrices_times_vectors'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :), received(:)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: products_job(:), sent(:), vectors_job(:)
-      COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
-      INTEGER :: first_col, handle, i_rank, job, last_col, n_cols, n_grid, n_ll_local, &
-         n_points_sent, n_recv, n_sending_ranks, n_vectors, send_displs(0:para_env%num_pe - 1), &
-         send_counts(0:para_env%num_pe - 1), recv_displs(0:para_env%num_pe - 1), &
-         recv_counts(0:para_env%num_pe - 1)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :, :), received(:), &
+                                                            work(:, :, :)
+      INTEGER :: block_size, first, handle, i_column, i_job, iv, job, last, n_grid, n_jobs, n_output, &
+                 n_parts, n_recv, n_vectors, n_workers, width
+      LOGICAL                                            :: projected
+      INTEGER :: recv_displs(0:para_env%num_pe - 1)
 
       CALL timeset(routineN, handle)
 
       n_grid = SIZE(vectors, 1)
       n_vectors = SIZE(vectors, 2)
-      n_ll_local = SIZE(X_ll_q, 1)
-      ! The MPI counts and displacements and the 1D views of one point below are default INTEGER.
-      IF (INT(n_ll_local, int_8)*para_env%num_pe > HUGE(0) .OR. &
-          INT(n_grid, int_8)*n_vectors > HUGE(0)) THEN
+      projected = .FALSE.
+      IF (PRESENT(project)) projected = project
+      n_output = MERGE(n_vectors, n_grid, projected)
+      CPASSERT(SIZE(products, 1) == n_output)
+      CPASSERT(SIZE(products, 2) == n_vectors)
+      CPASSERT(SIZE(products, 3) == SIZE(vectors, 3))
+      IF (SIZE(X_ll_q, 1, KIND=int_8)*para_env%num_pe > HUGE(0) .OR. &
+          INT(MAX(n_grid, n_output), int_8)*n_vectors > HUGE(0)) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RI_RS_RPA forces and stress: the (r_l, r_l') of the RI-RS grid of one MPI "// &
-                       "rank times the number of ranks, or the grid points times the number of "// &
-                       "vectors, exceed 2^31.")
+                       "RI-RS: MPI counts or matrix sizes in the grid projection exceed the default integer range.")
       END IF
+      CPASSERT(SIZE(X_ll_q, 2) == 1)
       CPASSERT(SIZE(X_ll_q, 3) == SUM(counts))
       CPASSERT(SIZE(vectors, 3) == counts(para_env%mepos))
-      ALLOCATE (received(MAX(1, SUM(fft%ll_counts))), &
-                ll_columns(n_grid, MIN(n_grid, ll_batch_cols)))
-      unused_send = z_zero
-      n_points_sent = 0
-      DO job = 1, MAXVAL(counts)
-         n_sending_ranks = 0
-         DO i_rank = 0, para_env%num_pe - 1
-            send_counts(i_rank) = MERGE(n_ll_local, 0, counts(i_rank) >= job)
-            send_displs(i_rank) = n_ll_local*n_sending_ranks
-            n_sending_ranks = n_sending_ranks + MERGE(1, 0, counts(i_rank) >= job)
-         END DO
-         sent => unused_send
-         IF (n_ll_local > 0) sent(1:n_ll_local*n_sending_ranks) => &
-            X_ll_q(:, :, n_points_sent + 1:n_points_sent + n_sending_ranks)
-         n_points_sent = n_points_sent + n_sending_ranks
-         n_recv = MERGE(1, 0, counts(para_env%mepos) >= job)
-         recv_counts(:) = fft%ll_counts*n_recv
-         recv_displs(:) = fft%ll_displs*n_recv
-         CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
+      width = 1
+      IF (PRESENT(batch_width)) width = batch_width
+      CPASSERT(width > 0 .AND. width <= MAX(1, fft%k_batch))
+      ! When a large triangle limits the number of k points per exchange, split the AO columns too.
+      n_jobs = MIN(width, counts(para_env%mepos))
+      n_workers = 1
+!$    n_workers = omp_get_max_threads()
+      n_parts = 1
+      IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
+      block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
+      n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
+      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
+                ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
+      IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
+      i_column = 0
+      DO first = 1, MAXVAL(counts), width
+         CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &
+                               received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
-         vectors_job(1:n_grid*n_vectors) => vectors(:, :, job)
-         products_job(1:n_grid*n_vectors) => products(:, :, job)
-         ! The rows of U Y overlap between the blocks of grid columns: the blocks are added one
-         ! after the other.
+         ! Each worker updates disjoint columns in the original grid order.
+         !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
+         !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products) PRIVATE(job, last)
+         DO i_job = 1, n_recv
+            DO iv = 1, n_vectors, block_size
+               job = first + i_job - 1
+               last = MIN(iv + block_size - 1, n_vectors)
+               CALL apply_columns(i_job, iv, last - iv + 1, vectors(:, :, job), products(:, iv:last, job))
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
+      END DO
+      CPASSERT(i_column == SIZE(X_ll_q, 3))
+      CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Apply the triangular grid panels to one point and a block of vector columns.
+!> \param point point within this receive batch
+!> \param iv first column of Y to process
+!> \param nv number of columns
+!> \param Y full set of grid vectors
+!> \param out_columns output columns on the grid or in the AO basis
+! **************************************************************************************************
+      RECURSIVE SUBROUTINE apply_columns(point, iv, nv, Y, out_columns)
+         INTEGER, INTENT(IN)                                :: point, iv, nv
+         COMPLEX(KIND=dp), INTENT(IN)                       :: Y(n_grid, n_vectors)
+         COMPLEX(KIND=dp), INTENT(INOUT)                    :: out_columns(n_output, nv)
+
+         INTEGER                                            :: first_col, last_col, n_cols, t
+
+         t = 1
+!$       t = omp_get_thread_num() + 1
          DO first_col = fft%first_col, fft%last_col, ll_batch_cols
             last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
             n_cols = last_col - first_col + 1
-            CALL unpack_ll_columns(fft, first_col, n_cols, 1, received, recv_displs, &
-                                   ll_columns)
-            CALL zgemm('N', 'N', last_col, n_vectors, n_cols, z_one, ll_columns, n_grid, &
-                       vectors_job(first_col:), n_grid, &
-                       z_one, products_job, n_grid)
-            CALL zgemm('C', 'N', n_cols, n_vectors, last_col, z_one, ll_columns, n_grid, &
-                       vectors_job, n_grid, &
-                       z_one, products_job(first_col:), n_grid)
+            CALL unpack_ll_columns(fft, first_col, n_cols, point, received, recv_displs, ll_columns(:, :, t))
+            IF (projected) THEN
+               ! W = U(:,C)† Y(:,J), then add Y(C,:)† W to the AO columns J.
+               CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
+                          Y(1, iv), n_grid, z_zero, work(1, 1, t), ll_batch_cols)
+               CALL zgemm('C', 'N', n_vectors, nv, n_cols, z_one, Y(first_col, 1), n_grid, &
+                          work(1, 1, t), ll_batch_cols, z_one, out_columns, n_vectors)
+            ELSE
+               CALL zgemm('N', 'N', last_col, nv, n_cols, z_one, ll_columns(1, 1, t), n_grid, &
+                          Y(first_col, iv), n_grid, z_one, out_columns, n_grid)
+               CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
+                          Y(1, iv), n_grid, z_one, out_columns(first_col, 1), n_grid)
+            END IF
          END DO
-      END DO
-      CPASSERT(n_points_sent == SIZE(X_ll_q, 3))
-      DEALLOCATE (received, ll_columns)
-
-      CALL timestop(handle)
-
+      END SUBROUTINE apply_columns
    END SUBROUTINE add_ll_matrices_times_vectors
 
 ! **************************************************************************************************
@@ -1424,11 +1500,6 @@ CONTAINS
                                                             weight, weights(0:1, 3)
       REAL(KIND=dp)                                      :: boundary(3), distance(3)
 
-      ! Periodic image weights partition unity when every supercell phase is one.
-      IF (cutoff_squared <= 0.0_dp .AND. ALL(MODULO(half_shift, 2) == 0)) THEN
-         numerator = ll_stencil_denominator
-         RETURN
-      END IF
       base = MODULO(cell - shift + nmesh/2, nmesh) - nmesh/2
       boundary = 0.5_dp*REAL(1 - MODULO(half_shift, 2), dp)
       DO ix = 1, 3

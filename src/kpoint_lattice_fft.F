@@ -65,13 +65,18 @@ MODULE kpoint_lattice_fft
       LOGICAL :: pair_major = .FALSE., two_real = .FALSE.
    END TYPE lattice_fft_profile_type
 
+   ! Sequential inverse transforms with different k permutations can share the same buffers.
+   TYPE lattice_fft_buffers_type
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:) => NULL(), output(:) => NULL()
+   END TYPE lattice_fft_buffers_type
+
    ! Reusable forward lattice geometry and bounded numerical FFT workspace.
    TYPE cell_to_k_grid_work_type
       LOGICAL :: regular = .FALSE.
       INTEGER :: nfft(3) = 0
       INTEGER, ALLOCATABLE, PRIVATE :: k_slot(:), cell_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE, PRIVATE :: cell_factor(:)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER, PRIVATE :: fft_in(:) => NULL(), fft_out(:) => NULL()
+      TYPE(lattice_fft_buffers_type), PRIVATE :: buffers
    END TYPE cell_to_k_grid_work_type
 
    ! Reusable inverse lattice maps, buffers and plans; the caller releases them after use.
@@ -82,7 +87,8 @@ MODULE kpoint_lattice_fft
       INTEGER, ALLOCATABLE, PRIVATE :: cells(:, :)
       REAL(KIND=dp), ALLOCATABLE, PRIVATE :: xkp(:, :), weight(:)
       COMPLEX(KIND=dp), ALLOCATABLE, PRIVATE :: cell_phase(:)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER, PRIVATE :: fft_in(:) => NULL(), fft_out(:) => NULL()
+      TYPE(lattice_fft_buffers_type), POINTER, PRIVATE :: buffers => NULL()
+      LOGICAL, PRIVATE :: owns_buffers = .FALSE.
    END TYPE k_grid_to_cell_work_type
 
    ! A real-output consumer may finish extraction directly in its next operator's layout.
@@ -425,11 +431,11 @@ CONTAINS
          ngrid = PRODUCT(INT(plan%nfft, int_8))
          ! A single pair may exceed this soft limit; otherwise keep workspaces bounded.
          budget = fft_workspace_bytes
-         IF (PRESENT(max_workspace_bytes)) budget = MAX(48_int_8*ngrid, max_workspace_bytes)
+         IF (PRESENT(max_workspace_bytes)) budget = MAX(fft_panel_element_bytes*ngrid, max_workspace_bytes)
          nvalues = SIZE(values_rs, 1, KIND=int_8)*SIZE(values_rs, 2, KIND=int_8)
          ! The FFT wrappers and allocated buffer sizes use default INTEGER.
          CPASSERT(ngrid <= HUGE(0))
-         width = INT(MIN(nvalues, MAX(1_int_8, budget/(48_int_8*ngrid)), &
+         width = INT(MIN(nvalues, MAX(1_int_8, budget/(fft_panel_element_bytes*ngrid)), &
                          INT(HUGE(0), int_8)/ngrid))
          IF (width == 0) THEN
             success = .TRUE.
@@ -440,18 +446,7 @@ CONTAINS
                profile%nfft = plan%nfft
                started = m_walltime()
             END IF
-            IF (ASSOCIATED(plan%fft_in)) THEN
-               ! Reuse capacity while also allowing a smaller caller budget.
-               IF (SIZE(plan%fft_in, KIND=int_8) < needed .OR. &
-                   32_int_8*SIZE(plan%fft_in, KIND=int_8) + 16_int_8*needed > budget) THEN
-                  CALL fft_deallocate(plan%fft_in)
-                  CALL fft_deallocate(plan%fft_out)
-               END IF
-            END IF
-            IF (.NOT. ASSOCIATED(plan%fft_in)) THEN
-               CALL fft_allocate(plan%fft_in, [INT(needed)])
-               CALL fft_allocate(plan%fft_out, [INT(needed)])
-            END IF
+            CALL reserve_fft_buffers(plan%buffers, needed, budget)
             IF (PRESENT(profile)) THEN
                profile%pair_major = .TRUE.
                profile%seconds(3) = profile%seconds(3) + m_walltime() - started
@@ -466,7 +461,7 @@ CONTAINS
                   profile%tile_max = MAX(profile%tile_max, nbatch)
                   started = m_walltime()
                END IF
-               input(1:nbatch, 1:INT(ngrid)) => plan%fft_in(1:INT(ngrid)*nbatch)
+               input(1:nbatch, 1:INT(ngrid)) => plan%buffers%input(1:INT(ngrid)*nbatch)
                input = z_zero
                ! Read adjacent AO elements together while retaining each element's image order.
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
@@ -499,9 +494,9 @@ CONTAINS
                END DO
 !$OMP END PARALLEL DO
                IF (PRESENT(profile)) profile%seconds(4) = profile%seconds(4) + m_walltime() - started
-               CALL lattice_fft_execute_pair_major(BWFFT, plan%nfft, nbatch, plan%fft_in, plan%fft_out, profile)
+               CALL lattice_fft_execute_pair_major(BWFFT, plan%nfft, nbatch, plan%buffers%input, plan%buffers%output, profile)
                IF (PRESENT(profile)) started = m_walltime()
-               output(1:nbatch, 1:INT(ngrid)) => plan%fft_in(1:INT(ngrid)*nbatch)
+               output(1:nbatch, 1:INT(ngrid)) => plan%buffers%input(1:INT(ngrid)*nbatch)
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP IF(INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
 !$OMP SHARED(output, plan, values_k, selected_kpoints, first, nbatch, add) &
@@ -606,12 +601,41 @@ CONTAINS
    SUBROUTINE cell_to_k_grid_release(work)
       TYPE(cell_to_k_grid_work_type), INTENT(INOUT)      :: work
 
-      IF (ASSOCIATED(work%fft_in)) CALL fft_deallocate(work%fft_in)
-      IF (ASSOCIATED(work%fft_out)) CALL fft_deallocate(work%fft_out)
-      IF (ALLOCATED(work%k_slot)) DEALLOCATE (work%k_slot)
-      IF (ALLOCATED(work%cell_slot)) DEALLOCATE (work%cell_slot, work%cell_factor)
-      work%regular = .FALSE.
+      CALL release_fft_buffers(work%buffers)
+      work = cell_to_k_grid_work_type()
    END SUBROUTINE cell_to_k_grid_release
+
+! **************************************************************************************************
+!> \brief Reuse the FFT panels if they fit alongside the temporary panel under the current limit.
+!> \param buffers reusable FFT input and output
+!> \param needed complex elements per panel
+!> \param budget workspace limit in bytes
+! **************************************************************************************************
+   SUBROUTINE reserve_fft_buffers(buffers, needed, budget)
+      TYPE(lattice_fft_buffers_type), INTENT(INOUT)      :: buffers
+      INTEGER(KIND=int_8), INTENT(IN)                    :: needed, budget
+
+      INTEGER(KIND=int_8)                                :: capacity
+
+      IF (ASSOCIATED(buffers%input)) THEN
+         capacity = SIZE(buffers%input, KIND=int_8)
+         IF (capacity >= needed .AND. 32_int_8*capacity + 16_int_8*needed <= budget) RETURN
+         CALL release_fft_buffers(buffers)
+      END IF
+      CALL fft_allocate(buffers%input, [INT(needed)])
+      CALL fft_allocate(buffers%output, [INT(needed)])
+   END SUBROUTINE reserve_fft_buffers
+
+! **************************************************************************************************
+!> \brief Free a pair of FFT-allocated panels.
+!> \param buffers panels owned by the caller
+! **************************************************************************************************
+   SUBROUTINE release_fft_buffers(buffers)
+      TYPE(lattice_fft_buffers_type), INTENT(INOUT)      :: buffers
+
+      IF (ASSOCIATED(buffers%input)) CALL fft_deallocate(buffers%input)
+      IF (ASSOCIATED(buffers%output)) CALL fft_deallocate(buffers%output)
+   END SUBROUTINE release_fft_buffers
 
 ! **************************************************************************************************
 !> \brief Transform reciprocal-grid data back to image-cell values.
@@ -653,8 +677,10 @@ CONTAINS
 !> \param weights final k weights, otherwise 1/number-of-points
 !> \param allow_incomplete allow missing grid points, with zero values
 !> \param cell_phase_forward unweighted forward Bloch phases, returned for a regular grid
+!> \param reuse borrow the buffers of a prepared transform that outlives this one. Execute in sequence.
 ! **************************************************************************************************
-   SUBROUTINE k_grid_to_cell_prepare(work, xkp, nkp_grid, index_to_cell, weights, allow_incomplete, cell_phase_forward)
+   SUBROUTINE k_grid_to_cell_prepare(work, xkp, nkp_grid, index_to_cell, weights, allow_incomplete, cell_phase_forward, &
+                                     reuse)
 
       TYPE(k_grid_to_cell_work_type), INTENT(INOUT)      :: work
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: xkp
@@ -663,6 +689,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: weights
       LOGICAL, INTENT(IN), OPTIONAL                      :: allow_incomplete
       COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: cell_phase_forward(:)
+      TYPE(k_grid_to_cell_work_type), INTENT(IN), &
+         OPTIONAL                                        :: reuse
 
       INTEGER                                            :: half_shift(3), icell, ik, ncell, nkp, &
                                                             partner_index(3), partner_slot
@@ -670,6 +698,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3)                        :: k_offset
 
       CALL k_grid_to_cell_release(work)
+      IF (PRESENT(reuse)) THEN
+         CPASSERT(ASSOCIATED(reuse%buffers))
+         work%buffers => reuse%buffers
+      ELSE
+         ALLOCATE (work%buffers)
+         work%owns_buffers = .TRUE.
+      END IF
       nkp = SIZE(xkp, 2)
       ncell = SIZE(index_to_cell, 2)
       IF (SIZE(xkp, 1) < 3 .OR. SIZE(index_to_cell, 1) < 3 .OR. nkp == 0) THEN
@@ -819,17 +854,7 @@ CONTAINS
             profile%nfft = work%nfft
             started = m_walltime()
          END IF
-         IF (ASSOCIATED(work%fft_in)) THEN
-            IF (SIZE(work%fft_in, KIND=int_8) < ngrid*fft_width .OR. &
-                32_int_8*SIZE(work%fft_in, KIND=int_8) + 16_int_8*ngrid*fft_width > budget) THEN
-               CALL fft_deallocate(work%fft_in)
-               CALL fft_deallocate(work%fft_out)
-            END IF
-         END IF
-         IF (.NOT. ASSOCIATED(work%fft_in)) THEN
-            CALL fft_allocate(work%fft_in, [INT(ngrid)*fft_width])
-            CALL fft_allocate(work%fft_out, [INT(ngrid)*fft_width])
-         END IF
+         CALL reserve_fft_buffers(work%buffers, ngrid*fft_width, budget)
          IF (PRESENT(profile)) profile%seconds(3) = profile%seconds(3) + m_walltime() - started
          ! Flatten both matrix dimensions so each FFT batch spans whole columns.
          DO first = 1_int_8, nvalues, INT(width, int_8)
@@ -912,7 +937,7 @@ CONTAINS
       ngrid = PRODUCT(INT(work%nfft, int_8))
       fft_count = nbatch
       IF (pack_real) fft_count = (nbatch + 1)/2
-      input(1:fft_count, 1:INT(ngrid)) => work%fft_in(1:fft_count*INT(ngrid))
+      input(1:fft_count, 1:INT(ngrid)) => work%buffers%input(1:fft_count*INT(ngrid))
       IF (PRESENT(profile)) started = m_walltime()
       ! Missing k points and FFT padding must be zero-filled.
       IF (SIZE(values_k, 3, KIND=int_8) /= ngrid) input = z_zero
@@ -1001,8 +1026,8 @@ CONTAINS
       END DO
 !$OMP END PARALLEL DO
       IF (PRESENT(profile)) profile%seconds(4) = profile%seconds(4) + m_walltime() - started
-      CALL lattice_fft_execute_pair_major(FWFFT, work%nfft, fft_count, work%fft_in, work%fft_out, profile)
-      output(1:fft_count, 1:INT(ngrid)) => work%fft_in(1:fft_count*INT(ngrid))
+      CALL lattice_fft_execute_pair_major(FWFFT, work%nfft, fft_count, work%buffers%input, work%buffers%output, profile)
+      output(1:fft_count, 1:INT(ngrid)) => work%buffers%input(1:fft_count*INT(ngrid))
       IF (PRESENT(profile)) started = m_walltime()
       IF (PRESENT(real_sink)) THEN
          real_sink%two_real = pack_real
@@ -1071,15 +1096,11 @@ CONTAINS
 
       TYPE(k_grid_to_cell_work_type), INTENT(INOUT)      :: work
 
-      IF (ASSOCIATED(work%fft_in)) CALL fft_deallocate(work%fft_in)
-      IF (ASSOCIATED(work%fft_out)) CALL fft_deallocate(work%fft_out)
-      IF (ALLOCATED(work%xkp)) DEALLOCATE (work%xkp, work%cells, work%weight)
-      IF (ALLOCATED(work%k_slot)) DEALLOCATE (work%k_slot)
-      IF (ALLOCATED(work%k_partner)) DEALLOCATE (work%k_partner)
-      IF (ALLOCATED(work%cell_slot)) DEALLOCATE (work%cell_slot, work%cell_phase)
-      work%regular = .FALSE.
-      work%uniform_weights = .FALSE.
-
+      IF (work%owns_buffers) THEN
+         CALL release_fft_buffers(work%buffers)
+         DEALLOCATE (work%buffers)
+      END IF
+      work = k_grid_to_cell_work_type()
    END SUBROUTINE k_grid_to_cell_release
 
 ! **************************************************************************************************

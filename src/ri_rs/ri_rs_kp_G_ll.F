@@ -260,7 +260,13 @@ CONTAINS
                 1024.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(eigenvalues(:, i_k))), &
                                               MAXVAL(ABS(eigenvalues(:, i_minus_k))))) CYCLE
          END IF
-         plan%G_ll_source_k(i_source_minus_k) = i_source
+         ! The FFT input groups k points by rank. For a real density matrix, choose
+         ! the representative in native mesh order to spread the work over ranks.
+         IF (PRESENT(eigenvalues) .OR. i_k < i_minus_k) THEN
+            plan%G_ll_source_k(i_source_minus_k) = i_source
+         ELSE
+            plan%G_ll_source_k(i_source) = i_source_minus_k
+         END IF
          plan%n_G_ll_from_conjugate = plan%n_G_ll_from_conjugate + 1
       END DO
 
