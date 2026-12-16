@@ -1073,6 +1073,12 @@ def install_cp2k_spack(
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
     else:
         cleanup = ""
+    # Keep the test report of the build step in the image, since a build fully
+    # taken from cache does not print it (see also podman-worker.py of cp2k-ci)
+    if test_type in ("conventions", "coverage"):
+        report_log = "REPORT_LOG=/mnt/report.log "
+    else:
+        report_log = ""
     # Assemble docker file
     output = (
         install_base_image(
@@ -1118,7 +1124,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
+RUN {report_log}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
     if test_type == "conventions":
@@ -1174,8 +1180,8 @@ RUN mkdir -p ./tools/docker/scripts
 COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 
 # Run CP2K performance test
-RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
-    grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
+RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark_profile} 2>&1 | tee /mnt/report.log; \
+    grep -q '^Status:' /mnt/report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 """
         else:
             sys.exit(
@@ -1184,19 +1190,22 @@ RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark
     elif test_type == "regression":
         output += rf"""
 # Run CP2K regression test
-RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1 | tee report.log; \
-    grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log
+RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1 | tee /mnt/report.log; \
+    grep -q '^Status:' /mnt/report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 """
     elif test_type == "coverage":
         output += rf"""
 # Copy data from coverage analysis
 COPY --from=build_cp2k /workspace /workspace
+
+# Keep the report of the coverage test run
+COPY --from=build_cp2k /mnt/report.log /mnt/report.log
 """
     elif test_type == "ase":
         output += rf"""
 # Run ASE tests for the CP2K calculator in the final container image
 COPY ./tools/make_cp2k/test_ase.sh ./tools/make_cp2k/
-RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee report.log
+RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "gromacs":
         output += rf"""
@@ -1211,7 +1220,7 @@ COPY ./benchmarks/GROMACS ./benchmarks/GROMACS
 
 # Run GROMACS/CP2K QM/MM unit test in the final container image
 COPY ./tools/make_cp2k/test_gromacs.sh ./tools/make_cp2k/
-RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee report.log
+RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee /mnt/report.log
 """
     else:
         sys.exit(f"\nERROR: Unknown test type {test_type} specified\n")

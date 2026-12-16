@@ -1091,6 +1091,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " - Remove the folder ${CP2K_ROOT}/spack to (re)build CP2K and all its dependencies from scratch"
   echo "   (see also --build_deps flag)"
   echo " - The folder ${CP2K_ROOT}/install is updated after each successful run"
+  echo " - Set the environment variable REPORT_LOG to a file name to write the output of the"
+  echo "   optional checks and tests (e.g. --check_conventions, --test) also to that file"
   echo ""
   echo "Packages: all | ace | cosma | deepmd | dftd4 | dlaf | elpa | gauxc | greenx | hdf5 | libfci |"
   echo "          libgint | libint2 | libsmeagol | libtorch | libvdwxc | libxs | mimic | openpmd | pexsi | plumed |"
@@ -1461,9 +1463,22 @@ fi
 
 ### Step 4: Optional checks, tests, and builds based on the CP2K installation ###
 
+# The output of the step scripts is also written to the file REPORT_LOG if this
+# environment variable is set, e.g. for retrieving the test report from a
+# container image built completely from cache
+if [[ -n "${REPORT_LOG:-}" ]]; then
+  mkdir -p "$(dirname "${REPORT_LOG}")"
+  : > "${REPORT_LOG}"
+fi
+
 # Run a step script with all configuration files and quit if it fails
 run_step() {
-  "${MAKE_CP2K_PATH}/${1}" "${CONFIG_PATH}/options.conf" "${CONFIG_PATH}/deps.conf" "${CONFIG_PATH}/build.conf" || exit $?
+  if [[ -n "${REPORT_LOG:-}" ]]; then
+    "${MAKE_CP2K_PATH}/${1}" "${CONFIG_PATH}/options.conf" "${CONFIG_PATH}/deps.conf" "${CONFIG_PATH}/build.conf" 2>&1 |
+      tee -a "${REPORT_LOG}" || exit $?
+  else
+    "${MAKE_CP2K_PATH}/${1}" "${CONFIG_PATH}/options.conf" "${CONFIG_PATH}/deps.conf" "${CONFIG_PATH}/build.conf" || exit $?
+  fi
 }
 
 # Test the installed CMake package config of CP2K

@@ -111,7 +111,7 @@ RUN ldconfig
 
 # Run ASE tests for the CP2K calculator in the final container image
 COPY ./tools/make_cp2k/test_ase.sh ./tools/make_cp2k/
-RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee report.log
+RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee /mnt/report.log
 
 # Create entrypoint and finalise container build
 WORKDIR /mnt

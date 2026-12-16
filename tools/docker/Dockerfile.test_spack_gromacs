@@ -121,7 +121,7 @@ COPY ./benchmarks/GROMACS ./benchmarks/GROMACS
 
 # Run GROMACS/CP2K QM/MM unit test in the final container image
 COPY ./tools/make_cp2k/test_gromacs.sh ./tools/make_cp2k/
-RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee report.log
+RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee /mnt/report.log
 
 # Create entrypoint and finalise container build
 WORKDIR /mnt
