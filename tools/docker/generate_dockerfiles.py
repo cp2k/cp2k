@@ -277,7 +277,8 @@ def main() -> None:
             install_cp2k_spack(
                 version="psmp",
                 mpi_mode="mpich",
-                feature_flags="--test_ase",
+                # The ASE tests run in the final container image
+                feature_flags="-ase master",
                 image_tag=f.image_tag,
                 test_type="ase",
             )
@@ -310,7 +311,8 @@ def main() -> None:
             install_cp2k_spack(
                 version="psmp",
                 mpi_mode="mpich",
-                feature_flags="--test_gromacs -gromacs main",
+                # The QM/MM unit test runs in the final container image
+                feature_flags="-gromacs main",
                 image_tag=f.image_tag,
                 test_type="gromacs",
             )
@@ -1119,7 +1121,7 @@ COPY ./tools/conventions ./tools/conventions
 RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
-    if test_type in ("ase", "conventions"):
+    if test_type == "conventions":
         # The build stage already holds everything needed and the status of the
         # test is kept near the end of the log without an install stage.
         output += rf"""
@@ -1190,6 +1192,12 @@ RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1
 # Copy data from coverage analysis
 COPY --from=build_cp2k /workspace /workspace
 """
+    elif test_type == "ase":
+        output += rf"""
+# Run ASE tests for the CP2K calculator in the final container image
+COPY ./tools/make_cp2k/test_ase.sh ./tools/make_cp2k/
+RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee report.log
+"""
     elif test_type == "gromacs":
         output += rf"""
 # Preserve GROMACS QM/MM test data in the final container image
@@ -1200,6 +1208,10 @@ RUN mkdir -p /opt/cp2k/build/gromacs/build/src/gromacs/applied_forces/qmmm/tests
 
 # Install GROMACS/CP2K benchmarks
 COPY ./benchmarks/GROMACS ./benchmarks/GROMACS
+
+# Run GROMACS/CP2K QM/MM unit test in the final container image
+COPY ./tools/make_cp2k/test_gromacs.sh ./tools/make_cp2k/
+RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee report.log
 """
     else:
         sys.exit(f"\nERROR: Unknown test type {test_type} specified\n")

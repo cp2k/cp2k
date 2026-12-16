@@ -31,7 +31,7 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     exit 1
   fi
   cd "${GROMACS_ROOT}" || exit 1
-  GROMACS_REVISION="$(git rev-parse --short HEAD)"
+  echo "GROMACS commit $(git rev-parse --short HEAD)"
 
   # Retrieve the GROMACS major version from the source tree, since GROMACS_VERSION
   # is a branch or tag name (e.g. v2026.3, release-2026, main)
@@ -105,38 +105,19 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     exit "${EXIT_CODE}"
   fi
 
-  # Suppress GROMACS quote and reminder messages
-  export GMX_NO_QUOTES=1
-
   # Print instructions for testing GROMACS/CP2K
   echo ""
   echo "*** The GROMACS/CP2K installation can be tested with"
   if [[ "${IN_CONTAINER}" == "yes" ]]; then
     echo "    podman run -it --rm ${IMAGE_TAG} ${LAUNCH_SCRIPT} qmmm_applied_forces-test"
   else
-    echo "    ${LAUNCH_SCRIPT} qmmm_applied_forces-test"
+    echo "    ${CP2K_ROOT}/tools/make_cp2k/test_gromacs.sh ${LAUNCH_SCRIPT}"
   fi
   echo ""
 
   # Test GROMACS/CP2K installation
-  GROMACS_BINARY="gmx"
-  [[ ${USE_MPI} == "ON" ]] && GROMACS_BINARY+="_mpi"
   if [[ "${TEST_GROMACS}" == "yes" ]]; then
-    if ${LAUNCH_SCRIPT} ${GROMACS_BINARY} --version; then
-      echo -e "\n*** Running GROMACS/CP2K QM/MM unit test ***\n"
-      if ${LAUNCH_SCRIPT} qmmm_applied_forces-test; then
-        echo -e "\nSummary: GROMACS commit ${GROMACS_REVISION} works fine"
-        echo -e "Status: OK\n"
-      else
-        echo -e "\nSummary: Something is wrong with GROMACS commit ${GROMACS_REVISION}"
-        echo -e "Status: FAILED\n"
-        exit 0
-      fi
-    else
-      echo -e "\nSummary: Something is wrong with GROMACS commit ${GROMACS_REVISION}"
-      echo -e "Status: FAILED\n"
-      exit 0
-    fi
+    "$(dirname "$(realpath "${BASH_SOURCE[0]}")")"/test_gromacs.sh "${LAUNCH_SCRIPT}" || exit $?
   fi
 
   # Print usage hint
