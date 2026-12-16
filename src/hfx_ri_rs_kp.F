@@ -1346,7 +1346,7 @@ CONTAINS
       CALL hfx_ri_rs_kp_release(ri_rs_hfx)
       ALLOCATE (ri_rs_hfx)
 
-      ! 1. Input sections DFT%XC%HF%RI_RS and DFT%RI_RS. A later geometry of the run, or a run with
+      ! 1. Input section DFT%XC%HF%RI_RS. A later geometry of the run, or a run with
       !    RESTART_FILE_NAME, takes the RI-RS grid and the AUTO_RI basis of the first geometry
       CALL read_hfx_ri_rs_section_and_first_geometry(qs_env, ri_rs_section, potential_parameter, &
                                                      first_geometry, ri_rs_hfx, ri_metric)
@@ -1436,11 +1436,11 @@ CONTAINS
    END SUBROUTINE setup_hfx_ri_rs_kp
 
 ! **************************************************************************************************
-!> \brief Reads the input sections DFT%XC%HF%RI_RS and DFT%RI_RS with its subsections AUTO_RI and
+!> \brief Reads the input section DFT%XC%HF%RI_RS with its subsections AUTO_RI and
 !>        GRID_OPTIMIZATION into ri_rs_hfx, and takes the RI-RS grid, the AUTO_RI basis and the
 !>        way d_lP is computed from the first geometry, if they are available: at a later
 !>        geometry of the run, or from the restart file RESTART_FILE_NAME of an earlier run.
-!> \param qs_env input, cell, atoms, spins and k points of the SCF
+!> \param qs_env cell, atoms, spins and k points of the SCF
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
 !> \param potential_parameter interaction: COULOMB 1/r or SHORTRANGE erfc(ω r)/r
 !> \param first_geometry RI-RS grid and AUTO_RI basis of the first geometry
@@ -1463,20 +1463,18 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(section_vals_type), POINTER                   :: auto_ri_section, input
+      TYPE(section_vals_type), POINTER                   :: auto_ri_section
 
       CALL get_qs_env(qs_env, atomic_kind_set=ri_rs_hfx%ri_rs%atomic_kind_set, &
                       cell=ri_rs_hfx%ri_rs%cell, particle_set=ri_rs_hfx%ri_rs%particle_set, &
                       para_env=para_env, kpoints=kpoints_scf, dft_control=dft_control, &
-                      matrix_w_kp=matrix_w, input=input)
-      ! the RI-RS grid and the AUTO_RI basis are set in DFT%RI_RS of the FORCE_EVAL
-      auto_ri_section => section_vals_get_subs_vals(input, "DFT%RI_RS%AUTO_RI")
+                      matrix_w_kp=matrix_w)
+      auto_ri_section => section_vals_get_subs_vals(ri_rs_section, "AUTO_RI")
       CALL section_vals_get(auto_ri_section, explicit=explicit)
-      IF (.NOT. explicit) CALL cp_abort(__LOCATION__, &
-                                        "DFT%XC%HF%RI_RS requires the section DFT%RI_RS%AUTO_RI")
-      CALL section_vals_val_get(input, "DFT%RI_RS%CUTOFF_RADIUS_RL_W", explicit=explicit)
+      IF (.NOT. explicit) CPABORT("DFT%XC%HF%RI_RS requires the subsection AUTO_RI")
+      CALL section_vals_val_get(ri_rs_section, "CUTOFF_RADIUS_RL_W", explicit=explicit)
       IF (explicit) CALL cp_abort(__LOCATION__, &
-                                  "DFT%RI_RS%CUTOFF_RADIUS_RL_W has no effect in RI-RS "// &
+                                  "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RL_W has no effect in RI-RS "// &
                                   "Hartree-Fock exchange; remove it")
       IF (kpoints_scf%symmetry) CPABORT("DFT%XC%HF%RI_RS requires KPOINTS%SYMMETRY F")
       ri_rs_hfx%nspins = dft_control%nspins
@@ -1515,7 +1513,7 @@ CONTAINS
                                                 ri_rs_hfx%auto_ri, restart_file_name, &
                                                 ASSOCIATED(matrix_w), &
                                                 ri_rs_hfx%ri_rs%particle_set, para_env)
-      CALL read_ri_rs_input(ri_rs_hfx%ri_rs, input)
+      CALL read_ri_rs_input(ri_rs_hfx%ri_rs, ri_rs_section)
 
       ! negative input values: RI metric, TIKHONOV, REGULARIZATION_RI and AO radius as in RI-RS RPA
       CALL set_ri_rs_kp_defaults(ri_rs_hfx%ri_rs, ri_metric, ri_rs_hfx%regularization_RI, .FALSE.)

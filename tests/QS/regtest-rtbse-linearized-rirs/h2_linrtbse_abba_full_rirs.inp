@@ -50,8 +50,6 @@
         TDA F
       &END RTBSE
     &END REAL_TIME_PROPAGATION
-    &RI_RS T
-    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_SCF 1.0E-6
@@ -79,6 +77,8 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
+        &RI_RS T
+        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

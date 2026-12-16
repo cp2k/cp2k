@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! Full RI-RS (RI_RS T, KERNEL_RI RS), TDA linRTBSE with KERNEL RPA: SCF energies and the
+! Full RI-RS (GW RI_RS T, KERNEL_RI RS), TDA linRTBSE with KERNEL RPA: SCF energies and the
 ! Hartree kernel alone. Without an exchange kernel the Hartree on the RI-RS grid rebuilds the grid
 ! density every RK4 stage (the warning says so). Pins the Liouvillian peaks and alpha(0).
 &MOTION
@@ -55,8 +55,6 @@
         &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
-    &RI_RS T
-    &END RI_RS
     &SCF
       ADDED_MOS -1
       ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
@@ -80,6 +78,8 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
+        &RI_RS T
+        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

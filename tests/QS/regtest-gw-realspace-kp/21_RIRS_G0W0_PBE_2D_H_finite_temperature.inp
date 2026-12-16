@@ -27,14 +27,6 @@
       EPS_PGF_ORB 1.0E-12
       METHOD GPW
     &END QS
-    &RI_RS
-      TIKHONOV 1.0E-8
-      &GRID_OPTIMIZATION
-        CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
-        MAX_ITER 1
-        RS_AO_RATIO 6
-      &END GRID_OPTIMIZATION
-    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-11
@@ -65,6 +57,14 @@
       &GW
         EPS_FILTER 1.0E-10
         NUM_TIME_FREQ_POINTS 16
+        &RI_RS
+          TIKHONOV 1.0E-8
+          &GRID_OPTIMIZATION
+            CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
+            MAX_ITER 1
+            RS_AO_RATIO 6
+          &END GRID_OPTIMIZATION
+        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

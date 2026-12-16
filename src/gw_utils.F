@@ -376,11 +376,12 @@ CONTAINS
       INTEGER                                            :: handle
       LOGICAL                                            :: cutoff_ri_explicit, do_evgw0
       TYPE(section_vals_type), POINTER                   :: auto_ri_sec, chi_sec, cohsex_sec, &
-                                                            evgw0_sec, gw_sec, input, rtbse_sec
+                                                            evgw0_sec, gw_sec, input, ri_rs_sec, &
+                                                            rtbse_sec
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (auto_ri_sec, chi_sec, cohsex_sec, evgw0_sec, gw_sec, input)
+      NULLIFY (auto_ri_sec, chi_sec, cohsex_sec, evgw0_sec, gw_sec, input, ri_rs_sec)
       gw_sec => section_vals_get_subs_vals(bs_sec, "GW")
       chi_sec => gw_sec
       IF (PRESENT(rpa_sec)) THEN
@@ -389,9 +390,8 @@ CONTAINS
       END IF
       cohsex_sec => section_vals_get_subs_vals(gw_sec, "COHSEX")
       evgw0_sec => section_vals_get_subs_vals(gw_sec, "EVGW0")
-      CALL get_qs_env(qs_env, input=input)
-      ! DFT%RI_RS%AUTO_RI, shared by GW, RI_RS_RPA and Hartree-Fock exchange
-      auto_ri_sec => section_vals_get_subs_vals(input, "DFT%RI_RS%AUTO_RI")
+      ri_rs_sec => section_vals_get_subs_vals(chi_sec, "RI_RS")
+      auto_ri_sec => section_vals_get_subs_vals(ri_rs_sec, "AUTO_RI")
 
       ! Γ-point W, W(q = 0) plus the Γ-point head-and-wing correction, for every periodic cell of
       ! the large-cell Γ-point GW and static COHSEX (RI-RS and tensor-based)
@@ -424,8 +424,7 @@ CONTAINS
       CALL section_vals_val_get(gw_sec, "ANALYTIC_CONTINUATION", i_val=bs_env%ac_method)
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
-      ! DFT%RI_RS, shared by GW, RI_RS_RPA and Hartree-Fock exchange
-      CALL read_ri_rs_input(bs_env%ri_rs, input)
+      CALL read_ri_rs_input(bs_env%ri_rs, ri_rs_sec)
       ! k points: set_ri_rs_kp_defaults
       IF (bs_env%ri_rs%tikhonov < 0.0_dp .AND. bs_env%gw_implementation /= ri_rs_kp) THEN
          bs_env%ri_rs%tikhonov = 1.0E-8_dp
@@ -433,6 +432,7 @@ CONTAINS
       CALL read_evgw0_input(bs_env, evgw0_sec, do_evgw0)
       CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec, PRESENT(rpa_sec))
       ! AUTO_RI depends on a subsequent RT-BSE (checked in check_gw_input)
+      CALL get_qs_env(qs_env, input=input)
       rtbse_sec => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%RTBSE")
       CALL check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, rpa_sec)
 
@@ -471,7 +471,7 @@ CONTAINS
 !> \param do_evgw0 whether eigenvalue self-consistency is requested
 !> \param gw_sec GW section
 !> \param rtbse_sec REAL_TIME_PROPAGATION%RTBSE section, read when AUTO_RI precedes an RT-BSE
-!> \param auto_ri_sec DFT%RI_RS%AUTO_RI section
+!> \param auto_ri_sec RI_RS%AUTO_RI section
 !> \param rpa_sec WF_CORRELATION%RI_RS_RPA section, present for RI-RS RPA
 ! **************************************************************************************************
    SUBROUTINE check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, rpa_sec)
@@ -494,9 +494,9 @@ CONTAINS
 
       ! the values of GRID_OPTIMIZATION are checked in validate_ri_rs_grid_optimization_input
       IF (bs_env%ri_rs%grid_opt%enabled .AND. .NOT. bs_env%do_gw_ri_rs) THEN
-         CPABORT("DFT%RI_RS%GRID_OPTIMIZATION is available only with RI-RS GW")
+         CPABORT("RI_RS%GRID_OPTIMIZATION is available only with RI-RS GW")
       END IF
-      ! Static COHSEX (tensor-based Γ code; with DFT%RI_RS for molecules and periodic Γ-only cells,
+      ! Static COHSEX (tensor-based Γ code; with RI_RS for molecules and periodic Γ-only cells,
       ! gw_ri_rs_gamma_static_cohsex): no eigenvalue self-consistency and no analytic
       ! continuation (one frequency ω = 0, no Σ^c(iτ))
       SELECT CASE (bs_env%gw_implementation)
@@ -629,11 +629,11 @@ CONTAINS
          CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", explicit=explicit)
          IF (explicit) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RI_RS_RPA: DFT%RI_RS%AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW "// &
+                          "RI_RS_RPA: RI_RS%AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW "// &
                           "is a GW keyword and cannot be set")
          END IF
          IF (bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
-            CALL cp_abort(__LOCATION__, "RI_RS_RPA: DFT%RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
+            CALL cp_abort(__LOCATION__, "RI_RS_RPA: RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
                           "and must stay -1")
          END IF
       END IF

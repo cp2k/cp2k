@@ -59,16 +59,6 @@
         TDA T
       &END RTBSE
     &END REAL_TIME_PROPAGATION
-    &RI_RS T
-      GRID_SELECT 2
-      &AUTO_RI
-        RI_AO_RATIO 3
-      &END AUTO_RI
-      &GRID_OPTIMIZATION
-        MAX_ITER 20
-        RS_AO_RATIO 8
-      &END GRID_OPTIMIZATION
-    &END RI_RS
     &SCF
       ADDED_MOS -1 -1
       EPS_SCF 1.0E-6
@@ -96,6 +86,16 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
+        &RI_RS T
+          GRID_SELECT 2
+          &AUTO_RI
+            RI_AO_RATIO 3
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            MAX_ITER 20
+            RS_AO_RATIO 8
+          &END GRID_OPTIMIZATION
+        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

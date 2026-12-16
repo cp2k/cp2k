@@ -68,24 +68,23 @@ CONTAINS
    END SUBROUTINE set_ri_rs_kp_defaults
 
 ! **************************************************************************************************
-!> \brief Reads the input section DFT%RI_RS and its subsection GRID_OPTIMIZATION.
+!> \brief Reads the input section RI_RS and its subsection GRID_OPTIMIZATION.
 !> \param ri_rs RI-RS parameters
-!> \param force_eval_section FORCE_EVAL section
+!> \param ri_rs_sec RI_RS section of GW, RI_RS_RPA or HF
 ! **************************************************************************************************
-   SUBROUTINE read_ri_rs_input(ri_rs, force_eval_section)
+   SUBROUTINE read_ri_rs_input(ri_rs, ri_rs_sec)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
-      TYPE(section_vals_type), POINTER                   :: force_eval_section
+      TYPE(section_vals_type), POINTER                   :: ri_rs_sec
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_ri_rs_input'
 
       INTEGER                                            :: handle
       TYPE(ri_rs_grid_opt_type), POINTER                 :: grid_opt
-      TYPE(section_vals_type), POINTER                   :: grid_opt_sec, ri_rs_sec
+      TYPE(section_vals_type), POINTER                   :: grid_opt_sec
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (grid_opt_sec, ri_rs_sec)
-      ri_rs_sec => section_vals_get_subs_vals(force_eval_section, "DFT%RI_RS")
+      NULLIFY (grid_opt_sec)
       grid_opt_sec => section_vals_get_subs_vals(ri_rs_sec, "GRID_OPTIMIZATION")
 
       CALL section_vals_val_get(ri_rs_sec, "TIKHONOV", r_val=ri_rs%tikhonov)

@@ -21,12 +21,6 @@
       EPS_DEFAULT 1.0E-12
       EPS_PGF_ORB 1.0E-12
     &END QS
-    &RI_RS
-      &AUTO_RI
-      &END AUTO_RI
-      &GRID_OPTIMIZATION
-      &END GRID_OPTIMIZATION
-    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-12
@@ -60,6 +54,12 @@
         SPECIAL_POINT K 0.375 0.375 0.75
       &END BANDSTRUCTURE_PATH
       &GW
+        &RI_RS
+          &AUTO_RI
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+          &END GRID_OPTIMIZATION
+        &END RI_RS
       &END GW
       &SOC
       &END SOC

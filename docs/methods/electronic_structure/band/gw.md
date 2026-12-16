@@ -224,16 +224,17 @@ multiplications.
 Users do not need to construct the RI basis or the grid points themselves. CP2K builds both
 automatically for the material:
 
-- **Automatic RI basis** ([DFT/RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI)): CP2K
-  starts from a large RI basis and compresses it for every atom to the
-  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI.RI_AO_RATIO)-fold number of the atom's
-  basis functions. We recommend `RI_AO_RATIO 3` (this is also the default).
+- **Automatic RI basis**
+  ([RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI)): CP2K starts
+  from a large RI basis and compresses it for every atom to the
+  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI.RI_AO_RATIO)-fold
+  number of the atom's basis functions. We recommend `RI_AO_RATIO 3` (this is also the default).
 - **Automatic RI-RS grid**
-  ([DFT/RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION)): CP2K
-  optimizes the positions of the grid points around every atom such that the RI-RS formula above
-  reproduces the exact three-center integrals. Every atom gets
-  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO) grid points per
-  basis function. We recommend `RS_AO_RATIO 7` (this is also the default).
+  ([RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION)):
+  CP2K optimizes the positions of the grid points around every atom such that the RI-RS formula
+  above reproduces the exact three-center integrals. Every atom gets
+  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO)
+  grid points per basis function. We recommend `RS_AO_RATIO 7` (this is also the default).
 
 ### 4.2 *k*-point sampling
 
@@ -326,14 +327,21 @@ Coulomb interaction $W$ and the self-energy $\Sigma$ are computed on this mesh:
 ```
 
 The *GW* band structure calculation is activated via the
-[PROPERTIES/BANDSTRUCTURE/GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) section and RI-RS
-via the [RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) section in `&DFT`. A minimal input for
-ev*GW*<sub>0</sub>@PBE with spin-orbit coupling reads:
+[PROPERTIES/BANDSTRUCTURE/GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) section. A minimal
+input for ev*GW*<sub>0</sub>@PBE with spin-orbit coupling reads:
 
 ```
 &PROPERTIES
   &BANDSTRUCTURE
     &GW
+      &RI_RS
+        &AUTO_RI
+          RI_AO_RATIO 3
+        &END AUTO_RI
+        &GRID_OPTIMIZATION
+          RS_AO_RATIO 7
+        &END GRID_OPTIMIZATION
+      &END RI_RS
       &EVGW0
       &END EVGW0
     &END GW
@@ -347,26 +355,15 @@ ev*GW*<sub>0</sub>@PBE with spin-orbit coupling reads:
     &END BANDSTRUCTURE_PATH
   &END BANDSTRUCTURE
 &END PROPERTIES
-&DFT
-  ...
-  &RI_RS
-    &AUTO_RI
-      RI_AO_RATIO 3
-    &END AUTO_RI
-    &GRID_OPTIMIZATION
-      RS_AO_RATIO 7
-    &END GRID_OPTIMIZATION
-  &END RI_RS
-&END DFT
 ```
 
 All other parameters have well-tested default values. The sections and keywords from above are:
 
-- [&AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI) in `&RI_RS`: Automatic RI basis, see Sec.
-  4.1. No `RI_AUX` basis set needs to be specified in `&KIND`.
-- [&RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) with
-  [&GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION): Activates RI-RS with the
-  automatic grid, see Sec. 4.1.
+- [RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI): Automatic RI
+  basis, see Sec. 4.1. No `RI_AUX` basis set needs to be specified in `&KIND`.
+- [&RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) with
+  [&GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION):
+  Activates RI-RS with the automatic grid, see Sec. 4.1.
 - [&EVGW0](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.EVGW0): Activates ev*GW*<sub>0</sub>.
   Without this section, CP2K performs *G*<sub>0</sub>*W*<sub>0</sub>.
 - [&SOC](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.SOC): Activates spin-orbit coupling (SOC
