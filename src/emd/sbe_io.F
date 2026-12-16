@@ -218,14 +218,16 @@ CONTAINS
 !> \param time Current simulation time
 !> \param current_print_section Section specifying the filename, iterations etc.
 !> \param do_headers when true, prints the header to a file, defaults to false
+!> \param prefix_opt line prefix when printed to the default unit, defaults to " SBE_CURRENT|"
 !> \date 11.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE output_current(current, time, current_print_section, do_headers)
+   SUBROUTINE output_current(current, time, current_print_section, do_headers, prefix_opt)
       COMPLEX(KIND=dp), DIMENSION(3), INTENT(IN)         :: current
       REAL(KIND=dp), INTENT(IN)                          :: time
       TYPE(section_vals_type), INTENT(IN)                :: current_print_section
       LOGICAL, INTENT(IN)                                :: do_headers
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: prefix_opt
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'output_current'
       INTEGER, PARAMETER                                 :: both_flags = 3, header_flag = 2, &
@@ -255,7 +257,8 @@ CONTAINS
       ! If this is the default unit, add distinguishing prefix
       IF (unit_nr == cp_logger_get_default_io_unit(logger)) THEN
          prefix = " SBE_CURRENT|"
-         prefix_format = "(A13)"
+         IF (PRESENT(prefix_opt)) prefix = prefix_opt
+         WRITE (prefix_format, "(A2,I0,A1)") "(A", LEN_TRIM(prefix), ")"
          flags = IOR(flags, prefix_flag)
       END IF
 

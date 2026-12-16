@@ -74,10 +74,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_sbe'
 
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: total_current
+      COMPLEX(KIND=dp), DIMENSION(3)                     :: induced_current, total_current
       INTEGER                                            :: handle, i, i_local, i_step, j, unit_nr
       LOGICAL                                            :: do_band_occs, do_current_output, &
-                                                            do_info, do_kp_occs
+                                                            do_induced_output, do_info, do_kp_occs
       REAL(KIND=dp)                                      :: max_buffer
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: local_eigvals
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: global_eigvals
@@ -178,6 +178,8 @@ CONTAINS
          do_band_occs = do_info .OR. & ! Info prints difference in total el. number, so needs band occs.
                         (cp_print_key_should_output(logger%iter_info, sbe_env%occ_section) /= 0)
          do_kp_occs = (cp_print_key_should_output(logger%iter_info, sbe_env%occ_kp_section) /= 0)
+         do_induced_output = (cp_print_key_should_output(logger%iter_info, &
+                                                         sbe_env%current_induced_section) /= 0)
          ! Update the field to current value
          ! Vector potential holds value from last iteration
          IF (sbe_env%dft_control%apply_efield_field) THEN
@@ -189,13 +191,14 @@ CONTAINS
                            sbe_env%field_section, i_step == sbe_env%sim_start_orig)
 
          ! Propagate matrices and log observables from the local kpoint group
-         CALL propagate_local_kp(sbe_env, max_buffer, total_current, &
-                                 do_info, do_band_occs, do_kp_occs, do_current_output)
+         CALL propagate_local_kp(sbe_env, qs_env, max_buffer, total_current, induced_current, &
+                                 do_info, do_band_occs, do_kp_occs, do_current_output, do_induced_output)
 
          ! Sum over the occupation numbers across all ranks
          IF (sbe_env%integrand_nkp > 0) THEN
             IF (do_band_occs) CALL sbe_env%kpoints%para_env%sum(sbe_env%occ_numbers)
             IF (do_current_output) CALL sbe_env%kpoints%para_env%sum(total_current)
+            IF (do_induced_output) CALL sbe_env%kpoints%para_env%sum(induced_current)
          END IF
 
          ! Time-resolved outputs
@@ -212,6 +215,11 @@ CONTAINS
          IF (do_current_output) THEN
             CALL output_current(total_current, sbe_env%sim_time, sbe_env%current_section, &
                                 do_headers=(i_step == sbe_env%sim_start_orig))
+         END IF
+         IF (do_induced_output) THEN
+            CALL output_current(induced_current, sbe_env%sim_time, sbe_env%current_induced_section, &
+                                do_headers=(i_step == sbe_env%sim_start_orig), &
+                                prefix_opt=" SBE_CURRENT_INDUCED|")
          END IF
 
          ! Output occupations/vacancies into files
@@ -248,25 +256,30 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Propagates the local kp group matrices and other observables to the next timestep
 !> \param sbe_env SBE environment
+!> \param qs_env QS environment, provides the occupations of the initial state
 !> \param max_nonidempot Maximum non-idempotency deviation within the local kpoint group
 !> \param total_current Current integrated over the local kpoint group
+!> \param induced_current Current of rho minus the initially filled bands at k+A, local kpoint group
 !> \param do_info Whether to carry out calculations of observables for info printing
 !> \param do_band_occs Whether to carry out calculations of observables for band occupations
 !> \param do_kp_occs Whether to carry out calculations of observables for k-resolved occupations
 !> \param do_current_output Whether to carry out calculations of observables for current
+!> \param do_induced_output Whether to carry out calculations of observables for the induced current
 !> \date 12.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE propagate_local_kp(sbe_env, max_nonidempot, total_current, &
-                                 do_info, do_band_occs, do_kp_occs, do_current_output)
+   SUBROUTINE propagate_local_kp(sbe_env, qs_env, max_nonidempot, total_current, induced_current, &
+                                 do_info, do_band_occs, do_kp_occs, do_current_output, do_induced_output)
       TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(OUT)                         :: max_nonidempot
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: total_current
+      COMPLEX(KIND=dp), DIMENSION(3)                     :: total_current, induced_current
       LOGICAL, INTENT(IN)                                :: do_info, do_band_occs, do_kp_occs, &
-                                                            do_current_output
+                                                            do_current_output, do_induced_output
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_local_kp'
 
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: densmat_ground
       INTEGER                                            :: handle, ikp, ikp_local, ispin, k
       REAL(KIND=dp)                                      :: buffer
 
@@ -275,6 +288,8 @@ CONTAINS
       ! Default values
       max_nonidempot = 0.0_dp
       total_current(:) = CMPLX(0.0, 0.0, KIND=dp)
+      induced_current(:) = CMPLX(0.0, 0.0, KIND=dp)
+      IF (do_induced_output) ALLOCATE (densmat_ground(sbe_env%n_ao, sbe_env%n_ao))
       sbe_env%occ_numbers(:, :) = 0.0_dp
 
       ! Iterate over local group of kpoints
@@ -303,7 +318,7 @@ CONTAINS
          ! K-point observables
 
          IF ((do_kp_occs .AND. ikp_in_dist(sbe_env%kset_dist, ikp, sbe_env%mepos)) .OR. & ! kset grid needs densmat^MO
-             ((do_band_occs .OR. do_current_output) .AND. &
+             ((do_band_occs .OR. do_current_output .OR. do_induced_output) .AND. &
               ikp_in_dist(sbe_env%integrand_dist, ikp, sbe_env%mepos))) THEN ! mgrid needs densmat^MO
             ! for kset, the spin iteration is outside
             DO ispin = 1, sbe_env%n_spin
@@ -332,7 +347,14 @@ CONTAINS
                IF (do_band_occs) THEN
                   CALL add_occ_numbers_kp(sbe_env, sbe_env%occ_numbers, sbe_env%densmat_next(:, :, :, ikp_local), ikp)
                END IF
-               IF (do_current_output) THEN
+               IF (do_induced_output) THEN
+                  DO ispin = 1, sbe_env%n_spin
+                     ! Filled bands of the initial state at k+A(t+dt), eigenvectors set by the propagation
+                     CALL init_densmat_at_kp(densmat_ground, ispin, qs_env, sbe_env)
+                     CALL add_current_kp(sbe_env, sbe_env%densmat_next(ispin, :, :, ikp_local), &
+                                         ispin, total_current(:), ikp, densmat_ground, induced_current(:))
+                  END DO
+               ELSE IF (do_current_output) THEN
                   DO ispin = 1, sbe_env%n_spin
                      CALL add_current_kp(sbe_env, sbe_env%densmat_next(ispin, :, :, ikp_local), &
                                          ispin, total_current(:), ikp)
@@ -342,6 +364,8 @@ CONTAINS
          END IF
 
       END DO
+
+      IF (do_induced_output) DEALLOCATE (densmat_ground)
 
       CALL timestop(handle)
    END SUBROUTINE propagate_local_kp

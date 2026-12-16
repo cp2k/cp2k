@@ -87,6 +87,22 @@ The output of the propagation is now done via time-dependent observables, namely
     [OCCUPATIONS_KP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_KP)
 - the time-dependent integrated (polarisation) current per unit cell
   [CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT)
+- the current of the induced density matrix
+  [CURRENT_INT_INDUCED](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT_INDUCED)
+
+On a finite $\vec{k}$-grid,
+[CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT) also contains the
+current of the bands filled in the initial state, carried rigidly to $\vec{k}_t$. A filled band
+carries no current in the $\vec{k}$-continuum, but its sum over the grid does not vanish.
+[CURRENT_INT_INDUCED](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT_INDUCED)
+prints the current of $\rho(\vec{k}, t) - P_0(\vec{k}_t)$ instead, where $P_0 = C f C^\dagger$ is
+built from the eigenvectors $C$ of $H^0(\vec{k}_t)$ and the occupations $f$ of the initial state.
+Both currents agree in the $\vec{k}$-continuum. The induced current converges faster with the grid
+when $\rho(\vec{k}, t)$ stays close to $P_0(\vec{k}_t)$, i.e. when the electrons remain in the
+filled bands of the shifted $\vec{k}$-point, as in a material whose gap stays large compared with
+the field. Near a band crossing at the Fermi level, as at the Dirac points of graphene, electrons
+whose momentum passes the crossing end up in the empty band and $\rho(\vec{k}, t)$ departs from
+$P_0(\vec{k}_t)$; the subtraction then adds a grid error and CURRENT_INT converges faster.
 
 Most of these observables include summation over the MPI ranks, so setting higher (non-default)
 value of [MD](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT.EACH.MD) can help

@@ -2744,6 +2744,22 @@ CONTAINS
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 
+      ! Induced current -- the filled bands carried to k+A subtracted
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "CURRENT_INT_INDUCED", &
+                                       description="Prints the current per unit cell, summed over spins, of "// &
+                                       "$\rho(\vec{k},t)-P_0(\vec{k}+\vec{A}(t))$, where $P_0$ holds the bands "// &
+                                       "filled in the initial state, carried rigidly to the shifted $\vec{k}$-point. "// &
+                                       "In the $\vec{k}$-continuum it equals "// &
+                                       "[CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT), "// &
+                                       "on a finite grid it lacks the current of the shifted filled bands. "// &
+                                       "Same format as CURRENT_INT.", &
+                                       print_level=high_print_level, common_iter_levels=1, &
+                                       each_iter_names=s2a("MD"), &
+                                       each_iter_values=[1], &
+                                       filename="rtp_j_int_induced")
+      CALL section_add_subsection(print_section, print_key)
+      CALL section_release(print_key)
+
       ! Restart Hamiltonian -- saved once before the propagation is run
       CALL cp_print_key_section_create(print_key, __LOCATION__, "RESTART_HAM", &
                                        description="Controls printing of the restart Hamiltonian in SBE, "// &
