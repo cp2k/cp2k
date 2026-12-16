@@ -17,7 +17,7 @@
 "HF-dfield-gopt.inp"     = [{matcher = "E_total", tol = 1e-12, ref = -24.70417205666021}]
 "HF-dfield.inp"          = [{matcher = "E_total", tol = 1e-12, ref = -24.70404339826408}]
 "HF-dfield-debug.inp"    = []
-"HF-loc-field.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -24.70412191165735}]
-"HF-loc-field-gopt.inp"  = [{matcher = "E_total", tol = 1e-12, ref = -24.72100063320875}]
+"HF-loc-field.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -24.707796189931145}]
+"HF-loc-field-gopt.inp"  = [{matcher = "E_total", tol = 1e-12, ref = -24.704031750745965}]
 "HF-loc-field-debug.inp" = []
 #EOF

@@ -152,10 +152,14 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="EFIELD", &
-                          description="Parameters for finite, time  dependent electric fields. "// &
-                          "For time dependent  propagation in periodic systems, set "// &
-                          "DFT%REAL_TIME_PROPAGATION%VELOCITY_GAUGE to true. "// &
-                          "For static fields use EXTERNAL_POTENTIAL.", &
+                          description="Electric field that is applied to the system. "// &
+                          "Use this section to compute how a molecule or cluster responds to a field. "// &
+                          "Without real-time propagation the field is constant (static) and is meant "// &
+                          "for non-periodic systems; for a constant field in a periodic system use "// &
+                          "DFT%PERIODIC_EFIELD. With real-time propagation (DFT%REAL_TIME_PROPAGATION) "// &
+                          "the field is time dependent, for example a laser pulse; for real-time "// &
+                          "propagation in periodic systems set "// &
+                          "DFT%REAL_TIME_PROPAGATION%VELOCITY_GAUGE to true.", &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 
       NULLIFY (keyword, subsection)
@@ -164,20 +168,23 @@ CONTAINS
                           description="Intensity of the electric field. "// &
                           "For real-time propagation (RTP) calculations, the intensity is in "// &
                           "$\mathrm{W/cm^2}$. The corresponding peak electric field amplitude "// &
-                          "$E_0$ in atomic units ($E_H/a_B \approx 82.4\,\mathrm{V/nm}$) is "// &
+                          "$E_0$ in atomic units "// &
+                          "($E_H/(e\,a_B) \approx 514.2\,\mathrm{V/nm}$) is "// &
                           "$E_0 = \sqrt{I\,[\mathrm{W/cm^2}]\;/\;(3.5094410 \cdot 10^{16})} "// &
-                          "\cdot E_H/a_B$, "// &
+                          "\cdot E_H/(e\,a_B)$, "// &
                           "derived from the atomic unit of energy flux $I_0 = cE_H^2/(8\pi)$ "// &
                           "and the relation $I = E_0^2$ in atomic units. "// &
-                          "For a constant local field in an isolated-system calculation, "// &
-                          "units are in a.u. In place of intensity, AMPLITUDE can be provided.", &
+                          "Without real-time propagation (constant field), INTENSITY is the "// &
+                          "field strength in atomic units, not an intensity. "// &
+                          "In place of INTENSITY, AMPLITUDE can be given.", &
                           usage="INTENSITY  0.001", &
                           default_r_val=0._dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="AMPLITUDE", &
-                          description="Amplitude of the electric field of the light wave. "// &
+                          description="Amplitude of the electric field of the light wave, "// &
+                          "or the field strength of a constant field. "// &
                           "One can specify either INTENSITY or AMPLITUDE. An error will be "// &
                           "raised if both are specified.", &
                           usage="AMPLITUDE [Vnm-1] 1.06", unit_str="Vm-1", &
@@ -186,7 +193,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="POLARISATION", &
-                          description="Polarisation vector of electric field", &
+                          description="Direction of the electric field. The vector is "// &
+                          "normalised to length 1; the field strength is set with INTENSITY "// &
+                          "or AMPLITUDE.", &
                           usage="POLARISATION  0.0 0.0 1.0", &
                           repeats=.FALSE., n_var=3, &
                           type_of_var=real_t, default_r_vals=[0.0_dp, 0.0_dp, 1.0_dp])
