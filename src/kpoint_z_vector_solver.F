@@ -185,7 +185,8 @@ MODULE kpoint_z_vector_solver
              bloch_matrices_from_orbital_basis, density_matrix_rs_from_bloch_matrices, &
              ao_matrix_rs_in_orbital_basis, orbital_basis_matrices_create, &
              orbital_basis_matrices_release, ao_matrix_on_all_ranks_create, &
-             keep_electron_number_fixed, scf_electronic_temperature
+             keep_electron_number_fixed, scf_electronic_temperature, &
+             build_one_centre_projections_with_derivatives, create_local_rho_set_of_density_matrix
 
    INTEGER, PARAMETER :: max_z_iterations = 100
    REAL(KIND=dp), PARAMETER :: eps_z_residual = 1.0E-10_dp
@@ -321,8 +322,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_from_relaxed_density_matrix_kp'
 
-      INTEGER                                            :: handle, i_img, ispin, nimages, nkind, &
-                                                            nspins
+      INTEGER                                            :: handle, i_img, ispin, nimages, nspins
       LOGICAL                                            :: plus_u_with_projectors, use_virial
       REAL(KIND=dp)                                      :: edisp, exc
       REAL(KIND=dp), ALLOCATABLE                         :: occupations_p(:, :), &
@@ -336,14 +336,11 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(local_rho_type), POINTER                      :: local_rho_set_p, local_rho_set_scf
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_orb, sap_oce
-      TYPE(oce_matrix_type), POINTER                     :: oce
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+         POINTER                                         :: sab_orb
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: pool
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_xc, v_xc_tau
       TYPE(pw_r3d_rs_type), POINTER                      :: v_hartree, vee
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(section_vals_type), POINTER                   :: input, xc_section
@@ -426,13 +423,7 @@ CONTAINS
       !    derivatives, which a caller inside qs_energies (DFT%SOC) does not have yet
       SELECT CASE (dft_control%qs_control%method_id)
       CASE (do_method_gapw)
-         CALL get_qs_env(qs_env, oce=oce, sap_oce=sap_oce, qs_kind_set=qs_kind_set, &
-                         particle_set=particle_set, nkind=nkind)
-         CALL create_oce_set(oce)
-         CALL allocate_oce_set(oce, nkind)
-         CALL build_oce_matrices(oce%intac, .TRUE., 1, qs_kind_set, particle_set, sap_oce, &
-                                 dft_control%qs_control%gapw_control%eps_fit)
-         CALL set_qs_env(qs_env, oce=oce)
+         CALL build_one_centre_projections_with_derivatives(qs_env)
          CALL create_local_rho_set_of_density_matrix(qs_env, rho_ao_kp, .TRUE., local_rho_set_scf)
          CALL create_local_rho_set_of_density_matrix(qs_env, matrix_p, .FALSE., local_rho_set_p)
       END SELECT
@@ -1472,6 +1463,33 @@ CONTAINS
       CALL local_rho_set_release(local_rho_set_scf)
 
    END SUBROUTINE add_one_centre_forces_of_relaxed_density_matrix
+
+! **************************************************************************************************
+!> \brief Rebuilds the GAPW projections ⟨p_A|ϕ_μ⟩ of the atomic orbitals ϕ_μ on the one-centre
+!>        projectors p_A of the atoms A, with their derivatives with respect to the atomic
+!>        positions, which a caller inside qs_energies (DFT%SOC, RI_RS_RPA) does not have yet.
+!> \param qs_env Quickstep environment; its one-centre projections are replaced
+! **************************************************************************************************
+   SUBROUTINE build_one_centre_projections_with_derivatives(qs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      INTEGER                                            :: nkind
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sap_oce
+      TYPE(oce_matrix_type), POINTER                     :: oce
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL get_qs_env(qs_env, oce=oce, sap_oce=sap_oce, qs_kind_set=qs_kind_set, &
+                      particle_set=particle_set, nkind=nkind, dft_control=dft_control)
+      CALL create_oce_set(oce)
+      CALL allocate_oce_set(oce, nkind)
+      CALL build_oce_matrices(oce%intac, .TRUE., 1, qs_kind_set, particle_set, sap_oce, &
+                              dft_control%qs_control%gapw_control%eps_fit)
+      CALL set_qs_env(qs_env, oce=oce)
+
+   END SUBROUTINE build_one_centre_projections_with_derivatives
 
 ! **************************************************************************************************
 !> \brief Creates local_rho_set with the GAPW one-centre densities n_A¹, ñ_A¹ and the compensation

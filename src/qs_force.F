@@ -363,9 +363,11 @@ CONTAINS
          CASE (ri_rs_rpa_method)
             ! forces and stress of E^DFT; qs_energies added those of E^EXX + E_c^RPA - E^xc
             CALL qs_ks_update_qs_env(qs_env, calculate_forces=.TRUE.)
-            ! the RPA total energy does not contain E^xc (nor its diagonal term of the stress)
-            energy%total = energy%total - energy%exc + energy%mp2
+            ! the RPA total energy does not contain E^xc (nor its diagonal term of the stress);
+            ! with GAPW, E^xc includes the one-centre xc energy exc1
+            energy%total = energy%total - energy%exc - energy%exc1 + energy%mp2
             energy%exc = 0.0_dp
+            energy%exc1 = 0.0_dp
          CASE DEFAULT
             CPABORT("Unknown MP2 method")
          END SELECT
