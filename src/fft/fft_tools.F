@@ -746,7 +746,7 @@ CONTAINS
       IF (ALL(plan%n_3d > 0)) THEN
          CALL fft_3d_local_inplace(plan%fsign, plan%n_3d, 1, .FALSE., zinout)
       END IF
-      zinout(1:PRODUCT(plan%n_3d)) = zinout(1:PRODUCT(plan%n_3d))*scale
+      IF (scale /= 1.0_dp) zinout(1:PRODUCT(plan%n_3d)) = zinout(1:PRODUCT(plan%n_3d))*scale
 
    END SUBROUTINE fft_3d_inplace
 
@@ -809,11 +809,13 @@ CONTAINS
 !> \param zin ...
 !> \param zout ...
 !> \param debug ...
+!> \param workspace Local scratch already acquired by the caller.
+!> \param gather_scale Return the normalization for the caller to apply during gather.
 !> \par History
 !>      none
 !> \author JGH
 ! **************************************************************************************************
-   SUBROUTINE fft3d_s(fsign, n, zin, zout, debug)
+   SUBROUTINE fft3d_s(fsign, n, zin, zout, debug, workspace, gather_scale)
 
       LOGICAL, INTENT(IN)                                :: fsign
       INTEGER, DIMENSION(:), INTENT(INOUT)               :: n
@@ -822,6 +824,9 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          INTENT(INOUT), OPTIONAL, TARGET                 :: zout
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug
+      TYPE(fft_scratch_type), INTENT(IN), OPTIONAL, &
+         POINTER                                         :: workspace
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: gather_scale
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft3d_s'
 
@@ -863,7 +868,17 @@ CONTAINS
          CPABORT("Size and dimension (zin) have to be the same.")
       END IF
 
-      CALL get_fft_scratch(fft_scratch, tf_type=400, n=n)
+      IF (PRESENT(workspace)) THEN
+         CPASSERT(workspace%in_use .AND. workspace%tf_type == 400 .AND. ALL(workspace%nfft == n))
+         fft_scratch => workspace
+      ELSE
+         CALL get_fft_scratch(fft_scratch, tf_type=400, n=n)
+      END IF
+      IF (PRESENT(gather_scale)) THEN
+         ! Keep the usual normalized output for the diagnostic below.
+         gather_scale = MERGE(1.0_dp, norm, test)
+         IF (.NOT. test) norm = 1.0_dp
+      END IF
 
       IF (fft_in_place) THEN
          IF (fsign) THEN
@@ -879,7 +894,7 @@ CONTAINS
          END IF
       END IF
 
-      CALL release_fft_scratch(fft_scratch)
+      IF (.NOT. PRESENT(workspace)) CALL release_fft_scratch(fft_scratch)
 
       IF (PRESENT(zout)) THEN
          lo(1) = SIZE(zout, 1)
