@@ -207,50 +207,31 @@ CONTAINS
 
       IF (context%library_3c == library_native) THEN
          BLOCK
-            INTEGER                                            :: kpgf, nc_end, nc_start, ncoa, ncob, ncoc
-            REAL(dp)                                           :: rab2, rac2, rbc2
-            REAL(dp), ALLOCATABLE, DIMENSION(:)                :: f_work, gccc, rpgfa_work, rpgfb_work, &
-                                                                  rpgfc_work
-            REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: vabc
-            REAL(dp), ALLOCATABLE, DIMENSION(:, :, :, :)       :: v_work
-
-            ncoa = npgfa*ncoset(la_max)
-            ncob = npgfb*ncoset(lb_max)
-            ncoc = ncoset(lc_max)
-            rab2 = (rb(1) - ra(1))**2 + (rb(2) - ra(2))**2 + (rb(3) - ra(3))**2
-            rac2 = (rc(1) - ra(1))**2 + (rc(2) - ra(2))**2 + (rc(3) - ra(3))**2
-            rbc2 = (rc(1) - rb(1))**2 + (rc(2) - rb(2))**2 + (rc(3) - rb(3))**2
+            INTEGER                                            :: kpgf, nc_end, nc_start, ncoc
+            REAL(dp)                                           :: rab(3), rab2, rac(3), rac2, rbc2
+            REAL(dp), ALLOCATABLE                             :: f_work(:), v_work(:, :, :, :)
 
             ! Native evaluation does not provide Libint screening extrema.
             CPASSERT(.NOT. PRESENT(int_abc_ext))
-            ALLOCATE (f_work(0:la_max + lb_max + lc_max + 2))
-            f_work(:) = 0.0_dp
-            ALLOCATE (v_work(ncoa, ncob, ncoc, la_max + lb_max + lc_max + 1))
-            v_work(:, :, :, :) = 0.0_dp
 
-            ! no screening
-            ALLOCATE (rpgfa_work(npgfa))
-            ALLOCATE (rpgfb_work(npgfb))
-            ALLOCATE (rpgfc_work(npgfc))
-            rpgfa_work(:) = 1.0E10_dp
-            rpgfb_work(:) = 1.0E10_dp
-            rpgfc_work(:) = 1.0E10_dp
-            ALLOCATE (gccc(ncoc))
-            gccc(:) = 0.0_dp
-            ALLOCATE (vabc(ncoa, ncob))
-            vabc(:, :) = 0.0_dp
+            ncoc = ncoset(lc_max)
+            rab = rb - ra
+            rac = rc - ra
+            rab2 = rab(1)**2 + rab(2)**2 + rab(3)**2
+            rac2 = rac(1)**2 + rac(2)**2 + rac(3)**2
+            rbc2 = (rc(1) - rb(1))**2 + (rc(2) - rb(2))**2 + (rc(3) - rb(3))**2
 
-            ! coulomb3 handles a single primitive Gaussian on center C per call.
+            ALLOCATE (f_work(0:la_max + lb_max + lc_max))
+            ALLOCATE (v_work(ncoset(la_max), ncoset(lb_max), ncoc, la_max + lb_max + lc_max + 1))
+
             DO kpgf = 1, npgfc
                ! Each primitive occupies an ncoc-wide block in the uncontracted array.
                nc_start = (kpgf - 1)*ncoc + ncoset(lc_min - 1) + 1
                nc_end = kpgf*ncoc
 
-               CALL coulomb3(la_max, npgfa, zeta(:), rpgfa_work(:), la_min, &
-                             lb_max, npgfb, zetb(:), rpgfb_work(:), lb_min, &
-                             lc_max, zetc(kpgf), rpgfc_work(kpgf), lc_min, &
-                             gccc, rb - ra, rab2, rc - ra, rac2, rbc2, &
-                             vabc, int_abc(:, :, nc_start:nc_end), v_work, f_work)
+               CALL coulomb3(la_max, npgfa, zeta, la_min, lb_max, npgfb, zetb, lb_min, &
+                             lc_max, zetc(kpgf), lc_min, rab, rab2, rac, rac2, rbc2, &
+                             int_abc(:, :, nc_start:nc_end), v_work, f_work)
             END DO
          END BLOCK
          RETURN

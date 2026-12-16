@@ -52,7 +52,7 @@ PROGRAM atom_upf_unittest
                                               cp2k_init
    USE mathconstants,                   ONLY: fourpi,&
                                               pi
-   USE orbital_pointers,                ONLY: co,&
+   USE orbital_pointers,                ONLY: coset,&
                                               init_orbital_pointers,&
                                               nco,&
                                               nso
@@ -759,7 +759,7 @@ CONTAINS
    SUBROUTINE check_projector_addition_theorem()
       INTEGER, PARAMETER                                 :: lmax = 5
 
-      INTEGER                                            :: i, j, l, lx, ly, lz, nc, ns
+      INTEGER                                            :: i, j, l, lx, ly, lz, ns
       REAL(KIND=dp)                                      :: cross, diagonal, p(0:lmax), u(3), v(3), x
       REAL(KIND=dp), ALLOCATABLE                         :: pu(:), pv(:)
       TYPE(sgp_potential_type), POINTER                  :: potential
@@ -785,7 +785,6 @@ CONTAINS
       DO l = 2, lmax
          p(l) = ((2*l - 1)*x*p(l - 1) - (l - 1)*p(l - 2))/l
       END DO
-      nc = 0
       ns = 0
       DO l = 0, lmax
          ALLOCATE (pu(nso(l)), pv(nso(l)))
@@ -794,7 +793,7 @@ CONTAINS
          DO lx = 0, l
             DO ly = 0, l - lx
                lz = l - lx - ly
-               i = nc + co(lx, ly, lz)
+               i = coset(lx, ly, lz)
                DO j = 1, nso(l)
                   pu(j) = pu(j) + potential%cprj_ppnl(i, ns + j)*u(1)**lx*u(2)**ly*u(3)**lz
                   pv(j) = pv(j) + potential%cprj_ppnl(i, ns + j)*v(1)**lx*v(2)**ly*v(3)**lz
@@ -808,7 +807,6 @@ CONTAINS
              ABS(DOT_PRODUCT(pu, pv) - cross) > 1.e-12_dp) THEN
             ERROR STOP "SGP projector kernel violates the spherical-harmonic addition theorem"
          END IF
-         nc = nc + nco(l)
          ns = ns + nso(l)
          DEALLOCATE (pu, pv)
       END DO

@@ -45,8 +45,7 @@ MODULE external_potential_types
    USE mathlib,                         ONLY: symmetrize_matrix
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_para_env_type
-   USE orbital_pointers,                ONLY: co,&
-                                              coset,&
+   USE orbital_pointers,                ONLY: coset,&
                                               init_orbital_pointers,&
                                               nco,&
                                               ncoset,&
@@ -1016,13 +1015,14 @@ CONTAINS
       TYPE(gth_potential_type), INTENT(INOUT)            :: potential
 
       INTEGER                                            :: cpx, cpy, cpz, cx, cy, cz, ico, iprj, &
-                                                            iprj_ppnl, l, lp, lprj_ppnl, nprj, px, &
-                                                            py, pz
+                                                            iprj_ppnl, l, lp, lprj_ppnl, nprj, &
+                                                            offset, px, py, pz
       REAL(KIND=dp)                                      :: alpha_ppnl, cp
 
       nprj = 0
 
       DO l = 0, potential%lppnl
+         offset = ncoset(l - 1)
          alpha_ppnl = potential%alpha_ppnl(l)
          DO iprj_ppnl = 1, potential%nprj_ppnl(l)
             lp = iprj_ppnl - 1
@@ -1034,7 +1034,7 @@ CONTAINS
             DO cx = 0, l
                DO cy = 0, l - cx
                   cz = l - cx - cy
-                  iprj = nprj + co(cx, cy, cz)
+                  iprj = nprj + coset(cx, cy, cz) - offset
                   DO px = 0, lp
                      DO py = 0, lp - px
                         pz = lp - px - py
