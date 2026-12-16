@@ -104,7 +104,11 @@ bands of the shifted $\vec{k}$-point, as in a material whose gap is large compar
 energy. Near a band crossing at the Fermi level, as at a Dirac point, electrons whose momentum
 passes the crossing end up in the empty band and $\rho(\vec{k}, t)$ departs from $P^0(\vec{k}_t)$;
 once the grid resolves the region of $\vec{k}$ that the field drives across the crossing,
-subtracting $P^0(\vec{k}_t)$ adds a grid error and CURRENT_INT has the smaller grid error.
+subtracting $P^0(\vec{k}_t)$ adds a grid error and CURRENT_INT has the smaller grid error. The grid
+error from subtracting $P^0(\vec{k}_t)$ is largest when the crossing itself is a grid point, which
+should be avoided in general: at that point $P^0(\vec{k}_t)$ jumps each time $\vec{A}(t)$ changes
+sign. Specifically for graphene, this would happen on a Monkhorst-Pack grid of $N \times N \times 1$
+points with $N$ an odd multiple of 3.
 
 Most of the observables listed above include summation over the MPI ranks, so setting higher
 (non-default) value of
