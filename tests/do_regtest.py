@@ -145,7 +145,7 @@ async def main() -> None:
     # Perform unittests when CMake option CP2K_INSTALL_UNITTESTS is ON (CMake will generate
     # the UNIT_TESTS file listing the name of the binaries) and skip_unittests is not set.
     if not cfg.skip_unittests:
-        unit_tests_fn = cfg.cp2k_root / "tests" / "UNIT_TESTS"
+        unit_tests_fn = cfg.binary_dir / "UNIT_TESTS"
         if os.path.isfile(unit_tests_fn):
             for line in unit_tests_fn.read_text(encoding="utf8").split("\n"):
                 line = line.split("#", 1)[0].strip()
