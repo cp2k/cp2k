@@ -2311,6 +2311,9 @@ CONTAINS
             IF (nelectron_spin(2) < 0) THEN
                CPABORT("LSD: too few electrons for this multiplicity")
             END IF
+            IF (dft_control%smear .AND. scf_control%smear%fixed_mag_mom > REAL(nelectron, dp)) THEN
+               CPABORT("SCF%SMEAR%FIXED_MAGNETIC_MOMENT is larger than the number of electrons")
+            END IF
 
             n_mo(1) = nelectron_spin(1)
             n_mo(2) = nelectron_spin(2)

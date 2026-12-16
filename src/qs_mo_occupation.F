@@ -913,10 +913,11 @@ CONTAINS
             mo_set%homo = nmo
          END SELECT
 
-         ! Check, if the smearing involves more than one MO
-         IF (mo_set%lfomo == mo_set%homo) THEN
-            mo_set%homo = nomo
-            mo_set%lfomo = nomo + 1
+         ! Check, if the smearing involves more than one MO; a single MO counts as occupied
+         ! only if it is fully occupied, a fractional magnetic moment keeps its fractional MO
+         IF (mo_set%lfomo == mo_set%homo .AND. &
+             mo_set%occupation_numbers(mo_set%homo) > mo_set%maxocc - smear%eps_fermi_dirac) THEN
+            mo_set%lfomo = mo_set%homo + 1
          ELSE
             mo_set%uniform_occupation = .FALSE.
          END IF
