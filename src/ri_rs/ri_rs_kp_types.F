@@ -83,7 +83,7 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                      :: metric_lattice_cells(:, :)
    END TYPE ri_rs_kp_type
 
-   ! One stencil representation: signed bytes with denominator 64 and a shared cell phase.
+   ! Signed stencil numerators with denominator 64. Unit weights need no array.
    TYPE X_ll_fft_batch_type
       INTEGER(KIND=int_1), ALLOCATABLE      :: weight(:, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:) => NULL()
@@ -116,8 +116,6 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: image_shift(:, :)
       INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
       REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
-      ! Plans kept together share the memory budget for the inverse FFT buffers.
-      INTEGER                                :: n_resident = 1
       TYPE(k_grid_to_cell_work_type)         :: inverse
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
       TYPE(lattice_fft_profile_type)         :: profile = lattice_fft_profile_type()
@@ -271,7 +269,6 @@ CONTAINS
       END IF
       IF (ALLOCATED(work%q_source)) DEALLOCATE (work%q_source, work%local_index_of_q)
       work%profile = lattice_fft_profile_type()
-      work%n_resident = 1
       work%setup_seconds = 0.0_dp
       work%cache_hit = .FALSE.
       work%n_G_ll_from_conjugate = 0

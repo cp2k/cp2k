@@ -25,10 +25,14 @@ MODULE ri_rs_kp_exchange_energy
    USE message_passing,                      ONLY: mp_para_env_type
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
-   USE ri_rs_kp_X_ll_fft,                    ONLY: &
-        X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, add_ll_matrices_times_vectors, &
-        hermitian_columns_from_real, ll_indices, ll_stencil_denominator, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll
+   USE ri_rs_kp_X_ll_fft,                    ONLY: X_ll_fft_create,&
+                                                   X_ll_fft_execute,&
+                                                   X_ll_k_to_cells,&
+                                                   add_ll_matrices_times_vectors,&
+                                                   hermitian_columns_from_real,&
+                                                   ll_stencil_denominator,&
+                                                   project_X_ll_to_ri_basis,&
+                                                   project_ri_matrix_to_X_ll
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: coulomb_matrix_from_K_q
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
@@ -173,24 +177,23 @@ CONTAINS
                                                             spin_degeneracy
       REAL(KIND=dp), INTENT(INOUT)                       :: e_exx
 
-      INTEGER                                            :: first_in_batch, i_batch, i_cell, i_ll, &
-                                                            il, ilp, last_in_batch
+      INTEGER                                            :: first, i_batch, i_cell, last
       REAL(KIND=dp), ALLOCATABLE                         :: ll_weight(:)
 
       ALLOCATE (ll_weight(plan%n_ll))
-      DO i_ll = 1, plan%n_ll
-         CALL ll_indices(plan%first_ll + i_ll - 1, il, ilp)
-         ll_weight(i_ll) = MERGE(1.0_dp, 2.0_dp, il == ilp)
-      END DO
+      ll_weight(:) = MERGE(1.0_dp, 2.0_dp, plan%diagonal)
       DO i_batch = 1, SIZE(plan%batches)
-         first_in_batch = (i_batch - 1)*plan%width + 1
-         last_in_batch = first_in_batch + SIZE(plan%batches(i_batch)%weight, 1) - 1
+         first = (i_batch - 1)*plan%width + 1
+         last = MIN(first + plan%width - 1, plan%n_ll)
          DO i_cell = 1, SIZE(V_R, 3)
-            e_exx = e_exx - 0.5_dp*spin_degeneracy/REAL(ll_stencil_denominator, dp)* &
-                    SUM(ll_weight(first_in_batch:last_in_batch)* &
-                        REAL(plan%batches(i_batch)%weight(:, i_cell), dp)* &
-                        V_R(first_in_batch:last_in_batch, 1, i_cell)* &
-                        D_R(first_in_batch:last_in_batch, 1, i_cell)**2)
+            IF (ALLOCATED(plan%batches(i_batch)%weight)) THEN
+               e_exx = e_exx - 0.5_dp*spin_degeneracy/REAL(ll_stencil_denominator, dp)* &
+                       SUM(ll_weight(first:last)*REAL(plan%batches(i_batch)%weight(:, i_cell), dp)* &
+                           V_R(first:last, 1, i_cell)*D_R(first:last, 1, i_cell)**2)
+            ELSE
+               e_exx = e_exx - 0.5_dp*spin_degeneracy* &
+                       SUM(ll_weight(first:last)*V_R(first:last, 1, i_cell)*D_R(first:last, 1, i_cell)**2)
+            END IF
          END DO
       END DO
       DEALLOCATE (ll_weight)
@@ -622,7 +625,6 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: V_ll_q(:, :, :)
 
-      plan%n_resident = n_batches
       CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
                            index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., &
                            reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
@@ -638,7 +640,6 @@ CONTAINS
       ! The plan of D_ll'(k) -> D_ll'(R) on a k mesh shifted against the q mesh
       IF (.NOT. ASSOCIATED(ri_rs_kp%qpoints, ri_rs_kp%kpoints)) THEN
          CALL X_ll_fft_release(plan)
-         plan%n_resident = n_batches
          CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
                               reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
       END IF

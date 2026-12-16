@@ -120,24 +120,27 @@ MODULE hfx_ri_rs_kp
    USE qs_overlap,                      ONLY: build_overlap_force
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE ri_rs_api,                       ONLY: &
-        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_create, X_ll_fft_release, X_ll_fft_type, &
-        X_ll_k_to_cells, Z_lP_times_coulomb_matrix, add_exchange_energy_derivative_Z_lP, &
-        add_exchange_energy_singular_correction, add_ll_matrices_times_vectors, &
-        ao_bloch_sums_on_grid, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
-        compute_G_ll_k_from_MOs, compute_K_q_from_metric_and_coulomb, &
-        discard_auto_ri_basis_of_first_geometry, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
-        forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
-        forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
-        grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
-        ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
-        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
+        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
+        X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, Z_lP_times_coulomb_matrix, &
+        add_exchange_energy_derivative_Z_lP, add_exchange_energy_singular_correction, &
+        add_ll_matrices_times_vectors, ao_bloch_sums_on_grid, budget_after_reserve, &
+        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
+        compute_K_q_from_metric_and_coulomb, discard_auto_ri_basis_of_first_geometry, &
+        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+        exchange_singular_correction_virial, forces_stress_from_ao_values, &
+        forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
+        full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, image_weights_of_ll, &
+        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
+        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, &
+        ri_matrix_of_q_type, ri_rs_first_geometry_type, ri_rs_kp_create, &
+        ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
         store_grid_and_auto_ri_of_first_geometry
    USE scf_control_types,               ONLY: scf_control_type
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
+
+!$ USE omp_lib, ONLY: omp_get_max_threads
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -967,7 +970,6 @@ CONTAINS
       DO ispin = 1, ri_rs_hfx%nspins
          CALL density_orbitals_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), orbitals, weights)
          DO i = 1, n_batches
-            plan_q%n_resident = n_batches
             CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, i, n_batches, para_env, plan_q, .FALSE., &
                                  q_in_send_order, forward_on_q_mesh=.TRUE., reuse=ri_rs_hfx%ll(i)%plan)
             CALL G_ll_minus_k_from_conjugate_G_ll_k(plan_q)
@@ -1222,29 +1224,44 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: orbitals(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: weights(:, :)
 
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'density_orbitals_on_grid'
+
       COMPLEX(KIND=dp), ALLOCATABLE                      :: vectors(:, :, :)
-      INTEGER                                            :: i, ik, n, n_ao, nkp_local
-      INTEGER, ALLOCATABLE                               :: active(:)
+      INTEGER                                            :: handle, i, ik, n, n_ao, n_grid, nkp_local
       REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :)
 
+      CALL timeset(routineN, handle)
       n_ao = ri_rs_hfx%n_ao
+      n_grid = ri_rs_hfx%ri_rs%n_grid_points
       nkp_local = SIZE(P_k, 3)
-      ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local), active(n_ao))
+      ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC) &
+      !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues)
       DO ik = 1, nkp_local
          CALL diag_complex(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik))
          WHERE (ABS(eigenvalues(:, ik)) < eps_density_matrix_eigenvalue*MAXVAL(ABS(eigenvalues(:, ik)))) &
             eigenvalues(:, ik) = 0.0_dp
       END DO
+      !$OMP END PARALLEL DO
       n = MAX(0, MAXVAL(COUNT(eigenvalues /= 0.0_dp, DIM=1)))
-      ALLOCATE (orbitals(ri_rs_hfx%ri_rs%n_grid_points, n, nkp_local), weights(n, nkp_local))
-      weights(:, :) = 0.0_dp
+      ALLOCATE (orbitals(n_grid, n, nkp_local), weights(n, nkp_local))
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC) PRIVATE(i, n) &
+      !$OMP SHARED(nkp_local, n_ao, n_grid, eigenvalues, weights, vectors, ri_rs_hfx, orbitals)
       DO ik = 1, nkp_local
-         n = COUNT(eigenvalues(:, ik) /= 0.0_dp)
-         IF (n == 0) CYCLE
-         active(:n) = PACK([(i, i=1, n_ao)], eigenvalues(:, ik) /= 0.0_dp)
-         weights(:n, ik) = eigenvalues(active(:n), ik)
-         orbitals(:, :n, ik) = MATMUL(ri_rs_hfx%ao_on_grid(:, :, ik), vectors(:, active(:n), ik))
+         ! Compact both signs in eigenvalue order. No column is overwritten before it is read.
+         weights(:, ik) = 0.0_dp
+         n = 0
+         DO i = 1, n_ao
+            IF (eigenvalues(i, ik) == 0.0_dp) CYCLE
+            n = n + 1
+            weights(n, ik) = eigenvalues(i, ik)
+            IF (n /= i) vectors(:, n, ik) = vectors(:, i, ik)
+         END DO
+         IF (n > 0) CALL zgemm('N', 'N', n_grid, n, n_ao, z_one, ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, &
+                               vectors(:, :, ik), n_ao, z_zero, orbitals(:, :, ik), n_grid)
       END DO
+      !$OMP END PARALLEL DO
+      CALL timestop(handle)
 
    END SUBROUTINE density_orbitals_on_grid
 
@@ -1271,9 +1288,9 @@ CONTAINS
       n_rank = ri_rs_hfx%ri_rs%para_env%num_pe
       nk = REAL(ri_rs_hfx%kpoints%nkp, dp)
       n_ll = INT(n_grid, int_8)*(n_grid + 1)/2
-      ! V(R) and the byte stencil stay resident. D(k) or V(q) and the two-real FFT input
+      ! Only V(R) stays resident on the untruncated Γ-centred q mesh. D(k) or V(q) and the FFT input
       ! are needed for one batch only, along with the MPI send buffer. The fit derivative also holds Φ(q).
-      cached = (real_bytes + 1.0_dp)*nk*REAL((n_ll + n_rank - 1)/n_rank, dp)
+      cached = real_bytes*nk*REAL((n_ll + n_rank - 1)/n_rank, dp) + REAL(X_ll_fft_batch_bytes, dp)
       work = (complex_bytes + real_bytes)*nk
       IF (ri_rs_hfx%ri_rs%forces_in_run) work = work + complex_bytes*nk
       DO WHILE (2*n_batches <= MIN(max_batches, (n_grid + 1)/2))
@@ -1730,8 +1747,6 @@ CONTAINS
       nkp = ri_rs_hfx%kpoints%nkp
       nkp_local = ri_rs_hfx%k_counts(para_env%mepos)
       nspins = ri_rs_hfx%nspins
-      ALLOCATE (S_half(n_ao, n_ao), S_minus_half(n_ao, n_ao), U(n_ao, n_ao), work(n_ao, n_ao), &
-                occupation(n_ao), s_eigenvalues(n_ao))
       ALLOCATE (eigenval_kp(n_ao, nkp, nspins))
       DO ispin = 1, nspins
          eigenval_kp(:, :, ispin) = MERGE(-1.0_dp, 1.0_dp, &
@@ -1741,6 +1756,12 @@ CONTAINS
       ! every rank first computes the orbitals of its own k points, all ranks at the same time,
       ! and then sends them to the distributed matrices
       ALLOCATE (C_local(n_ao, n_ao, nkp_local, nspins))
+      !$OMP PARALLEL DEFAULT(NONE) IF(nkp_local > 1) NUM_THREADS(MAX(1, MIN(nkp_local, omp_get_max_threads()))) &
+      !$OMP SHARED(ri_rs_hfx, n_ao, nkp_local, nspins, P_k, C_local) &
+      !$OMP PRIVATE(S_half, S_minus_half, U, work, occupation, s_eigenvalues, ispin)
+      ALLOCATE (S_half(n_ao, n_ao), S_minus_half(n_ao, n_ao), U(n_ao, n_ao), work(n_ao, n_ao), &
+                occupation(n_ao), s_eigenvalues(n_ao))
+      !$OMP DO SCHEDULE(STATIC)
       DO ikp_local = 1, nkp_local
          work(:, :) = ri_rs_hfx%overlap_k(:, :, ikp_local)
          CALL diag_complex(work, U, s_eigenvalues)
@@ -1757,6 +1778,9 @@ CONTAINS
             C_local(:, :, ikp_local, ispin) = MATMUL(S_minus_half, work)
          END DO
       END DO
+      !$OMP END DO
+      DEALLOCATE (S_half, S_minus_half, U, work, occupation, s_eigenvalues)
+      !$OMP END PARALLEL
 
       ! every rank alone holds the orbitals of its own k points
       ALLOCATE (para_env_local)
@@ -1785,7 +1809,7 @@ CONTAINS
       CALL cp_fm_struct_release(struct_local)
       CALL cp_blacs_env_release(blacs_local)
       CALL mp_para_env_release(para_env_local)
-      DEALLOCATE (C_local, S_half, S_minus_half, U, work, occupation, s_eigenvalues)
+      DEALLOCATE (C_local)
 
       CALL timestop(handle)
 
@@ -1884,15 +1908,15 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: received
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          TARGET                                          :: sent
-      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: sent_of_rank
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: c_k, c_k_transposed, sent_of_rank
       COMPLEX(KIND=dp), DIMENSION(:, :, :, :), POINTER   :: sent_k
-      INTEGER :: first_block, first_local, handle, ib, icol, ik, irow, last_block, last_local, &
-         n_ao, n_blocks, n_kpoints, n_kpoints_of_rank, n_local, n_local_kpoints_per_round, &
-         n_rows_cols
-      INTEGER, ALLOCATABLE                               :: first_ao_of_atom(:), k_in_round(:), &
-                                                            last_ao_of_atom(:), &
-                                                            local_k_and_rank(:, :), &
-                                                            weighted_blocks(:)
+      INTEGER :: first_local, handle, ib, icol, ik, ipair, irow, last_local, n_ao, n_blocks, &
+         n_kpoints, n_kpoints_of_rank, n_local, n_local_kpoints_per_round, n_rows_cols, n_workers
+      INTEGER, ALLOCATABLE                               :: first(:), first_ao_of_atom(:), &
+                                                            k_in_round(:), last_ao_of_atom(:), &
+                                                            local_k_and_rank(:, :)
+      INTEGER, ALLOCATABLE, TARGET                       :: blocks(:)
+      INTEGER, POINTER                                   :: batch(:)
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: weight
       REAL(KIND=dp), ALLOCATABLE                         :: blocks_dense(:, :), cos_phase(:, :), &
@@ -1912,6 +1936,7 @@ CONTAINS
       ALLOCATE (first_ao_of_atom(ri_rs_hfx%ri_rs%n_atom), last_ao_of_atom(ri_rs_hfx%ri_rs%n_atom))
       first_ao_of_atom(:) = first_ao_of_every_atom(ri_rs_hfx%ri_rs%sizes_AO)
       last_ao_of_atom(:) = first_ao_of_atom + ri_rs_hfx%ri_rs%sizes_AO - 1
+      CALL image_blocks_by_atom_pair(ri_rs_hfx, periodic_images, blocks, first)
       ASSOCIATE (para_env => ri_rs_hfx%ri_rs%para_env, &
                  n_local_max => (n_kpoints + ri_rs_hfx%ri_rs%para_env%num_pe - 1)/ &
                  ri_rs_hfx%ri_rs%para_env%num_pe)
@@ -1930,68 +1955,63 @@ CONTAINS
             sent_k(1:n_ao, 1:n_ao, 1:n_local, 0:para_env%num_pe - 1) => sent
             sent_of_rank(1:n_ao*n_ao*n_local, 0:para_env%num_pe - 1) => sent
             ! C_ij(k) of the atom pairs of this rank, the blocks of one pair in batches
-            first_block = 1
-            DO WHILE (first_block <= SIZE(ri_rs_hfx%image_blocks, 2))
-               CALL weighted_image_blocks_of_atom_pair(ri_rs_hfx, periodic_images, first_block, &
-                                                       last_block, weighted_blocks)
-               irow = ri_rs_hfx%image_blocks(2, first_block)
-               icol = ri_rs_hfx%image_blocks(3, first_block)
+            n_workers = image_transform_threads(ri_rs_hfx, first, SIZE(k_in_round))
+            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
+            !$OMP SHARED(ri_rs_hfx, periodic_images, images, first, blocks, first_ao_of_atom, last_ao_of_atom) &
+            !$OMP SHARED(k_in_round, local_k_and_rank, k_points, sent_k) &
+            !$OMP PRIVATE(ib, ik, irow, icol, n_rows_cols, n_blocks, batch, blocks_dense, block, weight, found) &
+            !$OMP PRIVATE(real_k, imaginary_k, cos_phase, sin_phase, c_k, c_k_transposed)
+            DO ipair = 1, SIZE(first) - 1
+               irow = ri_rs_hfx%image_blocks(2, blocks(first(ipair)))
+               icol = ri_rs_hfx%image_blocks(3, blocks(first(ipair)))
                n_rows_cols = (last_ao_of_atom(irow) - first_ao_of_atom(irow) + 1)* &
                              (last_ao_of_atom(icol) - first_ao_of_atom(icol) + 1)
                n_blocks = MAX(1, INT(bloch_batch_bytes/(real_bytes*REAL(n_rows_cols, dp))))
                ALLOCATE (real_k(n_rows_cols, SIZE(k_in_round)), &
                          imaginary_k(n_rows_cols, SIZE(k_in_round)), &
                          SOURCE=0.0_dp)
-               DO ib = 1, SIZE(weighted_blocks), n_blocks
-                  ASSOCIATE (batch => weighted_blocks(ib:MIN(SIZE(weighted_blocks), &
-                                                             ib + n_blocks - 1)))
-                     ALLOCATE (blocks_dense(n_rows_cols, SIZE(batch)))
-                     DO ik = 1, SIZE(batch)
-                        weight = 1.0_dp
-                        IF (periodic_images) weight = ri_rs_hfx%supercell_weights(batch(ik))
-                        CALL dbcsr_get_block_p( &
-                           matrix=images(ri_rs_hfx%image_blocks(1, batch(ik)))%matrix, &
-                           row=irow, col=icol, block=block, found=found)
-                        IF (found) THEN
-                           blocks_dense(:, ik) = weight*RESHAPE(block, [n_rows_cols])
-                        ELSE
-                           ! S(R) has no block beyond the AO overlap
-                           CPASSERT(.NOT. periodic_images)
-                           blocks_dense(:, ik) = 0.0_dp
-                        END IF
-                     END DO
-                     CALL cos_sin_of_k_dot_R(ri_rs_hfx%block_cells(:, batch), &
-                                             k_points(:, k_in_round), cos_phase, sin_phase)
-                     CALL dgemm('N', 'N', n_rows_cols, SIZE(k_in_round), SIZE(batch), 1.0_dp, &
-                                blocks_dense, n_rows_cols, cos_phase, SIZE(batch), 1.0_dp, &
-                                real_k, n_rows_cols)
-                     CALL dgemm('N', 'N', n_rows_cols, SIZE(k_in_round), SIZE(batch), 1.0_dp, &
-                                blocks_dense, n_rows_cols, sin_phase, SIZE(batch), 1.0_dp, &
-                                imaginary_k, n_rows_cols)
-                     DEALLOCATE (blocks_dense, cos_phase, sin_phase)
-                  END ASSOCIATE
+               DO ib = first(ipair), first(ipair + 1) - 1, n_blocks
+                  batch => blocks(ib:MIN(first(ipair + 1) - 1, ib + n_blocks - 1))
+                  ALLOCATE (blocks_dense(n_rows_cols, SIZE(batch)))
+                  DO ik = 1, SIZE(batch)
+                     weight = 1.0_dp
+                     IF (periodic_images) weight = ri_rs_hfx%supercell_weights(batch(ik))
+                     CALL dbcsr_get_block_p( &
+                        matrix=images(ri_rs_hfx%image_blocks(1, batch(ik)))%matrix, &
+                        row=irow, col=icol, block=block, found=found)
+                     IF (found) THEN
+                        blocks_dense(:, ik) = weight*RESHAPE(block, [n_rows_cols])
+                     ELSE
+                        ! S(R) has no block beyond the AO overlap
+                        CPASSERT(.NOT. periodic_images)
+                        blocks_dense(:, ik) = 0.0_dp
+                     END IF
+                  END DO
+                  CALL cos_sin_of_k_dot_R(ri_rs_hfx%block_cells(:, batch), &
+                                          k_points(:, k_in_round), cos_phase, sin_phase)
+                  CALL dgemm('N', 'N', n_rows_cols, SIZE(k_in_round), SIZE(batch), 1.0_dp, &
+                             blocks_dense, n_rows_cols, cos_phase, SIZE(batch), 1.0_dp, &
+                             real_k, n_rows_cols)
+                  CALL dgemm('N', 'N', n_rows_cols, SIZE(k_in_round), SIZE(batch), 1.0_dp, &
+                             blocks_dense, n_rows_cols, sin_phase, SIZE(batch), 1.0_dp, &
+                             imaginary_k, n_rows_cols)
+                  DEALLOCATE (blocks_dense, cos_phase, sin_phase)
                END DO
                DO ik = 1, SIZE(k_in_round)
-                  ASSOCIATE (c_k => sent_k(first_ao_of_atom(irow):last_ao_of_atom(irow), &
-                                           first_ao_of_atom(icol):last_ao_of_atom(icol), &
-                                           local_k_and_rank(1, ik), local_k_and_rank(2, ik)), &
-                             c_k_transposed => &
-                             sent_k(first_ao_of_atom(icol):last_ao_of_atom(icol), &
-                                    first_ao_of_atom(irow):last_ao_of_atom(irow), &
-                                    local_k_and_rank(1, ik), local_k_and_rank(2, ik)))
-                     c_k = c_k + CMPLX(RESHAPE(real_k(:, ik), SHAPE(c_k)), &
-                                       RESHAPE(imaginary_k(:, ik), SHAPE(c_k)), KIND=dp)
-                     IF (irow /= icol) THEN
-                        c_k_transposed = c_k_transposed + &
-                                         CONJG(TRANSPOSE(CMPLX(RESHAPE(real_k(:, ik), SHAPE(c_k)), &
-                                                               RESHAPE(imaginary_k(:, ik), &
-                                                                       SHAPE(c_k)), KIND=dp)))
-                     END IF
-                  END ASSOCIATE
+                  c_k => sent_k(first_ao_of_atom(irow):last_ao_of_atom(irow), &
+                                first_ao_of_atom(icol):last_ao_of_atom(icol), &
+                                local_k_and_rank(1, ik), local_k_and_rank(2, ik))
+                  c_k = CMPLX(RESHAPE(real_k(:, ik), SHAPE(c_k)), RESHAPE(imaginary_k(:, ik), SHAPE(c_k)), KIND=dp)
+                  IF (irow /= icol) THEN
+                     c_k_transposed => sent_k(first_ao_of_atom(icol):last_ao_of_atom(icol), &
+                                              first_ao_of_atom(irow):last_ao_of_atom(irow), &
+                                              local_k_and_rank(1, ik), local_k_and_rank(2, ik))
+                     c_k_transposed = CONJG(TRANSPOSE(c_k))
+                  END IF
                END DO
-               DEALLOCATE (real_k, imaginary_k, weighted_blocks)
-               first_block = last_block + 1
+               DEALLOCATE (real_k, imaginary_k)
             END DO
+            !$OMP END PARALLEL DO
             ALLOCATE (received(n_ao*n_ao*n_local))
             CALL para_env%sum_scatter(sent_of_rank, received, &
                                       [(n_ao*n_ao*n_local, ik=1, para_env%num_pe)])
@@ -2004,7 +2024,7 @@ CONTAINS
             DEALLOCATE (sent, received, k_in_round, local_k_and_rank)
          END DO
       END ASSOCIATE
-      DEALLOCATE (first_ao_of_atom, last_ao_of_atom)
+      DEALLOCATE (first_ao_of_atom, last_ao_of_atom, first, blocks)
       DEALLOCATE (k_points)
 
       CALL timestop(handle)
@@ -2033,14 +2053,15 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: sent
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          TARGET                                          :: received
-      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: received_of_rank
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: received_of_rank, x_k
       COMPLEX(KIND=dp), DIMENSION(:, :, :, :), POINTER   :: received_k
-      INTEGER :: first_block, first_local, handle, ib, icol, ik, irow, last_block, last_local, &
-         n_ao, n_blocks, n_local, n_local_kpoints_per_round, n_rows_cols
-      INTEGER, ALLOCATABLE                               :: first_ao_of_atom(:), k_in_round(:), &
-                                                            last_ao_of_atom(:), &
-                                                            local_k_and_rank(:, :), &
-                                                            weighted_blocks(:)
+      INTEGER :: first_local, handle, ib, icol, ik, ipair, irow, last_local, n_ao, n_blocks, &
+         n_local, n_local_kpoints_per_round, n_rows_cols, n_workers, nkp
+      INTEGER, ALLOCATABLE                               :: first(:), first_ao_of_atom(:), &
+                                                            k_in_round(:), last_ao_of_atom(:), &
+                                                            local_k_and_rank(:, :)
+      INTEGER, ALLOCATABLE, TARGET                       :: blocks(:)
+      INTEGER, POINTER                                   :: batch(:)
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: weight
       REAL(KIND=dp), ALLOCATABLE                         :: blocks_dense(:, :), cos_phase(:, :), &
@@ -2054,7 +2075,9 @@ CONTAINS
       ALLOCATE (first_ao_of_atom(ri_rs_hfx%ri_rs%n_atom), last_ao_of_atom(ri_rs_hfx%ri_rs%n_atom))
       first_ao_of_atom(:) = first_ao_of_every_atom(ri_rs_hfx%ri_rs%sizes_AO)
       last_ao_of_atom(:) = first_ao_of_atom + ri_rs_hfx%ri_rs%sizes_AO - 1
-      ASSOCIATE (para_env => ri_rs_hfx%ri_rs%para_env, nkp => ri_rs_hfx%kpoints%nkp, &
+      CALL image_blocks_by_atom_pair(ri_rs_hfx, periodic_images, blocks, first)
+      nkp = ri_rs_hfx%kpoints%nkp
+      ASSOCIATE (para_env => ri_rs_hfx%ri_rs%para_env, &
                  n_local_max => (ri_rs_hfx%kpoints%nkp + ri_rs_hfx%ri_rs%para_env%num_pe - 1)/ &
                  ri_rs_hfx%ri_rs%para_env%num_pe)
          n_local_kpoints_per_round = &
@@ -2074,62 +2097,62 @@ CONTAINS
             received_of_rank(1:n_ao*n_ao*n_local, 0:para_env%num_pe - 1) => received
             received_k(1:n_ao, 1:n_ao, 1:n_local, 0:para_env%num_pe - 1) => received
             CALL para_env%allgather(sent, received_of_rank)
-            first_block = 1
-            DO WHILE (first_block <= SIZE(ri_rs_hfx%image_blocks, 2))
-               CALL weighted_image_blocks_of_atom_pair(ri_rs_hfx, periodic_images, first_block, &
-                                                       last_block, weighted_blocks)
-               irow = ri_rs_hfx%image_blocks(2, first_block)
-               icol = ri_rs_hfx%image_blocks(3, first_block)
+            n_workers = image_transform_threads(ri_rs_hfx, first, SIZE(k_in_round))
+            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
+            !$OMP SHARED(ri_rs_hfx, periodic_images, images, first, blocks, first_ao_of_atom, last_ao_of_atom) &
+            !$OMP SHARED(k_in_round, local_k_and_rank, received_k, nkp) &
+            !$OMP PRIVATE(ib, ik, irow, icol, n_rows_cols, n_blocks, batch, blocks_dense, block, weight, found) &
+            !$OMP PRIVATE(real_k, imaginary_k, cos_phase, sin_phase, x_k)
+            DO ipair = 1, SIZE(first) - 1
+               irow = ri_rs_hfx%image_blocks(2, blocks(first(ipair)))
+               icol = ri_rs_hfx%image_blocks(3, blocks(first(ipair)))
                n_rows_cols = (last_ao_of_atom(irow) - first_ao_of_atom(irow) + 1)* &
                              (last_ao_of_atom(icol) - first_ao_of_atom(icol) + 1)
                n_blocks = MAX(1, INT(bloch_batch_bytes/(real_bytes*REAL(n_rows_cols, dp))))
                ALLOCATE (real_k(n_rows_cols, SIZE(k_in_round)), &
                          imaginary_k(n_rows_cols, SIZE(k_in_round)))
                DO ik = 1, SIZE(k_in_round)
-                  ASSOCIATE (x_k => received_k(first_ao_of_atom(irow):last_ao_of_atom(irow), &
-                                               first_ao_of_atom(icol):last_ao_of_atom(icol), &
-                                               local_k_and_rank(1, ik), local_k_and_rank(2, ik)))
-                     real_k(:, ik) = RESHAPE(REAL(x_k, dp), [n_rows_cols])
-                     imaginary_k(:, ik) = RESHAPE(AIMAG(x_k), [n_rows_cols])
-                  END ASSOCIATE
+                  x_k => received_k(first_ao_of_atom(irow):last_ao_of_atom(irow), &
+                                    first_ao_of_atom(icol):last_ao_of_atom(icol), &
+                                    local_k_and_rank(1, ik), local_k_and_rank(2, ik))
+                  real_k(:, ik) = RESHAPE(REAL(x_k, dp), [n_rows_cols])
+                  imaginary_k(:, ik) = RESHAPE(AIMAG(x_k), [n_rows_cols])
                END DO
-               DO ib = 1, SIZE(weighted_blocks), n_blocks
-                  ASSOCIATE (batch => weighted_blocks(ib:MIN(SIZE(weighted_blocks), &
-                                                             ib + n_blocks - 1)))
-                     ALLOCATE (blocks_dense(n_rows_cols, SIZE(batch)))
-                     CALL cos_sin_of_k_dot_R(ri_rs_hfx%block_cells(:, batch), &
-                                             ri_rs_hfx%kpoints%xkp(:, k_in_round), &
-                                             cos_phase, sin_phase)
-                     CALL dgemm('N', 'T', n_rows_cols, SIZE(batch), SIZE(k_in_round), &
-                                1.0_dp/REAL(nkp, dp), real_k, n_rows_cols, cos_phase, SIZE(batch), &
-                                0.0_dp, blocks_dense, n_rows_cols)
-                     CALL dgemm('N', 'T', n_rows_cols, SIZE(batch), SIZE(k_in_round), &
-                                1.0_dp/REAL(nkp, dp), imaginary_k, n_rows_cols, sin_phase, &
-                                SIZE(batch), 1.0_dp, blocks_dense, n_rows_cols)
-                     DO ik = 1, SIZE(batch)
-                        weight = 1.0_dp
-                        IF (periodic_images) weight = ri_rs_hfx%supercell_weights(batch(ik))
-                        CALL dbcsr_get_block_p( &
-                           matrix=images(ri_rs_hfx%image_blocks(1, batch(ik)))%matrix, &
-                           row=irow, col=icol, block=block, found=found)
-                        IF (.NOT. found) THEN
-                           ! the overlap term has no block beyond the AO overlap
-                           CPASSERT(.NOT. periodic_images)
-                           CYCLE
-                        END IF
-                        block(:, :) = block + weight*RESHAPE(blocks_dense(:, ik), SHAPE(block))
-                     END DO
-                     DEALLOCATE (blocks_dense, cos_phase, sin_phase)
-                  END ASSOCIATE
+               DO ib = first(ipair), first(ipair + 1) - 1, n_blocks
+                  batch => blocks(ib:MIN(first(ipair + 1) - 1, ib + n_blocks - 1))
+                  ALLOCATE (blocks_dense(n_rows_cols, SIZE(batch)))
+                  CALL cos_sin_of_k_dot_R(ri_rs_hfx%block_cells(:, batch), &
+                                          ri_rs_hfx%kpoints%xkp(:, k_in_round), &
+                                          cos_phase, sin_phase)
+                  CALL dgemm('N', 'T', n_rows_cols, SIZE(batch), SIZE(k_in_round), &
+                             1.0_dp/REAL(nkp, dp), real_k, n_rows_cols, cos_phase, SIZE(batch), &
+                             0.0_dp, blocks_dense, n_rows_cols)
+                  CALL dgemm('N', 'T', n_rows_cols, SIZE(batch), SIZE(k_in_round), &
+                             1.0_dp/REAL(nkp, dp), imaginary_k, n_rows_cols, sin_phase, &
+                             SIZE(batch), 1.0_dp, blocks_dense, n_rows_cols)
+                  DO ik = 1, SIZE(batch)
+                     weight = 1.0_dp
+                     IF (periodic_images) weight = ri_rs_hfx%supercell_weights(batch(ik))
+                     CALL dbcsr_get_block_p( &
+                        matrix=images(ri_rs_hfx%image_blocks(1, batch(ik)))%matrix, &
+                        row=irow, col=icol, block=block, found=found)
+                     IF (.NOT. found) THEN
+                        ! the overlap term has no block beyond the AO overlap
+                        CPASSERT(.NOT. periodic_images)
+                        CYCLE
+                     END IF
+                     block(:, :) = block + weight*RESHAPE(blocks_dense(:, ik), SHAPE(block))
+                  END DO
+                  DEALLOCATE (blocks_dense, cos_phase, sin_phase)
                END DO
-               DEALLOCATE (real_k, imaginary_k, weighted_blocks)
-               first_block = last_block + 1
+               DEALLOCATE (real_k, imaginary_k)
             END DO
+            !$OMP END PARALLEL DO
             NULLIFY (received_k, received_of_rank)
             DEALLOCATE (sent, received, k_in_round, local_k_and_rank)
          END DO
       END ASSOCIATE
-      DEALLOCATE (first_ao_of_atom, last_ao_of_atom)
+      DEALLOCATE (first_ao_of_atom, last_ao_of_atom, first, blocks)
 
       CALL timestop(handle)
 
@@ -2163,39 +2186,62 @@ CONTAINS
    END SUBROUTINE k_points_of_bloch_sum_round
 
 ! **************************************************************************************************
-!> \brief The image blocks of the atom pair of image_blocks(:, first_block) (blocks sorted by atom
-!>        pair) that enter with a nonzero weight
-!> \param ri_rs_hfx image blocks and their weights
-!> \param periodic_images the weights in the Born-von Karman supercell apply
-!> \param first_block first block of the atom pair
-!> \param last_block last block of the atom pair
-!> \param weighted_blocks the blocks of the pair with a nonzero weight
+!> \brief Group the nonzero image blocks once for all k rounds. Each atom pair owns
+!>        both its AO block and the conjugate transpose, so different pairs can run in parallel.
+!> \param ri_rs_hfx blocks sorted by atom pair and then by image
+!> \param periodic_images apply the Born-von Karman weights
+!> \param blocks selected indices, in the original order
+!> \param first start of each pair in blocks, followed by the end plus one
 ! **************************************************************************************************
-   SUBROUTINE weighted_image_blocks_of_atom_pair(ri_rs_hfx, periodic_images, first_block, &
-                                                 last_block, weighted_blocks)
-      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+   SUBROUTINE image_blocks_by_atom_pair(ri_rs_hfx, periodic_images, blocks, first)
+      TYPE(hfx_ri_rs_kp_type), INTENT(IN)                :: ri_rs_hfx
       LOGICAL, INTENT(IN)                                :: periodic_images
-      INTEGER, INTENT(IN)                                :: first_block
-      INTEGER, INTENT(OUT)                               :: last_block
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: weighted_blocks(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: blocks(:), first(:)
 
-      INTEGER                                            :: ib
+      INTEGER                                            :: i, ib, n, n_pairs
+      INTEGER, ALLOCATABLE                               :: start(:)
 
-      last_block = first_block
-      DO WHILE (last_block < SIZE(ri_rs_hfx%image_blocks, 2))
-         IF (ANY(ri_rs_hfx%image_blocks(2:3, last_block + 1) /= &
-                 ri_rs_hfx%image_blocks(2:3, first_block))) EXIT
-         last_block = last_block + 1
+      n = SIZE(ri_rs_hfx%image_blocks, 2)
+      ALLOCATE (blocks(n), start(n + 1))
+      n_pairs = 0
+      i = 0
+      DO ib = 1, n
+         IF (periodic_images) THEN
+            IF (ri_rs_hfx%supercell_weights(ib) == 0.0_dp) CYCLE
+         END IF
+         i = i + 1
+         blocks(i) = ib
+         IF (i > 1) THEN
+            IF (ALL(ri_rs_hfx%image_blocks(2:3, ib) == ri_rs_hfx%image_blocks(2:3, blocks(i - 1)))) CYCLE
+         END IF
+         n_pairs = n_pairs + 1
+         start(n_pairs) = i
       END DO
-      IF (periodic_images) THEN
-         ALLOCATE (weighted_blocks, &
-                   SOURCE=PACK([(ib, ib=first_block, last_block)], &
-                               ri_rs_hfx%supercell_weights(first_block:last_block) /= 0.0_dp))
-      ELSE
-         ALLOCATE (weighted_blocks, SOURCE=[(ib, ib=first_block, last_block)])
-      END IF
+      start(n_pairs + 1) = i + 1
+      ALLOCATE (first, SOURCE=start(:n_pairs + 1))
+   END SUBROUTINE image_blocks_by_atom_pair
 
-   END SUBROUTINE weighted_image_blocks_of_atom_pair
+! **************************************************************************************************
+!> \brief Limit concurrent image and phase panels to the Bloch transform budget.
+!> \param ri_rs_hfx AO blocks
+!> \param first start of each pair in the list of selected blocks
+!> \param nk number of k points in this round
+!> \return number of independent atom pairs to process at once
+! **************************************************************************************************
+   FUNCTION image_transform_threads(ri_rs_hfx, first, nk) RESULT(n_threads)
+      TYPE(hfx_ri_rs_kp_type), INTENT(IN)                :: ri_rs_hfx
+      INTEGER, INTENT(IN)                                :: first(:), nk
+      INTEGER                                            :: n_threads
+
+      INTEGER                                            :: n_images, n_pairs
+      REAL(KIND=dp)                                      :: bytes
+
+      n_pairs = SIZE(first) - 1
+      n_images = MAX(1, MAXVAL(first(2:) - first(:n_pairs)))
+      bytes = real_bytes*n_images*(REAL(MAXVAL(ri_rs_hfx%ri_rs%sizes_AO), dp)**2 + 3.0_dp*nk)
+      n_threads = MAX(1, MIN(n_pairs, INT(bloch_batch_bytes/bytes)))
+!$    n_threads = MIN(n_threads, omp_get_max_threads())
+   END FUNCTION image_transform_threads
 
 ! **************************************************************************************************
 !> \brief cos(2π k·R') and sin(2π k·R') of the cells R' of image blocks and k points

@@ -168,8 +168,11 @@ CONTAINS
                input(i, slot) = CMPLX(a, b, dp)
                CYCLE
             END IF
-            input(i, slot) = input_phase* &
-                             CMPLX(REAL(batch%weight(ia, icell), dp)*product_a, REAL(batch%weight(ib, icell), dp)*product_b, dp)
+            IF (ALLOCATED(batch%weight)) THEN
+               product_a = REAL(batch%weight(ia, icell), dp)*product_a
+               product_b = REAL(batch%weight(ib, icell), dp)*product_b
+            END IF
+            input(i, slot) = input_phase*CMPLX(product_a, product_b, dp)
          END DO
          IF (collect_norm) THEN
             sink%norms(1, icell) = sink%norms(1, icell) + norm
@@ -231,7 +234,7 @@ CONTAINS
       END IF
       IF (fft_profile_enabled) ALLOCATE (profile)
       CALL k_grid_to_cell_execute(work%inverse, values_k, require_fft=.TRUE., profile=profile, &
-                                  max_workspace_bytes=X_ll_fft_batch_bytes/work%n_resident, real_sink=sink)
+                                  max_workspace_bytes=X_ll_fft_batch_bytes, real_sink=sink)
       IF (PRESENT(norm_squared)) THEN
          norm_squared = sink%norms(1, :) + sink%norms(2, work%mirror_cell)
       END IF
@@ -512,7 +515,7 @@ CONTAINS
 !>        forward transform are on the q mesh instead of the k mesh
 !> \param forward_on_q_mesh the inverse transform is on the k mesh, the forward transform
 !>        X_ll'(q) = Σ_R e^{iq·R} X_ll'(R) on the q mesh
-!> \param reuse earlier plan whose FFT inputs may be reused. The plans run in sequence and
+!> \param reuse earlier plan sharing FFT buffers and packed inputs. The plans run in sequence and
 !>        are released in reverse order.
 !> \param batch_output return the full mesh in the same rank blocks as the inverse FFT input
 ! **************************************************************************************************
@@ -537,7 +540,7 @@ CONTAINS
       INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), &
          input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
       INTEGER, POINTER                                   :: cells(:, :)
-      LOGICAL                                            :: tie(3)
+      LOGICAL                                            :: tie(3), weighted
       REAL(KIND=dp)                                      :: cutoff_squared, hmat(3, 3), started, &
                                                             total_started
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
@@ -634,8 +637,13 @@ CONTAINS
       END DO
       CPASSERT(i_extract == n_k)
       ALLOCATE (plan%product_phase(SIZE(cells, 2)))
-      CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
-                                  cell_phase_forward=plan%product_phase)
+      IF (PRESENT(reuse)) THEN
+         CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
+                                     cell_phase_forward=plan%product_phase, reuse=reuse%inverse)
+      ELSE
+         CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
+                                     cell_phase_forward=plan%product_phase)
+      END IF
       CPASSERT(ALL(plan%inverse%nfft == nmesh([3, 2, 1])))
       CPASSERT(ALLOCATED(plan%inverse%k_partner))
       ! The forward transform on another mesh than the inverse: its points and Bloch phases
@@ -655,8 +663,6 @@ CONTAINS
             plan%q_source(isource) = native_to_input(MIN(ik, index_of_minus_q(ik)))
          END DO
       END IF
-      ! The packed forward transform keeps its factor of 1/2 for the two-real unpacking.
-      plan%product_phase(:) = plan%product_phase/(2.0_dp*ll_stencil_denominator)
       ! Half a mesh step of the q mesh: the summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil
       ! products are then antiperiodic over the supercell, otherwise periodic
       half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*ri_rs_kp%qpoints%xkp(:, 1)), 2)
@@ -707,7 +713,7 @@ CONTAINS
       END DO
       nfft_grid = PRODUCT(INT(plan%inverse%nfft, int_8))
       width = MAX(1, k_grid_to_cell_panel_width(plan%inverse, INT(n_ll, int_8), &
-                                                X_ll_fft_batch_bytes/plan%n_resident, real_output=.TRUE.))
+                                                X_ll_fft_batch_bytes, real_output=.TRUE.))
       CPASSERT(nfft_grid*width <= HUGE(0))
       ALLOCATE (extract_q(n_extract), extract_partner(n_extract), SOURCE=0)
       spectrum_columns = 0_int_8
@@ -742,6 +748,11 @@ CONTAINS
       IF (apply_cutoff .AND. ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
          cutoff_squared = ri_rs%cutoff_radius_v_w**2
       END IF
+      ! Without a cutoff or a q-mesh twist the image weights sum to one. The factor
+      ! of 1/2 for unpacking two real transforms is needed in both cases.
+      weighted = cutoff_squared > 0.0_dp .OR. ANY(half_shift /= 0)
+      plan%product_phase(:) = 0.5_dp*plan%product_phase
+      IF (weighted) plan%product_phase(:) = plan%product_phase/REAL(ll_stencil_denominator, dp)
       ALLOCATE (plan%batches((n_ll + width - 1)/width))
       DO first = 1, n_ll, width
          count = MIN(width, n_ll - first + 1)
@@ -760,10 +771,10 @@ CONTAINS
          IF (batch%owns_input) CALL fft_allocate(batch%input, [INT(nfft_grid)*fft_count])
          IF (fft_profile_enabled) plan%profile%seconds(3) = plan%profile%seconds(3) + m_walltime() - started
          IF (fft_profile_enabled) started = m_walltime()
-         ALLOCATE (batch%weight(count, SIZE(cells, 2)))
+         IF (weighted) ALLOCATE (batch%weight(count, SIZE(cells, 2)))
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(first, count, first_ll, fractional_grid, batch, ri_rs, cells, nmesh, half_shift, cutoff_squared, plan, &
-         !$OMP        hmat) &
+         !$OMP        hmat, weighted) &
          !$OMP PRIVATE(i, il, ilp, tie, icell)
          DO i = 1, count
             CALL ll_indices(first_ll + first + i - 2, il, ilp)
@@ -771,6 +782,7 @@ CONTAINS
             CALL ll_nearest_image(il, ilp, fractional_grid, plan%image_shift(:, first + i - 1), tie)
             plan%image_tie(:, first + i - 1) = MERGE(1_int_1, 0_int_1, tie)
             plan%displacement(:, first + i - 1) = ri_rs%grid_points(:, il) - ri_rs%grid_points(:, ilp)
+            IF (.NOT. weighted) CYCLE
             DO icell = 1, SIZE(cells, 2)
                batch%weight(i, icell) = INT(ll_stencil_weight(cells(:, icell), plan%image_shift(:, first + i - 1), &
                                                               tie, nmesh, half_shift, plan%displacement(:, first + i - 1), &
@@ -814,7 +826,8 @@ CONTAINS
                                                             nmesh(3), partner_output, unit_nr, &
                                                             width
       INTEGER(KIND=int_8)                                :: extract_reads, fft_transforms, &
-                                                            nfft_grid, spectrum_columns
+                                                            nfft_grid, spectrum_columns, &
+                                                            stencil_bytes
       INTEGER, POINTER                                   :: extract_partner(:), extract_q(:), &
                                                             grid_linear(:), partner_linear(:)
       REAL(KIND=dp)                                      :: elapsed, other_seconds, &
@@ -969,8 +982,12 @@ CONTAINS
             profile%elements, profile%batches, profile%tile_min, profile%tile_max
          WRITE (unit_nr, '(T2,A,9F12.6)') 'R2K_FFT_PROFILE| init/geometry/buffers/fill/X/Y/Z/extract/release: ', profile%seconds
          WRITE (unit_nr, '(T2,A,F14.6)') 'R2K_FFT_PROFILE| stencil-setup (included in geometry): ', plan%setup_seconds
-         WRITE (unit_nr, '(T2,A,I16)') 'R2K_FFT_PROFILE| cached real stencil [bytes]: ', &
-            INT(int_1_size, int_8)*INT(plan%n_ll, int_8)*SIZE(cell_active, KIND=int_8)
+         stencil_bytes = 0_int_8
+         DO ibatch = 1, SIZE(plan%batches)
+            IF (ALLOCATED(plan%batches(ibatch)%weight)) &
+               stencil_bytes = stencil_bytes + int_1_size*SIZE(plan%batches(ibatch)%weight, KIND=int_8)
+         END DO
+         WRITE (unit_nr, '(T2,A,I16)') 'R2K_FFT_PROFILE| cached real stencil [bytes]: ', stencil_bytes
          WRITE (unit_nr, '(T2,A,L2)') 'R2K_FFT_PROFILE| reused stencil cache: ', plan%cache_hit
          WRITE (unit_nr, '(T2,A,5F12.6)') 'R2K_FFT_PROFILE| grid-fill/FFT+plan/extract/other/total: ', &
             profile%seconds(4), SUM(profile%seconds(5:7)), profile%seconds(8), other_seconds, elapsed
@@ -1489,11 +1506,6 @@ CONTAINS
                                                             weight, weights(0:1, 3)
       REAL(KIND=dp)                                      :: boundary(3), distance(3)
 
-      ! Periodic image weights partition unity when every supercell phase is one.
-      IF (cutoff_squared <= 0.0_dp .AND. ALL(MODULO(half_shift, 2) == 0)) THEN
-         numerator = ll_stencil_denominator
-         RETURN
-      END IF
       base = MODULO(cell - shift + nmesh/2, nmesh) - nmesh/2
       boundary = 0.5_dp*REAL(1 - MODULO(half_shift, 2), dp)
       DO ix = 1, 3
