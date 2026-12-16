@@ -1654,45 +1654,26 @@ CONTAINS
    END FUNCTION madelung_constant_of_bvk_supercell
 
 ! **************************************************************************************************
-!> \brief Real spherical harmonics Y_lm(û) for l <= 2 in the order and convention of y_lm
-!>        (spherical_harmonics), lm = l² + l + m + 1.
-!> \param u unit vector
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION real_harmonics_l2(u) RESULT(y)
-      REAL(KIND=dp), INTENT(IN)                          :: u(3)
-      REAL(KIND=dp)                                      :: y(n_lm_compensation)
-
-      y(1) = SQRT(1.0_dp/fourpi)
-      y(2:4) = SQRT(3.0_dp/fourpi)*[u(2), u(3), u(1)]
-      y(5) = SQRT(15.0_dp/(4.0_dp*fourpi))*2.0_dp*u(1)*u(2)
-      y(6) = SQRT(15.0_dp/fourpi)*u(3)*u(2)
-      y(7) = SQRT(5.0_dp/(4.0_dp*fourpi))*(3.0_dp*u(3)**2 - 1.0_dp)
-      y(8) = SQRT(15.0_dp/fourpi)*u(3)*u(1)
-      y(9) = SQRT(15.0_dp/(4.0_dp*fourpi))*(u(1)**2 - u(2)**2)
-
-   END FUNCTION real_harmonics_l2
-
-! **************************************************************************************************
 !> \brief Compensation Gaussians with unit multipole lm, g_lm(r) = c_l r^l exp(-α r²) Y_lm(r̂),
-!>        c_l = 2 α^(l+3/2)/Γ(l+3/2), so that ∫ r^l Y_lm g_lm = 1, l <= 2.
+!>        c_l = 2 α^(l+3/2)/Γ(l+3/2), so that ∫ r^l Y_lm g_lm = 1, l <= 2, lm = l² + l + m + 1.
 !> \param d r
 !> \param exponent α
 !> \return g_lm(r)
 ! **************************************************************************************************
-   PURE FUNCTION compensation_gaussians(d, exponent) RESULT(g)
+   FUNCTION compensation_gaussians(d, exponent) RESULT(g)
       REAL(KIND=dp), INTENT(IN)                          :: d(3), exponent
       REAL(KIND=dp)                                      :: g(n_lm_compensation)
 
-      INTEGER, PARAMETER :: l_of(n_lm_compensation) = [0, 1, 1, 1, 2, 2, 2, 2, 2]
-
-      INTEGER                                            :: l
+      INTEGER                                            :: l, lm, m
       REAL(KIND=dp)                                      :: r
 
       r = NORM2(d)
-      g(:) = real_harmonics_l2(d/MAX(r, 1.0E-12_dp))*EXP(-exponent*r**2)
       DO l = 0, 2
-         WHERE (l_of == l) g = g*2.0_dp*exponent**(l + 1.5_dp)/GAMMA(l + 1.5_dp)*r**l
+         DO m = -l, l
+            lm = l**2 + l + m + 1
+            CALL y_lm(d/MAX(r, 1.0E-12_dp), g(lm), l, m)
+            g(lm) = g(lm)*2.0_dp*exponent**(l + 1.5_dp)/GAMMA(l + 1.5_dp)*r**l*EXP(-exponent*r**2)
+         END DO
       END DO
 
    END FUNCTION compensation_gaussians
@@ -1704,15 +1685,23 @@ CONTAINS
 !> \param exponent α
 !> \return 4π Y_lm(K̂) K^l exp(-K²/4α)/(2l+1)!!
 ! **************************************************************************************************
-   PURE FUNCTION compensation_gaussians_fourier(K_vector, exponent) RESULT(g)
+   FUNCTION compensation_gaussians_fourier(K_vector, exponent) RESULT(g)
       REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), exponent
       REAL(KIND=dp)                                      :: g(n_lm_compensation)
 
+      REAL(KIND=dp), PARAMETER :: double_factorial(0:2) = [1.0_dp, 3.0_dp, 15.0_dp]
+
+      INTEGER                                            :: l, lm, m
       REAL(KIND=dp)                                      :: K
 
       K = NORM2(K_vector)
-      g(:) = fourpi*real_harmonics_l2(K_vector/MAX(K, 1.0E-12_dp))*EXP(-K**2/(4.0_dp*exponent))* &
-             [1.0_dp, SPREAD(K/3.0_dp, 1, 3), SPREAD(K**2/15.0_dp, 1, 5)]
+      DO l = 0, 2
+         DO m = -l, l
+            lm = l**2 + l + m + 1
+            CALL y_lm(K_vector/MAX(K, 1.0E-12_dp), g(lm), l, m)
+            g(lm) = fourpi*g(lm)*K**l*EXP(-K**2/(4.0_dp*exponent))/double_factorial(l)
+         END DO
+      END DO
 
    END FUNCTION compensation_gaussians_fourier
 
