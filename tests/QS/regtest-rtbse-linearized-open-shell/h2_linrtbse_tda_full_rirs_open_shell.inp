@@ -55,6 +55,9 @@
         TDA T
       &END RTBSE
     &END REAL_TIME_PROPAGATION
+    &RI_RS T
+      GRID_SELECT 2
+    &END RI_RS
     &SCF
       ADDED_MOS -1 -1
       EPS_SCF 1.0E-6
@@ -82,9 +85,6 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
-        &RI_RS T
-          GRID_SELECT 2
-        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

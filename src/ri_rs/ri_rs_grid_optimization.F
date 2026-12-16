@@ -1444,12 +1444,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief RS_AO_RATIO α of one atomic kind in Eq. (4).
 !>
-!> A positive RS_AO_RATIO applies to every kind. The default (a negative value) is 7 points per AO
-!> function, except for full-k periodic GW with the small augmented MOLOPT basis sets: 14 for
+!> A positive RS_AO_RATIO applies to every kind. The default (a negative value) is
+!> default_rs_ao_ratio of the grid optimization: 7 points per AO function, 16 when the run
+!> computes forces or the stress (read_ri_rs_input). With k-points (basis_specific_rs_ao_ratio),
+!> the small augmented MOLOPT basis sets raise the default to at least 14 for
 !> aug-SZV-MOLOPT-GTH-qN-tier-2, 9 for aug-DZVP-MOLOPT-GTH-qN-tier-1 and 8 for
 !> aug-DZVP-MOLOPT-GTH-qN-tier-2, for every valence electron number N.
-!> \param ri_rs ...
-!> \param ikind ...
+!> \param ri_rs RI-RS settings: RS_AO_RATIO, its default and the AO basis sets
+!> \param ikind atomic kind
 !> \return α of the kind
 ! **************************************************************************************************
    FUNCTION rs_ao_ratio_of_kind(ri_rs, ikind) RESULT(ratio)
@@ -1462,7 +1464,7 @@ CONTAINS
 
       ratio = ri_rs%grid_opt%rs_ao_ratio
       IF (ratio > 0.0_dp) RETURN
-      ratio = 7.0_dp
+      ratio = ri_rs%grid_opt%default_rs_ao_ratio
       IF (.NOT. ri_rs%basis_specific_rs_ao_ratio) RETURN
       basis_name = ri_rs%basis_set_AO(ikind)%gto_basis_set%name
       CALL uppercase(basis_name)
@@ -1474,11 +1476,11 @@ CONTAINS
       END IF
       SELECT CASE (TRIM(basis_name))
       CASE ("AUG-SZV-MOLOPT-GTH-TIER-2")
-         ratio = 14.0_dp
+         ratio = MAX(ratio, 14.0_dp)
       CASE ("AUG-DZVP-MOLOPT-GTH-TIER-1")
-         ratio = 9.0_dp
+         ratio = MAX(ratio, 9.0_dp)
       CASE ("AUG-DZVP-MOLOPT-GTH-TIER-2")
-         ratio = 8.0_dp
+         ratio = MAX(ratio, 8.0_dp)
       END SELECT
    END FUNCTION rs_ao_ratio_of_kind
 

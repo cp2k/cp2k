@@ -58,6 +58,9 @@
         &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
+    &RI_RS F
+      GRID_SELECT 2
+    &END RI_RS
     &SCF
       ADDED_MOS -1 -1
       ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
@@ -81,9 +84,6 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
-        &RI_RS F
-          GRID_SELECT 2
-        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

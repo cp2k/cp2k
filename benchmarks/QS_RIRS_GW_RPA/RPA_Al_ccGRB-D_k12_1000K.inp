@@ -20,6 +20,12 @@
     &QS
       EPS_DEFAULT 1.0E-24
     &END QS
+    &RI_RS
+      &AUTO_RI
+      &END AUTO_RI
+      &GRID_OPTIMIZATION
+      &END GRID_OPTIMIZATION
+    &END RI_RS
     &SCF
       ADDED_MOS -1
       CHOLESKY OFF
@@ -39,12 +45,6 @@
     &XC
       &WF_CORRELATION
         &RI_RS_RPA
-          &AUTO_RI
-          &END AUTO_RI
-          &RI_RS
-            &GRID_OPTIMIZATION
-            &END GRID_OPTIMIZATION
-          &END RI_RS
         &END RI_RS_RPA
       &END WF_CORRELATION
       &XC_FUNCTIONAL PBE

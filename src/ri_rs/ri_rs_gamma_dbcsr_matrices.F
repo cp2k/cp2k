@@ -21,14 +21,13 @@ MODULE ri_rs_gamma_dbcsr_matrices
         dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_start, &
         dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, &
         dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               max_elements_per_block
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
-   USE gw_utils_dbcsr,                  ONLY: hadamard_product_inplace
-   USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
                                               int_4,&
@@ -38,6 +37,7 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
@@ -164,9 +164,8 @@ CONTAINS
 !> \param eps_filter block screening threshold
 !> \param unit_nr output unit
 !> \param periodic_images select neighbouring-image summation for the Γ-point
-!> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
-!>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the grid-block
-!>        centroids when periodic_images is false
+!> \param cutoff_radius_w0 cut radius of grid-block pairs (bohr), e.g. the W0 cut of RT-BSE; a
+!>        positive value builds the grid-block centroids when periodic_images is false
 !> \param periodic_pair_cutoff with periodic_images: atom-aligned row blocks and minimum-image
 !>        block centres for the grid-pair cutoff CUTOFF_RADIUS_RL_W
 ! **************************************************************************************************
@@ -1461,7 +1460,7 @@ CONTAINS
          !    out_i  += L_out,pᵀ tmp2
          DO i_A = 1, SIZE(M_A)
             ! Reuse A_pan storage for its Hadamard product with the shared B batch.
-            CALL hadamard_product_inplace(A_pan(i_A), B_pan, scale)
+            CALL dbcsr_hadamard_product_inplace(A_pan(i_A), B_pan, scale)
             CALL create_product_matrix(A_pan(i_A), RB_out, 'N', tmp2)
             CALL dbcsr_multiply('N', 'N', 1.0_dp, A_pan(i_A), RB_out, 0.0_dp, tmp2, filter_eps=eps)
             CALL dbcsr_release(A_pan(i_A))

@@ -59,6 +59,9 @@ MODULE ri_rs_types
       LOGICAL                                          :: enabled = .FALSE.
       REAL(KIND=dp)                                    :: cutoff_atomic_cluster = -1.0_dp
       REAL(KIND=dp)                                    :: rs_ao_ratio = -1.0_dp
+      ! default α of rs_ao_ratio_of_kind, used when RS_AO_RATIO is not positive: 7, or 16 set by
+      ! read_ri_rs_input when the run computes forces or the stress (RI_RS_RPA, Hartree-Fock)
+      REAL(KIND=dp)                                    :: default_rs_ao_ratio = 7.0_dp
       INTEGER                                          :: max_iter = 200
       LOGICAL                                          :: reproducible_ties = .TRUE.
       INTEGER, ALLOCATABLE                             :: grid_rep(:), grid_centers(:)
@@ -100,6 +103,10 @@ MODULE ri_rs_types
       INTEGER, ALLOCATABLE                             :: sizes_AO(:)
       ! Default RS_AO_RATIO by basis set name (rs_ao_ratio_of_kind), for RI-RS with k-points
       LOGICAL                                          :: basis_specific_rs_ao_ratio = .FALSE.
+      ! χ(r_l, r_l') and W of a periodic Γ-only calculation are represented on the grid (periodic
+      ! Γ-only RI-RS GW and static COHSEX): the grid needs more points than RI functions,
+      ! χ_PQ = Zᵀ χ Z, and CUTOFF_RADIUS_RL_W > 0 cuts the grid pairs of the periodic images
+      LOGICAL                                          :: periodic_chi_and_W = .FALSE.
 
       ! Data types for cutoffs based DBCSR matrices
       REAL(KIND=dp), ALLOCATABLE                       :: chunk_centroids(:, :)
@@ -285,10 +292,13 @@ CONTAINS
 !> \param basis_set_RI RI basis sets of the kinds
 !> \param ri_metric RI metric
 !> \param basis_specific_rs_ao_ratio default RS_AO_RATIO of k-point RI-RS (rs_ao_ratio_of_kind)
+!> \param periodic_chi_and_W χ and W of a periodic Γ-only calculation on the grid
+!>        (ri_rs_env%periodic_chi_and_W), default .FALSE.
 ! **************************************************************************************************
    SUBROUTINE ri_rs_set_basis_and_parallel_environment(ri_rs, para_env, unit_nr, basis_set_AO, &
                                                        basis_set_RI, ri_metric, &
-                                                       basis_specific_rs_ao_ratio)
+                                                       basis_specific_rs_ao_ratio, &
+                                                       periodic_chi_and_W)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: unit_nr
@@ -296,6 +306,7 @@ CONTAINS
          INTENT(IN), POINTER                             :: basis_set_AO, basis_set_RI
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
       LOGICAL, INTENT(IN)                                :: basis_specific_rs_ao_ratio
+      LOGICAL, INTENT(IN), OPTIONAL                      :: periodic_chi_and_W
 
       INTEGER                                            :: iatom, ikind
 
@@ -305,6 +316,8 @@ CONTAINS
       ri_rs%basis_set_RI => basis_set_RI
       ri_rs%ri_metric = ri_metric
       ri_rs%basis_specific_rs_ao_ratio = basis_specific_rs_ao_ratio
+      ri_rs%periodic_chi_and_W = .FALSE.
+      IF (PRESENT(periodic_chi_and_W)) ri_rs%periodic_chi_and_W = periodic_chi_and_W
       ri_rs%n_atom = SIZE(ri_rs%particle_set)
       IF (ALLOCATED(ri_rs%sizes_AO)) DEALLOCATE (ri_rs%sizes_AO)
       ALLOCATE (ri_rs%sizes_AO(ri_rs%n_atom))

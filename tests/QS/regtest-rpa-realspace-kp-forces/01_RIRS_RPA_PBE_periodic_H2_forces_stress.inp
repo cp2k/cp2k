@@ -28,6 +28,10 @@
       EPS_PGF_ORB 1.0E-12
       METHOD GPW
     &END QS
+    &RI_RS
+      GRID_SELECT 1
+      TIKHONOV 1.0E-8
+    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_EIGVAL 1.0E-12
@@ -50,10 +54,6 @@
         &RI_RS_RPA
           EPS_FILTER 1.0E-10
           NUM_TIME_FREQ_POINTS 6
-          &RI_RS
-            GRID_SELECT 1
-            TIKHONOV 1.0E-8
-          &END RI_RS
         &END RI_RS_RPA
       &END WF_CORRELATION
       &XC_FUNCTIONAL PBE

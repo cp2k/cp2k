@@ -25,20 +25,20 @@ MODULE gw_ri_rs_non_periodic
                                               print_evGW0_band_edges,&
                                               reset_and_clean_bs_env,&
                                               update_eigenvalues_G
-   USE gw_ri_rs_setup,                  ONLY: print_ri_rs_memory_estimate
+   USE gw_ri_rs_setup,                  ONLY: build_ri_rs_grid_and_Z_lP,&
+                                              print_ri_rs_memory_estimate
    USE gw_utils,                        ONLY: de_init_bs_env,&
                                               qp_energies_at_k
    USE gw_utils_compute_V_and_W,        ONLY: compute_W,&
                                               delete_unnecessary_files
-   USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE input_constants,                 ONLY: G0W0
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_print_mem_per_rank
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_setup,                     ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time
 #include "./base/base_uses.f90"
@@ -71,7 +71,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Build the RI-RS grid r_l, the AO values ϕ_μ(r_l) and Z_lP with the system's boundary conditions.
-      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env)
+      CALL build_ri_rs_grid_and_Z_lP(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env)
 
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, &

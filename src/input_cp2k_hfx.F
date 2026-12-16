@@ -12,7 +12,9 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE input_cp2k_hfx
-   USE bibliography,                    ONLY: Guidon2008,&
+   USE bibliography,                    ONLY: Duchemin2019,&
+                                              Duchemin2021,&
+                                              Guidon2008,&
                                               Guidon2009,&
                                               Lin2016ACE
    USE cp_output_handling,              ONLY: add_last_numeric,&
@@ -26,9 +28,7 @@ MODULE input_cp2k_hfx
         hfx_library_is_libint, hfx_ri_do_2c_cholesky, hfx_ri_do_2c_diag, hfx_ri_do_2c_iter
    USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
                                               add_restart_file_name_keyword,&
-                                              add_ri_keywords,&
-                                              create_auto_ri_section,&
-                                              create_ri_rs_section
+                                              add_ri_keywords
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
                                               keyword_type
@@ -864,58 +864,46 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Creates the section of the Hartree-Fock exchange with k-points and the real-space
-!>        resolution of the identity (RI-RS): the RI-RS grid, the AUTO_RI basis and the RI metric
+!>        resolution of the identity (RI-RS): the switch, EPS_FILTER, the RI metric and the
+!>        restart file; the RI-RS grid and the AUTO_RI basis are set in DFT%RI_RS
 !> \param section DFT%XC%HF%RI_RS input section
 ! **************************************************************************************************
    SUBROUTINE create_hf_ri_rs_section(section)
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
-      TYPE(section_type), POINTER                        :: subsection
 
-      NULLIFY (keyword, subsection)
-      ! section RI_RS with the keywords of the RI-RS grid, shared with RI_RS_RPA and GW: TIKHONOV,
-      ! GRID_SELECT, D_LP_COMPUTATION, CUTOFF_RADIUS_RL_AO, CUTOFF_RADIUS_RL_W and the subsection
-      ! GRID_OPTIMIZATION
-      CALL create_ri_rs_section(section)
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="RI_RS", &
+                          description="Hartree-Fock exchange of k-point calculations with the "// &
+                          "real-space resolution of the identity (RI-RS): the exchange matrix "// &
+                          "in the SCF, the energy, forces and stress, for POTENTIAL_TYPE "// &
+                          "COULOMB and SHORTRANGE (hybrid functionals such as PBE0 and "// &
+                          "HSE06). It requires the section "// &
+                          "[DFT%RI_RS%AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI) and at "// &
+                          "least 2 k-points along every direction. The RI-RS grid and the "// &
+                          "AUTO_RI basis are set in [DFT%RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS).", &
+                          citations=[Duchemin2019, Duchemin2021], &
+                          n_keywords=6, n_subsections=0, repeats=.FALSE.)
+
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, &
+                          name="_SECTION_PARAMETERS_", &
+                          description="Switches the RI-RS Hartree-Fock exchange on. An empty "// &
+                          "section, &RI_RS ... &END RI_RS, uses the default parameters.", &
+                          usage="&RI_RS .TRUE.", &
+                          default_l_val=.FALSE., &
+                          lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       ! EPS_FILTER
       CALL add_eps_filter_keyword(section)
       ! RI metric, shared with RI_RS_RPA and GW: REGULARIZATION_RI, CUTOFF_RADIUS_RI and
-      ! RI_CUTOFF_ATTENUATION; the RI basis itself is set in the subsection AUTO_RI below
+      ! RI_CUTOFF_ATTENUATION; the RI basis itself is set in DFT%RI_RS%AUTO_RI
       CALL add_ri_keywords(section)
       ! RESTART_FILE_NAME
       CALL add_restart_file_name_keyword(section, "HF_RI_RS")
-      ! subsection AUTO_RI, shared with RI_RS_RPA and GW: RI_AO_RATIO and
-      ! OCC_EMPTY_FRONTIER_ORBITAL_WINDOW; only here: REBUILD_INTERVAL and REBUILD_EPS_SCF_FACTOR
-      CALL create_auto_ri_section(subsection)
-      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_INTERVAL", &
-                          description="Number N of SCF steps after which the AUTO_RI basis "// &
-                          "is built again from the current density matrix; the default 0 "// &
-                          "builds it once, from the density matrix of the SCF guess. One uses "// &
-                          "N > 0 when the SCF guess is far from the converged density, so "// &
-                          "that the RI basis fits orbitals close to the converged ones. A "// &
-                          "rebuild keeps the RI-RS grid and computes again the RI-RS fit "// &
-                          "coefficients $Z_{\ell P}$ and the Coulomb interaction of the grid "// &
-                          "points. Rebuilds happen only in the SCF of the first geometry and "// &
-                          "stop once the SCF error is below REBUILD_EPS_SCF_FACTOR times "// &
-                          "EPS_SCF; later geometries and runs that read RESTART_FILE_NAME use "// &
-                          "the last basis. Often simpler: start from a converged PBE "// &
-                          "calculation (SCF_GUESS RESTART), whose orbitals are close to the "// &
-                          "hybrid ones, and keep N = 0.", &
-                          usage="REBUILD_INTERVAL 10", default_i_val=0)
-      CALL section_add_keyword(subsection, keyword)
-      CALL keyword_release(keyword)
-      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_EPS_SCF_FACTOR", &
-                          description="Factor f: REBUILD_INTERVAL builds "// &
-                          "the AUTO_RI basis again only while the SCF error is above f times "// &
-                          "EPS_SCF. One uses it so that the SCF can converge: every rebuild "// &
-                          "changes the RI basis and with it the exchange energy by a small "// &
-                          "step, so the SCF converges only once the basis is fixed.", &
-                          usage="REBUILD_EPS_SCF_FACTOR 1000", default_r_val=1000.0_dp)
-      CALL section_add_keyword(subsection, keyword)
-      CALL keyword_release(keyword)
-      CALL section_add_subsection(section, subsection)
-      CALL section_release(subsection)
 
    END SUBROUTINE create_hf_ri_rs_section
 

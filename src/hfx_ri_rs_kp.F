@@ -82,7 +82,8 @@ MODULE hfx_ri_rs_kp
    USE input_constants,                 ONLY: do_potential_coulomb,&
                                               do_potential_mix_cl,&
                                               do_potential_short
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -130,8 +131,8 @@ MODULE hfx_ri_rs_kp
         forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
         grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
         ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, min_screening_exponent, read_rirs_grid_opt, read_rirs_input, &
-        real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
+        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
+        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
         ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
         store_grid_and_auto_ri_of_first_geometry
    USE scf_control_types,               ONLY: scf_control_type
@@ -1347,7 +1348,7 @@ CONTAINS
       CALL hfx_ri_rs_kp_release(ri_rs_hfx)
       ALLOCATE (ri_rs_hfx)
 
-      ! 1. Input section DFT%XC%HF%RI_RS. A later geometry of the run, or a run with
+      ! 1. Input sections DFT%XC%HF%RI_RS and DFT%RI_RS. A later geometry of the run, or a run with
       !    RESTART_FILE_NAME, takes the RI-RS grid and the AUTO_RI basis of the first geometry
       CALL read_hfx_ri_rs_section_and_first_geometry(qs_env, ri_rs_section, potential_parameter, &
                                                      first_geometry, ri_rs_hfx, ri_metric)
@@ -1437,11 +1438,11 @@ CONTAINS
    END SUBROUTINE setup_hfx_ri_rs_kp
 
 ! **************************************************************************************************
-!> \brief Reads the input section DFT%XC%HF%RI_RS with its subsections AUTO_RI and
+!> \brief Reads the input sections DFT%XC%HF%RI_RS and DFT%RI_RS with its subsections AUTO_RI and
 !>        GRID_OPTIMIZATION into ri_rs_hfx, and takes the RI-RS grid, the AUTO_RI basis and the
 !>        way d_lP is computed from the first geometry, if they are available: at a later
 !>        geometry of the run, or from the restart file RESTART_FILE_NAME of an earlier run.
-!> \param qs_env cell, atoms, spins and k points of the SCF
+!> \param qs_env input, cell, atoms, spins and k points of the SCF
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
 !> \param potential_parameter interaction: COULOMB 1/r or SHORTRANGE erfc(ω r)/r
 !> \param first_geometry RI-RS grid and AUTO_RI basis of the first geometry
@@ -1459,15 +1460,26 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(OUT)           :: ri_metric
 
       CHARACTER(LEN=default_path_length)                 :: restart_file_name
+      LOGICAL                                            :: explicit
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_w
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(section_vals_type), POINTER                   :: auto_ri_section, input
 
       CALL get_qs_env(qs_env, atomic_kind_set=ri_rs_hfx%ri_rs%atomic_kind_set, &
                       cell=ri_rs_hfx%ri_rs%cell, particle_set=ri_rs_hfx%ri_rs%particle_set, &
                       para_env=para_env, kpoints=kpoints_scf, dft_control=dft_control, &
-                      matrix_w_kp=matrix_w)
+                      matrix_w_kp=matrix_w, input=input)
+      ! the RI-RS grid and the AUTO_RI basis are set in DFT%RI_RS of the FORCE_EVAL
+      auto_ri_section => section_vals_get_subs_vals(input, "DFT%RI_RS%AUTO_RI")
+      CALL section_vals_get(auto_ri_section, explicit=explicit)
+      IF (.NOT. explicit) CALL cp_abort(__LOCATION__, &
+                                        "DFT%XC%HF%RI_RS requires the section DFT%RI_RS%AUTO_RI")
+      CALL section_vals_val_get(input, "DFT%RI_RS%CUTOFF_RADIUS_RL_W", explicit=explicit)
+      IF (explicit) CALL cp_abort(__LOCATION__, &
+                                  "DFT%RI_RS%CUTOFF_RADIUS_RL_W has no effect in RI-RS "// &
+                                  "Hartree-Fock exchange; remove it")
       IF (kpoints_scf%symmetry) CPABORT("DFT%XC%HF%RI_RS requires KPOINTS%SYMMETRY F")
       ri_rs_hfx%nspins = dft_control%nspins
       ri_rs_hfx%nimages = dft_control%nimages
@@ -1491,13 +1503,12 @@ CONTAINS
       CALL section_vals_val_get(ri_rs_section, "REGULARIZATION_RI", &
                                 r_val=ri_rs_hfx%regularization_RI)
       CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", r_val=ri_metric%omega)
-      CALL section_vals_val_get(ri_rs_section, "AUTO_RI%REBUILD_INTERVAL", &
+      CALL section_vals_val_get(auto_ri_section, "REBUILD_INTERVAL", &
                                 i_val=ri_rs_hfx%auto_ri_rebuild_interval)
-      CALL section_vals_val_get(ri_rs_section, "AUTO_RI%REBUILD_EPS_SCF_FACTOR", &
+      CALL section_vals_val_get(auto_ri_section, "REBUILD_EPS_SCF_FACTOR", &
                                 r_val=ri_rs_hfx%auto_ri_rebuild_eps_scf_factor)
       CALL section_vals_val_get(ri_rs_section, "RESTART_FILE_NAME", c_val=restart_file_name)
-      CALL read_auto_ri_input(ri_rs_hfx%auto_ri, &
-                              section_vals_get_subs_vals(ri_rs_section, "AUTO_RI"), .TRUE.)
+      CALL read_auto_ri_input(ri_rs_hfx%auto_ri, auto_ri_section, .TRUE.)
 
       ! the keywords of the RI-RS grid and of d_lP are read after the data of the first geometry,
       ! which fix them at later geometries; the energy-weighted density matrix exists if the run
@@ -1506,9 +1517,7 @@ CONTAINS
                                                 ri_rs_hfx%auto_ri, restart_file_name, &
                                                 ASSOCIATED(matrix_w), &
                                                 ri_rs_hfx%ri_rs%particle_set, para_env)
-      CALL read_rirs_input(ri_rs_hfx%ri_rs, ri_rs_section)
-      CALL read_rirs_grid_opt(ri_rs_hfx%ri_rs, &
-                              section_vals_get_subs_vals(ri_rs_section, "GRID_OPTIMIZATION"))
+      CALL read_ri_rs_input(ri_rs_hfx%ri_rs, input)
 
       ! negative input values: RI metric, TIKHONOV, REGULARIZATION_RI and AO radius as in RI-RS RPA
       CALL set_ri_rs_kp_defaults(ri_rs_hfx%ri_rs, ri_metric, ri_rs_hfx%regularization_RI, .FALSE.)

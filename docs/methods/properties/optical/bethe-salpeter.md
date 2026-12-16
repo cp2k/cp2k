@@ -638,11 +638,11 @@ The *GW* of `PROPERTIES%BANDSTRUCTURE%GW` is designed for large systems \[[](#Gr
 requirements of its own:
 
 - A non-periodic cell, i.e. [PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC) `NONE`.
-- No [RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) subsection in
-  `PROPERTIES%BANDSTRUCTURE%GW`. By default, `PROPERTIES%BANDSTRUCTURE%GW` computes the three-center
-  integrals $(\mu\nu|P)$ of the resolution of the identity (RI) between atomic orbitals $\mu, \nu$
-  and RI basis functions $P$ explicitly; `RI_RS` replaces them by a representation on a real-space
-  grid. `PROPERTIES%BSE` builds its kernel from the explicit three-center integrals.
+- No [RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) section in `&DFT`. By default,
+  `PROPERTIES%BANDSTRUCTURE%GW` computes the three-center integrals $(\mu\nu|P)$ of the resolution
+  of the identity (RI) between atomic orbitals $\mu, \nu$ and RI basis functions $P$ explicitly;
+  `RI_RS` replaces them by a representation on a real-space grid. `PROPERTIES%BSE` builds its kernel
+  from the explicit three-center integrals.
 - The Γ-point only, i.e. no
   [BANDSTRUCTURE_PATH](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.BANDSTRUCTURE_PATH)
   subsection and no [DOS%KPOINTS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.DOS.KPOINTS) in

@@ -54,7 +54,6 @@ MODULE bse_bs_env_link
    USE dbt_matrix_redistribution,       ONLY: cp_fm_to_dbt
    USE gw_tensor_Gamma_3c,              ONLY: compute_3c_integrals
    USE gw_utils,                        ONLY: report_gw_level_marks
-   USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE input_constants,                 ONLY: bse_screening_w0
    USE input_section_types,             ONLY: section_vals_type
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -62,7 +61,8 @@ MODULE bse_bs_env_link
                                               int_8
    USE mo_window,                       ONLY: mo_window_type
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
+                                              parallel_gemm
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -129,7 +129,7 @@ CONTAINS
       ! check_cp2k_input refused each of these at input parsing with a message that says what to change;
       ! Gamma is the one k-point that carries the MOs and the energies read below
       IF (.NOT. bs_env%do_gw .OR. bs_env%do_periodic .OR. bs_env%do_gw_ri_rs .OR. bs_env%nkp_bs_and_DOS /= 1) THEN
-         CPABORT("PROPERTIES%BSE needs a non-periodic, Gamma-only GW without RI_RS")
+         CPABORT("PROPERTIES%BSE needs a non-periodic, Gamma-only GW without DFT%RI_RS")
       END IF
       ! read_bse_input told the GW at its init to keep its static W and the 3c neighbour list
       IF (.NOT. (bs_env%keep_W_freq_zero .AND. bs_env%keep_3c_nl) .OR. &

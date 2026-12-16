@@ -43,7 +43,6 @@ MODULE gw_utils_static_cohsex
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
    USE gw_utils_compute_V_and_W,        ONLY: fm_read,&
                                               fm_write
-   USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE input_constants,                 ONLY: cohsex_qp_update
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -52,7 +51,8 @@ MODULE gw_utils_static_cohsex
                                               default_string_length,&
                                               dp
    USE machine,                         ONLY: m_walltime
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
+                                              parallel_gemm
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt

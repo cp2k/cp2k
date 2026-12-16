@@ -75,6 +75,7 @@ MODULE input_cp2k_dft
    USE input_cp2k_projection_rtp,       ONLY: create_projection_rtp_section
    USE input_cp2k_qs,                   ONLY: create_lrigpw_section,&
                                               create_qs_section
+   USE input_cp2k_ri_rs,                ONLY: create_ri_rs_section
    USE input_cp2k_rsgrid,               ONLY: create_rsgrid_section
    USE input_cp2k_scf,                  ONLY: create_scf_section
    USE input_cp2k_smeagol,              ONLY: create_dft_smeagol_section
@@ -487,6 +488,10 @@ CONTAINS
       CALL section_release(subsection)
 
       CALL create_density_fitting_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL create_ri_rs_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
@@ -2292,13 +2297,13 @@ CONTAINS
                           description="RI framework of the Hartree and exchange kernels of the linearized RT-BSE. RS and "// &
                           "AO select their framework whatever GW was run; DEFAULT follows the GW. The full RT-BSE has no "// &
                           "RS kernel and overrides an explicit RS to AO with a warning. AO is not available with "// &
-                          "[PROPERTIES%BANDSTRUCTURE%GW%AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.AUTO_RI); "// &
+                          "[DFT%RI_RS%AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI); "// &
                           "the run aborts before the GW.", &
                           usage="KERNEL_RI RS", &
                           enum_c_vals=s2a("DEFAULT", "RS", "AO"), &
                           enum_i_vals=[rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_kernel_ri_ao], &
                           enum_desc=s2a("RS if the GW of PROPERTIES%BANDSTRUCTURE%GW runs with "// &
-                                        "[RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS), else AO.", &
+                                        "[DFT%RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS), else AO.", &
                                         "Real-space RI grid kernels (linearized RT-BSE only).", &
                                         "Kernels from the conventional three-center RI integrals over atomic orbitals."), &
                           default_i_val=rtp_bse_kernel_ri_default, n_var=1)
@@ -2439,7 +2444,7 @@ CONTAINS
                           enum_desc=s2a("$W = V + W^c(\omega=0)$, with the correlation part from the GW "// &
                                         "of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW); "// &
                                         "a static [COHSEX](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.COHSEX) without "// &
-                                        "[RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) keeps no "// &
+                                        "[DFT%RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) keeps no "// &
                                         "$W^c(\omega=0)$, and the run is refused.", &
                                         "$W = V$, the bare Coulomb interaction.", &
                                         "$W = \alpha V$, with $\alpha$ from ALPHA.", &

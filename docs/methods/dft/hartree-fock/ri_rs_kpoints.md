@@ -119,11 +119,11 @@ $E_\text{x}$ were derived for this implementation.
 ## Simple example (HSE06 for silicon)
 
 The input below computes the HSE06 energy of silicon. It starts from the restart file of a PBE
-calculation with the same basis set and k-point mesh. Only the two subsections
-[AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI) and
-[GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.GRID_OPTIMIZATION) are needed in
-`&RI_RS`: CP2K then builds the RI basis and the RI-RS grid itself. No RI basis set is given in
-`&KIND`.
+calculation with the same basis set and k-point mesh. The empty section `&RI_RS` in `&HF` switches
+RI-RS HFX on. Only the two subsections [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI) and
+[GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION) are needed in the section
+[&RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) of `&DFT`: CP2K then builds the RI basis and the RI-RS
+grid itself. No RI basis set is given in `&KIND`.
 
 ```none
 &GLOBAL
@@ -144,6 +144,13 @@ calculation with the same basis set and k-point mesh. Only the two subsections
       CUTOFF 600
       REL_CUTOFF 60
     &END MGRID
+    &RI_RS
+      &AUTO_RI
+        RI_AO_RATIO 3
+      &END AUTO_RI
+      &GRID_OPTIMIZATION
+      &END GRID_OPTIMIZATION
+    &END RI_RS
     &SCF
       EPS_SCF 1.0E-6
       SCF_GUESS RESTART
@@ -172,11 +179,6 @@ calculation with the same basis set and k-point mesh. Only the two subsections
           OMEGA 0.11
         &END INTERACTION_POTENTIAL
         &RI_RS
-          &AUTO_RI
-            RI_AO_RATIO 3
-          &END AUTO_RI
-          &GRID_OPTIMIZATION
-          &END GRID_OPTIMIZATION
         &END RI_RS
       &END HF
     &END XC
@@ -208,19 +210,18 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
 
 - **Start from a converged PBE calculation**
   ([SCF_GUESS RESTART](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.SCF_GUESS)). The RI basis of
-  [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI) is fitted to the orbitals of the SCF
-  guess. The PBE orbitals are already close to the hybrid ones, so the RI basis fits well and the
-  SCF needs few steps. Without such a restart file,
-  [REBUILD_INTERVAL](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.REBUILD_INTERVAL) builds the RI
-  basis again during the SCF.
-- **Size of the RI basis**:
-  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.RI_AO_RATIO) is the number of RI
-  functions per AO basis function (default 3). Larger values are more accurate and need more time
-  and memory. Compare values such as 2, 3 and 4 until the band gap or the lattice constant is
-  converged.
+  [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI) is fitted to the orbitals of the SCF guess.
+  The PBE orbitals are already close to the hybrid ones, so the RI basis fits well and the SCF needs
+  few steps. Without such a restart file,
+  [REBUILD_INTERVAL](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI.REBUILD_INTERVAL) builds the RI basis
+  again during the SCF.
+- **Size of the RI basis**: [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI.RI_AO_RATIO) is
+  the number of RI functions per AO basis function (default 3). Larger values are more accurate and
+  need more time and memory. Compare values such as 2, 3 and 4 until the band gap or the lattice
+  constant is converged.
 - **Size of the RI-RS grid**:
-  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO) is the number
-  of grid points per AO basis function. The default depends on the basis set (7 to 14) and is 16 for
+  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO) is the number of
+  grid points per AO basis function. The default depends on the basis set (7 to 14) and is 16 for
   forces and stress. More grid points are more accurate and need more time and memory.
 - **Interaction**:
   [POTENTIAL_TYPE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.POTENTIAL_TYPE) `COULOMB`
@@ -239,11 +240,10 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
 - **k-point mesh**: at least 2 k-points along every direction are needed, for example
   `SCHEME MONKHORST-PACK 2 2 2`. The $\Gamma$-point alone is not implemented. The cell has to be
   periodic in all three directions.
-- **Integrals** $d_{\ell P}$:
-  [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.D_LP_COMPUTATION) selects how they are
-  computed. `ANALYTIC` uses analytic three-center integrals with lattice sums, `NUMERIC` integrates
-  on a uniform real-space grid. The default `AUTO` estimates the time of both and takes the faster
-  one.
+- **Integrals** $d_{\ell P}$: [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.D_LP_COMPUTATION)
+  selects how they are computed. `ANALYTIC` uses analytic three-center integrals with lattice sums,
+  `NUMERIC` integrates on a uniform real-space grid. The default `AUTO` estimates the time of both
+  and takes the faster one.
 - **Several geometries**: a geometry or cell optimization keeps the RI basis and the grid points of
   its first geometry (the grid points move with their atoms). For the points of an equation of
   state, or for a restarted optimization, read the file `<PROJECT>-HF_RI_RS.restart` of the first

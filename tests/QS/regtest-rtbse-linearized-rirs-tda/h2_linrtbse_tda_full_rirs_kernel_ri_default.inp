@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! Full RI-RS TDA without KERNEL_RI, so DEFAULT must resolve to RS from &RI_RS in &GW: peaks and
+! Full RI-RS TDA without KERNEL_RI, so DEFAULT must resolve to RS from DFT%RI_RS: peaks and
 ! alpha(0) as in h2_linrtbse_tda_full_rirs.inp, and no AO-RI 3c-integral workspace in the output.
 &MOTION
   &MD
@@ -49,6 +49,8 @@
         TDA T
       &END RTBSE
     &END REAL_TIME_PROPAGATION
+    &RI_RS T
+    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_SCF 1.0E-6
@@ -76,8 +78,6 @@
           &RESTART OFF
           &END RESTART
         &END PRINT
-        &RI_RS T
-        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES
