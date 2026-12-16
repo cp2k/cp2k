@@ -292,6 +292,8 @@ CONTAINS
       current_induced(:) = CMPLX(0.0, 0.0, KIND=dp)
       IF (do_current_induced_output) ALLOCATE (densmat_zero(sbe_env%n_ao, sbe_env%n_ao))
       sbe_env%occ_numbers(:, :) = 0.0_dp
+      ! The source rank prints A(t) to FIELD and can hold no kpoints
+      IF (sbe_env%local_nkp == 0) CALL propagate_vector_potential(sbe_env)
 
       ! Iterate over local group of kpoints
       DO ikp = sbe_env%kpoints%kp_dist(1, sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
@@ -491,6 +493,29 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE propagate_density_at_kp
+! **************************************************************************************************
+!> \brief A(t+dt) into vector_potential_next by the RK4 step of propagate_density_at_kp, so that a
+!>        rank without kpoints holds the A(t) the propagating ranks use:
+!>        A(t+dt) = A(t) - dt/6 (E(t) + 4 E(t+dt/2) + E(t+dt))
+!> \param sbe_env SBE environment
+!> \date 12.2026
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE propagate_vector_potential(sbe_env)
+      TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
+
+      sbe_env%vector_potential_ks(1, :) = -sbe_env%field(:)
+      CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
+                           step_opt=0, dt_opt=0.5_dp*sbe_env%sim_dt)
+      sbe_env%vector_potential_ks(2, :) = -sbe_env%field_next(:)
+      sbe_env%vector_potential_ks(3, :) = -sbe_env%field_next(:)
+      CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
+                           step_opt=1, dt_opt=sbe_env%sim_dt)
+      sbe_env%vector_potential_ks(4, :) = -sbe_env%field_next(:)
+      sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + (sbe_env%sim_dt/6.0_dp)* &
+                                         (sbe_env%vector_potential_ks(1, :) + 2.0_dp*sbe_env%vector_potential_ks(2, :) + &
+                                          2.0_dp*sbe_env%vector_potential_ks(3, :) + sbe_env%vector_potential_ks(4, :))
+   END SUBROUTINE propagate_vector_potential
 ! **************************************************************************************************
 !> \brief Calculates the propagator commutator, used in different propagator methods
 !> \param commutator Resulting commutator matrix
