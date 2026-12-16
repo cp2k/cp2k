@@ -3295,6 +3295,15 @@ CONTAINS
       quartet_class_idx = para_env%mepos + 1
       ALLOCATE (n_quartets(n_quartet_classes), source=0_int_8)
       ALLOCATE (timings(n_quartet_classes), source=0.0_dp)
+      iw = -1
+      IF (my_geo_change) THEN
+         iw = cp_print_key_unit_nr(logger, hfx_section, "HF_INFO", extension=".scfLog")
+         IF (iw > 0) THEN
+            WRITE (UNIT=iw, FMT="(/,T3,A,1X,I0,A)") &
+               "HFX_LIBHERIC_INFO| Rank", para_env%mepos, " works on quartet classes:"
+            CALL m_flush(iw)
+         END IF
+      END IF
 
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(atom_ij_idx, atom_pairs, cell, basis_parameter, basis_parameter_l, fac, &
@@ -3302,13 +3311,13 @@ CONTAINS
       !$OMP        n_quartet_classes, l_max, nso, &
       !$OMP        log10_eps_schwarz, max_npgf, nkind, para_env, ctx_handles, x_data, t_start, t_stop, timings, &
       !$OMP        n_quartets, next_quartet_idx_win, next_quartet_idx, quartet_class_idx, n_classes_on_rank, &
-      !$OMP        hfx_section, logger) &
+      !$OMP        hfx_section, iw, logger) &
       !$OMP PRIVATE(i_thread)
       i_thread = omp_get_thread_num() ! Before the BLOCK statement to circumvent bug in GCC 13.2:
       ! https://gcc.gnu.org/bugzilla/show_bug.cgi?id=114373
       parallel_compute: BLOCK
          INTEGER                                :: iatom, jatom, katom, latom, &
-                                                   ikind, jkind, kkind, lkind, iw, kind_kind_idx, &
+                                                   ikind, jkind, kkind, lkind, kind_kind_idx, &
                                                    la, lb, lc, ld, swap_id
          INTEGER                                :: quartet_class(4)
          INTEGER(int_8)                         :: local_atom_ij_idx, atom_kl_idx, n_quartets_local
@@ -3349,13 +3358,15 @@ CONTAINS
             lc = quartet_class(3)
             ld = quartet_class(4)
             !$OMP MASTER
-            iw = cp_print_key_unit_nr(logger, hfx_section, "HF_INFO", extension=".scfLog")
             IF (iw > 0) THEN
-               WRITE (iw, "(T3,A,I3,2(A,I1,I1),A)") "HFX_LIBHERIC_INFO| Rank", para_env%mepos, &
-                  " -- computing (", la, lb, "|", lc, ld, ")"
+               IF (MODULO(n_classes_on_rank - 1, 10) == 0) THEN
+                  WRITE (UNIT=iw, FMT="(T4,A,2(I1),A,2(I1),A)", ADVANCE="NO") "(", la, lb, "|", lc, ld, ")"
+               ELSE
+                  WRITE (UNIT=iw, FMT="(1X,A,2(I1),A,2(I1),A)", ADVANCE="NO") "(", la, lb, "|", lc, ld, ")"
+               END IF
+               IF (MODULO(n_classes_on_rank, 10) == 0) WRITE (UNIT=iw, FMT="(A)") ""
                CALL m_flush(iw)
             END IF
-            CALL cp_print_key_finished_output(iw, logger, hfx_section, "HF_INFO")
             !$OMP END MASTER
             CALL hfx_libheric_set_quartet_class(local_ctx, la, lb, lc, ld)
             IF (.NOT. hfx_libheric_is_functional(local_ctx)) CPABORT("ACC not functional")
@@ -3496,14 +3507,6 @@ CONTAINS
             !$OMP MASTER
             t_stop = m_walltime()
             timings(quartet_class_idx) = t_stop - t_start
-            iw = cp_print_key_unit_nr(logger, hfx_section, "HF_INFO", extension=".scfLog")
-            IF (iw > 0) THEN
-               WRITE (UNIT=iw, FMT="(T3,A,I3,2(A,I1,I1),A,T60,A,I15,T85,A,F8.3)") &
-                  "HFX_LIBHERIC_INFO| Rank", para_env%mepos, " computed (", la, lb, "|", lc, ld, ")", &
-                  "quartets:", n_quartets(quartet_class_idx), "time [s]:", timings(quartet_class_idx)
-               CALL m_flush(iw)
-            END IF
-            CALL cp_print_key_finished_output(iw, logger, hfx_section, "HF_INFO")
             CALL next_quartet_idx_win%lock_exc(para_env%source)
             CALL next_quartet_idx_win%get(next_quartet_idx, para_env%source, LEN=1)
             CALL next_quartet_idx_win%flush(para_env%source)
@@ -3634,13 +3637,28 @@ CONTAINS
          ehfx = 0.5_dp*(ene_x_aa + ene_x_bb)
       END BLOCK
 
-      iw = cp_print_key_unit_nr(logger, hfx_section, "HF_INFO", extension=".scfLog")
-      IF (iw > 0) THEN
-         WRITE (UNIT=iw, FMT="((T3,A,T60,I21),/)") &
-            "HFX_LIBHERIC_INFO| Quartet classes computed on this rank:", n_classes_on_rank
-         CALL m_flush(iw)
-      END IF
-      CALL cp_print_key_finished_output(iw, logger, hfx_section, "HF_INFO")
+      BLOCK
+         INTEGER                                            :: i_class
+         INTEGER, DIMENSION(4)                              :: qc
+         IF (my_geo_change) THEN
+            CALL para_env%sum(n_quartets)
+            CALL para_env%sum(timings)
+         END IF
+         IF (iw > 0) THEN
+            IF (MODULO(n_classes_on_rank, 10) /= 0) WRITE (UNIT=iw, FMT="(A)") ""
+            WRITE (UNIT=iw, FMT="(T3,A,1X,I0)") &
+               "HFX_LIBHERIC_INFO| Quartet classes computed on this rank:", n_classes_on_rank
+            WRITE (UNIT=iw, FMT="(/,T3,A,T27,A,T43,A)") "quartet class", "quartets", "time [s]"
+            WRITE (UNIT=iw, FMT="(T3,48('-'))")
+            DO i_class = 1, n_quartet_classes
+               qc = hfx_libheric_idx_to_quartet_class(i_class, l_max)
+               WRITE (UNIT=iw, FMT="(T3,A,2(I1),A,2(I1),A,T20,I15,T39,F12.3)") &
+                  "(", qc(1), qc(2), "|", qc(3), qc(4), ")", n_quartets(i_class), timings(i_class)
+            END DO
+            CALL m_flush(iw)
+            CALL cp_print_key_finished_output(iw, logger, hfx_section, "HF_INFO")
+         END IF
+      END BLOCK
 
       CALL hfx_libheric_free_accelerator_contexts(ctx_handles, SIZE(ctx_handles))
       CALL next_quartet_idx_win%free()
