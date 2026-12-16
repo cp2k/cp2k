@@ -25,6 +25,7 @@ MODULE ri_rs_kp_types
                                               k_grid_to_cell_work_type,&
                                               lattice_fft_profile_type
    USE kpoint_types,                    ONLY: kpoint_type
+   USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE ri_rs_types,                     ONLY: ri_rs_env
 #include "../base/base_uses.f90"
 
@@ -49,6 +50,8 @@ MODULE ri_rs_kp_types
       TYPE(ri_rs_env), POINTER                  :: ri_rs => NULL()
       TYPE(auto_ri_type), POINTER               :: auto_ri => NULL()
       TYPE(cp_fm_struct_type), POINTER          :: ri_matrix_struct => NULL()
+      ! All grid batches of this geometry reuse the same per-thread contexts.
+      TYPE(local_gemm_pool_type)                :: gemm
       INTEGER                                   :: nkp = 0, n_ao = 0, n_RI = 0
       ! First and last AO and RI function of each atom
       INTEGER, ALLOCATABLE                      :: i_ao_start_from_atom(:), i_ao_end_from_atom(:), &
@@ -96,6 +99,7 @@ MODULE ri_rs_kp_types
    ! fraction_of_all_ll of all (r_l, r_l'); this rank owns the n_ll (r_l, r_l') from
    ! first_ll on.
    TYPE X_ll_fft_type
+      TYPE(local_gemm_pool_type), POINTER    :: gemm => NULL() ! Owned by ri_rs_kp_type
       INTEGER                                :: first_col = 1, last_col = 0, first_ll = 1
       REAL(KIND=dp)                          :: fraction_of_all_ll = 1.0_dp
       INTEGER                                :: n_ll = 0, width = 0, k_batch = 0, output_batch = 1, &
@@ -238,6 +242,7 @@ CONTAINS
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
 
       IF (.NOT. ASSOCIATED(ri_rs_kp)) RETURN
+      CALL ri_rs_kp%gemm%release()
       IF (ALLOCATED(ri_rs_kp%metric_lattice)) CALL cp_fm_release(ri_rs_kp%metric_lattice)
       DEALLOCATE (ri_rs_kp)
 
