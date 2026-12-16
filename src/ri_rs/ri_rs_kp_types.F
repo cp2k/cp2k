@@ -100,7 +100,7 @@ MODULE ri_rs_kp_types
    TYPE X_ll_fft_type
       INTEGER                                :: first_col = 1, last_col = 0, first_ll = 1
       REAL(KIND=dp)                          :: fraction_of_all_ll = 1.0_dp
-      INTEGER                                :: n_ll = 0, width = 0, k_batch = 0, &
+      INTEGER                                :: n_ll = 0, width = 0, k_batch = 0, output_batch = 1, &
                                                 n_G_ll_from_conjugate = 0, nmesh(3) = 0
       INTEGER(KIND=int_8)                    :: nfft_grid = 0_int_8, spectrum_columns = 0_int_8
       LOGICAL                                :: cache_hit = .FALSE.

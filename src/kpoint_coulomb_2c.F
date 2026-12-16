@@ -1184,7 +1184,7 @@ CONTAINS
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
-      LOGICAL :: distributed, q_plus_G_zero_kept
+      LOGICAL :: distributed, parallel_terms, q_plus_G_zero_kept
       REAL(KIND=dp) :: a(3, 3), b(3, 3), normal(3), tangent(3), origin(3), low(3), high(3), &
                        angle, coord(3), cutoff, measure, span
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
@@ -1275,8 +1275,10 @@ CONTAINS
          weights(:) = 0.5_dp*weights
       END IF
 
-      ! Dense work is distributed over q points. At Gamma, parallelize the terms for its single q point.
-      IF (distributed) THEN
+      ! A dense 3D batch may contain just one local q point. Parallelize its G vectors
+      ! as at Gamma, without starting an outer OpenMP team for a single iteration.
+      parallel_terms = distributed .OR. (ndim == 3 .AND. SIZE(local_q, 2) == 1)
+      IF (parallel_terms) THEN
          CALL accumulate_q(1)
       ELSE
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(local_q) PRIVATE(iq)
@@ -1336,7 +1338,7 @@ CONTAINS
                      END IF
                      IF (nt < batch_size .AND. ANY([ix, iy, iz] /= n)) CYCLE
                      IF (nt == 0) CYCLE
-!$OMP PARALLEL DO IF(distributed) DEFAULT(NONE) SHARED(nt, waves, factors, particles, qs_kinds, cell, &
+!$OMP PARALLEL DO IF(parallel_terms) DEFAULT(NONE) SHARED(nt, waves, factors, particles, qs_kinds, cell, &
 !$OMP           basis_type, bf_start, bf_end, atom_needed, pairs) PRIVATE(j, plus)
                      DO j = 1, nt
                         CALL gaussian_basis_fourier(waves(:, j), particles, qs_kinds, cell, basis_type, &

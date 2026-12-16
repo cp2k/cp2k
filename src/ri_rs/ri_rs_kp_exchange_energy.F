@@ -457,7 +457,7 @@ CONTAINS
       CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp)
       CALL X_ll_fft_execute(plan, D_ll_k, cell_active, 'E^EXX: product V D of the exchange operator')
       CALL add_ll_matrices_times_vectors(D_ll_k, para_env, plan, k_counts, orbitals, &
-                                         exchange_times_orbitals)
+                                         exchange_times_orbitals, plan%output_batch)
       DEALLOCATE (cell_active)
 
    END SUBROUTINE exchange_operator_times_orbitals
@@ -622,7 +622,8 @@ CONTAINS
 
       plan%n_resident = n_batches
       CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
-                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., reuse=reuse)
+                           index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., &
+                           reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
       IF (i_batch == 1) THEN
          CPASSERT(ALLOCATED(ri_rs_kp%K_q))
          CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
@@ -636,7 +637,8 @@ CONTAINS
       IF (.NOT. ASSOCIATED(ri_rs_kp%qpoints, ri_rs_kp%kpoints)) THEN
          CALL X_ll_fft_release(plan)
          plan%n_resident = n_batches
-         CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., reuse=reuse)
+         CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
+                              reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
       END IF
       CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
 

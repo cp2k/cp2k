@@ -514,9 +514,10 @@ CONTAINS
 !>        X_ll'(q) = Σ_R e^{iq·R} X_ll'(R) on the q mesh
 !> \param reuse earlier plan whose FFT inputs may be reused. The plans run in sequence and
 !>        are released in reverse order.
+!> \param batch_output return the full mesh in the same rank blocks as the inverse FFT input
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
@@ -525,6 +526,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: q_indices(:), index_of_minus_q(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
       TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
+      LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output
 
       INTEGER :: count, fft_count, first, first_col, first_ll, half_shift(3), i, i_col, i_extract, &
          i_first, i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, &
@@ -577,6 +579,15 @@ CONTAINS
       n_ll_in_batch = INT(last_col, int_8)*(last_col + 1)/2 - ll_before
       plan%fraction_of_all_ll = REAL(n_ll_in_batch, dp)/REAL(n_ll_of_grid, dp)
       plan%k_batch = columns_per_mpi_batch(n_ll_in_batch, n_k, n_rank)
+      plan%output_batch = 1
+      IF (PRESENT(batch_output)) THEN
+         IF (batch_output) THEN
+            CPASSERT(.NOT. PRESENT(q_indices))
+            ! Reuse the inverse permutation in both directions. Keep the receive buffer bounded.
+            plan%k_batch = MIN(plan%k_batch, MAX(1, INT(X_ll_fft_batch_bytes/(complex_bytes*n_ll_in_batch))))
+            plan%output_batch = plan%k_batch
+         END IF
+      END IF
       CALL ll_of_ranks(INT(n_ll_in_batch), n_rank, plan%ll_counts, plan%ll_displs)
       first_ll = INT(ll_before) + plan%ll_displs(env%mepos) + 1
       n_ll = plan%ll_counts(env%mepos)
@@ -649,7 +660,7 @@ CONTAINS
       ! Half a mesh step of the q mesh: the summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil
       ! products are then antiperiodic over the supercell, otherwise periodic
       half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*ri_rs_kp%qpoints%xkp(:, 1)), 2)
-      ! Forward FFT extraction follows the requested q order, independently of the inverse input layout.
+      ! Use the requested q order, or the inverse rank blocks for batched HFX back-projection.
       n_extract = n_k
       IF (PRESENT(q_indices)) THEN
          IF (ANY(q_indices < 1 .OR. q_indices > n_k)) THEN
@@ -663,6 +674,7 @@ CONTAINS
          ik = iq
          IF (PRESENT(q_indices)) ik = q_indices(iq)
          isource = native_to_input(ik)
+         IF (plan%output_batch > 1) isource = iq
          grid_linear(iq) = forward%k_slot(isource)
          partner_linear(iq) = forward%k_slot(forward%k_partner(isource))
       END DO
@@ -970,6 +982,52 @@ CONTAINS
    END SUBROUTINE X_ll_fft_execute
 
 ! **************************************************************************************************
+!> \brief Exchange a batch of grid columns stored in destination-rank order.
+!> \param X_ll_q packed columns of all points on this rank
+!> \param para_env ...
+!> \param fft ...
+!> \param counts number of points of each rank
+!> \param first first local point of the batch
+!> \param batch_width maximum points per destination
+!> \param i_column number of points sent so far
+!> \param received packed data from each source rank
+!> \param recv_displs offsets of the source ranks
+!> \param n_recv number of local points received
+! **************************************************************************************************
+   SUBROUTINE receive_ll_batch(X_ll_q, para_env, fft, counts, first, batch_width, i_column, &
+                               received, recv_displs, n_recv)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: X_ll_q(:, :, :)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      INTEGER, INTENT(IN)                                :: counts(0:), first, batch_width
+      INTEGER, INTENT(INOUT)                             :: i_column
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: received(:)
+      INTEGER, INTENT(OUT)                               :: recv_displs(0:), n_recv
+
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: sent(:)
+      COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
+      INTEGER :: i_rank, n_local, n_selected, n_send, send_displs(0:para_env%num_pe - 1), &
+         send_counts(0:para_env%num_pe - 1), recv_counts(0:para_env%num_pe - 1)
+
+      n_local = SIZE(X_ll_q, 1)
+      unused_send = z_zero
+      n_selected = 0
+      DO i_rank = 0, para_env%num_pe - 1
+         n_send = MAX(0, MIN(batch_width, counts(i_rank) - first + 1))
+         send_counts(i_rank) = n_local*n_send
+         send_displs(i_rank) = n_local*n_selected
+         n_selected = n_selected + n_send
+      END DO
+      sent => unused_send
+      IF (n_local > 0) sent(1:n_local*n_selected) => X_ll_q(:, :, i_column + 1:i_column + n_selected)
+      i_column = i_column + n_selected
+      n_recv = MAX(0, MIN(batch_width, counts(para_env%mepos) - first + 1))
+      recv_counts(:) = fft%ll_counts*n_recv
+      recv_displs(:) = fft%ll_displs*n_recv
+      CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
+   END SUBROUTINE receive_ll_batch
+
+! **************************************************************************************************
 !> \brief Transfer unordered (r_l, r_l') into bounded q batches and consume the Hermitian
 !>        column_batches as Z(q)^H χ(q) Z(q), without expanding a full grid matrix.
 !> \param X_ll_q Compact q columns in batch and destination order
@@ -1000,23 +1058,17 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_batch(:, :), column_batch(:, :), &
                                                             received(:), work(:, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: sent(:)
-      COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
       INTEGER :: capacity, first_col, first_q, first_row, handle, i_column, i_job, i_needed, &
-         i_rank, last_col, last_ri_batch, n_cols, n_local, n_rank, n_recv, n_rows, n_selected, &
-         n_send
+         last_col, last_ri_batch, n_cols, n_recv, n_rows
       REAL(KIND=dp)                                      :: started
-      INTEGER :: send_displs(0:para_env%num_pe - 1), send_counts(0:para_env%num_pe - 1), &
-         recv_displs(0:para_env%num_pe - 1), recv_counts(0:para_env%num_pe - 1)
+      INTEGER :: recv_displs(0:para_env%num_pe - 1)
 
       CALL timeset(routineN, handle)
 
-      n_rank = para_env%num_pe
-      n_local = SIZE(X_ll_q, 1)
       CPASSERT(SIZE(X_ll_q, 2) == 1)
       CPASSERT(SIZE(X_ll_q, 3) == SUM(q_counts))
       CPASSERT(SIZE(chi_q) == q_counts(para_env%mepos))
-      CPASSERT(batch_width > 0)
+      CPASSERT(batch_width > 0 .AND. n_workers > 0)
       ! T = U^H Z has rows only in the grid columns of the batch.
       first_row = fft%first_col
       n_rows = fft%last_col - fft%first_col + 1
@@ -1024,25 +1076,11 @@ CONTAINS
       ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*capacity)), work(n_rows, MERGE(n_aux, 0, capacity > 0)), &
                 chi_batch(MERGE(n_aux, 0, capacity > 0), n_aux))
       last_ri_batch = 1 + (n_aux - 1)/ri_columns_per_batch*ri_columns_per_batch
-      unused_send = z_zero
       i_column = 0
       projection_seconds = 0.0_dp
       DO first_q = 1, MAXVAL(q_counts), batch_width
-         n_selected = 0
-         DO i_rank = 0, n_rank - 1
-            n_send = MAX(0, MIN(batch_width, q_counts(i_rank) - first_q + 1))
-            send_counts(i_rank) = n_local*n_send
-            send_displs(i_rank) = n_local*n_selected
-            n_selected = n_selected + n_send
-         END DO
-         sent => unused_send
-         IF (n_local > 0) sent(1:n_local*n_selected) => X_ll_q(:, :, i_column + 1:i_column + n_selected)
-         i_column = i_column + n_selected
-         n_recv = MAX(0, MIN(batch_width, q_counts(para_env%mepos) - first_q + 1))
-         recv_counts(:) = fft%ll_counts*n_recv
-         recv_displs(:) = fft%ll_displs*n_recv
-         CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
-
+         CALL receive_ll_batch(X_ll_q, para_env, fft, q_counts, first_q, batch_width, i_column, &
+                               received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
          IF (fft_profile_enabled) started = m_walltime()
          !$OMP PARALLEL DEFAULT(NONE) IF(n_workers > 1) NUM_THREADS(n_workers) &
@@ -1231,15 +1269,16 @@ CONTAINS
 !>        owner, which adds the grid columns of the batch, H Y = U Y + Uᴴ Y with
 !>        U = triu(H,1) + diag(H)/2 of unpack_ll_columns.
 !> \param X_ll_q H_ll'(p), indexed
-!>        ((r_l, r_l') of this rank, 1, point p in the order of mesh_points_in_exchange_order)
+!>        ((r_l, r_l') of this rank, 1, point p in destination order within each batch)
 !> \param para_env parallel environment of the ranks that own the points
 !> \param fft (r_l, r_l') and grid columns of the batch
 !> \param counts number of points of each rank, indexed (rank), from 0
 !> \param vectors Y(p), indexed (grid point l, vector, own point)
 !> \param products H(p) Y(p) is added, same layout as vectors
+!> \param batch_width points per rank per exchange (one for mesh_points_in_exchange_order)
 ! **************************************************************************************************
    SUBROUTINE add_ll_matrices_times_vectors(X_ll_q, para_env, fft, counts, vectors, &
-                                            products)
+                                            products, batch_width)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: X_ll_q(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
@@ -1247,16 +1286,15 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: vectors(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
          TARGET                                          :: products(:, :, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_ll_matrices_times_vectors'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :), received(:)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: products_job(:), sent(:), vectors_job(:)
-      COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
-      INTEGER :: first_col, handle, i_rank, job, last_col, n_cols, n_grid, n_ll_local, &
-         n_points_sent, n_recv, n_sending_ranks, n_vectors, send_displs(0:para_env%num_pe - 1), &
-         send_counts(0:para_env%num_pe - 1), recv_displs(0:para_env%num_pe - 1), &
-         recv_counts(0:para_env%num_pe - 1)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :, :), received(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: products_job(:), vectors_job(:)
+      INTEGER :: first, first_col, handle, i_column, i_job, ithread, job, last_col, n_cols, &
+         n_grid, n_ll_local, n_recv, n_vectors, n_workers, width, &
+         recv_displs(0:para_env%num_pe - 1)
 
       CALL timeset(routineN, handle)
 
@@ -1271,46 +1309,47 @@ CONTAINS
                        "rank times the number of ranks, or the grid points times the number of "// &
                        "vectors, exceed 2^31.")
       END IF
+      CPASSERT(SIZE(X_ll_q, 2) == 1)
       CPASSERT(SIZE(X_ll_q, 3) == SUM(counts))
       CPASSERT(SIZE(vectors, 3) == counts(para_env%mepos))
-      ALLOCATE (received(MAX(1, SUM(fft%ll_counts))), &
-                ll_columns(n_grid, MIN(n_grid, ll_batch_cols)))
-      unused_send = z_zero
-      n_points_sent = 0
-      DO job = 1, MAXVAL(counts)
-         n_sending_ranks = 0
-         DO i_rank = 0, para_env%num_pe - 1
-            send_counts(i_rank) = MERGE(n_ll_local, 0, counts(i_rank) >= job)
-            send_displs(i_rank) = n_ll_local*n_sending_ranks
-            n_sending_ranks = n_sending_ranks + MERGE(1, 0, counts(i_rank) >= job)
-         END DO
-         sent => unused_send
-         IF (n_ll_local > 0) sent(1:n_ll_local*n_sending_ranks) => &
-            X_ll_q(:, :, n_points_sent + 1:n_points_sent + n_sending_ranks)
-         n_points_sent = n_points_sent + n_sending_ranks
-         n_recv = MERGE(1, 0, counts(para_env%mepos) >= job)
-         recv_counts(:) = fft%ll_counts*n_recv
-         recv_displs(:) = fft%ll_displs*n_recv
-         CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
+      width = 1
+      IF (PRESENT(batch_width)) width = batch_width
+      CPASSERT(width > 0 .AND. width <= MAX(1, fft%k_batch))
+      n_workers = 1
+!$    n_workers = MAX(1, MIN(width, counts(para_env%mepos), omp_get_max_threads()))
+      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*MIN(width, counts(para_env%mepos)))), &
+                ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
+      i_column = 0
+      DO first = 1, MAXVAL(counts), width
+         CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &
+                               received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
-         vectors_job(1:n_grid*n_vectors) => vectors(:, :, job)
-         products_job(1:n_grid*n_vectors) => products(:, :, job)
-         ! The rows of U Y overlap between the blocks of grid columns: the blocks are added one
-         ! after the other.
-         DO first_col = fft%first_col, fft%last_col, ll_batch_cols
-            last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
-            n_cols = last_col - first_col + 1
-            CALL unpack_ll_columns(fft, first_col, n_cols, 1, received, recv_displs, &
-                                   ll_columns)
-            CALL zgemm('N', 'N', last_col, n_vectors, n_cols, z_one, ll_columns, n_grid, &
-                       vectors_job(first_col:), n_grid, &
-                       z_one, products_job, n_grid)
-            CALL zgemm('C', 'N', n_cols, n_vectors, last_col, z_one, ll_columns, n_grid, &
-                       vectors_job, n_grid, &
-                       z_one, products_job(first_col:), n_grid)
+         ! Different points have disjoint products. Keep the overlapping column updates in order.
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
+         !$OMP SHARED(fft, first, n_recv, n_grid, n_vectors, received, recv_displs, vectors, products, ll_columns) &
+         !$OMP PRIVATE(ithread, job, first_col, last_col, n_cols, vectors_job, products_job)
+         DO i_job = 1, n_recv
+            ithread = 1
+!$          ithread = omp_get_thread_num() + 1
+            job = first + i_job - 1
+            vectors_job(1:n_grid*n_vectors) => vectors(:, :, job)
+            products_job(1:n_grid*n_vectors) => products(:, :, job)
+            DO first_col = fft%first_col, fft%last_col, ll_batch_cols
+               last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
+               n_cols = last_col - first_col + 1
+               CALL unpack_ll_columns(fft, first_col, n_cols, i_job, received, recv_displs, &
+                                      ll_columns(:, :, ithread))
+               CALL zgemm('N', 'N', last_col, n_vectors, n_cols, z_one, ll_columns(1, 1, ithread), n_grid, &
+                          vectors_job(first_col:), n_grid, &
+                          z_one, products_job, n_grid)
+               CALL zgemm('C', 'N', n_cols, n_vectors, last_col, z_one, ll_columns(1, 1, ithread), n_grid, &
+                          vectors_job, n_grid, &
+                          z_one, products_job(first_col:), n_grid)
+            END DO
          END DO
+         !$OMP END PARALLEL DO
       END DO
-      CPASSERT(n_points_sent == SIZE(X_ll_q, 3))
+      CPASSERT(i_column == SIZE(X_ll_q, 3))
       DEALLOCATE (received, ll_columns)
 
       CALL timestop(handle)
