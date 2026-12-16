@@ -7,7 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief Input of the real-space resolution of the identity (RI-RS), shared by GW in
-!>        PROPERTIES%BANDSTRUCTURE%GW and by RPA in DFT%XC%WF_CORRELATION%RI_RS_RPA
+!>        PROPERTIES%BANDSTRUCTURE%GW, RPA in DFT%XC%WF_CORRELATION%RI_RS_RPA and DFT%XC%HF
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE input_cp2k_ri_rs
@@ -214,14 +214,12 @@ CONTAINS
                           description="Optimizes an RI basis for RI-RS RPA and GW, for molecules "// &
                           "and for periodic systems with k-points, and for RI-RS Hartree-Fock "// &
                           "exchange (DFT%XC%HF%RI_RS). The basis is fitted to "// &
-                          "occupied-empty transitions and exchange products. One AUTO_RI "// &
-                          "section serves all RI-RS methods of a FORCE_EVAL (GW, RT-BSE, "// &
-                          "RI_RS_RPA, DFT%XC%HF%RI_RS). In "// &
+                          "occupied-empty transitions and exchange products. In "// &
                           "DFT%XC%HF%RI_RS the orbitals are the natural orbitals "// &
                           "(eigenvectors) of the density matrix of the SCF guess; for N "// &
                           "electrons of a spin, the N orbitals of largest occupation count "// &
                           "as occupied and the others as empty.", &
-                          n_keywords=4, n_subsections=0, repeats=.FALSE.)
+                          n_keywords=2, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RI_AO_RATIO", &
                           description="Ratio between the numbers of optimized RI and AO basis "// &
@@ -249,36 +247,6 @@ CONTAINS
                           "DFT%XC%HF%RI_RS use the default.", &
                           default_r_val=cp_unit_to_cp2k(value=5.0_dp, unit_str="eV"), &
                           unit_str="eV", usage="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5.0")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_INTERVAL", &
-                          description="Number N of SCF steps after which the AUTO_RI basis "// &
-                          "is built again from the current density matrix; the default 0 "// &
-                          "builds it once, from the density matrix of the SCF guess. One uses "// &
-                          "N > 0 when the SCF guess is far from the converged density, so "// &
-                          "that the RI basis fits orbitals close to the converged ones. A "// &
-                          "rebuild keeps the RI-RS grid and computes again the RI-RS fit "// &
-                          "coefficients $Z_{\ell P}$ and the Coulomb interaction of the grid "// &
-                          "points. Rebuilds happen only in the SCF of the first geometry and "// &
-                          "stop once the SCF error is below REBUILD_EPS_SCF_FACTOR times "// &
-                          "EPS_SCF; later geometries and runs that read RESTART_FILE_NAME use "// &
-                          "the last basis. Often simpler: start from a converged PBE "// &
-                          "calculation (SCF_GUESS RESTART), whose orbitals are close to the "// &
-                          "hybrid ones, and keep N = 0. Used only by the RI-RS Hartree-Fock "// &
-                          "exchange (DFT%XC%HF%RI_RS).", &
-                          usage="REBUILD_INTERVAL 10", default_i_val=0)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="REBUILD_EPS_SCF_FACTOR", &
-                          description="Factor f: REBUILD_INTERVAL builds "// &
-                          "the AUTO_RI basis again only while the SCF error is above f times "// &
-                          "EPS_SCF. One uses it so that the SCF can converge: every rebuild "// &
-                          "changes the RI basis and with it the exchange energy by a small "// &
-                          "step, so the SCF converges only once the basis is fixed. Used only "// &
-                          "by the RI-RS Hartree-Fock exchange (DFT%XC%HF%RI_RS).", &
-                          usage="REBUILD_EPS_SCF_FACTOR 1000", default_r_val=1000.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -315,28 +283,19 @@ CONTAINS
                           "(currently controlled through EPS_FILTER). "// &
                           "This locality approximation yields a sparse representation of the "// &
                           "3-center integrals and enables reduced computational cost. "// &
-                          "See details in \[Duchemin2019\]. This section holds the RI-RS "// &
-                          "parameters of all methods that use RI-RS: GW, the linearized RT-BSE "// &
-                          "(DFT%REAL_TIME_PROPAGATION%RTBSE, whose KERNEL_RI DEFAULT follows the GW), "// &
-                          "RI_RS_RPA and the Hartree-Fock exchange with k-points (DFT%XC%HF%RI_RS). "// &
-                          "The methods of one FORCE_EVAL share these values: the GW keywords "// &
-                          "CUTOFF_RADIUS_RL_W and AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW cannot be "// &
-                          "set in a run with RI_RS_RPA, CUTOFF_RADIUS_RL_W also not with "// &
-                          "DFT%XC%HF%RI_RS, and GRID_OPTIMIZATION%RS_AO_RATIO applies to all of them.", &
+                          "See details in \[Duchemin2019\]. "// &
+                          "In DFT%XC%HF this section selects RI-RS Hartree-Fock exchange "// &
+                          "for POTENTIAL_TYPE COULOMB, SHORTRANGE or MIX_CL. It requires "// &
+                          "AUTO_RI and at least 2 k-points along each direction.", &
                           citations=[Duchemin2019, Duchemin2021], &
                           n_keywords=12, n_subsections=2, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
                           name="_SECTION_PARAMETERS_", &
-                          description="Switches RI-RS on for the GW calculation of "// &
-                          "[GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW). "// &
-                          "An empty section, &RI_RS ... &END RI_RS, uses the default parameters. "// &
-                          "[RI_RS_RPA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA) "// &
-                          "and the Hartree-Fock exchange of "// &
-                          "[DFT%XC%HF%RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS) "// &
-                          "always use RI-RS and read their RI-RS parameters from this section. "// &
-                          "A band structure without GW does not use RI-RS.", &
+                          description="Enables RI-RS for GW or Hartree-Fock exchange. "// &
+                          "The linearized RT-BSE with KERNEL_RI DEFAULT follows the GW setting. "// &
+                          "RI_RS_RPA always uses RI-RS and reads its settings here.", &
                           usage="&RI_RS .TRUE.", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -522,6 +481,7 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: subsection
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="RI_RS_RPA", &
@@ -535,7 +495,7 @@ CONTAINS
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
                           "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
-                          n_keywords=8, n_subsections=0, repeats=.FALSE.)
+                          n_keywords=8, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
@@ -551,6 +511,11 @@ CONTAINS
       CALL add_ri_keywords(section)
 
       CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
+
+      NULLIFY (subsection)
+      CALL create_ri_rs_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
 
    END SUBROUTINE create_ri_rs_rpa_section
 

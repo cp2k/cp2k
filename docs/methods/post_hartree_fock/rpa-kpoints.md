@@ -91,8 +91,7 @@ real-space grid.
 ## Input
 
 The calculation is activated via the
-[RI_RS_RPA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA) section; the RI-RS parameters
-are set in the [RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) section in `&DFT`:
+[RI_RS_RPA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA) section:
 
 ```none
 &DFT
@@ -107,17 +106,17 @@ are set in the [RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS) section in `&DFT`:
     &WF_CORRELATION
       &RI_RS_RPA
         NUM_TIME_FREQ_POINTS 10
+        &RI_RS
+          &AUTO_RI
+            RI_AO_RATIO 4
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            RS_AO_RATIO 18
+          &END GRID_OPTIMIZATION
+        &END RI_RS
       &END RI_RS_RPA
     &END WF_CORRELATION
   &END XC
-  &RI_RS
-    &AUTO_RI
-      RI_AO_RATIO 4
-    &END AUTO_RI
-    &GRID_OPTIMIZATION
-      RS_AO_RATIO 18
-    &END GRID_OPTIMIZATION
-  &END RI_RS
 &END DFT
 ```
 
@@ -142,21 +141,23 @@ The keywords and convergence parameters are:
   the same grids. For separate calculations that are compared with each other, e.g. the points of an
   equation of state, copy `E_GAP` and `E_RANGE` of one calculation into the inputs of all of them;
   they then use identical grids. Not used with Fermi-Dirac smearing.
-- [DFT/RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI) with
-  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.AUTO_RI.RI_AO_RATIO): Automatic RI basis.
-  `RI_AO_RATIO` is the number of RI basis functions per Gaussian basis function (default: 3). Use 3
-  to 4; the benchmark below was computed with 4. Values above 5 do not improve the result and can
-  lead to numerical problems, because the RI basis functions become linearly dependent.
-- [DFT/RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION) with
-  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO): Automatic RI-RS
-  grid. `RS_AO_RATIO` is the number of RI-RS grid points per Gaussian basis function. As a rule of
-  thumb, use 18 to 20; the lattice constants and bulk moduli of the benchmark below were computed
-  with 18 (Si: 20). Do not increase it without need: values above about 25 can lead to numerical
-  problems. The section `DFT/RI_RS` is shared with a GW or an RI-RS Hartree-Fock exchange
-  (`DFT/XC/HF/RI_RS`) of the same `FORCE_EVAL`, so these use the same `RS_AO_RATIO` as the RPA.
-- [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.D_LP_COMPUTATION): `ANALYTIC` or `NUMERIC`
-  computation of $d_{\ell P}$. With the default `AUTO`, CP2K estimates the computation time of both
-  and uses the faster one. `NUMERIC` is not feasible for all-electron basis sets.
+- [RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.AUTO_RI) with
+  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.AUTO_RI.RI_AO_RATIO):
+  Automatic RI basis. `RI_AO_RATIO` is the number of RI basis functions per Gaussian basis function
+  (default: 3). Use 3 to 4; the benchmark below was computed with 4. Values above 5 do not improve
+  the result and can lead to numerical problems, because the RI basis functions become linearly
+  dependent.
+- [RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION)
+  with
+  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO):
+  Automatic RI-RS grid. `RS_AO_RATIO` is the number of RI-RS grid points per Gaussian basis
+  function. As a rule of thumb, use 18 to 20; the lattice constants and bulk moduli of the benchmark
+  below were computed with 18 (Si: 20). Do not increase it without need: values above about 25 can
+  lead to numerical problems.
+- [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.D_LP_COMPUTATION):
+  `ANALYTIC` or `NUMERIC` computation of $d_{\ell P}$. With the default `AUTO`, CP2K estimates the
+  computation time of both and uses the faster one. `NUMERIC` is not feasible for all-electron basis
+  sets.
 
 The output lists the three energies in Hartree:
 
@@ -266,6 +267,6 @@ the GitHub repository
 - **All-electron calculations:** The automatic RI basis and the automatic RI-RS grid do not work for
   all-electron basis sets because of the large range of the Gaussian exponents. All-electron
   calculations need an `RI_AUX` basis set in `&KIND` and a tabulated RI-RS grid
-  ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS.GRID_SELECT)). All-electron RPA energies can be
-  computed, but $E^\text{EXX}$ scatters by 26–160 meV between geometries, so all-electron RPA
-  equations of state do not work at present.
+  ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_SELECT)).
+  All-electron RPA energies can be computed, but $E^\text{EXX}$ scatters by 26–160 meV between
+  geometries, so all-electron RPA equations of state do not work at present.

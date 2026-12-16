@@ -21,18 +21,6 @@
       EPS_DEFAULT 1.0E-6
       METHOD GPW
     &END QS
-    &RI_RS
-      &AUTO_RI
-        OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 10.0
-        REBUILD_EPS_SCF_FACTOR 300
-        REBUILD_INTERVAL 3
-        RI_AO_RATIO 2
-      &END AUTO_RI
-      &GRID_OPTIMIZATION
-        MAX_ITER 2
-        RS_AO_RATIO 2
-      &END GRID_OPTIMIZATION
-    &END RI_RS
     &SCF
       EPS_EIGVAL 1.0E-11
       EPS_SCF 1.0E-5
@@ -56,6 +44,16 @@
         &END INTERACTION_POTENTIAL
         &RI_RS
           EPS_FILTER 1.0E-2
+          &AUTO_RI
+            OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 10.0
+            REBUILD_EPS_SCF_FACTOR 300
+            REBUILD_INTERVAL 3
+            RI_AO_RATIO 2
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            MAX_ITER 2
+            RS_AO_RATIO 2
+          &END GRID_OPTIMIZATION
         &END RI_RS
       &END HF
       &XC_FUNCTIONAL NONE

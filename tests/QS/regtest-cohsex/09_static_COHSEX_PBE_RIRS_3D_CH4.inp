@@ -28,9 +28,6 @@
     &QS
       METHOD GPW
     &END QS
-    &RI_RS
-      GRID_SELECT 1
-    &END RI_RS
     &SCF
       ADDED_MOS -1
       EPS_SCF 1.0E-6
@@ -54,6 +51,9 @@
         NUM_TIME_FREQ_POINTS 6
         &COHSEX QP_UPDATE
         &END COHSEX
+        &RI_RS
+          GRID_SELECT 1
+        &END RI_RS
       &END GW
     &END BANDSTRUCTURE
   &END PROPERTIES

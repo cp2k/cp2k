@@ -177,7 +177,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Refuses, before the SCF, the input combinations PROPERTIES%BSE cannot run: no GW in
-!>        PROPERTIES%BANDSTRUCTURE, DFT%RI_RS, a periodic cell, k-points beyond Gamma, an RTBSE in the
+!>        PROPERTIES%BANDSTRUCTURE, its RI_RS, a periodic cell, k-points beyond Gamma, an RTBSE in the
 !>        same run, NTO cubes (the GW releases the SCF grids they are collocated on)
 !> \param force_env_sections the FORCE_EVAL sections
 !> \param iforce_eval the repetition checked
@@ -204,12 +204,11 @@ CONTAINS
       CALL section_vals_get(gw_sec, explicit=do_gw)
       IF (.NOT. do_gw) CPABORT("PROPERTIES%BSE needs PROPERTIES%BANDSTRUCTURE%GW")
       ! the BSE kernel is built from the three-center RI integrals, which RI_RS replaces by a grid
-      dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
-      CALL section_vals_val_get(dft_sec, "RI_RS%_SECTION_PARAMETERS_", l_val=do_ri_rs)
+      CALL section_vals_val_get(gw_sec, "RI_RS%_SECTION_PARAMETERS_", l_val=do_ri_rs)
       IF (do_ri_rs) THEN
          CALL cp_abort(__LOCATION__, &
                        "PROPERTIES%BSE needs the three-center RI integrals of the GW: remove the "// &
-                       "section DFT%RI_RS")
+                       "RI_RS subsection from PROPERTIES%BANDSTRUCTURE%GW")
       END IF
       subsys_sec => section_vals_get_subs_vals3(force_env_sections, "SUBSYS", i_rep_section=iforce_eval)
       CALL section_vals_val_get(subsys_sec, "CELL%PERIODIC", i_val=periodic)
@@ -228,6 +227,7 @@ CONTAINS
                        "DOS%KPOINTS from PROPERTIES%BANDSTRUCTURE")
       END IF
       ! both read the W(0) and the neighbour list the GW keeps, and PROPERTIES%BSE frees them
+      dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
       CALL section_vals_val_get(dft_sec, "REAL_TIME_PROPAGATION%RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
       IF (rtp_method == rtp_method_bse .OR. rtp_method == rtp_method_bse_linearized) THEN
          CALL cp_abort(__LOCATION__, &
@@ -449,7 +449,7 @@ CONTAINS
       END IF
       ! without RI_RS the static COHSEX keeps no W(omega=0), which the SEX kernel reads under SCREENED on
       ! both backends; IPA runs no SEX kernel
-      CALL section_vals_val_get(dft_sec, "RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
+      CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
       IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs .AND. kernel_header /= rtp_bse_header_ipa .AND. &
           screening == rtp_bse_screening_screened) THEN
@@ -457,8 +457,8 @@ CONTAINS
                        "Linearized RT-BSE needs the screened interaction W(omega=0) from the GW of "// &
                        "PROPERTIES%BANDSTRUCTURE%GW under DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "// &
                        "SCREENED, the default of the header BSE, and the static COHSEX of "// &
-                       "PROPERTIES%BANDSTRUCTURE%GW%COHSEX keeps it only with DFT%RI_RS: "// &
-                       "add the section DFT%RI_RS, set another KERNEL%SCREENING, or remove the COHSEX section")
+                       "PROPERTIES%BANDSTRUCTURE%GW%COHSEX keeps it only with PROPERTIES%BANDSTRUCTURE%GW%RI_RS: "// &
+                       "set RI_RS, set another KERNEL%SCREENING, or remove the COHSEX section")
       END IF
 
       CALL timestop(handle)

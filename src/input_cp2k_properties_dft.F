@@ -51,7 +51,8 @@ MODULE input_cp2k_properties_dft
    USE input_cp2k_resp,                 ONLY: create_resp_section
    USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
                                               add_minimax_keywords,&
-                                              add_ri_keywords
+                                              add_ri_keywords,&
+                                              create_ri_rs_section
    USE input_cp2k_xas,                  ONLY: create_xas_tdp_section
    USE input_cp2k_xc,                   ONLY: create_xc_section
    USE input_keyword_types,             ONLY: keyword_create,&
@@ -2622,8 +2623,7 @@ CONTAINS
                           "v^\text{xc}_{mn} + \Sigma^\text{c}_{mn}$ is built in the Kohn-Sham MO basis; its "// &
                           "occupied-virtual blocks are set to zero. The quasiparticle energies are written to "// &
                           "the file Quasiparticle_energies_singlepole. Available in the tensor-based "// &
-                          "Gamma-point code and, with the section "// &
-                          "[DFT%RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.RI_RS), in the RI-RS code for molecules "// &
+                          "Gamma-point code and, with the RI_RS section, in the RI-RS code for molecules "// &
                           "and for periodic Gamma-only cells (PERIODIC X, Y, Z, XY, XZ, YZ or XYZ, no k-points in "// &
                           "the SCF; Gamma-point W). Static COHSEX is evaluated at the Gamma-point only: "// &
                           "other k-points in DOS%KPOINTS or BANDSTRUCTURE_PATH abort.", &
@@ -2678,6 +2678,11 @@ CONTAINS
       CALL section_add_subsection(subsection, print_key)
       CALL section_release(print_key)
 
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      NULLIFY (subsection)
+      CALL create_ri_rs_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
