@@ -20,7 +20,7 @@ MODULE skala_torch_api
                     int_8
    USE skala_feature_keys, ONLY: skala_validate_feature_list
    USE torch_api, ONLY: &
-      torch_dict_clone, torch_dict_get, torch_dict_insert, torch_dict_release, &
+      torch_dict_clone, torch_dict_get, torch_dict_set, torch_dict_release, &
       torch_tensor_accumulate, torch_tensor_autograd, torch_tensor_cat, torch_tensor_from_array, &
       torch_tensor_hessian_vector, torch_tensor_linear_combination, torch_tensor_multiply, torch_tensor_narrow, &
       torch_tensor_to_device_leaf, torch_tensor_to_host, &
@@ -289,6 +289,7 @@ CONTAINS
       CHARACTER(LEN=7), PARAMETER :: keys(3) = [CHARACTER(LEN=7) :: "density", "grad", "kin"]
 
       INTEGER                                            :: f, i, j
+      LOGICAL                                            :: accumulated
       REAL(KIND=dp), ALLOCATABLE                         :: lambda_value(:)
       TYPE(torch_dict_type)                              :: projected
       TYPE(torch_tensor_type) :: channels(2), collinear, components(4), connected, effective, &
@@ -306,6 +307,7 @@ CONTAINS
       END IF
       status = 0
       exc = 0.0_dp
+      accumulated = .FALSE.
       DO f = 1, SIZE(keys)
          CALL torch_dict_get(inputs, TRIM(keys(f)), fields(f), to_host=.FALSE.)
       END DO
@@ -328,7 +330,7 @@ CONTAINS
             CALL torch_tensor_linear_combination([components(1), scaled], [0.5_dp, 0.5_dp], channels(1))
             CALL torch_tensor_linear_combination([components(1), scaled], [0.5_dp, -0.5_dp], channels(2))
             CALL torch_tensor_cat(channels, collinear)
-            CALL torch_dict_insert(projected, TRIM(keys(f)), collinear)
+            CALL torch_dict_set(projected, TRIM(keys(f)), collinear)
             DO j = 1, 4
                CALL torch_tensor_release(components(j))
             END DO
@@ -340,29 +342,33 @@ CONTAINS
             CALL torch_tensor_release(collinear)
          END DO
          CALL torch_model_forward_mol_tensor(model%torch_model, "get_exc_density", projected, values, status)
+         CALL torch_dict_release(projected)
          IF (status /= 0) EXIT
          CALL torch_tensor_weighted_sum(values, grid_weights, energy)
+         CALL torch_tensor_release(values)
          CALL torch_tensor_linear_combination([energy, lambda], [1.0_dp, 0.0_dp], connected)
+         CALL torch_tensor_release(energy)
          CALL torch_tensor_autograd(connected, [lambda], scaling, .TRUE., status)
-         IF (status /= 0) EXIT
+         IF (status /= 0) THEN
+            CALL torch_tensor_release(connected)
+            EXIT
+         END IF
          CALL torch_tensor_linear_combination([connected, scaling(1)], [1.0_dp, 1.0_dp], effective)
-         CALL torch_tensor_accumulate(total, effective, weights(i))
+         CALL torch_tensor_release(connected)
+         CALL torch_tensor_release(scaling(1))
          IF (PRESENT(directions)) THEN
             CALL torch_tensor_hessian_vector(effective, variables, directions, derivatives, status, to_host=.FALSE.)
          ELSE
             CALL torch_tensor_autograd(effective, variables, derivatives, .FALSE., status)
          END IF
+         IF (status == 0) CALL torch_tensor_accumulate(total, effective, weights(i))
+         CALL torch_tensor_release(effective)
          IF (status /= 0) EXIT
          DO j = 1, SIZE(variables)
             CALL torch_tensor_accumulate(outputs(j), derivatives(j), weights(i))
             CALL torch_tensor_release(derivatives(j))
          END DO
-         CALL torch_tensor_release(values)
-         CALL torch_tensor_release(energy)
-         CALL torch_tensor_release(connected)
-         CALL torch_tensor_release(scaling(1))
-         CALL torch_tensor_release(effective)
-         CALL torch_dict_release(projected)
+         accumulated = .TRUE.
       END DO
       IF (status == 0) THEN
          CALL torch_tensor_to_host(total, status)
@@ -374,24 +380,17 @@ CONTAINS
       END IF
       IF (status /= 0) THEN
          exc = 0.0_dp
-         DO j = 1, SIZE(outputs)
-            CALL torch_tensor_release(outputs(j))
-         END DO
+         IF (accumulated) THEN
+            DO j = 1, SIZE(outputs)
+               CALL torch_tensor_release(outputs(j))
+            END DO
+         END IF
       END IF
-      DO j = 1, SIZE(derivatives)
-         CALL torch_tensor_release(derivatives(j))
-      END DO
       DO f = 1, SIZE(fields)
          CALL torch_tensor_release(fields(f))
       END DO
-      CALL torch_tensor_release(values)
-      CALL torch_tensor_release(energy)
-      CALL torch_tensor_release(connected)
-      CALL torch_tensor_release(scaling(1))
-      CALL torch_tensor_release(effective)
-      CALL torch_tensor_release(total)
+      IF (accumulated) CALL torch_tensor_release(total)
       CALL torch_tensor_release(lambda)
       CALL torch_tensor_release(grid_weights)
-      CALL torch_dict_release(projected)
    END SUBROUTINE skala_torch_model_spin_projected_eval
 END MODULE skala_torch_api
