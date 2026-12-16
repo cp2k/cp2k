@@ -135,10 +135,9 @@ CONTAINS
                                                             kg_tnadd_method, method_id, n_rep, &
                                                             nrep, xc_deriv_method_id
       LOGICAL :: at_end, do_hfx, do_ot, do_rpa_admm, do_rtp, do_smear, exopt1, exopt2, exopt3, &
-         explicit, is_present, l_param, local_moment_possible, multiplicity_explicit, not_SE, &
-         was_present
-      REAL(KIND=dp)                                      :: density_cut, fixed_magnetic_moment, &
-                                                            gradient_cut, tau_cut
+         explicit, fixed_magnetic_moment_explicit, is_present, l_param, local_moment_possible, &
+         multiplicity_explicit, not_SE, was_present
+      REAL(KIND=dp)                                      :: density_cut, gradient_cut, tau_cut
       REAL(KIND=dp), DIMENSION(:), POINTER               :: pol
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_parser_type)                               :: parser
@@ -485,18 +484,21 @@ CONTAINS
       END IF
 
       ! With smearing, both spins share one Fermi level and the magnetic moment is free, unless
-      ! SCF%SMEAR%FIXED_MAGNETIC_MOMENT is set (-1 keeps the spin-up and spin-down electron numbers)
+      ! SCF%SMEAR%FIXED_MAGNETIC_MOMENT fixes it. MULTIPLICITY then only sets the start of the SCF,
+      ! and the input has to say so with an explicit FIXED_MAGNETIC_MOMENT
       CALL section_vals_val_get(dft_section, "MULTIPLICITY", explicit=multiplicity_explicit)
       CALL section_vals_val_get(scf_section, "SMEAR%_SECTION_PARAMETERS_", l_val=do_smear)
       CALL section_vals_val_get(scf_section, "SMEAR%FIXED_MAGNETIC_MOMENT", &
-                                r_val=fixed_magnetic_moment)
+                                explicit=fixed_magnetic_moment_explicit)
       IF (multiplicity_explicit .AND. dft_control%uks .AND. do_smear .AND. &
-          fixed_magnetic_moment < 0.0_dp .AND. fixed_magnetic_moment /= -1.0_dp) THEN
+          .NOT. fixed_magnetic_moment_explicit) THEN
          CALL cp_abort(__LOCATION__, "MULTIPLICITY is not kept with SCF%SMEAR: both spins "// &
                        "share one Fermi level and the magnetic moment is free. Set "// &
                        "SCF%SMEAR%FIXED_MAGNETIC_MOMENT to the magnetic moment "// &
-                       "n(up) - n(down) instead of MULTIPLICITY, or to -1 to keep the numbers "// &
-                       "of spin-up and spin-down electrons given by MULTIPLICITY.")
+                       "n(up) - n(down) to fix the moment, to -1 to keep the numbers of "// &
+                       "spin-up and spin-down electrons given by MULTIPLICITY, or to -100 "// &
+                       "for a free magnetic moment, where MULTIPLICITY only sets the start "// &
+                       "of the SCF.")
       END IF
 
       !Read the HAIR PROBES input section if present

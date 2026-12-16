@@ -194,8 +194,9 @@ CONTAINS
                           "Specify 3 for a triplet, 4 for a quartet, "// &
                           "and so on. Default is 1 (singlet) for an "// &
                           "even number and 2 (doublet) for an odd number "// &
-                          "of electrons. With SCF%SMEAR, set SCF%SMEAR%FIXED_MAGNETIC_MOMENT "// &
-                          "instead: smearing does not keep the multiplicity.", &
+                          "of electrons. With SCF%SMEAR, the multiplicity only sets the start of the "// &
+                          "SCF and is not kept, so SCF%SMEAR%FIXED_MAGNETIC_MOMENT has to be set "// &
+                          "as well.", &
                           usage="MULTIPLICITY 3", &
                           default_i_val=0) ! this default value is just a flag to get the above
       CALL section_add_keyword(section, keyword)

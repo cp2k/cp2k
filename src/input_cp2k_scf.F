@@ -1614,7 +1614,9 @@ CONTAINS
                           description="Imposed difference between the numbers of electrons of spin up "// &
                           "and spin down: m = n(up) - n(down). A negative value (default) allows "// &
                           "for a change of the magnetic moment. -1 specifically keeps an integer "// &
-                          "number of spin up and spin down electrons.", &
+                          "number of spin up and spin down electrons. With any other negative "// &
+                          "value, DFT%MULTIPLICITY only sets the magnetic moment at the start "// &
+                          "of the SCF.", &
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &
