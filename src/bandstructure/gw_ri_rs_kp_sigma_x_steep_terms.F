@@ -892,7 +892,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: valence_cells(:, :, :), hard(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'one_centre_expansion_of_ao_functions'
-      REAL(KIND=dp), PARAMETER                           :: eps_radial_basis = 1.0E-14_dp
+      REAL(KIND=dp), PARAMETER :: eps_hard_round_off = 1.0E-10_dp, eps_radial_basis = 1.0E-14_dp
 
       INTEGER                                            :: a, b, first_row, handle, i_angular, &
                                                             i_own, i_R, i_radial, i_used, l, lm, &
@@ -999,6 +999,11 @@ CONTAINS
       valence_cells(:, :, :) = RESHAPE(gathered, SHAPE(valence_cells))
       CALL env%sum(hard)
       hard(:, PACK([(b, b=1, n_ao)],.NOT. is_hard)) = 0.0_dp
+      ! a steep function has only the l of its own atom; the other l are round-off of the angular
+      ! grid and are set to zero, so that exchange_in_one_centre_functions skips them
+      DO b = 1, n_ao
+         WHERE (ABS(hard(:, b)) < eps_hard_round_off*MAXVAL(ABS(hard(:, b)))) hard(:, b) = 0.0_dp
+      END DO
 
       CALL timestop(handle)
 
@@ -1196,14 +1201,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'exchange_in_one_centre_functions'
 
-      INTEGER :: a, ap, b, bp, first_col(3), first_row(3), handle, i_block, i_out, j, kernel, l, &
-         l_a, l_ap, l_b, l_bp, last_col(3), last_row(3), n_a, n_cols, n_kernels, n_out, n_r, &
-         n_rows, n_stack, s, sp, t, tp
-      INTEGER, ALLOCATABLE                               :: out_blocks(:, :)
+      INTEGER :: a, ap, b, bp, first_col(3), first_row(3), handle, i_block, i_out, i_used, j, &
+         kernel, l, l_a, l_ap, l_b, l_bp, last_col(3), last_row(3), n_a, n_cols, n_kernels, n_out, &
+         n_r, n_rows, n_stack, n_used_blocks(2, 2), s, sp, t, tp
+      INTEGER, ALLOCATABLE                               :: out_blocks(:, :), used_blocks(:, :, :, :)
       INTEGER :: stack_offset(0:l_function), last_of((l_function + 1)**2), &
          l_of((l_function + 1)**2), first_of((l_function + 1)**2)
       LOGICAL                                            :: pair1_valence, pair2_valence, used(3)
-      LOGICAL, ALLOCATABLE                               :: block_used(:, :, :, :)
       REAL(KIND=dp)                                      :: factor, log_step
       REAL(KIND=dp), ALLOCATABLE :: gauss(:), kernel_ss(:, :, :), kernel_vs(:, :, :), &
          m_stacked(:, :, :), moment(:), on_grid(:, :), radial_stack(:, :), u_m(:), v_gauss(:), &
@@ -1238,15 +1242,18 @@ CONTAINS
          END DO
       END DO
 
-      ! density-matrix blocks that are not zero
-      ALLOCATE (block_used(n_a, n_a, 2, 2))
+      ! density-matrix blocks (a', b') that are not zero
+      ALLOCATE (used_blocks(2, n_a**2, 2, 2))
+      n_used_blocks = 0
       DO tp = 1, 2
          DO t = 1, 2
             DO bp = 1, n_a
                DO ap = 1, n_a
-                  block_used(ap, bp, t, tp) = ANY(density_matrix(first_of(ap):last_of(ap), &
-                                                                 first_of(bp):last_of(bp), t, &
-                                                                 tp) /= 0.0_dp)
+                  IF (ANY(density_matrix(first_of(ap):last_of(ap), first_of(bp):last_of(bp), t, &
+                                         tp) /= 0.0_dp)) THEN
+                     n_used_blocks(t, tp) = n_used_blocks(t, tp) + 1
+                     used_blocks(:, n_used_blocks(t, tp), t, tp) = [ap, bp]
+                  END IF
                END DO
             END DO
          END DO
@@ -1284,10 +1291,12 @@ CONTAINS
       ALLOCATE (exchange(SIZE(density_matrix, 1), SIZE(density_matrix, 2), 2, 2))
       exchange = 0.0_dp
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-      !$OMP SHARED(block_used, coulomb_kernel, density_matrix, exchange, first_of, gaunt) &
+      !$OMP SHARED(coulomb_kernel, density_matrix, exchange, first_of, gaunt) &
       !$OMP SHARED(kernel_ss, kernel_vs, l_function, l_of, last_of, n_a, n_out, n_r, n_rad) &
-      !$OMP SHARED(n_stack, out_blocks, radial_basis, radial_stack, stack_offset) &
-      !$OMP PRIVATE(A, ap, b, bp, factor, first_col, first_row, kernel, l, l_a, l_ap, l_b, l_bp) &
+      !$OMP SHARED(n_stack, n_used_blocks, out_blocks, radial_basis, radial_stack, stack_offset) &
+      !$OMP SHARED(used_blocks) &
+      !$OMP PRIVATE(A, ap, b, bp, factor, first_col, first_row, i_used, kernel, l, l_a, l_ap, l_b) &
+      !$OMP PRIVATE(l_bp) &
       !$OMP PRIVATE(last_col, last_row) &
       !$OMP PRIVATE(m_stacked, n_cols, n_kernels, n_rows, on_grid, pair1_valence, pair2_valence) &
       !$OMP PRIVATE(s, sp, t, tp, u_m, used, x)
@@ -1319,32 +1328,29 @@ CONTAINS
                   kernel = 1
                   IF (l <= 2 .AND. pair2_valence) kernel = 2
                   IF (l <= 2 .AND. .NOT. (pair1_valence .OR. pair2_valence)) kernel = 3
-                  DO bp = 1, n_a
+                  DO i_used = 1, n_used_blocks(t, tp)
+                     ap = used_blocks(1, i_used, t, tp)
+                     bp = used_blocks(2, i_used, t, tp)
+                     l_ap = l_of(ap)
                      l_bp = l_of(bp)
-                     IF (l < ABS(l_b - l_bp) .OR. l > l_b + l_bp) CYCLE
-                     DO ap = 1, n_a
-                        l_ap = l_of(ap)
-                        IF (.NOT. block_used(ap, bp, t, tp) .OR. l < ABS(l_a - l_ap) .OR. &
-                            l > l_a + l_ap) THEN
-                           CYCLE
-                        END IF
-                        factor = SUM(gaunt(a, ap, l**2 + 1:(l + 1)**2)*gaunt(b, bp, &
-                                                                             l**2 + 1:(l + 1)**2))
-                        IF (factor == 0.0_dp) CYCLE
-                        m_stacked(stack_offset(l_ap) + 1:stack_offset(l_ap) + n_rad(l_ap), &
-                                  stack_offset(l_bp) + 1:stack_offset(l_bp) + n_rad(l_bp), kernel) &
-                           = m_stacked(stack_offset(l_ap) + 1:stack_offset(l_ap) + n_rad(l_ap), &
-                                       stack_offset(l_bp) + 1:stack_offset(l_bp) + n_rad(l_bp), &
-                                       kernel) &
-                             + factor*density_matrix(first_of(ap):last_of(ap), &
-                                                     first_of(bp):last_of(bp), t, tp)
-                        used(kernel) = .TRUE.
-                        ! rows and columns of M that are not zero
-                        first_row(kernel) = MIN(first_row(kernel), stack_offset(l_ap) + 1)
-                        last_row(kernel) = MAX(last_row(kernel), stack_offset(l_ap) + n_rad(l_ap))
-                        first_col(kernel) = MIN(first_col(kernel), stack_offset(l_bp) + 1)
-                        last_col(kernel) = MAX(last_col(kernel), stack_offset(l_bp) + n_rad(l_bp))
-                     END DO
+                     IF (l < ABS(l_a - l_ap) .OR. l > l_a + l_ap .OR. l < ABS(l_b - l_bp) .OR. &
+                         l > l_b + l_bp) CYCLE
+                     factor = SUM(gaunt(a, ap, l**2 + 1:(l + 1)**2)*gaunt(b, bp, &
+                                                                          l**2 + 1:(l + 1)**2))
+                     IF (factor == 0.0_dp) CYCLE
+                     m_stacked(stack_offset(l_ap) + 1:stack_offset(l_ap) + n_rad(l_ap), &
+                               stack_offset(l_bp) + 1:stack_offset(l_bp) + n_rad(l_bp), kernel) &
+                        = m_stacked(stack_offset(l_ap) + 1:stack_offset(l_ap) + n_rad(l_ap), &
+                                    stack_offset(l_bp) + 1:stack_offset(l_bp) + n_rad(l_bp), &
+                                    kernel) &
+                          + factor*density_matrix(first_of(ap):last_of(ap), &
+                                                  first_of(bp):last_of(bp), t, tp)
+                     used(kernel) = .TRUE.
+                     ! rows and columns of M that are not zero
+                     first_row(kernel) = MIN(first_row(kernel), stack_offset(l_ap) + 1)
+                     last_row(kernel) = MAX(last_row(kernel), stack_offset(l_ap) + n_rad(l_ap))
+                     first_col(kernel) = MIN(first_col(kernel), stack_offset(l_bp) + 1)
+                     last_col(kernel) = MAX(last_col(kernel), stack_offset(l_bp) + n_rad(l_bp))
                   END DO
                END DO
             END DO
