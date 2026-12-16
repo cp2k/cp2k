@@ -6,6 +6,8 @@
 !--------------------------------------------------------------------------------------------------!
 
 PROGRAM upf_local_integrals_unittest
+   USE ai_cartesian_operators,          ONLY: cartesian_ladder_map,&
+                                              cartesian_translate
    USE ai_overlap_ppl,                  ONLY: ppl_integral,&
                                               ppl_integral_ri
    USE atom_upf,                        ONLY: atom_read_upf,&
@@ -18,7 +20,8 @@ PROGRAM upf_local_integrals_unittest
    USE libcp2k,                         ONLY: cp2k_finalize,&
                                               cp2k_init
    USE mathconstants,                   ONLY: pi
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
+   USE orbital_pointers,                ONLY: current_maxl,&
+                                              init_orbital_pointers,&
                                               ncoset
    USE upf_local_integrals,             ONLY: upf_local_init,&
                                               upf_local_matrix,&
@@ -32,6 +35,8 @@ PROGRAM upf_local_integrals_unittest
    REAL(KIND=dp), PARAMETER :: alpha(na) = [.1_dp, 3._dp], beta(nb) = [.3_dp, 2.1_dp], gamma(2) = [.2_dp, 4._dp]
    REAL(KIND=dp), PARAMETER :: coeff(1, 2) = RESHAPE([-.7_dp, 2.3_dp], [1, 2])
    INTEGER :: n, grid, geometry, i, j, k, ld, ma, mb, io_unit
+   INTEGER, ALLOCATABLE :: map(:, :)
+   REAL(KIND=dp), ALLOCATABLE :: col(:, :), row(:, :)
    CHARACTER(LEN=default_path_length) :: filename
    REAL(KIND=dp) :: rabv(3), rac(3), rbc(3), dx, error, force_a(3), force_b(3), ref_a(3), ref_b(3), scale, threshold
    REAL(KIND=dp), ALLOCATABLE :: vri(:), dri(:, :), rri(:), rdri(:, :), energy_only(:, :)
@@ -42,6 +47,22 @@ PROGRAM upf_local_integrals_unittest
    CALL cp2k_init()
    io_unit = cp_logger_get_default_io_unit()
    CALL init_orbital_pointers(2*MAX(la, lb) + 3)
+
+   ! z**l is last in each shell. Its raise must work even at the orbital table limit.
+   n = ncoset(current_maxl)
+   ALLOCATE (map(4, n), col(n + 1, 1), row(1, n + 1))
+   CALL cartesian_ladder_map(current_maxl, 0, 3, map)
+   IF (map(2, n) /= n + (current_maxl + 2)*(current_maxl + 3)/2) ERROR STOP "Incorrect highest Cartesian raise"
+   col = 0.0_dp
+   col(1, 1) = 1.0_dp
+   col(n + 1, 1) = -1.0_dp
+   row(1, :) = col(:, 1)
+   CALL cartesian_translate(col, current_maxl, map, 1.0_dp, .FALSE.)
+   CALL cartesian_translate(row, current_maxl, map, 1.0_dp, .TRUE.)
+   IF (ANY(col(n:n + 1, 1) /= [1.0_dp, -1.0_dp])) ERROR STOP "Incorrect padded Cartesian row translation"
+   IF (ANY(row(1, n:n + 1) /= [1.0_dp, -1.0_dp])) ERROR STOP "Incorrect padded Cartesian column translation"
+   DEALLOCATE (map, col, row)
+
    DO grid = 1, 4
       n = 2501
       IF (grid == 2) n = 2500

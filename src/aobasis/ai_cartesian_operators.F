@@ -13,8 +13,8 @@
 MODULE ai_cartesian_operators
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: binomial_gen
-   USE orbital_pointers,                ONLY: coset,&
-                                              indco,&
+   USE orbital_pointers,                ONLY: indco,&
+                                              nco,&
                                               ncoset
 #include "../base/base_uses.f90"
 
@@ -22,11 +22,16 @@ MODULE ai_cartesian_operators
    PRIVATE
 
    PUBLIC :: cartesian_ladder_map, cartesian_ladder, apply_cartesian_operator_pair, &
-             apply_cartesian_operator, apply_cartesian_1d, cartesian_polynomial_1d
+             apply_cartesian_operator, apply_cartesian_1d, cartesian_polynomial_1d, &
+             cartesian_translate
 
    INTERFACE cartesian_ladder
       MODULE PROCEDURE cartesian_ladder_real, cartesian_ladder_complex
    END INTERFACE cartesian_ladder
+
+   INTERFACE cartesian_translate
+      MODULE PROCEDURE cartesian_translate_real, cartesian_translate_complex
+   END INTERFACE cartesian_translate
 
    INTERFACE apply_cartesian_operator_pair
       MODULE PROCEDURE apply_cartesian_operator_pair_real, apply_cartesian_operator_pair_complex
@@ -43,7 +48,8 @@ CONTAINS
 !> \param lmax highest output shell or one-dimensional degree
 !> \param lmin lowest output shell (zero for one-dimensional tables)
 !> \param axis Cartesian axis, or zero for a one-dimensional table
-!> \param map rows contain base, raised, lowered and degree indices
+!> \param map rows contain base, raised, lowered and degree indices.
+!>        Raised indices address the next source shell, including when lmax = current_maxl.
 !> \param source_lmin optional lowest input shell; defaults to lmin for Cartesian blocks
 ! **************************************************************************************************
    SUBROUTINE cartesian_ladder_map(lmax, lmin, axis, map, source_lmin)
@@ -51,8 +57,8 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(OUT)              :: map
       INTEGER, INTENT(IN), OPTIONAL                      :: source_lmin
 
-      INTEGER                                            :: i, ico, lowered(3), offset, power(3), &
-                                                            raised(3), source_offset
+      INTEGER                                            :: degree, i, ico, l, lowered, offset, raised, row, &
+                                                            source_offset
 
       IF (axis == 0) THEN
          DO i = 0, lmax
@@ -62,20 +68,67 @@ CONTAINS
          offset = ncoset(lmin - 1)
          source_offset = offset
          IF (PRESENT(source_lmin)) source_offset = ncoset(source_lmin - 1)
-         DO ico = offset + 1, ncoset(lmax)
-            power = indco(:, ico)
-            raised = power
-            lowered = power
-            raised(axis) = raised(axis) + 1
-            lowered(axis) = MAX(0, lowered(axis) - 1)
-            map(:, ico - offset) = [ico - source_offset, &
-                                    coset(raised(1), raised(2), raised(3)) - source_offset, &
-                                    MAX(1, coset(lowered(1), lowered(2), lowered(3)) - source_offset), power(axis)]
+         ! In coset order each shell is a triangle with rows indexed by ly + lz.
+         ! Raising x keeps the position in the triangle. Raising y or z advances one row.
+         IF (lmin == 0 .AND. lmax >= 0) map(:, 1) = [1, 1 + axis, 1, 0]
+         DO l = MAX(1, lmin), lmax
+            DO ico = ncoset(l - 1) + 1, ncoset(l)
+               i = ico - source_offset
+               degree = indco(axis, ico)
+               raised = i + nco(l)
+               lowered = i - nco(l - 1)
+               IF (axis > 1) THEN
+                  row = indco(2, ico) + indco(3, ico)
+                  raised = raised + row + axis - 1
+                  lowered = lowered - (row + axis - 2)
+               END IF
+               IF (degree == 0) lowered = i
+               map(:, ico - offset) = [i, raised, MAX(1, lowered), degree]
+            END DO
          END DO
       END IF
    END SUBROUTINE cartesian_ladder_map
 
    #:for suffix, integral_type in [('real', 'REAL'), ('complex', 'COMPLEX')]
+! **************************************************************************************************
+!> \brief Translate Cartesian moments along one axis by expanding (x + shift)**n.
+!>        Descending Pascal passes preserve the lower-degree moment from the previous pass.
+!> \param values moments in coset order; only shells 0..lmax on the translated side are updated
+!> \param lmax highest shell on the translated side
+!> \param map Ladder map for a Cartesian axis (1..3) with source and output lmin=0.
+!>        Translation uses its lowered index and axis degree.
+!> \param shift constant added to the coordinate on this axis
+!> \param right translate columns instead of rows
+! **************************************************************************************************
+      PURE SUBROUTINE cartesian_translate_${suffix}$ (values, lmax, map, shift, right)
+         ${integral_type}$ (KIND=dp), DIMENSION(:, :), &
+            INTENT(INOUT)                                   :: values
+         INTEGER, INTENT(IN)                                :: lmax, map(:, :)
+         REAL(KIND=dp), INTENT(IN)                          :: shift
+         LOGICAL, INTENT(IN)                                :: right
+
+         INTEGER                                            :: i, j, step
+
+         IF (shift == 0.0_dp) RETURN
+         IF (right) THEN
+            DO step = 1, lmax
+               DO j = ncoset(lmax), ncoset(step - 1) + 1, -1
+                  IF (map(4, j) < step) CYCLE
+                  values(:, j) = values(:, j) + shift*values(:, map(3, j))
+               END DO
+            END DO
+         ELSE
+            DO j = 1, SIZE(values, 2)
+               DO step = 1, lmax
+                  DO i = ncoset(lmax), ncoset(step - 1) + 1, -1
+                     IF (map(4, i) < step) CYCLE
+                     values(i, j) = values(i, j) + shift*values(map(3, i), j)
+                  END DO
+               END DO
+            END DO
+         END IF
+      END SUBROUTINE cartesian_translate_${suffix}$
+
 ! **************************************************************************************************
 !> \brief Apply one coordinate or basis-center derivative ladder to indexed integrals.
 !> \param source integral block including the raised functions
