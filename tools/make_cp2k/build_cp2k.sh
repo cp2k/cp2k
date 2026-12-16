@@ -483,7 +483,7 @@ if ((${#CONFIG_FILES[@]} > 0)); then
     fi
   fi
   echo -e "\nSKALA_MODEL = ${SKALA_MODEL}"
-  echo -e "SKALA_CUDA_MODEL = ${SKALA_CUDA_MODEL:-not available}"
+  echo -e "SKALA_CUDA_MODEL = ${SKALA_CUDA_MODEL:-(not available)}"
 
   # Emit the Skala model exports for the generated environment scripts
   write_skala_model_exports() {
