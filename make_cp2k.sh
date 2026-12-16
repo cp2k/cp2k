@@ -1127,11 +1127,6 @@ echo "IN_CONTAINER        = ${IN_CONTAINER}"
 echo "MPI_MODE            = ${MPI_MODE}"
 echo "NUM_PACKAGES        = ${NUM_PACKAGES} (packages are built by spack concurrently)"
 echo "NUM_PROCS           = ${NUM_PROCS} (processes)"
-if [[ "${IS_DARWIN}" == "yes" ]]; then
-  echo "Physical cores      = $(sysctl -n hw.physicalcpu) (host view)"
-else
-  echo "Physical cores      = $(lscpu -p=Core,Socket | grep -v '#' | sort -u | wc -l) (host view)"
-fi
 echo "REBUILD_CP2K        = ${REBUILD_CP2K}"
 echo "RUN_BENCHMARK       = ${RUN_BENCHMARK}"
 if [[ "${RUN_BENCHMARK}" == "yes" ]]; then
@@ -1397,19 +1392,16 @@ if ((${#TOOLCHAIN_VARS[@]} > 0)); then
   exit 1
 fi
 
-# Retrieve and print available resources
+# Set the resource limits for the build and the tests (no core files and a large stack size),
+# the available memory and disk space are printed with the system information above.
+# macOS does not allow an unlimited stack size (hard limit of about 64 MB).
 if [[ "${IS_DARWIN}" == "yes" ]]; then
-  echo "Memory: $(($(sysctl -n hw.memsize) / 1024 ** 3)) GiB"
-  echo ""
-  # macOS does not allow an unlimited stack size (hard limit of about 64 MB)
-  ulimit -c 0
-  ulimit -s hard
+  ulimit -c 0 -s hard
 else
-  free -h
-  echo ""
   ulimit -c 0 -s unlimited
 fi
-ulimit -a
+echo "Resource limits: stack size (KiB) $(ulimit -s), open files $(ulimit -n)," \
+  "processes $(ulimit -u), core file size $(ulimit -c)"
 echo ""
 
 # If requested, remove the spack folder for (re)building all CP2K dependencies
