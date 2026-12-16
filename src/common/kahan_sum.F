@@ -32,12 +32,14 @@ MODULE kahan_sum
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: accurate_dot_product, accurate_sum, accurate_dot_product_2
+   PUBLIC :: parallel_accurate_sum, parallel_accurate_real_dot_product
    INTEGER, PARAMETER :: sp = KIND(0.0), dp = KIND(0.0D0)
    REAL(KIND=sp), PARAMETER :: szero = 0.0_sp
    REAL(KIND=dp), PARAMETER :: dzero = 0.0_dp
    COMPLEX(KIND=sp), PARAMETER :: czero = (0.0_sp, 0.0_sp)
    COMPLEX(KIND=dp), PARAMETER :: zzero = (0.0_dp, 0.0_dp)
    INTEGER, PARAMETER :: dblksize = 8
+   INTEGER, PARAMETER :: block_size = 1024
 
    PUBLIC :: twofold_real_type, twofold_add, twofold_multiply, twofold_product, twofold_divide, &
              twofold_value
@@ -83,7 +85,71 @@ MODULE kahan_sum
       MODULE PROCEDURE kahan_blocked_dot_product_d1
    END INTERFACE
 
+   INTERFACE parallel_accurate_real_dot_product
+      MODULE PROCEDURE parallel_accurate_dot_dd, parallel_accurate_dot_dz, &
+         parallel_accurate_dot_zd, parallel_accurate_dot_zz
+   END INTERFACE
+
 CONTAINS
+
+   #:for name in ["sum", "dot_dd", "dot_dz", "dot_zd", "dot_zz"]
+      #:set product = name != "sum"
+      #:set args = ", b, weights" if product else ""
+      #:set types = {"d": "REAL", "z": "COMPLEX"}
+! **************************************************************************************************
+!> \brief Sum a vector or the real part of a Hermitian product in thread-independent blocks.
+!> \param a Vector to sum or first factor.
+      #:if product
+!> \param b Second factor.
+!> \param weights Optional real weight per element.
+      #:endif
+!> \return Compensated sum.
+! **************************************************************************************************
+      FUNCTION parallel_accurate_${name}$ (a${args}$) RESULT(value)
+         #:if product
+            ${types[name[-2]]}$ (dp), INTENT(IN) :: a(:)
+            ${types[name[-1]]}$ (dp), INTENT(IN) :: b(:)
+            REAL(dp), INTENT(IN), OPTIONAL :: weights(:)
+         #:else
+            REAL(dp), INTENT(IN) :: a(:)
+         #:endif
+         REAL(dp) :: value
+
+         INTEGER :: block, first, last, n
+         REAL(dp) :: partial(1 + (SIZE(a) - 1)/block_size)
+
+         ! Bound the product temporary and combine the blocks in the same order for all teams.
+         n = SIZE(a)
+!$OMP PARALLEL DO IF(n >= 16384) DEFAULT(NONE) SHARED(a${args}$,n,partial) PRIVATE(first,last) SCHEDULE(STATIC)
+         DO block = 1, SIZE(partial)
+            first = (block - 1)*block_size + 1
+            last = first - 1 + MIN(block_size, n - first + 1)
+            #:if not product
+               partial(block) = kahan_vector_sum(a(first:last))
+            #:elif name == "dot_dd"
+               IF (PRESENT(weights)) THEN
+                  partial(block) = accurate_dot_product(a(first:last)*b(first:last), weights(first:last))
+               ELSE
+                  partial(block) = accurate_dot_product(a(first:last), b(first:last))
+               END IF
+            #:else
+               #:if name == "dot_zz"
+                  #:set terms = "REAL(CONJG(a(first:last))*b(first:last), dp)"
+               #:else
+                  #:set terms = "REAL(a(first:last), dp)*REAL(b(first:last), dp)"
+               #:endif
+               IF (PRESENT(weights)) THEN
+                  partial(block) = accurate_dot_product(${terms}$, weights(first:last))
+               ELSE
+                  partial(block) = kahan_vector_sum(${terms}$)
+               END IF
+            #:endif
+         END DO
+!$OMP END PARALLEL DO
+         value = accurate_sum(partial)
+      END FUNCTION parallel_accurate_${name}$
+   #:endfor
+
 ! **************************************************************************************************
 !> \brief ...
 !> \param array ...
@@ -164,6 +230,20 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: array1, array2
       REAL(KIND=dp)                                      :: ks
 
+      ks = kahan_vector_sum(array1, array2)
+   END FUNCTION kahan_dot_product_d1
+
+! **************************************************************************************************
+!> \brief Sum using independent Kahan accumulators to expose vector parallelism.
+!> \param array1 Values or first factor.
+!> \param array2 Optional second factor.
+!> \return Compensated sum or dot product.
+! **************************************************************************************************
+   PURE FUNCTION kahan_vector_sum(array1, array2) RESULT(ks)
+      REAL(dp), INTENT(IN) :: array1(:)
+      REAL(dp), INTENT(IN), OPTIONAL :: array2(:)
+      REAL(dp) :: ks
+
       INTEGER                                            :: i, n
       REAL(KIND=dp), DIMENSION(dblksize)                 :: c, ks_local, t, y
 
@@ -171,13 +251,17 @@ CONTAINS
 
       n = SIZE(array1)
       DO i = 1, MOD(n, dblksize)
-         y(1) = array1(i)*array2(i) - c(1)
+         y(1) = array1(i)
+         IF (PRESENT(array2)) y(1) = y(1)*array2(i)
+         y(1) = y(1) - c(1)
          t(1) = ks_local(1) + y(1)
          c(1) = (t(1) - ks_local(1)) - y(1)
          ks_local(1) = t(1)
       END DO
       DO i = MOD(n, dblksize) + 1, n, dblksize
-         y = array1(i:i + (dblksize - 1))*array2(i:i + (dblksize - 1)) - c
+         y = array1(i:i + (dblksize - 1))
+         IF (PRESENT(array2)) y = y*array2(i:i + (dblksize - 1))
+         y = y - c
          t = ks_local + y
          c = (t - ks_local) - y
          ks_local = t
@@ -189,7 +273,7 @@ CONTAINS
          ks_local(1) = t(1)
       END DO
       ks = ks_local(1)
-   END FUNCTION kahan_dot_product_d1
+   END FUNCTION kahan_vector_sum
 
 ! **************************************************************************************************
 !> \brief ...

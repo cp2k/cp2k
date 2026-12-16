@@ -532,6 +532,7 @@ CONTAINS
       TYPE(mp_comm_type)                                 :: comm
       TYPE(pw_c1d_gs_type)                               :: a, b
       TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(pw_r1d_gs_type)                               :: r
 
       CALL comm%set_handle(mp_comm_world%get_handle())
       cell = 0.0_dp
@@ -542,12 +543,16 @@ CONTAINS
       CALL pw_grid_create(grid, comm, cell, grid_span=FULLSPACE, npts=[n, n, n], odd=.TRUE., fft_usage=.FALSE.)
       CALL a%create(grid)
       CALL b%create(grid)
+      CALL r%create(grid)
       a%array = CMPLX(1.0_dp, 2.0_dp, dp)
       b%array = CMPLX(-1.0_dp, 3.0_dp, dp)
+      r%array = 5.0_dp
       ! G is an integer triplet. Its mean squared length over the cube is (n**2 - 1)/4.
       expected = 5.0_dp*n**3*(2.0_dp*pi)**3
       CALL check_error(pw_integral_ab(a, b), expected, 3.e-14_dp)
       CALL check_error(pw_integral_a2b(a, b), expected*(n**2 - 1)/4, 3.e-14_dp)
+      CALL check_error(pw_integral_a2b(r, b), -expected*(n**2 - 1)/4, 3.e-14_dp)
+      CALL r%release()
       CALL a%release()
       CALL b%release()
       CALL pw_grid_release(grid)
