@@ -95,8 +95,7 @@ MODULE qs_vxc_atom
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
                                               skala_partition_workspace_type,&
-                                              skala_periodic_partition_type,&
-                                              skala_periodic_window_radius
+                                              skala_periodic_partition_type
    USE skala_gpw_functional,            ONLY: build_vxc_from_feature_grads,&
                                               skala_gapw_atom_composite_energy,&
                                               skala_gapw_atom_vxc_of_r_pair,&
@@ -4756,16 +4755,12 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: target_image
 
       INTEGER                                            :: nper
-      REAL(dp)                                           :: cutoff_radius
 
       nper = COUNT(cell%perd == 1)
       IF (nper >= 1) THEN
-         ! Basis-invariant Cartesian window scaled by the periodic-subspace Wigner-Seitz radius.
-         cutoff_radius = skala_periodic_window_radius(cell)
          CALL build_periodic_atom_image_layout(atom_coords, cell, 1, layout, target_image, &
-                                               cutoff_radius, radius_scales=.TRUE.)
+                                               atom_window=.TRUE.)
       ELSE
-         ! Isolated systems keep the fractional window with auxiliary-index periodicity.
          CALL build_periodic_atom_image_layout(atom_coords, cell, 1, layout, target_image, &
                                                auxiliary_index_periodic=.TRUE.)
       END IF
