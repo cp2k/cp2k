@@ -1,0 +1,152 @@
+# Propagate a failed local Cholesky / invert_trm factorization collectively.
+# ELPA's CPU Cholesky (and GPU builds without cuSOLVER/rocSOLVER) returned
+# early on the rank owning the failing diagonal block, leaving the other ranks
+# blocked in the tile MPI broadcasts (deadlock) on non-positive-definite input.
+# Keep all ranks participating in the tile collectives, remember the failure
+# locally and propagate it with an MPI_Allreduce after the tile loop.
+--- a/src/cholesky/elpa_cholesky_template.F90
++++ b/src/cholesky/elpa_cholesky_template.F90
+@@ -97,6 +97,7 @@
+ #endif /* DEVICE_POINTER */
+   integer(kind=ik)                           :: my_prow, my_pcol, np_rows, np_cols, myid
+   integer(kind=MPI_KIND)                     :: mpierr, my_prowMPI, my_pcolMPI, np_rowsMPI, np_colsMPI, myidMPI
++  integer(kind=MPI_KIND)                     :: success_int
+   integer(kind=ik)                           :: l_col1, l_row1, l_colx, l_rowx
+   integer(kind=ik)                           :: n, nc, i, info
+   integer(kind=BLAS_KIND)                    :: infoBLAS
+@@ -106,6 +107,7 @@
+   MATH_DATATYPE(kind=rck), allocatable       :: tmp1(:), tmp2(:,:), tmatr(:,:), tmatc(:,:)
+   logical                                    :: wantDebug
+   logical                                    :: success
++  logical                                    :: cholesky_failed
+   integer(kind=ik)                           :: istat, debug, error
+   character(200)                             :: errorMessage
+   integer(kind=ik)                           :: nrThreads, limitThreads
+@@ -311,6 +313,7 @@
+   np_cols = obj%mpi_setup%nRanks_comm_cols
+ 
+   success = .true.
++  cholesky_failed = .false.
+ 
+   ! Matrix is split into tiles; work is done only for tiles on the diagonal or above
+ 
+@@ -605,8 +608,10 @@
+ #if COMPLEXCASE == 1
+             &: Error in zpotrf: ",info
+ #endif
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+           endif ! info
+ #endif /* defined(WITH_NVIDIA_CUSOLVER) || defined(WITH_AMD_ROCSOLVER) */
+         endif ! (my_prow==prow(n, nblk, np_rows) .and. my_pcol==pcol(n, nblk, np_cols))
+@@ -632,8 +637,10 @@
+ #if COMPLEXCASE == 1
+             &: Error in zpotrf: ",info
+ #endif
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+           endif
+ 
+         endif
+@@ -750,8 +757,10 @@
+ #if COMPLEXCASE == 1
+             &: Error in zpotrf: ",info
+ #endif
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+           endif ! info
+ #endif /* defined(WITH_NVIDIA_CUSOLVER) || defined(WITH_AMD_ROCSOLVER) */
+         else ! useGPU
+@@ -777,8 +786,10 @@
+             &: Error in zpotrf 2: ",info
+ 
+ #endif
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+           endif ! info/=0
+         endif ! useGPU
+  
+@@ -1072,6 +1083,7 @@
+                 n, na, nblk, nblk, nrThreads, .false., success)
+       NVTX_RANGE_POP("elpa_transpose_vectors")
+     endif ! useCCL
++    IF (.NOT. success) cholesky_failed = .TRUE.
+ 
+     if (useGPU .and. .not. useCCL) then
+       num = matrixRows*nblk
+@@ -1128,6 +1140,16 @@
+     NVTX_RANGE_POP("do n = 1, na, nblk")
+   enddo ! n = 1, na, nblk
+ 
++  ! A failed local POTRF is only detected on the rank owning the failing diagonal
++  ! block. Propagate the failure collectively so that all ranks agree on the
++  ! result and none returns while the others are still in MPI collectives.
++#ifdef WITH_MPI
++  success_int = MERGE(1_MPI_KIND, 0_MPI_KIND, cholesky_failed)
++  call mpi_allreduce(MPI_IN_PLACE, success_int, 1_MPI_KIND, MPI_INTEGER, MPI_MAX, &
++                     int(mpi_comm_all,kind=MPI_KIND), mpierr)
++  success = (success_int == 0_MPI_KIND)
++#endif
++
+   call obj%timer%stop("loop1")
+   
+   call obj%timer%start("deallocate")
+--- a/src/invert_trm/invert_trm_template.F90
++++ b/src/invert_trm/invert_trm_template.F90
+@@ -118,6 +118,7 @@
+ 
+   integer(kind=ik)                           :: my_prow, my_pcol, np_rows, np_cols, myid
+   integer(kind=MPI_KIND)                     :: mpierr, my_prowMPI, my_pcolMPI, np_rowsMPI, np_colsMPI, myidMPI
++  integer(kind=MPI_KIND)                     :: success_int
+   integer(kind=ik)                           :: l_cols, l_rows, l_col1, l_row1, l_colx, l_rowx
+   integer(kind=ik)                           :: n, nc, i, info, ns, nb
+   integer(kind=BLAS_KIND)                    :: infoBLAS
+@@ -527,12 +528,9 @@
+ #endif
+ 
+           success = .false.
+-          call obj%timer%stop("elpa_invert_trm_&
+-          &MATH_DATATYPE&
+-          &_&
+-                  &PRECISION&
+-          &"//gpuString)
+-          return
++          ! Do not return here: the other ranks are about to enter MPI collectives
++          ! for this tile and would deadlock waiting for this rank. The failure is
++          ! propagated collectively after the tile loop instead.
+         endif
+ 
+         if (useGPU) then
+@@ -907,6 +905,16 @@
+     NVTX_RANGE_POP("do n = ns,1,-nblk")
+   enddo ! n = ns,1,-nblk
+ 
++  ! A failed local TRTRI is only detected on the rank owning the failing diagonal
++  ! block. Propagate the failure collectively so that all ranks agree on the
++  ! result and none returns while the others are still in MPI collectives.
++#ifdef WITH_MPI
++  success_int = MERGE(0_MPI_KIND, 1_MPI_KIND, success)
++  call mpi_allreduce(MPI_IN_PLACE, success_int, 1_MPI_KIND, MPI_INTEGER, MPI_MAX, &
++                     int(mpi_comm_all,kind=MPI_KIND), mpierr)
++  success = (success_int == 0_MPI_KIND)
++#endif
++
+ #ifndef DEVICE_POINTER
+   if (useGPU) then
+     ! copy results back

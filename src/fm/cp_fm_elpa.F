@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Wrapper for ELPA
+!> \brief Wrapper for ELPA (diagonalization and Cholesky decomposition)
 !> \author Ole Schuett
 ! **************************************************************************************************
 MODULE cp_fm_elpa
@@ -156,6 +156,7 @@ MODULE cp_fm_elpa
 #if defined(__ELPA)
    INTEGER, SAVE :: elpa_kernel = elpa_kernel_ids(1) ! auto
 #endif
+   LOGICAL, SAVE :: elpa_library_initialized = .FALSE.
 
    ! elpa_qr_unsafe: disable block size limitations
    LOGICAL, SAVE :: elpa_qr_unsafe = .TRUE., &
@@ -165,7 +166,21 @@ MODULE cp_fm_elpa
    LOGICAL, SAVE :: elpa_one_stage = .FALSE.
    LOGICAL, SAVE :: elpa_auto_stage = .FALSE., elpa_gpu_available = .TRUE.
 
+#if defined(__ELPA)
+   ! Cached ELPA object for Cholesky decompositions, keyed by the matrix geometry
+   ! and communicator. Setting up an ELPA GPU object is expensive and must not be
+   ! repeated for every decomposition (e.g. per SCF step).
+   CLASS(elpa_t), POINTER, SAVE :: cached_cholesky_elpa_obj => NULL()
+   INTEGER, SAVE :: cache_na = -1, cache_local_nrows = -1, cache_local_ncols = -1, &
+                    cache_nblk = -1, cache_comm = -1, cache_prow = -1, cache_pcol = -1, &
+                    cache_gpu_kind = -1
+#endif
+
    PUBLIC :: cp_fm_diag_elpa, &
+             cp_fm_cholesky_elpa, &
+             cp_fm_cholesky_invert_elpa, &
+             cp_fm_elpa_cholesky_usable, &
+             cp_fm_elpa_cholesky_finalize, &
              set_elpa_kernel, &
              set_elpa_options, &
              elpa_one_stage, &
@@ -175,8 +190,10 @@ MODULE cp_fm_elpa
              elpa_kernel_ids, &
              elpa_kernel_names, &
              elpa_kernel_descriptions, &
-             initialize_elpa_library, &
-             finalize_elpa_library
+              initialize_elpa_library, &
+              finalize_elpa_library, &
+              ensure_elpa_initialized, &
+              elpa_cholesky_gpu_kind
 
 CONTAINS
 
@@ -239,9 +256,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE initialize_elpa_library()
 #if defined(__ELPA)
+      IF (elpa_library_initialized) RETURN
       IF (elpa_init(20180525) /= ELPA_OK) THEN
          CPABORT("The linked ELPA library does not support the required API version")
       END IF
+      elpa_library_initialized = .TRUE.
 #else
       CPABORT("Initialization of ELPA library requested but not enabled during build")
 #endif
@@ -273,11 +292,50 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE finalize_elpa_library()
 #if defined(__ELPA)
+      IF (.NOT. elpa_library_initialized) RETURN
       CALL elpa_uninit()
+      elpa_library_initialized = .FALSE.
 #else
       CPABORT("Finalization of ELPA library requested but not enabled during build")
 #endif
    END SUBROUTINE finalize_elpa_library
+
+! **************************************************************************************************
+!> \brief Initialize the ELPA library if it has not been initialized yet.
+!>        This allows ELPA users besides the diagonalization library
+!>        (e.g. the ELPA Cholesky backend) to initialize ELPA on demand
+!>        without interfering with the diagonalization library setup.
+! **************************************************************************************************
+   SUBROUTINE ensure_elpa_initialized()
+      CALL initialize_elpa_library()
+   END SUBROUTINE ensure_elpa_initialized
+
+! **************************************************************************************************
+!> \brief Return the GPU kind selected for ELPA Cholesky decompositions.
+!> \return 0 if no GPU ELPA kernel is selected (or ELPA GPU support is unavailable),
+!>         1 for NVIDIA, 2 for AMD, and 3 for Intel GPUs.
+!> \note A return value of 0 means the CPU path of ELPA's Cholesky decomposition is used.
+! **************************************************************************************************
+   INTEGER FUNCTION elpa_cholesky_gpu_kind() RESULT(kind)
+      kind = 0
+#if defined(__ELPA) && !defined(__NO_OFFLOAD_ELPA)
+      IF (.NOT. elpa_gpu_available) RETURN
+      SELECT CASE (elpa_kernel)
+      CASE (ELPA_2STAGE_REAL_NVIDIA_GPU)
+#if defined(__OFFLOAD_CUDA)
+         kind = 1
+#endif
+      CASE (ELPA_2STAGE_REAL_AMD_GPU)
+#if defined(__OFFLOAD_HIP)
+         kind = 2
+#endif
+      CASE (ELPA_2STAGE_REAL_INTEL_GPU_SYCL)
+#if defined(__OFFLOAD_OPENCL)
+         kind = 3
+#endif
+      END SELECT
+#endif
+   END FUNCTION elpa_cholesky_gpu_kind
 
 ! **************************************************************************************************
 !> \brief Sets the active ELPA kernel.
@@ -328,6 +386,56 @@ CONTAINS
       MARK_USED(requested_kernel)
 #endif
    END SUBROUTINE set_elpa_kernel
+
+
+#if defined(__ELPA)
+! **************************************************************************************************
+!> \brief Configure the basic matrix handle options on an ELPA object and run setup().
+!>        Shared by the diagonalization and Cholesky ELPA backends.
+!> \param elpa_obj the ELPA object, already allocated
+!> \param n global matrix order
+!> \param nev number of eigenvectors (0 for Cholesky)
+!> \param n_rows local rows
+!> \param n_cols local columns
+!> \param n_blk block size
+!> \param group communicator
+!> \param myprow, mypcol process coordinates in the 2D grid
+! **************************************************************************************************
+   SUBROUTINE elpa_set_matrix_handle(elpa_obj, n, nev, n_rows, n_cols, n_blk, group, myprow, mypcol)
+      CLASS(elpa_t), POINTER, INTENT(INOUT)              :: elpa_obj
+      INTEGER, INTENT(IN)                                :: n, nev, n_rows, n_cols, n_blk, myprow, mypcol
+      TYPE(mp_comm_type), INTENT(IN)                     :: group
+
+      INTEGER                                            :: success
+
+      CALL elpa_obj%set("na", n, success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("nev", nev, success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("local_nrows", n_rows, success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("local_ncols", n_cols, success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("nblk", n_blk, success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("mpi_comm_parent", group%get_handle(), success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("process_row", myprow, success)
+      CPASSERT(success == ELPA_OK)
+
+      CALL elpa_obj%set("process_col", mypcol, success)
+      CPASSERT(success == ELPA_OK)
+
+      success = elpa_obj%setup()
+      CPASSERT(success == ELPA_OK)
+   END SUBROUTINE elpa_set_matrix_handle
+#endif
 
 ! **************************************************************************************************
 !> \brief Driver routine to diagonalize a FM matrix with the ELPA library.
@@ -531,32 +639,7 @@ CONTAINS
 
       elpa_obj => elpa_allocate()
 
-      CALL elpa_obj%set("na", n, success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("nev", neig, success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("local_nrows", n_rows, success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("local_ncols", n_cols, success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("nblk", nblk, success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("mpi_comm_parent", group%get_handle(), success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("process_row", myprow, success)
-      CPASSERT(success == ELPA_OK)
-
-      CALL elpa_obj%set("process_col", mypcol, success)
-      CPASSERT(success == ELPA_OK)
-
-      success = elpa_obj%setup()
-      CPASSERT(success == ELPA_OK)
+      CALL elpa_set_matrix_handle(elpa_obj, n, neig, n_rows, n_cols, nblk, group, myprow, mypcol)
 
       CALL elpa_obj%set("solver", &
                         MERGE(ELPA_SOLVER_1STAGE, ELPA_SOLVER_2STAGE, one_stage), &
@@ -663,5 +746,230 @@ CONTAINS
 
    END SUBROUTINE cp_fm_diag_elpa_base
 #endif
+
+
+! **************************************************************************************************
+!> \brief Check whether a matrix can be handled by the ELPA Cholesky backend.
+!>        Requires ELPA support and non-zero local dimensions on all ranks
+!>        (ELPA does not support processor rows or columns of zero width).
+!> \param matrix the matrix to be decomposed or inverted
+!> \return .TRUE. if the matrix is eligible for the ELPA Cholesky backend
+! **************************************************************************************************
+   LOGICAL FUNCTION cp_fm_elpa_cholesky_usable(matrix) RESULT(usable)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+
+      INTEGER                                            :: flag, ncol_local, nrow_local
+
+      usable = .FALSE.
+#if defined(__ELPA)
+      CALL cp_fm_struct_get(matrix%matrix_struct, nrow_local=nrow_local, ncol_local=ncol_local)
+      flag = MERGE(1, 0, nrow_local > 0 .AND. ncol_local > 0)
+      CALL matrix%matrix_struct%para_env%min(flag)
+      usable = (flag /= 0)
+#else
+      MARK_USED(matrix)
+      MARK_USED(flag)
+      MARK_USED(nrow_local)
+      MARK_USED(ncol_local)
+#endif
+   END FUNCTION cp_fm_elpa_cholesky_usable
+
+! **************************************************************************************************
+!> \brief Driver routine to perform a Cholesky decomposition with ELPA.
+!> \param matrix the matrix to be decomposed, overwritten by the upper Cholesky factor
+!>               (full size; leading principal submatrices are not supported)
+!> \param info 0 if factorization completed normally, 1 if the matrix is not positive definite
+! **************************************************************************************************
+   SUBROUTINE cp_fm_cholesky_elpa(matrix, info)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(OUT)                               :: info
+
+      CALL cp_fm_cholesky_elpa_base(matrix, .FALSE., info)
+   END SUBROUTINE cp_fm_cholesky_elpa
+
+! **************************************************************************************************
+!> \brief Driver routine to invert an upper Cholesky factor with ELPA.
+!> \param matrix the upper triangular matrix to be inverted (full size)
+!> \param info 0 if inversion completed normally, 1 otherwise
+! **************************************************************************************************
+   SUBROUTINE cp_fm_cholesky_invert_elpa(matrix, info)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(OUT)                               :: info
+
+      CALL cp_fm_cholesky_elpa_base(matrix, .TRUE., info)
+   END SUBROUTINE cp_fm_cholesky_invert_elpa
+
+#if defined(__ELPA)
+! **************************************************************************************************
+!> \brief Actual routine that calls ELPA to decompose or invert a FM matrix.
+!> \param matrix the matrix to be processed, full size
+!> \param invert .FALSE. for Cholesky decomposition, .TRUE. for triangular inversion
+!> \param info 0 on success, 1 on failure
+! **************************************************************************************************
+   SUBROUTINE cp_fm_cholesky_elpa_base(matrix, invert, info)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      LOGICAL, INTENT(IN)                                :: invert
+      INTEGER, INTENT(OUT)                               :: info
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_elpa_base'
+
+      INTEGER                                            :: handle, ncol_local, nrow_local, success
+#if defined(__HAS_IEEE_EXCEPTIONS)
+      LOGICAL, DIMENSION(5)                              :: halt
+#endif
+      CLASS(elpa_t), POINTER                             :: elpa_obj
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_fm_struct_get(matrix%matrix_struct, nrow_local=nrow_local, ncol_local=ncol_local)
+      CALL setup_elpa_cholesky_handle(matrix, elpa_obj)
+
+#if defined(__HAS_IEEE_EXCEPTIONS)
+      CALL ieee_get_halting_mode(IEEE_ALL, halt)
+      CALL ieee_set_halting_mode(IEEE_ALL, .FALSE.)
+#endif
+      IF (invert) THEN
+         CALL elpa_obj%invert_triangular(matrix%local_data(1:nrow_local, 1:ncol_local), success)
+      ELSE
+         CALL elpa_obj%cholesky(matrix%local_data(1:nrow_local, 1:ncol_local), success)
+      END IF
+#if defined(__HAS_IEEE_EXCEPTIONS)
+      CALL ieee_set_halting_mode(IEEE_ALL, halt)
+#endif
+
+      IF (success == ELPA_OK) THEN
+         info = 0
+      ELSE
+         info = 1
+      END IF
+
+      ! The ELPA object is owned by the handle cache and deallocated on reuse/finalize.
+      CALL timestop(handle)
+   END SUBROUTINE cp_fm_cholesky_elpa_base
+#else
+   SUBROUTINE cp_fm_cholesky_elpa_base(matrix, invert, info)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      LOGICAL, INTENT(IN)                                :: invert
+      INTEGER, INTENT(OUT)                               :: info
+
+      MARK_USED(matrix)
+      MARK_USED(invert)
+      info = 1
+      CPABORT("CP2K compiled without the ELPA library.")
+   END SUBROUTINE cp_fm_cholesky_elpa_base
+#endif
+
+! **************************************************************************************************
+!> \brief Deallocate the cached ELPA object used for Cholesky decompositions.
+!>        Must be called before the ELPA library is finalized.
+! **************************************************************************************************
+   SUBROUTINE cp_fm_elpa_cholesky_finalize()
+#if defined(__ELPA)
+      INTEGER :: success
+      IF (ASSOCIATED(cached_cholesky_elpa_obj)) THEN
+         CALL elpa_deallocate(cached_cholesky_elpa_obj, success)
+         CPASSERT(success == ELPA_OK)
+         NULLIFY (cached_cholesky_elpa_obj)
+      END IF
+      cache_na = -1
+#endif
+   END SUBROUTINE cp_fm_elpa_cholesky_finalize
+
+#if defined(__ELPA)
+! **************************************************************************************************
+!> \brief Set up an ELPA object for a Cholesky decomposition (or triangular inversion)
+!>        of the given matrix, including GPU setup when a GPU kernel is selected.
+!> \param matrix the matrix to be decomposed or inverted (full size)
+!> \param elpa_obj the ELPA object, allocated and set up for the given matrix
+! **************************************************************************************************
+   SUBROUTINE setup_elpa_cholesky_handle(matrix, elpa_obj)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      CLASS(elpa_t), POINTER, INTENT(OUT)                :: elpa_obj
+
+      INTEGER                                            :: debug_value, gpu_kind, mypcol, myprow, n, nblk, &
+                                                            n_cols, n_rows, success
+      TYPE(cp_blacs_env_type), POINTER                   :: context
+      TYPE(mp_comm_type)                                 :: group
+
+      CALL ensure_elpa_initialized()
+
+      n = matrix%matrix_struct%nrow_global
+      context => matrix%matrix_struct%context
+      group = matrix%matrix_struct%para_env
+      myprow = context%mepos(1)
+      mypcol = context%mepos(2)
+
+      ! ELPA needs the local dimensions actually owned by this rank; the caller
+      ! passes an array section of shape (nrow_local, ncol_local), which also
+      ! handles a local leading dimension larger than nrow_local.
+      CALL cp_fm_struct_get(matrix%matrix_struct, &
+                            nrow_local=n_rows, &
+                            ncol_local=n_cols, &
+                            nrow_block=nblk)
+
+      ! Reuse the cached ELPA object if it was set up for the same matrix geometry.
+      IF (ASSOCIATED(cached_cholesky_elpa_obj)) THEN
+         IF (cache_na == n .AND. cache_local_nrows == n_rows .AND. cache_local_ncols == n_cols .AND. &
+             cache_nblk == nblk .AND. cache_comm == group%get_handle() .AND. &
+             cache_prow == myprow .AND. cache_pcol == mypcol .AND. &
+             cache_gpu_kind == elpa_cholesky_gpu_kind()) THEN
+            elpa_obj => cached_cholesky_elpa_obj
+            RETURN
+         END IF
+         CALL elpa_deallocate(cached_cholesky_elpa_obj, success)
+         CPASSERT(success == ELPA_OK)
+         NULLIFY (cached_cholesky_elpa_obj)
+      END IF
+
+      elpa_obj => elpa_allocate()
+
+      CALL elpa_set_matrix_handle(elpa_obj, n, 0, n_rows, n_cols, nblk, group, myprow, mypcol)
+
+      ! Set up the GPU only when a GPU kernel is active; otherwise ELPA runs on the CPU.
+      ! Enabling the GPU must happen before setting up the GPU.
+      gpu_kind = elpa_cholesky_gpu_kind()
+      IF (gpu_kind > 0) THEN
+         SELECT CASE (gpu_kind)
+         CASE (1)
+            CALL elpa_obj%set("nvidia-gpu", 1, success)
+         CASE (2)
+            CALL elpa_obj%set("amd-gpu", 1, success)
+         CASE (3)
+            CALL elpa_obj%set("intel-gpu", 1, success)
+         END SELECT
+         CPASSERT(success == ELPA_OK)
+
+         CALL elpa_obj%set("gpu_cholesky", 1, success)
+         CPASSERT(success == ELPA_OK)
+
+         ! Finalize GPU setup. Ensure ELPA does not flood output with debug messages
+         ! by temporarily turning debug off (mirrors the diagonalization setup).
+         CALL elpa_obj%get("debug", debug_value, success)
+         CPASSERT(success == ELPA_OK)
+
+         CALL elpa_obj%set("debug", 0, success)
+         CPASSERT(success == ELPA_OK)
+
+         success = elpa_obj%setup_gpu()
+         CPASSERT(success == ELPA_OK)
+
+         CALL elpa_obj%set("debug", debug_value, success)
+         CPASSERT(success == ELPA_OK)
+      END IF
+
+      ! Set number of threads only when ELPA was built with OpenMP support.
+      IF (elpa_obj%can_set("omp_threads", omp_get_max_threads()) == ELPA_OK) THEN
+         CALL elpa_obj%set("omp_threads", omp_get_max_threads(), success)
+         CPASSERT(success == ELPA_OK)
+      END IF
+
+      cached_cholesky_elpa_obj => elpa_obj
+      cache_na = n; cache_local_nrows = n_rows; cache_local_ncols = n_cols
+      cache_nblk = nblk; cache_comm = group%get_handle()
+      cache_prow = myprow; cache_pcol = mypcol
+      cache_gpu_kind = elpa_cholesky_gpu_kind()
+   END SUBROUTINE setup_elpa_cholesky_handle
+#endif
+
 
 END MODULE cp_fm_elpa

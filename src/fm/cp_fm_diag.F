@@ -28,8 +28,8 @@ MODULE cp_fm_diag
    USE cp_fm_diag_utils, ONLY: cp_fm_redistribute_end, &
                                cp_fm_redistribute_start
    USE cp_fm_elpa, ONLY: cp_fm_diag_elpa, &
+                         ensure_elpa_initialized, &
                          finalize_elpa_library, &
-                         initialize_elpa_library, &
                          set_elpa_kernel, set_elpa_options
    USE cp_cfm_elpa, ONLY: set_elpa_c_kernel
    USE cp_fm_cusolver_api, ONLY: cp_fm_diag_cusolver, &
@@ -105,7 +105,6 @@ MODULE cp_fm_diag
    INTEGER, SAVE, PUBLIC    :: dlaf_neigvec_min = 0
    LOGICAL, SAVE, PUBLIC :: direct_generalized_diagonalization = .FALSE.
    LOGICAL, SAVE :: auto_generalized = .FALSE.
-   LOGICAL, SAVE :: elpa_initialized = .FALSE.
    ! Threshold value for the orthonormality check of the eigenvectors obtained
    ! after a diagonalization. A negative value disables the check.
    REAL(KIND=dp), SAVE :: eps_check_diag = -1.0_dp
@@ -393,11 +392,10 @@ CONTAINS
 
       ! Initialization of requested diagonalization library
       IF (diag_type == FM_DIAG_TYPE_ELPA) THEN
-         IF (.NOT. elpa_initialized) CALL initialize_elpa_library()
+         CALL ensure_elpa_initialized()
          CALL set_elpa_options(elpa_one_stage, elpa_qr, elpa_print, elpa_auto_stage_input, elpa_gpu_available_input)
          CALL set_elpa_kernel(elpa_kernel)
          IF (PRESENT(elpa_c_kernel)) CALL set_elpa_c_kernel(elpa_c_kernel)
-         elpa_initialized = .TRUE.
       END IF
 #if defined(__DLAF)
       IF (diag_type == FM_DIAG_TYPE_DLAF) CALL cp_dlaf_initialize()
@@ -423,8 +421,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE diag_finalize()
 #if defined (__ELPA)
-      IF (elpa_initialized) CALL finalize_elpa_library()
-      elpa_initialized = .FALSE.
+      ! finalize_elpa_library() is idempotent; cached Cholesky handles are released
+      ! by cholesky_finalize(), which is called before this routine.
+      CALL finalize_elpa_library()
 #endif
 #if defined (__DLAF)
       IF (diag_type == FM_DIAG_TYPE_DLAF) &

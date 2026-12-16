@@ -351,6 +351,7 @@ QS/regtest-all-electron
 QS/regtest-gpw-6-4
 QMMM/SE/regtest_2
 QS/regtest-elpa                                             elpa mpiranks==1||mpiranks%2==0
+QS/regtest-elpa-cholesky                                    elpa mpiranks==1||mpiranks%2==0
 QS/regtest-tddfpt-admm                                      libint
 QS/regtest-cdft-4-2
 TMC/regtest                                                 parallel mpiranks>1

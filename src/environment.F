@@ -29,9 +29,10 @@ MODULE environment
                                               get_data_dir,&
                                               open_file
    USE cp_fm_cholesky,                  ONLY: FM_CHOLESKY_TYPE_DLAF,&
+                                              FM_CHOLESKY_TYPE_ELPA,&
                                               FM_CHOLESKY_TYPE_SCALAPACK,&
-                                              cholesky_type,&
-                                              dlaf_cholesky_n_min
+                                              cholesky_finalize,&
+                                              cholesky_init
    USE cp_fm_diag,                      ONLY: &
         FM_DIAG_TYPE_CUSOLVER, FM_DIAG_TYPE_DLAF, FM_DIAG_TYPE_ELPA, FM_DIAG_TYPE_SCALAPACK, &
         cusolver_n_min, diag_finalize, diag_init, diag_lib_explicit, diag_type, &
@@ -609,6 +610,7 @@ CONTAINS
       CALL section_vals_val_get(global_section, "CUSOLVER_N_MIN", i_val=globenv%cusolver_n_min)
       IF (globenv%cusolver_n_min < 0) CPABORT("CUSOLVER_N_MIN must be nonnegative")
       CALL section_vals_val_get(global_section, "DLAF_CHOLESKY_N_MIN", i_val=globenv%dlaf_cholesky_n_min)
+      CALL section_vals_val_get(global_section, "ELPA_CHOLESKY_N_MIN", i_val=globenv%elpa_cholesky_n_min)
       CALL section_vals_val_get(global_section, "PREFERRED_FFT_LIBRARY", i_val=i_fft)
       CALL section_vals_val_get(global_section, "PRINT_LEVEL", i_val=print_level)
       CALL section_vals_val_get(global_section, "PROGRAM_NAME", i_val=globenv%prog_name_id)
@@ -678,12 +680,12 @@ CONTAINS
       SELECT CASE (i_cholesky)
       CASE (FM_CHOLESKY_TYPE_SCALAPACK)
          globenv%cholesky_library = "ScaLAPACK"
-         cholesky_type = FM_CHOLESKY_TYPE_SCALAPACK
       CASE (FM_CHOLESKY_TYPE_DLAF)
          globenv%cholesky_library = "DLAF"
-         cholesky_type = FM_CHOLESKY_TYPE_DLAF
-         dlaf_cholesky_n_min = globenv%dlaf_cholesky_n_min
          CALL cite_reference(Solca2024)
+      CASE (FM_CHOLESKY_TYPE_ELPA)
+         globenv%cholesky_library = "ELPA"
+         CALL cite_reference(Marek2014)
       CASE DEFAULT
          CPABORT("Unknown Cholesky decomposition library specified")
       END SELECT
@@ -913,6 +915,12 @@ CONTAINS
                globenv%dlaf_cholesky_n_min
          END IF
 
+         IF (globenv%cholesky_library == "ELPA") THEN
+            WRITE (UNIT=output_unit, FMT="(T2,A,T71,I10)") &
+               start_section_label//"| Minimum matrix size for Cholesky decomposition with ELPA", &
+               globenv%elpa_cholesky_n_min
+         END IF
+
 #if defined(__CHECK_DIAG)
          ! Perform default check if no threshold value has been specified explicitly
          IF (globenv%eps_check_diag < 0.0_dp) THEN
@@ -1089,6 +1097,7 @@ CONTAINS
       CALL integral_setup_library(global_section)
       CALL fft_setup_library(globenv, global_section)
       CALL diag_setup_library(globenv, global_section, para_env)
+      CALL cholesky_setup_library(globenv, global_section, para_env)
 
       SELECT CASE (fft_backend_in_use())
       CASE (FFT_LIBRARY_BACKEND_FFTW)
@@ -1253,6 +1262,48 @@ CONTAINS
    END SUBROUTINE diag_setup_library
 
 ! **************************************************************************************************
+!> \brief availability of Cholesky decomposition library
+!>
+!> \param globenv ...
+!> \param global_section ...
+!> \param para_env CP2K communicator
+! **************************************************************************************************
+   SUBROUTINE cholesky_setup_library(globenv, global_section, para_env)
+      TYPE(global_environment_type), POINTER             :: globenv
+      TYPE(section_vals_type), POINTER                   :: global_section
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+
+      INTEGER                                            :: device_count
+      LOGICAL                                            :: fallback_applied, stage_explicit
+
+      CALL section_vals_val_get(global_section, "ELPA_ONE_STAGE", explicit=stage_explicit)
+      device_count = 0
+      IF (globenv%cholesky_library == "ELPA") THEN
+         device_count = offload_get_device_count()
+         CALL para_env%min(device_count)
+      END IF
+
+      CALL cholesky_init(cholesky_lib=TRIM(globenv%cholesky_library), &
+                         fallback_applied=fallback_applied, &
+                         elpa_cholesky_n_min_input=globenv%elpa_cholesky_n_min, &
+                         dlaf_cholesky_n_min_input=globenv%dlaf_cholesky_n_min, &
+                         elpa_kernel=globenv%k_elpa, &
+                         elpa_c_kernel=globenv%k_elpa_c, &
+                         elpa_qr=globenv%elpa_qr, &
+                         elpa_print=globenv%elpa_print, &
+                         elpa_one_stage=globenv%elpa_one_stage, &
+                         elpa_auto_stage_input=.NOT. stage_explicit, &
+                         elpa_gpu_available_input=device_count > 0)
+
+      IF (fallback_applied) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "Cholesky decomposition library "//TRIM(globenv%cholesky_library)//" is "// &
+                      "not available. The ScaLAPACK library is used as fallback.")
+      END IF
+
+   END SUBROUTINE cholesky_setup_library
+
+! **************************************************************************************************
 !> \brief ...
 !> \param glob_section ...
 ! **************************************************************************************************
@@ -1395,6 +1446,7 @@ CONTAINS
          CALL deallocate_spherical_harmonics()
          CALL deallocate_orbital_pointers()
          CALL deallocate_md_ftable()
+         CALL cholesky_finalize()
          CALL diag_finalize()
          ! the LibXC functional objects are kept alive across calculations
          CALL libxc_release_workers()

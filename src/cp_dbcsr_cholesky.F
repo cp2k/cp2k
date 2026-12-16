@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief   Interface to (sca)lapack for the Cholesky based procedures
+!> \brief   Interface to the selected Cholesky backend for the Cholesky based procedures
 !> \author  VW
 !> \date    2009-09-08
 !> \version 0.8
@@ -20,10 +20,10 @@ MODULE cp_dbcsr_cholesky
                                               dbcsr_type
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_potrf,&
-                                              cp_fm_potri,&
-                                              cp_fm_uplo_to_full
-   USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_restore
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_uplo_to_full
+   USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose,&
+                                              cp_fm_cholesky_invert,&
+                                              cp_fm_cholesky_restore
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -89,7 +89,9 @@ CONTAINS
          my_n = n
       END IF
 
-      CALL cp_fm_potrf(fm_matrix, my_n)
+      ! Go through cp_fm_cholesky_decompose (instead of cp_fm_potrf) so that the
+      ! selected Cholesky backend (ScaLAPACK, DLAF or ELPA) is honoured.
+      CALL cp_fm_cholesky_decompose(fm_matrix, my_n)
 
       CALL copy_fm_to_dbcsr(fm_matrix, matrix)
 
@@ -143,7 +145,9 @@ CONTAINS
          my_n = n
       END IF
 
-      CALL cp_fm_potri(fm_matrix, my_n)
+      ! Go through cp_fm_cholesky_invert (instead of cp_fm_potri) so that the
+      ! selected Cholesky backend (ScaLAPACK, DLAF or ELPA) is honoured.
+      CALL cp_fm_cholesky_invert(fm_matrix, my_n)
 
       IF (uplo_to_full) THEN
          CALL cp_fm_create(fm_matrix_tmp, fm_matrix%matrix_struct, name="fm_matrix_tmp")
