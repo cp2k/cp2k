@@ -139,7 +139,7 @@ MODULE hfx_ri_rs_kp
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
-!$ USE omp_lib, ONLY: omp_get_max_threads
+!$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -1226,7 +1226,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'density_orbitals_on_grid'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: vectors(:, :, :)
-      INTEGER                                            :: handle, i, ik, n, n_ao, n_grid, nkp_local
+      INTEGER                                            :: handle, i, ik, n, n_ao, n_grid, &
+                                                            n_threads, nkp_local, t
       REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :)
 
       CALL timeset(routineN, handle)
@@ -1244,7 +1245,10 @@ CONTAINS
       !$OMP END PARALLEL DO
       n = MAX(0, MAXVAL(COUNT(eigenvalues /= 0.0_dp, DIM=1)))
       ALLOCATE (orbitals(n_grid, n, nkp_local), weights(n, nkp_local))
-      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC) PRIVATE(i, n) &
+      n_threads = 1
+!$    n_threads = omp_get_max_threads()
+      CALL ri_rs_hfx%ri_rs_kp%gemm%prepare(n_threads)
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC) PRIVATE(i, n, t) &
       !$OMP SHARED(nkp_local, n_ao, n_grid, eigenvalues, weights, vectors, ri_rs_hfx, orbitals)
       DO ik = 1, nkp_local
          ! Compact both signs in eigenvalue order. No column is overwritten before it is read.
@@ -1256,8 +1260,10 @@ CONTAINS
             weights(n, ik) = eigenvalues(i, ik)
             IF (n /= i) vectors(:, n, ik) = vectors(:, i, ik)
          END DO
-         IF (n > 0) CALL zgemm('N', 'N', n_grid, n, n_ao, z_one, ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, &
-                               vectors(:, :, ik), n_ao, z_zero, orbitals(:, :, ik), n_grid)
+         t = 1
+!$       t = omp_get_thread_num() + 1
+         IF (n > 0) CALL ri_rs_hfx%ri_rs_kp%gemm%worker(t)%gemm('N', 'N', n_grid, n, n_ao, z_one, &
+                                ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, vectors(:, :, ik), n_ao, z_zero, orbitals(:, :, ik), n_grid)
       END DO
       !$OMP END PARALLEL DO
       CALL timestop(handle)

@@ -25,6 +25,7 @@ MODULE ri_rs_kp_X_ll_fft
         k_grid_to_cell_prepare, k_grid_to_cell_release, k_grid_to_cell_work_type, &
         lattice_fft_execute_pair_major, lattice_fft_profile_type, lattice_fft_real_sink_type
    USE kpoint_types,                    ONLY: kpoint_type
+   USE local_gemm_api,                  ONLY: local_gemm_ctxt_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: twopi,&
                                               z_one,&
@@ -545,6 +546,7 @@ CONTAINS
 
       IF (fft_profile_enabled) total_started = m_walltime()
       CPASSERT(.NOT. ALLOCATED(plan%batches))
+      plan%gemm => ri_rs_kp%gemm
       ri_rs => ri_rs_kp%ri_rs
       kpoints => ri_rs_kp%kpoints
       IF (PRESENT(inverse_on_q_mesh)) THEN
@@ -1063,7 +1065,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_batch(:, :), column_batch(:, :), &
                                                             received(:), work(:, :)
       INTEGER :: capacity, first_col, first_q, first_row, handle, i_column, i_job, i_needed, &
-         last_col, last_ri_batch, n_cols, n_recv, n_rows
+         last_col, last_ri_batch, n_cols, n_recv, n_rows, t
       REAL(KIND=dp)                                      :: started
       INTEGER :: recv_displs(0:para_env%num_pe - 1)
 
@@ -1082,6 +1084,7 @@ CONTAINS
       last_ri_batch = 1 + (n_aux - 1)/ri_columns_per_batch*ri_columns_per_batch
       i_column = 0
       projection_seconds = 0.0_dp
+      CALL fft%gemm%prepare(n_workers)
       DO first_q = 1, MAXVAL(q_counts), batch_width
          CALL receive_ll_batch(X_ll_q, para_env, fft, q_counts, first_q, batch_width, i_column, &
                                received, recv_displs, n_recv)
@@ -1090,7 +1093,9 @@ CONTAINS
          !$OMP PARALLEL DEFAULT(NONE) IF(n_workers > 1) NUM_THREADS(n_workers) &
          !$OMP SHARED(chi_batch, chi_q, fft, first_q, first_row, i_time, last_ri_batch, n_aux, n_grid, n_recv, n_rows) &
          !$OMP SHARED(received, recv_displs, work, Z_q) &
-         !$OMP PRIVATE(first_col, i_job, i_needed, last_col, n_cols, column_batch)
+         !$OMP PRIVATE(first_col, i_job, i_needed, last_col, n_cols, column_batch, t)
+         t = 1
+!$       t = omp_get_thread_num() + 1
          ALLOCATE (column_batch(n_grid, MIN(n_grid, ll_batch_cols)))
          DO i_job = 1, n_recv
             i_needed = first_q + i_job - 1
@@ -1100,8 +1105,8 @@ CONTAINS
                last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
                n_cols = last_col - first_col + 1
                CALL unpack_ll_columns(fft, first_col, n_cols, i_job, received, recv_displs, column_batch)
-               CALL zgemm('C', 'N', n_cols, n_aux, last_col, z_one, column_batch, n_grid, Z_q(1, 1, i_needed), n_grid, &
-                          z_zero, work(first_col - first_row + 1, 1), n_rows)
+               CALL fft%gemm%worker(t)%gemm_z('C', 'N', n_cols, n_aux, last_col, z_one, column_batch, n_grid, &
+                                              Z_q(1, 1, i_needed), n_grid, z_zero, work(first_col - first_row + 1, 1), n_rows)
             END DO
             !$OMP END DO
             ! The upper triangle of Z^H T + T^H Z in disjoint RI column blocks, added to the real storage.
@@ -1109,10 +1114,11 @@ CONTAINS
             DO first_col = last_ri_batch, 1, -ri_columns_per_batch
                n_cols = MIN(ri_columns_per_batch, n_aux - first_col + 1)
                IF (first_col > 1) THEN
-                  CALL zgemm('C', 'N', first_col - 1, n_cols, n_rows, z_one, Z_q(first_row, 1, i_needed), n_grid, &
-                             work(1, first_col), n_rows, z_zero, chi_batch(1, first_col), n_aux)
-                  CALL zgemm('C', 'N', first_col - 1, n_cols, n_rows, z_one, work, n_rows, &
-                             Z_q(first_row, first_col, i_needed), n_grid, z_one, chi_batch(1, first_col), n_aux)
+                  CALL fft%gemm%worker(t)%gemm_z('C', 'N', first_col - 1, n_cols, n_rows, z_one, &
+                                                 Z_q(first_row, 1, i_needed), n_grid, work(1, first_col), n_rows, &
+                                                 z_zero, chi_batch(1, first_col), n_aux)
+                  CALL fft%gemm%worker(t)%gemm_z('C', 'N', first_col - 1, n_cols, n_rows, z_one, work, n_rows, &
+                                                 Z_q(first_row, first_col, i_needed), n_grid, z_one, chi_batch(1, first_col), n_aux)
                END IF
                CALL zher2k('U', 'C', n_cols, n_rows, z_one, Z_q(first_row, first_col, i_needed), n_grid, &
                            work(1, first_col), n_rows, 0.0_dp, chi_batch(first_col, first_col), n_aux)
@@ -1160,7 +1166,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: column_batch(:, :), sent(:), &
                                                             X_columns(:, :), ZX(:, :, :)
       INTEGER :: first_col, handle, i_first, i_q, i_z, n_aux_cols, n_cols, n_ll, n_owned, n_q, &
-         n_q_local, n_rank, n_round, n_rows, n_scheduled, n_threads, ri_block
+         n_q_local, n_rank, n_round, n_rows, n_scheduled, n_threads, ri_block, t
       INTEGER, ALLOCATABLE                               :: jobs(:), recv_counts(:), recv_displs(:)
 
       CALL timeset(routineN, handle)
@@ -1176,6 +1182,7 @@ CONTAINS
                 jobs(work%k_batch), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
+      CALL work%gemm%prepare(n_threads)
       ri_block = MAX(64, (n_RI + n_threads - 1)/n_threads)
 
       DO i_first = 1, n_q, n_rank*work%k_batch
@@ -1186,7 +1193,9 @@ CONTAINS
 
          !$OMP PARALLEL DEFAULT(NONE) IF(n_owned > 0) &
          !$OMP SHARED(Z_q, ZX, interaction_q, itime, work, sent, jobs, n_owned, n_grid, n_RI, n_rows, ri_block) &
-         !$OMP PRIVATE(first_col, i_q, i_z, n_aux_cols, n_cols, column_batch, X_columns)
+         !$OMP PRIVATE(first_col, i_q, i_z, n_aux_cols, n_cols, column_batch, X_columns, t)
+         t = 1
+!$       t = omp_get_thread_num() + 1
          ALLOCATE (column_batch(n_grid, MIN(n_grid, ll_batch_cols)), X_columns(n_RI, ri_block))
          !$OMP DO COLLAPSE(2) SCHEDULE(STATIC)
          DO i_q = 1, n_owned
@@ -1194,8 +1203,9 @@ CONTAINS
                i_z = work%local_index_of_q(jobs(i_q))
                n_aux_cols = MIN(ri_block, n_RI - first_col + 1)
                CALL hermitian_columns_from_real(interaction_q(i_z)%values(:, :, itime), first_col, n_aux_cols, X_columns)
-               CALL zgemm('N', 'N', n_rows, n_aux_cols, n_RI, z_one, Z_q(work%first_col, 1, i_z), n_grid, &
-                          X_columns, n_RI, z_zero, ZX(1, first_col, i_q), n_rows)
+               CALL work%gemm%worker(t)%gemm_z('N', 'N', n_rows, n_aux_cols, n_RI, z_one, &
+                                               Z_q(work%first_col, 1, i_z), n_grid, X_columns, n_RI, &
+                                               z_zero, ZX(1, first_col, i_q), n_rows)
             END DO
          END DO
          !$OMP END DO
@@ -1204,7 +1214,7 @@ CONTAINS
             DO first_col = work%first_col, work%last_col, ll_batch_cols
                i_z = work%local_index_of_q(jobs(i_q))
                n_cols = MIN(ll_batch_cols, work%last_col - first_col + 1)
-               CALL ll_products_of_columns(n_grid, n_RI, first_col, n_cols, Z_q(:, :, i_z), &
+               CALL ll_products_of_columns(work%gemm%worker(t), n_grid, n_RI, first_col, n_cols, Z_q(:, :, i_z), &
                                            ZX(first_col - work%first_col + 1, 1, i_q), n_rows, column_batch)
                CALL pack_ll_columns(work, first_col, n_cols, column_batch, n_owned, i_q, sent)
             END DO
@@ -1331,6 +1341,7 @@ CONTAINS
       IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
       block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
+      CALL fft%gemm%prepare(n_workers)
       ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
                 ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
       IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
@@ -1379,15 +1390,15 @@ CONTAINS
             CALL unpack_ll_columns(fft, first_col, n_cols, point, received, recv_displs, ll_columns(:, :, t))
             IF (projected) THEN
                ! W = U(:,C)† Y(:,J), then add Y(C,:)† W to the AO columns J.
-               CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
-                          Y(1, iv), n_grid, z_zero, work(1, 1, t), ll_batch_cols)
-               CALL zgemm('C', 'N', n_vectors, nv, n_cols, z_one, Y(first_col, 1), n_grid, &
-                          work(1, 1, t), ll_batch_cols, z_one, out_columns, n_vectors)
+               CALL fft%gemm%worker(t)%gemm_z('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
+                                              Y(1, iv), n_grid, z_zero, work(1, 1, t), ll_batch_cols)
+               CALL fft%gemm%worker(t)%gemm_z('C', 'N', n_vectors, nv, n_cols, z_one, Y(first_col, 1), n_grid, &
+                                              work(1, 1, t), ll_batch_cols, z_one, out_columns, n_vectors)
             ELSE
-               CALL zgemm('N', 'N', last_col, nv, n_cols, z_one, ll_columns(1, 1, t), n_grid, &
-                          Y(first_col, iv), n_grid, z_one, out_columns, n_grid)
-               CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
-                          Y(1, iv), n_grid, z_one, out_columns(first_col, 1), n_grid)
+               CALL fft%gemm%worker(t)%gemm_z('N', 'N', last_col, nv, n_cols, z_one, ll_columns(1, 1, t), n_grid, &
+                                              Y(first_col, iv), n_grid, z_one, out_columns, n_grid)
+               CALL fft%gemm%worker(t)%gemm_z('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
+                                              Y(1, iv), n_grid, z_one, out_columns(first_col, 1), n_grid)
             END IF
          END DO
       END SUBROUTINE apply_columns
@@ -1532,6 +1543,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Compute a column column_batch of A B^H through its last diagonal.
+!> \param ctx GEMM context of the calling thread
 !> \param n grid points
 !> \param ninner contracted dimension
 !> \param first first column of the column_batch
@@ -1541,7 +1553,8 @@ CONTAINS
 !> \param ld_right leading dimension of right
 !> \param column_batch ...
 ! **************************************************************************************************
-   SUBROUTINE ll_products_of_columns(n, ninner, first, width, left, right, ld_right, column_batch)
+   SUBROUTINE ll_products_of_columns(ctx, n, ninner, first, width, left, right, ld_right, column_batch)
+      TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: ctx
       INTEGER, INTENT(IN)                                :: n, ninner, first, width
       COMPLEX(KIND=dp), INTENT(IN)                       :: left(n, ninner)
       INTEGER, INTENT(IN)                                :: ld_right
@@ -1550,8 +1563,8 @@ CONTAINS
 
       INTEGER                                            :: col, row
 
-      CALL zgemm('N', 'C', first + width - 1, width, ninner, z_one, left, n, &
-                 right, ld_right, z_zero, column_batch, n)
+      CALL ctx%gemm('N', 'C', first + width - 1, width, ninner, z_one, left, n, &
+                    right, ld_right, z_zero, column_batch, n)
       DO col = 1, width
          row = first + col - 1
          column_batch(row, col) = CMPLX(REAL(column_batch(row, col), dp), 0.0_dp, dp)
