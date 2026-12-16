@@ -30,13 +30,16 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               rpa_forces_stress_type
    USE gw_ri_rs_kp_utils,               ONLY: sum_of_squared_occupations
+   USE input_constants,                 ONLY: do_method_gapw
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
-   USE kpoint_z_vector_solver,          ONLY: forces_from_relaxed_density_matrix_kp,&
+   USE kpoint_z_vector_solver,          ONLY: build_one_centre_projections_with_derivatives,&
+                                              create_local_rho_set_of_density_matrix,&
+                                              forces_from_relaxed_density_matrix_kp,&
                                               keep_electron_number_fixed,&
                                               orbital_basis_matrices_create,&
                                               orbital_basis_matrices_release,&
@@ -61,13 +64,17 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               qs_kind_type
    USE qs_kpp1_env_types,               ONLY: kpp1_release,&
                                               qs_kpp1_env_type
+   USE qs_ks_atom,                      ONLY: update_ks_atom
    USE qs_ks_types,                     ONLY: qs_ks_env_type
+   USE qs_local_rho_types,              ONLY: local_rho_set_release,&
+                                              local_rho_type
    USE qs_matrix_w,                     ONLY: compute_matrix_w
    USE qs_mo_types,                     ONLY: get_mo_set
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_vxc,                          ONLY: qs_vxc_create
+   USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
    USE ri_rs_api,                       ONLY: exchange_singular_correction_virial,&
                                               forces_stress_from_ao_values,&
                                               forces_stress_from_fit_coefficients,&
@@ -250,8 +257,11 @@ CONTAINS
       IF (dft_control%use_kinetic_energy_density) THEN
          CPABORT("RI_RS_RPA forces and stress: meta-GGA functionals not implemented")
       END IF
-      IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
-         CPABORT("RI_RS_RPA forces and stress are not implemented with GAPW")
+      IF (dft_control%qs_control%gapw_xc) THEN
+         CPABORT("RI_RS_RPA forces and stress are not implemented with GAPW_XC")
+      END IF
+      IF (dft_control%qs_control%gapw_control%accurate_xcint) THEN
+         CPABORT("RI_RS_RPA forces and stress are not implemented with GAPW_ACCURATE_XCINT")
       END IF
       IF (has_nlcc(qs_kind_set)) THEN
          CPABORT("RI_RS_RPA forces and stress: pseudopotentials with NLCC not implemented")
@@ -435,7 +445,12 @@ CONTAINS
 !>
 !>          -Σ_σ Σ_μν,R D^σ_μν(R) ∂/∂R_A ⟨ϕ_μ|v^xc_σ|ϕ_ν(· - R)⟩,
 !>
-!>        and the stress adds the plane-wave xc stress of -E^xc[n].
+!>        and the stress adds the plane-wave xc stress of -E^xc[n]. With GAPW, E^xc[n] is
+!>
+!>          E^xc[ñ] + Σ_A (E^xc[n_A¹] - E^xc[ñ_A¹]),
+!>
+!>        ñ: soft density on the grid, n_A¹, ñ_A¹: one-centre densities of atom A; the one-centre
+!>        terms depend on the atomic positions through the projections ⟨p_A|ϕ_μ⟩.
 !>
 !> \param qs_env Quickstep environment of the converged SCF; its forces and virial are updated
 !> \param bs_env k mesh of the SCF without symmetry: orbitals cfm_mo_coeff_kp, para_env that owns
@@ -450,10 +465,11 @@ CONTAINS
       INTEGER                                            :: i_image, ikp, ispin, n_images, &
                                                             n_kp_owned, nspins
       LOGICAL                                            :: pv_calculate, use_virial
-      REAL(KIND=dp)                                      :: exc
+      REAL(KIND=dp)                                      :: exc, exc1
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p_spin, minus_xc_spin
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, minus_xc_ao, rho_ao_kp
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
       TYPE(pw_env_type), POINTER                         :: pw_env
@@ -464,7 +480,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input, xc_section
       TYPE(virial_type), POINTER                         :: virial
 
-      NULLIFY (minus_xc_ao, v_xc, v_xc_tau)
+      NULLIFY (local_rho_set, minus_xc_ao, v_xc, v_xc_tau)
       CALL get_qs_env(qs_env, ks_env=ks_env, rho=rho, input=input, pw_env=pw_env, &
                       dft_control=dft_control, virial=virial, matrix_s_kp=matrix_s, &
                       sab_orb=sab_orb)
@@ -487,7 +503,8 @@ CONTAINS
          virial%pv_calculate = pv_calculate
       END IF
 
-      ! -⟨ϕ_μ|v^xc_σ|ϕ_ν(· - R)⟩, indexed (spin, image), and its force with D^σ_μν(R)
+      ! -⟨ϕ_μ|v^xc_σ|ϕ_ν(· - R)⟩, indexed (spin, image), and its force with D^σ_μν(R); with GAPW
+      ! v^xc_σ of the soft density on the grid acts on the soft parts ϕ̃_μ of the atomic orbitals
       CALL dbcsr_allocate_matrix_set(minus_xc_ao, nspins, n_images)
       DO ispin = 1, nspins
          DO i_image = 1, n_images
@@ -504,10 +521,25 @@ CONTAINS
          matrix_p_spin => rho_ao_kp(ispin, :)
          minus_xc_spin => minus_xc_ao(ispin, :)
          CALL integrate_v_rspace(v_rspace=v_xc(ispin), hmat_kp=minus_xc_spin, &
-                                 pmat_kp=matrix_p_spin, qs_env=qs_env, calculate_forces=.TRUE.)
+                                 pmat_kp=matrix_p_spin, qs_env=qs_env, calculate_forces=.TRUE., &
+                                 gapw=dft_control%qs_control%gapw)
          CALL auxbas_pw_pool%give_back_pw(v_xc(ispin))
       END DO
       DEALLOCATE (v_xc)
+
+      ! GAPW: one-centre terms -Σ_A [⟨ϕ_μ|v^xc[n_A¹]|ϕ_ν⟩ - ⟨ϕ̃_μ|v^xc[ñ_A¹]|ϕ̃_ν⟩] of the one-centre
+      ! densities n_A¹, ñ_A¹ of the SCF, and their forces and stress at fixed D^σ_μν(R)
+      SELECT CASE (dft_control%qs_control%method_id)
+      CASE (do_method_gapw)
+         CALL build_one_centre_projections_with_derivatives(qs_env)
+         CALL create_local_rho_set_of_density_matrix(qs_env, rho_ao_kp, .FALSE., local_rho_set)
+         exc1 = 0.0_dp
+         CALL calculate_vxc_atom(qs_env, .FALSE., exc1, &
+                                 rho_atom_set_external=local_rho_set%rho_atom_set)
+         CALL update_ks_atom(qs_env, minus_xc_ao, rho_ao_kp, forces=.TRUE., &
+                             rho_atom_external=local_rho_set%rho_atom_set, kscale=-1.0_dp)
+         CALL local_rho_set_release(local_rho_set)
+      END SELECT
       n_kp_owned = COUNT([(MODULO(ikp - 1, bs_env%para_env%num_pe) == bs_env%para_env%mepos, &
                            ikp=1, bs_env%nkp_scf_desymm)])
       ALLOCATE (minus_xc_mo(bs_env%n_ao, bs_env%n_ao, n_kp_owned, nspins))
