@@ -364,8 +364,8 @@ CONTAINS
             DO first_col = 1, 2*n_c, cols_per_thread
                n_cols = MIN(cols_per_thread, 2*n_c - first_col + 1)
                CALL dgemm('N', 'T', 2*n_c, n_cols, 2*n_occ*n_k, 1.0_dp/REAL(n_kp_scf, dp), &
-                          g_split, 2*n_c, g_split(first_col, 1), 2*n_c, 1.0_dp, &
-                          density_matrix_stacked(1, first_col), 2*n_c)
+                          g_split, 2*n_c, g_split(first_col:, 1), 2*n_c, 1.0_dp, &
+                          density_matrix_stacked(:, first_col), 2*n_c)
             END DO
             !$OMP END PARALLEL DO
             DEALLOCATE (g_split)
@@ -709,9 +709,9 @@ CONTAINS
          !$OMP SHARED(n_own_points, potential_of_compensation, potential_R)
          DO c = 1, n_comp
             CALL zgemm('N', 'N', n, n_cells_bvk, n_kp_scf, z_one, &
-                       potential_of_compensation(first_l - first_own_point + 1, c, 1), &
+                       potential_of_compensation(first_l - first_own_point + 1:, c, 1), &
                        n_own_points*n_comp, &
-                       bloch_phase, n_kp_scf, z_zero, potential_R(1, c, 1), n_batch*n_comp)
+                       bloch_phase, n_kp_scf, z_zero, potential_R(:, c, 1), n_batch*n_comp)
          END DO
          !$OMP END PARALLEL DO
          ! t(k') = [t1, t2] and t(R)
@@ -735,7 +735,7 @@ CONTAINS
          DO first_block = 1, n_cells_bvk, cells_per_thread
             n_block = MIN(cells_per_thread, n_cells_bvk - first_block + 1)
             CALL zgemm('N', 'N', n_batch*n_steep, n_block, n_kp_scf, z_one, t, n_batch*n_steep, &
-                       phase_forward(1, first_block), n_kp_scf, z_zero, t_R(1, 1, first_block), &
+                       phase_forward(:, first_block), n_kp_scf, z_zero, t_R(:, 1, first_block), &
                        n_batch*n_steep)
          END DO
          !$OMP END PARALLEL DO
@@ -760,7 +760,7 @@ CONTAINS
          DO first_block = 1, n_kp, k_per_thread
             n_block = MIN(k_per_thread, n_kp - first_block + 1)
             CALL zgemm('N', 'N', n_batch*n_steep, n_block, n_cells_bvk, z_one, u, n_batch*n_steep, &
-                       phase_back(1, first_block), n_cells_bvk, z_zero, s(1, 1, first_block), &
+                       phase_back(:, first_block), n_cells_bvk, z_zero, s(:, 1, first_block), &
                        n_batch*n_steep)
          END DO
          !$OMP END PARALLEL DO
@@ -769,7 +769,7 @@ CONTAINS
          DO i_kp = 1, n_kp
             CALL zgemm('C', 'N', n_ao, n_steep, n_batch, z_one, phi_k(:, :, i_kp), n_batch, &
                        s(:, :, i_kp), n_batch, z_one, &
-                       z_send(1 + n_ao*n_steep*((i_kp - 1)/env%num_pe), &
+                       z_send(1 + n_ao*n_steep*((i_kp - 1)/env%num_pe):, &
                               MODULO(i_kp - 1, env%num_pe) + 1), n_ao)
          END DO
          !$OMP END PARALLEL DO
@@ -786,7 +786,7 @@ CONTAINS
          i_kp = env%mepos + 1 + (i_local - 1)*env%num_pe
          b(1:n_ch, :) = multipole_own(:, :, i_local)
          b(n_ch + 1:, :) = own_coeff(hard_aos, :, i_local)
-         CALL zgemm('N', 'N', n_ao, n_ao, n_steep, z_one, z_own(1 + n_ao*n_steep*(i_local - 1)), &
+         CALL zgemm('N', 'N', n_ao, n_ao, n_steep, z_one, z_own(1 + n_ao*n_steep*(i_local - 1):), &
                     n_ao, b, n_steep, &
                     z_zero, y, n_ao)
          sigma_valence_compensation(:, i_kp) = sigma_valence_compensation(:, i_kp) - &
@@ -839,11 +839,11 @@ CONTAINS
       DO first_k = 1, n_k, k_per_thread
          n_k_block = MIN(k_per_thread, n_k - first_k + 1)
          CALL dgemm('N', 'N', n_elements, n_k_block, n_cells, 1.0_dp, f_cells, n_elements, &
-                    cos_phase(1, first_k), &
-                    n_cells, 0.0_dp, f_re(1, first_k), n_elements)
+                    cos_phase(:, first_k), &
+                    n_cells, 0.0_dp, f_re(:, first_k), n_elements)
          CALL dgemm('N', 'N', n_elements, n_k_block, n_cells, 1.0_dp, f_cells, n_elements, &
-                    sin_phase(1, first_k), &
-                    n_cells, 0.0_dp, f_im(1, first_k), n_elements)
+                    sin_phase(:, first_k), &
+                    n_cells, 0.0_dp, f_im(:, first_k), n_elements)
       END DO
       !$OMP END PARALLEL DO
       ALLOCATE (f_k(SIZE(f_cells, 1), SIZE(f_cells, 2), n_k))
@@ -1356,19 +1356,18 @@ CONTAINS
                n_cols = last_col(kernel) - first_col(kernel) + 1
                IF (n_rows <= n_cols) THEN
                   CALL dgemm('N', 'T', n_rows, n_r, n_cols, 1.0_dp, &
-                             m_stacked(first_row(kernel), first_col(kernel), kernel), n_stack, &
-                             radial_stack(1, first_col(kernel)), n_r, 0.0_dp, u_m, n_stack)
-                  CALL dgemm('N', 'N', n_r, n_r, n_rows, 1.0_dp, radial_stack(1, &
-                                                                              first_row(kernel)), &
+                             m_stacked(first_row(kernel):, first_col(kernel), kernel), n_stack, &
+                             radial_stack(:, first_col(kernel)), n_r, 0.0_dp, u_m, n_stack)
+                  CALL dgemm('N', 'N', n_r, n_r, n_rows, 1.0_dp, radial_stack(:, first_row(kernel)), &
                              n_r, &
                              u_m, n_stack, 0.0_dp, on_grid, n_r)
                ELSE
                   CALL dgemm('N', 'N', n_r, n_cols, n_rows, 1.0_dp, &
-                             radial_stack(1, first_row(kernel)), n_r, &
-                             m_stacked(first_row(kernel), first_col(kernel), kernel), n_stack, &
+                             radial_stack(:, first_row(kernel)), n_r, &
+                             m_stacked(first_row(kernel):, first_col(kernel), kernel), n_stack, &
                              0.0_dp, u_m, n_r)
                   CALL dgemm('N', 'T', n_r, n_r, n_cols, 1.0_dp, u_m, n_r, &
-                             radial_stack(1, first_col(kernel)), n_r, 0.0_dp, on_grid, n_r)
+                             radial_stack(:, first_col(kernel)), n_r, 0.0_dp, on_grid, n_r)
                END IF
                IF (l > 2) THEN
                   x(:, :) = x + coulomb_kernel(:, :, l)*on_grid
