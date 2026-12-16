@@ -676,6 +676,7 @@ CONTAINS
          END IF
 
          ! Find the highest (fractional) occupied MO which will be now the HOMO
+         mo_set%homo = mo_set%lfomo - 1
          DO imo = nmo, mo_set%lfomo, -1
             IF (mo_set%occupation_numbers(imo) > probe(1)%eps_hp) THEN
                mo_set%homo = imo
@@ -762,6 +763,7 @@ CONTAINS
             CPWARN_IF(is_large .AND. my_emit_warnings, "Fermi-Dirac smearing includes the first MO")
 
             ! Find the highest (fractional) occupied MO which will be now the HOMO
+            mo_set%homo = mo_set%lfomo - 1
             DO imo = nmo, mo_set%lfomo, -1
                IF (mo_set%occupation_numbers(imo) > smear%eps_fermi_dirac) THEN
                   mo_set%homo = imo
@@ -821,6 +823,7 @@ CONTAINS
             END IF
 
             ! Find the highest (fractional) occupied MO which will be now the HOMO
+            mo_set%homo = mo_set%lfomo - 1
             DO imo = nmo, mo_set%lfomo, -1
                IF (ABS(mo_set%occupation_numbers(imo)) > smear%eps_fermi_dirac) THEN
                   mo_set%homo = imo
