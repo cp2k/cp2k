@@ -2747,7 +2747,7 @@ CONTAINS
       ! Induced current -- the filled bands carried to k+A subtracted
       CALL cp_print_key_section_create(print_key, __LOCATION__, "CURRENT_INT_INDUCED", &
                                        description="Prints the current per unit cell, summed over spins, of "// &
-                                       "$\rho(\vec{k},t)-P_0(\vec{k}+\vec{A}(t))$, where $P_0$ holds the bands "// &
+                                       "$\rho(\vec{k},t)-P^0(\vec{k}+\vec{A}(t))$, where $P^0$ holds the bands "// &
                                        "filled in the initial state, carried rigidly to the shifted $\vec{k}$-point. "// &
                                        "In the $\vec{k}$-continuum it equals "// &
                                        "[CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT), "// &
