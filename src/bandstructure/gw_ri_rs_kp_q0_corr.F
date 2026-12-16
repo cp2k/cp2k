@@ -416,7 +416,10 @@ CONTAINS
             IF (ALLOCATED(time_head_gw_k_mesh)) THEN
                pi_00_gw_k_mesh = DOT_PRODUCT(q_direction_complex, MATMUL(pi_cartesian_gw_k_mesh, &
                                                                          q_direction_complex))
-               schur_contribution = schur_contribution*REAL(pi_00, dp)/REAL(pi_00_gw_k_mesh, dp)
+               ! The image q = 0 has the direction d = 0, where both heads vanish.
+               IF (REAL(pi_00_gw_k_mesh, dp) > 0.0_dp) THEN
+                  schur_contribution = schur_contribution*REAL(pi_00, dp)/REAL(pi_00_gw_k_mesh, dp)
+               END IF
             END IF
             schur_denom = eps_00 - schur_contribution
             IF (REAL(schur_denom, dp) <= 0.0_dp) THEN
