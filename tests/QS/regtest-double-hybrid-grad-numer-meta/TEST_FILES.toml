@@ -1,3 +1,6 @@
 "H2O_tpss_mp2.inp" = [{matcher = "M011", tol = 4e-09, ref = -17.159834333100626}]
-"CH_tpss_mp2.inp"  = [{matcher = "M011", tol = 7e-09, ref = -7.571135836963604}]
+"CH_tpss_mp2.inp"  = [
+  {matcher = "M011", tol = 7e-09, ref = -7.617615515111082},
+  {matcher = "QS_atom_1_force_z", tol = 1e-6, ref = -1.74012223e-02}
+]
 #EOF
