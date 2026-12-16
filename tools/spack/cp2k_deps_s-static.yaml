@@ -102,7 +102,7 @@ spack:
 
   repos:
     builtin:
-      commit: 81c2545748e5ae9ed3df2985cebade6b327740fd # 2026-12-14
+      commit: 28df997f22f8d078e0dd8ba498f777e1aefe86b1 # 2026-12-16
 
   specs:
     # Build tools
