@@ -103,8 +103,8 @@ $\rho(\vec{k}, t)$ stays close to $P^0(\vec{k}_t)$, i.e. when the electrons rema
 bands of the shifted $\vec{k}$-point, as in a material whose gap is large compared with the photon
 energy. Near a band crossing at the Fermi level, as at a Dirac point, electrons whose momentum
 passes the crossing end up in the empty band and $\rho(\vec{k}, t)$ departs from $P^0(\vec{k}_t)$;
-once the grid resolves the region around the crossing, the subtraction adds a grid error and
-CURRENT_INT has the smaller one.
+once the grid resolves the region of $\vec{k}$ that the field drives across the crossing,
+subtracting $P^0(\vec{k}_t)$ adds a grid error and CURRENT_INT has the smaller grid error.
 
 Most of the observables listed above include summation over the MPI ranks, so setting higher
 (non-default) value of
