@@ -12,9 +12,9 @@
 ! **************************************************************************************************
 MODULE cp_cfm_cholesky
    USE cp_cfm_elpa, ONLY: cp_cfm_cholesky_elpa, &
-                         cp_cfm_cholesky_invert_elpa, &
-                         cp_cfm_elpa_cholesky_usable, &
-                         elpa_c_cholesky_gpu_kind
+                          cp_cfm_cholesky_invert_elpa, &
+                          cp_cfm_elpa_cholesky_usable, &
+                          elpa_c_cholesky_gpu_kind
    USE cp_cfm_types, ONLY: cp_cfm_type
    USE cp_fm_cholesky, ONLY: cholesky_type, dlaf_cholesky_n_min, elpa_cholesky_n_min, &
                              FM_CHOLESKY_TYPE_DLAF, FM_CHOLESKY_TYPE_ELPA

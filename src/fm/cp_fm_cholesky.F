@@ -12,20 +12,19 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE cp_fm_cholesky
+   USE cp_cfm_elpa,                     ONLY: cp_cfm_elpa_cholesky_finalize,&
+                                              set_elpa_c_kernel
    USE cp_dlaf_utils_api,               ONLY: cp_dlaf_create_grid,&
                                               cp_dlaf_initialize
    USE cp_fm_basic_linalg,              ONLY: cp_fm_uplo_to_full
    USE cp_fm_dlaf_api,                  ONLY: cp_pdpotrf_dlaf,&
                                               cp_pdpotri_dlaf
-   USE cp_cfm_elpa,                     ONLY: cp_cfm_elpa_cholesky_finalize,&
-                                              set_elpa_c_kernel
    USE cp_fm_elpa,                      ONLY: cp_fm_cholesky_elpa,&
                                               cp_fm_cholesky_invert_elpa,&
                                               cp_fm_elpa_cholesky_finalize,&
                                               cp_fm_elpa_cholesky_usable,&
                                               elpa_cholesky_gpu_kind,&
                                               ensure_elpa_initialized,&
-                                              finalize_elpa_library,&
                                               set_elpa_kernel,&
                                               set_elpa_options
    USE cp_fm_types,                     ONLY: cp_fm_type
@@ -70,7 +69,9 @@ CONTAINS
 !> \param dlaf_cholesky_n_min_input minimum matrix size for DLAF Cholesky usage
 !> \param elpa_kernel integer that determines which ELPA real kernel to use
 !> \param elpa_c_kernel integer that determines which ELPA complex kernel to use
-!> \param elpa_qr, elpa_print, elpa_one_stage ELPA option pass-through
+!> \param elpa_qr enable the ELPA two-stage QR variant on suitable real matrices
+!> \param elpa_print print ELPA diagonalization information
+!> \param elpa_one_stage force the one-stage ELPA solver
 !> \param elpa_auto_stage_input select the ELPA stage automatically
 !> \param elpa_gpu_available_input every participating rank has a device
 ! **************************************************************************************************
@@ -79,11 +80,12 @@ CONTAINS
                             elpa_print, elpa_one_stage, elpa_auto_stage_input, elpa_gpu_available_input)
       CHARACTER(LEN=*), INTENT(IN)                       :: cholesky_lib
       LOGICAL, INTENT(OUT)                               :: fallback_applied
-      INTEGER, INTENT(IN)                                :: elpa_cholesky_n_min_input, dlaf_cholesky_n_min_input, &
-                                                            elpa_kernel
+      INTEGER, INTENT(IN)                                :: elpa_cholesky_n_min_input, &
+                                                            dlaf_cholesky_n_min_input, elpa_kernel
       INTEGER, INTENT(IN), OPTIONAL                      :: elpa_c_kernel
       LOGICAL, INTENT(IN)                                :: elpa_qr, elpa_print, elpa_one_stage, &
-                                                            elpa_auto_stage_input, elpa_gpu_available_input
+                                                            elpa_auto_stage_input, &
+                                                            elpa_gpu_available_input
 
       fallback_applied = .FALSE.
 

@@ -190,10 +190,10 @@ MODULE cp_fm_elpa
              elpa_kernel_ids, &
              elpa_kernel_names, &
              elpa_kernel_descriptions, &
-              initialize_elpa_library, &
-              finalize_elpa_library, &
-              ensure_elpa_initialized, &
-              elpa_cholesky_gpu_kind
+             initialize_elpa_library, &
+             finalize_elpa_library, &
+             ensure_elpa_initialized, &
+             elpa_cholesky_gpu_kind
 
 CONTAINS
 
@@ -387,7 +387,6 @@ CONTAINS
 #endif
    END SUBROUTINE set_elpa_kernel
 
-
 #if defined(__ELPA)
 ! **************************************************************************************************
 !> \brief Configure the basic matrix handle options on an ELPA object and run setup().
@@ -399,12 +398,14 @@ CONTAINS
 !> \param n_cols local columns
 !> \param n_blk block size
 !> \param group communicator
-!> \param myprow, mypcol process coordinates in the 2D grid
+!> \param myprow process row coordinate in the 2D grid
+!> \param mypcol process column coordinate in the 2D grid
 ! **************************************************************************************************
    SUBROUTINE elpa_set_matrix_handle(elpa_obj, n, nev, n_rows, n_cols, n_blk, group, myprow, mypcol)
-      CLASS(elpa_t), POINTER, INTENT(INOUT)              :: elpa_obj
-      INTEGER, INTENT(IN)                                :: n, nev, n_rows, n_cols, n_blk, myprow, mypcol
+      CLASS(elpa_t), INTENT(INOUT), POINTER              :: elpa_obj
+      INTEGER, INTENT(IN)                                :: n, nev, n_rows, n_cols, n_blk
       TYPE(mp_comm_type), INTENT(IN)                     :: group
+      INTEGER, INTENT(IN)                                :: myprow, mypcol
 
       INTEGER                                            :: success
 
@@ -747,7 +748,6 @@ CONTAINS
    END SUBROUTINE cp_fm_diag_elpa_base
 #endif
 
-
 ! **************************************************************************************************
 !> \brief Check whether a matrix can be handled by the ELPA Cholesky backend.
 !>        Requires ELPA support and non-zero local dimensions on all ranks
@@ -813,7 +813,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_elpa_base'
 
-      INTEGER                                            :: handle, ncol_local, nrow_local, success
+      INTEGER                                            :: handle, ncol_local, nrow_local, &
+                                                            success
 #if defined(__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
 #endif
@@ -847,6 +848,12 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE cp_fm_cholesky_elpa_base
 #else
+! **************************************************************************************************
+!> \brief ...
+!> \param matrix ...
+!> \param invert ...
+!> \param info ...
+! **************************************************************************************************
    SUBROUTINE cp_fm_cholesky_elpa_base(matrix, invert, info)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix
       LOGICAL, INTENT(IN)                                :: invert
@@ -865,7 +872,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_elpa_cholesky_finalize()
 #if defined(__ELPA)
-      INTEGER :: success
+      INTEGER                                            :: success
       IF (ASSOCIATED(cached_cholesky_elpa_obj)) THEN
          CALL elpa_deallocate(cached_cholesky_elpa_obj, success)
          CPASSERT(success == ELPA_OK)
@@ -884,10 +891,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE setup_elpa_cholesky_handle(matrix, elpa_obj)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix
-      CLASS(elpa_t), POINTER, INTENT(OUT)                :: elpa_obj
+      CLASS(elpa_t), INTENT(OUT), POINTER                :: elpa_obj
 
-      INTEGER                                            :: debug_value, gpu_kind, mypcol, myprow, n, nblk, &
-                                                            n_cols, n_rows, success
+      INTEGER                                            :: debug_value, gpu_kind, mypcol, myprow, &
+                                                            n, n_cols, n_rows, nblk, success
       TYPE(cp_blacs_env_type), POINTER                   :: context
       TYPE(mp_comm_type)                                 :: group
 
@@ -970,6 +977,5 @@ CONTAINS
       cache_gpu_kind = elpa_cholesky_gpu_kind()
    END SUBROUTINE setup_elpa_cholesky_handle
 #endif
-
 
 END MODULE cp_fm_elpa

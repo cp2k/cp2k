@@ -35,13 +35,13 @@ Notes:
 - ELPA is used on the CPU by default; if an ELPA GPU kernel is active (`ELPA_KERNEL` /
   `ELPA_COMPLEX_KERNEL` resolved to a GPU kernel and all ranks have a device), ELPA's GPU path is
   used instead.
-- ELPA reports a non-positive-definite matrix locally on the rank owning the failing diagonal
-  block and does not inform the other ranks, which then deadlock in MPI broadcasts. This affects
-  ELPA's CPU implementation and GPU builds without cuSOLVER/rocSOLVER when more than one MPI rank
-  is used. CP2K therefore keeps callers that can recover from a failed decomposition (the optional
-  `info_out` argument, e.g. preconditioner fallbacks) on ScaLAPACK when no GPU kernel is active.
-  Other non-positive-definite input on the CPU path will hang in ELPA rather than abort cleanly;
-  use a patched ELPA or run with a single MPI rank if this can occur.
+- ELPA reports a non-positive-definite matrix locally on the rank owning the failing diagonal block
+  and does not inform the other ranks, which then deadlock in MPI broadcasts. This affects ELPA's
+  CPU implementation and GPU builds without cuSOLVER/rocSOLVER when more than one MPI rank is used.
+  CP2K therefore keeps callers that can recover from a failed decomposition (the optional `info_out`
+  argument, e.g. preconditioner fallbacks) on ScaLAPACK when no GPU kernel is active. Other
+  non-positive-definite input on the CPU path will hang in ELPA rather than abort cleanly; use a
+  patched ELPA or run with a single MPI rank if this can occur.
 - Leading principal submatrices (decompositions of size `n` smaller than the matrix order) always
   use ScaLAPACK. The DBCSR Cholesky wrapper (`cp_dbcsr_cholesky`) goes through
   `cp_fm_cholesky_decompose`/`cp_fm_cholesky_invert` and therefore also honours this setting.
