@@ -20,7 +20,6 @@
 !>       - dab         : Distance between the atomic centers a and b.
 !>       - dac         : Distance between the atomic centers a and c.
 !>       - dbc         : Distance between the atomic centers b and c.
-!>       - gccc        : Prefactor of the primitive Gaussian function c.
 !>       - l{a,b,c}    : Angular momentum quantum number of shell a, b or c.
 !>       - l{a,b,c}_max: Maximum angular momentum quantum number of shell a, b or c.
 !>       - l{a,b,c}_min: Minimum angular momentum quantum number of shell a, b or c.
