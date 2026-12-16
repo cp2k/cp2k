@@ -60,7 +60,8 @@ MODULE pw_env_methods
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE message_passing,                 ONLY: mp_comm_congruent,&
+                                              mp_para_env_type
    USE ps_implicit_types,               ONLY: MIXED_BC,&
                                               MIXED_PERIODIC_BC,&
                                               NEUMANN_BC,&
@@ -170,12 +171,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_env_rebuild'
 
       CHARACTER(LEN=3)                                   :: string
-      INTEGER :: blocked_id, blocked_id_input, boundary_condition, grid_span, handle, i, &
-         igrid_level, iounit, ncommensurate, ngrid_level, xc_deriv_method_id, xc_smooth_method_id
+      INTEGER :: blocked_id, boundary_condition, can_reuse, grid_span, handle, i, igrid_level, &
+         iounit, ncommensurate, ngrid_level, solver, xc_deriv_method_id, xc_smooth_method_id
       INTEGER, DIMENSION(2)                              :: distribution_layout
-      INTEGER, DIMENSION(3)                              :: higher_grid_layout
-      LOGICAL :: do_io, efg_present, linres_present, odd, set_vdw_pool, should_output, &
-         smooth_required, spherical, uf_grid, use_ref_cell
+      INTEGER, DIMENSION(3)                              :: higher_grid_layout, npts
+      LOGICAL :: do_io, efg_present, fixed_grid, linres_present, odd, reuse, set_vdw_pool, &
+         should_output, smooth_required, spherical, uf_grid, use_ref_cell
       REAL(KIND=dp)                                      :: cutilev, fine_grid_factor, rel_cutoff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoff
@@ -228,7 +229,8 @@ CONTAINS
       CPASSERT(pw_env%ref_count > 0)
       CALL pw_pool_release(pw_env%vdw_pw_pool)
       CALL pw_pool_release(pw_env%xc_pw_pool)
-      CALL pw_pools_dealloc(pw_env%pw_pools)
+      CALL get_qs_env(qs_env, use_ref_cell=use_ref_cell)
+      IF (.NOT. use_ref_cell) CALL pw_pools_dealloc(pw_env%pw_pools)
       IF (ASSOCIATED(pw_env%rs_descs)) THEN
          DO i = 1, SIZE(pw_env%rs_descs)
             CALL rs_grid_release_descriptor(pw_env%rs_descs(i)%rs_desc)
@@ -253,7 +255,7 @@ CONTAINS
          END DO
          DEALLOCATE (pw_env%cube_info)
       END IF
-      NULLIFY (pw_env%pw_pools, pw_env%cube_info)
+      NULLIFY (pw_env%cube_info)
 
       ! remove fft scratch pool, as it depends on pw_env mpi group handles
       CALL init_fft_scratch_pool()
@@ -273,7 +275,6 @@ CONTAINS
       ! interpolation section
       pw_env%interp_section => section_vals_get_subs_vals(input, "DFT%MGRID%INTERPOLATOR")
 
-      CALL get_qs_env(qs_env, use_ref_cell=use_ref_cell)
       IF (use_ref_cell) THEN
          my_cell => cell_ref
       ELSE
@@ -353,7 +354,7 @@ CONTAINS
       END IF
 
       ! use input suggestion for blocked
-      blocked_id_input = dft_control%qs_control%pw_grid_opt%blocked
+      blocked_id = dft_control%qs_control%pw_grid_opt%blocked
 
       ! methods that require smoothing or nearest neighbor have to use a plane distributed setup
       ! find the xc properties (FIXME this could miss other xc sections that operate on the grid ...)
@@ -395,28 +396,61 @@ CONTAINS
          smooth_required = smooth_required .OR. .TRUE.
       END IF
 
+      distribution_layout = dft_control%qs_control%pw_grid_opt%distribution_layout
+      ! QMMM and smoothing require a plane distribution.
+      IF (qs_env%qmmm .OR. smooth_required) distribution_layout = [para_env%num_pe, 1]
+
+      set_vdw_pool = .FALSE.
+      IF (ASSOCIATED(dispersion_env)) THEN
+         IF (dispersion_env%type == xc_vdw_fun_nonloc) THEN
+            IF (dispersion_env%pw_cutoff > 0._dp) set_vdw_pool = .TRUE.
+         END IF
+      END IF
+
+      ! A fixed reference determines the Miller indices and their order. Reuse
+      ! the entire hierarchy or none of it: coarse grids refer to the first one.
+      CALL section_vals_val_get(poisson_section, "POISSON_SOLVER", i_val=solver)
+      fixed_grid = use_ref_cell .AND. .NOT. PRESENT(external_para_env) .AND. &
+                   .NOT. ASSOCIATED(super_ref_grid) .AND. .NOT. set_vdw_pool .AND. &
+                   .NOT. qs_env%qmmm .AND. ANY(solver == [pw_poisson_periodic, pw_poisson_analytic, pw_poisson_multipole])
+      reuse = .FALSE.
+      IF (fixed_grid) THEN
+         IF (ASSOCIATED(pw_env%pw_pools)) THEN
+            reuse = pw_env%grid_solver == solver .AND. ALL(pw_env%grid_ref_hmat == my_cell%hmat) .AND. &
+                    ALL(pw_env%grid_layout == distribution_layout) .AND. pw_env%grid_blocked == blocked_id .AND. &
+                    SIZE(pw_env%pw_pools) == ngrid_level .AND. pw_env%ref_count == 1
+         END IF
+         IF (reuse) THEN
+            DO i = 1, ngrid_level
+               ASSOCIATE (grid => pw_env%pw_pools(i)%pool%pw_grid)
+                  IF (grid%cutoff /= cutoff(i) .OR. grid%grid_span /= grid_span .OR. &
+                      (grid%spherical .NEQV. spherical)) reuse = .FALSE.
+                  IF (grid%para%group%compare(para_env) > mp_comm_congruent) reuse = .FALSE.
+                  npts = pw_grid_init_setup(my_cell%hmat, cutoff=cutoff(i), spherical=spherical, odd=odd, &
+                                            fft_usage=.TRUE., ncommensurate=ncommensurate, icommensurate=i, &
+                                            ref_grid=pw_env%pw_pools(1)%pool%pw_grid)
+                  IF (ANY(grid%npts /= npts)) reuse = .FALSE.
+               END ASSOCIATE
+               IF (.NOT. reuse) EXIT
+            END DO
+         END IF
+         ! All ranks must take the same branch around the collective grid creation.
+         can_reuse = MERGE(1, 0, reuse)
+         CALL para_env%min(can_reuse)
+         reuse = can_reuse == 1
+      END IF
+      pw_env%grid_solver = MERGE(solver, -1, fixed_grid)
+      pw_env%grid_ref_hmat = my_cell%hmat
+      pw_env%grid_layout = distribution_layout
+      pw_env%grid_blocked = blocked_id
+
       DO igrid_level = 1, ngrid_level
          cutilev = cutoff(igrid_level)
-
-         ! the whole of QS seems to work fine with either blocked/non-blocked distribution in g-space
-         ! the default choice should be made free
-         blocked_id = blocked_id_input
-
-         distribution_layout = dft_control%qs_control%pw_grid_opt%distribution_layout
-
-         ! qmmm does not support a ray distribution
-         ! FIXME ... check if a plane distributed lower grid is sufficient
-         IF (qs_env%qmmm) THEN
-            distribution_layout = [para_env%num_pe, 1]
-         END IF
-
-         ! If splines are required
-         ! FIXME.... should only be true for the highest grid
-         IF (smooth_required) THEN
-            distribution_layout = [para_env%num_pe, 1]
-         END IF
-
-         IF (igrid_level == 1) THEN
+         IF (reuse) THEN
+            pw_grid => pw_env%pw_pools(igrid_level)%pool%pw_grid
+            CALL pw_grid_retain(pw_grid)
+            IF (igrid_level == 1) old_pw_grid => pw_grid
+         ELSE IF (igrid_level == 1) THEN
             IF (ASSOCIATED(old_pw_grid)) THEN
                CALL pw_grid_create(pw_grid, para_env, my_cell%hmat, grid_span=grid_span, &
                                    cutoff=cutilev, &
@@ -456,6 +490,7 @@ CONTAINS
 
       END DO
 
+      CALL pw_pools_dealloc(pw_env%pw_pools)
       pw_env%pw_pools => pw_pools
 
       ! init auxbas_grid
@@ -474,12 +509,6 @@ CONTAINS
       END IF
 
       ! init vdw_pool
-      set_vdw_pool = .FALSE.
-      IF (ASSOCIATED(dispersion_env)) THEN
-         IF (dispersion_env%type == xc_vdw_fun_nonloc) THEN
-            IF (dispersion_env%pw_cutoff > 0._dp) set_vdw_pool = .TRUE.
-         END IF
-      END IF
       IF (set_vdw_pool) THEN
          CPASSERT(ASSOCIATED(old_pw_grid))
          IF (.NOT. ASSOCIATED(vdw_ref_grid)) vdw_ref_grid => old_pw_grid
@@ -508,10 +537,14 @@ CONTAINS
       END IF
       ! poisson_section => section_vals_get_subs_vals(input, "DFT%POISSON")
 
-      CALL pw_poisson_read_parameters(poisson_section, poisson_params)
-      CALL pw_poisson_set(pw_env%poisson_env, cell_hmat=my_cell%hmat, pw_pools=pw_env%pw_pools, &
-                          parameters=poisson_params, mt_super_ref_pw_grid=mt_super_ref_grid, &
-                          dct_pw_grid=dct_pw_grid, use_level=pw_env%auxbas_grid)
+      ! Reused grids still have the previous metric. Set up Poisson only after
+      ! pw_grid_change below has installed the current cell.
+      IF (.NOT. reuse) THEN
+         CALL pw_poisson_read_parameters(poisson_section, poisson_params)
+         CALL pw_poisson_set(pw_env%poisson_env, cell_hmat=my_cell%hmat, pw_pools=pw_env%pw_pools, &
+                             parameters=poisson_params, mt_super_ref_pw_grid=mt_super_ref_grid, &
+                             dct_pw_grid=dct_pw_grid, use_level=pw_env%auxbas_grid)
+      END IF
       CALL pw_grid_release(mt_super_ref_grid)
       CALL pw_grid_release(dct_pw_grid)
 !

@@ -84,6 +84,9 @@ MODULE pw_env_types
       TYPE(section_vals_type), POINTER            :: interp_section => NULL()
       ! store current cell, used to rebuild lazily.
       REAL(KIND=dp), DIMENSION(3, 3)          :: cell_hmat = -1.0_dp
+      ! Construction settings of the current CELL_REF hierarchy, not the instantaneous cell.
+      REAL(dp) :: grid_ref_hmat(3, 3) = 0.0_dp
+      INTEGER :: grid_layout(2) = 0, grid_blocked = 0, grid_solver = -1
       LOGICAL                                     :: real_grid_interpolation = .FALSE.
    END TYPE pw_env_type
 
