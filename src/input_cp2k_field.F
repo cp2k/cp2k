@@ -164,20 +164,23 @@ CONTAINS
                           description="Intensity of the electric field. "// &
                           "For real-time propagation (RTP) calculations, the intensity is in "// &
                           "$\mathrm{W/cm^2}$. The corresponding peak electric field amplitude "// &
-                          "$E_0$ in atomic units ($E_H/a_B \approx 82.4\,\mathrm{V/nm}$) is "// &
+                          "$E_0$ in atomic units "// &
+                          "($E_H/(e\,a_B) \approx 514.2\,\mathrm{V/nm}$) is "// &
                           "$E_0 = \sqrt{I\,[\mathrm{W/cm^2}]\;/\;(3.5094410 \cdot 10^{16})} "// &
-                          "\cdot E_H/a_B$, "// &
+                          "\cdot E_H/(e\,a_B)$, "// &
                           "derived from the atomic unit of energy flux $I_0 = cE_H^2/(8\pi)$ "// &
                           "and the relation $I = E_0^2$ in atomic units. "// &
-                          "For a constant local field in an isolated-system calculation, "// &
-                          "units are in a.u. In place of intensity, AMPLITUDE can be provided.", &
+                          "Without real-time propagation (constant field), INTENSITY is the "// &
+                          "field strength in atomic units, not an intensity. "// &
+                          "In place of INTENSITY, AMPLITUDE can be given.", &
                           usage="INTENSITY  0.001", &
                           default_r_val=0._dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="AMPLITUDE", &
-                          description="Amplitude of the electric field of the light wave. "// &
+                          description="Amplitude of the electric field of the light wave, "// &
+                          "or the field strength of a constant field. "// &
                           "One can specify either INTENSITY or AMPLITUDE. An error will be "// &
                           "raised if both are specified.", &
                           usage="AMPLITUDE [Vnm-1] 1.06", unit_str="Vm-1", &
@@ -186,7 +189,13 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="POLARISATION", &
-                          description="Polarisation vector of electric field", &
+                          description="Direction of the electric field. The vector is "// &
+                          "normalised to length 1; the field strength is set with INTENSITY "// &
+                          "or AMPLITUDE. In earlier versions of CP2K the vector was not "// &
+                          "normalised for a constant field (no real-time propagation) and the "// &
+                          "field was INTENSITY times POLARISATION. An input with a constant "// &
+                          "field and a vector of another length than 1 therefore gives a "// &
+                          "different field and different results now.", &
                           usage="POLARISATION  0.0 0.0 1.0", &
                           repeats=.FALSE., n_var=3, &
                           type_of_var=real_t, default_r_vals=[0.0_dp, 0.0_dp, 1.0_dp])

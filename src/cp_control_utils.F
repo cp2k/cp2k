@@ -140,6 +140,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: pol
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_parser_type)                               :: parser
+      TYPE(efield_type), POINTER                         :: efield
       TYPE(section_vals_type), POINTER :: hairy_probes_section, hfx_section, kg_xc_fun_section, &
          kg_xc_section, maxwell_section, sccs_section, scf_section, tmp_section, xc_fun_section, &
          xc_gauxc_subsection, xc_section, xc_skala_native_subsection
@@ -601,6 +602,15 @@ CONTAINS
          ELSE
             dft_control%apply_efield = .TRUE.
             CPASSERT(nrep == 1)
+            ! Constant field: INTENSITY or AMPLITUDE is the field strength in a.u. and
+            ! POLARISATION is only the direction of the field
+            efield => dft_control%efield_fields(1)%efield
+            CALL section_vals_val_get(tmp_section, "AMPLITUDE", explicit=explicit)
+            IF (explicit) efield%strength = efield%amplitude
+            IF (NORM2(efield%polarisation) < EPSILON(0.0_dp)) THEN
+               CPABORT("Invalid (too small) polarisation vector specified for EFIELD")
+            END IF
+            efield%polarisation(:) = efield%polarisation(:)/NORM2(efield%polarisation)
          END IF
       END IF
 
@@ -2665,6 +2675,20 @@ CONTAINS
             IF (NORM2(dft_control%period_efield%polarisation) < EPSILON(0.0_dp)) THEN
                CPABORT("Invalid (too small) polarisation vector specified for PERIODIC_EFIELD")
             END IF
+         END IF
+
+         IF (dft_control%apply_efield) THEN
+            WRITE (UNIT=output_unit, FMT="(A)") ""
+            WRITE (UNIT=output_unit, FMT="(T2,A,T66,1X,ES14.6)") &
+               "EFIELD| Constant electric field [a.u.]:    x", &
+               dft_control%efield_fields(1)%efield%strength* &
+               dft_control%efield_fields(1)%efield%polarisation(1), &
+               "EFIELD|                                    y", &
+               dft_control%efield_fields(1)%efield%strength* &
+               dft_control%efield_fields(1)%efield%polarisation(2), &
+               "EFIELD|                                    z", &
+               dft_control%efield_fields(1)%efield%strength* &
+               dft_control%efield_fields(1)%efield%polarisation(3)
          END IF
 
          IF (dft_control%do_sccs) THEN
