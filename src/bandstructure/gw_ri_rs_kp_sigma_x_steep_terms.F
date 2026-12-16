@@ -368,7 +368,7 @@ CONTAINS
                           density_matrix_stacked(:, first_col), 2*n_c)
             END DO
             !$OMP END PARALLEL DO
-            DEALLOCATE (g_split)
+            DEALLOCATE (f_k, g_split)
          END DO
          CALL env%sum(density_matrix_stacked)
          ALLOCATE (density_matrix(n_c, n_c, 2, 2))
@@ -426,9 +426,10 @@ CONTAINS
                multipole_own(atom_ch, :, i_local) = multipole_atom
             END DO
             !$OMP END PARALLEL DO
+            DEALLOCATE (f_k)
          END DO
          DEALLOCATE (atom_ch, density_matrix, density_matrix_stacked, exchange, exchange_stacked, &
-                     f_k, g, g_split, hard_complex, multipole_atom, multipole_columns, &
+                     g, g_split, hard_complex, multipole_atom, multipole_columns, &
                      multipole_operator, y)
       END DO
 
