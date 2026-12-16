@@ -111,6 +111,9 @@
 - The availability of a GPU-aware-MPI library may increase the performance of future releases
   significantly. Please consider installing one on your GPU-based hardware (OpenMPI, MPICH).
   ([#6682](https://github.com/cp2k/cp2k/pull/6682))
+- A constant `DFT%EFIELD` normalises `POLARISATION` to length 1 (as time-dependent fields and
+  `DFT%PERIODIC_EFIELD` do) and uses `AMPLITUDE` as the field strength
+  ([#7031](https://github.com/cp2k/cp2k/pull/7031))
 - **TODO**
 
 ### Fixes

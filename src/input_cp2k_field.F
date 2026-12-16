@@ -152,10 +152,14 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="EFIELD", &
-                          description="Parameters for finite, time  dependent electric fields. "// &
-                          "For time dependent  propagation in periodic systems, set "// &
-                          "DFT%REAL_TIME_PROPAGATION%VELOCITY_GAUGE to true. "// &
-                          "For static fields use EXTERNAL_POTENTIAL.", &
+                          description="Electric field that is applied to the system. "// &
+                          "Use this section to compute how a molecule or cluster responds to a field. "// &
+                          "Without real-time propagation the field is constant (static) and is meant "// &
+                          "for non-periodic systems; for a constant field in a periodic system use "// &
+                          "DFT%PERIODIC_EFIELD. With real-time propagation (DFT%REAL_TIME_PROPAGATION) "// &
+                          "the field is time dependent, for example a laser pulse; for real-time "// &
+                          "propagation in periodic systems set "// &
+                          "DFT%REAL_TIME_PROPAGATION%VELOCITY_GAUGE to true.", &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 
       NULLIFY (keyword, subsection)

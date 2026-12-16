@@ -16,6 +16,8 @@
 "HF-dfield.inp"          = [{matcher = "E_total", tol = 1e-12, ref = -5.66025623625562}]
 "HF-dfield-debug.inp"    = []
 "HF-loc-field.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -5.658428406770855}]
+# AMPLITUDE in a.u. gives the same constant field and energy as INTENSITY in HF-loc-field.inp
+"HF-field-amplitude.inp" = [{matcher = "E_total", tol = 1e-12, ref = -5.658428406770855}]
 "HF-loc-field-gopt.inp"  = [{matcher = "E_total", tol = 2e-08, ref = -5.660491907770180}]
 "HF-loc-field-debug.inp" = []
 #EOF
