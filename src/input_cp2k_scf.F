@@ -1613,8 +1613,10 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="FIXED_MAGNETIC_MOMENT", &
                           description="Imposed difference between the numbers of electrons of spin up "// &
                           "and spin down: m = n(up) - n(down). A negative value (default) allows "// &
-                          "for a change of the magnetic moment. -1 specifically keeps an integer "// &
-                          "number of spin up and spin down electrons.", &
+                          "for a change of the magnetic moment; in this case, DFT%MULTIPLICITY "// &
+                          "only sets the magnetic moment at the start of the SCF. The exception "// &
+                          "is -1, which keeps the numbers of spin-up and spin-down electrons "// &
+                          "given by DFT%MULTIPLICITY.", &
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &

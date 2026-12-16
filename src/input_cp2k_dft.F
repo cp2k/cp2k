@@ -195,7 +195,9 @@ CONTAINS
                           "Specify 3 for a triplet, 4 for a quartet, "// &
                           "and so on. Default is 1 (singlet) for an "// &
                           "even number and 2 (doublet) for an odd number "// &
-                          "of electrons.", &
+                          "of electrons. With SCF%SMEAR, the multiplicity only sets the start of the "// &
+                          "SCF and is not kept; SCF%SMEAR%FIXED_MAGNETIC_MOMENT fixes the magnetic "// &
+                          "moment.", &
                           usage="MULTIPLICITY 3", &
                           default_i_val=0) ! this default value is just a flag to get the above
       CALL section_add_keyword(section, keyword)
