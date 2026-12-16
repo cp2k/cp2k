@@ -142,16 +142,18 @@ async def main() -> None:
 
     batches: List[Batch] = []
 
-    # Read UNIT_TESTS.
+    # Perform unittests when CMake option CP2K_INSTALL_UNITTESTS is ON (CMake will generate
+    # the UNIT_TESTS file listing the name of the binaries) and skip_unittests is not set.
     if not cfg.skip_unittests:
         unit_tests_fn = cfg.cp2k_root / "tests" / "UNIT_TESTS"
-        for line in unit_tests_fn.read_text(encoding="utf8").split("\n"):
-            line = line.split("#", 1)[0].strip()
-            if line:
-                batch = Batch(f"UNIT/{line}", cfg)
-                batch.workdir.mkdir(parents=True)
-                batch.unittests.append(Unittest(line.split()[0], batch.workdir))
-                batches.append(batch)
+        if os.path.isfile(unit_tests_fn):
+            for line in unit_tests_fn.read_text(encoding="utf8").split("\n"):
+                line = line.split("#", 1)[0].strip()
+                if line:
+                    batch = Batch(f"UNIT/{line}", cfg)
+                    batch.workdir.mkdir(parents=True)
+                    batch.unittests.append(Unittest(line.split()[0], batch.workdir))
+                    batches.append(batch)
 
     # Read TEST_DIRS.
     if not cfg.skip_regtests:
