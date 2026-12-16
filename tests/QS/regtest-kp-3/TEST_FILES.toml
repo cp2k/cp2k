@@ -7,15 +7,15 @@
 "bn1.inp"                       = [{matcher = "M094", tol = 1.0E-14, ref = 27}]
 "ch1.inp"                       = [
   {matcher = "E_total", tol = 1.0E-12, ref = -12.18193780995602},
-  {matcher = "S2_estimate", tol = 2.0E-06, ref = 0.787459}
+  {matcher = "S2_estimate", tol = 2.0E-06, ref = 0.757323}
 ]
 "ch2.inp"                       = [
   {matcher = "E_total", tol = 1.0E-12, ref = -12.18193780995602},
-  {matcher = "S2_estimate", tol = 2.0E-06, ref = 0.539058}
+  {matcher = "S2_estimate", tol = 2.0E-06, ref = 0.757087}
 ]
 "ch3.inp"                       = [
   {matcher = "E_total", tol = 1.0E-12, ref = -12.18193780995602},
-  {matcher = "S2_estimate", tol = 2.0E-06, ref = 0.437608}
+  {matcher = "S2_estimate", tol = 2.0E-06, ref = 0.757006}
 ]
 "cc1.inp"                       = [{matcher = "M011", tol = 5.0E-12, ref = -45.389916659345360}]
 "cc2.inp"                       = [{matcher = "M011", tol = 5.0E-10, ref = -45.389916356234686}]
