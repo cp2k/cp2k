@@ -2506,6 +2506,7 @@ CONTAINS
                                                             output_unit
       REAL(KIND=dp)                                      :: density_cut, density_smooth_cut_range, &
                                                             eps_u_j_loop, gradient_cut, tau_cut
+      REAL(KIND=dp), DIMENSION(3)                        :: efield_vnm
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum
       TYPE(keyword_type), POINTER                        :: keyword
@@ -2679,16 +2680,12 @@ CONTAINS
 
          IF (dft_control%apply_efield) THEN
             WRITE (UNIT=output_unit, FMT="(A)") ""
+            efield_vnm(:) = cp_unit_from_cp2k(dft_control%efield_fields(1)%efield%strength, "Vnm-1")* &
+                            dft_control%efield_fields(1)%efield%polarisation(1:3)
             WRITE (UNIT=output_unit, FMT="(T2,A,T66,1X,ES14.6)") &
-               "EFIELD| Constant electric field [a.u.]:    x", &
-               dft_control%efield_fields(1)%efield%strength* &
-               dft_control%efield_fields(1)%efield%polarisation(1), &
-               "EFIELD|                                    y", &
-               dft_control%efield_fields(1)%efield%strength* &
-               dft_control%efield_fields(1)%efield%polarisation(2), &
-               "EFIELD|                                    z", &
-               dft_control%efield_fields(1)%efield%strength* &
-               dft_control%efield_fields(1)%efield%polarisation(3)
+               "EFIELD| Constant electric field [V/nm]:    x", efield_vnm(1), &
+               "EFIELD|                                    y", efield_vnm(2), &
+               "EFIELD|                                    z", efield_vnm(3)
          END IF
 
          IF (dft_control%do_sccs) THEN

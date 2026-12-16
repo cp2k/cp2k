@@ -191,11 +191,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="POLARISATION", &
                           description="Direction of the electric field. The vector is "// &
                           "normalised to length 1; the field strength is set with INTENSITY "// &
-                          "or AMPLITUDE. In earlier versions of CP2K the vector was not "// &
-                          "normalised for a constant field (no real-time propagation) and the "// &
-                          "field was INTENSITY times POLARISATION. An input with a constant "// &
-                          "field and a vector of another length than 1 therefore gives a "// &
-                          "different field and different results now.", &
+                          "or AMPLITUDE.", &
                           usage="POLARISATION  0.0 0.0 1.0", &
                           repeats=.FALSE., n_var=3, &
                           type_of_var=real_t, default_r_vals=[0.0_dp, 0.0_dp, 1.0_dp])
