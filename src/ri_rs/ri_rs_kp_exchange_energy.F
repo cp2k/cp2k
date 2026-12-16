@@ -439,10 +439,11 @@ CONTAINS
 !> \param para_env ranks that own the k points
 !> \param k_counts number of k points of each rank, indexed (rank), from 0
 !> \param orbitals ψ_n(k,r_l), indexed (l, n, own k)
-!> \param exchange_times_orbitals [K ψ_nk]_l, incremented by the grid columns of the plan
+!> \param exchange_times_orbitals Kψ or its one-sided projection, incremented by the grid columns of the plan
+!> \param project accumulate ψ† U† ψ for K = U + U† instead of Kψ
 ! **************************************************************************************************
    SUBROUTINE exchange_operator_times_orbitals(plan, V_R, D_ll_k, para_env, k_counts, orbitals, &
-                                               exchange_times_orbitals)
+                                               exchange_times_orbitals, project)
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: V_R(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: D_ll_k(:, :, :)
@@ -450,6 +451,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: k_counts(0:)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: orbitals(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT) :: exchange_times_orbitals(:, :, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: project
 
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
 
@@ -457,7 +459,7 @@ CONTAINS
       CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp)
       CALL X_ll_fft_execute(plan, D_ll_k, cell_active, 'E^EXX: product V D of the exchange operator')
       CALL add_ll_matrices_times_vectors(D_ll_k, para_env, plan, k_counts, orbitals, &
-                                         exchange_times_orbitals, plan%output_batch)
+                                         exchange_times_orbitals, plan%output_batch, project)
       DEALLOCATE (cell_active)
 
    END SUBROUTINE exchange_operator_times_orbitals

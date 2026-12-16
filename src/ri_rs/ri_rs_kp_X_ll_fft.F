@@ -1274,11 +1274,12 @@ CONTAINS
 !> \param fft (r_l, r_l') and grid columns of the batch
 !> \param counts number of points of each rank, indexed (rank), from 0
 !> \param vectors Y(p), indexed (grid point l, vector, own point)
-!> \param products H(p) Y(p) is added, same layout as vectors
+!> \param products accumulate H Y on the grid or Y† U† Y in the vector basis
 !> \param batch_width points per rank per exchange (one for mesh_points_in_exchange_order)
+!> \param project accumulate Y† U† Y only. Complete the Hermitian sum after all batches.
 ! **************************************************************************************************
    SUBROUTINE add_ll_matrices_times_vectors(X_ll_q, para_env, fft, counts, vectors, &
-                                            products, batch_width)
+                                            products, batch_width, project)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: X_ll_q(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
@@ -1287,27 +1288,35 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
          TARGET                                          :: products(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
+      LOGICAL, INTENT(IN), OPTIONAL                      :: project
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_ll_matrices_times_vectors'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :, :), received(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :, :), received(:), &
+                                                            work(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: products_job(:), vectors_job(:)
-      INTEGER :: first, first_col, handle, i_column, i_job, ithread, job, last_col, n_cols, &
-         n_grid, n_ll_local, n_recv, n_vectors, n_workers, width, &
-         recv_displs(0:para_env%num_pe - 1)
+      INTEGER :: block_size, first, first_col, handle, i_column, i_job, ithread, iv, job, &
+         last_col, n_cols, n_grid, n_jobs, n_ll_local, n_output, n_parts, n_recv, n_vectors, &
+         n_workers, nv, width
+      LOGICAL                                            :: projected
+      INTEGER :: recv_displs(0:para_env%num_pe - 1)
 
       CALL timeset(routineN, handle)
 
       n_grid = SIZE(vectors, 1)
       n_vectors = SIZE(vectors, 2)
       n_ll_local = SIZE(X_ll_q, 1)
+      projected = .FALSE.
+      IF (PRESENT(project)) projected = project
+      n_output = MERGE(n_vectors, n_grid, projected)
+      CPASSERT(SIZE(products, 1) == n_output)
+      CPASSERT(SIZE(products, 2) == n_vectors)
+      CPASSERT(SIZE(products, 3) == SIZE(vectors, 3))
       ! The MPI counts and displacements and the 1D views of one point below are default INTEGER.
       IF (INT(n_ll_local, int_8)*para_env%num_pe > HUGE(0) .OR. &
-          INT(n_grid, int_8)*n_vectors > HUGE(0)) THEN
+          INT(MAX(n_grid, n_output), int_8)*n_vectors > HUGE(0)) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RI_RS_RPA forces and stress: the (r_l, r_l') of the RI-RS grid of one MPI "// &
-                       "rank times the number of ranks, or the grid points times the number of "// &
-                       "vectors, exceed 2^31.")
+                       "RI-RS: MPI counts or matrix sizes in the grid projection exceed the default integer range.")
       END IF
       CPASSERT(SIZE(X_ll_q, 2) == 1)
       CPASSERT(SIZE(X_ll_q, 3) == SUM(counts))
@@ -1315,36 +1324,53 @@ CONTAINS
       width = 1
       IF (PRESENT(batch_width)) width = batch_width
       CPASSERT(width > 0 .AND. width <= MAX(1, fft%k_batch))
+      ! When a large triangle limits the number of k points per exchange, split the AO columns too.
+      n_jobs = MIN(width, counts(para_env%mepos))
       n_workers = 1
-!$    n_workers = MAX(1, MIN(width, counts(para_env%mepos), omp_get_max_threads()))
-      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*MIN(width, counts(para_env%mepos)))), &
+!$    n_workers = omp_get_max_threads()
+      n_parts = 1
+      IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
+      block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
+      n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
+      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
                 ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
+      IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
       i_column = 0
       DO first = 1, MAXVAL(counts), width
          CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &
                                received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
-         ! Different points have disjoint products. Keep the overlapping column updates in order.
-         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
+         ! Each worker updates disjoint columns in the original grid order.
+         !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
          !$OMP SHARED(fft, first, n_recv, n_grid, n_vectors, received, recv_displs, vectors, products, ll_columns) &
-         !$OMP PRIVATE(ithread, job, first_col, last_col, n_cols, vectors_job, products_job)
+         !$OMP SHARED(projected, work, n_output, block_size) &
+         !$OMP PRIVATE(ithread, job, nv, first_col, last_col, n_cols, vectors_job, products_job)
          DO i_job = 1, n_recv
-            ithread = 1
-!$          ithread = omp_get_thread_num() + 1
-            job = first + i_job - 1
-            vectors_job(1:n_grid*n_vectors) => vectors(:, :, job)
-            products_job(1:n_grid*n_vectors) => products(:, :, job)
-            DO first_col = fft%first_col, fft%last_col, ll_batch_cols
-               last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
-               n_cols = last_col - first_col + 1
-               CALL unpack_ll_columns(fft, first_col, n_cols, i_job, received, recv_displs, &
-                                      ll_columns(:, :, ithread))
-               CALL zgemm('N', 'N', last_col, n_vectors, n_cols, z_one, ll_columns(1, 1, ithread), n_grid, &
-                          vectors_job(first_col:), n_grid, &
-                          z_one, products_job, n_grid)
-               CALL zgemm('C', 'N', n_cols, n_vectors, last_col, z_one, ll_columns(1, 1, ithread), n_grid, &
-                          vectors_job, n_grid, &
-                          z_one, products_job(first_col:), n_grid)
+            DO iv = 1, n_vectors, block_size
+               ithread = 1
+!$             ithread = omp_get_thread_num() + 1
+               job = first + i_job - 1
+               nv = MIN(block_size, n_vectors - iv + 1)
+               vectors_job(1:n_grid*n_vectors) => vectors(:, :, job)
+               products_job(1:n_output*nv) => products(:, iv:iv + nv - 1, job)
+               DO first_col = fft%first_col, fft%last_col, ll_batch_cols
+                  last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
+                  n_cols = last_col - first_col + 1
+                  CALL unpack_ll_columns(fft, first_col, n_cols, i_job, received, recv_displs, &
+                                         ll_columns(:, :, ithread))
+                  IF (projected) THEN
+                     ! W = U(:,C)† Y(:,J), then add Y(C,:)† W to the AO columns J.
+                     CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, ithread), n_grid, &
+                                vectors_job((iv - 1)*n_grid + 1:), n_grid, z_zero, work(1, 1, ithread), ll_batch_cols)
+                     CALL zgemm('C', 'N', n_vectors, nv, n_cols, z_one, vectors_job(first_col:), n_grid, &
+                                work(1, 1, ithread), ll_batch_cols, z_one, products_job, n_vectors)
+                  ELSE
+                     CALL zgemm('N', 'N', last_col, n_vectors, n_cols, z_one, ll_columns(1, 1, ithread), n_grid, &
+                                vectors_job(first_col:), n_grid, z_one, products_job, n_grid)
+                     CALL zgemm('C', 'N', n_cols, n_vectors, last_col, z_one, ll_columns(1, 1, ithread), n_grid, &
+                                vectors_job, n_grid, z_one, products_job(first_col:), n_grid)
+                  END IF
+               END DO
             END DO
          END DO
          !$OMP END PARALLEL DO

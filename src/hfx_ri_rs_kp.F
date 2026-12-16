@@ -330,68 +330,42 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_matrix_at_k_points'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: exchange_times_ao(:, :, :)
-      INTEGER                                            :: handle, ispin
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: work(:, :)
+      INTEGER                                            :: handle, ik, ispin, n
+      REAL(KIND=dp)                                      :: alpha_s, singular
 
       CALL timeset(routineN, handle)
 
+      n = ri_rs_hfx%n_ao
+      alpha_s = hf_fraction*ri_rs_hfx%spin_factor
+      singular = 2.0_dp*alpha_s*ri_rs_hfx%singular_energy_per_occupation
       ALLOCATE (K_k, MOLD=P_k)
-      ALLOCATE (exchange_times_ao, MOLD=ri_rs_hfx%ao_on_grid)
       DO ispin = 1, ri_rs_hfx%nspins
+         ! With Y = U + U†, accumulate H = ϕ† U† ϕ over all grid batches.
+         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), K_k(:, :, :, ispin), project=.TRUE.)
 
-         ! a. The exchange operator applied to the AOs, accumulated over batches of (r_l, r_l').
-         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), exchange_times_ao)
-
-         ! b. HFX matrix with the term of the 1/q² singularity of the Coulomb interaction,
-         !
-         !      K_μν(k) = α s Σ_l ϕ_μ*(k,r_l) [Yϕ]_lν(k) + 2 α s a Σ_λκ S_μλ(k) P_λκ(k) S_κν(k)
-         !
-         CALL hfx_matrix_from_exchange_times_ao(ri_rs_hfx, exchange_times_ao, &
-                                                P_k(:, :, :, ispin), hf_fraction, &
-                                                K_k(:, :, :, ispin))
-
+         ! Complete K = α s (H + H†) and add the 1/q² singularity (zero for erfc).
+         !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(K_k, 3) > 1) &
+         !$OMP SHARED(ri_rs_hfx, K_k, P_k, ispin, n, alpha_s, singular) PRIVATE(work)
+         IF (singular /= 0.0_dp) ALLOCATE (work(n, n))
+         !$OMP DO SCHEDULE(STATIC)
+         DO ik = 1, SIZE(K_k, 3)
+            K_k(:, :, ik, ispin) = alpha_s*(K_k(:, :, ik, ispin) + CONJG(TRANSPOSE(K_k(:, :, ik, ispin))))
+            IF (singular /= 0.0_dp) THEN
+               CALL zgemm('N', 'N', n, n, n, z_one, P_k(:, :, ik, ispin), n, ri_rs_hfx%overlap_k(:, :, ik), n, &
+                          z_zero, work, n)
+               CALL zgemm('N', 'N', n, n, n, singular*z_one, ri_rs_hfx%overlap_k(:, :, ik), n, work, n, &
+                          z_one, K_k(:, :, ik, ispin), n)
+            END IF
+         END DO
+         !$OMP END DO
+         IF (ALLOCATED(work)) DEALLOCATE (work)
+         !$OMP END PARALLEL
       END DO
 
       CALL timestop(handle)
 
    END SUBROUTINE hfx_matrix_at_k_points
-
-! **************************************************************************************************
-!> \brief HFX matrix of one spin at the owned k points from the HFX operator on the grid,
-!>
-!>          K_μν(k) = α s Σ_l ϕ_μ*(k,r_l) [Yϕ]_lν(k) + 2 α s a Σ_λκ S_μλ(k) P_λκ(k) S_κν(k)
-!>
-!>        The second term belongs to the energy α s a (1/N_k) Σ_k Σ_μν [P S P]_μν(k) S_νμ(k) of
-!>        the 1/q² singularity of the Coulomb interaction (a = 0 for erfc(ω r)/r).
-!> \param ri_rs_hfx ϕ_μ(k,r_l), S_μν(k), s and a
-!> \param exchange_times_ao [Yϕ]_lν(k), indexed (l, ν, local k)
-!> \param P_k P_μν(k), indexed (μ, ν, local k)
-!> \param hf_fraction fraction α of the HFX
-!> \param K_k K_μν(k), indexed (μ, ν, local k)
-! **************************************************************************************************
-   SUBROUTINE hfx_matrix_from_exchange_times_ao(ri_rs_hfx, exchange_times_ao, P_k, hf_fraction, &
-                                                K_k)
-      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
-      COMPLEX(KIND=dp), INTENT(IN)                       :: exchange_times_ao(:, :, :), P_k(:, :, :)
-      REAL(KIND=dp), INTENT(IN)                          :: hf_fraction
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: K_k(:, :, :)
-
-      INTEGER                                            :: ikp_local, nkp_local
-      REAL(KIND=dp)                                      :: alpha_s
-
-      alpha_s = hf_fraction*ri_rs_hfx%spin_factor
-      nkp_local = ri_rs_hfx%k_counts(ri_rs_hfx%ri_rs%para_env%mepos)
-      DO ikp_local = 1, nkp_local
-         ASSOCIATE (phi => ri_rs_hfx%ao_on_grid(:, :, ikp_local), &
-                    S => ri_rs_hfx%overlap_k(:, :, ikp_local))
-            K_k(:, :, ikp_local) = &
-               alpha_s*MATMUL(CONJG(TRANSPOSE(phi)), exchange_times_ao(:, :, ikp_local)) + &
-               2.0_dp*alpha_s*ri_rs_hfx%singular_energy_per_occupation* &
-               MATMUL(S, MATMUL(P_k(:, :, ikp_local), S))
-         END ASSOCIATE
-      END DO
-
-   END SUBROUTINE hfx_matrix_from_exchange_times_ao
 
 ! **************************************************************************************************
 !> \brief Adds the HFX energy per unit cell of all spins,
@@ -922,7 +896,7 @@ CONTAINS
       ALLOCATE (xi(n_grid, ri_rs_hfx%n_ao, nkp_local, 1), SOURCE=z_zero)
       ALLOCATE (exchange_times_ao, MOLD=ri_rs_hfx%ao_on_grid)
       DO ispin = 1, ri_rs_hfx%nspins
-         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), exchange_times_ao)
+         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), exchange_times_ao, project=.FALSE.)
          DO ikp_local = 1, nkp_local
             xi(:, :, ikp_local, 1) = &
                xi(:, :, ikp_local, 1) + &
@@ -1207,25 +1181,27 @@ CONTAINS
 !> \brief Apply Y_ll'(k) = -Σ_R e^{ik·R} V_ll'(R) D_ll'(R) to the AOs, one batch at a time.
 !> \param ri_rs_hfx grid, AOs, FFT plans and cached V_ll'(R)
 !> \param P_k density matrix of one spin at the owned k points
-!> \param exchange_times_ao [Yϕ]_lν(k) of the owned k points
+!> \param exchange Yϕ or the partial AO projection ϕ† U† ϕ for Y = U + U†
+!> \param project return the partial AO projection instead of Yϕ
 ! **************************************************************************************************
-   SUBROUTINE exchange_on_grid(ri_rs_hfx, P_k, exchange_times_ao)
+   SUBROUTINE exchange_on_grid(ri_rs_hfx, P_k, exchange, project)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: exchange_times_ao(:, :, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: exchange(:, :, :)
+      LOGICAL, INTENT(IN)                                :: project
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), orbitals(:, :, :)
       INTEGER                                            :: i
       REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :)
 
       CALL density_orbitals_on_grid(ri_rs_hfx, P_k, orbitals, weights)
-      exchange_times_ao(:, :, :) = z_zero
+      exchange(:, :, :) = z_zero
       DO i = 1, SIZE(ri_rs_hfx%ll)
          ASSOCIATE (batch => ri_rs_hfx%ll(i))
             ALLOCATE (D_k(batch%plan%n_ll, 1, ri_rs_hfx%kpoints%nkp))
             CALL compute_G_ll_k_from_MOs(batch%plan, ri_rs_hfx%ri_rs%para_env, orbitals, weights, D_k)
             CALL exchange_operator_times_orbitals(batch%plan, batch%V_R, D_k, ri_rs_hfx%ri_rs%para_env, &
-                                                  ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, exchange_times_ao)
+                                                  ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, exchange, project)
             DEALLOCATE (D_k)
          END ASSOCIATE
       END DO
