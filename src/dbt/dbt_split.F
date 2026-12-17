@@ -647,7 +647,8 @@ CONTAINS
 
                               CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_crop'
 
-                              INTEGER, DIMENSION(2, ndims_tensor(tensor_in))     :: blk_bounds
+                              INTEGER, DIMENSION(2, ndims_tensor(tensor_in))     :: blk_bounds, keep
+                              INTEGER, DIMENSION(:), ALLOCATABLE                 :: offsets, sizes
                               TYPE(dbt_iterator_type)                            :: iter
                               INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: blk_index, &
                                                                                     blk_size, &
@@ -655,7 +656,7 @@ CONTAINS
                               LOGICAL                                            :: found, &
                                                                                     move_data_prv
                               INTEGER                                            :: handle, idim, &
-                                                                                    iblk_out
+                                                                                    iblk, iblk_out
                               INTEGER, DIMENSION(:, :), ALLOCATABLE              :: blk_ind_out
                               #:for ndim in ndims
                                  REAL(dp), DIMENSION(${shape_colon(n=ndim)}$), ALLOCATABLE :: block_${ndim}$d, block_put_${ndim}$d
@@ -671,33 +672,38 @@ CONTAINS
 
                               CALL dbt_create(tensor_in, tensor_out)
 
-!$OMP PARALLEL DEFAULT(NONE) SHARED(tensor_in,tensor_out,bounds) &
-!$OMP PRIVATE(iter,blk_ind_out,iblk_out,blk_index,blk_size,blk_offset,found,blk_bounds) &
+                              ! Convert element bounds to overlapping block ranges once per dimension.
+                              DO idim = 1, ndims_tensor(tensor_in)
+                                 CALL get_ith_array(tensor_in%blk_offsets, idim, offsets)
+                                 CALL get_ith_array(tensor_in%blk_sizes, idim, sizes)
+                                 keep(1, idim) = 1 + COUNT(offsets - 1 + sizes < bounds(1, idim))
+                                 keep(2, idim) = COUNT(offsets <= bounds(2, idim))
+                              END DO
+                              DEALLOCATE (offsets, sizes)
+
+!$OMP PARALLEL DEFAULT(NONE) SHARED(tensor_in,tensor_out,bounds,keep) &
+!$OMP PRIVATE(iter,blk_ind_out,iblk,iblk_out,blk_index,blk_size,blk_offset,found,blk_bounds) &
 !$OMP PRIVATE(block_2d,block_put_2d,block_3d,block_put_3d,block_4d,block_put_4d)
 
                               ! reserve blocks inside bounds
                               CALL dbt_iterator_start(iter, tensor_in)
                               ALLOCATE (blk_ind_out(dbt_iterator_num_blocks(iter), ndims_tensor(tensor_in)))
-                              blk_ind_out(:, :) = 0
                               iblk_out = 0
                               blk_loop: DO WHILE (dbt_iterator_blocks_left(iter))
-                                 CALL dbt_iterator_next_block(iter, blk_index, blk_size=blk_size, blk_offset=blk_offset)
-                                 DO idim = 1, ndims_tensor(tensor_in)
-                                    IF (bounds(1, idim) > blk_offset(idim) - 1 + blk_size(idim)) CYCLE blk_loop
-                                    IF (bounds(2, idim) < blk_offset(idim)) CYCLE blk_loop
-                                 END DO
+                                 CALL dbt_iterator_next_block(iter, blk_index)
+                                 IF (ANY(blk_index < keep(1, :) .OR. blk_index > keep(2, :))) CYCLE blk_loop
                                  iblk_out = iblk_out + 1
                                  blk_ind_out(iblk_out, :) = blk_index
                               END DO blk_loop
                               CALL dbt_iterator_stop(iter)
 
                               CALL dbt_reserve_blocks(tensor_out, blk_ind_out(1:iblk_out, :))
-                              DEALLOCATE (blk_ind_out)
 
-                              ! copy blocks
-                              CALL dbt_iterator_start(iter, tensor_out)
-                              iter_loop: DO WHILE (dbt_iterator_blocks_left(iter))
-                                 CALL dbt_iterator_next_block(iter, blk_index, blk_size=blk_size, blk_offset=blk_offset)
+                              ! The template preserves the distribution, so each thread can reuse its list.
+                              iter_loop: DO iblk = 1, iblk_out
+                                 blk_index = blk_ind_out(iblk, :)
+                                 CALL dbt_blk_sizes(tensor_in, blk_index, blk_size)
+                                 CALL dbt_blk_offsets(tensor_in, blk_index, blk_offset)
 
                                  DO idim = 1, ndims_tensor(tensor_in)
                                     blk_bounds(1, idim) = MAX(bounds(1, idim) - blk_offset(idim) + 1, 1)
@@ -724,7 +730,7 @@ CONTAINS
                                     END IF
                                  #:endfor
                               END DO iter_loop
-                              CALL dbt_iterator_stop(iter)
+                              DEALLOCATE (blk_ind_out)
 !$OMP END PARALLEL
                               CALL dbt_finalize(tensor_out)
 
