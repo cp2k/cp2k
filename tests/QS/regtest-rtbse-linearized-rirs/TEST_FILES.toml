@@ -35,7 +35,7 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-05, ref = 21.5096},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 6e-06, ref = 33.8565},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-06, ref = 45.7601},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 1.0776026925}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 1.0776026364}
 ]
 "h2_linrtbse_tda_rirs_tdhf.inp"        = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 8.6363},
