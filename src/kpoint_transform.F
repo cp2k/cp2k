@@ -2383,7 +2383,9 @@ CONTAINS
             END DO
             CALL rskp_phase_factors(shift, xkp(:, k), time_reversal, real_only, gauge)
             IF (real_only) THEN
-               elem_r = gauge(1, 1)*elem_r
+               DO e = 1, nelement
+                  elem_r(e) = gauge(1, 1)*elem_r(e)
+               END DO
                elem_i = 0.0_dp
             ELSE
                DO e = 1, nelement
@@ -2393,7 +2395,9 @@ CONTAINS
                   elem_i(e) = pi_value
                END DO
             END IF
-            zero_sum = zero_sum + weight(k)*elem_r
+            DO e = 1, nelement
+               zero_sum(e) = zero_sum(e) + weight(k)*elem_r(e)
+            END DO
             values_k(1:nelement, 1, k) = CMPLX(elem_r, 0.0_dp, dp)
             IF (nc == 2) values_k(nelement + 1:2*nelement, 1, k) = CMPLX(0.0_dp, elem_i, dp)
          END DO
