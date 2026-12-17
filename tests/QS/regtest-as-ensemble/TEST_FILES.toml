@@ -1,0 +1,7 @@
+"h4_ensemble.inp"       = [
+  {matcher = "M011", tol = 1e-12, ref = -2.094049092190104},
+  {matcher = "AS_embedding_iterations", tol = 0, ref = 6}
+]
+"h3_ensemble_uks.inp"   = [{matcher = "M011", tol = 1e-10, ref = -1.535740976290217}]
+"ch2_ensemble_roks.inp" = [{matcher = "M011", tol = 1e-10, ref = -6.544735252682702}]
+#EOF

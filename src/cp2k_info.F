@@ -332,6 +332,9 @@ CONTAINS
 #if defined(__LIBFCI)
       flags = TRIM(flags)//" libfci"
 #endif
+#if defined(__LIBFCI_ENSEMBLE)
+      flags = TRIM(flags)//" libfci_ensemble"
+#endif
 #if defined(__OFFLOAD_UNIFIED_MEMORY)
       flags = TRIM(flags)//" offload_unified_memory"
 #endif

@@ -124,7 +124,7 @@ MODULE qs_active_space_methods
                        qcschema_env_release, &
                        qcschema_to_hdf5, &
                        qcschema_type
-   USE qs_active_space_fci, ONLY: solve_active_space_fci
+   USE qs_active_space_fci, ONLY: solve_active_space_fci, solve_fci_ensemble, release_fci_ensemble, fci_ensemble_type
    USE qs_active_space_types, ONLY: active_space_type, &
                                     create_active_space_type, &
                                     csr_idx_from_combined, &
@@ -240,10 +240,8 @@ CONTAINS
          nmo_inactive, nmo_inactive_remaining, nmo_occ, nmo_virtual, nn1, nn2, nrow_global, nspins
       INTEGER, DIMENSION(5)                              :: nshell
       INTEGER, DIMENSION(:), POINTER                     :: invals
-      LOGICAL                                            :: do_ddapc, do_kpoints, ex_omega, &
-                                                            ex_operator, ex_perd, ex_rcut, &
-                                                            explicit, stop_after_print, store_wfn, &
-                                                            use_real_wfn
+      LOGICAL :: do_ddapc, do_kpoints, ensemble, ex_omega, ex_operator, ex_perd, ex_rcut, &
+         explicit, stop_after_print, store_wfn, use_real_wfn
       REAL(KIND=dp) :: eri_eps_filter, eri_eps_grid, eri_eps_int, eri_gpw_cutoff, eri_op_omega, &
          eri_rcut, eri_rel_cutoff, fel, focc, max_offdiag, maxocc, nze_percentage
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenvalues
@@ -409,6 +407,28 @@ CONTAINS
       nmo_inactive = nelec_inactive/2
       active_space_env%nmo_inactive = nmo_inactive
 
+      CALL section_vals_val_get(as_input, "AS_SOLVER", i_val=as_solver)
+      CALL section_vals_val_get(as_input, "FCI_ENSEMBLE", l_val=ensemble)
+      IF (ensemble) THEN
+         IF (as_solver /= fci_solver) THEN
+            CPABORT("FCI_ENSEMBLE requires AS_SOLVER FCI.")
+         END IF
+         ASSOCIATE (ms2 => active_space_env%multiplicity - 1)
+            IF (dft_control%roks .AND. (nspins /= 2 .OR. ms2 <= 0)) THEN
+               CPABORT("FCI_ENSEMBLE supports only high-spin ROKS.")
+            END IF
+            IF ((nspins == 1 .AND. ms2 /= 0) .OR. ms2 < 0 .OR. ms2 > nelec_active .OR. &
+                MOD(nelec_active + ms2, 2) /= 0 .OR. nelec_active + ms2 > 2*nmo_active .OR. &
+                nelec_active <= 0 .OR. nelec_active >= 2*nmo_active .OR. nmo_active < 2) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "FCI_ENSEMBLE: incompatible active electron count, orbital count or multiplicity.")
+            END IF
+         END ASSOCIATE
+         CALL section_vals_val_get(as_input, "SCF_EMBEDDING", l_val=active_space_env%do_scf_embedding)
+         IF (.NOT. active_space_env%do_scf_embedding) THEN
+            CPABORT("FCI_ENSEMBLE requires SCF_EMBEDDING T.")
+         END IF
+      END IF
       CALL initialize_active_space_mixing(active_space_env, as_input)
 
       CALL section_vals_val_get(as_input, "ORBITAL_SELECTION", i_val=mselect)
@@ -1182,7 +1202,6 @@ CONTAINS
       CALL set_qs_env(qs_env, active_space=active_space_env)
 
       ! Perform the embedding calculation when an active-space solver is specified
-      CALL section_vals_val_get(as_input, "AS_SOLVER", i_val=as_solver)
       SELECT CASE (as_solver)
       CASE (no_solver)
          IF (iw > 0) THEN
@@ -3318,11 +3337,14 @@ CONTAINS
 !> \brief Compute and print the AS rdm and the natural orbitals occupation numbers
 !> \param active_space_env active space environment
 !> \param iw output unit
+!> \param ensemble_density Verified alpha or spin-summed density in the final field
+!> \param ensemble_beta Verified beta density in the final field
 !> \author Stefano Battaglia
 ! **************************************************************************************************
-   SUBROUTINE print_pmat_noon(active_space_env, iw)
+   SUBROUTINE print_pmat_noon(active_space_env, iw, ensemble_density, ensemble_beta)
       TYPE(active_space_type), POINTER                   :: active_space_env
       INTEGER                                            :: iw
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ensemble_density, ensemble_beta
 
       INTEGER                                            :: i1, i2, ii, ispin, jm, m1, m2, &
                                                             nmo_active, nspins
@@ -3340,17 +3362,30 @@ CONTAINS
          noon(:, ispin) = 0.0_dp
          pmat = 0.0_dp
 
-         DO i1 = 1, nmo_active
-            m1 = active_space_env%active_orbitals(i1, ispin)
-            DO i2 = 1, nmo_active
-               m2 = active_space_env%active_orbitals(i2, ispin)
-               CALL cp_fm_get_element(p_active, m1, m2, pmat(i1, i2))
+         IF (PRESENT(ensemble_density)) THEN
+            IF (ispin == 1) THEN
+               pmat(:, :) = RESHAPE(ensemble_density, SHAPE(pmat))
+            ELSE
+               CPASSERT(PRESENT(ensemble_beta))
+               pmat(:, :) = RESHAPE(ensemble_beta, SHAPE(pmat))
+            END IF
+         ELSE
+            DO i1 = 1, nmo_active
+               m1 = active_space_env%active_orbitals(i1, ispin)
+               DO i2 = 1, nmo_active
+                  m2 = active_space_env%active_orbitals(i2, ispin)
+                  CALL cp_fm_get_element(p_active, m1, m2, pmat(i1, i2))
+               END DO
             END DO
-         END DO
+         END IF
 
          IF (iw > 0) THEN
             WRITE (iw, '(/,T3,A,I2,A)') "Active space density matrix for spin ", ispin
             DO i1 = 1, nmo_active
+               IF (PRESENT(ensemble_density)) THEN
+                  WRITE (iw, '(T3,*(1X,ES20.12))') pmat(i1, :)
+                  CYCLE
+               END IF
                DO ii = 1, nmo_active, 8
                   jm = MIN(7, nmo_active - ii)
                   WRITE (iw, '(T3,6(F9.4))') (pmat(i1, ii + i2), i2=0, jm)
@@ -3390,8 +3425,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'local_fci_embedding'
 
+      CHARACTER(LEN=15)                                  :: update_label
       INTEGER                                            :: handle, iter, iw, max_iter
-      LOGICAL                                            :: converged, do_scf_embedding
+      LOGICAL                                            :: converged, do_scf_embedding, ensemble
       REAL(KIND=dp)                                      :: delta_E, energy_corr, energy_new, &
                                                             energy_old, energy_scf, eps_iter, &
                                                             eps_rdm, rdm_residual, t1, t2
@@ -3399,6 +3435,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(fci_ensemble_type)                            :: state
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_active
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_energy_type), POINTER                      :: energy
@@ -3425,14 +3462,30 @@ CONTAINS
       CALL get_qs_env(qs_env, rho=rho, energy=energy, ks_env=ks_env)
       CALL qs_rho_get(rho, rho_ao=rho_ao)
 
+      CALL section_vals_val_get(as_input, "FCI_ENSEMBLE", l_val=ensemble)
+      IF (ensemble) THEN
+         CALL section_vals_val_get(as_input, "EPS_FCI_GAP", r_val=state%gap)
+         IF (.NOT. (state%gap > 0.0_dp .AND. eps_rdm > 0.0_dp) .OR. max_iter < 2) THEN
+            CPABORT("FCI_ENSEMBLE requires positive EPS_FCI_GAP and EPS_RDM and MAX_ITER >= 2.")
+         END IF
+      END IF
       IF (iw > 0) THEN
          WRITE (UNIT=iw, FMT="(/,T2,A,/)") &
             "RANGE-SEPARATED DFT EMBEDDING WITH LIBFCI SOLVER"
          WRITE (iw, '(T3,A,T68,I12)') "Max. iterations", max_iter
          WRITE (iw, '(T3,A,T68,E12.4)') "Energy threshold", eps_iter
          WRITE (iw, '(T3,A,T68,E12.4)') "1-RDM threshold", eps_rdm
-         WRITE (iw, '(T3,A,T68,A)') "Density mixer", TRIM(active_space_mixing_label(active_space_env))
-         WRITE (iw, '(T3,A,T66,F14.2)') "Mixing alpha", active_space_env%alpha
+         IF (ensemble) THEN
+            IF (active_space_env%nspins == 1) THEN
+               WRITE (iw, '(T3,A,T68,E12.4)') "T=0 singlet ensemble (Davidson) gap threshold [Ha]", state%gap
+            ELSE
+               WRITE (iw, '(T3,A,T68,E12.4)') "T=0 ensemble (Davidson) gap threshold [Ha]", state%gap
+            END IF
+            WRITE (iw, '(T3,A)') "Trial rows show proposed steps. Only Verified reports the raw ensemble residual."
+         ELSE
+            WRITE (iw, '(T3,A,T68,A)') "Density mixer", TRIM(active_space_mixing_label(active_space_env))
+            WRITE (iw, '(T3,A,T66,F14.2)') "Mixing alpha", active_space_env%alpha
+         END IF
          WRITE (UNIT=iw, FMT="(/,T3,A,T11,A,T21,A,T34,A,T55,A,T75,A,T84,A,/,T3,A)") &
             "Iter", "Update", "Time", "Corr. energy", "Total energy", "Change", "Max |dP|", REPEAT("-", 90)
       END IF
@@ -3446,7 +3499,13 @@ CONTAINS
       DO WHILE (iter < max_iter)
          iter = iter + 1
 
-         CALL solve_active_space_fci(active_space_env, para_env, p_act_mo_a, p_act_mo_b)
+         IF (ensemble) THEN
+            CALL solve_fci_ensemble(state, active_space_env, para_env, eps_iter, eps_rdm, p_act_mo_a, p_act_mo_b)
+            update_label = MERGE("Verified", "Trial   ", state%verified)
+         ELSE
+            CALL solve_active_space_fci(active_space_env, para_env, p_act_mo_a, p_act_mo_b)
+            update_label = active_space_mixing_label(active_space_env)
+         END IF
          active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
 
          energy_old = energy_new
@@ -3454,6 +3513,7 @@ CONTAINS
          energy_corr = energy_new - energy_scf
          delta_E = energy_new - energy_old
          converged = do_scf_embedding .AND. ABS(delta_E) <= eps_iter
+         IF (ensemble) converged = converged .AND. state%verified
          CALL update_active_density(p_act_mo_a, active_space_env, eps_rdm, rdm_residual, converged, p_act_mo_b)
 
          t2 = t1
@@ -3461,8 +3521,18 @@ CONTAINS
          IF (iw > 0) THEN
             WRITE (UNIT=iw, &
                    FMT="(T3,I4,T11,A,T19,F6.1,T28,F18.10,T49,F18.10,T70,ES11.2,T82,ES11.2)") &
-               iter, TRIM(active_space_mixing_label(active_space_env)), &
+               iter, TRIM(update_label), &
                t1 - t2, energy_corr, energy_new, delta_E, rdm_residual
+            IF (ensemble .AND. converged) THEN
+               IF (active_space_env%nspins == 1) THEN
+                  WRITE (iw, '(T3,A,I6)') "Ensemble singlets:", state%cluster_size
+               ELSE
+                  WRITE (iw, '(T3,A,I6)') "Ensemble states:", state%cluster_size
+               END IF
+               WRITE (iw, '(T3,A,ES18.10)') "Ensemble width [Ha]:", state%width
+               WRITE (iw, '(T3,A,ES18.10)') "Ensemble residual:", state%residual
+               WRITE (iw, '(T3,A,*(1X,F16.12))') "Ensemble weights:", state%weights
+            END IF
             CALL m_flush(iw)
          END IF
 
@@ -3492,6 +3562,10 @@ CONTAINS
          IF (converged) EXIT
       END DO
 
+      IF (ensemble) THEN
+         CALL release_fci_ensemble(state)
+         IF (.NOT. converged) CPABORT("FCI_ENSEMBLE failed to converge.")
+      END IF
       IF (iw > 0 .AND. do_scf_embedding) THEN
          IF (converged) THEN
             WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding run converged in ", iter, " iteration(s) ***"
@@ -3515,7 +3589,11 @@ CONTAINS
             "Total rs-DFT energy:", active_space_env%energy_total
       END IF
 
-      CALL print_pmat_noon(active_space_env, iw)
+      IF (ensemble) THEN
+         CALL print_pmat_noon(active_space_env, iw, p_act_mo_a, p_act_mo_b)
+      ELSE
+         CALL print_pmat_noon(active_space_env, iw)
+      END IF
       CALL para_env%sync()
       CALL timestop(handle)
 
