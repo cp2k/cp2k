@@ -24,7 +24,7 @@
       METHOD GPW
     &END QS
     &SCF
-      EPS_SCF 1.0E-8
+      EPS_SCF 1.0E-7
       MAX_SCF 50
       SCF_GUESS ATOMIC
       &OT
@@ -32,7 +32,7 @@
         PRECONDITIONER FULL_ALL
       &END OT
       &OUTER_SCF
-        EPS_SCF 1.0E-8
+        EPS_SCF 1.0E-7
         MAX_SCF 10
       &END OUTER_SCF
     &END SCF
@@ -67,7 +67,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC [angstrom] 4.0 4.0 4.0
+      ABC [angstrom] 3.6 3.6 3.6
       PERIODIC NONE
     &END CELL
     &COORD
