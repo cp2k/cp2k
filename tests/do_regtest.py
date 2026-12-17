@@ -137,7 +137,7 @@ async def main() -> None:
         print(f"Error: Work base dir must not be relative to cp2k/tests dir.")
         sys.exit(1)
     print("Copying test files ...", end="")
-    shutil.copytree(cfg.cp2k_root / "tests", cfg.work_base_dir)
+    shutil.copytree(cfg.cp2k_root / "tests", cfg.work_base_dir, symlinks=True)
     print(" done")
 
     batches: List[Batch] = []

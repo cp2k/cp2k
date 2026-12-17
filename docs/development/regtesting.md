@@ -6,6 +6,8 @@ and after a modification reduces the risk of introducing unintended regressions.
 strongly encouraged to run at least a representative test set before relying on a self-built CP2K
 binary for production calculations.
 
+For visibility, the soft link `./tests/README.md` redirects to this page.
+
 ## Dashboard
 
 A number of regression-test configurations are run automatically by members of the CP2K community.
@@ -185,12 +187,25 @@ record the quantities to be checked in `TEST_FILES.toml`, and ensure that the di
 diagnose.
 
 ```{note}
-Only directories listed in `TEST_DIRS` are considered by the driver.  If a new test directory is not
-listed there, the test will never be run and cannot detect later regressions.
+Only directories listed in `TEST_DIRS` are considered by the driver. If a directory is not listed
+there, the test will never be run and cannot detect later regressions. For instance, the directories
+named `untested_inputs` list input files which have a more meaningful setup compared to the regtests
+but that are not checked at every single commit.
 ```
 
 When changing a reference value or tolerance, explain why in the corresponding pull request.
 Tolerances should allow expected numerical variation without hiding meaningful regressions.
+
+There is a very large number of tests. For this reason, each individual test should be fast (e.g.
+shorter than a minute on a regular laptop with an `sdbg` version of the code). Since these tests do
+not need to return meaningful results (just consistent results), one can use e.g. small basis sets,
+low cutoffs, small EPS_DEFAULT, ... Similarly, each test should not use too much disk space; one
+should use a lower `PRINT_LEVEL` together with selectively activated printkeys, accompanied by e.g.
+turning off the binary wavefunction restarts from `FORCE_EVAL/DFT/SCF/PRINT/RESTART` in a QS run.
+
+If justified or unavoidable, tests that take a long time to run should be registered as an entry in
+`SLOW_TESTS_SUPPRESSIONS`, and tests producing more than 2 MiB of output anytime during execution
+should be registered in `HUGE_TESTS_SUPPRESSIONS`.
 
 ## Run with sbatch
 
