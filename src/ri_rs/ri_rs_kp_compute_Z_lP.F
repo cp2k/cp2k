@@ -188,7 +188,7 @@ CONTAINS
                                                             receive_counts(:), recvcounts(:), &
                                                             send_counts(:), send_offsets(:)
       LOGICAL, ALLOCATABLE                               :: active_grid_point(:)
-      REAL(KIND=dp)                                      :: max_scale, metric_head, progress_start, &
+      REAL(KIND=dp)                                      :: cut_factor, metric_head, progress_start, &
                                                             volume
       REAL(KIND=dp), ALLOCATABLE                         :: scale(:)
 
@@ -325,9 +325,10 @@ CONTAINS
          DO l = 1, n_grid
             SCALE(l) = SQRT(MAX(REAL(D_llp_q(l, l), KIND=dp), TINY(1.0_dp)))
          END DO
-         max_scale = MAXVAL(scale)
-         active_grid_point(:) = scale > &
-                                SQRT(MAX(ri_rs_kp%eps_filter, EPSILON(1.0_dp)))*max_scale
+         ! d_lP by quadrature is accurate to EPS_FILTER, the analytic d_lP to machine precision.
+         cut_factor = SQRT(EPSILON(1.0_dp))
+         IF (ri_rs_kp%ri_rs%d_lP_by_quadrature) cut_factor = SQRT(MAX(ri_rs_kp%eps_filter, EPSILON(1.0_dp)))
+         active_grid_point(:) = scale > cut_factor*MAXVAL(scale)
          IF (.NOT. ANY(active_grid_point)) THEN
             CPABORT("Periodic RI-RS D(q) has no active grid points")
          END IF
