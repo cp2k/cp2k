@@ -1341,7 +1341,7 @@ CONTAINS
       IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
       block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
-      CALL fft%gemm%prepare(n_workers)
+      IF (.NOT. projected) CALL fft%gemm%prepare(n_workers)
       ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
                 ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
       IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
@@ -1390,10 +1390,11 @@ CONTAINS
             CALL unpack_ll_columns(fft, first_col, n_cols, point, received, recv_displs, ll_columns(:, :, t))
             IF (projected) THEN
                ! W = U(:,C)† Y(:,J), then add Y(C,:)† W to the AO columns J.
-               CALL fft%gemm%worker(t)%gemm_z('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
-                                              Y(1, iv), n_grid, z_zero, work(1, 1, t), ll_batch_cols)
-               CALL fft%gemm%worker(t)%gemm_z('C', 'N', n_vectors, nv, n_cols, z_one, Y(first_col, 1), n_grid, &
-                                              work(1, 1, t), ll_batch_cols, z_one, out_columns, n_vectors)
+               ! Keep Y and the accumulated AO columns on the host across the narrow grid panels.
+               CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
+                          Y(1, iv), n_grid, z_zero, work(1, 1, t), ll_batch_cols)
+               CALL zgemm('C', 'N', n_vectors, nv, n_cols, z_one, Y(first_col, 1), n_grid, &
+                          work(1, 1, t), ll_batch_cols, z_one, out_columns, n_vectors)
             ELSE
                CALL fft%gemm%worker(t)%gemm_z('N', 'N', last_col, nv, n_cols, z_one, ll_columns(1, 1, t), n_grid, &
                                               Y(first_col, iv), n_grid, z_one, out_columns, n_grid)
