@@ -1,0 +1,92 @@
+# Selected configuration interaction for CP2K
+
+Use `AS_SOLVER QISKIT` to select CP2K's external solver socket. Start CP2K and run this client in a
+second terminal in the same run directory. The default method needs Python 3.10 or later, NumPy 2
+and SciPy. It does not import Qiskit or PySCF.
+
+```sh
+python3 -m pip install 'numpy>=2' 'scipy>=1.13'
+python3 "$CP2K_ROOT/tools/active_space/client-sci.py" --determinants 1024 --output state.npz
+```
+
+For a small example replace `AS_SOLVER FCI` with `AS_SOLVER QISKIT` in a copy of
+`tests/QS/regtest-as-fci/h4_as_fci.inp`. Use `--determinants 225` for the full dimension. Pass
+`--socket` if changing the Unix socket path from `embedding_socket`. The client waits up to `--wait`
+seconds for the socket. Only real, partially occupied restricted singlet spaces are supported.
+Single-spin occupations use signed 64-bit masks for up to 63 spatial orbitals.
+
+## Adaptive selection
+
+Start with the lowest-index orbitals doubly occupied. Rank spatial occupations by the squared
+external Hamiltonian residual summed over spin assignments and divided by their number. Add complete
+groups at zero spin projection whenever they fit. This preserves spin symmetry. The initial
+selection uses couplings to the reference. If needed, a second pass uses the retained off-diagonal
+part of the Hamiltonian applied to the reference. Fill a last odd slot with the remaining closed
+shell of lowest diagonal one-body energy. Use `--initial 1` for the reference alone. With the
+default `--adaptive 3` and a budget of 1024, the initial limit is 128 and the next limits are 256,
+512 and 1024. The actual space can be smaller. If the full zero-spin-projection space fits within
+the budget, the solver includes it directly.
+
+Each expansion solves for the lowest singlet in the current space with a spin penalty, then ranks
+occupations connected by single and double substitutions. The sparse projected Hamiltonian and
+connected substitutions can still require substantial memory. The printed residual checks the
+unshifted projected eigenproblem, not truncation error. Check convergence with the budget.
+
+## Threshold selection
+
+With PySCF installed, `--pyscf` replaces the determinant budget and residual expansions with
+`selected_ci_spin0.SCI`. Use `--coeff-cutoff` (default 0.005) and `--select-cutoff` (default
+0.00005) for independent control of retention and selection. Its product space need not be spin
+complete. Tighten the thresholds or use the adaptive solver if the spin check fails.
+
+## Embedding results
+
+Each new potential triggers a fresh solve. CP2K receives the active energy without the inactive
+constant and the spin-summed one-particle matrix. The optional NPZ saves the latest potential and
+integrals (`h1`, `eri`, chemists' convention), `inactive`, active `energy`, `rdm1`, spin blocks
+`rdm1s`, spin-summed `rdm2`, `determinants`, `spin_square` and `projected_residual`. The last step
+need not be converged. Check CP2K's embedding convergence.
+
+Run `python3 -m unittest discover -s tools/active_space` from the source directory. Install PySCF
+for independent full configuration interaction references.
+
+## Sample-based quantum diagonalization
+
+For a separate environment with the optional Qiskit client, install the packages from
+`tools/active_space/requirements.txt` with Python 3.12 or 3.13. Use the same CP2K input and run the
+following instead of the classical client.
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/client-sqd.py" --shots 16384 --time 2 --output state.npz
+```
+
+The simulator prepares the lowest-index occupied determinant in the supplied orbital order and
+samples a symmetric product formula for time evolution under the current double-factorized
+Hamiltonian. This selects configurations, not a ground state. Qiskit SQD includes the reference,
+symmetrizes spin strings, performs configuration recovery and diagonalizes in the sampled space with
+the original integrals. The seed is reused across embedding iterations. Simulation cost grows
+combinatorially with the size of the fixed-particle space.
+
+Alternatively use `--counts counts.json` with Qiskit counts such as `{"001001": 40, "010010": 8}`
+for three orbitals and two electrons. Provide one untapered Jordan-Wigner bitstring per key, beta
+left, alpha right, orbital zero at the right of each block. At least one shot must have the correct
+populations. The same counts are reused for every potential update. Only use counts for the same
+fixed orbital basis, including its ordering. The client never submits quantum hardware jobs.
+
+The NPZ also contains packed Qiskit `samples`. Test sampling errors by varying shots, seed,
+evolution time and batch size. `--max-dim` limits the number of strings per spin, not the product.
+
+### Spin-complete sampling
+
+Pass `--spin-complete 1024` to limit the **total** basis to 1024 determinants instead of forming a
+Cartesian product. The client discards shots with incorrect electron counts, pools the remaining
+counts by spatial occupation and keeps the reference first. It adds occupations by decreasing
+frequency, including every spin assignment at zero spin projection, stopping before the next
+occupation would exceed the budget. A single occupation can exhaust the budget. Increase it if only
+the reference survives. This mode uses all valid shots, without configuration recovery. Do not
+combine it with `--batch-size`, `--batches`, `--iterations` or `--max-dim`.
+
+Use `--adaptive 3` together with `--spin-complete 1024` to initialize the same three classical
+expansions as in the SCI client, starting with at most 128 determinants selected by frequency.
+Unmeasured occupations can then enter without additional samples. This does not reduce the memory
+needed for state-vector simulation.
