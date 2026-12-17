@@ -30,7 +30,7 @@ MODULE ri_rs_ao_on_grid
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_ao_on_grid'
 
    PUBLIC :: evaluate_ao_basis_on_grid, min_screening_exponent, &
-             compute_ao_and_ri_support_radii
+             compute_ao_and_ri_support_radii, lattice_images_in_range
 
 CONTAINS
 
@@ -47,7 +47,7 @@ CONTAINS
 !> \param cell Simulation cell defining minimum-image or image-summed displacements.
 !> \param dphi Optional AO derivatives, accumulated into dphi(α,l,μ).
 !> \param cutoff_squared Optional squared AO cutoff radius.
-!> \param periodic_images Sum images -1:1 along periodic axes and only image 0 along other axes.
+!> \param periodic_images Sum all images within the cutoff along periodic axes (needs cutoff_squared).
 !> \param minimum_image Wrap displacements into the cell (default true); disable for explicit images.
 ! **************************************************************************************************
    SUBROUTINE evaluate_ao_basis_on_grid(phi, grid_points, basis, source_position, cell, &
@@ -62,8 +62,11 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff_squared
       LOGICAL, INTENT(IN), OPTIONAL                      :: periodic_images, minimum_image
 
-      INTEGER :: first_sgf, ialpha, ico, iend_co, image_extent(3), ipgf, ipoint, irow, iset, isgf, &
-         ishell, istart_co, ix, iy, iz, l, last_sgf, lx, ly, lz, n_cart_total
+      INTEGER                                            :: first_sgf, ialpha, ico, iend_co, ipgf, &
+                                                            ipoint, irow, iset, isgf, ishell, &
+                                                            istart_co, ix, iy, iz, l, last_sgf, &
+                                                            lx, ly, lz, n_cart_total
+      INTEGER, DIMENSION(3)                              :: n_hi, n_lo
       LOGICAL                                            :: sum_images, use_minimum_image
       REAL(KIND=dp) :: exponent, exponential, hmat(3, 3), polynomial, polynomial_derivative(3), &
          radius2, relative(3), relative_raw(3), weight
@@ -81,26 +84,30 @@ CONTAINS
       IF (PRESENT(minimum_image)) use_minimum_image = minimum_image
       sum_images = .FALSE.
       IF (PRESENT(periodic_images)) sum_images = periodic_images
-      image_extent = 0
       hmat = 0.0_dp
       IF (sum_images) THEN
-         image_extent = cell%perd
+         CPASSERT(PRESENT(cutoff_squared))
          CALL get_cell(cell, h=hmat)
       END IF
+      n_lo = 0
+      n_hi = 0
 
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
       !$OMP SHARED(phi, dphi, grid_points, cell, basis, source_position, cutoff_squared, ncoset, indco) &
-      !$OMP SHARED(sum_images, image_extent, hmat, use_minimum_image) &
+      !$OMP SHARED(sum_images, hmat, use_minimum_image) &
       !$OMP PRIVATE(ipoint, relative, radius2, iset, n_cart_total, ishell, l, istart_co, &
       !$OMP         iend_co, first_sgf, last_sgf, ipgf, exponent, exponential, isgf, ico, &
       !$OMP         irow, weight, lx, ly, lz, polynomial, polynomial_derivative, ialpha, &
-      !$OMP         relative_raw, ix, iy, iz)
+      !$OMP         relative_raw, ix, iy, iz) FIRSTPRIVATE(n_lo, n_hi)
       DO ipoint = 1, SIZE(grid_points, 2)
          relative_raw = grid_points(:, ipoint) - source_position
          IF (.NOT. sum_images .AND. use_minimum_image) relative_raw = pbc(relative_raw, cell)
-         DO ix = -image_extent(1), image_extent(1)
-         DO iy = -image_extent(2), image_extent(2)
-         DO iz = -image_extent(3), image_extent(3)
+         ! all images d − h n with |d − h n| ≤ r_AO
+         IF (sum_images) CALL lattice_images_in_range(cell, -relative_raw, SQRT(cutoff_squared), &
+                                                      n_lo, n_hi)
+         DO ix = n_lo(1), n_hi(1)
+         DO iy = n_lo(2), n_hi(2)
+         DO iz = n_lo(3), n_hi(3)
             relative = relative_raw
             IF (sum_images) relative = relative_raw - MATMUL(hmat, REAL([ix, iy, iz], dp))
             radius2 = DOT_PRODUCT(relative, relative)
@@ -154,6 +161,36 @@ CONTAINS
       END DO
       !$OMP END PARALLEL DO
    END SUBROUTINE evaluate_ao_basis_on_grid
+
+! **************************************************************************************************
+!> \brief Index range of the lattice images h n with |d + h n| ≤ r (a superset; n_i = 0 along non-periodic axes),
+!>          n_i ∈ [⌊−s_i − r |b_i|⌋, ⌈−s_i + r |b_i|⌉],   s = h⁻¹ d,  b_i the rows of h⁻¹.
+!> \param cell simulation cell
+!> \param displacement d (bohr)
+!> \param radius r (bohr)
+!> \param n_lo smallest n_i
+!> \param n_hi largest n_i
+! **************************************************************************************************
+   SUBROUTINE lattice_images_in_range(cell, displacement, radius, n_lo, n_hi)
+      TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: displacement
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      INTEGER, DIMENSION(3), INTENT(OUT)                 :: n_lo, n_hi
+
+      INTEGER                                            :: i
+      REAL(KIND=dp)                                      :: s, w
+
+      n_lo = 0
+      n_hi = 0
+      DO i = 1, 3
+         IF (cell%perd(i) == 0) CYCLE
+         s = DOT_PRODUCT(cell%h_inv(i, :), displacement)
+         w = radius*NORM2(cell%h_inv(i, :))
+         n_lo(i) = FLOOR(-s - w)
+         n_hi(i) = CEILING(-s + w)
+      END DO
+
+   END SUBROUTINE lattice_images_in_range
 
 ! **************************************************************************************************
 !> \brief Compute per-atom AO and RI basis radii from the most diffuse Gaussian

@@ -37,7 +37,8 @@ MODULE gw_tensor_Gamma
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_dbcsr,&
                                               cp_fm_to_dbt
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
+                                              q0_corr_ao_head_sigma
    USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_tensor_Gamma_3c,              ONLY: check_dist,&
                                               get_3c_integrals,&
@@ -51,7 +52,8 @@ MODULE gw_tensor_Gamma
    USE gw_utils_compute_V_and_W,        ONLY: delete_unnecessary_files,&
                                               fm_read,&
                                               fm_write,&
-                                              get_W_MIC
+                                              get_W_MIC,&
+                                              restart_matrix_name
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -132,7 +134,7 @@ CONTAINS
       ! χ_PQ(iτ,k=0) -> χ_PQ(iω,k=0) -> ε_PQ(iω,k=0) -> W_PQ(iω,k=0) -> W(iτ) -> M⁺ W M⁺, in real
       ! arithmetic; molecule: the routine of the molecular RI-RS GW (compute_W); periodic cell: the
       ! single point k = 0, M⁺ W(q = 0) M⁺, plus
-      !   1D, 2D: M⁺_c ΔW(iτ) M⁺_c, the head and wings,
+      !   1D, 2D: M⁺_c ΔW(iτ) M⁺_c, the head and wings (GPW slab: none, the head enters Σ^c below),
       !   3D: [Σ_k γ̃^cos(τ, ω_k) (1/ε_0(iω_k) − 1)] M⁺ K M⁺, the sphere tail
       CALL get_W_MIC(bs_env, qs_env, fm_W_MIC_time)
 
@@ -175,6 +177,18 @@ CONTAINS
             CALL cp_fm_release(fm_SC)
          END DO
          DEALLOCATE (dSigma)
+      END IF
+
+      ! GPW slab: head and zone remainder of the Γ-point correction in the AO basis (not in the restart files),
+      ! Σ^c(∓i|τ|) ∓= ΔS[G^occ/vir],  ΔS[G]_λσ = Σ_{n=0}^{2} K^(n)(iτ; A(λ), A(σ)) [E^n G E^n]_λσ
+      IF (bs_env%q0_corr%ao_head) THEN
+         DO ispin = 1, bs_env%n_spin
+            DO i_t = 1, bs_env%num_time_freq_points
+               CALL q0_corr_ao_head_sigma(bs_env, i_t, bs_env%time_frequency_grid%imaginary_time(i_t), ispin, &
+                                          fm_Sigma_c_Gamma_time(i_t, negative_time, ispin), &
+                                          fm_Sigma_c_Gamma_time(i_t, positive_time, ispin), 1.0_dp)
+            END DO
+         END DO
       END IF
       CALL store_3c_finish(bs_env, bs_env%store_3c_W, bs_env%store_3c_Sigma)
 
@@ -696,10 +710,12 @@ CONTAINS
 
             ! read self-energy from restart
             IF (bs_env%Sigma_c_exists(i_t, ispin)) THEN
-               CALL fm_read(bs_env%fm_work_mo(1), bs_env, Sigma_p_name, read_write_index)
+               CALL fm_read(bs_env%fm_work_mo(1), bs_env, restart_matrix_name(bs_env, Sigma_p_name), &
+                            read_write_index)
                CALL copy_fm_to_dbcsr(bs_env%fm_work_mo(1), mat_Sigma_pos_tau(i_t, ispin)%matrix, &
                                      keep_sparsity=.FALSE.)
-               CALL fm_read(bs_env%fm_work_mo(1), bs_env, Sigma_n_name, read_write_index)
+               CALL fm_read(bs_env%fm_work_mo(1), bs_env, restart_matrix_name(bs_env, Sigma_n_name), &
+                            read_write_index)
                CALL copy_fm_to_dbcsr(bs_env%fm_work_mo(1), mat_Sigma_neg_tau(i_t, ispin)%matrix, &
                                      keep_sparsity=.FALSE.)
                IF (bs_env%unit_nr > 0) THEN
@@ -721,10 +737,10 @@ CONTAINS
                                          mat_Sigma_pos_tau(i_t, ispin)%matrix, &
                                          count_skipped=(i_t == 2))
 
-            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, Sigma_p_name, qs_env, &
-                          matrix=mat_Sigma_pos_tau(i_t, ispin)%matrix)
-            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, Sigma_n_name, qs_env, &
-                          matrix=mat_Sigma_neg_tau(i_t, ispin)%matrix)
+            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, restart_matrix_name(bs_env, Sigma_p_name), &
+                          qs_env, matrix=mat_Sigma_pos_tau(i_t, ispin)%matrix)
+            CALL fm_write(bs_env%fm_work_mo(1), read_write_index, restart_matrix_name(bs_env, Sigma_n_name), &
+                          qs_env, matrix=mat_Sigma_neg_tau(i_t, ispin)%matrix)
 
             IF (bs_env%unit_nr > 0) THEN
                WRITE (bs_env%unit_nr, '(T2,A,I10,A,I3,A,F10.1,A)') &

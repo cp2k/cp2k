@@ -62,6 +62,8 @@ MODULE gw_gamma_q0_corr_types
       REAL(KIND=dp), ALLOCATABLE                       :: K_head1(:, :), K_head2(:, :), &
                                                           K_wing1(:, :, :)
       REAL(KIND=dp), ALLOCATABLE                       :: q_par(:, :)
+      ! slab: fractional in-plane atom positions along a_{i_par(1)}, a_{i_par(2)} (2, n_atom)
+      REAL(KIND=dp), ALLOCATABLE                       :: frac_atom(:, :)
       INTEGER                                          :: n_class = 0
       INTEGER, ALLOCATABLE                             :: atom_class(:)
       REAL(KIND=dp), ALLOCATABLE                       :: K_rem_head(:, :, :), K_rem_wing(:, :, :, :)
@@ -72,8 +74,8 @@ MODULE gw_gamma_q0_corr_types
       LOGICAL                                          :: tail_3d = .TRUE.
       REAL(KIND=dp), ALLOCATABLE                       :: tail_factor(:)
       TYPE(cp_fm_type)                                 :: fm_K_tail = cp_fm_type()
-      ! M⁺_c, smooth inverse of the RI metric with ε_c = 1.0E-4 (compute_Minv_Gamma); only created if larger
-      ! than REGULARIZATION_RI, otherwise the correction uses M⁺ = fm_Minv_Gamma
+      ! M⁺_c = M⁺ without the eigenvectors of the RI metric with λ < x_c λ_max (compute_Minv_Gamma);
+      ! created only if there are such eigenvectors, otherwise M⁺_c = fm_Minv_Gamma
       TYPE(cp_fm_type)                                 :: fm_Minv_corr = cp_fm_type()
       REAL(KIND=dp), ALLOCATABLE                       :: eigenval_dipole(:, :)
       REAL(KIND=dp), ALLOCATABLE                       :: head_gamma(:)
@@ -86,6 +88,16 @@ MODULE gw_gamma_q0_corr_types
       ! AO matrices of [H, r^α] = −∂^α + [V_nl, r^α], α = x, y, z, built before GW releases the
       ! SCF environment (needs the neighbor list sap_ppnl)
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mat_commutator => NULL()
+      ! slab with GPW: the head and zone remainder enter Σ^c in the AO basis, not W
+      LOGICAL                                          :: ao_head = .FALSE.
+      ! head tables K_head, K_head1, K_head2, K_rem_head at the outputs i instead of the ω_k
+      LOGICAL                                          :: tables_at_outputs = .FALSE.
+      ! interpolation node κ = sqrt(π/A) of e^{−q|z−z_s|}, nodes q_n = nκ, n = 0, 1, 2
+      REAL(KIND=dp)                                    :: q_node = 0.0_dp
+      ! E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, layout of fm_s_Gamma
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)      :: fm_ao_form
+      ! E^n C, n = 0, 1, 2 (E^0 = S), per spin, layout of fm_mo_coeff_Gamma
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)   :: fm_ao_form_mo
    END TYPE q0_corr_type
 
 CONTAINS
@@ -112,6 +124,12 @@ CONTAINS
       IF (ALLOCATED(q0_corr%K_head2)) DEALLOCATE (q0_corr%K_head2)
       IF (ALLOCATED(q0_corr%K_wing1)) DEALLOCATE (q0_corr%K_wing1)
       IF (ALLOCATED(q0_corr%q_par)) DEALLOCATE (q0_corr%q_par)
+      IF (ALLOCATED(q0_corr%frac_atom)) DEALLOCATE (q0_corr%frac_atom)
+      IF (ALLOCATED(q0_corr%fm_ao_form)) CALL cp_fm_release(q0_corr%fm_ao_form)
+      IF (ALLOCATED(q0_corr%fm_ao_form_mo)) CALL cp_fm_release(q0_corr%fm_ao_form_mo)
+      q0_corr%tables_at_outputs = .FALSE.
+      q0_corr%q_node = 0.0_dp
+      q0_corr%ao_head = .FALSE.
       IF (ALLOCATED(q0_corr%atom_class)) DEALLOCATE (q0_corr%atom_class)
       IF (ALLOCATED(q0_corr%K_rem_head)) DEALLOCATE (q0_corr%K_rem_head)
       IF (ALLOCATED(q0_corr%K_rem_wing)) DEALLOCATE (q0_corr%K_rem_wing)

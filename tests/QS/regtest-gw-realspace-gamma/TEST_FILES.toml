@@ -1,0 +1,12 @@
+# Gamma-only RI-RS GW of periodic cells (further tests in regtest-gw-realspace)
+
+# GAPW slab
+"01_RIRS_G0W0_PBE_2D_Gamma_H2_GAPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 19.019}]
+
+# evGW0 with UKS on a GPW slab
+"02_RIRS_EVGW0_PBE_2D_Gamma_H2_UKS.inp" = [{matcher = "E_evGW0_direct_gap", tol = 1e-03, ref = 19.278}]
+
+# H2 bilayer across the boundary of the cell along the non-periodic axis
+"03_RIRS_G0W0_PBE_2D_Gamma_H2_bilayer_boundary.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 18.617}]
+
+#EOF

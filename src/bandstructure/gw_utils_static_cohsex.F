@@ -42,7 +42,8 @@ MODULE gw_utils_static_cohsex
                                               cp_print_key_unit_nr
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
    USE gw_utils_compute_V_and_W,        ONLY: fm_read,&
-                                              fm_write
+                                              fm_write,&
+                                              restart_matrix_name
    USE input_constants,                 ONLY: cohsex_qp_update
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -113,7 +114,8 @@ CONTAINS
       DO ispin = 1, bs_env%n_spin
          t1 = m_walltime()
          CALL cp_fm_create(fm_Sigma_c_Gamma(ispin), bs_env%fm_s_Gamma%matrix_struct)
-         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, Sigma_c_freq_zero_name, ispin)
+         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, restart_matrix_name(bs_env, Sigma_c_freq_zero_name), &
+                      ispin)
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,T55,A,F10.1,A)') &
                'Read Σ^c(k=0) from file,', ' Execution time', m_walltime() - t1, ' s'
@@ -140,7 +142,8 @@ CONTAINS
       INTEGER                                            :: ispin
 
       DO ispin = 1, bs_env%n_spin
-         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, Sigma_c_freq_zero_name, qs_env)
+         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, restart_matrix_name(bs_env, Sigma_c_freq_zero_name), &
+                       qs_env)
       END DO
 
    END SUBROUTINE write_Sigma_c_freq_zero

@@ -27,6 +27,7 @@ QS/regtest-tddfpt-4                                         libint libxc
 QS/regtest-acc-2                                            libint libxc
 QS/regtest-gpw-3
 QS/regtest-gw-realspace                                     libint
+QS/regtest-gw-realspace-gamma                               libint
 QS/regtest-kp-2                                             libint
 QS/regtest-p-efield
 QS/regtest-debug-7                                          libint

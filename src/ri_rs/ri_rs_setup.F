@@ -82,7 +82,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Populate the RI-RS grid, AO collocation and auxiliary fitting coefficients once.
-!>        Periodic systems use the same neighbouring-image convention for ϕ_μ(r_l) and Z_lP.
+!>        In a periodic cell, ϕ_μ(r_l) and Z_lP sum the same AO images, all within the AO radius r_AO.
 !>        The basis sets, ranks, output unit, RI metric and sizes_AO are those of
 !>        ri_rs_set_basis_and_parallel_environment.
 !>        The settings of the build are those stored in ri_rs by the caller: eps_filter (filter
@@ -131,7 +131,7 @@ CONTAINS
                'chi_PQ = Z^T chi(r,r'') Z is rank deficient. Increase RS_AO_RATIO.'
             CPABORT(TRIM(message))
          END IF
-         ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for the Γ-point.
+         ! Collocation matrix ϕ_μl = ϕ_μ(r_l); Γ-point: Σ_R ϕ_μ(r_l − R) over all images within r_AO.
          CALL build_ao_values_on_grid_dbcsr(ri_rs, ri_rs%basis_set_AO, &
                                             matrix_ao_template, ri_rs%para_env, ri_rs%eps_filter, &
                                             ri_rs%unit_nr, &
@@ -805,7 +805,7 @@ CONTAINS
 !>          d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P).
 !>
 !>        OMP-threaded over unordered AO-atom pairs: build (μ ν|P) in the reference cell,
-!>        or sum (μ_R ν_S|P_0) over nearest images for the Γ-point. Contract grid-chunked pair
+!>        or sum (μ_R ν_S|P_0) over all images in range for the Γ-point. Contract grid-chunked pair
 !>        densities into a thread-private d_lp partial, then reduce the partials into d_lp.
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
 !>        owns its integral workspace. three_centre_integrals_of_atom_triple_images skips
@@ -823,7 +823,7 @@ CONTAINS
 !> \param max_ao_size ...
 !> \param atom_j_mepos ...
 !> \param atom_j_stride ...
-!> \param periodic_images sum nearest AO images with RI atom P fixed in the reference cell
+!> \param periodic_images sum the AO images with RI atom P fixed in the reference cell
 ! **************************************************************************************************
    SUBROUTINE compute_d_lp(ri_rs, ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, n_grid_total, n_loc_ri, atom_P, &
                            max_ao_size, atom_j_mepos, atom_j_stride, periodic_images)
@@ -844,7 +844,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_d_lp'
       INTEGER, PARAMETER                                 :: grid_chunk = 1024
 
-      INTEGER :: atom_j, atom_k, c, handle, handle2, i_item, i_thr, image_extent(3), j, jj, &
+      INTEGER :: atom_j, atom_k, c, handle, handle2, i_item, i_thr, j, jj, &
                  jk_idx, jsize, jstart, k, kk, ksize, kstart, l, l0, my_thr, n_ll, n_items, &
                  n_thr, point, ri, thr_min
       INTEGER, ALLOCATABLE                               :: grid_index(:), item_order(:), &
@@ -857,9 +857,6 @@ CONTAINS
       TYPE(three_centre_workspace_type)                                :: ws
 
       CALL timeset(routineN, handle)
-      image_extent = 0
-      IF (periodic_images) image_extent = ri_rs%cell%perd
-
       n_items = SIZE(ao_atoms)
       ALLOCATE (item_cost(n_items), item_order(n_items), item_thread(n_items), n_rows_item(n_items), &
                 neg_cost(n_items))
@@ -880,7 +877,7 @@ CONTAINS
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(ri_rs, ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, &
       !$OMP        n_grid_total, n_loc_ri, atom_P, max_ao_size, &
-      !$OMP        atom_j_mepos, atom_j_stride, image_extent, n_items, item_cost, item_order, &
+      !$OMP        atom_j_mepos, atom_j_stride, periodic_images, n_items, item_cost, item_order, &
       !$OMP        item_thread, thread_load, neg_cost) &
       !$OMP PRIVATE(grid_index, grid_result, n_ll, point, pair_factor, phi_k, &
       !$OMP         jj, kk, atom_j, atom_k, c, handle2, j, jk_idx, jsize, jstart, k, ksize, kstart, &
@@ -949,7 +946,7 @@ CONTAINS
             int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri) = 0.0_dp
             CALL three_centre_integrals_of_atom_triple_images( &
                int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, atom_j, atom_k, atom_P, &
-               image_extent, any_kept)
+               periodic_images, any_kept)
             IF (.NOT. any_kept) CYCLE
 
             ! (μν|P) as an n_RI x (jsize ksize) matrix with combined AO index (ν-1)*jsize + μ.

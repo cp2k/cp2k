@@ -6,8 +6,8 @@
 
 "02_static_COHSEX_PBE_H2O_periodic.inp" = [
   {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -13.294},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 3.107},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 16.401}
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 3.083},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 16.378}
 ]
 
 "03_static_COHSEX_PBE_H2O_periodic_XYZ.inp" = [
@@ -17,15 +17,15 @@
 ]
 
 "04_static_COHSEX_PBE_hBN_2D.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -4.165},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 5.955},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 10.120}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -2.395},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 6.983},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 9.378}
 ]
 
 "05_static_COHSEX_PBE_Gamma_W_2D_H2.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.906},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.619},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.524}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -19.057},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.729},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.787}
 ]
 
 "06_static_COHSEX_PBE_Gamma_W_3D_CH4.inp" = [
@@ -42,9 +42,9 @@
 
 # RI-RS twins of the tests 05-07 (static COHSEX in the RI-RS representation, Gamma-point W at iw = 0)
 "08_static_COHSEX_PBE_RIRS_2D_H2.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.906},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.619},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.524}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -19.057},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.729},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.787}
 ]
 
 "09_static_COHSEX_PBE_RIRS_3D_CH4.inp" = [
