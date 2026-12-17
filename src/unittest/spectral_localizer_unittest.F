@@ -383,7 +383,7 @@ CONTAINS
       USE spectral_localizer_bloch, ONLY: localizer_flatten_bloch
       USE spectral_localizer_dbcsr, ONLY: localizer_dbcsr_dense, localizer_dbcsr_release, localizer_matrix_type
       USE spectral_localizer_flatten, ONLY: localizer_flatten_checked
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
       IMPLICIT NONE
       INTEGER, PARAMETER :: n = 12, nb = 6, bs = 2

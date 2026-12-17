@@ -10,7 +10,7 @@
 !> \author Stepan Marek
 ! **************************************************************************************************
 PROGRAM gx_ac_unittest
-#include "base/base_uses.f90"
+#include "../base/base_uses.f90"
 #if defined(__GREENX)
    USE kinds, ONLY: dp
    USE gx_ac, ONLY: create_thiele_pade, &

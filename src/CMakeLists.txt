@@ -27,10 +27,10 @@ list(APPEND CP2K_SRCS_C "${CP2K_OFFLOAD_SRCS_C}" "${CP2K_MPIWRAP_SRCS_C}")
 set(CP2K_SRCS_GPU "")
 
 if(CP2K_USE_MPI)
-  list(APPEND CP2K_PROGS_F mpiwrap/message_passing_thread_unittest.F
+  list(APPEND CP2K_PROGS_F unittest/message_passing_thread_unittest.F
        fm/cp_fm_diag_utils_unittest.F)
 else()
-  list(APPEND CP2K_EXCLUDED_SRCS_F mpiwrap/message_passing_thread_unittest.F
+  list(APPEND CP2K_EXCLUDED_SRCS_F unittest/message_passing_thread_unittest.F
        fm/cp_fm_diag_utils_unittest.F)
 endif()
 
@@ -442,23 +442,11 @@ if(CP2K_USE_LIBXS)
 endif()
 
 # ##############################################################################
-# applications
-# ##############################################################################
-
-list(APPEND __CP2K_APPS "graph" "dumpdcd" "xyz2dcd" "qs_wf_topology_phasons")
-
-# later, cp2k-bin is handled outside of the loop for __CP2K_APPS
-add_executable(cp2k-bin start/cp2k.F)
-add_executable(graph metadyn_tools/graph.F)
-add_executable(dumpdcd motion/dumpdcd.F)
-add_executable(xyz2dcd motion/xyz2dcd.F)
-add_executable(qs_wf_topology_phasons qs_wf_topology_phasons.F)
-
-# ##############################################################################
 # unittests
 # ##############################################################################
 
 if(CP2K_INSTALL_UNITTESTS)
+  # First pass: those in src/unittest
   list(
     APPEND
     __CP2K_APPS
@@ -467,16 +455,11 @@ if(CP2K_INSTALL_UNITTESTS)
     "memory_utilities_unittest"
     "cell_opt_utils_unittest"
     "parallel_rng_types_unittest"
-    "upf_inverse_unittest"
     "cp_cfm_diag_unittest"
-    "atom_upf_unittest"
     "xc_semilocal_unittest"
     "skala_periodic_partition_unittest"
-    "upf_projector_integrals_unittest"
-    "upf_local_integrals_unittest"
     "gapw_unittest"
     "kpoint_lattice_fft_unittest"
-    "fft_api_unittest"
     "kpoint_smearing_unittest"
     "qs_wf_topology_unittest"
     "kubo_unittest"
@@ -495,78 +478,55 @@ if(CP2K_INSTALL_UNITTESTS)
     "wannier90_projections_unittest"
     "cell_types_unittest"
     "hfx_pair_list_methods_unittest"
-    "libcp2k_unittest"
-    "dbt_unittest"
-    "dbt_tas_unittest")
+    "atom_upf_unittest"
+    "upf_inverse_unittest"
+    "upf_projector_integrals_unittest"
+    "upf_local_integrals_unittest")
+  foreach(_app ${__CP2K_APPS})
+    add_executable(${_app} unittest/${_app}.F)
+  endforeach()
 
-  add_executable(orbital_transformation_matrices_unittest
-                 aobasis/orbital_transformation_matrices_unittest.F)
-  add_executable(gemm_square_unittest common/gemm_square_unittest.F)
-  add_executable(memory_utilities_unittest common/memory_utilities_unittest.F)
-  add_executable(parallel_rng_types_unittest
-                 common/parallel_rng_types_unittest.F)
-  add_executable(upf_inverse_unittest pseudopotentials/upf_inverse_unittest.F)
-  add_executable(cp_cfm_diag_unittest fm/cp_cfm_diag_unittest.F)
-  add_executable(atom_upf_unittest pseudopotentials/atom_upf_unittest.F)
-  add_executable(xc_semilocal_unittest xc/xc_semilocal_unittest.F)
-  add_executable(skala_periodic_partition_unittest
-                 xc/skala_periodic_partition_unittest.F)
-  add_executable(upf_projector_integrals_unittest
-                 pseudopotentials/upf_projector_integrals_unittest.F)
-  add_executable(upf_local_integrals_unittest
-                 pseudopotentials/upf_local_integrals_unittest.F)
-  add_executable(gapw_unittest gapw_unittest.F)
-  add_executable(kpoint_lattice_fft_unittest kpoint_lattice_fft_unittest.F)
-  add_executable(fft_api_unittest fft/fft_api_unittest.F)
-  add_executable(kpoint_smearing_unittest kpoint_smearing_unittest.F)
-  add_executable(qs_wf_topology_unittest qs_wf_topology_unittest.F)
-  add_executable(kubo_unittest kubo_unittest.F)
-  add_executable(qs_localization_complex_unittest
-                 qs_localization_complex_unittest.F)
-  add_executable(spectral_localizer_unittest spectral_localizer_unittest.F)
-  add_executable(quadratic_pseudospectrum_unittest
-                 quadratic_pseudospectrum_unittest.F)
-  add_executable(pw_unittest pw/pw_unittest.F)
-  add_executable(kpsym_unittest kpsym_unittest.F)
-  add_executable(qs_ot_minimizer_unittest qs_ot_minimizer_unittest.F)
-  add_executable(optbas_frontier_orbitals_utils_unittest
-                 optbas_frontier_orbitals_utils_unittest.F)
-  add_executable(low_rank_preconditioner_unittest
-                 low_rank_preconditioner_unittest.F)
-  add_executable(ot_covariant_preconditioner_unittest
-                 ot_covariant_preconditioner_unittest.F)
-  add_executable(qs_charge_mixing_unittest qs_charge_mixing_unittest.F)
-  add_executable(qs_fod_unittest qs_fod_unittest.F)
-  add_executable(qs_ot_complex_ref_unittest qs_ot_complex_ref_unittest.F)
-  add_executable(wannier90_projections_unittest
-                 wannier90_projections_unittest.F)
-  add_executable(cell_types_unittest subsys/cell_types_unittest.F)
-  add_executable(hfx_pair_list_methods_unittest
-                 hfx_pair_list_methods_unittest.F)
-  add_executable(cell_opt_utils_unittest motion/cell_opt_utils_unittest.F)
+  # Second pass: four of the six not in src/unittest
+  list(APPEND __CP2K_APPS "libcp2k_unittest" "dbt_unittest" "dbt_tas_unittest"
+       "fft_api_unittest")
   add_executable(libcp2k_unittest start/libcp2k_unittest.c)
-
   add_executable(dbt_unittest dbt/dbt_unittest.F)
   add_executable(dbt_tas_unittest dbt/tas/dbt_tas_unittest.F)
+  add_executable(fft_api_unittest fft/fft_api_unittest.F)
 
+  # Third pass: those in src/unittest but with dependencies
   if(CP2K_USE_GREENX)
     list(APPEND __CP2K_APPS "gx_ac_unittest")
-    add_executable(gx_ac_unittest gx_ac_unittest.F)
+    add_executable(gx_ac_unittest unittest/gx_ac_unittest.F)
   endif()
 
   if(CP2K_USE_LIBTORCH OR CP2K_USE_LIBTORCH_CUDA)
     list(APPEND __CP2K_APPS "nequip_unittest")
-    add_executable(nequip_unittest nequip_unittest.F)
+    add_executable(nequip_unittest unittest/nequip_unittest.F)
   endif()
 
   if(CP2K_USE_MPI)
     list(APPEND __CP2K_APPS "message_passing_thread_unittest"
          "cp_fm_diag_utils_unittest")
     add_executable(message_passing_thread_unittest
-                   mpiwrap/message_passing_thread_unittest.F)
-    add_executable(cp_fm_diag_utils_unittest fm/cp_fm_diag_utils_unittest.F)
+                   unittest/message_passing_thread_unittest.F)
+    add_executable(cp_fm_diag_utils_unittest
+                   unittest/cp_fm_diag_utils_unittest.F)
   endif()
 endif()
+
+# ##############################################################################
+# applications
+# ##############################################################################
+
+list(APPEND __CP2K_APPS "graph" "dumpdcd" "xyz2dcd" "qs_wf_topology_phasons")
+
+# later, cp2k-bin is handled outside of the loop for __CP2K_APPS
+add_executable(cp2k-bin start/cp2k.F)
+add_executable(graph metadyn_tools/graph.F)
+add_executable(dumpdcd motion/dumpdcd.F)
+add_executable(xyz2dcd motion/xyz2dcd.F)
+add_executable(qs_wf_topology_phasons qs_wf_topology_phasons.F)
 
 # ##############################################################################
 # set properties

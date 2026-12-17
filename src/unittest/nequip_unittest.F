@@ -20,7 +20,7 @@ PROGRAM nequip_unittest
         torch_dict_release, torch_dict_type, torch_model_forward, torch_model_load, &
         torch_model_read_metadata, torch_model_release, torch_model_type, torch_tensor_data_ptr, &
         torch_tensor_from_array, torch_tensor_release, torch_tensor_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 

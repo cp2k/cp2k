@@ -1724,46 +1724,45 @@ set(CP2K_PROGS_C
     grid/grid_miniapp.c;grid/grid_unittest.c;dbm/dbm_miniapp.c;start/libcp2k_unittest.c;fft/fft_unittest.c;
 )
 set(CP2K_PROGS_F
-    aobasis/orbital_transformation_matrices_unittest.F
-    dbt/dbt_unittest.F
-    dbt/tas/dbt_tas_unittest.F
     start/cp2k.F
-    common/gemm_square_unittest.F
-    common/memory_utilities_unittest.F
-    common/parallel_rng_types_unittest.F
-    pseudopotentials/upf_inverse_unittest.F
-    fm/cp_cfm_diag_unittest.F
-    pseudopotentials/atom_upf_unittest.F
-    xc/xc_semilocal_unittest.F
-    pseudopotentials/upf_projector_integrals_unittest.F
-    pseudopotentials/semilocal_ecp_unittest.F
-    pseudopotentials/upf_local_integrals_unittest.F
-    gapw_unittest.F
-    kpoint_lattice_fft_unittest.F
-    fft/fft_api_unittest.F
-    kpoint_smearing_unittest.F
-    motion/cell_opt_utils_unittest.F
-    qs_wf_topology_unittest.F
-    kubo_unittest.F
-    qs_localization_complex_unittest.F
-    spectral_localizer_unittest.F
-    quadratic_pseudospectrum_unittest.F
-    pw/pw_unittest.F
     qs_wf_topology_phasons.F
-    kpsym_unittest.F
-    qs_ot_minimizer_unittest.F
-    optbas_frontier_orbitals_utils_unittest.F
-    low_rank_preconditioner_unittest.F
-    ot_covariant_preconditioner_unittest.F
-    qs_charge_mixing_unittest.F
-    qs_fod_unittest.F
-    qs_ot_complex_ref_unittest.F
-    wannier90_projections_unittest.F
-    subsys/cell_types_unittest.F
-    hfx_pair_list_methods_unittest.F
     metadyn_tools/graph.F
     motion/dumpdcd.F
     motion/xyz2dcd.F
-    nequip_unittest.F
-    xc/skala_periodic_partition_unittest.F
-    gx_ac_unittest.F)
+    unittest/orbital_transformation_matrices_unittest.F
+    unittest/gemm_square_unittest.F
+    unittest/memory_utilities_unittest.F
+    unittest/parallel_rng_types_unittest.F
+    unittest/atom_upf_unittest.F
+    unittest/upf_inverse_unittest.F
+    unittest/upf_projector_integrals_unittest.F
+    unittest/upf_local_integrals_unittest.F
+    unittest/cp_cfm_diag_unittest.F
+    unittest/xc_semilocal_unittest.F
+    unittest/gapw_unittest.F
+    unittest/kpoint_lattice_fft_unittest.F
+    unittest/kpoint_smearing_unittest.F
+    unittest/cell_opt_utils_unittest.F
+    unittest/qs_wf_topology_unittest.F
+    unittest/kubo_unittest.F
+    unittest/qs_localization_complex_unittest.F
+    unittest/spectral_localizer_unittest.F
+    unittest/quadratic_pseudospectrum_unittest.F
+    unittest/pw_unittest.F
+    unittest/kpsym_unittest.F
+    unittest/qs_ot_minimizer_unittest.F
+    unittest/optbas_frontier_orbitals_utils_unittest.F
+    unittest/low_rank_preconditioner_unittest.F
+    unittest/ot_covariant_preconditioner_unittest.F
+    unittest/qs_charge_mixing_unittest.F
+    unittest/qs_fod_unittest.F
+    unittest/qs_ot_complex_ref_unittest.F
+    unittest/wannier90_projections_unittest.F
+    unittest/cell_types_unittest.F
+    unittest/hfx_pair_list_methods_unittest.F
+    unittest/nequip_unittest.F
+    unittest/skala_periodic_partition_unittest.F
+    unittest/gx_ac_unittest.F
+    dbt/dbt_unittest.F
+    dbt/tas/dbt_tas_unittest.F
+    fft/fft_api_unittest.F)

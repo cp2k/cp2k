@@ -17,7 +17,7 @@ PROGRAM wannier90_projections_unittest
    USE message_passing, ONLY: mp_comm_type, mp_para_env_release, mp_para_env_type, mp_world_finalize, mp_world_init
    USE wannier90_projections, ONLY: wannier90_hybrid_candidates, wannier90_projection_rank, &
                                     wannier90_select_projections, wannier90_window_mask
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
