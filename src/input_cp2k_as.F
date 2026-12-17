@@ -243,6 +243,15 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="EPS_RDM", &
+                          description="For SCF_EMBEDDING, require the maximum absolute difference between the "// &
+                          "solver and input active-space one-particle density matrices before mixing, over all "// &
+                          "elements and spin channels, to be at most EPS_RDM in addition to EPS_ITER. "// &
+                          "Set to zero to use only the energy criterion.", &
+                          usage="EPS_RDM 1.0E-6", type_of_var=real_t, default_r_val=1.0E-6_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
                           description="Fraction of new density to be mixed with previous one in SCF embedding. "// &
                           "Kept for backwards compatibility; prefer ACTIVE_SPACE%MIXING%ALPHA.", &
