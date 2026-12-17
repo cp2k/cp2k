@@ -183,7 +183,7 @@ CONTAINS
       INTEGER :: backend, d_timer, first_l_rank, first_q, handle, i_batch, i_rank, info, iq, &
          iq_batch, iq_store, l, last_l_rank, last_q, lp, n_active, n_grid, n_q, n_q_local, n_rank, &
          n_RI, n_RI_solve, n_sub, next_progress
-      INTEGER(KIND=int_8)                                :: n_done, n_local
+      INTEGER(KIND=int_8)                                :: block_size, n_done, n_local
       INTEGER, ALLOCATABLE                               :: displs(:), q_batch(:), &
                                                             receive_counts(:), recvcounts(:), &
                                                             send_counts(:), send_offsets(:)
@@ -211,6 +211,10 @@ CONTAINS
       ! q points are cyclic: rank MOD(q,P) for the SCF mesh, MOD(q-1,P) otherwise.
       iq = MODULO(ri_rs_kp%ri_rs%para_env%mepos - MERGE(1, 0, distributed), n_rank) + 1
       n_q_local = COUNT(local_index_of_q(iq:n_q:n_rank) > 0)
+      ! The alltoall wrapper takes default-integer counts and displacements.
+      IF (INT(n_grid, int_8)*n_grid > HUGE(0)) THEN
+         CPABORT('RI-RS D(q) exceeds the MPI integer range')
+      END IF
       ALLOCATE (Z_lP_q(n_grid, n_RI_solve, MERGE(n_q_local, n_q, distributed)))
       ! Only ranks solving a q point need a complete D(q).
       IF (n_q_local > 0) THEN
@@ -235,9 +239,13 @@ CONTAINS
       DO i_rank = 0, ri_rs_kp%ri_rs%para_env%num_pe - 1
          CALL rows_of_rank(n_grid, i_rank, ri_rs_kp%ri_rs%para_env%num_pe, first_l_rank, &
                            last_l_rank)
-         recvcounts(i_rank + 1) = (last_l_rank - first_l_rank + 1)*n_grid
-         displs(i_rank + 1) = SUM(recvcounts(1:i_rank))
+         recvcounts(i_rank + 1) = INT(INT(last_l_rank - first_l_rank + 1, int_8)*n_grid)
+         displs(i_rank + 1) = INT(INT(first_l_rank - 1, int_8)*n_grid)
       END DO
+      block_size = SIZE(D_lpl_q_batch(:, :, 1), KIND=int_8)
+      IF (block_size*n_sub > HUGE(0)) THEN
+         CPABORT('RI-RS D(q) send batch exceeds the MPI integer range')
+      END IF
       ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
       Z_lP_q = z_zero
 
@@ -270,12 +278,12 @@ CONTAINS
             DO iq_batch = first_q, last_q
                D_lpl_q_batch(:, :, iq_batch - first_q + 1) = TRANSPOSE(D_llp_q_batch(:, :, iq_batch - first_q + 1))
                i_rank = MODULO(q_batch(iq_batch) - 1 + MERGE(1, 0, distributed), n_rank)
-               send_counts(i_rank + 1) = SIZE(D_lpl_q_batch(:, :, 1))
-               send_offsets(i_rank + 1) = (iq_batch - first_q)*SIZE(D_lpl_q_batch(:, :, 1))
+               send_counts(i_rank + 1) = INT(block_size)
+               send_offsets(i_rank + 1) = INT((iq_batch - first_q)*block_size)
                IF (ri_rs_kp%ri_rs%para_env%mepos == i_rank) receive_counts(:) = recvcounts
             END DO
-            send_D(1:SIZE(D_lpl_q_batch)) => D_lpl_q_batch
-            receive_D(1:SIZE(D_llp_q)) => D_llp_q
+            send_D(1:SIZE(D_lpl_q_batch, KIND=int_8)) => D_lpl_q_batch
+            receive_D(1:SIZE(D_llp_q, KIND=int_8)) => D_llp_q
             CALL ri_rs_kp%ri_rs%para_env%alltoall(send_D, send_counts, send_offsets, &
                                                   receive_D, receive_counts, displs)
          END DO

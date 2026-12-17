@@ -39,8 +39,7 @@ MODULE ri_rs_kp_X_ll_fft
                                               ri_rs_kp_type
    USE ri_rs_memory_budget,             ONLY: bytes_per_GB,&
                                               complex_bytes
-   USE ri_rs_types,                     ONLY: ri_rs_env,&
-                                              rows_of_rank
+   USE ri_rs_types,                     ONLY: ri_rs_env
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "../base/base_uses.f90"
@@ -378,7 +377,21 @@ CONTAINS
    END SUBROUTINE fill_conjugate_ll
 
 ! **************************************************************************************************
-!> \brief Packed unordered (r_l, r_l') blocks of all ranks, as assigned by rows_of_rank.
+!> \brief Compute floor(n*part/parts) without overflowing the intermediate product.
+!> \param n Number of packed pairs
+!> \param part Number of partitions preceding the boundary
+!> \param parts Total number of partitions
+!> \return Number of pairs preceding the boundary
+! **************************************************************************************************
+   PURE INTEGER(KIND=int_8) FUNCTION ll_boundary(n, part, parts) RESULT(boundary)
+      INTEGER(KIND=int_8), INTENT(IN)                    :: n
+      INTEGER, INTENT(IN)                                :: part, parts
+
+      boundary = (n/parts)*part + MOD(n, INT(parts, int_8))*part/parts
+   END FUNCTION ll_boundary
+
+! **************************************************************************************************
+!> \brief Packed unordered (r_l, r_l') blocks of all ranks.
 !> Rank r owns the (r_l, r_l') displs(r)+1, ..., displs(r)+counts(r) of a batch.
 !> \param n_ll unordered (r_l, r_l') of the batch
 !> \param n_rank ...
@@ -386,16 +399,20 @@ CONTAINS
 !> \param displs ...
 ! **************************************************************************************************
    SUBROUTINE ll_of_ranks(n_ll, n_rank, counts, displs)
-      INTEGER, INTENT(IN)                                :: n_ll, n_rank
+      INTEGER(KIND=int_8), INTENT(IN)                    :: n_ll
+      INTEGER, INTENT(IN)                                :: n_rank
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: counts(:), displs(:)
 
       INTEGER                                            :: i_rank
 
+      IF (n_ll > HUGE(0)) THEN
+         CPABORT('RI-RS packed batch exceeds the MPI integer range')
+      END IF
       ALLOCATE (counts(0:n_rank - 1), displs(0:n_rank - 1))
       DO i_rank = 0, n_rank - 1
-         CALL rows_of_rank(n_ll, i_rank, n_rank, displs(i_rank), n_rows=counts(i_rank))
+         displs(i_rank) = INT(ll_boundary(n_ll, i_rank, n_rank))
+         counts(i_rank) = INT(ll_boundary(n_ll, i_rank + 1, n_rank)) - displs(i_rank)
       END DO
-      displs(:) = displs - 1
 
    END SUBROUTINE ll_of_ranks
 
@@ -413,7 +430,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ll_elements, recv_elements
 
       ll_elements = REAL(n_ll, dp)
-      recv_elements = REAL(CEILING(ll_elements/REAL(n_rank, dp)), dp)*REAL(n_rank, dp)
+      recv_elements = REAL(CEILING(ll_elements/REAL(n_rank, dp), KIND=int_8), dp)*REAL(n_rank, dp)
       width = MAX(1, MIN((n_k + n_rank - 1)/n_rank, INT(projection_round_bytes/(complex_bytes*ll_elements)), &
                          INT(REAL(HUGE(0), dp)/(complex_bytes*(ll_elements + recv_elements)))))
    END FUNCTION columns_per_mpi_batch
@@ -525,12 +542,13 @@ CONTAINS
       TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
       LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output
 
-      INTEGER :: count, fft_count, first, first_col, first_ll, half_shift(3), i, i_col, i_extract, &
-         i_first, i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, &
-         ll_last, lower(3), n_extract, n_k, n_ll, n_rank, n_round, n_segments, ngrid, nmesh(3), &
+      INTEGER :: count, fft_count, first, first_col, half_shift(3), i, i_col, i_extract, i_first, &
+         i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, ll_last, &
+         lower(3), n_extract, n_k, n_ll, n_rank, n_round, n_segments, ngrid, nmesh(3), &
          partner_output, rank_end, reflected(3), row_first, row_last, width
-      INTEGER(KIND=int_8)                                :: ll_before, n_ll_in_batch, n_ll_of_grid, &
-                                                            nfft_grid, spectrum_columns
+      INTEGER(KIND=int_8)                                :: first_ll, ll_before, n_ll_in_batch, &
+                                                            n_ll_of_grid, nfft_grid, &
+                                                            spectrum_columns
       INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), &
          input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
       INTEGER, POINTER                                   :: cells(:, :)
@@ -566,15 +584,16 @@ CONTAINS
 
       ! The batch holds the (r_l, r_l') of the columns first_col, ..., last_col of the packed
       ! triangle.
-      n_ll_of_grid = INT(ngrid, int_8)*(ngrid + 1)/2
+      n_ll_of_grid = INT(ngrid, int_8)*(ngrid + 1_int_8)/2
       first_col = 1
       IF (i_batch > 1) THEN
-         CALL ll_indices(INT(n_ll_of_grid*(i_batch - 1)/n_batches), il, first_col)
+         CALL ll_indices(ll_boundary(n_ll_of_grid, i_batch - 1, n_batches), il, first_col)
          first_col = first_col + 1
       END IF
-      CALL ll_indices(INT(n_ll_of_grid*i_batch/n_batches), il, last_col)
+      CALL ll_indices(ll_boundary(n_ll_of_grid, i_batch, n_batches), il, last_col)
       ll_before = INT(first_col - 1, int_8)*first_col/2
-      n_ll_in_batch = INT(last_col, int_8)*(last_col + 1)/2 - ll_before
+      n_ll_in_batch = INT(last_col, int_8)*(last_col + 1_int_8)/2 - ll_before
+      CALL ll_of_ranks(n_ll_in_batch, n_rank, plan%ll_counts, plan%ll_displs)
       plan%fraction_of_all_ll = REAL(n_ll_in_batch, dp)/REAL(n_ll_of_grid, dp)
       plan%k_batch = columns_per_mpi_batch(n_ll_in_batch, n_k, n_rank)
       plan%output_batch = 1
@@ -586,8 +605,7 @@ CONTAINS
             plan%output_batch = plan%k_batch
          END IF
       END IF
-      CALL ll_of_ranks(INT(n_ll_in_batch), n_rank, plan%ll_counts, plan%ll_displs)
-      first_ll = INT(ll_before) + plan%ll_displs(env%mepos) + 1
+      first_ll = ll_before + plan%ll_displs(env%mepos) + 1
       n_ll = plan%ll_counts(env%mepos)
       plan%first_col = first_col
       plan%last_col = last_col
@@ -749,11 +767,11 @@ CONTAINS
       plan%product_phase(:) = 0.5_dp*plan%product_phase
       IF (weighted) plan%product_phase(:) = plan%product_phase/REAL(ll_stencil_denominator, dp)
       IF (fft_profile_enabled) started = m_walltime()
-      ALLOCATE (plan%batches((n_ll + width - 1)/width))
-      DO first = 1, n_ll, width
+      ALLOCATE (plan%batches((INT(n_ll, int_8) + width - 1)/width))
+      DO ibatch = 1, SIZE(plan%batches)
+         first = (ibatch - 1)*width + 1
          count = MIN(width, n_ll - first + 1)
          fft_count = (count + 1)/2
-         ibatch = (first - 1)/width + 1
          batch => plan%batches(ibatch)
          IF (PRESENT(reuse)) THEN
             IF (ibatch <= SIZE(reuse%batches)) THEN
@@ -853,11 +871,11 @@ CONTAINS
       IF (fft_profile_enabled) started = m_walltime()
       CALL fft_allocate(scratch, [INT(nfft_grid)*((width + 1)/2)])
       IF (fft_profile_enabled) profile%seconds(3) = profile%seconds(3) + m_walltime() - started
-      DO first = 1, plan%n_ll, width
+      DO ibatch = 1, SIZE(plan%batches)
+         first = (ibatch - 1)*width + 1
          count = MIN(width, plan%n_ll - first + 1)
          fft_count = (count + 1)/2
          IF (fft_profile_enabled) fft_transforms = fft_transforms + INT(fft_count, int_8)
-         ibatch = (first - 1)/width + 1
          IF (fft_profile_enabled) THEN
             profile%elements = profile%elements + INT(count, int_8)
             profile%batches = profile%batches + 1_int_8
@@ -1413,21 +1431,20 @@ CONTAINS
 !> \param ilp column
 ! **************************************************************************************************
    PURE SUBROUTINE ll_indices(i_ll, il, ilp)
-      INTEGER, INTENT(IN)                                :: i_ll
+      INTEGER(KIND=int_8), INTENT(IN) :: i_ll
       INTEGER, INTENT(OUT)                               :: il, ilp
 
-      INTEGER(KIND=int_8)                                :: column, ll_index
+      INTEGER(KIND=int_8)                                :: column
 
-      ll_index = INT(i_ll, int_8)
-      column = INT((1.0_dp + SQRT(8.0_dp*REAL(ll_index, dp) - 7.0_dp))/2.0_dp, int_8)
-      DO WHILE (column*(column + 1_int_8)/2_int_8 < ll_index)
+      column = INT((1.0_dp + SQRT(8.0_dp*REAL(i_ll, dp) - 7.0_dp))/2.0_dp, int_8)
+      DO WHILE (column*(column + 1_int_8)/2_int_8 < i_ll)
          column = column + 1_int_8
       END DO
-      DO WHILE (column*(column - 1_int_8)/2_int_8 >= ll_index)
+      DO WHILE (column*(column - 1_int_8)/2_int_8 >= i_ll)
          column = column - 1_int_8
       END DO
       ilp = INT(column)
-      il = INT(ll_index - column*(column - 1_int_8)/2_int_8)
+      il = INT(i_ll - column*(column - 1_int_8)/2_int_8)
    END SUBROUTINE ll_indices
 
 ! **************************************************************************************************
@@ -1597,16 +1614,18 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: first_image(3), last_image(3)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: image_weights(:, :, :)
 
-      INTEGER                                            :: first_ll, i_dim, i_image, i_ll, il, ilp, &
-                                                            n_grid, n_ll, nmesh(3), shift(3), &
-                                                            tied, tied_directions(3)
+      INTEGER                                            :: i_dim, i_image, il, ilp, n_grid, &
+                                                            nmesh(3), shift(3), tied, &
+                                                            tied_directions(3)
+      INTEGER(KIND=int_8)                                :: first_ll, i_ll, n_ll
       LOGICAL                                            :: tie(3)
       REAL(KIND=dp)                                      :: boundary(3)
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
 
       n_grid = ri_rs_kp%ri_rs%n_grid_points
-      CALL rows_of_rank(INT(INT(n_grid, int_8)*(n_grid + 1)/2), env%mepos, env%num_pe, first_ll, &
-                        n_rows=n_ll)
+      n_ll = INT(n_grid, int_8)*(n_grid + 1_int_8)/2
+      first_ll = ll_boundary(n_ll, env%mepos, env%num_pe) + 1
+      n_ll = ll_boundary(n_ll, env%mepos + 1, env%num_pe) - first_ll + 1
       ALLOCATE (fractional_grid(3, n_grid))
       fractional_grid(:, :) = MATMUL(ri_rs_kp%ri_rs%cell%h_inv, ri_rs_kp%ri_rs%grid_points)
       DO i_dim = 1, 3
