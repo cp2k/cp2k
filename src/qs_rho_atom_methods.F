@@ -59,7 +59,8 @@ MODULE qs_rho_atom_methods
 
 !$ USE OMP_LIB, ONLY: omp_lock_kind, &
 !$                    omp_init_lock, omp_set_lock, &
-!$                    omp_unset_lock, omp_destroy_lock
+!$                    omp_unset_lock, omp_destroy_lock, &
+!$                    omp_get_max_threads
 
 #include "./base/base_uses.f90"
 
@@ -78,7 +79,8 @@ MODULE qs_rho_atom_methods
              calculate_rho_atom, &
              calculate_rho_atom_coeff, &
              init_rho_atom, &
-             replicate_rho_atom_radial
+             replicate_rho_atom_radial, &
+             split_neighbor_slots_by_atom
 
 CONTAINS
 
@@ -564,11 +566,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_atom_coeff'
 
-      INTEGER :: handle, i, iac, iatom, ibc, ikind, img, inb, ispin, jatom, jkind, kac, kac_hi, &
-         kac_lo, katom, kbc, kkind, len_PC1, max_gau, max_nb, max_nclist, max_nsgf, n_cont_a, &
-         n_cont_b, n_nb, nat_kind, natom, nimages, nkind, nl_size, nsoctot, nspins, slot, w_alloc, &
-         w_total
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ia_ptr, ia_work, nsatbas_kind, &
+      INTEGER :: handle, i, iac, iatom, ibc, ikind, img, inb, ipiece, ispin, jatom, jkind, kac, &
+         kac_hi, kac_lo, katom, kbc, kkind, len_PC1, max_gau, max_nb, max_nclist, max_nsgf, &
+         n_cont_a, n_cont_b, n_nb, nat_kind, natom, nimages, nkind, npiece, nsoctot, nspins, &
+         w_alloc, w_total
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nsatbas_kind, piece_atom, piece_ptr, &
                                                             slot_order, w_offset
       INTEGER, DIMENSION(3)                              :: cell_b
       INTEGER, DIMENSION(:), POINTER                     :: a_list, list_a, list_b
@@ -666,35 +668,18 @@ CONTAINS
          END DO
       END DO
 
-      CPASSERT(ASSOCIATED(sab(1)%nlist_task))
-      nl_size = sab(1)%nl_size
-      ALLOCATE (ia_ptr(natom + 1), ia_work(natom), slot_order(MAX(1, nl_size)))
-      ia_work(:) = 0
-      DO i = 1, 2
-         DO slot = 1, nl_size
-            task => sab(1)%nlist_task(slot)
-            IF (.NOT. ASSOCIATED(basis_set_list(task%ikind)%gto_basis_set)) CYCLE
-            IF (.NOT. ASSOCIATED(basis_set_list(task%jkind)%gto_basis_set)) CYCLE
-            iatom = MIN(task%iatom, task%jatom)
-            IF (i == 2) slot_order(ia_work(iatom)) = slot
-            ia_work(iatom) = ia_work(iatom) + 1
-         END DO
-         IF (i == 2) EXIT
-         ia_ptr(1) = 1
-         max_nb = MAX(1, MAXVAL(ia_work))
-         DO iatom = 1, natom
-            ia_ptr(iatom + 1) = ia_ptr(iatom) + ia_work(iatom)
-            ia_work(iatom) = ia_ptr(iatom)
-         END DO
-      END DO
-      DEALLOCATE (ia_work)
+      CALL split_neighbor_slots_by_atom(sab, basis_set_list, natom, nimages, slot_order, npiece, &
+                                        piece_ptr, piece_atom)
+      max_nb = MAX(1, MAXVAL(piece_ptr(2:npiece + 1) - piece_ptr(1:npiece)))
 
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          SHARED(natom, nkind, nspins, nimages, cell_to_index, rho_ao, max_nsgf, max_gau, max_nb, &
-!$OMP                 max_nclist, w_alloc, len_PC1, ia_ptr, slot_order, sab, paw_kind, nsatbas_kind, &
-!$OMP                 has_intac, oce, eps_cpc, rho_atom_set, locks, number_of_locks) &
+!$OMP                 max_nclist, w_alloc, len_PC1, npiece, piece_ptr, piece_atom, slot_order, &
+!$OMP                 sab, paw_kind, nsatbas_kind, has_intac, oce, eps_cpc, rho_atom_set, locks, &
+!$OMP                 number_of_locks) &
 !$OMP          PRIVATE(nb_pblk, nb_pmax, p_matrix, proj_work1, proj_work2, w_buf, w_offset, w_touched, &
-!$OMP                  iatom, ikind, n_nb, inb, TASK, jatom, cell_b, img, pmax, ispin, found, kkind, &
+!$OMP                  ipiece, iatom, ikind, n_nb, inb, TASK, jatom, cell_b, img, pmax, ispin, &
+!$OMP                  found, kkind, &
 !$OMP                  nsoctot, iac, alist_ac, kac_lo, kac_hi, w_total, kac, clist_a, n_cont_a, katom, &
 !$OMP                  jkind, ibc, alist_bc, factor, kbc, clist_b, n_cont_b, list_a, list_b, dista, &
 !$OMP                  distb, C_coeff_hh_a, C_coeff_ss_a, C_coeff_hh_b, C_coeff_ss_b, beta, r_coef_h, r_coef_s)
@@ -715,15 +700,16 @@ CONTAINS
 !$OMP END DO
 
       ! Factor sum_(A,B) C_A^T P_AB C_B = sum_A C_A^T (sum_B P_AB C_B) across offsite B /= K.
+      ! The neighbours B of one atom A are split into pieces, each piece is one OpenMP task.
 !$OMP DO SCHEDULE(DYNAMIC, 1)
-      DO iatom = 1, natom
-         n_nb = ia_ptr(iatom + 1) - ia_ptr(iatom)
-         IF (n_nb == 0) CYCLE
-         task => sab(1)%nlist_task(slot_order(ia_ptr(iatom)))
+      DO ipiece = 1, npiece
+         iatom = piece_atom(ipiece)
+         n_nb = piece_ptr(ipiece + 1) - piece_ptr(ipiece)
+         task => sab(1)%nlist_task(slot_order(piece_ptr(ipiece)))
          ikind = MERGE(task%jkind, task%ikind, task%iatom > task%jatom)
 
          DO inb = 1, n_nb
-            task => sab(1)%nlist_task(slot_order(ia_ptr(iatom) + inb - 1))
+            task => sab(1)%nlist_task(slot_order(piece_ptr(ipiece) + inb - 1))
             jatom = MAX(task%iatom, task%jatom)
             img = 1
             IF (nimages > 1) img = cell_to_index(task%cell(1), task%cell(2), task%cell(3))
@@ -763,7 +749,7 @@ CONTAINS
                   DO inb = 1, n_nb
                      pmax = nb_pmax(inb)
                      IF (pmax <= 0.0_dp) CYCLE
-                     task => sab(1)%nlist_task(slot_order(ia_ptr(iatom) + inb - 1))
+                     task => sab(1)%nlist_task(slot_order(piece_ptr(ipiece) + inb - 1))
                      jkind = MERGE(task%ikind, task%jkind, task%iatom > task%jatom)
                      jatom = MAX(task%iatom, task%jatom)
                      cell_b = MERGE(-task%cell, task%cell, task%iatom > task%jatom)
@@ -864,7 +850,7 @@ CONTAINS
       DEALLOCATE (nb_pblk, nb_pmax, p_matrix, proj_work1, proj_work2, w_buf, w_offset, w_touched)
 !$OMP END PARALLEL
 
-      DEALLOCATE (ia_ptr, slot_order)
+      DEALLOCATE (piece_atom, piece_ptr, slot_order)
       CALL reduce_symmetrize_cpc(rho_atom_set, natom, nspins, max_gau, para_env)
 
       DEALLOCATE (basis_set_list, paw_kind, nsatbas_kind, has_intac)
@@ -1231,5 +1217,107 @@ CONTAINS
       END DO
       DEALLOCATE (buf)
    END SUBROUTINE reduce_symmetrize_cpc
+
+! **************************************************************************************************
+!> \brief Orders the slots (A,B,R) of the neighbour list by the first atom A = MIN(iatom, jatom),
+!>        then by the second atom B = MAX(iatom, jatom), and splits the slots of each atom into
+!>        pieces, about four pieces per OpenMP thread. The pieces are the OpenMP tasks of the
+!>        one-centre routines; with k-points a cell with fewer atoms than threads has many cells R
+!>        per atom, which are shared by the threads in this way. Without k-points all cells R of a
+!>        pair (A,B) add to the same matrix block, so a pair is never split over two pieces.
+!> \param sab neighbour list of the atom pairs (A,B) in cells R
+!> \param basis_set_list orbital basis of each kind; slots with a kind without basis are left out
+!> \param natom number of atoms
+!> \param nimages number of cell images of the matrices (1 without k-points)
+!> \param slot_order the slots, ordered by atom A and then by atom B
+!> \param npiece number of pieces
+!> \param piece_ptr piece ip consists of the slots slot_order(piece_ptr(ip):piece_ptr(ip + 1) - 1)
+!> \param piece_atom atom A of piece ip
+! **************************************************************************************************
+   SUBROUTINE split_neighbor_slots_by_atom(sab, basis_set_list, natom, nimages, slot_order, &
+                                           npiece, piece_ptr, piece_atom)
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
+      INTEGER, INTENT(IN)                                :: natom, nimages
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: slot_order
+      INTEGER, INTENT(OUT)                               :: npiece
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: piece_ptr, piece_atom
+
+      INTEGER                                            :: iatom, isort, n_slot, nthreads, &
+                                                            piece_end, piece_len, slot
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_next, atom_ptr, key_atom, &
+                                                            slot_sorted
+      TYPE(neighbor_list_task_type), POINTER             :: task
+
+      CPASSERT(ASSOCIATED(sab(1)%nlist_task))
+
+      ! two stable counting sorts: by atom B, then by atom A
+      ALLOCATE (atom_ptr(natom + 1), atom_next(natom), slot_sorted(sab(1)%nl_size), &
+                slot_order(MAX(1, sab(1)%nl_size)))
+      n_slot = 0
+      DO slot = 1, sab(1)%nl_size
+         task => sab(1)%nlist_task(slot)
+         IF (.NOT. ASSOCIATED(basis_set_list(task%ikind)%gto_basis_set)) CYCLE
+         IF (.NOT. ASSOCIATED(basis_set_list(task%jkind)%gto_basis_set)) CYCLE
+         n_slot = n_slot + 1
+         slot_order(n_slot) = slot
+      END DO
+      DO isort = 1, 2
+         ALLOCATE (key_atom(n_slot))
+         DO slot = 1, n_slot
+            task => sab(1)%nlist_task(slot_order(slot))
+            IF (isort == 1) key_atom(slot) = MAX(task%iatom, task%jatom)
+            IF (isort == 2) key_atom(slot) = MIN(task%iatom, task%jatom)
+         END DO
+         atom_next(:) = 0
+         DO slot = 1, n_slot
+            atom_next(key_atom(slot)) = atom_next(key_atom(slot)) + 1
+         END DO
+         atom_ptr(1) = 1
+         DO iatom = 1, natom
+            atom_ptr(iatom + 1) = atom_ptr(iatom) + atom_next(iatom)
+         END DO
+         atom_next(:) = atom_ptr(1:natom)
+         DO slot = 1, n_slot
+            slot_sorted(atom_next(key_atom(slot))) = slot_order(slot)
+            atom_next(key_atom(slot)) = atom_next(key_atom(slot)) + 1
+         END DO
+         slot_order(1:n_slot) = slot_sorted(1:n_slot)
+         DEALLOCATE (key_atom)
+      END DO
+      ! atom_ptr now points to the first slot of each atom A
+
+      nthreads = 1
+!$    nthreads = omp_get_max_threads()
+      piece_len = MAX(1, (n_slot + 4*nthreads - 1)/(4*nthreads))
+
+      ! piece boundaries: every piece_len slots, without k-points moved to the next change of atom B
+      ALLOCATE (piece_ptr(n_slot + 1), piece_atom(n_slot))
+      npiece = 0
+      DO iatom = 1, natom
+         slot = atom_ptr(iatom)
+         DO WHILE (slot < atom_ptr(iatom + 1))
+            npiece = npiece + 1
+            piece_ptr(npiece) = slot
+            piece_atom(npiece) = iatom
+            piece_end = MIN(slot + piece_len, atom_ptr(iatom + 1))
+            IF (nimages == 1) THEN
+               DO WHILE (piece_end < atom_ptr(iatom + 1))
+                  IF (MAX(sab(1)%nlist_task(slot_order(piece_end))%iatom, &
+                          sab(1)%nlist_task(slot_order(piece_end))%jatom) /= &
+                      MAX(sab(1)%nlist_task(slot_order(piece_end - 1))%iatom, &
+                          sab(1)%nlist_task(slot_order(piece_end - 1))%jatom)) EXIT
+                  piece_end = piece_end + 1
+               END DO
+            END IF
+            slot = piece_end
+         END DO
+      END DO
+      piece_ptr(npiece + 1) = n_slot + 1
+
+      DEALLOCATE (atom_ptr, atom_next, slot_sorted)
+
+   END SUBROUTINE split_neighbor_slots_by_atom
 
 END MODULE qs_rho_atom_methods

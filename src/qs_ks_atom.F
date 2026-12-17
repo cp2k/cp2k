@@ -35,6 +35,7 @@ MODULE qs_ks_atom
                                               neighbor_list_task_type
    USE qs_oce_methods,                  ONLY: prj_gather
    USE qs_oce_types,                    ONLY: oce_matrix_type
+   USE qs_rho_atom_methods,             ONLY: split_neighbor_slots_by_atom
    USE qs_rho_atom_types,               ONLY: get_rho_atom,&
                                               rho_atom_coeff,&
                                               rho_atom_type
@@ -158,12 +159,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'update_ks_atom'
 
-      INTEGER :: bo(2), dir, handle, i, ia_kind, iac, iat, iatom, ibc, ikind, img, inb, ip, ispin, &
-         ja_kind, jatom, jkind, k_total, ka_kind, kac, kac_hi, kac_lo, katom, kbc, kkind, &
-         ku_alloc, max_gau, max_nb, max_nclist, max_nsgf, n_cont_a, n_cont_b, n_nb, nat, natom, &
-         nimages, nkind, nl_size, nsoctot, nspins, slot
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, ia_ptr, ia_work, k_offset, &
-                                                            slot_order
+      INTEGER :: bo(2), dir, handle, i, ia_kind, iac, iat, iatom, ibc, ikind, img, inb, ip, &
+         ipiece, ispin, ja_kind, jatom, jkind, k_total, ka_kind, kac, kac_hi, kac_lo, katom, kbc, &
+         kkind, ku_alloc, max_gau, max_nb, max_nclist, max_nsgf, n_cont_a, n_cont_b, n_nb, nat, &
+         natom, nimages, nkind, npiece, nsoctot, nspins
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, k_offset, piece_atom, &
+                                                            piece_ptr, slot_order
       INTEGER, DIMENSION(3)                              :: cell_b
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, list_a, list_b
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -320,36 +321,19 @@ CONTAINS
          END DO
       END DO
 
-      CPASSERT(ASSOCIATED(my_sab(1)%nlist_task))
-      nl_size = my_sab(1)%nl_size
-      ALLOCATE (ia_ptr(natom + 1), ia_work(natom), slot_order(MAX(1, nl_size)))
-      ia_work(:) = 0
-      DO i = 1, 2
-         DO slot = 1, nl_size
-            task => my_sab(1)%nlist_task(slot)
-            IF (.NOT. ASSOCIATED(basis_set_list(task%ikind)%gto_basis_set)) CYCLE
-            IF (.NOT. ASSOCIATED(basis_set_list(task%jkind)%gto_basis_set)) CYCLE
-            iatom = MIN(task%iatom, task%jatom)
-            IF (i == 2) slot_order(ia_work(iatom)) = slot
-            ia_work(iatom) = ia_work(iatom) + 1
-         END DO
-         IF (i == 2) EXIT
-         ia_ptr(1) = 1
-         max_nb = MAX(1, MAXVAL(ia_work))
-         DO iatom = 1, natom
-            ia_ptr(iatom + 1) = ia_ptr(iatom) + ia_work(iatom)
-            ia_work(iatom) = ia_ptr(iatom)
-         END DO
-      END DO
-      DEALLOCATE (ia_work)
+      CALL split_neighbor_slots_by_atom(my_sab, basis_set_list, natom, nimages, slot_order, &
+                                        npiece, piece_ptr, piece_atom)
+      max_nb = MAX(1, MAXVAL(piece_ptr(2:npiece + 1) - piece_ptr(1:npiece)))
 
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP          SHARED(natom, nkind, nspins, nimages, cell_to_index, ksmat, pmat, forces, max_gau, &
-!$OMP                 max_nsgf, max_nb, max_nclist, ku_alloc, ia_ptr, slot_order, my_sab, paw_kind, &
+!$OMP                 max_nsgf, max_nb, max_nclist, ku_alloc, npiece, piece_ptr, piece_atom, &
+!$OMP                 slot_order, my_sab, paw_kind, &
 !$OMP                 has_intac, my_oce, my_rho_atom, factor1, factor2, force_fac, use_virial, &
 !$OMP                 atom_of_kind, force, locks) &
 !$OMP          PRIVATE(nb_hblk, nb_pblk, C_int_h, C_int_s, coc, a_matrix, p_matrix, k_buf, k_offset, &
-!$OMP                  u_buf, u_touched, f_katom, f_jatom, fb_triple, beta, dir, ieqj, trace, iatom, &
+!$OMP                  u_buf, u_touched, f_katom, f_jatom, fb_triple, beta, dir, ieqj, trace, &
+!$OMP                  ipiece, iatom, &
 !$OMP                  n_nb, ikind, TASK, inb, jatom, cell_b, img, ispin, found, kkind, iac, &
 !$OMP                  alist_ac, kac_lo, kac_hi, k_total, kac, clist_a, n_cont_a, nsoctot, katom, &
 !$OMP                  int_local_h, int_local_s, C_coeff_hh_a, C_coeff_ss_a, jkind, ibc, alist_bc, &
@@ -375,15 +359,16 @@ CONTAINS
 !$OMP END DO
       END IF
 
+      ! The neighbours B of one atom A are split into pieces, each piece is one OpenMP task.
 !$OMP DO SCHEDULE(DYNAMIC, 1)
-      DO iatom = 1, natom
-         n_nb = ia_ptr(iatom + 1) - ia_ptr(iatom)
-         IF (n_nb == 0) CYCLE
-         task => my_sab(1)%nlist_task(slot_order(ia_ptr(iatom)))
+      DO ipiece = 1, npiece
+         iatom = piece_atom(ipiece)
+         n_nb = piece_ptr(ipiece + 1) - piece_ptr(ipiece)
+         task => my_sab(1)%nlist_task(slot_order(piece_ptr(ipiece)))
          ikind = MERGE(task%jkind, task%ikind, task%iatom > task%jatom)
 
          DO inb = 1, n_nb
-            task => my_sab(1)%nlist_task(slot_order(ia_ptr(iatom) + inb - 1))
+            task => my_sab(1)%nlist_task(slot_order(piece_ptr(ipiece) + inb - 1))
             jatom = MAX(task%iatom, task%jatom)
             img = 1
             IF (nimages > 1) img = cell_to_index(task%cell(1), task%cell(2), task%cell(3))
@@ -444,7 +429,7 @@ CONTAINS
                      f_katom(1:3, kac_lo:kac_hi) = 0.0_dp
                   END IF
                   DO inb = 1, n_nb
-                     task => my_sab(1)%nlist_task(slot_order(ia_ptr(iatom) + inb - 1))
+                     task => my_sab(1)%nlist_task(slot_order(piece_ptr(ipiece) + inb - 1))
                      jkind = MERGE(task%ikind, task%jkind, task%iatom > task%jatom)
                      jatom = MAX(task%iatom, task%jatom)
                      cell_b = MERGE(-task%cell, task%cell, task%iatom > task%jatom)
@@ -627,7 +612,7 @@ CONTAINS
          virial%pv_virial(1:3, 1:3) = virial%pv_virial(1:3, 1:3) + pv_virial_thread(1:3, 1:3)
       END IF
 
-      DEALLOCATE (ia_ptr, slot_order)
+      DEALLOCATE (piece_atom, piece_ptr, slot_order)
 
       DEALLOCATE (basis_set_list, paw_kind, has_intac)
 
