@@ -48,11 +48,61 @@ MODULE fft_gpu
    PUBLIC :: fft_gpu_c1dr3d_3d
    PUBLIC :: fft_gpu_r3dc1d_3d_ps
    PUBLIC :: fft_gpu_c1dr3d_3d_ps
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+   PUBLIC :: fft_gpu_pw_derivatives
+#endif
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fft_gpu'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
 CONTAINS
+
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+! **************************************************************************************************
+!> \brief Transform three PW derivatives while keeping the spectrum on the device.
+!> \param pw_g Input for the gradient, grid descriptor for the divergence
+!> \param fields Gradient output or vector field with divergence returned in component one
+!> \param divergence Accumulate a divergence instead of computing a gradient
+!> \return Whether the local full-grid path handled the transformation
+! **************************************************************************************************
+   LOGICAL FUNCTION fft_gpu_pw_derivatives(pw_g, fields, divergence) RESULT(done)
+      USE mathconstants, ONLY: twopi
+      USE pw_grid_types, ONLY: PW_MODE_LOCAL
+      TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw_g
+      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: fields
+      LOGICAL, INTENT(IN)                                :: divergence
+
+      INTEGER                                            :: i
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: reciprocal
+      TYPE(C_PTR), DIMENSION(3)                          :: ptrs
+      INTERFACE
+         SUBROUTINE derivatives_c(zin, ptrs, map, grid_id, npts, reciprocal, div) BIND(C, name="fft_gpu_pw_derivatives")
+            IMPORT :: C_PTR, C_DOUBLE, C_INT, C_BOOL
+            TYPE(C_PTR), VALUE                           :: zin, map
+            TYPE(C_PTR), INTENT(IN)                      :: ptrs(3)
+            INTEGER(KIND=C_INT), VALUE                   :: grid_id
+            INTEGER(KIND=C_INT), INTENT(IN)              :: npts(3)
+            REAL(KIND=C_DOUBLE), INTENT(IN)              :: reciprocal(3, 3)
+            LOGICAL(KIND=C_BOOL), VALUE                  :: div
+         END SUBROUTINE derivatives_c
+      END INTERFACE
+
+      done = .FALSE.
+      ASSOCIATE (grid => pw_g%pw_grid)
+         IF (grid%para%mode /= PW_MODE_LOCAL .OR. grid%grid_span /= FULLSPACE) RETURN
+         IF (grid%spherical .OR. grid%ngpts /= SIZE(pw_g%array) .OR. grid%ngpts == 0) RETURN
+         IF (ANY(grid%bounds(1, :) /= -grid%npts/2)) RETURN
+         DO i = 1, 3
+            IF (.NOT. ASSOCIATED(fields(i)%pw_grid, pw_g%pw_grid)) RETURN
+            ptrs(i) = C_LOC(fields(i)%array)
+            reciprocal(i, :) = twopi*grid%dh_inv(i, :)/REAL(grid%npts(i), dp)
+         END DO
+         CALL derivatives_c(C_LOC(pw_g%array), ptrs, C_LOC(grid%g_hatmap), grid%id_nr, grid%npts, &
+                            reciprocal, LOGICAL(divergence, C_BOOL))
+      END ASSOCIATE
+      done = .TRUE.
+   END FUNCTION fft_gpu_pw_derivatives
+#endif
 
 ! **************************************************************************************************
 !> \brief perform an fft followed by a gather on the gpu

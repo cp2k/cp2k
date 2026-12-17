@@ -122,6 +122,9 @@ CONTAINS
 !> \param xc_deriv_method_id ...
 ! **************************************************************************************************
    SUBROUTINE xc_pw_gradient(pw_r, pw_g, tmp_g, gradient, xc_deriv_method_id)
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+      USE fft_gpu, ONLY: fft_gpu_pw_derivatives
+#endif
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_r
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw_g, tmp_g
       TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: gradient
@@ -129,6 +132,11 @@ CONTAINS
 
       INTEGER                                            :: idir, ig
 
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+      IF (xc_deriv_method_id == xc_deriv_pw .AND. ASSOCIATED(pw_g%pw_grid, tmp_g%pw_grid)) THEN
+         IF (fft_gpu_pw_derivatives(pw_g, gradient, divergence=.FALSE.)) RETURN
+      END IF
+#endif
       DO idir = 1, 3
          CALL pw_zero(gradient(idir))
          IF (xc_deriv_method_id == xc_deriv_pw .AND. ASSOCIATED(pw_g%pw_grid, tmp_g%pw_grid)) THEN
@@ -218,6 +226,9 @@ CONTAINS
 !> \param vxc_r ...
 ! **************************************************************************************************
    SUBROUTINE xc_pw_divergence(xc_deriv_method_id, pw_to_deriv, tmp_g, vxc_g, vxc_r)
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+      USE fft_gpu, ONLY: fft_gpu_pw_derivatives
+#endif
       INTEGER, INTENT(IN)                                :: xc_deriv_method_id
       TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: pw_to_deriv
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: tmp_g, vxc_g
@@ -230,6 +241,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! partial integration
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+      IF (xc_deriv_method_id == xc_deriv_pw .AND. ASSOCIATED(tmp_g%pw_grid, vxc_g%pw_grid)) THEN
+         IF (fft_gpu_pw_derivatives(tmp_g, pw_to_deriv, divergence=.TRUE.)) THEN
+            CALL pw_axpy(pw_to_deriv(1), vxc_r)
+            CALL timestop(handle)
+            RETURN
+         END IF
+      END IF
+#endif
       IF (xc_deriv_method_id /= xc_deriv_pw) THEN
          CALL pw_spline_scale_deriv(pw_to_deriv, transpose=.TRUE.)
       END IF

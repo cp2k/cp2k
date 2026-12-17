@@ -122,8 +122,68 @@ CONTAINS
          CALL coefficients%release()
          CALL pw_grid_release(grid)
       END DO
+#if (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_FFT)
+      cell(1, 2) = 0.75_dp
+      cell(3, 1) = -0.5_dp
+      CALL check_pw_derivatives(cell, [6, 8, 4], .FALSE.)
+      CALL check_pw_derivatives(cell, [5, 7, 9], .TRUE.)
+#endif
       CALL finalize_fft("")
    END SUBROUTINE check_real_fft
+
+#if (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_FFT)
+! **************************************************************************************************
+!> \brief Compare fused derivatives with explicit multiplication by iG on a skew cell.
+!> \param cell ...
+!> \param npts ...
+!> \param odd ...
+! **************************************************************************************************
+   SUBROUTINE check_pw_derivatives(cell, npts, odd)
+      USE fft_gpu, ONLY: fft_gpu_pw_derivatives
+      USE mathconstants, ONLY: gaussi
+      REAL(dp), INTENT(IN)                               :: cell(3, 3)
+      INTEGER, INTENT(IN)                                :: npts(3)
+      LOGICAL, INTENT(IN)                                :: odd
+
+      INTEGER                                            :: d, i
+      TYPE(pw_c1d_gs_type)                               :: div, rho, tmp
+      TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(pw_r3d_rs_type)                               :: fields(3), reference
+
+      NULLIFY (grid)
+      CALL pw_grid_create(grid, mp_comm_self, cell, grid_span=FULLSPACE, npts=npts, odd=odd, fft_usage=.TRUE.)
+      CALL rho%create(grid)
+      CALL div%create(grid)
+      CALL tmp%create(grid)
+      CALL reference%create(grid)
+      DO d = 1, 3
+         CALL fields(d)%create(grid)
+      END DO
+      DO i = 1, SIZE(rho%array)
+         rho%array(i) = CMPLX(SIN(REAL(i, dp)), COS(REAL(3*i, dp)), dp)/SIZE(rho%array)
+      END DO
+      IF (.NOT. fft_gpu_pw_derivatives(rho, fields, .FALSE.)) ERROR STOP "Missing GPU gradient"
+      div%array = 0.0_dp
+      DO d = 1, 3
+         tmp%array = gaussi*(rho%array*grid%g(d, :))
+         CALL pw_transfer(tmp, reference)
+         IF (.NOT. ALL(ABS(reference%array - fields(d)%array) < 1.e-11_dp)) ERROR STOP "GPU gradient"
+         CALL pw_transfer(fields(d), tmp)
+         div%array = div%array + gaussi*(tmp%array*grid%g(d, :))
+      END DO
+      CALL pw_transfer(div, reference)
+      IF (.NOT. fft_gpu_pw_derivatives(tmp, fields, .TRUE.)) ERROR STOP "Missing GPU divergence"
+      IF (.NOT. ALL(ABS(reference%array - fields(1)%array) < 1.e-11_dp)) ERROR STOP "GPU divergence"
+      DO d = 1, 3
+         CALL fields(d)%release()
+      END DO
+      CALL reference%release()
+      CALL tmp%release()
+      CALL div%release()
+      CALL rho%release()
+      CALL pw_grid_release(grid)
+   END SUBROUTINE check_pw_derivatives
+#endif
 
 ! **************************************************************************************************
 !> \brief Preserve independent reflection symmetry on even real-grid Fourier boundaries.
