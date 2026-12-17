@@ -12,7 +12,6 @@ following ones:
 - `src/common/memory_utilities_unittest.F`
 - `src/common/parallel_rng_types_unittest.F`
 - `src/fm/cp_cfm_diag_unittest.F`
-- `src/fm/cp_fm_diag_utils_unittest.F`
 - `src/motion/cell_opt_utils_unittest.F`
 - `src/mpiwrap/message_passing_thread_unittest.F`
 - `src/pseudopotentials/atom_upf_unittest.F`
@@ -53,8 +52,7 @@ installation of the corresponding binary:
 
 - `gx_ac_unittest.F` is dependent on `GREENX` (`-DCP2K_USE_GREENX=ON`);
 - `nequip_unittest.F` is dependent on `LIBTORCH` (`-DCP2K_USE_LIBTORCH=ON`);
-- `message_passing_thread_unittest.F` and `cp_fm_diag_utils_unittest.F` are dependent on parallel
-  environment (`-DCP2K_USE_MPI=ON`).
+- `message_passing_thread_unittest.F` is dependent on parallel environment (`-DCP2K_USE_MPI=ON`).
 
 In addition, the following unit tests can be linked with some optional external library:
 
@@ -72,3 +70,4 @@ Some unit tests distributed in other packages or written in C are not collected 
 - `src/dbt/tas/dbt_tas_unittest.F`
 - `src/fft/fft_unittest.c`
 - `src/fft/fft_api_unittest.F`
+- `src/fm/cp_fm_diag_utils_unittest.F`

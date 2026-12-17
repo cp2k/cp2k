@@ -28,10 +28,10 @@ set(CP2K_SRCS_GPU "")
 
 if(CP2K_USE_MPI)
   list(APPEND CP2K_PROGS_F unittest/message_passing_thread_unittest.F
-       unittest/cp_fm_diag_utils_unittest.F)
+       fm/cp_fm_diag_utils_unittest.F)
 else()
   list(APPEND CP2K_EXCLUDED_SRCS_F unittest/message_passing_thread_unittest.F
-       unittest/cp_fm_diag_utils_unittest.F)
+       fm/cp_fm_diag_utils_unittest.F)
 endif()
 
 if(CP2K_USE_CUDA
@@ -510,8 +510,7 @@ if(CP2K_INSTALL_UNITTESTS)
          "cp_fm_diag_utils_unittest")
     add_executable(message_passing_thread_unittest
                    unittest/message_passing_thread_unittest.F)
-    add_executable(cp_fm_diag_utils_unittest
-                   unittest/cp_fm_diag_utils_unittest.F)
+    add_executable(cp_fm_diag_utils_unittest fm/cp_fm_diag_utils_unittest.F)
   endif()
 endif()
 
