@@ -22,4 +22,10 @@
   {matcher = "SOC_highest_occupied_spinor_energy_eV", tol = 1e-5, ref = -8.861624}
 ]
 "Ar2-x2c-soc-kp.inp"    = [{matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00023581210834}]
+# X2C gives no spurious levels at Gamma in fcc Ar with an all-electron basis whose contracted functions
+# are built from nearly linearly dependent primitive Gaussians
+"Ar-x2c-kp-bands.inp"   = [
+  {matcher = "MO_energy_eV_band_10_first_kpoint", tol = 1e-6, ref = 1.2633383817},
+  {matcher = "MO_energy_eV_band_14_first_kpoint", tol = 1e-6, ref = 25.2461744377}
+]
 #EOF

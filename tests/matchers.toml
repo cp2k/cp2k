@@ -939,6 +939,21 @@ pattern = 'SOC\|\s+\d+\s+occupied\s+([-+0-9.]+)'
 column  = 1
 regex   = true
 
+# Energies [eV] of bands 10 and 14 at the first k-point (DFT%PRINT%MO)
+[MO_energy_eV_band_10_first_kpoint]
+class   = 'GenericMatcher'
+pattern = '^\s*MO\|\s+10\s+\S+\s+([-+0-9.]+)'
+column  = 1
+regex   = true
+first   = true
+
+[MO_energy_eV_band_14_first_kpoint]
+class   = 'GenericMatcher'
+pattern = '^\s*MO\|\s+14\s+\S+\s+([-+0-9.]+)'
+column  = 1
+regex   = true
+first   = true
+
 # DFT%PRINT%MO_CUBES with DFT%SOC: integrals of the spin magnetisation densities m_x, m_y of the last cube written
 [SOC_spinor_cube_m_x_integral]
 class   = 'GenericMatcher'
