@@ -30,7 +30,7 @@ MODULE ri_rs_kp_G_ll
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: write_ri_rs_progress
    USE ri_rs_kp_types,                  ONLY: X_ll_fft_type
 
-!$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
+!$ USE omp_lib, ONLY: omp_get_max_threads
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -88,7 +88,7 @@ CONTAINS
                                                             sent(:)
       INTEGER :: chunk_first, first, handle, i_band, i_batch, i_col, i_first, i_job, i_k_local, &
          i_sign, k_batch, n_active, n_active_max, n_bands, n_chunk, n_cols, n_grid, n_jobs, n_k, &
-         n_ll, n_owned, n_rank, n_round, n_scheduled, n_threads, t, unit_nr
+         n_ll, n_owned, n_rank, n_round, n_scheduled, unit_nr
       INTEGER(KIND=int_8)                                :: active_bands, possible_bands
       INTEGER, ALLOCATABLE                               :: active_columns(:, :), k_jobs(:), &
                                                             recv_counts(:), recv_displs(:)
@@ -109,10 +109,8 @@ CONTAINS
       CPASSERT(SIZE(G_ll_k, 1) == plan%ll_counts(env%mepos))
       CPASSERT(SIZE(G_ll_k, 3) == n_k)
       CPASSERT(SIZE(band_weights, 1) == n_bands)
-      n_threads = 1
-!$    n_threads = omp_get_max_threads()
-      CALL plan%gemm%prepare(n_threads)
-      n_chunk = MIN(k_batch, n_threads)
+      n_chunk = 1
+!$    n_chunk = MIN(k_batch, omp_get_max_threads())
       ! Group ψ_n(k,r_l) √|w_nk| by sign so both contributions can be packed and sent together.
       n_active_max = MAX(1, MAXVAL(COUNT(band_weights /= 0.0_dp, DIM=1)))
       ALLOCATE (scaled_orbitals(n_grid, n_active_max, n_chunk), active_columns(0:2, n_chunk))
@@ -132,10 +130,8 @@ CONTAINS
             !$OMP SHARED(band_weights, k_jobs, n_bands, n_chunk, n_grid, n_owned, n_rank) &
             !$OMP SHARED(active_columns, orbitals, scaled_orbitals, sent, plan) &
             !$OMP PRIVATE(chunk_first, G_ll, i_band, i_batch, i_col, i_job, i_k_local, n_active) &
-            !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs, t) &
+            !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs) &
             !$OMP REDUCTION(+:active_bands, possible_bands)
-            t = 1
-!$          t = omp_get_thread_num() + 1
             ALLOCATE (G_ll(n_grid, MIN(n_grid, ll_batch_cols)))
             DO chunk_first = 1, n_owned, n_chunk
                n_jobs = MIN(n_chunk, n_owned - chunk_first + 1)
@@ -173,9 +169,10 @@ CONTAINS
                         CALL zherk('U', 'N', n_cols, n_active, signs(i_sign), &
                                    scaled_orbitals(i_col, first, i_job), n_grid, beta, G_ll(i_col, 1), n_grid)
                         IF (i_col > 1) THEN
-                           CALL plan%gemm%worker(t)%gemm_z('N', 'C', i_col - 1, n_cols, n_active, signs(i_sign)*z_one, &
-                                                           scaled_orbitals(1, first, i_job), n_grid, &
-                                                           scaled_orbitals(i_col, first, i_job), n_grid, beta*z_one, G_ll, n_grid)
+                           ! Reuse the host orbitals and pack this panel immediately after the diagonal HERK.
+                           CALL zgemm('N', 'C', i_col - 1, n_cols, n_active, signs(i_sign)*z_one, &
+                                      scaled_orbitals(1, first, i_job), n_grid, &
+                                      scaled_orbitals(i_col, first, i_job), n_grid, beta*z_one, G_ll, n_grid)
                         END IF
                         beta = 1.0_dp
                      END DO
