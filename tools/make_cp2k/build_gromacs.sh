@@ -109,7 +109,7 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
   echo ""
   echo "*** The GROMACS/CP2K installation can be tested with"
   if [[ "${IN_CONTAINER}" == "yes" ]]; then
-    echo "    podman run -it --rm ${IMAGE_TAG} ${LAUNCH_SCRIPT} qmmm_applied_forces-test"
+    echo "    podman run -it --rm ${IMAGE_TAG} qmmm_applied_forces-test"
   else
     echo "    ${CP2K_ROOT}/tools/make_cp2k/test_gromacs.sh ${LAUNCH_SCRIPT}"
   fi
