@@ -60,6 +60,8 @@ MODULE ri_rs_api
                                                    library_bytes,&
                                                    real_bytes
    USE ri_rs_regularized_metric_inverse,     ONLY: local_complex_power,&
+                                                   local_diag_layout,&
+                                                   local_heevd,&
                                                    regularized_inverse_eigenvalues,&
                                                    regularized_metric_inverse,&
                                                    regularized_metric_inverse_adjoint,&
@@ -99,8 +101,8 @@ MODULE ri_rs_api
    PUBLIC :: build_3c_integral_block
 
    ! regularised inverse of the RI metric and matrix powers
-   PUBLIC :: local_complex_power, regularized_inverse_eigenvalues, regularized_metric_inverse, &
-             regularized_metric_inverse_adjoint, similarity_transform
+   PUBLIC :: local_complex_power, local_diag_layout, local_heevd, regularized_inverse_eigenvalues, &
+             regularized_metric_inverse, regularized_metric_inverse_adjoint, similarity_transform
 
    ! RI-RS data of a k-point calculation
    PUBLIC :: ri_matrix_of_q_type, ri_rs_kp_release, X_ll_fft_type

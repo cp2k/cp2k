@@ -96,7 +96,6 @@ MODULE hfx_ri_rs_kp
                                               twopi,&
                                               z_one,&
                                               z_zero
-   USE mathlib,                         ONLY: diag_complex
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
                                               mp_para_env_type
@@ -130,11 +129,12 @@ MODULE hfx_ri_rs_kp
         exchange_singular_correction_virial, forces_stress_from_ao_values, &
         forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
         full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, image_weights_of_ll, &
-        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
-        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
-        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
-        ri_rs_first_geometry_type, ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, &
-        set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
+        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, local_diag_layout, &
+        local_heevd, mesh_points_in_exchange_order, metric_and_coulomb_adjoints, &
+        min_screening_exponent, read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, &
+        ri_matrix_of_q_type, ri_rs_first_geometry_type, ri_rs_kp_create, &
+        ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
+        store_grid_and_auto_ri_of_first_geometry
    USE scf_control_types,               ONLY: scf_control_type
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
@@ -1229,16 +1229,18 @@ CONTAINS
       INTEGER                                            :: handle, i, ik, n, n_ao, n_grid, &
                                                             n_threads, nkp_local, t
       REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :)
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
 
       CALL timeset(routineN, handle)
       n_ao = ri_rs_hfx%n_ao
       n_grid = ri_rs_hfx%ri_rs%n_grid_points
       nkp_local = SIZE(P_k, 3)
       ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
-      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC) &
-      !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues)
+      layout => local_diag_layout(ri_rs_hfx%ao_local)
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) SCHEDULE(STATIC) &
+      !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues, layout)
       DO ik = 1, nkp_local
-         CALL diag_complex(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik))
+         CALL local_heevd(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik), layout)
          WHERE (ABS(eigenvalues(:, ik)) < eps_density_matrix_eigenvalue*MAXVAL(ABS(eigenvalues(:, ik)))) &
             eigenvalues(:, ik) = 0.0_dp
       END DO
@@ -1339,6 +1341,10 @@ CONTAINS
 
       INTEGER                                            :: handle, i, n_batches
       TYPE(coulomb_operator_type)                        :: ri_metric
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_local
+      TYPE(cp_fm_struct_type), POINTER                   :: layout, ri_local
+      TYPE(kpoint_type), POINTER                         :: kpoints_scf
+      TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_local
       TYPE(X_ll_fft_type), POINTER                       :: previous
 
       CALL timeset(routineN, handle)
@@ -1361,6 +1367,22 @@ CONTAINS
       !
       CALL full_k_mesh_and_overlap_at_k_points(qs_env, rho_ao, ri_rs_hfx)
 
+      ! SCF k-point groups have equal size. Reuse their solver context if already local,
+      ! otherwise split collectively, including ranks without local points and restarts.
+      CALL get_qs_env(qs_env, kpoints=kpoints_scf)
+      IF (kpoints_scf%para_env_kp%num_pe == 1) THEN
+         blacs_local => kpoints_scf%blacs_env
+         CALL blacs_local%retain()
+      ELSE
+         para_env => ri_rs_hfx%ri_rs%para_env
+         ALLOCATE (para_env_local)
+         CALL para_env_local%from_split(para_env, para_env%mepos)
+         CALL cp_blacs_env_create(blacs_local, para_env_local)
+         CALL mp_para_env_release(para_env_local)
+      END IF
+      CALL cp_fm_struct_create(ri_rs_hfx%ao_local, context=blacs_local, nrow_global=ri_rs_hfx%n_ao, &
+                               ncol_global=ri_rs_hfx%n_ao)
+
       ! 4. AUTO_RI basis φ_P, first geometry: fitted to the products of the natural orbitals
       !    ψ_n(k,r) = Σ_μ C_μn(k) ϕ_μ(k,r) of the density matrix,
       !
@@ -1381,10 +1403,15 @@ CONTAINS
       !
       !      K_PQ(q) = [M⁻¹(q) V^½(q)]_PQ
       !
-      CALL compute_K_q_from_metric_and_coulomb(ri_rs_hfx%ri_rs_kp, qs_env, &
+      CALL cp_fm_struct_create(ri_local, context=blacs_local, nrow_global=ri_rs_hfx%ri_rs_kp%n_RI, &
+                               ncol_global=ri_rs_hfx%ri_rs_kp%n_RI)
+      layout => local_diag_layout(ri_local)
+      CALL compute_K_q_from_metric_and_coulomb(ri_rs_hfx%ri_rs_kp, qs_env, layout=layout, &
                                                scale_coulomb=ri_rs_hfx%scale_coulomb, &
                                                scale_long_range=ri_rs_hfx%scale_long_range, &
                                                omega_long_range=ri_rs_hfx%omega_long_range)
+      CALL cp_fm_struct_release(ri_local)
+      CALL cp_blacs_env_release(blacs_local)
 
       ! 7. Coulomb interaction of the grid points; D_ll'(-k) = D_ll'(k)* for real P_μν(R),
       !
@@ -1738,10 +1765,9 @@ CONTAINS
       INTEGER                                            :: handle, i, ikp, ikp_local, ispin, n_ao, &
                                                             nkp, nkp_local, nspins
       REAL(KIND=dp), ALLOCATABLE                         :: occupation(:), s_eigenvalues(:)
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_local
       TYPE(cp_cfm_type)                                  :: cfm_not_on_this_rank, mo_local
-      TYPE(cp_fm_struct_type), POINTER                   :: mo_struct, struct_local
-      TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_local
+      TYPE(cp_fm_struct_type), POINTER                   :: layout, mo_struct
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
 
@@ -1759,7 +1785,9 @@ CONTAINS
       ! every rank first computes the orbitals of its own k points, all ranks at the same time,
       ! and then sends them to the distributed matrices
       ALLOCATE (C_local(n_ao, n_ao, nkp_local, nspins))
-      !$OMP PARALLEL DEFAULT(NONE) IF(nkp_local > 1) NUM_THREADS(MAX(1, MIN(nkp_local, omp_get_max_threads()))) &
+      layout => local_diag_layout(ri_rs_hfx%ao_local)
+      !$OMP PARALLEL DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) &
+      !$OMP NUM_THREADS(MAX(1, MIN(nkp_local, omp_get_max_threads()))) SHARED(layout) &
       !$OMP SHARED(ri_rs_hfx, n_ao, nkp_local, nspins, P_k, C_local) &
       !$OMP PRIVATE(S_half, S_minus_half, U, work, occupation, s_eigenvalues, ispin)
       ALLOCATE (S_half(n_ao, n_ao), S_minus_half(n_ao, n_ao), U(n_ao, n_ao), work(n_ao, n_ao), &
@@ -1767,13 +1795,13 @@ CONTAINS
       !$OMP DO SCHEDULE(STATIC)
       DO ikp_local = 1, nkp_local
          work(:, :) = ri_rs_hfx%overlap_k(:, :, ikp_local)
-         CALL diag_complex(work, U, s_eigenvalues)
+         CALL local_heevd(work, U, s_eigenvalues, layout)
          S_half(:, :) = MATMUL(U*SPREAD(SQRT(s_eigenvalues), 1, n_ao), CONJG(TRANSPOSE(U)))
          S_minus_half(:, :) = MATMUL(U*SPREAD(1.0_dp/SQRT(s_eigenvalues), 1, n_ao), &
                                      CONJG(TRANSPOSE(U)))
          DO ispin = 1, nspins
             work(:, :) = MATMUL(S_half, MATMUL(P_k(:, :, ikp_local, ispin), S_half))
-            CALL diag_complex(work, U, occupation)
+            CALL local_heevd(work, U, occupation, layout)
             ! descending occupations; the reversed columns are copied first because MATMUL of
             ! libgfortran (GCC 13-15) corrupts the heap for complex sections with negative
             ! stride, n > 128 (cf. GCC PR 97063)
@@ -1786,12 +1814,7 @@ CONTAINS
       !$OMP END PARALLEL
 
       ! every rank alone holds the orbitals of its own k points
-      ALLOCATE (para_env_local)
-      CALL para_env_local%from_split(para_env, para_env%mepos)
-      CALL cp_blacs_env_create(blacs_local, para_env_local)
-      CALL cp_fm_struct_create(struct_local, context=blacs_local, nrow_global=n_ao, &
-                               ncol_global=n_ao)
-      CALL cp_cfm_create(mo_local, struct_local)
+      CALL cp_cfm_create(mo_local, ri_rs_hfx%ao_local)
       CALL cp_fm_struct_create(mo_struct, context=blacs_env, para_env=para_env, nrow_global=n_ao, &
                                ncol_global=n_ao)
       ALLOCATE (mo_coeff_kp(nkp, nspins))
@@ -1809,9 +1832,6 @@ CONTAINS
       END DO
       CALL cp_fm_struct_release(mo_struct)
       CALL cp_cfm_release(mo_local)
-      CALL cp_fm_struct_release(struct_local)
-      CALL cp_blacs_env_release(blacs_local)
-      CALL mp_para_env_release(para_env_local)
       DEALLOCATE (C_local)
 
       CALL timestop(handle)

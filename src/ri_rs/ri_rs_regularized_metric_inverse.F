@@ -10,6 +10,11 @@
 !>        adjoint for derivatives, and powers of Hermitian matrices.
 ! **************************************************************************************************
 MODULE ri_rs_regularized_metric_inverse
+   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_release,&
+                                              cp_cfm_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
@@ -23,10 +28,63 @@ MODULE ri_rs_regularized_metric_inverse
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_regularized_metric_inverse'
 
-   PUBLIC :: local_complex_power, regularized_inverse_eigenvalues, regularized_metric_inverse, &
-             regularized_metric_inverse_adjoint, similarity_transform
+   PUBLIC :: local_complex_power, local_diag_layout, local_heevd, regularized_inverse_eigenvalues, &
+             regularized_metric_inverse, regularized_metric_inverse_adjoint, similarity_transform
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Select the single-device solver before entering a loop over local k or q points.
+!> \param layout Square matrix on a single-rank communicator
+!> \return A borrowed layout for cuSOLVERDn, or a null pointer for threaded LAPACK loops
+! **************************************************************************************************
+   FUNCTION local_diag_layout(layout) RESULT(selected)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
+      USE ISO_C_BINDING, ONLY: C_INT
+      USE cp_fm_cusolver_api, ONLY: uses_dense
+      USE cp_fm_diag, ONLY: cusolver_selected
+#endif
+      TYPE(cp_fm_struct_type), TARGET, INTENT(IN)        :: layout
+      TYPE(cp_fm_struct_type), POINTER                   :: selected
+
+      NULLIFY (selected)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
+      IF (uses_dense(INT(layout%nrow_global, C_INT), INT(layout%context%num_pe(1), C_INT), &
+                     INT(layout%context%num_pe(2), C_INT)) == 0) RETURN
+      IF (cusolver_selected(layout)) selected => layout
+#else
+      MARK_USED(layout)
+#endif
+   END FUNCTION local_diag_layout
+
+! **************************************************************************************************
+!> \brief Solve a local Hermitian problem, keeping the input intact.
+!> \param matrix Input matrix
+!> \param vectors Eigenvectors
+!> \param values Eigenvalues
+!> \param layout Single-rank layout selected by local_diag_layout, absent for LAPACK
+! **************************************************************************************************
+   SUBROUTINE local_heevd(matrix, vectors, values, layout)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: vectors(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: values(:)
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
+
+      TYPE(cp_cfm_type)                                  :: a, z
+
+      IF (PRESENT(layout)) THEN
+         CALL cp_cfm_create(a, layout, set_zero=.FALSE.)
+         CALL cp_cfm_create(z, layout, set_zero=.FALSE.)
+         a%local_data(:, :) = matrix
+         CALL cp_cfm_heevd(a, z, values)
+         vectors(:, :) = z%local_data
+         CALL cp_cfm_release(z)
+         CALL cp_cfm_release(a)
+      ELSE
+         CALL diag_complex(matrix, vectors, values)
+      END IF
+   END SUBROUTINE local_heevd
 
 ! **************************************************************************************************
 !> \brief Compute a spectral power of a local complex Hermitian matrix.
@@ -38,12 +96,15 @@ CONTAINS
 !> \param min_ev optional minimum absolute eigenvalue
 !> \param max_ev optional maximum absolute eigenvalue
 !> \param relative_eps optional threshold relative to the largest eigenvalue
+!> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
-   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps)
+   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps, layout)
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: exponent, eps
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: cond_nr, min_ev, max_ev
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_eps
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'local_complex_power'
 
@@ -59,7 +120,7 @@ CONTAINS
       matrix(:, :) = 0.5_dp*(matrix(:, :) + CONJG(TRANSPOSE(matrix(:, :))))
 
       ALLOCATE (eigenvalues(n), eigenvectors(n, n))
-      CALL diag_complex(matrix, eigenvectors, eigenvalues)
+      CALL local_heevd(matrix, eigenvectors, eigenvalues, layout)
 
       IF (PRESENT(cond_nr)) cond_nr = MAXVAL(ABS(eigenvalues))/MINVAL(ABS(eigenvalues))
       IF (PRESENT(min_ev)) min_ev = MINVAL(ABS(eigenvalues))
@@ -95,13 +156,16 @@ CONTAINS
 !> \param inverse M^+
 !> \param vectors eigenvectors U of M (optional)
 !> \param eigenvalues eigenvalues λ of M (optional)
+!> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
-   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse, vectors, eigenvalues)
+   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse, vectors, eigenvalues, layout)
       COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: relative_eps
       COMPLEX(KIND=dp), INTENT(OUT)                      :: inverse(:, :)
       COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: vectors(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: eigenvalues(:)
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), work(:, :)
       INTEGER                                            :: j, n
@@ -110,7 +174,7 @@ CONTAINS
       n = SIZE(matrix, 1)
       ALLOCATE (work(n, n), U(n, n), lambda(n), f(n))
       work(:, :) = 0.5_dp*(matrix + CONJG(TRANSPOSE(matrix)))
-      CALL diag_complex(work, U, lambda)
+      CALL local_heevd(work, U, lambda, layout)
       f(:) = regularized_inverse_eigenvalues(lambda, relative_eps)
       DO j = 1, n
          work(:, j) = U(:, j)*f(j)
