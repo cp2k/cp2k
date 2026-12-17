@@ -49,7 +49,6 @@ MODULE rpa_gw_kpoints_util
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_type
-   USE gw_utils_fm,                     ONLY: cfm_contract_ABA
    USE hfx_types,                       ONLY: hfx_release
    USE input_constants,                 ONLY: cholesky_off,&
                                               kp_weights_W_auto,&
@@ -69,7 +68,8 @@ MODULE rpa_gw_kpoints_util
                                               z_zero
    USE mathlib,                         ONLY: invmat
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: cfm_contract_ABA,&
+                                              parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE qs_band_structure,               ONLY: calculate_kpoints_for_bs
    USE qs_environment_types,            ONLY: get_qs_env,&

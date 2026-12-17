@@ -18,7 +18,10 @@ MODULE parallel_gemm_api
                                               C_LOC,&
                                               C_PTR
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm
-   USE cp_cfm_types,                    ONLY: cp_cfm_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_get_info,&
+                                              cp_cfm_release,&
+                                              cp_cfm_type
    USE cp_fm_basic_linalg,              ONLY: cp_fm_gemm
    USE cp_fm_struct,                    ONLY: cp_fm_struct_equivalent
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -30,6 +33,8 @@ MODULE parallel_gemm_api
    USE input_constants,                 ONLY: do_cosma,&
                                               do_scalapack
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: z_one,&
+                                              z_zero
    USE offload_api,                     ONLY: offload_activate_chosen_device
 #include "./base/base_uses.f90"
 
@@ -38,7 +43,7 @@ MODULE parallel_gemm_api
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'parallel_gemm_api'
 
-   PUBLIC :: fm_contract_ABA, parallel_gemm
+   PUBLIC :: cfm_contract_ABA, fm_contract_ABA, parallel_gemm
 
    INTERFACE parallel_gemm
       MODULE PROCEDURE parallel_gemm_fm
@@ -290,6 +295,59 @@ CONTAINS
       CALL cp_fm_release(work)
 
    END SUBROUTINE fm_contract_ABA_set
+
+! **************************************************************************************************
+!> \brief Computes A^H B A for square complex matrices: A, B and C are n x n matrices with the same
+!>        layout. A rectangular A (n x m, with B n x n and C m x m) is not supported.
+!> \param matrix_A left and right matrix A (n x n); H denotes its Hermitian transpose
+!> \param matrix_B input matrix B (n x n); overwritten by A^H B A if matrix_C is absent
+!> \param matrix_C optional output matrix C = A^H B A (n x n)
+!> \param workspace optional reusable scratch matrix with the same layout as A;
+!>        its contents are overwritten and it must not alias the input or output matrices
+! **************************************************************************************************
+   SUBROUTINE cfm_contract_ABA(matrix_A, matrix_B, matrix_C, workspace)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_A
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_B
+      TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL         :: matrix_C, workspace
+
+      INTEGER                                            :: ncol, nrow
+      LOGICAL                                            :: compatible_workspace
+      TYPE(cp_cfm_type)                                  :: work
+
+      CPASSERT(ASSOCIATED(matrix_A%matrix_struct))
+      CPASSERT(ASSOCIATED(matrix_B%matrix_struct))
+      CALL cp_cfm_get_info(matrix_A, nrow_global=nrow, ncol_global=ncol)
+      CPASSERT(nrow == ncol)
+      IF (PRESENT(workspace)) THEN
+         compatible_workspace = cp_fm_struct_equivalent(matrix_A%matrix_struct, workspace%matrix_struct)
+         compatible_workspace = compatible_workspace .AND. &
+                                ALL(matrix_A%matrix_struct%descriptor == workspace%matrix_struct%descriptor)
+         CPASSERT(compatible_workspace)
+         CPASSERT(ASSOCIATED(workspace%local_data))
+         CPASSERT(.NOT. ASSOCIATED(workspace%local_data, matrix_A%local_data))
+         CPASSERT(.NOT. ASSOCIATED(workspace%local_data, matrix_B%local_data))
+         IF (PRESENT(matrix_C)) THEN
+            CPASSERT(.NOT. ASSOCIATED(workspace%local_data, matrix_C%local_data))
+         END IF
+         work = workspace
+      ELSE
+         CALL cp_cfm_create(work, matrix_A%matrix_struct)
+      END IF
+
+      CALL parallel_gemm("N", "N", nrow, nrow, nrow, z_one, matrix_B, matrix_A, &
+                         z_zero, work)
+      IF (PRESENT(matrix_C)) THEN
+         CPASSERT(ASSOCIATED(matrix_C%matrix_struct))
+         CALL parallel_gemm("C", "N", nrow, nrow, nrow, z_one, matrix_A, work, &
+                            z_zero, matrix_C)
+      ELSE
+         CALL parallel_gemm("C", "N", nrow, nrow, nrow, z_one, matrix_A, work, &
+                            z_zero, matrix_B)
+      END IF
+
+      IF (.NOT. PRESENT(workspace)) CALL cp_cfm_release(work)
+
+   END SUBROUTINE cfm_contract_ABA
 
 #if defined(__COSMA)
 ! **************************************************************************************************

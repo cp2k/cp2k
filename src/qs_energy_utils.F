@@ -16,6 +16,7 @@ MODULE qs_energy_utils
    USE atprop_types,                    ONLY: atprop_array_add,&
                                               atprop_array_init,&
                                               atprop_type
+   USE bandstructure_api,               ONLY: post_scf_bandstructure
    USE bse_bs_env_link,                 ONLY: bse_from_bs_env
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_control_utils,                ONLY: read_ddapc_section
@@ -34,7 +35,6 @@ MODULE qs_energy_utils
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
    USE mulliken,                        ONLY: atom_trace
-   USE post_scf_bandstructure_methods,  ONLY: post_scf_bandstructure
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&

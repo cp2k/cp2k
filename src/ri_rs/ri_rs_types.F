@@ -18,7 +18,8 @@ MODULE ri_rs_types
                                               dbcsr_type
    USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: dp,&
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp,&
                                               int_8
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
@@ -107,6 +108,15 @@ MODULE ri_rs_types
       ! Γ-only RI-RS GW and static COHSEX): the grid needs more points than RI functions,
       ! χ_PQ = Zᵀ χ Z, and CUTOFF_RADIUS_RL_W > 0 cuts the grid pairs of the periodic images
       LOGICAL                                          :: periodic_chi_and_W = .FALSE.
+      ! Settings of the Γ-only / molecular build, build_ri_rs_grid_and_Z_lP_gamma:
+      ! filter threshold of the AO values ϕ_μ(r_l) and of Z_lP
+      REAL(KIND=dp)                                    :: eps_filter = -1.0_dp
+      ! prefix of the Z_lP restart file <restart_prefix>Z_lP.matrix
+      CHARACTER(LEN=default_path_length)               :: restart_prefix = ""
+      ! cut radius of grid-block pairs, a positive value builds the grid-block centroids (W0 cut of RT-BSE)
+      REAL(KIND=dp)                                    :: cutoff_radius_w0 = -1.0_dp
+      ! write Z_lP to <restart_prefix>Z_lP.matrix after the fit
+      LOGICAL                                          :: write_Z_lP_restart = .FALSE.
 
       ! Data types for cutoffs based DBCSR matrices
       REAL(KIND=dp), ALLOCATABLE                       :: chunk_centroids(:, :)

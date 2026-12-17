@@ -82,6 +82,7 @@ MODULE qs_environment_types
    USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: bs_env_release,&
                                               post_scf_bandstructure_type
+   ! not via bandstructure_api: it depends on qs_environment_types, a module cycle
    USE pw_env_types,                    ONLY: pw_env_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type

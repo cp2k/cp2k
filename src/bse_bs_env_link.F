@@ -16,6 +16,8 @@
 !> \author Maximilian Graml
 ! **************************************************************************************************
 MODULE bse_bs_env_link
+   USE bandstructure_api,               ONLY: compute_3c_integrals,&
+                                              post_scf_bandstructure_type
    USE bse_input,                       ONLY: read_bse_section
    USE bse_main,                        ONLY: bse_solve,&
                                               prepare_bse_env_from_bandstructure_gw
@@ -45,16 +47,18 @@ MODULE bse_bs_env_link
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
-                                              cp_logger_type
+                                              cp_logger_type,&
+                                              cp_to_string
    USE dbt_api,                         ONLY: &
         dbt_batched_contract_finalize, dbt_batched_contract_init, dbt_clear, dbt_contract, &
         dbt_create, dbt_destroy, dbt_get_block, dbt_get_stored_coordinates, &
         dbt_iterator_blocks_left, dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, &
         dbt_iterator_type, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_fm_to_dbt
-   USE gw_tensor_Gamma_3c,              ONLY: compute_3c_integrals
-   USE gw_utils,                        ONLY: report_gw_level_marks
-   USE input_constants,                 ONLY: bse_screening_w0
+   USE input_constants,                 ONLY: bse_screening_w0,&
+                                              ri_rs_Gamma_static_cohsex,&
+                                              ri_rs_non_periodic_static_cohsex,&
+                                              tensor_Gamma_static_cohsex
    USE input_section_types,             ONLY: section_vals_type
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
@@ -63,7 +67,6 @@ MODULE bse_bs_env_link
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
                                               parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
@@ -82,7 +85,7 @@ MODULE bse_bs_env_link
    ! the largest block of the MO product, (RI atom) x (q sector) x mo_block_size
    INTEGER, PARAMETER, PRIVATE :: mo_block_size = 64
 
-   PUBLIC :: bse_from_bs_env
+   PUBLIC :: bse_from_bs_env, report_gw_level_marks
 
 CONTAINS
 
@@ -185,6 +188,97 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE bse_from_bs_env
+
+! **************************************************************************************************
+!> \brief Reports the Nevanlinna marks of the GW levels first_mo..last_mo at the first k-point for
+!>        the BSE that builds on them, and warns when the quasiparticle HOMO or LUMO of a spin is marked.
+!>
+!> A level is marked when gw_unreliable (*) or gw_multi_solution (m) is set, as the GW table of
+!> PROPERTIES%BANDSTRUCTURE%GW prints it. The frontier is taken by quasiparticle energy, as the RT-BSE
+!> takes the gap: the occupied level of largest and the virtual level of smallest eigenval_GW. A spin
+!> without occupied or virtual levels is skipped. Without Nevanlinna continuation no level is
+!> assessed, and a hint says so; a Pade continuation sets no marks. Static COHSEX has no analytic
+!> continuation and thus nothing to assess: the routine returns without output.
+!> \param bs_env bandstructure environment with the GW energies and their marks
+!> \param first_mo first level counted, absolute
+!> \param last_mo last level counted, absolute
+!> \param tag output tag, "BSE|" or "RTBSE|"
+!> \param window_name name of first_mo..last_mo in the output line, "active window" or "active MOs"
+!> \param consumer input section of the BSE that builds on the GW energies, named in the warning
+!> \param unit_nr output unit, positive on the I/O rank
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE report_gw_level_marks(bs_env, first_mo, last_mo, tag, window_name, consumer, unit_nr)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: first_mo, last_mo
+      CHARACTER(LEN=*), INTENT(IN)                       :: tag, window_name, consumer
+      INTEGER, INTENT(IN)                                :: unit_nr
+
+      CHARACTER(LEN=13), DIMENSION(2)                    :: marked_frontier
+      INTEGER                                            :: homo, ispin, lumo, n_levels, n_marked, &
+                                                            n_occ
+      LOGICAL                                            :: homo_marked, lumo_marked
+
+      ! Steps:
+      !   0. Static COHSEX: Σ^c at ω = 0 without analytic continuation, no marks to report
+      !   1. Without Nevanlinna continuation, hint that no level is assessed
+      !   2. Count the marked levels and name the marked frontier of each spin
+      !   3. Print the count and warn for each spin with a marked frontier
+
+      ! 0. Static COHSEX: Σ^c at ω = 0 without analytic continuation, no marks to report
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+            ri_rs_non_periodic_static_cohsex)
+         RETURN
+      END SELECT
+
+      ! 1. Without Nevanlinna continuation, hint that no level is assessed
+      ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
+      IF (.NOT. bs_env%gw_marks_assessed) THEN
+         CALL cp_hint(__LOCATION__, &
+                      "The GW energies that "//consumer//" builds on are not assessed for reliability: only "// &
+                      "PROPERTIES%BANDSTRUCTURE%GW%ANALYTIC_CONTINUATION NEVANLINNA marks unreliable or "// &
+                      "multi-solution levels (* or m in its table)")
+         RETURN
+      END IF
+
+      ! 2. Count the marked levels and name the marked frontier of each spin
+      n_marked = 0
+      n_levels = 0
+      marked_frontier(:) = ""
+      DO ispin = 1, bs_env%n_spin
+         n_occ = bs_env%n_occ(ispin)
+         IF (n_occ < 1 .OR. n_occ >= bs_env%n_ao) CYCLE
+         n_levels = n_levels + last_mo - first_mo + 1
+         n_marked = n_marked + COUNT(bs_env%gw_unreliable(first_mo:last_mo, 1, ispin) .OR. &
+                                     bs_env%gw_multi_solution(first_mo:last_mo, 1, ispin))
+         homo = MAXLOC(bs_env%eigenval_GW(1:n_occ, 1, ispin), 1)
+         lumo = n_occ + MINLOC(bs_env%eigenval_GW(n_occ + 1:bs_env%n_ao, 1, ispin), 1)
+         homo_marked = bs_env%gw_unreliable(homo, 1, ispin) .OR. bs_env%gw_multi_solution(homo, 1, ispin)
+         lumo_marked = bs_env%gw_unreliable(lumo, 1, ispin) .OR. bs_env%gw_multi_solution(lumo, 1, ispin)
+         IF (homo_marked .AND. lumo_marked) THEN
+            marked_frontier(ispin) = "HOMO and LUMO"
+         ELSE IF (homo_marked) THEN
+            marked_frontier(ispin) = "HOMO"
+         ELSE IF (lumo_marked) THEN
+            marked_frontier(ispin) = "LUMO"
+         END IF
+      END DO
+
+      ! 3. Print the count and warn for each spin with a marked frontier
+      IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T61,2I10)') &
+         tag//' GW levels of the '//window_name//' (marked * or m, total)', n_marked, n_levels
+      DO ispin = 1, bs_env%n_spin
+         IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
+         CALL cp_warn(__LOCATION__, &
+                      "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
+                      " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
+                      "(* or m in its table). "//consumer//" builds on these energies, so its lowest "// &
+                      "excitations are uncertain as well: check the convergence of the GW, for example in "// &
+                      "PROPERTIES%BANDSTRUCTURE%GW%NUM_TIME_FREQ_POINTS, before relying on them")
+      END DO
+
+   END SUBROUTINE report_gw_level_marks
 
 ! **************************************************************************************************
 !> \brief The active window on the DFT axis over the real (retained) MOs, one absolute range for

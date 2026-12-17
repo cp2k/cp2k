@@ -17,6 +17,7 @@ MODULE sbe_types
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type
+   USE cryssym,                         ONLY: full_grid_gen
    USE force_env_types,                 ONLY: force_env_get,&
                                               force_env_type
    USE input_constants,                 ONLY: sbe_kpoints_general,&
@@ -37,7 +38,6 @@ MODULE sbe_types
    USE moments_utils,                   ONLY: get_reference_point
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
-   USE post_scf_bandstructure_utils,    ONLY: compute_xkp
    USE qs_band_structure,               ONLY: bs_build_kpath
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -411,8 +411,7 @@ CONTAINS
          sbe_env%integrand_nkp = PRODUCT(mpack_dim)
          NULLIFY (mpack_xkp)
          ALLOCATE (mpack_xkp(3, sbe_env%integrand_nkp), source=0.0_dp)
-         ! This routine requires a pointer
-         CALL compute_xkp(mpack_xkp, 1, SIZE(mpack_xkp, 2), mpack_dim)
+         CALL full_grid_gen(mpack_dim, mpack_xkp, shift=[0.0_dp, 0.0_dp, 0.0_dp])
          ! Equal weight for all points
          ALLOCATE (mpack_wkp(SIZE(mpack_xkp, 2)))
          mpack_wkp(:) = 1.0_dp/REAL(SIZE(mpack_xkp, 2), KIND=dp)

@@ -64,6 +64,7 @@ MODULE ri_rs_api
                                                    regularized_metric_inverse,&
                                                    regularized_metric_inverse_adjoint,&
                                                    similarity_transform
+   USE ri_rs_setup,                          ONLY: build_ri_rs_grid_and_Z_lP_gamma
    USE ri_rs_three_centre_integrals,         ONLY: build_3c_integral_block
    USE ri_rs_types,                          ONLY: ri_rs_env,&
                                                    ri_rs_first_geometry_type,&
@@ -90,6 +91,9 @@ MODULE ri_rs_api
 
    ! RI-RS grid
    PUBLIC :: rs_ao_ratio_of_kind
+
+   ! RI-RS grid r_l, ϕ_μ(r_l) and Z_lP of the Γ-only and molecular RI-RS GW and RT-BSE
+   PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma
 
    ! three-centre integrals (μν|P) of all or selected atom triples
    PUBLIC :: build_3c_integral_block
