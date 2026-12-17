@@ -121,7 +121,7 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: image_shift(:, :)
       INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
       REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
-      TYPE(k_grid_to_cell_work_type)         :: inverse
+      TYPE(k_grid_to_cell_work_type)         :: inverse = k_grid_to_cell_work_type()
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
       TYPE(lattice_fft_profile_type)         :: profile = lattice_fft_profile_type()
       REAL(KIND=dp)                          :: setup_seconds = 0.0_dp
