@@ -2180,8 +2180,9 @@ CONTAINS
       INTEGER                                            :: handle, ic, ik, ikp, ispin, kplocal, nc, &
                                                             nimg, nkp, nspin
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: aux_fit, do_symmetric, has_spatial_rotation, &
-                                                            local, mixed_aux_orb_local
+      LOGICAL                                            :: aux_fit, do_symmetric, &
+                                                            has_spatial_rotation, local, &
+                                                            mixed_aux_orb_local
       TYPE(cp_fm_p_type), ALLOCATABLE, &
          DIMENSION(:, :, :)                              :: source
       TYPE(dbcsr_p_type), DIMENSION(2)                   :: components
@@ -2313,6 +2314,7 @@ CONTAINS
 !> \param plan neighbor-list traversal and storage conventions
 !> \param for_aux_fit ...
 !> \param mixed_aux_orb ...
+!> \param use_fft ...
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform_batched(kpoint, source, denmat, template, plan, for_aux_fit, &
                                                mixed_aux_orb, use_fft)
@@ -2701,21 +2703,25 @@ CONTAINS
 !> \param sums reusable thread-local contracted blocks
 !> \param rotation_work reusable thread-local GEMM buffer
 !> \param gemm_ctx worker-owned local GEMM contexts
+!> \param nkp_grid ...
+!> \param use_fft ...
 ! **************************************************************************************************
    SUBROUTINE kp_density_contract_tile(source, tiles, groups, jobs, available, symmetric, &
                                        row_size, col_size, row_offset, col_offset, TARGET, &
                                        sums, rotation_work, gemm_ctx, nkp_grid, use_fft)
       TYPE(cp_fm_p_type), INTENT(IN)                     :: source(:, :, :)
-      INTEGER, INTENT(IN)                                :: tiles(:, :, :, :, :), nkp_grid(3)
+      INTEGER, INTENT(IN)                                :: tiles(:, :, :, :, :)
       TYPE(kp_density_group_type), INTENT(IN)            :: groups(0:)
       INTEGER, INTENT(IN)                                :: jobs(:, :), available(:, 0:)
-      LOGICAL, INTENT(IN)                                :: symmetric, use_fft
+      LOGICAL, INTENT(IN)                                :: symmetric
       INTEGER, INTENT(IN)                                :: row_size(:), col_size(:), row_offset(:), &
                                                             col_offset(:)
       REAL(KIND=dp), INTENT(INOUT), TARGET               :: target(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET  :: sums(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: rotation_work(:, :)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx(:)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+      LOGICAL, INTENT(IN)                                :: use_fft
 
       INTEGER                                            :: a, b, image, ispin, m, orientation, &
                                                             shift(3), slot

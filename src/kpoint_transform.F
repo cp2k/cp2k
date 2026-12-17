@@ -29,16 +29,11 @@ MODULE kpoint_transform
                                               rskp_backend_gemm
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: cell_to_k_grid_fft,&
-                                              cell_to_k_grid_prepare,&
-                                              cell_to_k_grid_release,&
-                                              cell_to_k_grid_work_type,&
-                                              k_grid_to_cell_execute,&
-                                              k_grid_to_cell_prepare,&
-                                              k_grid_to_cell_release,&
-                                              k_grid_to_cell_work_type,&
-                                              lattice_fft_profile_type,&
-                                              regular_kpoint_grid
+   USE kpoint_lattice_fft,              ONLY: &
+        cell_to_k_grid_fft, cell_to_k_grid_prepare, cell_to_k_grid_release, &
+        cell_to_k_grid_work_type, k_grid_to_cell_execute, k_grid_to_cell_prepare, &
+        k_grid_to_cell_release, k_grid_to_cell_work_type, lattice_fft_profile_type, &
+        regular_kpoint_grid
    USE local_gemm_api,                  ONLY: local_gemm_ctxt_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: twopi,&
@@ -2309,26 +2304,26 @@ CONTAINS
                                           block_shape, block_offset, shift, time_reversal, trans, &
                                           nkp_grid, sums, handled)
       TYPE(cp_fm_p_type), INTENT(IN)                     :: source(:, :, :)
-      INTEGER, INTENT(IN)                                :: tiles(:, :, :, :, :), ikp_index(:), &
-                                                            nkp_grid(3)
+      INTEGER, INTENT(IN)                                :: tiles(:, :, :, :, :), ikp_index(:)
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :), weight(:)
       INTEGER, INTENT(IN)                                :: images(:, :), source_pair(2), &
                                                             block_shape(2), block_offset(2), &
                                                             shift(3)
       LOGICAL, INTENT(IN)                                :: time_reversal, trans
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET   :: sums(:, :, :)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET  :: sums(:, :, :)
       LOGICAL, INTENT(OUT)                               :: handled
 
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: values_k(:, :, :), values_rs(:, :, :)
       INTEGER                                            :: a, b, e, i, ic, ifirst, ii, ikp, ilast, &
                                                             image, ispin, j, jj, k, nc, nclass, &
                                                             nelement, nfield, nimage, nk, nspin
       INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:)
       LOGICAL                                            :: real_only, used_fft
       REAL(KIND=dp)                                      :: coeff, pi_value, pr_value
-      REAL(KIND=dp), ALLOCATABLE                         :: elem_r(:), elem_i(:), red_real(:, :), &
+      REAL(KIND=dp), ALLOCATABLE                         :: elem_i(:), elem_r(:), red_real(:, :), &
                                                             red_sin(:, :), zero_sum(:)
       REAL(KIND=dp), DIMENSION(2, 2)                     :: gauge
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: values_k(:, :, :), values_rs(:, :, :)
       TYPE(cp_fm_type), POINTER                          :: matrix
       TYPE(k_grid_to_cell_work_type)                     :: work
 
@@ -2480,8 +2475,8 @@ CONTAINS
          nspin, nworkers, pos, thread
       INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:), &
                                                             phase_index(:, :), sine_index(:)
-      LOGICAL                                            :: contributes, handled, has_zero, identity_gauge, &
-                                                            real_only, zero_shift
+      LOGICAL                                            :: contributes, handled, has_zero, &
+                                                            identity_gauge, real_only, zero_shift
       REAL(KIND=dp)                                      :: cosine_xy, sine, sine_xy, sx, sy, sz
       REAL(KIND=dp), ALLOCATABLE :: beta(:), gauge(:), gauge_factors(:, :, :), packed(:, :), &
          phases(:, :), reduced(:, :, :, :), zero_sum(:, :, :)
