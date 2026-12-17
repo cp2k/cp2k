@@ -48,11 +48,19 @@ dependent on the relative path). The following unit tests use said file:
 
 ## Unit tests with dependency
 
-The following unit tests are linked with some external library:
+The following unit tests are linked with some necessary external library, the lack of which blocks
+installation of the corresponding binary:
 
-- `gx_ac_unittest.F` is dependent on `GREENX`
-- `nequip_unittest.F` is dependent on `LIBTORCH`
-- `message_passing_thread_unittest.F` and `cp_fm_diag_utils_unittest.F` are dependent on `MPI`
+- `gx_ac_unittest.F` is dependent on `GREENX` (`-DCP2K_USE_GREENX=ON`);
+- `nequip_unittest.F` is dependent on `LIBTORCH` (`-DCP2K_USE_LIBTORCH=ON`);
+- `message_passing_thread_unittest.F` and `cp_fm_diag_utils_unittest.F` are dependent on parallel
+  environment (`-DCP2K_USE_MPI=ON`).
+
+In addition, the following unit tests can be linked with some optional external library:
+
+- `xc_semilocal_unittest.F` with `LIBXC`;
+- `qs_charge_mixing_unittest.F` with `TBLITE`;
+- `cp_cfm_diag_unittest.F` with `CUSOLVER` or `CUSOLVERMP`.
 
 ## Unit tests not included here
 
