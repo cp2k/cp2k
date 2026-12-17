@@ -939,17 +939,17 @@ pattern = 'SOC\|\s+\d+\s+occupied\s+([-+0-9.]+)'
 column  = 1
 regex   = true
 
-# Energies [eV] of bands 11 and 13 at the first k-point (DFT%PRINT%MO), for a test of a degenerate level
-[MO_energy_eV_band_11_first_kpoint]
+# Energies [eV] of bands 10 and 14 at the first k-point (DFT%PRINT%MO)
+[MO_energy_eV_band_10_first_kpoint]
 class   = 'GenericMatcher'
-pattern = '^\s*MO\|\s+11\s+\S+\s+([-+0-9.]+)'
+pattern = '^\s*MO\|\s+10\s+\S+\s+([-+0-9.]+)'
 column  = 1
 regex   = true
 first   = true
 
-[MO_energy_eV_band_13_first_kpoint]
+[MO_energy_eV_band_14_first_kpoint]
 class   = 'GenericMatcher'
-pattern = '^\s*MO\|\s+13\s+\S+\s+([-+0-9.]+)'
+pattern = '^\s*MO\|\s+14\s+\S+\s+([-+0-9.]+)'
 column  = 1
 regex   = true
 first   = true

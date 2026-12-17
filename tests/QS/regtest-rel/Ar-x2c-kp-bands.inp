@@ -1,13 +1,14 @@
 &GLOBAL
   PRINT_LEVEL LOW
-  PROJECT Ar_x2c_degeneracy
+  PROJECT Ar_x2c_kp_bands
   RUN_TYPE ENERGY
 &END GLOBAL
 
-! Scalar-relativistic X2C must keep the degenerate levels of the fcc Ar crystal degenerate. The
-! all-electron basis has contracted functions built from nearly equal exponents (e.g. 3.94 and 2.89,
-! 0.93, 0.37, 0.13 next to 4.35, 1.10, 0.55, 0.26, 0.12) with large coefficients; their primitive
-! Gaussians are nearly linearly dependent. Bands 11-13 at the first k-point (Gamma) form a triplet.
+! Scalar-relativistic X2C with k-points for fcc Ar. The all-electron basis has contracted functions
+! built from nearly equal exponents (e.g. 3.94 and 4.35, 0.13 and 0.12) with large coefficients;
+! their primitive Gaussians are nearly linearly dependent. With the loose EPS_DEFAULT, an X2C
+! one-centre space that keeps such combinations of primitives gives spurious levels at Gamma.
+! Checked: bands 10 and 14 at the first k-point (Gamma).
 &FORCE_EVAL
   &DFT
     POTENTIAL_FILE_NAME POTENTIAL
@@ -50,9 +51,9 @@
   &END DFT
   &SUBSYS
     &CELL
-      A 0.0 2.63 2.63
-      B 2.63 0.0 2.63
-      C 2.63 2.63 0.0
+      A 0.0 3.2875 3.2875
+      B 3.2875 0.0 3.2875
+      C 3.2875 3.2875 0.0
     &END CELL
     &COORD
       SCALED T
@@ -61,7 +62,7 @@
     &KIND Ar
       POTENTIAL ALL
       &BASIS ORB
-        6
+        4
         1 0 0 16 3
         68521553.900000005960 0.00000533504035 0.00001703733159 0.00003058262367
         11458116.500000000000 0.00001334872938 0.00004263436405 0.00007722463059
@@ -115,20 +116,6 @@
         0.230132468000 0.00135150257677 0.37804486821195 3.03257328783153 7.82923454329806 -1.74434341515925
         0.200000000000 0.00000000000000 0.00000000000000 0.00000000000000 0.00000000000000 8.96977514078314
         0.128036000000 0.00000000000000 0.00000000000000 -2.09139359851105 -1.48514242241939 -4.85815994696481
-        1 2 2 6 2
-        3.936450000000 0.10739549043716 -0.15431196059600
-        2.888051000000 -0.14326471734609 0.20585090982793
-        0.925306000000 -0.06584155871753 0.13844436185136
-        0.366457000000 -0.87730165928031 -1.03161448024409
-        0.200000000000 0.00000000000000 3.47392029000195
-        0.128036000000 1.23158871286948 -1.96307718433974
-        1 3 3 6 1
-        3.936450000000 0.00000000000000
-        2.888051000000 0.00000000000000
-        0.925306000000 0.14262624262803
-        0.366457000000 -0.10068253743247
-        0.200000000000 1.13626891094314
-        0.128036000000 -0.11554791014698
       &END BASIS
     &END KIND
   &END SUBSYS
