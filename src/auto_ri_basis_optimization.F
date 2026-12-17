@@ -65,8 +65,7 @@ MODULE auto_ri_basis_optimization
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_ri_basis_optimization'
 
-   ! Discard null target directions and reject non-positive-semidefinite M_PQ or B_PQ spectra.
-   REAL(KIND=dp), PARAMETER :: relative_target_eigenval_threshold = 1.0E-12_dp
+   ! Reject non-positive-semidefinite M_PQ or B_PQ spectra.
    REAL(KIND=dp), PARAMETER :: conditioned_negative_eigenval_tolerance = SQRT(EPSILON(1.0_dp))
    ! Largest accepted deviation of the periodic AA metric from the identity after refinement.
    REAL(KIND=dp), PARAMETER :: eps_metric_defect = 1.0E-7_dp
@@ -602,8 +601,8 @@ CONTAINS
          nRI_kind, RI_size_opt_AA_requested, root_rank
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of_atom, sizes_opt_RI_AA
       LOGICAL                                            :: periodic
-      REAL(KIND=dp)                                      :: target_norm
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_atom
+      REAL(KIND=dp)                                      :: noise_floor_atom, target_norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_atom, noise_floor_AA
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: B_PQ, eigenval_AA, M_PQ, U_Pp_A_atom, &
                                                             X_Pi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_PQ_by_kind
@@ -616,7 +615,7 @@ CONTAINS
       periodic = PRESENT(density_owned)
       CALL initialize_AA_optimization(auto_ri, ri_rs, periodic, kind_of_atom, natom, nkind, &
                                       max_nRI_kind, RI_size_opt_AA_requested)
-      ALLOCATE (eigenval_AA(max_nRI_kind, natom), source=0.0_dp)
+      ALLOCATE (eigenval_AA(max_nRI_kind, natom), noise_floor_AA(natom), source=0.0_dp)
       ALLOCATE (sizes_opt_RI_AA(natom))
 
       CALL initialize_auto_ri_integrals(ri_rs)
@@ -657,7 +656,8 @@ CONTAINS
                                            M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), B_PQ, target_norm, X_Pi)
             ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
             CALL solve_AA_eigenproblem_periodic(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
-                                                X_Pi, B_PQ, target_norm, U_Pp_A_atom, eigenval_atom)
+                                                X_Pi, B_PQ, target_norm, U_Pp_A_atom, eigenval_atom, &
+                                                noise_floor_atom)
             DEALLOCATE (X_Pi)
          ELSE
             ALLOCATE (M_PQ(nRI_kind, nRI_kind))
@@ -673,9 +673,10 @@ CONTAINS
             END IF
             ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
             CALL solve_AA_eigenproblem(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
-                                       B_PQ, target_norm, U_Pp_A_atom, eigenval_atom)
+                                       B_PQ, target_norm, U_Pp_A_atom, eigenval_atom, noise_floor_atom)
          END IF
          eigenval_AA(1:SIZE(U_Pp_A_atom, 2), iatom) = eigenval_atom(1:SIZE(U_Pp_A_atom, 2))
+         noise_floor_AA(iatom) = noise_floor_atom
          auto_ri%sizes_opt_RI(iatom) = SIZE(U_Pp_A_atom, 2)
          U_Pp_A(1:SIZE(U_Pp_A_atom, 1), 1:SIZE(U_Pp_A_atom, 2), iatom) = U_Pp_A_atom
          DEALLOCATE (U_Pp_A_atom, eigenval_atom, B_PQ)
@@ -683,10 +684,12 @@ CONTAINS
       CALL ri_rs%para_env%sum(auto_ri%sizes_opt_RI)
       CALL ri_rs%para_env%sum(U_Pp_A)
       CALL ri_rs%para_env%sum(eigenval_AA)
+      CALL ri_rs%para_env%sum(noise_floor_AA)
       IF (periodic) THEN
-         CALL select_RI_sizes_periodic(eigenval_AA, RI_size_opt_AA_requested, 1, sizes_opt_RI_AA)
+         CALL select_RI_sizes_periodic(eigenval_AA, noise_floor_AA, RI_size_opt_AA_requested, 1, &
+                                       sizes_opt_RI_AA)
       ELSE
-         CALL select_RI_sizes(eigenval_AA, RI_size_opt_AA_requested, 1, sizes_opt_RI_AA)
+         CALL select_RI_sizes(eigenval_AA, noise_floor_AA, RI_size_opt_AA_requested, 1, sizes_opt_RI_AA)
       END IF
       auto_ri%sizes_opt_RI(:) = sizes_opt_RI_AA
       DO iatom = 1, natom
@@ -824,20 +827,23 @@ CONTAINS
 !> \brief Solves eigenvalue problem B^A U^A=M^A U^A λ^A in Eq. (6).
 !>
 !>        Columns are ordered from the largest to the smallest λ^A.
-!>        Columns are retained when λ_i/λ_max >= eigenval_threshold.
+!>        Directions with λ_i below the rounding noise of B_ij are ordered by
+!>        order_unseen_directions instead of by noise.
 !> \param M_PQ metric of the large reference RI basis
 !> \param B_PQ normalized atom-local target matrix B^A
 !> \param target_normalization ...
 !> \param U_Pp_A selected AA contractions from the large RI basis P to optimized functions p
 !> \param eigenval normalized target eigenvalues in descending order
+!> \param noise_floor rounding noise of the eigenvalues, see target_rounding_noise_threshold
 ! **************************************************************************************************
-   SUBROUTINE solve_AA_eigenproblem(M_PQ, B_PQ, target_normalization, U_Pp_A, eigenval)
+   SUBROUTINE solve_AA_eigenproblem(M_PQ, B_PQ, target_normalization, U_Pp_A, eigenval, noise_floor)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ, B_PQ
       REAL(KIND=dp), INTENT(IN)                          :: target_normalization
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: U_Pp_A
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: eigenval
+      REAL(KIND=dp), INTENT(OUT)                         :: noise_floor
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_AA_eigenproblem'
 
@@ -870,7 +876,9 @@ CONTAINS
          CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
       END IF
       eigenval_B(:) = MAX(eigenval_B, 0.0_dp)
-      nret = COUNT(eigenval_B/largest_score >= relative_target_eigenval_threshold)
+      noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
+      CALL order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
+      nret = COUNT(eigenval_B > 0.0_dp)
       ALLOCATE (U_Pp_A(n, nret), eigenval(M_PQ_rank))
       DO i = 1, M_PQ_rank
          eigenval(i) = eigenval_B(M_PQ_rank - i + 1)
@@ -921,15 +929,59 @@ CONTAINS
 
    END SUBROUTINE solve_AA_eigenproblem
 
+! **************************************************************************************************
+!> \brief Orders the directions of the reference RI basis that the target does not see.
+!>
+!>        Eigenvalues of B_ij below noise_floor are rounding noise, and so are their eigenvectors
+!>        inside this null space; selecting some of them by these eigenvalues makes the RI basis
+!>        change from run to run (MPI/OpenMP split, order of floating-point sums). They are still
+!>        useful RI functions (e.g. for exchange), so they stay available, ordered deterministically:
+!>        first the functions with the smallest coefficient norm |X v|^2 at unit Coulomb norm, i.e.
+!>        those built from the best-conditioned eigenvectors of the reference metric. Their
+!>        eigenvalues are replaced by positive scores below noise_floor/10 in this order.
+!> \param X_Pi inverse metric factor with X^T M X = I
+!> \param noise_floor rounding noise of the target eigenvalues
+!> \param U_ij eigenvectors of B_ij in ascending order of eigenval_B; null space reordered on return
+!> \param eigenval_B ascending eigenvalues of B_ij; null space replaced by the scores on return
+! **************************************************************************************************
+   SUBROUTINE order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: X_Pi
+      REAL(KIND=dp), INTENT(IN)                          :: noise_floor
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: U_ij
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eigenval_B
+
+      INTEGER                                            :: i, n_unseen
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: coefficient_norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: G, U_unseen, XU_unseen
+
+      n_unseen = COUNT(eigenval_B < noise_floor)
+      IF (n_unseen == 0) RETURN
+      ALLOCATE (XU_unseen(SIZE(X_Pi, 1), n_unseen), G(n_unseen, n_unseen), coefficient_norm(n_unseen))
+      XU_unseen(:, :) = MATMUL(X_Pi, U_ij(:, 1:n_unseen))
+      G(:, :) = MATMUL(TRANSPOSE(XU_unseen), XU_unseen)
+      CALL diamat_all(G, coefficient_norm, dac=.TRUE.)
+      ALLOCATE (U_unseen(SIZE(U_ij, 1), n_unseen))
+      U_unseen(:, :) = MATMUL(U_ij(:, 1:n_unseen), G)
+      ! ascending scores: the largest coefficient norm first, the smallest at position n_unseen
+      DO i = 1, n_unseen
+         U_ij(:, i) = U_unseen(:, n_unseen - i + 1)
+         eigenval_B(i) = 0.1_dp*noise_floor*coefficient_norm(1)/coefficient_norm(n_unseen - i + 1)
+      END DO
+
+   END SUBROUTINE order_unseen_directions
+
+! **************************************************************************************************
 !> \brief Selects the requested RI sizes from the largest positive eigenvalues.
 !> \param eigenval_by_block descending eigenvalues; zero pads unavailable modes
+!> \param noise_floor_by_block rounding noise of the eigenvalues of each block
 !> \param RI_size_requested requested total number of functions
 !> \param RI_size_minimum minimum retained size in every nonempty block
 !> \param sizes_RI_selected number retained from each block
 ! **************************************************************************************************
-   SUBROUTINE select_RI_sizes(eigenval_by_block, RI_size_requested, RI_size_minimum, &
-                              sizes_RI_selected)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :)
+   SUBROUTINE select_RI_sizes(eigenval_by_block, noise_floor_by_block, RI_size_requested, &
+                              RI_size_minimum, sizes_RI_selected)
+      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :), &
+                                                            noise_floor_by_block(:)
       INTEGER, INTENT(IN)                                :: RI_size_requested, RI_size_minimum
       INTEGER, INTENT(OUT)                               :: sizes_RI_selected(:)
 
@@ -961,7 +1013,7 @@ CONTAINS
             block = (indices(i) - 1)/nmode + 1
             sizes_RI_selected(block) = sizes_RI_selected(block) + 1
          END DO
-         CALL complete_degenerate_multiplets(eigenval_by_block, sizes_RI_selected)
+         CALL complete_degenerate_multiplets(eigenval_by_block, noise_floor_by_block, sizes_RI_selected)
       END IF
 
       CALL timestop(handle)
@@ -1768,21 +1820,25 @@ CONTAINS
 !> \brief Solves eigenvalue problem B^A U^A=M^A U^A λ^A in Eq. (6).
 !>
 !>        Columns are ordered from the largest to the smallest λ^A.
-!>        Columns are retained when λ_i/λ_max >= eigenval_threshold.
+!>        Directions with λ_i below the rounding noise of B_ij are ordered by
+!>        order_unseen_directions instead of by noise.
 !> \param M_PQ metric of the large reference RI basis
 !> \param X_Pi inverse metric factor with X^T M X = I
 !> \param B_PQ normalized target X^T B^A X, formed directly from transformed integrals
 !> \param target_normalization ...
 !> \param U_Pp_A selected AA contractions from the large RI basis P to optimized functions p
 !> \param eigenval normalized target eigenvalues in descending order
+!> \param noise_floor rounding noise of the eigenvalues, see target_rounding_noise_threshold
 ! **************************************************************************************************
-   SUBROUTINE solve_AA_eigenproblem_periodic(M_PQ, X_Pi, B_PQ, target_normalization, U_Pp_A, eigenval)
+   SUBROUTINE solve_AA_eigenproblem_periodic(M_PQ, X_Pi, B_PQ, target_normalization, U_Pp_A, &
+                                             eigenval, noise_floor)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ, X_Pi, B_PQ
       REAL(KIND=dp), INTENT(IN)                          :: target_normalization
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: U_Pp_A
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: eigenval
+      REAL(KIND=dp), INTENT(OUT)                         :: noise_floor
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_AA_eigenproblem_periodic'
 
@@ -1815,7 +1871,9 @@ CONTAINS
       ! Only positive target modes can contribute to the optimized RI basis.
       ! Discard negative modes after diagonalization; they are never selected.
       eigenval_B(:) = MAX(eigenval_B, 0.0_dp)
-      nret = COUNT(eigenval_B/largest_score >= relative_target_eigenval_threshold)
+      noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
+      CALL order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
+      nret = COUNT(eigenval_B > 0.0_dp)
       ALLOCATE (U_Pp_A(n, nret), eigenval(M_PQ_rank))
       DO i = 1, M_PQ_rank
          eigenval(i) = eigenval_B(M_PQ_rank - i + 1)
@@ -1892,19 +1950,43 @@ CONTAINS
    END SUBROUTINE solve_AA_eigenproblem_periodic
 
 ! **************************************************************************************************
+!> \brief Smallest relative target eigenvalue λ_i/λ_max that is above the rounding noise.
+!>
+!>        B_ij = X^T B X carries relative rounding errors up to EPSILON(1.0_dp)*κ(M), with κ(M) the
+!>        condition number of the kept reference metric. The columns of X are u_i/sqrt(m_i), so
+!>        κ(M) = max_i |X_i|^2 / min_i |X_i|^2. Target directions below 10*EPSILON(1.0_dp)*κ(M)
+!>        are rounding noise that changes from run to run; keeping them would make the number of
+!>        RI functions depend on the order of floating-point sums (MPI/OpenMP split).
+!> \param X_Pi inverse metric factor with X^T M X = I
+!> \return threshold for λ_i/λ_max
+! **************************************************************************************************
+   FUNCTION target_rounding_noise_threshold(X_Pi) RESULT(threshold)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: X_Pi
+      REAL(KIND=dp)                                      :: threshold
+
+      REAL(KIND=dp), DIMENSION(SIZE(X_Pi, 2))            :: column_norm
+
+      column_norm(:) = NORM2(X_Pi, DIM=1)
+      threshold = 10.0_dp*EPSILON(1.0_dp)*(MAXVAL(column_norm)/MINVAL(column_norm))**2
+
+   END FUNCTION target_rounding_noise_threshold
+
+! **************************************************************************************************
 !> \brief Selects the requested RI sizes from the largest positive eigenvalues.
 !> Scores within sqrt(machine epsilon) times the largest target score are numerically tied.
 !> Each group is anchored at its largest score; in the partially retained group, prefer the
 !> least populated block, then its index. Sorting and integer level filling retain descending
 !> prefixes in O(N log N + nblock log nmode), with at most the tolerance lost per selected mode.
 !> \param eigenval_by_block descending eigenvalues; zero pads unavailable modes
+!> \param noise_floor_by_block rounding noise of the eigenvalues of each block
 !> \param RI_size_requested requested total number of functions
 !> \param RI_size_minimum minimum retained size in every nonempty block
 !> \param sizes_RI_selected number retained from each block
 ! **************************************************************************************************
-   SUBROUTINE select_RI_sizes_periodic(eigenval_by_block, RI_size_requested, RI_size_minimum, &
-                                       sizes_RI_selected)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :)
+   SUBROUTINE select_RI_sizes_periodic(eigenval_by_block, noise_floor_by_block, RI_size_requested, &
+                                       RI_size_minimum, sizes_RI_selected)
+      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :), &
+                                                            noise_floor_by_block(:)
       INTEGER, INTENT(IN)                                :: RI_size_requested, RI_size_minimum
       INTEGER, INTENT(OUT)                               :: sizes_RI_selected(:)
 
@@ -1983,7 +2065,7 @@ CONTAINS
                CPASSERT(remaining == 0)
             END IF
          END DO
-         CALL complete_degenerate_multiplets(eigenval_by_block, sizes_RI_selected)
+         CALL complete_degenerate_multiplets(eigenval_by_block, noise_floor_by_block, sizes_RI_selected)
       END IF
 
       CALL timestop(handle)
@@ -1993,19 +2075,23 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Extends the selected sizes such that no degenerate multiplet is split: a block also takes
 !>        its next mode while that eigenvalue equals the smallest selected eigenvalue of any block
-!>        within degenerate_eigenval_tolerance. A split multiplet would make the RI basis depend on
+!>        within degenerate_eigenval_tolerance, plus the rounding noise of the two blocks for
+!>        eigenvalues above it (below it, the scores of order_unseen_directions are deterministic).
+!>        A split multiplet would make the RI basis depend on
 !>        the arbitrary eigenvectors inside the multiplet and break the symmetry between equivalent
 !>        atoms.
 !> \param eigenval_by_block descending eigenvalues; zero pads unavailable modes
+!> \param noise_floor_by_block rounding noise of the eigenvalues of each block
 !> \param sizes_RI_selected number of modes selected from each block, extended on return
 ! **************************************************************************************************
-   SUBROUTINE complete_degenerate_multiplets(eigenval_by_block, sizes_RI_selected)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :)
+   SUBROUTINE complete_degenerate_multiplets(eigenval_by_block, noise_floor_by_block, sizes_RI_selected)
+      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :), &
+                                                            noise_floor_by_block(:)
       INTEGER, INTENT(INOUT)                             :: sizes_RI_selected(:)
 
       INTEGER                                            :: iblock, jblock
       LOGICAL                                            :: extended
-      REAL(KIND=dp)                                      :: next_eigenval, smallest_selected
+      REAL(KIND=dp)                                      :: next_eigenval, noise, smallest_selected
 
       extended = .TRUE.
       DO WHILE (extended)
@@ -2017,7 +2103,10 @@ CONTAINS
             DO jblock = 1, SIZE(sizes_RI_selected)
                IF (sizes_RI_selected(jblock) == 0) CYCLE
                smallest_selected = eigenval_by_block(sizes_RI_selected(jblock), jblock)
-               IF (ABS(next_eigenval - smallest_selected) <= degenerate_eigenval_tolerance*smallest_selected) THEN
+               noise = MAX(noise_floor_by_block(iblock), noise_floor_by_block(jblock))
+               IF (MIN(next_eigenval, smallest_selected) < noise) noise = 0.0_dp
+               IF (ABS(next_eigenval - smallest_selected) <= degenerate_eigenval_tolerance*smallest_selected + &
+                   noise) THEN
                   sizes_RI_selected(iblock) = sizes_RI_selected(iblock) + 1
                   extended = .TRUE.
                   EXIT

@@ -45,9 +45,9 @@
 # 07: all-electron H₂ with GAPW and AUTO_RI: forces and stress include the one-centre terms of -E^xc and of the
 # relaxed density matrix; 7e-9 Ha/bohr and 0.004 bar.
 "07_RIRS_RPA_PBE_H2_all_electron_GAPW_forces_stress.inp"   = [
-  {matcher = "M011", tol = 1e-6, ref = -1.181211188442234},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0300430709},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00788342584},
-  {matcher = "M031", tol = 1e-5, ref = -15471.9146859}
+  {matcher = "M011", tol = 1e-6, ref = -1.181216857},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.029941786},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00791786968},
+  {matcher = "M031", tol = 1e-5, ref = -15428.86192}
 ]
 #EOF

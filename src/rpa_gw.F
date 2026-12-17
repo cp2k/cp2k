@@ -4243,6 +4243,8 @@ CONTAINS
 !>        Newton solution (Hartree)
 !> \param qp_multi a second solution within qp_maxz_radius carries more than a quarter of the weight,
 !>        or a solution of larger weight exists in the window given by qp_wide_below/qp_wide_above
+!> \param qp_found the search within qp_maxz_radius found a solution; if not, vec_gw_energ holds the
+!>        self-energy at the last Newton step, which solves no quasiparticle equation
 !> \param window_fit precomputed Nevanlinna fit for this window when no Pick diagnostic is requested
 !> \param qp_wide_below if > 0, the window for qp_multi starts this far below the smaller of the
 !>        DFT eigenvalue and the Newton solution (Hartree)
@@ -4259,8 +4261,8 @@ CONTAINS
                                 min_level_self_energy, max_level_self_energy, &
                                 dos_eta, dos_min, dos_max, e_fermi_ext, output_spin, output_kpoint, &
                                 ac_method, ac_used, ac_pick, num_fit_points_pade, qp_start_eigenval, &
-                                qp_newton_max_step, qp_maxz_radius, qp_multi, window_fit, &
-                                qp_wide_below, qp_wide_above)
+                                qp_newton_max_step, qp_maxz_radius, qp_multi, qp_found, &
+                                window_fit, qp_wide_below, qp_wide_above)
 
       ! Optional arguments for spectral function
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: vec_gw_energ
@@ -4289,7 +4291,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: num_fit_points_pade
       LOGICAL, INTENT(IN), OPTIONAL                      :: qp_start_eigenval
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: qp_newton_max_step, qp_maxz_radius
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: qp_multi
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: qp_multi, qp_found
       TYPE(nevanlinna_type), INTENT(IN), OPTIONAL, &
          TARGET                                          :: window_fit
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: qp_wide_below, qp_wide_above
@@ -4301,7 +4303,7 @@ CONTAINS
                                                             Sigma_c_gw_reorder
       INTEGER                                            :: handle, i_omega, idos, iunit, jquad, &
                                                             n_level_gw_ref, num_fit_pade, num_omega
-      LOGICAL                                            :: multi
+      LOGICAL                                            :: found, multi
       REAL(KIND=dp) :: e_fermi, energy_val, hedin_shift, level_energ_GW_start, max_step, omega, &
          omega_dos, omega_dos_pade_eval, sign_occ_virt
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: real_frequency, self_energy_im, &
@@ -4314,6 +4316,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       IF (PRESENT(qp_multi)) qp_multi = .FALSE.
+      IF (PRESENT(qp_found)) qp_found = .TRUE.
 
       ALLOCATE (vec_omega_fit_gw_sign(num_fit_points))
 
@@ -4478,11 +4481,13 @@ CONTAINS
                                  nev=nev, max_step=max_step)
          IF (PRESENT(qp_maxz_radius)) THEN
             IF (qp_maxz_radius > 0.0_dp) THEN
-               CALL select_qp_maxz(vec_gw_energ(n_level_gw), multi, Eigenval_scf(n_level_gw_ref), &
+               CALL select_qp_maxz(vec_gw_energ(n_level_gw), multi, found, &
+                                   Eigenval_scf(n_level_gw_ref), &
                                    vec_Sigma_x_minus_vxc_gw(n_level_gw_ref), e_fermi, &
                                    nparam_pade, omega_points_pade, coeff_pade, hedin_shift, &
                                    qp_maxz_radius, nev, qp_wide_below, qp_wide_above)
                IF (PRESENT(qp_multi)) qp_multi = multi
+               IF (PRESENT(qp_found)) qp_found = found
             END IF
          END IF
          z_value(n_level_gw) = 1.0_dp
@@ -4901,6 +4906,7 @@ CONTAINS
 !> \param gw_energ on input Sigma_c at the Newton solution, on output Sigma_c at the selected one
 !> \param qp_multi a second solution within the radius carries more than a quarter of the weight,
 !>        or a solution of larger weight exists in the wide window
+!> \param qp_found a solution exists within the radius; if not, gw_energ is left unchanged
 !> \param Eigenval_scf DFT eigenvalue
 !> \param Sigma_x_minus_vxc_gw Sigma_x - v_xc
 !> \param e_fermi Fermi level
@@ -4915,12 +4921,13 @@ CONTAINS
 !> \param wide_above if present and > 0, the wide window ends wide_above above the larger of the
 !>        DFT eigenvalue and the Newton solution (Hartree)
 ! **************************************************************************************************
-   SUBROUTINE select_qp_maxz(gw_energ, qp_multi, Eigenval_scf, Sigma_x_minus_vxc_gw, e_fermi, &
+   SUBROUTINE select_qp_maxz(gw_energ, qp_multi, qp_found, Eigenval_scf, Sigma_x_minus_vxc_gw, &
+                             e_fermi, &
                              nparam_pade, omega_points_pade, coeff_pade, hedin_shift, radius, nev, &
                              wide_below, wide_above)
 
       REAL(KIND=dp), INTENT(INOUT)                       :: gw_energ
-      LOGICAL, INTENT(OUT)                               :: qp_multi
+      LOGICAL, INTENT(OUT)                               :: qp_multi, qp_found
       REAL(KIND=dp), INTENT(IN)                          :: Eigenval_scf, Sigma_x_minus_vxc_gw, &
                                                             e_fermi
       INTEGER, INTENT(IN)                                :: nparam_pade
@@ -4964,6 +4971,7 @@ CONTAINS
          root_z(n_root) = z_root
       END DO
 
+      qp_found = (n_root > 0)
       IF (n_root > 0) THEN
          i_best = MAXLOC(root_z(1:n_root), 1)
          CALL evaluate_ac_function(nev, root_e(i_best) - e_fermi - hedin_shift, nparam_pade, &

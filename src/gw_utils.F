@@ -3876,13 +3876,16 @@ CONTAINS
          bs_env%time_frequency_grid_sigma = bs_env%time_frequency_grid
       END IF
 
-      ! determine number of fit points in the interval [0,ω_max] for virt, or [-ω_max,0] for occ
-      bs_env%num_freq_points_fit = COUNT(bs_env%time_frequency_grid%frequency < bs_env%freq_max_fit)
+      ! determine number of fit points in the interval [0,ω_max] for virt, or [-ω_max,0] for occ;
+      ! a Padé fit needs at least two points (get_pade_parameters divides by the number of
+      ! parameters minus one), so the two lowest frequencies are taken when fewer lie below ω_max
+      bs_env%num_freq_points_fit = MAX(MIN(2, num_time_freq_points), &
+                                       COUNT(bs_env%time_frequency_grid%frequency < bs_env%freq_max_fit))
 
       ! iω values for the analytic continuation Σ^c_n(iω,k) -> Σ^c_n(ϵ,k)
       ALLOCATE (bs_env%imag_freq_points_fit(bs_env%num_freq_points_fit))
-      bs_env%imag_freq_points_fit(:) = PACK(bs_env%time_frequency_grid%frequency, &
-                                            bs_env%time_frequency_grid%frequency < bs_env%freq_max_fit)
+      bs_env%imag_freq_points_fit(:) = &
+         bs_env%time_frequency_grid%frequency(1:bs_env%num_freq_points_fit)
 
       ! reset the number of Padé parameters if smaller than the number of
       ! imaginary-frequency points for the fit
@@ -4444,7 +4447,7 @@ CONTAINS
 !> \param ispin ...
 !> \param Sigma_c_ikp_n_qp Σ^c at the quasiparticle energy; replaced by the window median
 !> \param unstable the window solutions of the level spread more than window_spread, or fewer than two
-!>        windows have a Nevanlinna interpolant
+!>        windows have a Nevanlinna interpolant or a solution of the quasiparticle equation
 !> \param multi more than half of the windows find a second solution of comparable weight
 !> \param n_window number of fit windows, zero if none are available
 ! **************************************************************************************************
@@ -4469,7 +4472,8 @@ CONTAINS
                                                             n_ranks, n_valid, n_w
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count, nev_count, order, &
                                                             sort_index, window_size
-      LOGICAL                                            :: multi_i
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: n_found
+      LOGICAL                                            :: found_i, multi_i
       REAL(KIND=dp)                                      :: v
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: m_dummy, q_sorted, w_sel, z_dummy
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: q_win
@@ -4508,16 +4512,17 @@ CONTAINS
          sig_sel(:, j) = Sigma_c_ikp_n_freq(:, order(j))
       END DO
       ALLOCATE (q_win(n_mo, n_window), q_sorted(n_window), sort_index(n_window), multi_count(n_mo), &
-                nev_count(n_mo), z_dummy(n_mo), m_dummy(n_mo))
+                nev_count(n_mo), z_dummy(n_mo), m_dummy(n_mo), n_found(n_mo, n_window))
       q_win(:, :) = 0.0_dp
+      n_found(:, :) = 0
       multi_count(:) = 0
       nev_count(:) = 0
 
       !$OMP PARALLEL DEFAULT(NONE) IF (n_mo - first_mo >= n_ranks) &
       !$OMP SHARED(bs_env, first_mo, n_mo, n_ranks, ispin, window_grid, n_window, window_size, w_sel, &
       !$OMP        z_dummy, m_dummy, sig_sel, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, q_win, multi_count, &
-      !$OMP        nev_count) &
-      !$OMP PRIVATE(fits, i_win, k_w, multi_i)
+      !$OMP        nev_count, n_found) &
+      !$OMP PRIVATE(fits, i_win, k_w, multi_i, found_i)
       ! Construct each thread's fits locally so their allocatable components start unallocated.
       ALLOCATE (fits(n_window))
       !$OMP DO SCHEDULE(STATIC)
@@ -4535,10 +4540,12 @@ CONTAINS
                                    0.0_dp, .TRUE., .FALSE., 1, e_fermi_ext=bs_env%e_fermi(ispin), &
                                    ac_method=gw_ac_nevanlinna, qp_start_eigenval=.TRUE., &
                                    qp_newton_max_step=nevanlinna_qp_newton_max_step, &
-                                   qp_maxz_radius=nevanlinna_qp_maxz_radius, qp_multi=multi_i, window_fit=fits(i_win), &
+                                   qp_maxz_radius=nevanlinna_qp_maxz_radius, qp_multi=multi_i, &
+                                   qp_found=found_i, window_fit=fits(i_win), &
                                    qp_wide_below=nevanlinna_qp_wide_below, &
                                    qp_wide_above=nevanlinna_qp_wide_above)
             IF (multi_i) multi_count(i_mo) = multi_count(i_mo) + 1
+            IF (found_i) n_found(i_mo, i_win) = 1
          END DO
       END DO
       !$OMP END DO NOWAIT
@@ -4548,12 +4555,15 @@ CONTAINS
       CALL bs_env%para_env%sum(q_win)
       CALL bs_env%para_env%sum(multi_count)
       CALL bs_env%para_env%sum(nev_count)
+      CALL bs_env%para_env%sum(n_found)
       multi(:) = (2*multi_count(:) > n_window)
 
       DO i_mo = 1, n_mo
-         ! sort the valid window solutions
+         ! sort the valid window solutions; a window whose quasiparticle equation has no solution
+         ! gives no value
          n_valid = 0
          DO i_win = 1, n_window
+            IF (n_found(i_mo, i_win) == 0) CYCLE
             v = q_win(i_mo, i_win)
             IF (.NOT. (v == v) .OR. ABS(v) > max_abs_sigma) CYCLE
             n_valid = n_valid + 1
