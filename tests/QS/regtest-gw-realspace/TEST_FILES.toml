@@ -97,4 +97,8 @@
 # Slab in the yz plane (PERIODIC YZ): 10_RIRS_G0W0_PBE_2D_Gamma_H2_GPW.inp with the Cartesian axes and cell
 # vectors cyclically permuted, (x, y, z) -> (z, x, y); same physical system, same gap.
 "20_RIRS_G0W0_PBE_2D_Gamma_H2_GPW_YZ.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 19.029}]
+
+# Ne with FREQ_MAX_FIT 1 eV: only one imaginary frequency lies below FREQ_MAX_FIT; the analytic continuation
+# then uses the two lowest frequencies.
+"21_RIRS_G0W0_PBE_Ne_one_fit_frequency.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 28.404}]
 #EOF

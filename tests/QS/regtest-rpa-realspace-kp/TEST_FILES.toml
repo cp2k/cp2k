@@ -1,14 +1,14 @@
 # RI-RS RPA total energy with k-points: even mesh without and odd mesh with q = 0.
 # E^EXX on even meshes needs at least 4 k points per direction.
 "01_RIRS_RPA_PBE_periodic_H2.inp"                     = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8339548518},
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8338922021},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472992370},
-  {matcher = "M011", tol = 1e-5, ref = -0.9386452736}
+  {matcher = "M011", tol = 1e-5, ref = -0.9385828016}
 ]
 "02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"               = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8337215220},
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8336867269},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471527421},
-  {matcher = "M011", tol = 1e-5, ref = -0.9382680191}
+  {matcher = "M011", tol = 1e-5, ref = -0.9382334024}
 ]
 # All-electron GAPW with a tabulated RI-RS grid, analytic d_lP, and an AO set with l_min = 1.
 "03_RIRS_RPA_PBE_periodic_H2_all_electron.inp"        = [
@@ -25,8 +25,8 @@
 # of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"            = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727403207},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049857179}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727046783},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.104983392}
 ]
 # 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
@@ -42,13 +42,13 @@
 # Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ removes only
 # the fit error of the charge of the pairs i = a of the partially occupied bands (intraband response), whose exact charge is 1.
 "08_RIRS_RPA_PBE_H_finite_temperature_odd_k.inp"      = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2691047964},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0956708828}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2690932127},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0956690272}
 ]
 # RI-RS grid and AUTO_RI contraction read from the restart file of 01 (which runs first) in a cell 3.3 % larger than
 # in 01; the grid points keep their distance vectors to the atoms
 "09_RIRS_RPA_PBE_periodic_H2_restart_larger_cell.inp" = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8342969229},
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8342322096},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472979037}
 ]
 #EOF
