@@ -39,7 +39,6 @@
 "h2o_lsd_lda_analytic.inp"       = [{matcher = "E_total", tol = 1.0E-10, ref = -16.66700279732257}]
 "h2o_lsd_gga_analytic.inp"       = [{matcher = "E_total", tol = 1.0E-10, ref = -16.77634038827069}]
 # Check spin-polarized TPSS forces without a second excited-state SCF.
-# The SCF starts from the PBE wavefunction of h2o_lsd_gga_analytic.inp (same molecule and project name).
 "h2o_lsd_mgga_tau_analytic.inp"  = [
   {matcher = "E_total", tol = 1.0E-10, ref = -16.80044630350844},
   {matcher = "Atomic_force_1_z", tol = 1.0E-06, ref = 0.0426839169},

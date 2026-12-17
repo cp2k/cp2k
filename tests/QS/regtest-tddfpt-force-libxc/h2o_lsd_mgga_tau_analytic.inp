@@ -9,6 +9,8 @@
   &DFT
     CHARGE 1
     LSD
+    ! converged TPSS ground state of this input: the SCF starts converged
+    WFN_RESTART_FILE_NAME h2o_lsd_mgga_tau_analytic-RESTART.wfn
     &EXCITED_STATES T
       STATE 1
     &END EXCITED_STATES
