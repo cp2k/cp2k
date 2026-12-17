@@ -11,6 +11,7 @@ COPY ./tools/docker/scripts/install_doxygen.sh .
 COPY ./tools/pao-ml/requirements.txt pao-ml-requirements.txt
 RUN ./install_doxygen.sh
 ENV PATH="/opt/venv/bin:$PATH"
+RUN test -x /usr/bin/gnutee && ln -s /usr/bin/gnutee /usr/local/bin/tee
 
 # Install sources.
 ARG GIT_COMMIT_SHA

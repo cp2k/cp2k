@@ -10,6 +10,7 @@ WORKDIR /opt/cp2k-precommit
 COPY ./tools/precommit/ /opt/cp2k-precommit/
 RUN ./install_requirements.sh
 ENV PATH="/opt/venv/bin:/opt/cp2k-precommit:$PATH"
+RUN test -x /usr/bin/gnutee && ln -s /usr/bin/gnutee /usr/local/bin/tee
 
 # Install sources.
 WORKDIR /opt/cp2k
