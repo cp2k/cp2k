@@ -28,6 +28,10 @@
   {matcher = "E_total", tol = 1e-13, ref = -4.35025489265731},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1}
 ]
+"h_fcc_sym_red_fft.inp"                              = [
+  {matcher = "E_total", tol = 1e-13, ref = -4.35025489265731},
+  {matcher = "N_special_kpoints", tol = 0.0, ref = 1}
+]
 "h_fcc_spglib_method.inp"                            = [
   {matcher = "E_total", tol = 1e-13, ref = -4.35025489265731},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1}
