@@ -989,7 +989,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
       REAL(KIND=dp), PARAMETER :: omega_ri_gamma = 0.8_dp, &
-         regularization_ri_non_periodic_and_gamma = 1.0E-8_dp
+         regularization_ri_non_periodic_and_gamma = 1.0E-6_dp
 
       INTEGER                                            :: exchange_grid(3), handle, u
       LOGICAL                                            :: do_BvK_cell
