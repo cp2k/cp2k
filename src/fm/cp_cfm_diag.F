@@ -39,7 +39,9 @@ MODULE cp_cfm_diag
                          set_removed_eigval_to
    USE cp_cfm_elpa, ONLY: cp_cfm_diag_elpa, &
                           is_elpa_c_broken
-   USE cp_fm_cusolver_api, ONLY: cp_cfm_general_cusolver
+   USE cp_fm_cusolver_api, ONLY: cp_cfm_general_cusolver, &
+                                 cp_fm_cusolver_uses_dense
+   USE cp_fm_struct, ONLY: cp_fm_struct_type
 #if defined(__CUSOLVER) || defined(__CUSOLVERMP)
    USE cp_fm_cusolver_api, ONLY: cp_cfm_diag_cusolver
 #endif
@@ -55,6 +57,7 @@ MODULE cp_cfm_diag
    USE machine, ONLY: default_output_unit
    USE mathconstants, ONLY: z_one, &
                             z_zero
+   USE mathlib, ONLY: diag_complex
    USE parallel_gemm_api, ONLY: parallel_gemm
 #if defined (__HAS_IEEE_EXCEPTIONS)
    USE ieee_exceptions, ONLY: ieee_get_halting_mode, &
@@ -80,6 +83,7 @@ MODULE cp_cfm_diag
       INTEGER, ALLOCATABLE :: iwork(:)
    END TYPE cp_cfm_diag_workspace_type
    PUBLIC :: cp_cfm_heevd_local, cp_cfm_local_workspace_prepare
+   PUBLIC :: cp_cfm_local_diag_layout, cp_cfm_heevd_array
 
 CONTAINS
 
@@ -139,6 +143,49 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cp_cfm_heevd
+
+! **************************************************************************************************
+!> \brief Select the single-device solver before a loop over local Hermitian problems.
+!> \param layout Square matrix on a single-rank communicator
+!> \return The borrowed layout for a single device, or a null pointer for threaded LAPACK loops
+! **************************************************************************************************
+   FUNCTION cp_cfm_local_diag_layout(layout) RESULT(selected)
+      TYPE(cp_fm_struct_type), INTENT(IN), TARGET        :: layout
+      TYPE(cp_fm_struct_type), POINTER                   :: selected
+
+      NULLIFY (selected)
+      IF (.NOT. cp_fm_cusolver_uses_dense(layout)) RETURN
+      IF (cusolver_selected(layout)) selected => layout
+   END FUNCTION cp_cfm_local_diag_layout
+
+! **************************************************************************************************
+!> \brief Solve a local Hermitian problem, keeping the input intact.
+!> \param matrix Input matrix
+!> \param vectors Eigenvectors
+!> \param values Eigenvalues
+!> \param layout Single-rank layout selected by cp_cfm_local_diag_layout, absent for LAPACK
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_heevd_array(matrix, vectors, values, layout)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: vectors(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: values(:)
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
+
+      TYPE(cp_cfm_type)                                  :: a, z
+
+      IF (PRESENT(layout)) THEN
+         CALL cp_cfm_create(a, layout, set_zero=.FALSE.)
+         CALL cp_cfm_create(z, layout, set_zero=.FALSE.)
+         a%local_data(:, :) = matrix
+         CALL cp_cfm_heevd(a, z, values)
+         vectors(:, :) = z%local_data
+         CALL cp_cfm_release(z)
+         CALL cp_cfm_release(a)
+      ELSE
+         CALL diag_complex(matrix, vectors, values)
+      END IF
+   END SUBROUTINE cp_cfm_heevd_array
 
 ! **************************************************************************************************
 !> \brief Perform a diagonalisation of a complex matrix

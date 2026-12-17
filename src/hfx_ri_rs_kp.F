@@ -49,6 +49,8 @@ MODULE hfx_ri_rs_kp
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
+   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd_array,&
+                                              cp_cfm_local_diag_layout
    USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
                                               cp_cfm_create,&
                                               cp_cfm_release,&
@@ -129,12 +131,11 @@ MODULE hfx_ri_rs_kp
         exchange_singular_correction_virial, forces_stress_from_ao_values, &
         forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
         full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, image_weights_of_ll, &
-        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, local_diag_layout, &
-        local_heevd, mesh_points_in_exchange_order, metric_and_coulomb_adjoints, &
-        min_screening_exponent, read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, &
-        ri_matrix_of_q_type, ri_rs_first_geometry_type, ri_rs_kp_create, &
-        ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
-        store_grid_and_auto_ri_of_first_geometry
+        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
+        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
+        ri_rs_first_geometry_type, ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, &
+        set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
    USE scf_control_types,               ONLY: scf_control_type
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
@@ -1236,11 +1237,11 @@ CONTAINS
       n_grid = ri_rs_hfx%ri_rs%n_grid_points
       nkp_local = SIZE(P_k, 3)
       ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
-      layout => local_diag_layout(ri_rs_hfx%ao_local)
+      layout => cp_cfm_local_diag_layout(ri_rs_hfx%ao_local)
       !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) SCHEDULE(STATIC) &
       !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues, layout)
       DO ik = 1, nkp_local
-         CALL local_heevd(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik), layout)
+         CALL cp_cfm_heevd_array(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik), layout)
          WHERE (ABS(eigenvalues(:, ik)) < eps_density_matrix_eigenvalue*MAXVAL(ABS(eigenvalues(:, ik)))) &
             eigenvalues(:, ik) = 0.0_dp
       END DO
@@ -1405,7 +1406,7 @@ CONTAINS
       !
       CALL cp_fm_struct_create(ri_local, context=blacs_local, nrow_global=ri_rs_hfx%ri_rs_kp%n_RI, &
                                ncol_global=ri_rs_hfx%ri_rs_kp%n_RI)
-      layout => local_diag_layout(ri_local)
+      layout => cp_cfm_local_diag_layout(ri_local)
       CALL compute_K_q_from_metric_and_coulomb(ri_rs_hfx%ri_rs_kp, qs_env, layout=layout, &
                                                scale_coulomb=ri_rs_hfx%scale_coulomb, &
                                                scale_long_range=ri_rs_hfx%scale_long_range, &
@@ -1785,7 +1786,7 @@ CONTAINS
       ! every rank first computes the orbitals of its own k points, all ranks at the same time,
       ! and then sends them to the distributed matrices
       ALLOCATE (C_local(n_ao, n_ao, nkp_local, nspins))
-      layout => local_diag_layout(ri_rs_hfx%ao_local)
+      layout => cp_cfm_local_diag_layout(ri_rs_hfx%ao_local)
       !$OMP PARALLEL DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) &
       !$OMP NUM_THREADS(MAX(1, MIN(nkp_local, omp_get_max_threads()))) SHARED(layout) &
       !$OMP SHARED(ri_rs_hfx, n_ao, nkp_local, nspins, P_k, C_local) &
@@ -1795,13 +1796,13 @@ CONTAINS
       !$OMP DO SCHEDULE(STATIC)
       DO ikp_local = 1, nkp_local
          work(:, :) = ri_rs_hfx%overlap_k(:, :, ikp_local)
-         CALL local_heevd(work, U, s_eigenvalues, layout)
+         CALL cp_cfm_heevd_array(work, U, s_eigenvalues, layout)
          S_half(:, :) = MATMUL(U*SPREAD(SQRT(s_eigenvalues), 1, n_ao), CONJG(TRANSPOSE(U)))
          S_minus_half(:, :) = MATMUL(U*SPREAD(1.0_dp/SQRT(s_eigenvalues), 1, n_ao), &
                                      CONJG(TRANSPOSE(U)))
          DO ispin = 1, nspins
             work(:, :) = MATMUL(S_half, MATMUL(P_k(:, :, ikp_local, ispin), S_half))
-            CALL local_heevd(work, U, occupation, layout)
+            CALL cp_cfm_heevd_array(work, U, occupation, layout)
             ! descending occupations; the reversed columns are copied first because MATMUL of
             ! libgfortran (GCC 13-15) corrupts the heap for complex sections with negative
             ! stride, n > 128 (cf. GCC PR 97063)
