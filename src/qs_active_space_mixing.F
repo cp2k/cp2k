@@ -17,7 +17,8 @@ MODULE qs_active_space_mixing
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
-   USE mathlib,                         ONLY: invert_matrix
+   USE mathlib,                         ONLY: get_pseudo_inverse_svd,&
+                                              invert_matrix
    USE qs_active_space_types,           ONLY: active_space_type
    USE qs_density_mixing_types,         ONLY: &
         broyden_mixing_nr, direct_mixing_nr, gspace_mixing_nr, mixing_storage_create, &
@@ -239,7 +240,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: p_mixed
 
       INTEGER                                            :: i, ib, ibb, j, nb, nbuffer, ndim
-      REAL(KIND=dp)                                      :: inv_err, norm_c_inv, res_norm
+      REAL(KIND=dp)                                      :: coeff_sum, res_norm
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: alpha_c, p_diis
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: c, c_inv
       TYPE(mixing_storage_type), POINTER                 :: mixing_store
@@ -261,8 +262,8 @@ CONTAINS
       IF (nb == 1 .OR. res_norm < 1.E-14_dp) THEN
          CALL active_space_direct_mix(p_old, p_solver, mixing_store%alpha, p_mixed)
       ELSE
-         ALLOCATE (c(nb, nb))
-         ALLOCATE (c_inv(nb, nb))
+         ALLOCATE (c(nb + 1, nb + 1))
+         ALLOCATE (c_inv(nb + 1, nb + 1))
          ALLOCATE (alpha_c(nb))
          ALLOCATE (p_diis(ndim))
 
@@ -275,14 +276,17 @@ CONTAINS
             END DO
          END DO
 
-         CALL invert_matrix(c, c_inv, inv_err, improve=.TRUE.)
-         norm_c_inv = SUM(c_inv)
-         IF (ABS(norm_c_inv) < 1.E-14_dp) THEN
+         ! Include the unit-sum constraint before discarding dependent history
+         ! directions. Scale the Gram block so the cutoff is independent of |r|.
+         c(1:nb, 1:nb) = c(1:nb, 1:nb)/MAXVAL(c(1:nb, 1:nb))
+         c(nb + 1, 1:nb) = 1.0_dp
+         c(1:nb, nb + 1) = 1.0_dp
+         CALL get_pseudo_inverse_svd(c, c_inv, 1.E-12_dp)
+         coeff_sum = SUM(c_inv(1:nb, nb + 1))
+         IF (ABS(coeff_sum) < 1.E-14_dp) THEN
             CALL active_space_direct_mix(p_old, p_solver, mixing_store%alpha, p_mixed)
          ELSE
-            DO i = 1, nb
-               alpha_c(i) = SUM(c_inv(:, i))/norm_c_inv
-            END DO
+            alpha_c = c_inv(1:nb, nb + 1)/coeff_sum
 
             p_diis(:) = 0.0_dp
             DO i = 1, nb
@@ -495,12 +499,18 @@ CONTAINS
 !> \brief Update active space density matrix from Fortran arrays
 !> \param p_act_mo_a alpha density matrix in active space MO basis
 !> \param active_space_env active space environment
+!> \param eps_rdm convergence threshold for the unmixed density residual
+!> \param rdm_residual maximum absolute density residual over both spin channels
+!> \param converged energy convergence on entry, joint convergence on return
 !> \param p_act_mo_b beta density matrix in active space MO basis
 !> \author Vladimir Rybkin
 ! **************************************************************************************************
-   SUBROUTINE update_active_density(p_act_mo_a, active_space_env, p_act_mo_b)
+   SUBROUTINE update_active_density(p_act_mo_a, active_space_env, eps_rdm, rdm_residual, converged, p_act_mo_b)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: p_act_mo_a
       TYPE(active_space_type), POINTER                   :: active_space_env
+      REAL(KIND=dp), INTENT(IN)                          :: eps_rdm
+      REAL(KIND=dp), INTENT(OUT)                         :: rdm_residual
+      LOGICAL, INTENT(INOUT)                             :: converged
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: p_act_mo_b
 
       INTEGER                                            :: i1, i2, idx, ispin, m1, m2, nact2, &
@@ -538,6 +548,13 @@ CONTAINS
             END DO
          END DO
       END DO
+
+      ! A small mixing step need not imply a small fixed-point residual.
+      rdm_residual = MAXVAL(ABS(p_solver - p_old))
+      IF (eps_rdm > 0.0_dp) THEN
+         converged = converged .AND. rdm_residual <= eps_rdm
+         IF (converged) RETURN
+      END IF
 
       CALL mix_active_density_vector(active_space_env, p_old, p_solver, p_mixed)
 

@@ -13,7 +13,8 @@
       ACTIVE_ORBITAL_INDICES 1 2 3 4 5 6
       AS_SOLVER FCI
       EPS_ITER 1E-8
-      MAX_ITER 5
+      EPS_RDM 1E-6
+      MAX_ITER 10
       ORBITAL_SELECTION MANUAL
       SCF_EMBEDDING T
       &ERI
@@ -28,8 +29,12 @@
       &FCIDUMP ON
       &END FCIDUMP
       &MIXING
-        ALPHA 1.0
-        METHOD DIRECT_P_MIXING
+        ! The energy converges before the density, with nearly dependent residuals.
+        ALPHA 0.05
+        METHOD PULAY_MIXING
+        NBUFFER 8
+        PULAY_ALPHA 0.0
+        PULAY_BETA 0.05
       &END MIXING
     &END ACTIVE_SPACE
     &MGRID

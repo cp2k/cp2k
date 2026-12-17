@@ -3393,8 +3393,8 @@ CONTAINS
       INTEGER                                            :: handle, iter, iw, max_iter
       LOGICAL                                            :: converged, do_scf_embedding
       REAL(KIND=dp)                                      :: delta_E, energy_corr, energy_new, &
-                                                            energy_old, energy_scf, eps_iter, t1, &
-                                                            t2
+                                                            energy_old, energy_scf, eps_iter, &
+                                                            eps_rdm, rdm_residual, t1, t2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: p_act_mo_a, p_act_mo_b
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
@@ -3419,6 +3419,8 @@ CONTAINS
       IF (max_iter < 0) CPABORT("Specify a non-negative number of max iterations.")
       CALL section_vals_val_get(as_input, "EPS_ITER", r_val=eps_iter)
       IF (eps_iter < 0.0_dp) CPABORT("Specify a non-negative convergence threshold.")
+      CALL section_vals_val_get(as_input, "EPS_RDM", r_val=eps_rdm)
+      IF (.NOT. (eps_rdm >= 0.0_dp)) CPABORT("EPS_RDM must be non-negative.")
 
       CALL get_qs_env(qs_env, rho=rho, energy=energy, ks_env=ks_env)
       CALL qs_rho_get(rho, rho_ao=rho_ao)
@@ -3427,11 +3429,12 @@ CONTAINS
          WRITE (UNIT=iw, FMT="(/,T2,A,/)") &
             "RANGE-SEPARATED DFT EMBEDDING WITH LIBFCI SOLVER"
          WRITE (iw, '(T3,A,T68,I12)') "Max. iterations", max_iter
-         WRITE (iw, '(T3,A,T68,E12.4)') "Conv. threshold", eps_iter
+         WRITE (iw, '(T3,A,T68,E12.4)') "Energy threshold", eps_iter
+         WRITE (iw, '(T3,A,T68,E12.4)') "1-RDM threshold", eps_rdm
          WRITE (iw, '(T3,A,T68,A)') "Density mixer", TRIM(active_space_mixing_label(active_space_env))
          WRITE (iw, '(T3,A,T66,F14.2)') "Mixing alpha", active_space_env%alpha
-         WRITE (UNIT=iw, FMT="(/,T3,A,T11,A,T21,A,T34,A,T55,A,T75,A,/,T3,A)") &
-            "Iter", "Update", "Time", "Corr. energy", "Total energy", "Change", REPEAT("-", 78)
+         WRITE (UNIT=iw, FMT="(/,T3,A,T11,A,T21,A,T34,A,T55,A,T75,A,T84,A,/,T3,A)") &
+            "Iter", "Update", "Time", "Corr. energy", "Total energy", "Change", "Max |dP|", REPEAT("-", 90)
       END IF
 
       iter = 0
@@ -3443,32 +3446,28 @@ CONTAINS
       DO WHILE (iter < max_iter)
          iter = iter + 1
 
-         IF (active_space_env%nspins == 2) THEN
-            CALL solve_active_space_fci(active_space_env, para_env, p_act_mo_a, p_act_mo_b)
-            active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
-            CALL update_active_density(p_act_mo_a, active_space_env, p_act_mo_b)
-            DEALLOCATE (p_act_mo_a, p_act_mo_b)
-         ELSE
-            CALL solve_active_space_fci(active_space_env, para_env, p_act_mo_a)
-            active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
-            CALL update_active_density(p_act_mo_a, active_space_env)
-            DEALLOCATE (p_act_mo_a)
-         END IF
+         CALL solve_active_space_fci(active_space_env, para_env, p_act_mo_a, p_act_mo_b)
+         active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
 
          energy_old = energy_new
          energy_new = active_space_env%energy_total
          energy_corr = energy_new - energy_scf
          delta_E = energy_new - energy_old
+         converged = do_scf_embedding .AND. ABS(delta_E) <= eps_iter
+         CALL update_active_density(p_act_mo_a, active_space_env, eps_rdm, rdm_residual, converged, p_act_mo_b)
 
          t2 = t1
          t1 = m_walltime()
          IF (iw > 0) THEN
             WRITE (UNIT=iw, &
-                   FMT="(T3,I4,T11,A,T19,F6.1,T28,F18.10,T49,F18.10,T70,ES11.2)") &
+                   FMT="(T3,I4,T11,A,T19,F6.1,T28,F18.10,T49,F18.10,T70,ES11.2,T82,ES11.2)") &
                iter, TRIM(active_space_mixing_label(active_space_env)), &
-               t1 - t2, energy_corr, energy_new, delta_E
+               t1 - t2, energy_corr, energy_new, delta_E, rdm_residual
             CALL m_flush(iw)
          END IF
+
+         ! Keep the Hamiltonian whose energy and density passed both tests.
+         IF (converged .AND. eps_rdm > 0.0_dp) EXIT
 
          CALL update_density_ao(active_space_env, rho_ao)
          CALL qs_rho_update_rho(rho, qs_env=qs_env)
@@ -3489,20 +3488,15 @@ CONTAINS
             END IF
             converged = .TRUE.
             EXIT
-         ELSE IF (ABS(delta_E) <= eps_iter) THEN
-            IF (iw > 0) THEN
-               WRITE (UNIT=iw, FMT="(/,T3,A,I5,A)") &
-                  "*** rs-DFT embedding run converged in ", iter, " iteration(s) ***"
-            END IF
-            converged = .TRUE.
-            EXIT
          END IF
+         IF (converged) EXIT
       END DO
 
-      IF (.NOT. converged) THEN
-         IF (iw > 0) THEN
-            WRITE (UNIT=iw, FMT="(/,T3,A,I5,A)") &
-               "*** rs-DFT embedding did not converged after ", iter, " iteration(s) ***"
+      IF (iw > 0 .AND. do_scf_embedding) THEN
+         IF (converged) THEN
+            WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding run converged in ", iter, " iteration(s) ***"
+         ELSE
+            WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding did not converge after ", iter, " iteration(s) ***"
          END IF
       END IF
 
@@ -3552,7 +3546,9 @@ CONTAINS
       INTEGER                                            :: iw, client_fd, socket_fd, iter, max_iter
       LOGICAL                                            :: converged, do_scf_embedding, ionode
       REAL(KIND=dp)                                      :: delta_E, energy_corr, energy_new, &
-                                                            energy_old, energy_scf, eps_iter, t1, t2
+                                                            energy_old, energy_scf, eps_iter, eps_rdm, &
+                                                            rdm_residual, t1, t2
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: p_act_mo_a, p_act_mo_b
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_active
@@ -3579,6 +3575,8 @@ CONTAINS
       IF (max_iter < 0) CPABORT("Specify a non-negative number of max iterations.")
       CALL section_vals_val_get(as_input, "EPS_ITER", r_val=eps_iter)
       IF (eps_iter < 0.0_dp) CPABORT("Specify a non-negative convergence threshold.")
+      CALL section_vals_val_get(as_input, "EPS_RDM", r_val=eps_rdm)
+      IF (.NOT. (eps_rdm >= 0.0_dp)) CPABORT("EPS_RDM must be non-negative.")
 
       ! create the socket and wait for the client to connect
       CALL initialize_socket(socket_fd, client_fd, as_input, ionode)
@@ -3596,12 +3594,13 @@ CONTAINS
             "RANGE-SEPARATED DFT EMBEDDING SELF-CONSISTENT OPTIMIZATION"
 
          WRITE (iw, '(T3,A,T68,I12)') "Max. iterations", max_iter
-         WRITE (iw, '(T3,A,T68,E12.4)') "Conv. threshold", eps_iter
+         WRITE (iw, '(T3,A,T68,E12.4)') "Energy threshold", eps_iter
+         WRITE (iw, '(T3,A,T68,E12.4)') "1-RDM threshold", eps_rdm
          WRITE (iw, '(T3,A,T68,A)') "Density mixer", TRIM(active_space_mixing_label(active_space_env))
          WRITE (iw, '(T3,A,T66,F14.2)') "Mixing alpha", active_space_env%alpha
 
-         WRITE (UNIT=iw, FMT="(/,T3,A,T11,A,T21,A,T34,A,T55,A,T75,A,/,T3,A)") &
-            "Iter", "Update", "Time", "Corr. energy", "Total energy", "Change", REPEAT("-", 78)
+         WRITE (UNIT=iw, FMT="(/,T3,A,T11,A,T21,A,T34,A,T55,A,T75,A,T84,A,/,T3,A)") &
+            "Iter", "Update", "Time", "Corr. energy", "Total energy", "Change", "Max |dP|", REPEAT("-", 90)
       END IF
       ! TODO: consider using an iteration level
 
@@ -3619,13 +3618,15 @@ CONTAINS
 
          ! send V_emb and E_ina to the active space solver and update
          ! the active space environment with the new active energy and density
-         CALL send_fock_to_client(client_fd, active_space_env, para_env)
+         CALL send_fock_to_client(client_fd, active_space_env, para_env, p_act_mo_a, p_act_mo_b)
 
          ! update energies
          energy_old = energy_new
          energy_new = active_space_env%energy_total
          energy_corr = energy_new - energy_scf
          delta_E = energy_new - energy_old
+         converged = do_scf_embedding .AND. ABS(delta_E) <= eps_iter
+         CALL update_active_density(p_act_mo_a, active_space_env, eps_rdm, rdm_residual, converged, p_act_mo_b)
 
          ! get timer
          t2 = t1
@@ -3633,11 +3634,14 @@ CONTAINS
          ! print out progress
          IF ((iw > 0)) THEN
             WRITE (UNIT=iw, &
-                   FMT="(T3,I4,T11,A,T19,F6.1,T28,F18.10,T49,F18.10,T70,ES11.2)") &
+                   FMT="(T3,I4,T11,A,T19,F6.1,T28,F18.10,T49,F18.10,T70,ES11.2,T82,ES11.2)") &
                iter, TRIM(active_space_mixing_label(active_space_env)), &
-               t1 - t2, energy_corr, energy_new, delta_E
+               t1 - t2, energy_corr, energy_new, delta_E, rdm_residual
             CALL m_flush(iw)
          END IF
+
+         ! Keep the Hamiltonian whose energy and density passed both tests.
+         IF (converged .AND. eps_rdm > 0.0_dp) EXIT
 
          ! update total density in AO basis with the AS contribution
          CALL update_density_ao(active_space_env, rho_ao) ! rho_ao is updated
@@ -3670,21 +3674,15 @@ CONTAINS
             END IF
             converged = .TRUE.
             EXIT
-            ! check for convergence
-         ELSE IF (ABS(delta_E) <= eps_iter) THEN
-            IF (iw > 0) THEN
-               WRITE (UNIT=iw, FMT="(/,T3,A,I5,A)") &
-                  "*** rs-DFT embedding run converged in ", iter, " iteration(s) ***"
-            END IF
-            converged = .TRUE.
-            EXIT
          END IF
+         IF (converged) EXIT
       END DO
 
-      IF (.NOT. converged) THEN
-         IF (iw > 0) THEN
-            WRITE (UNIT=iw, FMT="(/,T3,A,I5,A)") &
-               "*** rs-DFT embedding did not converged after ", iter, " iteration(s) ***"
+      IF (iw > 0 .AND. do_scf_embedding) THEN
+         IF (converged) THEN
+            WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding run converged in ", iter, " iteration(s) ***"
+         ELSE
+            WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding did not converge after ", iter, " iteration(s) ***"
          END IF
       END IF
 
@@ -3907,11 +3905,15 @@ CONTAINS
 !> \param client_fd the client file descriptor
 !> \param active_space_env active space environment
 !> \param para_env parallel environment
+!> \param p_act_mo_a alpha or spin-summed active-space 1-RDM
+!> \param p_act_mo_b beta active-space 1-RDM for spin-resolved calculations
 ! **************************************************************************************************
-   SUBROUTINE send_fock_to_client(client_fd, active_space_env, para_env)
+   SUBROUTINE send_fock_to_client(client_fd, active_space_env, para_env, p_act_mo_a, p_act_mo_b)
       INTEGER, INTENT(IN)                                :: client_fd
       TYPE(active_space_type), INTENT(INOUT), POINTER    :: active_space_env
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: p_act_mo_a, p_act_mo_b
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'send_fock_to_client'
       INTEGER, PARAMETER                                 :: header_len = 12
@@ -3919,7 +3921,7 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: header
       INTEGER                                            :: handle, iw
       LOGICAL                                            :: debug, ionode
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: fock_a, fock_b, p_act_mo_a, p_act_mo_b
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: fock_a, fock_b
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
@@ -3999,28 +4001,14 @@ CONTAINS
                CALL para_env%bcast(p_act_mo_b, para_env%source)
             END IF
 
-            ! update total and reference energies in active space enviornment
             active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
-
-            ! update the active density matrix in the active space environment
-            IF (active_space_env%nspins == 2) THEN
-               CALL update_active_density(p_act_mo_a, active_space_env, p_act_mo_b)
-            ELSE
-               CALL update_active_density(p_act_mo_a, active_space_env)
-            END IF
-
-            ! the non-iterative part is done, we can continue
             EXIT
          END IF
 
       END DO
 
-      DEALLOCATE (p_act_mo_a)
       DEALLOCATE (fock_a)
-      IF (active_space_env%nspins == 2) THEN
-         DEALLOCATE (p_act_mo_b)
-         DEALLOCATE (fock_b)
-      END IF
+      IF (ALLOCATED(fock_b)) DEALLOCATE (fock_b)
 
       CALL para_env%sync()
 
