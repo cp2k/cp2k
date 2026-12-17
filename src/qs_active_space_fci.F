@@ -12,6 +12,10 @@ MODULE qs_active_space_fci
    USE ISO_C_BINDING, ONLY: C_PTR, C_NULL_PTR
 #if defined(__LIBFCI_ENSEMBLE)
    USE ISO_C_BINDING, ONLY: C_F_POINTER, C_ASSOCIATED
+#if defined(__HAS_IEEE_EXCEPTIONS)
+   USE ieee_exceptions, ONLY: ieee_divide_by_zero, ieee_get_status, ieee_invalid, &
+                              ieee_set_halting_mode, ieee_set_status, ieee_status_type
+#endif
 #endif
 #if defined(__LIBFCI)
    USE ISO_C_BINDING, ONLY: C_CHAR, &
@@ -122,6 +126,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: h, p, eri, density
       REAL(C_DOUBLE), DIMENSION(:), POINTER              :: weights
       TYPE(C_PTR)                                        :: ptr
+#if defined(__HAS_IEEE_EXCEPTIONS)
+      TYPE(ieee_status_type)                             :: fp_status
+#endif
 
       n = env%nmo_active
       ALLOCATE (h(n*n, env%nspins), p(n*n, env%nspins), density(n*n, env%nspins))
@@ -150,8 +157,16 @@ CONTAINS
       END IF
       IF (para_env%is_source()) THEN
          IF (status == 0) THEN
+#if defined(__HAS_IEEE_EXCEPTIONS)
+            ! LAPACK's DSYEVR probes infinity and NaN arithmetic in IEEECK.
+            CALL ieee_get_status(fp_status)
+            CALL ieee_set_halting_mode([ieee_divide_by_zero, ieee_invalid], .FALSE.)
+#endif
             status = ensemble_step(state%ctx, h, p, env%energy_inactive, eps_e, eps_p, env%energy_active, density, &
                                    verified, state%residual, nstates, state%width, ptr, error, INT(SIZE(error), C_INT))
+#if defined(__HAS_IEEE_EXCEPTIONS)
+            CALL ieee_set_status(fp_status)
+#endif
          END IF
          IF (status /= 0) THEN
             message = c_string(error)
