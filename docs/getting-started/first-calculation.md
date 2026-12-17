@@ -174,21 +174,41 @@ system to evaluate the energy.
     degrees in the omitted [ALPHA_BETA_GAMMA](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.ALPHA_BETA_GAMMA),
     they will be mutually orthogonal and aligned with the Cartesian axes. Alternatively, the cell
     vectors can be provided directly in three keywords [A](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.A),
-    [B](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.B) and [C](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.C), or read
-    from an external file [CELL_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.CELL_FILE_NAME) with a
-    supported [CELL_FILE_FORMAT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.CELL_FILE_FORMAT).
+    [B](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.B) and [C](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.C).
   - The [COORD](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD) section gives the absolute Cartesian atomic
-    coordinates with a default [UNIT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD.UNIT) of angstrom, where
-    each line has the format of `KIND X Y Z`. [SCALED](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD.SCALED)
-    is not used; if used, the fractional coordinates with respect to the cell vectors should be
-    given instead. To read coordinates from an external file, replace the `COORD` section with
-    `TOPOLOGY` and give [COORD_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.COORD_FILE_NAME)
-    with a supported [COORD_FILE_FORMAT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.COORD_FILE_FORMAT).
+    coordinates with a default [UNIT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD.UNIT) of angstrom. Each
+    line has the format of `KIND X Y Z`: a kind name followed by the three coordinate components. If
+    the fractional coordinates with respect to the cell vectors are known instead, set keyword
+    [SCALED](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD.SCALED) to true.
   - The [KIND](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND) sections choose one Gaussian basis set and one
     GTH pseudopotential for each kind of atom named in the `COORD` section above. The name of each
     kind of atom can simply use the corresponding element symbol from which the element is inferred.
-    In case multiple kinds of atoms with the same element but different setups are needed, customize
-    the name of each kind while providing [ELEMENT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.ELEMENT).
+    In case multiple kinds of atoms with the same element but different setups are needed, such as
+    isotopes with distinct atomic mass ([MASS](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.MASS)), customize
+    the name of each kind and set element at [ELEMENT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.ELEMENT).
+
+## Reading External Structure
+
+Alternative to giving the cell vectors and atomic coordinates of a system in the input explicitly,
+external files with certain supported formats can be provided for them.
+
+- To read cell information, use [CELL_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.CELL_FILE_NAME)
+  and [CELL_FILE_FORMAT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.CELL_FILE_FORMAT) in the `CELL` section.
+- To read atomic coordinates, instead of the [COORD](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD) section as
+  shown above, give the [TOPOLOGY](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY) section and use keywords
+  [COORD_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.COORD_FILE_NAME) and
+  [COORD_FILE_FORMAT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.COORD_FILE_FORMAT).
+
+Several file formats contain both the cell and coordinate data, such as `cif`, `pdb`, and `xyz` with
+cell available as `lattice=...` on the comment line in the extended XYZ (EXTXYZ) specification. When
+using any of them, specifying in the `TOPOLOGY` section once through the keywords `COORD_FILE_NAME`
+and `COORD_FILE_FORMAT` is sufficient; the whole `CELL` section can be omitted but the cell is still
+read. Compared with explicit input, there are caveats for external files given through `TOPOLOGY`:
+
+- A file with multiple frames, records, or models of the cell and coordinate data is not supported;
+- Atoms are all considered "complete", i.e. an atom occupies the site on its coordinate uniformly,
+  and as warned in [a FAQ](./foreword-and-faq.md#how-do-i-create-the-atomistic-model-for-cp2k-input)
+  there is no support for **fractional occupations**.
 
 ## Printing Information
 
