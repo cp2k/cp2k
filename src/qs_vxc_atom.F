@@ -4741,8 +4741,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Build the SKALA atom-composite partition layout.
 !>        Periodically repeated cells use a basis-invariant Cartesian window whose radius scales
-!>        with the periodic-subspace Wigner-Seitz measure (volume, in-plane area, or length);
-!>        isolated cells keep the fractional (auxiliary-index) window.
+!>        with the periodic-subspace Wigner-Seitz radius: 4*R_WS (1-3 atoms per cell in 3D),
+!>        3*R_WS (intermediate counts), or 2*R_WS (more than 12 atoms per cell). Isolated cells
+!>        keep the fractional (auxiliary-index) window.
 !> \param atom_coords Cartesian base-atom coordinates.
 !> \param cell Current cell.
 !> \param layout Partition layout to build.
