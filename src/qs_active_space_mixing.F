@@ -286,7 +286,7 @@ CONTAINS
          IF (ABS(coeff_sum) < 1.E-14_dp) THEN
             CALL active_space_direct_mix(p_old, p_solver, mixing_store%alpha, p_mixed)
          ELSE
-            alpha_c = c_inv(1:nb, nb + 1)/coeff_sum
+            alpha_c(:) = c_inv(1:nb, nb + 1)/coeff_sum
 
             p_diis(:) = 0.0_dp
             DO i = 1, nb
