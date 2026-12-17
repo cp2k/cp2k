@@ -20,11 +20,11 @@ MODULE input_cp2k_as
                                               medium_print_level,&
                                               silent_print_level
    USE input_constants,                 ONLY: &
-        casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
-        eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, eri_operator_lr_trunc, &
-        eri_operator_trunc, eri_operator_yukawa, fci_solver, gaussian, gto_cartesian, &
-        gto_spherical, manual_selection, mao_projection, no_solver, qiskit_solver, &
-        wannier_projection
+        avas_selection, casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, &
+        eri_operator_coulomb, eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, &
+        eri_operator_lr_trunc, eri_operator_trunc, eri_operator_yukawa, fci_solver, gaussian, &
+        gto_cartesian, gto_spherical, iao_projection, manual_selection, mao_projection, no_solver, &
+        qiskit_solver, wannier_projection
    USE input_cp2k_loc,                  ONLY: create_localize_section
    USE input_cp2k_xc,                   ONLY: create_xc_section
    USE input_keyword_types,             ONLY: keyword_create,&
@@ -86,13 +86,13 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="ACTIVE_ELECTRONS", &
-                          description="The number of active electrons in the CAS space", &
+                          description="Active electrons. Omit for projection-based orbital selection.", &
                           usage="ACTIVE_ELECTRONS 4", n_var=1, default_i_val=-1, type_of_var=integer_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="ACTIVE_ORBITALS", &
-                          description="The number of active orbitals defining the CAS space.", &
+                          description="Active orbitals. Omit for projection-based orbital selection.", &
                           usage="ACTIVE_ORBITALS 2", n_var=1, default_i_val=-1, type_of_var=integer_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -175,29 +175,47 @@ CONTAINS
                           "use the canonical SCF orbitals unchanged; non-canonical SCF orbitals (e.g. "// &
                           "from OT) are first rotated once into canonical orbitals, separately within the "// &
                           "occupied and the unoccupied orbitals. Not done for ROKS and for OT%ON_THE_FLY_LOC, "// &
-                          "where CANONICAL is not possible.", &
+                          "where CANONICAL is not possible. Projection methods determine the number of "// &
+                          "active electrons and orbitals from PROJECTION_THRESHOLD. Use integer occupations "// &
+                          "without a KPOINTS section. In UKS both spin channels must yield equal active "// &
+                          "and inactive dimensions. For high-spin ROKS, AVAS and WANNIER_PROJECTION "// &
+                          "keep the singly occupied orbitals active.", &
                           usage="ORBITAL_SELECTION CANONICAL", &
                           default_i_val=casci_canonical, &
-                          enum_c_vals=s2a("CANONICAL", "WANNIER_PROJECTION", "MAO", "MANUAL"), &
-                          enum_i_vals=[casci_canonical, wannier_projection, mao_projection, manual_selection], &
+                          enum_c_vals=s2a("CANONICAL", "WANNIER_PROJECTION", "MAO", "MANUAL", "AVAS", "IAO"), &
+                          enum_i_vals=[casci_canonical, wannier_projection, mao_projection, manual_selection, &
+                                       avas_selection, iao_projection], &
                           enum_desc=s2a("Select orbitals using energy ordering of canonical orbitals", &
-                                        "Select orbitals from projected Wannier functions", &
-                                        "Select orbitals from modified atomic orbitals", &
-                                        "Select canonical orbitals by their indices given in ACTIVE_ORBITAL_INDICES"))
+                                        "Project atomic trials onto the selected AVAS spaces at Gamma and "// &
+                                        "orthogonalize them without iterative localization", &
+                                        "Project onto the modified atomic orbitals of the target atoms (set KIND%MAO)", &
+                                        "Select canonical orbitals by their indices given in ACTIVE_ORBITAL_INDICES", &
+                                        "Atomic valence active space using STO-6G target shells", &
+                                        "Project onto the intrinsic atomic orbitals of the target atoms"))
 
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="PROJECTION_THRESHOLD", &
+                          description="Keep eigenvectors of the atomic projector with eigenvalues strictly "// &
+                          "above this value, separately for occupied and virtual orbitals. "// &
+                          "The threshold must be between zero and one (exclusive).", &
+                          usage="PROJECTION_THRESHOLD 0.2", default_r_val=0.2_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="SUBSPACE_ATOM", &
-                          description="Number of atom that defines the subspace to be projected on.", &
-                          usage="SUBSPACE_ATOM x", default_i_val=-1, &
+                          description="One-based atom indices defining the projection targets.", &
+                          usage="SUBSPACE_ATOM 1 4", default_i_vals=[-1], n_var=-1, &
                           type_of_var=integer_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="SUBSPACE_SHELL", &
-                          description="Shell definition for subsapce.", &
-                          usage="SUBSPACE_SHELL 3d4s", default_c_val="X", &
+                          description="STO-6G shells for AVAS and WANNIER_PROJECTION. Give one shell list "// &
+                          "for all atoms or one per atom in SUBSPACE_ATOM order. MAO and IAO use all "// &
+                          "functions of each selected atom instead.", &
+                          usage="SUBSPACE_SHELL 3d4s 2p", default_c_vals=["X"], n_var=-1, &
                           type_of_var=char_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

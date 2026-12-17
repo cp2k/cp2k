@@ -16,14 +16,6 @@ MODULE qs_active_space_methods
                          get_admm_env, &
                          admm_env_release
    USE atomic_kind_types, ONLY: atomic_kind_type
-   USE basis_set_types, ONLY: allocate_sto_basis_set, &
-                              create_gto_from_sto_basis, &
-                              deallocate_sto_basis_set, &
-                              gto_basis_set_type, &
-                              init_orb_basis_set, &
-                              set_sto_basis_set, &
-                              srules, &
-                              sto_basis_set_type
    USE cell_types, ONLY: cell_type, use_perd_none, use_perd_xyz
    USE cell_methods, ONLY: init_cell, set_cell_param, write_cell_low
    USE cp_blacs_env, ONLY: cp_blacs_env_type, cp_blacs_env_create, cp_blacs_env_release, BLACS_GRID_SQUARE
@@ -60,7 +52,7 @@ MODULE qs_active_space_methods
    USE erf_complex, ONLY: erfz_fast
    USE group_dist_types, ONLY: get_group_dist, release_group_dist, group_dist_d1_type
    USE input_constants, ONLY: &
-      casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
+      avas_selection, iao_projection, casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
       eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, eri_operator_yukawa, &
       eri_operator_trunc, eri_operator_lr_trunc, &
       fci_solver, manual_selection, mao_projection, no_solver, qiskit_solver, wannier_projection, &
@@ -90,7 +82,6 @@ MODULE qs_active_space_methods
    USE parallel_gemm_api, ONLY: parallel_gemm
    USE particle_list_types, ONLY: particle_list_type
    USE particle_types, ONLY: particle_type
-   USE periodic_table, ONLY: ptable
    USE physcon, ONLY: angstrom, bohr
    USE preconditioner, ONLY: make_preconditioner
    USE preconditioner_types, ONLY: destroy_preconditioner, &
@@ -127,6 +118,7 @@ MODULE qs_active_space_methods
    USE qs_active_space_fci, ONLY: solve_active_space_fci
    USE qs_active_space_types, ONLY: active_space_type, &
                                     create_active_space_type, &
+                                    release_active_space_type, &
                                     csr_idx_from_combined, &
                                     csr_idx_to_combined, &
                                     eri_type, &
@@ -134,6 +126,7 @@ MODULE qs_active_space_methods
    USE qs_active_space_mixing, ONLY: active_space_mixing_label, &
                                      initialize_active_space_mixing, &
                                      update_active_density
+   USE qs_active_space_projection, ONLY: project_active_space
    USE qs_active_space_utils, ONLY: eri_to_array, &
                                     find_degenerate_splits, &
                                     subspace_matrix_to_array
@@ -231,14 +224,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'active_space_main'
 
-      CHARACTER(LEN=10)                                  :: cshell, lnam(5)
       CHARACTER(LEN=default_path_length)                 :: qcschema_filename
       CHARACTER(LEN=default_string_length)               :: basis_type, kp_scheme
-      INTEGER :: as_solver, eri_method, eri_operator, eri_print, group_size, handle, i, iatom, &
-         ishell, isp, ispin, iw, j, jm, m, max_orb_ind, mselect, n1, n2, nao, natom, nel, &
-         nelec_active, nelec_inactive, nelec_total, nkp, nmo, nmo_active, nmo_available, &
-         nmo_inactive, nmo_inactive_remaining, nmo_occ, nmo_virtual, nn1, nn2, nrow_global, nspins
-      INTEGER, DIMENSION(5)                              :: nshell
+      INTEGER :: as_solver, eri_method, eri_operator, eri_print, group_size, handle, i, isp, &
+         ispin, iw, j, jm, m, max_orb_ind, mselect, n1, n2, nao, nel, nelec_active, &
+         nelec_inactive, nelec_total, nkp, nmo, nmo_active, nmo_available, nmo_inactive, &
+         nmo_inactive_remaining, nmo_occ, nmo_virtual, nn1, nn2, nrow_global, nspins
       INTEGER, DIMENSION(:), POINTER                     :: invals
       LOGICAL                                            :: do_ddapc, do_kpoints, ex_omega, &
                                                             ex_operator, ex_perd, ex_rcut, &
@@ -254,6 +245,7 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: context
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
       TYPE(cp_fm_type)                                   :: mo_virtual
+      TYPE(cp_fm_type), ALLOCATABLE, TARGET              :: projected(:)
       TYPE(cp_fm_type), POINTER                          :: fm_target_active, fm_target_inactive, &
                                                             fmat, mo_coeff, mo_ref, mo_target
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -275,8 +267,8 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(scf_control_type), POINTER                    :: scf_control
       TYPE(section_vals_type), POINTER                   :: adiabatic_rescaling, as_input, &
-                                                            hfx_section, input, loc_print, &
-                                                            loc_section, print_orb, xc_section
+                                                            hfx_section, input, print_orb, &
+                                                            xc_section
 
       !--------------------------------------------------------------------------------------------!
 
@@ -372,7 +364,16 @@ CONTAINS
          active_space_env%qcschema_filename = qcschema_filename
       END IF
 
-      CALL section_vals_val_get(as_input, "ACTIVE_ELECTRONS", i_val=nelec_active)
+      CALL section_vals_val_get(as_input, "ORBITAL_SELECTION", i_val=mselect)
+      SELECT CASE (mselect)
+      CASE (avas_selection, wannier_projection, mao_projection, iao_projection)
+         IF (do_kpoints) CPABORT("Omit KPOINTS for projection-based orbital selection.")
+         CALL project_active_space(qs_env, as_input, mselect, iw, projected, nelec_active, nmo_active)
+      CASE DEFAULT
+         CALL section_vals_val_get(as_input, "ACTIVE_ELECTRONS", i_val=nelec_active)
+         CALL section_vals_val_get(as_input, "ACTIVE_ORBITALS", explicit=explicit, i_val=nmo_active)
+         IF (.NOT. explicit) CPABORT("Number of Active Orbitals has to be specified.")
+      END SELECT
       CALL get_qs_env(qs_env, nelectron_total=nelec_total)
 
       IF (nelec_active <= 0) CPABORT("Specify a positive number of active electrons.")
@@ -400,10 +401,6 @@ CONTAINS
       active_space_env%restricted_orbitals = dft_control%roks
 
       ! define the active/inactive space orbitals
-      CALL section_vals_val_get(as_input, "ACTIVE_ORBITALS", explicit=explicit, i_val=nmo_active)
-      IF (.NOT. explicit) THEN
-         CALL cp_abort(__LOCATION__, "Number of Active Orbitals has to be specified.")
-      END IF
       active_space_env%nmo_active = nmo_active
       ! this is safe because nelec_inactive is always even
       nmo_inactive = nelec_inactive/2
@@ -411,7 +408,6 @@ CONTAINS
 
       CALL initialize_active_space_mixing(active_space_env, as_input)
 
-      CALL section_vals_val_get(as_input, "ORBITAL_SELECTION", i_val=mselect)
       IF (iw > 0) THEN
          SELECT CASE (mselect)
          CASE DEFAULT
@@ -419,6 +415,10 @@ CONTAINS
          CASE (casci_canonical)
             WRITE (iw, '(/,T3,A)') &
                "Active space orbitals selected using energy ordered canonical orbitals"
+         CASE (avas_selection)
+            WRITE (iw, '(/,T3,A)') "Atomic valence active space (AVAS)"
+         CASE (iao_projection)
+            WRITE (iw, '(/,T3,A)') "Active space selected using intrinsic atomic orbitals (IAO)"
          CASE (wannier_projection)
             WRITE (iw, '(/,T3,A)') &
                "Active space orbitals selected using projected Wannier orbitals"
@@ -434,39 +434,11 @@ CONTAINS
          WRITE (iw, '(T3,A,T70,I10)') "Number of active orbitals", nmo_active
       END IF
 
-      ! get projection spaces
-      CALL section_vals_val_get(as_input, "SUBSPACE_ATOM", i_val=iatom, explicit=explicit)
-      IF (explicit) THEN
-         CALL get_qs_env(qs_env, natom=natom)
-         IF (iatom <= 0 .OR. iatom > natom) THEN
-            IF (iw > 0) THEN
-               WRITE (iw, '(/,T3,A,I3)') "ERROR: SUBSPACE_ATOM number is not valid", iatom
-            END IF
-            CPABORT("Select a valid SUBSPACE_ATOM")
-         END IF
-      END IF
-      CALL section_vals_val_get(as_input, "SUBSPACE_SHELL", c_val=cshell, explicit=explicit)
-      nshell = 0
-      lnam = ""
-      IF (explicit) THEN
-         cshell = ADJUSTL(cshell)
-         n1 = 1
-         DO i = 1, 5
-            ishell = i
-            IF (cshell(n1:n1) == " ") THEN
-               ishell = ishell - 1
-               EXIT
-            END IF
-            READ (cshell(n1:), "(I1,A1)") nshell(i), lnam(i)
-            n1 = n1 + 2
-         END DO
-      END IF
-
       ! generate orbitals
       SELECT CASE (mselect)
       CASE DEFAULT
          CPABORT("Unknown orbital selection method")
-      CASE (casci_canonical)
+      CASE (casci_canonical, avas_selection, wannier_projection, mao_projection, iao_projection)
          IF (do_kpoints) THEN
             mos => kpoints%kp_env(1)%mos(:)
          ELSE
@@ -547,52 +519,55 @@ CONTAINS
             END IF
 
             ! calculate virtual MOs and copy inactive and active orbitals
-            IF (iw > 0) THEN
-               WRITE (iw, '(/,T3,A)') "Calculating virtual MOs..."
-            END IF
+            IF (iw > 0 .AND. .NOT. ALLOCATED(projected)) WRITE (iw, '(/,T3,A)') "Calculating virtual MOs..."
             DO ispin = 1, nspins
-               ! the selection needs canonical SCF orbitals (e.g. not after OT)
-               CALL ensure_canonical_orbitals(qs_env, mos(ispin), ks_matrix(ispin)%matrix, ispin, &
-                                              .FALSE., do_kpoints, iw)
-               ! nmo_available is the number of MOs available from the SCF calculation:
-               ! this is at least the number of occupied orbitals in the SCF, plus
-               ! any number of added MOs (virtuals) requested in the SCF section
-               CALL get_mo_set(mos(ispin), mo_coeff=mo_ref, nmo=nmo_available)
+               IF (ALLOCATED(projected)) THEN
+                  mo_ref => projected(ispin)
+                  nmo_available = nmo_occ
+               ELSE
+                  ! the selection needs canonical SCF orbitals (e.g. not after OT)
+                  CALL ensure_canonical_orbitals(qs_env, mos(ispin), ks_matrix(ispin)%matrix, ispin, &
+                                                 .FALSE., do_kpoints, iw)
+                  ! nmo_available is the number of MOs available from the SCF calculation:
+                  ! this is at least the number of occupied orbitals in the SCF, plus
+                  ! any number of added MOs (virtuals) requested in the SCF section
+                  CALL get_mo_set(mos(ispin), mo_coeff=mo_ref, nmo=nmo_available)
 
-               ! calculate how many extra MOs we still have to compute
-               nmo_virtual = nmo_occ - nmo_available
-               nmo_virtual = MAX(nmo_virtual, 0)
+                  ! calculate how many extra MOs we still have to compute
+                  nmo_virtual = nmo_occ - nmo_available
+                  nmo_virtual = MAX(nmo_virtual, 0)
 
-               NULLIFY (evals_virtual)
-               ALLOCATE (evals_virtual(nmo_virtual))
+                  NULLIFY (evals_virtual)
+                  ALLOCATE (evals_virtual(nmo_virtual))
 
-               CALL cp_fm_get_info(mo_ref, context=context, para_env=para_env, &
-                                   nrow_global=nrow_global)
+                  CALL cp_fm_get_info(mo_ref, context=context, para_env=para_env, &
+                                      nrow_global=nrow_global)
 
-               CALL cp_fm_struct_create(fm_struct_tmp, para_env=para_env, context=context, &
-                                        nrow_global=nrow_global, ncol_global=nmo_virtual)
-               CALL cp_fm_create(mo_virtual, fm_struct_tmp, name="virtual")
-               CALL cp_fm_struct_release(fm_struct_tmp)
-               CALL cp_fm_init_random(mo_virtual, nmo_virtual)
+                  CALL cp_fm_struct_create(fm_struct_tmp, para_env=para_env, context=context, &
+                                           nrow_global=nrow_global, ncol_global=nmo_virtual)
+                  CALL cp_fm_create(mo_virtual, fm_struct_tmp, name="virtual")
+                  CALL cp_fm_struct_release(fm_struct_tmp)
+                  CALL cp_fm_init_random(mo_virtual, nmo_virtual)
 
-               ! compute missing virtual MOs
-               CALL virtual_orbital_preconditioner(local_preconditioner, mos(ispin), ks_matrix(ispin)%matrix, &
-                                                   s_matrix(1)%matrix, nmo_virtual, para_env, context)
-               CALL ot_eigensolver(matrix_h=ks_matrix(ispin)%matrix, matrix_s=s_matrix(1)%matrix, &
-                                   matrix_c_fm=mo_virtual, matrix_orthogonal_space_fm=mo_ref, &
-                                   eps_gradient=scf_control%eps_lumos, &
-                                   preconditioner=local_preconditioner, &
-                                   iter_max=scf_control%max_iter_lumos, &
-                                   size_ortho_space=nmo_available)
-               IF (ASSOCIATED(local_preconditioner)) THEN
-                  CALL destroy_preconditioner(local_preconditioner)
-                  DEALLOCATE (local_preconditioner)
+                  ! compute missing virtual MOs
+                  CALL virtual_orbital_preconditioner(local_preconditioner, mos(ispin), ks_matrix(ispin)%matrix, &
+                                                      s_matrix(1)%matrix, nmo_virtual, para_env, context)
+                  CALL ot_eigensolver(matrix_h=ks_matrix(ispin)%matrix, matrix_s=s_matrix(1)%matrix, &
+                                      matrix_c_fm=mo_virtual, matrix_orthogonal_space_fm=mo_ref, &
+                                      eps_gradient=scf_control%eps_lumos, &
+                                      preconditioner=local_preconditioner, &
+                                      iter_max=scf_control%max_iter_lumos, &
+                                      size_ortho_space=nmo_available)
+                  IF (ASSOCIATED(local_preconditioner)) THEN
+                     CALL destroy_preconditioner(local_preconditioner)
+                     DEALLOCATE (local_preconditioner)
+                  END IF
+
+                  ! get the eigenvalues
+                  CALL calculate_subspace_eigenvalues(mo_virtual, ks_matrix(ispin)%matrix, evals_virtual)
                END IF
 
-               ! get the eigenvalues
-               CALL calculate_subspace_eigenvalues(mo_virtual, ks_matrix(ispin)%matrix, evals_virtual)
-
-               ! orbital energies <i|F|i> of the SCF orbitals, which are used unchanged
+               ! Diagonal Fock elements in the selected basis
                CALL calculate_orbital_fock_elements(mo_ref, ks_matrix(ispin)%matrix, &
                                                     eigenvalues(:, ispin), max_offdiag)
 
@@ -633,19 +608,25 @@ CONTAINS
                      mo_set%occupation_numbers(m) = 0.0_dp
                   ELSE
                      CALL cp_fm_to_fm(mo_ref, mo_target, 1, m, m)
-                     mo_set%occupation_numbers(m) = mos(ispin)%occupation_numbers(m)
+                     IF (ALLOCATED(projected)) THEN
+                        mo_set%occupation_numbers(m) = MERGE(maxocc, 0.0_dp, (i - 1)*NINT(maxocc) < nel)
+                     ELSE
+                        mo_set%occupation_numbers(m) = mos(ispin)%occupation_numbers(m)
+                     END IF
                   END IF
                   mo_set%eigenvalues(m) = eigenvalues(m, ispin)
                END DO
                ! Release
-               DEALLOCATE (evals_virtual)
-               CALL cp_fm_release(mo_virtual)
+               IF (.NOT. ALLOCATED(projected)) THEN
+                  DEALLOCATE (evals_virtual)
+                  CALL cp_fm_release(mo_virtual)
+               END IF
             END DO
 
             IF (iw > 0) THEN
                DO ispin = 1, nspins
-                  WRITE (iw, '(/,T3,A,I3,T66,A)') "Canonical Orbital Selection for spin", ispin, &
-                     "[atomic units]"
+                  WRITE (iw, '(/,T3,A,I3,T66,A)') MERGE("Projected", "Canonical", ALLOCATED(projected))// &
+                     " Orbital Selection for spin", ispin, "[atomic units]"
                   DO i = 1, nmo_inactive, 4
                      jm = MIN(3, nmo_inactive - i)
                      WRITE (iw, '(T3,4(F14.6,A5))') (eigenvalues(i + j, ispin), " [I]", j=0, jm)
@@ -654,7 +635,11 @@ CONTAINS
                      jm = MIN(3, nmo_inactive + nmo_active - i)
                      WRITE (iw, '(T3,4(F14.6,A5))') (eigenvalues(i + j, ispin), " [A]", j=0, jm)
                   END DO
-                  WRITE (iw, '(/,T3,A,I3)') "Active Orbital Indices for spin", ispin
+                  IF (ALLOCATED(projected)) THEN
+                     WRITE (iw, '(/,T3,A,I3)') "Active orbital indices in the projected basis for spin", ispin
+                  ELSE
+                     WRITE (iw, '(/,T3,A,I3)') "Active Orbital Indices for spin", ispin
+                  END IF
                   DO i = 1, SIZE(active_space_env%active_orbitals, 1), 4
                      jm = MIN(3, SIZE(active_space_env%active_orbitals, 1) - i)
                      WRITE (iw, '(T3,4(I4))') (active_space_env%active_orbitals(i + j, ispin), j=0, jm)
@@ -863,22 +848,13 @@ CONTAINS
             DEALLOCATE (eigenvalues)
          END IF
 
-      CASE (wannier_projection)
-         NULLIFY (loc_section, loc_print)
-         loc_section => section_vals_get_subs_vals(as_input, "LOCALIZE")
-         CPASSERT(ASSOCIATED(loc_section))
-         loc_print => section_vals_get_subs_vals(as_input, "LOCALIZE%PRINT")
-         !
-         CPABORT("not yet available")
-         !
-      CASE (mao_projection)
-         !
-         CPABORT("not yet available")
-         !
       END SELECT
 
-      ! Warn if the active space splits a set of degenerate orbitals
-      CALL check_active_space_degeneracy(active_space_env, mos)
+      IF (ALLOCATED(projected)) THEN
+         CALL cp_fm_release(projected)
+      ELSE
+         CALL check_active_space_degeneracy(active_space_env, mos)
+      END IF
 
       ! Print orbitals on Cube files
       print_orb => section_vals_get_subs_vals(as_input, "PRINT_ORBITAL_CUBES")
@@ -895,6 +871,7 @@ CONTAINS
                   '!----------------- Early End of Active Space Interface -----------------------!'
             END IF
 
+            CALL release_active_space_type(active_space_env)
             CALL timestop(handle)
 
             RETURN
@@ -1096,37 +1073,28 @@ CONTAINS
          CALL get_mo_set(mo_set, mo_coeff=mo_coeff, nmo=nmo)
          CALL create_subspace_matrix(mo_coeff, active_space_env%p_active(isp), nmo)
       END DO
-      SELECT CASE (mselect)
-      CASE DEFAULT
-         CPABORT("Unknown orbital selection method")
-      CASE (casci_canonical, manual_selection)
-         focc = 2.0_dp
-         IF (nspins == 2) focc = 1.0_dp
-         DO isp = 1, nspins
-            fmat => active_space_env%p_active(isp)
-            CALL cp_fm_set_all(fmat, alpha=0.0_dp)
-            IF (nspins == 2) THEN
-               IF (isp == 1) THEN
-                  nel = (active_space_env%nelec_active + active_space_env%multiplicity - 1)/2
-               ELSE
-                  nel = (active_space_env%nelec_active - active_space_env%multiplicity + 1)/2
-               END IF
+      focc = 2.0_dp
+      IF (nspins == 2) focc = 1.0_dp
+      DO isp = 1, nspins
+         fmat => active_space_env%p_active(isp)
+         CALL cp_fm_set_all(fmat, alpha=0.0_dp)
+         IF (nspins == 2) THEN
+            IF (isp == 1) THEN
+               nel = (active_space_env%nelec_active + active_space_env%multiplicity - 1)/2
             ELSE
-               nel = active_space_env%nelec_active
+               nel = (active_space_env%nelec_active - active_space_env%multiplicity + 1)/2
             END IF
-            DO i = 1, nmo_active
-               m = active_space_env%active_orbitals(i, isp)
-               fel = MIN(focc, REAL(nel, KIND=dp))
-               CALL cp_fm_set_element(fmat, m, m, fel)
-               nel = nel - NINT(fel)
-               nel = MAX(nel, 0)
-            END DO
+         ELSE
+            nel = active_space_env%nelec_active
+         END IF
+         DO i = 1, nmo_active
+            m = active_space_env%active_orbitals(i, isp)
+            fel = MIN(focc, REAL(nel, KIND=dp))
+            CALL cp_fm_set_element(fmat, m, m, fel)
+            nel = nel - NINT(fel)
+            nel = MAX(nel, 0)
          END DO
-      CASE (wannier_projection)
-         CPABORT("NOT IMPLEMENTED")
-      CASE (mao_projection)
-         CPABORT("NOT IMPLEMENTED")
-      END SELECT
+      END DO
 
       ! compute alpha-beta overlap matrix in case of spin-polarized calculation
       CALL calculate_spin_pol_overlap(active_space_env%mos_active, qs_env, active_space_env)
@@ -1203,7 +1171,7 @@ CONTAINS
       ! Output a FCIDUMP file if requested
       IF (active_space_env%fcidump) THEN
          CALL fcidump(active_space_env, as_input, dft_control%roks, &
-                      dft_control%roks .AND. mselect == casci_canonical .AND. as_solver == no_solver)
+                      dft_control%roks .AND. mselect /= manual_selection .AND. as_solver == no_solver)
       END IF
 
       ! Output the inactive and active orbitals in FCIDUMP order as a Molden file if requested
@@ -3141,69 +3109,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_subspace_spin_fock_matrix
-
-! **************************************************************************************************
-!> \brief Creates a local basis
-!> \param pro_basis_set ...
-!> \param zval ...
-!> \param ishell ...
-!> \param nshell ...
-!> \param lnam ...
-!> \par History
-!>      05.2016 created [JGH]
-! **************************************************************************************************
-   SUBROUTINE create_pro_basis(pro_basis_set, zval, ishell, nshell, lnam)
-      TYPE(gto_basis_set_type), POINTER                  :: pro_basis_set
-      INTEGER, INTENT(IN)                                :: zval, ishell
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: nshell
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: lnam
-
-      CHARACTER(LEN=6), DIMENSION(:), POINTER            :: sym
-      INTEGER                                            :: i, l, nj
-      INTEGER, DIMENSION(4, 7)                           :: ne
-      INTEGER, DIMENSION(:), POINTER                     :: lq, nq
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: zet
-      TYPE(sto_basis_set_type), POINTER                  :: sto_basis_set
-
-      CPASSERT(.NOT. ASSOCIATED(pro_basis_set))
-      NULLIFY (sto_basis_set)
-
-      ! electronic configuration
-      ne = 0
-      DO l = 1, 4 !lq(1)+1
-         nj = 2*(l - 1) + 1
-         DO i = l, 7 ! nq(1)
-            ne(l, i) = ptable(zval)%e_conv(l - 1) - 2*nj*(i - l)
-            ne(l, i) = MAX(ne(l, i), 0)
-            ne(l, i) = MIN(ne(l, i), 2*nj)
-         END DO
-      END DO
-      ALLOCATE (nq(ishell), lq(ishell), zet(ishell), sym(ishell))
-      DO i = 1, ishell
-         nq(i) = nshell(i)
-         SELECT CASE (lnam(i))
-         CASE ('S', 's')
-            lq(i) = 0
-         CASE ('P', 'p')
-            lq(i) = 1
-         CASE ('D', 'd')
-            lq(i) = 2
-         CASE ('F', 'f')
-            lq(i) = 3
-         CASE DEFAULT
-            CPABORT("Wrong l QN")
-         END SELECT
-         sym(i) = lnam(i)
-         zet(i) = srules(zval, ne, nq(1), lq(1))
-      END DO
-      CALL allocate_sto_basis_set(sto_basis_set)
-      CALL set_sto_basis_set(sto_basis_set, nshell=1, nq=nq, lq=lq, zet=zet, symbol=sym)
-      CALL create_gto_from_sto_basis(sto_basis_set, pro_basis_set, 6)
-      pro_basis_set%norm_type = 2
-      CALL init_orb_basis_set(pro_basis_set)
-      CALL deallocate_sto_basis_set(sto_basis_set)
-
-   END SUBROUTINE create_pro_basis
 
 ! **************************************************************************************************
 !> \brief Update the density matrix in AO basis with the active density contribution
