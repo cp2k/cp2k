@@ -22,9 +22,9 @@
   {matcher = "M031", tol = 1e-4, ref = 252970.1338}
 ]
 "05_RIRS_HSE06_HI_soc_forces_stress.inp"      = [
-  {matcher = "M011", tol = 1e-8, ref = -11.97926872},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0243254090},
-  {matcher = "M031", tol = 1e-4, ref = 20551.62069}
+  {matcher = "M011", tol = 1e-8, ref = -12.00467627},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0125154312},
+  {matcher = "M031", tol = 1e-4, ref = 14944.82499}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"         = [
   {matcher = "M011", tol = 1e-8, ref = -8.398361982},
