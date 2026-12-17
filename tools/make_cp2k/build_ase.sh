@@ -59,7 +59,7 @@ cp2k_main =  ${INSTALL_PREFIX}/bin/cp2k
   echo ""
   echo "*** The ASE/CP2K installation can be tested with"
   if [[ "${IN_CONTAINER}" == "yes" ]]; then
-    echo "    podman run -it --rm ${IMAGE_TAG} ${LAUNCH_SCRIPT} test_ase"
+    echo "    podman run -it --rm ${IMAGE_TAG} test_ase"
   else
     echo "    ${LAUNCH_SCRIPT} test_ase"
   fi
