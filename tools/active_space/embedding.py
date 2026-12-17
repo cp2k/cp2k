@@ -6,6 +6,7 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
+import local_spin
 import numpy as np
 from spin_complete import solve_space
 
@@ -113,6 +114,12 @@ def serve(sock, args, prepare):
                 raise ValueError("The embedding potential is not symmetric")
             h1 = 0.5 * (h1 + h1.T)
             result, extra = solve(h1)
+            if args.spin_analysis:
+                extra.update(
+                    local_spin.analyze(
+                        result.rdm1, result.rdm2, result.spin_square, args
+                    )
+                )
             if args.output:
                 np.savez_compressed(
                     args.output,
@@ -138,6 +145,12 @@ def serve(sock, args, prepare):
 
 
 def socket_options(parser):
+    parser.add_argument(
+        "--spin-analysis",
+        action="store_true",
+        help="Report local spins for each potential",
+    )
+    local_spin.options(parser)
     parser.add_argument("--socket", default="embedding_socket", help="CP2K Unix socket")
     parser.add_argument(
         "--wait", type=float, default=600, help="Connection wait in seconds"
@@ -159,6 +172,12 @@ def socket_options(parser):
 
 
 def check_positive(parser, args, *names):
+    if any((args.centers, args.orbitals, args.overlap)) and not args.spin_analysis:
+        parser.error("Spin projection options require --spin-analysis")
+    if bool(args.orbitals) != bool(args.overlap) or (
+        args.orbitals and not args.centers
+    ):
+        parser.error("AO projection requires --centers, --orbitals and --overlap")
     for name in ("wait", "spin_tol", "residual_tol", *names):
         value = getattr(args, name)
         if value is not None and (not np.isfinite(value) or value <= 0):

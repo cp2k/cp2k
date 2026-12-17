@@ -5,7 +5,10 @@ import socket
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import local_spin
 import numpy as np
 from adaptive import external, lowest_unused_pair
 from embedding import receive, serve
@@ -35,6 +38,34 @@ class TestSCI(unittest.TestCase):
         self.assertEqual(zero.size, 1)
         self.assertEqual(
             lowest_unused_pair(np.array([3.0, -1.0, 1.0, 0.0]), 2, {10, 6}), 12
+        )
+
+    def test_local_spin(self):
+        # A covalent two-site singlet has one spin-1/2 at each site.
+        d = np.eye(2)
+        gamma = np.zeros((2,) * 4)
+        gamma[0, 0, 1, 1] = gamma[1, 1, 0, 0] = 1.0
+        gamma[0, 1, 1, 0] = gamma[1, 0, 0, 1] = 1.0
+        args = sci.parse_args(["--determinants", "4", "--spin-analysis"])
+        out = local_spin.analyze(d, gamma, 0.0, args)
+        np.testing.assert_allclose(out["local_spin"], [[0.75, -0.75], [-0.75, 0.75]])
+        np.testing.assert_allclose(out["single_occupancies"], 1.0)
+
+    def test_ao_centers(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "centers.dat"
+            path.write_text("1..2 4\n")
+            labels = local_spin.centers(path, 4)
+            np.testing.assert_array_equal(labels, [0, 0, 1, 0])
+            path.write_text("1..2\n2..3\n")
+            with self.assertRaises(ValueError):
+                local_spin.centers(path, 4)
+        c = np.array([[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
+        sc = c.copy()
+        sc[1, :] = 1.0
+        p = local_spin.weights(c, sc, labels)
+        np.testing.assert_array_equal(
+            p, np.array([np.diag([1.0, 0.0]), np.diag([0.0, 1.0])])
         )
 
     @unittest.skipUnless(find_spec("pyscf"), "optional PySCF solver")

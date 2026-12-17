@@ -90,3 +90,32 @@ Use `--adaptive 3` together with `--spin-complete 1024` to initialize the same t
 expansions as in the SCI client, starting with at most 128 determinants selected by frequency.
 Unmeasured occupations can then enter without additional samples. This does not reduce the memory
 needed for state-vector simulation.
+
+## Local spin analysis
+
+Both clients accept `--spin-analysis` to print the local spin matrix, natural occupations and single
+occupancies at each step. The NPZ also saves these quantities, the cumulant and the one-based center
+labels. To analyze the last saved state after checking CP2K convergence, run
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/local_spin.py" state.npz --output spin.npz
+```
+
+By default each active orbital is a center. With `--centers spin_centers.dat`, put one center per
+line, e.g. `1..3 7` for indices 1, 2, 3 and 7. Ranges are inclusive and one-based. Groups must be
+disjoint. Unassigned indices form a final center.
+
+For an atomic orbital (AO) partition also pass `--orbitals orbitals.dat --overlap overlap.csr`.
+Indices in the centers file then refer to AOs. Use the same CP2K calculation and print exactly the
+active columns in solver order with DFT / PRINT / MO, COEFFICIENTS and NDIGITS 14. The last
+spherical block is used. Set S_CSR_WRITE to BINARY and UPPER_TRIANGULAR with a tight threshold. Use
+the native-endian, four-byte-record-marker file on the same platform. The client contracts the
+overlap with the orbitals in blocks and verifies orthonormality. The socket alone does not provide
+the orbitals or AO overlap. Use offline analysis when files are still being written.
+
+The diagonal contains local spin squared. Off-diagonal elements are spin correlations in the
+[Mayer-Matito partition](https://doi.org/10.1039/C004427J) in units of hbar squared. For restricted
+singlets the two-body cumulant determines the off-diagonal entries. The diagonal also includes the
+one-body correction. Closed shells cancel. These are not raw spin products over spatial domains. The
+AO analysis uses one-sided Mulliken weights paired with their transposes. Check sensitivity to the
+basis and the choice of centers.
