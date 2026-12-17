@@ -322,15 +322,35 @@ cp_mpi_comm_t cp_mpi_cart_sub(const cp_mpi_comm_t comm,
 }
 
 /*******************************************************************************
+ * \brief Wrapper around MPI_Comm_dup.
+ * \author Ole Schuett
+ ******************************************************************************/
+cp_mpi_comm_t cp_mpi_comm_dup(const cp_mpi_comm_t comm) {
+#if defined(__parallel)
+  assert_outside_parallel("cp_mpi_comm_dup");
+  if (MPI_COMM_NULL == comm) {
+    return MPI_COMM_NULL;
+  }
+  cp_mpi_comm_t newcomm;
+  CHECK(MPI_Comm_dup(comm, &newcomm));
+  return newcomm;
+#else
+  return comm;
+#endif
+}
+
+/*******************************************************************************
  * \brief Wrapper around MPI_Comm_free.
  * \author Ole Schuett
  ******************************************************************************/
 void cp_mpi_comm_free(cp_mpi_comm_t *comm) {
 #if defined(__parallel)
   assert_outside_parallel("cp_mpi_comm_free");
-  CHECK(MPI_Comm_free(comm));
+  if (MPI_COMM_NULL != *comm) {
+    CHECK(MPI_Comm_free(comm));
+  }
 #else
-  (void)comm; // mark used
+  *comm = cp_mpi_get_comm_null();
 #endif
 }
 

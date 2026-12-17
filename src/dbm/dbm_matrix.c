@@ -420,6 +420,22 @@ void dbm_filter(dbm_matrix_t *matrix, const double eps) {
  ******************************************************************************/
 void dbm_reserve_blocks(dbm_matrix_t *matrix, const int nblocks,
                         const int rows[], const int cols[]) {
+  // TODO: Temporary DBCSR migration workaround - allow calls outside an OpenMP
+  // parallel region. Remove this block once callers use OpenMP.
+  if (!omp_in_parallel() && omp_get_max_threads() > 1) {
+    if (nblocks == 0) {
+      return;
+    }
+#pragma omp parallel
+    {
+      if (omp_get_thread_num() == 0) {
+        dbm_reserve_blocks(matrix, nblocks, rows, cols);
+      } else {
+        dbm_reserve_blocks(matrix, 0, NULL, NULL);
+      }
+    }
+    return;
+  }
   cp_assert(omp_get_num_threads() == omp_get_max_threads() &&
             "Please call dbm_reserve_blocks within an OpenMP parallel region.");
   const int my_rank = matrix->dist->my_rank;
@@ -655,8 +671,12 @@ void dbm_add(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_iterator_start(dbm_iterator_t **iter_out, const dbm_matrix_t *matrix) {
-  cp_assert(omp_get_num_threads() == omp_get_max_threads() &&
-            "Please call dbm_iterator_start within an OpenMP parallel region.");
+  // TODO: Temporary DBCSR migration workaround - allow calls outside an OpenMP
+  // parallel region. Remove `!omp_in_parallel() ||` once callers use OpenMP.
+  cp_assert(
+      !omp_in_parallel() ||
+      (omp_get_num_threads() == omp_get_max_threads() &&
+       "Please call dbm_iterator_start within an OpenMP parallel region."));
   dbm_iterator_t *iter = malloc(sizeof(dbm_iterator_t));
   cp_assert(iter != NULL);
   iter->matrix = matrix;

@@ -11,8 +11,10 @@ MODULE dbm_tests
         dbm_add, dbm_checksum, dbm_copy, dbm_create, dbm_create_from_template, &
         dbm_distribution_get, dbm_distribution_is_equal, dbm_distribution_new, &
         dbm_distribution_obj, dbm_distribution_release, dbm_get_block_p, dbm_get_col_block_sizes, &
-        dbm_get_name, dbm_get_row_block_sizes, dbm_get_stored_coordinates, dbm_is_created, &
-        dbm_maxabs, dbm_multiply, dbm_put_block, dbm_release, dbm_set, dbm_type
+        dbm_get_name, dbm_get_num_blocks, dbm_get_row_block_sizes, dbm_get_stored_coordinates, &
+        dbm_is_created, dbm_iterator, dbm_iterator_blocks_left, dbm_iterator_next_block, &
+        dbm_iterator_num_blocks, dbm_iterator_start, dbm_iterator_stop, dbm_maxabs, dbm_multiply, &
+        dbm_put_block, dbm_release, dbm_reserve_blocks, dbm_set, dbm_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_flush
@@ -191,16 +193,19 @@ CONTAINS
    SUBROUTINE run_api_tests(cart_group)
       TYPE(mp_cart_type), INTENT(IN)                     :: cart_group
 
-      INTEGER                                            :: group_handle, i, j, mynode, mypcol, &
-                                                            myprow, ncols, npcols, nprows, nrows, &
-                                                            numnodes, owner, pcol_group, prow_group
+      INTEGER :: blk_col, blk_row, group_handle, i, j, mynode, mypcol, myprow, nblks_iter, &
+         nblks_local, ncols, npcols, nprows, nrows, numnodes, owner, pcol_group, prow_group
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: reserve_cols, reserve_rows
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, col_dist_out, col_sizes, &
                                                             row_dist, row_dist_diff, row_dist_out, &
                                                             row_sizes
+      INTEGER, DIMENSION(2)                              :: cart_dims
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: blk_in
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk_out
-      TYPE(dbm_distribution_obj)                         :: dist_1, dist_2, dist_3
-      TYPE(dbm_type)                                     :: mat_a, mat_b
+      TYPE(dbm_distribution_obj)                         :: dist_1, dist_2, dist_3, dist_owned
+      TYPE(dbm_iterator)                                 :: iter
+      TYPE(dbm_type)                                     :: mat_a, mat_b, mat_owned
+      TYPE(mp_cart_type)                                 :: group_comm, temp_cart
       TYPE(mp_comm_type)                                 :: pcol_comm, prow_comm
 
       ALLOCATE (row_dist(4), col_dist(3), row_dist_diff(5), row_sizes(4), col_sizes(3))
@@ -233,13 +238,66 @@ CONTAINS
                                 prow_group=prow_group, pcol_group=pcol_group)
       CPASSERT(nrows == 4 .AND. ncols == 3)
       CPASSERT(ALL(row_dist_out == row_dist) .AND. ALL(col_dist_out == col_dist))
-      CPASSERT(group_handle == cart_group%get_handle())
+      CALL group_comm%set_handle(group_handle, ndims=2)
+      CPASSERT(group_comm%mepos == cart_group%mepos .AND. group_comm%num_pe == cart_group%num_pe)
+      CPASSERT(ALL(group_comm%num_pe_cart == cart_group%num_pe_cart))
+      CPASSERT(ALL(group_comm%mepos_cart == cart_group%mepos_cart))
       CPASSERT(mynode == cart_group%mepos .AND. numnodes == cart_group%num_pe)
       CPASSERT(nprows == cart_group%num_pe_cart(1) .AND. npcols == cart_group%num_pe_cart(2))
       CPASSERT(myprow == cart_group%mepos_cart(1) .AND. mypcol == cart_group%mepos_cart(2))
       CALL prow_comm%set_handle(prow_group)
       CALL pcol_comm%set_handle(pcol_group)
       CPASSERT(prow_comm%num_pe == npcols .AND. pcol_comm%num_pe == nprows)
+
+      ! Test communicator ownership: distribution stays valid after source communicator is freed
+      cart_dims = cart_group%num_pe_cart
+      CALL temp_cart%create(cart_group, 2, cart_dims)
+      CALL dbm_distribution_new(dist_owned, temp_cart, row_dist, col_dist)
+      CALL temp_cart%free()
+      CPASSERT(dbm_distribution_is_equal(dist_owned, dist_1))
+      CALL dbm_create(mat_owned, "mat_owned", dist_owned, row_sizes, col_sizes)
+      CPASSERT(dbm_checksum(mat_owned) == 0.0_dp)
+
+      ! TODO: Temporary DBCSR migration workaround - test dbm_reserve_blocks and dbm_iterator
+      ! outside an OpenMP parallel region. Remove once callers use OpenMP.
+      CALL dbm_reserve_blocks(mat_owned, [INTEGER::], [INTEGER::])
+      CPASSERT(dbm_get_num_blocks(mat_owned) == 0)
+      nblks_local = 0
+      DO i = 1, 4
+         DO j = 1, 3
+            CALL dbm_get_stored_coordinates(mat_owned, i, j, owner)
+            IF (owner == mynode) nblks_local = nblks_local + 1
+         END DO
+      END DO
+      ALLOCATE (reserve_rows(nblks_local), reserve_cols(nblks_local))
+      nblks_local = 0
+      DO i = 1, 4
+         DO j = 1, 3
+            CALL dbm_get_stored_coordinates(mat_owned, i, j, owner)
+            IF (owner == mynode) THEN
+               nblks_local = nblks_local + 1
+               reserve_rows(nblks_local) = i
+               reserve_cols(nblks_local) = j
+            END IF
+         END DO
+      END DO
+      CALL dbm_reserve_blocks(mat_owned, reserve_rows, reserve_cols)
+      CPASSERT(dbm_get_num_blocks(mat_owned) == nblks_local)
+      CALL dbm_set(mat_owned, 5.0_dp)
+      CALL dbm_iterator_start(iter, mat_owned)
+      CPASSERT(dbm_iterator_num_blocks(iter) == nblks_local)
+      nblks_iter = 0
+      DO WHILE (dbm_iterator_blocks_left(iter))
+         CALL dbm_iterator_next_block(iter, blk_row, blk_col, blk_out)
+         CPASSERT(ASSOCIATED(blk_out))
+         CPASSERT(ALL(ABS(blk_out - 5.0_dp) < 1.0E-14_dp))
+         nblks_iter = nblks_iter + 1
+      END DO
+      CALL dbm_iterator_stop(iter)
+      CPASSERT(nblks_iter == nblks_local)
+      CALL dbm_release(mat_owned)
+      CALL dbm_distribution_release(dist_owned)
+      DEALLOCATE (reserve_rows, reserve_cols)
 
       ! Test dbm_is_created
       CPASSERT(.NOT. dbm_is_created(mat_a))

@@ -107,7 +107,7 @@ void dbm_distribution_new(dbm_distribution_t **dist_out, const int fortran_comm,
   dbm_distribution_t *dist = calloc(1, sizeof(dbm_distribution_t));
   dist->ref_count = 1;
 
-  dist->comm = cp_mpi_comm_f2c(fortran_comm);
+  dist->comm = cp_mpi_comm_dup(cp_mpi_comm_f2c(fortran_comm));
   dist->my_rank = cp_mpi_comm_rank(dist->comm);
   dist->nranks = cp_mpi_comm_size(dist->comm);
 
@@ -147,6 +147,7 @@ void dbm_distribution_release(dbm_distribution_t *dist) {
   if (dist->ref_count == 0) {
     dbm_dist_1d_free(&dist->rows);
     dbm_dist_1d_free(&dist->cols);
+    cp_mpi_comm_free(&dist->comm);
     free(dist);
   }
 }

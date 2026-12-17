@@ -111,6 +111,12 @@ cp_mpi_comm_t cp_mpi_cart_sub(const cp_mpi_comm_t comm,
                               const int remain_dims[]);
 
 /*******************************************************************************
+ * \brief Wrapper around MPI_Comm_dup.
+ * \author Ole Schuett
+ ******************************************************************************/
+cp_mpi_comm_t cp_mpi_comm_dup(const cp_mpi_comm_t comm);
+
+/*******************************************************************************
  * \brief Wrapper around MPI_Comm_free.
  * \author Ole Schuett
  ******************************************************************************/
