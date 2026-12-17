@@ -173,11 +173,10 @@ MODULE x2c_relativistic_hamiltonian
    ! of a cell with few atoms go to a few ranks, whose counts must stay default integers
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: numbers_per_round = 2_int_8**30
 
-   ! combinations of the primitive Gaussians of one l on one atom with an overlap eigenvalue below
-   ! this fraction of the largest one are rounding noise and left out (canonical orthogonalisation);
-   ! atomic orbitals of all-electron basis sets need combinations down to 1e-13 (Cd s functions of
-   ! aug-DZVP-MOLOPT-GTH tier 2 with atomic orbitals: 8e-4 of their norm is lost with 1e-10)
-   REAL(KIND=dp), PARAMETER, PRIVATE    :: one_centre_eigenvalue_threshold = 1.0E-14_dp
+   ! combinations of the primitive Gaussians of one l on one atom, orthogonal to the atomic
+   ! orbitals, with an overlap eigenvalue below this fraction of the largest one are left out
+   ! (canonical orthogonalisation); their integrals have rounding errors of about 1e-16/eigenvalue
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: one_centre_eigenvalue_threshold = 1.0E-8_dp
 
    ! in the crystal, combinations of the primitive Gaussians at one k-point with an overlap
    ! eigenvalue below this fraction of the largest one are left out (canonical orthogonalisation);
@@ -191,8 +190,8 @@ MODULE x2c_relativistic_hamiltonian
    REAL(KIND=dp), PARAMETER, PRIVATE    :: kinetic_eigenvalue_threshold = 1.0E-12_dp
 
    ! largest weight of an atomic orbital ϕ_μ outside the space of the primitive Gaussians,
-   ! 1 - <ϕ_μ|P|ϕ_μ> with the projector P onto that space; the left-out combinations give up to
-   ! 2e-8 (Cd, aug-DZVP-MOLOPT-GTH tier 2 with atomic orbitals)
+   ! 1 - <ϕ_μ|P|ϕ_μ> with the projector P onto that space; the atomic orbitals are part of that
+   ! space, so only rounding errors remain
    REAL(KIND=dp), PARAMETER, PRIVATE    :: max_weight_outside = 1.0E-5_dp
 
    ! rows of the real-space matrices of the primitive Gaussians: S, T, V, W, Darwin term D and,
@@ -439,7 +438,7 @@ CONTAINS
          CALL create_primitive_basis_set(orb_basis, prim_basis(ikind)%gto_basis_set)
          CALL init_interaction_radii_orb_basis(prim_basis(ikind)%gto_basis_set, &
                                                dft_control%qs_control%eps_pgf_orb)
-         CALL orthonormalise_primitive_gaussians(prim_basis(ikind)%gto_basis_set)
+         CALL orthonormalise_primitive_gaussians(prim_basis(ikind)%gto_basis_set, orb_basis)
          nsgf_prim = MAX(nsgf_prim, prim_basis(ikind)%gto_basis_set%nsgf)
          nsgf_orb = MAX(nsgf_orb, orb_basis%nsgf)
       END DO
@@ -476,23 +475,33 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Replaces the spherical primitive Gaussians χ_p of every set (one l) of a primitive basis
-!>        by orthonormal combinations (canonical orthogonalisation),
+!>        by orthonormal functions: the atomic orbitals ϕ_μ = Σ_p χ_p A_pμ of that l, and the
+!>        combinations of the χ_p orthogonal to them (canonical orthogonalisation of both),
 !>
-!>          χ'_i = Σ_p χ_p U_pi λ_i^(-1/2),   Σ_q S_pq U_qi = U_pi λ_i,   λ_i > ε λ_max,
+!>          χ'_μ = Σ_p χ_p A'_pμ,   A' = A U g^(-1/2),   A^T S A U = U g,
 !>
-!>        S_pq: one-centre overlap of the χ_p of one m. Near-equal exponents make S nearly singular.
-!>        U does not depend on the positions of the atoms, so forces and stress need no derivative
-!>        of U. Changes the spherical coefficients scon and sphi and the numbering of the spherical
-!>        functions; the Cartesian data stay those of the primitives.
+!>          χ'_i = Σ_p χ_p [U' - A' A'^T S U']_pi λ_i^(-1/2),   (S - S A' A'^T S) U' = U' λ,
+!>
+!>        g_μ > ε g_max, λ_i > ε λ_max. S_pq: one-centre overlap of the χ_p of one m.
+!>        Near-equal exponents make S nearly singular: a combination of the χ_p with overlap
+!>        eigenvalue λ has coefficients λ^(-1/2), and its integrals lose the digits λ^(-1)
+!>        (combinations down to 1e-14 gave rounding errors of 2e-4 in the one-centre overlap and
+!>        split degenerate bands of CdTe). The atomic orbitals have moderate coefficients and are
+!>        kept exactly; of the other combinations only the well-conditioned ones are kept.
+!>        The transformation does not depend on the positions of the atoms, so forces and stress
+!>        need no derivative of it. Changes the spherical coefficients scon and sphi and the
+!>        numbering of the spherical functions; the Cartesian data stay those of the primitives.
 !> \param basis primitive basis, one set per l, one shell per primitive
+!> \param orb_basis orbital basis of the same atom
 ! **************************************************************************************************
-   SUBROUTINE orthonormalise_primitive_gaussians(basis)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
+   SUBROUTINE orthonormalise_primitive_gaussians(basis, orb_basis)
+      TYPE(gto_basis_set_type), POINTER                  :: basis, orb_basis
 
-      INTEGER                                            :: first_old, i, iset, ishell, m, nkeep, &
-                                                            npgf, nsgf, nso_l
+      INTEGER                                            :: first_old, i, iset, ishell, j, m, n_ao, &
+                                                            n_complement, nkeep, npgf, nsgf, nso_l
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: s_l, s_pp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: ao_coefficients, coefficients, gram, &
+                                                            s_ao, s_l, s_pp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: scon, sphi
 
       ALLOCATE (s_pp(basis%nsgf, basis%nsgf))
@@ -505,21 +514,47 @@ CONTAINS
          npgf = basis%npgf(iset)
          nso_l = nso(basis%lmax(iset))
          first_old = basis%first_sgf(1, iset)
-         ALLOCATE (s_l(npgf, npgf), eigenvalues(npgf))
+         ALLOCATE (s_l(npgf, npgf), coefficients(npgf, npgf))
          s_l(:, :) = s_pp(first_old:first_old + (npgf - 1)*nso_l:nso_l, &
                           first_old:first_old + (npgf - 1)*nso_l:nso_l)
-         ! eigenvalues in ascending order, eigenvectors in the columns of s_l
+
+         ! A' = A U g^(-1/2) of the atomic orbitals, eigenvalues in ascending order
+         CALL atomic_orbitals_in_primitive_gaussians(basis, iset, orb_basis, ao_coefficients)
+         n_ao = SIZE(ao_coefficients, 2)
+         ALLOCATE (gram(n_ao, n_ao), eigenvalues(n_ao))
+         gram(:, :) = MATMUL(TRANSPOSE(ao_coefficients), MATMUL(s_l, ao_coefficients))
+         CALL diamat_all(gram, eigenvalues)
+         nkeep = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(n_ao))
+         DO i = 1, nkeep
+            j = n_ao - nkeep + i
+            coefficients(:, i) = MATMUL(ao_coefficients, gram(:, j))/SQRT(eigenvalues(j))
+         END DO
+         n_ao = nkeep
+         DEALLOCATE (ao_coefficients, gram, eigenvalues)
+
+         ! combinations orthogonal to the atomic orbitals: S - S A' A'^T S = U' λ U'^T
+         ALLOCATE (s_ao(npgf, n_ao), eigenvalues(npgf))
+         s_ao(:, :) = MATMUL(s_l, coefficients(:, 1:n_ao))
+         s_l(:, :) = s_l - MATMUL(s_ao, TRANSPOSE(s_ao))
          CALL diamat_all(s_l, eigenvalues)
-         nkeep = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(npgf))
+         n_complement = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(npgf))
+         n_complement = MIN(n_complement, npgf - n_ao)
+         DO i = 1, n_complement
+            j = npgf - n_complement + i
+            coefficients(:, n_ao + i) = (s_l(:, j) - MATMUL(coefficients(:, 1:n_ao), &
+                                                            MATMUL(TRANSPOSE(s_ao), s_l(:, j))))/ &
+                                        SQRT(eigenvalues(j))
+         END DO
+         nkeep = n_ao + n_complement
+
          DO ishell = 1, nkeep
-            i = npgf - nkeep + ishell
             DO m = 1, nso_l
                scon(:, nsgf + m) = MATMUL(basis%scon(:, first_old + m - 1: &
                                                      first_old + (npgf - 1)*nso_l + m - 1:nso_l), &
-                                          s_l(:, i))/SQRT(eigenvalues(i))
+                                          coefficients(:, ishell))
                sphi(:, nsgf + m) = MATMUL(basis%sphi(:, first_old + m - 1: &
                                                      first_old + (npgf - 1)*nso_l + m - 1:nso_l), &
-                                          s_l(:, i))/SQRT(eigenvalues(i))
+                                          coefficients(:, ishell))
             END DO
             basis%first_sgf(ishell, iset) = nsgf + 1
             nsgf = nsgf + nso_l
@@ -527,7 +562,7 @@ CONTAINS
          END DO
          basis%nshell(iset) = nkeep
          basis%nsgf_set(iset) = nkeep*nso_l
-         DEALLOCATE (s_l, eigenvalues)
+         DEALLOCATE (s_l, s_ao, coefficients, eigenvalues)
       END DO
       basis%nsgf = nsgf
       DEALLOCATE (basis%scon, basis%sphi, s_pp)
@@ -537,6 +572,59 @@ CONTAINS
       DEALLOCATE (scon, sphi)
 
    END SUBROUTINE orthonormalise_primitive_gaussians
+
+! **************************************************************************************************
+!> \brief Coefficients of the atomic orbitals of one l in the primitive Gaussians of that l on the
+!>        same atom, ϕ_μ = Σ_p χ_p A_pμ, one column per shell of the orbital basis. The χ_p have
+!>        the exponents of the ϕ_μ (create_primitive_basis_set), so A_pμ is the ratio of the
+!>        Cartesian coefficients of ϕ_μ and χ_p (first m) at the exponent of χ_p.
+!> \param basis primitive basis, one set per l, one shell per primitive, not yet orthonormalised
+!> \param iset set of the primitive basis (its l)
+!> \param orb_basis orbital basis of the same atom
+!> \param ao_coefficients A_pμ
+! **************************************************************************************************
+   SUBROUTINE atomic_orbitals_in_primitive_gaussians(basis, iset, orb_basis, ao_coefficients)
+      TYPE(gto_basis_set_type), POINTER                  :: basis
+      INTEGER, INTENT(IN)                                :: iset
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: ao_coefficients
+
+      INTEGER                                            :: ipgf, ishell, jset, l, n_ao, nco_l, &
+                                                            nco_set, p, row_orb, row_prim, &
+                                                            sgf_orb, sgf_prim
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: cartesian_prim
+
+      l = basis%lmax(iset)
+      nco_l = ncoset(l) - ncoset(l - 1)
+      n_ao = 0
+      DO jset = 1, orb_basis%nset
+         n_ao = n_ao + COUNT(orb_basis%l(1:orb_basis%nshell(jset), jset) == l)
+      END DO
+      ALLOCATE (ao_coefficients(basis%npgf(iset), n_ao))
+      ao_coefficients(:, :) = 0.0_dp
+      n_ao = 0
+      DO jset = 1, orb_basis%nset
+         nco_set = ncoset(orb_basis%lmax(jset)) - ncoset(orb_basis%lmin(jset) - 1)
+         DO ishell = 1, orb_basis%nshell(jset)
+            IF (orb_basis%l(ishell, jset) /= l) CYCLE
+            n_ao = n_ao + 1
+            sgf_orb = orb_basis%first_sgf(ishell, jset)
+            DO ipgf = 1, orb_basis%npgf(jset)
+               p = MINLOC(ABS(basis%zet(1:basis%npgf(iset), iset) - orb_basis%zet(ipgf, jset)), 1)
+               row_orb = (ipgf - 1)*nco_set + ncoset(l - 1) - ncoset(orb_basis%lmin(jset) - 1)
+               row_prim = (p - 1)*nco_l
+               sgf_prim = basis%first_sgf(p, iset)
+               cartesian_prim => basis%scon(row_prim + 1:row_prim + nco_l, sgf_prim)
+               ao_coefficients(p, n_ao) = ao_coefficients(p, n_ao) + &
+                                          DOT_PRODUCT(orb_basis%scon(row_orb + 1:row_orb + nco_l, &
+                                                                     sgf_orb), cartesian_prim)/ &
+                                          DOT_PRODUCT(cartesian_prim, cartesian_prim)
+            END DO
+         END DO
+      END DO
+
+   END SUBROUTINE atomic_orbitals_in_primitive_gaussians
 
 ! **************************************************************************************************
 !> \brief Overlap <χ_a|χ_b> of two basis sets on the same atom, spherical functions.
