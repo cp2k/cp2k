@@ -29,9 +29,9 @@ MODULE cp_fm_cusolver_api
    PUBLIC :: cp_cfm_diag_cusolver
    PUBLIC :: cp_cfm_general_cusolver
    PUBLIC :: cp_fm_general_cusolver
+   PUBLIC :: cp_fm_cusolver_uses_dense
 
 #if defined(__CUSOLVER) || defined(__CUSOLVERMP)
-   PUBLIC :: uses_dense
    INTERFACE
       FUNCTION uses_dense(n, nprow, npcol) BIND(C, name="cp_fm_cusolver_uses_dense")
          IMPORT :: C_INT
@@ -42,6 +42,24 @@ MODULE cp_fm_cusolver_api
 #endif
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Check whether the solver would use cuSOLVERDn for this layout.
+!> \param layout input matrix distribution
+!> \return true for a supported single-device problem
+! **************************************************************************************************
+   LOGICAL FUNCTION cp_fm_cusolver_uses_dense(layout) RESULT(dense)
+      TYPE(cp_fm_struct_type), INTENT(IN)                :: layout
+
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
+      ASSOCIATE (grid => layout%context%num_pe)
+         dense = uses_dense(INT(layout%nrow_global, C_INT), INT(grid(1), C_INT), INT(grid(2), C_INT)) /= 0
+      END ASSOCIATE
+#else
+      MARK_USED(layout)
+      dense = .FALSE.
+#endif
+   END FUNCTION cp_fm_cusolver_uses_dense
 
 ! **************************************************************************************************
 !> \brief Diagonalize a real symmetric matrix with cuSOLVER.
@@ -177,20 +195,18 @@ CONTAINS
          ldb = SIZE(bMatrix%local_data, 1)
 #if defined(__CUSOLVERMP)
          n = aMatrix%matrix_struct%nrow_global
-         ASSOCIATE (grid => aMatrix%matrix_struct%context%num_pe)
-            IF (uses_dense(INT(n, C_INT), INT(grid(1), C_INT), INT(grid(2), C_INT)) == 0) THEN
-               ! Mp type-1 eigenvectors require lower A and B. Reuse A's undefined lower
-               ! triangle and a single scratch tile in A's distribution for B.
-               ALLOCATE (lower, MOLD=aMatrix%local_data)
-               CALL lower_triangle(aMatrix)
-               ASSOCIATE (desc => aMatrix%matrix_struct%descriptor)
-                  CALL p${'z' if complex_flag else 'd'}$lacpy('L', n, n, lower, 1, 1, desc, aMatrix%local_data, 1, 1, desc)
-               END ASSOCIATE
-               CALL lower_triangle(bMatrix)
-               b = C_LOC(lower)
-               ldb = SIZE(lower, 1)
-            END IF
-         END ASSOCIATE
+         IF (.NOT. cp_fm_cusolver_uses_dense(aMatrix%matrix_struct)) THEN
+            ! Mp type-1 eigenvectors require lower A and B. Reuse A's undefined lower
+            ! triangle and a single scratch tile in A's distribution for B.
+            ALLOCATE (lower, MOLD=aMatrix%local_data)
+            CALL lower_triangle(aMatrix)
+            ASSOCIATE (desc => aMatrix%matrix_struct%descriptor)
+               CALL p${'z' if complex_flag else 'd'}$lacpy('L', n, n, lower, 1, 1, desc, aMatrix%local_data, 1, 1, desc)
+            END ASSOCIATE
+            CALL lower_triangle(bMatrix)
+            b = C_LOC(lower)
+            ldb = SIZE(lower, 1)
+         END IF
 #endif
          CALL solve_cusolver(aMatrix%matrix_struct, C_LOC(aMatrix%local_data), C_LOC(eigenvectors%local_data), &
                              SIZE(eigenvectors%local_data, 1), eigenvalues, ${complex_flag}$_C_INT, b, ldb)

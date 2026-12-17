@@ -32,7 +32,8 @@ MODULE cp_fm_diag
                          initialize_elpa_library, &
                          set_elpa_kernel, set_elpa_options
    USE cp_cfm_elpa, ONLY: set_elpa_c_kernel
-   USE cp_fm_cusolver_api, ONLY: cp_fm_diag_cusolver, &
+   USE cp_fm_cusolver_api, ONLY: cp_fm_cusolver_uses_dense, &
+                                 cp_fm_diag_cusolver, &
                                  cp_fm_general_cusolver
 #if defined(__DLAF)
    USE cp_fm_dlaf_api, ONLY: cp_fm_diag_dlaf, cp_fm_diag_gen_dlaf
@@ -270,10 +271,6 @@ CONTAINS
 !> \return true if order, matrix layouts and rank-to-device placement are suitable
 ! **************************************************************************************************
    LOGICAL FUNCTION cusolver_selected(layout, vectors, overlap) RESULT(selected)
-#if defined(__CUSOLVER) && !defined(__CUSOLVERMP)
-      USE ISO_C_BINDING, ONLY: C_INT
-      USE cp_fm_cusolver_api, ONLY: uses_dense
-#endif
       TYPE(cp_fm_struct_type), INTENT(IN)                :: layout
       TYPE(cp_fm_struct_type), OPTIONAL, INTENT(IN)      :: vectors, overlap
 #if defined(__CUSOLVER) || defined(__CUSOLVERMP)
@@ -291,8 +288,7 @@ CONTAINS
       IF (diag_type /= FM_DIAG_TYPE_CUSOLVER .OR. layout%nrow_global < cusolver_min_order(layout%para_env%num_pe)) RETURN
 #if !defined(__CUSOLVERMP)
       IF (layout%para_env%num_pe /= 1) RETURN
-      IF (uses_dense(INT(layout%nrow_global, C_INT), INT(layout%context%num_pe(1), C_INT), &
-                     INT(layout%context%num_pe(2), C_INT)) == 0) RETURN
+      IF (.NOT. cp_fm_cusolver_uses_dense(layout)) RETURN
 #endif
       IF (layout%nrow_global /= layout%ncol_global .OR. layout%nrow_block /= layout%ncol_block) RETURN
       IF (ANY(layout%first_p_pos /= 0)) RETURN

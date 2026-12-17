@@ -68,6 +68,7 @@ MODULE hfx_ri_rs_kp_types
       TYPE(kpoint_type), POINTER                         :: kpoints => NULL(), qpoints => NULL()
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp => NULL()
       TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct => NULL()
+      TYPE(cp_fm_struct_type), POINTER                   :: ao_local => NULL()
       ! (r_l, r_l') and cells R of V_ll'(R) and D_ll'(R)
       TYPE(hfx_ll_batch_type), ALLOCATABLE              :: ll(:)
       ! number of k points owned by each rank, k on rank MODULO(k-1, ranks), indexed (rank) from 0
@@ -131,6 +132,7 @@ CONTAINS
       CALL kpoint_release(ri_rs_hfx%kpoints)
       CALL kpoint_release(ri_rs_hfx%qpoints)
       CALL cp_fm_struct_release(ri_rs_hfx%ri_matrix_struct)
+      CALL cp_fm_struct_release(ri_rs_hfx%ao_local)
       IF (ASSOCIATED(ri_rs_hfx%hfx_matrix_images)) THEN
          CALL dbcsr_deallocate_matrix_set(ri_rs_hfx%hfx_matrix_images)
       END IF

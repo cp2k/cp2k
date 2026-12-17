@@ -10,11 +10,12 @@
 !>        adjoint for derivatives, and powers of Hermitian matrices.
 ! **************************************************************************************************
 MODULE ri_rs_regularized_metric_inverse
+   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd_array
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
-   USE mathlib,                         ONLY: diag_complex,&
-                                              gemm_square
+   USE mathlib,                         ONLY: gemm_square
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -38,12 +39,15 @@ CONTAINS
 !> \param min_ev optional minimum absolute eigenvalue
 !> \param max_ev optional maximum absolute eigenvalue
 !> \param relative_eps optional threshold relative to the largest eigenvalue
+!> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
-   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps)
+   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps, layout)
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: exponent, eps
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: cond_nr, min_ev, max_ev
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_eps
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'local_complex_power'
 
@@ -59,7 +63,7 @@ CONTAINS
       matrix(:, :) = 0.5_dp*(matrix(:, :) + CONJG(TRANSPOSE(matrix(:, :))))
 
       ALLOCATE (eigenvalues(n), eigenvectors(n, n))
-      CALL diag_complex(matrix, eigenvectors, eigenvalues)
+      CALL cp_cfm_heevd_array(matrix, eigenvectors, eigenvalues, layout)
 
       IF (PRESENT(cond_nr)) cond_nr = MAXVAL(ABS(eigenvalues))/MINVAL(ABS(eigenvalues))
       IF (PRESENT(min_ev)) min_ev = MINVAL(ABS(eigenvalues))
@@ -95,13 +99,16 @@ CONTAINS
 !> \param inverse M^+
 !> \param vectors eigenvectors U of M (optional)
 !> \param eigenvalues eigenvalues λ of M (optional)
+!> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
-   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse, vectors, eigenvalues)
+   SUBROUTINE regularized_metric_inverse(matrix, relative_eps, inverse, vectors, eigenvalues, layout)
       COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: relative_eps
       COMPLEX(KIND=dp), INTENT(OUT)                      :: inverse(:, :)
       COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: vectors(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: eigenvalues(:)
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), work(:, :)
       INTEGER                                            :: j, n
@@ -110,7 +117,7 @@ CONTAINS
       n = SIZE(matrix, 1)
       ALLOCATE (work(n, n), U(n, n), lambda(n), f(n))
       work(:, :) = 0.5_dp*(matrix + CONJG(TRANSPOSE(matrix)))
-      CALL diag_complex(work, U, lambda)
+      CALL cp_cfm_heevd_array(work, U, lambda, layout)
       f(:) = regularized_inverse_eigenvalues(lambda, relative_eps)
       DO j = 1, n
          work(:, j) = U(:, j)*f(j)

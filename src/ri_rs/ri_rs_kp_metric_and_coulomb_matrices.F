@@ -183,11 +183,12 @@ CONTAINS
 !> \param scale_long_range b (default 0); the finite reciprocal term of erf(ω r)/r at q + G = 0 is
 !>        left out of V(q) and added to the term of the 1/q² singularity of the exchange energy
 !> \param omega_long_range ω
+!> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
    SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
                                                   fitted_charge_coefficients, e_q, X_q, &
                                                   bloch_phases, ri_function_atom, scale_coulomb, &
-                                                  scale_long_range, omega_long_range)
+                                                  scale_long_range, omega_long_range, layout)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -198,6 +199,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
                                                             omega_long_range
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, TARGET :: layout
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
@@ -261,6 +263,7 @@ CONTAINS
 !$    n_workers = MIN(omp_get_max_threads(), nkp_local_max, MAX(1, INT(budget/(q_bytes + work_bytes))))
       n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget - n_workers*work_bytes)/q_bytes)))
       CALL para_env%min(n_q_batch)
+      IF (PRESENT(layout)) n_workers = 1
       IF (ri_rs_kp%ri_rs%unit_nr > 0 .AND. n_q_batch < nkp_local_max) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T71,I10)') &
             'GW K(q): batches of q points', (nkp_local_max + n_q_batch - 1)/n_q_batch
@@ -288,7 +291,7 @@ CONTAINS
             V_q(:, :, :) = V_q + b_long_range*V_long_range
             DEALLOCATE (V_long_range)
          END IF
-         !$OMP PARALLEL DO DEFAULT(NONE) IF(n_batch_local > 1) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
+         !$OMP PARALLEL DO DEFAULT(NONE) IF(n_batch_local > 1 .AND. n_workers > 1) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
          !$OMP SHARED(n_batch_local, first_local, M_q, V_q) PRIVATE(i_batch_q)
          DO i_batch_q = 1, n_batch_local
             CALL factorize_q(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
@@ -327,13 +330,13 @@ CONTAINS
          IF (ri_rs_kp%keep_derivative_intermediates) THEN
             ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, iq))
                CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, U, &
-                                               ri_rs_kp%metric_eigenvalues(:, iq))
+                                               ri_rs_kp%metric_eigenvalues(:, iq), layout)
                CALL similarity_transform(U, .TRUE., coulomb, ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, iq))
             END ASSOCIATE
          ELSE
-            CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv)
+            CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, layout=layout)
          END IF
-         CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp)
+         CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
          CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
       END SUBROUTINE factorize_q
 
