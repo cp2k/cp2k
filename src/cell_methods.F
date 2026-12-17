@@ -352,10 +352,13 @@ CONTAINS
                                                             error_msg
       INTEGER                                            :: canonicalize_mode, cell_file_format, &
                                                             coord_file_format, my_per
-      INTEGER, DIMENSION(:), POINTER                     :: multiple_unit_cell
+      INTEGER, DIMENSION(:), POINTER                     :: multiple_unit_cell, &
+                                                            multiple_unit_cell_copy, &
+                                                            multiple_unit_cell_topology
       LOGICAL :: canonicalize_cell, cell_read_a, cell_read_abc, cell_read_alpha_beta_gamma, &
-         cell_read_b, cell_read_c, cell_read_file, my_check_ref, tmp_comb_abc, tmp_comb_cell, &
-         tmp_comb_top, topo_read_coord
+         cell_read_b, cell_read_c, cell_read_file, cell_read_muc, my_check_ref, tmp_comb_abc, &
+         tmp_comb_cell, topo_read_coord
+      LOGICAL, DIMENSION(6)                              :: seen_cell_keywords
       REAL(KIND=dp), DIMENSION(3)                        :: read_ang, read_len
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat_input, read_mat
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cell_par
@@ -363,7 +366,9 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: cell_ref_section
 
       my_check_ref = .TRUE.
-      NULLIFY (cell_ref_section, cell_par, cell_tmp, multiple_unit_cell)
+      NULLIFY (cell_ref_section, cell_par, cell_tmp, &
+               multiple_unit_cell, multiple_unit_cell_copy, &
+               multiple_unit_cell_topology)
       ! cell_tmp has two purposes:
       ! 1. for transferring matrix of cell vectors from individual
       ! file parser subroutines to read_mat here, assuming that
@@ -411,23 +416,18 @@ CONTAINS
       CALL section_vals_val_get(cell_section, "ABC", explicit=cell_read_abc)
       CALL section_vals_val_get(cell_section, "ALPHA_BETA_GAMMA", explicit=cell_read_alpha_beta_gamma)
       CALL section_vals_val_get(cell_section, "CELL_FILE_NAME", explicit=cell_read_file)
+      CALL section_vals_val_get(cell_section, "MULTIPLE_UNIT_CELL", explicit=cell_read_muc)
       CALL section_vals_val_get(cell_section, "CANONICALIZE", i_val=canonicalize_mode)
       canonicalize_cell = (canonicalize_mode == canonicalize_cell_true)
 
       ! Case 4
-      tmp_comb_top = (.NOT. (cell_read_file .OR. cell_read_abc))
-      tmp_comb_top = (tmp_comb_top .AND. (.NOT. cell_read_a))
-      tmp_comb_top = (tmp_comb_top .AND. (.NOT. cell_read_b))
-      tmp_comb_top = (tmp_comb_top .AND. (.NOT. cell_read_c))
-      IF (tmp_comb_top) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "None of the keywords CELL_FILE_NAME, ABC, or A, B, C "// &
-                      "are specified in CELL section. CP2K will now attempt to read "// &
-                      "TOPOLOGY/COORD_FILE_NAME if its format can be parsed for "// &
-                      "cell information.")
+      seen_cell_keywords = [cell_read_file, cell_read_abc, cell_read_muc, &
+                            cell_read_a, cell_read_b, cell_read_c]
+      IF (.NOT. ANY(seen_cell_keywords)) THEN
          IF (ASSOCIATED(topology_section)) THEN
             CALL section_vals_val_get(topology_section, "COORD_FILE_NAME", explicit=topo_read_coord)
             IF (topo_read_coord) THEN
+               ! Transfer file information
                CALL section_vals_val_get(topology_section, "COORD_FILE_NAME", c_val=coord_file_name)
                CALL section_vals_val_get(topology_section, "COORD_FILE_FORMAT", i_val=coord_file_format)
                SELECT CASE (coord_file_format) ! Add formats with both cell and coord parser manually
@@ -445,9 +445,24 @@ CONTAINS
                   CALL section_vals_val_set(cell_section, "CELL_FILE_FORMAT", i_val=do_cell_extxyz)
                CASE DEFAULT
                   CALL cp_abort(__LOCATION__, &
-                                "COORD_FILE_FORMAT is not set to one of the implemented "// &
-                                "CELL_FILE_FORMAT options and cannot be parsed for cell information!")
+                                "None of the keywords CELL_FILE_NAME, ABC, or A, B, C "// &
+                                "are specified in CELL section. As a last resort CP2K "// &
+                                "tries to find cell information from TOPOLOGY/COORD_FILE_NAME, "// &
+                                "but that fails too because COORD_FILE_FORMAT is not one of "// &
+                                "the CELL_FILE_FORMAT options. CP2K cannot proceed without "// &
+                                "an explicit cell definition available in the input!")
                END SELECT
+               ! Transfer multiple_unit_cell information
+               CALL section_vals_val_get(topology_section, "MULTIPLE_UNIT_CELL", &
+                                         i_vals=multiple_unit_cell_topology)
+               IF (ANY(multiple_unit_cell_topology <= 0)) THEN
+                  CALL cp_abort(__LOCATION__, "SUBSYS%TOPOLOGY%MULTIPLE_UNIT_CELL accepts "// &
+                                "only integer values greater than zero.")
+               END IF
+               ALLOCATE (multiple_unit_cell_copy(3))
+               multiple_unit_cell_copy(:) = multiple_unit_cell_topology
+               CALL section_vals_val_set(cell_section, "MULTIPLE_UNIT_CELL", &
+                                         i_vals_ptr=multiple_unit_cell_copy)
             ELSE
                CALL cp_abort(__LOCATION__, &
                              "COORD_FILE_NAME is not set, so no cell information is available!")

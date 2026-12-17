@@ -96,7 +96,8 @@ CONTAINS
                           "3. The vectors set by A, B, C together;"//newline// &
                           "4. If none above exist, the external file set by TOPOLOGY/COORD_FILE_NAME with "// &
                           "suitable TOPOLOGY/COORD_FILE_FORMAT may also be parsed for FORCE_EVAL/SUBSYS/CELL "// &
-                          "but not for FORCE_EVAL/QMMM/CELL.")
+                          "but not for FORCE_EVAL/QMMM/CELL, and TOPOLOGY/MULTIPLE_UNIT_CELL will be "// &
+                          "copied to CELL/MULTIPLE_UNIT_CELL.")
       CALL create_cell_section_low(section, periodic)
 
       NULLIFY (subsection)
