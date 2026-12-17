@@ -1,4 +1,6 @@
-# Selected configuration interaction for CP2K
+# Active-space clients for CP2K
+
+## Classical selected configuration interaction
 
 Use `AS_SOLVER QISKIT` to select CP2K's external solver socket. Start CP2K and run this client in a
 second terminal in the same run directory. The default method needs Python 3.10 or later, NumPy 2
@@ -119,3 +121,24 @@ singlets the two-body cumulant determines the off-diagonal entries. The diagonal
 one-body correction. Closed shells cancel. These are not raw spin products over spatial domains. The
 AO analysis uses one-sided Mulliken weights paired with their transposes. Check sensitivity to the
 basis and the choice of centers.
+
+## Full configuration interaction reference
+
+Use `client-fci.py` with PySCF for small reference problems on the same socket. It targets
+restricted singlets by default. For example, `--nroots 2` computes two states but returns the
+ground-state energy and density. Add `--state-avg` to return the arithmetic means of both energies
+and density matrices. Root energies, spin squares and residuals are saved separately. Residuals
+refer to individual eigenvectors, not an averaged wave function. An average over roots assumes that
+the same set of states remains relevant throughout embedding. `--print-ci 0.001` prints
+configurations above the coefficient threshold, in ascending orbital order with 0, u, d and 2
+denoting empty, alpha, beta and doubly occupied orbitals.
+
+Use `--uhf` for two spin channels. CP2K supplies the multiplicity, the two one-body operators, three
+two-electron blocks and the alpha-beta overlap. The spin projection is fixed by the multiplicity.
+Total spin need not be pure. The client returns separate densities. In the NPZ the first axis of
+`h1`, `rdm1` and `rdm1s` is alpha, beta. For `eri` and `rdm2` it is alpha-alpha, alpha-beta,
+beta-beta. Local spin analysis requires a common restricted basis.
+
+For the embedding framework and earlier FCI and variational examples see
+[Battaglia et al.](https://doi.org/10.1038/s41524-024-01477-2) and the associated
+[Materials Cloud data](https://doi.org/10.24435/materialscloud:47-6g).
