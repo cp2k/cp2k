@@ -24,6 +24,15 @@ following ones:
 - `src/xc/skala_periodic_partition_unittest.F`
 - `src/xc/xc_semilocal_unittest.F`
 
+## Unit tests with command line argument
+
+The following unit tests use `CALL get_command_argument` to receive command line argument:
+
+- `parallel_rng_types_unittest.F` takes one optional integer as number of samples;
+- `spectral_localizer_unittest.F` takes one optional flag `--column-grid` for grid transpose;
+- `atom_upf_unittest.F`, `upf_local_integrals_unittest.F` and `upf_projector_integrals_unittest.F`
+  takes one or more strings as the optional UPF audit files.
+
 ## Unit tests that use base_uses.f90
 
 The file `src/base/base_uses.f90` provides some macros for handling warnings and errors with printed
