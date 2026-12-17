@@ -141,7 +141,7 @@
     &DOS
       FILENAME device
       FROM_ENERGY [eV] -15
-      N_GRIDPOINTS 401
+      N_GRIDPOINTS 41
       TILL_ENERGY [eV] 15
     &END DOS
     &PROGRAM_RUN_INFO low
@@ -158,7 +158,7 @@
     &TRANSMISSION
       FILENAME transm
       FROM_ENERGY [eV] -15
-      N_GRIDPOINTS 401
+      N_GRIDPOINTS 41
       TILL_ENERGY [eV] 15
     &END TRANSMISSION
   &END PRINT
