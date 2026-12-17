@@ -3919,6 +3919,8 @@ CONTAINS
 
       CALL check_scf_gw_level_ordering(bs_env)
 
+      CALL check_gw_band_edge_marks(bs_env)
+
       CALL timestop(handle)
 
    END SUBROUTINE get_all_VBM_CBM_bandgaps
@@ -4039,6 +4041,70 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE check_scf_gw_level_ordering
+
+! **************************************************************************************************
+!> \brief Warn if the level that carries the GW valence band maximum (HOMO) or conduction band
+!>        minimum (LUMO) is marked not reliable (*) or multi-solution (m) by the Nevanlinna
+!>        continuation. The printed GW band gap then rests on a quasiparticle energy that depends
+!>        on numerical noise, e.g. on the number of MPI ranks and OpenMP threads.
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE check_gw_band_edge_marks(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=default_string_length)               :: gw_label, level_cbm, level_vbm, &
+                                                            spin_string
+      CHARACTER(LEN=max_line_length)                     :: msg
+      INTEGER                                            :: homo, ispin, n_mo
+      INTEGER, DIMENSION(2)                              :: loc_cbm, loc_vbm
+      LOGICAL                                            :: cbm_marked, vbm_marked
+
+      IF (.NOT. bs_env%gw_marks_assessed) RETURN
+
+      gw_label = gw_flavour_label(bs_env)
+      n_mo = bs_env%n_ao
+
+      DO ispin = 1, bs_env%n_spin
+
+         homo = bs_env%n_occ(ispin)
+         IF (homo < 1 .OR. homo >= n_mo) CYCLE
+
+         loc_vbm(:) = MAXLOC(bs_env%eigenval_GW(1:homo, :, ispin))
+         loc_cbm(:) = MINLOC(bs_env%eigenval_GW(homo + 1:n_mo, :, ispin))
+         loc_cbm(1) = loc_cbm(1) + homo
+
+         vbm_marked = bs_env%gw_unreliable(loc_vbm(1), loc_vbm(2), ispin) .OR. &
+                      bs_env%gw_multi_solution(loc_vbm(1), loc_vbm(2), ispin)
+         cbm_marked = bs_env%gw_unreliable(loc_cbm(1), loc_cbm(2), ispin) .OR. &
+                      bs_env%gw_multi_solution(loc_cbm(1), loc_cbm(2), ispin)
+         IF (.NOT. (vbm_marked .OR. cbm_marked)) CYCLE
+
+         IF (bs_env%n_spin == 2) THEN
+            WRITE (spin_string, '(A,I0,A)') " (spin ", ispin, ")"
+         ELSE
+            spin_string = ""
+         END IF
+         CALL level_string(level_vbm, loc_vbm, bs_env)
+         CALL level_string(level_cbm, loc_cbm, bs_env)
+
+         IF (vbm_marked .AND. cbm_marked) THEN
+            msg = "valence band maximum ("//TRIM(level_vbm)//") and the conduction band "// &
+                  "minimum ("//TRIM(level_cbm)//") are"
+         ELSE IF (vbm_marked) THEN
+            msg = "valence band maximum ("//TRIM(level_vbm)//") is"
+         ELSE
+            msg = "conduction band minimum ("//TRIM(level_cbm)//") is"
+         END IF
+         msg = "The "//TRIM(gw_label)//" "//TRIM(msg)//" marked not reliable or multi-solution "// &
+               "(* or m in the table of "//TRIM(gw_label)//" levels)"//TRIM(spin_string)// &
+               ". The "//TRIM(gw_label)//" band gap printed below may therefore depend on "// &
+               "numerical noise. Check the SCF convergence and "// &
+               "PROPERTIES%BANDSTRUCTURE%GW%NUM_TIME_FREQ_POINTS."
+         CPWARN(TRIM(msg))
+
+      END DO
+
+   END SUBROUTINE check_gw_band_edge_marks
 
 ! **************************************************************************************************
 !> \brief Human readable name of the level (i_mo, ikp) given as loc = [i_mo, ikp]
