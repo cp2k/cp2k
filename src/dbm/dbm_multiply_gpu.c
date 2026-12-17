@@ -193,6 +193,16 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
 #endif
   }
 
+  // Growing the host buffer reads and recycles the old pointer. Wait for
+  // earlier transfers on this stream first. An empty tail can only grow
+  // after a full batch, which already waited for its event.
+  const bool wait_before_grow =
+      finish && 0 < ntasks && shard_c->data != NULL &&
+      shard_c->data_promised > shard_c->data_allocated;
+  if (wait_before_grow) {
+    offloadEventSynchronize(shard_g->event);
+  }
+
   if (finish) { // Start downloading the current shard of matrix_c.
     // Grow host buffer if necessary.
     dbm_shard_allocate_promised_blocks(shard_c);
@@ -204,10 +214,10 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
   }
 
   if (0 < ntasks) {
-    // Wait for:
-    // - Batch to be uploaded (before refilling it).
-    // - Safely freeing device buffer (if resized).
-    offloadEventSynchronize(shard_g->event);
+    if (!wait_before_grow) {
+      // Wait for the batch upload and any device-to-device copy.
+      offloadEventSynchronize(shard_g->event);
+    }
 
     if (NULL != old_data_dev) {
       offload_mempool_device_free(old_data_dev);
