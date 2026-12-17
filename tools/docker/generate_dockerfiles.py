@@ -416,7 +416,7 @@ RUN COSMA_DIM_THRESHOLD=0 /opt/cp2k/install/bin/launch run_tests ${{TESTOPTS}} 2
     grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log; \
     rm -rf /opt/cp2k/install/regtesting
 """
-        + print_cached_report()
+        + print_footer()
     )
 
 
@@ -426,7 +426,7 @@ def test_build(profile: str, version: str) -> str:
 # Run build test.
 COPY ./tools/docker/scripts/test_build.sh .
 RUN ./test_build.sh "{profile}" "{version}" 2>&1 | tee report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
@@ -439,7 +439,7 @@ COPY ./tools/regtesting ./tools/regtesting
 COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 RUN /opt/cp2k/install/bin/launch run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
     grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
@@ -464,7 +464,7 @@ RUN ./tools/make_cp2k/test_coverage.sh \
     --gcov_timeout 10s \
     2>&1 | tee report.log
 """
-        + print_cached_report()
+        + print_footer()
     )
 
 
@@ -477,7 +477,7 @@ COPY ./tools/input_editing ./tools/input_editing
 COPY ./tools/docker/scripts/test_manual.sh .
 ARG ADD_EDIT_LINKS=yes
 RUN ./test_manual.sh "${{ADD_EDIT_LINKS}}" 2>&1 | tee report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
@@ -497,7 +497,7 @@ COPY ./ ./
 
 # Run precommit test.
 RUN ./tools/docker/scripts/test_precommit.sh 2>&1 | tee report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
@@ -507,7 +507,7 @@ def test_3rd_party(name: str) -> str:
 COPY ./tests ./tests
 COPY ./tools/docker/scripts/test_{name}.sh ./
 RUN ./test_{name}.sh 2>&1 | tee report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
@@ -518,7 +518,7 @@ COPY ./python ./python
 COPY ./docs/technologies/python.md ./docs/technologies/python.md
 COPY ./tools/docker/scripts/test_python.sh ./
 RUN ./test_python.sh 2>&1 | tee report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
@@ -547,14 +547,14 @@ RUN bash -c "if [ -n "${{GIT_COMMIT_SHA}}" ] ; then echo "git:\${{GIT_COMMIT_SHA
 # Run test for {name}.
 COPY ./tools/docker/scripts/test_{name}.sh .
 RUN ./test_{name}.sh 2>&1 | tee report.log
-""" + print_cached_report()
+""" + print_footer()
 
 
 # ======================================================================================
-def print_cached_report() -> str:
+def print_footer() -> str:
     return r"""
-# Output the report if the image is old and was therefore pulled from the build cache.
-CMD cat $(find ./report.log -mmin +10) | sed '/^Summary:/ s/$/ (cached)/'
+# A command is needed to create a container (e.g. for docker create).
+CMD ["bash"]
 ENTRYPOINT []
 
 #EOF
