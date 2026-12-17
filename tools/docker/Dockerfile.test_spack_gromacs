@@ -61,7 +61,7 @@ COPY ./tools/docker ./tools/docker
 COPY ./make_cp2k.sh .
 COPY ./tools/make_cp2k ./tools/make_cp2k
 # Keep downloaded source archives out of the dependency layer.
-RUN ./make_cp2k.sh -bd_only -cv psmp -gpu none  -j${NUM_PROCS} -mpi mpich -np ${NUM_PACKAGES} -ue --test_gromacs -gromacs main \
+RUN ./make_cp2k.sh -bd_only -cv psmp -gpu none  -j${NUM_PROCS} -mpi mpich -np ${NUM_PACKAGES} -ue -gromacs main \
     && ./spack/spack/bin/spack clean --downloads
 
 ###### Stage 2: Build CP2K ######
@@ -76,7 +76,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv psmp  -gpu none -j${NUM_PROCS} -mpi mpich --test_gromacs -gromacs main
+RUN ./make_cp2k.sh -cv psmp  -gpu none -j${NUM_PROCS} -mpi mpich -gromacs main
 
 ###### Stage 3: Install CP2K ######
 
@@ -118,6 +118,10 @@ RUN mkdir -p /opt/cp2k/build/gromacs/build/src/gromacs/applied_forces/qmmm/tests
 
 # Install GROMACS/CP2K benchmarks
 COPY ./benchmarks/GROMACS ./benchmarks/GROMACS
+
+# Run GROMACS/CP2K QM/MM unit test in the final container image
+COPY ./tools/make_cp2k/test_gromacs.sh ./tools/make_cp2k/
+RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee /mnt/report.log
 
 # Create entrypoint and finalise container build
 WORKDIR /mnt

@@ -39,6 +39,8 @@ if [[ -n "${ASE_VERSION}" ]]; then
     echo -e "\nERROR: The creation of the virtual environment for ASE failed"
     exit 1
   fi
+  # Keep the ASE revision for test_ase.sh, since the ASE source folder is not installed
+  echo "${ASE_REVISION}" > "${INSTALL_PREFIX}"/ase/REVISION
   export PATH="${INSTALL_PREFIX}/ase/bin:${PATH}"
   if ! retry_download "${INSTALL_PREFIX}"/ase/bin/python3 -m pip install --ignore-installed "${VERBOSE_FLAG}" ".[test]"; then
     echo -e "\nERROR: The ASE installation (venv) failed"
@@ -67,20 +69,8 @@ cp2k_main =  ${INSTALL_PREFIX}/bin/cp2k
   echo "${LAUNCH_SCRIPT} ase test -j 0 -c cp2k calculator/cp2k" > "${INSTALL_PREFIX}"/ase/bin/test_ase
   chmod 750 "${INSTALL_PREFIX}"/ase/bin/test_ase
   if [[ "${TEST_ASE}" == "yes" ]]; then
-    echo -e "\n*** Running ASE tests ***\n"
-    if [[ "${IN_CONTAINER}" == "yes" ]]; then
-      export PYTEST_DEBUG_TEMPROOT="/workspace/artifacts"
-      mkdir -p ${PYTEST_DEBUG_TEMPROOT}
-    fi
-    if "${INSTALL_PREFIX}"/ase/bin/test_ase; then
-      echo -e "\nSummary: ASE commit ${ASE_REVISION} works fine"
-      echo -e "Status: OK\n"
-      exit 0
-    else
-      echo -e "\nSummary: Something is wrong with ASE commit ${ASE_REVISION}"
-      echo -e "Status: FAILED\n"
-      exit 0
-    fi
+    [[ "${IN_CONTAINER}" == "yes" ]] && export PYTEST_DEBUG_TEMPROOT="/workspace/artifacts"
+    "$(dirname "$(realpath "${BASH_SOURCE[0]}")")"/test_ase.sh "${LAUNCH_SCRIPT}" || exit $?
   fi
 
 fi

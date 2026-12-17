@@ -120,8 +120,8 @@ RUN mkdir -p ./tools/docker/scripts
 COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 
 # Run CP2K performance test
-RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks openmp 2>&1 | tee report.log; \
-    grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
+RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks openmp 2>&1 | tee /mnt/report.log; \
+    grep -q '^Status:' /mnt/report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 
 # Create entrypoint and finalise container build
 WORKDIR /mnt

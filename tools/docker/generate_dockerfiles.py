@@ -277,7 +277,8 @@ def main() -> None:
             install_cp2k_spack(
                 version="psmp",
                 mpi_mode="mpich",
-                feature_flags="--test_ase",
+                # The ASE tests run in the final container image
+                feature_flags="-ase master",
                 image_tag=f.image_tag,
                 test_type="ase",
             )
@@ -310,7 +311,8 @@ def main() -> None:
             install_cp2k_spack(
                 version="psmp",
                 mpi_mode="mpich",
-                feature_flags="--test_gromacs -gromacs main",
+                # The QM/MM unit test runs in the final container image
+                feature_flags="-gromacs main",
                 image_tag=f.image_tag,
                 test_type="gromacs",
             )
@@ -378,7 +380,7 @@ def main() -> None:
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
-    for name in "aiida", "i-pi", "phonopy", "gromacs":
+    for name in "aiida", "i-pi", "phonopy":
         with OutputFile(f"Dockerfile.test_{name}", args.check) as f:
             f.write(install_deps_toolchain(mpi_mode="no"))
             f.write(test_3rd_party(name))
@@ -1071,6 +1073,12 @@ def install_cp2k_spack(
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
     else:
         cleanup = ""
+    # Keep the test report of the build step in the image, since a build fully
+    # taken from cache does not print it (see also podman-worker.py of cp2k-ci)
+    if test_type in ("conventions", "coverage"):
+        report_log = "REPORT_LOG=/mnt/report.log "
+    else:
+        report_log = ""
     # Assemble docker file
     output = (
         install_base_image(
@@ -1116,10 +1124,10 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
+RUN {report_log}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
-    if test_type in ("ase", "conventions"):
+    if test_type == "conventions":
         # The build stage already holds everything needed and the status of the
         # test is kept near the end of the log without an install stage.
         output += rf"""
@@ -1172,8 +1180,8 @@ RUN mkdir -p ./tools/docker/scripts
 COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 
 # Run CP2K performance test
-RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
-    grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
+RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark_profile} 2>&1 | tee /mnt/report.log; \
+    grep -q '^Status:' /mnt/report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 """
         else:
             sys.exit(
@@ -1182,13 +1190,22 @@ RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_benchmarks {benchmark
     elif test_type == "regression":
         output += rf"""
 # Run CP2K regression test
-RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1 | tee report.log; \
-    grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log
+RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests {testopts} 2>&1 | tee /mnt/report.log; \
+    grep -q '^Status:' /mnt/report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a /mnt/report.log
 """
     elif test_type == "coverage":
         output += rf"""
 # Copy data from coverage analysis
 COPY --from=build_cp2k /workspace /workspace
+
+# Keep the report of the coverage test run
+COPY --from=build_cp2k /mnt/report.log /mnt/report.log
+"""
+    elif test_type == "ase":
+        output += rf"""
+# Run ASE tests for the CP2K calculator in the final container image
+COPY ./tools/make_cp2k/test_ase.sh ./tools/make_cp2k/
+RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "gromacs":
         output += rf"""
@@ -1200,6 +1217,10 @@ RUN mkdir -p /opt/cp2k/build/gromacs/build/src/gromacs/applied_forces/qmmm/tests
 
 # Install GROMACS/CP2K benchmarks
 COPY ./benchmarks/GROMACS ./benchmarks/GROMACS
+
+# Run GROMACS/CP2K QM/MM unit test in the final container image
+COPY ./tools/make_cp2k/test_gromacs.sh ./tools/make_cp2k/
+RUN ./tools/make_cp2k/test_gromacs.sh 2>&1 | tee /mnt/report.log
 """
     else:
         sys.exit(f"\nERROR: Unknown test type {test_type} specified\n")
