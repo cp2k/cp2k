@@ -96,7 +96,8 @@ CONTAINS
                           "3. The vectors set by A, B, C together;"//newline// &
                           "4. If none above exist, the external file set by TOPOLOGY/COORD_FILE_NAME with "// &
                           "suitable TOPOLOGY/COORD_FILE_FORMAT may also be parsed for FORCE_EVAL/SUBSYS/CELL "// &
-                          "but not for FORCE_EVAL/QMMM/CELL.")
+                          "but not for FORCE_EVAL/QMMM/CELL, and TOPOLOGY/MULTIPLE_UNIT_CELL will be "// &
+                          "copied to CELL/MULTIPLE_UNIT_CELL.")
       CALL create_cell_section_low(section, periodic)
 
       NULLIFY (subsection)
@@ -251,10 +252,14 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="MULTIPLE_UNIT_CELL", &
-                          description="Specifies the numbers of repetition in space (X, Y, Z) of the defined cell, "// &
-                          "assuming it as a unit cell. This keyword affects only the CELL specification. The same keyword "// &
-                          "in SUBSYS%TOPOLOGY%MULTIPLE_UNIT_CELL should be modified in order to affect the coordinates "// &
-                          "specification.", usage="MULTIPLE_UNIT_CELL 1 1 1", &
+                          description="Specifies the numbers of repetition in space (X, Y, Z) "// &
+                          "of the defined cell, assuming it as a unit cell. This keyword affects "// &
+                          "only the cell (box) specification: unless this section does not give any "// &
+                          "definitions through ABC, A, B, C, or CELL_FILE_NAME, so that cell is also "// &
+                          "read from the file SUBSYS%TOPOLOGY%COORD_FILE_NAME with supported format, "// &
+                          "the identically named keyword SUBSYS%TOPOLOGY%MULTIPLE_UNIT_CELL should be "// &
+                          "modified in order to affect the coordinates specification.", &
+                          usage="MULTIPLE_UNIT_CELL 1 1 1", &
                           n_var=3, default_i_vals=[1, 1, 1], repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -1846,13 +1851,16 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create( &
-         keyword, __LOCATION__, name="MULTIPLE_UNIT_CELL", &
-         description="Specifies the numbers of repetition in space (X, Y, Z) of the defined cell, "// &
-         "assuming it as a unit cell. This keyword affects only the coordinates specification. The same keyword "// &
-         "in SUBSYS%CELL%MULTIPLE_UNIT_CELL should be modified in order to affect the cell "// &
-         "specification.", usage="MULTIPLE_UNIT_CELL 1 1 1", &
-         n_var=3, default_i_vals=[1, 1, 1], repeats=.FALSE.)
+      CALL keyword_create(keyword, __LOCATION__, name="MULTIPLE_UNIT_CELL", &
+                          description="Specifies the numbers of repetition in space (X, Y, Z) "// &
+                          "of the defined cell, assuming it as a unit cell. This keyword affects "// &
+                          "only the coordinates specification: unless the SUBSYS%CELL section "// &
+                          "does not give any definitions so that cell is also read from the file "// &
+                          "COORD_FILE_NAME with supported format, the identically named keyword "// &
+                          "SUBSYS%CELL%MULTIPLE_UNIT_CELL should be modified in order to affect "// &
+                          "the cell specification.", &
+                          usage="MULTIPLE_UNIT_CELL 1 1 1", &
+                          n_var=3, default_i_vals=[1, 1, 1], repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
