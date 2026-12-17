@@ -526,7 +526,8 @@ class Cp2kShell:
         self._child: Optional[Process] = None
 
     async def stop(self, force: bool = False) -> None:
-        assert self._child
+        if self._child is None:
+            return
         if self._child.returncode is None:
             if force:
                 try:
@@ -535,19 +536,20 @@ class Cp2kShell:
                     pass
             else:
                 # Let CP2K finalize MPI and release launcher resources.
-                try:
-                    await self.sendline("EXIT")
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                await self.sendline("EXIT")
         await self._child.communicate()  # Read output to prevent a zombie process.
         self._child = None
 
-    async def start(self) -> None:
-        assert self._child is None
+    async def start(self, output: Optional[TextIO] = None) -> None:
+        if self._child is not None:
+            return
         self._child = await self.cfg.launch_exe("cp2k", "--shell", cwd=self.workdir)
-        await self.ready()
+        await self.ready(output)
         await self.sendline("HARSH")  # With harsh mode any error leads to an abort.
-        await self.ready()
+        await self.ready(output)
+        if output:
+            output.seek(0)
+            output.truncate()
 
     async def sendline(self, line: str) -> None:
         if self.cfg.debug:
@@ -555,10 +557,10 @@ class Cp2kShell:
         assert len(line) < 1024  # input buffer size
         assert self._child and self._child.stdin
         data = (line + "\n").encode("utf8")
-        self._child.stdin.write(data)
         try:
+            self._child.stdin.write(data)
             await asyncio.wait_for(self._child.stdin.drain(), timeout=self.cfg.timeout)
-        except ConnectionResetError:
+        except (BrokenPipeError, ConnectionResetError):
             pass
 
     async def readline(self) -> str:
@@ -576,7 +578,7 @@ class Cp2kShell:
             if line == "":
                 assert self._child
                 await self._child.wait()  # child crashed - get return code
-                return
+                raise EOFError("CP2K shell exited prematurely.")
             elif line == "* READY\n":
                 return  # task finished nominally
             elif output:
@@ -649,25 +651,27 @@ async def run_regtests(batch: Batch, cfg: Config) -> List[TestResult]:
 # ======================================================================================
 async def run_regtests_keepalive(batch: Batch, cfg: Config) -> List[TestResult]:
     shell = Cp2kShell(cfg, batch.workdir)
-    await shell.start()
 
     results: List[TestResult] = []
     for test in batch.regtests:
         start_time = time.perf_counter()
         start_dirsize = dirsize(batch.workdir)
-        await shell.sendline(f"RUN {test.inp_fn} __STD_OUT__")
+        timed_out = False
+        returncode = 0
         with open(test.out_path, "wt", encoding="utf8", errors="replace") as fh:
             try:
+                await asyncio.wait_for(shell.start(fh), timeout=cfg.timeout)
+                start_time = time.perf_counter()
+                await shell.sendline(f"RUN {test.inp_fn} __STD_OUT__")
                 await asyncio.wait_for(shell.ready(fh), timeout=cfg.timeout)
-                timed_out = False
-                returncode = shell.returncode()
             except asyncio.TimeoutError:
                 timed_out = True
                 returncode = -9
+            except EOFError:
+                returncode = shell.returncode() or 1
 
         if returncode != 0:
             await shell.stop(force=timed_out)
-            await shell.start()
         duration = time.perf_counter() - start_time
         output_size = dirsize(batch.workdir) - start_dirsize
         results += eval_regtest(
