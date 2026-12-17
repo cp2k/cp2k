@@ -12,11 +12,12 @@
 !>      09.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
 MODULE ri_rs_grid_optimization
-   USE OMP_LIB,                         ONLY: omp_get_num_threads,&
-                                              omp_get_thread_num
+   USE OMP_LIB,                         ONLY: omp_get_num_threads
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
+                                              cp_blacs_env_release,&
+                                              cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_put_block,&
                                               dbcsr_type
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose,&
@@ -41,7 +42,8 @@ MODULE ri_rs_grid_optimization
                                               lebedev_grid
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
-   USE message_passing,                 ONLY: mp_comm_type,&
+   USE message_passing,                 ONLY: mp_comm_split_type_shared,&
+                                              mp_comm_type,&
                                               mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
                                               mp_para_env_type
@@ -81,6 +83,8 @@ MODULE ri_rs_grid_optimization
    ! Share of the available memory (in GB of 1.0E9 bytes) for the cluster integrals.
    REAL(KIND=dp), PARAMETER :: integral_memory_share = 0.8_dp, bytes_per_GB = 1.0E9_dp
    REAL(KIND=dp), PARAMETER, PRIVATE :: jacobi_floor = 1.0E-16_dp
+   ! Largest fit matrix K of the grid optimization that every rank factors itself (LAPACK).
+   INTEGER, PARAMETER, PRIVATE :: max_grid_points_of_replicated_K = 2000
 
    TYPE, PRIVATE :: local_cluster_3c_integrals_type
       INTEGER, ALLOCATABLE                 :: atom_indices(:)
@@ -100,6 +104,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_ri_rs_grid'
 
       INTEGER                                            :: handle
+      TYPE(cp_blacs_env_type), POINTER                   :: atom_blacs_env
       TYPE(local_cluster_3c_integrals_type), ALLOCATABLE :: cluster_3c_int(:)
       TYPE(mp_para_env_type), POINTER                    :: atom_env
 
@@ -116,10 +121,13 @@ CONTAINS
 
       ! C_A contains atom images within R_cut; distribute (μν|P) within its MPI group.
       CALL build_cluster_3c_int(ri_rs, atom_env, cluster_3c_int)
+      ! The fit matrix of a cluster is distributed block-cyclically over the ranks of its group.
+      CALL cp_blacs_env_create(blacs_env=atom_blacs_env, para_env=atom_env)
 
       ! E_A = Σ_{μνP∈C_A} [(μν|P) - Σ_{l∈G_A} ϕ_μ(r_l) ϕ_ν(r_l) Z_lP^(A)]².
       ! Minimize E_loc(norm) = N_atom^(-1) Σ_A [E_A / Σ_{μνP∈C_A} |(μν|P)|²].
-      CALL optimize_grid_coordinates(ri_rs, atom_env, cluster_3c_int)
+      CALL optimize_grid_coordinates(ri_rs, atom_env, atom_blacs_env, cluster_3c_int)
+      CALL cp_blacs_env_release(atom_blacs_env)
       CALL mp_para_env_release(atom_env)
 
       CALL timestop(handle)
@@ -198,6 +206,7 @@ CONTAINS
 !> \param atom_coordinate_offsets Starting coordinate offset for each atom.
 !> \param ri_rs ...
 !> \param atom_env ...
+!> \param atom_blacs_env BLACS context of atom_env for the fit matrices
 !> \param cluster_3c_int Rank-local cluster three-centre integrals.
 !> \param normalized_error Mean normalized squared three-centre-integral error.
 !> \param coordinate_gradient Optional derivative of normalized_error with respect to coordinates.
@@ -205,12 +214,13 @@ CONTAINS
 !> \param max_abs_error Optional largest absolute three-centre-integral error.
 ! **************************************************************************************************
    SUBROUTINE grid_objective(grid_coordinates, atom_coordinate_offsets, ri_rs, atom_env, &
-                             cluster_3c_int, normalized_error, coordinate_gradient, &
-                             fit_successful, max_abs_error)
+                             atom_blacs_env, cluster_3c_int, normalized_error, &
+                             coordinate_gradient, fit_successful, max_abs_error)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: grid_coordinates
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_coordinate_offsets
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: atom_env
+      TYPE(cp_blacs_env_type), POINTER                   :: atom_blacs_env
       TYPE(local_cluster_3c_integrals_type), &
          DIMENSION(:), INTENT(IN)                        :: cluster_3c_int
       REAL(KIND=dp), INTENT(OUT)                         :: normalized_error
@@ -233,8 +243,9 @@ CONTAINS
       ALLOCATE (errors(ri_rs%n_atom), SOURCE=0.0_dp)
       failed = 0
       DO icluster = 1, SIZE(cluster_3c_int)
-         CALL evaluate_local_cluster(cluster_3c_int(icluster), ri_rs, atom_env, atom_coordinate_offsets, &
-                                     cluster_normalized_error, cluster_fit_successful, coordinate_gradient, max_abs_error)
+         CALL evaluate_local_cluster(cluster_3c_int(icluster), ri_rs, atom_env, atom_blacs_env, &
+                                     atom_coordinate_offsets, cluster_normalized_error, &
+                                     cluster_fit_successful, coordinate_gradient, max_abs_error)
          IF (PRESENT(max_abs_error)) largest_error = MAX(largest_error, max_abs_error)
          IF (.NOT. cluster_fit_successful) THEN
             failed = 1
@@ -268,11 +279,13 @@ CONTAINS
 !> \brief Drive L-BFGS, repeatedly evaluating E_loc and its gradient, and return the best trial.
 !> \param ri_rs ...
 !> \param atom_env ...
+!> \param atom_blacs_env BLACS context of atom_env for the fit matrices
 !> \param cluster_3c_int Rank-local cluster three-centre integrals.
 ! **************************************************************************************************
-   SUBROUTINE optimize_grid_coordinates(ri_rs, atom_env, cluster_3c_int)
+   SUBROUTINE optimize_grid_coordinates(ri_rs, atom_env, atom_blacs_env, cluster_3c_int)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: atom_env
+      TYPE(cp_blacs_env_type), POINTER                   :: atom_blacs_env
       TYPE(local_cluster_3c_integrals_type), &
          DIMENSION(:), INTENT(IN)                        :: cluster_3c_int
 
@@ -347,8 +360,8 @@ CONTAINS
             IF (evaluation_count >= ri_rs%grid_opt%max_iter) EXIT
             evaluation_start = m_walltime()
             CALL grid_objective(grid_coordinates, atom_coordinate_offsets, ri_rs, atom_env, &
-                                cluster_3c_int, normalized_error, coordinate_gradient, &
-                                evaluation_successful)
+                                atom_blacs_env, cluster_3c_int, normalized_error, &
+                                coordinate_gradient, evaluation_successful)
             evaluation_time = m_walltime() - evaluation_start
             evaluation_count = evaluation_count + 1
             IF (evaluation_count == 1 .AND. ri_rs%unit_nr > 0) THEN
@@ -384,7 +397,8 @@ CONTAINS
       ! grid_objective restores the best coordinates to atomic_grids and forms the explicit
       ! residual for the maximum error once.
       CALL grid_objective(best_grid_coordinates, atom_coordinate_offsets, ri_rs, atom_env, &
-                          cluster_3c_int, normalized_error, fit_successful=evaluation_successful, &
+                          atom_blacs_env, cluster_3c_int, normalized_error, &
+                          fit_successful=evaluation_successful, &
                           max_abs_error=max_abs_error)
       IF (.NOT. evaluation_successful) THEN
          CPABORT("RI-RS grid optimization produced no regularized fit")
@@ -420,6 +434,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Choose the number of atom groups minimizing the estimated work of the busiest rank.
+!>        A group never spans more than one node: the ScaLAPACK factorization and solve of the fit
+!>        matrix exchange the whole matrix in every evaluation, which is slow between nodes. On
+!>        more nodes than clusters, the groups without a cluster stay idle.
 !> \param ri_rs ...
 !> \param sizes_ri auxiliary basis size of each atom
 !> \return number of round-robin atom groups
@@ -429,15 +446,23 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: sizes_ri(:)
 
       INTEGER                                            :: center, group, group_size, jcenter, &
-                                                            max_groups, ncenters, ngroups, nranks
+                                                            max_groups, ncenters, ngroups, nnodes, &
+                                                            nranks, ranks_per_node
       INTEGER, ALLOCATABLE                               :: atoms(:)
       REAL(KIND=dp)                                      :: best_cost, cost, nao, ngrid, nri
       REAL(KIND=dp), ALLOCATABLE                         :: load(:), work(:, :)
+      TYPE(mp_comm_type)                                 :: node_env
 
       ! the clusters are centred on the representatives of the translation orbits
       ncenters = SIZE(ri_rs%grid_opt%grid_centers)
       nranks = ri_rs%para_env%num_pe
-      max_groups = MIN(nranks, ncenters)
+      CALL node_env%from_split_type(ri_rs%para_env, mp_comm_split_type_shared, &
+                                    key=ri_rs%para_env%mepos)
+      ranks_per_node = node_env%num_pe
+      CALL node_env%free()
+      CALL ri_rs%para_env%min(ranks_per_node)
+      nnodes = (nranks + ranks_per_node - 1)/ranks_per_node
+      max_groups = MAX(MIN(nranks, ncenters), nnodes)
       best = max_groups
       IF (max_groups == 1) RETURN
       ALLOCATE (work(2, ncenters), load(max_groups))
@@ -449,18 +474,25 @@ CONTAINS
          nao = SUM(ri_rs%sizes_AO(atoms))
          nri = sizes_ri(center)
          ngrid = SUM(ri_rs%atomic_grids(atoms)%npts)
-         ! D_ll' and its Cholesky factor are replicated. Pair contractions and solves split over RI columns.
+         ! D_ll' and its Cholesky factor are distributed over the group, but these dense
+         ! matrices of a few thousand grid points gain little from more ranks: they count
+         ! as one rank's work.
+         ! Pair contractions and the grid gradient split over the grid points.
          work(1, jcenter) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
          work(2, jcenter) = 2.0_dp*ngrid*(nao*(nao + 1.0_dp) + 3.0_dp*ngrid)*nri
       END DO
       CALL ri_rs%para_env%sum(work)
       best_cost = HUGE(best_cost)
-      DO ngroups = max_groups, 1, -1
-         IF (ngroups /= max_groups .AND. MOD(nranks, ngroups) /= 0) CYCLE
+      DO ngroups = max_groups, nnodes, -1
+         ! consecutive ranks form a group; groups of equal size that divide the nodes
+         IF (ngroups /= max_groups .AND. &
+             (MOD(nranks, ngroups) /= 0 .OR. MOD(ngroups, nnodes) /= 0)) CYCLE
          load(:ngroups) = 0.0_dp
          DO jcenter = 1, ncenters
             group = MOD(jcenter - 1, ngroups) + 1
-            group_size = 1 + (nranks - group)/ngroups
+            ! ranks r = 0, ..., nranks-1 with group - 1 <= r*ngroups/nranks < group
+            group_size = (group*nranks + ngroups - 1)/ngroups - &
+                         ((group - 1)*nranks + ngroups - 1)/ngroups
             load(group) = load(group) + work(1, jcenter) + work(2, jcenter)/group_size
          END DO
          cost = MAXVAL(load(:ngroups))
@@ -485,9 +517,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_cluster_3c_int'
 
-      INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, &
-         jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, &
-         ncenters, ngroups, nri, offset
+      INTEGER :: handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, jatom, jsize, &
+         katom, ksize, max_ao, my_group, n_ranks_over_memory, nao, ncenters, ngroups, nri, offset
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), &
                                                             n_cluster_atoms(:), pair_offset(:), &
                                                             sizes_ri(:)
@@ -508,10 +539,13 @@ CONTAINS
       ! of the images are translated copies and contribute identical E_A.
       ncenters = SIZE(ri_rs%grid_opt%grid_centers)
       ngroups = grid_fit_groups(ri_rs, sizes_ri)
-      my_group = MOD(ri_rs%para_env%mepos, ngroups)
+      ! Consecutive ranks form a group within one node, so the sums and the ScaLAPACK
+      ! communication of the fit never cross the network.
+      my_group = ri_rs%para_env%mepos*ngroups/ri_rs%para_env%num_pe
       ALLOCATE (atom_env)
       CALL atom_env%from_split(ri_rs%para_env, my_group)
-      ALLOCATE (cluster_3c_int(1 + (ncenters - 1 - my_group)/ngroups))
+      ! clusters my_group + 1, my_group + 1 + ngroups, ...; none if my_group >= ncenters
+      ALLOCATE (cluster_3c_int((ncenters - my_group + ngroups - 1)/ngroups))
       CALL three_centre_context_create(integral_context, ri_rs%ri_metric, ri_rs%basis_set_AO, &
                                        ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
                                        ri_rs%atomic_kind_set, ri_rs%cell, ri_rs%n_atom, &
@@ -535,9 +569,9 @@ CONTAINS
             nao = nao + ri_rs%sizes_AO(iatom)
          END DO
          ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; μ, ν run over the whole cluster.
+         ! Every rank of atom_env keeps all P: the fit splits the grid points and AO pairs
+         ! over the ranks.
          nri = sizes_ri(icenter)
-         first_ri = INT(INT(nri, int_8)*atom_env%mepos/atom_env%num_pe) + 1
-         last_ri = INT(INT(nri, int_8)*(atom_env%mepos + 1)/atom_env%num_pe)
          ! AO pairs are contiguous within each upper-triangle column.
          CPASSERT(INT(nao, int_8)*(nao + 1_int_8)/2 <= HUGE(nao))
          ALLOCATE (pair_offset(nao + 1))
@@ -545,42 +579,39 @@ CONTAINS
          DO inu = 1, nao
             pair_offset(inu + 1) = pair_offset(inu) + inu
          END DO
-         ALLOCATE (cluster_3c_int(icluster)%Int_3c(first_ri:last_ri, pair_offset(nao + 1)))
+         ALLOCATE (cluster_3c_int(icluster)%Int_3c(nri, pair_offset(nao + 1)))
          max_ao = MAXVAL(ri_rs%sizes_AO(cluster_3c_int(icluster)%atom_indices))
-         !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(cells, 2) > 1 .AND. first_ri <= last_ri) &
+         !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(cells, 2) > 1) &
          !$OMP SHARED(ri_rs, cells, cluster_3c_int, icluster, icenter, ao_offset, nri, &
-         !$OMP        first_ri, last_ri, max_ao, integral_context, pair_offset) &
+         !$OMP        max_ao, integral_context, pair_offset) &
          !$OMP PRIVATE(ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block)
          CALL three_centre_workspace_create(workspace, integral_context)
-         IF (first_ri <= last_ri) THEN
-            ALLOCATE (block(max_ao, max_ao, nri))
-            ! Each upper-triangle AO image pair writes a distinct part of these RI columns.
-            !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
-            DO ik = 1, SIZE(cells, 2)
-               DO ij = 1, SIZE(cells, 2)
-                  IF (ij > ik) CYCLE
-                  jatom = cluster_3c_int(icluster)%atom_indices(ij)
-                  katom = cluster_3c_int(icluster)%atom_indices(ik)
-                  jsize = ri_rs%sizes_AO(jatom)
-                  ksize = ri_rs%sizes_AO(katom)
-                  block(:jsize, :ksize, :) = 0.0_dp
-                  CALL three_centre_integrals_of_atom_triple(block, integral_context, workspace, &
-                                                             atom_j=jatom, atom_k=katom, &
-                                                             atom_i=icenter, cell_j=cells(:, ij), &
-                                                             cell_k=cells(:, ik), &
-                                                             cell_i=cells(:, 1))
-                  DO inu = 1, ksize
-                     offset = pair_offset(ao_offset(ik) + inu) + ao_offset(ij)
-                     DO imu = 1, MERGE(inu, jsize, ij == ik)
-                        cluster_3c_int(icluster)%Int_3c(first_ri:last_ri, offset + imu) = &
-                           block(imu, inu, first_ri:last_ri)
-                     END DO
+         ALLOCATE (block(max_ao, max_ao, nri))
+         ! Each upper-triangle AO image pair writes distinct AO-pair columns of Int_3c.
+         !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
+         DO ik = 1, SIZE(cells, 2)
+            DO ij = 1, SIZE(cells, 2)
+               IF (ij > ik) CYCLE
+               jatom = cluster_3c_int(icluster)%atom_indices(ij)
+               katom = cluster_3c_int(icluster)%atom_indices(ik)
+               jsize = ri_rs%sizes_AO(jatom)
+               ksize = ri_rs%sizes_AO(katom)
+               block(:jsize, :ksize, :) = 0.0_dp
+               CALL three_centre_integrals_of_atom_triple(block, integral_context, workspace, &
+                                                          atom_j=jatom, atom_k=katom, &
+                                                          atom_i=icenter, cell_j=cells(:, ij), &
+                                                          cell_k=cells(:, ik), &
+                                                          cell_i=cells(:, 1))
+               DO inu = 1, ksize
+                  offset = pair_offset(ao_offset(ik) + inu) + ao_offset(ij)
+                  DO imu = 1, MERGE(inu, jsize, ij == ik)
+                     cluster_3c_int(icluster)%Int_3c(:, offset + imu) = block(imu, inu, :)
                   END DO
                END DO
             END DO
-            !$OMP END DO NOWAIT
-            DEALLOCATE (block)
-         END IF
+         END DO
+         !$OMP END DO NOWAIT
+         DEALLOCATE (block)
          CALL three_centre_workspace_release(workspace)
          !$OMP END PARALLEL
          ! ||B||² of the upper triangle with off-diagonal pairs counted twice.
@@ -592,7 +623,6 @@ CONTAINS
                                                        2.0_dp*SUM(block_3c(:, pair_offset(inu) + 1:pair_offset(inu + 1) - 1)**2)
             END ASSOCIATE
          END DO
-         CALL atom_env%sum(cluster_3c_int(icluster)%Int_3c_norm2)
          DEALLOCATE (pair_offset)
          resident_bytes = resident_bytes + REAL(dp_size, dp)*SIZE(cluster_3c_int(icluster)%Int_3c, KIND=int_8)
          DEALLOCATE (ao_offset, cells)
@@ -661,28 +691,33 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Evaluate ϕ_μ(r_l) on G_A and compute the normalized local error E_A and its gradient.
+!>        Every rank of atom_env evaluates the AO values and their derivatives on its own grid
+!>        points first_row:last_row (rows_of_rank) and accumulates the gradient of these points.
 !> \param cluster_3c_int Local atom indices and exact three-centre integrals.
 !> \param ri_rs ...
 !> \param atom_env ...
+!> \param atom_blacs_env BLACS context of atom_env for the fit matrix
 !> \param atom_coordinate_offsets Starting coordinate offset for each atom.
 !> \param normalized_error Normalized squared three-centre-integral error.
 !> \param fit_successful Whether the regularized fitting equations were solved.
 !> \param coordinate_gradient Accumulated derivative on the atom-owned grid points.
 !> \param max_abs_error Optional largest absolute three-centre-integral error.
 ! **************************************************************************************************
-   SUBROUTINE evaluate_local_cluster(cluster_3c_int, ri_rs, atom_env, atom_coordinate_offsets, &
-                                     normalized_error, fit_successful, coordinate_gradient, max_abs_error)
+   SUBROUTINE evaluate_local_cluster(cluster_3c_int, ri_rs, atom_env, atom_blacs_env, &
+                                     atom_coordinate_offsets, normalized_error, fit_successful, &
+                                     coordinate_gradient, max_abs_error)
       TYPE(local_cluster_3c_integrals_type), INTENT(IN)  :: cluster_3c_int
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: atom_env
+      TYPE(cp_blacs_env_type), POINTER                   :: atom_blacs_env
       INTEGER, INTENT(IN)                                :: atom_coordinate_offsets(:)
       REAL(KIND=dp), INTENT(OUT)                         :: normalized_error
       LOGICAL, INTENT(OUT)                               :: fit_successful
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: coordinate_gradient(:)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: max_abs_error
 
-      INTEGER :: AO_offset, first, grid_point_offset, iatom, icartesian, icluster_atom, igrid, &
-         ikind, ipoint, last, n_grid_points, nAO, nAO_atom, npts, xyz
+      INTEGER :: AO_offset, first_row, grid_point_offset, iatom, icartesian, icluster_atom, igrid, &
+         ikind, ipoint, last_row, n_grid_points, nAO, nAO_atom, npts, xyz
       REAL(KIND=dp), ALLOCATABLE                         :: ao_gradient(:, :), grid_points(:, :), &
                                                             Phi_l_mu(:, :)
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: dPhi_alpha_l_mu(:, :, :)
@@ -692,11 +727,12 @@ CONTAINS
       CALL collect_cluster_grid_points(ri_rs%atomic_grids, cluster_3c_int%atom_indices, cluster_3c_int%centers, grid_points)
       n_grid_points = SIZE(grid_points, 2)
       nAO = SUM(ri_rs%sizes_AO(cluster_3c_int%atom_indices))
+      CALL rows_of_rank(n_grid_points, atom_env%mepos, atom_env%num_pe, first_row, last_row)
       ALLOCATE (Phi_l_mu(n_grid_points, nAO), SOURCE=0.0_dp)
       NULLIFY (atom_derivatives)
       IF (PRESENT(coordinate_gradient)) THEN
          ALLOCATE (ao_gradient(n_grid_points, nAO))
-         ALLOCATE (dPhi_alpha_l_mu(3, n_grid_points, nAO), SOURCE=0.0_dp)
+         ALLOCATE (dPhi_alpha_l_mu(3, first_row:last_row, nAO), SOURCE=0.0_dp)
       END IF
       AO_offset = 0
       DO icluster_atom = 1, SIZE(cluster_3c_int%atom_indices)
@@ -705,35 +741,42 @@ CONTAINS
          AO_basis => ri_rs%basis_set_AO(ikind)%gto_basis_set
          nAO_atom = AO_basis%nsgf
          IF (ALLOCATED(dPhi_alpha_l_mu)) atom_derivatives => dPhi_alpha_l_mu(:, :, AO_offset + 1:AO_offset + nAO_atom)
-         CALL evaluate_ao_basis_on_grid(Phi_l_mu(:, AO_offset + 1:AO_offset + nAO_atom), &
-                                        grid_points, AO_basis, &
+         CALL evaluate_ao_basis_on_grid(Phi_l_mu(first_row:last_row, &
+                                                 AO_offset + 1:AO_offset + nAO_atom), &
+                                        grid_points(:, first_row:last_row), AO_basis, &
                                         cluster_3c_int%centers(:, icluster_atom) - cluster_3c_int%centers(:, 1), &
                                         ri_rs%cell, dphi=atom_derivatives, minimum_image=.FALSE.)
          AO_offset = AO_offset + nAO_atom
       END DO
-      CALL ri_rs_fit_error_and_grid_gradient(Phi_l_mu, cluster_3c_int%Int_3c, cluster_3c_int%Int_3c_norm2, &
-                                             ri_rs%tikhonov, atom_env, normalized_error, fit_successful, &
+      ! The fit needs ϕ_μ(r_l) on all grid points of the cluster.
+      CALL allgather_grid_point_rows(Phi_l_mu, atom_env)
+      CALL ri_rs_fit_error_and_grid_gradient(Phi_l_mu, cluster_3c_int%Int_3c, &
+                                             cluster_3c_int%Int_3c_norm2, ri_rs%tikhonov, &
+                                             atom_env, atom_blacs_env, normalized_error, &
+                                             fit_successful, &
                                              ao_gradient, max_abs_error)
       IF (.NOT. PRESENT(coordinate_gradient) .OR. .NOT. fit_successful) RETURN
 
-      ! A thread owns the same atom-grid rows in every periodic image, so it can accumulate
-      ! their contributions in cluster order without synchronization between images.
+      ! All periodic images of an atom add to the same coordinates; the barrier at the end of the
+      ! worksharing loop separates the images.
       !$OMP PARALLEL DEFAULT(NONE) SHARED(cluster_3c_int, ri_rs, atom_coordinate_offsets, coordinate_gradient, &
-      !$OMP    ao_gradient, dPhi_alpha_l_mu) PRIVATE(grid_point_offset, icluster_atom, iatom, npts, first, last, &
-      !$OMP    ipoint, igrid, icartesian, xyz)
+      !$OMP    ao_gradient, dPhi_alpha_l_mu, first_row, last_row) &
+      !$OMP    PRIVATE(grid_point_offset, icluster_atom, iatom, npts, ipoint, igrid, icartesian, &
+      !$OMP    xyz)
       grid_point_offset = 0
       DO icluster_atom = 1, SIZE(cluster_3c_int%atom_indices)
          iatom = cluster_3c_int%atom_indices(icluster_atom)
          npts = ri_rs%atomic_grids(iatom)%npts
-         CALL rows_of_rank(npts, omp_get_thread_num(), omp_get_num_threads(), first, last)
-         DO ipoint = first, last
-            igrid = grid_point_offset + ipoint
+         !$OMP DO SCHEDULE(STATIC)
+         DO igrid = MAX(first_row, grid_point_offset + 1), MIN(last_row, grid_point_offset + npts)
+            ipoint = igrid - grid_point_offset
             DO icartesian = 1, 3
                xyz = atom_coordinate_offsets(iatom) + 3*(ipoint - 1) + icartesian
                coordinate_gradient(xyz) = coordinate_gradient(xyz) + &
                                           DOT_PRODUCT(ao_gradient(igrid, :), dPhi_alpha_l_mu(icartesian, igrid, :))
             END DO
          END DO
+         !$OMP END DO
          grid_point_offset = grid_point_offset + npts
       END DO
       !$OMP END PARALLEL
@@ -1752,33 +1795,108 @@ CONTAINS
    END SUBROUTINE cholesky_factor_of_ri_rs_fit
 
 ! **************************************************************************************************
+!> \brief Solve Σ_l' K_ll' Z'_l'P = b_lP with the Cholesky factor of K that every rank of atom_env
+!>        holds. Every rank solves the RI columns P of its own (rows_of_rank), OpenMP threads take
+!>        batches of these columns; Z' (and C) are then replicated within atom_env.
+!>        With response_coefficients also Y = K^-1 Z' and C_lP = Z'_lP + λ Y_lP.
+!> \param cholesky_factor lower Cholesky factor of K, indexed (grid point, grid point)
+!> \param b right-hand sides b_lP, replicated within atom_env
+!> \param tikhonov regularization λ in the Jacobi-scaled space
+!> \param atom_env MPI group sharing the grid points of the cluster
+!> \param z_prime fit coefficients Z'_lP
+!> \param response_coefficients optional C_lP for the gradient
+! **************************************************************************************************
+   SUBROUTINE solve_ri_columns_with_cholesky_factor(cholesky_factor, b, tikhonov, atom_env, &
+                                                    z_prime, response_coefficients)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: cholesky_factor, b
+      REAL(KIND=dp), INTENT(IN)                          :: tikhonov
+      TYPE(mp_para_env_type), POINTER                    :: atom_env
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: z_prime
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
+         OPTIONAL                                        :: response_coefficients
+
+      INTEGER, PARAMETER                                 :: ri_batch_size = 32
+
+      INTEGER                                            :: first, first_ri, info, irank, last, &
+                                                            last_ri, n_grid, n_ri, n_ri_of_rank
+      INTEGER, ALLOCATABLE                               :: counts(:), displacements(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: own_columns(:, :)
+
+      n_grid = SIZE(b, 1)
+      n_ri = SIZE(b, 2)
+      CALL rows_of_rank(n_ri, atom_env%mepos, atom_env%num_pe, first_ri, last_ri)
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+      !$OMP SHARED(first_ri, last_ri, n_grid, b, z_prime, cholesky_factor, tikhonov, &
+      !$OMP        response_coefficients) &
+      !$OMP PRIVATE(first, last, info)
+      DO first = first_ri, last_ri, ri_batch_size
+         last = MIN(first + ri_batch_size - 1, last_ri)
+         z_prime(:, first:last) = b(:, first:last)
+         CALL dpotrs('L', n_grid, last - first + 1, cholesky_factor, n_grid, &
+                     z_prime(:, first:last), n_grid, info)
+         IF (info /= 0) CPABORT("RI-RS grid fit Cholesky solve failed")
+         IF (.NOT. PRESENT(response_coefficients)) CYCLE
+         response_coefficients(:, first:last) = z_prime(:, first:last)
+         IF (tikhonov > 0.0_dp) THEN
+            CALL dpotrs('L', n_grid, last - first + 1, cholesky_factor, n_grid, &
+                        response_coefficients(:, first:last), n_grid, info)
+            IF (info /= 0) CPABORT("RI-RS grid fit response solve failed")
+            response_coefficients(:, first:last) = z_prime(:, first:last) + &
+                                                   tikhonov*response_coefficients(:, first:last)
+         END IF
+      END DO
+      !$OMP END PARALLEL DO
+      IF (atom_env%num_pe == 1) RETURN
+
+      ! The columns of a rank are one contiguous block of the column-major matrix.
+      ALLOCATE (counts(atom_env%num_pe), displacements(atom_env%num_pe))
+      DO irank = 0, atom_env%num_pe - 1
+         CALL rows_of_rank(n_ri, irank, atom_env%num_pe, first, n_rows=n_ri_of_rank)
+         counts(irank + 1) = n_grid*n_ri_of_rank
+         displacements(irank + 1) = n_grid*(first - 1)
+      END DO
+      ALLOCATE (own_columns(n_grid, first_ri:last_ri))
+      own_columns(:, :) = z_prime(:, first_ri:last_ri)
+      CALL atom_env%allgatherv(own_columns, z_prime, counts, displacements)
+      IF (PRESENT(response_coefficients)) THEN
+         own_columns(:, :) = response_coefficients(:, first_ri:last_ri)
+         CALL atom_env%allgatherv(own_columns, response_coefficients, counts, displacements)
+      END IF
+   END SUBROUTINE solve_ri_columns_with_cholesky_factor
+
+! **************************************************************************************************
 !> \brief Evaluate the normalized cluster residual and its exact derivative in AO space.
 !>
 !>        V_lμ = sqrt(d_l) ϕ_μ(r_l), S = V V^T, K = S∘S + λI, and K Z' = b, with
 !>        b_lP = V_l^T B_P V_l with the symmetric AO matrices B_P.
 !>        The objective is ||B - A Z'||²/||B||², A_:l = svec(V_l V_l^T), without a penalty term.
 !>        For λ>0 the derivative includes the response of the regularized coefficients.
-!>        Each rank of atom_env holds a contiguous range of RI columns. K does not depend on P
-!>        and is factored on every rank. The fit and its derivative contract packed AO pairs
-!>        with all local RI columns. Only the scalar error needs a subgroup sum here.
+!>        Every rank of atom_env holds all of B. K is distributed block-cyclically over atom_env
+!>        and factored with ScaLAPACK; b, Z' and the response coefficients are replicated within
+!>        atom_env. b and the derivative are computed on the grid points of this rank
+!>        (rows_of_rank), the explicit residual on its AO pairs.
 !>        The balancing convention and RI-RS reference are given in solve_Z_lP_of_cluster.
-!> \param phi unscaled AO values ϕ_μ(r_l) indexed (grid point, AO)
-!> \param int_3c upper-triangle three-center integrals indexed (local RI column, AO pair)
+!> \param phi unscaled AO values ϕ_μ(r_l) indexed (grid point, AO), replicated within atom_env
+!> \param int_3c upper-triangle three-center integrals indexed (RI function of the centre, AO pair)
 !> \param integral_norm2 ||B||² over all RI columns of the cluster
 !> \param tikhonov regularization in the Jacobi-scaled space
-!> \param atom_env MPI group sharing the RI columns of the cluster
+!> \param atom_env MPI group sharing the grid points of the cluster
+!> \param atom_blacs_env BLACS context of atom_env for K
 !> \param normalized_error normalized squared residual
 !> \param fit_successful false if the target is empty or the regularized fit cannot be solved
-!> \param ao_gradient rank-local contribution to the derivative with respect to the unscaled AO values
+!> \param ao_gradient derivative with respect to the unscaled AO values; complete on the grid points
+!>        of this rank (rows_of_rank), the other rows are not used
 !> \param max_abs_error optional largest absolute unweighted integral error
 ! **************************************************************************************************
-   SUBROUTINE ri_rs_fit_error_and_grid_gradient(phi, int_3c, integral_norm2, tikhonov, atom_env, &
-                                                normalized_error, fit_successful, ao_gradient, max_abs_error)
+   SUBROUTINE ri_rs_fit_error_and_grid_gradient(phi, int_3c, integral_norm2, tikhonov, &
+                                                atom_env, atom_blacs_env, normalized_error, &
+                                                fit_successful, ao_gradient, max_abs_error)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: phi
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: int_3c
       REAL(KIND=dp), INTENT(IN)                          :: integral_norm2, tikhonov
       TYPE(mp_para_env_type), POINTER                    :: atom_env
+      TYPE(cp_blacs_env_type), POINTER                   :: atom_blacs_env
       REAL(KIND=dp), INTENT(OUT)                         :: normalized_error
       LOGICAL, INTENT(OUT)                               :: fit_successful
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
@@ -1786,20 +1904,22 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: max_abs_error
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_rs_fit_error_and_grid_gradient'
-      INTEGER, PARAMETER                                 :: ri_batch_size = 32
 
-      INTEGER                                            :: first, handle, handle2, i, imu, info, &
-                                                            inu, ip, j, last, n_ao, n_grid, &
-                                                            n_pair, n_ri
+      INTEGER                                            :: first_pair, first_row, handle, handle2, &
+                                                            i, imu, info, inu, ip, j, last_pair, &
+                                                            last_row, n_ao, n_grid, n_pair, n_ri, &
+                                                            nrow_block
       INTEGER, ALLOCATABLE                               :: mu(:), nu(:)
+      LOGICAL                                            :: replicated_K
       REAL(KIND=dp)                                      :: error_scale, projection, residual_max, &
                                                             residual_norm2, roundoff_estimate, &
                                                             row_norm2, value, weight
-      REAL(KIND=dp), ALLOCATABLE                         :: cholesky_factor(:, :), &
+      REAL(KIND=dp), ALLOCATABLE                         :: b(:, :), cholesky_factor(:, :), &
                                                             coefficient_work(:, :), &
-                                                            column_terms(:, :), jacobi_scale(:), &
-                                                            v(:, :), z_prime(:, :)
+                                                            jacobi_scale(:), v(:, :), z_prime(:, :)
       REAL(KIND=dp), DIMENSION(2)                        :: fit_terms
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_b, fm_struct_K
+      TYPE(cp_fm_type)                                   :: fm_b, fm_K
 
       CALL timeset(routineN, handle)
       n_grid = SIZE(phi, 1)
@@ -1820,24 +1940,62 @@ CONTAINS
          RETURN
       END IF
 
-      ! Every rank decomposes the same K, so all ranks of atom_env return together on failure.
-      CALL cholesky_factor_of_ri_rs_fit(phi, tikhonov, cholesky_factor, jacobi_scale, info)
+      ! K_ll' = d_l D_ll' d_l' + λ δ_ll' and its Cholesky factor. Up to a few thousand grid points
+      ! (molecules, small cells) every rank factors K with LAPACK and solves for the RI columns of
+      ! its own, with OpenMP over column batches: ScaLAPACK with one thread per rank is slower
+      ! there. A larger K is distributed over atom_env and factored with ScaLAPACK.
+      ! All ranks of atom_env get the same info and return together on failure.
+      replicated_K = atom_env%num_pe == 1 .OR. n_grid <= max_grid_points_of_replicated_K
+      CALL timeset(routineN//'_cholesky', handle2)
+      IF (replicated_K) THEN
+         CALL cholesky_factor_of_ri_rs_fit(phi, tikhonov, cholesky_factor, jacobi_scale, info)
+      ELSE
+         ALLOCATE (jacobi_scale(n_grid))
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(n_grid, phi, jacobi_scale) PRIVATE(i) &
+         !$OMP SCHEDULE(STATIC)
+         DO i = 1, n_grid
+            jacobi_scale(i) = 1.0_dp/MAX(DOT_PRODUCT(phi(i, :), phi(i, :)), SQRT(jacobi_floor))
+         END DO
+         !$OMP END PARALLEL DO
+         NULLIFY (fm_struct_K, fm_struct_b)
+         ! Blocks of 128 grid points: pdpotrf and pdpotrs of a few thousand grid points are
+         ! 15-30 % faster than with the default 64 on 1-16 ranks.
+         CALL cp_fm_struct_create(fm_struct_K, para_env=atom_env, context=atom_blacs_env, &
+                                  nrow_global=n_grid, ncol_global=n_grid, &
+                                  nrow_block=128, ncol_block=128)
+         CALL cp_fm_struct_get(fm_struct_K, nrow_block=nrow_block)
+         CALL cp_fm_struct_create(fm_struct_b, para_env=atom_env, context=atom_blacs_env, &
+                                  nrow_global=n_grid, ncol_global=n_ri, &
+                                  nrow_block=nrow_block, ncol_block=nrow_block, &
+                                  square_blocks=.FALSE., force_block=.TRUE.)
+         CALL cp_fm_create(fm_K, fm_struct_K)
+         CALL cp_fm_create(fm_b, fm_struct_b)
+         CALL build_ri_rs_fit_matrix(phi, jacobi_scale, tikhonov, fm_K)
+         CALL cp_fm_cholesky_decompose(fm_K, n=n_grid, info_out=info)
+      END IF
+      CALL timestop(handle2)
       IF (info /= 0) THEN
+         IF (.NOT. replicated_K) THEN
+            CALL cp_fm_release(fm_K)
+            CALL cp_fm_release(fm_b)
+            CALL cp_fm_struct_release(fm_struct_K)
+            CALL cp_fm_struct_release(fm_struct_b)
+         END IF
          CALL timestop(handle)
          RETURN
       END IF
-      ALLOCATE (v(n_grid, n_ao), &
-                coefficient_work(n_grid, n_ri), z_prime(n_grid, n_ri))
+      ALLOCATE (v(n_grid, n_ao))
       !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP SHARED(n_ao, v, jacobi_scale, phi) PRIVATE(imu) SCHEDULE(STATIC)
       DO imu = 1, n_ao
          v(:, imu) = SQRT(jacobi_scale)*phi(:, imu)
       END DO
       !$OMP END PARALLEL DO
+
       ! Keep the fitted coefficients and their response for the grid-space gradient.
       fit_terms(:) = 0.0_dp
       CALL timeset(routineN//'_ri_panels', handle2)
-      ALLOCATE (mu(n_pair), nu(n_pair), column_terms(2, n_ri))
+      ALLOCATE (mu(n_pair), nu(n_pair), b(n_grid, n_ri), z_prime(n_grid, n_ri))
       j = 0
       DO inu = 1, n_ao
          DO imu = 1, inu
@@ -1846,39 +2004,49 @@ CONTAINS
             nu(j) = inu
          END DO
       END DO
-      CALL contract_ao_pairs(v, int_3c, mu, nu, n_ri, coefficient_work)
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(n_grid, n_ri, z_prime, coefficient_work, column_terms, cholesky_factor, tikhonov, ao_gradient) &
-      !$OMP PRIVATE(first, last, ip, info)
-      DO first = 1, n_ri, ri_batch_size
-         last = MIN(first + ri_batch_size - 1, n_ri)
-         z_prime(:, first:last) = coefficient_work(:, first:last)
-         CALL dpotrs('L', n_grid, last - first + 1, cholesky_factor, n_grid, &
-                     z_prime(:, first:last), n_grid, info)
-         IF (info /= 0) CPABORT("RI-RS grid fit Cholesky solve failed")
-         DO ip = first, last
-            column_terms(1, ip) = DOT_PRODUCT(z_prime(:, ip), coefficient_work(:, ip))
-            column_terms(2, ip) = DOT_PRODUCT(z_prime(:, ip), z_prime(:, ip))
-         END DO
-         IF (.NOT. PRESENT(ao_gradient)) CYCLE
-         ! Reuse the RHS for Y = K^-1 Z' and then C = Z' + λY; λ=0 needs no response solve.
-         coefficient_work(:, first:last) = z_prime(:, first:last)
-         IF (tikhonov > 0.0_dp) THEN
-            CALL dpotrs('L', n_grid, last - first + 1, cholesky_factor, n_grid, &
-                        coefficient_work(:, first:last), n_grid, info)
-            IF (info /= 0) CPABORT("RI-RS grid fit response solve failed")
-            coefficient_work(:, first:last) = z_prime(:, first:last) + &
-                                              tikhonov*coefficient_work(:, first:last)
+      ! b_lP on the grid points of this rank, then replicated within atom_env for the solve.
+      CALL rows_of_rank(n_grid, atom_env%mepos, atom_env%num_pe, first_row, last_row)
+      CALL contract_ao_pairs(v(first_row:last_row, :), int_3c, mu, nu, n_ri, &
+                             b(first_row:last_row, :))
+      CALL allgather_grid_point_rows(b, atom_env)
+      ! Z' = K^-1 b; for the gradient also Y = K^-1 Z' and C = Z' + λY (λ=0 needs no Y).
+      IF (PRESENT(ao_gradient)) ALLOCATE (coefficient_work(n_grid, n_ri))
+      IF (replicated_K) THEN
+         IF (PRESENT(ao_gradient)) THEN
+            CALL solve_ri_columns_with_cholesky_factor(cholesky_factor, b, tikhonov, atom_env, &
+                                                       z_prime, coefficient_work)
+         ELSE
+            CALL solve_ri_columns_with_cholesky_factor(cholesky_factor, b, tikhonov, atom_env, &
+                                                       z_prime)
          END IF
-      END DO
-      !$OMP END PARALLEL DO
-      ! Sum the objective in RI column order, independently of the batch and team sizes.
+         DEALLOCATE (cholesky_factor)
+      ELSE
+         CALL cp_fm_set_submatrix(fm_b, b)
+         CALL cp_fm_cholesky_solve(fm_K, fm_b, n=n_grid, info_out=info)
+         IF (info /= 0) CPABORT("RI-RS grid fit Cholesky solve failed")
+         CALL cp_fm_get_submatrix(fm_b, z_prime)
+         IF (PRESENT(ao_gradient)) THEN
+            IF (tikhonov > 0.0_dp) THEN
+               CALL cp_fm_cholesky_solve(fm_K, fm_b, n=n_grid, info_out=info)
+               IF (info /= 0) CPABORT("RI-RS grid fit response solve failed")
+               CALL cp_fm_get_submatrix(fm_b, coefficient_work)
+               coefficient_work(:, :) = z_prime + tikhonov*coefficient_work
+            ELSE
+               coefficient_work(:, :) = z_prime
+            END IF
+         END IF
+         CALL cp_fm_release(fm_K)
+         CALL cp_fm_release(fm_b)
+         CALL cp_fm_struct_release(fm_struct_K)
+         CALL cp_fm_struct_release(fm_struct_b)
+      END IF
+      ! b and Z' are replicated: every rank sums the objective in the same order.
       DO ip = 1, n_ri
-         fit_terms = fit_terms + column_terms(:, ip)
+         fit_terms(1) = fit_terms(1) + DOT_PRODUCT(z_prime(:, ip), b(:, ip))
+         fit_terms(2) = fit_terms(2) + DOT_PRODUCT(z_prime(:, ip), z_prime(:, ip))
       END DO
-      DEALLOCATE (column_terms)
+      DEALLOCATE (b)
       CALL timestop(handle2)
-      CALL atom_env%sum(fit_terms)
       ! K Z' = b implies ||B-AZ'||² = ||B||² - tr(Z'^T b) - λ ||Z'||².
       value = fit_terms(1)
       weight = tikhonov*fit_terms(2)
@@ -1893,7 +2061,10 @@ CONTAINS
       IF (PRESENT(max_abs_error) .OR. &
           residual_norm2 <= MAX(SQRT(EPSILON(1.0_dp))*error_scale, roundoff_estimate)) THEN
          CALL timeset(routineN//'_residual', handle2)
-         CALL explicit_residual(v, int_3c, z_prime, mu, nu, residual_norm2, residual_max)
+         CALL rows_of_rank(n_pair, atom_env%mepos, atom_env%num_pe, first_pair, last_pair)
+         CALL explicit_residual(v, int_3c(:, first_pair:last_pair), z_prime, &
+                                mu(first_pair:last_pair), &
+                                nu(first_pair:last_pair), residual_norm2, residual_max)
          CALL atom_env%sum(residual_norm2)
          IF (PRESENT(max_abs_error)) THEN
             max_abs_error = residual_max
@@ -1904,20 +2075,23 @@ CONTAINS
       normalized_error = residual_norm2/integral_norm2
 
       fit_successful = .TRUE.
-      IF (.NOT. PRESENT(ao_gradient) .OR. n_ri == 0) THEN
+      IF (.NOT. PRESENT(ao_gradient)) THEN
          CALL timestop(handle)
          RETURN
       END IF
       CALL timeset(routineN//'_gradient', handle2)
-      CALL contract_ao_pairs(v, int_3c, mu, nu, n_ri, coefficient_work, ao_gradient)
-      ! Reuse the Cholesky buffer for Z' T^T, where T = C - Z'/2.
-      CALL add_grid_gradient(n_grid, n_ao, n_ri, v, z_prime, coefficient_work, cholesky_factor, ao_gradient)
+      ! Pair part on the grid points of this rank.
+      CALL contract_ao_pairs(v(first_row:last_row, :), int_3c, mu, nu, n_ri, &
+                             coefficient_work(first_row:last_row, :), &
+                             ao_gradient(first_row:last_row, :))
+      CALL add_grid_gradient(n_grid, n_ao, n_ri, first_row, last_row, v, z_prime, &
+                             coefficient_work, ao_gradient)
       ! V_lμ = sqrt(d_l) ϕ_μ(r_l). Differentiate the normalization only above the floor;
       ! on the clamped branch d_l is constant, including at the branch boundary.
       !$OMP PARALLEL DO DEFAULT(NONE) &
-      !$OMP SHARED(n_grid, integral_norm2, phi, ao_gradient, jacobi_scale) &
+      !$OMP SHARED(first_row, last_row, integral_norm2, phi, ao_gradient, jacobi_scale) &
       !$OMP PRIVATE(i, row_norm2, projection) SCHEDULE(STATIC)
-      DO i = 1, n_grid
+      DO i = first_row, last_row
          ao_gradient(i, :) = (4.0_dp/integral_norm2)*ao_gradient(i, :)
          row_norm2 = DOT_PRODUCT(phi(i, :), phi(i, :))
          IF (row_norm2 > SQRT(jacobi_floor)) THEN
@@ -1938,7 +2112,7 @@ CONTAINS
 !> \param int_3c upper triangle of the target integrals
 !> \param mu first AO of each pair
 !> \param nu second AO of each pair
-!> \param n_ri local RI column count
+!> \param n_ri number of RI functions
 !> \param coefficients fitted RHS on output, or response coefficients C on input for the gradient
 !> \param gradient optional rank-local AO derivative accumulator
 ! **************************************************************************************************
@@ -1996,55 +2170,94 @@ CONTAINS
    END SUBROUTINE contract_ao_pairs
 
 ! **************************************************************************************************
-!> \brief Add [(Z'T^T + TZ'^T) ∘ (VV^T)] V to this rank's AO gradient using grid-column blocks.
-!> \param n_grid number of grid rows
+!> \brief Add the rows first_row:last_row of [(Z'T^T + TZ'^T) ∘ (VV^T)] V, T = C - Z'/2, to the
+!>        AO gradient, in blocks of grid points.
+!> \param n_grid number of grid points
 !> \param n_ao number of AO columns
-!> \param n_ri number of rank-local RI columns
+!> \param n_ri number of RI columns
+!> \param first_row first grid point of this rank
+!> \param last_row last grid point of this rank
 !> \param v scaled AO values
-!> \param z fitted coefficients
+!> \param z fitted coefficients Z'
 !> \param c response coefficients C on entry, T = C - Z'/2 on return
-!> \param cross former Cholesky buffer, reused for Z'T^T
-!> \param gradient rank-local AO gradient accumulator
+!> \param gradient AO gradient accumulator
 ! **************************************************************************************************
-   SUBROUTINE add_grid_gradient(n_grid, n_ao, n_ri, v, z, c, cross, gradient)
-      INTEGER, INTENT(IN)                                :: n_grid, n_ao, n_ri
+   SUBROUTINE add_grid_gradient(n_grid, n_ao, n_ri, first_row, last_row, v, z, c, gradient)
+      INTEGER, INTENT(IN)                                :: n_grid, n_ao, n_ri, first_row, last_row
       REAL(KIND=dp), INTENT(IN)                          :: v(n_grid, n_ao), z(n_grid, n_ri)
-      REAL(KIND=dp), INTENT(INOUT)                       :: c(n_grid, n_ri), cross(n_grid, n_grid), &
-                                                            gradient(n_grid, n_ao)
+      REAL(KIND=dp), INTENT(INOUT)                       :: c(n_grid, n_ri), gradient(n_grid, n_ao)
 
       INTEGER, PARAMETER                                 :: grid_block = 64
 
-      INTEGER                                            :: first, i, j, width
-      REAL(KIND=dp), ALLOCATABLE                         :: overlap(:, :)
+      INTEGER                                            :: first, ip, width
+      REAL(KIND=dp), ALLOCATABLE                         :: cross(:, :), cross_transposed(:, :), &
+                                                            overlap(:, :)
 
-      !$OMP PARALLEL DEFAULT(NONE) IF(n_grid > grid_block) SHARED(n_grid, n_ao, n_ri, v, z, c, cross, gradient) &
-      !$OMP PRIVATE(first, width, overlap, j, i)
+      !$OMP PARALLEL DEFAULT(NONE) &
+      !$OMP SHARED(n_grid, n_ao, n_ri, first_row, last_row, v, z, c, gradient) &
+      !$OMP PRIVATE(first, width, ip, overlap, cross, cross_transposed)
       !$OMP DO SCHEDULE(STATIC)
-      DO first = 1, n_grid, grid_block
-         width = MIN(grid_block, n_grid - first + 1)
-         c(first:first + width - 1, :) = c(first:first + width - 1, :) - 0.5_dp*z(first:first + width - 1, :)
-         CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, z, n_grid, c(first, 1), n_grid, &
-                    0.0_dp, cross(1, first), n_grid)
+      DO ip = 1, n_ri
+         c(:, ip) = c(:, ip) - 0.5_dp*z(:, ip)
       END DO
       !$OMP END DO
-      ALLOCATE (overlap(n_grid, MIN(n_grid, grid_block)))
+      ALLOCATE (overlap(n_grid, grid_block), cross(n_grid, grid_block), &
+                cross_transposed(n_grid, grid_block))
       !$OMP DO SCHEDULE(STATIC)
-      DO first = 1, n_grid, grid_block
-         width = MIN(grid_block, n_grid - first + 1)
+      DO first = first_row, last_row, grid_block
+         width = MIN(grid_block, last_row - first + 1)
+         ! (Z'T^T)_lj and (TZ'^T)_lj for the grid points j of this block
+         CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, z, n_grid, c(first, 1), n_grid, &
+                    0.0_dp, cross, n_grid)
+         CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, c, n_grid, z(first, 1), n_grid, &
+                    0.0_dp, cross_transposed, n_grid)
          CALL dgemm('N', 'T', n_grid, width, n_ao, 1.0_dp, v, n_grid, v(first, 1), n_grid, &
                     0.0_dp, overlap, n_grid)
-         DO j = 1, width
-            DO i = 1, n_grid
-               overlap(i, j) = overlap(i, j)*(cross(i, first + j - 1) + cross(first + j - 1, i))
-            END DO
-         END DO
+         overlap(:, :width) = overlap(:, :width)*(cross(:, :width) + cross_transposed(:, :width))
          CALL dgemm('T', 'N', width, n_ao, n_grid, 1.0_dp, overlap, n_grid, v, n_grid, &
                     1.0_dp, gradient(first, 1), n_grid)
       END DO
       !$OMP END DO NOWAIT
-      DEALLOCATE (overlap)
+      DEALLOCATE (overlap, cross, cross_transposed)
       !$OMP END PARALLEL
    END SUBROUTINE add_grid_gradient
+
+! **************************************************************************************************
+!> \brief Replicate a matrix within atom_env of which every rank has computed its own rows
+!>        (rows_of_rank). The rows are sent as columns of the transposed matrix, so every rank
+!>        sends one contiguous block.
+!> \param matrix rows of this rank on input, all rows on output, indexed (grid point, column)
+!> \param atom_env MPI group sharing the grid points
+! **************************************************************************************************
+   SUBROUTINE allgather_grid_point_rows(matrix, atom_env)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: matrix
+      TYPE(mp_para_env_type), POINTER                    :: atom_env
+
+      INTEGER                                            :: first_row, icol, irank, last_row, n_col, &
+                                                            n_row, n_rows_of_rank
+      INTEGER, ALLOCATABLE                               :: counts(:), displacements(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: all_rows_transposed(:, :), &
+                                                            own_rows_transposed(:, :)
+
+      n_row = SIZE(matrix, 1)
+      n_col = SIZE(matrix, 2)
+      ALLOCATE (counts(atom_env%num_pe), displacements(atom_env%num_pe))
+      DO irank = 0, atom_env%num_pe - 1
+         CALL rows_of_rank(n_row, irank, atom_env%num_pe, first_row, n_rows=n_rows_of_rank)
+         counts(irank + 1) = n_col*n_rows_of_rank
+         displacements(irank + 1) = n_col*(first_row - 1)
+      END DO
+      CALL rows_of_rank(n_row, atom_env%mepos, atom_env%num_pe, first_row, last_row)
+      ALLOCATE (own_rows_transposed(n_col, first_row:last_row), all_rows_transposed(n_col, n_row))
+      own_rows_transposed(:, :) = TRANSPOSE(matrix(first_row:last_row, :))
+      CALL atom_env%allgatherv(own_rows_transposed, all_rows_transposed, counts, displacements)
+      !$OMP PARALLEL DO DEFAULT(NONE) SHARED(n_col, matrix, all_rows_transposed) &
+      !$OMP PRIVATE(icol) SCHEDULE(STATIC)
+      DO icol = 1, n_col
+         matrix(:, icol) = all_rows_transposed(icol, :)
+      END DO
+      !$OMP END PARALLEL DO
+   END SUBROUTINE allgather_grid_point_rows
 
 ! **************************************************************************************************
 !> \brief Reconstruct integral residuals in upper-triangle blocks for the near-exact and diagnostic paths.
@@ -2220,18 +2433,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_D_lp_distributed'
 
-      INTEGER                                            :: handle, i_loc, ig, info, j_loc, jg, &
-                                                            n_ao, n_loc, n_rhs, ncol_local, &
-                                                            nrow_block_D, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-         POINTER                                         :: local_data
+      INTEGER                                            :: handle, info, n_loc, n_rhs, nrow_block_D
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_b, fm_struct_D
       TYPE(cp_fm_type)                                   :: fm_b, fm_D
 
       CALL timeset(routineN, handle)
       n_loc = SIZE(phi_local, 1)
-      n_ao = SIZE(phi_local, 2)
       n_rhs = SIZE(d_lp, 2)
 
       NULLIFY (fm_struct_D, fm_struct_b)
@@ -2247,71 +2454,7 @@ CONTAINS
       CALL cp_fm_create(fm_D, fm_struct_D)
       CALL cp_fm_create(fm_b, fm_struct_b)
 
-      CALL cp_fm_get_info(fm_D, nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices, &
-                          local_data=local_data)
-
-      ! Build only the blocks of D_ll' owned by this rank, no replicated n_grid × n_grid matrix.
-      IF (nrow_local > 0 .AND. ncol_local > 0) THEN
-         BLOCK
-            INTEGER, PARAMETER :: points_per_block = 1024
-            INTEGER :: ib, ie, jb, je, mb, kb, ti, tj, handle_dgemm
-            REAL(KIND=dp), ALLOCATABLE :: D_ll_block(:, :), phi_cols_t(:, :), phi_rows_t(:, :)
-            ALLOCATE (phi_rows_t(points_per_block, n_ao), phi_cols_t(n_ao, points_per_block), &
-                      D_ll_block(points_per_block, points_per_block))
-            ! Pack AO values for the grid rows/columns selected by the block-cyclic FM layout.
-            DO ib = 1, nrow_local, points_per_block
-               ie = MIN(ib + points_per_block - 1, nrow_local)
-               mb = ie - ib + 1
-               !$OMP PARALLEL DO DEFAULT(NONE) &
-               !$OMP SHARED(mb, n_ao, phi_rows_t, phi_local, row_indices, ib) &
-               !$OMP PRIVATE(ti, j_loc) SCHEDULE(STATIC)
-               DO j_loc = 1, n_ao
-                  DO ti = 1, mb
-                     phi_rows_t(ti, j_loc) = phi_local(row_indices(ib + ti - 1), j_loc)
-                  END DO
-               END DO
-               !$OMP END PARALLEL DO
-               DO jb = 1, ncol_local, points_per_block
-                  je = MIN(jb + points_per_block - 1, ncol_local)
-                  kb = je - jb + 1
-                  !$OMP PARALLEL DO DEFAULT(NONE) &
-                  !$OMP SHARED(kb, n_ao, phi_cols_t, phi_local, col_indices, jb) &
-                  !$OMP PRIVATE(tj, i_loc) SCHEDULE(STATIC)
-                  DO tj = 1, kb
-                     DO i_loc = 1, n_ao
-                        phi_cols_t(i_loc, tj) = phi_local(col_indices(jb + tj - 1), i_loc)
-                     END DO
-                  END DO
-                  !$OMP END PARALLEL DO
-                  CALL timeset(routineN//'_dgemm', handle_dgemm)
-                  CALL dgemm('N', 'N', mb, kb, n_ao, &
-                             1.0_dp, phi_rows_t, points_per_block, phi_cols_t, n_ao, &
-                             0.0_dp, D_ll_block, points_per_block)
-                  CALL timestop(handle_dgemm)
-                  ! Square Σ_μ ϕ_μ(r_l) ϕ_μ(r_l') to D_ll', apply d_l d_l', and add λ on the global diagonal.
-                  !$OMP PARALLEL DO DEFAULT(NONE) &
-                  !$OMP SHARED(mb, kb, D_ll_block, d_vec, row_indices, col_indices, ib, jb) &
-                  !$OMP SHARED(local_data, tikhonov) &
-                  !$OMP PRIVATE(ti, tj, ig, jg) SCHEDULE(STATIC)
-                  DO tj = 1, kb
-                     jg = col_indices(jb + tj - 1)
-                     DO ti = 1, mb
-                        ig = row_indices(ib + ti - 1)
-                        local_data(ib + ti - 1, jb + tj - 1) = &
-                           D_ll_block(ti, tj)*D_ll_block(ti, tj)*d_vec(ig)*d_vec(jg)
-                        IF (ig == jg) THEN
-                           local_data(ib + ti - 1, jb + tj - 1) = &
-                              local_data(ib + ti - 1, jb + tj - 1) + tikhonov
-                        END IF
-                     END DO
-                  END DO
-                  !$OMP END PARALLEL DO
-               END DO
-            END DO
-            DEALLOCATE (phi_rows_t, phi_cols_t, D_ll_block)
-         END BLOCK
-      END IF
+      CALL build_ri_rs_fit_matrix(phi_local, d_vec, tikhonov, fm_D)
 
       ! Distribute the pre-scaled RHS and solve for Z'_lP within the BLACS subgroup.
       CALL cp_fm_set_submatrix(fm_b, d_lp)
@@ -2333,5 +2476,100 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE solve_D_lp_distributed
+
+! **************************************************************************************************
+!> \brief Builds the blocks owned by this rank of the block-cyclic, Jacobi-scaled, regularized
+!>        RI-RS fit matrix
+!>
+!>          D'_ll' = d_l [Σ_μ ϕ_μ(r_l) ϕ_μ(r_l')]² d_l' + λ δ_ll',
+!>
+!>        without a replicated n_grid × n_grid matrix. Blocks strictly below the diagonal are
+!>        skipped: the Cholesky factorization (pdpotrf, 'U') reads only the upper triangle.
+!> \param phi replicated AO values ϕ_μ(r_l) on the fitting grid
+!> \param d_vec Jacobi scaling vector d_l
+!> \param tikhonov regularization λ in the Jacobi-scaled space
+!> \param fm_D distributed matrix D'_ll'
+! **************************************************************************************************
+   SUBROUTINE build_ri_rs_fit_matrix(phi, d_vec, tikhonov, fm_D)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: phi
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: d_vec
+      REAL(KIND=dp), INTENT(IN)                          :: tikhonov
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_D
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_ri_rs_fit_matrix'
+      INTEGER, PARAMETER                                 :: points_per_block = 1024
+
+      INTEGER                                            :: handle, handle_dgemm, i_loc, ib, ie, ig, &
+                                                            j_loc, jb, je, jg, kb, mb, n_ao, &
+                                                            ncol_local, nrow_local, ti, tj
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp), ALLOCATABLE                         :: D_ll_block(:, :), phi_cols_t(:, :), &
+                                                            phi_rows_t(:, :)
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: local_data
+
+      CALL timeset(routineN, handle)
+      n_ao = SIZE(phi, 2)
+      CALL cp_fm_get_info(fm_D, nrow_local=nrow_local, ncol_local=ncol_local, &
+                          row_indices=row_indices, col_indices=col_indices, &
+                          local_data=local_data)
+      ALLOCATE (phi_rows_t(points_per_block, n_ao), phi_cols_t(n_ao, points_per_block), &
+                D_ll_block(points_per_block, points_per_block))
+      ! Pack AO values for the grid rows/columns selected by the block-cyclic FM layout.
+      DO ib = 1, nrow_local, points_per_block
+         ie = MIN(ib + points_per_block - 1, nrow_local)
+         mb = ie - ib + 1
+         !$OMP PARALLEL DO DEFAULT(NONE) &
+         !$OMP SHARED(mb, n_ao, phi_rows_t, phi, row_indices, ib) &
+         !$OMP PRIVATE(ti, j_loc) SCHEDULE(STATIC)
+         DO j_loc = 1, n_ao
+            DO ti = 1, mb
+               phi_rows_t(ti, j_loc) = phi(row_indices(ib + ti - 1), j_loc)
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
+         DO jb = 1, ncol_local, points_per_block
+            je = MIN(jb + points_per_block - 1, ncol_local)
+            kb = je - jb + 1
+            ! The global indices increase with the local ones.
+            IF (row_indices(ib) > col_indices(je)) CYCLE
+            !$OMP PARALLEL DO DEFAULT(NONE) &
+            !$OMP SHARED(kb, n_ao, phi_cols_t, phi, col_indices, jb) &
+            !$OMP PRIVATE(tj, i_loc) SCHEDULE(STATIC)
+            DO tj = 1, kb
+               DO i_loc = 1, n_ao
+                  phi_cols_t(i_loc, tj) = phi(col_indices(jb + tj - 1), i_loc)
+               END DO
+            END DO
+            !$OMP END PARALLEL DO
+            CALL timeset(routineN//'_dgemm', handle_dgemm)
+            CALL dgemm('N', 'N', mb, kb, n_ao, &
+                       1.0_dp, phi_rows_t, points_per_block, phi_cols_t, n_ao, &
+                       0.0_dp, D_ll_block, points_per_block)
+            CALL timestop(handle_dgemm)
+            ! Square Σ_μ ϕ_μ(r_l) ϕ_μ(r_l') to D_ll', apply d_l d_l', and add λ on the
+            ! global diagonal.
+            !$OMP PARALLEL DO DEFAULT(NONE) &
+            !$OMP SHARED(mb, kb, D_ll_block, d_vec, row_indices, col_indices, ib, jb) &
+            !$OMP SHARED(local_data, tikhonov) &
+            !$OMP PRIVATE(ti, tj, ig, jg) SCHEDULE(STATIC)
+            DO tj = 1, kb
+               jg = col_indices(jb + tj - 1)
+               DO ti = 1, mb
+                  ig = row_indices(ib + ti - 1)
+                  local_data(ib + ti - 1, jb + tj - 1) = &
+                     D_ll_block(ti, tj)*D_ll_block(ti, tj)*d_vec(ig)*d_vec(jg)
+                  IF (ig == jg) THEN
+                     local_data(ib + ti - 1, jb + tj - 1) = &
+                        local_data(ib + ti - 1, jb + tj - 1) + tikhonov
+                  END IF
+               END DO
+            END DO
+            !$OMP END PARALLEL DO
+         END DO
+      END DO
+      DEALLOCATE (phi_rows_t, phi_cols_t, D_ll_block)
+      CALL timestop(handle)
+   END SUBROUTINE build_ri_rs_fit_matrix
 
 END MODULE ri_rs_grid_optimization

@@ -45,10 +45,10 @@
         &RI_RS_RPA
           EPS_FILTER 1.0E-10
           NUM_TIME_FREQ_POINTS 6
-          &AUTO_RI
-          &END AUTO_RI
           &RI_RS
             TIKHONOV 1.0E-8
+            &AUTO_RI
+            &END AUTO_RI
           &END RI_RS
         &END RI_RS_RPA
       &END WF_CORRELATION
