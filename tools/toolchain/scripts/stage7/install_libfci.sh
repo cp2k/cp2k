@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-libfci_ver="0.1.1"
-libfci_sha256="4364282dc8043817e7404541a347350c6d5089ea91a70ad993a7b73ca7924577"
+libfci_ver="0.2.0"
+libfci_sha256="7975bcaa55bae2de74ac99cff9d54c66fa2c5c27fdc30b9ff15542c91171cc11"
 libfci_archive="libfci-${libfci_ver}.tar.gz"
 
 source "${SCRIPT_DIR}"/common_vars.sh
@@ -43,6 +43,9 @@ case "$with_libfci" in
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_COMPILER="${CXX}" \
         -DLIBFCI_USE_OPENMP=ON \
+        -DLIBFCI_ENABLE_ENSEMBLE=ON \
+        -DEIGEN3_INCLUDE_DIR="${EIGEN_ROOT}/include/eigen3" \
+        -DBUILD_TESTING=OFF \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_VERBOSE_MAKEFILE=ON \

@@ -263,7 +263,7 @@ Specific options of --with-PKG:
                           via ftorch. This also installs Skala and libtorch. 
                           Use either this option or --with-gauxc, not both.
                           Default = no 
-  --with-eigen            Enable Eigen3; required by libint and SIRIUS.
+  --with-eigen            Enable Eigen; required by libint, LibFCI and SIRIUS.
                           Default = no
   --with-libint           Enable libint for two-body molecular integrals in
                           Hartree-Fock and hybrid functional calculations.
@@ -1184,7 +1184,7 @@ elif [ "${with_sirius}" = "__DONTUSE__" ]; then
   [ "${GPUVER}" = "no" ] && with_spla="__DONTUSE__"
 fi
 
-if [ "${with_libint}" = "__INSTALL__" ]; then
+if [ "${with_libint}" = "__INSTALL__" ] || [ "${with_libfci}" = "__INSTALL__" ]; then
   [ "${with_eigen}" = "__DONTUSE__" ] && with_eigen="__INSTALL__"
 fi
 
