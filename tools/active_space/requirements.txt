@@ -1,0 +1,6 @@
+qiskit==2.6.3
+qiskit-sqd==1.0.0
+ffsim==0.0.87
+pyscf==2.15.0
+scipy>=1.13
+numpy>=2.0

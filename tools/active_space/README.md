@@ -1,4 +1,4 @@
-# Classical selected configuration interaction for CP2K
+# Selected configuration interaction for CP2K
 
 Use `AS_SOLVER QISKIT` to select CP2K's external solver socket. Start CP2K and run this client in a
 second terminal in the same run directory. The default method needs Python 3.10 or later, NumPy 2
@@ -49,3 +49,44 @@ need not be converged. Check CP2K's embedding convergence.
 
 Run `python3 -m unittest discover -s tools/active_space` from the source directory. Install PySCF
 for independent full configuration interaction references.
+
+## Sample-based quantum diagonalization
+
+For a separate environment with the optional Qiskit client, install the packages from
+`tools/active_space/requirements.txt` with Python 3.12 or 3.13. Use the same CP2K input and run the
+following instead of the classical client.
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/client-sqd.py" --shots 16384 --time 2 --output state.npz
+```
+
+The simulator prepares the lowest-index occupied determinant in the supplied orbital order and
+samples a symmetric product formula for time evolution under the current double-factorized
+Hamiltonian. This selects configurations, not a ground state. Qiskit SQD includes the reference,
+symmetrizes spin strings, performs configuration recovery and diagonalizes in the sampled space with
+the original integrals. The seed is reused across embedding iterations. Simulation cost grows
+combinatorially with the size of the fixed-particle space.
+
+Alternatively use `--counts counts.json` with Qiskit counts such as `{"001001": 40, "010010": 8}`
+for three orbitals and two electrons. Provide one untapered Jordan-Wigner bitstring per key, beta
+left, alpha right, orbital zero at the right of each block. At least one shot must have the correct
+populations. The same counts are reused for every potential update. Only use counts for the same
+fixed orbital basis, including its ordering. The client never submits quantum hardware jobs.
+
+The NPZ also contains packed Qiskit `samples`. Test sampling errors by varying shots, seed,
+evolution time and batch size. `--max-dim` limits the number of strings per spin, not the product.
+
+### Spin-complete sampling
+
+Pass `--spin-complete 1024` to limit the **total** basis to 1024 determinants instead of forming a
+Cartesian product. The client discards shots with incorrect electron counts, pools the remaining
+counts by spatial occupation and keeps the reference first. It adds occupations by decreasing
+frequency, including every spin assignment at zero spin projection, stopping before the next
+occupation would exceed the budget. A single occupation can exhaust the budget. Increase it if only
+the reference survives. This mode uses all valid shots, without configuration recovery. Do not
+combine it with `--batch-size`, `--batches`, `--iterations` or `--max-dim`.
+
+Use `--adaptive 3` together with `--spin-complete 1024` to initialize the same three classical
+expansions as in the SCI client, starting with at most 128 determinants selected by frequency.
+Unmeasured occupations can then enter without additional samples. This does not reduce the memory
+needed for state-vector simulation.
