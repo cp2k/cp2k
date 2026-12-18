@@ -25,7 +25,7 @@ MODULE local_gemm_api
 #endif
 
    USE cp_log_handling, ONLY: cp_to_string
-   USE offload_api, ONLY: offload_activate_chosen_device
+   USE offload_api, ONLY: offload_activate_chosen_device, offload_get_chosen_device
 
 #include "./base/base_uses.f90"
 
@@ -36,7 +36,7 @@ MODULE local_gemm_api
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'local_gemm_api'
 
    PUBLIC :: local_gemm_ctxt_type, local_gemm_pool_type, &
-             local_gemm_set_library
+             local_gemm_set_library, local_gemm_ewald_available
 
    INTEGER, PARAMETER, PUBLIC :: &
       LOCAL_GEMM_PU_HOST = 0, &
@@ -54,7 +54,9 @@ MODULE local_gemm_api
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d => local_dgemm
       ! The specific binding also accepts a submatrix starting at an array element.
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: gemm_z => local_zgemm
-      GENERIC :: gemm => gemm_d, gemm_z
+      PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d_ptr => local_dgemm_ptr
+      PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_z_ptr => local_zgemm_ptr
+      GENERIC :: gemm => gemm_d, gemm_z, gemm_d_ptr, gemm_z_ptr
    END TYPE
 
    ! One independent context per concurrent caller on this rank's chosen device.
@@ -67,6 +69,17 @@ MODULE local_gemm_api
    END TYPE
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Can a reciprocal Ewald sum keep its GEMM output on the selected device?
+!> \return True for a GPU SPLA backend with Ewald offloading enabled.
+! **************************************************************************************************
+   LOGICAL FUNCTION local_gemm_ewald_available() RESULT(enabled)
+      enabled = .FALSE.
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__NO_OFFLOAD_EWALD)
+      IF (do_dgemm == do_dgemm_spla) enabled = offload_get_chosen_device(required=.FALSE.) >= 0
+#endif
+   END FUNCTION local_gemm_ewald_available
 
 ! **************************************************************************************************
 !> \brief Prepare GPU-capable contexts before entering an OpenMP region.
@@ -134,22 +147,13 @@ CONTAINS
          CLASS(local_gemm_ctxt_type), INTENT(INOUT)         :: ctx
 
          INTEGER                                            :: handle
-#if defined(__SPLA) && defined(__OFFLOAD_GEMM)
-         INTEGER                                            :: spla_error
-#endif
          CHARACTER(LEN=*), PARAMETER                        :: routineN = 'local_gemm'
 
          IF (m == 0 .OR. n == 0) RETURN
          IF (ctx%timing) CALL timeset(routineN, handle)
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
          IF (do_dgemm == do_dgemm_spla) THEN
-            CPASSERT(C_ASSOCIATED(ctx%spla_context))
-            CALL offload_activate_chosen_device()
-            spla_error = spla_${prefix}$gemm(spla_operation(opA), spla_operation(opB), m, n, k, alpha, &
-                                             C_LOC(A(1, 1)), lda, C_LOC(B(1, 1)), ldb, beta, &
-                                             C_LOC(C(1, 1)), ldc, ctx%spla_context)
-            IF (spla_error /= SPLA_SUCCESS) &
-               CALL cp_abort(__LOCATION__, "spla_${prefix}$gemm failed: "//cp_to_string(spla_error))
+            CALL local_${prefix}$gemm_ptr(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C_LOC(C(1, 1)), ldc, ctx)
          ELSE
 #endif
             CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc)
@@ -159,6 +163,62 @@ CONTAINS
          IF (ctx%timing) CALL timestop(handle)
 
       END SUBROUTINE local_${prefix}$gemm
+
+! **************************************************************************************************
+!> \brief SPLA GEMM with host operands and a host or device output pointer.
+!>        SPLA waits for stream zero on entry and synchronizes its GEMM streams before returning.
+!> \param opA operation on A (N/T/C, case insensitive)
+!> \param opB operation on B (N/T/C, case insensitive)
+!> \param m output rows
+!> \param n output columns
+!> \param k contraction dimension
+!> \param alpha product scale
+!> \param A left operand
+!> \param lda leading dimension of A
+!> \param B right operand
+!> \param ldb leading dimension of B
+!> \param beta output scale
+!> \param C output pointer, must not overlap A or B
+!> \param ldc leading dimension of C
+!> \param ctx caller-owned context
+! **************************************************************************************************
+      SUBROUTINE local_${prefix}$gemm_ptr(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc, ctx)
+         CHARACTER, INTENT(IN)                              :: opA, opB
+         INTEGER, INTENT(IN)                                :: m, n, k, lda, ldb, ldc
+         ${scalar}$ (KIND=dp), INTENT(IN)                    :: alpha, beta
+         ${scalar}$ (KIND=dp), INTENT(IN), TARGET            :: A(lda, *), B(ldb, *)
+         TYPE(C_PTR), INTENT(IN)                            :: C
+         CLASS(local_gemm_ctxt_type), INTENT(INOUT)         :: ctx
+
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM)
+         INTEGER                                            :: spla_error
+
+         IF (m == 0 .OR. n == 0) RETURN
+         CPASSERT(C_ASSOCIATED(ctx%spla_context))
+         CALL offload_activate_chosen_device()
+         spla_error = spla_${prefix}$gemm(spla_operation(opA), spla_operation(opB), m, n, k, alpha, &
+                                          C_LOC(A(1, 1)), lda, C_LOC(B(1, 1)), ldb, beta, &
+                                          C, ldc, ctx%spla_context)
+         IF (spla_error /= SPLA_SUCCESS) &
+            CALL cp_abort(__LOCATION__, "spla_${prefix}$gemm failed: "//cp_to_string(spla_error))
+#else
+         MARK_USED(opA)
+         MARK_USED(opB)
+         MARK_USED(m)
+         MARK_USED(n)
+         MARK_USED(k)
+         MARK_USED(alpha)
+         MARK_USED(A(1, 1))
+         MARK_USED(lda)
+         MARK_USED(B(1, 1))
+         MARK_USED(ldb)
+         MARK_USED(beta)
+         MARK_USED(C)
+         MARK_USED(ldc)
+         MARK_USED(ctx)
+         CPABORT("Pointer output requires SPLA GEMM offloading.")
+#endif
+      END SUBROUTINE local_${prefix}$gemm_ptr
    #:endfor
 
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
