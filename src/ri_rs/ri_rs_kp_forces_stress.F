@@ -1148,12 +1148,13 @@ CONTAINS
       ! n_ao(a) n_ao(b) values of: the integrals of the unique block and their derivatives for both
       ! AO centres (7), the pair weights (1), the kept integrals and weights (2) and, for B(T) in
       ! the contracted RI basis, the contracted integrals and weights and the reference weights (3).
+      ! Each retained derivative also needs one index into the dense pair weights.
       ALLOCATE (n_owned_of_rank(ri_rs_kp%ri_rs%para_env%num_pe))
       CALL ri_rs_kp%ri_rs%para_env%allgather(SIZE(owned_q), n_owned_of_rank)
       CPASSERT(SUM(n_owned_of_rank) == SIZE(weighted_q))
       column_GB = 8.0_dp*REAL(SIZE(class_phases, 2), dp)*REAL(n_grid, dp)/1.0E9_dp
       max_ao_per_atom = MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1)
-      integral_buffer_GB = 13.0_dp*8.0_dp*REAL(max_ao_per_atom, dp)**2/1.0E9_dp
+      integral_buffer_GB = (13.0_dp*8.0_dp + STORAGE_SIZE(0)/8)*REAL(max_ao_per_atom, dp)**2/1.0E9_dp
       CALL rank_group_size_for_ri_columns(ri_rs_kp, space_group, unique_block_indices, flops, &
                                           column_GB, integral_buffer_GB, n_owned_of_rank, &
                                           n_ranks_per_rank_group, kind_flops, rows_per_chunk)
@@ -1567,16 +1568,14 @@ CONTAINS
                                                             virial_thread(:, :, 0:)
 
       INTEGER :: block_functions(2), block_sets(2), exchanged_op, first_column, i_operation, &
-         i_orbit_block, i_shell, j_shell, n_orbit_blocks, unique(9)
+         i_orbit_block, i_shell, j_shell, n_der, n_orbit_blocks, unique(9)
       INTEGER(int_8)                                     :: code
-      INTEGER, ALLOCATABLE                               :: orbit_block(:, :)
+      INTEGER, ALLOCATABLE                               :: der_index(:), orbit_block(:, :)
       LOGICAL                                            :: screened
       REAL(dp)                                           :: block_prefactor
       REAL(KIND=dp)                                      :: block_max
-      REAL(KIND=dp), ALLOCATABLE                         :: pair_bound(:), squares(:, :)
-      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: unique_der_a(:, :, :, :), &
-                                                            unique_der_b(:, :, :, :), &
-                                                            unique_integrals(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: deriv(:, :), pair_bound(:), squares(:, :)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: unique_integrals(:, :, :)
 
       unique = decode_integral_block(space_group, unique_block_index)
       ! A space-group operation maps the RI atom onto an atom of the same kind, with the same sets
@@ -1593,11 +1592,8 @@ CONTAINS
                                  ri_rs_kp%i_ao_end_from_atom(unique(2)) - &
                                  ri_rs_kp%i_ao_start_from_atom(unique(2)) + 1, &
                                  block_functions(2) - block_functions(1) + 1))
-      ALLOCATE (unique_der_a(SIZE(unique_integrals, 1), SIZE(unique_integrals, 2), &
-                             SIZE(unique_integrals, 3), 3), &
-                unique_der_b(SIZE(unique_integrals, 1), SIZE(unique_integrals, 2), &
-                             SIZE(unique_integrals, 3), 3))
-      CALL three_centre_integral_derivatives_of_atom_triple(unique_der_a, unique_der_b, &
+      ALLOCATE (deriv(6, SIZE(unique_integrals)), der_index(SIZE(unique_integrals)))
+      CALL three_centre_integral_derivatives_of_atom_triple(deriv, der_index, n_der, &
                                                             integral_context, &
                                                             derivative_workspace, unique(1), &
                                                             unique(2), unique(6), [0, 0, 0], &
@@ -1631,11 +1627,12 @@ CONTAINS
          block_prefactor = MERGE(2.0_dp, 1.0_dp, exchanged_op < 0)*prefactor
          !$OMP TASK DEFAULT(NONE) FIRSTPRIVATE(i_orbit_block, i_operation, block_prefactor) &
          !$OMP SHARED(ri_rs_kp, space_group, orbit_block, grid, first_column, block_sets, &
-         !$OMP unique_integrals, unique_der_a, unique_der_b, block_max, pair_bound, threshold, &
+         !$OMP unique_integrals, deriv, der_index, n_der, block_max, pair_bound, threshold, &
          !$OMP pair_weight_buffer, dE_dR_thread, virial_thread)
          CALL add_forces_stress_of_orbit_block(ri_rs_kp, space_group, i_operation, orbit_block(:, i_orbit_block), &
-                                               grid, first_column, block_sets, unique_integrals, unique_der_a, &
-                                               unique_der_b, block_max, pair_bound, threshold, block_prefactor, &
+                                               grid, first_column, block_sets, unique_integrals, &
+                                               deriv(:, 1:n_der), der_index(1:n_der), block_max, pair_bound, &
+                                               threshold, block_prefactor, &
                                                pair_weight_buffer(:, omp_get_thread_num()), &
                                                dE_dR_thread(:, :, omp_get_thread_num()), &
                                                virial_thread(:, :, omp_get_thread_num()))
@@ -1662,8 +1659,8 @@ CONTAINS
 !>        this rank
 !> \param block_sets first and last reference RI set of this rank for the block
 !> \param unique_integrals integrals of the unique block in block_sets, indexed (μ, ν, p)
-!> \param unique_der_a derivatives with respect to the centre of a, indexed (μ, ν, p, direction)
-!> \param unique_der_b derivatives with respect to the centre of b
+!> \param deriv packed derivatives on the first and second AO centre in the unique frame
+!> \param der_index index of the pair weight for each derivative column
 !> \param block_max largest absolute integral or derivative of the unique block
 !> \param pair_bound norm of the integrals and their derivatives for each pair of AO shells
 !> \param threshold screening threshold: rows and AO products whose bound of the term lies below it
@@ -1677,26 +1674,25 @@ CONTAINS
 !>        are added
 ! **************************************************************************************************
    SUBROUTINE add_forces_stress_of_orbit_block(ri_rs_kp, space_group, i_operation, block, grid, first_column, &
-                                               block_sets, unique_integrals, unique_der_a, unique_der_b, &
+                                               block_sets, unique_integrals, deriv, der_index, &
                                                block_max, pair_bound, threshold, prefactor, pair_weight, dE_dR, virial)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: space_group
       INTEGER, INTENT(IN)                                :: i_operation, block(9)
       TYPE(derivative_grid_type), INTENT(IN)             :: grid
       INTEGER, INTENT(IN)                                :: first_column, block_sets(2)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET      :: unique_integrals(:, :, :), &
-                                                            unique_der_a(:, :, :, :), &
-                                                            unique_der_b(:, :, :, :)
-      REAL(dp), INTENT(IN)                               :: block_max, pair_bound(:), threshold, &
-                                                            prefactor
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET      :: unique_integrals(:, :, :)
+      INTEGER, CONTIGUOUS, INTENT(IN)                    :: der_index(:)
+      REAL(dp), INTENT(IN)                               :: deriv(6, SIZE(der_index)), block_max, &
+                                                            pair_bound(:), threshold, prefactor
       REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: pair_weight(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
 
-      INTEGER                                            :: a, b, c, i_pair, i_shift_nu, n, n_p, &
+      INTEGER                                            :: a, b, c, i, i_pair, i_shift_nu, n, n_p, &
                                                             n_selected_rows
       INTEGER, ALLOCATABLE                               :: selected_rows(:, :)
-      REAL(KIND=dp)                                      :: rotation(3, 3), term_a(3), term_b(3), &
-                                                            term_first(3), term_second(3)
+      REAL(KIND=dp)                                      :: rotation(3, 3), term(6), term_a(3), &
+                                                            term_b(3)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: integrals_flat
 
       c = block(6)
@@ -1723,13 +1719,16 @@ CONTAINS
 
       ! Σ_l ϕ'_μ(r_l) ϕ'_ν(r_l) B'_lp(T) contracted with the derivatives of the integrals with
       ! respect to the two AO centres of the unique block, rotated back to the original frame.
-      CALL dgemv('T', n, 3, prefactor, unique_der_a, n, pair_weight, 1, 0.0_dp, term_first, 1)
-      CALL dgemv('T', n, 3, prefactor, unique_der_b, n, pair_weight, 1, 0.0_dp, term_second, 1)
+      term(:) = 0.0_dp
+      DO i = 1, SIZE(der_index)
+         term(:) = term + deriv(:, i)*pair_weight(der_index(i))
+      END DO
+      term(:) = prefactor*term
       rotation(:, :) = MATMUL(ri_rs_kp%ri_rs%cell%hmat, &
                               MATMUL(REAL(space_group%frac_rot(:, :, i_operation), dp), &
                                      ri_rs_kp%ri_rs%cell%h_inv))
-      term_a(:) = MATMUL(term_first, rotation)
-      term_b(:) = MATMUL(term_second, rotation)
+      term_a(:) = MATMUL(term(1:3), rotation)
+      term_b(:) = MATMUL(term(4:6), rotation)
       a = grid%pairs(i_pair)%atom_a
       b = grid%pairs(i_pair)%atom_b
       dE_dR(:, a) = dE_dR(:, a) + term_a

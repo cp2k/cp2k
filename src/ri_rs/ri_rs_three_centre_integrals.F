@@ -560,8 +560,9 @@ CONTAINS
 !>        with respect to the centres R_j of atom_j and R_k of atom_k; the derivative with respect
 !>        to the centre of atom_i is minus their sum. The screening is the same as in
 !>        three_centre_integrals_of_atom_triple.
-!> \param der_j d/dR_j, indexed (μ, ν, P, Cartesian direction), overwritten
-!> \param der_k d/dR_k, same layout
+!> \param deriv derivatives on j (1:3) and k (4:6) of the retained set triples
+!> \param der_index linear index in int_3c of each column of deriv
+!> \param n_der number of columns written
 !> \param ctx shared context from three_centre_context_create
 !> \param ws per-thread workspace from three_centre_workspace_create with derivative_order = 1
 !> \param atom_j atom of the AO function μ
@@ -578,18 +579,20 @@ CONTAINS
 !> \param block_max largest absolute value or derivative in the block
 !> \param squares sum of squares over P and all seven components for each AO pair, if not screened
 ! **************************************************************************************************
-   SUBROUTINE three_centre_integral_derivatives_of_atom_triple(der_j, der_k, ctx, ws, atom_j, &
-                                                               atom_k, atom_i, cell_j, cell_k, &
-                                                               cell_i, i_sets, int_3c, &
+   SUBROUTINE three_centre_integral_derivatives_of_atom_triple(deriv, der_index, n_der, ctx, ws, &
+                                                               atom_j, atom_k, atom_i, cell_j, &
+                                                               cell_k, cell_i, i_sets, int_3c, &
                                                                value_ws, screened, block_max, squares)
 
-      REAL(KIND=dp), DIMENSION(:, :, :, :), INTENT(OUT)  :: der_j, der_k
+      INTEGER, INTENT(OUT)                               :: n_der
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       INTEGER, DIMENSION(3), INTENT(IN)                  :: cell_j, cell_k, cell_i
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
       REAL(dp), INTENT(OUT)                              :: int_3c(:, :, :)
+      INTEGER, INTENT(OUT)                               :: der_index(SIZE(int_3c))
+      REAL(dp), INTENT(OUT)                              :: deriv(6, SIZE(int_3c))
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: value_ws
       LOGICAL, INTENT(OUT)                               :: screened
       REAL(dp), INTENT(OUT)                              :: block_max
@@ -615,8 +618,7 @@ CONTAINS
 
       block_max = 0.0_dp
       int_3c = 0.0_dp
-      der_j = 0.0_dp
-      der_k = 0.0_dp
+      n_der = 0
       ri = pbc(ctx%particle_set(atom_i)%r(1:3), ctx%cell) + MATMUL(ctx%hmat, REAL(cell_i, dp))
       rj = pbc(ctx%particle_set(atom_j)%r(1:3), ctx%cell) + MATMUL(ctx%hmat, REAL(cell_j, dp))
       rk = pbc(ctx%particle_set(atom_k)%r(1:3), ctx%cell) + MATMUL(ctx%hmat, REAL(cell_k, dp))
@@ -701,15 +703,16 @@ CONTAINS
                           ctx%spk(kset, kkind)%array, ncok, 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
                CALL dgemm('T', 'N', ncomp*nj*nk, ni, ncoi, 1.0_dp, ws%ccp_buffer, ncoi, &
                           ctx%spi(iset, ikind)%array, ncoi, 0.0_dp, contracted, ncomp*nj*nk)
-               ! The set triples cover disjoint slices. Compute the bounds while scattering
-               ! the seven components so that screened slices need no further traversal.
+               ! AO products need random access to the values. The six derivatives only enter
+               ! a weighted sum, so append the disjoint set triples without padding with zeros.
                DO p = sgfi, sgfi + ni - 1
                   DO k = sgfk, sgfk + nk - 1
                      DO j = sgfj, sgfj + nj - 1
                         ASSOCIATE (v => contracted(:, j, k, p))
                            int_3c(j, k, p) = v(ncomp)
-                           der_j(j, k, p, :) = v(1:3)
-                           der_k(j, k, p, :) = v(4:6)
+                           n_der = n_der + 1
+                           der_index(n_der) = j + SIZE(int_3c, 1)*(k - 1 + SIZE(int_3c, 2)*(p - 1))
+                           deriv(:, n_der) = v(1:6)
                            block_max = MAX(block_max, MAXVAL(ABS(v)))
                            sums(1, j, k) = sums(1, j, k) + v(ncomp)**2
                            sums(2, j, k) = sums(2, j, k) + SUM(v(1:3)**2)
