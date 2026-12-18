@@ -98,6 +98,7 @@ MODULE hfx_ri_rs_kp
                                               twopi,&
                                               z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: gemm_square
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
                                               mp_para_env_type
@@ -1770,24 +1771,29 @@ CONTAINS
       !$OMP PARALLEL DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) &
       !$OMP NUM_THREADS(MAX(1, MIN(nkp_local, omp_get_max_threads()))) SHARED(layout) &
       !$OMP SHARED(ri_rs_hfx, n_ao, nkp_local, nspins, P_k, C_local) &
-      !$OMP PRIVATE(S_half, S_minus_half, U, work, occupation, s_eigenvalues, ispin)
+      !$OMP PRIVATE(S_half, S_minus_half, U, work, occupation, s_eigenvalues, i, ispin)
       ALLOCATE (S_half(n_ao, n_ao), S_minus_half(n_ao, n_ao), U(n_ao, n_ao), work(n_ao, n_ao), &
                 occupation(n_ao), s_eigenvalues(n_ao))
       !$OMP DO SCHEDULE(STATIC)
       DO ikp_local = 1, nkp_local
          work(:, :) = ri_rs_hfx%overlap_k(:, :, ikp_local)
          CALL cp_cfm_heevd_array(work, U, s_eigenvalues, layout)
-         S_half(:, :) = MATMUL(U*SPREAD(SQRT(s_eigenvalues), 1, n_ao), CONJG(TRANSPOSE(U)))
-         S_minus_half(:, :) = MATMUL(U*SPREAD(1.0_dp/SQRT(s_eigenvalues), 1, n_ao), &
-                                     CONJG(TRANSPOSE(U)))
+         s_eigenvalues(:) = SQRT(s_eigenvalues)
+         DO i = 1, n_ao
+            work(:, i) = U(:, i)*s_eigenvalues(i)
+         END DO
+         CALL gemm_square(work, 'N', U, 'C', S_half)
+         DO i = 1, n_ao
+            work(:, i) = U(:, i)*(1.0_dp/s_eigenvalues(i))
+         END DO
+         CALL gemm_square(work, 'N', U, 'C', S_minus_half)
          DO ispin = 1, nspins
-            work(:, :) = MATMUL(S_half, MATMUL(P_k(:, :, ikp_local, ispin), S_half))
+            CALL gemm_square(P_k(:, :, ikp_local, ispin), 'N', S_half, 'N', U)
+            CALL gemm_square(S_half, 'N', U, 'N', work)
             CALL cp_cfm_heevd_array(work, U, occupation, layout)
-            ! descending occupations; the reversed columns are copied first because MATMUL of
-            ! libgfortran (GCC 13-15) corrupts the heap for complex sections with negative
-            ! stride, n > 128 (cf. GCC PR 97063)
+            ! Pack the eigenvectors in descending occupation order for GEMM.
             work(:, :) = U(:, n_ao:1:-1)
-            C_local(:, :, ikp_local, ispin) = MATMUL(S_minus_half, work)
+            CALL gemm_square(S_minus_half, 'N', work, 'N', C_local(:, :, ikp_local, ispin))
          END DO
       END DO
       !$OMP END DO
