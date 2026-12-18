@@ -218,7 +218,7 @@ CONTAINS
                           "(eigenvectors) of the density matrix of the SCF guess; for N "// &
                           "electrons of a spin, the N orbitals of largest occupation count "// &
                           "as occupied and the others as empty.", &
-                          n_keywords=2, n_subsections=0, repeats=.FALSE.)
+                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RI_AO_RATIO", &
                           description="Ratio between the numbers of optimized RI and AO basis "// &
@@ -246,6 +246,19 @@ CONTAINS
                           "DFT%XC%HF%RI_RS use the default.", &
                           default_r_val=cp_unit_to_cp2k(value=5.0_dp, unit_str="eV"), &
                           unit_str="eV", usage="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5.0")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="REFERENCE_POOL_LMAX", &
+                          description="Largest angular momentum l of the reference RI pool, the "// &
+                          "large set of Gaussian functions from which AUTO_RI selects the RI basis. "// &
+                          "The default 5 gives the same pool, RI basis and results with every "// &
+                          "libint build of CP2K. A larger value adds pool functions of larger l, "// &
+                          "for example to check the convergence for basis sets with f or g "// &
+                          "functions. -1 takes the largest l of the libint build; the results can "// &
+                          "then differ between builds. CP2K stops when the pool needs a larger l "// &
+                          "than libint provides.", &
+                          default_i_val=5, usage="REFERENCE_POOL_LMAX 5")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
