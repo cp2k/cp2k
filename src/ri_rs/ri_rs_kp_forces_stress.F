@@ -37,6 +37,7 @@ MODULE ri_rs_kp_forces_stress
                                               omp_get_thread_num
    USE orbital_pointers,                ONLY: ncoset
    USE qs_environment_types,            ONLY: qs_environment_type
+   USE r12_fundamentals,                ONLY: r12_fundamentals_init
    USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
    USE ri_rs_kp_compute_Z_lP,           ONLY: solve_adjoint_Z_lP_q
    USE ri_rs_kp_compute_d_lP,           ONLY: cells_R_of_d_lP
@@ -500,7 +501,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_lattice_sum'
 
       INTEGER :: a, b, first_P, first_P_set, first_Q, first_Q_set, handle, i_atom, i_cell, i_xyz, &
-         iset, jset, last_P_set, last_Q_set, ncoi, ncoj, nseti, nsetj, sgfi, sgfj
+         iset, jset, last_P_set, last_Q_set, max_am, ncoi, ncoj, nseti, nsetj, sgfi, sgfj
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmin_i, lmin_j, npgfi, &
                                                             npgfj, nsgfi, nsgfj
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j
@@ -514,16 +515,18 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      !$OMP PARALLEL DEFAULT(NONE) SHARED(ri_rs_kp, first_cell, gamma_lattice, cells, prefactor, ncoset) &
-      !$OMP FIRSTPRIVATE(context) PRIVATE(A, b, basis_a, basis_b, first_sgf_i, first_sgf_j, lmax_i, lmax_j, lmin_i, lmin_j, &
+      ! First derivatives need one extra order. Grow the shared table before any thread reads it.
+      max_am = MAXVAL([(basis_lmax(ri_rs_kp, a), a=1, ri_rs_kp%ri_rs%n_atom)])
+      CALL r12_fundamentals_init(2*max_am + 1, ri_rs_kp%ri_rs%ri_metric, ri_rs_kp%ri_rs%para_env)
+
+      !$OMP PARALLEL DEFAULT(NONE) SHARED(ri_rs_kp, first_cell, gamma_lattice, cells, prefactor, ncoset, max_am) &
+      !$OMP PRIVATE(context, A, b, basis_a, basis_b, first_sgf_i, first_sgf_j, lmax_i, lmax_j, lmin_i, lmin_j, &
       !$OMP         npgfi, npgfj, nseti, nsetj, nsgfi, nsgfj, rpgf_i, rpgf_j, sphi_i, sphi_j, zeti, zetj, &
       !$OMP         first_P, first_Q, i_atom, ra, rb, i_cell, iset, jset, ncoi, ncoj, sgfi, sgfj, first_P_set, &
       !$OMP         last_P_set, first_Q_set, last_Q_set, derivatives, contracted, i_xyz, term) &
       !$OMP REDUCTION(+:dE_dR, virial)
-      CALL coulomb_integral_init(context, &
-                                 max_am_2c=MAXVAL([(basis_lmax(ri_rs_kp, a), a=1, &
-                                                    ri_rs_kp%ri_rs%n_atom)]), &
-                                 derivative_order=1, library=library_libint)
+      context = coulomb_integral_context_type()
+      CALL coulomb_integral_init(context, max_am_2c=max_am, derivative_order=1, library=library_libint)
       DO a = 1, ri_rs_kp%ri_rs%n_atom
          basis_a => ri_rs_kp%ri_rs%basis_set_RI(ri_rs_kp%ri_rs%particle_set(a)%atomic_kind% &
                                                 kind_number)% &
