@@ -195,8 +195,7 @@ CONTAINS
          ao_products_at_rows(:), atom_position(:, :), charge(:), charge_thread(:), cutoffs(:), &
          d_lP_of_rows(:), estimated_cost_of_row(:), flops(:), integrals_of_kept_products(:), &
          max_ao_product_of_kept_block(:), max_column_sum_abs_U(:), position_in_rank_group(:), &
-         ri_bound(:), ri_centers(:, :, :), ri_envelope(:, :), sum_over_cells(:, :, :), &
-         U_atom(:, :, :)
+         ri_bound(:), ri_centers(:, :, :), ri_envelope(:, :), U_atom(:, :, :)
       TYPE(analytic_pair_type), ALLOCATABLE              :: pairs(:)
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
       TYPE(mp_comm_type)                                 :: rank_group_comm, &
@@ -339,7 +338,7 @@ CONTAINS
          estimated_cost_of_row(il) = REAL(MAX(1, COUNT(row_of(il, :) /= 0)), dp)**2
       END DO
       ! Each local row holds one AO norm per image in addition to the accumulator. Every
-      ! thread holds its own Σ_T d_lP (one cell of the accumulator) and three integral buffers of up to
+      ! thread holds three integral buffers of up to
       ! n_ao(a) n_ao(b) reference RI functions of one RI atom (the integrals of the unique block, the rotated and the
       ! contracted integrals); the four-fold size also covers the integrals of the kept products, which are not
       ! larger than the contracted integrals.
@@ -347,8 +346,7 @@ CONTAINS
                   REAL(MAXVAL([(nsgf_ri(ri_rs_kp, iatom), iatom=1, ri_rs_kp%ri_rs%n_atom)]), &
                        dp)/bytes_per_GB
       CALL rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, &
-                                                  real_bytes*(REAL(n_RI, dp)*(n_folded + omp_get_max_threads()) + &
-                                                              SIZE(images))/bytes_per_GB, &
+                                                  real_bytes*(REAL(n_RI, dp)*n_folded + SIZE(images))/bytes_per_GB, &
                                                   buffer_GB, n_ranks_per_group, row_bounds, &
                                                   accumulator_fits_in_memory)
       DEALLOCATE (estimated_cost_of_row)
@@ -425,11 +423,10 @@ CONTAINS
       ! the same row after distributing the work, leaving the cost and derivative
       ! estimates above unchanged.
       CALL local_pair_bounds(pairs, images, row_of, accumulator_rows, ao_norm)
-      ALLOCATE (accumulator(n_RI*n_folded, accumulator_rows(1):accumulator_rows(2)), locks(n_slots), &
-                sum_over_cells(n_RI, accumulator_rows(1):accumulator_rows(2), 0:omp_get_max_threads() - 1))
+      ALLOCATE (accumulator(n_RI*n_folded, accumulator_rows(1):accumulator_rows(2)), &
+                locks(n_slots + MERGE(ri_rs_kp%ri_rs%n_atom, 0, map%separate_gamma)))
       accumulator = 0.0_dp
-      sum_over_cells = 0.0_dp
-      DO i_slot = 1, n_slots
+      DO i_slot = 1, SIZE(locks)
          CALL omp_init_lock(locks(i_slot))
       END DO
       CALL three_centre_context_create(ctx, ri_rs_kp%ri_rs%ri_metric, ri_rs_kp%ri_rs%basis_set_AO, &
@@ -457,7 +454,7 @@ CONTAINS
       !$OMP SHARED(ri_rs_kp, ctx, ws, group, codes_of_rank_group, pairs, pair_code, images, row_of, ao_norm, &
       !$OMP grid_points, cell_of_T, cell_shift, map, ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, &
       !$OMP atom_position, threshold, U_atom, max_column_sum_abs_U, accumulator_rows, locks, accumulator, &
-      !$OMP sum_over_cells, n_done, n_unique_of_rank_group, next_progress, t_loop, largest_first) &
+      !$OMP n_slots, n_done, n_unique_of_rank_group, next_progress, t_loop, largest_first) &
       !$OMP PRIVATE(i_block, integrals_of_kept_products, ao_products_at_rows, d_lP_of_rows) &
       !$OMP REDUCTION(+:n_blocks, n_integral_evaluations, n_blocks_contracted)
       DO i_block = 1, n_unique_of_rank_group
@@ -466,7 +463,7 @@ CONTAINS
                                              row_of, ao_norm, grid_points, cell_of_T, cell_shift, map%slot, ri_centers, cutoffs, &
                                              ri_bound, ri_envelope, ri_first, atom_position, threshold, U_atom, &
                                              max_column_sum_abs_U, accumulator_rows, locks, accumulator, &
-                                             sum_over_cells(:, :, omp_get_thread_num()), integrals_of_kept_products, &
+                                             n_slots, integrals_of_kept_products, &
                                              ao_products_at_rows, d_lP_of_rows, n_blocks, n_integral_evaluations, &
                                              n_blocks_contracted)
          !$OMP ATOMIC UPDATE
@@ -485,13 +482,10 @@ CONTAINS
       CALL three_centre_workspace_release(ws(omp_get_thread_num()))
       !$OMP END PARALLEL
       CALL three_centre_context_release(ctx)
-      DO i_slot = 1, n_slots
+      DO i_slot = 1, SIZE(locks)
          CALL omp_destroy_lock(locks(i_slot))
       END DO
       DEALLOCATE (pairs, ao_norm)
-      ! Σ_T d_lP of the threads into the last cell of the accumulator if the map keeps it separate
-      IF (map%separate_gamma) accumulator((n_folded - 1)*n_RI + 1:n_folded*n_RI, :) = SUM(sum_over_cells, DIM=3)
-      DEALLOCATE (sum_over_cells)
 
       CALL sum_accumulator_over_rank_groups(ri_rs_kp, same_rank_in_all_groups_comm, n_ranks_per_group, n_folded, &
                                             accumulator_rows, accumulator)
@@ -848,9 +842,9 @@ CONTAINS
 !> \param U_atom U_atom(reference function, contracted function, atom).
 !> \param max_column_sum_abs_U Largest Σ_p |U_pP| over the contracted RI functions P of every atom.
 !> \param accumulator_rows First and last grid row of the accumulator of this rank.
-!> \param locks One OpenMP lock per mesh slot of the accumulator.
+!> \param locks Locks for mesh slots followed by optional locks for RI atoms.
 !> \param accumulator d_lP(P and slot, l) of the grid rows of this rank.
-!> \param sum_over_cells Σ_T d_lP(P, T, l) of the calling thread.
+!> \param n_slots Number of mesh slots.
 !> \param integrals_of_kept_products Buffer of the calling thread (contract_block_at_segment).
 !> \param ao_products_at_rows Buffer of the calling thread (contract_block_at_segment).
 !> \param d_lP_of_rows Buffer of the calling thread (contract_block_at_segment).
@@ -861,7 +855,7 @@ CONTAINS
    SUBROUTINE contract_orbit_of_unique_block(ri_rs_kp, ctx, ws, group, code, pairs, pair_code, images, row_of, ao_norm, &
                                              grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, &
                                              ri_envelope, ri_first, atom_position, threshold, U_atom, &
-                                             max_column_sum_abs_U, accumulator_rows, locks, accumulator, sum_over_cells, &
+                                             max_column_sum_abs_U, accumulator_rows, locks, accumulator, n_slots, &
                                              integrals_of_kept_products, ao_products_at_rows, d_lP_of_rows, n_blocks, &
                                              n_integral_evaluations, n_blocks_contracted)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
@@ -885,8 +879,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: accumulator_rows(2)
       REAL(dp), INTENT(IN) :: ao_norm(accumulator_rows(1):, :)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
-      REAL(dp), INTENT(INOUT) :: accumulator(:, accumulator_rows(1):), &
-         sum_over_cells(:, accumulator_rows(1):)
+      REAL(dp), INTENT(INOUT) :: accumulator(:, accumulator_rows(1):)
+      INTEGER, INTENT(IN)                                :: n_slots
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: integrals_of_kept_products(:), &
                                                             ao_products_at_rows(:), d_lP_of_rows(:)
       INTEGER(int_8), INTENT(INOUT)                      :: n_blocks, n_integral_evaluations, &
@@ -970,7 +964,8 @@ CONTAINS
             CALL contract_block(group, op, basis_a, basis_b, pairs(kept_pair(i)), images, row_of, ao_norm, ri_atom, block(7:9), &
                                 ri_rs_kp%i_RI_start_from_atom(ri_atom), n_P, ri_rs_kp%n_RI, contracted(1:n_ab*n_P), &
                                 grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, threshold, &
-                                accumulator_rows, locks, accumulator, sum_over_cells, integrals_of_kept_products, &
+                                accumulator_rows, locks, accumulator, MERGE(n_slots + ri_atom, 0, SIZE(locks) > n_slots), &
+                                integrals_of_kept_products, &
                                 ao_products_at_rows, d_lP_of_rows, n_blocks_contracted)
          END ASSOCIATE
       END DO
@@ -1112,7 +1107,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds Σ_(μ ν) fac ϕ_μ(r_l) ϕ_ν(r_l) (μ0 νS'|P T') with T = T' + R, times s(T), to d_lP(P, slot(T), l)
-!> (one lock per slot) and to Σ_T d_lP(P, T, l) of the calling thread, for the contracted RI functions P of the RI
+!> (one lock per slot) and optionally to the separate Gamma slot, for the contracted RI functions P of the RI
 !> atom of a block of the orbit of a unique block, all segments R and all grid rows r_l of this rank inside the d_lP
 !> cutoff. The block is the unique block rotated by the operation op, (μ ν|P) = Σ_μ'ν' D(μ', μ) D(ν', ν) (μ' ν'|P)
 !> with the two AO indices exchanged for op < 0 and D the rotation of the real solid harmonics (group%sph_rot); its
@@ -1142,9 +1137,9 @@ CONTAINS
 !> \param ri_bound Kmax times the largest column sum of |U| of every atom (integral_bounds).
 !> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param accumulator_rows First and last grid row of the accumulator of this rank.
-!> \param locks One OpenMP lock per mesh slot of the accumulator.
+!> \param locks Locks for mesh slots followed by optional locks for RI atoms.
 !> \param accumulator d_lP(P and slot, l) of the grid rows of this rank.
-!> \param sum_over_cells Σ_T d_lP(P, T, l) of the calling thread, indexed (accumulator column, l).
+!> \param gamma_lock Lock index for this RI atom in the separate Gamma slot, or zero.
 !> \param integrals_of_kept_products Buffer of the calling thread (contract_block_at_segment).
 !> \param ao_products_at_rows Buffer of the calling thread (contract_block_at_segment).
 !> \param d_lP_of_rows Buffer of the calling thread (contract_block_at_segment).
@@ -1152,7 +1147,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE contract_block(group, op, basis_unique_1, basis_unique_2, pair, images, row_of, ao_norm, ri_atom, block_cell, &
                              first_col, n_P, n_RI, integrals, grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, &
-                             cutoffs, ri_bound, threshold, accumulator_rows, locks, accumulator, sum_over_cells, &
+                             cutoffs, ri_bound, threshold, accumulator_rows, locks, accumulator, gamma_lock, &
                              integrals_of_kept_products, ao_products_at_rows, d_lP_of_rows, n_blocks_contracted)
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER, INTENT(IN)                                :: op
@@ -1169,8 +1164,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: accumulator_rows(2)
       REAL(dp), INTENT(IN) :: ao_norm(accumulator_rows(1):, :)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
-      REAL(dp), INTENT(INOUT) :: accumulator(:, accumulator_rows(1):), &
-         sum_over_cells(:, accumulator_rows(1):)
+      REAL(dp), INTENT(INOUT) :: accumulator(:, accumulator_rows(1):)
+      INTEGER, INTENT(IN)                                :: gamma_lock
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: integrals_of_kept_products(:), &
                                                             ao_products_at_rows(:), d_lP_of_rows(:)
       INTEGER(int_8), INTENT(INOUT)                      :: n_blocks_contracted
@@ -1248,7 +1243,7 @@ CONTAINS
                                            rows_a(1:n_rows_in_cutoff), &
                                            rows_b(1:n_rows_in_cutoff), first_col, n_P, n_RI, integrals, &
                                            slot_of_T(it), threshold, accumulator_rows, locks, accumulator, &
-                                           sum_over_cells, integrals_of_kept_products, ao_products_at_rows, &
+                                           gamma_lock, integrals_of_kept_products, ao_products_at_rows, &
                                            d_lP_of_rows, block_contributed)
          END IF
       END DO
@@ -2543,8 +2538,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Contribution of one segment R of a pair to d_lP of one block (contract_block): adds
-!> Σ_(μ' ν') fac ϕ'_μ'(r_l) ϕ'_ν'(r_l) (μ' ν'|P) at the given grid rows to the accumulator and to Σ_T d_lP of the
-!> calling thread. The AO values of the rows are rotated into the frame of the unique block. The AO products are
+!> Σ_(μ' ν') fac ϕ'_μ'(r_l) ϕ'_ν'(r_l) (μ' ν'|P) at the given grid rows to the accumulator, including any separate
+!> Gamma slot. The AO values of the rows are rotated into the frame of the unique block. The AO products are
 !> ordered by pairs of angular-momentum blocks, the pairs needed at most rows first, and the rows by the last
 !> product they need (order_ao_products_by_rows_needing_them); one DGEMM per chunk of rows over the products its
 !> first row needs.
@@ -2570,9 +2565,9 @@ CONTAINS
 !> \param signed_slot Signed mesh slot s(T) slot(T) of the cell T = T' + R of the segment.
 !> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param accumulator_rows First and last grid row of the accumulator of this rank.
-!> \param locks One OpenMP lock per mesh slot of the accumulator.
+!> \param locks Locks for mesh slots followed by optional locks for RI atoms.
 !> \param accumulator d_lP(P and slot, l) of the grid rows of this rank.
-!> \param sum_over_cells Σ_T d_lP(P, T, l) of the calling thread, indexed (accumulator column, l).
+!> \param gamma_lock Lock index for this RI atom in the separate Gamma slot, or zero.
 !> \param integrals_of_kept_products Buffer: integrals (kept product, P) in the order of the kept products.
 !> \param ao_products_at_rows Buffer: fac ϕ'_μ'(r_l) ϕ'_ν'(r_l), indexed (kept product, row of the chunk).
 !> \param d_lP_of_rows Buffer: contribution to d_lP, indexed (P, row).
@@ -2581,7 +2576,7 @@ CONTAINS
    SUBROUTINE contract_block_at_segment(op, basis_unique_1, basis_unique_2, sph_rot_adjoint, l_block_range_1, &
                                         l_block_range_2, l_block_pair_bound, fac, n_a, n_b, primary_a, primary_b, &
                                         l_of_row, row_in_primary_a, row_in_primary_b, first_col, n_P, n_RI, integrals, &
-                                        signed_slot, threshold, accumulator_rows, locks, accumulator, sum_over_cells, &
+                                        signed_slot, threshold, accumulator_rows, locks, accumulator, gamma_lock, &
                                         integrals_of_kept_products, ao_products_at_rows, d_lP_of_rows, block_contributed)
       INTEGER, INTENT(IN)                                :: op
       TYPE(gto_basis_set_type), POINTER                  :: basis_unique_1, basis_unique_2
@@ -2599,8 +2594,8 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: threshold
       INTEGER, INTENT(IN)                                :: accumulator_rows(2)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
-      REAL(dp), INTENT(INOUT) :: accumulator(:, accumulator_rows(1):), &
-         sum_over_cells(:, accumulator_rows(1):)
+      REAL(dp), INTENT(INOUT) :: accumulator(:, accumulator_rows(1):)
+      INTEGER, INTENT(IN)                                :: gamma_lock
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: integrals_of_kept_products(:), &
                                                             ao_products_at_rows(:), d_lP_of_rows(:)
       LOGICAL, INTENT(INOUT)                             :: block_contributed
@@ -2608,8 +2603,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_rows_per_dgemm = 256, &
                                                             min_rows_per_dgemm = 32
 
-      INTEGER :: first_entry_of_slot, first_row_of_chunk, i_P, i_row, i_slot, il, is, last_col, &
-         n_ab, n_ao_unique_1, n_ao_unique_2, n_products_kept, n_products_of_chunk, n_rows, &
+      INTEGER :: first_entry_of_slot, first_row_of_chunk, gamma_offset, i_P, i_row, i_slot, il, &
+         is, n_ab, n_ao_unique_1, n_ao_unique_2, n_products_kept, n_products_of_chunk, n_rows, &
          n_rows_of_chunk, n_rows_with_products, row
       INTEGER, ALLOCATABLE                               :: last_product_needed_at_row(:), &
                                                             mu_of_product(:), nu_of_product(:), &
@@ -2622,7 +2617,6 @@ CONTAINS
       n_ao_unique_1 = basis_unique_1%nsgf
       n_ao_unique_2 = basis_unique_2%nsgf
       n_ab = n_ao_unique_1*n_ao_unique_2
-      last_col = first_col + n_P - 1
 
       ! AO values of the rows in the frame of the unique block
       ALLOCATE (ao_values_a(n_rows, n_a), ao_values_b(n_rows, n_b), ao_values_unique_1(n_rows, n_ao_unique_1), &
@@ -2715,11 +2709,17 @@ CONTAINS
             sign_of_T*d_lP_of_rows((i_row - 1)*n_P + 1:i_row*n_P)
       END DO
       CALL omp_unset_lock(locks(i_slot))
-      DO i_row = 1, n_rows_with_products
-         il = l_of_row(rows_most_products_first(i_row))
-         sum_over_cells(first_col:last_col, il) = sum_over_cells(first_col:last_col, il) + &
-                                                  d_lP_of_rows((i_row - 1)*n_P + 1:i_row*n_P)
-      END DO
+      IF (gamma_lock > 0) THEN
+         ! Different signed slots contribute to the same unsigned sum. RI atoms own disjoint columns.
+         gamma_offset = SIZE(accumulator, 1) - n_RI + first_col - 1
+         CALL omp_set_lock(locks(gamma_lock))
+         DO i_row = 1, n_rows_with_products
+            il = l_of_row(rows_most_products_first(i_row))
+            accumulator(gamma_offset + 1:gamma_offset + n_P, il) = &
+               accumulator(gamma_offset + 1:gamma_offset + n_P, il) + d_lP_of_rows((i_row - 1)*n_P + 1:i_row*n_P)
+         END DO
+         CALL omp_unset_lock(locks(gamma_lock))
+      END IF
 
    END SUBROUTINE contract_block_at_segment
 
