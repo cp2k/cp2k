@@ -94,6 +94,7 @@ MODULE ri_rs_kp_forces_stress
       ! Image cells, lookup tables for S' = S - R and T, and pairs ordered by (a, b, S').
       INTEGER :: nu_lower(3) = 0, d_lower(3) = 0, n_shifts_nu = 0
       INTEGER, ALLOCATABLE :: cells_active(:, :), nu_lookup(:, :, :), d_lookup(:, :, :)
+      REAL(dp), ALLOCATABLE :: translation(:, :)
       TYPE(analytic_pair_type), ALLOCATABLE :: pairs(:)
       ! Packed rows and AO offsets per atom image, with the largest value or gradient per row.
       INTEGER, ALLOCATABLE :: row_start(:, :), rows_of(:), value_start(:, :)
@@ -117,11 +118,9 @@ MODULE ri_rs_kp_forces_stress
    ! The products ϕ_μ ϕ_ν of the 3c derivative are screened with a threshold this much smaller than
    ! the rows: the virial weights them with the distance of r_l from the atoms
    REAL(KIND=dp), PARAMETER :: pair_screening_fraction = 1.0E-2_dp
-   ! Grid rows of a segment contracted by one pair of DGEMMs in
-   ! add_forces_stress_of_block_ao_values: at most max_rows_per_batch; with at least
-   ! min_rows_per_batch rows, a batch ends before a row that needs less than 3/4 of the AO products
-   ! of its first row
-   INTEGER, PARAMETER :: max_rows_per_batch = 256, min_rows_per_batch = 32
+   ! Screen up to max_rows_per_chunk rows of one integral block together. Within a chunk,
+   ! split off a new DGEMM batch when the number of required products drops by more than 1/4.
+   INTEGER, PARAMETER :: max_rows_per_chunk = 256, min_rows_per_batch = 16
    ! Relative widening of the d_lP cutoff in lattice_rows_within_cutoff, so that rounding never
    ! drops a row at the cutoff
    REAL(KIND=dp), PARAMETER :: cutoff_widening = 1.0E-10_dp
@@ -1030,8 +1029,11 @@ CONTAINS
       CALL compute_d_lP_cutoffs(ri_rs_kp, grid%cutoffs)
       ! ALLOCATE with SOURCE= of a vector-subscripted section gives lower bounds 0 with gfortran 14
       n_active_cells = SIZE(active_cells)
-      ALLOCATE (grid%cells_active(3, n_active_cells))
+      ALLOCATE (grid%cells_active(3, n_active_cells), grid%translation(3, n_active_cells))
       grid%cells_active(:, :) = ri_rs_kp%ao_image_cells(:, active_cells)
+      DO i = 1, n_active_cells
+         grid%translation(:, i) = MATMUL(ri_rs_kp%ri_rs%cell%hmat, REAL(grid%cells_active(:, i), dp))
+      END DO
       CALL cell_lookup_table(grid%cells_active, active_lookup, active_lower)
       CALL cell_lookup_table(cells_d, grid%d_lookup, grid%d_lower)
       ! S' = S - R between image cells
@@ -1106,8 +1108,7 @@ CONTAINS
                segment_radius(n_segments) = MAX(segment_radius(n_segments), &
                                                 NORM2(center - ri_rs_kp%ri_rs%grid_points(:, row)))
             END DO
-            segment_center(:, n_segments) = &
-               center - MATMUL(ri_rs_kp%ri_rs%cell%hmat, REAL(grid%cells_active(:, i), dp))
+            segment_center(:, n_segments) = center - grid%translation(:, i)
          END DO
          grid%pairs(i_pair)%n_seg = n_segments
          IF (n_segments == 0) CYCLE
@@ -1245,7 +1246,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Cache AO values, gradients and shell norms in the frames used by the derivative.
 !>        Cap the extra storage at a tenth of the available memory per rank. Uncached operations
-!>        use the same transformation on the selected rows of each segment.
+!>        use the same transformation on the selected rows of each chunk.
 !> \param ri_rs_kp RI-RS k-point data
 !> \param space_group crystal operations
 !> \param grid packed AO data and cached frames
@@ -1774,24 +1775,23 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
       REAL(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET     :: pair_weight(:)
 
-      INTEGER :: a, atom_l, b, first_of_segment, first_row, i, i_class, i_keep, idx, j, k, l, &
-         last_of_segment, ldb, mu, n_ab, n_col, n_keep, n_mu, n_needed, n_new, n_nu, n_products, &
-         n_rows, n_segment_rows, n_sh1, n_sh2, n_used, offset, p0, row, value_a, value_b
+      INTEGER :: a, atom_l, b, chunk_start, first_row, i, i_class, i_keep, idx, j, k, l, ldb, mu, &
+         n_ab, n_chunk, n_col, n_keep, n_mu, n_needed, n_new, n_nu, n_products, n_rows, n_sh1, &
+         n_sh2, n_used, offset, p0, row, segment, value_a, value_b
       INTEGER, ALLOCATABLE :: keep_mu(:), keep_nu(:), last_needed(:), offsets_a(:), offsets_b(:), &
          product_index(:), row_order(:), slot(:), used(:)
       LOGICAL                                            :: project, rotation
-      REAL(dp)                                           :: ra(3), rb(3), term_1(3), term_2(3), &
-                                                            term_a(3), term_b(3)
+      REAL(dp)                                           :: ra(3), rb(3), rl(3), term_1(3), &
+                                                            term_2(3), term_a(3), term_b(3)
       REAL(dp), ALLOCATABLE                              :: coeff(:, :), ref_buffer(:, :), &
                                                             trans(:, :)
       REAL(dp), ALLOCATABLE, TARGET                      :: B_buffer(:, :), opt_integrals(:, :), &
                                                             opt_weight(:, :)
       REAL(dp), CONTIGUOUS, POINTER :: ao_a(:, :), ao_b(:, :), B_ref(:, :), B_rotated(:, :), &
          block_columns(:, :), block_integrals(:, :), block_weight(:, :), weight(:, :)
-      REAL(KIND=dp), ALLOCATABLE                         :: ao_pair(:, :), contracted(:, :), &
-                                                            kept_integrals(:, :), &
-                                                            kept_weight(:, :), norms_1(:, :), &
-                                                            norms_2(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: kept_integrals(:, :), kept_weight(:, :), &
+                                                            norms_1(:, :), norms_2(:, :), &
+                                                            pair_buffer(:, :)
       TYPE(ao_frame_type), POINTER                       :: frame
       TYPE(ao_frame_type), TARGET                        :: local_a, local_b
       TYPE(gto_basis_set_type), POINTER                  :: basis_c
@@ -1837,37 +1837,35 @@ CONTAINS
          block_weight => weight
       END IF
       block_weight(:, :) = 0.0_dp
+      n_chunk = MIN(max_rows_per_chunk, n_selected_rows)
       ALLOCATE (kept_integrals(n_ab, n_col), kept_weight(n_ab, n_col), &
-                B_buffer(max_rows_per_batch*n_col, 2), product_index(n_ab), &
-                ao_pair(n_ab, max_rows_per_batch), contracted(n_ab, max_rows_per_batch))
+                B_buffer(n_chunk*n_col, 2), product_index(n_ab), pair_buffer(n_ab, n_chunk))
 
-      ! The selected rows are ordered by the segments (image cells i, j of a and b) of the pair
-      first_of_segment = 1
-      DO WHILE (first_of_segment <= n_selected_rows)
-         last_of_segment = first_of_segment
-         DO WHILE (last_of_segment < n_selected_rows)
-            IF (selected_rows(2, last_of_segment + 1) /= selected_rows(2, first_of_segment)) EXIT
-            last_of_segment = last_of_segment + 1
+      ! All image segments of this block share the integrals and the rotation. Screen and
+      ! contract their rows together, keeping the image offsets and B(T) specific to each row.
+      ra(:) = image_position(ri_rs_kp, a, [0, 0, 0])
+      rb(:) = image_position(ri_rs_kp, b, [0, 0, 0])
+      DO chunk_start = 1, n_selected_rows, max_rows_per_chunk
+         n_chunk = MIN(max_rows_per_chunk, n_selected_rows - chunk_start + 1)
+         ALLOCATE (norms_1(n_chunk, n_sh1), norms_2(n_chunk, n_sh2), offsets_a(n_chunk), offsets_b(n_chunk))
+         DO k = 1, n_chunk
+            row = chunk_start + k - 1
+            segment = selected_rows(2, row)
+            i = pair%seg_image(1, segment)
+            j = pair%seg_image(2, segment)
+            offsets_a(k) = grid%value_start(a, i) + (selected_rows(4, row) - 1)*n_mu
+            offsets_b(k) = grid%value_start(b, j) + (selected_rows(5, row) - 1)*n_nu
+            IF (ALLOCATED(frame%ao)) THEN
+               norms_1(k, :) = frame%norms(1:n_sh1, grid%row_start(a, i) + selected_rows(4, row) - 1)
+               norms_2(k, :) = frame%norms(1:n_sh2, grid%row_start(b, j) + selected_rows(5, row) - 1)
+            END IF
          END DO
-         n_segment_rows = last_of_segment - first_of_segment + 1
-         i = pair%seg_image(1, selected_rows(2, first_of_segment))
-         j = pair%seg_image(2, selected_rows(2, first_of_segment))
-         ! AO values and gradients of the rows of the segment in the frame of the unique block
-         ALLOCATE (norms_1(n_segment_rows, n_sh1), norms_2(n_segment_rows, n_sh2), &
-                   offsets_a(n_segment_rows), offsets_b(n_segment_rows))
-         offsets_a(:) = grid%value_start(a, i) + (selected_rows(4, first_of_segment:last_of_segment) - 1)*n_mu
-         offsets_b(:) = grid%value_start(b, j) + (selected_rows(5, first_of_segment:last_of_segment) - 1)*n_nu
          IF (ALLOCATED(frame%ao)) THEN
             ao_a => frame%ao
             ao_b => frame%ao
-            DO k = 1, n_segment_rows
-               row = first_of_segment + k - 1
-               norms_1(k, :) = frame%norms(1:n_sh1, grid%row_start(a, i) + selected_rows(4, row) - 1)
-               norms_2(k, :) = frame%norms(1:n_sh2, grid%row_start(b, j) + selected_rows(5, row) - 1)
-            END DO
          ELSE
-            ALLOCATE (local_a%ao(4, n_mu*n_segment_rows), local_a%norms(n_sh1, n_segment_rows))
-            ALLOCATE (local_b%ao(4, n_nu*n_segment_rows), local_b%norms(n_sh2, n_segment_rows))
+            ALLOCATE (local_a%ao(4, n_mu*n_chunk), local_a%norms(n_sh1, n_chunk))
+            ALLOCATE (local_b%ao(4, n_nu*n_chunk), local_b%norms(n_sh2, n_chunk))
             CALL transform_ao_rows(grid%atom(a), frame%adj, grid%values, grid%gradients, offsets_a, &
                                    local_a%ao, local_a%norms)
             CALL transform_ao_rows(grid%atom(b), frame%adj, grid%values, grid%gradients, offsets_b, &
@@ -1876,12 +1874,12 @@ CONTAINS
             ao_b => local_b%ao
             norms_1(:, :) = TRANSPOSE(local_a%norms)
             norms_2(:, :) = TRANSPOSE(local_b%norms)
-            DO k = 1, n_segment_rows
+            DO k = 1, n_chunk
                offsets_a(k) = (k - 1)*n_mu
                offsets_b(k) = (k - 1)*n_nu
             END DO
          END IF
-         ! Pairs of l blocks needed at each row of the segment: |ϕ'_s1| |ϕ'_s2| times the bound of
+         ! Pairs of l blocks needed at each row: |ϕ'_s1| |ϕ'_s2| times the bound of
          ! the integrals and their derivatives above pair_screening_fraction times the threshold,
          ! with the norms over the AO values and AO gradients of an l block at the row. Products
          ! ordered by pairs of l blocks, the pairs needed at most rows first; each row contracts
@@ -1889,11 +1887,8 @@ CONTAINS
          CALL order_ao_products_by_rows_needing_them(norms_1, norms_2, grid%atom(a)%ranges, grid%atom(b)%ranges, &
                                                      pair_bound, pair_screening_fraction*threshold, n_keep, &
                                                      keep_mu, keep_nu, last_needed, row_order, n_needed)
-         ra(:) = image_position(ri_rs_kp, a, grid%cells_active(:, i))
-         rb(:) = image_position(ri_rs_kp, b, grid%cells_active(:, j))
          product_index(1:n_keep) = keep_mu(1:n_keep) + (keep_nu(1:n_keep) - 1)*n_mu
-         ! Only project products kept by at least one segment. Their order in each batch
-         ! is unchanged, while slot maps each product to the same row of the adjoint.
+         ! Project each product only once. Its slot in the adjoint is the same across chunks.
          IF (project) THEN
             n_new = 0
             DO i_keep = 1, n_keep
@@ -1917,14 +1912,13 @@ CONTAINS
          DO k = 1, n_col
             kept_integrals(1:n_keep, k) = block_integrals(product_index(1:n_keep), k)
          END DO
-         kept_weight(1:n_keep, :) = 0.0_dp
          first_row = 1
          DO WHILE (first_row <= n_needed)
             ! Rows sorted by last_needed: a batch takes rows down to 3/4 of the products of its
             ! first row
             n_products = last_needed(row_order(first_row))
             n_rows = 1
-            DO WHILE (n_rows < max_rows_per_batch .AND. first_row + n_rows <= n_needed)
+            DO WHILE (first_row + n_rows <= n_needed)
                IF (4*last_needed(row_order(first_row + n_rows)) < 3*n_products .AND. &
                    n_rows >= min_rows_per_batch) EXIT
                n_rows = n_rows + 1
@@ -1938,7 +1932,7 @@ CONTAINS
             END IF
             B_rotated(1:n_rows, 1:n_col) => B_buffer(:, 2)
             DO k = 1, n_rows
-               row = first_of_segment - 1 + row_order(first_row + k - 1)
+               row = chunk_start - 1 + row_order(first_row + k - 1)
                ! B(T) = s(T) B(class) + B(constant), cells_with_equal_phases
                i_class = grid%phase_class(selected_rows(3, row))
                ASSOCIATE (cols => grid%B_lattice(offset + 1:offset + n_col, :, selected_rows(1, row)))
@@ -1956,31 +1950,26 @@ CONTAINS
             ELSE
                B_rotated => B_ref
             END IF
-            DO k = 1, n_rows
-               row = row_order(first_row + k - 1)
-               value_a = offsets_a(row)
-               value_b = offsets_b(row)
-               ao_pair(1:n_products, k) = &
-                  ao_a(1, value_a + keep_mu(1:n_products))* &
-                  ao_b(1, value_b + keep_nu(1:n_products))
-            END DO
             ! Σ_p' (μ' ν'|p') B'_lp'(T) for every row, contracted with the derivatives of ϕ'_μ'(r_l)
             ! ϕ'_ν'(r_l)
             ldb = MERGE(n_col, n_rows, project)
             CALL dgemm('N', MERGE('N', 'T', project), n_products, n_rows, n_col, 1.0_dp, kept_integrals, n_ab, &
-                       B_rotated, ldb, 0.0_dp, contracted, n_ab)
+                       B_rotated, ldb, 0.0_dp, pair_buffer, n_ab)
+            ! Replace each contraction by the AO product as soon as both gradients have used it.
             DO k = 1, n_rows
                row = row_order(first_row + k - 1)
                value_a = offsets_a(row)
                value_b = offsets_b(row)
-               l = selected_rows(1, first_of_segment - 1 + row)
+               l = selected_rows(1, chunk_start - 1 + row)
+               segment = selected_rows(2, chunk_start - 1 + row)
                term_1(:) = 0.0_dp
                term_2(:) = 0.0_dp
                DO i_keep = 1, n_products
-                  term_1(:) = term_1 + ao_a(2:4, value_a + keep_mu(i_keep))* &
-                              (contracted(i_keep, k)*ao_b(1, value_b + keep_nu(i_keep)))
-                  term_2(:) = term_2 + ao_b(2:4, value_b + keep_nu(i_keep))* &
-                              (contracted(i_keep, k)*ao_a(1, value_a + keep_mu(i_keep)))
+                  i = value_a + keep_mu(i_keep)
+                  j = value_b + keep_nu(i_keep)
+                  term_1(:) = term_1 + ao_a(2:4, i)*(pair_buffer(i_keep, k)*ao_b(1, j))
+                  term_2(:) = term_2 + ao_b(2:4, j)*(pair_buffer(i_keep, k)*ao_a(1, i))
+                  pair_buffer(i_keep, k) = ao_a(1, i)*ao_b(1, j)
                END DO
                term_a(:) = prefactor*term_1
                term_b(:) = prefactor*term_2
@@ -1988,12 +1977,14 @@ CONTAINS
                dE_dR(:, atom_l) = dE_dR(:, atom_l) + term_a + term_b
                dE_dR(:, a) = dE_dR(:, a) - term_a
                dE_dR(:, b) = dE_dR(:, b) - term_b
-               CALL add_virial(virial, term_a, grid_atom_position(ri_rs_kp, l) - ra)
-               CALL add_virial(virial, term_b, grid_atom_position(ri_rs_kp, l) - rb)
+               rl(:) = grid_atom_position(ri_rs_kp, l)
+               CALL add_virial(virial, term_a, rl - (ra + grid%translation(:, pair%seg_image(1, segment))))
+               CALL add_virial(virial, term_b, rl - (rb + grid%translation(:, pair%seg_image(2, segment))))
             END DO
             ! Σ_l ϕ'_μ'(r_l) ϕ'_ν'(r_l) B'_lp'(T), contracted with the derivatives of the integrals
-            CALL dgemm('N', MERGE('T', 'N', project), n_products, n_col, n_rows, 1.0_dp, ao_pair, n_ab, B_rotated, &
-                       ldb, 1.0_dp, kept_weight, n_ab)
+            ! The first batch covers all kept products; subsequent batches add to a prefix.
+            CALL dgemm('N', MERGE('T', 'N', project), n_products, n_col, n_rows, 1.0_dp, pair_buffer, n_ab, B_rotated, &
+                       ldb, MERGE(0.0_dp, 1.0_dp, first_row == 1), kept_weight, n_ab)
             first_row = first_row + n_rows
          END DO
          DO k = 1, n_col
@@ -2004,7 +1995,6 @@ CONTAINS
          END DO
          DEALLOCATE (norms_1, norms_2, last_needed, row_order, offsets_a, offsets_b)
          IF (ALLOCATED(local_a%ao)) DEALLOCATE (local_a%ao, local_a%norms, local_b%ao, local_b%norms)
-         first_of_segment = last_of_segment + 1
       END DO
       ! Back-transform once per block before contracting with the integral derivatives.
       IF (project) THEN
@@ -2077,7 +2067,7 @@ CONTAINS
             grown(:, 1:n_selected_rows) = selected_rows(:, 1:n_selected_rows)
             CALL MOVE_ALLOC(grown, selected_rows)
          END IF
-         center_i(:) = center + MATMUL(ri_rs_kp%ri_rs%cell%hmat, REAL(grid%cells_active(:, i), dp))
+         center_i(:) = center + grid%translation(:, i)
          DO i_row = 1, n_rows
             IF (block_max*grid%row_max(grid%row_start(pair%atom_a, i) + position_a(i_row) - 1)* &
                 grid%row_max(grid%row_start(pair%atom_b, j) + position_b(i_row) - 1) <= threshold) CYCLE
