@@ -39,7 +39,8 @@
 !>        constant where the relativistic correction is large (close to the nuclei).
 !>
 !>        Parallelisation: the matrices of the primitive Gaussians in real space are DBCSR matrices
-!>        with the blocks of the orbital neighbor list. The decoupling uses full matrices: at the
+!>        with one block per atom and exponent range of the χ_p; pairs of blocks without overlap are
+!>        not stored (steep functions of different atoms). The decoupling uses full matrices: at the
 !>        Γ point distributed over all MPI ranks; with k-points, S(k), T(k), V(k), W(k) come from
 !>        Bloch sums in k-point groups that are as small as the memory allows, and for the energy
 !>        every k-point is then decoupled by one OpenMP thread of one MPI rank of its group (forces:
@@ -57,7 +58,8 @@ MODULE x2c_relativistic_hamiltonian
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind,&
                                               get_atomic_kind_set
-   USE basis_set_types,                 ONLY: create_primitive_basis_set,&
+   USE basis_set_types,                 ONLY: allocate_gto_basis_set,&
+                                              create_primitive_basis_set,&
                                               deallocate_gto_basis_set,&
                                               gto_basis_set_p_type,&
                                               gto_basis_set_type
@@ -78,17 +80,20 @@ MODULE x2c_relativistic_hamiltonian
         cp_cfm_to_cfm_submat_general, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_type, &
-        dbcsr_get_block_p, dbcsr_get_info, dbcsr_get_stored_coordinates, &
-        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_start, &
-        dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_release, dbcsr_set, &
-        dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, &
+        dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
+        dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_block_p, dbcsr_get_info, &
+        dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, &
+        dbcsr_release, dbcsr_reserve_blocks, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
+        dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_get,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -98,6 +103,7 @@ MODULE x2c_relativistic_hamiltonian
    USE external_potential_types,        ONLY: all_potential_type,&
                                               get_potential
    USE input_constants,                 ONLY: rskp_backend_fft,&
+                                              rskp_backend_gemm,&
                                               soc_method_x2c
    USE input_section_types,             ONLY: section_vals_val_get
    USE kinds,                           ONLY: dp,&
@@ -133,20 +139,22 @@ MODULE x2c_relativistic_hamiltonian
    USE qs_force_types,                  ONLY: qs_force_type
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
                                               qs_kind_type
    USE qs_mo_types,                     ONLY: allocate_mo_set,&
                                               deallocate_mo_set,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: &
-        get_iterator_info, get_neighbor_list_set_p, neighbor_list_iterate, &
-        neighbor_list_iterator_create, neighbor_list_iterator_p_type, &
-        neighbor_list_iterator_release, neighbor_list_set_p_type, nl_set_sub_iterator, &
-        nl_sub_iterate, release_neighbor_list_sets
+        add_neighbor_list, add_neighbor_node, allocate_neighbor_list_set, get_iterator_info, &
+        get_neighbor_list_set_p, neighbor_list_iterate, neighbor_list_iterator_create, &
+        neighbor_list_iterator_p_type, neighbor_list_iterator_release, neighbor_list_p_type, &
+        neighbor_list_set_p_type, nl_set_sub_iterator, nl_sub_iterate, release_neighbor_list_sets
    USE qs_neighbor_lists,               ONLY: atom2d_cleanup,&
                                               build_neighbor_lists,&
                                               local_atoms_type,&
                                               pair_radius_setup
    USE rel_control_types,               ONLY: rel_control_type
+   USE util,                            ONLY: sort
    USE virial_methods,                  ONLY: virial_pair_force
    USE virial_types,                    ONLY: virial_type
 
@@ -169,14 +177,19 @@ MODULE x2c_relativistic_hamiltonian
    ! k-point groups of the decoupling
    REAL(KIND=dp), PARAMETER, PRIVATE    :: decoupling_memory_per_rank = 5.0E8_dp
 
-   ! largest number of real numbers of the primitive matrices sent in one MPI_Alltoallv; all blocks
-   ! of a cell with few atoms go to a few ranks, whose counts must stay default integers
-   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: numbers_per_round = 2_int_8**30
+   ! largest number of real numbers of the primitive matrices sent in one MPI_Alltoallv (128 MiB);
+   ! all blocks of a cell with few atoms go to a few ranks, whose counts must stay default integers
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: numbers_per_round = 2_int_8**24
 
    ! combinations of the primitive Gaussians of one l on one atom, orthogonal to the atomic
    ! orbitals, with an overlap eigenvalue below this fraction of the largest one are left out
    ! (canonical orthogonalisation); their integrals have rounding errors of about 1e-16/eigenvalue
    REAL(KIND=dp), PARAMETER, PRIVATE    :: one_centre_eigenvalue_threshold = 1.0E-8_dp
+
+   ! of the orthonormal functions of one exponent range, combinations whose part outside the
+   ! space of the steeper ranges has a norm squared below this are left out; well above the
+   ! rounding errors (about one_centre_eigenvalue_threshold) of the orthonormal functions
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: steeper_range_dependence_threshold = 1.0E-6_dp
 
    ! in the crystal, combinations of the primitive Gaussians at one k-point with an overlap
    ! eigenvalue below this fraction of the largest one are left out (canonical orthogonalisation);
@@ -193,6 +206,17 @@ MODULE x2c_relativistic_hamiltonian
    ! 1 - <ϕ_μ|P|ϕ_μ> with the projector P onto that space; the atomic orbitals are part of that
    ! space, so only rounding errors remain
    REAL(KIND=dp), PARAMETER, PRIVATE    :: max_weight_outside = 1.0E-5_dp
+
+   ! the primitive Gaussians of every atom are split into exponent ranges ζ >= 2, 2 > ζ >= 0.5,
+   ! 0.5 > ζ >= 0.15 and ζ < 0.15 bohr^-2, one DBCSR block each, so that pairs of steep functions of
+   ! different atoms, without overlap, are not stored (ZnTe: 11 % of the elements of atom blocks)
+   INTEGER, PARAMETER, PRIVATE          :: n_exponent_ranges = 4
+   REAL(KIND=dp), DIMENSION(n_exponent_ranges - 1), PARAMETER, PRIVATE :: &
+      exponent_range_bounds = [2.0_dp, 0.5_dp, 0.15_dp]
+
+   ! an exponent less than this factor below the next steeper exponent of the same l is put into
+   ! the range of that one, so that nearly equal exponents are orthonormalised together
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: near_exponent_ratio = 1.5_dp
 
    ! rows of the real-space matrices of the primitive Gaussians: S, T, V, W, Darwin term D and,
    ! for forces, the density matrix P̃
@@ -231,52 +255,74 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_x2c_correction_to_kinetic_matrix'
 
-      INTEGER                                            :: handle, ikind, img, nimg_prim, nkind
-      LOGICAL                                            :: calculate_forces, spin_orbit
+      INTEGER                                            :: handle, iblock_kind, nimg_prim, nkind
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: block_atom, block_kind
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: ao_size, block_size
+      LOGICAL                                            :: calculate_forces, &
+                                                            correction_in_atomic_orbitals, &
+                                                            spin_orbit
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: contraction
+      TYPE(dbcsr_distribution_type)                      :: block_dist
+      TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: adjoint_rs, correction_rs, primitive_rs, &
                                                             spin_orbit_rs, w_so_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
-         DIMENSION(:)                                    :: prim_basis
+         DIMENSION(:)                                    :: range_basis
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_x2c
       TYPE(rel_control_type), POINTER                    :: rel_control
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, nkind=nkind, dft_control=dft_control, rel_control=rel_control)
+      CALL get_qs_env(qs_env, nkind=nkind, dft_control=dft_control, rel_control=rel_control, &
+                      dbcsr_dist=dbcsr_dist)
       calculate_forces = PRESENT(matrix_p)
       ! the spin-orbit matrices are computed with the kinetic energy matrix of the energy; the
       ! call for the forces (same positions of the atoms) leaves them as they are
       spin_orbit = dft_control%soc_method == soc_method_x2c .AND. .NOT. calculate_forces
+      ! k-points, energy only: Δh(k) is contracted to the atomic orbitals at every k-point
+      correction_in_atomic_orbitals = dft_control%nimages > 1 .AND. .NOT. calculate_forces .AND. &
+                                      .NOT. spin_orbit
 
-      ! 1. uncontracted primitive Gaussians χ_p of every kind and the contraction coefficients
+      ! 1. uncontracted primitive Gaussians χ_p of every kind in exponent ranges and the
+      !    contraction coefficients
       !
       !      ϕ_μ(r) = Σ_p C_pμ χ_p(r)
       !
-      ALLOCATE (prim_basis(nkind))
-      CALL primitive_basis_and_contraction(qs_env, prim_basis, contraction)
+      CALL primitive_basis_and_contraction(qs_env, range_basis, contraction)
 
-      ! 2. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, k and -k counted once; a k-point
+      ! 2. DBCSR blocks of the χ_p, one per atom and exponent range, and the pairs (a, b, R) of
+      !    blocks whose functions overlap (sab_x2c)
+      !
+      CALL x2c_blocks_and_neighbor_list(qs_env, sab_nl, range_basis, block_atom, block_kind, &
+                                        block_size, block_dist, sab_x2c)
+
+      ! 3. k-mesh of the decoupling, N_i = 2 max|R_i| + 1, k and -k counted once; a k-point
       !    group holds S, T, V, W (with forces also P̃) of all cells R and about 40 (72) complex
-      !    matrices of one k-point, and Δh(k) (with forces also Ḡ^S(k), Ḡ^T(k), Ḡ^V(k), Ḡ^W(k))
-      !    of every k-point of the group; with the spin-orbit matrices S, T, V, W, W^x, W^y, W^z
-      !    of all cells R, about 54 complex matrices of one k-point, and Δh(k), L̃^x(k), L̃^y(k),
-      !    L̃^z(k) of every k-point of the group; Γ point only: k = 0, cells R summed in one matrix
+      !    matrices of one k-point, and Δh_μν(k) in the atomic orbitals (with forces Δh_pq(k),
+      !    Ḡ^S(k), Ḡ^T(k), Ḡ^V(k), Ḡ^W(k) in the primitive Gaussians) of every k-point of the
+      !    group; with the spin-orbit matrices S, T, V, W, W^x, W^y, W^z of all cells R, about 54
+      !    complex matrices of one k-point, and Δh(k), L̃^x(k), L̃^y(k), L̃^z(k) of every k-point of
+      !    the group; Γ point only: k = 0, cells R summed in one matrix
       !
       NULLIFY (x2c_kpoints)
       nimg_prim = 1
       IF (dft_control%nimages > 1) THEN
          IF (calculate_forces) THEN
-            CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 5, 72, 5, x2c_kpoints, nimg_prim)
+            CALL create_x2c_kpoints(qs_env, sab_nl, sab_x2c, block_size, 5, 72, 5, .FALSE., &
+                                    x2c_kpoints, nimg_prim)
          ELSE IF (spin_orbit) THEN
-            CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 7, 54, 4, x2c_kpoints, nimg_prim)
+            CALL create_x2c_kpoints(qs_env, sab_nl, sab_x2c, block_size, 7, 54, 4, .FALSE., &
+                                    x2c_kpoints, nimg_prim)
          ELSE
-            CALL create_x2c_kpoints(qs_env, sab_nl, prim_basis, 4, 40, 1, x2c_kpoints, nimg_prim)
+            CALL create_x2c_kpoints(qs_env, sab_nl, sab_x2c, block_size, 4, 40, 1, .TRUE., &
+                                    x2c_kpoints, nimg_prim)
          END IF
       END IF
 
-      ! 3. S_pq(R), T_pq(R), V_pq(R) and W_pq(R) = <∇χ_p|V|∇χ_q(R)> of the primitive Gaussians,
+      ! 4. S_pq(R), T_pq(R), V_pq(R) and W_pq(R) = <∇χ_p|V|∇χ_q(R)> of the primitive Gaussians,
       !    V = Σ_A -Z_A erfc(α |r - R_A|)/|r - R_A| (screened nuclei), and the Darwin term of the
       !    smooth nuclear charges Z_A erf(α |r - R_A|)/|r - R_A| left out of V,
       !
@@ -291,27 +337,28 @@ CONTAINS
       !      W^α_pq(R) = Σ_βγ ε_αβγ <∂_β χ_p|V|∂_γ χ_q(R)>,   W^α_qp(-R) = -W^α_pq(R)
       !
       IF (calculate_forces) THEN
-         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, density_row, nimg_prim, &
-                                        primitive_rs)
+         CALL create_x2c_matrices(block_dist, block_size, sab_x2c, x2c_kpoints, density_row, &
+                                  nimg_prim, primitive_rs)
       ELSE
-         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
-                                        nimg_prim, primitive_rs)
+         CALL create_x2c_matrices(block_dist, block_size, sab_x2c, x2c_kpoints, &
+                                  n_primitive_matrices, nimg_prim, primitive_rs)
       END IF
       IF (spin_orbit) THEN
-         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, 3, nimg_prim, w_so_rs, &
-                                        dbcsr_type_antisymmetric)
-         CALL primitive_matrices_real_space(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg_prim, &
-                                            primitive_rs, w_so_rs)
+         CALL create_x2c_matrices(block_dist, block_size, sab_x2c, x2c_kpoints, 3, nimg_prim, &
+                                  w_so_rs, dbcsr_type_antisymmetric)
+         CALL primitive_matrices_real_space(qs_env, sab_x2c, range_basis, block_atom, block_kind, &
+                                            x2c_kpoints, nimg_prim, primitive_rs, w_so_rs)
       ELSE
-         CALL primitive_matrices_real_space(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg_prim, &
-                                            primitive_rs)
+         CALL primitive_matrices_real_space(qs_env, sab_x2c, range_basis, block_atom, block_kind, &
+                                            x2c_kpoints, nimg_prim, primitive_rs)
       END IF
       IF (calculate_forces) THEN
          CALL density_matrix_in_primitive_gaussians(qs_env, matrix_p, x2c_kpoints, nimg_prim, &
-                                                    contraction, primitive_rs(density_row, :))
+                                                    block_atom, block_kind, contraction, &
+                                                    primitive_rs(density_row, :))
       END IF
 
-      ! 4. modified Dirac equation at every k-point k of the mesh,
+      ! 5. modified Dirac equation at every k-point k of the mesh,
       !
       !      Δh_pq(k) = [h^X2C(k) - T(k) - V(k)]_pq,
       !      Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k),
@@ -326,26 +373,34 @@ CONTAINS
       !      L̃^α_pq(k) = -[B^†(k) W^α(k) B(k)]_pq/(4c^2),
       !      L̃^α_pq(R) = Σ_k w_k e^(-ik·R) L̃^α_pq(k).
       !
-      !    L̃^α_qp(-R) = -L̃^α_pq(R): spin_orbit_rs holds the blocks of atoms A ≤ B only, in DBCSR
-      !    matrices of symmetric type, and only these blocks are read in step 7
+      !    L̃^α_qp(-R) = -L̃^α_pq(R): spin_orbit_rs holds the blocks a ≤ b only, in DBCSR matrices
+      !    of symmetric type, and only these blocks are read in step 8
       !
-      CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, 1, nimg_prim, correction_rs)
+      IF (correction_in_atomic_orbitals) THEN
+         CALL dbcsr_get_info(matrix_t(1)%matrix, row_blk_size=ao_size)
+         CALL create_x2c_matrices(dbcsr_dist, ao_size, sab_nl, x2c_kpoints, 1, nimg_prim, &
+                                  correction_rs)
+      ELSE
+         CALL create_x2c_matrices(block_dist, block_size, sab_x2c, x2c_kpoints, 1, nimg_prim, &
+                                  correction_rs)
+      END IF
       IF (calculate_forces) THEN
-         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, n_primitive_matrices, &
-                                        nimg_prim, adjoint_rs)
+         CALL create_x2c_matrices(block_dist, block_size, sab_x2c, x2c_kpoints, &
+                                  n_primitive_matrices, nimg_prim, adjoint_rs)
          IF (dft_control%nimages == 1) THEN
             CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, adjoint_rs)
          ELSE
-            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, &
+            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, sab_x2c, primitive_rs, &
                                         correction_rs, adjoint_rs)
          END IF
       ELSE IF (spin_orbit) THEN
-         CALL create_primitive_matrices(qs_env, sab_nl, prim_basis, 3, nimg_prim, spin_orbit_rs)
+         CALL create_x2c_matrices(block_dist, block_size, sab_x2c, x2c_kpoints, 3, nimg_prim, &
+                                  spin_orbit_rs)
          IF (dft_control%nimages == 1) THEN
             CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs, w_so_rs=w_so_rs, &
                                       spin_orbit_rs=spin_orbit_rs)
          ELSE
-            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, &
+            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, sab_x2c, primitive_rs, &
                                         correction_rs, w_so_rs=w_so_rs, &
                                         spin_orbit_rs=spin_orbit_rs)
          END IF
@@ -353,35 +408,43 @@ CONTAINS
          IF (dft_control%nimages == 1) THEN
             CALL x2c_correction_gamma(qs_env, primitive_rs, correction_rs)
          ELSE
-            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs)
+            CALL x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, sab_x2c, primitive_rs, &
+                                        correction_rs, block_atom=block_atom, &
+                                        block_kind=block_kind, contraction=contraction)
          END IF
       END IF
 
-      ! 5. T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν
+      ! 6. T_μν(R) += Σ_pq C_pμ [Δh_pq(R) + D_pq(R)] C_qν; k-points, energy only: Δh_μν(R) from
+      !    Δh_μν(k) = Σ_pq C_pμ Δh_pq(k) C_qν
       !
-      DO img = 1, nimg_prim
-         CALL dbcsr_add(correction_rs(1, img)%matrix, primitive_rs(darwin_row, img)%matrix, &
-                        1.0_dp, 1.0_dp)
-      END DO
-      CALL add_primitive_matrix_in_atomic_orbitals(qs_env, x2c_kpoints, nimg_prim, contraction, &
-                                                   correction_rs(1, :), matrix_t)
+      CALL add_x2c_matrix_to_scf_cells(qs_env, x2c_kpoints, nimg_prim, &
+                                       primitive_rs(darwin_row, :), matrix_t, block_atom, &
+                                       block_kind, contraction)
+      IF (correction_in_atomic_orbitals) THEN
+         CALL add_x2c_matrix_to_scf_cells(qs_env, x2c_kpoints, nimg_prim, correction_rs(1, :), &
+                                          matrix_t)
+      ELSE
+         CALL add_x2c_matrix_to_scf_cells(qs_env, x2c_kpoints, nimg_prim, correction_rs(1, :), &
+                                          matrix_t, block_atom, block_kind, contraction)
+      END IF
 
-      ! 6. forces dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A, M = S, T, V, W, D, and virial
+      ! 7. forces dE/dR_A = Σ_R Σ_pq Σ_M Ḡ^M_pq(R) ∂M_pq(R)/∂R_A, M = S, T, V, W, D, and virial
       !
       IF (calculate_forces) THEN
-         CALL x2c_forces_and_virial(qs_env, prim_basis, x2c_kpoints, nimg_prim, sab_nl, &
-                                    primitive_rs, adjoint_rs)
+         CALL x2c_forces_and_virial(qs_env, range_basis, block_atom, block_kind, x2c_kpoints, &
+                                    nimg_prim, sab_x2c, primitive_rs, adjoint_rs)
          CALL dbcsr_deallocate_matrix_set(adjoint_rs)
       END IF
 
-      ! 7. spin-orbit matrices in the atomic orbitals with the screened-nuclear-spin-orbit factor
+      ! 8. spin-orbit matrices in the atomic orbitals with the screened-nuclear-spin-orbit factor
       !    f_μν for the two-electron spin-orbit terms,
       !
       !      L^α_μν(R) = f_μν Σ_pq C_pμ L̃^α_pq(R) C_qν
       !
       IF (spin_orbit) THEN
-         CALL spin_orbit_matrices_in_atomic_orbitals(qs_env, x2c_kpoints, nimg_prim, contraction, &
-                                                     spin_orbit_rs, matrix_t(1)%matrix, sab_nl, &
+         CALL spin_orbit_matrices_in_atomic_orbitals(qs_env, x2c_kpoints, nimg_prim, block_atom, &
+                                                     block_kind, contraction, spin_orbit_rs, &
+                                                     matrix_t(1)%matrix, sab_nl, &
                                                      rel_control%x2c_spin_orbit_matrices)
          CALL dbcsr_deallocate_matrix_set(w_so_rs)
          CALL dbcsr_deallocate_matrix_set(spin_orbit_rs)
@@ -390,8 +453,11 @@ CONTAINS
       CALL dbcsr_deallocate_matrix_set(primitive_rs)
       CALL dbcsr_deallocate_matrix_set(correction_rs)
       IF (ASSOCIATED(x2c_kpoints)) CALL kpoint_release(x2c_kpoints)
-      DO ikind = 1, nkind
-         CALL deallocate_gto_basis_set(prim_basis(ikind)%gto_basis_set)
+      CALL release_neighbor_list_sets(sab_x2c)
+      CALL dbcsr_distribution_release(block_dist)
+      DEALLOCATE (block_size)
+      DO iblock_kind = 1, nkind*n_exponent_ranges
+         CALL deallocate_gto_basis_set(range_basis(iblock_kind)%gto_basis_set)
       END DO
 
       CALL timestop(handle)
@@ -399,34 +465,40 @@ CONTAINS
    END SUBROUTINE add_x2c_correction_to_kinetic_matrix
 
 ! **************************************************************************************************
-!> \brief Orthonormalised primitive Gaussians χ_p of every kind and contraction coefficients C_pμ
-!>        of the orbital basis, ϕ_μ = Σ_p C_pμ χ_p, from the one-centre overlaps:
+!> \brief Primitive Gaussians χ_p of every kind in exponent ranges, orthonormalised in every range,
+!>        and the contraction coefficients C_pμ of the orbital basis, ϕ_μ = Σ_p C_pμ χ_p, from
+!>        the one-centre overlaps of all χ_p of the kind:
 !>
 !>          C = S_pp^-1 S_pμ
 !>
+!>        Block kind of the range r of a kind: (kind - 1) n_exponent_ranges + r.
 !> \param qs_env ...
-!> \param prim_basis primitive basis of every kind
-!> \param contraction C_pμ of every kind, (nsgf primitive basis, nsgf orbital basis, kind)
+!> \param range_basis primitive basis of every block kind; not associated for an empty range
+!> \param contraction C_pμ of every block kind, (χ_p of the range, ϕ_μ of the kind, block kind)
 ! **************************************************************************************************
-   SUBROUTINE primitive_basis_and_contraction(qs_env, prim_basis, contraction)
+   SUBROUTINE primitive_basis_and_contraction(qs_env, range_basis, contraction)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(INOUT)                                   :: prim_basis
+      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
+         DIMENSION(:), INTENT(OUT)                       :: range_basis
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          INTENT(OUT)                                     :: contraction
 
-      INTEGER                                            :: ikind, info, isgf, nkind, nsgf_orb, &
-                                                            nsgf_prim
+      INTEGER                                            :: first_kind, ikind, info, irange, isgf, &
+                                                            jrange, nkind, nsgf_kind, nsgf_orb, &
+                                                            nsgf_range
+      INTEGER, DIMENSION(n_exponent_ranges)              :: first_row, last_row
       REAL(KIND=dp)                                      :: weight_outside
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: s_orb_orb, s_p_orb, s_pp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: contraction_kind, s_orb_orb, s_p_orb, &
+                                                            s_pp
       TYPE(all_potential_type), POINTER                  :: all_potential
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b, orb_basis
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL get_qs_env(qs_env, nkind=nkind, qs_kind_set=qs_kind_set, dft_control=dft_control)
 
-      nsgf_prim = 0
+      ALLOCATE (range_basis(nkind*n_exponent_ranges))
+      nsgf_range = 0
       nsgf_orb = 0
       DO ikind = 1, nkind
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type="ORB", &
@@ -434,118 +506,325 @@ CONTAINS
          IF (.NOT. ASSOCIATED(all_potential)) THEN
             CPABORT("X2C needs an all-electron potential (POTENTIAL ALL) for every atom")
          END IF
-         NULLIFY (prim_basis(ikind)%gto_basis_set)
-         CALL create_primitive_basis_set(orb_basis, prim_basis(ikind)%gto_basis_set)
-         CALL init_interaction_radii_orb_basis(prim_basis(ikind)%gto_basis_set, &
-                                               dft_control%qs_control%eps_pgf_orb)
-         CALL orthonormalise_primitive_gaussians(prim_basis(ikind)%gto_basis_set, orb_basis)
-         nsgf_prim = MAX(nsgf_prim, prim_basis(ikind)%gto_basis_set%nsgf)
+         first_kind = (ikind - 1)*n_exponent_ranges
+         CALL primitive_gaussians_in_exponent_ranges(orb_basis, &
+                                                     dft_control%qs_control%eps_pgf_orb, &
+                                                     range_basis(first_kind + 1:first_kind + &
+                                                                 n_exponent_ranges))
+         DO irange = 1, n_exponent_ranges
+            basis_a => range_basis(first_kind + irange)%gto_basis_set
+            IF (ASSOCIATED(basis_a)) nsgf_range = MAX(nsgf_range, basis_a%nsgf)
+         END DO
          nsgf_orb = MAX(nsgf_orb, orb_basis%nsgf)
       END DO
 
-      ALLOCATE (contraction(nsgf_prim, nsgf_orb, nkind))
+      ALLOCATE (contraction(nsgf_range, nsgf_orb, nkind*n_exponent_ranges))
       contraction(:, :, :) = 0.0_dp
       DO ikind = 1, nkind
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type="ORB")
-         nsgf_prim = prim_basis(ikind)%gto_basis_set%nsgf
+         first_kind = (ikind - 1)*n_exponent_ranges
+         ! rows of the χ_p of every range among all χ_p of the kind
+         nsgf_kind = 0
+         DO irange = 1, n_exponent_ranges
+            first_row(irange) = nsgf_kind + 1
+            basis_a => range_basis(first_kind + irange)%gto_basis_set
+            IF (ASSOCIATED(basis_a)) nsgf_kind = nsgf_kind + basis_a%nsgf
+            last_row(irange) = nsgf_kind
+         END DO
          nsgf_orb = orb_basis%nsgf
-         ALLOCATE (s_pp(nsgf_prim, nsgf_prim), s_p_orb(nsgf_prim, nsgf_orb), &
-                   s_orb_orb(nsgf_orb, nsgf_orb))
-         CALL one_centre_overlap(prim_basis(ikind)%gto_basis_set, prim_basis(ikind)%gto_basis_set, &
-                                 s_pp)
-         CALL one_centre_overlap(prim_basis(ikind)%gto_basis_set, orb_basis, s_p_orb)
+         ALLOCATE (s_pp(nsgf_kind, nsgf_kind), s_p_orb(nsgf_kind, nsgf_orb), &
+                   s_orb_orb(nsgf_orb, nsgf_orb), contraction_kind(nsgf_kind, nsgf_orb))
+         DO irange = 1, n_exponent_ranges
+            basis_a => range_basis(first_kind + irange)%gto_basis_set
+            IF (.NOT. ASSOCIATED(basis_a)) CYCLE
+            DO jrange = 1, n_exponent_ranges
+               basis_b => range_basis(first_kind + jrange)%gto_basis_set
+               IF (.NOT. ASSOCIATED(basis_b)) CYCLE
+               CALL one_centre_overlap(basis_a, basis_b, &
+                                       s_pp(first_row(irange):last_row(irange), &
+                                            first_row(jrange):last_row(jrange)))
+            END DO
+            CALL one_centre_overlap(basis_a, orb_basis, &
+                                    s_p_orb(first_row(irange):last_row(irange), :))
+         END DO
          CALL one_centre_overlap(orb_basis, orb_basis, s_orb_orb)
-         ! C = S_pp^-1 S_pμ (Cholesky); S_pp is close to the unit matrix
-         contraction(1:nsgf_prim, 1:nsgf_orb, ikind) = s_p_orb(:, :)
-         CALL dposv('U', nsgf_prim, nsgf_orb, s_pp, nsgf_prim, contraction(:, :, ikind), &
-                    SIZE(contraction, 1), info)
+         ! C = S_pp^-1 S_pμ (Cholesky); S_pp is the unit matrix in every range
+         contraction_kind(:, :) = s_p_orb(:, :)
+         CALL dposv('U', nsgf_kind, nsgf_orb, s_pp, nsgf_kind, contraction_kind, nsgf_kind, info)
          CPASSERT(info == 0)
          ! weight of ϕ_μ outside the space of the χ_p: <ϕ_μ|ϕ_μ> - Σ_p S_pμ C_pμ
          DO isgf = 1, nsgf_orb
             weight_outside = s_orb_orb(isgf, isgf) - &
-                             DOT_PRODUCT(s_p_orb(:, isgf), contraction(1:nsgf_prim, isgf, ikind))
+                             DOT_PRODUCT(s_p_orb(:, isgf), contraction_kind(:, isgf))
             IF (weight_outside > max_weight_outside*s_orb_orb(isgf, isgf)) THEN
                CPABORT("X2C: orbital outside its primitive Gaussians")
             END IF
          END DO
-         DEALLOCATE (s_pp, s_p_orb, s_orb_orb)
+         DO irange = 1, n_exponent_ranges
+            contraction(1:last_row(irange) - first_row(irange) + 1, 1:nsgf_orb, &
+                        first_kind + irange) = &
+               contraction_kind(first_row(irange):last_row(irange), :)
+         END DO
+         DEALLOCATE (s_pp, s_p_orb, s_orb_orb, contraction_kind)
       END DO
 
    END SUBROUTINE primitive_basis_and_contraction
 
 ! **************************************************************************************************
+!> \brief Primitive Gaussians χ_p with the exponents of an orbital basis, one basis set per exponent
+!>        range (exponent_range_bounds), each with one set per l and orthonormalised
+!>        (orthonormalise_primitive_gaussians), the ranges from steep to diffuse. An exponent less
+!>        than near_exponent_ratio below the next steeper exponent of the same l goes into the
+!>        range of that one.
+!> \param orb_basis orbital basis of one kind
+!> \param eps_pgf_orb ...
+!> \param range_basis primitive basis of every exponent range; not associated for an empty range
+! **************************************************************************************************
+   SUBROUTINE primitive_gaussians_in_exponent_ranges(orb_basis, eps_pgf_orb, range_basis)
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      REAL(KIND=dp), INTENT(IN)                          :: eps_pgf_orb
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(INOUT)                                   :: range_basis
+
+      INTEGER                                            :: ipgf, irange, iset, n_in_range, nset
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: range_of_exponent
+      TYPE(gto_basis_set_type), POINTER                  :: all_primitives, range_exponents
+
+      ! all exponents of every l without duplicates, in descending order
+      NULLIFY (all_primitives)
+      CALL create_primitive_basis_set(orb_basis, all_primitives)
+      nset = all_primitives%nset
+      ALLOCATE (range_of_exponent(SIZE(all_primitives%zet, 1), nset))
+      range_of_exponent(:, :) = 0
+      DO iset = 1, nset
+         DO ipgf = 1, all_primitives%npgf(iset)
+            range_of_exponent(ipgf, iset) = 1 + COUNT(all_primitives%zet(ipgf, iset) < &
+                                                      exponent_range_bounds)
+            IF (ipgf == 1) CYCLE
+            IF (all_primitives%zet(ipgf - 1, iset) < &
+                near_exponent_ratio*all_primitives%zet(ipgf, iset)) THEN
+               range_of_exponent(ipgf, iset) = range_of_exponent(ipgf - 1, iset)
+            END IF
+         END DO
+      END DO
+
+      ! the exponents of one range as input of create_primitive_basis_set
+      DO irange = 1, n_exponent_ranges
+         NULLIFY (range_basis(irange)%gto_basis_set)
+         IF (.NOT. ANY(range_of_exponent == irange)) CYCLE
+         NULLIFY (range_exponents)
+         CALL allocate_gto_basis_set(range_exponents)
+         range_exponents%name = orb_basis%name
+         range_exponents%kind_radius = orb_basis%kind_radius
+         range_exponents%short_kind_radius = orb_basis%short_kind_radius
+         range_exponents%norm_type = orb_basis%norm_type
+         range_exponents%nset = nset
+         ALLOCATE (range_exponents%lmin(nset), range_exponents%lmax(nset), &
+                   range_exponents%npgf(nset), &
+                   range_exponents%zet(SIZE(all_primitives%zet, 1), nset))
+         range_exponents%lmin(:) = all_primitives%lmin(:)
+         range_exponents%lmax(:) = all_primitives%lmax(:)
+         range_exponents%zet(:, :) = 0.0_dp
+         DO iset = 1, nset
+            n_in_range = 0
+            DO ipgf = 1, all_primitives%npgf(iset)
+               IF (range_of_exponent(ipgf, iset) /= irange) CYCLE
+               n_in_range = n_in_range + 1
+               range_exponents%zet(n_in_range, iset) = all_primitives%zet(ipgf, iset)
+            END DO
+            range_exponents%npgf(iset) = n_in_range
+         END DO
+         CALL create_primitive_basis_set(range_exponents, range_basis(irange)%gto_basis_set)
+         CALL deallocate_gto_basis_set(range_exponents)
+         CALL init_interaction_radii_orb_basis(range_basis(irange)%gto_basis_set, eps_pgf_orb)
+         CALL orthonormalise_primitive_gaussians(range_basis(irange)%gto_basis_set, orb_basis, &
+                                                 range_basis(1:irange - 1))
+         ! all combinations nearly linearly dependent on the steeper ranges
+         IF (range_basis(irange)%gto_basis_set%nsgf == 0) THEN
+            CALL deallocate_gto_basis_set(range_basis(irange)%gto_basis_set)
+         END IF
+      END DO
+      CALL deallocate_gto_basis_set(all_primitives)
+
+   END SUBROUTINE primitive_gaussians_in_exponent_ranges
+
+! **************************************************************************************************
 !> \brief Replaces the spherical primitive Gaussians χ_p of every set (one l) of a primitive basis
 !>        by orthonormal functions: the atomic orbitals ϕ_μ = Σ_p χ_p A_pμ of that l, and the
-!>        combinations of the χ_p orthogonal to them (canonical orthogonalisation of both),
+!>        combinations of the χ_p orthogonal to them. All are built from the well-conditioned
+!>        combinations X of the χ_p (canonical orthogonalisation),
 !>
-!>          χ'_μ = Σ_p χ_p A'_pμ,   A' = A U g^(-1/2),   A^T S A U = U g,
+!>          X = U λ^(-1/2),   S U = U λ,   λ_i > ε λ_max,
 !>
-!>          χ'_i = Σ_p χ_p [U' - A' A'^T S U']_pi λ_i^(-1/2),   (S - S A' A'^T S) U' = U' λ,
+!>          Y = X^T S A,   Y^T Y V = V g,   g_μ > ε g_max,   Y' = Y V g^(-1/2),
 !>
-!>        g_μ > ε g_max, λ_i > ε λ_max. S_pq: one-centre overlap of the χ_p of one m.
-!>        Near-equal exponents make S nearly singular: a combination of the χ_p with overlap
-!>        eigenvalue λ has coefficients λ^(-1/2), and its integrals lose the digits λ^(-1)
-!>        (combinations down to 1e-14 gave rounding errors of 2e-4 in the one-centre overlap and
-!>        split degenerate bands of CdTe). The atomic orbitals have moderate coefficients and are
-!>        kept exactly; of the other combinations only the well-conditioned ones are kept.
+!>          χ'_μ = Σ_p χ_p (X Y')_pμ,   χ'_i = Σ_p χ_p (X W)_pi,   (1 - Y' Y'^T) W = W,
+!>
+!>        S_pq: one-centre overlap of the χ_p of one m. Near-equal exponents make S nearly
+!>        singular: a combination of the χ_p with overlap eigenvalue λ has coefficients λ^(-1/2),
+!>        and its integrals lose the digits λ^(-1) (combinations down to 1e-14 gave rounding
+!>        errors of 2e-4 in the one-centre overlap and split degenerate bands of CdTe). Y', W are
+!>        orthonormal columns, so the χ' are orthonormal up to rounding errors ε_mach/ε; pieces of
+!>        the atomic orbitals in a range with near-equal exponents can be nearly linearly
+!>        dependent (ZnTe), and then orthonormalising them in the χ_p directly lost all digits.
+!>        The functions of one range are orthonormal, those of different ranges are not; of the
+!>        χ'_i only the combinations far enough from the functions χ''_j of the steeper ranges of
+!>        the same l are kept (otherwise the one-centre overlap of all ranges is nearly singular),
+!>
+!>          (1 - B S''^(-1) B^T) V = V κ,   B_ij = <χ'_i|χ''_j>,   S''_jk = <χ''_j|χ''_k>,
+!>
+!>        new χ'_i = Σ_j χ'_j V_ji for κ_i > ε'; they stay combinations of the χ_p of this range.
 !>        The transformation does not depend on the positions of the atoms, so forces and stress
 !>        need no derivative of it. Changes the spherical coefficients scon and sphi and the
 !>        numbering of the spherical functions; the Cartesian data stay those of the primitives.
-!> \param basis primitive basis, one set per l, one shell per primitive
+!> \param basis primitive basis of one exponent range, one set per l, one shell per primitive
 !> \param orb_basis orbital basis of the same atom
+!> \param steeper_ranges orthonormalised bases of the steeper exponent ranges of the same atom (not
+!>        associated: empty range)
 ! **************************************************************************************************
-   SUBROUTINE orthonormalise_primitive_gaussians(basis, orb_basis)
+   SUBROUTINE orthonormalise_primitive_gaussians(basis, orb_basis, steeper_ranges)
       TYPE(gto_basis_set_type), POINTER                  :: basis, orb_basis
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: steeper_ranges
 
-      INTEGER                                            :: first_old, i, iset, ishell, j, m, n_ao, &
-                                                            n_complement, nkeep, npgf, nsgf, nso_l
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: ao_coefficients, coefficients, gram, &
-                                                            s_ao, s_l, s_pp
+      INTEGER                                            :: first_old, i, info, iset, ishell, j, &
+                                                            jrange, krange, m, n_ao, n_complement, &
+                                                            n_orthonormal, n_steeper, nkeep, npgf, &
+                                                            nsgf, nso_l
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, steeper_col
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ao_eigenvalues, eigenvalues
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: ao_coefficients, ao_in_canonical, b_steeper, &
+         canonical, coefficients, eigenvectors, gram, orthonormal, s_l, s_p_steeper, s_pp, &
+         s_steeper, s_steeper_l, x_steeper
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: scon, sphi
 
       ALLOCATE (s_pp(basis%nsgf, basis%nsgf))
       CALL one_centre_overlap(basis, basis, s_pp)
+
+      ! overlaps with and among the functions of the steeper ranges, columns range after range
+      ALLOCATE (first_col(SIZE(steeper_ranges) + 1))
+      first_col(1) = 1
+      DO jrange = 1, SIZE(steeper_ranges)
+         first_col(jrange + 1) = first_col(jrange)
+         IF (ASSOCIATED(steeper_ranges(jrange)%gto_basis_set)) &
+            first_col(jrange + 1) = first_col(jrange) + steeper_ranges(jrange)%gto_basis_set%nsgf
+      END DO
+      ALLOCATE (s_p_steeper(basis%nsgf, first_col(SIZE(steeper_ranges) + 1) - 1), &
+                s_steeper(first_col(SIZE(steeper_ranges) + 1) - 1, &
+                          first_col(SIZE(steeper_ranges) + 1) - 1), &
+                steeper_col(first_col(SIZE(steeper_ranges) + 1) - 1))
+      DO jrange = 1, SIZE(steeper_ranges)
+         IF (.NOT. ASSOCIATED(steeper_ranges(jrange)%gto_basis_set)) CYCLE
+         CALL one_centre_overlap(basis, steeper_ranges(jrange)%gto_basis_set, &
+                                 s_p_steeper(:, first_col(jrange):first_col(jrange + 1) - 1))
+         DO krange = 1, SIZE(steeper_ranges)
+            IF (.NOT. ASSOCIATED(steeper_ranges(krange)%gto_basis_set)) CYCLE
+            CALL one_centre_overlap(steeper_ranges(jrange)%gto_basis_set, &
+                                    steeper_ranges(krange)%gto_basis_set, &
+                                    s_steeper(first_col(jrange):first_col(jrange + 1) - 1, &
+                                              first_col(krange):first_col(krange + 1) - 1))
+         END DO
+      END DO
       ALLOCATE (scon(SIZE(basis%scon, 1), basis%nsgf), sphi(SIZE(basis%sphi, 1), basis%nsgf))
       scon(:, :) = 0.0_dp
       sphi(:, :) = 0.0_dp
       nsgf = 0
       DO iset = 1, basis%nset
          npgf = basis%npgf(iset)
+         ! l without exponents in this range
+         IF (npgf == 0) CYCLE
          nso_l = nso(basis%lmax(iset))
          first_old = basis%first_sgf(1, iset)
          ALLOCATE (s_l(npgf, npgf), coefficients(npgf, npgf))
          s_l(:, :) = s_pp(first_old:first_old + (npgf - 1)*nso_l:nso_l, &
                           first_old:first_old + (npgf - 1)*nso_l:nso_l)
 
-         ! A' = A U g^(-1/2) of the atomic orbitals, eigenvalues in ascending order
+         ! atomic orbitals A' = A V g^(-1/2), A^T S A V = V g, g_μ > ε g_max
          CALL atomic_orbitals_in_primitive_gaussians(basis, iset, orb_basis, ao_coefficients)
          n_ao = SIZE(ao_coefficients, 2)
-         ALLOCATE (gram(n_ao, n_ao), eigenvalues(n_ao))
+         ALLOCATE (gram(n_ao, n_ao), ao_eigenvalues(n_ao))
          gram(:, :) = MATMUL(TRANSPOSE(ao_coefficients), MATMUL(s_l, ao_coefficients))
-         CALL diamat_all(gram, eigenvalues)
-         nkeep = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(n_ao))
+         CALL diamat_all(gram, ao_eigenvalues)
+         nkeep = COUNT(ao_eigenvalues > one_centre_eigenvalue_threshold*ao_eigenvalues(n_ao))
          DO i = 1, nkeep
             j = n_ao - nkeep + i
-            coefficients(:, i) = MATMUL(ao_coefficients, gram(:, j))/SQRT(eigenvalues(j))
+            coefficients(:, i) = MATMUL(ao_coefficients, gram(:, j))/SQRT(ao_eigenvalues(j))
          END DO
          n_ao = nkeep
-         DEALLOCATE (ao_coefficients, gram, eigenvalues)
 
-         ! combinations orthogonal to the atomic orbitals: S - S A' A'^T S = U' λ U'^T
-         ALLOCATE (s_ao(npgf, n_ao), eigenvalues(npgf))
-         s_ao(:, :) = MATMUL(s_l, coefficients(:, 1:n_ao))
-         s_l(:, :) = s_l - MATMUL(s_ao, TRANSPOSE(s_ao))
-         CALL diamat_all(s_l, eigenvalues)
-         n_complement = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(npgf))
-         n_complement = MIN(n_complement, npgf - n_ao)
-         DO i = 1, n_complement
-            j = npgf - n_complement + i
-            coefficients(:, n_ao + i) = (s_l(:, j) - MATMUL(coefficients(:, 1:n_ao), &
-                                                            MATMUL(TRANSPOSE(s_ao), s_l(:, j))))/ &
-                                        SQRT(eigenvalues(j))
+         ! well-conditioned combinations X = U λ^(-1/2) of the χ_p, S U = U λ, λ > ε λ_max
+         ALLOCATE (eigenvectors(npgf, npgf), eigenvalues(npgf))
+         eigenvectors(:, :) = s_l
+         CALL diamat_all(eigenvectors, eigenvalues)
+         n_orthonormal = COUNT(eigenvalues > one_centre_eigenvalue_threshold*eigenvalues(npgf))
+         ALLOCATE (canonical(npgf, n_orthonormal))
+         DO i = 1, n_orthonormal
+            j = npgf - n_orthonormal + i
+            canonical(:, i) = eigenvectors(:, j)/SQRT(eigenvalues(j))
          END DO
+
+         ! the combinations X W orthogonal to the atomic orbitals: Y = X^T S A' orthonormalised
+         ! to Y', W = eigenvectors of 1 - Y' Y'^T with eigenvalue 1
+         ALLOCATE (ao_in_canonical(n_orthonormal, n_ao), orthonormal(n_orthonormal, n_orthonormal))
+         ao_in_canonical(:, :) = MATMUL(TRANSPOSE(canonical), MATMUL(s_l, coefficients(:, 1:n_ao)))
+         gram(1:n_ao, 1:n_ao) = MATMUL(TRANSPOSE(ao_in_canonical), ao_in_canonical)
+         CALL diamat_all(gram(1:n_ao, 1:n_ao), ao_eigenvalues(1:n_ao))
+         nkeep = MIN(COUNT(ao_eigenvalues(1:n_ao) > 0.5_dp), n_orthonormal)
+         DO i = 1, nkeep
+            j = n_ao - nkeep + i
+            orthonormal(:, i) = MATMUL(ao_in_canonical, gram(1:n_ao, j))/SQRT(ao_eigenvalues(j))
+         END DO
+         eigenvectors(1:n_orthonormal, 1:n_orthonormal) = &
+            -MATMUL(orthonormal(:, 1:nkeep), TRANSPOSE(orthonormal(:, 1:nkeep)))
+         DO i = 1, n_orthonormal
+            eigenvectors(i, i) = eigenvectors(i, i) + 1.0_dp
+         END DO
+         CALL diamat_all(eigenvectors(1:n_orthonormal, 1:n_orthonormal), &
+                         eigenvalues(1:n_orthonormal))
+         n_complement = MIN(n_orthonormal - nkeep, npgf - n_ao)
+         coefficients(:, n_ao + 1:n_ao + n_complement) = &
+            MATMUL(canonical, eigenvectors(1:n_orthonormal, &
+                                           n_orthonormal - n_complement + 1:n_orthonormal))
          nkeep = n_ao + n_complement
+         DEALLOCATE (ao_coefficients, ao_in_canonical, gram, ao_eigenvalues, orthonormal, &
+                     canonical, eigenvectors)
+
+         ! first m of the functions χ''_j of the steeper ranges with this l
+         n_steeper = 0
+         DO jrange = 1, SIZE(steeper_ranges)
+            IF (.NOT. ASSOCIATED(steeper_ranges(jrange)%gto_basis_set)) CYCLE
+            DO ishell = 1, steeper_ranges(jrange)%gto_basis_set%nshell(iset)
+               n_steeper = n_steeper + 1
+               steeper_col(n_steeper) = first_col(jrange) - 1 + &
+                                        steeper_ranges(jrange)%gto_basis_set%first_sgf(ishell, iset)
+            END DO
+         END DO
+         ! κ_i > ε of 1 - B S''^(-1) B^T
+         IF (n_steeper > 0 .AND. nkeep > 0) THEN
+            ALLOCATE (b_steeper(nkeep, n_steeper), s_steeper_l(n_steeper, n_steeper), &
+                      x_steeper(n_steeper, nkeep))
+            b_steeper(:, :) = MATMUL(TRANSPOSE(coefficients(:, 1:nkeep)), &
+                                     s_p_steeper(first_old:first_old + (npgf - 1)*nso_l:nso_l, &
+                                                 steeper_col(1:n_steeper)))
+            s_steeper_l(:, :) = s_steeper(steeper_col(1:n_steeper), steeper_col(1:n_steeper))
+            x_steeper(:, :) = TRANSPOSE(b_steeper)
+            CALL dposv('U', n_steeper, nkeep, s_steeper_l, n_steeper, x_steeper, n_steeper, info)
+            CPASSERT(info == 0)
+            DEALLOCATE (eigenvalues)
+            ALLOCATE (gram(nkeep, nkeep), eigenvalues(nkeep))
+            gram(:, :) = -MATMUL(b_steeper, x_steeper)
+            DO i = 1, nkeep
+               gram(i, i) = gram(i, i) + 1.0_dp
+            END DO
+            CALL diamat_all(gram, eigenvalues)
+            n_complement = COUNT(eigenvalues > steeper_range_dependence_threshold)
+            coefficients(:, 1:n_complement) = MATMUL(coefficients(:, 1:nkeep), &
+                                                     gram(:, nkeep - n_complement + 1:nkeep))
+            nkeep = n_complement
+            DEALLOCATE (b_steeper, s_steeper_l, x_steeper, gram)
+            ! no function of this l left in this range
+            IF (nkeep == 0) basis%npgf(iset) = 0
+         END IF
 
          DO ishell = 1, nkeep
             DO m = 1, nso_l
@@ -562,10 +841,10 @@ CONTAINS
          END DO
          basis%nshell(iset) = nkeep
          basis%nsgf_set(iset) = nkeep*nso_l
-         DEALLOCATE (s_l, s_ao, coefficients, eigenvalues)
+         DEALLOCATE (s_l, coefficients, eigenvalues)
       END DO
       basis%nsgf = nsgf
-      DEALLOCATE (basis%scon, basis%sphi, s_pp)
+      DEALLOCATE (basis%scon, basis%sphi, s_pp, s_p_steeper, s_steeper, first_col, steeper_col)
       ALLOCATE (basis%scon(SIZE(scon, 1), nsgf), basis%sphi(SIZE(sphi, 1), nsgf))
       basis%scon(:, :) = scon(:, 1:nsgf)
       basis%sphi(:, :) = sphi(:, 1:nsgf)
@@ -577,8 +856,10 @@ CONTAINS
 !> \brief Coefficients of the atomic orbitals of one l in the primitive Gaussians of that l on the
 !>        same atom, ϕ_μ = Σ_p χ_p A_pμ, one column per shell of the orbital basis. The χ_p have
 !>        the exponents of the ϕ_μ (create_primitive_basis_set), so A_pμ is the ratio of the
-!>        Cartesian coefficients of ϕ_μ and χ_p (first m) at the exponent of χ_p.
-!> \param basis primitive basis, one set per l, one shell per primitive, not yet orthonormalised
+!>        Cartesian coefficients of ϕ_μ and χ_p (first m) at the exponent of χ_p; the exponents of
+!>        ϕ_μ outside the range of the χ_p are left out.
+!> \param basis primitive basis of one exponent range, one set per l, one shell per primitive, not
+!>        yet orthonormalised
 !> \param iset set of the primitive basis (its l)
 !> \param orb_basis orbital basis of the same atom
 !> \param ao_coefficients A_pμ
@@ -612,6 +893,8 @@ CONTAINS
             sgf_orb = orb_basis%first_sgf(ishell, jset)
             DO ipgf = 1, orb_basis%npgf(jset)
                p = MINLOC(ABS(basis%zet(1:basis%npgf(iset), iset) - orb_basis%zet(ipgf, jset)), 1)
+               ! exponent of another range (tolerance of create_primitive_basis_set)
+               IF (ABS(basis%zet(p, iset) - orb_basis%zet(ipgf, jset)) > 1.0E-6_dp) CYCLE
                row_orb = (ipgf - 1)*nco_set + ncoset(l - 1) - ncoset(orb_basis%lmin(jset) - 1)
                row_prim = (p - 1)*nco_l
                sgf_prim = basis%first_sgf(p, iset)
@@ -641,9 +924,11 @@ CONTAINS
 
       CALL init_orbital_pointers(MAX(MAXVAL(basis_a%lmax), MAXVAL(basis_b%lmax)) + 1)
       DO iset = 1, basis_a%nset
+         IF (basis_a%npgf(iset) == 0) CYCLE
          ncoa = basis_a%npgf(iset)*(ncoset(basis_a%lmax(iset)) - ncoset(basis_a%lmin(iset) - 1))
          sgfa = basis_a%first_sgf(1, iset)
          DO jset = 1, basis_b%nset
+            IF (basis_b%npgf(jset) == 0) CYCLE
             ncob = basis_b%npgf(jset)*(ncoset(basis_b%lmax(jset)) - ncoset(basis_b%lmin(jset) - 1))
             sgfb = basis_b%first_sgf(1, jset)
             ALLOCATE (sab_cart(ncoa, ncob))
@@ -678,27 +963,31 @@ CONTAINS
 !>        16 n^2/N_ranks bytes whatever the group size, printed with the memory of the decoupling.
 !> \param qs_env ...
 !> \param sab_nl ...
-!> \param prim_basis ...
+!> \param sab_x2c neighbor list of the blocks of the primitive Gaussians
+!> \param block_size number of primitive Gaussians of every block
 !> \param n_matrices_rs number of real matrices in all cells R that every k-point group holds
 !> \param n_matrices_k number of complex n x n matrices that every k-point group holds
 !> \param n_matrices_kp number of complex n x n matrices kept for every k-point
+!> \param correction_in_atomic_orbitals the matrices kept for every k-point (kp_env(:)%pmat) are
+!>        matrices of the atomic orbitals, not of the primitive Gaussians
 !> \param x2c_kpoints k-points of the decoupling
 !> \param nimg number of cells R of the neighbor list
 ! **************************************************************************************************
-   SUBROUTINE create_x2c_kpoints(qs_env, sab_nl, prim_basis, n_matrices_rs, n_matrices_k, &
-                                 n_matrices_kp, x2c_kpoints, nimg)
+   SUBROUTINE create_x2c_kpoints(qs_env, sab_nl, sab_x2c, block_size, n_matrices_rs, &
+                                 n_matrices_k, n_matrices_kp, correction_in_atomic_orbitals, &
+                                 x2c_kpoints, nimg)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-      TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(IN)                                      :: prim_basis
+         POINTER                                         :: sab_nl, sab_x2c
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: block_size
       INTEGER, INTENT(IN)                                :: n_matrices_rs, n_matrices_k, &
                                                             n_matrices_kp
+      LOGICAL, INTENT(IN)                                :: correction_in_atomic_orbitals
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(OUT)                               :: nimg
 
-      INTEGER                                            :: group_size, iatom, ikind, ikp, jatom, &
-                                                            jkind, natom, npe, nprim, unit_nr
+      INTEGER                                            :: group_size, iblock, ikp, jblock, n_kp, &
+                                                            npe, nprim, unit_nr
       INTEGER, DIMENSION(3)                              :: cell, max_cell
       REAL(KIND=dp)                                      :: memory_kp, memory_per_group, &
                                                             n_elements_rs
@@ -709,21 +998,26 @@ CONTAINS
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      CALL get_qs_env(qs_env, natom=natom, particle_set=particle_set, cell=cell_ptr, &
-                      para_env=para_env, blacs_env=blacs_env)
+      CALL get_qs_env(qs_env, particle_set=particle_set, cell=cell_ptr, para_env=para_env, &
+                      blacs_env=blacs_env, qs_kind_set=qs_kind_set)
 
-      ! largest cell R and number of matrix elements n_R of all cells R of the neighbor list
+      ! largest cell R of the neighbor list and number of matrix elements n_R of all block pairs
+      ! (a, b, R)
       max_cell(:) = 0
-      n_elements_rs = 0.0_dp
       CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
       DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell)
+         CALL get_iterator_info(nl_iterator, cell=cell)
          max_cell(:) = MAX(max_cell(:), ABS(cell(:)))
-         ikind = particle_set(iatom)%atomic_kind%kind_number
-         jkind = particle_set(jatom)%atomic_kind%kind_number
-         n_elements_rs = n_elements_rs + 2.0_dp*REAL(prim_basis(ikind)%gto_basis_set%nsgf, dp)* &
-                         REAL(prim_basis(jkind)%gto_basis_set%nsgf, dp)
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+      n_elements_rs = 0.0_dp
+      CALL neighbor_list_iterator_create(nl_iterator, sab_x2c)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, iatom=iblock, jatom=jblock)
+         n_elements_rs = n_elements_rs + 2.0_dp*REAL(block_size(iblock), dp)* &
+                         REAL(block_size(jblock), dp)
       END DO
       CALL neighbor_list_iterator_release(nl_iterator)
       CALL para_env%max(max_cell)
@@ -733,15 +1027,16 @@ CONTAINS
       x2c_kpoints%kp_scheme = "MONKHORST-PACK"
       x2c_kpoints%nkp_grid(:) = 2*max_cell(:) + 1
       x2c_kpoints%full_grid = .FALSE.
-      ! transforms R <-> k of the mesh by FFT: the k -> R transform by GEMM holds every block
-      ! of all cells R on every MPI rank (ZnO 4x4x4: 955 instead of 277 GB per node)
+      ! k -> R transform by FFT (by GEMM it holds every block of all cells R on every MPI rank,
+      ! ZnO 4x4x4: 955 instead of 277 GB per node); R -> k by GEMM, one k-point at a time (the
+      ! FFT keeps S(k), T(k), V(k), W(k) of all k-points)
       x2c_kpoints%rskp_transform = rskp_backend_fft
       CALL kpoint_initialize(x2c_kpoints, particle_set, cell_ptr)
 
-      nprim = 0
-      DO iatom = 1, natom
-         nprim = nprim + prim_basis(particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
-      END DO
+      nprim = SUM(block_size)
+      ! size of the matrices kept for every k-point
+      n_kp = nprim
+      IF (correction_in_atomic_orbitals) CALL get_qs_kind_set(qs_kind_set, nsgf=n_kp)
 
       ! smallest k-point group that divides the MPI ranks, gives every group at least one k-point
       ! and keeps the memory per rank, n_matrices_rs n_R real and n_matrices_k n^2 complex numbers
@@ -756,7 +1051,7 @@ CONTAINS
       END DO
       x2c_kpoints%parallel_group_size = MIN(group_size, npe)
       CALL kpoint_env_initialize(x2c_kpoints, para_env, blacs_env)
-      memory_kp = REAL(x2c_kpoints%nkp, dp)*REAL(n_matrices_kp, dp)*16.0_dp*REAL(nprim, dp)**2/ &
+      memory_kp = REAL(x2c_kpoints%nkp, dp)*REAL(n_matrices_kp, dp)*16.0_dp*REAL(n_kp, dp)**2/ &
                   REAL(npe, dp)
       unit_nr = cp_logger_get_default_io_unit()
       IF (unit_nr > 0) THEN
@@ -767,9 +1062,9 @@ CONTAINS
             1.0E-9_dp*(memory_per_group/REAL(x2c_kpoints%parallel_group_size, dp) + memory_kp)
       END IF
 
-      ! complex matrices of the primitive Gaussians in the k-point groups (kp_env(:)%pmat); the
-      ! energy-weighted density matrices kp_env(:)%wmat are not used
-      CALL allocate_mo_set(mos_prim(1), nao=nprim, nmo=1, nelectron=0, n_el_f=0.0_dp, &
+      ! complex n_kp x n_kp matrices in the k-point groups (kp_env(:)%pmat); the energy-weighted
+      ! density matrices kp_env(:)%wmat are not used
+      CALL allocate_mo_set(mos_prim(1), nao=n_kp, nmo=1, nelectron=0, n_el_f=0.0_dp, &
                            maxocc=1.0_dp, flexible_electron_count=0.0_dp)
       CALL kpoint_initialize_mos(x2c_kpoints, mos_prim)
       CALL deallocate_mo_set(mos_prim(1))
@@ -782,43 +1077,206 @@ CONTAINS
    END SUBROUTINE create_x2c_kpoints
 
 ! **************************************************************************************************
-!> \brief DBCSR matrices of the primitive Gaussians with the blocks of the orbital neighbor list,
-!>        set to zero.
+!> \brief DBCSR blocks of the primitive Gaussians: one block per atom and non-empty exponent range
+!>        (the blocks of one atom consecutive, the atoms in order), distributed as the atoms; and
+!>        the neighbor list of the block pairs (a, b, R): those of the atom pairs (A, B, R) of the
+!>        orbital neighbor list with |R_B + R - R_A| <= r_a + r_b (r: radius of the range basis),
+!>        of one atom only a <= b. Every rank keeps the pairs of the blocks it owns (DBCSR stores
+!>        the blocks of symmetric matrices by the block numbers, not by the atoms). The list sets
+!>        are those of the block kinds, (kind - 1) n_exponent_ranges + range.
 !> \param qs_env ...
-!> \param sab_nl ...
-!> \param prim_basis ...
+!> \param sab_nl symmetric neighbor list of the orbital basis
+!> \param range_basis primitive basis of every block kind
+!> \param block_atom atom of every block
+!> \param block_kind block kind of every block
+!> \param block_size number of primitive Gaussians of every block
+!> \param block_dist distribution of the blocks
+!> \param sab_x2c symmetric neighbor list of the block pairs
+! **************************************************************************************************
+   SUBROUTINE x2c_blocks_and_neighbor_list(qs_env, sab_nl, range_basis, block_atom, block_kind, &
+                                           block_size, block_dist, sab_x2c)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: range_basis
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: block_atom, block_kind
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: block_size
+      TYPE(dbcsr_distribution_type), INTENT(OUT)         :: block_dist
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_x2c
+
+      INTEGER                                            :: iatom, ibk, iblock, ikind, ipair_cell, &
+                                                            irange, jatom, jbk, jblock, jkind, &
+                                                            jrange, natom, nbk, nblock, nkind, &
+                                                            owner
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: atom_range_block, pair_atoms_cell
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, row_dist
+      INTEGER, DIMENSION(:), POINTER                     :: atom_col_dist, atom_row_dist
+      LOGICAL                                            :: do_symmetric
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pair_rab
+      TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
+      TYPE(dbcsr_type)                                   :: block_owners
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_p_type), ALLOCATABLE, &
+         DIMENSION(:, :)                                 :: block_list
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+
+      CALL get_qs_env(qs_env, natom=natom, nkind=nkind, particle_set=particle_set, &
+                      dbcsr_dist=dbcsr_dist, para_env=para_env)
+      CALL get_neighbor_list_set_p(neighbor_list_sets=sab_nl, symmetric=do_symmetric)
+      CPASSERT(do_symmetric)
+      nbk = nkind*n_exponent_ranges
+
+      ! the blocks of the non-empty ranges of every atom
+      ALLOCATE (atom_range_block(n_exponent_ranges, natom))
+      atom_range_block(:, :) = 0
+      nblock = 0
+      DO iatom = 1, natom
+         ikind = particle_set(iatom)%atomic_kind%kind_number
+         DO irange = 1, n_exponent_ranges
+            IF (.NOT. ASSOCIATED(range_basis((ikind - 1)*n_exponent_ranges + irange)% &
+                                 gto_basis_set)) CYCLE
+            nblock = nblock + 1
+            atom_range_block(irange, iatom) = nblock
+         END DO
+      END DO
+      ALLOCATE (block_atom(nblock), block_kind(nblock), block_size(nblock))
+      DO iatom = 1, natom
+         ikind = particle_set(iatom)%atomic_kind%kind_number
+         DO irange = 1, n_exponent_ranges
+            iblock = atom_range_block(irange, iatom)
+            IF (iblock == 0) CYCLE
+            block_atom(iblock) = iatom
+            block_kind(iblock) = (ikind - 1)*n_exponent_ranges + irange
+            block_size(iblock) = range_basis(block_kind(iblock))%gto_basis_set%nsgf
+         END DO
+      END DO
+
+      ! every block on the process row and column of its atom
+      CALL dbcsr_distribution_get(dbcsr_dist, row_dist=atom_row_dist, col_dist=atom_col_dist)
+      ALLOCATE (row_dist(nblock), col_dist(nblock))
+      row_dist(:) = atom_row_dist(block_atom(:))
+      col_dist(:) = atom_col_dist(block_atom(:))
+      CALL dbcsr_distribution_new(block_dist, template=dbcsr_dist, row_dist=row_dist, &
+                                  col_dist=col_dist, reuse_arrays=.TRUE.)
+      ! matrix without blocks, only for the owners of the blocks
+      CALL dbcsr_create(block_owners, "X2C block owners", block_dist, dbcsr_type_symmetric, &
+                        block_size, block_size)
+
+      ! block pairs of the atom pairs (A, B, R) of all ranks whose blocks this rank owns; one list
+      ! per block a and block kind of b
+      CALL neighbor_list_pairs_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
+      ALLOCATE (sab_x2c(nbk*nbk), block_list(nblock, nbk))
+      DO ibk = 1, nbk*nbk
+         CALL allocate_neighbor_list_set(sab_x2c(ibk)%neighbor_list_set, symmetric=.TRUE.)
+      END DO
+      DO ipair_cell = 1, SIZE(pair_rab, 2)
+         iatom = pair_atoms_cell(1, ipair_cell)
+         jatom = pair_atoms_cell(2, ipair_cell)
+         ikind = particle_set(iatom)%atomic_kind%kind_number
+         jkind = particle_set(jatom)%atomic_kind%kind_number
+         DO irange = 1, n_exponent_ranges
+            iblock = atom_range_block(irange, iatom)
+            IF (iblock == 0) CYCLE
+            ibk = (ikind - 1)*n_exponent_ranges + irange
+            DO jrange = 1, n_exponent_ranges
+               jblock = atom_range_block(jrange, jatom)
+               IF (jblock == 0) CYCLE
+               IF (iatom == jatom .AND. jrange < irange) CYCLE
+               jbk = (jkind - 1)*n_exponent_ranges + jrange
+               IF (NORM2(pair_rab(:, ipair_cell)) > range_basis(ibk)%gto_basis_set%kind_radius + &
+                   range_basis(jbk)%gto_basis_set%kind_radius) CYCLE
+               CALL dbcsr_get_stored_coordinates(block_owners, MIN(iblock, jblock), &
+                                                 MAX(iblock, jblock), owner)
+               IF (owner /= para_env%mepos) CYCLE
+               IF (.NOT. ASSOCIATED(block_list(iblock, jbk)%neighbor_list)) THEN
+                  CALL add_neighbor_list(sab_x2c(ibk + nbk*(jbk - 1))%neighbor_list_set, iblock, &
+                                         block_list(iblock, jbk)%neighbor_list)
+               END IF
+               CALL add_neighbor_node(block_list(iblock, jbk)%neighbor_list, jblock, &
+                                      pair_atoms_cell(3:5, ipair_cell), pair_rab(:, ipair_cell))
+            END DO
+         END DO
+      END DO
+      CALL dbcsr_release(block_owners)
+      DEALLOCATE (atom_range_block, pair_atoms_cell, pair_rab, block_list)
+
+   END SUBROUTINE x2c_blocks_and_neighbor_list
+
+! **************************************************************************************************
+!> \brief DBCSR matrices of the X2C blocks, set to zero: in every cell R the blocks of the pairs
+!>        (a, b, R) of the neighbor list, (min(a, b), max(a, b)), each block once (at the Γ point
+!>        several cells R give the same block; DBCSR does not accept a block reserved twice).
+!> \param dist distribution of the blocks
+!> \param block_size number of functions of every block
+!> \param nl symmetric neighbor list of the block pairs
+!> \param x2c_kpoints cells R of the images; not associated: Γ point, all R in one image
 !> \param nmatrix number of matrices per cell R
 !> \param nimg number of cells R
 !> \param matrices (nmatrix, nimg)
 !> \param matrix_type symmetry of the DBCSR matrices; default: symmetric
 ! **************************************************************************************************
-   SUBROUTINE create_primitive_matrices(qs_env, sab_nl, prim_basis, nmatrix, nimg, matrices, &
-                                        matrix_type)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
+   SUBROUTINE create_x2c_matrices(dist, block_size, nl, x2c_kpoints, nmatrix, nimg, matrices, &
+                                  matrix_type)
+      TYPE(dbcsr_distribution_type), INTENT(IN)          :: dist
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: block_size
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-      TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(IN)                                      :: prim_basis
+         POINTER                                         :: nl
+      TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nmatrix, nimg
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrices
       CHARACTER, INTENT(IN), OPTIONAL                    :: matrix_type
 
       CHARACTER                                          :: my_matrix_type
-      INTEGER                                            :: iatom, ikind, imatrix, img, natom
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: nsgf_prim
-      LOGICAL                                            :: do_symmetric
-      TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      INTEGER                                            :: iblock, imatrix, img, ipair, jblock, &
+                                                            nblock, npair, npair_img, nunique
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: pair_key
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_pair, pair_col, pair_img, &
+                                                            pair_order, pair_row, pairs_of_img, &
+                                                            unique_col, unique_row
+      INTEGER, DIMENSION(3)                              :: cell
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: nl_iterator
 
-      CALL get_qs_env(qs_env, natom=natom, particle_set=particle_set, dbcsr_dist=dbcsr_dist)
-      CALL get_neighbor_list_set_p(neighbor_list_sets=sab_nl, symmetric=do_symmetric)
-      CPASSERT(do_symmetric)
-
-      ALLOCATE (nsgf_prim(natom))
-      DO iatom = 1, natom
-         ikind = particle_set(iatom)%atomic_kind%kind_number
-         nsgf_prim(iatom) = prim_basis(ikind)%gto_basis_set%nsgf
+      ! the local block pairs, sorted by cell R
+      nblock = SIZE(block_size)
+      npair = 0
+      CALL neighbor_list_iterator_create(nl_iterator, nl)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         npair = npair + 1
       END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+      ALLOCATE (pair_img(npair), pair_row(npair), pair_col(npair), pairs_of_img(nimg), &
+                first_pair(nimg + 1))
+      pairs_of_img(:) = 0
+      npair = 0
+      CALL neighbor_list_iterator_create(nl_iterator, nl)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, cell=cell)
+         npair = npair + 1
+         pair_img(npair) = 1
+         IF (ASSOCIATED(x2c_kpoints)) pair_img(npair) = x2c_kpoints%cell_to_index(cell(1), &
+                                                                                  cell(2), cell(3))
+         pairs_of_img(pair_img(npair)) = pairs_of_img(pair_img(npair)) + 1
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+      first_pair(1) = 1
+      DO img = 1, nimg
+         first_pair(img + 1) = first_pair(img) + pairs_of_img(img)
+      END DO
+      pairs_of_img(:) = 0
+      ipair = 0
+      CALL neighbor_list_iterator_create(nl_iterator, nl)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, iatom=iblock, jatom=jblock)
+         ipair = ipair + 1
+         img = pair_img(ipair)
+         pair_row(first_pair(img) + pairs_of_img(img)) = MIN(iblock, jblock)
+         pair_col(first_pair(img) + pairs_of_img(img)) = MAX(iblock, jblock)
+         pairs_of_img(img) = pairs_of_img(img) + 1
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
 
       my_matrix_type = dbcsr_type_symmetric
       IF (PRESENT(matrix_type)) my_matrix_type = matrix_type
@@ -827,26 +1285,53 @@ CONTAINS
       DO img = 1, nimg
          DO imatrix = 1, nmatrix
             ALLOCATE (matrices(imatrix, img)%matrix)
-            CALL dbcsr_create(matrices(imatrix, img)%matrix, "X2C primitive Gaussians", &
-                              dbcsr_dist, my_matrix_type, nsgf_prim, nsgf_prim)
-            CALL cp_dbcsr_alloc_block_from_nbl(matrices(imatrix, img)%matrix, sab_nl)
+            CALL dbcsr_create(matrices(imatrix, img)%matrix, "X2C", dist, my_matrix_type, &
+                              block_size, block_size)
+         END DO
+
+         ! the blocks of this cell, each once
+         npair_img = pairs_of_img(img)
+         ALLOCATE (pair_key(npair_img), pair_order(npair_img), unique_row(npair_img), &
+                   unique_col(npair_img))
+         DO ipair = 1, npair_img
+            pair_key(ipair) = INT(pair_row(first_pair(img) + ipair - 1) - 1, int_8)*nblock + &
+                              pair_col(first_pair(img) + ipair - 1)
+         END DO
+         IF (npair_img > 0) CALL sort(pair_key, npair_img, pair_order)
+         nunique = 0
+         DO ipair = 1, npair_img
+            IF (ipair > 1) THEN
+               IF (pair_key(ipair) == pair_key(ipair - 1)) CYCLE
+            END IF
+            nunique = nunique + 1
+            unique_row(nunique) = pair_row(first_pair(img) + pair_order(ipair) - 1)
+            unique_col(nunique) = pair_col(first_pair(img) + pair_order(ipair) - 1)
+         END DO
+
+         DO imatrix = 1, nmatrix
+            CALL dbcsr_reserve_blocks(matrices(imatrix, img)%matrix, unique_row(1:nunique), &
+                                      unique_col(1:nunique))
+            CALL dbcsr_finalize(matrices(imatrix, img)%matrix)
             CALL dbcsr_set(matrices(imatrix, img)%matrix, 0.0_dp)
          END DO
+         DEALLOCATE (pair_key, pair_order, unique_row, unique_col)
       END DO
-      DEALLOCATE (nsgf_prim)
+      DEALLOCATE (pair_img, pair_row, pair_col, pairs_of_img, first_pair)
 
-   END SUBROUTINE create_primitive_matrices
+   END SUBROUTINE create_x2c_matrices
 
 ! **************************************************************************************************
-!> \brief S_pq(R), T_pq(R), V_pq(R), W_pq(R), D_pq(R) of the primitive Gaussians for the atom pairs
-!>        of the neighbor list, V of the screened nuclei Σ_A -Z_A erfc(α r_A)/r_A,
-!>        W_pq = <∇χ_p|V|∇χ_q>; blocks stored as for the kinetic energy (build_kinetic_matrix).
-!>        The atom pairs (A, B, R) are divided over all MPI ranks, not only over the owners of
-!>        the blocks (a cell with few atoms has few blocks but many cells R); every block is
-!>        then sent to the rank that owns it.
+!> \brief S_pq(R), T_pq(R), V_pq(R), W_pq(R), D_pq(R) of the primitive Gaussians for the block
+!>        pairs of the neighbor list, V of the screened nuclei Σ_A -Z_A erfc(α r_A)/r_A,
+!>        W_pq = <∇χ_p|V|∇χ_q>; blocks (min(a, b), max(a, b)) as for the kinetic energy
+!>        (build_kinetic_matrix). The block pairs (a, b, R) are divided over all MPI ranks, not
+!>        only over the owners of the blocks (a cell with few atoms has few blocks but many cells
+!>        R); every block is then sent to the rank that owns it.
 !> \param qs_env ...
-!> \param sab_nl ...
-!> \param prim_basis ...
+!> \param sab_x2c neighbor list of the blocks
+!> \param range_basis primitive basis of every block kind
+!> \param block_atom atom of every block
+!> \param block_kind block kind of every block
 !> \param x2c_kpoints cells R of the images; not associated: Γ point, all R summed in one image
 !> \param nimg number of cells R
 !> \param primitive_rs S, T, V, W, D for every cell R
@@ -854,13 +1339,14 @@ CONTAINS
 !>        (ε_αβγ: Levi-Civita symbol), (α, cell R), antisymmetric matrices; from the same
 !>        integrals of V as W; only computed if present
 ! **************************************************************************************************
-   SUBROUTINE primitive_matrices_real_space(qs_env, sab_nl, prim_basis, x2c_kpoints, nimg, &
-                                            primitive_rs, w_so_rs)
+   SUBROUTINE primitive_matrices_real_space(qs_env, sab_x2c, range_basis, block_atom, block_kind, &
+                                            x2c_kpoints, nimg, primitive_rs, w_so_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
+         POINTER                                         :: sab_x2c
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(IN)                                      :: prim_basis
+         INTENT(IN)                                      :: range_basis
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_atom, block_kind
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs
@@ -869,10 +1355,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'primitive_matrices_real_space'
 
-      INTEGER :: alpha, first_pair, handle, iatom, icol, ikind, imatrix, img, imy, imy_first, &
-         ipair_cell, irow, iset, jatom, jkind, jmg, jset, katom, kkind, last_pair, ldai, maxco, &
-         maxl, mepos, ncoa, ncob, nkind, nmatrix, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
-         nspin_orbit, nthread, owner, pos_int
+      INTEGER :: alpha, first_pair, handle, iatom, ibk, iblock, icol, ikind, imatrix, img, imy, &
+         imy_first, ipair_cell, irow, iset, jblock, jmg, jset, katom, kkind, last_pair, ldai, &
+         maxco, maxl, mepos, nblock, ncoa, ncob, nkind, nmatrix, nmy_pair_cell, npair_cell, nsa, &
+         nsb, nsgf_max, nspin_orbit, nthread, owner, pos_int
       INTEGER(KIND=int_8)                                :: numbers_in_round, numbers_of_pair, &
                                                             pos_real
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: my_pos_real, numbers_for_owner, &
@@ -880,7 +1366,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pos_block, my_pos_int, &
          recv_count_int, recv_count_real, recv_displ_int, recv_displ_real, recv_int, &
          send_count_int, send_count_real, send_displ_int, send_displ_real, send_int
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_blocks_cell
+      INTEGER, DIMENSION(:), POINTER                     :: block_size
       LOGICAL                                            :: found, found_minus_r
       REAL(KIND=dp)                                      :: background, c2, dab, dac, dbc, &
                                                             transpose_sign
@@ -903,26 +1390,28 @@ CONTAINS
 
       CALL get_qs_env(qs_env, nkind=nkind, particle_set=particle_set, para_env=para_env)
 
-      CALL atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
+      CALL dbcsr_get_info(primitive_rs(1, 1)%matrix, nblkrows_total=nblock, &
+                          row_blk_size=block_size)
+
+      CALL neighbor_list_pairs_on_all_ranks(sab_x2c, para_env, pair_blocks_cell, pair_rab)
       CALL screened_nuclei_neighbor_list(qs_env, zeff, nucleus_radius, sac_x2c)
 
+      ! largest l, block and number of Cartesian primitive functions of one set
       maxl = 0
       nsgf_max = 0
-      DO ikind = 1, nkind
-         maxl = MAX(maxl, MAXVAL(prim_basis(ikind)%gto_basis_set%lmax))
-         nsgf_max = MAX(nsgf_max, prim_basis(ikind)%gto_basis_set%nsgf)
-      END DO
-      ! W = <∇χ_p|V|∇χ_q> needs angular momenta up to l + 1
-      CALL init_orbital_pointers(maxl + 2)
-      ldai = ncoset(maxl + 1)
-      ! largest number of Cartesian primitive functions of one set
       maxco = 0
-      DO ikind = 1, nkind
-         basis_a => prim_basis(ikind)%gto_basis_set
+      DO ibk = 1, nkind*n_exponent_ranges
+         basis_a => range_basis(ibk)%gto_basis_set
+         IF (.NOT. ASSOCIATED(basis_a)) CYCLE
+         maxl = MAX(maxl, MAXVAL(basis_a%lmax))
+         nsgf_max = MAX(nsgf_max, basis_a%nsgf)
          DO iset = 1, basis_a%nset
             maxco = MAX(maxco, basis_a%npgf(iset)*ncoset(basis_a%lmax(iset)))
          END DO
       END DO
+      ! W = <∇χ_p|V|∇χ_q> needs angular momenta up to l + 1
+      CALL init_orbital_pointers(maxl + 2)
+      ldai = ncoset(maxl + 1)
       c2 = c_light_au**2
       ! S, T, V, W, D and, with w_so_rs, W^x, W^y, W^z in the rows n_primitive_matrices + α
       nspin_orbit = 0
@@ -931,10 +1420,9 @@ CONTAINS
 
       ! the pairs ipair_cell = mepos + 1, mepos + 1 + num_pe, ... of this rank, the rank that owns
       ! every block and the position of every block in the send buffers
-      CALL atom_pair_blocks_of_this_rank(primitive_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
-                                         particle_set, para_env, nmatrix, &
-                                         nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
-                                         count_block, numbers_for_owner)
+      CALL block_pairs_of_this_rank(primitive_rs(1, 1)%matrix, pair_blocks_cell, block_size, &
+                                    para_env, nmatrix, nmy_pair_cell, my_owner, my_pos_block, &
+                                    my_pos_real, count_block, numbers_for_owner)
       ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_displ_int(0:para_env%num_pe - 1), &
                 send_count_real(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
                 owner_pos_real(0:para_env%num_pe - 1), my_pos_int(nmy_pair_cell))
@@ -956,16 +1444,17 @@ CONTAINS
       CALL neighbor_list_iterator_create(nucleus_iterator, sac_x2c, search=.TRUE., nthread=nthread)
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(nmy_pair_cell, para_env, pair_atoms_cell, pair_rab, particle_set, prim_basis, nkind, &
-!$OMP        nucleus_iterator, nucleus_radius, zeff, c2, maxl, maxco, nsgf_max, ldai, ncoset, &
-!$OMP        x2c_kpoints, my_pos_int, my_pos_real, send_int, send_real, nspin_orbit, nmatrix) &
-!$OMP PRIVATE(imy, ipair_cell, iatom, jatom, ikind, jkind, rab, basis_a, basis_b, dab, iset, jset, &
-!$OMP         ncoa, ncob, kkind, katom, rac, dac, rbc, dbc, nsa, nsb, img, irow, icol, &
+!$OMP SHARED(nmy_pair_cell, para_env, pair_blocks_cell, pair_rab, particle_set, range_basis, &
+!$OMP        nkind, block_atom, block_kind, nucleus_iterator, nucleus_radius, zeff, c2, maxl, &
+!$OMP        maxco, nsgf_max, ldai, ncoset, x2c_kpoints, my_pos_int, my_pos_real, send_int, &
+!$OMP        send_real, nspin_orbit, nmatrix) &
+!$OMP PRIVATE(imy, ipair_cell, iblock, jblock, iatom, ikind, rab, basis_a, basis_b, dab, iset, &
+!$OMP         jset, ncoa, ncob, kkind, katom, rac, dac, rbc, dbc, nsa, nsb, img, irow, icol, &
 !$OMP         imatrix, alpha, pos_int, pos_real, mepos, sab, kab, vab, vnab, pab, dar, sabc, &
 !$OMP         pvp_work, verf, vnuc, ff, pair_block, wab)
       mepos = 0
 !$    mepos = omp_get_thread_num()
-      ! Cartesian integrals of one pair of sets, spherical block of the atom pair
+      ! Cartesian integrals of one pair of sets, spherical block of the block pair
       ALLOCATE (sab(maxco, maxco), kab(maxco, maxco), vab(maxco, maxco), vnab(maxco, maxco), &
                 pab(maxco, maxco), dar(maxco, maxco), sabc(maxco, maxco, 1), &
                 pvp_work(ncoset(maxl), ncoset(maxl)), verf(ldai, ldai, 2*maxl + 3), &
@@ -977,22 +1466,25 @@ CONTAINS
 !$OMP DO SCHEDULE(DYNAMIC)
       DO imy = 1, nmy_pair_cell
          ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
-         iatom = pair_atoms_cell(1, ipair_cell)
-         jatom = pair_atoms_cell(2, ipair_cell)
+         iblock = pair_blocks_cell(1, ipair_cell)
+         jblock = pair_blocks_cell(2, ipair_cell)
+         ! atom A of block a: the screened nuclei C around A
+         iatom = block_atom(iblock)
          ikind = particle_set(iatom)%atomic_kind%kind_number
-         jkind = particle_set(jatom)%atomic_kind%kind_number
          rab(:) = pair_rab(:, ipair_cell)
-         basis_a => prim_basis(ikind)%gto_basis_set
-         basis_b => prim_basis(jkind)%gto_basis_set
+         basis_a => range_basis(block_kind(iblock))%gto_basis_set
+         basis_b => range_basis(block_kind(jblock))%gto_basis_set
          dab = NORM2(rab)
 
          ! S, T, V, W and D of one pair of sets, V and W of all screened nuclei C, then to the
-         ! spherical primitive functions of the atom pair
+         ! spherical primitive functions of the block pair
          nsa = basis_a%nsgf
          nsb = basis_b%nsgf
          DO iset = 1, basis_a%nset
+            IF (basis_a%npgf(iset) == 0) CYCLE
             ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
             DO jset = 1, basis_b%nset
+               IF (basis_b%npgf(jset) == 0) CYCLE
                ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
                sab(1:ncoa, 1:ncob) = 0.0_dp
                kab(1:ncoa, 1:ncob) = 0.0_dp
@@ -1061,27 +1553,27 @@ CONTAINS
             END DO
          END DO
 
-         ! block (min(iatom, jatom), max(iatom, jatom)) of cell R, as in build_kinetic_matrix
+         ! block (min(a, b), max(a, b)) of cell R, as in build_kinetic_matrix
          img = 1
          IF (ASSOCIATED(x2c_kpoints)) THEN
-            img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
-                                            pair_atoms_cell(4, ipair_cell), &
-                                            pair_atoms_cell(5, ipair_cell))
+            img = x2c_kpoints%cell_to_index(pair_blocks_cell(3, ipair_cell), &
+                                            pair_blocks_cell(4, ipair_cell), &
+                                            pair_blocks_cell(5, ipair_cell))
          END IF
-         irow = MIN(iatom, jatom)
-         icol = MAX(iatom, jatom)
+         irow = MIN(iblock, jblock)
+         icol = MAX(iblock, jblock)
          pos_int = my_pos_int(imy)
          send_int(pos_int + 1:pos_int + 3) = [irow, icol, img]
          pos_real = my_pos_real(imy)
          DO imatrix = 1, nmatrix
-            IF (iatom <= jatom) THEN
+            IF (iblock <= jblock) THEN
                send_real(pos_real + 1:pos_real + nsa*nsb) = &
                   RESHAPE(pair_block(1:nsa, 1:nsb, imatrix), [nsa*nsb])
             ELSE IF (imatrix <= n_primitive_matrices) THEN
                send_real(pos_real + 1:pos_real + nsa*nsb) = &
                   RESHAPE(TRANSPOSE(pair_block(1:nsa, 1:nsb, imatrix)), [nsa*nsb])
             ELSE
-               ! W^α_qp(-R) = -W^α_pq(R): the block of atoms (B, A) is minus the transpose of (A, B)
+               ! W^α_qp(-R) = -W^α_pq(R): the block (b, a) is minus the transpose of (a, b)
                send_real(pos_real + 1:pos_real + nsa*nsb) = &
                   RESHAPE(-TRANSPOSE(pair_block(1:nsa, 1:nsb, imatrix)), [nsa*nsb])
             END IF
@@ -1100,17 +1592,15 @@ CONTAINS
       ! the receiving ranks stay default integers (all blocks of a small cell go to a few ranks)
       ALLOCATE (recv_count_int(0:para_env%num_pe - 1), recv_count_real(0:para_env%num_pe - 1), &
                 recv_displ_int(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1))
-      npair_cell = SIZE(pair_atoms_cell, 2)
+      npair_cell = SIZE(pair_blocks_cell, 2)
       last_pair = 0
       imy_first = 1
       DO WHILE (last_pair < npair_cell)
          first_pair = last_pair + 1
          numbers_in_round = 0
          DO WHILE (last_pair < npair_cell)
-            nsa = prim_basis(particle_set(pair_atoms_cell(1, last_pair + 1))%atomic_kind% &
-                             kind_number)%gto_basis_set%nsgf
-            nsb = prim_basis(particle_set(pair_atoms_cell(2, last_pair + 1))%atomic_kind% &
-                             kind_number)%gto_basis_set%nsgf
+            nsa = block_size(pair_blocks_cell(1, last_pair + 1))
+            nsb = block_size(pair_blocks_cell(2, last_pair + 1))
             numbers_of_pair = nmatrix*INT(nsa*nsb, int_8)
             IF (last_pair >= first_pair .AND. &
                 numbers_in_round + numbers_of_pair > numbers_per_round) EXIT
@@ -1130,10 +1620,8 @@ CONTAINS
                send_displ_int(owner) = my_pos_int(imy)
                owner_pos_real(owner) = my_pos_real(imy)
             END IF
-            nsa = prim_basis(particle_set(pair_atoms_cell(1, ipair_cell))%atomic_kind% &
-                             kind_number)%gto_basis_set%nsgf
-            nsb = prim_basis(particle_set(pair_atoms_cell(2, ipair_cell))%atomic_kind% &
-                             kind_number)%gto_basis_set%nsgf
+            nsa = block_size(pair_blocks_cell(1, ipair_cell))
+            nsb = block_size(pair_blocks_cell(2, ipair_cell))
             send_count_int(owner) = send_count_int(owner) + 3
             send_count_real(owner) = send_count_real(owner) + nmatrix*nsa*nsb
             imy_first = imy + 1
@@ -1167,8 +1655,8 @@ CONTAINS
             irow = recv_int(pos_int + 1)
             icol = recv_int(pos_int + 2)
             img = recv_int(pos_int + 3)
-            nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
-            nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
+            nsa = block_size(irow)
+            nsb = block_size(icol)
             DO imatrix = 1, nmatrix
                IF (imatrix <= n_primitive_matrices) THEN
                   CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, img)%matrix, row=irow, &
@@ -1187,7 +1675,7 @@ CONTAINS
          DEALLOCATE (recv_int, recv_real)
       END DO
 
-      ! M_AA(R) and M_AA(-R)^T of one atom A are computed apart and with the large coefficients of
+      ! M_aa(R) and M_aa(-R)^T of one block a are computed apart and with the large coefficients of
       ! the orthonormalised primitive Gaussians, so they differ by rounding (ZnSe: 5e-5 in S_AA(0));
       ! their mean makes S(k), T(k), V(k), W(k) Hermitian, which the decoupling assumes (W^α of
       ! spin-orbit coupling: W^α_AA(-R)^T = -W^α_AA(R))
@@ -1199,22 +1687,22 @@ CONTAINS
                                             -x2c_kpoints%index_to_cell(3, img))
          END IF
          IF (jmg < img) CYCLE
-         DO iatom = 1, SIZE(particle_set)
+         DO iblock = 1, nblock
             DO imatrix = 1, nmatrix
                IF (imatrix <= n_primitive_matrices) THEN
                   transpose_sign = 1.0_dp
-                  CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, img)%matrix, row=iatom, &
-                                         col=iatom, block=block, found=found)
+                  CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, img)%matrix, row=iblock, &
+                                         col=iblock, block=block, found=found)
                   IF (found) CALL dbcsr_get_block_p(matrix=primitive_rs(imatrix, jmg)%matrix, &
-                                                    row=iatom, col=iatom, block=block_minus_r, &
+                                                    row=iblock, col=iblock, block=block_minus_r, &
                                                     found=found_minus_r)
                ELSE
                   alpha = imatrix - n_primitive_matrices
                   transpose_sign = -1.0_dp
-                  CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, img)%matrix, row=iatom, &
-                                         col=iatom, block=block, found=found)
+                  CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, img)%matrix, row=iblock, &
+                                         col=iblock, block=block, found=found)
                   IF (found) CALL dbcsr_get_block_p(matrix=w_so_rs(alpha, jmg)%matrix, &
-                                                    row=iatom, col=iatom, block=block_minus_r, &
+                                                    row=iblock, col=iblock, block=block_minus_r, &
                                                     found=found_minus_r)
                END IF
                IF (.NOT. found) CYCLE
@@ -1242,13 +1730,12 @@ CONTAINS
    END SUBROUTINE primitive_matrices_real_space
 
 ! **************************************************************************************************
-!> \brief The atom pairs (A, B, R) ipair_cell = mepos + 1, mepos + 1 + num_pe, ... that this
-!>        MPI rank computes, the rank that owns the block (min(A, B), max(A, B)) of each pair and
+!> \brief The block pairs (a, b, R) ipair_cell = mepos + 1, mepos + 1 + num_pe, ... that this
+!>        MPI rank computes, the rank that owns the block (min(a, b), max(a, b)) of each pair and
 !>        the position of each block among the blocks for (or from) that owner.
 !> \param template matrix with the distribution of the blocks
-!> \param pair_atoms_cell (A, B, R_1, R_2, R_3) of all pairs
-!> \param prim_basis ...
-!> \param particle_set ...
+!> \param pair_blocks_cell (a, b, R_1, R_2, R_3) of all pairs
+!> \param block_size number of primitive Gaussians of every block
 !> \param para_env ...
 !> \param nmatrix number of matrices sent per block
 !> \param nmy_pair_cell number of pairs of this rank
@@ -1256,16 +1743,14 @@ CONTAINS
 !> \param my_pos_block number of earlier blocks for the same owner
 !> \param my_pos_real number of earlier numbers for the same owner
 !> \param count_block number of blocks for each owner
-!> \param count_real number of numbers for each owner, nmatrix n_A n_B per block
+!> \param count_real number of numbers for each owner, nmatrix n_a n_b per block
 ! **************************************************************************************************
-   SUBROUTINE atom_pair_blocks_of_this_rank(template, pair_atoms_cell, prim_basis, particle_set, &
-                                            para_env, nmatrix, nmy_pair_cell, my_owner, &
-                                            my_pos_block, my_pos_real, count_block, count_real)
+   SUBROUTINE block_pairs_of_this_rank(template, pair_blocks_cell, block_size, para_env, &
+                                       nmatrix, nmy_pair_cell, my_owner, my_pos_block, &
+                                       my_pos_real, count_block, count_real)
       TYPE(dbcsr_type), INTENT(IN)                       :: template
-      INTEGER, DIMENSION(:, :), INTENT(IN)               :: pair_atoms_cell
-      TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(IN)                                      :: prim_basis
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: pair_blocks_cell
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_size
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: nmatrix
       INTEGER, INTENT(OUT)                               :: nmy_pair_cell
@@ -1276,10 +1761,10 @@ CONTAINS
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: count_real
 
-      INTEGER                                            :: iatom, imy, ipair_cell, jatom, &
-                                                            npair_cell, nsa, nsb
+      INTEGER                                            :: iblock, imy, ipair_cell, jblock, &
+                                                            npair_cell
 
-      npair_cell = SIZE(pair_atoms_cell, 2)
+      npair_cell = SIZE(pair_blocks_cell, 2)
       nmy_pair_cell = 0
       IF (npair_cell > para_env%mepos) THEN
          nmy_pair_cell = (npair_cell - para_env%mepos - 1)/para_env%num_pe + 1
@@ -1290,36 +1775,36 @@ CONTAINS
       count_real(:) = 0
       DO imy = 1, nmy_pair_cell
          ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
-         iatom = pair_atoms_cell(1, ipair_cell)
-         jatom = pair_atoms_cell(2, ipair_cell)
-         CALL dbcsr_get_stored_coordinates(template, MIN(iatom, jatom), MAX(iatom, jatom), &
+         iblock = pair_blocks_cell(1, ipair_cell)
+         jblock = pair_blocks_cell(2, ipair_cell)
+         CALL dbcsr_get_stored_coordinates(template, MIN(iblock, jblock), MAX(iblock, jblock), &
                                            my_owner(imy))
-         nsa = prim_basis(particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         nsb = prim_basis(particle_set(jatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
          my_pos_block(imy) = count_block(my_owner(imy))
          my_pos_real(imy) = count_real(my_owner(imy))
          count_block(my_owner(imy)) = count_block(my_owner(imy)) + 1
-         count_real(my_owner(imy)) = count_real(my_owner(imy)) + nmatrix*nsa*nsb
+         count_real(my_owner(imy)) = count_real(my_owner(imy)) + &
+                                     nmatrix*block_size(iblock)*block_size(jblock)
       END DO
 
-   END SUBROUTINE atom_pair_blocks_of_this_rank
+   END SUBROUTINE block_pairs_of_this_rank
 
 ! **************************************************************************************************
-!> \brief All atom pairs (A, B) and cells R of a neighbor list, collected from all MPI ranks.
-!> \param sab_nl neighbor list, distributed over the ranks
+!> \brief All pairs (i, j) and cells R of a neighbor list (of atoms or of blocks), collected from
+!>        all MPI ranks.
+!> \param nl neighbor list, distributed over the ranks
 !> \param para_env ...
-!> \param pair_atoms_cell (A, B, R_1, R_2, R_3) of every pair
-!> \param pair_rab vector from A to B + R of every pair
+!> \param pair_cell (i, j, R_1, R_2, R_3) of every pair
+!> \param pair_rab vector from the atom of i to the atom of j + R of every pair
 ! **************************************************************************************************
-   SUBROUTINE atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
+   SUBROUTINE neighbor_list_pairs_on_all_ranks(nl, para_env, pair_cell, pair_rab)
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
+         POINTER                                         :: nl
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: pair_atoms_cell
+      INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: pair_cell
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: pair_rab
 
-      INTEGER                                            :: iatom, irank, jatom, nlocal, npair_cell
+      INTEGER                                            :: i, irank, j, nlocal, npair_cell
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: all_int, local_int, rank_count, &
                                                             rank_displ
       INTEGER, DIMENSION(3)                              :: cell
@@ -1329,7 +1814,7 @@ CONTAINS
          DIMENSION(:), POINTER                           :: nl_iterator
 
       nlocal = 0
-      CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
+      CALL neighbor_list_iterator_create(nl_iterator, nl)
       DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
          nlocal = nlocal + 1
       END DO
@@ -1337,10 +1822,10 @@ CONTAINS
 
       ALLOCATE (local_int(5*nlocal), local_real(3*nlocal))
       nlocal = 0
-      CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
+      CALL neighbor_list_iterator_create(nl_iterator, nl)
       DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rab, cell=cell)
-         local_int(5*nlocal + 1:5*nlocal + 5) = [iatom, jatom, cell(1), cell(2), cell(3)]
+         CALL get_iterator_info(nl_iterator, iatom=i, jatom=j, r=rab, cell=cell)
+         local_int(5*nlocal + 1:5*nlocal + 5) = [i, j, cell(1), cell(2), cell(3)]
          local_real(3*nlocal + 1:3*nlocal + 3) = rab(:)
          nlocal = nlocal + 1
       END DO
@@ -1359,11 +1844,11 @@ CONTAINS
       CALL para_env%allgatherv(local_int, all_int, 5*rank_count, 5*rank_displ)
       CALL para_env%allgatherv(local_real, all_real, 3*rank_count, 3*rank_displ)
 
-      ALLOCATE (pair_atoms_cell(5, npair_cell), pair_rab(3, npair_cell))
-      pair_atoms_cell(:, :) = RESHAPE(all_int, [5, npair_cell])
+      ALLOCATE (pair_cell(5, npair_cell), pair_rab(3, npair_cell))
+      pair_cell(:, :) = RESHAPE(all_int, [5, npair_cell])
       pair_rab(:, :) = RESHAPE(all_real, [3, npair_cell])
 
-   END SUBROUTINE atom_pairs_and_cells_on_all_ranks
+   END SUBROUTINE neighbor_list_pairs_on_all_ranks
 
 ! **************************************************************************************************
 !> \brief Radius beyond which Z erfc(α r)/r of a screened nucleus is below EPS_CORE_CHARGE.
@@ -1622,29 +2107,42 @@ CONTAINS
 !>        L̃^α_pq(k) = -[B^†(k) W^α(k) B(k)]_pq/(4c^2), with W^α_qp(-R) = -W^α_pq(R).
 !> \param qs_env ...
 !> \param x2c_kpoints ...
-!> \param sab_nl ...
-!> \param primitive_rs S, T, V, W (and P̃ for forces) of the primitive Gaussians for every cell R
-!> \param correction_rs Δh_pq(R)
+!> \param sab_nl neighbor list of the atomic orbitals
+!> \param sab_x2c neighbor list of the blocks of the primitive Gaussians
+!> \param primitive_rs S, T, V, W (and P̃ for forces) of the primitive Gaussians for every cell R;
+!>        energy only: S, T, V, W are cleared once their Bloch sums are prepared
+!> \param correction_rs Δh_pq(R); energy only: Δh_μν(R) of the atomic orbitals
 !> \param adjoint_rs Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W for every cell R, for forces
 !> \param w_so_rs W^α_pq(R) = Σ_βγ ε_αβγ <∂_β χ_p|V|∂_γ χ_q(R)> (α, cell R), antisymmetric
-!> \param spin_orbit_rs L̃^α_pq(R) (α, cell R), only the blocks of atoms A ≤ B,
-!>        L̃^α_qp(-R) = -L̃^α_pq(R); not with forces
+!> \param spin_orbit_rs L̃^α_pq(R) (α, cell R), only the blocks a ≤ b, L̃^α_qp(-R) = -L̃^α_pq(R);
+!>        not with forces
+!> \param block_atom atom of every block; energy only
+!> \param block_kind block kind of every block; energy only
+!> \param contraction C_pμ of every block kind; energy only, Δh_μν(k) = Σ_pq C_pμ Δh_pq(k) C_qν
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, primitive_rs, correction_rs, &
-                                     adjoint_rs, w_so_rs, spin_orbit_rs)
+   SUBROUTINE x2c_correction_kpoints(qs_env, x2c_kpoints, sab_nl, sab_x2c, primitive_rs, &
+                                     correction_rs, adjoint_rs, w_so_rs, spin_orbit_rs, &
+                                     block_atom, block_kind, contraction)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
+         POINTER                                         :: sab_nl, sab_x2c
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, correction_rs
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: adjoint_rs, w_so_rs, spin_orbit_rs
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: block_atom, block_kind
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         OPTIONAL                                        :: contraction
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_kpoints'
       INTEGER, DIMENSION(5), PARAMETER :: operator_rows = [1, 2, 3, 4, density_row]
 
-      INTEGER                                            :: alpha, handle, ik, ikp, imatrix, &
-                                                            kplocal, nmatrix, nprim, unit_nr
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: contraction_cell
+      INTEGER                                            :: alpha, handle, iatom, iblock, ik, ikp, &
+                                                            imatrix, img, kplocal, n_kp, nblock, &
+                                                            nmatrix, nprim, unit_nr
+      INTEGER, DIMENSION(:), POINTER                     :: kp_offset, kp_size, prim_offset, &
+                                                            prim_size
       REAL(KIND=dp)                                      :: t1
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type)                                  :: correction_k
@@ -1657,6 +2155,8 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: tempmat
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: correction_nl
       TYPE(rskp_prepared_transform_type)                 :: transform, transform_so
 
       CALL timeset(routineN, handle)
@@ -1664,8 +2164,16 @@ CONTAINS
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env)
       unit_nr = cp_logger_get_default_io_unit()
       kplocal = x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
-      fm_struct => x2c_kpoints%kp_env(1)%pmat(1, 1)%matrix_struct
       CPASSERT(.NOT. (PRESENT(adjoint_rs) .AND. PRESENT(spin_orbit_rs)))
+      CALL dbcsr_get_info(primitive_rs(1, 1)%matrix, nfullrows_total=nprim, &
+                          nblkrows_total=nblock, row_blk_size=prim_size, &
+                          row_blk_offset=prim_offset)
+      CALL dbcsr_get_info(correction_rs(1, 1)%matrix, nfullrows_total=n_kp, &
+                          row_blk_size=kp_size, row_blk_offset=kp_offset)
+      NULLIFY (fm_struct)
+      CALL cp_fm_struct_create(fm_struct, para_env=x2c_kpoints%para_env_kp, &
+                               context=x2c_kpoints%blacs_env, nrow_global=nprim, &
+                               ncol_global=nprim)
 
       ! S_pq(k), T_pq(k), V_pq(k), W_pq(k) = Σ_R e^(ik·R) X_pq(R) in the k-point groups; forces:
       ! also P̃_pq(k), and Ḡ^M_pq(k) of M = S, T, V, W is kept for every k-point of the group
@@ -1681,10 +2189,10 @@ CONTAINS
             END DO
          END DO
       END IF
-      CALL rskp_transform_prepare(transform, primitive_rs, operator_rows(1:nmatrix), sab_nl, &
+      CALL rskp_transform_prepare(transform, primitive_rs, operator_rows(1:nmatrix), sab_x2c, &
                                   x2c_kpoints%cell_to_index, fm_struct, para_env, &
                                   x2c_kpoints%para_env_kp, x2c_kpoints%para_env_inter_kp, &
-                                  x2c_kpoints%rskp_transform, &
+                                  rskp_backend_gemm, &
                                   x2c_kpoints%xkp, x2c_kpoints%nkp_grid, x2c_kpoints%kp_dist)
       DO imatrix = 1, nmatrix
          CALL cp_cfm_create(operator_k(imatrix), fm_struct)
@@ -1693,10 +2201,10 @@ CONTAINS
       ! spin-orbit matrices: W^α_pq(k) from the stored blocks and minus their transposes, and
       ! L̃^α_pq(k) kept for every k-point of the group
       IF (PRESENT(spin_orbit_rs)) THEN
-         CALL rskp_transform_prepare(transform_so, w_so_rs, [1, 2, 3], sab_nl, &
+         CALL rskp_transform_prepare(transform_so, w_so_rs, [1, 2, 3], sab_x2c, &
                                      x2c_kpoints%cell_to_index, fm_struct, para_env, &
                                      x2c_kpoints%para_env_kp, x2c_kpoints%para_env_inter_kp, &
-                                     x2c_kpoints%rskp_transform, &
+                                     rskp_backend_gemm, &
                                      x2c_kpoints%xkp, x2c_kpoints%nkp_grid, x2c_kpoints%kp_dist, &
                                      mirror_sign=-1)
          ALLOCATE (spin_orbit_kp(kplocal, 2, 3))
@@ -1745,8 +2253,26 @@ CONTAINS
          END DO
          CALL cp_cfm_release(correction_k)
       ELSE
-         ! energy only: every k-point decoupled by one OpenMP thread with LAPACK
-         CALL x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k)
+         ! energy only: S, T, V, W of all cells R are held by the transform; C_pμ of the cell,
+         ! block diagonal in the atoms, one row block per block of primitive Gaussians; every
+         ! k-point decoupled by one OpenMP thread with LAPACK
+         DO img = 1, SIZE(primitive_rs, 2)
+            DO imatrix = 1, nmatrix
+               CALL dbcsr_clear(primitive_rs(imatrix, img)%matrix)
+            END DO
+         END DO
+         ALLOCATE (contraction_cell(nprim, n_kp))
+         contraction_cell(:, :) = z_zero
+         DO iblock = 1, nblock
+            iatom = block_atom(iblock)
+            contraction_cell(prim_offset(iblock):prim_offset(iblock) + prim_size(iblock) - 1, &
+                             kp_offset(iatom):kp_offset(iatom) + kp_size(iatom) - 1) = &
+               CMPLX(contraction(1:prim_size(iblock), 1:kp_size(iatom), block_kind(iblock)), &
+                     KIND=dp)
+         END DO
+         CALL x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k, &
+                                                     contraction_cell)
+         DEALLOCATE (contraction_cell)
       END IF
       CALL rskp_transform_release(transform)
       DO imatrix = 1, nmatrix
@@ -1760,19 +2286,24 @@ CONTAINS
          END DO
       END IF
 
-      ! Δh_pq(R) = Σ_k w_k e^(-ik·R) Δh_pq(k), Ḡ^M_pq(R) and L̃^α_pq(R) likewise
-      CALL dbcsr_get_info(primitive_rs(1, 1)%matrix, nfullrows_total=nprim)
+      CALL cp_fm_struct_release(fm_struct)
+
+      ! Δh(R) = Σ_k w_k e^(-ik·R) Δh(k), Ḡ^M_pq(R) and L̃^α_pq(R) likewise
       NULLIFY (fm_struct_all)
       CALL cp_fm_struct_create(fm_struct_all, para_env=para_env, context=blacs_env, &
-                               nrow_global=nprim, ncol_global=nprim)
+                               nrow_global=n_kp, ncol_global=n_kp)
       CALL cp_fm_create(fmwork(1), fm_struct_all)
       CALL cp_fm_create(fmwork(2), fm_struct_all)
+      ! Δh in the atomic orbitals: blocks of the orbital neighbor list
+      correction_nl => sab_x2c
+      IF (PRESENT(contraction)) correction_nl => sab_nl
       tempmat => correction_rs(1, 1)%matrix
-      CALL kpoint_density_transform(x2c_kpoints, correction_rs, .FALSE., tempmat, sab_nl, fmwork)
+      CALL kpoint_density_transform(x2c_kpoints, correction_rs, .FALSE., tempmat, correction_nl, &
+                                    fmwork)
       IF (PRESENT(adjoint_rs)) THEN
          DO imatrix = 1, 4
             CALL kpoint_density_transform(x2c_kpoints, adjoint_rs(imatrix:imatrix, :), .FALSE., &
-                                          tempmat, sab_nl, fmwork, &
+                                          tempmat, sab_x2c, fmwork, &
                                           pmat_ext=adjoint_kp(:, :, imatrix:imatrix))
             CALL cp_cfm_release(adjoint_k(imatrix))
             DO ikp = 1, kplocal
@@ -1785,7 +2316,7 @@ CONTAINS
       IF (PRESENT(spin_orbit_rs)) THEN
          DO alpha = 1, 3
             CALL kpoint_density_transform(x2c_kpoints, spin_orbit_rs(alpha:alpha, :), .FALSE., &
-                                          tempmat, sab_nl, fmwork, &
+                                          tempmat, sab_x2c, fmwork, &
                                           pmat_ext=spin_orbit_kp(:, :, alpha:alpha))
             DO ikp = 1, kplocal
                CALL cp_fm_release(spin_orbit_kp(ikp, 1, alpha))
@@ -1807,28 +2338,36 @@ CONTAINS
 !>        OpenMP thread of one MPI rank of the group. The k-points go in batches of (ranks in the
 !>        group) x (threads) k-points: S(k), T(k), V(k), W(k) of every k-point of a batch are
 !>        evaluated distributed over the group as before and their blocks are sent to the rank
-!>        that decouples the k-point; Δh(k) is sent back to the distributed kp_env(:)%pmat.
+!>        that decouples the k-point; Δh_μν(k) = Σ_pq C_pμ Δh_pq(k) C_qν of the atomic orbitals is
+!>        sent back to the distributed kp_env(:)%pmat.
 !> \param x2c_kpoints ...
 !> \param transform Bloch sums of S, T, V, W (rows 1-4 of the transform)
 !> \param operator_k distributed S(k), T(k), V(k), W(k), work matrices
+!> \param contraction_cell C_pμ of all atoms of the cell
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k)
+   SUBROUTINE x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k, &
+                                                     contraction_cell)
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: transform
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: operator_k
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: contraction_cell
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_kpoints_one_thread_each'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: received, sent
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: correction
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: correction, correction_ao, &
+                                                            correction_times_contraction
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :, :)                           :: operators
-      INTEGER :: first, handle, ikp, imatrix, irank, islot, j, kplocal, my_rank, nbatch, &
-         ncol_local, nprim, nrank, nrow_local, nslot, nthread, offset, unit_nr
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: k_of_rank, ncol_of_rank, nrow_of_rank, &
-                                                            rcount, rdisp, scount, sdisp
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: col_of_rank, row_of_rank
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      INTEGER :: first, handle, ikp, imatrix, irank, islot, j, kplocal, my_rank, nao, nbatch, &
+         ncol_local, ncol_local_ao, nprim, nrank, nrow_local, nrow_local_ao, nslot, nthread, &
+         offset, unit_nr
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: k_of_rank, ncol_of_rank, &
+                                                            ncol_of_rank_ao, nrow_of_rank, &
+                                                            nrow_of_rank_ao, rcount, rdisp, &
+                                                            scount, sdisp
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: col_of_rank, col_of_rank_ao, &
+                                                            row_of_rank, row_of_rank_ao
       REAL(KIND=dp)                                      :: t1
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env_kp
@@ -1843,26 +2382,19 @@ CONTAINS
 !$    nthread = omp_get_max_threads()
       kplocal = x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
 
-      ! rows and columns of the distributed matrices on every rank of the group
-      CALL cp_cfm_get_info(operator_k(1), nrow_global=nprim, nrow_local=nrow_local, &
-                           ncol_local=ncol_local, &
-                           row_indices=row_indices, col_indices=col_indices)
-      ALLOCATE (nrow_of_rank(0:nrank - 1), ncol_of_rank(0:nrank - 1), &
-                row_of_rank(nprim, 0:nrank - 1), col_of_rank(nprim, 0:nrank - 1))
-      nrow_of_rank(:) = 0
-      ncol_of_rank(:) = 0
-      row_of_rank(:, :) = 0
-      col_of_rank(:, :) = 0
-      nrow_of_rank(my_rank) = nrow_local
-      ncol_of_rank(my_rank) = ncol_local
-      row_of_rank(1:nrow_local, my_rank) = row_indices(1:nrow_local)
-      col_of_rank(1:ncol_local, my_rank) = col_indices(1:ncol_local)
-      CALL para_env_kp%sum(nrow_of_rank)
-      CALL para_env_kp%sum(ncol_of_rank)
-      CALL para_env_kp%sum(row_of_rank)
-      CALL para_env_kp%sum(col_of_rank)
+      ! rows and columns of the distributed matrices of the primitive Gaussians and of the atomic
+      ! orbitals on every rank of the group
+      CALL rows_and_columns_of_all_ranks(operator_k(1)%matrix_struct, para_env_kp, nprim, &
+                                         nrow_local, ncol_local, nrow_of_rank, ncol_of_rank, &
+                                         row_of_rank, col_of_rank)
+      CALL rows_and_columns_of_all_ranks(x2c_kpoints%kp_env(1)%pmat(1, 1)%matrix_struct, &
+                                         para_env_kp, nao, nrow_local_ao, ncol_local_ao, &
+                                         nrow_of_rank_ao, ncol_of_rank_ao, row_of_rank_ao, &
+                                         col_of_rank_ao)
 
       ALLOCATE (operators(nprim, nprim, 4, nthread), correction(nprim, nprim, nthread), &
+                correction_times_contraction(nprim, nao, nthread), &
+                correction_ao(nao, nao, nthread), &
                 k_of_rank(0:nrank - 1), scount(0:nrank - 1), sdisp(0:nrank - 1), &
                 rcount(0:nrank - 1), rdisp(0:nrank - 1))
 
@@ -1918,19 +2450,26 @@ CONTAINS
          END DO
          DEALLOCATE (sent, received)
 
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(nslot, operators, correction) PRIVATE(islot) &
-!$OMP             SCHEDULE(DYNAMIC, 1)
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(nslot, nprim, nao, operators, correction, contraction_cell, &
+!$OMP                                    correction_times_contraction, correction_ao) &
+!$OMP            PRIVATE(islot) SCHEDULE(DYNAMIC, 1)
          DO islot = 1, nslot
             CALL x2c_correction_at_k_one_thread(operators(:, :, 1, islot), operators(:, :, 2, islot), &
                                                 operators(:, :, 3, islot), operators(:, :, 4, islot), &
                                                 correction(:, :, islot))
+            CALL zgemm('N', 'N', nprim, nao, nprim, z_one, correction(1, 1, islot), nprim, &
+                       contraction_cell, nprim, z_zero, &
+                       correction_times_contraction(1, 1, islot), nprim)
+            CALL zgemm('C', 'N', nao, nao, nprim, z_one, contraction_cell, nprim, &
+                       correction_times_contraction(1, 1, islot), nprim, z_zero, &
+                       correction_ao(1, 1, islot), nao)
          END DO
 !$OMP END PARALLEL DO
 
-         ! blocks of Δh(k) back to the distributed kp_env(:)%pmat
+         ! blocks of Δh_μν(k) back to the distributed kp_env(:)%pmat
          DO irank = 0, nrank - 1
-            scount(irank) = nslot*nrow_of_rank(irank)*ncol_of_rank(irank)
-            rcount(irank) = k_of_rank(irank)*nrow_local*ncol_local
+            scount(irank) = nslot*nrow_of_rank_ao(irank)*ncol_of_rank_ao(irank)
+            rcount(irank) = k_of_rank(irank)*nrow_local_ao*ncol_local_ao
          END DO
          DO irank = 1, nrank - 1
             sdisp(irank) = sdisp(irank - 1) + scount(irank - 1)
@@ -1939,11 +2478,11 @@ CONTAINS
          ALLOCATE (sent(SUM(scount)), received(SUM(rcount)))
          DO irank = 0, nrank - 1
             DO islot = 1, nslot
-               offset = sdisp(irank) + (islot - 1)*nrow_of_rank(irank)*ncol_of_rank(irank)
-               sent(offset + 1:offset + nrow_of_rank(irank)*ncol_of_rank(irank)) = &
-                  RESHAPE(correction(row_of_rank(1:nrow_of_rank(irank), irank), &
-                                     col_of_rank(1:ncol_of_rank(irank), irank), islot), &
-                          [nrow_of_rank(irank)*ncol_of_rank(irank)])
+               offset = sdisp(irank) + (islot - 1)*nrow_of_rank_ao(irank)*ncol_of_rank_ao(irank)
+               sent(offset + 1:offset + nrow_of_rank_ao(irank)*ncol_of_rank_ao(irank)) = &
+                  RESHAPE(correction_ao(row_of_rank_ao(1:nrow_of_rank_ao(irank), irank), &
+                                        col_of_rank_ao(1:ncol_of_rank_ao(irank), irank), islot), &
+                          [nrow_of_rank_ao(irank)*ncol_of_rank_ao(irank)])
             END DO
          END DO
          CALL para_env_kp%alltoall(sent, scount, sdisp, received, rcount, rdisp)
@@ -1952,13 +2491,13 @@ CONTAINS
             islot = (j - 1)/nrank + 1
             ikp = first + j - 1
             kp => x2c_kpoints%kp_env(ikp)
-            offset = rdisp(irank) + (islot - 1)*nrow_local*ncol_local
-            kp%pmat(1, 1)%local_data(1:nrow_local, 1:ncol_local) = &
-               RESHAPE(REAL(received(offset + 1:offset + nrow_local*ncol_local), &
-                            KIND=dp), [nrow_local, ncol_local])
-            kp%pmat(2, 1)%local_data(1:nrow_local, 1:ncol_local) = &
-               RESHAPE(AIMAG(received(offset + 1:offset + nrow_local*ncol_local)), &
-                       [nrow_local, ncol_local])
+            offset = rdisp(irank) + (islot - 1)*nrow_local_ao*ncol_local_ao
+            kp%pmat(1, 1)%local_data(1:nrow_local_ao, 1:ncol_local_ao) = &
+               RESHAPE(REAL(received(offset + 1:offset + nrow_local_ao*ncol_local_ao), &
+                            KIND=dp), [nrow_local_ao, ncol_local_ao])
+            kp%pmat(2, 1)%local_data(1:nrow_local_ao, 1:ncol_local_ao) = &
+               RESHAPE(AIMAG(received(offset + 1:offset + nrow_local_ao*ncol_local_ao)), &
+                       [nrow_local_ao, ncol_local_ao])
          END DO
          DEALLOCATE (sent, received)
 
@@ -1968,12 +2507,59 @@ CONTAINS
             "Time [s]", m_walltime() - t1
       END DO
 
-      DEALLOCATE (operators, correction, nrow_of_rank, ncol_of_rank, row_of_rank, col_of_rank, &
-                  k_of_rank, scount, sdisp, rcount, rdisp)
+      DEALLOCATE (operators, correction, correction_times_contraction, correction_ao, &
+                  nrow_of_rank, ncol_of_rank, row_of_rank, col_of_rank, nrow_of_rank_ao, &
+                  ncol_of_rank_ao, row_of_rank_ao, col_of_rank_ao, k_of_rank, scount, sdisp, &
+                  rcount, rdisp)
 
       CALL timestop(handle)
 
    END SUBROUTINE x2c_correction_kpoints_one_thread_each
+
+! **************************************************************************************************
+!> \brief Global rows and columns of a distributed n x n matrix on every MPI rank of a group.
+!> \param matrix_struct distribution of the matrix
+!> \param para_env_kp MPI ranks of the group
+!> \param n number of rows and columns
+!> \param nrow_local number of rows on this rank
+!> \param ncol_local number of columns on this rank
+!> \param nrow_of_rank number of rows on every rank
+!> \param ncol_of_rank number of columns on every rank
+!> \param row_of_rank global rows of every rank
+!> \param col_of_rank global columns of every rank
+! **************************************************************************************************
+   SUBROUTINE rows_and_columns_of_all_ranks(matrix_struct, para_env_kp, n, nrow_local, ncol_local, &
+                                            nrow_of_rank, ncol_of_rank, row_of_rank, col_of_rank)
+      TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
+      TYPE(mp_para_env_type), POINTER                    :: para_env_kp
+      INTEGER, INTENT(OUT)                               :: n, nrow_local, ncol_local
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: nrow_of_rank, ncol_of_rank
+      INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: row_of_rank, col_of_rank
+
+      INTEGER                                            :: my_rank, nrank
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+
+      nrank = para_env_kp%num_pe
+      my_rank = para_env_kp%mepos
+      CALL cp_fm_struct_get(matrix_struct, nrow_global=n, nrow_local=nrow_local, &
+                            ncol_local=ncol_local, row_indices=row_indices, &
+                            col_indices=col_indices)
+      ALLOCATE (nrow_of_rank(0:nrank - 1), ncol_of_rank(0:nrank - 1), &
+                row_of_rank(n, 0:nrank - 1), col_of_rank(n, 0:nrank - 1))
+      nrow_of_rank(:) = 0
+      ncol_of_rank(:) = 0
+      row_of_rank(:, :) = 0
+      col_of_rank(:, :) = 0
+      nrow_of_rank(my_rank) = nrow_local
+      ncol_of_rank(my_rank) = ncol_local
+      row_of_rank(1:nrow_local, my_rank) = row_indices(1:nrow_local)
+      col_of_rank(1:ncol_local, my_rank) = col_indices(1:ncol_local)
+      CALL para_env_kp%sum(nrow_of_rank)
+      CALL para_env_kp%sum(ncol_of_rank)
+      CALL para_env_kp%sum(row_of_rank)
+      CALL para_env_kp%sum(col_of_rank)
+
+   END SUBROUTINE rows_and_columns_of_all_ranks
 
 ! **************************************************************************************************
 !> \brief X2C at one k-point as x2c_correction_at_k (energy only), whole matrices on one thread,
@@ -2699,90 +3285,221 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief M_μν(R) += Σ_pq C_pμ M̃_pq(R) C_qν for every block of a matrix M̃_pq(R) of the primitive
-!>        Gaussians; C is block diagonal in the atoms, so every DBCSR block is contracted on its
-!>        own.
+!>        Gaussians in the cells R of X2C, added to the cell R of the SCF; C is block diagonal in
+!>        the atoms, so every DBCSR block (a, b) is contracted on its own, on the rank that owns
+!>        it, and sent to the rank that owns the block (A, B) of the atoms. A block (a, b), a < b,
+!>        of one atom A also stands for M̃_ba(-R) = ±M̃_ab(R)^T (+: symmetric, -: antisymmetric
+!>        M), added to M_AA(-R). Without C: M_μν(R) += M̃_μν(R) of a matrix M̃ of the atomic
+!>        orbitals with the blocks of M.
 !> \param qs_env ...
-!> \param x2c_kpoints cells R of the primitive matrices (not associated: Γ point)
-!> \param nimg number of cells R of the primitive matrices
-!> \param contraction C_pμ of every kind
-!> \param matrix_primitive M̃_pq(R), one matrix per cell R of the primitive matrices
+!> \param x2c_kpoints cells R of the X2C matrices (not associated: Γ point)
+!> \param nimg number of cells R of the X2C matrices
+!> \param matrix_x2c M̃(R), one matrix per cell R of X2C
 !> \param matrix_ao M_μν(R), one matrix per cell R of the SCF
+!> \param block_atom atom of every block of the primitive Gaussians
+!> \param block_kind block kind of every block of the primitive Gaussians
+!> \param contraction C_pμ of every block kind
 ! **************************************************************************************************
-   SUBROUTINE add_primitive_matrix_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, contraction, &
-                                                      matrix_primitive, matrix_ao)
+   SUBROUTINE add_x2c_matrix_to_scf_cells(qs_env, x2c_kpoints, nimg, matrix_x2c, matrix_ao, &
+                                          block_atom, block_kind, contraction)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: contraction
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_primitive, matrix_ao
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_x2c, matrix_ao
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: block_atom, block_kind
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         OPTIONAL                                        :: contraction
 
-      INTEGER                                            :: iatom, ikind, img, img_ao, jatom, jkind, &
-                                                            nsa, nsb
+      CHARACTER                                          :: matrix_type
+      INTEGER                                            :: iatom, ibk, iblock, img, img_ao, &
+                                                            img_ao_minus_r, ipass, jatom, jbk, &
+                                                            jblock, nao_a, nao_b, nsa, nsb, owner, &
+                                                            pos_int, pos_real
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: recv_count_int, recv_count_real, recv_displ_int, &
+         recv_displ_real, recv_int, send_count_int, send_count_real, send_displ_int, &
+         send_displ_real, send_fill_int, send_fill_real, send_int
       INTEGER, DIMENSION(3)                              :: cell
+      INTEGER, DIMENSION(:), POINTER                     :: ao_size
       LOGICAL                                            :: found
+      REAL(KIND=dp)                                      :: transpose_sign
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_real, send_real
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block_contracted
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_ao
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CALL get_qs_env(qs_env, particle_set=particle_set, kpoints=scf_kpoints)
+      CALL get_qs_env(qs_env, kpoints=scf_kpoints, para_env=para_env)
 
-      DO img = 1, nimg
-         img_ao = 1
-         IF (ASSOCIATED(x2c_kpoints)) THEN
-            cell(:) = x2c_kpoints%index_to_cell(:, img)
-            img_ao = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
-         END IF
-         CALL dbcsr_iterator_start(iter, matrix_primitive(img)%matrix)
-         DO WHILE (dbcsr_iterator_blocks_left(iter))
-            CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
-            CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=iatom, col=jatom, &
-                                   block=block_ao, found=found)
-            CPASSERT(found)
-            ikind = particle_set(iatom)%atomic_kind%kind_number
-            jkind = particle_set(jatom)%atomic_kind%kind_number
-            nsa = SIZE(block, 1)
-            nsb = SIZE(block, 2)
-            block_ao(:, :) = block_ao(:, :) + &
-                             MATMUL(TRANSPOSE(contraction(1:nsa, 1:SIZE(block_ao, 1), ikind)), &
-                                    MATMUL(block, contraction(1:nsb, 1:SIZE(block_ao, 2), jkind)))
+      ! M̃ in the atomic orbitals: the blocks of M on the same rank
+      IF (.NOT. PRESENT(contraction)) THEN
+         DO img = 1, nimg
+            img_ao = 1
+            IF (ASSOCIATED(x2c_kpoints)) THEN
+               cell(:) = x2c_kpoints%index_to_cell(:, img)
+               img_ao = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
+            END IF
+            CALL dbcsr_iterator_start(iter, matrix_x2c(img)%matrix)
+            DO WHILE (dbcsr_iterator_blocks_left(iter))
+               CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
+               CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=iatom, col=jatom, &
+                                      block=block_ao, found=found)
+               CPASSERT(found)
+               block_ao(:, :) = block_ao(:, :) + block(:, :)
+            END DO
+            CALL dbcsr_iterator_stop(iter)
          END DO
-         CALL dbcsr_iterator_stop(iter)
+         RETURN
+      END IF
+
+      CALL dbcsr_get_info(matrix_ao(1)%matrix, matrix_type=matrix_type, row_blk_size=ao_size)
+      transpose_sign = 1.0_dp
+      IF (matrix_type == dbcsr_type_antisymmetric) transpose_sign = -1.0_dp
+
+      ! pass 1: numbers for every owner of an atom block; pass 2: [A, B, cell of the SCF] and
+      ! C_a^T M̃_ab(R) C_b of every block (a, b) of this rank
+      ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_count_real(0:para_env%num_pe - 1), &
+                send_displ_int(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
+                send_fill_int(0:para_env%num_pe - 1), send_fill_real(0:para_env%num_pe - 1), &
+                recv_count_int(0:para_env%num_pe - 1), recv_count_real(0:para_env%num_pe - 1), &
+                recv_displ_int(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1))
+      send_count_int(:) = 0
+      send_count_real(:) = 0
+      DO ipass = 1, 2
+         IF (ipass == 2) THEN
+            send_displ_int(0) = 0
+            send_displ_real(0) = 0
+            DO owner = 1, para_env%num_pe - 1
+               send_displ_int(owner) = send_displ_int(owner - 1) + send_count_int(owner - 1)
+               send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
+            END DO
+            ALLOCATE (send_int(SUM(send_count_int)), send_real(SUM(send_count_real)))
+            send_fill_int(:) = send_displ_int(:)
+            send_fill_real(:) = send_displ_real(:)
+         END IF
+         DO img = 1, nimg
+            img_ao = 1
+            img_ao_minus_r = 1
+            IF (ASSOCIATED(x2c_kpoints)) THEN
+               cell(:) = x2c_kpoints%index_to_cell(:, img)
+               img_ao = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
+               img_ao_minus_r = scf_kpoints%cell_to_index(-cell(1), -cell(2), -cell(3))
+            END IF
+            CALL dbcsr_iterator_start(iter, matrix_x2c(img)%matrix)
+            DO WHILE (dbcsr_iterator_blocks_left(iter))
+               CALL dbcsr_iterator_next_block(iter, iblock, jblock, block)
+               iatom = block_atom(iblock)
+               jatom = block_atom(jblock)
+               nao_a = ao_size(iatom)
+               nao_b = ao_size(jatom)
+               CALL dbcsr_get_stored_coordinates(matrix_ao(img_ao)%matrix, iatom, jatom, owner)
+               IF (ipass == 1) THEN
+                  send_count_int(owner) = send_count_int(owner) + 3
+                  send_count_real(owner) = send_count_real(owner) + nao_a*nao_b
+                  IF (iatom == jatom .AND. iblock /= jblock) THEN
+                     send_count_int(owner) = send_count_int(owner) + 3
+                     send_count_real(owner) = send_count_real(owner) + nao_a*nao_b
+                  END IF
+                  CYCLE
+               END IF
+               nsa = SIZE(block, 1)
+               nsb = SIZE(block, 2)
+               ibk = block_kind(iblock)
+               jbk = block_kind(jblock)
+               ALLOCATE (block_contracted(nao_a, nao_b))
+               block_contracted(:, :) = MATMUL(TRANSPOSE(contraction(1:nsa, 1:nao_a, ibk)), &
+                                               MATMUL(block, contraction(1:nsb, 1:nao_b, jbk)))
+               send_int(send_fill_int(owner) + 1:send_fill_int(owner) + 3) = &
+                  [iatom, jatom, img_ao]
+               send_fill_int(owner) = send_fill_int(owner) + 3
+               send_real(send_fill_real(owner) + 1:send_fill_real(owner) + nao_a*nao_b) = &
+                  RESHAPE(block_contracted, [nao_a*nao_b])
+               send_fill_real(owner) = send_fill_real(owner) + nao_a*nao_b
+               IF (iatom == jatom .AND. iblock /= jblock) THEN
+                  send_int(send_fill_int(owner) + 1:send_fill_int(owner) + 3) = &
+                     [iatom, iatom, img_ao_minus_r]
+                  send_fill_int(owner) = send_fill_int(owner) + 3
+                  send_real(send_fill_real(owner) + 1:send_fill_real(owner) + nao_a*nao_b) = &
+                     transpose_sign*RESHAPE(TRANSPOSE(block_contracted), [nao_a*nao_b])
+                  send_fill_real(owner) = send_fill_real(owner) + nao_a*nao_b
+               END IF
+               DEALLOCATE (block_contracted)
+            END DO
+            CALL dbcsr_iterator_stop(iter)
+         END DO
       END DO
 
-   END SUBROUTINE add_primitive_matrix_in_atomic_orbitals
+      CALL para_env%alltoall(send_count_int, recv_count_int, 1)
+      CALL para_env%alltoall(send_count_real, recv_count_real, 1)
+      recv_displ_int(0) = 0
+      recv_displ_real(0) = 0
+      DO owner = 1, para_env%num_pe - 1
+         recv_displ_int(owner) = recv_displ_int(owner - 1) + recv_count_int(owner - 1)
+         recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
+      END DO
+      ALLOCATE (recv_int(SUM(recv_count_int)), recv_real(SUM(recv_count_real)))
+      CALL para_env%alltoall(send_int, send_count_int, send_displ_int, &
+                             recv_int, recv_count_int, recv_displ_int)
+      CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
+                             recv_real, recv_count_real, recv_displ_real)
+      DEALLOCATE (send_int, send_real)
+
+      pos_real = 0
+      DO pos_int = 0, SIZE(recv_int) - 3, 3
+         iatom = recv_int(pos_int + 1)
+         jatom = recv_int(pos_int + 2)
+         img_ao = recv_int(pos_int + 3)
+         CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=iatom, col=jatom, &
+                                block=block_ao, found=found)
+         CPASSERT(found)
+         nao_a = ao_size(iatom)
+         nao_b = ao_size(jatom)
+         block_ao(:, :) = block_ao(:, :) + &
+                          RESHAPE(recv_real(pos_real + 1:pos_real + nao_a*nao_b), [nao_a, nao_b])
+         pos_real = pos_real + nao_a*nao_b
+      END DO
+
+   END SUBROUTINE add_x2c_matrix_to_scf_cells
 
 ! **************************************************************************************************
 !> \brief Density matrix in the primitive Gaussians, P̃_pq(R) = Σ_μν C_pμ P_μν(R) C_qν, for every
-!>        block of the primitive matrices; the inverse of
-!>        add_primitive_matrix_in_atomic_orbitals, so that
+!>        block (a, b) of the primitive matrices, from the block (A, B) of their atoms; the
+!>        inverse of add_x2c_matrix_to_scf_cells, so that
 !>        Σ_R Σ_μν P_μν(R) ΔT_μν(R) = Σ_R Σ_pq P̃_pq(R) [Δh_pq(R) + D_pq(R)].
+!>        P(R) is copied without symmetry first: its blocks (A, B) and (B, A) = P_AB(R)^T then lie
+!>        on the two ranks that can own a block (a, b) (DBCSR stores a block of a symmetric
+!>        matrix or its transpose, depending on the block numbers).
 !> \param qs_env ...
 !> \param matrix_p density matrix P_μν(R) (spin, cell R), spin 1 summed over the spins
 !> \param x2c_kpoints cells R of the primitive matrices (not associated: Γ point)
 !> \param nimg number of cells R of the primitive matrices
-!> \param contraction C_pμ of every kind
+!> \param block_atom atom of every block
+!> \param block_kind block kind of every block
+!> \param contraction C_pμ of every block kind
 !> \param density_rs P̃_pq(R)
 ! **************************************************************************************************
    SUBROUTINE density_matrix_in_primitive_gaussians(qs_env, matrix_p, x2c_kpoints, nimg, &
-                                                    contraction, density_rs)
+                                                    block_atom, block_kind, contraction, &
+                                                    density_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_atom, block_kind
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: contraction
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: density_rs
 
-      INTEGER                                            :: iatom, ikind, img, img_p, jatom, jkind, &
-                                                            nsa, nsb
+      INTEGER                                            :: iatom, ibk, iblock, img, img_p, jatom, &
+                                                            jbk, jblock, nao_a, nao_b, nsa, nsb
       INTEGER, DIMENSION(3)                              :: cell
       LOGICAL                                            :: found
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block_ab
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_p
       TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_type)                                   :: density_no_symmetry
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CALL get_qs_env(qs_env, particle_set=particle_set, kpoints=scf_kpoints)
+      CALL get_qs_env(qs_env, kpoints=scf_kpoints)
 
       DO img = 1, nimg
          img_p = 1
@@ -2790,21 +3507,38 @@ CONTAINS
             cell(:) = x2c_kpoints%index_to_cell(:, img)
             img_p = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
          END IF
+         CALL dbcsr_create(density_no_symmetry, template=matrix_p(1, img_p)%matrix, &
+                           matrix_type=dbcsr_type_no_symmetry)
+         CALL dbcsr_desymmetrize(matrix_p(1, img_p)%matrix, density_no_symmetry)
          CALL dbcsr_iterator_start(iter, density_rs(img)%matrix)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
-            CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
-            CALL dbcsr_get_block_p(matrix=matrix_p(1, img_p)%matrix, row=iatom, col=jatom, &
+            CALL dbcsr_iterator_next_block(iter, iblock, jblock, block)
+            iatom = block_atom(iblock)
+            jatom = block_atom(jblock)
+            CALL dbcsr_get_block_p(matrix=density_no_symmetry, row=iatom, col=jatom, &
                                    block=block_p, found=found)
-            CPASSERT(found)
-            ikind = particle_set(iatom)%atomic_kind%kind_number
-            jkind = particle_set(jatom)%atomic_kind%kind_number
+            IF (found) THEN
+               ALLOCATE (block_ab(SIZE(block_p, 1), SIZE(block_p, 2)))
+               block_ab(:, :) = block_p(:, :)
+            ELSE
+               CALL dbcsr_get_block_p(matrix=density_no_symmetry, row=jatom, col=iatom, &
+                                      block=block_p, found=found)
+               CPASSERT(found)
+               ALLOCATE (block_ab(SIZE(block_p, 2), SIZE(block_p, 1)))
+               block_ab(:, :) = TRANSPOSE(block_p(:, :))
+            END IF
             nsa = SIZE(block, 1)
             nsb = SIZE(block, 2)
-            block(:, :) = MATMUL(contraction(1:nsa, 1:SIZE(block_p, 1), ikind), &
-                                 MATMUL(block_p, TRANSPOSE(contraction(1:nsb, 1:SIZE(block_p, 2), &
-                                                                       jkind))))
+            ibk = block_kind(iblock)
+            jbk = block_kind(jblock)
+            nao_a = SIZE(block_ab, 1)
+            nao_b = SIZE(block_ab, 2)
+            block(:, :) = MATMUL(contraction(1:nsa, 1:nao_a, ibk), &
+                                 MATMUL(block_ab, TRANSPOSE(contraction(1:nsb, 1:nao_b, jbk))))
+            DEALLOCATE (block_ab)
          END DO
          CALL dbcsr_iterator_stop(iter)
+         CALL dbcsr_release(density_no_symmetry)
       END DO
 
    END SUBROUTINE density_matrix_in_primitive_gaussians
@@ -2819,40 +3553,44 @@ CONTAINS
 !>        -κ S_pq(R) with κ = π/(2c^2) Σ_A Z_A/Ω, adds -κ P̃ to Ḡ^S and a volume term to the
 !>        virial. Two-centre integrals S, T: derivative with respect to A, B by translation;
 !>        three-centre integrals V, W, D with the nucleus C: derivatives with respect to A and B,
-!>        C by translation. The atom pairs are divided over the MPI ranks as in
+!>        C by translation. The block pairs are divided over the MPI ranks as in
 !>        primitive_matrices_real_space; every owner sends the derivatives Ḡ^M of its blocks
 !>        to the rank that computes the pair.
 !> \param qs_env ...
-!> \param prim_basis ...
+!> \param range_basis primitive basis of every block kind
+!> \param block_atom atom of every block
+!> \param block_kind block kind of every block
 !> \param x2c_kpoints cells R of the images; not associated: Γ point
 !> \param nimg number of cells R
-!> \param sab_nl ...
+!> \param sab_x2c neighbor list of the blocks
 !> \param primitive_rs S, T, V, W, D, P̃ of the primitive Gaussians for every cell R
 !> \param adjoint_rs Ḡ^S, Ḡ^T, Ḡ^V, Ḡ^W for every cell R; row 5 is used as work space
 ! **************************************************************************************************
-   SUBROUTINE x2c_forces_and_virial(qs_env, prim_basis, x2c_kpoints, nimg, sab_nl, primitive_rs, &
-                                    adjoint_rs)
+   SUBROUTINE x2c_forces_and_virial(qs_env, range_basis, block_atom, block_kind, x2c_kpoints, &
+                                    nimg, sab_x2c, primitive_rs, adjoint_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(IN)                                      :: prim_basis
+         INTENT(IN)                                      :: range_basis
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_atom, block_kind
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
+         POINTER                                         :: sab_x2c
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: primitive_rs, adjoint_rs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_forces_and_virial'
 
-      INTEGER :: atom_a, dest, handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, irow, &
-         iset, jatom, jkind, jset, katom, kkind, maxco, maxcop, maxl, mepos, natom, ncoa, ncoa_c, &
-         ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
-         nthread, owner
+      INTEGER :: atom_a, dest, handle, iatom, ibk, iblock, icol, ikind, imatrix, img, imy, &
+         ipair_cell, irow, iset, jatom, jblock, jset, katom, kkind, maxco, maxcop, maxl, mepos, &
+         natom, ncoa, ncoa_c, ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, nsa, &
+         nsb, nsgf_max, nthread, owner
       INTEGER(KIND=int_8)                                :: pos_real
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: my_pos_real, numbers_from_owner
       INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_of_kind, count_block, kind_of, my_owner, &
          my_pos_block, recv_count_real, recv_displ_real, send_count_real, send_displ_real, &
          send_fill
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_blocks_cell
+      INTEGER, DIMENSION(:), POINTER                     :: block_size
       LOGICAL                                            :: found, use_virial
       REAL(KIND=dp)                                      :: background, dab, dac, darwin_prefactor, &
                                                             dbc, energy_background, f0
@@ -2908,14 +3646,14 @@ CONTAINS
          CALL dbcsr_iterator_stop(iter)
       END DO
 
-      ! the atom pairs of this rank (as in primitive_matrices_real_space) and the weights of
+      ! the block pairs of this rank (as in primitive_matrices_real_space) and the weights of
       ! their blocks from the owners
-      CALL atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
+      CALL dbcsr_get_info(adjoint_rs(1, 1)%matrix, row_blk_size=block_size)
+      CALL neighbor_list_pairs_on_all_ranks(sab_x2c, para_env, pair_blocks_cell, pair_rab)
       npair_cell = SIZE(pair_rab, 2)
-      CALL atom_pair_blocks_of_this_rank(adjoint_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
-                                         particle_set, para_env, n_primitive_matrices, &
-                                         nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
-                                         count_block, numbers_from_owner)
+      CALL block_pairs_of_this_rank(adjoint_rs(1, 1)%matrix, pair_blocks_cell, block_size, &
+                                    para_env, n_primitive_matrices, nmy_pair_cell, my_owner, &
+                                    my_pos_block, my_pos_real, count_block, numbers_from_owner)
       IF (SUM(numbers_from_owner) > HUGE(0)) THEN
          CPABORT("X2C forces: more than 2^31 numbers for one MPI rank")
       END IF
@@ -2925,14 +3663,13 @@ CONTAINS
       recv_count_real(:) = INT(numbers_from_owner(:))
       send_count_real(:) = 0
       DO ipair_cell = 1, npair_cell
-         irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
-         icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         irow = MIN(pair_blocks_cell(1, ipair_cell), pair_blocks_cell(2, ipair_cell))
+         icol = MAX(pair_blocks_cell(1, ipair_cell), pair_blocks_cell(2, ipair_cell))
          CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
          IF (owner /= para_env%mepos) CYCLE
          dest = MOD(ipair_cell - 1, para_env%num_pe)
-         nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
-         send_count_real(dest) = send_count_real(dest) + n_primitive_matrices*nsa*nsb
+         send_count_real(dest) = send_count_real(dest) + &
+                                 n_primitive_matrices*block_size(irow)*block_size(icol)
       END DO
       send_displ_real(0) = 0
       recv_displ_real(0) = 0
@@ -2943,16 +3680,16 @@ CONTAINS
       ALLOCATE (send_real(SUM(send_count_real)), recv_real(SUM(recv_count_real)))
       send_fill(:) = send_displ_real(:)
       DO ipair_cell = 1, npair_cell
-         irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
-         icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         irow = MIN(pair_blocks_cell(1, ipair_cell), pair_blocks_cell(2, ipair_cell))
+         icol = MAX(pair_blocks_cell(1, ipair_cell), pair_blocks_cell(2, ipair_cell))
          CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
          IF (owner /= para_env%mepos) CYCLE
          dest = MOD(ipair_cell - 1, para_env%num_pe)
          img = 1
          IF (ASSOCIATED(x2c_kpoints)) THEN
-            img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
-                                            pair_atoms_cell(4, ipair_cell), &
-                                            pair_atoms_cell(5, ipair_cell))
+            img = x2c_kpoints%cell_to_index(pair_blocks_cell(3, ipair_cell), &
+                                            pair_blocks_cell(4, ipair_cell), &
+                                            pair_blocks_cell(5, ipair_cell))
          END IF
          DO imatrix = 1, n_primitive_matrices
             CALL dbcsr_get_block_p(matrix=adjoint_rs(imatrix, img)%matrix, row=irow, col=icol, &
@@ -2970,24 +3707,24 @@ CONTAINS
          my_pos_real(imy) = my_pos_real(imy) + recv_displ_real(my_owner(imy))
       END DO
 
+      ! largest l, block and number of Cartesian primitive functions of one set, with l and with
+      ! l + 1
       maxl = 0
       nsgf_max = 0
-      DO ikind = 1, nkind
-         maxl = MAX(maxl, MAXVAL(prim_basis(ikind)%gto_basis_set%lmax))
-         nsgf_max = MAX(nsgf_max, prim_basis(ikind)%gto_basis_set%nsgf)
-      END DO
-      ! W with the A or B shell raised by one: angular momenta up to l + 2
-      CALL init_orbital_pointers(maxl + 3)
-      ! largest number of Cartesian primitive functions of one set, with l and with l + 1
       maxco = 0
       maxcop = 0
-      DO ikind = 1, nkind
-         basis_a => prim_basis(ikind)%gto_basis_set
+      DO ibk = 1, nkind*n_exponent_ranges
+         basis_a => range_basis(ibk)%gto_basis_set
+         IF (.NOT. ASSOCIATED(basis_a)) CYCLE
+         maxl = MAX(maxl, MAXVAL(basis_a%lmax))
+         nsgf_max = MAX(nsgf_max, basis_a%nsgf)
          DO iset = 1, basis_a%nset
             maxco = MAX(maxco, basis_a%npgf(iset)*ncoset(basis_a%lmax(iset)))
             maxcop = MAX(maxcop, basis_a%npgf(iset)*ncoset(basis_a%lmax(iset) + 1))
          END DO
       END DO
+      ! W with the A or B shell raised by one: angular momenta up to l + 2
+      CALL init_orbital_pointers(maxl + 3)
       darwin_prefactor = pi/(2.0_dp*c_light_au**2)*(screening_exponent/pi)**1.5_dp
 
       ALLOCATE (gradient(3, natom))
@@ -2998,10 +3735,12 @@ CONTAINS
       CALL neighbor_list_iterator_create(nucleus_iterator, sac_x2c, search=.TRUE., nthread=nthread)
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(nmy_pair_cell, para_env, pair_atoms_cell, pair_rab, particle_set, prim_basis, nkind, &
-!$OMP        nucleus_iterator, nucleus_radius, zeff, maxl, nsgf_max, maxco, maxcop, ncoset, &
-!$OMP        my_pos_real, recv_real, natom, darwin_prefactor, use_virial, gradient) &
-!$OMP PRIVATE(imy, ipair_cell, iatom, jatom, ikind, jkind, rab, basis_a, basis_b, dab, iset, jset, &
+!$OMP SHARED(nmy_pair_cell, para_env, pair_blocks_cell, pair_rab, particle_set, range_basis, &
+!$OMP        nkind, block_atom, block_kind, nucleus_iterator, nucleus_radius, zeff, maxl, &
+!$OMP        nsgf_max, maxco, maxcop, ncoset, my_pos_real, recv_real, natom, darwin_prefactor, &
+!$OMP        use_virial, gradient) &
+!$OMP PRIVATE(imy, ipair_cell, iblock, jblock, iatom, jatom, ikind, rab, basis_a, basis_b, dab, &
+!$OMP         iset, jset, &
 !$OMP         ncoa, ncob, ncoa_c, ncob_c, ncoap, ncobp, kkind, katom, rac, dac, rbc, &
 !$OMP         dbc, nsa, nsb, &
 !$OMP         imatrix, pos_real, mepos, f0, fa, fb, fc, fa_darwin, fc_darwin, weight_block, &
@@ -3011,7 +3750,7 @@ CONTAINS
 !$OMP REDUCTION(+:pv_thread)
       mepos = 0
 !$    mepos = omp_get_thread_num()
-      ! spherical weights of the atom pair, Cartesian weights of one pair of sets
+      ! spherical weights of the block pair, Cartesian weights of one pair of sets
       ALLOCATE (weight_block(nsgf_max, nsgf_max, n_primitive_matrices), &
                 weight(maxco, maxco, n_primitive_matrices), &
                 weight_transposed(maxco, maxco, 2), &
@@ -3028,23 +3767,25 @@ CONTAINS
 !$OMP DO SCHEDULE(DYNAMIC)
       DO imy = 1, nmy_pair_cell
          ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
-         iatom = pair_atoms_cell(1, ipair_cell)
-         jatom = pair_atoms_cell(2, ipair_cell)
+         iblock = pair_blocks_cell(1, ipair_cell)
+         jblock = pair_blocks_cell(2, ipair_cell)
+         iatom = block_atom(iblock)
+         jatom = block_atom(jblock)
          ikind = particle_set(iatom)%atomic_kind%kind_number
-         jkind = particle_set(jatom)%atomic_kind%kind_number
          rab(:) = pair_rab(:, ipair_cell)
-         basis_a => prim_basis(ikind)%gto_basis_set
-         basis_b => prim_basis(jkind)%gto_basis_set
+         basis_a => range_basis(block_kind(iblock))%gto_basis_set
+         basis_b => range_basis(block_kind(jblock))%gto_basis_set
          dab = NORM2(rab)
          nsa = basis_a%nsgf
          nsb = basis_b%nsgf
+         ! a block (a, b), a ≠ b, also stands for the block (b, a) of the other triangle
          f0 = 2.0_dp
-         IF (iatom == jatom) f0 = 1.0_dp
+         IF (iblock == jblock) f0 = 1.0_dp
 
-         ! spherical weights of S, T, V, W and D in the orientation (A, B) of the pair
+         ! spherical weights of S, T, V, W and D in the orientation (a, b) of the pair
          pos_real = my_pos_real(imy)
          DO imatrix = 1, n_primitive_matrices
-            IF (iatom <= jatom) THEN
+            IF (iblock <= jblock) THEN
                weight_block(1:nsa, 1:nsb, imatrix) = &
                   RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsa, nsb])
             ELSE
@@ -3055,11 +3796,13 @@ CONTAINS
          END DO
 
          DO iset = 1, basis_a%nset
+            IF (basis_a%npgf(iset) == 0) CYCLE
             ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
             ncoa_c = basis_a%npgf(iset)*(ncoset(basis_a%lmax(iset)) - &
                                          ncoset(basis_a%lmin(iset) - 1))
             ncoap = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset) + 1)
             DO jset = 1, basis_b%nset
+               IF (basis_b%npgf(jset) == 0) CYCLE
                ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
                ncob_c = basis_b%npgf(jset)*(ncoset(basis_b%lmax(jset)) - &
                                             ncoset(basis_b%lmin(jset) - 1))
@@ -3337,8 +4080,11 @@ CONTAINS
 !> \param qs_env ...
 !> \param x2c_kpoints cells R of the primitive matrices (not associated: Γ point)
 !> \param nimg number of cells R of the primitive matrices
-!> \param contraction C_pμ of every kind, (primitive Gaussian p, atomic orbital μ, kind)
-!> \param spin_orbit_rs L̃^α_pq(R) (α, cell R), blocks (A, B) of atoms A ≤ B
+!> \param block_atom atom of every block of the primitive Gaussians
+!> \param block_kind block kind of every block of the primitive Gaussians
+!> \param contraction C_pμ of every block kind, (primitive Gaussian p, atomic orbital μ, block
+!>        kind)
+!> \param spin_orbit_rs L̃^α_pq(R) (α, cell R), blocks a ≤ b
 !> \param matrix_t kinetic energy matrix of one cell R, template of the spin-orbit matrices
 !> \param sab_nl symmetric neighbor list of the orbital basis that defines the blocks of matrix_t
 !> \param soc_matrix_rs L^α_μν(R) (α, cell R of the SCF), allocated here (the matrices of the
@@ -3346,11 +4092,13 @@ CONTAINS
 !>        matrices, Γ point only: matrices without symmetry, both as
 !>        V_SOC_xyz_from_pseudopotential
 ! **************************************************************************************************
-   SUBROUTINE spin_orbit_matrices_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, contraction, &
-                                                     spin_orbit_rs, matrix_t, sab_nl, soc_matrix_rs)
+   SUBROUTINE spin_orbit_matrices_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, block_atom, &
+                                                     block_kind, contraction, spin_orbit_rs, &
+                                                     matrix_t, sab_nl, soc_matrix_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       INTEGER, INTENT(IN)                                :: nimg
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_atom, block_kind
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: contraction
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: spin_orbit_rs
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_t
@@ -3403,9 +4151,9 @@ CONTAINS
             CALL cp_dbcsr_alloc_block_from_nbl(soc_antisymmetric(alpha, img)%matrix, sab_nl)
             CALL dbcsr_set(soc_antisymmetric(alpha, img)%matrix, 0.0_dp)
          END DO
-         CALL add_primitive_matrix_in_atomic_orbitals(qs_env, x2c_kpoints, nimg, contraction, &
-                                                      spin_orbit_rs(alpha, :), &
-                                                      soc_antisymmetric(alpha, :))
+         CALL add_x2c_matrix_to_scf_cells(qs_env, x2c_kpoints, nimg, spin_orbit_rs(alpha, :), &
+                                          soc_antisymmetric(alpha, :), block_atom, block_kind, &
+                                          contraction)
          DO img = 1, nimages
             CALL dbcsr_iterator_start(iter, soc_antisymmetric(alpha, img)%matrix)
             DO WHILE (dbcsr_iterator_blocks_left(iter))
