@@ -1158,7 +1158,9 @@ CONTAINS
          ELSE
             DO ispin = 1, nspins
                CALL integrate_rho_nlcc(v_rspace_new(ispin), qs_env)
-               IF (dft_control%do_admm) CALL integrate_rho_nlcc(v_rspace_new_aux_fit(ispin), qs_env)
+               IF (dft_control%do_admm) THEN
+                  CALL integrate_rho_nlcc(v_rspace_new_aux_fit(ispin), qs_env, force_scale=vscale(ispin))
+               END IF
             END DO
          END IF
       END IF
@@ -1294,7 +1296,11 @@ CONTAINS
                   CALL get_qs_env(qs_env, admm_env=admm_env)
                   xc_section => admm_env%xc_section_aux
                   CALL get_admm_env(admm_env, rho_aux_fit=rho_struct)
-                  CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, force_scale=vscale(1))
+                  IF (admm_env%do_admms .OR. admm_env%do_admmp) THEN
+                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, force_scale=vscale)
+                  ELSE
+                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section)
+                  END IF
                END IF
             END IF
          END IF

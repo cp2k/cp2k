@@ -109,6 +109,7 @@ CONTAINS
 !> \param native_skala_defer_to_atom_composite prepare VXC storage while deferring the
 !>        native SKALA evaluation to the atom-centered GAPW composite path
 !> \param exchange_virial_scale spin factors for the auxiliary exchange gradient virial
+!> \param nlcc_spin restrict the partial core to this spin for a single-spin exchange energy
 !> \par History
 !>      - 05.2002 modified to use the mp_allgather function each pe
 !>        computes only part of the grid and this is broadcasted to all
@@ -123,7 +124,7 @@ CONTAINS
                             just_energy, edisp, dispersion_env, adiabatic_rescale_factor, &
                             pw_env_external, native_skala_atom_force, qs_env_external, &
                             native_gapw_composite_override, native_skala_defer_to_atom_composite, &
-                            exchange_virial_scale)
+                            exchange_virial_scale, nlcc_spin)
 
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho_struct
@@ -141,11 +142,13 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL :: native_gapw_composite_override, &
          native_skala_defer_to_atom_composite
       REAL(KIND=dp), DIMENSION(2), INTENT(IN), OPTIONAL  :: exchange_virial_scale
+      INTEGER, INTENT(IN), OPTIONAL                      :: nlcc_spin
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_vxc_create'
 
       INTEGER                                            :: handle, i, ispin, j, k, mspin, myfun, &
-                                                            nelec_spin(2), np, output_unit, vdw
+                                                            nelec_spin(2), nlcc_first, nlcc_last, &
+                                                            np, output_unit, vdw
       LOGICAL :: compute_virial, defer_native_skala_to_atom_composite, do_adiabatic_rescaling, &
          my_just_energy, native_gapw_composite_direct_ao, native_gapw_composite_reference, &
          native_grid_diagnostics, native_skala_grid, rho_g_valid, sic_scaling_b_zero, tau_g_valid, &
@@ -632,8 +635,14 @@ CONTAINS
          ! Add the fixed partial core fields only during XC evaluation.
          IF (ASSOCIATED(tau)) CALL qs_upf_inverse_core_kinetic(ks_env, tau, 1.0_dp)
          IF (ASSOCIATED(rho_nlcc_use)) THEN
+            nlcc_first = 1
+            nlcc_last = mspin
+            IF (PRESENT(nlcc_spin)) THEN
+               nlcc_first = nlcc_spin
+               nlcc_last = nlcc_spin
+            END IF
             factor = 1.0_dp
-            DO ispin = 1, mspin
+            DO ispin = nlcc_first, nlcc_last
                CALL pw_axpy(rho_nlcc_use, rho_r(ispin), factor)
                CALL pw_axpy(rho_nlcc_g_use, rho_g(ispin), factor)
             END DO
@@ -807,7 +816,7 @@ CONTAINS
          IF (ASSOCIATED(tau)) CALL qs_upf_inverse_core_kinetic(ks_env, tau, -1.0_dp)
          IF (ASSOCIATED(rho_nlcc_use)) THEN
             factor = -1.0_dp
-            DO ispin = 1, mspin
+            DO ispin = nlcc_first, nlcc_last
                CALL pw_axpy(rho_nlcc_use, rho_r(ispin), factor)
                CALL pw_axpy(rho_nlcc_g_use, rho_g(ispin), factor)
             END DO

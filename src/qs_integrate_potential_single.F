@@ -298,12 +298,14 @@ CONTAINS
 !> \param debug_forces ...
 !> \param debug_stress ...
 !> \param iotag ...
+!> \param force_scale spin factor for the auxiliary exchange contribution
 ! **************************************************************************************************
-   SUBROUTINE integrate_rho_nlcc(rho_rspace, qs_env, debug_forces, debug_stress, iotag)
+   SUBROUTINE integrate_rho_nlcc(rho_rspace, qs_env, debug_forces, debug_stress, iotag, force_scale)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: rho_rspace
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug_forces, debug_stress
       CHARACTER(LEN=*), OPTIONAL                         :: iotag
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: force_scale
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_rho_nlcc'
 
@@ -454,6 +456,7 @@ CONTAINS
                END SELECT
             END DO
             IF (dft_control%nspins == 2) pab = pab*0.5_dp
+            IF (PRESENT(force_scale)) pab = pab*force_scale
 
             DO iatom = 1, natom
                atom_a = atom_list(iatom)

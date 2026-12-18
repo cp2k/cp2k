@@ -86,7 +86,7 @@ CONTAINS
 !> \param order ...
 !> \param xc_section ...
 !> \param triplet ...
-!> \param force_scale ...
+!> \param force_scale spin factors for the auxiliary exchange energy density
 !> \param model_info ...
 ! **************************************************************************************************
    SUBROUTINE accint_weight_force(qs_env, rho, rho1, order, xc_section, triplet, force_scale, &
@@ -96,7 +96,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: triplet
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: force_scale
+      REAL(KIND=dp), DIMENSION(2), INTENT(IN), OPTIONAL  :: force_scale
       TYPE(skala_model_info_type), INTENT(IN), OPTIONAL  :: model_info
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'accint_weight_force'
@@ -107,7 +107,6 @@ CONTAINS
       LOGICAL                                            :: composite_reference, lr_triplet, &
                                                             native_grid_diagnostics, &
                                                             native_skala_grid, uf_grid, use_virial
-      REAL(KIND=dp)                                      :: my_force_scale
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: calpha, cvalue
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: aforce
       REAL(KIND=dp), DIMENSION(3)                        :: tforce
@@ -176,10 +175,7 @@ CONTAINS
 
          lr_triplet = .FALSE.
          IF (PRESENT(triplet)) lr_triplet = triplet
-         my_force_scale = 1.0_dp
-         IF (PRESENT(force_scale)) my_force_scale = force_scale
-
-         CALL xc_density(qs_env, rho, rho1, order, xc_section, lr_triplet, e_rspace)
+         CALL xc_density(qs_env, rho, rho1, order, xc_section, lr_triplet, e_rspace, force_scale)
 
          IF (uf_grid) THEN
             CALL auxbas_pw_pool%create_pw(e_force_rspace)
@@ -223,16 +219,16 @@ CONTAINS
                IF (native_grid_diagnostics) THEN
                   IF (ounit > 0) THEN
                      WRITE (UNIT=ounit, FMT="(T2,A,1X,I0,3(1X,ES20.12))") &
-                        "SKALA_GPW| Accurate-XCINT atom force", atom_a, my_force_scale*aforce(:, atom_a)
+                        "SKALA_GPW| Accurate-XCINT atom force", atom_a, aforce(:, atom_a)
                   END IF
                END IF
                force(ikind)%rho_elec(1:3, iatom) = &
-                  force(ikind)%rho_elec(1:3, iatom) + my_force_scale*aforce(1:3, atom_a)
+                  force(ikind)%rho_elec(1:3, iatom) + aforce(1:3, atom_a)
             END DO
          END DO
          IF (use_virial) THEN
-            virial%pv_exc = virial%pv_exc + my_force_scale*avirial
-            virial%pv_virial = virial%pv_virial + my_force_scale*avirial
+            virial%pv_exc = virial%pv_exc + avirial
+            virial%pv_virial = virial%pv_virial + avirial
          END IF
 
          IF (debug_this_module) THEN
@@ -241,11 +237,11 @@ CONTAINS
             IF (ounit > 0) THEN
                WRITE (UNIT=ounit, FMT="(/,T2,A)") "ACCINT| Debug Accurate-XCINT atom force [a.u.]"
                DO i = 1, 3
-                  tforce(i) = my_force_scale*SUM(aforce(i, :))
+                  tforce(i) = SUM(aforce(i, :))
                END DO
                DO iatom = 1, natom
                   WRITE (UNIT=ounit, FMT="(T2,A,1X,I0,T24,3(1X,F18.12))") &
-                     "ACCINT| ", iatom, my_force_scale*aforce(1:3, iatom)
+                     "ACCINT| ", iatom, aforce(1:3, iatom)
                END DO
                WRITE (UNIT=ounit, FMT="(T2,A,T24,3(1X,F18.12))") &
                   "ACCINT| Total force ", tforce(1:3)
@@ -256,7 +252,7 @@ CONTAINS
                   WRITE (UNIT=ounit, FMT="(/,T2,A)") "ACCINT| Debug Accurate-XCINT virial"
                   DO i = 1, 3
                      WRITE (UNIT=ounit, FMT="(T2,A,T24,3(1X,F18.8))") &
-                        "ACCINT| [a.u.] ", my_force_scale*avirial(i, 1:3)
+                        "ACCINT| [a.u.] ", avirial(i, 1:3)
                   END DO
                END IF
             END IF
@@ -603,9 +599,10 @@ CONTAINS
 !> \param xc_section ...
 !> \param triplet ...
 !> \param exc Output energy density on working grid (!)
+!> \param force_scale spin factors for the auxiliary exchange energy density
 !> \author JGH
 ! **************************************************************************************************
-   SUBROUTINE xc_density(qs_env, rho_struct, rho1_struct, order, xc_section, triplet, exc)
+   SUBROUTINE xc_density(qs_env, rho_struct, rho1_struct, order, xc_section, triplet, exc, force_scale)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_rho_type), POINTER                         :: rho_struct, rho1_struct
@@ -613,6 +610,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN)                                :: triplet
       TYPE(pw_r3d_rs_type)                               :: exc
+      REAL(KIND=dp), DIMENSION(2), INTENT(IN), OPTIONAL  :: force_scale
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_density'
 
@@ -720,8 +718,38 @@ CONTAINS
             IF (native_skala_grid) THEN
                CALL skala_gpw_weight_derivative(exc, rho_r, rho_g, tau_r, xc_section, weights, &
                                                 xc_pw_pool, particle_set, cell, skala_state=qs_env%skala)
+            ELSE IF (PRESENT(force_scale) .AND. nspins == 2) THEN
+               ! Pure exchange is spin separable. Include the partial core only in the active
+               ! channel and combine both densities before the linear grid-weight derivative.
+               BLOCK
+                  TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER :: spin_r, no_tau
+                  TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER :: spin_g
+                  TYPE(pw_r3d_rs_type) :: zero_r, spin_exc
+                  TYPE(pw_c1d_gs_type) :: zero_g
+
+                  NULLIFY (no_tau)
+                  ALLOCATE (spin_r(2), spin_g(2))
+                  CALL xc_pw_pool%create_pw(zero_r)
+                  CALL xc_pw_pool%create_pw(zero_g)
+                  CALL xc_pw_pool%create_pw(spin_exc)
+                  CALL pw_zero(zero_r)
+                  CALL pw_zero(zero_g)
+                  DO ispin = 1, 2
+                     spin_r(ispin) = rho_r_xc(ispin)
+                     spin_g(ispin) = rho_g_xc(ispin)
+                     spin_r(3 - ispin) = zero_r
+                     spin_g(3 - ispin) = zero_g
+                     CALL xc_exc_pw_create(spin_r, spin_g, no_tau, xc_section, weights, xc_pw_pool, spin_exc)
+                     CALL pw_axpy(spin_exc, exc, force_scale(ispin))
+                  END DO
+                  CALL xc_pw_pool%give_back_pw(spin_exc)
+                  CALL xc_pw_pool%give_back_pw(zero_g)
+                  CALL xc_pw_pool%give_back_pw(zero_r)
+                  DEALLOCATE (spin_r, spin_g)
+               END BLOCK
             ELSE
                CALL xc_exc_pw_create(rho_r_xc, rho_g_xc, tau_r_xc, xc_section, weights, xc_pw_pool, exc)
+               IF (PRESENT(force_scale)) CALL pw_scale(exc, force_scale(1))
             END IF
          CASE (1)
             IF (native_skala_grid) THEN

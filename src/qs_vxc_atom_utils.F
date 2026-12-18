@@ -614,9 +614,10 @@ CONTAINS
 !> \param drho_nlcc ...
 !> \param drho_h ...
 !> \param drho_s ...
+!> \param nlcc_spin restrict the partial core to this spin for a single-spin exchange energy
 ! **************************************************************************************************
    SUBROUTINE calc_rho_nlcc(grid_atom, nspins, grad_func, &
-                            ir, rho_nlcc, rho_h, rho_s, drho_nlcc, drho_h, drho_s)
+                            ir, rho_nlcc, rho_h, rho_s, drho_nlcc, drho_h, drho_s, nlcc_spin)
 
       TYPE(grid_atom_type), POINTER                      :: grid_atom
       INTEGER, INTENT(IN)                                :: nspins
@@ -626,8 +627,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho_h, rho_s
       REAL(KIND=dp), DIMENSION(:)                        :: drho_nlcc
       REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: drho_h, drho_s
+      INTEGER, INTENT(IN), OPTIONAL                      :: nlcc_spin
 
-      INTEGER                                            :: ia, ispin, na
+      INTEGER                                            :: ia, ispin, na, nlcc_first, nlcc_last
       REAL(KIND=dp)                                      :: drho, dx, dy, dz, rad, rho, urad, xsp
 
       CPASSERT(ASSOCIATED(rho_h))
@@ -643,14 +645,20 @@ CONTAINS
 
       xsp = REAL(nspins, KIND=dp)
       rho = rho_nlcc(ir)/xsp
-      DO ispin = 1, nspins
+      nlcc_first = 1
+      nlcc_last = nspins
+      IF (PRESENT(nlcc_spin)) THEN
+         nlcc_first = nlcc_spin
+         nlcc_last = nlcc_spin
+      END IF
+      DO ispin = nlcc_first, nlcc_last
          rho_h(1:na, ir, ispin) = rho_h(1:na, ir, ispin) + rho
          rho_s(1:na, ir, ispin) = rho_s(1:na, ir, ispin) + rho
       END DO ! ispin
 
       IF (grad_func) THEN
          drho = drho_nlcc(ir)/xsp
-         DO ispin = 1, nspins
+         DO ispin = nlcc_first, nlcc_last
             DO ia = 1, na
                IF (grid_atom%azi(ia) == 0.0_dp) THEN
                   dx = 0.0_dp

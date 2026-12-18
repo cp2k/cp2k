@@ -2501,7 +2501,7 @@ CONTAINS
 
       CALL qs_vxc_create(ks_env=ks_env, rho_struct=rho_aux_fit_buffer, xc_section=xc_section_aux, &
                          vxc_rho=v_rspace_dummy, vxc_tau=v_tau_rspace_dummy, exc=ener_x_ispin, &
-                         just_energy=.TRUE.)
+                         just_energy=.TRUE., nlcc_spin=ispin)
 
       !atomic contributions: use the atomic density as stored in admm_env%gapw_env
       ener_x1_ispin = 0.0_dp
@@ -2528,7 +2528,7 @@ CONTAINS
          CALL calculate_vxc_atom(qs_env, energy_only=.TRUE., exc1=ener_x1_ispin, &
                                  kind_set_external=admm_env%admm_gapw_env%admm_kind_set, &
                                  xc_section_external=xc_section_aux, &
-                                 rho_atom_set_external=local_rho_buffer%rho_atom_set)
+                                 rho_atom_set_external=local_rho_buffer%rho_atom_set, nlcc_spin=ispin)
 
          CALL local_rho_set_release(local_rho_buffer)
       END IF

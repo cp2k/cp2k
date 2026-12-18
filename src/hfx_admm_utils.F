@@ -176,7 +176,7 @@ CONTAINS
       INTEGER                                            :: handle, ispin, n_rep_hf, nao_aux_fit, &
                                                             natoms, nelectron, nmo
       LOGICAL                                            :: calc_forces, do_kpoints, &
-                                                            s_mstruct_changed, use_virial
+                                                            s_mstruct_changed
       REAL(dp)                                           :: maxocc
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
@@ -190,11 +190,10 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(section_vals_type), POINTER                   :: hfx_sections, input, xc_section
-      TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (admm_env, hfx_sections, mos, mos_aux_fit, para_env, virial, &
+      NULLIFY (admm_env, hfx_sections, mos, mos_aux_fit, para_env, &
                mo_coeff_aux_fit, xc_section, ks_env, dft_control, input, &
                qs_kind_set, mo_coeff_b, aux_fit_fm_struct, blacs_env)
 
@@ -207,7 +206,6 @@ CONTAINS
                       ks_env=ks_env, &
                       dft_control=dft_control, &
                       input=input, &
-                      virial=virial, &
                       do_kpoints=do_kpoints)
 
       calc_forces = .FALSE.
@@ -377,15 +375,6 @@ CONTAINS
 
       IF (admm_env%do_gapw .AND. dft_control%do_admm_dm) THEN
          CPABORT("GAPW ADMM not implemented for MCWEENY or NONE_DM purification.")
-      END IF
-
-      ! The derivative of the accurate integration weights uses a spin-summed energy density.
-      use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
-      IF (use_virial .AND. dft_control%nspins == 2 .AND. (admm_env%do_admms .OR. admm_env%do_admmp)) THEN
-         IF ((dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) .AND. &
-             dft_control%qs_control%gapw_control%accurate_xcint) THEN
-            CPABORT("UKS ADMMS/ADMMP stress is not implemented with GAPW_ACCURATE_XCINT")
-         END IF
       END IF
 
       IF (dft_control%do_admm_dm .AND. .NOT. ASSOCIATED(admm_env%admm_dm)) THEN
