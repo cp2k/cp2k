@@ -303,12 +303,13 @@ CONTAINS
 !> \param composite_reference_active ...
 !> \param direct_valence_atom_grid evaluate the smooth valence fields on atom-centered grids
 !> \param atom_composite_grid evaluate GAPW primitive fields on atom-centered composite grids
+!> \param nlcc_spin restrict the partial core to this spin for a single-spin exchange energy
 ! **************************************************************************************************
    SUBROUTINE calculate_vxc_atom(qs_env, energy_only, exc1, &
                                  adiabatic_rescale_factor, kind_set_external, &
                                  rho_atom_set_external, xc_section_external, calculate_forces, &
                                  composite_vxc_rho, composite_vxc_tau, composite_reference_active, &
-                                 direct_valence_atom_grid, atom_composite_grid)
+                                 direct_valence_atom_grid, atom_composite_grid, nlcc_spin)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: energy_only
@@ -325,6 +326,7 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: composite_reference_active
       LOGICAL, INTENT(IN), OPTIONAL                      :: direct_valence_atom_grid, &
                                                             atom_composite_grid
+      INTEGER, INTENT(IN), OPTIONAL                      :: nlcc_spin
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_vxc_atom'
       INTEGER, PARAMETER :: lsd_grad_slots(10) = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], &
@@ -1037,7 +1039,7 @@ CONTAINS
 
                   ! Each radial shell accumulates into a disjoint slice of the atom grid.
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF (na*nr >= 4096) &
-!$OMP SHARED(na, nr, grid_atom, harmonics, nspins, gradient_f, donlcc, rho_nlcc, &
+!$OMP SHARED(na, nr, grid_atom, harmonics, nspins, gradient_f, donlcc, rho_nlcc, nlcc_spin, &
 !$OMP        r_h, r_s, dr_h, dr_s, r_h_d, r_s_d, rho_h, rho_s, drho_h, drho_s)
                   DO ir = 1, nr
                      rho_h(:, ir, :) = 0.0_dp
@@ -1052,7 +1054,7 @@ CONTAINS
                      IF (donlcc) THEN
                         CALL calc_rho_nlcc(grid_atom, nspins, gradient_f, &
                                            ir, rho_nlcc(:, 1), rho_h, rho_s, &
-                                           rho_nlcc(:, 2), drho_h, drho_s)
+                                           rho_nlcc(:, 2), drho_h, drho_s, nlcc_spin)
                      END IF
                   END DO
 !$OMP END PARALLEL DO

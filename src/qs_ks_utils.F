@@ -21,6 +21,7 @@
 
 MODULE qs_ks_utils
    USE admm_types,                      ONLY: admm_type,&
+                                              admm_xc_factors,&
                                               get_admm_env
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
@@ -1543,7 +1544,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL :: do_ppl, gapw, gapw_composite_direct_ao, gapw_composite_reference, gapw_xc, &
          inverse_scf, lrigpw, rigpw, use_work_v_rspace
-      REAL(KIND=dp)                                      :: csign, dvol, fadm
+      REAL(KIND=dp)                                      :: csign, dvol, fadm(2)
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ksmat, rho_ao, rho_ao_nokp, smat
@@ -1943,6 +1944,7 @@ CONTAINS
                            matrix_ks_aux_fit_dft_kp=matrix_ks_aux_fit_dft)
          CALL qs_rho_get(rho_aux_fit, rho_ao_kp=rho_ao_aux)
          IF (ASSOCIATED(v_rspace_new_aux_fit)) THEN
+            fadm = admm_xc_factors(admm_env)
             DO ispin = 1, nspins
                ! Calculate the xc potential
                CALL pw_scale(v_rspace_new_aux_fit(ispin), v_rspace_new_aux_fit(ispin)%pw_grid%dvol)
@@ -1964,13 +1966,6 @@ CONTAINS
                      task_list => admm_env%admm_gapw_env%task_list
                      basis_type = "AUX_FIT_SOFT"
                   END IF
-                  fadm = 1.0_dp
-                  ! Calculate bare scaling of force according to Merlot, 1. IF: ADMMP, 2. IF: ADMMS,
-                  IF (admm_env%do_admmp) THEN
-                     fadm = admm_env%gsi(ispin)**2
-                  ELSE IF (admm_env%do_admms) THEN
-                     fadm = (admm_env%gsi(ispin))**(2.0_dp/3.0_dp)
-                  END IF
 
                   rho_ao => rho_ao_aux(ispin, :)
                   ksmat => matrix_ks_aux_fit(ispin, :)
@@ -1980,7 +1975,7 @@ CONTAINS
                                           hmat_kp=ksmat, &
                                           qs_env=qs_env, &
                                           calculate_forces=calculate_forces, &
-                                          force_adm=fadm, &
+                                          force_adm=fadm(ispin), &
                                           gapw=.FALSE., & !even if actual GAPW calculation, want to use AUX_FIT_SOFT
                                           basis_type=basis_type, &
                                           task_list_external=task_list)

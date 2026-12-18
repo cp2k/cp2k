@@ -31,6 +31,7 @@ MODULE qs_ks_methods
                                               calc_admm_ovlp_forces,&
                                               calc_admm_ovlp_forces_kp
    USE admm_types,                      ONLY: admm_type,&
+                                              admm_xc_factors,&
                                               get_admm_env
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
@@ -236,7 +237,7 @@ CONTAINS
       REAL(KIND=dp) :: ecore_ppl, edisp, ee_ener, ekin_mol, mulliken_order_p, &
          native_skala_composite_contraction, native_skala_composite_rho_contraction, &
          native_skala_composite_tau_contraction, native_skala_exc_scf, native_skala_total_scf, &
-         paw_energies(3), vscale
+         paw_energies(3), vscale(2)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cdft_gapw_values
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cdft_charge_correction, &
                                                             cdft_electronic_charge, &
@@ -647,15 +648,17 @@ CONTAINS
       ! *** calculate the xc potential on the pw density ***
       ! *** associates v_rspace_new if the xc potential needs to be computed.
       ! If we do wavefunction fitting, we need the vxc_potential in the auxiliary basis set
+      vscale = 1.0_dp
       IF (dft_control%do_admm) THEN
          CALL get_qs_env(qs_env, admm_env=admm_env)
          xc_section => admm_env%xc_section_aux
          CALL get_admm_env(admm_env, rho_aux_fit=rho_struct)
 
          ! here we ignore a possible vdW section in admm_env%xc_section_aux
+         vscale = admm_xc_factors(admm_env)
          CALL qs_vxc_create(ks_env=ks_env, rho_struct=rho_struct, xc_section=xc_section, &
                             vxc_rho=v_rspace_new_aux_fit, vxc_tau=v_tau_rspace_aux_fit, exc=energy%exc_aux_fit, &
-                            just_energy=just_energy_xc)
+                            just_energy=just_energy_xc, exchange_virial_scale=vscale)
 
          IF (admm_env%do_gapw) THEN
             !compute the potential due to atomic densities
@@ -670,12 +673,8 @@ CONTAINS
          NULLIFY (rho_struct)
 
          IF (use_virial .AND. calculate_forces) THEN
-            vscale = 1.0_dp
-            !Note: ADMMS and ADMMP stress tensor only for closed-shell calculations
-            IF (admm_env%do_admms) vscale = admm_env%gsi(1)**(2.0_dp/3.0_dp)
-            IF (admm_env%do_admmp) vscale = admm_env%gsi(1)**2
-            virial%pv_exc = virial%pv_exc - vscale*virial%pv_xc
-            virial%pv_virial = virial%pv_virial - vscale*virial%pv_xc
+            virial%pv_exc = virial%pv_exc - virial%pv_xc
+            virial%pv_virial = virial%pv_virial - virial%pv_xc
             ! virial%pv_xc will be zeroed in the xc routines
          END IF
          xc_section => admm_env%xc_section_primary
@@ -1160,7 +1159,9 @@ CONTAINS
          ELSE
             DO ispin = 1, nspins
                CALL integrate_rho_nlcc(v_rspace_new(ispin), qs_env)
-               IF (dft_control%do_admm) CALL integrate_rho_nlcc(v_rspace_new_aux_fit(ispin), qs_env)
+               IF (dft_control%do_admm) THEN
+                  CALL integrate_rho_nlcc(v_rspace_new_aux_fit(ispin), qs_env, force_scale=vscale(ispin))
+               END IF
             END DO
          END IF
       END IF
@@ -1296,12 +1297,6 @@ CONTAINS
                   CALL get_qs_env(qs_env, admm_env=admm_env)
                   xc_section => admm_env%xc_section_aux
                   CALL get_admm_env(admm_env, rho_aux_fit=rho_struct)
-                  vscale = 1.0_dp
-                  IF (admm_env%do_admmp) THEN
-                     vscale = admm_env%gsi(1)**2
-                  ELSE IF (admm_env%do_admms) THEN
-                     vscale = admm_env%gsi(1)**(2.0_dp/3.0_dp)
-                  END IF
                   CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, force_scale=vscale)
                END IF
             END IF

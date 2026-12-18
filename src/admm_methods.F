@@ -15,6 +15,7 @@
 MODULE admm_methods
    USE admm_types,                      ONLY: admm_gapw_r3d_rs_type,&
                                               admm_type,&
+                                              admm_xc_factors,&
                                               get_admm_env
    USE atomic_kind_types,               ONLY: atomic_kind_type
    USE bibliography,                    ONLY: Merlot2014,&
@@ -730,7 +731,6 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_update_ks_atom'
 
       INTEGER                                            :: handle, img, ispin
-      REAL(dp)                                           :: force_fac(2)
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, &
                                                             matrix_ks_aux_fit_dft, &
@@ -749,23 +749,11 @@ CONTAINS
                         matrix_ks_aux_fit_hfx_kp=matrix_ks_aux_fit_hfx)
       CALL qs_rho_get(rho_aux_fit, rho_ao_kp=rho_ao_aux)
 
-      !In case of ADMMS or ADMMP, need to scale the forces stemming from DFT exchagne correction
-      force_fac = 1.0_dp
-      IF (admm_env%do_admms) THEN
-         DO ispin = 1, dft_control%nspins
-            force_fac(ispin) = admm_env%gsi(ispin)**(2.0_dp/3.0_dp)
-         END DO
-      ELSE IF (admm_env%do_admmp) THEN
-         DO ispin = 1, dft_control%nspins
-            force_fac(ispin) = admm_env%gsi(ispin)**2
-         END DO
-      END IF
-
       CALL update_ks_atom(qs_env, matrix_ks_aux_fit, rho_ao_aux, calculate_forces, tddft=.FALSE., &
                           rho_atom_external=admm_env%admm_gapw_env%local_rho_set%rho_atom_set, &
                           kind_set_external=admm_env%admm_gapw_env%admm_kind_set, &
                           oce_external=admm_env%admm_gapw_env%oce, &
-                          sab_external=admm_env%sab_aux_fit, fscale=force_fac)
+                          sab_external=admm_env%sab_aux_fit, fscale=admm_xc_factors(admm_env))
 
       !Following the logic of sum_up_and_integrate to recover the pure DFT exchange contribution
       DO img = 1, dft_control%nimages
@@ -2513,7 +2501,7 @@ CONTAINS
 
       CALL qs_vxc_create(ks_env=ks_env, rho_struct=rho_aux_fit_buffer, xc_section=xc_section_aux, &
                          vxc_rho=v_rspace_dummy, vxc_tau=v_tau_rspace_dummy, exc=ener_x_ispin, &
-                         just_energy=.TRUE.)
+                         just_energy=.TRUE., nlcc_spin=ispin)
 
       !atomic contributions: use the atomic density as stored in admm_env%gapw_env
       ener_x1_ispin = 0.0_dp
@@ -2540,7 +2528,7 @@ CONTAINS
          CALL calculate_vxc_atom(qs_env, energy_only=.TRUE., exc1=ener_x1_ispin, &
                                  kind_set_external=admm_env%admm_gapw_env%admm_kind_set, &
                                  xc_section_external=xc_section_aux, &
-                                 rho_atom_set_external=local_rho_buffer%rho_atom_set)
+                                 rho_atom_set_external=local_rho_buffer%rho_atom_set, nlcc_spin=ispin)
 
          CALL local_rho_set_release(local_rho_buffer)
       END IF

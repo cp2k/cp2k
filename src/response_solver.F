@@ -18,6 +18,7 @@ MODULE response_solver
    USE accint_weights_forces,           ONLY: accint_weight_force
    USE admm_methods,                    ONLY: admm_projection_derivative
    USE admm_types,                      ONLY: admm_type,&
+                                              check_admm_response,&
                                               get_admm_env
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
@@ -979,6 +980,7 @@ CONTAINS
       IF (use_virial .AND. do_ex) THEN
          CALL cp_abort(__LOCATION__, "Stress Tensor not available for TDDFT calculations.")
       END IF
+      CALL check_admm_response(dft_control)
 
       fconv = 1.0E-9_dp*pascal/cell%deth
       IF (debug_stress .AND. use_virial) THEN
