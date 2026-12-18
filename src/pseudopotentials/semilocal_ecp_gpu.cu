@@ -5,6 +5,7 @@
 /*  SPDX-License-Identifier: GPL-2.0-or-later                                 */
 /*----------------------------------------------------------------------------*/
 
+#include "../offload/offload_blas.h"
 #include "../offload/offload_library.h"
 #include "../offload/offload_runtime.h"
 #include "ecp_gpu.h"
@@ -12,17 +13,14 @@
 #include <cfloat>
 #include <climits>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
 #if defined(__OFFLOAD_CUDA)
 #include <cub/block/block_reduce.cuh>
-#include <cublas_v2.h>
 #include <cuda.h>
 namespace gpucub = cub;
 #else
-#include <hipblas/hipblas.h>
 #include <hipcub/hipcub.hpp>
 namespace gpucub = hipcub;
 #endif
@@ -42,31 +40,15 @@ constexpr int threads = 256;
 // Limit grid.y for the gradient reduction. Start a new group at the limit.
 constexpr int max_grid_y = 65535;
 
-template <class T> void check_blas(T status) {
-  if (status != 0) {
-    fprintf(stderr, "Semilocal ECP BLAS call failed (status %d)\n",
-            int(status));
-    abort();
-  }
-}
-
 #if defined(__OFFLOAD_CUDA)
-using BlasHandle = cublasHandle_t;
-constexpr auto op_n = CUBLAS_OP_N, op_t = CUBLAS_OP_T;
-constexpr auto dgemm = cublasDgemm;
-constexpr auto dgemm_batched = cublasDgemmStridedBatched;
 constexpr auto out_of_memory = cudaErrorMemoryAllocation;
 #else
-using BlasHandle = hipblasHandle_t;
-constexpr auto op_n = HIPBLAS_OP_N, op_t = HIPBLAS_OP_T;
-constexpr auto dgemm = hipblasDgemm;
-constexpr auto dgemm_batched = hipblasDgemmStridedBatched;
 constexpr auto out_of_memory = hipErrorOutOfMemory;
 #endif
 
 struct Workspace {
   offloadStream_t stream;
-  BlasHandle handle;
+  offload_blasHandle handle;
   int device;
   double *data = nullptr, *host = nullptr;
   size_t capacity = 0, staging = 0;
@@ -77,8 +59,6 @@ struct Workspace {
 #if defined(__OFFLOAD_CUDA)
     OFFLOAD_CHECK(cudaGetDevice(&device));
     OFFLOAD_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
-    check_blas(cublasCreate(&handle));
-    check_blas(cublasSetStream(handle, stream));
 #if CUDA_VERSION >= 11020
     int available = 0;
     OFFLOAD_CHECK(cudaDeviceGetAttribute(
@@ -88,17 +68,13 @@ struct Workspace {
 #else
     OFFLOAD_CHECK(hipGetDevice(&device));
     OFFLOAD_CHECK(hipStreamCreateWithFlags(&stream, hipStreamNonBlocking));
-    check_blas(hipblasCreate(&handle));
-    check_blas(hipblasSetStream(handle, stream));
 #endif
+    offload_blasCreate(&handle);
+    offload_blasSetStream(handle, stream);
   }
   ~Workspace() {
     clear();
-#if defined(__OFFLOAD_CUDA)
-    check_blas(cublasDestroy(handle));
-#else
-    check_blas(hipblasDestroy(handle));
-#endif
+    offload_blasDestroy(handle);
     offloadStreamDestroy(stream);
   }
   // Unlike offloadMalloc, allow the caller to fall back to the CPU on OOM.
@@ -274,50 +250,57 @@ __global__ void radial(double *out, int np, int nr, int order, const double *r,
   }
 }
 
+// Read-only device view of one centre. The host job also contains host-only
+// pointers (e.g. the channel ranks) and must not be passed to the kernel.
+struct ProjectionInput {
+  int nr, nh, order, k;
+  const double *nodes, *weights, *angles, *radial;
+  const int *columns, *terms;
+  const double *coeff;
+  const int *row_map;
+};
+
 // Consecutive rows vary in radius, then (l,m). Every column is one
 // contracted basis fragment. The same transform gives all three derivatives.
 template <bool forces, bool single_l>
-__global__ void
-project(int nr, int nh, int n, int order, int k, const double *nodes,
-        const double *weights, const double *ang, const double *rad,
-        const int *columns, const int *terms, const double *coeff, double *p,
-        double *wp, int l, const int *row_map) {
+__global__ void project(const ProjectionInput in, int n, int l, double *p,
+                        double *wp) {
   const int blocks = (n + threads - 1) / threads;
   const int j = blockIdx.x / blocks,
             row = (blockIdx.x % blocks) * threads + threadIdx.x;
   if (row >= n)
     return;
-  const int source = row_map ? row_map[row] : row;
-  const int q = source % nr, h = source / nr + (single_l ? l * l : 0);
+  const int source = in.row_map ? in.row_map[row] : row;
+  const int q = source % in.nr, h = source / in.nr + (single_l ? l * l : 0);
   const int ell = single_l ? l : int(sqrtf(float(h)));
   double v = 0., dx = 0., dy = 0., dz = 0.;
-  for (int i = columns[j]; i < columns[j + 1]; i++) {
-    auto t = terms + 4 * i;
-    const double *f = rad + t[0] * nr * (order + 1) + q;
+  for (int i = in.columns[j]; i < in.columns[j + 1]; i++) {
+    auto t = in.terms + 4 * i;
+    const double *f = in.radial + t[0] * in.nr * (in.order + 1) + q;
     if (f[0] == 0.)
       continue;
-    const double *a = ang + t[1] + h * t[2];
+    const double *a = in.angles + t[1] + h * t[2];
     double factor = 0.;
     // A monomial of degree d connects ell to ell+d, ell+d-2, ...
     const int top = ell + t[3];
     for (int l = max(ell - t[3], top & 1); l <= top; l += 2)
-      factor += a[l * nh * t[2]] * f[l * nr];
+      factor += a[l * in.nh * t[2]] * f[l * in.nr];
     for (int power = 0; power < t[3]; power++)
-      factor *= nodes[q];
-    v += factor * coeff[4 * i];
+      factor *= in.nodes[q];
+    v += factor * in.coeff[4 * i];
     if (forces) {
-      dx += factor * coeff[4 * i + 1];
-      dy += factor * coeff[4 * i + 2];
-      dz += factor * coeff[4 * i + 3];
+      dx += factor * in.coeff[4 * i + 1];
+      dy += factor * in.coeff[4 * i + 2];
+      dz += factor * in.coeff[4 * i + 3];
     }
   }
   p[row + j * n] = v;
-  if (!single_l && !row_map)
-    wp[row + j * n] = v * weights[row];
+  if (!single_l && !in.row_map)
+    wp[row + j * n] = v * in.weights[row];
   if (forces) {
-    p[row + (j + k) * n] = dx;
-    p[row + (j + 2 * k) * n] = dy;
-    p[row + (j + 3 * k) * n] = dz;
+    p[row + (j + in.k) * n] = dx;
+    p[row + (j + 2 * in.k) * n] = dy;
+    p[row + (j + 3 * in.k) * n] = dz;
   }
 }
 
@@ -340,24 +323,31 @@ __global__ void reduce_gradient(int n, int k, const double *p,
 template <bool single_l = false>
 void launch(Workspace &work, const Job &job, const Layout &layout,
             const double *nodes, double *f, double *p, double *wp, int l = 0) {
-  const auto w = nodes + layout.weights, z = nodes + layout.exps,
-             ang = nodes + layout.angles, c = nodes + layout.coeff;
+  const auto w = nodes + layout.weights, z = nodes + layout.exps;
   const auto col = reinterpret_cast<const int *>(nodes + layout.columns);
-  const auto terms = col + layout.terms;
-  const int *row_map = job.compact ? col + layout.mapping : nullptr;
+  const ProjectionInput in{job.nr,
+                           job.nh,
+                           job.order,
+                           job.k,
+                           nodes,
+                           w,
+                           nodes + layout.angles,
+                           f,
+                           col,
+                           col + layout.terms,
+                           nodes + layout.coeff,
+                           job.compact ? col + layout.mapping : nullptr};
   radial<true><<<(size_t(job.np) * job.nr + threads - 1) / threads, threads, 0,
                  work.stream>>>(f, job.np, job.nr, job.order, nodes, z);
   OFFLOAD_CHECK(offloadGetLastError());
   const size_t rows = single_l ? size_t(job.nr) * (2 * l + 1) : layout.rows;
   int grid = job.k * ((rows + threads - 1) / threads);
   if (job.forces)
-    project<true, single_l><<<grid, threads, 0, work.stream>>>(
-        job.nr, job.nh, rows, job.order, job.k, nodes, w, ang, f, col, terms, c,
-        p, wp, l, row_map);
+    project<true, single_l>
+        <<<grid, threads, 0, work.stream>>>(in, rows, l, p, wp);
   else
-    project<false, single_l><<<grid, threads, 0, work.stream>>>(
-        job.nr, job.nh, rows, job.order, job.k, nodes, w, ang, f, col, terms, c,
-        p, wp, l, row_map);
+    project<false, single_l>
+        <<<grid, threads, 0, work.stream>>>(in, rows, l, p, wp);
   OFFLOAD_CHECK(offloadGetLastError());
   if (!single_l && job.compact) {
     // All magnetic components of a channel share its signed radial metric.
@@ -368,10 +358,10 @@ void launch(Workspace &work, const Job &job, const Layout &layout,
       const int rank = job.ranks[ell];
       if (!rank)
         continue;
-      check_blas(dgemm_batched(work.handle, op_n, op_n, rank, job.k, rank, &one,
-                               metric, rank, 0, p + offset, job.compact, rank,
-                               &zero, wp + offset, job.compact, rank,
-                               2 * ell + 1));
+      offload_blasDgemmStridedBatched(
+          work.handle, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, rank, job.k, rank,
+          &one, metric, rank, 0, p + offset, job.compact, rank, &zero,
+          wp + offset, job.compact, rank, 2 * ell + 1);
       offset += (2 * ell + 1) * rank;
       metric += rank * rank;
     }
@@ -385,17 +375,19 @@ void products(Workspace &work, int n, int k, int count, int forces, double *p,
   const size_t nk = size_t(n) * k, kk = size_t(k) * k,
                stride = nk * (1 + 3 * forces);
   if (count == 1) {
-    check_blas(dgemm(work.handle, op_t, op_n, k, k, n, &one, p, n, wp, n, &zero,
-                     v, k));
+    offload_blasDgemm(work.handle, OFFLOAD_BLAS_OP_T, OFFLOAD_BLAS_OP_N, k, k,
+                      n, &one, p, n, wp, n, &zero, v, k);
     if (forces)
-      check_blas(dgemm(work.handle, op_n, op_n, n, k, k, &one, wp, n, density,
-                       k, &zero, p, n));
+      offload_blasDgemm(work.handle, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, n, k,
+                        k, &one, wp, n, density, k, &zero, p, n);
   } else {
-    check_blas(dgemm_batched(work.handle, op_t, op_n, k, k, n, &one, p, n,
-                             stride, wp, n, nk, &zero, v, k, kk, count));
+    offload_blasDgemmStridedBatched(work.handle, OFFLOAD_BLAS_OP_T,
+                                    OFFLOAD_BLAS_OP_N, k, k, n, &one, p, n,
+                                    stride, wp, n, nk, &zero, v, k, kk, count);
     if (forces)
-      check_blas(dgemm_batched(work.handle, op_n, op_n, n, k, k, &one, wp, n,
-                               nk, density, k, kk, &zero, p, n, stride, count));
+      offload_blasDgemmStridedBatched(
+          work.handle, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, n, k, k, &one, wp,
+          n, nk, density, k, kk, &zero, p, n, stride, count);
   }
   // Projection values are dead after P^T WP. Their storage now holds WP D.
   if (forces) {
@@ -538,8 +530,9 @@ extern "C" int cp2k_ecp_relativistic(const Job *job, int l, int na, int nc,
   launch<true>(work, j, layout, base, f, p, nullptr, l);
 
   const double one = 1., zero = 0.;
-  check_blas(dgemm(work.handle, op_t, op_n, nm * j.k, 2 * nc, nr, &one, p, nr,
-                   weights + nr, nr, &zero, mom, nm * j.k));
+  offload_blasDgemm(work.handle, OFFLOAD_BLAS_OP_T, OFFLOAD_BLAS_OP_N, nm * j.k,
+                    2 * nc, nr, &one, p, nr, weights + nr, nr, &zero, mom,
+                    nm * j.k);
   relativistic_operator<<<dim3((nk + threads - 1) / threads, 4), threads, 0,
                           work.stream>>>(nr, nm, na, nc, j.k, weights,
                                          weights + nw, weights + nw + ns, p,
@@ -549,9 +542,10 @@ extern "C" int cp2k_ecp_relativistic(const Job *job, int l, int na, int nc,
     const bool ket = d > 3;
     const double *left = ket ? rotated : p + nk * d;
     const double *right = (ket ? p + nk * (d - 3) : rotated) + n * na;
-    check_blas(dgemm_batched(work.handle, op_t, op_n, na, nb, n, &one, left, n,
-                             ket ? nk : 0, right, n, ket ? 0 : nk, &zero,
-                             v + d * 4 * ab, na, ab, 4));
+    offload_blasDgemmStridedBatched(work.handle, OFFLOAD_BLAS_OP_T,
+                                    OFFLOAD_BLAS_OP_N, na, nb, n, &one, left, n,
+                                    ket ? nk : 0, right, n, ket ? 0 : nk, &zero,
+                                    v + d * 4 * ab, na, ab, 4);
   }
   offloadMemcpyAsyncDtoH(out, v, output * sizeof(double), work.stream);
   offloadStreamSynchronize(work.stream);
