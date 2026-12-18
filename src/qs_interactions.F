@@ -34,6 +34,7 @@ MODULE qs_interactions
                                               gth_potential_type,&
                                               set_potential,&
                                               sgp_potential_type
+   USE grpp_methods,                    ONLY: extend_grpp_radius
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_string_length,&
@@ -82,17 +83,12 @@ CONTAINS
 
       INTEGER :: handle, i, iexp_ppl, ikind, ip, iprj_ppnl, j, l, lppl, lppnl, lppsl, lprj, &
          lprj_ppnl, maxl, n_local, nexp_lpot, nexp_lsd, nexp_ppl, nkind, nloc
-      INTEGER, DIMENSION(0:10)                           :: npot
-      INTEGER, DIMENSION(1:10)                           :: nrloc
-      INTEGER, DIMENSION(1:15, 0:10)                     :: nrpot
       INTEGER, DIMENSION(:), POINTER                     :: nct_lpot, nct_lsd, nprj, nprj_ppnl
       LOGICAL                                            :: ecp_local, ecp_semi_local, llsd, lpot, &
                                                             paw_atom
       LOGICAL, DIMENSION(0:5)                            :: is_nonlocal
       REAL(KIND=dp) :: alpha_core_charge, alpha_ppl, ccore_charge, cerf_ppl, core_charge_radius, &
          cval, ppl_radius, ppnl_radius, rcprj, zeta
-      REAL(KIND=dp), DIMENSION(1:10)                     :: aloc, bloc
-      REAL(KIND=dp), DIMENSION(1:15, 0:10)               :: apot, bpot
       REAL(KIND=dp), DIMENSION(:), POINTER               :: a_local, a_nonlocal, alpha_lpot, &
                                                             alpha_lsd, alpha_ppnl, c_local, &
                                                             cexp_ppl
@@ -279,11 +275,12 @@ CONTAINS
                END IF
                ppl_radius = MAX(ppl_radius, sgp_potential%upf_local%radial%radius)
             ELSE IF (ecp_local) THEN
-               CALL get_potential(potential=sgp_potential, nloc=nloc, nrloc=nrloc, aloc=aloc, bloc=bloc)
+               nloc = sgp_potential%nloc
                DO i = 1, nloc
-                  lppl = MAX(0, nrloc(i) - 2)
+                  lppl = MAX(0, sgp_potential%nrloc(i) - 2)
                   ppl_radius = MAX(ppl_radius, &
-                                   exp_radius(lppl, bloc(i), qs_control%eps_ppl, aloc(i), rlow=ppl_radius))
+                                   exp_radius(lppl, sgp_potential%bloc(i), qs_control%eps_ppl, sgp_potential%aloc(i), &
+                                              rlow=ppl_radius))
                END DO
             ELSE
                CALL get_potential(potential=sgp_potential, n_local=n_local, a_local=a_local, c_local=c_local)
@@ -295,13 +292,19 @@ CONTAINS
             ! Calculate the radii of the semi-local part
             CALL get_potential(potential=sgp_potential, ecp_semi_local=ecp_semi_local)
             IF (ecp_semi_local) THEN
-               CALL get_potential(potential=sgp_potential, sl_lmax=lppsl, npot=npot, nrpot=nrpot, &
-                                  apot=apot, bpot=bpot)
+               IF (ALLOCATED(qs_kind_set(ikind)%grpp_channels)) THEN
+                  CALL extend_grpp_radius(qs_kind_set(ikind)%grpp_channels, qs_control%eps_ppl, ppl_radius)
+               END IF
+               lppsl = sgp_potential%sl_lmax
                DO l = 0, lppsl
-                  DO i = 1, npot(l)
-                     lppl = MAX(0, nrpot(i, l) - 2)
+                  DO i = 1, sgp_potential%npot(l)
+                     IF (sgp_potential%apot(i, l) == 0.0_dp) CYCLE
+                     IF (.NOT. (sgp_potential%bpot(i, l) > 0.0_dp)) THEN
+                        CPABORT("Semilocal ECP requires positive Gaussian exponents")
+                     END IF
+                     lppl = MAX(0, sgp_potential%nrpot(i, l) - 2)
                      ppl_radius = MAX(ppl_radius, &
-                                      exp_radius(lppl, bpot(i, l), qs_control%eps_ppl, apot(i, l), &
+                                      exp_radius(lppl, sgp_potential%bpot(i, l), qs_control%eps_ppl, sgp_potential%apot(i, l), &
                                                  rlow=ppl_radius))
                   END DO
                END DO

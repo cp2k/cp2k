@@ -61,7 +61,11 @@ PROGRAM atom_upf_unittest
                                               create_grid_atom,&
                                               deallocate_grid_atom,&
                                               grid_atom_type
-   USE upf_types,                       ONLY: upf_has_complete_partial_waves,&
+   USE upf_projector_integrals,         ONLY: angular_operators,&
+                                              upf_projector_init,&
+                                              upf_projector_type
+   USE upf_types,                       ONLY: split_j_projector,&
+                                              upf_has_complete_partial_waves,&
                                               upf_nlcc_kinetic
 
    IMPLICIT NONE
@@ -79,6 +83,8 @@ PROGRAM atom_upf_unittest
    CALL check_projector_addition_theorem()
    CALL check_atomic_potential()
    CALL check_upf_units()
+   CALL check_spin_orbit_upf()
+   CALL check_j_projectors()
    CALL check_nlcc_fit()
    CALL check_basis_origin()
    CALL check_basis_derivatives()
@@ -694,6 +700,91 @@ CONTAINS
          CALL close_file(unit, file_status="DELETE")
       END IF
    END SUBROUTINE check_upf_units
+
+! **************************************************************************************************
+!> \brief Check the p3/2 and p1/2 projectors and a radial off-diagonal coupling in Ry.
+! **************************************************************************************************
+   SUBROUTINE check_spin_orbit_upf()
+      CHARACTER(LEN=*), PARAMETER :: fixture = 'upf-spin-orbit-test.upf'
+
+      INTEGER                                            :: axis, unit
+      TYPE(atom_upfpot_type)                             :: radial
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(upf_projector_type)                           :: proj
+
+      logger => cp_get_default_logger()
+      IF (logger%para_env%is_source()) THEN
+         CALL open_file(fixture, unit_number=unit, file_status="REPLACE", file_action="WRITE")
+         WRITE (unit, '(A)') &
+            '<UPF version="2.0.1">', &
+            '<PP_HEADER element="He" pseudo_type="NC" z_valence="2" has_so="T"', &
+            ' mesh_size="3" number_of_proj="3" l_max="1" />', &
+            '<PP_MESH mesh="3">', '<PP_R type="real" size="3">', '0.5 1 1.5', '</PP_R>', &
+            '<PP_RAB type="real" size="3">', '0.5 0.5 0.5', '</PP_RAB>', '</PP_MESH>', &
+            '<PP_LOCAL>', '-6 -4 -2', '</PP_LOCAL>', '<PP_NONLOCAL>', &
+            '<PP_BETA.1 index="1" angular_momentum="1" size="3">', '1 2 3', '</PP_BETA.1>', &
+            '<PP_BETA.2 index="2" angular_momentum="1" size="3">', '2 1 3', '</PP_BETA.2>', &
+            '<PP_BETA.3 index="3" angular_momentum="1" size="3">', '3 1 2', '</PP_BETA.3>', &
+            '<PP_DIJ type="real" size="9">', '6 0 3 0 12 0 3 0 3', '</PP_DIJ>', '</PP_NONLOCAL>', &
+            '<PP_SPIN_ORB>', '<PP_RELBETA.3 index="3" lll="1" jjj="1.5"/>', &
+            '<PP_RELBETA.1 index="1" lll="1" jjj="1.5"/>', &
+            '<PP_RELBETA.2 jjj="0.5" lll="1" index="2"/>', '</PP_SPIN_ORB>', '</UPF>'
+         CALL close_file(unit)
+      END IF
+      CALL logger%para_env%sync()
+      CALL atom_read_upf(radial, fixture)
+      CALL upf_projector_init(radial, 0, proj)
+      IF (.NOT. ALLOCATED(proj%d_so)) ERROR STOP "Missing NC spin-orbit coupling"
+      IF (MAXVAL(ABS([proj%d(1, 1), proj%d(4, 4), proj%d(7, 7), proj%d(1, 7)] - &
+                     [2.0_dp, 2.0_dp, 1.0_dp, 1.0_dp])) > 1.e-14_dp) ERROR STOP "Incorrect spin average"
+      ! CP2K real p harmonics are ordered y,z,x. The generator is -Im(L_z).
+      IF (MAXVAL(ABS([proj%d_so(1, 3, 3), proj%d_so(4, 6, 3), proj%d_so(1, 9, 3)] - &
+                     [-2.0_dp, 4.0_dp, -1.0_dp])) > 1.e-14_dp) ERROR STOP "Incorrect spin-orbit splitting"
+      DO axis = 1, 3
+         IF (MAXVAL(ABS(proj%d_so(:, :, axis) + TRANSPOSE(proj%d_so(:, :, axis)))) > 1.e-14_dp) THEN
+            ERROR STOP "Non-antisymmetric NC spin-orbit generator"
+         END IF
+      END DO
+      CALL logger%para_env%sync()
+      IF (logger%para_env%is_source()) THEN
+         CALL open_file(fixture, unit_number=unit, file_status="OLD")
+         CALL close_file(unit, file_status="DELETE")
+      END IF
+   END SUBROUTINE check_spin_orbit_upf
+
+! **************************************************************************************************
+!> \brief Reconstruct the two j projectors with Pauli matrices, from s through g shells.
+! **************************************************************************************************
+   SUBROUTINE check_j_projectors()
+      COMPLEX(dp), PARAMETER                             :: ii = (0.0_dp, 1.0_dp)
+
+      COMPLEX(dp), ALLOCATABLE                           :: ls(:, :), p(:, :)
+      INTEGER                                            :: i, l, n, two_j
+      REAL(dp)                                           :: scalar, spin
+      REAL(dp), ALLOCATABLE                              :: op(:, :, :)
+
+      CALL init_orbital_pointers(4)
+      CALL init_spherical_harmonics(4, -1)
+      DO l = 0, 4
+         n = 2*l + 1
+         ALLOCATE (op(n, n, 0:3), ls(2*n, 2*n), p(2*n, 2*n))
+         CALL angular_operators(l, op)
+         ls(:n, :n) = 0.5_dp*ii*op(:, :, 3)
+         ls(n + 1:, n + 1:) = -ls(:n, :n)
+         ls(:n, n + 1:) = 0.5_dp*(ii*op(:, :, 1) + op(:, :, 2))
+         ls(n + 1:, :n) = CONJG(TRANSPOSE(ls(:n, n + 1:)))
+         DO two_j = ABS(2*l - 1), 2*l + 1, 2
+            CALL split_j_projector(l, two_j, scalar, spin)
+            p(:, :) = spin*ls
+            DO i = 1, 2*n
+               p(i, i) = p(i, i) + scalar
+            END DO
+            IF (MAXVAL(ABS(MATMUL(p, p) - p)) > 1.e-13_dp) ERROR STOP "Non-idempotent j projector"
+            IF (ABS(SUM([(p(i, i), i=1, 2*n)]) - (two_j + 1)) > 1.e-13_dp) ERROR STOP "Incorrect j degeneracy"
+         END DO
+         DEALLOCATE (op, ls, p)
+      END DO
+   END SUBROUTINE check_j_projectors
 
 ! **************************************************************************************************
 !> \brief Compare the converted atomic SGP operator with analytic Gaussian integrals.

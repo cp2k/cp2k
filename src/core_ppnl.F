@@ -270,7 +270,9 @@ CONTAINS
                   END IF
                END IF
                IF (do_soc .AND. ALLOCATED(sgp_potential%upf_data)) THEN
-                  CPABORT("Spin-orbit UPF projectors are not supported")
+                  IF (.NOT. ALLOCATED(sgp_potential%upf_projectors%d_so)) THEN
+                     CPABORT("SOC needs fully relativistic NC UPFs")
+                  END IF
                END IF
             END IF
          END DO
@@ -476,6 +478,12 @@ CONTAINS
                         MATMUL(TRANSPOSE(sphi_a(1:np, sgfa:sgfa + na - 1)), upf_int(:, :, i))
                   END DO
                   clist%achint(sgfa:sgfa + na - 1, :, 1) = MATMUL(clist%acint(sgfa:sgfa + na - 1, :, 1), upf%d)
+                  IF (do_soc) THEN
+                     DO i = 1, 3
+                        clist%alkint(sgfa:sgfa + na - 1, :, i) = &
+                           MATMUL(clist%acint(sgfa:sgfa + na - 1, :, 1), upf%d_so(:, :, i))
+                     END DO
+                  END IF
                   DEALLOCATE (upf_int)
                ELSE
                   ! SGP potential

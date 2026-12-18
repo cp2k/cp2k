@@ -360,6 +360,9 @@ list(
   kpoint_z_vector_solver.F
   kpsym.F
   pseudopotentials/libgrpp_integrals.F
+  pseudopotentials/semilocal_ecp.F
+  pseudopotentials/relativistic_ecp.F
+  pseudopotentials/grpp_methods.F
   libint_2c_3c.F
   coulomb_integral_interface.F
   libint_wrapper.F
@@ -1733,6 +1736,7 @@ set(CP2K_PROGS_F
     pseudopotentials/atom_upf_unittest.F
     xc/xc_semilocal_unittest.F
     pseudopotentials/upf_projector_integrals_unittest.F
+    pseudopotentials/semilocal_ecp_unittest.F
     pseudopotentials/upf_local_integrals_unittest.F
     gapw_unittest.F
     kpoint_lattice_fft_unittest.F

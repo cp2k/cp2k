@@ -3295,8 +3295,8 @@ CONTAINS
                           "energy only), with or without a dispersion correction (pair potential or "// &
                           "non-local van der Waals functional). DFT+U is supported without "// &
                           "SELF_CONSISTENT (DFT+U%METHOD LOWDIN or TENSORIAL with k points, MULLIKEN). "// &
-                          "All other settings (for example UKS, hybrid functionals, NLCC "// &
-                          "pseudopotentials, external fields) stop with an error message.", &
+                          "A non-linear core correction (NLCC) requires GPW and an LDA or GGA functional. "// &
+                          "Unsupported settings (for example UKS or external fields) stop with an error message.", &
                           n_keywords=4, n_subsections=1, repeats=.FALSE., &
                           citations=[Hartwigsen1998, Boettger2000])
 
@@ -3311,16 +3311,19 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
                           description="Selects where the spin-orbit matrices come from. Use GTH for "// &
-                          "atoms with GTH pseudopotentials and X2C for all-electron atoms.", &
+                          "pseudopotential spin-orbit terms and X2C for all-electron atoms.", &
                           usage="METHOD X2C", &
                           enum_c_vals=s2a("GTH", "X2C"), &
                           enum_i_vals=[soc_method_gth, soc_method_x2c], &
-                          enum_desc=s2a("Spin-orbit part of the GTH pseudopotentials (Hartwigsen, "// &
-                                        "Goedecker, Hutter 1998). The POTENTIAL file must contain the "// &
-                                        "spin-orbit coefficients of every element (for example "// &
-                                        "GTH_SOC_POTENTIALS). Atoms with an all-electron potential get "// &
-                                        "no spin-orbit coupling (warning). Works with QS%METHOD GPW and "// &
-                                        "GAPW (GAPW not with SELF_CONSISTENT).", &
+                          enum_desc=s2a("Spin-orbit part of the pseudopotentials. GTH potentials must "// &
+                                        "include spin-orbit coefficients (for example GTH_SOC_POTENTIALS). "// &
+                                        "UPF potentials must be fully relativistic and norm-conserving. "// &
+                                        "For semilocal ECPs, use POTENTIAL GRPP, POTENTIAL MOLECP with "// &
+                                        "spin-orbit terms, or specify differences in KIND%GRPP_CHANNEL. "// &
+                                        "A scalar ECP alone does not define a spin-orbit splitting. "// &
+                                        "Atoms with an all-electron potential get no spin-orbit coupling "// &
+                                        "(warning). Works with GPW and, without SELF_CONSISTENT, also "// &
+                                        "with GAPW and GAPW_XC.", &
                                         "Spin-orbit coupling of the exact two-component (X2C) "// &
                                         "Hamiltonian for all-electron atoms. Needs "// &
                                         "DFT%RELATIVISTIC%METHOD X2C (otherwise the run stops) and "// &
@@ -3352,7 +3355,7 @@ CONTAINS
                           "step, and the electron density is the density of the occupied spinors. The "// &
                           "total energy contains the expectation value of the spin-orbit operator. Needs "// &
                           "SCF%DIAGONALIZATION with ALGORITHM STANDARD and density mixing; not with "// &
-                          "QS%METHOD GAPW (so not with METHOD X2C) and not with DFT+U.", &
+                          "QS%METHOD GAPW or GAPW_XC (so not with METHOD X2C) and not with DFT+U.", &
                           usage="SELF_CONSISTENT", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)

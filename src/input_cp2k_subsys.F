@@ -13,13 +13,9 @@
 ! **************************************************************************************************
 MODULE input_cp2k_subsys
 
-   USE bibliography,                    ONLY: Goedecker1996,&
-                                              Guidon2010,&
-                                              Hartwigsen1998,&
-                                              Krack2005,&
-                                              McGrath2005,&
-                                              VandeVondele2005a,&
-                                              VandeVondele2007
+   USE bibliography,                    ONLY: &
+        FloresMoreno2006, Goedecker1996, Guidon2010, Hartwigsen1998, Krack2005, McGrath2005, &
+        Mirhosseini2026, Oleynichenko2023, VandeVondele2005a, VandeVondele2007
    USE cell_types,                      ONLY: &
         cell_sym_cubic, cell_sym_hexagonal_gamma_120, cell_sym_hexagonal_gamma_60, &
         cell_sym_monoclinic, cell_sym_monoclinic_gamma_ab, cell_sym_none, cell_sym_orthorhombic, &
@@ -1246,14 +1242,14 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="POTENTIAL_FILE_NAME", &
-                          description="The name of the file where to find this kinds pseudopotential."// &
-                          " Default file is specified in DFT section.", &
+                          description="Pseudopotential library for this kind. By default, CP2K searches the files "// &
+                          "specified by [POTENTIAL_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.DFT.POTENTIAL_FILE_NAME) in DFT.", &
                           usage="POTENTIAL_FILE_NAME <PSEUDO-POTENTIAL-FILE-NAME>", default_c_val="-", n_var=1)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="POTENTIAL_TYPE", &
-                          description="The type of this kinds pseudopotential (ECP, ALL, GTH, UPS).", &
+                          description="See [POTENTIAL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.POTENTIAL) for the available types.", &
                           deprecation_notice="Use 'POTENTIAL <TYPE> ...' instead.", &
                           usage="POTENTIAL_TYPE <TYPE>", default_c_val="", n_var=1)
       CALL section_add_keyword(section, keyword)
@@ -1262,13 +1258,25 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="POTENTIAL", &
                           variants=["POT"], &
                           description= &
-                          "The type (ECP, ALL, GTH, UPS) and name of the "// &
-                          "pseudopotential for the defined kind. Use GTH potentials "// &
-                          "for most GPW calculations, ECP for Gaussian-integral effective core "// &
-                          "potentials, and ALL for all-electron calculations.", &
-                          usage="POTENTIAL [type] <POTENTIAL-NAME>", type_of_var=char_t, &
+                          "Selects the potential for this kind. CP2K infers the type from the prefix of names "// &
+                          "such as `GTH-PBE-q6`. For new GPW calculations, prefer a matching GTH potential and basis "// &
+                          "from the UZH protocol when available for the element and functional. In DFT, set "// &
+                          "`POTENTIAL_FILE_NAME POTENTIAL_UZH` and `BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH`. "// &
+                          "For oxygen with PBE, use `POTENTIAL GTH-PBE-q6` and `BASIS_SET DZVP-MOLOPT-PBE-GTH-q6`. "// &
+                          "`POTENTIAL ECP <name>` selects a semilocal Gaussian effective core potential from a library. "// &
+                          "`POTENTIAL GENECP <file>` reads scalar Gaussian GenECP blocks. `POTENTIAL MOLECP <file>` "// &
+                          "reads explicit Molpro ECP blocks, including optional spin-orbit terms. Supply only ECP "// &
+                          "blocks with one element symbol per header, without basis sets or job directives. "// &
+                          "`POTENTIAL GRPP <file>` reads the starred `ecp.inp` format of libgrpp, including AREP, ESOP "// &
+                          "and outer-core pseudospinors. "// &
+                          "Set [GRPP_CORE_ELECTRONS](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.GRPP_CORE_ELECTRONS) for each "// &
+                          "GRPP kind and enable DFT%SOC for spin-orbit coupling. `POTENTIAL UPF <file>` reads a Unified "// &
+                          "Pseudopotential Format file. Use `POTENTIAL ALL` for all-electron calculations or "// &
+                          "`POTENTIAL CNEO` for quantum nuclei.", &
+                          usage="POTENTIAL [type] <name-or-file>", type_of_var=char_t, &
                           default_c_vals=[" ", " "], &
-                          citations=[Goedecker1996, Hartwigsen1998, Krack2005], n_var=-1)
+                          citations=[Goedecker1996, Hartwigsen1998, Krack2005, Mirhosseini2026, &
+                                     FloresMoreno2006, Oleynichenko2023], n_var=-1)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -1286,10 +1294,17 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="GRPP_CORE_ELECTRONS", &
+                          description="Number of electrons replaced by POTENTIAL GRPP. Required because the file "// &
+                          "identifies the element by nuclear charge only. Set to zero for an empty core.", &
+                          usage="GRPP_CORE_ELECTRONS 28", default_i_val=-1)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="ECP_SEMI_LOCAL", &
                           description="Use ECPs in the original semi-local form."// &
-                          " This requires the availability of the corresponding integral library."// &
-                          " If set to False, a fully nonlocal one-center expansion of the ECP is constructed.", &
+                          " CP2K integrates the angular projections and radial Gaussian channels directly."// &
+                          " Conversion to a separable potential (F) is not supported.", &
                           usage="ECP_SEMI_LOCAL {T,F}", default_l_val=.TRUE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -1466,6 +1481,41 @@ CONTAINS
       CALL section_release(subsection)
 
       CALL create_potential_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL section_create(subsection, __LOCATION__, name="GRPP_CHANNEL", repeats=.TRUE., &
+                          description="Add a spin-orbit splitting or an outer-core correction to a scalar ECP. "// &
+                          "Use atomic units. Supply all channels of the same (l,j) together on this kind.")
+      CALL keyword_create(keyword, __LOCATION__, name="L", default_i_val=-1, &
+                          description="Orbital angular momentum of this channel.")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="TWO_J", default_i_val=-1, &
+                          description="For outer-core corrections use twice j (2*l+1 or 2*l-1) and U_nlj-U_val,lj. "// &
+                          "Omit for the spin-orbit difference U_(l+1/2)-U_(l-1/2). CP2K applies 2/(2*l+1).")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="POWER", n_var=-1, type_of_var=integer_t, &
+                          description="Powers n of the radial terms c*r**(n-2)*exp(-beta*r**2).")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="EXPONENT", n_var=-1, type_of_var=real_t, &
+                          description="Gaussian exponents beta in the order of POWER.")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="COEFFICIENT", n_var=-1, type_of_var=real_t, &
+                          description="Potential coefficients c in the order of POWER.")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="CORE_EXPONENT", n_var=-1, type_of_var=real_t, &
+                          description="Gaussian exponents of the outer-core orbital.")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="CORE_COEFFICIENT", n_var=-1, type_of_var=real_t, &
+                          description="Contraction coefficients of radially normalized r**l*exp(-alpha*r**2) primitives.")
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

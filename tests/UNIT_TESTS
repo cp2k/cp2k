@@ -31,6 +31,7 @@ upf_inverse_unittest
 xc_semilocal_unittest
 skala_periodic_partition_unittest
 upf_projector_integrals_unittest
+semilocal_ecp_unittest
 upf_local_integrals_unittest
 gapw_unittest
 qs_fod_unittest

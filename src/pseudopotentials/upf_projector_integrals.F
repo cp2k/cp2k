@@ -6,23 +6,21 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Half-numerical overlaps with the original scalar UPF radial projectors.
+!> \brief Half-numerical overlaps with the original UPF radial projectors.
 !>        Cartesian polynomials and angular products are integrated analytically.
 !>        Only a radial quadrature remains; no fit or rotation of projector identities
 !>        is performed. The UPF reader preserves the tabulated beta amplitude and
 !>        includes the Ry-to-Hartree factor in the coupling matrix D.
 ! **************************************************************************************************
 MODULE upf_projector_integrals
-   USE ISO_C_BINDING,                   ONLY: C_DOUBLE,&
-                                              C_INT
    USE ai_cartesian_operators,          ONLY: cartesian_ladder,&
                                               cartesian_ladder_map,&
                                               cartesian_translate
+   USE gaunt_coefficients,              ONLY: real_gaunt_coefficients
    USE kinds,                           ONLY: dp
-   USE libgrpp,                         ONLY: libgrpp_init
-   USE mathconstants,                   ONLY: dfac,&
-                                              fourpi,&
+   USE mathconstants,                   ONLY: fourpi,&
                                               maxfac
+   USE mathlib,                         ONLY: binomial
    USE orbital_pointers,                ONLY: coset,&
                                               indco,&
                                               init_orbital_pointers,&
@@ -30,6 +28,7 @@ MODULE upf_projector_integrals
                                               ncoset
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics,&
                                               orbtramat
+   USE spherical_harmonics,             ONLY: y_lm
    USE upf_types,                       ONLY: atom_upfpot_type,&
                                               upf_radial_weights
 #include "../base/base_uses.f90"
@@ -43,22 +42,85 @@ MODULE upf_projector_integrals
       REAL(KIND=dp) :: radius = 0.0_dp
       INTEGER, ALLOCATABLE :: radial_index(:), angular_index(:), lbeta(:)
       REAL(KIND=dp), ALLOCATABLE :: r(:), weighted_beta(:, :), d(:, :), gaunt(:, :, :)
+      REAL(dp), ALLOCATABLE :: d_so(:, :, :)
    END TYPE upf_projector_type
 
    PUBLIC :: upf_projector_type, upf_projector_init, upf_projector_overlap
-   PUBLIC :: upf_projector_bloch_overlap
+   PUBLIC :: upf_projector_bloch_overlap, projector_angular_factors, angular_operators
    PUBLIC :: upf_projector_angular_init, upf_projector_product_gaunt
 
-   INTERFACE
-      FUNCTION scaled_bessel(n, x) RESULT(value) BIND(C, name="libgrpp_modified_bessel_scaled")
-         IMPORT :: C_DOUBLE, C_INT
-         INTEGER(C_INT), VALUE :: n
-         REAL(C_DOUBLE), VALUE :: x
-         REAL(C_DOUBLE) :: value
-      END FUNCTION scaled_bessel
-   END INTERFACE
+   PUBLIC :: bessel_sequence
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Evaluate exp(-t) times all modified spherical Bessel functions through lmax.
+!>        Use a positive series where upward recurrence suffers from cancellation.
+!> \param t Nonnegative argument.
+!> \param f Scaled values.
+! **************************************************************************************************
+   PURE SUBROUTINE bessel_sequence(t, f)
+      REAL(dp), INTENT(IN)                               :: t
+      REAL(dp), INTENT(OUT)                              :: f(0:)
+
+      INTEGER                                            :: k, l, n
+      REAL(dp)                                           :: ex, invt, seed, term
+
+      ! n*(n+1)/(2*t) measures the first relative correction in the large-t expansion.
+      ! Avoid upward cancellation below t=6. Above 600, use recurrence before exp(-t) underflows.
+      n = UBOUND(f, 1)
+      IF (t == 0.0_dp) THEN
+         f = 0.0_dp
+         f(0) = 1.0_dp
+      ELSE IF (t < MIN(600.0_dp, MAX(6.0_dp, 0.5_dp*n*(n + 1)))) THEN
+         seed = EXP(-t)
+         ! Adjacent series terms differ by (2*n+2*k+1)/t. Recover
+         ! both highest orders from one sum, then recur down without
+         ! cancellation. The leading seed exp(-t)*t**n/(2*n+1)!! becomes
+         ! tiny near zero. Use separate series below 1e-10 through order 24,
+         ! and switch earlier (1e-4) at higher orders to protect the seed.
+         IF (n >= 2 .AND. t >= MERGE(1.e-10_dp, 1.e-4_dp, n <= 24)) THEN
+            DO l = 0, n - 1
+               seed = seed*t/(2*l + 3)
+            END DO
+            term = seed
+            f(n) = seed
+            f(n - 1) = seed*(2*n + 1)
+            k = 0
+            DO WHILE (term > EPSILON(t)*f(n))
+               k = k + 1
+               term = term*(t*t)/REAL(2*k*(2*n + 2*k + 1), dp)
+               f(n) = f(n) + term
+               f(n - 1) = f(n - 1) + term*(2*n + 2*k + 1)
+            END DO
+            invt = 1.0_dp/t
+            f(n - 1) = f(n - 1)*invt
+            DO l = n - 1, 1, -1
+               f(l - 1) = f(l + 1) + (2*l + 1)*invt*f(l)
+            END DO
+            RETURN
+         END IF
+         DO l = 0, n
+            term = seed
+            f(l) = seed
+            k = 0
+            DO WHILE (term > EPSILON(t)*f(l))
+               k = k + 1
+               term = term*(t*t)/REAL(2*k*(2*l + 2*k + 1), dp)
+               f(l) = f(l) + term
+            END DO
+            seed = seed*t/(2*l + 3)
+         END DO
+      ELSE
+         invt = 1.0_dp/t
+         ex = EXP(-2*t)
+         f(0) = 0.5_dp*(1.0_dp - ex)*invt
+         IF (n > 0) f(1) = (0.5_dp*(1.0_dp + ex) - f(0))*invt
+         DO l = 1, n - 1
+            f(l + 1) = f(l - 1) - (2*l + 1)*invt*f(l)
+         END DO
+      END IF
+   END SUBROUTINE bessel_sequence
 
 ! **************************************************************************************************
 !> \brief Contract atom-local hard projectors with native Gaussian AOs and explicit Bloch images.
@@ -85,7 +147,6 @@ CONTAINS
                                           kinetic, kinetic_response)
       USE basis_set_types, ONLY: gto_basis_set_type
       USE mathconstants, ONLY: twopi
-      USE orbital_pointers, ONLY: coset
       TYPE(gto_basis_set_type), INTENT(IN)               :: basis
       TYPE(upf_projector_type), INTENT(IN)               :: hard
       REAL(dp), INTENT(IN)                               :: center(3), ao_center(3), cell(3, 3)
@@ -208,12 +269,11 @@ CONTAINS
       REAL(dp), ALLOCATABLE                              :: weights(:)
 
       CPASSERT(degree >= 0)
-      IF (pot%has_so) THEN
-         CPABORT("Spin-orbit UPF projectors are not supported")
+      IF (pot%has_so .AND. (pot%is_ultrasoft .OR. pot%is_paw .OR. .NOT. ALLOCATED(pot%dion_so))) THEN
+         CPABORT("Spin-orbit UPF requires NC data with j projectors")
       END IF
       CPASSERT(pot%number_of_proj > 0)
       CALL upf_projector_angular_init(pot%lbeta, degree, projectors)
-      CALL libgrpp_init()
 
       n = SIZE(pot%r)
       CPASSERT(n >= 3)
@@ -251,7 +311,87 @@ CONTAINS
          END DO
       END DO
 
+      IF (pot%has_so) CALL upf_spin_orbit_init(pot, projectors)
    END SUBROUTINE upf_projector_init
+
+! **************************************************************************************************
+!> \brief Imaginary part of -i r cross grad on real solid harmonics, in CP2K magnetic order.
+!> \param l Angular degree.
+!> \param op Identity and three real antisymmetric generators.
+! **************************************************************************************************
+   SUBROUTINE angular_operators(l, op)
+      INTEGER, INTENT(IN)                                :: l
+      REAL(dp), INTENT(OUT)                              :: op(:, :, 0:)
+
+      INTEGER                                            :: axis, i, j, k, p(3), q(3), s, t
+      REAL(dp)                                           :: rotated(2*l + 1, nco(l))
+
+      op = 0.0_dp
+      DO i = 1, 2*l + 1
+         op(i, i, 0) = 1.0_dp
+      END DO
+      DO axis = 1, 3
+         j = MOD(axis, 3) + 1
+         k = MOD(axis + 1, 3) + 1
+         rotated = 0.0_dp
+         DO s = 1, nco(l)
+            p = indco(:, ncoset(l - 1) + s)
+            IF (p(j) > 0) THEN
+               q = p
+               q(j) = q(j) - 1
+               q(k) = q(k) + 1
+               t = coset(q(1), q(2), q(3)) - ncoset(l - 1)
+               rotated(:, t) = rotated(:, t) + p(j)*orbtramat(l)%slm(:, s)
+            END IF
+            IF (p(k) > 0) THEN
+               q = p
+               q(k) = q(k) - 1
+               q(j) = q(j) + 1
+               t = coset(q(1), q(2), q(3)) - ncoset(l - 1)
+               rotated(:, t) = rotated(:, t) - p(k)*orbtramat(l)%slm(:, s)
+            END IF
+         END DO
+         op(:, :, axis) = MATMUL(orbtramat(l)%slm_inv, TRANSPOSE(rotated))
+         op(:, :, axis) = 0.5_dp*(op(:, :, axis) - TRANSPOSE(op(:, :, axis)))
+      END DO
+   END SUBROUTINE angular_operators
+
+! **************************************************************************************************
+!> \brief Expand the radial L.S coupling in the real harmonic basis used for UPF overlaps.
+!> \param pot NC dataset with j-resolved coupling.
+!> \param projectors Scalar and spin-orbit couplings in identical projector order.
+! **************************************************************************************************
+   SUBROUTINE upf_spin_orbit_init(pot, projectors)
+      TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
+      TYPE(upf_projector_type), INTENT(INOUT)            :: projectors
+
+      INTEGER                                            :: first, i, j, l, last, nm, offset
+      REAL(dp), ALLOCATABLE                              :: op(:, :, :)
+
+      ALLOCATE (projectors%d_so(projectors%nproj, projectors%nproj, 3), SOURCE=0.0_dp)
+      DO l = 1, projectors%lmax
+         IF (.NOT. ANY(pot%lbeta == l)) CYCLE
+         nm = 2*l + 1
+         ALLOCATE (op(nm, nm, 0:3))
+         CALL angular_operators(l, op)
+         first = 1
+         DO i = 1, pot%number_of_proj
+            last = first + 2*pot%lbeta(i)
+            IF (pot%lbeta(i) == l) THEN
+               offset = 1
+               DO j = 1, pot%number_of_proj
+                  ! The spinor builder expects -Im(L) and applies the spin 1/2.
+                  IF (pot%lbeta(j) == l) THEN
+                     projectors%d_so(first:last, offset:offset + nm - 1, :) = -pot%dion_so(i, j)*op(:, :, 1:3)
+                  END IF
+                  offset = offset + 2*pot%lbeta(j) + 1
+               END DO
+            END IF
+            first = last + 1
+         END DO
+         DEALLOCATE (op)
+      END DO
+   END SUBROUTINE upf_spin_orbit_init
 
 ! **************************************************************************************************
 !> \brief Prepare only the native real-harmonic mapping and angular product coefficients.
@@ -264,18 +404,23 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: lbeta(:), degree
       TYPE(upf_projector_type), INTENT(OUT)              :: projectors
 
-      INTEGER                                            :: a, b, i, k, l, lambda, m, p, powers(3), s
-      REAL(dp), ALLOCATABLE                              :: moments(:, :)
+      INTEGER, PARAMETER                                 :: xyz(3) = [4, 2, 3]
+
+      INTEGER                                            :: axis, i, j, k, l, m, n, nh, p, &
+                                                            powers(3), previous, s
+      INTEGER, POINTER                                   :: count_(:, :), source(:, :, :)
+      REAL(dp), POINTER                                  :: factor(:, :, :)
 
       CPASSERT(degree >= 0 .AND. SIZE(lbeta) > 0)
       CPASSERT(ALL(lbeta >= 0))
       projectors%degree = degree
       projectors%lmax = MAXVAL(lbeta)
       projectors%harmonic_max = degree + projectors%lmax
-      ! Both the factorial and bundled Bessel tables cover this range.
-      CPASSERT(projectors%harmonic_max <= MIN(20, maxfac/2))
+      ! Only the projector transformation needs (2*l)!; the product
+      ! harmonics are generated by normalized recurrence, not factorials.
+      CPASSERT(projectors%lmax <= maxfac/2 .AND. degree <= maxfac)
       CALL init_orbital_pointers(projectors%harmonic_max)
-      CALL init_spherical_harmonics(projectors%harmonic_max, -1)
+      CALL init_spherical_harmonics(projectors%lmax, -1)
       ALLOCATE (projectors%lbeta, SOURCE=lbeta)
       projectors%nproj = SUM(2*lbeta + 1)
       ALLOCATE (projectors%radial_index(projectors%nproj), projectors%angular_index(projectors%nproj))
@@ -292,28 +437,33 @@ CONTAINS
       ALLOCATE (projectors%gaunt(ncoset(degree), (projectors%lmax + 1)**2, &
                                  (projectors%harmonic_max + 1)**2))
       projectors%gaunt = 0.0_dp
-      DO s = 1, ncoset(degree)
-         k = SUM(indco(:, s))
-         DO l = 0, projectors%lmax
-            IF (.NOT. ANY(lbeta == l)) CYCLE
-            DO lambda = MAX(0, l - k), l + k
-               IF (MODULO(k + l + lambda, 2) /= 0) CYCLE
-               ALLOCATE (moments(nco(l), nco(lambda)))
-               DO b = 1, nco(lambda)
-                  DO a = 1, nco(l)
-                     powers = indco(:, s) + indco(:, ncoset(l - 1) + a) + indco(:, ncoset(lambda - 1) + b)
-                     moments(a, b) = 0.0_dp
-                     IF (ALL(MODULO(powers, 2) == 0)) THEN
-                        moments(a, b) = fourpi*PRODUCT(dfac(powers - 1))/dfac(SUM(powers) + 1)
-                     END IF
-                  END DO
-               END DO
-               projectors%gaunt(s, l*l + 1:(l + 1)**2, lambda*lambda + 1:(lambda + 1)**2) = &
-                  MATMUL(MATMUL(orbtramat(l)%slm, moments), TRANSPOSE(orbtramat(lambda)%slm))
-               DEALLOCATE (moments)
+      DO p = 1, projectors%nproj
+         i = projectors%angular_index(p)
+         projectors%gaunt(1, i, i) = 1.0_dp
+      END DO
+      IF (degree == 0) RETURN
+
+      ! Multiplication by a direction cosine couples only l to l+/-1,
+      ! with at most two magnetic partners each. Build the angular moments
+      ! recursively rather than subtracting large Cartesian expansions.
+      nh = projectors%harmonic_max
+      CALL real_gaunt_coefficients(factor, nh, 1, nh, source, count_)
+      factor = SQRT(fourpi/3.0_dp)*factor
+      DO s = 2, ncoset(degree)
+         powers = indco(:, s)
+         k = SUM(powers)
+         axis = MAXLOC(powers, DIM=1)
+         powers(axis) = powers(axis) - 1
+         previous = coset(powers(1), powers(2), powers(3))
+         axis = xyz(axis)
+         DO i = 1, (k + projectors%lmax + 1)**2
+            DO n = 1, count_(i, axis)
+               j = source(i, axis, n)
+               projectors%gaunt(s, :, i) = projectors%gaunt(s, :, i) + factor(i, axis, j)*projectors%gaunt(previous, :, j)
             END DO
          END DO
       END DO
+      DEALLOCATE (factor, source, count_)
    END SUBROUTINE upf_projector_angular_init
 
 ! **************************************************************************************************
@@ -344,6 +494,112 @@ CONTAINS
    END SUBROUTINE upf_projector_product_gaunt
 
 ! **************************************************************************************************
+!> \brief Normalized real harmonics in CP2K order, including on the polar axis.
+!> \param u Unit direction.
+!> \param nh Highest product degree.
+!> \param y Real harmonics indexed by l*l+l+1+m.
+! **************************************************************************************************
+   PURE SUBROUTINE real_harmonics(u, nh, y)
+      REAL(dp), INTENT(IN)                               :: u(3)
+      INTEGER, INTENT(IN)                                :: nh
+      REAL(dp), INTENT(OUT)                              :: y(:)
+
+      COMPLEX(dp)                                        :: phase, xy
+      INTEGER                                            :: i, l, m
+      REAL(dp)                                           :: a, b, cur, diagonal, prev, val
+
+      xy = CMPLX(u(1), u(2), dp)
+      phase = CMPLX(1.0_dp, 0.0_dp, dp)
+      diagonal = 1.0_dp/SQRT(fourpi)
+      DO m = 0, nh
+         IF (m > 0) THEN
+            phase = phase*xy
+            diagonal = diagonal*SQRT(REAL(2*m + 1, dp)/(2*m))
+            IF (m == 1) diagonal = diagonal*SQRT(2.0_dp)
+         END IF
+         prev = 0.0_dp
+         cur = diagonal
+         DO l = m, nh
+            i = l*l + l + 1
+            y(i + m) = cur*REAL(phase, dp)
+            IF (m > 0) y(i - m) = cur*AIMAG(phase)
+            IF (l == nh) EXIT
+            a = SQRT(REAL((2*l + 3)*(2*l + 1), dp)/((l + 1)**2 - m*m))
+            b = SQRT(REAL(l*l - m*m, dp)/MAX(1, 4*l*l - 1))
+            val = a*(u(3)*cur - b*prev)
+            prev = cur
+            cur = val
+         END DO
+      END DO
+   END SUBROUTINE real_harmonics
+
+! **************************************************************************************************
+!> \brief Angular projection of Cartesian monomials and translation to the
+!>        basis centre, common to UPF projectors and semilocal ECPs.
+!> \param projectors Precomputed angular products.
+!> \param degree Maximum Cartesian degree including derivatives.
+!> \param rac Projector centre minus basis centre.
+!> \param angular Coefficients of the modified spherical Bessel functions.
+!> \param shift Optional translation matrix cached for semilocal ECP contractions.
+! **************************************************************************************************
+   SUBROUTINE projector_angular_factors(projectors, degree, rac, angular, shift)
+      TYPE(upf_projector_type), INTENT(IN)               :: projectors
+      INTEGER, INTENT(IN)                                :: degree
+      REAL(dp), INTENT(IN)                               :: rac(3)
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: angular(:, :, :)
+      REAL(dp), ALLOCATABLE, INTENT(OUT), OPTIONAL       :: shift(:, :)
+
+      INTEGER                                            :: a(3), axis, b(3), i, lambda, nc, nh, s, t
+      REAL(dp)                                           :: direction(3), distance, factor
+      REAL(dp), ALLOCATABLE                              :: harmonics(:)
+
+      CPASSERT(degree <= projectors%degree)
+      nc = ncoset(degree)
+      nh = degree + projectors%lmax
+      ALLOCATE (harmonics((nh + 1)**2))
+      distance = NORM2(rac)
+      direction = [0.0_dp, 0.0_dp, 1.0_dp]
+      IF (distance > 0.0_dp) direction = -rac/distance
+      IF (nh <= maxfac/2) THEN
+         BLOCK
+            INTEGER :: l, m
+            DO l = 0, nh
+               DO m = -l, l
+                  i = l*l + l + 1 + m
+                  CALL y_lm(RESHAPE(direction, [3, 1]), harmonics(i:i), l, m)
+               END DO
+            END DO
+         END BLOCK
+      ELSE
+         CALL real_harmonics(direction, nh, harmonics)
+      END IF
+      ALLOCATE (angular(nc, (projectors%lmax + 1)**2, 0:nh))
+      DO lambda = 0, nh
+         DO i = 1, SIZE(angular, 2)
+            angular(:, i, lambda) = MATMUL( &
+                                    projectors%gaunt(:nc, i, lambda*lambda + 1:(lambda + 1)**2), &
+                                    harmonics(lambda*lambda + 1:(lambda + 1)**2))
+         END DO
+      END DO
+
+      IF (.NOT. PRESENT(shift)) RETURN
+      ALLOCATE (shift(nc, nc))
+      shift = 0.0_dp
+      DO t = 1, nc
+         a = indco(:, t)
+         DO s = 1, nc
+            b = indco(:, s)
+            IF (ANY(b > a)) CYCLE
+            factor = 1.0_dp
+            DO axis = 1, 3
+               factor = factor*binomial(a(axis), b(axis))*rac(axis)**(a(axis) - b(axis))
+            END DO
+            shift(t, s) = factor
+         END DO
+      END DO
+   END SUBROUTINE projector_angular_factors
+
+! **************************************************************************************************
 !> \brief Evaluate <Cartesian Gaussian|beta_i Y_lm> and AO-center derivatives.
 !> \param projectors Immutable prepared data.
 !> \param la Largest AO Cartesian degree (all degrees 0..la are returned).
@@ -362,14 +618,13 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: integrals(:, :, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: moment_origin(3)
 
-      INTEGER                                            :: axis, degree, i, ip, j, k, l, lambda, &
+      INTEGER                                            :: axis, degree, i, ip, j, k, lambda, &
                                                             na, nb, nc, nh, nr, offset, p, s
       LOGICAL                                            :: derivative, translate
-      REAL(KIND=dp)                                      :: alpha, direction(3), distance, &
-                                                            origin(3)
+      REAL(KIND=dp)                                      :: alpha, distance, origin(3)
       INTEGER, ALLOCATABLE                               :: ladder_map(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), centered(:, :), envelope(:), harmonics(:), &
-                                    monomials(:), radial(:, :, :), radial_power(:), radial_work(:), scratch(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), bessel(:), centered(:, :), radial(:, :, :), &
+                                    radial_power(:), scratch(:, :, :)
 
       degree = la + nder
       CPASSERT(la >= 0 .AND. nder >= 0)
@@ -383,25 +638,8 @@ CONTAINS
       nh = degree + projectors%lmax
       nr = SIZE(projectors%r)
       nb = SIZE(projectors%weighted_beta, 2)
-      ALLOCATE (harmonics((nh + 1)**2), monomials(ncoset(nh)))
       distance = NORM2(rac)
-      direction = [0.0_dp, 0.0_dp, 1.0_dp]
-      IF (distance > 0.0_dp) direction = -rac/distance
-      DO i = 1, ncoset(nh)
-         monomials(i) = PRODUCT(direction**indco(:, i))
-      END DO
-      DO l = 0, nh
-         harmonics(l*l + 1:(l + 1)**2) = &
-            MATMUL(orbtramat(l)%slm, monomials(ncoset(l - 1) + 1:ncoset(l)))
-      END DO
-      ALLOCATE (angular(nc, (projectors%lmax + 1)**2, 0:nh))
-      DO lambda = 0, nh
-         DO i = 1, SIZE(angular, 2)
-            angular(:, i, lambda) = MATMUL( &
-                                    projectors%gaunt(:nc, i, lambda*lambda + 1:(lambda + 1)**2), &
-                                    harmonics(lambda*lambda + 1:(lambda + 1)**2))
-         END DO
-      END DO
+      CALL projector_angular_factors(projectors, degree, rac, angular)
       translate = degree > 0 .AND. ANY(ABS(rac) > 0.0_dp)
       IF (translate .OR. nder > 0) THEN
          ALLOCATE (ladder_map(4, nc, 3))
@@ -409,7 +647,8 @@ CONTAINS
             CALL cartesian_ladder_map(degree, 0, axis, ladder_map(:, :, axis))
          END DO
       END IF
-      ALLOCATE (radial(0:degree, nb, 0:nh), radial_work(nr), radial_power(nr), envelope(nr))
+      ALLOCATE (radial(0:degree, nb, 0:nh))
+      ALLOCATE (radial_power(0:degree), bessel(0:nh))
       ALLOCATE (centered(nc, projectors%nproj))
       derivative = .NOT. PRESENT(moment_origin)
       origin = 0.0_dp
@@ -417,18 +656,19 @@ CONTAINS
       IF (nder > 0) ALLOCATE (scratch(ncoset(degree - 1), projectors%nproj, nder - 1))
       DO ip = 1, SIZE(zeta)
          alpha = zeta(ip)
-         envelope(:) = EXP(-alpha*(projectors%r - distance)**2)
-         DO lambda = 0, nh
-            DO i = 1, nr
-               radial_work(i) = envelope(i)*scaled_bessel(INT(lambda, C_INT), &
-                                                          REAL(2.0_dp*alpha*projectors%r(i)*distance, C_DOUBLE))
+         radial = 0.0_dp
+         DO i = 1, nr
+            radial_power(0) = EXP(-alpha*(projectors%r(i) - distance)**2)
+            IF (radial_power(0) == 0.0_dp) CYCLE
+            CALL bessel_sequence(2.0_dp*alpha*projectors%r(i)*distance, bessel)
+            DO k = 1, degree
+               radial_power(k) = radial_power(k - 1)*projectors%r(i)
             END DO
-            radial_power(:) = radial_work
-            DO k = 0, degree
+            DO lambda = 0, nh
                DO j = 1, nb
-                  radial(k, j, lambda) = DOT_PRODUCT(radial_power, projectors%weighted_beta(:, j))
+                  radial(:, j, lambda) = radial(:, j, lambda) + &
+                                         radial_power*(bessel(lambda)*projectors%weighted_beta(i, j))
                END DO
-               radial_power(:) = radial_power*projectors%r
             END DO
          END DO
          DO p = 1, projectors%nproj

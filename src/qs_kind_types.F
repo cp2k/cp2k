@@ -101,6 +101,10 @@ MODULE qs_kind_types
    USE qs_harmonics_atom,               ONLY: allocate_harmonics_atom,&
                                               deallocate_harmonics_atom,&
                                               harmonics_atom_type
+   USE relativistic_ecp,                ONLY: ecp_rel_channel,&
+                                              read_ecp_cards,&
+                                              read_ecp_channels,&
+                                              read_grpp
    USE semi_empirical_types,            ONLY: get_se_param,&
                                               semi_empirical_create,&
                                               semi_empirical_release,&
@@ -194,6 +198,7 @@ MODULE qs_kind_types
       TYPE(local_potential_type), POINTER    :: tnadd_potential => Null()
       TYPE(gth_potential_type), POINTER      :: gth_potential => Null()
       TYPE(sgp_potential_type), POINTER      :: sgp_potential => Null()
+      TYPE(ecp_rel_channel), ALLOCATABLE :: grpp_channels(:)
       TYPE(semi_empirical_type), POINTER     :: se_parameter => Null()
       TYPE(qs_dftb_atom_type), POINTER       :: dftb_parameter => Null()
       TYPE(xtb_atom_type), POINTER           :: xtb_parameter => Null()
@@ -295,6 +300,9 @@ CONTAINS
             END IF
             IF (ASSOCIATED(qs_kind_set(ikind)%sgp_potential)) THEN
                CALL deallocate_potential(qs_kind_set(ikind)%sgp_potential)
+            END IF
+            IF (ALLOCATED(qs_kind_set(ikind)%grpp_channels)) THEN
+               DEALLOCATE (qs_kind_set(ikind)%grpp_channels)
             END IF
             IF (ASSOCIATED(qs_kind_set(ikind)%upf_potential)) THEN
                CALL atom_release_upf(qs_kind_set(ikind)%upf_potential)
@@ -993,10 +1001,8 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER                                            :: ikind, imax, lmax_rho0_kind, &
                                                             max_iso_not0, max_s_harm, n, &
-                                                            ngrid_rad, nkind, nrloc(10), &
-                                                            nrpot(1:15, 0:10)
-      LOGICAL                                            :: dft_plus_u_atom, do_mtlr, &
-                                                            ecp_semi_local, paw_atom
+                                                            ngrid_rad, nkind
+      LOGICAL                                            :: dft_plus_u_atom, do_mtlr, paw_atom
       REAL(KIND=dp)                                      :: brcut, zeff, zeff_correction
       TYPE(all_potential_type), POINTER                  :: all_potential
       TYPE(cneo_potential_type), POINTER                 :: cneo_potential
@@ -1075,12 +1081,13 @@ CONTAINS
                CALL get_potential(potential=gth_potential, nexp_ppl=n)
                maxlppl = MAX(maxlppl, 2*(n - 1))
             ELSE IF (PRESENT(maxlppl) .AND. ASSOCIATED(sgp_potential)) THEN
-               CALL get_potential(potential=sgp_potential, nrloc=nrloc, ecp_semi_local=ecp_semi_local)
-               n = MAXVAL(nrloc) - 2
-               maxlppl = MAX(maxlppl, 2*(n - 1))
-               IF (ecp_semi_local) THEN
-                  CALL get_potential(potential=sgp_potential, sl_lmax=imax, nrpot=nrpot)
-                  n = MAXVAL(nrpot) - 2
+               IF (sgp_potential%nloc > 0) THEN
+                  n = MAXVAL(sgp_potential%nrloc) - 2
+                  maxlppl = MAX(maxlppl, 2*(n - 1))
+               END IF
+               IF (sgp_potential%ecp_semi_local) THEN
+                  imax = sgp_potential%sl_lmax
+                  n = MAXVAL(sgp_potential%nrpot) - 2
                   n = 2*(n - 1) + imax
                   maxlppl = MAX(maxlppl, n)
                END IF
@@ -1784,7 +1791,7 @@ CONTAINS
       CHARACTER(LEN=default_string_length), &
          DIMENSION(maxbas)                               :: basis_set_form, basis_set_name, &
                                                             basis_set_type
-      INTEGER :: handle, i, i_rep, iounit, ipaodesc, ipaopot, ipos, j, jj, k_rep, l, m, &
+      INTEGER :: grpp_core, handle, i, i_rep, iounit, ipaodesc, ipaopot, ipos, j, jj, k_rep, l, m, &
          n_potential_files, n_rep, nb_rep, nexp, ngauss, nlcc, nloc, nnl, norbitals, npaodesc, &
          npaopot, nppnl, nspin, nu, plus_u_method_id, z
       INTEGER, DIMENSION(:), POINTER                     :: add_el, elec_conf, orbitals
@@ -1965,6 +1972,9 @@ CONTAINS
             CALL section_vals_val_get(kind_section, keyword_name="PAO_MODEL_FILE", i_rep_section=k_rep, &
                                       c_val=qs_kind%pao_model_file)
          END IF
+
+         CALL read_ecp_channels(section_vals_get_subs_vals(kind_section, "GRPP_CHANNEL", i_rep_section=k_rep), &
+                                qs_kind%grpp_channels)
 
          ! parse PAO_POTENTIAL sections
          pao_pot_section => section_vals_get_subs_vals(kind_section, "PAO_POTENTIAL", i_rep_section=k_rep)
@@ -2596,7 +2606,7 @@ CONTAINS
          ! Allocate and initialise the potential data set structure
          IF (potential_name /= '') THEN
             SELECT CASE (TRIM(potential_type))
-            CASE ("ALL", "ECP", "CNEO")
+            CASE ("ALL", "ECP", "GRPP", "GENECP", "MOLECP", "CNEO")
                CALL cp_abort(__LOCATION__, &
                              "PW DFT calculations only with potential type UPF or GTH possible."// &
                              " <"//TRIM(potential_type)//"> was specified "// &
@@ -2749,18 +2759,31 @@ CONTAINS
                   ELSE
                      CALL set_potential(potential=qs_kind%gth_potential, elec_conf=elec_conf)
                   END IF
-               CASE ("ECP")
+               CASE ("ECP", "GRPP", "GENECP", "MOLECP")
                   CALL allocate_potential(qs_kind%sgp_potential)
                   CALL get_potential(qs_kind%sgp_potential, description=description)
-                  CALL read_ecp_potential(ptable(z)%symbol, ecppot, &
-                                          potential_name, potential_file_names, potential_section)
+                  IF (potential_type /= "ECP") THEN
+                     IF (explicit_potential .OR. ALLOCATED(qs_kind%grpp_channels)) THEN
+                        CPABORT("File ECP conflicts with inline POTENTIAL or GRPP_CHANNEL")
+                     END IF
+                     IF (potential_type == "GRPP") THEN
+                        CALL section_vals_val_get(kind_section, "GRPP_CORE_ELECTRONS", i_rep_section=k_rep, i_val=grpp_core)
+                        CALL read_grpp(potential_name, z, grpp_core, para_env, ecppot, qs_kind%grpp_channels)
+                     ELSE
+                        CALL read_ecp_cards(potential_name, potential_type == "MOLECP", z, para_env, ecppot, &
+                                            qs_kind%grpp_channels)
+                     END IF
+                  ELSE
+                     CALL read_ecp_potential(ptable(z)%symbol, ecppot, &
+                                             potential_name, potential_file_names, potential_section)
+                  END IF
                   IF (ecp_semi_local) THEN
                      description(1) = "Semi-local Gaussian pseudopotential                     "
-                     description(2) = "ECP "//TRIM(potential_name)
-                     description(3) = "LIBGRPP: A. V. Oleynichenko et al., Symmetry 15 197 2023"
+                     description(2) = TRIM(potential_type)//" "//TRIM(potential_name)
+                     description(3) = "Native angular projection and radial quadrature"
                      description(4) = "                                                        "
                   ELSE
-                     description(4) = "ECP "//TRIM(potential_name)
+                     description(4) = TRIM(potential_type)//" "//TRIM(potential_name)
                   END IF
                   CALL set_potential(qs_kind%sgp_potential, name=ecppot%pname, description=description, &
                                      zeff=ecppot%zion, z=z, ecp_local=.TRUE., ecp_semi_local=ecp_semi_local, &
@@ -3003,6 +3026,14 @@ CONTAINS
          END IF
       END SELECT
 
+      IF (ALLOCATED(qs_kind%grpp_channels)) THEN
+         IF (.NOT. ASSOCIATED(qs_kind%sgp_potential)) THEN
+            CPABORT("GRPP_CHANNEL requires a scalar ECP")
+         END IF
+         IF (.NOT. qs_kind%sgp_potential%ecp_semi_local) THEN
+            CPABORT("GRPP_CHANNEL requires a scalar ECP")
+         END IF
+      END IF
       DEALLOCATE (dft_potential_file_names, potential_file_names)
       CALL timestop(handle)
 

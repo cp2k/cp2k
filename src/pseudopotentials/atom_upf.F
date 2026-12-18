@@ -24,6 +24,7 @@ MODULE atom_upf
    USE periodic_table,                  ONLY: get_ptable_info,&
                                               ptable
    USE upf_types,                       ONLY: atom_upfpot_type,&
+                                              split_j_projector,&
                                               upf_gipaw_orbitals_type,&
                                               upf_partial_waves_type,&
                                               upf_radial_weights,&
@@ -234,6 +235,8 @@ CONTAINS
                CALL upf_nonlocal_section(parser, pot, readaug .AND. (.NOT. pot%is_paw .OR. readpaw))
             ELSE IF (nametag(2:13) == "PP_SEMILOCAL") THEN
                CALL upf_semilocal_section(parser, pot)
+            ELSE IF (nametag == "<PP_SPIN_ORB>") THEN
+               IF (pot%has_so .AND. pot%pseudo_type == "NC") CALL upf_spin_orbit_section(parser, pot)
             ELSE IF (nametag(2:9) == "PP_PSWFC") THEN
                ! skip section for now
             ELSE IF (nametag(2:12) == "PP_FULL_WFC") THEN
@@ -257,6 +260,12 @@ CONTAINS
       CALL parser_release(parser)
 
       CPASSERT(ntag > 0)
+
+      IF (pot%has_so .AND. pot%pseudo_type == "NC" .AND. pot%number_of_proj > 0) THEN
+         IF (.NOT. ALLOCATED(pot%dion_so)) THEN
+            CPABORT("Fully relativistic NC UPF requires PP_SPIN_ORB")
+         END IF
+      END IF
 
       ! rescale projectors
       IF (ALLOCATED(pot%beta)) THEN
@@ -298,6 +307,108 @@ CONTAINS
       END IF
 
    END SUBROUTINE atom_read_upf_v2
+
+! **************************************************************************************************
+!> \brief Resolve j-dependent NC projectors once, including off-diagonal radial couplings.
+!> \param parser UPF input positioned at PP_SPIN_ORB.
+!> \param pot On return, ATOM and scalar Quickstep both see the spin-averaged D.
+! **************************************************************************************************
+   SUBROUTINE upf_spin_orbit_section(parser, pot)
+      TYPE(cp_parser_type), INTENT(INOUT)                :: parser
+      TYPE(atom_upfpot_type), INTENT(INOUT)              :: pot
+
+      CHARACTER(LEN=*), PARAMETER                        :: prefix = "<PP_RELBETA."
+
+      CHARACTER(LEN=default_string_length)               :: key, tag
+      INTEGER                                            :: i, ib, ios, j, l, n
+      INTEGER, ALLOCATABLE                               :: twice_j(:)
+      LOGICAL                                            :: at_end
+      REAL(dp)                                           :: scalar, spin_orbit, total_j
+
+      n = pot%number_of_proj
+      IF (n == 0) RETURN
+      IF (.NOT. ALLOCATED(pot%dion) .OR. ALLOCATED(pot%dion_so)) THEN
+         CPABORT("Expected one PP_SPIN_ORB section after PP_NONLOCAL")
+      END IF
+      ALLOCATE (twice_j(n), SOURCE=0)
+      DO
+         CALL upf_next_line(parser, at_end)
+         IF (at_end) THEN
+            CPABORT("Unterminated PP_SPIN_ORB section")
+         END IF
+         CALL parser_get_object(parser, tag, lower_to_upper=.TRUE.)
+         IF (tag == "</PP_SPIN_ORB>") EXIT
+         IF (tag(:LEN(prefix)) /= prefix) CYCLE
+         READ (tag(LEN(prefix) + 1:), *, IOSTAT=ios) i
+         IF (ios /= 0) THEN
+            CPABORT("Malformed PP_RELBETA index")
+         END IF
+         IF (i < 1 .OR. i > n) THEN
+            CPABORT("Invalid PP_RELBETA index")
+         END IF
+         IF (twice_j(i) /= 0) THEN
+            CPABORT("Duplicate PP_RELBETA index")
+         END IF
+         ib = i
+         l = -1
+         total_j = -1.0_dp
+         DO
+            IF (parser_test_next_token(parser) == "EOL") THEN
+               CALL upf_next_line(parser, at_end)
+               IF (at_end) THEN
+                  CPABORT("Unterminated PP_RELBETA tag")
+               END IF
+            END IF
+            CALL parser_get_object(parser, key, lower_to_upper=.TRUE.)
+            SELECT CASE (key)
+            CASE ("/>", ">")
+               EXIT
+            CASE ("INDEX")
+               CALL parser_get_object(parser, ib)
+            CASE ("LLL")
+               CALL parser_get_object(parser, l)
+            CASE ("JJJ")
+               CALL parser_get_object(parser, total_j)
+            CASE DEFAULT
+               CPABORT("Unknown PP_RELBETA attribute "//TRIM(key))
+            END SELECT
+         END DO
+         IF (ib /= i .OR. l /= pot%lbeta(i) .OR. l < 0) THEN
+            CPABORT("PP_RELBETA disagrees with PP_BETA")
+         END IF
+         IF (.NOT. ieee_is_finite(total_j)) THEN
+            CPABORT("Non-finite j in PP_RELBETA")
+         END IF
+         IF (total_j < 0.5_dp .OR. ABS(total_j - l) /= 0.5_dp) THEN
+            CPABORT("Expected j=l+/-1/2 in PP_RELBETA")
+         END IF
+         twice_j(i) = NINT(2*total_j)
+      END DO
+      IF (ANY(twice_j == 0)) THEN
+         CPABORT("Missing PP_RELBETA for NC projector")
+      END IF
+      IF (.NOT. ALL(ieee_is_finite(pot%dion))) THEN
+         CPABORT("Non-finite PP_DIJ in fully relativistic NC UPF")
+      END IF
+      IF (MAXVAL(ABS(pot%dion - TRANSPOSE(pot%dion))) > 1.e-12_dp*MAX(1.0_dp, MAXVAL(ABS(pot%dion)))) THEN
+         CPABORT("Non-symmetric PP_DIJ in fully relativistic NC UPF")
+      END IF
+      pot%dion(:, :) = 0.5_dp*(pot%dion + TRANSPOSE(pot%dion))
+      ALLOCATE (pot%dion_so(n, n), SOURCE=0.0_dp)
+      DO i = 1, n
+         CALL split_j_projector(pot%lbeta(i), twice_j(i), scalar, spin_orbit)
+         DO j = 1, n
+            IF (pot%lbeta(i) /= pot%lbeta(j) .OR. twice_j(i) /= twice_j(j)) THEN
+               IF (ABS(pot%dion(i, j)) > 1.e-12_dp) THEN
+                  CPABORT("PP_DIJ couples different (l,j) sectors")
+               END IF
+               pot%dion(i, j) = 0.0_dp
+            END IF
+            pot%dion_so(i, j) = spin_orbit*pot%dion(i, j)
+            pot%dion(i, j) = scalar*pot%dion(i, j)
+         END DO
+      END DO
+   END SUBROUTINE upf_spin_orbit_section
 
 ! **************************************************************************************************
 !> \brief ...
@@ -706,7 +817,7 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: line, string
       INTEGER                                            :: i1, i2, ibeta, icount, la, m, mc, ms, &
                                                             nbeta
-      LOGICAL                                            :: at_end
+      LOGICAL                                            :: at_end, have_dij
 
       m = pot%mesh_size
       nbeta = pot%number_of_proj
@@ -715,6 +826,7 @@ CONTAINS
       pot%beta = 0.0_dp
       pot%lbeta = -1
 
+      have_dij = .FALSE.
       ibeta = 0
       DO
          CALL parser_get_next_line(parser, 1, at_end)
@@ -744,7 +856,7 @@ CONTAINS
                   CALL parser_get_object(parser, mc)
                CASE ("INDEX")
                   CALL parser_get_object(parser, i1)
-                  CPASSERT(i1 <= nbeta)
+                  CPASSERT(i1 >= 1 .AND. i1 <= nbeta)
                CASE ("ANGULAR_MOMENTUM")
                   CALL parser_get_object(parser, la)
                CASE ("LABEL")
@@ -766,6 +878,7 @@ CONTAINS
                   CPABORT("Unknown UPF PP_BETA option <"//TRIM(string)//"> found")
                END SELECT
             END DO
+            CPASSERT(pot%lbeta(i1) == -1 .AND. la >= 0)
             pot%lbeta(i1) = la
             icount = 1
             DO WHILE (icount <= ms)
@@ -778,6 +891,8 @@ CONTAINS
                END IF
             END DO
          ELSE IF (string(1:7) == "<PP_DIJ") THEN
+            IF (have_dij) CPABORT("Duplicate PP_DIJ in UPF")
+            have_dij = .TRUE.
             ms = nbeta*nbeta
             IF (string /= "<PP_DIJ>") THEN
                DO
@@ -820,6 +935,9 @@ CONTAINS
          END IF
       END DO
 
+      IF (pot%has_so .AND. pot%pseudo_type == "NC" .AND. nbeta > 0 .AND. .NOT. have_dij) THEN
+         CPABORT("Missing PP_DIJ in fully relativistic NC UPF")
+      END IF
       ! Convert the complete beta*D*beta operator from Ry to Hartree without
       ! changing the tabulated projector amplitude. This also preserves the
       ! projector convention needed by augmentation charges and PAW duality.

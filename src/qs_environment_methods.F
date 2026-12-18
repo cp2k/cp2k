@@ -27,7 +27,8 @@ MODULE qs_environment_methods
    USE ewald_environment_types,         ONLY: ewald_environment_type
    USE ewald_pw_methods,                ONLY: ewald_pw_grid_update
    USE ewald_pw_types,                  ONLY: ewald_pw_type
-   USE input_constants,                 ONLY: do_ppl_grid,&
+   USE input_constants,                 ONLY: do_ppl_analytic,&
+                                              do_ppl_grid,&
                                               uspp_method_inverse
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
@@ -48,7 +49,8 @@ MODULE qs_environment_methods
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type,&
                                               set_qs_env
-   USE qs_kind_types,                   ONLY: has_nlcc,&
+   USE qs_kind_types,                   ONLY: get_qs_kind_set,&
+                                              has_nlcc,&
                                               qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type,&
@@ -153,6 +155,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_env_setup'
 
       INTEGER                                            :: handle, nhistory, nvariables
+      LOGICAL                                            :: has_sgp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: gradient_history, outer_scf_history, &
                                                             variable_history
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -193,6 +196,16 @@ CONTAINS
       CPASSERT(ASSOCIATED(atomic_kind_set))
       CPASSERT(ASSOCIATED(dft_control))
       CPASSERT(ASSOCIATED(scf_control))
+      ! The grid only represents GTH local potentials. SGP and UPF need the
+      ! analytic assembly, including any semilocal channels and their forces.
+      IF (dft_control%qs_control%do_ppl_method == do_ppl_grid) THEN
+         CALL get_qs_kind_set(qs_kind_set, sgp_potential_present=has_sgp)
+         IF (has_sgp) THEN
+            CPWARN("CORE_PPL GRID is unavailable for SGP, ECP and UPF. Using ANALYTIC instead.")
+            dft_control%qs_control%do_ppl_method = do_ppl_analytic
+         END IF
+      END IF
+
       ! allocate qs_charges
       ALLOCATE (qs_charges)
       CALL qs_charges_create(qs_charges, nspins=dft_control%nspins)

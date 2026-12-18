@@ -7,3 +7,22 @@
 "ICl_lanl2dz_gapw_stress.inp"    = []
 "ICl_lanl2dz_gapw_xc_force.inp"  = []
 "ICl_lanl2dz_gapw_xc_stress.inp" = []
+"ICl_grpp.inp"                   = [
+  {matcher = "M011", tol = 1.0E-9, ref = -26.206347983646364},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1.0E-6, ref = -0.00020340386169},
+  {matcher = "Atomic_force_2_z", tol = 1.0E-6, ref = 1.06179268E-02}
+]
+"ICl_grpp_file.inp"              = [
+  {matcher = "M011", tol = 1.0E-9, ref = -26.206347983646364},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1.0E-6, ref = -0.00020340386169},
+  {matcher = "Atomic_force_2_z", tol = 1.0E-6, ref = 1.06179268E-02}
+]
+"ICl_ecp_cards.inp"              = [
+  {matcher = "M011", tol = 1.0E-9, ref = -26.207457155857661},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1.0E-6, ref = -0.00013494770397},
+  {matcher = "Atomic_force_2_z", tol = 1.0E-6, ref = 1.04841136E-02}
+]
+"ICl_grpp_xc.inp"                = [
+  {matcher = "M011", tol = 1.0E-9, ref = -26.206346834925775},
+  {matcher = "Atomic_force_2_z", tol = 1.0E-6, ref = 1.06174448E-02}
+]
