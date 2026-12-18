@@ -352,8 +352,9 @@ CONTAINS
                           usage="D_LP_COMPUTATION AUTO", &
                           enum_c_vals=s2a("AUTO", "ANALYTIC", "NUMERIC"), &
                           enum_i_vals=[ri_rs_d_lP_auto, ri_rs_d_lP_analytic, ri_rs_d_lP_numeric], &
-                          enum_desc=s2a("Estimates the computation time of ANALYTIC and NUMERIC "// &
-                                        "and uses the faster one.", &
+                          enum_desc=s2a("Uses the faster method estimated to fit in memory. "// &
+                                        "If neither fits, uses the one with the lower estimated peak. "// &
+                                        "If available memory is unknown, compares only the estimated times.", &
                                         "Analytic three-center integrals $(\mu\nu|P)$ with "// &
                                         "lattice sums; integrals related by a space-group "// &
                                         "operation are computed once.", &

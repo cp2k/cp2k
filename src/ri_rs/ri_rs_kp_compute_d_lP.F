@@ -12,19 +12,22 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_d_lP
    USE cell_types,                      ONLY: pbc
-   USE input_constants,                 ONLY: ri_rs_d_lP_analytic,&
-                                              ri_rs_d_lP_auto
+   USE input_constants,                 ONLY: ri_rs_d_lP_numeric
    USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_print_mem_per_rank
+   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
+                                              mp_print_mem_per_rank
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
    USE ri_rs_kp_compute_d_lP_analytic,  ONLY: compute_d_lP_R_analytic
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_R_numeric,&
                                               compute_d_lP_cutoffs,&
-                                              estimated_d_lP_quadrature_time,&
-                                              map_cells_under_lattice_translations
+                                              d_lP_quadrature_plan_type,&
+                                              map_cells_under_lattice_translations,&
+                                              plan_d_lP_quadrature
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type,&
                                               ri_rs_translation_map_type
+   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
+                                              bytes_per_GB
    USE ri_rs_types,                     ONLY: rows_of_rank
 #include "../base/base_uses.f90"
 
@@ -40,9 +43,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief d_lP(T) = (f_l | v | φ_P,T) on the cells T within the cutoff R_cut^(lP) and the charges
-!>        Q_l at q = 0. D_LP_COMPUTATION AUTO takes the analytic integrals when their estimated
-!>        time is smaller than the one of the quadrature and their accumulator fits into memory,
-!>        both times including the derivative of d_lP for RPA forces and stress.
+!>        Q_l at q = 0. AUTO uses the faster method that fits the per-rank memory budget.
+!>        If neither fits, it uses the smaller estimated peak. With no memory information
+!>        only the estimated times (including derivatives when requested) are compared.
 !> \param ri_rs_kp RI-RS k-point data.
 !> \param grid_points Reference-cell RI-RS points r_l.
 !> \param cells_R_d_lP Integer cell vectors T of d_lP(T), indexed (3,T).
@@ -64,7 +67,8 @@ CONTAINS
 
       INTEGER                                            :: first_l, last_l
       LOGICAL                                            :: analytic_d_lP
-      REAL(dp)                                           :: block_mib
+      REAL(dp)                                           :: available_GB, block_mib, budget_GB
+      TYPE(d_lP_quadrature_plan_type)                    :: quadrature
       TYPE(ri_rs_translation_map_type)                   :: map
 
       CALL cells_R_of_d_lP(ri_rs_kp, grid_points, cells_R_d_lP)
@@ -91,18 +95,22 @@ CONTAINS
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
 
-      SELECT CASE (ri_rs_kp%ri_rs%d_lP_computation)
-      CASE (ri_rs_d_lP_auto)
-         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, analytic_d_lP, &
-                                      estimated_d_lP_quadrature_time(ri_rs_kp, grid_points, &
-                                                                     cells_R_d_lP))
-      CASE (ri_rs_d_lP_analytic)
-         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, analytic_d_lP)
-      CASE DEFAULT
+      ! Take one snapshot before either method allocates its work arrays. A negative budget
+      ! means the OS did not report free memory, distinct from zero after the reserve.
+      CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
+      budget_GB = budget_after_reserve(available_GB)/bytes_per_GB
+      IF (available_GB <= 0.0_dp) budget_GB = -1.0_dp
+      IF (ri_rs_kp%ri_rs%unit_nr > 0 .AND. budget_GB >= 0.0_dp) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F9.3,A)') 'd_lP memory budget per rank after reserve:', budget_GB, ' GB'
+      END IF
+
+      IF (ri_rs_kp%ri_rs%d_lP_computation == ri_rs_d_lP_numeric) THEN
          analytic_d_lP = .FALSE.
-      END SELECT
+         CALL plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, quadrature)
+      ELSE
+         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
+                                      charge_lq, map, budget_GB, analytic_d_lP, quadrature)
+      END IF
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', &
             MERGE('ANALYTIC', ' NUMERIC', analytic_d_lP)
@@ -110,7 +118,10 @@ CONTAINS
       END IF
       ri_rs_kp%ri_rs%d_lP_by_quadrature = .NOT. analytic_d_lP
       IF (.NOT. analytic_d_lP) THEN
-         CALL compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
+         IF (budget_GB >= 0.0_dp .AND. quadrature%peak_GB > budget_GB) THEN
+            CPWARN("Estimated d_lP quadrature peak exceeds the per-rank memory budget")
+         END IF
+         CALL compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map, quadrature)
       END IF
       IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)
       CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &
