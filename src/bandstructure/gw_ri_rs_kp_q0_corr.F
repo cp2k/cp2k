@@ -104,6 +104,11 @@ MODULE gw_ri_rs_kp_q0_corr
    ! Below |a L| = taylor_switch, radial phase moments use their Taylor series.
    REAL(KIND=dp), PARAMETER :: taylor_switch = 1.0E-4_dp
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
+   ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
+   ! differ by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹, 1 bohr).
+   REAL(KIND=dp), PARAMETER :: eps_equal_image_length = 1.0E-8_dp
+   ! A wave vector q with |q| below eps_q_gamma (bohr⁻¹) is the Γ point.
+   REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
 CONTAINS
 
@@ -244,7 +249,7 @@ CONTAINS
       DEALLOCATE (angular_directions)
       DO i_image = 1, SIZE(image_weights)
          q_norm = NORM2(q_images(:, i_image))
-         IF (q_norm > 1.0E-8_dp) directions(:, n_angular + i_image) = q_images(:, i_image)/q_norm
+         IF (q_norm > eps_q_gamma) directions(:, n_angular + i_image) = q_images(:, i_image)/q_norm
       END DO
       ALLOCATE (head_response(n_directions, bs_env%num_time_freq_points))
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
@@ -502,7 +507,7 @@ CONTAINS
                   DO g3 = -2, 2
                      g(:) = MATMUL(bmat, REAL([g1, g2, g3], dp))
                      projection = DOT_PRODUCT(directions(:, i_direction), g)
-                     IF (projection > 1.0E-12_dp) THEN
+                     IF (projection > 0.0_dp) THEN
                         radii(i_direction) = MIN(radii(i_direction), &
                                                  0.5_dp*DOT_PRODUCT(g, g)/projection)
                      END IF
@@ -561,7 +566,8 @@ CONTAINS
                END DO
             END DO
          END DO
-         shortest(:) = lengths <= MINVAL(lengths) + 1.0E-8_dp*MAX(1.0_dp, MINVAL(lengths))
+         shortest(:) = lengths <= MINVAL(lengths) + &
+                       eps_equal_image_length*MAX(1.0_dp, MINVAL(lengths))
          n_shortest = COUNT(shortest)
          DO i_candidate = 1, 125
             IF (.NOT. shortest(i_candidate)) CYCLE
@@ -796,7 +802,7 @@ CONTAINS
       CALL q_mesh_images(bs_env, q_mesh, q_images, image_weights, image_point)
       DO i_image = 1, SIZE(image_weights)
          q_norm = NORM2(q_images(:, i_image))
-         IF (q_norm > 1.0E-8_dp) mesh_values(1, 1, image_point(i_image)) = &
+         IF (q_norm > eps_q_gamma) mesh_values(1, 1, image_point(i_image)) = &
             mesh_values(1, 1, image_point(i_image)) + image_weights(i_image)/q_norm**(n_dim - 1)
       END DO
       CALL k_grid_to_cell_fft(mesh_values, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk), &
@@ -1166,7 +1172,7 @@ CONTAINS
             END DO
          END DO
       END DO
-      shortest(:) = lengths <= MINVAL(lengths) + 1.0E-8_dp*MAX(1.0_dp, MINVAL(lengths))
+      shortest(:) = lengths <= MINVAL(lengths) + eps_equal_image_length*MAX(1.0_dp, MINVAL(lengths))
       ALLOCATE (cell_images(3, COUNT(shortest)), cell_image_weights(COUNT(shortest)))
       cell_images(1, :) = PACK(candidates(1, :), shortest)
       cell_images(2, :) = PACK(candidates(2, :), shortest)
