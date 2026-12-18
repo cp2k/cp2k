@@ -163,6 +163,8 @@ if __name__ == "__main__":
     options(parser)
     args = parser.parse_args()
     with np.load(args.state) as state:
+        if state["rdm1"].ndim != 2:
+            parser.error("Local spins require restricted singlets")
         result = analyze(state["rdm1"], state["rdm2"], state["spin_square"], args)
     if args.output:
         target = (

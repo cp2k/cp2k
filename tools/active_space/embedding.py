@@ -1,4 +1,4 @@
-"""Shared restricted active-space solver interface for the CP2K Unix socket."""
+"""Shared active-space solver interface for the CP2K Unix socket."""
 
 import socket
 import time
@@ -95,24 +95,45 @@ def serve(sock, args, prepare):
             sock.sendall(b"HAVEDATA    " if result is not None else b"READY       ")
         elif command == b"TWOBODY" and eri is None:
             nspin, n, electrons, mult = map(int, receive(sock, 4, np.int32))
-            if nspin != 1 or mult != 1 or electrons % 2:
+            unrestricted = getattr(args, "uhf", False)
+            if nspin != (2 if unrestricted else 1):
+                raise ValueError("CP2K spin channels do not match the solver")
+            if not unrestricted and (mult != 1 or electrons % 2):
                 raise ValueError("Expected a restricted singlet (one spin channel)")
             if not 0 < electrons < 2 * n or n > 63:
                 raise ValueError("Invalid active space or 63-orbital limit exceeded")
-            nelec = (electrons // 2, electrons // 2)
-            eri = receive(sock, (n,) * 4)
+            if mult < 1 or (electrons + mult - 1) % 2:
+                raise ValueError("Invalid electron count and multiplicity")
+            na = (electrons + mult - 1) // 2
+            nelec = na, electrons - na
+            if na > n or na > electrons:
+                raise ValueError("Multiplicity outside the active space")
+            if unrestricted:
+                eri = np.stack([receive(sock, (n,) * 4) for _ in range(3)])
+                sab = receive(sock, (n, n))
+                if not np.isfinite(sab).all():
+                    raise ValueError("Invalid alpha-beta overlap")
+            else:
+                eri = receive(sock, (n,) * 4)
             if not np.isfinite(eri).all():
                 raise ValueError("Nonfinite two-electron integrals")
-            solve = prepare(eri, nelec, args)
+            solve = (
+                prepare(eri, nelec, args, sab)
+                if unrestricted
+                else prepare(eri, nelec, args)
+            )
             sock.sendall(b"RECEIVED    ")
         elif command == b"ONEBODY" and eri is not None and result is None:
             inactive = receive(sock, 1)[0]
             h1 = receive(sock, (n, n))
+            if unrestricted:
+                h1 = np.stack([h1, receive(sock, (n, n))])
             if not np.isfinite(inactive) or not np.isfinite(h1).all():
                 raise ValueError("Nonfinite embedding potential or inactive energy")
-            if not np.allclose(h1, h1.T, atol=1.0e-9, rtol=0.0):
+            transpose = h1.swapaxes(-1, -2)
+            if not np.allclose(h1, transpose, atol=1.0e-9, rtol=0.0):
                 raise ValueError("The embedding potential is not symmetric")
-            h1 = 0.5 * (h1 + h1.T)
+            h1 = 0.5 * (h1 + transpose)
             result, extra = solve(h1)
             if args.spin_analysis:
                 extra.update(
@@ -138,7 +159,8 @@ def serve(sock, args, prepare):
             sock.sendall(b"HAVEDATA    ")
         elif command == b"GETDENSITY" and result is not None:
             sock.sendall(np.float64(result.energy).tobytes())
-            sock.sendall(np.asarray(result.rdm1, dtype=np.float64).tobytes(order="F"))
+            for block in (result.rdm1s if unrestricted else (result.rdm1,)):
+                sock.sendall(np.asarray(block, dtype=np.float64).tobytes(order="F"))
             result = None
         else:
             raise ValueError(f"Unexpected active-space command {command!r}")
