@@ -638,8 +638,12 @@ CONTAINS
 
 ! evaluate Q_S * \lambda + v_D - B * \bar{v}
          CALL DGEMV('N', n_tiles_tot, n_tiles_tot, 1.0_dp, QS, n_tiles_tot, lambda_old, 1, 0.0_dp, QSxlambda, 1)
-         v_bar1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new%array, [data_size])
-         CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_bar1D, 1, 0.0_dp, Bxv_bar, 1)
+         IF (data_size /= 0) THEN
+            v_bar1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new%array, [data_size])
+            CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_bar1D, 1, 0.0_dp, Bxv_bar, 1)
+         ELSE
+            Bxv_bar = 0.0_dp
+         END IF
          CALL pw_grid%para%group%sum(Bxv_bar)
 ! solve R [\lambda; \eta] = [Q_S * \lambda + v_D - B * \bar{v}; 1^t * (g - \Delta(\bar{v}) - P(\bar{v}))]
          w = 0.0_dp
@@ -681,8 +685,12 @@ CONTAINS
 
 ! verbose output
          IF (poisson_env%parameters%dbc_params%verbose_output) THEN
-            v_new1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new%array, [data_size])
-            CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_new1D, 1, 0.0_dp, Bxv_new, 1)
+            IF (data_size /= 0) THEN
+               v_new1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new%array, [data_size])
+               CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_new1D, 1, 0.0_dp, Bxv_new, 1)
+            ELSE
+               Bxv_new = 0.0_dp
+            END IF
             CALL pw_grid%para%group%sum(Bxv_new)
             IF (outp_unit > 0) THEN
                WRITE (outp_unit, '(T3,A,A)') "======== verbose ", REPEAT('=', 61)
@@ -926,8 +934,12 @@ CONTAINS
 
 ! evaluate Q_S * \lambda + v_D - B * \bar{v}
          CALL DGEMV('N', n_tiles_tot, n_tiles_tot, 1.0_dp, QS, n_tiles_tot, lambda_old, 1, 0.0_dp, QSxlambda, 1)
-         v_bar1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new_xpndd%array, [data_size])
-         CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_bar1D, 1, 0.0_dp, Bxv_bar, 1)
+         IF (data_size /= 0) THEN
+            v_bar1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new_xpndd%array, [data_size])
+            CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_bar1D, 1, 0.0_dp, Bxv_bar, 1)
+         ELSE
+            Bxv_bar = 0.0_dp
+         END IF
          CALL dct_pw_grid%para%group%sum(Bxv_bar)
 ! solve R [\lambda; \eta] = [Q_S * \lambda + v_D - B * \bar{v}; 1^t * (g - \Delta(\bar{v}) - P(\bar{v}))]
          w = 0.0_dp
@@ -970,8 +982,12 @@ CONTAINS
 
 ! verbose output
          IF (poisson_env%parameters%dbc_params%verbose_output) THEN
-            v_new1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new_xpndd%array, [data_size])
-            CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_new1D, 1, 0.0_dp, Bxv_new, 1)
+            IF (data_size /= 0) THEN
+               v_new1D(ps_implicit_env%idx_1dto3d) = RESHAPE(v_new_xpndd%array, [data_size])
+               CALL DGEMV('N', n_tiles_tot, data_size, 1.0_dp, B, n_tiles_tot, v_new1D, 1, 0.0_dp, Bxv_new, 1)
+            ELSE
+               Bxv_new = 0.0_dp
+            END IF
             CALL pw_grid%para%group%sum(Bxv_new)
             IF (outp_unit > 0) THEN
                WRITE (outp_unit, '(T3,A)') "======== verbose "//REPEAT('=', 61)
@@ -1214,6 +1230,8 @@ CONTAINS
             CALL DGEMM('N', 'N', n_tiles_tot, n_tiles_tot, data_size, &
                        -1.0_dp, ps_implicit_env%B, n_tiles_tot, QAinvxBt, &
                        data_size, 0.0_dp, ps_implicit_env%QS, n_tiles_tot)
+         ELSE
+            ps_implicit_env%QS = 0.0_dp
          END IF
          CALL pw_grid_orig%para%group%sum(ps_implicit_env%QS)
 
@@ -1323,6 +1341,8 @@ CONTAINS
             CALL DGEMM('N', 'N', n_tiles_tot, n_tiles_tot, data_size, &
                        -1.0_dp, ps_implicit_env%B, n_tiles_tot, QAinvxBt, &
                        data_size, 0.0_dp, ps_implicit_env%QS, n_tiles_tot)
+         ELSE
+            ps_implicit_env%QS = 0.0_dp
          END IF
          CALL pw_grid_orig%para%group%sum(ps_implicit_env%QS)
 
