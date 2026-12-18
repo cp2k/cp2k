@@ -19,6 +19,7 @@ MODULE hfx_exx
                                               admm_env_release,&
                                               admm_type,&
                                               get_admm_env
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
@@ -554,6 +555,7 @@ CONTAINS
 
       INTEGER                                            :: natom
       TYPE(admm_type), POINTER                           :: qs_admm_env, tmp_admm_env
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: xc_fun, xc_fun_empty, xc_section, &
@@ -578,7 +580,8 @@ CONTAINS
 
       IF (.NOT. ASSOCIATED(xc_section_aux) .OR. .NOT. ASSOCIATED(xc_section_primary)) THEN
 
-         CALL get_qs_env(qs_env, admm_env=qs_admm_env, natom=natom, para_env=para_env, dft_control=dft_control)
+         CALL get_qs_env(qs_env, admm_env=qs_admm_env, natom=natom, para_env=para_env, &
+                         blacs_env=blacs_env, dft_control=dft_control)
          CPASSERT(ASSOCIATED(qs_admm_env))
 
          !create XC section with XC_FUNCITONAL NONE (aka empty XC_FUNCTIONAL section)
@@ -589,7 +592,7 @@ CONTAINS
          CALL section_vals_set_subs_vals(xc_section_empty, "XC_FUNCTIONAL", xc_fun_empty)
 
          CALL admm_env_create(tmp_admm_env, dft_control%admm_control, qs_admm_env%mos_aux_fit, &
-                              para_env, natom, qs_admm_env%nao_aux_fit)
+                              para_env, natom, qs_admm_env%nao_aux_fit, blacs_env_ext=blacs_env)
 
          CALL create_admm_xc_section(x_data=x_data, xc_section=xc_section_empty, &
                                      admm_env=tmp_admm_env)

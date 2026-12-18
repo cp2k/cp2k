@@ -63,13 +63,15 @@ MODULE qs_scf_initialization
         diag_block_krylov, diag_filter_matrix, diag_ot, diag_standard, diag_update_method_adiis, &
         direct_p_mix, external_density_guess, gfn2xtb, kerker_mix, modified_broy_mix, &
         multisec_mix, new_pulay_mix, no_mix, ot2cdft, outer_scf_none, plus_u_lowdin, &
-        plus_u_tensorial, pulay_mix, restart_guess, smeagol_runtype_emtransport, &
+        plus_u_tensorial, pulay_mix, restart_guess, sic_eo, smeagol_runtype_emtransport, &
         wfi_frozen_method_nr, wfi_ps_method_nr, wfi_use_guess_method_nr
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
    USE kpoint_io,                       ONLY: read_kpoints_restart
+   USE kpoint_methods,                  ONLY: kpoint_initialize_mo_set
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_clear_scf_smat,&
                                               kpoint_type
@@ -209,7 +211,7 @@ CONTAINS
 
       CALL section_vals_val_get(my_scf_section, "CHOLESKY", i_val=scf_env%cholesky_method)
 
-      CALL qs_scf_ensure_mos(qs_env)
+      CALL qs_scf_ensure_mos(qs_env, my_scf_control)
 
       ! set flags for diagonalization
       CALL qs_scf_ensure_diagonalization(scf_env, my_scf_section, qs_env, &
@@ -258,7 +260,7 @@ CONTAINS
       scf_control%use_diag = .TRUE.
       scf_control%diagonalization%method = diag_standard
 
-      CALL qs_scf_ensure_mos(qs_env)
+      CALL qs_scf_ensure_mos(qs_env, scf_control)
 
       ! set flags for diagonalization
       CALL qs_scf_ensure_diagonalization(scf_env, scf_section, qs_env, &
@@ -632,15 +634,19 @@ CONTAINS
    END SUBROUTINE qs_scf_ensure_work_matrices
 
 ! **************************************************************************************************
-!> \brief performs allocation of the MO matrices
-!> \param qs_env ...
+!> \brief Prepare MO storage for the selected SCF solver and its initial guess.
+!> \param qs_env Quickstep environment.
+!> \param scf_control Active SCF settings.
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_ensure_mos(qs_env)
+   SUBROUTINE qs_scf_ensure_mos(qs_env, scf_control)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(scf_control_type), INTENT(IN)                 :: scf_control
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_ensure_mos'
 
-      INTEGER                                            :: handle, ik, ikk, ispin, nmo, nmo_mat
+      INTEGER                                            :: handle, ispin, nmo, nmo_mat
+      LOGICAL                                            :: do_kpoints, need_global_coeff, &
+                                                            need_sparse_coeff
       TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER     :: ao_mo_fm_pools
       TYPE(cp_fm_type), POINTER                          :: mo_coeff, mo_coeff_last
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mo_derivs
@@ -648,7 +654,8 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: mo_coeff_b
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_k, mos_last_converged
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_last_converged
+      TYPE(section_vals_type), POINTER                   :: wfn_mix_section
       TYPE(xas_environment_type), POINTER                :: xas_env
 
       CALL timeset(routineN, handle)
@@ -657,10 +664,35 @@ CONTAINS
 
       CALL get_qs_env(qs_env=qs_env, &
                       dft_control=dft_control, &
+                      do_kpoints=do_kpoints, &
+                      kpoints=kpoints, &
                       mos=mos, &
                       matrix_s_kp=matrix_s, &
                       xas_env=xas_env)
-      CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
+
+      IF (do_kpoints) THEN
+         IF (qs_env%requires_mo_derivs) THEN
+            CPWARN("MO derivative methods flag has been switched off for kpoint calculation")
+            ! This allows band structure calculations after Gamma-only OT.
+            qs_env%requires_mo_derivs = .FALSE.
+         END IF
+         IF (dft_control%do_xas_calculation) CPABORT("No XAS implemented with kpoints")
+         IF (qs_env%do_rixs) CPABORT("RIXS not implemented with kpoints")
+      END IF
+
+      ! Standard k-point diagonalization keeps its coefficients in the k-point groups.
+      need_sparse_coeff = .NOT. do_kpoints .OR. scf_control%use_ot .OR. &
+                          .NOT. scf_control%use_diag .OR. scf_control%diagonalization%method /= diag_standard
+      ! These consumers still use the global orbital matrices.
+      need_global_coeff = need_sparse_coeff .OR. scf_control%diagonalization%mom .OR. &
+                          dft_control%switch_surf_dip .OR. dft_control%hairy_probes .OR. &
+                          dft_control%qs_control%cdft .OR. dft_control%sic_method_id == sic_eo .OR. &
+                          ASSOCIATED(qs_env%et_coupling)
+      IF (.NOT. need_global_coeff .AND. (dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb)) THEN
+         wfn_mix_section => section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%WFN_MIX")
+         CALL section_vals_get(wfn_mix_section, explicit=need_global_coeff)
+      END IF
+      IF (need_global_coeff) CALL mpools_get(qs_env%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
       IF (dft_control%switch_surf_dip) THEN
          CALL get_qs_env(qs_env, mos_last_converged=mos_last_converged)
       END IF
@@ -672,12 +704,14 @@ CONTAINS
       CPASSERT(ASSOCIATED(mos))
       DO ispin = 1, SIZE(mos)
          CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff, mo_coeff_b=mo_coeff_b)
-         IF (.NOT. ASSOCIATED(mo_coeff)) THEN
+         IF (need_global_coeff .AND. .NOT. ASSOCIATED(mo_coeff)) THEN
             CALL init_mo_set(mos(ispin), &
                              fm_pool=ao_mo_fm_pools(ispin)%pool, &
                              name="qs_env%mo"//TRIM(ADJUSTL(cp_to_string(ispin))))
+         ELSE IF (.NOT. ASSOCIATED(mos(ispin)%occupation_numbers)) THEN
+            CALL init_mo_set(mos(ispin))
          END IF
-         IF (.NOT. ASSOCIATED(mo_coeff_b)) THEN
+         IF (need_sparse_coeff .AND. .NOT. ASSOCIATED(mo_coeff_b)) THEN
             CALL cp_fm_get_info(mos(ispin)%mo_coeff, ncol_global=nmo)
             CALL dbcsr_init_p(mos(ispin)%mo_coeff_b)
             CALL cp_dbcsr_m_by_n_from_row_template(mos(ispin)%mo_coeff_b, template=matrix_s(1, 1)%matrix, n=nmo, &
@@ -698,9 +732,6 @@ CONTAINS
             END DO
             CALL set_qs_env(qs_env, mo_derivs=mo_derivs)
          END IF
-
-      ELSE
-         ! nothing should be done
       END IF
 
       ! Finish initialization of the MOs for ADMM and derivs if needed ***
@@ -720,41 +751,7 @@ CONTAINS
             END IF
          END DO
       END IF
-      ! kpoints: we have to initialize all the k-point MOs
-      CALL get_qs_env(qs_env=qs_env, kpoints=kpoints)
-      IF (kpoints%nkp /= 0) THEN
-         ! check for some incompatible options
-         IF (qs_env%requires_mo_derivs) THEN
-            CPWARN("MO derivative methods flag has been switched off for kpoint calculation")
-            ! we switch it off to make band structure calculations
-            ! possible for OT gamma point calculations
-            qs_env%requires_mo_derivs = .FALSE.
-         END IF
-         IF (dft_control%do_xas_calculation) THEN
-            CPABORT("No XAS implemented with kpoints")
-         END IF
-         IF (qs_env%do_rixs) THEN
-            CPABORT("RIXS not implemented with kpoints")
-         END IF
-         DO ik = 1, SIZE(kpoints%kp_env)
-            CALL mpools_get(kpoints%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
-            mos_k => kpoints%kp_env(ik)%mos
-            ikk = kpoints%kp_range(1) + ik - 1
-            CPASSERT(ASSOCIATED(mos_k))
-            DO ispin = 1, SIZE(mos_k)
-               CPASSERT(.NOT. ASSOCIATED(mos_k(ispin)%mo_coeff_b))
-               IF (kpoints%use_real_wfn) THEN
-                  IF (ASSOCIATED(mos_k(ispin)%mo_coeff)) CYCLE
-               ELSE
-                  IF (ASSOCIATED(mos_k(ispin)%cmo_coeff)) CYCLE
-               END IF
-               CALL init_mo_set(mos_k(ispin), fm_pool=ao_mo_fm_pools(ispin)%pool, &
-                                name="kpoints_"//TRIM(ADJUSTL(cp_to_string(ikk)))// &
-                                "%mo"//TRIM(ADJUSTL(cp_to_string(ispin))), &
-                                complex_coeff=.NOT. kpoints%use_real_wfn)
-            END DO
-         END DO
-      END IF
+      IF (do_kpoints) CALL kpoint_initialize_mo_set(kpoints)
 
       CALL timestop(handle)
 
