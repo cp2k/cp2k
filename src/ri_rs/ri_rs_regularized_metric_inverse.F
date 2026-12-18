@@ -122,7 +122,7 @@ CONTAINS
       DO j = 1, n
          work(:, j) = U(:, j)*f(j)
       END DO
-      inverse(:, :) = MATMUL(work, CONJG(TRANSPOSE(U)))
+      CALL gemm_square(work, 'N', U, 'C', inverse)
       IF (PRESENT(vectors)) vectors(:, :) = U
       IF (PRESENT(eigenvalues)) eigenvalues(:) = lambda
       DEALLOCATE (work, U, lambda, f)
