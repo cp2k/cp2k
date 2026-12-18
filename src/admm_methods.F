@@ -1714,41 +1714,36 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'merge_ks_matrix_none'
 
       INTEGER                                            :: handle, iatom, ispin, jatom, &
-                                                            nao_aux_fit, nao_orb, nmo
+                                                            nao_aux_fit, nao_orb
       REAL(dp), DIMENSION(:, :), POINTER                 :: sparse_block
-      REAL(KIND=dp)                                      :: ener_k(2), ener_x(2), ener_x1(2), &
-                                                            gsi_square, trace_tmp, trace_tmp_two
+      REAL(KIND=dp)                                      :: ener_k(2), ener_x(2), ener_x1(2), gsi, &
+                                                            trace_tmp, trace_tmp_two
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_iterator_type)                          :: iter
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER :: matrix_ks, matrix_ks_aux_fit, &
-         matrix_ks_aux_fit_dft, matrix_ks_aux_fit_hfx, matrix_s, matrix_s_aux_fit, rho_ao, &
-         rho_ao_aux
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_ks_aux_fit, &
+                                                            matrix_ks_aux_fit_dft, &
+                                                            matrix_ks_aux_fit_hfx, matrix_s, &
+                                                            rho_ao_aux
       TYPE(dbcsr_type), POINTER                          :: matrix_k_tilde, &
-                                                            matrix_ks_aux_fit_admms_tmp, &
-                                                            matrix_TtsT
+                                                            matrix_ks_aux_fit_admms_tmp
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_energy_type), POINTER                      :: energy
-      TYPE(qs_rho_type), POINTER                         :: rho, rho_aux_fit
+      TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
 
       CALL timeset(routineN, handle)
       NULLIFY (admm_env, dft_control, matrix_ks, matrix_ks_aux_fit, matrix_ks_aux_fit_dft, &
-               matrix_ks_aux_fit_hfx, matrix_s, matrix_s_aux_fit, rho_ao, rho_ao_aux, matrix_k_tilde, &
-               matrix_TtsT, matrix_ks_aux_fit_admms_tmp, rho, rho_aux_fit, sparse_block, para_env, energy)
+               matrix_ks_aux_fit_hfx, matrix_s, rho_ao_aux, matrix_k_tilde, &
+               matrix_ks_aux_fit_admms_tmp, rho_aux_fit, sparse_block, energy)
 
       CALL get_qs_env(qs_env, &
                       admm_env=admm_env, &
                       dft_control=dft_control, &
                       matrix_ks=matrix_ks, &
-                      rho=rho, &
                       matrix_s=matrix_s, &
-                      energy=energy, &
-                      para_env=para_env)
+                      energy=energy)
       CALL get_admm_env(admm_env, matrix_ks_aux_fit=matrix_ks_aux_fit, matrix_ks_aux_fit_dft=matrix_ks_aux_fit_dft, &
-                        matrix_ks_aux_fit_hfx=matrix_ks_aux_fit_hfx, rho_aux_fit=rho_aux_fit, &
-                        matrix_s_aux_fit=matrix_s_aux_fit)
+                        matrix_ks_aux_fit_hfx=matrix_ks_aux_fit_hfx, rho_aux_fit=rho_aux_fit)
 
-      CALL qs_rho_get(rho, rho_ao=rho_ao)
       CALL qs_rho_get(rho_aux_fit, &
                       rho_ao=rho_ao_aux)
 
@@ -1768,7 +1763,6 @@ CONTAINS
 
             nao_aux_fit = admm_env%nao_aux_fit
             nao_orb = admm_env%nao_orb
-            nmo = admm_env%nmo(ispin)
 
             ! ADMMS: different matrix for calculating A^(T)*K*A, see Eq. (37) Merlot
             IF (admm_env%do_admms) THEN
@@ -1789,35 +1783,6 @@ CONTAINS
             END IF
 
             CALL cp_fm_uplo_to_full(admm_env%K(ispin), admm_env%work_aux_aux)
-
-            !! K*A
-            CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
-                               1.0_dp, admm_env%K(ispin), admm_env%A, 0.0_dp, &
-                               admm_env%work_aux_orb)
-            !! A^T*K*A
-            CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                               1.0_dp, admm_env%A, admm_env%work_aux_orb, 0.0_dp, &
-                               admm_env%work_orb_orb)
-
-            NULLIFY (matrix_k_tilde)
-            ALLOCATE (matrix_k_tilde)
-            CALL dbcsr_create(matrix_k_tilde, template=matrix_ks(ispin)%matrix, &
-                              name='MATRIX K_tilde', matrix_type='S')
-            CALL dbcsr_copy(matrix_k_tilde, matrix_ks(ispin)%matrix)
-            CALL dbcsr_set(matrix_k_tilde, 0.0_dp)
-            CALL copy_fm_to_dbcsr(admm_env%work_orb_orb, matrix_k_tilde, keep_sparsity=.TRUE.)
-
-            ! Scale matrix_K_tilde here. Then, the scaling has to be done for forces separately
-            ! Scale matrix_K_tilde by gsi for ADMMQ and ADMMS (Eqs. (27), (37) in Merlot, 2014)
-            IF (admm_env%do_admmq .OR. admm_env%do_admms) THEN
-               CALL dbcsr_scale(matrix_k_tilde, admm_env%gsi(ispin))
-            END IF
-
-            ! Scale matrix_K_tilde by gsi^2 for ADMMP (Eq. (35) in Merlot, 2014)
-            IF (admm_env%do_admmp) THEN
-               gsi_square = (admm_env%gsi(ispin))*(admm_env%gsi(ispin))
-               CALL dbcsr_scale(matrix_k_tilde, gsi_square)
-            END IF
 
             admm_env%lambda_merlot(ispin) = 0
 
@@ -1864,43 +1829,33 @@ CONTAINS
                END IF
             END IF
 
-            ! Calculate variational distribution to KS matrix according
-            ! to Eqs. (27), (35) and (37) in Merlot, 2014
-
+            ! Back-project f*K - g*lambda*S_aux once (Merlot 2014, Eqs. 27, 35 and 37).
             IF (admm_env%do_admmp .OR. admm_env%do_admmq .OR. admm_env%do_admms) THEN
-
-               !! T^T*s_aux*T in (27) Merlot (T=A), as calculating A^T*K*A few lines above
-               CALL copy_dbcsr_to_fm(matrix_s_aux_fit(1)%matrix, admm_env%work_aux_aux4)
-               CALL cp_fm_uplo_to_full(admm_env%work_aux_aux4, admm_env%work_aux_aux5)
-
-               ! s_aux*T
-               CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
-                                  1.0_dp, admm_env%work_aux_aux4, admm_env%A, 0.0_dp, &
-                                  admm_env%work_aux_orb3)
-               ! T^T*s_aux*T
-               CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                                  1.0_dp, admm_env%A, admm_env%work_aux_orb3, 0.0_dp, &
-                                  admm_env%work_orb_orb3)
-
-               NULLIFY (matrix_TtsT)
-               ALLOCATE (matrix_TtsT)
-               CALL dbcsr_create(matrix_TtsT, template=matrix_ks(ispin)%matrix, &
-                                 name='MATRIX TtsT', matrix_type='S')
-               CALL dbcsr_copy(matrix_TtsT, matrix_ks(ispin)%matrix)
-               CALL dbcsr_set(matrix_TtsT, 0.0_dp)
-               CALL copy_fm_to_dbcsr(admm_env%work_orb_orb3, matrix_TtsT, keep_sparsity=.TRUE.)
-
-               !Add -(gsi)*Lambda*TtsT and Lambda*S to the KS matrix according to Merlot2014
-
-               CALL dbcsr_add(matrix_ks(ispin)%matrix, matrix_TtsT, 1.0_dp, &
-                              (-admm_env%lambda_merlot(ispin))*admm_env%gsi(ispin))
-
-               CALL dbcsr_add(matrix_ks(ispin)%matrix, matrix_s(1)%matrix, 1.0_dp, admm_env%lambda_merlot(ispin))
-
-               CALL dbcsr_deallocate_matrix(matrix_TtsT)
-
+               gsi = admm_env%gsi(ispin)
+               CALL cp_fm_scale_and_add(MERGE(gsi**2, gsi, admm_env%do_admmp), admm_env%K(ispin), &
+                                        -gsi*admm_env%lambda_merlot(ispin), admm_env%S)
             END IF
 
+            !! K*A
+            CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
+                               1.0_dp, admm_env%K(ispin), admm_env%A, 0.0_dp, &
+                               admm_env%work_aux_orb)
+            !! A^T*K*A
+            CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
+                               1.0_dp, admm_env%A, admm_env%work_aux_orb, 0.0_dp, &
+                               admm_env%work_orb_orb)
+
+            NULLIFY (matrix_k_tilde)
+            ALLOCATE (matrix_k_tilde)
+            CALL dbcsr_create(matrix_k_tilde, template=matrix_ks(ispin)%matrix, &
+                              name='MATRIX K_tilde', matrix_type='S')
+            CALL dbcsr_copy(matrix_k_tilde, matrix_ks(ispin)%matrix)
+            CALL dbcsr_set(matrix_k_tilde, 0.0_dp)
+            CALL copy_fm_to_dbcsr(admm_env%work_orb_orb, matrix_k_tilde, keep_sparsity=.TRUE.)
+
+            IF (admm_env%do_admmp .OR. admm_env%do_admmq .OR. admm_env%do_admms) THEN
+               CALL dbcsr_add(matrix_ks(ispin)%matrix, matrix_s(1)%matrix, 1.0_dp, admm_env%lambda_merlot(ispin))
+            END IF
             CALL dbcsr_add(matrix_ks(ispin)%matrix, matrix_k_tilde, 1.0_dp, 1.0_dp)
 
             CALL dbcsr_deallocate_matrix(matrix_k_tilde)

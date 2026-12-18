@@ -126,15 +126,11 @@ MODULE admm_types
                                                   B => Null(), &
                                                   work_orb_orb => Null(), &
                                                   work_orb_orb2 => Null(), &
-                                                  work_orb_orb3 => Null(), &
                                                   work_aux_orb => Null(), &
                                                   work_aux_orb2 => Null(), &
-                                                  work_aux_orb3 => Null(), &
                                                   work_aux_aux => Null(), &
                                                   work_aux_aux2 => Null(), &
-                                                  work_aux_aux3 => Null(), &
-                                                  work_aux_aux4 => Null(), &
-                                                  work_aux_aux5 => Null()
+                                                  work_aux_aux3 => Null()
 
       TYPE(cp_fm_type), DIMENSION(:), &
          POINTER                                :: lambda => Null(), &
@@ -262,15 +258,13 @@ CONTAINS
                                para_env=para_env)
 
       NULLIFY (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, admm_env%B, &
-               admm_env%work_orb_orb, admm_env%work_orb_orb2, admm_env%work_orb_orb3, &
-               admm_env%work_aux_orb, admm_env%work_aux_orb2, admm_env%work_aux_orb3, &
-               admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3, &
-               admm_env%work_aux_aux4, admm_env%work_aux_aux5)
+               admm_env%work_orb_orb, admm_env%work_orb_orb2, &
+               admm_env%work_aux_orb, admm_env%work_aux_orb2, &
+               admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3)
       ALLOCATE (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, admm_env%B, &
-                admm_env%work_orb_orb, admm_env%work_orb_orb2, admm_env%work_orb_orb3, &
-                admm_env%work_aux_orb, admm_env%work_aux_orb2, admm_env%work_aux_orb3, &
-                admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3, &
-                admm_env%work_aux_aux4, admm_env%work_aux_aux5)
+                admm_env%work_orb_orb, admm_env%work_orb_orb2, &
+                admm_env%work_aux_orb, admm_env%work_aux_orb2, &
+                admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3)
       CALL cp_fm_create(admm_env%S, fm_struct_aux_aux, name="aux_fit_overlap")
       CALL cp_fm_create(admm_env%S_inv, fm_struct_aux_aux, name="aux_fit_overlap_inv")
       CALL cp_fm_create(admm_env%Q, fm_struct_aux_orb, name="mixed_overlap")
@@ -278,15 +272,11 @@ CONTAINS
       CALL cp_fm_create(admm_env%B, fm_struct_orb_orb, name="work_B")
       CALL cp_fm_create(admm_env%work_orb_orb, fm_struct_orb_orb, name="work_orb_orb")
       CALL cp_fm_create(admm_env%work_orb_orb2, fm_struct_orb_orb, name="work_orb_orb")
-      CALL cp_fm_create(admm_env%work_orb_orb3, fm_struct_orb_orb, name="work_orb_orb3")
       CALL cp_fm_create(admm_env%work_aux_orb, fm_struct_aux_orb, name="work_aux_orb")
       CALL cp_fm_create(admm_env%work_aux_orb2, fm_struct_aux_orb, name="work_aux_orb2")
-      CALL cp_fm_create(admm_env%work_aux_orb3, fm_struct_aux_orb, name="work_aux_orb3")
       CALL cp_fm_create(admm_env%work_aux_aux, fm_struct_aux_aux, name="work_aux_aux")
       CALL cp_fm_create(admm_env%work_aux_aux2, fm_struct_aux_aux, name="work_aux_aux2")
       CALL cp_fm_create(admm_env%work_aux_aux3, fm_struct_aux_aux, name="work_aux_aux3")
-      CALL cp_fm_create(admm_env%work_aux_aux4, fm_struct_aux_aux, name="work_aux_aux4")
-      CALL cp_fm_create(admm_env%work_aux_aux5, fm_struct_aux_aux, name="work_aux_aux5")
 
       ALLOCATE (admm_env%lambda_inv(nspins))
       ALLOCATE (admm_env%lambda(nspins))
@@ -441,20 +431,15 @@ CONTAINS
       CALL cp_fm_release(admm_env%B)
       CALL cp_fm_release(admm_env%work_orb_orb)
       CALL cp_fm_release(admm_env%work_orb_orb2)
-      CALL cp_fm_release(admm_env%work_orb_orb3)
       CALL cp_fm_release(admm_env%work_aux_aux)
       CALL cp_fm_release(admm_env%work_aux_aux2)
       CALL cp_fm_release(admm_env%work_aux_aux3)
-      CALL cp_fm_release(admm_env%work_aux_aux4)
-      CALL cp_fm_release(admm_env%work_aux_aux5)
       CALL cp_fm_release(admm_env%work_aux_orb)
       CALL cp_fm_release(admm_env%work_aux_orb2)
-      CALL cp_fm_release(admm_env%work_aux_orb3)
       DEALLOCATE (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, admm_env%B, &
-                  admm_env%work_orb_orb, admm_env%work_orb_orb2, admm_env%work_orb_orb3, &
-                  admm_env%work_aux_orb, admm_env%work_aux_orb2, admm_env%work_aux_orb3, &
-                  admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3, &
-                  admm_env%work_aux_aux4, admm_env%work_aux_aux5)
+                  admm_env%work_orb_orb, admm_env%work_orb_orb2, &
+                  admm_env%work_aux_orb, admm_env%work_aux_orb2, &
+                  admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3)
       CALL cp_fm_release(admm_env%lambda)
       CALL cp_fm_release(admm_env%lambda_inv)
       CALL cp_fm_release(admm_env%lambda_inv_sqrt)
