@@ -559,10 +559,36 @@ CONTAINS
       REAL(KIND=dp)                                      :: rab2, rab2_pbc
       REAL(KIND=dp), DIMENSION(3)                        :: r, ra_pbc, rab, rb_image, rb_pbc, s2r
 
-      CALL get_cell(cell=cell, periodic=periodic)
+      CPASSERT(ASSOCIATED(cell))
 
       ra_pbc(:) = pbc(ra(:), cell)
       rb_pbc(:) = pbc(rb(:), cell)
+
+      IF (ALL(cell%perd == 0)) THEN
+         rab_pbc(:) = rb_pbc(:) - ra_pbc(:)
+         RETURN
+      END IF
+
+      IF (cell%orthorhombic) THEN
+         DO icell = 1, 3
+            IF (cell%perd(icell) == 0) THEN
+               rab_pbc(icell) = rb_pbc(icell) - ra_pbc(icell)
+            ELSE
+               rab2_pbc = HUGE(1.0_dp)
+               DO jcell = -1, 1
+                  rab(1) = (rb_pbc(icell) + REAL(jcell, dp)*cell%hmat(icell, icell)) - ra_pbc(icell)
+                  rab2 = rab(1)*rab(1)
+                  IF (rab2 < rab2_pbc) THEN
+                     rab2_pbc = rab2
+                     rab_pbc(icell) = rab(1)
+                  END IF
+               END DO
+            END IF
+         END DO
+         RETURN
+      END IF
+
+      CALL get_cell(cell=cell, periodic=periodic)
 
       rab2_pbc = HUGE(1.0_dp)
 
