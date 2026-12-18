@@ -58,6 +58,17 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
   mkdir -p "${GROMACS_BUILD_PATH}"
   echo -e "\n*** Performing CMake configuration for GROMACS ${GROMACS_VERSION} ***\n"
   set_cmake_werror_flags
+  # On macOS, CMake would select Apple Clang instead of the GNU compilers used for CP2K.
+  # The neural network potentials are disabled, because GROMACS would pick up PyTorch from
+  # Homebrew, which is not built with the GNU compilers and adds the include folder of Homebrew
+  # (e.g. with the mpi.h file of another MPI implementation)
+  CMAKE_PLATFORM_ARGS=()
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    CMAKE_PLATFORM_ARGS=(-DCMAKE_C_COMPILER="$(command -v gcc)"
+    -DCMAKE_CXX_COMPILER="$(command -v g++)"
+    -DCMAKE_Fortran_COMPILER="$(command -v gfortran)"
+    -DGMX_NNPOT="OFF")
+  fi
   cmake -S "${GROMACS_ROOT}" -B "${GROMACS_BUILD_PATH}" \
     -DBUILD_SHARED_LIBS="OFF" \
     -DCMAKE_BUILD_TYPE="${CP2K_BUILD_TYPE}" \
@@ -71,6 +82,7 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     -DGMX_INSTALL_NBLIB_API="OFF" \
     -DGMX_MPI="${USE_MPI}" \
     -DGMXAPI="OFF" \
+    "${CMAKE_PLATFORM_ARGS[@]}" \
     "${CMAKE_WERROR_FLAGS[@]}" \
     &> "${GROMACS_BUILD_PATH}/cmake.log"
   EXIT_CODE=$?
