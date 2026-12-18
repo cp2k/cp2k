@@ -1311,13 +1311,15 @@ cxyz_to_grid(const bool orthorhombic, const int border_mask, const int lp,
 }
 
 /*******************************************************************************
- * \brief Transforms coefficients C_ab into C_xyz.
+ * \brief Transforms coefficients C_ab into C_xyz. The row stride allows
+ *        C_ab to be a primitive subblock of the full Cartesian matrix.
  * \author Ole Schuett
  ******************************************************************************/
 static inline void cab_to_cxyz(const int la_max, const int la_min,
                                const int lb_max, const int lb_min,
                                const double prefactor, const double ra[3],
                                const double rb[3], const double rp[3],
+                               const int cab_stride,
                                GRID_CONST_WHEN_COLLOCATE double *cab,
                                GRID_CONST_WHEN_INTEGRATE double *cxyz) {
 
@@ -1367,7 +1369,6 @@ static inline void cab_to_cxyz(const int la_max, const int la_min,
   //
   // Factor the 3D transformation (lxa,lya,lza,lxb,lyb,lzb) <-> (lxp,lyp,lzp)
   // into three separable 1D steps along x, y, z.
-  const int ncoset_a = ncoset(la_max);
   double txy[lp1 * lp1];
   double tx[lp1];
 
@@ -1390,7 +1391,7 @@ static inline void cab_to_cxyz(const int la_max, const int la_min,
             const int jco = coset(lxb, lyb, lzb);
             for (int lxa = lxa_min; lxa <= lxa_max; lxa++) {
               const int ico = coset(lxa, lya, lza);
-              const int cab_index = jco * ncoset_a + ico; // [jco, ico]
+              const int cab_index = jco * cab_stride + ico; // [jco, ico]
               const double cab_val = cab[cab_index] * prefactor;
               for (int lxp = 0; lxp <= lxa + lxb; lxp++) {
                 tx[lxp] += cab_val * alpha[0][lxb][lxa][lxp];
@@ -1456,7 +1457,7 @@ static inline void cab_to_cxyz(const int la_max, const int la_min,
             const int jco = coset(lxb, lyb, lzb);
             for (int lxa = lxa_min; lxa <= lxa_max; lxa++) {
               const int ico = coset(lxa, lya, lza);
-              const int cab_index = jco * ncoset_a + ico; // [jco, ico]
+              const int cab_index = jco * cab_stride + ico; // [jco, ico]
               double sum_x = 0.0;
               for (int lxp = 0; lxp <= lxa + lxb; lxp++) {
                 sum_x += tx[lxp] * alpha[0][lxb][lxa][lxp];
@@ -1483,7 +1484,7 @@ cab_to_grid(const bool orthorhombic, const int border_mask, const int la_max,
             const double ra[3], const double rab[3], const int npts_global[3],
             const int npts_local[3], const int shift_local[3],
             const int border_width[3], const double radius,
-            GRID_CONST_WHEN_COLLOCATE double *cab,
+            const int cab_stride, GRID_CONST_WHEN_COLLOCATE double *cab,
             GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   // Check if radius is too small to be mapped onto grid of given resolution.
@@ -1514,14 +1515,16 @@ cab_to_grid(const bool orthorhombic, const int border_mask, const int la_max,
 
 #if (GRID_DO_COLLOCATE)
   // collocate
-  cab_to_cxyz(la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp, cab, cxyz);
+  cab_to_cxyz(la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp, cab_stride,
+              cab, cxyz);
   cxyz_to_grid(orthorhombic, border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
                npts_local, shift_local, border_width, radius, cxyz, grid);
 #else
   // integrate
   cxyz_to_grid(orthorhombic, border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
                npts_local, shift_local, border_width, radius, cxyz, grid);
-  cab_to_cxyz(la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp, cab, cxyz);
+  cab_to_cxyz(la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp, cab_stride,
+              cab, cxyz);
 #endif
 }
 

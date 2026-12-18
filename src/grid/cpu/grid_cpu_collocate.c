@@ -155,6 +155,14 @@ static void collocate_internal(
     const int o1, const int o2, const int n1, const int n2,
     const double pab[n2][n1], double *grid) {
 
+  // For the density, the Cartesian subblock already contains C_ab.
+  if (func == GRID_FUNC_AB) {
+    cab_to_grid(orthorhombic, border_mask, la_max, la_min, lb_max, lb_min, zeta,
+                zetb, rscale, dh, dh_inv, ra, rab, npts_global, npts_local,
+                shift_local, border_width, radius, n1, &pab[o2][o1], grid);
+    return;
+  }
+
   int la_min_diff, la_max_diff, lb_min_diff, lb_max_diff;
   grid_cpu_prepare_get_ldiffs(func, &la_min_diff, &la_max_diff, &lb_min_diff,
                               &lb_max_diff);
@@ -174,7 +182,7 @@ static void collocate_internal(
                        n1, n2, pab, n1_cab, n2_cab, (double (*)[n1_cab])cab);
   cab_to_grid(orthorhombic, border_mask, la_max_cab, la_min_cab, lb_max_cab,
               lb_min_cab, zeta, zetb, rscale, dh, dh_inv, ra, rab, npts_global,
-              npts_local, shift_local, border_width, radius, cab, grid);
+              npts_local, shift_local, border_width, radius, n1_cab, cab, grid);
 }
 
 /*******************************************************************************

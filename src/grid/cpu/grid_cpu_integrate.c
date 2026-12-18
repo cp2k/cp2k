@@ -158,6 +158,15 @@ void grid_cpu_integrate_pgf_product(
   const bool calculate_forces = (forces != NULL || hdab != NULL);
   const bool calculate_virial = (virials != NULL || a_hdab != NULL);
   cp_assert(!calculate_virial || calculate_forces);
+
+  // Ordinary potential integrals can accumulate directly into H_ab.
+  if (!compute_tau && !calculate_forces && !calculate_virial && hadb == NULL) {
+    cab_to_grid(orthorhombic, border_mask, la_max, la_min, lb_max, lb_min, zeta,
+                zetb, 1.0, dh, dh_inv, ra, rab, npts_global, npts_local,
+                shift_local, border_width, radius, n1, &hab[o2][o1], grid);
+    return;
+  }
+
   const process_ldiffs ldiffs =
       process_get_ldiffs(calculate_forces, calculate_virial, compute_tau);
   int la_max_local = la_max + ldiffs.la_max_diff;
@@ -176,7 +185,7 @@ void grid_cpu_integrate_pgf_product(
   cab_to_grid(orthorhombic, border_mask, la_max_local, la_min_local,
               lb_max_local, lb_min_local, zeta, zetb, rscale, dh, dh_inv, ra,
               rab, npts_global, npts_local, shift_local, border_width, radius,
-              cab, grid);
+              m1, cab, grid);
 
   if (!compute_tau && forces != NULL && hdab == NULL && hadb == NULL &&
       a_hdab == NULL) {
