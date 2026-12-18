@@ -73,7 +73,7 @@ case "${with_cosma}" in
       cmake -B build-cpu \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
-        -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+        -DCMAKE_BUILD_TYPE="Release" \
         -DBUILD_SHARED_LIBS=NO \
         -DCOSTA_SCALAPACK=${cosma_sl} \
         > cmake-cpu.log 2>&1 || tail_excerpt cmake-cpu.log
@@ -84,7 +84,7 @@ case "${with_cosma}" in
         cmake -B build-cuda \
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-cuda" \
           -DCMAKE_INSTALL_LIBDIR=lib \
-          -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+          -DCMAKE_BUILD_TYPE="Release" \
           -DBUILD_SHARED_LIBS=NO \
           -DCOSTA_SCALAPACK=${cosma_sl} \
           > cmake-cuda.log 2>&1 || tail_excerpt cmake-cuda.log
@@ -96,7 +96,7 @@ case "${with_cosma}" in
         cmake -B build-hip \
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-hip" \
           -DCMAKE_INSTALL_LIBDIR=lib \
-          -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+          -DCMAKE_BUILD_TYPE="Release" \
           -DBUILD_SHARED_LIBS=NO \
           -DCOSTA_BLAS=${cosma_blas} \
           -DCOSTA_SCALAPACK=${cosma_sl} \
@@ -112,7 +112,7 @@ case "${with_cosma}" in
           cmake -B build-cuda \
             -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-cuda" \
             -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+            -DCMAKE_BUILD_TYPE="Release" \
             -DBUILD_SHARED_LIBS=NO \
             -DTILEDMM_GPU_BACKEND=CUDA \
             -DTILEDMM_WITH_EXAMPLES=OFF \
@@ -126,7 +126,7 @@ case "${with_cosma}" in
           cmake -B build-hip \
             -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-hip" \
             -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+            -DCMAKE_BUILD_TYPE="Release" \
             -DBUILD_SHARED_LIBS=NO \
             -DTILEDMM_GPU_BACKEND=ROCM \
             -DTILEDMM_WITH_EXAMPLES=OFF \
@@ -143,7 +143,7 @@ case "${with_cosma}" in
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
-        -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+        -DCMAKE_BUILD_TYPE="Release" \
         -DBUILD_SHARED_LIBS=NO \
         -DCOSMA_BLAS=${cosma_blas} \
         -DCOSMA_SCALAPACK=${cosma_sl} \
@@ -160,7 +160,7 @@ case "${with_cosma}" in
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-cuda" \
           -DCMAKE_INSTALL_LIBDIR=lib \
           -DCMAKE_VERBOSE_MAKEFILE=ON \
-          -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+          -DCMAKE_BUILD_TYPE="Release" \
           -DBUILD_SHARED_LIBS=NO \
           -DCOSMA_BLAS=CUDA \
           -DCOSMA_SCALAPACK=${cosma_sl} \
@@ -178,7 +178,7 @@ case "${with_cosma}" in
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-hip" \
           -DCMAKE_INSTALL_LIBDIR=lib \
           -DCMAKE_VERBOSE_MAKEFILE=ON \
-          -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+          -DCMAKE_BUILD_TYPE="Release" \
           -DBUILD_SHARED_LIBS=NO \
           -DCOSMA_BLAS=ROCM \
           -DCOSMA_SCALAPACK=${cosma_sl} \

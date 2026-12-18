@@ -45,7 +45,7 @@ case "${with_spfft}" in
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_CXX_COMPILER="${MPICXX}" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
-        -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+        -DCMAKE_BUILD_TYPE="Release" \
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
         -DSPFFT_OMP=ON \
         -DSPFFT_MPI=ON \
@@ -67,7 +67,7 @@ case "${with_spfft}" in
           -DCMAKE_CXX_COMPILER="${MPICXX}" \
           -DCMAKE_CUDA_FLAGS="-std=c++14 -allow-unsupported-compiler" \
           -DCMAKE_VERBOSE_MAKEFILE=ON \
-          -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+          -DCMAKE_BUILD_TYPE="Release" \
           -DSPFFT_OMP=ON \
           -DSPFFT_MPI=ON \
           -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -94,7 +94,7 @@ case "${with_spfft}" in
               -DCMAKE_CXX_COMPILER="${MPICXX}" \
               -DCMAKE_CUDA_FLAGS="-std=c++14 -allow-unsupported-compiler" \
               -DCMAKE_VERBOSE_MAKEFILE=ON \
-              -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+              -DCMAKE_BUILD_TYPE="Release" \
               -DSPFFT_OMP=ON \
               -DSPFFT_MPI=ON \
               -DSPFFT_STATIC=ON \
@@ -116,7 +116,7 @@ case "${with_spfft}" in
               -DCMAKE_INSTALL_LIBDIR=lib \
               -DCMAKE_CXX_COMPILER="${MPICXX}" \
               -DCMAKE_VERBOSE_MAKEFILE=ON \
-              -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+              -DCMAKE_BUILD_TYPE="Release" \
               -DSPFFT_OMP=ON \
               -DSPFFT_MPI=ON \
               -DSPFFT_STATIC=ON \

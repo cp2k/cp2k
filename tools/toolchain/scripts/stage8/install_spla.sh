@@ -39,7 +39,7 @@ case "${with_spla}" in
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
-        -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+        -DCMAKE_BUILD_TYPE="Release" \
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
         -DSPLA_FORTRAN=ON \
         -DSPLA_INSTALL=ON \
@@ -62,7 +62,7 @@ case "${with_spla}" in
           -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-cuda" \
           -DCMAKE_INSTALL_LIBDIR=lib \
           -DCMAKE_VERBOSE_MAKEFILE=ON \
-          -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+          -DCMAKE_BUILD_TYPE="Release" \
           -DSPLA_FORTRAN=ON \
           -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
           -DSPLA_INSTALL=ON \
@@ -86,7 +86,7 @@ case "${with_spla}" in
               -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-hip" \
               -DCMAKE_INSTALL_LIBDIR=lib \
               -DCMAKE_VERBOSE_MAKEFILE=ON \
-              -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+              -DCMAKE_BUILD_TYPE="Release" \
               -DSPLA_FORTRAN=ON \
               -DSPLA_INSTALL=ON \
               -DSPLA_STATIC=ON \
@@ -105,7 +105,7 @@ case "${with_spla}" in
               -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}-hip" \
               -DCMAKE_INSTALL_LIBDIR=lib \
               -DCMAKE_VERBOSE_MAKEFILE=ON \
-              -DCMAKE_BUILD_TYPE="RelWithDebInfo" \
+              -DCMAKE_BUILD_TYPE="Release" \
               -DSPLA_FORTRAN=ON \
               -DSPLA_INSTALL=ON \
               -DSPLA_STATIC=ON \
