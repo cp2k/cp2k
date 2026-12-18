@@ -408,8 +408,6 @@ Green Functions (NEGF) method. The library can be downloaded from
 <https://github.com/StefanoSanvitoGroup/libsmeagol>.
 
 - libsmeagol depends on an MPI library and can only be linked with MPI parallel CP2K binaries.
-- During the installation, the directories `$(LIBSMEAGOL_DIR)/lib` and `$(LIBGRPP_DIR)/obj` are
-  created.
 - See also [&FORCE_EVAL/&DFT/&SMEAGOL](#CP2K_INPUT.FORCE_EVAL.DFT.SMEAGOL) input section.
 - Pass `-DCP2K_USE_LIBSMEAGOL=ON` to CMake.
 
