@@ -1602,16 +1602,11 @@ CONTAINS
                                                             derivative_workspace, unique(1), &
                                                             unique(2), unique(6), [0, 0, 0], &
                                                             unique(3:5), unique(7:9), block_sets, &
-                                                            unique_integrals, integral_workspace, screened)
+                                                            unique_integrals, integral_workspace, screened, &
+                                                            block_max, squares)
       IF (screened) RETURN
-      block_max = MAX(MAXVAL(ABS(unique_integrals)), MAXVAL(ABS(unique_der_a)), &
-                      MAXVAL(ABS(unique_der_b)))
-      ! Bound of the integrals and derivatives of a product ϕ_μ ϕ_ν in every block of the orbit: the
-      ! norm over the functions of the two AO l blocks, all p and all components does not change
-      ! under the rotation
-      ALLOCATE (squares, &
-                SOURCE=SUM(unique_integrals**2, DIM=3) + SUM(SUM(unique_der_a**2, DIM=4), DIM=3) + &
-                SUM(SUM(unique_der_b**2, DIM=4), DIM=3))
+      ! The norm over both AO shells, all RI functions and all components is invariant
+      ! under the rotation of the block.
       ! Store the invariant norm once per shell pair, in the order used for AO screening.
       ASSOCIATE (sa => grid%atom(unique(1))%ranges, sb => grid%atom(unique(2))%ranges)
          ALLOCATE (pair_bound(SIZE(sa, 2)*SIZE(sb, 2)))

@@ -575,11 +575,13 @@ CONTAINS
 !> \param int_3c values of the same block, indexed (μ, ν, P)
 !> \param value_ws per-thread workspace for the values, with derivative_order = 0
 !> \param screened whether the atom triple is outside the kind radii
+!> \param block_max largest absolute value or derivative in the block
+!> \param squares sum of squares over P and all seven components for each AO pair, if not screened
 ! **************************************************************************************************
    SUBROUTINE three_centre_integral_derivatives_of_atom_triple(der_j, der_k, ctx, ws, atom_j, &
                                                                atom_k, atom_i, cell_j, cell_k, &
                                                                cell_i, i_sets, int_3c, &
-                                                               value_ws, screened)
+                                                               value_ws, screened, block_max, squares)
 
       REAL(KIND=dp), DIMENSION(:, :, :, :), INTENT(OUT)  :: der_j, der_k
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
@@ -590,24 +592,28 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: int_3c(:, :, :)
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: value_ws
       LOGICAL, INTENT(OUT)                               :: screened
+      REAL(dp), INTENT(OUT)                              :: block_max
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: squares(:, :)
 
       INTEGER, PARAMETER                                 :: ncomp = 7
 
-      INTEGER                                            :: first_iset, i_xyz, ikind, iset, jkind, &
-                                                            jset, kkind, kset, last_iset, ncoi, &
-                                                            ncoj, ncok, ni, nj, nk, nseti, nsetj, &
-                                                            nsetk, sgfi, sgfj, sgfk
+      INTEGER                                            :: first_iset, ikind, iset, j, jkind, jset, &
+                                                            k, kkind, kset, last_iset, ncoi, ncoj, &
+                                                            ncok, ni, nj, nk, nseti, nsetj, nsetk, &
+                                                            p, sgfi, sgfj, sgfk
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
                                                             lmin_k, npgfi, npgfj, npgfk, nsgfi, &
                                                             nsgfj, nsgfk
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
-      REAL(dp), ALLOCATABLE                              :: contracted(:, :, :, :), dijk(:, :, :, :)
+      REAL(dp), ALLOCATABLE                              :: contracted(:, :, :, :), &
+                                                            dijk(:, :, :, :), sums(:, :, :)
       REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
                                                             kind_radius_j, kind_radius_k
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rk
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
 
+      block_max = 0.0_dp
       int_3c = 0.0_dp
       der_j = 0.0_dp
       der_k = 0.0_dp
@@ -638,6 +644,8 @@ CONTAINS
                  kind_radius_k + kind_radius_i + ctx%dr_ik < dik
       IF (screened) RETURN
 
+      ! Keep separate sums over P for the value and the two gradient norms.
+      ALLOCATE (sums(3, SIZE(int_3c, 1), SIZE(int_3c, 2)), SOURCE=0.0_dp)
       first_iset = 1
       last_iset = nseti
       IF (PRESENT(i_sets)) THEN
@@ -686,25 +694,35 @@ CONTAINS
                   DEALLOCATE (ws%ccp_buffer)
                   ALLOCATE (ws%ccp_buffer(ncomp*ncoi*nj*nk))
                END IF
-               ALLOCATE (contracted(ncomp, nj, nk, ni))
+               ALLOCATE (contracted(ncomp, sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1))
                CALL dgemm('T', 'T', ncok*ncoi*ncomp, nj, ncoj, 1.0_dp, dijk, ncoj, &
                           ctx%tspj(jset, jkind)%array, nj, 0.0_dp, ws%cpp_buffer, ncok*ncoi*ncomp)
                CALL dgemm('T', 'N', ncoi*ncomp*nj, nk, ncok, 1.0_dp, ws%cpp_buffer, ncok, &
                           ctx%spk(kset, kkind)%array, ncok, 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
                CALL dgemm('T', 'N', ncomp*nj*nk, ni, ncoi, 1.0_dp, ws%ccp_buffer, ncoi, &
                           ctx%spi(iset, ikind)%array, ncoi, 0.0_dp, contracted, ncomp*nj*nk)
-               int_3c(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1) = &
-                  contracted(ncomp, :, :, :)
-               DO i_xyz = 1, 3
-                  der_j(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1, i_xyz) = &
-                     contracted(i_xyz, :, :, :)
-                  der_k(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1, i_xyz) = &
-                     contracted(i_xyz + 3, :, :, :)
+               ! The set triples cover disjoint slices. Compute the bounds while scattering
+               ! the seven components so that screened slices need no further traversal.
+               DO p = sgfi, sgfi + ni - 1
+                  DO k = sgfk, sgfk + nk - 1
+                     DO j = sgfj, sgfj + nj - 1
+                        ASSOCIATE (v => contracted(:, j, k, p))
+                           int_3c(j, k, p) = v(ncomp)
+                           der_j(j, k, p, :) = v(1:3)
+                           der_k(j, k, p, :) = v(4:6)
+                           block_max = MAX(block_max, MAXVAL(ABS(v)))
+                           sums(1, j, k) = sums(1, j, k) + v(ncomp)**2
+                           sums(2, j, k) = sums(2, j, k) + SUM(v(1:3)**2)
+                           sums(3, j, k) = sums(3, j, k) + SUM(v(4:6)**2)
+                        END ASSOCIATE
+                     END DO
+                  END DO
                END DO
                DEALLOCATE (dijk, contracted)
             END DO
          END DO
       END DO
+      ALLOCATE (squares, SOURCE=sums(1, :, :) + sums(2, :, :) + sums(3, :, :))
 
    END SUBROUTINE three_centre_integral_derivatives_of_atom_triple
 
