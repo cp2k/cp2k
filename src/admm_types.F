@@ -93,10 +93,9 @@ MODULE admm_types
 ! **************************************************************************************************
 !> \brief stores some data used in wavefunction fitting
 !> \param S overlap matrix for auxiliary fit basis set
-!> \param P overlap matrix for mixed aux_fit/orb basis set
-!> \param A contains inv(S)*P
-!> \param B contains transpose(P)*inv(S)*P = transpose(P)*A
-!> \param lambda contains transpose(mo_coeff_aux_fit)*B*mo_coeff_aux_fit
+!> \param Q overlap matrix for mixed aux_fit/orb basis set
+!> \param A contains inv(S)*Q
+!> \param lambda contains the overlap of the projected orbitals
 !> \param lambda_inv_sqrt contains inv(SQRT(lambda))
 !> \param R contains eigenvectors of lambda
 !> \param work_aux_aux temporary matrix
@@ -123,7 +122,6 @@ MODULE admm_types
                                                   S => Null(), &
                                                   Q => Null(), &
                                                   A => Null(), &
-                                                  B => Null(), &
                                                   work_orb_orb => Null(), &
                                                   work_orb_orb2 => Null(), &
                                                   work_aux_orb => Null(), &
@@ -257,11 +255,11 @@ CONTAINS
                                ncol_global=nao_orb, &
                                para_env=para_env)
 
-      NULLIFY (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, admm_env%B, &
+      NULLIFY (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, &
                admm_env%work_orb_orb, admm_env%work_orb_orb2, &
                admm_env%work_aux_orb, admm_env%work_aux_orb2, &
                admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3)
-      ALLOCATE (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, admm_env%B, &
+      ALLOCATE (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, &
                 admm_env%work_orb_orb, admm_env%work_orb_orb2, &
                 admm_env%work_aux_orb, admm_env%work_aux_orb2, &
                 admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3)
@@ -269,7 +267,6 @@ CONTAINS
       CALL cp_fm_create(admm_env%S_inv, fm_struct_aux_aux, name="aux_fit_overlap_inv")
       CALL cp_fm_create(admm_env%Q, fm_struct_aux_orb, name="mixed_overlap")
       CALL cp_fm_create(admm_env%A, fm_struct_aux_orb, name="work_A")
-      CALL cp_fm_create(admm_env%B, fm_struct_orb_orb, name="work_B")
       CALL cp_fm_create(admm_env%work_orb_orb, fm_struct_orb_orb, name="work_orb_orb")
       CALL cp_fm_create(admm_env%work_orb_orb2, fm_struct_orb_orb, name="work_orb_orb")
       CALL cp_fm_create(admm_env%work_aux_orb, fm_struct_aux_orb, name="work_aux_orb")
@@ -428,7 +425,6 @@ CONTAINS
       CALL cp_fm_release(admm_env%S_inv)
       CALL cp_fm_release(admm_env%Q)
       CALL cp_fm_release(admm_env%A)
-      CALL cp_fm_release(admm_env%B)
       CALL cp_fm_release(admm_env%work_orb_orb)
       CALL cp_fm_release(admm_env%work_orb_orb2)
       CALL cp_fm_release(admm_env%work_aux_aux)
@@ -436,7 +432,7 @@ CONTAINS
       CALL cp_fm_release(admm_env%work_aux_aux3)
       CALL cp_fm_release(admm_env%work_aux_orb)
       CALL cp_fm_release(admm_env%work_aux_orb2)
-      DEALLOCATE (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, admm_env%B, &
+      DEALLOCATE (admm_env%S, admm_env%S_inv, admm_env%Q, admm_env%A, &
                   admm_env%work_orb_orb, admm_env%work_orb_orb2, &
                   admm_env%work_aux_orb, admm_env%work_aux_orb2, &
                   admm_env%work_aux_aux, admm_env%work_aux_aux2, admm_env%work_aux_aux3)

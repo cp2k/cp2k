@@ -895,11 +895,8 @@ CONTAINS
       END IF
 
       SELECT CASE (admm_env%purification_method)
-      CASE (do_admm_purify_mo_no_diag, do_admm_purify_cauchy_subspace)
-         CALL purify_mo_cholesky(admm_env, mos, mos_aux_fit)
-
-      CASE (do_admm_purify_mo_diag)
-         CALL purify_mo_diag(admm_env, mos, mos_aux_fit)
+      CASE (do_admm_purify_mo_no_diag, do_admm_purify_cauchy_subspace, do_admm_purify_mo_diag)
+         CALL purify_projected_mos(admm_env, mos, mos_aux_fit)
 
       CASE DEFAULT
          CALL purify_mo_none(admm_env, mos, mos_aux_fit)
@@ -910,7 +907,7 @@ CONTAINS
    END SUBROUTINE admm_fit_mo_coeffs
 
 ! **************************************************************************************************
-!> \brief Calculate S^-1, Q, B full-matrices given sparse S_tilde and Q
+!> \brief Build the auxiliary overlap, its inverse and the orbital projection
 !> \param admm_env ...
 !> \param matrix_s_aux_fit ...
 !> \param matrix_s_mixed ...
@@ -975,12 +972,6 @@ CONTAINS
          CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
                             1.0_dp, admm_env%S_inv, admm_env%Q, 0.0_dp, &
                             admm_env%A)
-
-         ! this multiplication is apparent not need for purify_none
-         !! B=Q^(T)*A
-         CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                            1.0_dp, admm_env%Q, admm_env%A, 0.0_dp, &
-                            admm_env%B)
       END IF
 
       CALL timestop(handle)
@@ -998,73 +989,12 @@ CONTAINS
 !>      05.2008 created [Manuel Guidon]
 !> \author Manuel Guidon
 ! **************************************************************************************************
-   SUBROUTINE purify_mo_cholesky(admm_env, mos, mos_aux_fit)
+   SUBROUTINE purify_projected_mos(admm_env, mos, mos_aux_fit)
 
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mos, mos_aux_fit
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'purify_mo_cholesky'
-
-      INTEGER                                            :: handle, ispin, nao_aux_fit, nao_orb, &
-                                                            nmo, nspins
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff, mo_coeff_aux_fit
-
-      CALL timeset(routineN, handle)
-
-      nao_aux_fit = admm_env%nao_aux_fit
-      nao_orb = admm_env%nao_orb
-      nspins = SIZE(mos)
-
-      ! *** Calculate the mo_coeffs for the fitting basis
-      DO ispin = 1, nspins
-         nmo = admm_env%nmo(ispin)
-         IF (nmo == 0) CYCLE
-         !! Lambda = C^(T)*B*C
-         CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff)
-         CALL get_mo_set(mos_aux_fit(ispin), mo_coeff=mo_coeff_aux_fit)
-         CALL parallel_gemm('N', 'N', nao_orb, nmo, nao_orb, &
-                            1.0_dp, admm_env%B, mo_coeff, 0.0_dp, &
-                            admm_env%work_orb_nmo(ispin))
-         CALL parallel_gemm('T', 'N', nmo, nmo, nao_orb, &
-                            1.0_dp, mo_coeff, admm_env%work_orb_nmo(ispin), 0.0_dp, &
-                            admm_env%lambda(ispin))
-         CALL cp_fm_to_fm(admm_env%lambda(ispin), admm_env%work_nmo_nmo1(ispin))
-
-         CALL cp_fm_cholesky_decompose(admm_env%work_nmo_nmo1(ispin))
-         CALL cp_fm_cholesky_invert(admm_env%work_nmo_nmo1(ispin))
-         !! Symmetrize the guy
-         CALL cp_fm_uplo_to_full(admm_env%work_nmo_nmo1(ispin), admm_env%lambda_inv(ispin))
-         CALL cp_fm_to_fm(admm_env%work_nmo_nmo1(ispin), admm_env%lambda_inv(ispin))
-
-         !! ** C_hat = AC
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, &
-                            1.0_dp, admm_env%A, mo_coeff, 0.0_dp, &
-                            admm_env%C_hat(ispin))
-         CALL cp_fm_to_fm(admm_env%C_hat(ispin), mo_coeff_aux_fit)
-
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE purify_mo_cholesky
-
-! **************************************************************************************************
-!> \brief Calculates the MO coefficients for the auxiliary fitting basis set
-!>        by minimizing int (psi_i - psi_aux_i)^2 using Lagrangian Multipliers
-!>
-!> \param admm_env The ADMM env
-!> \param mos the MO's of the orbital basis set
-!> \param mos_aux_fit the MO's of the auxiliary fitting basis set
-!> \par History
-!>      05.2008 created [Manuel Guidon]
-!> \author Manuel Guidon
-! **************************************************************************************************
-   SUBROUTINE purify_mo_diag(admm_env, mos, mos_aux_fit)
-
-      TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mos, mos_aux_fit
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'purify_mo_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'purify_projected_mos'
 
       INTEGER                                            :: handle, i, ispin, nao_aux_fit, nao_orb, &
                                                             nmo, nspins
@@ -1081,42 +1011,45 @@ CONTAINS
       DO ispin = 1, nspins
          nmo = admm_env%nmo(ispin)
          IF (nmo == 0) CYCLE
-         !! Lambda = C^(T)*B*C
          CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff)
          CALL get_mo_set(mos_aux_fit(ispin), mo_coeff=mo_coeff_aux_fit)
-         CALL parallel_gemm('N', 'N', nao_orb, nmo, nao_orb, &
-                            1.0_dp, admm_env%B, mo_coeff, 0.0_dp, &
-                            admm_env%work_orb_nmo(ispin))
-         CALL parallel_gemm('T', 'N', nmo, nmo, nao_orb, &
-                            1.0_dp, mo_coeff, admm_env%work_orb_nmo(ispin), 0.0_dp, &
-                            admm_env%lambda(ispin))
-         CALL cp_fm_to_fm(admm_env%lambda(ispin), admm_env%work_nmo_nmo1(ispin))
 
-         CALL cp_fm_syevd(admm_env%work_nmo_nmo1(ispin), admm_env%R(ispin), &
-                          admm_env%eigvals_lambda(ispin)%eigvals%data)
-         ALLOCATE (eig_work(nmo))
-         DO i = 1, nmo
-            eig_work(i) = 1.0_dp/SQRT(admm_env%eigvals_lambda(ispin)%eigvals%data(i))
-         END DO
-         CALL cp_fm_to_fm(admm_env%R(ispin), admm_env%work_nmo_nmo1(ispin))
-         CALL cp_fm_column_scale(admm_env%work_nmo_nmo1(ispin), eig_work)
-         CALL parallel_gemm('N', 'T', nmo, nmo, nmo, &
-                            1.0_dp, admm_env%work_nmo_nmo1(ispin), admm_env%R(ispin), 0.0_dp, &
-                            admm_env%lambda_inv_sqrt(ispin))
-         CALL parallel_gemm('N', 'N', nao_orb, nmo, nmo, &
-                            1.0_dp, mo_coeff, admm_env%lambda_inv_sqrt(ispin), 0.0_dp, &
-                            admm_env%work_orb_nmo(ispin))
+         ! Form Lambda = (A C)^T S_aux (A C) entirely in the auxiliary basis.
          CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, &
-                            1.0_dp, admm_env%A, admm_env%work_orb_nmo(ispin), 0.0_dp, &
-                            mo_coeff_aux_fit)
+                            1.0_dp, admm_env%A, mo_coeff, 0.0_dp, admm_env%C_hat(ispin))
+         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%S, admm_env%C_hat(ispin), 0.0_dp, admm_env%work_aux_nmo(ispin))
+         CALL parallel_gemm('T', 'N', nmo, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%C_hat(ispin), admm_env%work_aux_nmo(ispin), 0.0_dp, admm_env%lambda(ispin))
 
-         CALL cp_fm_to_fm(mo_coeff_aux_fit, admm_env%C_hat(ispin))
-         DEALLOCATE (eig_work)
+         IF (admm_env%purification_method == do_admm_purify_mo_diag) THEN
+            CALL cp_fm_syevd(admm_env%lambda(ispin), admm_env%R(ispin), &
+                             admm_env%eigvals_lambda(ispin)%eigvals%data)
+            ALLOCATE (eig_work(nmo))
+            DO i = 1, nmo
+               eig_work(i) = 1.0_dp/SQRT(admm_env%eigvals_lambda(ispin)%eigvals%data(i))
+            END DO
+            CALL cp_fm_column_scale(admm_env%work_nmo_nmo1(ispin), eig_work, source=admm_env%R(ispin))
+            DEALLOCATE (eig_work)
+            CALL parallel_gemm('N', 'T', nmo, nmo, nmo, &
+                               1.0_dp, admm_env%work_nmo_nmo1(ispin), admm_env%R(ispin), 0.0_dp, &
+                               admm_env%lambda_inv_sqrt(ispin))
+            CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
+                               1.0_dp, admm_env%C_hat(ispin), admm_env%lambda_inv_sqrt(ispin), 0.0_dp, mo_coeff_aux_fit)
+            CALL cp_fm_to_fm(mo_coeff_aux_fit, admm_env%C_hat(ispin))
+         ELSE
+            ! Cauchy subspace purification also needs the original metric.
+            CALL cp_fm_to_fm(admm_env%lambda(ispin), admm_env%lambda_inv(ispin))
+            CALL cp_fm_cholesky_decompose(admm_env%lambda_inv(ispin))
+            CALL cp_fm_cholesky_invert(admm_env%lambda_inv(ispin))
+            CALL cp_fm_uplo_to_full(admm_env%lambda_inv(ispin), admm_env%work_nmo_nmo1(ispin))
+            CALL cp_fm_to_fm(admm_env%C_hat(ispin), mo_coeff_aux_fit)
+         END IF
       END DO
 
       CALL timestop(handle)
 
-   END SUBROUTINE purify_mo_diag
+   END SUBROUTINE purify_projected_mos
 
 ! **************************************************************************************************
 !> \brief ...
@@ -1634,22 +1567,14 @@ CONTAINS
       END DO
       CALL cp_fm_uplo_to_full(admm_env%M(ispin), admm_env%work_nmo_nmo1(ispin))
 
-      ! *** 2nd term to be added to fm_H
-
-      !! Part 1: B^(T)*C* R*[R^(T)*c^(T)*A^(T)*H_aux_fit*R x M]*R^(T)
-      !! Part 2: B*C*(R*[R^(T)*c^(T)*A^(T)*H_aux_fit*R x M]*R^(T))^(T)
-
-      ! *** H'*R
+      ! Use the unpurified projection D = A C in both D^T H' R and Q^T D.
+      CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, &
+                         1.0_dp, admm_env%A, mo_coeff, 0.0_dp, admm_env%work_aux_nmo2(ispin))
       CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
                          1.0_dp, admm_env%H(ispin), admm_env%R(ispin), 0.0_dp, &
                          admm_env%work_aux_nmo(ispin))
-      ! *** A^(T)*H'*R
-      CALL parallel_gemm('T', 'N', nao_orb, nmo, nao_aux_fit, &
-                         1.0_dp, admm_env%A, admm_env%work_aux_nmo(ispin), 0.0_dp, &
-                         admm_env%work_orb_nmo(ispin))
-      ! *** c^(T)*A^(T)*H'*R
-      CALL parallel_gemm('T', 'N', nmo, nmo, nao_orb, &
-                         1.0_dp, mo_coeff, admm_env%work_orb_nmo(ispin), 0.0_dp, &
+      CALL parallel_gemm('T', 'N', nmo, nmo, nao_aux_fit, &
+                         1.0_dp, admm_env%work_aux_nmo2(ispin), admm_env%work_aux_nmo(ispin), 0.0_dp, &
                          admm_env%work_nmo_nmo1(ispin))
       ! *** R^(T)*c^(T)*A^(T)*H'*R
       CALL parallel_gemm('T', 'N', nmo, nmo, nmo, &
@@ -1668,19 +1593,14 @@ CONTAINS
                          1.0_dp, admm_env%work_nmo_nmo2(ispin), admm_env%R(ispin), 0.0_dp, &
                          admm_env%R_schur_R_t(ispin))
 
-      ! *** B^(T)*c
-      CALL parallel_gemm('T', 'N', nao_orb, nmo, nao_orb, &
-                         1.0_dp, admm_env%B, mo_coeff, 0.0_dp, &
+      ! Q^T D = A^T S_aux A C. Multiply by Y and Y^T.
+      CALL parallel_gemm('T', 'N', nao_orb, nmo, nao_aux_fit, &
+                         1.0_dp, admm_env%Q, admm_env%work_aux_nmo2(ispin), 0.0_dp, &
                          admm_env%work_orb_nmo(ispin))
-
-      ! *** Add first term to fm_H
-      ! *** B^(T)*c* R* (R^(T)*c^(T)*A^(T)*H'*R x M) *R^(T)
       CALL parallel_gemm('N', 'N', nao_orb, nmo, nmo, &
                          1.0_dp, admm_env%work_orb_nmo(ispin), admm_env%R_schur_R_t(ispin), 1.0_dp, &
                          admm_env%mo_derivs_tmp(ispin))
 
-      ! *** Add second term to fm_H
-      ! *** B*C *[ R* (R^(T)*c^(T)*A^(T)*H'*R x M) *R^(T)]^(T)
       CALL parallel_gemm('N', 'T', nao_orb, nmo, nmo, &
                          1.0_dp, admm_env%work_orb_nmo(ispin), admm_env%R_schur_R_t(ispin), 1.0_dp, &
                          admm_env%mo_derivs_tmp(ispin))
@@ -3334,8 +3254,7 @@ CONTAINS
 !>        where
 !>
 !>        A = S'^(-1)*Q
-!>        lambda = C^(T)*B*C
-!>        B = Q^(T)*A
+!>        lambda = (A*C)^(T)*S'*(A*C)
 !>        Y = R*[ (R^(T)*C^(T)*A^(T)*H'*R) xx M ]*R^(T)
 !>        lambda = R*D*R^(T)
 !>        Mij = Poles-Matrix (see above)
