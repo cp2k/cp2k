@@ -103,6 +103,10 @@ spack:
       require:
         - "+fortran"
 
+    libfci:
+      require:
+        - "+ensemble"
+
     libint:
       require:
         - "+fortran"
@@ -146,7 +150,7 @@ spack:
 
   repos:
     builtin:
-      commit: 28df997f22f8d078e0dd8ba498f777e1aefe86b1 # 2026-12-16
+      commit: b09043e327d7d1660750bd6504e2ea5fb56e7cb7 # 2026-12-18
 
   specs:
     # Build tools
