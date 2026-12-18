@@ -28,7 +28,7 @@ int run_unittests(const int backend, const int planning_mode,
                   const bool use_guru, const double threshold) {
   int errors = 0;
   fft_finalize_timer();
-  fft_finalize_lib(NULL);
+  fft_finalize_lib(NULL, cp_mpi_get_comm_world());
 
   fflush(stdout);
   cp_mpi_barrier(cp_mpi_get_comm_world());
@@ -38,7 +38,7 @@ int run_unittests(const int backend, const int planning_mode,
   errors += fft_test_local();
   fft_print_timing_report(threshold, cp_mpi_get_comm_world());
 
-  fft_finalize_lib(NULL);
+  fft_finalize_lib(NULL, cp_mpi_get_comm_world());
   fft_finalize_timer();
 
   return errors;
@@ -96,7 +96,7 @@ int main(int argc, char *argv[]) {
     errors += run_unittests(backend, FFT_MEASURE, false, threshold);
   }
 
-  fft_finalize_lib(NULL);
+  fft_finalize_lib(NULL, cp_mpi_get_comm_world());
   fft_finalize_timer();
 
   if (cp_mpi_comm_rank(cp_mpi_get_comm_world()) == 0) {

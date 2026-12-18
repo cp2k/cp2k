@@ -26,7 +26,7 @@ int fft_init_lib(const fft_lib lib, const int fftw_planning_flag,
  * \brief Finalize the FFT library (if not done externally).
  * \author Frederick Stein
  ******************************************************************************/
-void fft_finalize_lib(const char *wisdom_file);
+void fft_finalize_lib(const char *wisdom_file, const cp_mpi_comm_t comm);
 
 /*******************************************************************************
  * \brief Get the default library (GPU if offloading was enabled, else FFTW3).

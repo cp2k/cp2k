@@ -6,11 +6,11 @@
 !--------------------------------------------------------------------------------------------------!
 PROGRAM fft_api_unittest
    USE fft_api,                         ONLY: &
-        FFT_LIBRARY_BACKEND_DEFAULT, FFT_LIBRARY_FFTW_MODE_ESTIMATE, fft_1d_local, &
-        fft_1d_local_inplace, fft_2d_local, fft_2d_local_inplace, fft_3d_local, &
-        fft_3d_local_inplace, fft_library_finalize, fft_library_init, fft_register_1d_local, &
-        fft_register_1d_local_inplace, fft_register_2d_local, fft_register_2d_local_inplace, &
-        fft_register_3d_local, fft_register_3d_local_inplace
+        FFT_LIBRARY_BACKEND_DEFAULT, FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_FFTW_MODE_ESTIMATE, &
+        fft_1d_local, fft_1d_local_inplace, fft_2d_local, fft_2d_local_inplace, fft_3d_local, &
+        fft_3d_local_inplace, fft_backend_in_use, fft_library_finalize, fft_library_init, &
+        fft_register_1d_local, fft_register_1d_local_inplace, fft_register_2d_local, &
+        fft_register_2d_local_inplace, fft_register_3d_local, fft_register_3d_local_inplace
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_world_finalize,&
@@ -22,6 +22,7 @@ PROGRAM fft_api_unittest
 
    TYPE(mp_comm_type)                                  :: mp_comm
    INTEGER                                             :: errors, my_rank, status
+   LOGICAL                                             :: is_fftw
 
    CALL mp_world_init(mp_comm)
    my_rank = mp_comm%mepos
@@ -56,7 +57,9 @@ PROGRAM fft_api_unittest
    errors = errors + test_3d_c2c_inplace([8, 8, 8], .FALSE.)
    errors = errors + test_3d_c2c_inplace([7, 5, 3], .TRUE.)
 
+   is_fftw = (fft_backend_in_use() == FFT_LIBRARY_BACKEND_FFTW)
    CALL fft_library_finalize("")
+   IF (is_fftw) errors = errors + test_mpi_wisdom_merge()
    CALL mp_world_finalize()
 
    IF (my_rank == 0) THEN
@@ -311,5 +314,221 @@ CONTAINS
       END IF
       DEALLOCATE (grid, reference)
    END FUNCTION test_3d_c2c_inplace
+
+! **************************************************************************************************
+!> \brief Run a single local 3D C2C FFT to populate FFTW wisdom.
+!> \param fft_size Dimensions of the 3D FFT grid.
+! **************************************************************************************************
+   SUBROUTINE run_3d_c2c_for_wisdom(fft_size)
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: input(:), output(:)
+      INTEGER                                            :: i, n_elem
+
+      n_elem = PRODUCT(fft_size)
+      ALLOCATE (input(n_elem), output(n_elem))
+      DO i = 1, n_elem
+         input(i) = CMPLX(SIN(0.05_dp*i), COS(0.03_dp*i), KIND=dp)
+      END DO
+      CALL fft_3d_local(.TRUE., fft_size, 1, .FALSE., .FALSE., input, output)
+      DEALLOCATE (input, output)
+   END SUBROUTINE run_3d_c2c_for_wisdom
+
+! **************************************************************************************************
+!> \brief Read all non-empty trimmed lines from an ASCII wisdom file.
+!> \param filename Path to the wisdom file.
+!> \param lines Allocatable array receiving trimmed non-empty lines.
+!> \param nlines Number of lines read.
+! **************************************************************************************************
+   SUBROUTINE read_wisdom_lines(filename, lines, nlines)
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=512), ALLOCATABLE, INTENT(OUT)       :: lines(:)
+      INTEGER, INTENT(OUT)                               :: nlines
+
+      CHARACTER(LEN=512)                                 :: line_buf
+      INTEGER                                            :: idx, ios, unit_nr
+      LOGICAL                                            :: file_exists
+
+      nlines = 0
+      INQUIRE (FILE=filename, EXIST=file_exists)
+      IF (.NOT. file_exists) THEN
+         ALLOCATE (lines(0))
+         RETURN
+      END IF
+
+      OPEN (NEWUNIT=unit_nr, FILE=filename, STATUS="OLD", ACTION="READ", IOSTAT=ios)
+      IF (ios /= 0) THEN
+         ALLOCATE (lines(0))
+         RETURN
+      END IF
+
+      DO
+         READ (unit_nr, '(A)', IOSTAT=ios) line_buf
+         IF (ios /= 0) EXIT
+         IF (LEN_TRIM(line_buf) > 0) nlines = nlines + 1
+      END DO
+
+      ALLOCATE (lines(nlines))
+      REWIND (unit_nr)
+      idx = 0
+      DO
+         READ (unit_nr, '(A)', IOSTAT=ios) line_buf
+         IF (ios /= 0) EXIT
+         IF (LEN_TRIM(line_buf) > 0) THEN
+            idx = idx + 1
+            lines(idx) = TRIM(line_buf)
+         END IF
+      END DO
+      CLOSE (unit_nr)
+   END SUBROUTINE read_wisdom_lines
+
+! **************************************************************************************************
+!> \brief Delete a temporary wisdom file if it exists.
+!> \param filename Path to the file to remove.
+! **************************************************************************************************
+   SUBROUTINE delete_if_exists(filename)
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+
+      INTEGER                                            :: ios, unit_nr
+      LOGICAL                                            :: file_exists
+
+      INQUIRE (FILE=filename, EXIST=file_exists)
+      IF (.NOT. file_exists) RETURN
+      OPEN (NEWUNIT=unit_nr, FILE=filename, STATUS="OLD", IOSTAT=ios)
+      IF (ios == 0) CLOSE (unit_nr, STATUS="DELETE")
+   END SUBROUTINE delete_if_exists
+
+! **************************************************************************************************
+!> \brief Test that finalizing with MPI wisdom merges wisdom across all ranks.
+!> \return Number of errors encountered (0 on success).
+! **************************************************************************************************
+   INTEGER FUNCTION test_mpi_wisdom_merge()
+      CHARACTER(LEN=*), PARAMETER :: file_merged = "fft_api_test_wisdom_merged.dat", &
+         file_r0 = "fft_api_test_wisdom_r0.dat", file_r1 = "fft_api_test_wisdom_r1.dat"
+      INTEGER, DIMENSION(3), PARAMETER                   :: dims_r0 = [11, 13, 17], &
+                                                            dims_r1 = [15, 19, 23]
+
+      CHARACTER(LEN=512), ALLOCATABLE                    :: lines_merged(:), lines_r0(:), lines_r1(:)
+      INTEGER                                            :: err, i, init_status, j, n0, n1, n_merged
+      LOGICAL                                            :: differs, found
+      TYPE(mp_comm_type)                                 :: comm_self
+
+      err = 0
+      CALL comm_self%from_split(mp_comm, mp_comm%mepos)
+
+      ! Phase 1: rank 0 reference wisdom for [11, 13, 17]
+      CALL fft_library_init(FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_FFTW_MODE_ESTIMATE, &
+                            .TRUE., "", init_status)
+      IF (init_status /= 0) err = err + 1
+      IF (my_rank == 0) CALL run_3d_c2c_for_wisdom(dims_r0)
+      IF (my_rank == 0) THEN
+         CALL fft_library_finalize(file_r0, mpi_comm=comm_self)
+      ELSE
+         CALL fft_library_finalize("")
+      END IF
+      CALL mp_comm%sync()
+
+      ! Phase 2: rank 1 reference wisdom for [15, 19, 23]
+      IF (mp_comm%num_pe >= 2) THEN
+         CALL fft_library_init(FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_FFTW_MODE_ESTIMATE, &
+                               .TRUE., "", init_status)
+         IF (init_status /= 0) err = err + 1
+         IF (my_rank == 1) CALL run_3d_c2c_for_wisdom(dims_r1)
+         IF (my_rank == 1) THEN
+            CALL fft_library_finalize(file_r1, mpi_comm=comm_self)
+         ELSE
+            CALL fft_library_finalize("")
+         END IF
+         CALL mp_comm%sync()
+      END IF
+
+      ! Phase 3: merged export across all ranks in mp_comm
+      CALL fft_library_init(FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_FFTW_MODE_ESTIMATE, &
+                            .TRUE., "", init_status)
+      IF (init_status /= 0) err = err + 1
+      IF (my_rank == 0) CALL run_3d_c2c_for_wisdom(dims_r0)
+      IF (mp_comm%num_pe >= 2 .AND. my_rank == 1) CALL run_3d_c2c_for_wisdom(dims_r1)
+      CALL fft_library_finalize(file_merged, mpi_comm=mp_comm)
+      CALL mp_comm%sync()
+
+      ! Phase 4: rank 0 checks merged ASCII wisdom contains lines from rank 0 and rank 1
+      IF (my_rank == 0) THEN
+         CALL read_wisdom_lines(file_r0, lines_r0, n0)
+         CALL read_wisdom_lines(file_merged, lines_merged, n_merged)
+         IF (n0 <= 0 .OR. n_merged <= 0) THEN
+            WRITE (*, '(A,2I6)') "Empty FFTW wisdom file(s): ", n0, n_merged
+            err = err + 1
+         END IF
+         DO i = 1, n0
+            found = .FALSE.
+            DO j = 1, n_merged
+               IF (TRIM(lines_r0(i)) == TRIM(lines_merged(j))) THEN
+                  found = .TRUE.
+                  EXIT
+               END IF
+            END DO
+            IF (.NOT. found) THEN
+               WRITE (*, '(A,A)') "Missing rank-0 wisdom line: ", TRIM(lines_r0(i))
+               err = err + 1
+            END IF
+         END DO
+
+         IF (mp_comm%num_pe >= 2) THEN
+            CALL read_wisdom_lines(file_r1, lines_r1, n1)
+            IF (n1 <= 0) THEN
+               WRITE (*, '(A,I6)') "Empty rank-1 FFTW wisdom file: ", n1
+               err = err + 1
+            END IF
+            differs = .FALSE.
+            DO i = 1, n1
+               found = .FALSE.
+               DO j = 1, n0
+                  IF (TRIM(lines_r1(i)) == TRIM(lines_r0(j))) THEN
+                     found = .TRUE.
+                     EXIT
+                  END IF
+               END DO
+               IF (.NOT. found) THEN
+                  differs = .TRUE.
+                  EXIT
+               END IF
+            END DO
+            IF (.NOT. differs) THEN
+               WRITE (*, '(A)') "Rank-1 wisdom does not differ from rank-0 wisdom"
+               err = err + 1
+            END IF
+            DO i = 1, n1
+               found = .FALSE.
+               DO j = 1, n_merged
+                  IF (TRIM(lines_r1(i)) == TRIM(lines_merged(j))) THEN
+                     found = .TRUE.
+                     EXIT
+                  END IF
+               END DO
+               IF (.NOT. found) THEN
+                  WRITE (*, '(A,A)') "Missing rank-1 wisdom line: ", TRIM(lines_r1(i))
+                  err = err + 1
+               END IF
+            END DO
+         END IF
+      END IF
+      CALL mp_comm%bcast(err, 0)
+
+      ! Phase 5: re-import merged wisdom on all ranks and clean up
+      CALL fft_library_init(FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_FFTW_MODE_ESTIMATE, &
+                            .TRUE., file_merged, init_status)
+      IF (init_status /= 0) err = err + 1
+      CALL fft_library_finalize("")
+      CALL mp_comm%sync()
+      IF (my_rank == 0) THEN
+         CALL delete_if_exists(file_r0)
+         IF (mp_comm%num_pe >= 2) CALL delete_if_exists(file_r1)
+         CALL delete_if_exists(file_merged)
+      END IF
+      CALL mp_comm%sync()
+      CALL comm_self%free()
+
+      test_mpi_wisdom_merge = err
+   END FUNCTION test_mpi_wisdom_merge
 
 END PROGRAM fft_api_unittest

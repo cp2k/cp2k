@@ -219,11 +219,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief does whatever is needed to finalize the current fft setup
 !> \param wisdom_file ...
+!> \param para_env ...
 !> \par History
 !>      10.2007 created [Joost VandeVondele]
 ! **************************************************************************************************
-   SUBROUTINE finalize_fft(wisdom_file)
+   SUBROUTINE finalize_fft(wisdom_file, para_env)
       CHARACTER(LEN=*), INTENT(IN)                       :: wisdom_file
+      CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: para_env
 
 ! release the FFT scratch pool
 
@@ -231,7 +233,7 @@ CONTAINS
 
       ! finalize fft libs
 
-      CALL fft_library_finalize(wisdom_file)
+      CALL fft_library_finalize(wisdom_file, mpi_comm=para_env)
 
    END SUBROUTINE finalize_fft
 

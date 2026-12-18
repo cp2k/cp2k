@@ -35,9 +35,10 @@ int fft_library_init_F(const int backend_F, const int fftw_plan,
  * \brief Fortran interface for fft_library_finalize.
  *
  * \param wisdom_file Path to the FFTW wisdom file.
+ * \param fortran_comm Optional pointer to Fortran MPI communicator handle.
  * \author Frederick Stein
  ******************************************************************************/
-void fft_library_finalize_F(const char *wisdom_file);
+void fft_library_finalize_F(const char *wisdom_file, const int *fortran_comm);
 
 typedef void (*fft_print_func_t)(const char *, int, int);
 /*******************************************************************************

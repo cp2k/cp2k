@@ -109,7 +109,7 @@ int fft_init_lib(const fft_lib lib, const int fftw_planning_flag,
     cp_assert(0 && "Unknown FFT library.");
   }
   if (status != 0) {
-    fft_finalize_lib(NULL);
+    fft_finalize_lib(NULL, cp_mpi_get_comm_world());
     return status;
   }
   fft_init_timer();
@@ -129,10 +129,11 @@ void fft_finalize_acc_lib() {
 /*******************************************************************************
  * \brief Finalize the FFT library (if not done externally).
  * \param wisdom_file Path to the FFTW wisdom file.
+ * \param comm MPI communicator spanning ranks participating in finalization.
  * \author Frederick Stein
  ******************************************************************************/
-void fft_finalize_lib(const char *wisdom_file) {
-  fft_fftw_finalize_lib(wisdom_file);
+void fft_finalize_lib(const char *wisdom_file, const cp_mpi_comm_t comm) {
+  fft_fftw_finalize_lib(wisdom_file, comm);
   fft_finalize_acc_lib();
   fft_lib_initialized = false;
 }
