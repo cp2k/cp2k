@@ -150,6 +150,7 @@ Hartree--Fock exchange and related methods.
 ## LIBHERIC (alternative ERI calculation for HFX)
 
 - Pass `-DCP2K_USE_LIBHERIC=ON` to CMake to enable libheric.
+- For more information see <https://github.com/pc2/libheric>.
 
 ## LIBXS (improved performance for matrix multiplication)
 
