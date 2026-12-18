@@ -116,7 +116,6 @@ MODULE kpoint_transform
       INTEGER, ALLOCATABLE :: row_size(:), col_size(:), first(:)
       INTEGER, ALLOCATABLE :: send_entry(:), send_first(:), scount(:, :), rcount(:, :), &
                               sdisp(:, :), rdisp(:, :), send_element(:)
-      REAL(KIND=dp), ALLOCATABLE :: send_values(:), recv_values(:)
    END TYPE rskp_route_type
 
    ! One source row: backend payload plus the source identity used by adapters.
@@ -1122,7 +1121,7 @@ CONTAINS
       ! Singleton groups also retain the AO-block group boundaries.
       IF (SIZE(owner) == 1) storage = storage + 4_int_8*(nr(1) + 1_int_8)
       ! Group permutations, packed offsets, direct/mirror element maps and
-      ! sorting scratch. The cropped receive buffer is shared by all slots.
+      ! sorting scratch. Include communication buffers for one capture.
       storage = storage + 52_int_8*(nr(1) + 1_int_8) + 16_int_8*nr(2)
       IF (world%num_pe > 1) storage = storage + 8_int_8*nr(2)
       IF (SIZE(owner) > 1) storage = storage + 4_int_8*ns(2)
@@ -1147,11 +1146,10 @@ CONTAINS
          route%rdisp(:, rank) = route%rdisp(:, rank - 1) + route%rcount(:, rank - 1)
       END DO
       ALLOCATE (route%send_entry(INT(ns(1))), route%send_first(INT(ns(1)) + 1), &
-                route%send_values(MERGE(0, INT(ns(2)), world%num_pe == 1)), send_metadata(8, INT(ns(1))), &
+                send_metadata(8, INT(ns(1))), &
                 position(2, 0:world%num_pe - 1), route%entry(8, nblock), &
                 route%first(nblock + 1))
       IF (SIZE(owner) > 1) ALLOCATE (route%send_element(INT(ns(2))))
-      IF (world%num_pe > 1) ALLOCATE (route%recv_values(route%nvalue))
       position(:, :) = route%sdisp
       DO i = 1, route%traversal%nentry
          nrow = row_size(route%traversal%row(i))
@@ -1442,7 +1440,7 @@ CONTAINS
                                                             ncol, nrow, odd, panels(4), pos, row
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: sense
-      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: received(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: received(:), send_values(:)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(mp_para_env_type), POINTER                    :: inter, world
 
@@ -1479,9 +1477,9 @@ CONTAINS
             END DO
          END DO
       ELSE
-         received => route%recv_values
-         route%send_values(:) = 0.0_dp
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(source, matrix_row, route) &
+         ALLOCATE (send_values(SUM(route%scount(2, :))), received(route%nvalue))
+         send_values(:) = 0.0_dp
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(source, matrix_row, route, send_values) &
 !$OMP PRIVATE(iblock, i, block, found, nrow, ncol, pos, row, col, element) SCHEDULE(STATIC)
          DO iblock = 1, SIZE(route%send_entry)
             i = route%send_entry(iblock)
@@ -1496,13 +1494,13 @@ CONTAINS
                DO element = pos, route%send_first(iblock + 1) - 1
                   row = MODULO(route%send_element(element) - 1, nrow) + 1
                   col = (route%send_element(element) - 1)/nrow + 1
-                  route%send_values(element) = block(row, col)
+                  send_values(element) = block(row, col)
                END DO
                CYCLE
             END IF
             DO col = 1, ncol
                DO row = 1, nrow
-                  route%send_values(pos) = block(row, col)
+                  send_values(pos) = block(row, col)
                   pos = pos + 1
                END DO
             END DO
@@ -1510,9 +1508,9 @@ CONTAINS
 !$OMP END PARALLEL DO
          IF (world%num_pe == 1 .OR. &
              (.NOT. route%world_target .AND. route%group%num_pe == 1)) THEN
-            CALL world%allgatherv(route%send_values, received, route%rcount(2, :), route%rdisp(2, :))
+            CALL world%allgatherv(send_values, received, route%rcount(2, :), route%rdisp(2, :))
          ELSE
-            CALL world%alltoall(route%send_values, route%scount(2, :), route%sdisp(2, :), &
+            CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
                                 received, route%rcount(2, :), route%rdisp(2, :))
             IF (.NOT. route%world_target) CALL inter%bcast(received, 0)
          END IF
