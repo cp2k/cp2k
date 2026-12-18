@@ -181,8 +181,7 @@ CONTAINS
       IF (PRESENT(cached_overlap)) cached = cached_overlap
 
       IF (diag_type == FM_DIAG_TYPE_CUSOLVER) THEN
-         IF (direct_generalized_diagonalization .OR. (.NOT. cached .AND. nranks <= 2) .OR. &
-             (cached .AND. nranks == 1 .AND. n >= 1248)) THEN
+         IF (direct_generalized_diagonalization .OR. .NOT. cached .OR. n >= 1248) THEN
             IF (cusolver_selected(a, work, b)) THEN
                backend = FM_DIAG_TYPE_CUSOLVER
                RETURN
