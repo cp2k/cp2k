@@ -507,6 +507,7 @@ list(
   qs_active_space_fci.F
   qs_active_space_methods.F
   qs_active_space_mixing.F
+  qs_active_space_projection.F
   qs_active_space_types.F
   qs_active_space_utils.F
   qcschema.F

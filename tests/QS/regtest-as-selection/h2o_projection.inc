@@ -1,0 +1,85 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT h2o_${SELECTION}
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    &ACTIVE_SPACE
+      ORBITAL_SELECTION ${SELECTION}
+      PROJECTION_THRESHOLD ${THRESHOLD}
+      @IF ${SHELLS} == T
+      SUBSPACE_ATOM 1 2
+      SUBSPACE_SHELL 2p 1s
+      @ENDIF
+      @IF ${SHELLS} == F
+      SUBSPACE_ATOM 1
+      @ENDIF
+      &ERI
+        METHOD FULL_GPW
+        PERIODICITY 0 0 0
+      &END ERI
+      &ERI_GPW
+        CUTOFF 400
+      &END ERI_GPW
+      &FCIDUMP
+        FILENAME __STD_OUT__
+      &END FCIDUMP
+    &END ACTIVE_SPACE
+    &MGRID
+      CUTOFF 400
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER ANALYTIC
+    &END POISSON
+    &QS
+      METHOD GPW
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-8
+      MAX_SCF 50
+      &OT
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_ALL
+      &END OT
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF 1.0
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 6.0 6.0 6.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      O 0.000  0.000  0.117
+      H 0.000  0.757 -0.469
+      H 0.000 -0.757 -0.469
+    &END COORD
+    &KIND H
+      @IF ${SELECTION} == MAO
+      MAO 1
+      @ENDIF
+      BASIS_SET 6-31G*
+      POTENTIAL GTH-HF
+    &END KIND
+    &KIND O
+      @IF ${SELECTION} == MAO
+      MAO 4
+      @ENDIF
+      BASIS_SET 6-31G*
+      POTENTIAL GTH-HF
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

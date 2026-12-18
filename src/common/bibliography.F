@@ -87,7 +87,7 @@ MODULE bibliography
                             cp2kqs2020, Iannuzzi2026, Mirhosseini2026, Behler2007, Behler2011, Schran2020a, Schran2020b, &
                             Rycroft2009, Thomas2015, Brehm2018, Brehm2020, Shigeta2001, Heinecke2016, &
                             Brehm2021, Bussy2021a, Bussy2021b, Ditler2021, Ditler2022, Mattiat2019, &
-                            Mattiat2022, Belleflamme2023, Knizia2013, Musaelian2023, Eriksen2020, &
+                            Mattiat2022, Belleflamme2023, Knizia2013, Sayfutyarova2017, Musaelian2023, Eriksen2020, &
                             Bussy2023, Bussy2024, Wang2018, Zeng2023, Graml2024, Solca2024, &
                             Caldeweyher2017, Caldeweyher2019, Caldeweyher2020, Wittmann2024, Freeman1977, &
                             Gruneis2009, Blaha2010, KresseFurthmueller1996, &
@@ -1973,6 +1973,12 @@ CONTAINS
                          title="Intrinsic Atomic Orbitals: An Unbiased Bridge between Quantum Theory and Chemical Concepts", &
                          source="J. Chem. Theory Comput.", volume="9", pages="4834-4843", &
                          year=2013, doi="10.1021/ct400687b")
+
+      CALL add_reference(key=Sayfutyarova2017, &
+                         authors=s2a("E. R. Sayfutyarova", "Q. Sun", "G. K.-L. Chan", "G. Knizia"), &
+                         title="Automated Construction of Molecular Active Spaces from Atomic Valence Orbitals", &
+                         source="J. Chem. Theory Comput.", volume="13", pages="4063-4078", &
+                         year=2017, doi="10.1021/acs.jctc.7b00128")
 
       CALL add_reference(key=Musaelian2023, &
                          authors=s2a("A. Musaelian", "S. Batzner", "A. Johansson", &

@@ -1362,7 +1362,9 @@ MODULE input_constants
    INTEGER, PARAMETER, PUBLIC               :: casci_canonical = 100, &
                                                wannier_projection = 101, &
                                                mao_projection = 102, &
-                                               manual_selection = 103
+                                               manual_selection = 103, &
+                                               avas_selection = 104, &
+                                               iao_projection = 105
    INTEGER, PARAMETER, PUBLIC               :: eri_method_full_gpw = 1, &
                                                eri_method_gpw_ht = 2
    INTEGER, PARAMETER, PUBLIC               :: eri_operator_coulomb = 1, &

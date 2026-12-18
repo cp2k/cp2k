@@ -55,4 +55,19 @@
   {matcher = "Atomic_force_1_z", tol = 2e-6, ref = -1.14101596E-02}
 ]
 "h2o_otloc_manual.inp"         = [{matcher = "E_total", tol = 2e-10, ref = -16.80315919137663}]
+# Occupied-only OT. A tighter cutoff removes one occupied MO and two active electrons.
+"h2o_avas.inp"                 = [
+  {matcher = "TextPresent", text = "NORB=   5,NELEC=   8,"},
+  {matcher = "M092", tol = 2e-6, ref = 45.20077104}
+]
+"h2o_avas_tight.inp"           = [
+  {matcher = "TextPresent", text = "NORB=   4,NELEC=   6,"},
+  {matcher = "M092", tol = 2e-6, ref = 25.82071906}
+]
+"h2o_wannier.inp"              = [
+  {matcher = "TextPresent", text = "NORB=   5,NELEC=   8,"},
+  {matcher = "M092", tol = 2e-6, ref = 45.77196522}
+]
+"h2o_mao.inp"                  = [{matcher = "TextPresent", text = "NORB=   4,NELEC=   8,"}]
+"h2o_iao.inp"                  = [{matcher = "TextPresent", text = "NORB=   6,NELEC=   8,"}]
 #EOF
