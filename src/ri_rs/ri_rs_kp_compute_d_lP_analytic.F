@@ -2749,8 +2749,8 @@ CONTAINS
    END SUBROUTINE contract_block_at_segment
 
 ! **************************************************************************************************
-!> \brief Order of the AO products μ' ν' and of the grid rows for the contraction of one segment
-!> (contract_block_at_segment). A pair of angular-momentum blocks (one of each atom of the unique block) is needed
+!> \brief Order of the AO products μ' ν' and grid rows for the forward and derivative contractions.
+!> A pair of angular-momentum blocks (one of each atom of the unique block) is needed
 !> at a grid row if fac |ϕ'_1(r_l)| |ϕ'_2(r_l)| times the bound of its integrals is above the threshold, with the
 !> norms |ϕ'| over the functions of an angular-momentum block. For the derivative of d_lP they include the
 !> AO gradients. Order the products by pairs of angular-momentum blocks, the pairs needed at most rows first.
@@ -2786,8 +2786,8 @@ CONTAINS
 
       INTEGER :: i_l_block_1, i_l_block_2, i_l_block_pair, i_order, i_row, mu, n_l_block_pairs, &
          n_l_blocks_1, n_l_blocks_2, n_products, n_rows, nu
-      INTEGER, ALLOCATABLE :: l_block_pairs_most_rows_first(:), last_product_of_l_block_pair(:), &
-         minus_last_product_needed(:), minus_n_rows_needing(:), n_rows_needing_l_block_pair(:)
+      INTEGER, ALLOCATABLE :: end_of_group(:), l_block_pairs_most_rows_first(:), &
+         last_pair_at_row(:), last_product_of_pair(:), minus_n_rows_needing(:)
 
       n_rows = SIZE(norm_1, 1)
       n_l_blocks_1 = SIZE(l_block_range_1, 2)
@@ -2795,34 +2795,30 @@ CONTAINS
       n_l_block_pairs = n_l_blocks_1*n_l_blocks_2
       n_products = SUM(l_block_range_1(2, :) - l_block_range_1(1, :) + 1)* &
                    SUM(l_block_range_2(2, :) - l_block_range_2(1, :) + 1)
-      ALLOCATE (n_rows_needing_l_block_pair(n_l_block_pairs), &
-                minus_n_rows_needing(n_l_block_pairs), l_block_pairs_most_rows_first(n_l_block_pairs), &
-                last_product_of_l_block_pair(n_l_block_pairs), &
-                mu_of_product(n_products), &
-                nu_of_product(n_products), &
-                last_product_needed_at_row(n_rows), minus_last_product_needed(n_rows), &
-                rows_most_products_first(n_rows))
+      ALLOCATE (minus_n_rows_needing(n_l_block_pairs), l_block_pairs_most_rows_first(n_l_block_pairs), &
+                last_product_of_pair(0:n_l_block_pairs), end_of_group(0:n_l_block_pairs), &
+                mu_of_product(n_products), nu_of_product(n_products), last_pair_at_row(n_rows), &
+                last_product_needed_at_row(n_rows), rows_most_products_first(n_rows))
 
       DO i_l_block_2 = 1, n_l_blocks_2
          DO i_l_block_1 = 1, n_l_blocks_1
             i_l_block_pair = i_l_block_1 + (i_l_block_2 - 1)*n_l_blocks_1
-            n_rows_needing_l_block_pair(i_l_block_pair) = 0
-            DO i_row = 1, n_rows
-               IF (norm_1(i_row, i_l_block_1)*norm_2(i_row, i_l_block_2)*l_block_pair_bound(i_l_block_pair) > threshold) THEN
-                  n_rows_needing_l_block_pair(i_l_block_pair) = n_rows_needing_l_block_pair(i_l_block_pair) + 1
-               END IF
-            END DO
+            minus_n_rows_needing(i_l_block_pair) = -COUNT(norm_1(:, i_l_block_1)*norm_2(:, i_l_block_2)* &
+                                                          l_block_pair_bound(i_l_block_pair) > threshold)
          END DO
       END DO
 
       ! Products of the pairs of angular-momentum blocks, the pairs needed at most rows first
-      minus_n_rows_needing(:) = -n_rows_needing_l_block_pair
       CALL sort(minus_n_rows_needing, n_l_block_pairs, l_block_pairs_most_rows_first)
       n_products_kept = 0
-      DO i_order = 1, COUNT(n_rows_needing_l_block_pair > 0)
+      last_product_of_pair(0) = 0
+      last_pair_at_row(:) = 0
+      DO i_order = 1, COUNT(minus_n_rows_needing < 0)
          i_l_block_pair = l_block_pairs_most_rows_first(i_order)
          i_l_block_1 = MOD(i_l_block_pair - 1, n_l_blocks_1) + 1
          i_l_block_2 = (i_l_block_pair - 1)/n_l_blocks_1 + 1
+         WHERE (norm_1(:, i_l_block_1)*norm_2(:, i_l_block_2)*l_block_pair_bound(i_l_block_pair) > threshold) &
+            last_pair_at_row(:) = i_order
          DO nu = l_block_range_2(1, i_l_block_2), l_block_range_2(2, i_l_block_2)
             DO mu = l_block_range_1(1, i_l_block_1), l_block_range_1(2, i_l_block_1)
                n_products_kept = n_products_kept + 1
@@ -2830,26 +2826,26 @@ CONTAINS
                nu_of_product(n_products_kept) = nu
             END DO
          END DO
-         last_product_of_l_block_pair(i_l_block_pair) = n_products_kept
+         last_product_of_pair(i_order) = n_products_kept
       END DO
 
-      ! Each row contracts the products up to the last product of the last pair it needs
-      last_product_needed_at_row(:) = 0
-      DO i_l_block_2 = 1, n_l_blocks_2
-         DO i_l_block_1 = 1, n_l_blocks_1
-            i_l_block_pair = i_l_block_1 + (i_l_block_2 - 1)*n_l_blocks_1
-            IF (n_rows_needing_l_block_pair(i_l_block_pair) == 0) CYCLE
-            DO i_row = 1, n_rows
-               IF (norm_1(i_row, i_l_block_1)*norm_2(i_row, i_l_block_2)*l_block_pair_bound(i_l_block_pair) > threshold) THEN
-                  last_product_needed_at_row(i_row) = MAX(last_product_needed_at_row(i_row), &
-                                                          last_product_of_l_block_pair(i_l_block_pair))
-               END IF
-            END DO
-         END DO
+      ! The last product increases with the pair order. Count rows by their last pair and
+      ! fill each group backwards to retain the original row order within ties.
+      end_of_group(:) = 0
+      DO i_row = 1, n_rows
+         i_order = last_pair_at_row(i_row)
+         end_of_group(i_order) = end_of_group(i_order) + 1
+         last_product_needed_at_row(i_row) = last_product_of_pair(i_order)
       END DO
-      minus_last_product_needed(:) = -last_product_needed_at_row
-      CALL sort(minus_last_product_needed, n_rows, rows_most_products_first)
-      n_rows_with_products = COUNT(last_product_needed_at_row > 0)
+      n_rows_with_products = n_rows - end_of_group(0)
+      DO i_order = n_l_block_pairs - 1, 0, -1
+         end_of_group(i_order) = end_of_group(i_order) + end_of_group(i_order + 1)
+      END DO
+      DO i_row = n_rows, 1, -1
+         i_order = last_pair_at_row(i_row)
+         rows_most_products_first(end_of_group(i_order)) = i_row
+         end_of_group(i_order) = end_of_group(i_order) - 1
+      END DO
 
    END SUBROUTINE order_ao_products_by_rows_needing_them
 
