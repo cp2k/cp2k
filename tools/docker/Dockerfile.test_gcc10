@@ -142,8 +142,8 @@ RUN COSMA_DIM_THRESHOLD=0 /opt/cp2k/install/bin/launch run_tests ${TESTOPTS} 2>&
     grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log; \
     rm -rf /opt/cp2k/install/regtesting
 
-# Output the report if the image is old and was therefore pulled from the build cache.
-CMD cat $(find ./report.log -mmin +10) | sed '/^Summary:/ s/$/ (cached)/'
+# A command is needed to create a container (e.g. for docker create).
+CMD ["bash"]
 ENTRYPOINT []
 
 #EOF
