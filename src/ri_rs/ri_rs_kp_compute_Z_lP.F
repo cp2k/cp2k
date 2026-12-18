@@ -10,26 +10,39 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_Z_lP
+   USE, INTRINSIC :: ISO_C_BINDING,     ONLY: C_ASSOCIATED,&
+                                              C_F_POINTER,&
+                                              C_PTR
    USE input_constants,                 ONLY: do_potential_short,&
                                               rskp_backend_gemm
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
    USE kpoint_transform,                ONLY: cell_to_k_transform
-   USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi,&
-                                              z_one,&
-                                              z_zero
-   USE message_passing,                 ONLY: mp_print_mem_per_rank,&
-                                              mp_request_type,&
-                                              mp_waitall
-   USE ri_rs_kp_compute_d_lP,           ONLY: compute_d_lP_R
-   USE ri_rs_kp_compute_d_lP_numeric,   ONLY: map_cells_under_lattice_translations,&
-                                              write_ri_rs_progress
-   USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
-   USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type,&
-                                              ri_rs_translation_map_type
-   USE ri_rs_types,                     ONLY: rows_of_rank
+   USE local_gemm_api,                  ONLY: local_gemm_pool_type
+   USE offload_api,                     ONLY: offload_buffer_d2h,&
+                                              offload_buffer_h2d,&
+                                              offload_buffer_type,&
+                                              offload_create_buffer,&
+                                              offload_device_synchronize,&
+                                              offload_free_buffer,&
+                                              offload_get_buffer_device_pointer
+
+!$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
+   USE machine, ONLY: m_walltime
+   USE mathconstants, ONLY: pi, &
+                            z_one, &
+                            z_zero
+   USE message_passing, ONLY: mp_print_mem_per_rank, &
+                              mp_request_type, &
+                              mp_waitall
+   USE ri_rs_kp_compute_d_lP, ONLY: compute_d_lP_R
+   USE ri_rs_kp_compute_d_lP_numeric, ONLY: map_cells_under_lattice_translations, &
+                                            write_ri_rs_progress
+   USE ri_rs_kp_orbitals_on_grid, ONLY: ao_image_values_on_grid
+   USE ri_rs_kp_types, ONLY: ri_rs_kp_type, &
+                             ri_rs_translation_map_type
+   USE ri_rs_types, ONLY: rows_of_rank
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -43,6 +56,7 @@ MODULE ri_rs_kp_compute_Z_lP
    TYPE :: ao_cell_type
       INTEGER :: index = 0
       REAL(dp), ALLOCATABLE :: phi_local(:, :)
+      REAL(dp), ALLOCATABLE :: phi_full(:, :)
    END TYPE ao_cell_type
 
    PUBLIC :: compute_Z_lP_q, solve_adjoint_Z_lP_q
@@ -457,6 +471,7 @@ CONTAINS
       TYPE(ri_rs_translation_map_type)                   :: map
 
       ALLOCATE (active_cells(SIZE(ri_rs_kp%ao_image_cells, 2)))
+      n_rows = last_l - first_l + 1
       ALLOCATE (phi(ri_rs_kp%ri_rs%n_grid_points, ri_rs_kp%n_ao))
       n_active = 0
       ! Keep the owned rows from the full-grid activity test for the contractions below.
@@ -466,6 +481,11 @@ CONTAINS
          n_active = n_active + 1
          active_cells(n_active)%index = i_R
          ALLOCATE (active_cells(n_active)%phi_local, SOURCE=phi(first_l:last_l, :))
+         ! Reuse full images for the right operand within a per-rank cache budget.
+         IF (n_rows > 0 .AND. n_rows < SIZE(phi, 1) .AND. &
+             SIZE(phi, KIND=int_8)*n_active <= 256_int_8*1024**2/8) THEN
+            ALLOCATE (active_cells(n_active)%phi_full, SOURCE=phi)
+         END IF
       END DO
       DEALLOCATE (phi)
       CPASSERT(n_active > 0)
@@ -490,7 +510,6 @@ CONTAINS
 
       CALL map_cells_under_lattice_translations(cells_work(:, :n_half), map, ri_rs_kp%kpoints%nkp_grid, &
                                                 ri_rs_kp%qpoints%xkp(:, :ri_rs_kp%nkp))
-      n_rows = last_l - first_l + 1
       IF (ALLOCATED(map%cells)) THEN
          CALL MOVE_ALLOC(map%cells, cells_R_D_llp)
          ALLOCATE (D_gamma(n_rows, SIZE(grid_points, 2), 1), SOURCE=0.0_dp)
@@ -535,16 +554,21 @@ CONTAINS
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: D_gamma(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_D_llp'
-      INTEGER(int_8), PARAMETER :: work_elements = 64_int_8*1024**2/8
+      INTEGER(int_8), PARAMETER :: work_elements = 256_int_8*1024**2/8
 
       INTEGER                                            :: bin, cell_A(3), first, handle, i, i_A, &
                                                             i_R, j, j_R, last, n_active, n_grid, &
-                                                            n_rows, next_progress, width
+                                                            n_rows, nao, next_progress, nr, t, &
+                                                            width, workers
       INTEGER(int_8)                                     :: block_elements, n_done, n_total
+      LOGICAL                                            :: gpu
       REAL(dp)                                           :: progress_start, weight
-      REAL(dp), ALLOCATABLE                              :: phi(:, :)
       REAL(dp), ALLOCATABLE, TARGET                      :: work(:, :, :)
-      REAL(dp), CONTIGUOUS, POINTER                      :: blocks(:, :, :)
+      REAL(dp), CONTIGUOUS, POINTER                      :: a(:, :, :), b(:, :), blocks(:, :, :), &
+                                                            c(:, :, :), host(:, :, :), phi(:, :)
+      TYPE(C_PTR)                                        :: ptr
+      TYPE(local_gemm_pool_type)                         :: pool
+      TYPE(offload_buffer_type)                          :: left, RESULT, right
 
       CALL timeset(routineN, handle)
       n_rows = SIZE(D_llp_R, 1)
@@ -556,7 +580,7 @@ CONTAINS
       n_active = SIZE(active_cells)
       width = n_grid
       IF (ALLOCATED(D_gamma)) THEN
-         ! Keep the column block within the size of the active AO images and the 64 MiB limit.
+         ! Keep the column block within the size of the active AO images and the scratch budget.
          block_elements = MIN(work_elements, INT(n_grid, int_8)*ri_rs_kp%n_ao*n_active)
          width = INT(MAX(1_int_8, MIN(INT(n_grid, int_8), block_elements/(INT(n_rows, int_8)*SIZE(slot)))))
          D_llp_R = 0.0_dp
@@ -565,41 +589,90 @@ CONTAINS
       next_progress = 1
       n_done = 0_int_8
       n_total = INT(n_active, int_8)*(n_active + 1_int_8)/2*((n_grid - 1)/width + 1)
+      workers = 1
+!$    workers = MIN(n_active, omp_get_max_threads())
+      CALL pool%prepare(workers)
+      nao = ri_rs_kp%n_ao
+      gpu = C_ASSOCIATED(pool%worker(1)%spla_context) .AND. ALLOCATED(D_gamma) .AND. &
+            INT(n_rows, int_8)*nao*n_active <= work_elements .AND. INT(nao, int_8)*width <= work_elements .AND. &
+            INT(n_rows, int_8)*width*SIZE(slot) <= work_elements
+      IF (gpu) THEN
+         ! Upload all local rows once. Each tile accumulates on the device in the original j order.
+         CALL offload_create_buffer(n_rows*nao*n_active, left)
+         CALL offload_get_buffer_device_pointer(left, ptr)
+         CALL C_F_POINTER(ptr, a, [n_rows, nao, n_active])
+         host(1:n_rows, 1:nao, 1:n_active) => left%host_buffer
+         DO i = 1, n_active
+            host(:, :, i) = active_cells(i)%phi_local
+         END DO
+         CALL offload_buffer_h2d(left, SIZE(a))
+         CALL offload_create_buffer(width*nao, right)
+         CALL offload_create_buffer(width*n_rows*SIZE(slot), RESULT)
+      END IF
       DO first = 1, n_grid, width
          last = MIN(first + width - 1, n_grid)
-         IF (ALLOCATED(D_gamma)) THEN
+         nr = last - first + 1
+         IF (gpu) THEN
+            blocks(1:n_rows, 1:nr, 1:SIZE(slot)) => result%host_buffer(:n_rows*nr*SIZE(slot))
+            CALL offload_get_buffer_device_pointer(right, ptr)
+            CALL C_F_POINTER(ptr, b, [nr, nao])
+            CALL offload_get_buffer_device_pointer(RESULT, ptr)
+            CALL C_F_POINTER(ptr, c, [n_rows, nr, SIZE(slot)])
+         ELSE IF (ALLOCATED(D_gamma)) THEN
             ALLOCATE (work(n_rows, last - first + 1, SIZE(slot)))
             blocks => work
          ELSE
             blocks => D_llp_R
          END IF
          blocks = 0.0_dp
-         ALLOCATE (phi(last - first + 1, ri_rs_kp%n_ao))
+         IF (gpu) CALL offload_buffer_h2d(RESULT, SIZE(blocks))
+         IF (gpu) THEN
+            phi(1:nr, 1:nao) => right%host_buffer(:nr*nao)
+         ELSE
+            ALLOCATE (phi(nr, nao))
+         END IF
          DO j = 1, n_active
             j_R = active_cells(j)%index
             IF (n_rows == n_grid) THEN
                phi(:, :) = active_cells(j)%phi_local(first:last, :)
+            ELSE IF (ALLOCATED(active_cells(j)%phi_full)) THEN
+               phi(:, :) = active_cells(j)%phi_full(first:last, :)
             ELSE
                CALL ao_image_values_on_grid(ri_rs_kp, grid_points(:, first:last), j_R, phi)
             END IF
+            IF (gpu) THEN
+               CALL offload_buffer_h2d(right, nr*nao)
+               CALL offload_device_synchronize()
+            END IF
             ! At fixed j each i contributes to a distinct translation. Keep the sum over j in order.
-            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC, 4) &
+            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC, 4) NUM_THREADS(workers) &
             !$OMP SHARED(ri_rs_kp, active_cells, n_active, j_R, cell_to_index, n_rows, phi, blocks) &
-            !$OMP PRIVATE(i_R, cell_A, i_A) REDUCTION(+:n_done)
+            !$OMP SHARED(pool,gpu,A,b,c,nr,nao) PRIVATE(i_R, cell_A, i_A, t) REDUCTION(+:n_done)
             DO i = 1, n_active
                i_R = active_cells(i)%index
                cell_A = ri_rs_kp%ao_image_cells(:, i_R) - ri_rs_kp%ao_image_cells(:, j_R)
                i_A = cell_to_index(cell_A(1), cell_A(2), cell_A(3))
                IF (i_A < 0) CYCLE
-               CALL dgemm('N', 'T', n_rows, SIZE(phi, 1), ri_rs_kp%n_ao, 1.0_dp, active_cells(i)%phi_local, n_rows, &
-                          phi, SIZE(phi, 1), 1.0_dp, blocks(:, :, i_A), n_rows)
+               t = 1
+!$             t = omp_get_thread_num() + 1
+               IF (gpu) THEN
+                  CALL pool%worker(t)%gemm('N', 'T', n_rows, nr, nao, 1.0_dp, a(:, :, i), n_rows, &
+                                           b, nr, 1.0_dp, c(:, :, i_A), n_rows)
+               ELSE
+                  CALL dgemm('N', 'T', n_rows, nr, nao, 1.0_dp, active_cells(i)%phi_local, n_rows, &
+                             phi, nr, 1.0_dp, blocks(:, :, i_A), n_rows)
+               END IF
                n_done = n_done + 1
             END DO
             !$OMP END PARALLEL DO
             CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, "D_ll'^R Cell-image pairs", &
                                       n_done, n_total, next_progress, progress_start)
          END DO
-         DEALLOCATE (phi)
+         IF (.NOT. gpu) DEALLOCATE (phi)
+         IF (gpu) THEN
+            CALL offload_buffer_d2h(RESULT, SIZE(blocks))
+            CALL offload_device_synchronize()
+         END IF
          DO i_A = 1, SIZE(slot)
             weight = MERGE(1.0_dp, 2.0_dp, i_A == cell_to_index(0, 0, 0))
             blocks(:, :, i_A) = weight*(blocks(:, :, i_A)**2)
@@ -610,6 +683,12 @@ CONTAINS
          END DO
          IF (ALLOCATED(work)) DEALLOCATE (work)
       END DO
+      IF (gpu) THEN
+         CALL offload_free_buffer(RESULT)
+         CALL offload_free_buffer(right)
+         CALL offload_free_buffer(left)
+      END IF
+      CALL pool%release()
       CALL timestop(handle)
    END SUBROUTINE compute_D_llp
 
