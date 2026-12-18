@@ -706,8 +706,9 @@ CONTAINS
       first_col(1) = 1
       DO jrange = 1, SIZE(steeper_ranges)
          first_col(jrange + 1) = first_col(jrange)
-         IF (ASSOCIATED(steeper_ranges(jrange)%gto_basis_set)) &
+         IF (ASSOCIATED(steeper_ranges(jrange)%gto_basis_set)) THEN
             first_col(jrange + 1) = first_col(jrange) + steeper_ranges(jrange)%gto_basis_set%nsgf
+         END IF
       END DO
       ALLOCATE (s_p_steeper(basis%nsgf, first_col(SIZE(steeper_ranges) + 1) - 1), &
                 s_steeper(first_col(SIZE(steeper_ranges) + 1) - 1, &
