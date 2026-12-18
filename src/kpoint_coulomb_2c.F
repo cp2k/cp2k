@@ -1576,9 +1576,11 @@ CONTAINS
 !>        others are left at zero
 !> \param gradient_p (optional) df_μ(p)/dp at fixed phase exp(i p·R_A), indexed
 !>        (μ, Cartesian direction)
+!> \param decay_limit (optional) sets whose transforms decay as exp(-p²/4α) with p²/4α above the
+!>        limit for all their exponents α are left at zero
 ! **************************************************************************************************
    SUBROUTINE gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
-                                     bf_start, bf_end, values, atom_mask, gradient_p)
+                                     bf_start, bf_end, values, atom_mask, gradient_p, decay_limit)
       REAL(KIND=dp), INTENT(IN)                          :: p(3)
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
@@ -1588,6 +1590,7 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(OUT)                      :: values(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_mask(:)
       COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: gradient_p(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: decay_limit
 
       COMPLEX(KIND=dp)                                   :: phase
       COMPLEX(KIND=dp), ALLOCATABLE                      :: moments(:, :), primitive(:), &
@@ -1609,6 +1612,9 @@ CONTAINS
          phase = EXP(gaussi*SUM(p*centre))
          CPASSERT(bf_end(iatom) - bf_start(iatom) + 1 == basis%nsgf)
          DO iset = 1, basis%nset
+            IF (PRESENT(decay_limit)) THEN
+               IF (SUM(p**2)/(4.0_dp*MAXVAL(basis%zet(1:basis%npgf(iset), iset))) > decay_limit) CYCLE
+            END IF
             lmax = basis%lmax(iset)
             ncart = ncoset(lmax)
             ALLOCATE (moments(0:lmax + 1, 3), primitive(ncart*basis%npgf(iset)))
