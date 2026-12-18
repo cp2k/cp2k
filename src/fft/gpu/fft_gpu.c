@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,7 +55,6 @@ typedef struct {
 static int number_of_gpu_threads = 1;
 static gpu_thread_data *gpu_data = NULL;
 static bool is_initialized = false;
-static bool direct_host_access = false;
 
 #define GPU_THREAD_ID omp_get_thread_num()
 #define buffer_dev_1 (gpu_data[GPU_THREAD_ID].dev_buffer_1)
@@ -126,6 +126,14 @@ void fft_gpu_init(void) {
   if (is_initialized) {
     return;
   }
+#if defined(__OFFLOAD_CUDA) && defined(__OFFLOAD_UNIFIED_MEMORY)
+  if (!offload_direct_host_access()) {
+    fprintf(stderr, "ERROR: CUDA FFTs with CP2K_USE_UNIFIED_MEMORY=ON require "
+                    "an integrated GPU with direct access to pageable host "
+                    "memory. Rebuild with -DCP2K_USE_UNIFIED_MEMORY=OFF.\n");
+    abort();
+  }
+#endif
   number_of_gpu_threads = omp_get_max_threads();
   if (number_of_gpu_threads < 1)
     number_of_gpu_threads = 1;
@@ -140,9 +148,6 @@ void fft_gpu_init(void) {
   for (int thread_id = 0; thread_id < number_of_gpu_threads; thread_id++) {
     init_thread_data(&gpu_data[thread_id]);
   }
-#if defined(__OFFLOAD_UNIFIED_MEMORY)
-  direct_host_access = offload_direct_host_access();
-#endif
   is_initialized = true;
 #else
 // Nothing to initialize
@@ -895,13 +900,23 @@ typedef struct {
   bool staged;
 } local_fft_buffers;
 
+static bool can_use_host_buffer(const double *ptr) {
+#if defined(__OFFLOAD_CUDA) && defined(__OFFLOAD_UNIFIED_MEMORY)
+  // cuFFT requires complex alignment even for real input and output.
+  return (uintptr_t)ptr % (2 * sizeof(double)) == 0;
+#else
+  (void)ptr;
+  return false;
+#endif
+}
+
 static local_fft_buffers prepare_local_fft(const double *in, double *out,
                                            size_t in_bytes, size_t out_bytes,
                                            bool inverse_real) {
-  // cuFFT requires complex alignment and may destroy out-of-place C2R input.
+  // cuFFT destroys out-of-place C2R input.
   // Distinct overlapping views also need staging to preserve their input.
   const uintptr_t a = (uintptr_t)in, b = (uintptr_t)out;
-  if (direct_host_access && (a | b) % (2 * sizeof(double)) == 0 &&
+  if (can_use_host_buffer(in) && can_use_host_buffer(out) &&
       (a == b ||
        (!inverse_real && (a < b ? b - a >= in_bytes : a - b >= out_bytes)))) {
     return (local_fft_buffers){in, out, false};
@@ -1158,8 +1173,7 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
   const size_t buffer_size = 2 * sizeof(double) * nspectrum;
   const size_t map_size = sizeof(int) * nmaps * ngpts;
   cp_assert(ngpts <= nspectrum);
-  const bool direct =
-      direct_host_access && (uintptr_t)din % (2 * sizeof(double)) == 0;
+  const bool direct = can_use_host_buffer(din);
   if (direct) {
     ensure_work_size(ensure_thread_data(), buffer_size);
   } else {
@@ -1226,8 +1240,7 @@ void fft_gpu_sfffc(const double *zin, double *dout, const int *ghatmap,
   const size_t buffer_size = 2 * sizeof(double) * nspectrum;
   const size_t map_size = sizeof(int) * nmaps * ngpts;
   cp_assert(ngpts <= nspectrum);
-  const bool direct =
-      direct_host_access && (uintptr_t)dout % (2 * sizeof(double)) == 0;
+  const bool direct = can_use_host_buffer(dout);
   if (direct && nmaps == 2) {
     ensure_work_size(ensure_thread_data(), buffer_size);
   } else {
