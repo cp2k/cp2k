@@ -37,6 +37,7 @@ MODULE dielectric_methods
                                               derive_fdm_cd5,&
                                               derive_fdm_cd7,&
                                               pw_mollifier,&
+                                              sanitize_xtnt_1d,&
                                               setup_grid_axes
 #include "../base/base_uses.f90"
 
@@ -570,7 +571,8 @@ CONTAINS
       INTEGER, DIMENSION(2, 3)                           :: bounds_local
       LOGICAL                                            :: forb_xtnt1, forb_xtnt2, forb_xtnt3, &
                                                             forb_xtnt4, forb_xtnt5, forb_xtnt6
-      REAL(KIND=dp)                                      :: dx, dy, dz
+      REAL(KIND=dp)                                      :: dx, dy, dz, xlb, xub, ylb, yub, zlb, &
+                                                            zub
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(pw_r3d_rs_type)                               :: eps_tmp
 
@@ -583,13 +585,16 @@ CONTAINS
       pw_grid => eps%pw_grid
 
       dx = pw_grid%dr(1); dy = pw_grid%dr(2); dz = pw_grid%dr(3)
+      xlb = x_xtnt(1); xub = x_xtnt(2)
+      ylb = y_xtnt(1); yub = y_xtnt(2)
+      zlb = z_xtnt(1); zub = z_xtnt(2)
 
-      forb_xtnt1 = x_xtnt(1) < x_glbl(LBOUND(x_glbl, 1))
-      forb_xtnt2 = x_xtnt(2) > x_glbl(UBOUND(x_glbl, 1)) + dx
-      forb_xtnt3 = y_xtnt(1) < y_glbl(LBOUND(y_glbl, 1))
-      forb_xtnt4 = y_xtnt(2) > y_glbl(UBOUND(y_glbl, 1)) + dy
-      forb_xtnt5 = z_xtnt(1) < z_glbl(LBOUND(z_glbl, 1))
-      forb_xtnt6 = z_xtnt(2) > z_glbl(UBOUND(z_glbl, 1)) + dz
+      CALL sanitize_xtnt_1d(x_glbl(LBOUND(x_glbl, 1)), x_glbl(UBOUND(x_glbl, 1)) + dx, &
+                            xlb, xub, forb_xtnt1, forb_xtnt2)
+      CALL sanitize_xtnt_1d(y_glbl(LBOUND(y_glbl, 1)), y_glbl(UBOUND(y_glbl, 1)) + dy, &
+                            ylb, yub, forb_xtnt3, forb_xtnt4)
+      CALL sanitize_xtnt_1d(z_glbl(LBOUND(z_glbl, 1)), z_glbl(UBOUND(z_glbl, 1)) + dz, &
+                            zlb, zub, forb_xtnt5, forb_xtnt6)
       n_forb_xtnts = COUNT([forb_xtnt1, forb_xtnt2, forb_xtnt3, &
                             forb_xtnt4, forb_xtnt5, forb_xtnt6] .EQV. test_forb_xtnts)
       IF (n_forb_xtnts > 0) THEN
@@ -609,9 +614,9 @@ CONTAINS
       DO k = lb3, ub3
          DO j = lb2, ub2
             DO i = lb1, ub1
-               IF ((x_locl(i) >= x_xtnt(1)) .AND. (x_locl(i) <= x_xtnt(2)) .AND. &
-                   (y_locl(j) >= y_xtnt(1)) .AND. (y_locl(j) <= y_xtnt(2)) .AND. &
-                   (z_locl(k) >= z_xtnt(1)) .AND. (z_locl(k) <= z_xtnt(2))) THEN
+               IF ((x_locl(i) >= xlb) .AND. (x_locl(i) <= xub) .AND. &
+                   (y_locl(j) >= ylb) .AND. (y_locl(j) <= yub) .AND. &
+                   (z_locl(k) >= zlb) .AND. (z_locl(k) <= zub)) THEN
                   eps_tmp%array(i, j, k) = dielec_const
                END IF
             END DO
@@ -665,7 +670,8 @@ CONTAINS
       INTEGER, DIMENSION(2, 3)                           :: bounds_local
       LOGICAL                                            :: forb_xtnt1, forb_xtnt2, forb_xtnt3, &
                                                             forb_xtnt4, forb_xtnt5, forb_xtnt6
-      REAL(KIND=dp)                                      :: bctry, bctrz, distsq, dx, dy, dz
+      REAL(KIND=dp)                                      :: bctry, bctrz, distsq, dx, dy, dz, rmax, &
+                                                            xlb, xub, ylb, yub, zlb, zub
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(pw_r3d_rs_type)                               :: eps_tmp
 
@@ -679,13 +685,18 @@ CONTAINS
 
       bctry = base_center(1); bctrz = base_center(2)
       dx = pw_grid%dr(1); dy = pw_grid%dr(2); dz = pw_grid%dr(3)
+      rmax = MAXVAL(base_radii)
+      xlb = x_xtnt(1); xub = x_xtnt(2)
+      ylb = bctry - rmax; yub = bctry + rmax
+      zlb = bctrz - rmax; zub = bctrz + rmax
 
-      forb_xtnt1 = x_xtnt(1) < x_glbl(LBOUND(x_glbl, 1))
-      forb_xtnt2 = x_xtnt(2) > x_glbl(UBOUND(x_glbl, 1)) + dx
-      forb_xtnt3 = bctry - MAXVAL(base_radii) < y_glbl(LBOUND(y_glbl, 1))
-      forb_xtnt4 = bctry + MAXVAL(base_radii) > y_glbl(UBOUND(y_glbl, 1)) + dy
-      forb_xtnt5 = bctrz - MAXVAL(base_radii) < z_glbl(LBOUND(z_glbl, 1))
-      forb_xtnt6 = bctrz + MAXVAL(base_radii) > z_glbl(UBOUND(z_glbl, 1)) + dz
+      ! Axial extents are clamped to cell bounds; radial bounding-box extents are tolerance-checked only.
+      CALL sanitize_xtnt_1d(x_glbl(LBOUND(x_glbl, 1)), x_glbl(UBOUND(x_glbl, 1)) + dx, &
+                            xlb, xub, forb_xtnt1, forb_xtnt2)
+      CALL sanitize_xtnt_1d(y_glbl(LBOUND(y_glbl, 1)), y_glbl(UBOUND(y_glbl, 1)) + dy, &
+                            ylb, yub, forb_xtnt3, forb_xtnt4)
+      CALL sanitize_xtnt_1d(z_glbl(LBOUND(z_glbl, 1)), z_glbl(UBOUND(z_glbl, 1)) + dz, &
+                            zlb, zub, forb_xtnt5, forb_xtnt6)
       n_forb_xtnts = COUNT([forb_xtnt1, forb_xtnt2, forb_xtnt3, &
                             forb_xtnt4, forb_xtnt5, forb_xtnt6] .EQV. test_forb_xtnts)
       IF (n_forb_xtnts > 0) THEN
@@ -706,8 +717,8 @@ CONTAINS
          DO j = lb2, ub2
             DO i = lb1, ub1
                distsq = (y_locl(j) - bctry)**2 + (z_locl(k) - bctrz)**2
-               IF ((x_locl(i) >= x_xtnt(1)) .AND. (x_locl(i) <= x_xtnt(2)) .AND. &
-                   (distsq >= MINVAL(base_radii)**2) .AND. (distsq <= MAXVAL(base_radii)**2)) THEN
+               IF ((x_locl(i) >= xlb) .AND. (x_locl(i) <= xub) .AND. &
+                   (distsq >= MINVAL(base_radii)**2) .AND. (distsq <= rmax**2)) THEN
                   eps_tmp%array(i, j, k) = dielec_const
                END IF
             END DO

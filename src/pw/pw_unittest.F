@@ -50,6 +50,7 @@ PROGRAM pw_unittest
                                               pw_r3d_rs_type
    USE realspace_grid_cube,             ONLY: cube_to_pw,&
                                               cube_values_format
+   USE rs_methods,                      ONLY: sanitize_xtnt_1d
 
    IMPLICIT NONE
 
@@ -72,6 +73,7 @@ PROGRAM pw_unittest
    CALL check_pw_integral_and_poisson()
    CALL check_pw_products()
    CALL check_mt2d_kernel()
+   CALL check_sanitize_xtnt_1d()
    PRINT '(A,ES16.7)', 'PW integral and MT2D kernel maximum scaled error: ', max_error
    CALL cp2k_finalize()
 
@@ -662,5 +664,61 @@ CONTAINS
          ERROR STOP 'PW integral or MT2D kernel check failed'
       END IF
    END SUBROUTINE check_error
+
+! **************************************************************************************************
+!> \brief Check 1D cell-bound extent sanitization and clamping at 1-ULP and outside boundaries.
+! **************************************************************************************************
+   SUBROUTINE check_sanitize_xtnt_1d()
+      LOGICAL                                            :: forb_lb, forb_ub
+      REAL(dp)                                           :: lb, ub, ulp
+
+      ulp = EPSILON(1.0_dp)
+
+      ! Within 100*EPSILON tolerance: accepted and clamped into [0.0, 15.0]
+      lb = -2.0_dp*ulp
+      ub = 15.0_dp*(1.0_dp + 2.0_dp*ulp)
+      CALL sanitize_xtnt_1d(0.0_dp, 15.0_dp, lb, ub, forb_lb, forb_ub)
+      IF (forb_lb .OR. forb_ub .OR. lb /= 0.0_dp .OR. ub /= 15.0_dp) THEN
+         ERROR STOP 'sanitize_xtnt_1d failed 1-ULP clamping check'
+      END IF
+
+      ! Strictly interior extents pass through unchanged
+      lb = 1.25_dp
+      ub = 12.75_dp
+      CALL sanitize_xtnt_1d(0.0_dp, 15.0_dp, lb, ub, forb_lb, forb_ub)
+      IF (forb_lb .OR. forb_ub .OR. lb /= 1.25_dp .OR. ub /= 12.75_dp) THEN
+         ERROR STOP 'sanitize_xtnt_1d altered interior extents'
+      END IF
+
+      ! Genuinely out-of-bounds extents still trigger rejection
+      lb = -1.0E-6_dp
+      ub = 15.0_dp + 1.0E-6_dp
+      CALL sanitize_xtnt_1d(0.0_dp, 15.0_dp, lb, ub, forb_lb, forb_ub)
+      IF (.NOT. forb_lb .OR. .NOT. forb_ub) THEN
+         ERROR STOP 'sanitize_xtnt_1d failed to reject out-of-bounds extents'
+      END IF
+
+      ! Non-zero cell bounds containing negative coordinates: [-5.0, 12.0]
+      lb = -5.0_dp - 2.0_dp*12.0_dp*ulp
+      ub = 12.0_dp + 2.0_dp*12.0_dp*ulp
+      CALL sanitize_xtnt_1d(-5.0_dp, 12.0_dp, lb, ub, forb_lb, forb_ub)
+      IF (forb_lb .OR. forb_ub .OR. lb /= -5.0_dp .OR. ub /= 12.0_dp) THEN
+         ERROR STOP 'sanitize_xtnt_1d failed 1-ULP clamping check on negative cell bounds'
+      END IF
+
+      lb = -2.5_dp
+      ub = 7.25_dp
+      CALL sanitize_xtnt_1d(-5.0_dp, 12.0_dp, lb, ub, forb_lb, forb_ub)
+      IF (forb_lb .OR. forb_ub .OR. lb /= -2.5_dp .OR. ub /= 7.25_dp) THEN
+         ERROR STOP 'sanitize_xtnt_1d altered interior extents on negative cell bounds'
+      END IF
+
+      lb = -5.0_dp - 1.0E-6_dp
+      ub = 12.0_dp + 1.0E-6_dp
+      CALL sanitize_xtnt_1d(-5.0_dp, 12.0_dp, lb, ub, forb_lb, forb_ub)
+      IF (.NOT. forb_lb .OR. .NOT. forb_ub) THEN
+         ERROR STOP 'sanitize_xtnt_1d failed to reject out-of-bounds extents on negative cell bounds'
+      END IF
+   END SUBROUTINE check_sanitize_xtnt_1d
 
 END PROGRAM pw_unittest
