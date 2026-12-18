@@ -1,0 +1,67 @@
+# RI-RS HF at the Gamma point of a 3D He crystal, short-range interaction (its G = 0 term through the overlap), RKS
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 09_RIRS_HF_He_3D_SHORTRANGE
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    BASIS_SET_FILE_NAME BASIS_RI_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 30
+    &END MGRID
+    &POISSON
+      PERIODIC XYZ
+      POISSON_SOLVER PERIODIC
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &OT ON
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_ALL
+      &END OT
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          OMEGA 0.33
+          POTENTIAL_TYPE SHORTRANGE
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 3.0 3.0 3.0
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      He 0.0 0.0 0.0
+      He 1.5 1.5 1.5
+    &END COORD
+    &KIND He
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      BASIS_SET RI_AUX RI_12_3_3_0_0_0_0_0_8.2e-07
+      POTENTIAL GTH-PBE-q2
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

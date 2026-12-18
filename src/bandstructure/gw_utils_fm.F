@@ -159,48 +159,62 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Smoothly regularized inverse of the real symmetric RI metric M = U diag(λ_i) Uᵀ, in place:
 !>          M⁺ = U diag(f(λ_i)) Uᵀ,   f(λ) = λ/(λ² + μ²),   μ = ε Tr(M)/n (regularized_inverse_eigenvalues).
-!>        Optionally a second inverse M⁺_c with ε_c from the same eigenvectors.
+!>        Optionally a second inverse without the eigenvectors below a relative cut x_c:
+!>          M⁺_c = Σ_{λ_i ≥ x_c λ_max} u_i f(λ_i) u_iᵀ.
 !> \param matrix symmetric matrix M on input, M⁺ on output
 !> \param relative_eps ε
-!> \param relative_eps_corr optional ε_c of the second inverse
-!> \param matrix_corr M⁺_c, created here if relative_eps_corr is present
+!> \param relative_cut_corr optional x_c of the second inverse
+!> \param matrix_corr M⁺_c, created here only if n_removed_corr > 0 (otherwise M⁺_c = M⁺)
+!> \param n_removed_corr number of eigenvectors with λ_i < x_c λ_max
 ! **************************************************************************************************
-   SUBROUTINE fm_regularized_metric_inverse(matrix, relative_eps, relative_eps_corr, matrix_corr)
+   SUBROUTINE fm_regularized_metric_inverse(matrix, relative_eps, relative_cut_corr, matrix_corr, &
+                                            n_removed_corr)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: relative_eps
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_eps_corr
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_cut_corr
       TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: matrix_corr
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_removed_corr
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'fm_regularized_metric_inverse'
 
       INTEGER                                            :: handle, n
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigval
+      REAL(KIND=dp)                                      :: eigval_cut
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigval, f
       TYPE(cp_fm_type)                                   :: fm_U, fm_U_scaled
 
       CALL timeset(routineN, handle)
 
       CALL cp_fm_get_info(matrix, nrow_global=n)
-      ALLOCATE (eigval(n))
+      ALLOCATE (eigval(n), f(n))
       CALL cp_fm_create(fm_U, matrix%matrix_struct)
       CALL cp_fm_create(fm_U_scaled, matrix%matrix_struct)
 
       ! M = U diag(λ_i) Uᵀ (cp_fm_syevd destroys M)
       CALL cp_fm_syevd(matrix, fm_U, eigval)
       ! M⁺ = (U diag(f)) Uᵀ
+      f(:) = regularized_inverse_eigenvalues(eigval, relative_eps)
       CALL cp_fm_to_fm(fm_U, fm_U_scaled)
-      CALL cp_fm_column_scale(fm_U_scaled, regularized_inverse_eigenvalues(eigval, relative_eps))
+      CALL cp_fm_column_scale(fm_U_scaled, f)
       CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_U_scaled, fm_U, 0.0_dp, matrix)
 
-      IF (PRESENT(relative_eps_corr)) THEN
-         CALL cp_fm_create(matrix_corr, matrix%matrix_struct)
-         CALL cp_fm_to_fm(fm_U, fm_U_scaled)
-         CALL cp_fm_column_scale(fm_U_scaled, regularized_inverse_eigenvalues(eigval, relative_eps_corr))
-         CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_U_scaled, fm_U, 0.0_dp, matrix_corr)
+      IF (PRESENT(relative_cut_corr)) THEN
+         CPASSERT(PRESENT(matrix_corr))
+         CPASSERT(PRESENT(n_removed_corr))
+         ! M⁺_c = (U diag(f_c)) Uᵀ, f_c(λ_i) = f(λ_i) for λ_i ≥ x_c λ_max, 0 otherwise
+         eigval_cut = relative_cut_corr*MAXVAL(eigval)
+         n_removed_corr = COUNT(eigval < eigval_cut)
+         IF (n_removed_corr > 0) THEN
+            WHERE (eigval < eigval_cut) f(:) = 0.0_dp
+            CALL cp_fm_create(matrix_corr, matrix%matrix_struct)
+            CALL cp_fm_to_fm(fm_U, fm_U_scaled)
+            CALL cp_fm_column_scale(fm_U_scaled, f)
+            CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_U_scaled, fm_U, 0.0_dp, matrix_corr)
+         END IF
       END IF
 
       CALL cp_fm_release(fm_U)
       CALL cp_fm_release(fm_U_scaled)
-      DEALLOCATE (eigval)
+      DEALLOCATE (eigval, f)
 
       CALL timestop(handle)
 

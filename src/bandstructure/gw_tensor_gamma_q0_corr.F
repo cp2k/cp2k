@@ -94,7 +94,8 @@ CONTAINS
 !>        coefficients (3D) and, if W is computed, the 3D sphere-tail operator
 !>        K = V^tr − V^E − ξ c cᵀ, all on the frequency set of q0_corr_init: the minimax ω_k
 !>        (G0W0) or ω = 0 for static COHSEX, where (Zᵀ X)(0) = Σ_t w⁰_t (Zᵀ X)(iτ_t). A dynamic
-!>        1D or 2D run that reads all W(iτ) needs nothing: the W restart files contain ΔW. Static
+!>        1D or 2D run that reads all W(iτ) needs nothing: the W restart files contain ΔW (not
+!>        with the 2D head in the AO basis, qc%ao_head, which enters Σ^c in every run). Static
 !>        COHSEX never reads W files (check_for_restart_files).
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment; fills bs_env%q0_corr
@@ -123,9 +124,10 @@ CONTAINS
       CPASSERT(qc%enabled)
 
       ! 1D, 2D: ΔW is part of the W(iτ) restart files and no other step uses the correction
-      ! (dynamic only: static COHSEX builds W(iω = 0) here and has no W files)
+      ! (dynamic only: static COHSEX builds W(iω = 0) here and has no W files); not with the 2D
+      ! head in the AO basis, which enters Σ^c in every run
       IF ((qc%geometry == q0_corr_slab .OR. qc%geometry == q0_corr_wire) .AND. bs_env%all_W_exist .AND. &
-          .NOT. qc%static) THEN
+          .NOT. qc%static .AND. .NOT. qc%ao_head) THEN
          CALL timestop(handle)
          RETURN
       END IF

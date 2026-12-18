@@ -7,6 +7,7 @@ maxdepth: 1
 ---
 rpa-quartic
 rpa-kpoints
+rpa-gamma
 ```
 
 The random-phase approximation (RPA) is a post-Hartree-Fock method for the total energy of
@@ -85,7 +86,7 @@ on the DFT functional of the preceding SCF.
 
 ## RPA implementations in CP2K
 
-CP2K contains three RPA implementations:
+CP2K contains four RPA implementations:
 
 1. **[RPA for molecules and large supercells](rpa-quartic.md).** $\Gamma$-point only, for example
    for liquid water \[[](#DelBen2013), [](#DelBen2015)\]. Analytical gradients are available
@@ -97,6 +98,9 @@ CP2K contains three RPA implementations:
    and Blase \[[](#Duchemin2019)\], see also
    [Delesma *et al.* 2024](https://doi.org/10.1063/5.0184406). Nuclear gradients and the stress
    tensor are in preparation.
+1. **[RPA for molecules and large cells (RI-RS)](rpa-gamma.md).** $\Gamma$-point only, for molecules
+   and for cells that are periodic in one, two or three directions. It combines RI-RS with sparse
+   matrices on the real-space grid points \[[](#Tyagi2026b)\].
 
 Double-hybrid functionals contain a fraction of the RPA correlation energy. This rescaling is set
 with the keyword [SCALE_RPA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.SCALE_RPA) of the

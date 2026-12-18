@@ -2538,8 +2538,9 @@ CONTAINS
          "The large-cell Gamma-point GW (periodic cell without k-points in the SCF; "// &
          "PERIODIC X, Y, Z, XY, XZ, YZ or XYZ, a wire with its cell vector along the Cartesian "// &
          "axis, a slab with its two periodic cell vectors perpendicular to the non-periodic "// &
-         "axis) computes W at the single point q = 0 plus the analytic Gamma-point "// &
-         "head-and-wing correction, with the erfc RI metric (RI_CUTOFF_ATTENUATION) and the "// &
+         "axis) computes W at the single point q = 0 plus an analytic Gamma-point correction "// &
+         "(slabs with GPW: the head is added to the self-energy in the AO basis), with the "// &
+         "erfc RI metric (RI_CUTOFF_ATTENUATION) and the "// &
          "smooth regularized inverse of the RI metric (REGULARIZATION_RI). It requires "// &
          "KPOINTS_W 1 1 1, which is its default; any other mesh is rejected. RI-RS GW with "// &
          "k-points in the SCF uses the SCF k-point mesh.", &

@@ -1,0 +1,37 @@
+# RI-RS RPA total energy without k-points: molecule (0D) and Γ-point cells (1D, 2D, 3D).
+# Molecule: plain Coulomb; periodic: V(q = 0) Ewald forms, E^EXX with the truncated Coulomb (1D, 2D)
+# (2D: constant κ = 2π R_c/A of the G_∥ = 0 term through the overlap) or Ewald + Madelung term (3D).
+# 07: open-shell UKS wire (OH chain, doublet) with AUTO_RI.
+"01_RIRS_RPA_PBE_H2O_molecule.inp"              = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.9438060826},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.3015871436}
+]
+# Wire and slab: χ neutralised at q = 0, Π V(0) Π
+"02_RIRS_RPA_PBE_H2_wire_Gamma.inp"             = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8368171616},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0416916392}
+]
+"03_RIRS_RPA_PBE_H2_slab_Gamma.inp"             = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8091126656},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0419211933}
+]
+"04_RIRS_RPA_PBE_H2_crystal_Gamma.inp"          = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.6721206180},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1005071836}
+]
+# Open-shell UKS molecule (OH radical, doublet)
+"05_RIRS_RPA_PBE_OH_UKS_molecule.inp"           = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.5478007163},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2447924297}
+]
+# H2 crystal at the Γ-point with AUTO_RI: contracted metric, V(0) and charge vector
+"06_RIRS_RPA_PBE_H2_crystal_Gamma_AUTO_RI.inp"  = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.6700993697},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1003842149}
+]
+# OH chain (wire) at the Γ-point, UKS doublet, with AUTO_RI
+"07_RIRS_RPA_PBE_OH_UKS_wire_Gamma_AUTO_RI.inp" = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.4698492765},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2450438655}
+]
+#EOF

@@ -596,9 +596,11 @@ CONTAINS
          CPABORT("unknown DFT%SOC%METHOD")
       END SELECT
       IF (do_hfx) THEN
+         ! the exchange of the spinors and its response come from the k-point RI-RS HFX
+         ! (hfx_ri_rs_kp); DFT%XC%HF%RI_RS without DFT%KPOINTS sets do_hfx_ri_rs_gamma instead
          IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN
             CALL cp_abort(__LOCATION__, "DFT%SOC with hybrid functionals (DFT%XC%HF) is "// &
-                          "implemented only with DFT%XC%HF%RI_RS")
+                          "implemented only with DFT%XC%HF%RI_RS and DFT%KPOINTS")
          END IF
          ! the exchange of spinors needs all four spin blocks of their density matrix, also
          ! without magnetisation: the spin-traced density matrix is not enough

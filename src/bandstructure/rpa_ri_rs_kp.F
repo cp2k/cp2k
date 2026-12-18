@@ -7,7 +7,8 @@
 
 ! **************************************************************************************************
 !> \brief RPA correlation energy and exact exchange energy with the real-space resolution of the
-!>        identity (RI-RS) and k-point sampling, input section WF_CORRELATION%RI_RS_RPA
+!>        identity (RI-RS), input section WF_CORRELATION%RI_RS_RPA: k-point sampling here, periodic
+!>        cells at the Γ-point and molecules in rpa_ri_rs_gamma
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE rpa_ri_rs_kp
@@ -24,7 +25,9 @@ MODULE rpa_ri_rs_kp
    USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
                                               de_init_bs_env
    USE hfx_exx,                         ONLY: remove_exc_energy
-   USE input_constants,                 ONLY: ri_rs_kp
+   USE input_constants,                 ONLY: ri_rs_Gamma,&
+                                              ri_rs_kp,&
+                                              ri_rs_non_periodic
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -44,6 +47,7 @@ MODULE rpa_ri_rs_kp
                                               compute_exchange_energy_ri_rs,&
                                               grid_and_auto_ri_from_first_geometry,&
                                               store_grid_and_auto_ri_of_first_geometry
+   USE rpa_ri_rs_gamma,                 ONLY: rpa_calc_ri_rs_gamma
    USE rpa_ri_rs_kp_forces_stress,      ONLY: abort_if_rpa_forces_not_implemented,&
                                               add_rpa_ri_rs_forces_and_stress
 #include "../base/base_uses.f90"
@@ -61,8 +65,8 @@ CONTAINS
 !> \brief RPA total energy E = E^DFT - E^xc + E^EXX + E_c^RPA from the converged SCF orbitals:
 !>        replaces E^xc by E^EXX in the energies of qs_env and returns E_c^RPA
 !> \param qs_env Quickstep environment containing the converged SCF state.
-!> \param e_c_rpa RPA correlation energy per unit cell
-!> \param calc_forces adds the forces and stress of E^EXX + E_c^RPA - E^xc to qs_env
+!> \param e_c_rpa RPA correlation energy per unit cell (k-points) or of the cell (Γ-point, molecule)
+!> \param calc_forces adds the forces and stress of E^EXX + E_c^RPA - E^xc to qs_env (k-points only)
 ! **************************************************************************************************
    SUBROUTINE run_ri_rs_rpa(qs_env, e_c_rpa, calc_forces)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -95,6 +99,10 @@ CONTAINS
       eps_gvg_rspace_scf = dft_control%qs_control%eps_gvg_rspace
 
       CALL create_and_init_bs_env(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
+      IF (calc_forces .AND. qs_env%bs_env%gw_implementation /= ri_rs_kp) THEN
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA: forces and stress are implemented only with "// &
+                       "DFT%KPOINTS")
+      END IF
       IF (calc_forces) CALL abort_if_rpa_forces_not_implemented(qs_env, qs_env%bs_env)
       ! MD or optimisation: all geometries use the RI-RS grid and the AUTO_RI basis of the first
       ! geometry, so that energies, forces and stress belong to one energy surface. bs_env is
@@ -109,8 +117,12 @@ CONTAINS
       SELECT CASE (qs_env%bs_env%gw_implementation)
       CASE (ri_rs_kp)
          CALL rpa_calc_ri_rs_kp(qs_env, qs_env%bs_env, calc_forces, e_exx, e_c_rpa)
+      CASE (ri_rs_Gamma, ri_rs_non_periodic)
+         ! periodic cell at the Γ-point (one k-point) or molecule
+         CALL rpa_calc_ri_rs_gamma(qs_env, qs_env%bs_env, e_exx, e_c_rpa)
       CASE DEFAULT
-         CPABORT("RI_RS_RPA is implemented only with DFT%KPOINTS")
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA cannot be combined with "// &
+                       "BANDSTRUCTURE%GW%COHSEX")
       END SELECT
 
       CALL remove_exc_energy(energy)

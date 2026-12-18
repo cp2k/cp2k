@@ -19,7 +19,8 @@ MODULE gw_tensor_Gamma_static_cohsex
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_type
    USE dbt_api,                         ONLY: dbt_type
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
+                                              q0_corr_ao_head_sigma
    USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_tensor_Gamma,                 ONLY: compute_Sigma_c_occ_vir,&
                                               create_mat_for_Sigma_c,&
@@ -68,7 +69,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_Gamma_static_cohsex'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, ispin
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_c_Gamma, fm_Sigma_x_Gamma, &
                                                             fm_W_MIC_freq_zero
 
@@ -91,7 +92,7 @@ CONTAINS
          CALL get_mat_chi_Gamma_tau(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
 
          ! χ_PQ(iτ,k=0) -> χ_PQ(iω=0,k=0) -> W_f(iω=0) = M⁺ W(q = 0, iω=0) M⁺; periodic cell:
-         ! + Γ-point correction at ω = 0 (1D, 2D: ΔW(0), 3D: sphere tail)
+         ! + Γ-point correction at ω = 0 (1D, 2D: ΔW(0), 3D: sphere tail; none for a GPW slab)
          CALL get_W_MIC_freq_zero(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, fm_W_MIC_freq_zero)
          CALL store_3c_finish(bs_env, bs_env%store_3c_chi)
 
@@ -103,6 +104,14 @@ CONTAINS
          CALL store_3c_init(bs_env, bs_env%store_3c_Sigma, bs_env%n_intervals_j)
          CALL get_Sigma_c(bs_env, qs_env, fm_W_MIC_freq_zero, fm_Sigma_c_Gamma)
          CALL store_3c_finish(bs_env, bs_env%store_3c_W, bs_env%store_3c_Sigma)
+         ! GPW slab: head and zone remainder of the Γ-point correction in the AO basis (no 2D term in
+         ! W_f(0)), Σ^c_λσ += 1/2 sum_n K^(n)(A(λ),A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
+         IF (bs_env%q0_corr%ao_head) THEN
+            DO ispin = 1, bs_env%n_spin
+               CALL q0_corr_ao_head_sigma(bs_env, 1, 0.0_dp, ispin, fm_Sigma_c_Gamma(ispin), &
+                                          fm_Sigma_c_Gamma(ispin), 0.5_dp)
+            END DO
+         END IF
          CALL write_Sigma_c_freq_zero(bs_env, qs_env, fm_Sigma_c_Gamma)
 
       END IF

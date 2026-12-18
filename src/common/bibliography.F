@@ -96,7 +96,7 @@ MODULE bibliography
                             Sander2015, Schreiber2008, vanSetten2015, Setyawan2010, Ahart2024, Knysh2024, &
                             Schambeck2024, Mewes2018, Sertcan2024, Drautz2019, Lysogorskiy2021, Bochkarev2024, &
                             VazdaCruz2021, Chen2025, Hernandez2025, Marek2025, Hehn2022, Hehn2024, Pasquier2025, &
-                            Hedin1965, Hybertsen1986, Tyagi2024, Tyagi2026, &
+                            Hedin1965, Hybertsen1986, Tyagi2024, Tyagi2026, Tyagi2026b, &
                             Hanasaki2025, Graml2026, Graml2026b, Tan2025, Broyden1965, Johnson1988, Kerker1981, &
                             FuHo1983, MethfesselPaxton1989, Marzari1999, dosSantos2023, Mermin1965, &
                             KuhneHeskeProdan2020, Schreder2021, Schreder2024_1, &
@@ -2318,6 +2318,12 @@ CONTAINS
                          title="Electron affinity of liquid water", &
                          source="In preparation", &
                          year=2026)
+
+      CALL add_reference(key=Tyagi2026b, &
+                         authors=s2a("R. Tyagi", "M. Graml", "J. Wilhelm"), &
+                         title="Low-Scaling G0W0 with Real-Space Resolution of the Identity for Thousands of Atoms", &
+                         source="arXiv", pages="2612.18643", &
+                         year=2026, doi="10.48550/arXiv.2612.18643")
 
       CALL add_reference(key=Pasquier2025, &
                          authors=s2a("R. Pasquier", "M. Camarasa-Gómez", &

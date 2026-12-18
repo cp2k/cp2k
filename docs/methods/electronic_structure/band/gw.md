@@ -96,11 +96,13 @@ spins in a solid, a hybrid functional may be needed to obtain a qualitatively co
 density and thus qualitatively correct quasiparticle wavefunctions. In such cases, one might need to
 start the *GW* calculation from a hybrid functional.
 
-CP2K contains two different *GW* implementations:
+CP2K contains three different *GW* implementations:
 
 - *GW* for molecules \[[](#Wilhelm2016)\] (Sec. 3)
 - *GW* for computing the band structure of a solid with a small unit cell with *k*-point sampling
   (\[[](#Pasquier2025)\] and publication in preparation, Sec. 4)
+- Low-scaling *GW* for large molecules and for large cells at the $\Gamma$-point \[[](#Tyagi2026b)\]
+  (Sec. 5)
 
 In the following, we will discuss details and usage of these *GW* implementations.
 
@@ -546,5 +548,192 @@ These numbers are preliminary; a publication is in preparation. All raw data (in
 structures and compute times, also for the basis sets `aug-DZVP-MOLOPT-GTH-qN-tier-1` and
 `aug-TZVP-MOLOPT-GTH-qN-tier-1`) are available in the GitHub repository
 [CP2K_GW_RIRS_Bandstructures_3D_2D](https://github.com/JWilhelm/CP2K_GW_RIRS_Bandstructures_3D_2D).
+
+## 5. *GW* for large molecules and large cells at the $\Gamma$-point
+
+For molecules and cells with hundreds to thousands of atoms, CP2K contains a low-scaling
+*G*<sub>0</sub>*W*<sub>0</sub> and ev*GW*<sub>0</sub> algorithm that combines the real-space
+resolution of the identity (RI-RS, Sec. 4.1) with sparse matrices \[[](#Tyagi2026b)\]. It is
+selected by the section [GW/RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) in a
+calculation without the section [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS). The cell can be
+non-periodic (molecules, Sec. 5.2) or periodic in one, two or three directions (Sec. 5.3). A
+periodic cell is computed at the $\Gamma$-point only and has to be large. The same RI basis, RI-RS
+grid and fit coefficients $Z_{\ell P}$ are used by the
+[RI-RS RPA](../../post_hartree_fock/rpa-gamma) and by the
+[RI-RS Hartree-Fock exchange](../../dft/hartree-fock/ri_rs_gamma) without *k*-points.
+
+### 5.1 RI-RS with sparse matrices
+
+Without *k*-points, the quantities of Sec. 4.2 are real matrices without lattice vectors
+$\mathbf{R}$. With the Green's function $G_{\mu\nu}(i\tau)$ in the Gaussian basis and the
+correlation part $W^\text{c}_{PQ}(i\tau)$ of the screened Coulomb interaction in the RI basis, the
+Green's function and the screened interaction at the RI-RS grid points $\mathbf{r}_\ell$ are
+
+$$
+G_{\ell\ell'}(i\tau) = \sum_{\mu\nu} \phi_\mu(\mathbf{r}_\ell)\,G_{\mu\nu}(i\tau)\,
+\phi_\nu(\mathbf{r}_{\ell'})\,, \qquad
+W^\text{c}_{\ell\ell'}(i\tau) = \sum_{PQ} Z_{\ell P}\,
+\big[\mathbf{M}^{-1}\,\mathbf{W}^\text{c}(i\tau)\,\mathbf{M}^{-1}\big]_{PQ}\,Z_{\ell' Q}\,,
+$$
+
+with the matrix $M_{PQ}$ of the RI metric. The density response and the correlation self-energy are
+element-wise products,
+
+$$
+\chi_{\ell\ell'}(i\tau) = -2\, G_{\ell\ell'}(i\tau)\,G_{\ell'\ell}(-i\tau)\,, \qquad
+\Sigma^\text{c}_{\ell\ell'}(i\tau) = - G_{\ell\ell'}(i\tau)\,W^\text{c}_{\ell\ell'}(i\tau)\,,
+$$
+
+and are transformed to the RI basis and to the Gaussian basis,
+$\chi_{PQ}(i\tau) = \sum_{\ell\ell'} Z_{\ell P}\,\chi_{\ell\ell'}(i\tau)\,Z_{\ell' Q}$ and
+$\Sigma^\text{c}_{\mu\nu}(i\tau) = \sum_{\ell\ell'} \phi_\mu(\mathbf{r}_\ell)\,
+\Sigma^\text{c}_{\ell\ell'}(i\tau)\,\phi_\nu(\mathbf{r}_{\ell'})$. The exchange self-energy
+$\Sigma^\text{x}$ follows in the same way from the density matrix and the Coulomb interaction.
+
+A Gaussian basis function is non-zero only at the grid points close to its atom, and the fit
+coefficients $Z_{\ell P}$ of the RI functions of an atom are fitted on the grid points in a sphere
+around this atom. $\phi_\mu(\mathbf{r}_\ell)$ and $Z_{\ell P}$ are therefore sparse matrices, and
+their number of non-zero elements grows linearly with the system size, as the one of
+$G_{\ell\ell'}$, $\chi_{\ell\ell'}$ and $W^\text{c}_{\ell\ell'}$ \[[](#Tyagi2026b)\]. The products
+above are computed for one batch of grid points after the other. The fits of $Z_{\ell P}$ of
+different atoms are independent of each other, and their cost grows linearly with the number of
+atoms. The screened interaction $W^\text{c}_{PQ}$ is computed with dense matrices in the RI basis
+(inversion of the dielectric matrix); the cost of this step grows with the third power of the system
+size, and it is the most expensive step for the largest systems.
+
+### 5.2 Molecules
+
+For a molecule (`PERIODIC NONE`), the *GW* section reads
+
+```
+&PROPERTIES
+  &BANDSTRUCTURE
+    &GW
+      &RI_RS
+      &END RI_RS
+    &END GW
+  &END BANDSTRUCTURE
+&END PROPERTIES
+```
+
+together with an RI basis set in `&KIND` (`BASIS_SET RI_AUX ...`), for example the RIFIT basis sets
+of Sec. 3. All parameters have well-tested default values: the tabulated RI-RS grids of Duchemin and
+Blase \[[](#Duchemin2021)\], which are available for the elements up to Kr, 30 time and frequency
+points, and the truncated Coulomb interaction with a radius of 3 Å as RI metric. With the tabulated
+grids, the *G*<sub>0</sub>*W*<sub>0</sub>@PBE0 HOMO and LUMO energies of the *GW*100 test set
+(def2-TZVP basis set, 93 molecules with elements up to Kr) agree within 1 meV with the tensor-based
+low-scaling *GW* algorithm of CP2K \[[](#Wilhelm2021), [](#Graml2024)\], and the mean absolute
+deviation from FHI-aims is 9 meV for the HOMO and 7 meV for the LUMO \[[](#Tyagi2026b)\].
+
+For large molecules, real-space cutoffs and a grid that is optimized for the molecule reduce the
+computation time:
+
+```
+&GW
+  &RI_RS
+    CUTOFF_RADIUS_RL_AO 6.0
+    CUTOFF_RADIUS_RL_W 30.0
+    &GRID_OPTIMIZATION
+      RS_AO_RATIO 6
+    &END GRID_OPTIMIZATION
+  &END RI_RS
+&END GW
+```
+
+The sections and keywords are:
+
+- [&RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS): Activates RI-RS. Without the
+  subsection `GRID_OPTIMIZATION`, the tabulated grids are used
+  ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_SELECT)).
+- [&GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION):
+  CP2K optimizes the positions of the grid points for the molecule and its basis set, with
+  [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO)
+  grid points per basis function (default: 7). The optimized grids are much smaller than the
+  tabulated ones, which contain 35 grid points per basis function for the basis set
+  `aug-SZV-MOLOPT-ae-mini`. Optimized grids are also the choice for elements beyond Kr.
+- [CUTOFF_RADIUS_RL_AO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.CUTOFF_RADIUS_RL_AO):
+  A basis function is set to zero at grid points beyond this distance from its atom. By default, the
+  radius follows from the most diffuse Gaussian of the atom and from
+  [EPS_FILTER](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.EPS_FILTER).
+- [CUTOFF_RADIUS_RL_W](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.CUTOFF_RADIUS_RL_W):
+  The products $G_{\ell\ell'}G_{\ell'\ell}$ and $G_{\ell\ell'}W^\text{c}_{\ell\ell'}$ are computed
+  only for grid points closer than this radius. This helps for very large systems with a band gap,
+  where $G_{\ell\ell'}$ decays with the distance of the two grid points. The default is no cutoff.
+- [&AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI): Automatic RI basis
+  as in Sec. 4.1. No `RI_AUX` basis set is needed in `&KIND` then.
+- [&EVGW0](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.EVGW0) and
+  [HEDIN_SHIFT](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.HEDIN_SHIFT): ev*GW*<sub>0</sub>
+  and *G*<sub>0</sub>*W*<sub>0</sub> with the Hedin shift. Without them, CP2K performs
+  *G*<sub>0</sub>*W*<sub>0</sub>.
+
+For a nanographene with 296 atoms, the three settings of the second input together reduce the
+computation time of *G*<sub>0</sub>*W*<sub>0</sub> by a factor of 22 and change the HOMO-LUMO gap by
+5 meV; for all nanographenes of \[[](#Tyagi2026b)\], the gap changes by at most 22 meV. The cutoffs
+are convergence parameters and should be checked for a new class of systems: a too small
+`CUTOFF_RADIUS_RL_AO` (5 Å in this example) changes the gap by 55 meV.
+
+The *GW* energies of all levels are written to the file `bandstructure_SCF_and_G0W0`, and the HOMO
+and LUMO energies to the CP2K output file. Restricted and unrestricted Kohn-Sham calculations are
+available, with all-electron basis sets (GAPW) and with pseudopotentials (GPW). The analytic
+continuation is the one of Sec. 4.5, and its energy window applies here as well.
+
+**Computation time.** For the nanographenes C<sub>14*L*</sub>H<sub>4*L*+8</sub> with 26 to 9224
+atoms \[[](#Tyagi2026b)\], the computation time of *G*<sub>0</sub>*W*<sub>0</sub> grows about
+quadratically with the number of atoms. The calculation of the largest one (9224 atoms, basis set
+`aug-SZV-MOLOPT-ae-mini`, settings of the second input) takes 2.9 hours on 18 compute nodes with 128
+cores each, which is less than the preceding PBE calculation. For 584 atoms, the algorithm is 40
+times faster than the tensor-based low-scaling *GW* algorithm of CP2K with the same basis set.
+
+### 5.3 Large cells at the $\Gamma$-point
+
+For a periodic cell, the input of Sec. 5.2 stays the same, and the section
+[DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS) is left out. Wires (`PERIODIC X`, `Y` or `Z`),
+slabs and 2D materials (`PERIODIC XY`, `XZ` or `YZ`) and bulk cells (`PERIODIC XYZ`) are available.
+For a wire, the periodic cell vector has to point along a Cartesian axis; for a slab, the two
+periodic cell vectors have to be perpendicular to the non-periodic axis. The differences to a
+molecule are:
+
+- **Size of the cell:** The supercell replaces the *k*-point mesh and is a convergence parameter.
+  The $\Gamma$-point is sufficient when the Green's function decays within the cell. For 2D
+  semiconductors and insulators, a supercell of 9×9 unit cells is a good starting point: the
+  *G*<sub>0</sub>*W*<sub>0</sub>@PBE gaps of 9×9 supercells of monolayer h-BN, SiC, MoS₂ and h-AlN
+  agree within 35 meV with the *k*-point code of Sec. 4 at the same settings, and they change by at
+  most 24 meV from the 6×6 to the 9×9 supercell. For cubic BN, supercells of 5×5×5 to 9×9×9 unit
+  cells (250 to 1458 atoms) agree within 25 meV with the *k*-point code.
+- **$\Gamma$-point correction:** The screened interaction is computed at $\mathbf{q}=\mathbf{0}$,
+  where the long-range part of the Coulomb interaction is missing. CP2K adds this
+  $\mathbf{q}\rightarrow\mathbf{0}$ contribution analytically. No input is needed for it;
+  [KPOINTS_W](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.KPOINTS_W) has to keep its default.
+- **RI metric:** A periodic cell uses the RI metric $\text{erfc}(\omega r)/r$ with
+  [RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_CUTOFF_ATTENUATION)
+  $\omega$ = 0.8 bohr$^{-1}$ and the regularized inverse of the metric matrix
+  ([REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.REGULARIZATION_RI),
+  default 10<sup>-6</sup>). The short range of the metric keeps the fit of $Z_{\ell P}$ local. CP2K
+  prints a warning if the RI basis does not reproduce the charge of the products of occupied and
+  empty orbitals well enough (RI charge leak); a larger RI basis set may then be needed.
+- **RI basis:** Either an RI basis set in `&KIND` (`BASIS_SET RI_AUX ...`) or the automatic RI basis
+  [&AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI) of Sec. 4.1, which is
+  available for *G*<sub>0</sub>*W*<sub>0</sub>, ev*GW*<sub>0</sub> and static COHSEX. We recommend
+  `RI_AO_RATIO 3` (the default): for a 6×6 supercell of monolayer h-BN (basis set
+  `DZVP-MOLOPT-SR-GTH`, 39 automatic RI functions per atom), the valence band maximum and the
+  conduction band minimum agree within 5 meV with an RI basis set of 66 (B) and 73 (N) functions per
+  atom, and within 20 meV with `RI_AO_RATIO 4`. With `AUTO_RI`, the restart files of $W$ and
+  $Z_{\ell P}$ are neither written nor read.
+- **Band edges:** The valence band maximum, the conduction band minimum and the band gaps at the
+  $\Gamma$-point of the supercell are listed in the CP2K output file, and the *GW* energies of all
+  levels in the file `bandstructure_SCF_and_G0W0`. A *k*-point of the unit cell is folded onto the
+  $\Gamma$-point of a commensurate supercell, for example the K point of a hexagonal 2D material for
+  supercells of 3*n*×3*n* unit cells.
+- **Static COHSEX:** The section
+  [&COHSEX](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.COHSEX) replaces
+  *G*<sub>0</sub>*W*<sub>0</sub> by the static COHSEX approximation, which needs the screened
+  interaction at zero frequency only (molecules and periodic cells, $\Gamma$-point only).
+
+**Computation time.** The output lists the memory estimate and the computation time of every step.
+As examples, the *G*<sub>0</sub>*W*<sub>0</sub> calculation of cubic BN (basis set
+`DZVP-MOLOPT-SR-GTH`, 45 RI functions per atom, 30 time and frequency points, 4 compute nodes with
+128 cores each) takes 8 minutes for the 5×5×5 supercell (250 atoms), 75 minutes for 7×7×7 (686
+atoms) and 7.3 hours for 9×9×9 (1458 atoms). For large cells, the computation of $W$ dominates,
+which grows with the third power of the number of atoms.
 
 In case anything does not work, please feel free to contact jan.wilhelm (at) ur.de.

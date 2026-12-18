@@ -133,6 +133,7 @@ CONTAINS
       !      2D: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ, the head and wings
       !            ΔW_PQ = (1/A) c_P c_Q K_h(R_PQ) + (1/√A) Σ_α [T_Pα c_Q − c_P T_Qα] K_w,α(R_PQ)
       !                    + the out-of-plane moment terms with K_h1, K_h2, K_w1
+      !          (not for GPW: the head enters Σ^c in the AO basis in step 8)
       !      1D: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c with ΔW_PQ = (1/L) [c_P c_Q K_1 + (π̂_P c_Q + c_P π̂_Q) K_2
       !            + π̂_P π̂_Q K_3] + (1/√L) [(T_P c_Q − c_P T_Q) K_4 + (T_P π̂_Q − π̂_P T_Q) K_5]
       !      3D: W_f(iτ) += [Σ_k γ̃^cos(τ, ω_k) (1/ε0(iω_k) − 1)] M⁺ K M⁺   (sphere tail);
@@ -159,6 +160,8 @@ CONTAINS
       !        Σ^c_ll'(iτ) =  G^vir_ll'(i|τ|) ∘ W_ll'(iτ),  τ > 0
       !        Σ^c_λσ(iτ)  =  Σ_ll' ϕ_λ(r_l) Σ^c_ll'(iτ) ϕ_σ(r_l')
       !        3D: Σ^c_λσ(±i|τ|) += Σ_n (SC)_λn ΔΣ^c_n(±i|τ|) (SC)_σn  (head and wings)
+      !        2D (GPW): Σ^c_λσ(∓i|τ|) ∓= Σ_n K^(n)(iτ; A(λ), A(σ)) [E^n G^occ/vir(i|τ|) E^n]_λσ,
+      !            E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 0, 1, 2  (head and zone remainder)
       !    (b) Σ^c_nn(k, iτ) = Σ_µ C*_µn(k) [Σ^c(k, iτ) C(k)]_µn  at the band/DOS k-points
       !        Σ^c_nn(k, iτ) -> Σ^c_nn(k, iω) -> Σ^c_nn(k, ϵ)   (ANALYTIC_CONTINUATION)
       !        ϵ_nk^GW,(i) = ϵ_nk^DFT + Σ^c_nn[G^(i-1),W](ϵ_nk^GW,(i)) + Σ^x_nn(k) - v^xc_nn(k)
@@ -216,7 +219,8 @@ CONTAINS
 
          ! 3D Γ-point correction through the orbital-pair kernel Ŵ_nm, per iteration (it depends on
          ! the energies in G): ΔΣ^c_n(∓i|τ|) = ∓ Σ_m^occ/vir e^(-|τ||ϵ_m-ϵ_F|) Ŵ_nm(iτ).
-         ! The 1D and 2D corrections are already part of W_f.
+         ! The 1D and 2D corrections are already part of W_f, except the 2D head of a GPW slab,
+         ! which compute_Sigma_c adds in the AO basis with the G of this iteration.
          IF (bs_env%q0_corr%geometry == q0_corr_bulk) THEN
             CALL q0_corr_sigma_shifts(bs_env, mo_diag%dSigma)
          END IF

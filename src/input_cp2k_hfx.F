@@ -314,8 +314,8 @@ CONTAINS
                           "a short-range potential, the default screening range is solved from "// &
                           "$\frac{\mathrm{erfc}(\omega \cdot r)}{r} = \epsilon_{\mathrm{schwarz}}$ "// &
                           "by Newton-Raphson method, with $\epsilon_{\mathrm{schwarz}}$ set by "// &
-                          "SCREENING/EPS_SCHWARZ. With RI_RS (POTENTIAL_TYPE COULOMB or "// &
-                          "SHORTRANGE), CUTOFF_RADIUS is the distance beyond the overlap of "// &
+                          "SCREENING/EPS_SCHWARZ. With RI_RS and k-points (POTENTIAL_TYPE COULOMB "// &
+                          "or SHORTRANGE), CUTOFF_RADIUS is the distance beyond the overlap of "// &
                           "the basis functions up to which atom pairs enter the exchange "// &
                           "matrix $K_{\mu\nu}(\mathbf{R})$. Its default is half the shortest "// &
                           "edge of the supercell of the k mesh ($N_i$ k-points along the "// &
@@ -863,8 +863,8 @@ CONTAINS
    END SUBROUTINE create_hf_ri_section
 
 ! **************************************************************************************************
-!> \brief Creates the section of the Hartree-Fock exchange with k-points and the real-space
-!>        resolution of the identity (RI-RS): the RI-RS grid, the AUTO_RI basis and the RI metric
+!> \brief Creates the section of the Hartree-Fock exchange with the real-space resolution of the
+!>        identity (RI-RS), with k-points or at the Γ-point: the RI-RS grid, the AUTO_RI basis and the RI metric
 !> \param section DFT%XC%HF%RI_RS input section
 ! **************************************************************************************************
    SUBROUTINE create_hf_ri_rs_section(section)
@@ -892,7 +892,10 @@ CONTAINS
                           "points. Rebuilds happen only in the SCF of the first geometry and "// &
                           "stop once the SCF error is below REBUILD_EPS_SCF_FACTOR times "// &
                           "EPS_SCF; later geometries and runs that read RESTART_FILE_NAME use "// &
-                          "the last basis. Often simpler: start from a converged PBE "// &
+                          "the last basis. Without DFT%KPOINTS (molecule or Gamma point), a "// &
+                          "rebuild after every N Kohn-Sham builds repeats the whole set-up of the "// &
+                          "geometry, RI-RS grid included, with the AUTO_RI basis fitted to the "// &
+                          "natural orbitals of the current density matrix. Often simpler: start from a converged PBE "// &
                           "calculation (SCF_GUESS RESTART), whose orbitals are close to the "// &
                           "hybrid ones, and keep N = 0.", &
                           usage="REBUILD_INTERVAL 10", default_i_val=0)

@@ -133,7 +133,7 @@ CONTAINS
       INTEGER(KIND=int_8)                                :: mem
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of, nelec
       LOGICAL :: calc_ex, do_admm, do_admm_rpa_exx, do_dynamic_load_balancing, do_exx, do_gw, &
-         do_im_time, do_kpoints, free_hfx_buffer, reuse_hfx, update_xc_energy
+         do_im_time, do_kpoints, do_kpoints_scf, free_hfx_buffer, reuse_hfx, update_xc_energy
       REAL(KIND=dp) :: E_admm_from_GW(2), E_ex_from_GW, Emp2, Emp2_AA, Emp2_AA_Cou, Emp2_AA_ex, &
          Emp2_AB, Emp2_AB_Cou, Emp2_AB_ex, Emp2_BB, Emp2_BB_Cou, Emp2_BB_ex, Emp2_Cou, Emp2_ex, &
          Emp2_S, Emp2_T, maxocc, mem_real, t1, t2, t3
@@ -185,8 +185,11 @@ CONTAINS
 
       CALL cite_reference(DelBen2012)
 
+      ! RI-RS RPA after a k-point SCF takes the Γ-point matrices of the k-point set; after a Γ-only
+      ! or molecular SCF those of qs_env
+      CALL get_qs_env(qs_env, do_kpoints=do_kpoints_scf)
       do_kpoints = qs_env%mp2_env%ri_rpa_im_time%do_im_time_kpoints .OR. &
-                   qs_env%mp2_env%method == ri_rs_rpa_method
+                   (qs_env%mp2_env%method == ri_rs_rpa_method .AND. do_kpoints_scf)
 
       ! for cubic RPA and GW and for RI-RS RPA, we have kpoints and therefore, we get other matrices later
       IF (do_kpoints) THEN

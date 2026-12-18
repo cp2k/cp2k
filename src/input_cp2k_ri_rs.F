@@ -14,7 +14,8 @@ MODULE input_cp2k_ri_rs
 !&<
    USE bibliography,                    ONLY: Duchemin2019,&
                                               Duchemin2021,&
-                                              Kaltak2020
+                                              Kaltak2020,&
+                                              Tyagi2026b
    USE cp_units,                        ONLY: cp_unit_to_cp2k
    USE input_constants,                 ONLY: ri_rs_d_lP_analytic,&
                                               ri_rs_d_lP_auto,&
@@ -174,10 +175,10 @@ CONTAINS
                           "Coulomb operator. The larger the cutoff radius, the faster "// &
                           "converges the resolution of the identity (RI) with respect to the "// &
                           "RI basis set size. Larger cutoff radius means higher computational "// &
-                          "cost. Not used in periodic RI-RS RPA and GW, with k-points or "// &
-                          "Gamma-only, where RI_CUTOFF_ATTENUATION sets the RI metric. "// &
-                          "DFT%XC%HF%RI_RS also uses RI_CUTOFF_ATTENUATION and aborts if "// &
-                          "CUTOFF_RADIUS_RI is set.", &
+                          "cost. RI-RS RPA, GW and DFT%XC%HF%RI_RS use it as RI metric for "// &
+                          "molecules only (default 3 Angstrom). In periodic cells, with "// &
+                          "k-points or Gamma-only, RI_CUTOFF_ATTENUATION sets the RI metric, "// &
+                          "and DFT%XC%HF%RI_RS aborts if CUTOFF_RADIUS_RI is set there.", &
                           usage="CUTOFF_RADIUS_RI 3.0", &
                           default_r_val=cp_unit_to_cp2k(value=3.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
@@ -189,7 +190,7 @@ CONTAINS
                           "erfc(omega*r)/r RI metric used by periodic RI-RS RPA and GW, with "// &
                           "k-points or Gamma-only, and by DFT%XC%HF%RI_RS. A negative value "// &
                           "selects the default: 0.3 bohr^-1 with k-points and 0.8 bohr^-1 for "// &
-                          "Gamma-only RI-RS GW. "// &
+                          "Gamma-only RI-RS GW, RPA and DFT%XC%HF%RI_RS. "// &
                           "Other GW implementations use the truncated Coulomb metric set by "// &
                           "CUTOFF_RADIUS_RI.", &
                           usage="RI_CUTOFF_ATTENUATION 0.3", default_r_val=-1.0_dp, &
@@ -210,9 +211,12 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="AUTO_RI", &
-                          description="Optimizes an RI basis for RI-RS RPA and GW, for molecules "// &
-                          "and for periodic systems with k-points, and for RI-RS Hartree-Fock "// &
-                          "exchange (DFT%XC%HF%RI_RS). The basis is fitted to "// &
+                          description="Optimizes an RI basis for RI-RS RPA and GW, for molecules, "// &
+                          "for periodic systems with k-points and for periodic cells at the "// &
+                          "Gamma point only (GW, evGW0 and static COHSEX), and for RI-RS "// &
+                          "Hartree-Fock exchange (DFT%XC%HF%RI_RS) with and without k-points. "// &
+                          "The Gamma-only periodic GW reads and writes no W and no Z restart "// &
+                          "files with AUTO_RI. The basis is fitted to "// &
                           "occupied-empty transitions and exchange products. In "// &
                           "DFT%XC%HF%RI_RS the orbitals are the natural orbitals "// &
                           "(eigenvectors) of the density matrix of the SCF guess; for N "// &
@@ -296,10 +300,17 @@ CONTAINS
                           "This locality approximation yields a sparse representation of the "// &
                           "3-center integrals and enables reduced computational cost. "// &
                           "See details in \[Duchemin2019\]. "// &
-                          "In DFT%XC%HF this section selects RI-RS Hartree-Fock exchange "// &
-                          "for POTENTIAL_TYPE COULOMB, SHORTRANGE or MIX_CL. It requires "// &
-                          "AUTO_RI and at least 2 k-points along each direction.", &
-                          citations=[Duchemin2019, Duchemin2021], &
+                          "In DFT%XC%HF this section selects RI-RS Hartree-Fock exchange. "// &
+                          "With DFT%KPOINTS it is implemented for PERIODIC XYZ and "// &
+                          "POTENTIAL_TYPE COULOMB, SHORTRANGE or MIX_CL and requires AUTO_RI "// &
+                          "and at least 2 k-points along each direction. Without DFT%KPOINTS "// &
+                          "it computes the exchange matrix and energy of the SCF of a "// &
+                          "molecule or at the Gamma point of a periodic cell (no forces and "// &
+                          "stress) with the RI basis BASIS_SET RI_AUX or AUTO_RI, for POTENTIAL_TYPE "// &
+                          "COULOMB, SHORTRANGE, MIX_CL and TRUNCATED; in 1D and 2D cells only "// &
+                          "an interaction without long-range Coulomb tail (TRUNCATED, "// &
+                          "SHORTRANGE) is implemented.", &
+                          citations=[Duchemin2019, Duchemin2021, Tyagi2026b], &
                           n_keywords=12, n_subsections=2, repeats=.FALSE.)
 
       NULLIFY (keyword)
@@ -319,9 +330,9 @@ CONTAINS
                           "the inversion of the grid-overlap matrix "// &
                           "$D$ in the RI-RS method. "// &
                           "See Equation (9) in \[Duchemin2019\]. A negative value selects "// &
-                          "the context-dependent default: 1.0E-6 for periodic RI-RS RPA and "// &
-                          "DFT%XC%HF%RI_RS, 1.0E-4 for periodic RI-RS GW with k-points and "// &
-                          "1.0E-8 otherwise.", &
+                          "the context-dependent default: 1.0E-6 for RI-RS RPA and "// &
+                          "DFT%XC%HF%RI_RS with k-points, 1.0E-4 for periodic RI-RS GW with "// &
+                          "k-points and 1.0E-8 otherwise.", &
                           usage="TIKHONOV 1.0E-8", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -487,7 +498,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Creates the RI-RS RPA section: RPA correlation energy and exact exchange of the SCF
-!>        orbitals with periodic RI-RS and the full k-point mesh of DFT%KPOINTS
+!>        orbitals with RI-RS, on the full k-point mesh of DFT%KPOINTS or at the Γ-point
 !> \param section RI_RS_RPA input section
 ! **************************************************************************************************
    SUBROUTINE create_ri_rs_rpa_section(section)
@@ -498,16 +509,22 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="RI_RS_RPA", &
-                          description="RPA total energy of periodic systems with k-point "// &
-                          "sampling, computed with the real-space resolution of the identity "// &
-                          "(RI-RS): $E^\text{RPA} = E^\text{DFT} - E^\text{xc} + E^\text{EXX} "// &
-                          "+ E_\text{c}^\text{RPA}$. The exact exchange energy $E^\text{EXX}$ "// &
-                          "and the RPA correlation energy $E_\text{c}^\text{RPA}$ are evaluated "// &
-                          "with the SCF orbitals on the k-point mesh of DFT%KPOINTS. With "// &
+                          description="RPA total energy computed with the real-space "// &
+                          "resolution of the identity (RI-RS): $E^\text{RPA} = E^\text{DFT} - "// &
+                          "E^\text{xc} + E^\text{EXX} + E_\text{c}^\text{RPA}$. The exact "// &
+                          "exchange energy $E^\text{EXX}$ and the RPA correlation energy "// &
+                          "$E_\text{c}^\text{RPA}$ are evaluated with the SCF orbitals. "// &
+                          "Periodic systems with DFT%KPOINTS use the k-point mesh of the SCF. With "// &
                           "SCF%SMEAR METHOD FERMI_DIRAC (metals), the RPA grand potential at the "// &
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
-                          "occupations of all bands (energies only).", &
-                          citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
+                          "occupations of all bands. Without DFT%KPOINTS, molecules and periodic "// &
+                          "cells (PERIODIC X to XYZ) are computed at the Gamma point with integer "// &
+                          "occupations (energies only): $E^\text{EXX}$ uses the Coulomb operator "// &
+                          "(3D: Ewald sum with the Madelung term) or, in 1D and 2D, the truncated "// &
+                          "Coulomb operator with half the shortest lattice vector as radius; "// &
+                          "$E_\text{c}^\text{RPA}$ uses $W(q=0)$ without a correction of the "// &
+                          "$q \to 0$ head, as the k-point code. Forces and stress need DFT%KPOINTS.", &
+                          citations=[Duchemin2019, Duchemin2021, Kaltak2020, Tyagi2026b], &
                           n_keywords=8, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)

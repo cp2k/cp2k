@@ -1,0 +1,20 @@
+# Hartree-Fock exchange with RI-RS without k-points (DFT%XC%HF%RI_RS without DFT%KPOINTS):
+# exchange matrix and energy of the SCF of molecules and at the Gamma point of periodic cells.
+# 01 HF H2O, Coulomb; 02 PBE0-like OH, UKS, MIX_CL; 03 HF 1D H2O chain, SHORTRANGE;
+# 04 HF 2D H2O layer, TRUNCATED (constant κ of the G_∥ = 0 term through the overlap);
+# 05 HF 3D He crystal, Coulomb (Ewald sum and Madelung term);
+# 06 hybrid 3D OH, UKS, MIX_CL (Ewald sum of the Coulomb and the long-range part, G = 0 term of the
+# long-range part through the overlap); 07 HF 3D He crystal, Coulomb, AUTO_RI basis (automatic
+# reference RI basis), rebuilt twice during the SCF; 08 PBE0-like H2O, ADMM and AUTO_RI;
+# 09 HF 3D He crystal, SHORTRANGE (G = 0 term through the overlap); 10 HF 2D H2O layer, SHORTRANGE,
+# AUTO_RI (constant κ of the G_∥ = 0 term through the overlap)
+"01_RIRS_HF_H2O_0D_COULOMB.inp"            = [{matcher = "M011", tol = 1e-8, ref = -16.910510858870438}]
+"02_RIRS_PBE0_OH_0D_UKS_MIX_CL.inp"        = [{matcher = "M011", tol = 1e-8, ref = -15.952492362018630}]
+"03_RIRS_HF_H2O_1D_SHORTRANGE.inp"         = [{matcher = "M011", tol = 1e-8, ref = -15.555200732432262}]
+"04_RIRS_HF_H2O_2D_TRUNCATED.inp"          = [{matcher = "M011", tol = 1e-8, ref = -16.872334641039906}]
+"05_RIRS_HF_He_3D_COULOMB.inp"             = [{matcher = "M011", tol = 1e-8, ref = -5.793885330946492}]
+"06_RIRS_PBE0_OH_3D_UKS_MIX_CL.inp"        = [{matcher = "M011", tol = 1e-8, ref = -15.953403490023875}]
+"07_RIRS_HF_He_3D_COULOMB_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -5.809937575908463}]
+"08_RIRS_PBE0_H2O_0D_ADMM_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -17.208059911897589}]
+"09_RIRS_HF_He_3D_SHORTRANGE.inp"          = [{matcher = "M011", tol = 1e-8, ref = -5.084070845489001}]
+"10_RIRS_HF_H2O_2D_SHORTRANGE_AUTO_RI.inp" = [{matcher = "M011", tol = 1e-8, ref = -15.553764793277157}]

@@ -147,7 +147,7 @@ MODULE post_scf_bandstructure_utils
              create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
              get_all_VBM_CBM_bandgaps, gw_flavour_label, write_band_edges, &
              orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
-             greens_function_half_exponent
+             greens_function_half_exponent, G_occ_vir_column_factors
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
 
@@ -174,7 +174,7 @@ CONTAINS
 
       ALLOCATE (bs_env)
 
-      CALL print_header(bs_env)
+      CALL print_header(bs_env, PRESENT(rpa_sec))
 
       CALL read_bandstructure_input_parameters(bs_env, post_scf_bandstructure_section, qs_env, &
                                                PRESENT(rpa_sec))
@@ -187,7 +187,7 @@ CONTAINS
       CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
             ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
-         CALL setup_kpoints_DOS_Gamma(qs_env, bs_env, bs_env%kpoints_DOS)
+         CALL setup_kpoints_DOS_Gamma(qs_env, bs_env, bs_env%kpoints_DOS, PRESENT(rpa_sec))
 
          CALL allocate_and_fill_fm_ks_fm_s(qs_env, bs_env)
 
@@ -305,6 +305,7 @@ CONTAINS
       CALL section_vals_val_get(gw_sec, "EVGW0%_SECTION_PARAMETERS_", l_val=do_evgw0)
       IF (do_evgw0) bs_env%gw_flavour = evGW0
       IF (do_ri_rs_rpa) bs_env%do_gw_ri_rs = .TRUE.
+      bs_env%do_ri_rs_rpa = do_ri_rs_rpa
 
       NULLIFY (soc_sec)
       soc_sec => section_vals_get_subs_vals(bs_sec, "SOC")
@@ -411,12 +412,14 @@ CONTAINS
    END SUBROUTINE read_bandstructure_input_parameters
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Prints the header of the post-SCF band structure module (of the RI-RS RPA)
 !> \param bs_env ...
+!> \param do_ri_rs_rpa the module prepares the orbitals of the RI-RS RPA
 ! **************************************************************************************************
-   SUBROUTINE print_header(bs_env)
+   SUBROUTINE print_header(bs_env, do_ri_rs_rpa)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'print_header'
 
@@ -432,7 +435,11 @@ CONTAINS
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A,A78)') '-', '-'
-         WRITE (u, '(T2,A,A51,A27)') '-', 'BANDSTRUCTURE CALCULATION', '-'
+         IF (do_ri_rs_rpa) THEN
+            WRITE (u, '(T2,A,A51,A27)') '-', 'SCF ORBITALS FOR THE RPA', '-'
+         ELSE
+            WRITE (u, '(T2,A,A51,A27)') '-', 'BANDSTRUCTURE CALCULATION', '-'
+         END IF
          WRITE (u, '(T2,A,A78)') '-', '-'
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A)') ' '
@@ -443,16 +450,19 @@ CONTAINS
    END SUBROUTINE print_header
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief k-points of the band structure path and of the DOS/self-energy mesh of the Γ-only and
+!>        molecular drivers; static COHSEX and RI-RS RPA use the Γ-point only
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param kpoints ...
+!> \param do_ri_rs_rpa RI-RS RPA: energies at the Γ-point only, no band structure path
 ! **************************************************************************************************
-   SUBROUTINE setup_kpoints_DOS_Gamma(qs_env, bs_env, kpoints)
+   SUBROUTINE setup_kpoints_DOS_Gamma(qs_env, bs_env, kpoints, do_ri_rs_rpa)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
+      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_Gamma'
       REAL(KIND=dp), PARAMETER                           :: eps_kp_is_gamma = 1.0E-8_dp
@@ -461,7 +471,7 @@ CONTAINS
                                                             n_special_kp, nkp, nkp_only_bs, &
                                                             nkp_only_DOS, u
       INTEGER, DIMENSION(3)                              :: nkp_grid, periodic
-      LOGICAL                                            :: static_cohsex
+      LOGICAL                                            :: gamma_only, static_cohsex
 
       CALL timeset(routineN, handle)
 
@@ -496,14 +506,18 @@ CONTAINS
       CASE DEFAULT
          static_cohsex = .FALSE.
       END SELECT
+      ! RI-RS RPA has no quasiparticle energies at k: Γ-point only, no band structure path (a
+      ! k mesh would also test S(k) from minimum-image Bloch sums, which fails in small cells)
+      gamma_only = static_cohsex .OR. do_ri_rs_rpa
+      IF (do_ri_rs_rpa) n_special_kp = 0
 
       DO i_dim = 1, 3
 
          CPASSERT(periodic(i_dim) == 0 .OR. periodic(i_dim) == 1)
 
-         IF (bs_env%nkp_grid_DOS_input(i_dim) < 0) THEN
+         IF (bs_env%nkp_grid_DOS_input(i_dim) < 0 .OR. do_ri_rs_rpa) THEN
             IF (periodic(i_dim) == 1) nkp_grid(i_dim) = 2
-            IF (periodic(i_dim) == 1 .AND. static_cohsex) nkp_grid(i_dim) = 1
+            IF (periodic(i_dim) == 1 .AND. gamma_only) nkp_grid(i_dim) = 1
             IF (periodic(i_dim) == 0) nkp_grid(i_dim) = 1
          ELSE
             nkp_grid(i_dim) = bs_env%nkp_grid_DOS_input(i_dim)
@@ -558,7 +572,8 @@ CONTAINS
             WRITE (u, FMT="(T2,1A,T77,I4)") "Number of k-points for the bandstructure", nkp
             WRITE (u, FMT="(T2,1A,T69,3I4)") &
                "K-point mesh for the density of states (DOS)", nkp_grid(1:3)
-         ELSE
+         ELSE IF (.NOT. do_ri_rs_rpa) THEN
+            ! the RPA has neither a DOS nor a self-energy
             WRITE (u, FMT="(T2,1A,T69,3I4)") &
                "K-point mesh for the density of states (DOS) and the self-energy", nkp_grid(1:3)
          END IF
@@ -4479,5 +4494,53 @@ CONTAINS
       END IF
 
    END FUNCTION greens_function_half_exponent
+
+! **************************************************************************************************
+!> \brief Column factors of the real Γ-point occupied or virtual propagator,
+!>
+!>          G^occ/vir_µν(i|τ|) = Σ_{n = first_mo}^{last_mo} C_µn f_n² C_νn ,   f_n = e^{−|τ (ϵ_n − ϵ_F)|/2} ,
+!>
+!>        occupied: n = 1 .. min(n_occ, n_mo), virtual: n = n_occ + 1 .. n_mo, n_mo = min(n_ao,
+!>        n_mo_retained) (canonical orthogonalization removes the modes above n_mo_retained);
+!>        f_n = 0 where |τ (ϵ_n − ϵ_F)|/2 ≥ stabilize_exp.
+!> \param bs_env Γ-point eigenvalues, Fermi level, occupation and retained MOs
+!> \param tau imaginary time
+!> \param ispin spin channel
+!> \param occ occupied (.TRUE.) or virtual (.FALSE.) sector
+!> \param first_mo first MO of the sector
+!> \param column_factors f_n, n = first_mo .. last_mo; allocated here
+! **************************************************************************************************
+   SUBROUTINE G_occ_vir_column_factors(bs_env, tau, ispin, occ, first_mo, column_factors)
+      TYPE(post_scf_bandstructure_type), INTENT(IN)      :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: tau
+      INTEGER, INTENT(IN)                                :: ispin
+      LOGICAL, INTENT(IN)                                :: occ
+      INTEGER, INTENT(OUT)                               :: first_mo
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: column_factors
+
+      INTEGER                                            :: homo, i_mo, last_mo
+      REAL(KIND=dp)                                      :: tau_E
+
+      homo = bs_env%n_occ(ispin)
+      first_mo = 1
+      ! Canonical orthogonalization removes the modes above n_mo_retained.
+      last_mo = MIN(bs_env%n_ao, bs_env%n_mo_retained)
+      IF (occ) THEN
+         last_mo = MIN(last_mo, homo)
+      ELSE
+         first_mo = homo + 1
+      END IF
+      ALLOCATE (column_factors(first_mo:last_mo))
+      DO i_mo = first_mo, last_mo
+         tau_E = ABS(tau*0.5_dp*(bs_env%eigenval_scf_Gamma(i_mo, ispin) - bs_env%e_fermi(ispin)))
+         IF (tau_E < stabilize_exp) THEN
+            column_factors(i_mo) = EXP(-tau_E)
+         ELSE
+            column_factors(i_mo) = 0.0_dp
+         END IF
+      END DO
+
+   END SUBROUTINE G_occ_vir_column_factors
 
 END MODULE post_scf_bandstructure_utils
