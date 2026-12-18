@@ -6,22 +6,25 @@
 !--------------------------------------------------------------------------------------------------!
 
 PROGRAM semilocal_ecp_unittest
-   USE ai_overlap,                      ONLY: overlap
-   USE ai_overlap_ppl,                  ONLY: ecploc_integral
-   USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE external_potential_types,        ONLY: sgp_potential_type
-   USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE kinds,                           ONLY: dp
-   USE libcp2k,                         ONLY: cp2k_finalize,&
-                                              cp2k_init
-   USE mathconstants,                   ONLY: pi
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
-                                              ncoset
-   USE relativistic_ecp,                ONLY: ecp_rel_channel,&
-                                              ecp_relativistic_block
-   USE semilocal_ecp,                   ONLY: &
-        ecp_cache, ecp_center, ecp_collect, ecp_compress, ecp_evaluate, ecp_init, ecp_plan, &
-        ecp_rule_cache, ecp_store_projection, ecp_work
+   USE ai_overlap, ONLY: overlap
+   USE ai_overlap_ppl, ONLY: ecploc_integral
+   USE basis_set_types, ONLY: gto_basis_set_type
+   USE external_potential_types, ONLY: sgp_potential_type
+   USE ieee_arithmetic, ONLY: ieee_is_finite
+   USE kinds, ONLY: dp
+   USE libcp2k, ONLY: cp2k_finalize, &
+                      cp2k_init
+   USE mathconstants, ONLY: pi
+   USE orbital_pointers, ONLY: init_orbital_pointers, &
+                               ncoset
+   USE relativistic_ecp, ONLY: ecp_rel_channel, &
+                               ecp_relativistic_block
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   USE semilocal_ecp, ONLY: ecp_packet, ecp_prefer_device, ecp_prepare_device, ecp_submit, ecp_finish
+#endif
+   USE semilocal_ecp, ONLY: &
+      ecp_cache, ecp_center, ecp_collect, ecp_compress, ecp_evaluate, ecp_init, ecp_plan, &
+      ecp_rule_cache, ecp_store_projection, ecp_work
 
    IMPLICIT NONE
    INTEGER, PARAMETER :: degree = 5, np = 2
@@ -40,6 +43,9 @@ PROGRAM semilocal_ecp_unittest
    CALL cp2k_init()
    CALL init_orbital_pointers(degree + 1)
    CALL check_local_powers()
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   CALL check_dispatch()
+#endif
    CALL check_orders()
 
    ! All angular channels have the same radial potential. With A at the ECP
@@ -183,6 +189,36 @@ CONTAINS
       IF (.NOT. ALL(ieee_is_finite(angular)) .OR. MAXVAL(ABS(angular(:, :, 16))) == 0.0_dp) ERROR STOP "Missing l=16 terms"
    END SUBROUTINE check_orders
 
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+! **************************************************************************************************
+!> \brief Check the collective crossover without requiring a GPU or allocating dense matrices.
+! **************************************************************************************************
+   SUBROUTINE check_dispatch()
+      INTEGER                                            :: c
+      TYPE(ecp_center)                                   :: centers(3)
+      TYPE(ecp_plan)                                     :: plans(2)
+      TYPE(gto_basis_set_type), TARGET                   :: orbital
+
+      ! Two equal tasks, each with 16 channels and 256 columns. The empty
+      ! third centre has no kind, as on ranks owning only a subset of pairs.
+      orbital%nsgf = 128
+      plans(1)%angular%nproj = 16
+      plans(2)%angular%nproj = 36
+      DO c = 1, 2
+         centers(c)%kind = 1
+         centers(c)%count = 2
+         centers(c)%npair = 1
+         ALLOCATE (centers(c)%sites(2))
+         centers(c)%sites(1)%basis => orbital
+         centers(c)%sites(2)%basis => orbital
+      END DO
+      IF (.NOT. ecp_prefer_device(centers, plans, 1)) ERROR STOP "Missed aggregate ECP work at crossover"
+      IF (ecp_prefer_device(centers, plans, 2)) ERROR STOP "Ignored ECP thread parallelism"
+      centers(2)%kind = 2
+      IF (.NOT. ecp_prefer_device(centers, plans, 8)) ERROR STOP "Missed indivisible ECP centre"
+   END SUBROUTINE check_dispatch
+#endif
+
    ! One unchanged and one reflected centre have identical product dimensions.
    ! Compare both with independent single-centre evaluations to catch stale
    ! angular projections in the cache.
@@ -199,6 +235,9 @@ CONTAINS
       REAL(dp), TARGET                                   :: blocks(2, 2, 2)
       TYPE(ecp_cache), TARGET                            :: cache(2)
       TYPE(ecp_center), TARGET                           :: centers(2)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      TYPE(ecp_packet), TARGET                           :: packets(2)
+#endif
 
       DO pass = 1, 2
          blocks = 0.0_dp
@@ -209,8 +248,23 @@ CONTAINS
             mat => blocks(:, :, c)
             CALL ecp_collect(centers(c), 1, [1, 2], home, home, x(:, 1), x(:, 2), &
                              NORM2(x(:, 1) - x(:, 2)), basis, basis, mat, density)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+            IF (plan%use_device) THEN
+               CALL ecp_prepare_device(centers(c), plan, pot, pass == 2, packets(c), cache(c))
+               CYCLE
+            END IF
+#endif
             CALL ecp_evaluate(centers(c), plan, pot, pass == 2, energies(c), worker, cache(c))
          END DO
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+         IF (plan%use_device) THEN
+            CALL ecp_submit(packets)
+            IF (.NOT. ALL(packets%queued)) ERROR STOP "Unexpected ECP batch fallback"
+            DO c = 1, 2
+               CALL ecp_finish(centers(c), plan, pot, pass == 2, energies(c), worker, packets(c))
+            END DO
+         END IF
+#endif
          IF (pass == 1) THEN
             DO c = 1, 2
                CALL ecp_store_projection(cache(c), centers(c))

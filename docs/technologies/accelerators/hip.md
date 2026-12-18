@@ -8,6 +8,7 @@ box on NVIDIA hardware as well.
 - Use `-DCP2K_ENABLE_DBM_GPU=OFF` to disable the GPU backend of the sparse tensor library.
 - Use `-DCP2K_ENABLE_FFT_GPU=OFF` to disable the GPU backend of FFTs and associated gather/scatter
   operations.
+- Use `-DCP2K_ENABLE_ECP_GPU=OFF` to evaluate semilocal ECPs and UPF projector integrals on the CPU.
 - Use `-DCP2K_ENABLE_NNP_GPU=OFF` to disable the GPU backend of the neural network potential (NNP)
   force evaluation. This backend compiles for HIP but has so far only been tested on NVIDIA GPUs.
 - Use `-DCP2K_DBCSR_USE_CPU_ONLY=ON` to disable the GPU backend of DBCSR.

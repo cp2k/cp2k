@@ -361,6 +361,7 @@ list(
   kpsym.F
   pseudopotentials/semilocal_ecp.F
   pseudopotentials/relativistic_ecp.F
+  pseudopotentials/ecp_gpu.F
   pseudopotentials/grpp_methods.F
   libint_2c_3c.F
   coulomb_integral_interface.F
@@ -1669,6 +1670,8 @@ set(CP2K_GRID_SRCS_GPU
 
 set(CP2K_DBM_SRCS_GPU dbm/dbm_multiply_gpu_kernel.cu)
 set(CP2K_DBM_SRCS_GPU_C dbm/dbm_multiply_opencl.c dbm/dbm_multiply_gpu.c)
+
+set(CP2K_ECP_SRCS_GPU pseudopotentials/semilocal_ecp_gpu.cu)
 
 set(CP2K_FFT_SRCS_GPU fft/gpu/fft_gpu_kernels.cu)
 

@@ -13,24 +13,26 @@
 !>        includes the Ry-to-Hartree factor in the coupling matrix D.
 ! **************************************************************************************************
 MODULE upf_projector_integrals
-   USE ai_cartesian_operators,          ONLY: cartesian_ladder,&
-                                              cartesian_ladder_map,&
-                                              cartesian_translate
-   USE gaunt_coefficients,              ONLY: real_gaunt_coefficients
-   USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: fourpi,&
-                                              maxfac
-   USE mathlib,                         ONLY: binomial
-   USE orbital_pointers,                ONLY: coset,&
-                                              indco,&
-                                              init_orbital_pointers,&
-                                              nco,&
-                                              ncoset
-   USE orbital_transformation_matrices, ONLY: init_spherical_harmonics,&
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   USE ecp_gpu, ONLY: cp2k_upf_moments
+#endif
+   USE ai_cartesian_operators, ONLY: cartesian_ladder, &
+                                     cartesian_ladder_map, &
+                                     cartesian_translate
+   USE gaunt_coefficients, ONLY: real_gaunt_coefficients
+   USE kinds, ONLY: dp
+   USE mathconstants, ONLY: fourpi, &
+                            maxfac
+   USE mathlib, ONLY: binomial
+   USE orbital_pointers, ONLY: coset, indco, &
+                               init_orbital_pointers, &
+                               nco, &
+                               ncoset
+   USE orbital_transformation_matrices, ONLY: init_spherical_harmonics, &
                                               orbtramat
-   USE spherical_harmonics,             ONLY: y_lm
-   USE upf_types,                       ONLY: atom_upfpot_type,&
-                                              upf_radial_weights
+   USE spherical_harmonics, ONLY: y_lm
+   USE upf_types, ONLY: atom_upfpot_type, &
+                        upf_radial_weights
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -609,20 +611,23 @@ CONTAINS
 !> \param integrals Primitive-major AO order, original radial/m order, coset derivative order.
 !> \param moment_origin Optional AO center minus moment reference; requests moments
 !>        instead of derivatives, in the same coset ordering including the overlap.
+!> \param use_device Request GPU radial moments when supported.
 ! **************************************************************************************************
-   SUBROUTINE upf_projector_overlap(projectors, la, zeta, rac, nder, integrals, moment_origin)
+   SUBROUTINE upf_projector_overlap(projectors, la, zeta, rac, nder, integrals, moment_origin, use_device)
       TYPE(upf_projector_type), INTENT(IN)               :: projectors
       INTEGER, INTENT(IN)                                :: la
       REAL(KIND=dp), INTENT(IN)                          :: zeta(:), rac(3)
       INTEGER, INTENT(IN)                                :: nder
       REAL(KIND=dp), INTENT(OUT)                         :: integrals(:, :, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: moment_origin(3)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: use_device
 
       INTEGER                                            :: axis, degree, i, ip, j, k, lambda, &
                                                             na, nb, nc, nh, nr, offset, p, s
-      LOGICAL                                            :: derivative, translate
+      LOGICAL                                            :: derivative, on_device, translate
       REAL(KIND=dp)                                      :: alpha, distance, origin(3)
       INTEGER, ALLOCATABLE                               :: ladder_map(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: device_moments(:, :, :, :)
       REAL(KIND=dp), ALLOCATABLE :: angular(:, :, :), bessel(:), centered(:, :), radial(:, :, :), &
                                     radial_power(:), scratch(:, :, :)
 
@@ -647,8 +652,20 @@ CONTAINS
             CALL cartesian_ladder_map(degree, 0, axis, ladder_map(:, :, axis))
          END DO
       END IF
+      on_device = .FALSE.
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      IF (PRESENT(use_device)) THEN
+         IF (use_device) THEN
+            ALLOCATE (device_moments(0:degree, nb, 0:nh, SIZE(zeta)))
+            on_device = cp2k_upf_moments(nr, nb, SIZE(zeta), degree, nh, distance, projectors%r, projectors%weighted_beta, &
+                                         zeta, device_moments) /= 0
+         END IF
+      END IF
+#else
+      MARK_USED(use_device)
+#endif
       ALLOCATE (radial(0:degree, nb, 0:nh))
-      ALLOCATE (radial_power(0:degree), bessel(0:nh))
+      IF (.NOT. on_device) ALLOCATE (radial_power(0:degree), bessel(0:nh))
       ALLOCATE (centered(nc, projectors%nproj))
       derivative = .NOT. PRESENT(moment_origin)
       origin = 0.0_dp
@@ -656,21 +673,25 @@ CONTAINS
       IF (nder > 0) ALLOCATE (scratch(ncoset(degree - 1), projectors%nproj, nder - 1))
       DO ip = 1, SIZE(zeta)
          alpha = zeta(ip)
-         radial = 0.0_dp
-         DO i = 1, nr
-            radial_power(0) = EXP(-alpha*(projectors%r(i) - distance)**2)
-            IF (radial_power(0) == 0.0_dp) CYCLE
-            CALL bessel_sequence(2.0_dp*alpha*projectors%r(i)*distance, bessel)
-            DO k = 1, degree
-               radial_power(k) = radial_power(k - 1)*projectors%r(i)
-            END DO
-            DO lambda = 0, nh
-               DO j = 1, nb
-                  radial(:, j, lambda) = radial(:, j, lambda) + &
-                                         radial_power*(bessel(lambda)*projectors%weighted_beta(i, j))
+         IF (on_device) THEN
+            radial(:, :, :) = device_moments(:, :, :, ip)
+         ELSE
+            radial = 0.0_dp
+            DO i = 1, nr
+               radial_power(0) = EXP(-alpha*(projectors%r(i) - distance)**2)
+               IF (radial_power(0) == 0.0_dp) CYCLE
+               CALL bessel_sequence(2.0_dp*alpha*projectors%r(i)*distance, bessel)
+               DO k = 1, degree
+                  radial_power(k) = radial_power(k - 1)*projectors%r(i)
+               END DO
+               DO lambda = 0, nh
+                  DO j = 1, nb
+                     radial(:, j, lambda) = radial(:, j, lambda) + &
+                                            radial_power*(bessel(lambda)*projectors%weighted_beta(i, j))
+                  END DO
                END DO
             END DO
-         END DO
+         END IF
          DO p = 1, projectors%nproj
             i = projectors%radial_index(p)
             j = projectors%angular_index(p)

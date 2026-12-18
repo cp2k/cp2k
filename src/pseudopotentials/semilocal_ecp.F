@@ -13,18 +13,23 @@
 !>        the radial product space and individual angular channels is specific to this implementation.
 ! **************************************************************************************************
 MODULE semilocal_ecp
-   USE ai_cartesian_operators,          ONLY: cartesian_ladder_map
-   USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE external_potential_types,        ONLY: sgp_potential_type
-   USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: fourpi
-   USE mathlib,                         ONLY: gauss_legendre
-   USE orbital_pointers,                ONLY: indco,&
-                                              ncoset
-   USE upf_projector_integrals,         ONLY: bessel_sequence,&
-                                              projector_angular_factors,&
-                                              upf_projector_angular_init,&
-                                              upf_projector_type
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   USE iso_c_binding, ONLY: c_int, c_loc, c_null_ptr
+   USE ecp_gpu, ONLY: cp2k_ecp_job, cp2k_ecp_batch, cp2k_ecp_release, cp2k_ecp_relativistic
+   USE offload_api, ONLY: offload_get_device_count
+#endif
+   USE ai_cartesian_operators, ONLY: cartesian_ladder_map
+   USE basis_set_types, ONLY: gto_basis_set_type
+   USE external_potential_types, ONLY: sgp_potential_type
+   USE kinds, ONLY: dp
+   USE mathconstants, ONLY: fourpi
+   USE mathlib, ONLY: gauss_legendre
+   USE orbital_pointers, ONLY: indco, &
+                               ncoset
+   USE upf_projector_integrals, ONLY: bessel_sequence, &
+                                      projector_angular_factors, &
+                                      upf_projector_angular_init, &
+                                      upf_projector_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -48,8 +53,13 @@ MODULE semilocal_ecp
       TYPE(upf_projector_type) :: angular
       REAL(dp), ALLOCATABLE :: x(:), w(:)
       REAL(dp), ALLOCATABLE :: nodes(:), metric(:, :)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      REAL(dp), ALLOCATABLE :: packed(:)
+      INTEGER(c_int), ALLOCATABLE :: row_map(:), ranks(:)
+      INTEGER :: staging_rank = 0
+#endif
       REAL(dp) :: radius = 0.0_dp, max_width = 0.0_dp, cutoff = 0.0_dp
-      LOGICAL :: ready = .FALSE.
+      LOGICAL :: ready = .FALSE., use_device = .FALSE.
    END TYPE ecp_plan
 
    ! One entry per potential kind, owned by the QS environment. Compare
@@ -57,6 +67,10 @@ MODULE semilocal_ecp
    TYPE, PUBLIC :: ecp_rule_cache
       PRIVATE
       INTEGER :: degree = 0
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      INTEGER :: staging_rank = 0
+#endif
+      LOGICAL :: device = .FALSE.
       REAL(dp) :: zmax = 0.0_dp, eps = 0.0_dp, cutoff = 0.0_dp, work = 0.0_dp, width = 0.0_dp
       REAL(dp), ALLOCATABLE :: grid(:), weights(:, :), nodes(:), metric(:, :)
       TYPE(radial_channel), ALLOCATABLE :: channels(:)
@@ -103,6 +117,17 @@ MODULE semilocal_ecp
       TYPE(ecp_neighbour), ALLOCATABLE :: sites(:)
       TYPE(ecp_edge), ALLOCATABLE :: pairs(:)
    END TYPE ecp_center
+
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   TYPE, PUBLIC :: ecp_packet
+      TYPE(cp2k_ecp_job) :: job
+      LOGICAL :: queued = .FALSE.
+      REAL(dp), ALLOCATABLE :: nodes(:), quadrature(:, :)
+      REAL(dp), ALLOCATABLE :: angles(:), coeff(:, :), d(:, :), exps(:, :), gradient(:, :), v(:, :), weights(:)
+      INTEGER(c_int), ALLOCATABLE :: columns(:), terms(:, :)
+   END TYPE ecp_packet
+   PUBLIC :: ecp_prefer_device, ecp_rel_device, ecp_prepare_device, ecp_submit, ecp_finish
+#endif
 
    INTERFACE
       SUBROUTINE dgeqp3(m, n, a, lda, jpvt, tau, work, lwork, info)
@@ -190,6 +215,9 @@ CONTAINS
       CALL upf_projector_angular_init([(l, l=0, pot%sl_lmax)], angular_degree, plan%angular)
       CALL gauss_legendre(nq, plan%x, plan%w)
       plan%ready = .TRUE.
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      plan%use_device = offload_get_device_count() > 0
+#endif
    END SUBROUTINE ecp_init
 
 ! **************************************************************************************************
@@ -287,6 +315,41 @@ CONTAINS
          END IF
       END ASSOCIATE
    END SUBROUTINE ecp_collect
+
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+! **************************************************************************************************
+!> \brief Estimate whether the rank-local centre products amortise device setup and transfers.
+!> \param centers Collected pairs with unique orbital images for each potential centre.
+!> \param plans Angular channels of each potential kind.
+!> \param workers Actual number of threads sharing the centre loop.
+!> \return Whether to try device integration if a device is available.
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION ecp_prefer_device(centers, plans, workers)
+      TYPE(ecp_center), INTENT(IN)                       :: centers(:)
+      TYPE(ecp_plan), INTENT(IN)                         :: plans(:)
+      INTEGER, INTENT(IN)                                :: workers
+
+      REAL(dp), PARAMETER                                :: crossover = 2.0_dp**21
+
+      INTEGER                                            :: c
+      REAL(dp)                                           :: largest, total, work
+
+! Estimate dense products as harmonics times squared centre width,
+! excluding the radial dimension. The crossover per worker only
+! amortises device setup and transfers, it does not screen integrals.
+
+      largest = 0.0_dp
+      total = 0.0_dp
+      DO c = 1, SIZE(centers)
+         IF (centers(c)%npair == 0) CYCLE
+         work = ecp_cost(centers(c), plans(centers(c)%kind))
+         largest = MAX(largest, work)
+         total = total + work
+      END DO
+      ! A centre is indivisible in the dynamic OpenMP loop.
+      ecp_prefer_device = MAX(largest, total/workers) >= crossover
+   END FUNCTION ecp_prefer_device
+#endif
 
 ! **************************************************************************************************
 !> \brief Estimate the relative cost of a centre before splitting screened basis sets.
@@ -961,6 +1024,11 @@ CONTAINS
                                                             r(:), SCALE(:), tau(:), w(:), x(:)
 
       IF (ALLOCATED(plan%channels)) DEALLOCATE (plan%channels)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      IF (ALLOCATED(plan%packed)) DEALLOCATE (plan%packed)
+      IF (ALLOCATED(plan%row_map)) DEALLOCATE (plan%row_map, plan%ranks)
+      plan%staging_rank = 0
+#endif
       IF (ALLOCATED(plan%nodes)) DEALLOCATE (plan%nodes, plan%metric)
       IF (.NOT. plan%ready .OR. zmax <= 0.0_dp) RETURN
       ! Compression has a separate error budget, relative to each channel's absolute radial mass.
@@ -997,11 +1065,15 @@ CONTAINS
          IF (ALLOCATED(cache%nodes)) THEN
             IF (cache%degree == degree .AND. cache%cutoff == plan%cutoff .AND. cache%eps == eps .AND. &
                 cache%zmax == zmax .AND. cache%work == work .AND. cache%width == width .AND. &
-                ALL(SHAPE(cache%weights) == SHAPE(metric))) THEN
+                (cache%device .EQV. plan%use_device) .AND. ALL(SHAPE(cache%weights) == SHAPE(metric))) THEN
                IF (ALL(cache%grid == r) .AND. ALL(cache%weights == metric)) THEN
                   ALLOCATE (plan%nodes, SOURCE=cache%nodes)
                   ALLOCATE (plan%metric, SOURCE=cache%metric)
                   IF (ALLOCATED(cache%channels)) ALLOCATE (plan%channels, SOURCE=cache%channels)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+                  plan%staging_rank = cache%staging_rank
+                  IF (plan%use_device .AND. ALLOCATED(plan%channels)) CALL pack_channels(plan)
+#endif
                   RETURN
                END IF
             END IF
@@ -1120,6 +1192,9 @@ CONTAINS
             DEALLOCATE (coeff)
             rank = initial
          END DO
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+         plan%staging_rank = initial
+#endif
       END BLOCK
       ALLOCATE (index_(rank))
       ! Restore increasing radii for primitive screening in the CPU panels.
@@ -1136,6 +1211,9 @@ CONTAINS
       ! For angular momentum l, only powers l,l+2,... occur. Their envelope
       ! is the square root of the corresponding Gaussian product moment.
       CALL select_channels(plan, moments, pivot(:rank), (eps - residual)*mass, work, width)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      IF (plan%use_device .AND. ALLOCATED(plan%channels)) CALL pack_channels(plan)
+#endif
       IF (PRESENT(cache)) THEN
          cache%degree = degree
          cache%cutoff = plan%cutoff
@@ -1143,6 +1221,10 @@ CONTAINS
          cache%zmax = zmax
          cache%work = work
          cache%width = width
+         cache%device = plan%use_device
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+         cache%staging_rank = plan%staging_rank
+#endif
          CALL MOVE_ALLOC(r, cache%grid)
          CALL MOVE_ALLOC(metric, cache%weights)
          ALLOCATE (cache%nodes, SOURCE=plan%nodes)
@@ -1166,20 +1248,28 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: pivot(:)
       REAL(dp), INTENT(IN)                               :: budget(:), work, columns
 
+      REAL(dp), PARAMETER                                :: gpu_cost_factor = 8.0_dp
+
       INTEGER                                            :: i, k, kept, l, m, nl, rank, &
                                                             renumber(SIZE(pivot))
       LOGICAL                                            :: used(SIZE(pivot))
-      REAL(dp)                                           :: dense, rows, setup
+      REAL(dp)                                           :: charge, dense, rows, setup
       REAL(dp), ALLOCATABLE                              :: metric(:, :), nodes(:)
       TYPE(radial_channel), ALLOCATABLE                  :: channels(:)
+
+! Price small strided products higher than one large GEMM to allow
+! for GPU launches and workspace. This heuristic only selects the
+! representation. Both must satisfy the same radial error budget.
 
       rank = SIZE(pivot)
       nl = SIZE(budget)
       m = SIZE(moments, 1)
       ! A dense metric costs O(rank**2 * columns), while each saved
       ! row removes O(sum(width**2)) work.
+      charge = MERGE(gpu_cost_factor, 1.0_dp, plan%use_device)
       setup = REAL(m, dp)*nl*rank
-      IF (setup + columns*rank*nl**2 >= work) RETURN
+      IF (setup + charge*columns*rank*nl**2 >= work) RETURN
+      IF (plan%use_device .AND. nl*(1.0_dp + REAL(rank, dp)*(rank + nl)) > HUGE(rank)) RETURN
       ALLOCATE (channels(0:nl - 1))
       used = .FALSE.
       rows = 0.0_dp
@@ -1194,7 +1284,7 @@ CONTAINS
       END DO
       IF (rows == 0.0_dp) RETURN
       ! Compare per common radius so a large work estimate cannot overflow.
-      IF (work*(1.0_dp - rows/(REAL(rank, dp)*nl**2)) <= setup + columns*dense/rank) RETURN
+      IF (work*(1.0_dp - rows/(REAL(rank, dp)*nl**2)) <= setup + charge*columns*dense/rank) RETURN
 
       ! Only evaluate the union of the selected radii. The signed
       ! channel metrics already include their interpolation weights.
@@ -1379,7 +1469,6 @@ CONTAINS
       TYPE(ecp_work), INTENT(INOUT)                      :: scratch
       TYPE(ecp_cache), INTENT(INOUT), OPTIONAL           :: cache
 
-      INTEGER                                            :: i, last, nq
       LOGICAL                                            :: response
       REAL(dp), ALLOCATABLE                              :: nodes(:), quadrature(:, :)
 
@@ -1388,6 +1477,31 @@ CONTAINS
       response = ASSOCIATED(center%pairs(1)%hy)
       CPASSERT(.NOT. (response .AND. forces))
       CALL prepare_center(center, plan, pot, forces .OR. response, nodes, quadrature, cache)
+      CALL integrate_prepared(center, plan, pot, forces, atom_energy, scratch, nodes, quadrature)
+   END SUBROUTINE ecp_evaluate
+
+! **************************************************************************************************
+!> \brief Evaluate a prepared centre on the host, also after a device allocation failure.
+!> \param center Rank-local centre.
+!> \param plan Angular expansion.
+!> \param pot Semilocal potential.
+!> \param forces Include derivatives.
+!> \param atom_energy Core energy.
+!> \param scratch Thread-local workspace.
+!> \param nodes Quadrature nodes.
+!> \param quadrature Radial weights.
+! **************************************************************************************************
+   SUBROUTINE integrate_prepared(center, plan, pot, forces, atom_energy, scratch, nodes, quadrature)
+      TYPE(ecp_center), INTENT(INOUT)                    :: center
+      TYPE(ecp_plan), INTENT(IN)                         :: plan
+      TYPE(sgp_potential_type), INTENT(IN)               :: pot
+      LOGICAL, INTENT(IN)                                :: forces
+      REAL(dp), INTENT(INOUT)                            :: atom_energy
+      TYPE(ecp_work), INTENT(INOUT)                      :: scratch
+      REAL(dp), INTENT(IN)                               :: nodes(:), quadrature(:, :)
+
+      INTEGER                                            :: i, last, nq
+
       IF (ALLOCATED(plan%channels)) THEN
          CALL integrate(center, pot, nodes, quadrature, forces, atom_energy, scratch, plan%channels)
       ELSE
@@ -1398,7 +1512,7 @@ CONTAINS
                            panel_size=MIN(nq, SIZE(nodes)))
          END DO
       END IF
-   END SUBROUTINE ecp_evaluate
+   END SUBROUTINE integrate_prepared
 
 ! **************************************************************************************************
 !> \brief Apply the original pair screening and assemble common radial intervals.
@@ -1486,4 +1600,329 @@ CONTAINS
       CALL radial_weights(pot, nodes, w, quadrature)
    END SUBROUTINE prepare_center
 
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+! **************************************************************************************************
+!> \brief Prepare each centre independently on its OpenMP worker.
+!> \param center Rank-local centre.
+!> \param plan Angular expansion and radial channels.
+!> \param pot Semilocal potential.
+!> \param forces Include derivatives.
+!> \param buf Per-centre projections and output storage.
+!> \param cache Geometry-dependent projections.
+! **************************************************************************************************
+   SUBROUTINE ecp_prepare_device(center, plan, pot, forces, buf, cache)
+      TYPE(ecp_center), INTENT(INOUT)                    :: center
+      TYPE(ecp_plan), INTENT(IN), TARGET                 :: plan
+      TYPE(sgp_potential_type), INTENT(IN)               :: pot
+      LOGICAL, INTENT(IN)                                :: forces
+      TYPE(ecp_packet), INTENT(OUT), TARGET              :: buf
+      TYPE(ecp_cache), INTENT(INOUT)                     :: cache
+
+      LOGICAL                                            :: response
+      TYPE(cp2k_ecp_job)                                 :: job
+
+      response = ASSOCIATED(center%pairs(1)%hy)
+      CPASSERT(.NOT. (forces .AND. response))
+      CALL prepare_center(center, plan, pot, forces .OR. response, buf%nodes, buf%quadrature, cache)
+      IF (response) RETURN
+      buf%queued = pack_device(center, pot%sl_lmax, forces, buf, job, plan)
+      IF (buf%queued) buf%job = job
+   END SUBROUTINE ecp_prepare_device
+
+! **************************************************************************************************
+!> \brief Submit all eligible centres on a single stream. Only the submitting thread waits.
+!> \param packets Prepared centres, in cost order.
+! **************************************************************************************************
+   SUBROUTINE ecp_submit(packets)
+      TYPE(ecp_packet), INTENT(INOUT)                    :: packets(:)
+
+      INTEGER                                            :: n
+      TYPE(cp2k_ecp_job), ALLOCATABLE                    :: jobs(:)
+
+      n = COUNT(packets%queued)
+      IF (n == 0) RETURN
+      jobs = PACK(packets%job, packets%queued)
+      IF (cp2k_ecp_batch(n, jobs) == 0) packets%queued = .FALSE.
+      CALL cp2k_ecp_release()
+   END SUBROUTINE ecp_submit
+
+! **************************************************************************************************
+!> \brief Scatter completed jobs or integrate the same prepared data on the host.
+!> \param center Rank-local centre.
+!> \param plan Angular expansion.
+!> \param pot Semilocal potential.
+!> \param forces Include derivatives.
+!> \param atom_energy Core energy.
+!> \param scratch Thread-local workspace.
+!> \param buf Per-centre projections and results.
+! **************************************************************************************************
+   SUBROUTINE ecp_finish(center, plan, pot, forces, atom_energy, scratch, buf)
+      TYPE(ecp_center), INTENT(INOUT)                    :: center
+      TYPE(ecp_plan), INTENT(IN)                         :: plan
+      TYPE(sgp_potential_type), INTENT(IN)               :: pot
+      LOGICAL, INTENT(IN)                                :: forces
+      REAL(dp), INTENT(OUT)                              :: atom_energy
+      TYPE(ecp_work), INTENT(INOUT)                      :: scratch
+      TYPE(ecp_packet), INTENT(IN)                       :: buf
+
+      atom_energy = 0.0_dp
+      IF (buf%queued) THEN
+         CALL unpack_device(center, forces, buf, atom_energy)
+      ELSE
+         CALL integrate_prepared(center, plan, pot, forces, atom_energy, scratch, buf%nodes, buf%quadrature)
+      END IF
+   END SUBROUTINE ecp_finish
+
+! **************************************************************************************************
+!> \brief Project bra and ket together and contract the relativistic operator on the GPU.
+!> \param a Bra basis.
+!> \param b Ket basis.
+!> \param rac Displacement from bra to ECP.
+!> \param rbc Displacement from ket to ECP.
+!> \param angular Angular moments of one l channel.
+!> \param r Shared nodes.
+!> \param metric Spin-orbit weights and pairs of mixed outer-core overlap weights.
+!> \param scale Scalar and vector projector prefactors.
+!> \param op Identity and imaginary angular momentum generators.
+!> \param block Scalar and vector blocks, with optional derivatives on each centre.
+!> \return False when the job must be evaluated on the host.
+! **************************************************************************************************
+   LOGICAL FUNCTION ecp_rel_device(a, b, rac, rbc, angular, r, metric, scale, op, block)
+      TYPE(gto_basis_set_type), INTENT(IN), TARGET       :: a, b
+      REAL(dp), INTENT(IN)                               :: rac(3), rbc(3)
+      TYPE(upf_projector_type), INTENT(IN)               :: angular
+      REAL(dp), INTENT(IN)                               :: r(:), metric(:, 0:), SCALE(:, 0:), &
+                                                            op(:, :, 0:)
+      REAL(dp), INTENT(OUT)                              :: block(:, :, 0:, 0:)
+
+      INTEGER                                            :: degree, i, is
+      LOGICAL                                            :: forces
+      TYPE(cp2k_ecp_job)                                 :: job
+      TYPE(ecp_center)                                   :: center
+      TYPE(ecp_packet), TARGET                           :: buf
+
+      ecp_rel_device = .FALSE.
+      IF (offload_get_device_count() == 0) RETURN
+      forces = UBOUND(block, 4) == 6
+      center%count = 2
+      ALLOCATE (center%sites(2))
+      center%sites(1)%basis => a
+      center%sites(2)%basis => b
+      center%sites(1)%r = rac
+      center%sites(2)%r = rbc
+      DO i = 1, 2
+         ASSOCIATE (site => center%sites(i), basis => center%sites(i)%basis)
+            site%dist = NORM2(site%r)
+            degree = MAXVAL(basis%lmax(:basis%nset)) + MERGE(1, 0, forces)
+            CALL projector_angular_factors(angular, degree, site%r, site%angular, site%shift)
+            ALLOCATE (site%groups(basis%nset))
+            DO is = 1, basis%nset
+               site%groups(is) = primitive_group(is, 1, basis%npgf(is), basis%first_sgf(1, is), &
+                                                 basis%nsgf_set(is), basis%first_sgf(1, is) - 1, 0.0_dp)
+            END DO
+         END ASSOCIATE
+      END DO
+      ALLOCATE (buf%nodes, SOURCE=r)
+      IF (.NOT. pack_device(center, angular%lmax, forces, buf, job)) RETURN
+      CPASSERT(job%k == a%nsgf + b%nsgf)
+      ecp_rel_device = cp2k_ecp_relativistic(job, angular%lmax, a%nsgf, SIZE(scale, 1), metric, scale, op, block) == 1
+   END FUNCTION ecp_rel_device
+
+! **************************************************************************************************
+!> \brief Pack the row map and the signed metrics just once for all centres of a kind.
+!> \param plan Compressed radial rule for a GPU batch.
+! **************************************************************************************************
+   SUBROUTINE pack_channels(plan)
+      TYPE(ecp_plan), INTENT(INOUT)                      :: plan
+
+      INTEGER                                            :: h, k, l, off, row
+
+      ASSOCIATE (channels => plan%channels)
+         row = 0
+         off = 0
+         DO l = 0, UBOUND(channels, 1)
+            k = SIZE(channels(l)%pick)
+            row = row + (2*l + 1)*k
+            off = off + k*k
+         END DO
+         ALLOCATE (plan%packed(off), plan%ranks(SIZE(channels)), plan%row_map(row))
+         row = 0
+         off = 0
+         DO l = 0, UBOUND(channels, 1)
+            k = SIZE(channels(l)%pick)
+            plan%ranks(l + 1) = k
+            DO h = l*l, (l + 1)**2 - 1
+               plan%row_map(row + 1:row + k) = h*SIZE(plan%nodes) + channels(l)%pick - 1
+               row = row + k
+            END DO
+            plan%packed(off + 1:off + k*k) = RESHAPE(channels(l)%metric, [k*k])
+            off = off + k*k
+         END DO
+      END ASSOCIATE
+   END SUBROUTINE pack_channels
+
+! **************************************************************************************************
+!> \brief Pack active primitives and contracted polynomials into one device request.
+!> \param center Rank-local orbital images and pairs.
+!> \param lmax Maximum projector angular momentum.
+!> \param forces Include first derivatives of the projectors.
+!> \param buf Owning input and output buffers.
+!> \param job Non-owning device-call descriptor.
+!> \param plan Radial rule for a semilocal batch, absent for relativistic projections.
+!> \return Whether this centre fits the device interface.
+! **************************************************************************************************
+   LOGICAL FUNCTION pack_device(center, lmax, forces, buf, job, plan)
+      TYPE(ecp_center), INTENT(INOUT)                    :: center
+      INTEGER, INTENT(IN)                                :: lmax
+      LOGICAL, INTENT(IN)                                :: forces
+      TYPE(ecp_packet), INTENT(INOUT), TARGET            :: buf
+      TYPE(cp2k_ecp_job), INTENT(OUT)                    :: job
+      TYPE(ecp_plan), INTENT(IN), OPTIONAL, TARGET       :: plan
+
+      INTEGER                                            :: column, degree, extra, g, i, ip, iset, &
+                                                            j, k, nangle, nc, nh, np, nr, ns, nt, &
+                                                            offset, order, s, term
+      REAL(dp)                                           :: empty(0, 0), unused
+
+      pack_device = .FALSE.
+      nr = SIZE(buf%nodes)
+      nh = (lmax + 1)**2
+      k = 0
+      np = 0
+      nt = 0
+      nangle = 0
+      order = 0
+      extra = MERGE(1, 0, forces)
+      DO i = 1, center%count
+         ASSOCIATE (site => center%sites(i))
+            degree = MAXVAL(site%basis%lmax(:site%basis%nset)) + extra
+            order = MAX(order, degree + lmax)
+            nangle = nangle + ncoset(degree)*nh*(degree + lmax + 1)
+            DO g = 1, SIZE(site%groups)
+               ASSOCIATE (group => site%groups(g))
+                  group%offset = k
+                  k = k + group%nsgf
+                  nc = ncoset(site%basis%lmax(group%iset) + extra)
+                  np = np + group%last - group%first + 1
+                  nt = nt + group%nsgf*nc*(group%last - group%first + 1)
+               END ASSOCIATE
+            END DO
+         END ASSOCIATE
+      END DO
+      IF (k == 0) RETURN
+      ! Both the projection and the centre block use 32-bit BLAS dimensions.
+      ! Limit quadratic host staging by the original common projection.
+      ! A smaller QR rule must not push an otherwise eligible centre
+      ! back to the CPU. Check the square separately from the panel.
+      IF (nr > ((HUGE(k)/4)/k)/nh) RETURN
+      IF (ALLOCATED(buf%quadrature)) THEN
+         CPASSERT(PRESENT(plan))
+         IF (k > (HUGE(k)/4)/k .OR. (k - 1)/nh >= MAX(nr, plan%staging_rank)) RETURN
+      END IF
+      IF (nt > HUGE(k)/4 .OR. np > (HUGE(k)/nr)/(order + 1)) RETURN
+      ALLOCATE (buf%angles(nangle), buf%columns(0:k), buf%terms(4, nt), buf%coeff(0:3, nt), buf%exps(2, np))
+      IF (ALLOCATED(buf%quadrature)) THEN
+         ALLOCATE (buf%v(k, k), buf%d(k, k*extra), buf%gradient(3, k*extra))
+         unused = 0.0_dp
+         IF (forces) CALL scatter(center, 1, empty, buf%d, unused)
+      END IF
+      offset = 0
+      np = 0
+      term = 0
+      DO i = 1, center%count
+         ASSOCIATE (site => center%sites(i))
+            ASSOCIATE (basis => site%basis)
+               ! The cache may include a derivative order not needed in this pass.
+               degree = MAXVAL(basis%lmax(:basis%nset)) + extra
+               ns = ncoset(degree)
+               nangle = ns*nh*(degree + lmax + 1)
+               buf%angles(offset + 1:offset + nangle) = RESHAPE(site%angular(:ns, :, :degree + lmax), [nangle])
+               DO g = 1, SIZE(site%groups)
+                  ASSOCIATE (group => site%groups(g))
+                     iset = group%iset
+                     CALL project_coefficients(basis, site%shift, site%r, group, extra)
+                     nc = SIZE(group%coeff, 1)
+                     DO ip = group%first, group%last
+                        buf%exps(:, np + ip - group%first + 1) = [basis%zet(ip, iset), site%dist]
+                     END DO
+                     DO j = 1, group%nsgf
+                        column = group%offset + j
+                        buf%columns(column - 1) = term
+                        DO ip = group%first, group%last
+                           DO s = 1, nc
+                              IF (ALL(group%coeff(s, j, :, ip) == 0.0_dp)) CYCLE
+                              term = term + 1
+                              buf%terms(:, term) = [np + ip - group%first, offset + s - 1, ns, SUM(indco(:, s))]
+                              buf%coeff(:, term) = 0.0_dp
+                              buf%coeff(0:3*extra, term) = group%coeff(s, j, :, ip)
+                           END DO
+                        END DO
+                     END DO
+                     DEALLOCATE (group%coeff)
+                     np = np + group%last - group%first + 1
+                  END ASSOCIATE
+               END DO
+               offset = offset + nangle
+            END ASSOCIATE
+         END ASSOCIATE
+      END DO
+      buf%columns(k) = term
+      nangle = offset
+      IF (term == 0) RETURN
+      job = cp2k_ecp_job(nr, nh, order, k, np, nangle, term, extra, C_LOC(buf%nodes), c_null_ptr, &
+                         C_LOC(buf%exps), C_LOC(buf%angles), C_LOC(buf%columns), C_LOC(buf%terms), &
+                         C_LOC(buf%coeff), c_null_ptr, c_null_ptr, c_null_ptr, 0, 0, 0, c_null_ptr, c_null_ptr)
+      IF (ALLOCATED(buf%quadrature)) THEN
+         IF (ALLOCATED(plan%packed)) THEN
+            job%weights = C_LOC(plan%packed)
+            job%compact = SIZE(plan%row_map)
+            job%row_map = C_LOC(plan%row_map)
+            job%nl = SIZE(plan%ranks)
+            job%ranks = C_LOC(plan%ranks)
+            job%nweights = SIZE(plan%packed)
+         ELSE
+            ALLOCATE (buf%weights(nr*nh))
+            CALL expand_metric(buf%quadrature, buf%weights)
+            job%weights = C_LOC(buf%weights)
+            job%nweights = nr*nh
+         END IF
+         job%v = C_LOC(buf%v)
+      END IF
+      IF (ALLOCATED(buf%d) .AND. forces) THEN
+         job%density = C_LOC(buf%d)
+         job%gradient = C_LOC(buf%gradient)
+      END IF
+      pack_device = .TRUE.
+   END FUNCTION pack_device
+
+! **************************************************************************************************
+!> \brief Scatter the returned matrix and accumulate the gradient for each orbital image.
+!> \param center Rank-local orbital images and pairs.
+!> \param forces Include first derivatives of the projectors.
+!> \param buf Completed device request.
+!> \param atom_energy Contribution to the per-atom core energy.
+! **************************************************************************************************
+   SUBROUTINE unpack_device(center, forces, buf, atom_energy)
+      TYPE(ecp_center), INTENT(INOUT)                    :: center
+      LOGICAL, INTENT(IN)                                :: forces
+      TYPE(ecp_packet), INTENT(IN)                       :: buf
+      REAL(dp), INTENT(INOUT)                            :: atom_energy
+
+      INTEGER                                            :: g, i
+      REAL(dp)                                           :: empty(0, 0)
+
+      CALL scatter(center, 1, buf%v, empty, atom_energy)
+      IF (forces) THEN
+         DO i = 1, center%count
+            ASSOCIATE (site => center%sites(i))
+               DO g = 1, SIZE(site%groups)
+                  ASSOCIATE (group => site%groups(g))
+                     site%gradient = site%gradient + SUM(buf%gradient(:, group%offset + 1:group%offset + group%nsgf), DIM=2)
+                  END ASSOCIATE
+               END DO
+            END ASSOCIATE
+         END DO
+      END IF
+   END SUBROUTINE unpack_device
+#endif
 END MODULE semilocal_ecp

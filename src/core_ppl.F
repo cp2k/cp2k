@@ -17,50 +17,53 @@
 ! **************************************************************************************************
 MODULE core_ppl
 
-   USE ai_contraction,                  ONLY: force_trace
-   USE ai_overlap_ppl,                  ONLY: ecploc_integral,&
-                                              ppl_integral,&
-                                              ppl_integral_ri
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind_set
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
-                                              gto_basis_set_type
-   USE block_p_types,                   ONLY: block_p_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
-                                              dbcsr_get_block_p,&
-                                              dbcsr_p_type
-   USE external_potential_types,        ONLY: get_potential,&
-                                              gth_potential_type,&
-                                              sgp_potential_type
-   USE gamma,                           ONLY: init_md_ftable
-   USE grpp_methods,                    ONLY: build_core_grpp,&
-                                              has_grpp
-   USE kinds,                           ONLY: dp,&
-                                              int_8
-   USE lri_environment_types,           ONLY: lri_kind_type
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
-                                              ncoset
-   USE particle_types,                  ONLY: particle_type
-   USE qs_force_types,                  ONLY: qs_force_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              get_qs_kind_set,&
-                                              qs_kind_type
-   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
-                                              neighbor_list_iterator_create,&
-                                              neighbor_list_iterator_p_type,&
-                                              neighbor_list_iterator_release,&
-                                              neighbor_list_set_p_type,&
-                                              nl_set_sub_iterator,&
-                                              nl_sub_iterate
-   USE semilocal_ecp,                   ONLY: &
-        ecp_cache, ecp_center, ecp_collect, ecp_compress, ecp_cost, ecp_evaluate, ecp_init, &
-        ecp_plan, ecp_rule_cache, ecp_store_projection, ecp_work
-   USE upf_local_integrals,             ONLY: upf_local_init,&
-                                              upf_local_matrix,&
-                                              upf_local_ri
-   USE util,                            ONLY: sort
-   USE virial_methods,                  ONLY: virial_pair_force
-   USE virial_types,                    ONLY: virial_type
+   USE ai_contraction, ONLY: force_trace
+   USE ai_overlap_ppl, ONLY: ecploc_integral, &
+                             ppl_integral, &
+                             ppl_integral_ri
+   USE atomic_kind_types, ONLY: atomic_kind_type, &
+                                get_atomic_kind_set
+   USE basis_set_types, ONLY: gto_basis_set_p_type, &
+                              gto_basis_set_type
+   USE block_p_types, ONLY: block_p_type
+   USE cp_dbcsr_api, ONLY: dbcsr_add, &
+                           dbcsr_get_block_p, &
+                           dbcsr_p_type
+   USE external_potential_types, ONLY: get_potential, &
+                                       gth_potential_type, &
+                                       sgp_potential_type
+   USE gamma, ONLY: init_md_ftable
+   USE grpp_methods, ONLY: build_core_grpp, &
+                           has_grpp
+   USE kinds, ONLY: dp, &
+                    int_8
+   USE lri_environment_types, ONLY: lri_kind_type
+   USE orbital_pointers, ONLY: init_orbital_pointers, &
+                               ncoset
+   USE particle_types, ONLY: particle_type
+   USE qs_force_types, ONLY: qs_force_type
+   USE qs_kind_types, ONLY: get_qs_kind, &
+                            get_qs_kind_set, &
+                            qs_kind_type
+   USE qs_neighbor_list_types, ONLY: get_iterator_info, &
+                                     neighbor_list_iterator_create, &
+                                     neighbor_list_iterator_p_type, &
+                                     neighbor_list_iterator_release, &
+                                     neighbor_list_set_p_type, &
+                                     nl_set_sub_iterator, &
+                                     nl_sub_iterate
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   USE semilocal_ecp, ONLY: ecp_packet, ecp_prefer_device, ecp_prepare_device, ecp_submit, ecp_finish
+#endif
+   USE semilocal_ecp, ONLY: &
+      ecp_cache, ecp_center, ecp_collect, ecp_compress, ecp_cost, ecp_evaluate, ecp_init, &
+      ecp_plan, ecp_rule_cache, ecp_store_projection, ecp_work
+   USE upf_local_integrals, ONLY: upf_local_init, &
+                                  upf_local_matrix, &
+                                  upf_local_ri
+   USE util, ONLY: sort
+   USE virial_methods, ONLY: virial_pair_force
+   USE virial_types, ONLY: virial_type
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
 !$ USE OMP_LIB, ONLY: omp_lock_kind, &
@@ -130,9 +133,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_core_ppl'
 
       INTEGER :: atom_a, handle, i, iatom, icol, ikind, img, irow, iset, jatom, jkind, jset, &
-         katom, kkind, ldai, ldsab, maxco, maxder, maxl, maxlgto, maxlppl, maxnset, maxsgf, mepos, &
-         n_local, natom, ncoa, ncob, ncomp, nexp_lpot, nexp_max, nexp_ppl, nkind, nloc, nseta, &
-         nsetb, nthread, sgfa, sgfb, slot
+                 katom, kkind, ldai, ldsab, maxco, maxder, maxl, maxlgto, maxlppl, maxnset, maxsgf, mepos, &
+                 n_local, natom, ncoa, ncob, ncomp, nexp_lpot, nexp_max, nexp_ppl, nkind, nloc, nseta, &
+                 nsetb, nthread, sgfa, sgfb, slot
       INTEGER, ALLOCATABLE                               :: nct_ppl(:)
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(3)                              :: cellind
@@ -167,6 +170,9 @@ CONTAINS
       INTEGER, ALLOCATABLE :: tasks(:)
       INTEGER :: image(3), site, task, ntasks
       REAL(dp) :: ecp_energy
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      TYPE(ecp_packet), ALLOCATABLE, TARGET :: packets(:)
+#endif
       TYPE(gth_potential_type), POINTER                  :: gth_potential
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
@@ -285,6 +291,9 @@ CONTAINS
 !$OMP          sab_orb, sac_ppl, nthread, ncoset, nkind, cell_to_index, nexp_max, &
 !$OMP          ldsab, maxnset, maxder, ncomp, do_dR, deltaR, doat, &
 !$OMP          maxlgto, nder, maxco, dokp, locks, natom, have_upf, plans, centers, tasks, ntasks, cache, rules) &
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+!$OMP SHARED (packets) &
+#endif
 !$OMP PRIVATE (scratch, TASK, ecp_energy) &
 !$OMP PRIVATE (ikind, jkind, iatom, jatom, rab, basis_set_a, basis_set_b, &
 !$OMP          first_sgfa, la_max, la_min, npgfa, nsgfa, sphi_a, &
@@ -634,13 +643,13 @@ CONTAINS
 !$OMP SINGLE
          BLOCK
             INTEGER :: workers, c, kind, is
-            REAL(dp) :: zmax, kind_work(nkind), kind_width(nkind)
+            REAL(dp) :: zmax
             INTEGER, ALLOCATABLE :: order(:)
-            REAL(dp), ALLOCATABLE :: cost(:)
+            REAL(dp), ALLOCATABLE :: cost(:), kind_work(:), kind_width(:)
             workers = 1
 !$          workers = omp_get_num_threads()
             ntasks = COUNT(centers%npair > 0)
-            ALLOCATE (order(ntasks), cost(ntasks))
+            ALLOCATE (order(ntasks), cost(ntasks), kind_work(nkind), kind_width(nkind))
             tasks(:ntasks) = PACK([(c, c=1, natom)], centers%npair > 0)
             ! Start the expensive centres first to reduce the tail of the dynamic loop.
             kind_work = 0.0_dp
@@ -659,6 +668,16 @@ CONTAINS
                   zmax = MAX(zmax, MAXVAL(basis_set_a%zet(:basis_set_a%npgf(is), is)))
                END DO
             END DO
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+            IF (ANY(plans%use_device)) THEN
+               ! CPU integration can compress individual channels, including for displacement response.
+               IF (.NOT. do_dR .AND. ecp_prefer_device(centers, plans, workers)) THEN
+                  ALLOCATE (packets(ntasks))
+               ELSE
+                  plans%use_device = .FALSE.
+               END IF
+            END IF
+#endif
             DO kind = 1, nkind
                IF (kind_work(kind) == 0.0_dp) CYCLE
                CALL get_qs_kind(qs_kind_set(kind), sgp_potential=sgp_potential)
@@ -671,12 +690,35 @@ CONTAINS
             END IF
          END BLOCK
 !$OMP END SINGLE
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+         IF (ALLOCATED(packets)) THEN
+!$OMP DO SCHEDULE(DYNAMIC, 1)
+            DO task = 1, ntasks
+               katom = tasks(task)
+               kkind = centers(katom)%kind
+               CALL get_qs_kind(qs_kind_set(kkind), sgp_potential=sgp_potential)
+               CALL ecp_prepare_device(centers(katom), plans(kkind), sgp_potential, calculate_forces, packets(task), cache(katom))
+            END DO
+!$OMP END DO
+!$OMP SINGLE
+            CALL ecp_submit(packets)
+!$OMP END SINGLE
+         END IF
+#endif
 !$OMP DO SCHEDULE(DYNAMIC, 1)
          DO task = 1, ntasks
             katom = tasks(task)
             kkind = centers(katom)%kind
             CALL get_qs_kind(qs_kind_set(kkind), sgp_potential=sgp_potential)
+#if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+            IF (ALLOCATED(packets)) THEN
+               CALL ecp_finish(centers(katom), plans(kkind), sgp_potential, calculate_forces, ecp_energy, scratch, packets(task))
+            ELSE
+               CALL ecp_evaluate(centers(katom), plans(kkind), sgp_potential, calculate_forces, ecp_energy, scratch, cache(katom))
+            END IF
+#else
             CALL ecp_evaluate(centers(katom), plans(kkind), sgp_potential, calculate_forces, ecp_energy, scratch, cache(katom))
+#endif
             IF (.NOT. (calculate_forces .OR. do_dR)) CALL ecp_store_projection(cache(katom), centers(katom))
             IF (doat) at_thread(katom) = at_thread(katom) + ecp_energy
             IF (calculate_forces) THEN
@@ -798,7 +840,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: nexp_max = 30
 
       INTEGER :: atom_a, handle, i, iatom, ikind, iset, katom, kkind, maxco, maxlgto, maxsgf, &
-         n_local, natom, ncoa, nexp_lpot, nexp_ppl, nfun, nkind, nloc, nseta, sgfa, sgfb, slot
+                 n_local, natom, ncoa, nexp_lpot, nexp_ppl, nfun, nkind, nloc, nseta, sgfa, sgfb, slot
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(1:10)                           :: nrloc
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, nct_lpot, npgfa, nsgfa

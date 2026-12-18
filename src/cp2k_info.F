@@ -299,6 +299,9 @@ CONTAINS
 #if defined(__NO_OFFLOAD_FFT)
       flags = TRIM(flags)//" no_offload_fft"
 #endif
+#if defined(__NO_OFFLOAD_ECP)
+      flags = TRIM(flags)//" no_offload_ecp"
+#endif
 #if defined(__NO_OFFLOAD_NNP)
       flags = TRIM(flags)//" no_offload_nnp"
 #endif
