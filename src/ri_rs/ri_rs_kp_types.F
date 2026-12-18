@@ -169,6 +169,8 @@ MODULE ri_rs_kp_types
       REAL(dp)                          :: center(3) = 0.0_dp
       REAL(dp)                          :: bound = 0.0_dp, decay = 0.0_dp
       REAL(dp), ALLOCATABLE             :: primary(:, :)
+      ! Norms of the local rows of primary, by angular momentum shell (analytic d_lP).
+      REAL(dp), ALLOCATABLE             :: shell_norm(:, :)
       INTEGER, ALLOCATABLE              :: primary_l(:)
       REAL(dp), ALLOCATABLE             :: envelope_exponents(:), &
                                            radial_envelope(:, :)
