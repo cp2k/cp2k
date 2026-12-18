@@ -220,6 +220,57 @@ static __global__ void project_hermitian(double *spectrum, const double *full,
   }
 }
 
+// Even grids represent the Nyquist mode by -n/2 on both sides of a pair.
+static __device__ int miller(int k, int n) {
+  return k <= (n - 1) / 2 ? k : k - n;
+}
+
+// Project i G_d f(G) onto the Hermitian spectrum required by the real FFT.
+// The gradient starts from a full, possibly non-Hermitian PW field. For the
+// divergence the forward R2C transform stores only the nonnegative x half.
+template <bool divergence>
+static __global__ void pw_derivative(double *out, const double *in, int nx,
+                                     int ny, int nz, int nc, double gx,
+                                     double gy, double gz, bool add) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= nc)
+    return;
+  const int row = i / (nx / 2 + 1);
+  const int x = i - row * (nx / 2 + 1);
+  const int y = row % ny, z = row / ny;
+  const int mx = mirror(x, nx), my = mirror(y, ny), mz = mirror(z, nz);
+  const double gp =
+      gx * miller(x, nx) + gy * miller(y, ny) + gz * miller(z, nz);
+  const double gm =
+      gx * miller(mx, nx) + gy * miller(my, ny) + gz * miller(mz, nz);
+  const int width = divergence ? nx / 2 + 1 : nx;
+  const size_t p = row * width + x;
+  const bool conjugate = mx >= width;
+  const size_t m = conjugate ? p : (mz * ny + my) * width + mx;
+  const double re = -0.5 * (gp * in[2 * p + 1] +
+                            gm * (conjugate ? -in[2 * m + 1] : in[2 * m + 1]));
+  const double im = 0.5 * (gp * in[2 * p] - gm * in[2 * m]);
+  out[2ull * i] = add ? out[2ull * i] + re : re;
+  out[2ull * i + 1] = add ? out[2ull * i + 1] + im : im;
+}
+
+void fft_gpu_launch_derivative(double *out, const double *in, const int *npts,
+                               const double *reciprocal, int dir,
+                               bool divergence, offloadStream_t stream) {
+  const int nx = npts[0], ny = npts[1], nz = npts[2];
+  const int nc = (nx / 2 + 1) * ny * nz;
+  const double *g = reciprocal + 3 * dir;
+  if (divergence) {
+    const double scale = 1.0 / (nx * ny * nz);
+    pw_derivative<true><<<(nc - 1) / 256 + 1, 256, 0, stream>>>(
+        out, in, nx, ny, nz, nc, g[0] * scale, g[1] * scale, g[2] * scale,
+        dir != 0);
+  } else {
+    pw_derivative<false><<<(nc - 1) / 256 + 1, 256, 0, stream>>>(
+        out, in, nx, ny, nz, nc, g[0], g[1], g[2], false);
+  }
+}
+
 void fft_gpu_launch_full_gather(double *pw, const double *spectrum,
                                 double scale, int ngpts, const int *map,
                                 const int *npts, offloadStream_t stream) {

@@ -57,6 +57,9 @@ void fft_gpu_launch_full_gather(double *pw, const double *spectrum,
                                 const int *npts, offloadStream_t stream);
 void fft_gpu_launch_project(double *spectrum, const double *full,
                             const int *npts, offloadStream_t stream);
+void fft_gpu_launch_derivative(double *out, const double *in, const int *npts,
+                               const double *reciprocal, int dir,
+                               bool divergence, offloadStream_t stream);
 
 #ifdef __cplusplus
 }

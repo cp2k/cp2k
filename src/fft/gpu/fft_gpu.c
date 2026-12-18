@@ -1088,6 +1088,53 @@ void fft_gpu_register_2d_r2c_local(const bool dir, const int n[2], const int m,
 #endif
 }
 
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+/*******************************************************************************
+ * \brief Evaluate three derivatives using one resident full or packed spectrum.
+ ******************************************************************************/
+void fft_gpu_pw_derivatives(const double *zin, double *const fields[3],
+                            const int *map, int grid_id, const int *npts,
+                            const double *reciprocal, bool divergence) {
+  const int nx = npts[0], ny = npts[1], nz = npts[2];
+  const int nr = nx * ny * nz;
+  const size_t nc = (nx / 2 + 1) * ny * nz;
+  const size_t bytes = sizeof(double) * nr;
+  offload_activate_chosen_device();
+  // The packed transform and the real field share one scratch allocation.
+  // Keep the other buffer intact across all three out-of-place transforms.
+  ensure_memory_sizes(bytes + 2 * nc * sizeof(double),
+                      divergence ? 0 : sizeof(int) * nr);
+  double *const real = buffer_dev_1 + 2 * nc;
+  if (!divergence) {
+    offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * bytes, stream);
+    upload_grid_map(map, grid_id, sizeof(int) * nr);
+    fft_gpu_launch_scatter(buffer_dev_2, buffer_dev_1, 1.0, nr, 1, ghatmap_dev,
+                           stream);
+  }
+  for (int d = 0; d < 3; d++) {
+    if (divergence) {
+      offloadMemcpyAsyncHtoD(real, fields[d], bytes, stream);
+      fft_gpu_r2c_3d(OFFLOAD_FFT_FORWARD, nz, ny, nx, 1, false, false, real,
+                     buffer_dev_1);
+      fft_gpu_launch_derivative(buffer_dev_2, buffer_dev_1, npts, reciprocal, d,
+                                true, stream);
+    } else {
+      fft_gpu_launch_derivative(buffer_dev_1, buffer_dev_2, npts, reciprocal, d,
+                                false, stream);
+      fft_gpu_r2c_3d(OFFLOAD_FFT_INVERSE, nz, ny, nx, 1, false, false,
+                     buffer_dev_1, real);
+      offloadMemcpyAsyncDtoH(fields[d], real, bytes, stream);
+    }
+  }
+  if (divergence) {
+    fft_gpu_r2c_3d(OFFLOAD_FFT_INVERSE, nz, ny, nx, 1, false, false,
+                   buffer_dev_2, real);
+    offloadMemcpyAsyncDtoH(fields[0], real, bytes, stream);
+  }
+  offloadStreamSynchronize(stream);
+}
+#endif
+
 /*******************************************************************************
  * \brief   Performs a (double precision complex) FFT, followed by a (double
  *          precision complex) gather, on the GPU.
