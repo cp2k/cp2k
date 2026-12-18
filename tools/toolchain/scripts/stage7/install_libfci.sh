@@ -44,7 +44,6 @@ case "$with_libfci" in
         -DCMAKE_CXX_COMPILER="${CXX}" \
         -DLIBFCI_USE_OPENMP=ON \
         -DLIBFCI_ENABLE_ENSEMBLE=ON \
-        -DEIGEN3_INCLUDE_DIR="${EIGEN_ROOT}/include/eigen3" \
         -DBUILD_TESTING=OFF \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
