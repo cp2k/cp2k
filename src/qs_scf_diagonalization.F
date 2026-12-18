@@ -969,28 +969,30 @@ CONTAINS
          CALL kp_diag_local_phase(op_ctx, kpoints, workspace, scf_env, scf_control, nspin, &
                                   cache_smat, reuse_smat, use_adiis, ib, .FALSE., diis_weight, &
                                   coeffs, effective_u, hfx_matrix)
+         CALL kpoint_operator_context_release(op_ctx)
       ELSE
          DO ikp = 1, kpmax
             DO ispin = 1, nspin
-               IF (do_diis) THEN
-                  IF (use_adiis .AND. diis_weight < 1.0_dp) THEN
-                     CALL kpoint_operator_start(op_ctx, ikp, ispin, adiis_ks, kpoint_slot_ks, &
-                                                matrix_row=ispin)
-                     CALL kpoint_operator_finish(op_ctx, ikp, ispin, kpoint_slot_ks, cwork)
-                     IF (ikp <= kplocal .AND. ASSOCIATED(adiis_u)) THEN
-                        CALL plus_u_kp_apply(kpoints%kp_env(ikp), adiis_u(:, ispin), cmat=cwork)
-                     END IF
+               IF (.NOT. do_diis) THEN
+                  CALL harvest_operators(ikp, ispin)
+               ELSE IF (use_adiis .AND. diis_weight < 1.0_dp) THEN
+                  CALL kpoint_operator_start(op_ctx, ikp, ispin, adiis_ks, kpoint_slot_ks, &
+                                             matrix_row=ispin)
+                  CALL kpoint_operator_finish(op_ctx, ikp, ispin, kpoint_slot_ks, cwork)
+                  IF (ikp <= kplocal .AND. ASSOCIATED(adiis_u)) THEN
+                     CALL plus_u_kp_apply(kpoints%kp_env(ikp), adiis_u(:, ispin), cmat=cwork)
                   END IF
-                  IF (ikp > kplocal) CYCLE
+               END IF
+               ! Even inactive groups must finish the last round before releasing the snapshots.
+               IF (ikp == kpmax .AND. ispin == nspin) CALL kpoint_operator_context_release(op_ctx)
+               IF (ikp > kplocal) CYCLE
+               IF (do_diis) THEN
                   CALL cp_cfm_to_cfm(kpoints%scf_diis_buffer%smat(ikp), csmat)
                   CALL kp_diis_candidate(kpoints, ikp, ispin, coeffs, diis_weight, cksmat, cwork)
                   IF (use_real_wfn) THEN
                      CALL cp_cfm_to_fm(cksmat, rksmat, fmlocal)
                      CALL cp_cfm_to_fm(csmat, rsmat, fmlocal)
                   END IF
-               ELSE
-                  CALL harvest_operators(ikp, ispin)
-                  IF (ikp > kplocal) CYCLE
                END IF
                kp => kpoints%kp_env(ikp)
                IF (use_real_wfn) THEN
@@ -1009,8 +1011,6 @@ CONTAINS
          END DO
       END IF
       IF (ALLOCATED(coeffs)) DEALLOCATE (coeffs)
-
-      CALL kpoint_operator_context_release(op_ctx)
 
       IF (update_p) THEN
          ! Record which Hamiltonian supplied the eigenvalues used for overlap forces.
