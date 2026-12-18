@@ -2916,7 +2916,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_admm_ovlp_forces_kp'
 
-      COMPLEX(dp)                                        :: fac, fac2
+      COMPLEX(dp)                                        :: fac
       INTEGER                                            :: handle, i, ik, ikp, img, irow, ispin, &
                                                             kplocal, nao_aux_fit, nao_orb, natom, &
                                                             nimg, nspins
@@ -2934,9 +2934,9 @@ CONTAINS
                                                             work_aux_aux3, work_aux_orb
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_skap, fm_skapa
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: matrix_ks_aux_fit, matrix_ks_aux_fit_dft, &
-         matrix_ks_aux_fit_hfx, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, matrix_skap, &
-         matrix_skapa, rho_ao_orb
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, matrix_s_aux_fit, &
+                                                            matrix_s_aux_fit_vs_orb, matrix_skap, &
+                                                            matrix_skapa, rho_ao_orb
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -2978,9 +2978,7 @@ CONTAINS
                         sab_aux_fit=sab_aux_fit, &
                         sab_aux_fit_vs_orb=sab_aux_fit_vs_orb, &
                         sab_aux_fit_asymm=sab_aux_fit_asymm, &
-                        matrix_ks_aux_fit_kp=matrix_ks_aux_fit, &
-                        matrix_ks_aux_fit_dft_kp=matrix_ks_aux_fit_dft, &
-                        matrix_ks_aux_fit_hfx_kp=matrix_ks_aux_fit_hfx)
+                        matrix_ks_aux_fit_kp=matrix_ks_aux_fit)
 
       nao_aux_fit = admm_env%nao_aux_fit
       nao_orb = admm_env%nao_orb
@@ -2988,22 +2986,7 @@ CONTAINS
 
       CALL get_kpoint_info(kpoints, use_real_wfn=use_real_wfn, kp_range=kp_range, sab_nl=sab_kp)
 
-      !Case study on ADMMQ, ADMMS and ADMMP
-      IF (admm_env%do_admms) THEN
-         !Here we buld the KS matrix: KS_hfx = gsi^2/3*KS_dft, the we then pass as the ususal KS_aux_fit
-         NULLIFY (matrix_ks_aux_fit)
-         ALLOCATE (matrix_ks_aux_fit(nspins, dft_control%nimages))
-         DO img = 1, dft_control%nimages
-            DO ispin = 1, nspins
-               NULLIFY (matrix_ks_aux_fit(ispin, img)%matrix)
-               ALLOCATE (matrix_ks_aux_fit(ispin, img)%matrix)
-               CALL dbcsr_create(matrix_ks_aux_fit(ispin, img)%matrix, template=matrix_s_aux_fit(1, 1)%matrix)
-               CALL dbcsr_copy(matrix_ks_aux_fit(ispin, img)%matrix, matrix_ks_aux_fit_hfx(ispin, img)%matrix)
-               CALL dbcsr_add(matrix_ks_aux_fit(ispin, img)%matrix, matrix_ks_aux_fit_dft(ispin, img)%matrix, &
-                              1.0_dp, -admm_env%gsi(ispin)**(2.0_dp/3.0_dp))
-            END DO
-         END DO
-      END IF
+      IF (admm_env%do_admms) CALL admms_aux_ks_matrix_kp(admm_env, matrix_ks_aux_fit)
 
       kplocal = kp_range(2) - kp_range(1) + 1
 
@@ -3068,15 +3051,22 @@ CONTAINS
             IF (ikp < 1 .OR. ikp > kplocal) CYCLE
             kp => kpoints%kp_aux_env(ikp)
 
+            ! Both spins use the same auxiliary overlap at this k point.
+            IF (ispin == 1) THEN
+               IF (use_real_wfn) THEN
+                  CALL cp_fm_to_fm(kp%smat, S_inv)
+                  CALL cp_fm_cholesky_decompose(S_inv)
+                  CALL cp_fm_cholesky_invert(S_inv)
+                  CALL cp_fm_uplo_to_full(S_inv, work_aux_aux3)
+               ELSE
+                  CALL cp_cfm_to_cfm(kp%csmat, cS_inv)
+                  CALL cp_cfm_cholesky_decompose(cS_inv)
+                  CALL cp_cfm_cholesky_invert(cS_inv)
+                  CALL cp_cfm_uplo_to_full(cS_inv, cwork_aux_aux)
+               END IF
+            END IF
+
             IF (use_real_wfn) THEN
-
-               !! Calculate S'_inverse
-               CALL cp_fm_to_fm(kp%smat, S_inv)
-               CALL cp_fm_cholesky_decompose(S_inv)
-               CALL cp_fm_cholesky_invert(S_inv)
-               !! Symmetrize the guy
-               CALL cp_fm_uplo_to_full(S_inv, work_aux_aux3)
-
                !We need to calculate S^-1*K*A*P and S^-1*K*A*P*A^T
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, 1.0_dp, S_inv, &
                                   work_aux_aux, 0.0_dp, work_aux_aux3) ! S^-1 * K
@@ -3088,56 +3078,28 @@ CONTAINS
                CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, fm_skap(ikp, 1, ispin), &
                                   kp%amat, 0.0_dp, fm_skapa(ikp, 1, ispin))
 
-            ELSE !complex wfn
-
-               IF (admm_env%do_admmq .OR. admm_env%do_admms) THEN
-                  !Need to subdtract lambda* S_aux to K_aux, and scale the whole thing by gsi
-                  fac = CMPLX(-admm_env%lambda_merlot(ispin), 0.0_dp, dp)
-                  CALL cp_cfm_scale_and_add(z_one, ckmatrix, fac, kp%csmat)
-                  CALL cp_cfm_scale(admm_env%gsi(ispin), ckmatrix)
-               END IF
-
-               IF (admm_env%do_admmp) THEN
-                  !Need to substract labda*gsi*S_aux to gsi**2*K_aux
-                  fac = CMPLX(-admm_env%gsi(ispin)*admm_env%lambda_merlot(ispin), 0.0_dp, dp)
-                  fac2 = CMPLX(admm_env%gsi(ispin)**2, 0.0_dp, dp)
-                  CALL cp_cfm_scale_and_add(fac2, ckmatrix, fac, kp%csmat)
-               END IF
-
-               CALL cp_cfm_to_cfm(kp%csmat, cS_inv)
-               CALL cp_cfm_cholesky_decompose(cS_inv)
-               CALL cp_cfm_cholesky_invert(cS_inv)
-               CALL cp_cfm_uplo_to_full(cS_inv, cwork_aux_aux)
-
-               !Take the ORB density matrix from the kp_env
+            ELSE
+               CALL add_admm_overlap_terms_at_k(admm_env, ispin, ckmatrix, kp%csmat)
                CALL cp_fm_to_cfm(kpoints%kp_env(ikp)%pmat(1, ispin), &
                                  kpoints%kp_env(ikp)%pmat(2, ispin), &
                                  cpmatrix)
 
-               !Do the same thing as in the real case
-               !We need to calculate S^-1*K*A*P and S^-1*K*A*P*A^T
+               ! X = A P, Y = S_aux^(-1) K X. Save Y before adding the overlap correction.
+               CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, z_one, kp%camat, &
+                                  cpmatrix, z_zero, cwork_aux_orb)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, z_one, cS_inv, &
-                                  ckmatrix, z_zero, cwork_aux_aux) ! S^-1 * K
+                                  ckmatrix, z_zero, cwork_aux_aux)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, z_one, cwork_aux_aux, &
-                                  kp%camat, z_zero, cwork_aux_orb) ! S^-1 * K * A
-               CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, z_one, cwork_aux_orb, &
-                                  cpmatrix, z_zero, cwork_aux_orb2) ! S^-1 * K * A * P
+                                  cwork_aux_orb, z_zero, cwork_aux_orb2)
+               CALL cp_cfm_to_fm(cwork_aux_orb2, mtargetr=fm_skap(ikp, 1, ispin), mtargeti=fm_skap(ikp, 2, ispin))
+
+               ! (Y + g*lambda*X/2) A^H, with the factor of two applied in real space.
+               IF (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms) THEN
+                  fac = CMPLX(0.5_dp*admm_env%lambda_merlot(ispin)*admm_env%gsi(ispin), 0.0_dp, dp)
+                  CALL cp_cfm_scale_and_add(z_one, cwork_aux_orb2, fac, cwork_aux_orb)
+               END IF
                CALL parallel_gemm('N', 'C', nao_aux_fit, nao_aux_fit, nao_orb, z_one, cwork_aux_orb2, &
                                   kp%camat, z_zero, cwork_aux_aux)
-
-               IF (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms) THEN
-                  !In ADMMQ, ADMMS, and ADMMP, there is an extra lambda*Tq *P* Tq^T matrix to contract with S_aux^(x)
-                  !we calculate it and add it to fm_skapa (aka cwork_aux_aux)
-
-                  !factor 0.5 because later multiplied by 2
-                  fac = CMPLX(0.5_dp*admm_env%lambda_merlot(ispin)*admm_env%gsi(ispin), 0.0_dp, dp)
-                  CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, z_one, kp%camat, cpmatrix, &
-                                     z_zero, cwork_aux_orb)
-                  CALL parallel_gemm('N', 'C', nao_aux_fit, nao_aux_fit, nao_orb, fac, cwork_aux_orb, &
-                                     kp%camat, z_one, cwork_aux_aux)
-               END IF
-
-               CALL cp_cfm_to_fm(cwork_aux_orb2, mtargetr=fm_skap(ikp, 1, ispin), mtargeti=fm_skap(ikp, 2, ispin))
                CALL cp_cfm_to_fm(cwork_aux_aux, mtargetr=fm_skapa(ikp, 1, ispin), mtargeti=fm_skapa(ikp, 2, ispin))
 
             END IF
