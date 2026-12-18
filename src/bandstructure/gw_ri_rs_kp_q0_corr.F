@@ -294,10 +294,10 @@ CONTAINS
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
       IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence)) THEN
-         ! all-electron GW: χ from the orbitals projected onto the valence basis
+         ! all-electron GW: the transition moments need the eigenvectors of H(k); the orbitals
+         ! projected onto the valence basis are none (∂H/∂k of the hard functions does not cancel)
          CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
-                                          bs_env%cfm_mo_coeff_kp_valence(1:bs_env%nkp_scf_desymm, &
-                                                                         :), &
+                                          bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
                                           gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
                                           first_empty(1:bs_env%n_spin), volume, dipole, &
                                           intraband_head, &
