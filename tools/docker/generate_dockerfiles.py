@@ -152,6 +152,19 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_psmp-arm64", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                base_image="arm64v8/ubuntu:26.04",
+                # Same feature selection as the toolchain based ARM64 tester
+                feature_flags="-df ace -df deepmd -df dlaf -df gauxc -df libtorch -df openpmd -df pexsi",
+                testopts=testopts,
+                image_tag=f.image_tag,
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_psmp-4x2", args.check) as f:
         f.write(
             install_cp2k_spack(

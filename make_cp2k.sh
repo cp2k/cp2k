@@ -287,11 +287,15 @@ CMAKE_FEATURE_FLAG_ALL="-DCP2K_USE_EVERYTHING=ON" # all features are activated b
 CMAKE_FEATURE_FLAGS="-DCP2K_BLAS_VENDOR=OpenBLAS" # LAPACK/BLAS from OpenBLAS by default
 CMAKE_FEATURE_FLAG_MPI="-DCP2K_USE_MPI=ON"        # MPI is switched on by default
 CMAKE_FEATURE_FLAGS_GPU="-DCP2K_USE_SPLA_GEMM_OFFLOADING=ON"
-if [[ "${IS_DARWIN}" == "yes" ]] && [[ "$(uname -m)" == "arm64" ]]; then
-  CMAKE_PRESET="native-gnu-arm64"
-else
-  CMAKE_PRESET="native-gnu-x86_64"
-fi
+# Select the CMake preset for the CPU architecture (macOS reports arm64, Linux aarch64)
+case "$(uname -m)" in
+  arm64 | aarch64)
+    CMAKE_PRESET="native-gnu-arm64"
+    ;;
+  *)
+    CMAKE_PRESET="native-gnu-x86_64"
+    ;;
+esac
 CRAY="no"
 CUDA_SM_CODE=0
 GCC_VERSION="auto"
@@ -1066,7 +1070,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --num_packages        : Maximum number of packages built by spack in parallel (default: 2)"
   echo " --no_test_cmake_config: Skip the test of the installed CMake package config of CP2K (find_package(cp2k))"
   echo " -opencl               : Enable the use of the Open Computing Language (OpenCL)"
-  echo " -preset               : Use a CMake configure preset, see \"cmake --list-presets\" (default: native-gnu-x86_64)"
+  echo " -preset               : Use a CMake configure preset, see \"cmake --list-presets\" (default: native-gnu-arm64 on Arm64, otherwise native-gnu-x86_64)"
   echo " --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout"
   echo "                         and quit without building anything (all other output goes to stderr)"
   echo " --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)"
