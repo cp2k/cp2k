@@ -33,7 +33,9 @@ MODULE pw_methods
                         get_fft_scratch, &
                         release_fft_scratch
    USE kahan_sum, ONLY: accurate_dot_product, &
-                        accurate_sum
+                        accurate_sum, &
+                        parallel_accurate_real_dot_product, &
+                        parallel_accurate_sum
    USE kinds, ONLY: dp
    USE machine, ONLY: m_memory
    USE mathconstants, ONLY: gaussi, &
@@ -403,7 +405,11 @@ CONTAINS
                IF (iop == 1) THEN
                   total_fun = fun%pw_grid%dvol*accurate_sum(ABS(fun%array))
                ELSE
-                  total_fun = fun%pw_grid%dvol*accurate_sum(${type2type("fun%array", kind, "r1d")}$)
+                  #:if kind=="r1d"
+                     total_fun = fun%pw_grid%dvol*parallel_accurate_sum(fun%array)
+                  #:else
+                     total_fun = fun%pw_grid%dvol*accurate_sum(${type2type("fun%array", kind, "r1d")}$)
+                  #:endif
                END IF
             #:elif space == "gs"
                IF (iop == 1) &
@@ -1156,7 +1162,9 @@ CONTAINS
                      ELSE
 
                         ! Do accurate sum
-                        #:if kind[0]=="r" and kind2[0]=="r"
+                        #:if kind[1:]=="1d"
+                           integral_value = parallel_accurate_real_dot_product(pw1%array, pw2%array)
+                        #:elif kind[0]=="r" and kind2[0]=="r"
                            integral_value = accurate_dot_product(pw1%array, pw2%array)
                         #:elif kind[0]=="r"
                            integral_value = accurate_sum(pw1%array*REAL(pw2%array, KIND=dp)) !? complex bit
@@ -1225,17 +1233,7 @@ CONTAINS
                               CPABORT("Grids incompatible")
                            END IF
 
-                           #:if kind[0]=="c"
-                              #:if kind2[0]=="c"
-                                 integral_value = accurate_sum(REAL(CONJG(pw1%array)*pw2%array, KIND=dp)*pw1%pw_grid%gsq)
-                              #:else
-                                 integral_value = accurate_sum(REAL(CONJG(pw1%array), KIND=dp)*pw2%array*pw1%pw_grid%gsq)
-                              #:endif
-                           #:elif kind2[0]=="c"
-                              integral_value = accurate_sum(pw1%array*REAL(pw2%array, KIND=dp)*pw1%pw_grid%gsq)
-                           #:else
-                              integral_value = accurate_sum(pw1%array*pw2%array*pw1%pw_grid%gsq)
-                           #:endif
+                           integral_value = parallel_accurate_real_dot_product(pw1%array, pw2%array, pw1%pw_grid%gsq)
                            IF (pw1%pw_grid%grid_span == HALFSPACE) THEN
                               integral_value = 2.0_dp*integral_value
                            END IF
