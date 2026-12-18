@@ -339,21 +339,21 @@ CONTAINS
       CALL cp_fm_release(overlap)
 
       ! When there are more trials than bands, pivot on the largest remaining projection.
-      residual = a
+      residual(:, :) = a
       DO i = 1, n
          j = MAXLOC(SUM(residual**2, DIM=1), DIM=1)
          trials(:, i) = a(:, j)
-         v = residual(:, j)
+         v(:) = residual(:, j)
          IF (NORM2(v) < 1.e-10_dp) CPABORT("Rank-deficient Wannier projections.")
          v = v/NORM2(v)
          DO j = 1, nt
             residual(:, j) = residual(:, j) - v*DOT_PRODUCT(v, residual(:, j))
          END DO
       END DO
-      gram = MATMUL(TRANSPOSE(trials), trials)
+      gram(:, :) = MATMUL(TRANSPOSE(trials), trials)
       CALL diamat_all(gram, eig)
       IF (MINVAL(eig) < 1.e-12_dp) CPABORT("Ill-conditioned Wannier projections.")
-      trials = MATMUL(trials, gram)
+      trials(:, :) = MATMUL(trials, gram)
       DO i = 1, n
          trials(:, i) = trials(:, i)/SQRT(eig(i))
       END DO
