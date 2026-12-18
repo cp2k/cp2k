@@ -2700,6 +2700,217 @@ int fft_test_3d_local_omp_r2c(void) {
 }
 
 /*******************************************************************************
+ * \brief Test aligned threaded 3D C2C, out-of-place R2C/C2R, and in-place
+ *        R2C/C2R transforms, analytic forward spectra, and roundtrips.
+ ******************************************************************************/
+int fft_test_3d_local_threaded_r2c(void) {
+  int errors = 0;
+  const double two_pi = 2.0 * acos(-1.0);
+
+  const int sizes[4][3] = {
+      {3, 3, 257},
+      {6, 4, 129},
+      {3, 3, 129},
+      {6, 4, 128},
+  };
+  const int batch_counts[2] = {5, 1};
+
+  for (int s = 0; s < 4; s++) {
+    const int *fft_size = sizes[s];
+    const int volume = fft_size[0] * fft_size[1] * fft_size[2];
+    const int half = fft_size[2] / 2 + 1;
+    const int complex_volume = fft_size[0] * fft_size[1] * half;
+    const int padded_real_volume = 2 * complex_volume;
+    const double tol = 1.0E-8 * (double)volume;
+
+    for (int b = 0; b < 2; b++) {
+      const int number_of_ffts = batch_counts[b];
+      const size_t total_c = (size_t)volume * (size_t)number_of_ffts;
+      const size_t total_r = (size_t)volume * (size_t)number_of_ffts;
+      const size_t total_rc = (size_t)complex_volume * (size_t)number_of_ffts;
+      const size_t total_padded_r =
+          (size_t)padded_real_volume * (size_t)number_of_ffts;
+
+      double complex *c_in = NULL, *c_out = NULL, *c_ref = NULL;
+      fft_allocate_complex((int)total_c, &c_in);
+      fft_allocate_complex((int)total_c, &c_out);
+      fft_allocate_complex((int)total_c, &c_ref);
+
+      fft_register_3d_local(true, fft_size, number_of_ffts, false, false, c_in,
+                            c_out);
+      fft_register_3d_local(false, fft_size, number_of_ffts, false, false,
+                            c_out, c_in);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        for (int x = 0; x < fft_size[0]; x++) {
+          for (int y = 0; y < fft_size[1]; y++) {
+            for (int z = 0; z < fft_size[2]; z++) {
+              const int idx =
+                  fft3d_index(fft_size, x, y, z, batch, number_of_ffts, false);
+              const double phase =
+                  two_pi * ((double)x / (double)fft_size[0] +
+                            2.0 * (double)y / (double)fft_size[1] +
+                            (double)z / (double)fft_size[2]);
+              c_in[idx] = (1.0 + 0.25 * (double)batch) * cexp(I * phase);
+              c_ref[idx] = c_in[idx];
+            }
+          }
+        }
+      }
+      fft_3d_local(true, fft_size, number_of_ffts, false, false, c_in, c_out);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        const int peak =
+            fft3d_index(fft_size, 1, 2, 1, batch, number_of_ffts, false);
+        const double complex expected =
+            (1.0 + 0.25 * (double)batch) * (double)volume;
+        const double perr = cabs(c_out[peak] - expected);
+        const int zero_idx =
+            fft3d_index(fft_size, 0, 0, 0, batch, number_of_ffts, false);
+        const double zerr = cabs(c_out[zero_idx]);
+        if (!isfinite(perr) || perr > tol || !isfinite(zerr) || zerr > tol) {
+          printf("C2C spectrum error s=%d b=%d batch=%d perr=%g zerr=%g\n", s,
+                 b, batch, perr, zerr);
+          errors++;
+          break;
+        }
+      }
+      fft_3d_local(false, fft_size, number_of_ffts, false, false, c_out, c_in);
+      for (size_t i = 0; i < total_c; i++) {
+        const double err = cabs(c_in[i] - (double)volume * c_ref[i]);
+        if (!isfinite(err) || err > tol) {
+          printf("C2C roundtrip s=%d b=%d idx=%zu err=%g\n", s, b, i, err);
+          errors++;
+          break;
+        }
+      }
+
+      fft_free_complex(c_in);
+      fft_free_complex(c_out);
+      fft_free_complex(c_ref);
+
+      double *r_in = NULL, *r_ref = NULL;
+      double complex *r_out = NULL;
+      fft_allocate_double((int)total_r, &r_in);
+      fft_allocate_double((int)total_r, &r_ref);
+      fft_allocate_complex((int)total_rc, &r_out);
+
+      fft_register_3d_r2c_local(fft_size, number_of_ffts, false, false, r_in,
+                                r_out);
+      fft_register_3d_c2r_local(fft_size, number_of_ffts, false, false, r_out,
+                                r_in);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        for (int x = 0; x < fft_size[0]; x++) {
+          for (int y = 0; y < fft_size[1]; y++) {
+            for (int z = 0; z < fft_size[2]; z++) {
+              const int idx =
+                  fft3d_index(fft_size, x, y, z, batch, number_of_ffts, false);
+              const double phase = two_pi * ((double)x / (double)fft_size[0] +
+                                             (double)z / (double)fft_size[2]);
+              r_in[idx] = (1.0 + 0.25 * (double)batch) * cos(phase);
+              r_ref[idx] = r_in[idx];
+            }
+          }
+        }
+      }
+      fft_3d_r2c_local(fft_size, number_of_ffts, false, false, r_in, r_out);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        const int peak = fft3d_index_complex(fft_size, 1, 0, 1, batch,
+                                             number_of_ffts, false);
+        const int swap_idx = fft3d_index_complex(fft_size, 0, 1, 1, batch,
+                                                 number_of_ffts, false);
+        const double complex expected =
+            0.5 * (1.0 + 0.25 * (double)batch) * (double)volume;
+        const double perr = cabs(r_out[peak] - expected);
+        const double serr = cabs(r_out[swap_idx]);
+        if (!isfinite(perr) || perr > tol || !isfinite(serr) || serr > tol) {
+          printf("R2C out-of-place spectrum s=%d b=%d batch=%d perr=%g "
+                 "serr=%g\n",
+                 s, b, batch, perr, serr);
+          errors++;
+          break;
+        }
+      }
+      fft_3d_c2r_local(fft_size, number_of_ffts, false, false, r_out, r_in);
+      for (size_t i = 0; i < total_r; i++) {
+        const double err = fabs(r_in[i] - (double)volume * r_ref[i]);
+        if (!isfinite(err) || err > tol) {
+          printf("R2C out-of-place roundtrip s=%d b=%d idx=%zu err=%g\n", s, b,
+                 i, err);
+          errors++;
+          break;
+        }
+      }
+
+      fft_free_double(r_in);
+      fft_free_double(r_ref);
+      fft_free_complex(r_out);
+
+      double *ip_r = NULL;
+      fft_allocate_double((int)total_padded_r, &ip_r);
+      double complex *ip_c = (double complex *)ip_r;
+
+      fft_register_3d_r2c_local(fft_size, number_of_ffts, false, false, ip_r,
+                                ip_c);
+      fft_register_3d_c2r_local(fft_size, number_of_ffts, false, false, ip_c,
+                                ip_r);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        for (int x = 0; x < fft_size[0]; x++) {
+          for (int y = 0; y < fft_size[1]; y++) {
+            for (int z = 0; z < fft_size[2]; z++) {
+              const int pidx = fft3d_index_padded(fft_size, x, y, z, batch,
+                                                  number_of_ffts, false);
+              const double phase = two_pi * ((double)x / (double)fft_size[0] +
+                                             (double)z / (double)fft_size[2]);
+              ip_r[pidx] = (1.0 + 0.25 * (double)batch) * cos(phase);
+            }
+          }
+        }
+      }
+      fft_3d_r2c_local(fft_size, number_of_ffts, false, false, ip_r, ip_c);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        const int peak = fft3d_index_complex(fft_size, 1, 0, 1, batch,
+                                             number_of_ffts, false);
+        const int swap_idx = fft3d_index_complex(fft_size, 0, 1, 1, batch,
+                                                 number_of_ffts, false);
+        const double complex expected =
+            0.5 * (1.0 + 0.25 * (double)batch) * (double)volume;
+        const double perr = cabs(ip_c[peak] - expected);
+        const double serr = cabs(ip_c[swap_idx]);
+        if (!isfinite(perr) || perr > tol || !isfinite(serr) || serr > tol) {
+          printf("INPLACE R2C spectrum s=%d b=%d batch=%d perr=%g serr=%g\n", s,
+                 b, batch, perr, serr);
+          errors++;
+          goto next_inplace_iter;
+        }
+      }
+      fft_3d_c2r_local(fft_size, number_of_ffts, false, false, ip_c, ip_r);
+      for (int batch = 0; batch < number_of_ffts; batch++) {
+        for (int x = 0; x < fft_size[0]; x++) {
+          for (int y = 0; y < fft_size[1]; y++) {
+            for (int z = 0; z < fft_size[2]; z++) {
+              const int pidx = fft3d_index_padded(fft_size, x, y, z, batch,
+                                                  number_of_ffts, false);
+              const double phase = two_pi * ((double)x / (double)fft_size[0] +
+                                             (double)z / (double)fft_size[2]);
+              const double expected =
+                  (double)volume * (1.0 + 0.25 * (double)batch) * cos(phase);
+              const double err = fabs(ip_r[pidx] - expected);
+              if (!isfinite(err) || err > tol) {
+                printf("INPLACE R2C roundtrip s=%d b=%d err=%g\n", s, b, err);
+                errors++;
+                goto next_inplace_iter;
+              }
+            }
+          }
+        }
+      }
+    next_inplace_iter:
+      fft_free_double(ip_r);
+    }
+  }
+  return errors;
+}
+
+/*******************************************************************************
  * \brief Function to test the local FFT backend (1-3D).
  * \author Frederick Stein
  ******************************************************************************/
@@ -2761,6 +2972,7 @@ int fft_test_local() {
   errors += fft_test_2d_local_omp_r2c();
   errors += fft_test_3d_local_omp();
   errors += fft_test_3d_local_omp_r2c();
+  errors += fft_test_3d_local_threaded_r2c();
 
   clock_t end = clock();
   if (cp_mpi_comm_rank(cp_mpi_get_comm_world()) == 0)
