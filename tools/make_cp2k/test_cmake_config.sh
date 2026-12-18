@@ -60,10 +60,18 @@ EOF
 
 echo -e "\n*** Testing the CMake package config of CP2K ***\n"
 set_cmake_werror_flags
+# On macOS, CMake would select Apple Clang and possibly flang instead of the GNU compilers
+CMAKE_COMPILER_ARGS=()
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  CMAKE_COMPILER_ARGS=(-DCMAKE_C_COMPILER="$(command -v gcc)"
+  -DCMAKE_CXX_COMPILER="$(command -v g++)"
+  -DCMAKE_Fortran_COMPILER="$(command -v gfortran)")
+fi
 # CP2K_ROOT (exported by make_cp2k.sh) points to the CP2K source folder and is
 # removed, so that only the CMake package config of the installation is found
 if env -u CP2K_ROOT CMAKE_PREFIX_PATH="${INSTALL_PREFIX}${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}" \
-  cmake -S "${TEST_PATH}" -B "${TEST_PATH}"/build "${CMAKE_WERROR_FLAGS[@]}" &> "${TEST_PATH}"/cmake.log; then
+  cmake -S "${TEST_PATH}" -B "${TEST_PATH}"/build "${CMAKE_COMPILER_ARGS[@]}" \
+  "${CMAKE_WERROR_FLAGS[@]}" &> "${TEST_PATH}"/cmake.log; then
   grep -- "-- Found CP2K" "${TEST_PATH}"/cmake.log
   echo -e "\nThe CMake package config of CP2K works fine"
 else

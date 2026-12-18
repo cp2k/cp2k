@@ -39,6 +39,9 @@ if(NOT TARGET cp2k::cp2k)
   set(CP2K_BLAS_LINK_LIBRARIES @CP2K_BLAS_LINK_LIBRARIES@)
   set(CP2K_LAPACK_LINK_LIBRARIES @CP2K_LAPACK_LINK_LIBRARIES@)
   set(CP2K_SCALAPACK_LINK_LIBRARIES @CP2K_SCALAPACK_LINK_LIBRARIES@)
+  # Keep CP2K_CONFIG_PACKAGE until all dependencies are found, because on case-
+  # insensitive file systems (macOS) the find_dependency calls for BLAS and
+  # LAPACK of the dependencies (e.g. PEXSI) also pick up the modules of CP2K
   set(CP2K_CONFIG_PACKAGE ON)
   cp2k_find_dependency(Lapack REQUIRED)
 
@@ -47,7 +50,6 @@ if(NOT TARGET cp2k::cp2k)
     cp2k_find_dependency(MPI REQUIRED)
     cp2k_find_dependency(SCALAPACK REQUIRED)
   endif()
-  unset(CP2K_CONFIG_PACKAGE)
 
   set(cp2k_VERSION @cp2k_VERSION@)
 
@@ -231,6 +233,8 @@ if(NOT TARGET cp2k::cp2k)
   endif()
 
   include("${CMAKE_CURRENT_LIST_DIR}/cp2kTargets.cmake")
+
+  unset(CP2K_CONFIG_PACKAGE)
 
   # Clean-up module path
   list(REMOVE_ITEM CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
