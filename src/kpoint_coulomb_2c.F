@@ -62,7 +62,7 @@ MODULE kpoint_coulomb_2c
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_coulomb_2c'
 
    PUBLIC :: build_2c_coulomb_matrix_kp, build_2c_coulomb_matrix_kp_dense, &
-             add_ewald_reciprocal, ewald_reciprocal_forces_stress
+             add_ewald_reciprocal, ewald_reciprocal_forces_stress, gaussian_basis_fourier
 
    INTERFACE add_ewald_reciprocal
       MODULE PROCEDURE add_ewald_dense, add_ewald_reciprocal_fm

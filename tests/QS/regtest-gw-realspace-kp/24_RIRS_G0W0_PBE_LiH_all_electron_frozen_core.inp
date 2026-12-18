@@ -55,10 +55,10 @@
         EPS_FILTER 1.0E-10
         FREQ_MAX_FIT 27.211
         # The Li 1s band (about 45 eV below the valence band maximum) is a core band. The contracted
-        # s function of Li with exponents above 5 bohr^-2 is a core function: it never enters the RI-RS grid.
+        # s function of Li with exponents above 10 bohr^-2 is a core function: it never enters the RI-RS grid.
         FROZEN_CORE_BELOW_VBM [eV] 30
         NUM_TIME_FREQ_POINTS 10
-        SEPARATE_CORE_VALENCE_BASIS 5.0
+        SEPARATE_CORE_VALENCE_BASIS 10.0
         &RI_RS
           TIKHONOV 1.0E-8
           &AUTO_RI
@@ -80,10 +80,9 @@
       POTENTIAL ALL
       &BASIS ORB
         4
-        1 0 0 3 1
+        1 0 0 2 1
         266.2778552 0.0062505
         40.0697834 0.0459719
-        9.0559944 0.1951490
         1 0 0 1 1
         2.4503009 1.0
         1 0 0 2 2

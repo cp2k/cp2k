@@ -33,7 +33,8 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE input_constants,                 ONLY: do_method_gapw
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
-                                              section_vals_type
+                                              section_vals_type,&
+                                              section_vals_val_get
    USE kinds,                           ONLY: dp
    USE kpoint_methods,                  ONLY: rsmat_to_kp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -239,7 +240,8 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       INTEGER                                            :: n_mo
-      LOGICAL                                            :: hybrid_functional
+      LOGICAL                                            :: core_functions_off_grid, &
+                                                            hybrid_functional
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -277,6 +279,13 @@ CONTAINS
       END IF
       IF (dft_control%dft_plus_u) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented with DFT+U")
+      END IF
+      CALL section_vals_val_get(qs_env%input, &
+                                "DFT%XC%WF_CORRELATION%RI_RS_RPA%SEPARATE_CORE_VALENCE_BASIS", &
+                                explicit=core_functions_off_grid)
+      IF (core_functions_off_grid) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA forces and stress are not implemented with SEPARATE_CORE_VALENCE_BASIS")
       END IF
       hf_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF")
       CALL section_vals_get(hf_section, explicit=hybrid_functional)

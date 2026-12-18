@@ -51,4 +51,12 @@
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8342322096},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472979037}
 ]
+# All-electron LiH with GAPW, frozen core and SEPARATE_CORE_VALENCE_BASIS: the Li s function with exponent 20 bohr^-2
+# is not on the RI-RS grid; its pair densities in χ are fitted by Gaussians at the atom, and the term of E^EXX between
+# valence pair densities and these Gaussians is integrated on the atom.
+"10_RIRS_RPA_PBE_LiH_all_electron_core_off_grid.inp"  = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3717148358},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0545759240},
+  {matcher = "M011", tol = 1e-6, ref = -6.838019207}
+]
 #EOF

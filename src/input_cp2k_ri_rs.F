@@ -508,7 +508,7 @@ CONTAINS
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
                           "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
-                          n_keywords=8, n_subsections=1, repeats=.FALSE.)
+                          n_keywords=9, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
@@ -522,6 +522,37 @@ CONTAINS
       CALL add_minimax_keywords(section)
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
+
+      CALL keyword_create(keyword, __LOCATION__, name="FROZEN_CORE_BELOW_FERMI_LEVEL", &
+                          description="Frozen core for all-electron calculations: the bands "// &
+                          "more than this energy below the Fermi level at every k-point are core "// &
+                          "bands. They are left out of the polarizability $\chi$, so the core "// &
+                          "electrons are not correlated, and they stay in $E^\text{EXX}$ and "// &
+                          "$E^\text{DFT}$. The correlation between core and valence electrons "// &
+                          "is left out as well, which can change lattice constants by 1.5 % "// &
+                          "(bcc Li). The number of core bands must be the same at all k-points: "// &
+                          "choose the energy inside the gap between the highest core band and "// &
+                          "the lowest valence band, both printed in the output. Forces and "// &
+                          "stress include the frozen core. "// &
+                          "The default -1 switches the frozen core off.", &
+                          usage="FROZEN_CORE_BELOW_FERMI_LEVEL [eV] 20", &
+                          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
+                          type_of_var=real_t, unit_str="eV")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
+                          description="Gaussian exponent in bohr^-2 that splits the AO basis into "// &
+                          "core functions (all exponents of a contracted function above this value) "// &
+                          "and valence functions. Only the valence functions enter the RI-RS grid, "// &
+                          "which makes all-electron RPA with a frozen core much cheaper; the exchange "// &
+                          "terms with core functions are integrated on atom-centred grids. Needs "// &
+                          "FROZEN_CORE_BELOW_FERMI_LEVEL. Give one value for all angular momenta or "// &
+                          "one value per l = 0, 1, 2, ...; the last value holds for all higher l.", &
+                          usage="SEPARATE_CORE_VALENCE_BASIS 10.0", &
+                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
 
       CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
 

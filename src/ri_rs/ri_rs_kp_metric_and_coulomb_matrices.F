@@ -184,11 +184,19 @@ CONTAINS
 !>        left out of V(q) and added to the term of the 1/q² singularity of the exchange energy
 !> \param omega_long_range ω
 !> \param layout optional single-rank eigensolver layout
+!> \param coulomb_of_functions Coulomb integrals U_Pj(q) = (φ_P|v|f_j)(q) of the RI functions with
+!>        other functions f_j, in the convention of V(q), indexed (P, j, owned q); M(q)⁻¹ U(q) on exit
+!> \param coulomb_among_functions (f_j|v|f_j')(q), indexed (j, j', owned q); the f_j are the first
+!>        columns of coulomb_of_functions
+!> \param K_with_functions with coulomb_among_functions: diag(M(q)⁻¹, 1) [V U; Uᴴ (f|v|f)]^½ over P
+!>        and j, indexed (P or j, P or j, owned q)
 ! **************************************************************************************************
    SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
                                                   fitted_charge_coefficients, e_q, X_q, &
                                                   bloch_phases, ri_function_atom, scale_coulomb, &
-                                                  scale_long_range, omega_long_range, layout)
+                                                  scale_long_range, omega_long_range, layout, &
+                                                  coulomb_of_functions, coulomb_among_functions, &
+                                                  K_with_functions)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -200,6 +208,10 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
                                                             omega_long_range
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, TARGET :: layout
+      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: coulomb_of_functions(:, :, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: coulomb_among_functions(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
+         OPTIONAL                                        :: K_with_functions(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
@@ -208,7 +220,7 @@ CONTAINS
       TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
                                                             ilocal, n_batch_local, n_q_batch, n_workers, &
-                                                            n_RI, nkp_local, &
+                                                            n_extended, n_RI, nkp_local, &
                                                             nkp_local_max
       INTEGER, ALLOCATABLE                               :: q_by_rank(:, :)
       TYPE(metric_block_type), ALLOCATABLE               :: blocks(:)
@@ -242,6 +254,11 @@ CONTAINS
       CALL cp_fm_release(ri_rs_kp%metric_lattice)
       ! Filled with zeros, so that the free memory read below already excludes K(q).
       ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
+      n_extended = n_RI
+      IF (PRESENT(coulomb_among_functions)) THEN
+         n_extended = n_RI + SIZE(coulomb_among_functions, 1)
+         ALLOCATE (K_with_functions(n_extended, n_extended, nkp_local), SOURCE=z_zero)
+      END IF
       IF (ri_rs_kp%keep_derivative_intermediates) THEN
          ALLOCATE (ri_rs_kp%metric_vectors(n_RI, n_RI, nkp_local), &
                    ri_rs_kp%coulomb_in_metric_eigenbasis_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
@@ -317,7 +334,7 @@ CONTAINS
          COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
          INTEGER, INTENT(IN)                                :: iq
 
-         COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :)
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :), V_extended(:, :)
          INTEGER                                            :: j
 
          IF (PRESENT(charge_direction)) THEN
@@ -336,8 +353,22 @@ CONTAINS
          ELSE
             CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, layout=layout)
          END IF
+         IF (PRESENT(coulomb_among_functions)) THEN
+            ALLOCATE (V_extended(n_extended, n_extended))
+            V_extended(1:n_RI, 1:n_RI) = coulomb
+            V_extended(1:n_RI, n_RI + 1:) = coulomb_of_functions(:, 1:n_extended - n_RI, iq)
+            V_extended(n_RI + 1:, 1:n_RI) = CONJG(TRANSPOSE(coulomb_of_functions(:, 1:n_extended - n_RI, iq)))
+            V_extended(n_RI + 1:, n_RI + 1:) = coulomb_among_functions(:, :, iq)
+            CALL local_complex_power(V_extended, 0.5_dp, 0.0_dp, layout=layout)
+            K_with_functions(1:n_RI, :, iq) = MATMUL(M_inv, V_extended(1:n_RI, :))
+            K_with_functions(n_RI + 1:, :, iq) = V_extended(n_RI + 1:, :)
+            DEALLOCATE (V_extended)
+         END IF
          CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
          CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
+         IF (PRESENT(coulomb_of_functions)) THEN
+            coulomb_of_functions(:, :, iq) = MATMUL(M_inv, coulomb_of_functions(:, :, iq))
+         END IF
       END SUBROUTINE factorize_q
 
    END SUBROUTINE compute_K_q_from_metric_and_coulomb

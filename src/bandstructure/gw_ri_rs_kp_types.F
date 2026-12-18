@@ -63,6 +63,17 @@ MODULE gw_ri_rs_kp_types
       ! X(q,iω) = M(q) (s/N_k) Σ_k,ia d_ia m_ia* w_ia(iω) per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
       COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :), leak_x(:, :, :)
       REAL(dp), ALLOCATABLE                     :: leak_l0(:)
+      ! Core functions off the grid: M(q)⁻¹ U(q), U_Pc(q) = (φ_P|v|g_c)(q) of the RI functions and the
+      ! compensation Gaussians, per owned q (coulomb_of_ri_functions_and_compensation_gaussians)
+      COMPLEX(dp), ALLOCATABLE                  :: compensation_fit_coulomb(:, :, :)
+      ! RPA with core functions off the grid: χ over the RI functions P and the compensation Gaussians
+      ! c (compensation_rows_of_bands). Rows appended to ψ on the grid: position of their atom, their c
+      ! and sign ±1; Z(q) and K(q) over P and c, (grid point or row, P or c, owned q)
+      REAL(dp), ALLOCATABLE                     :: compensation_row_positions(:, :), &
+                                                   compensation_row_sign(:)
+      INTEGER, ALLOCATABLE                      :: compensation_row_gaussian(:)
+      COMPLEX(dp), ALLOCATABLE                  :: Z_lP_q_with_compensation(:, :, :), &
+                                                   K_q_with_compensation(:, :, :)
       ! RPA forces and stress: W_PQ_tau then holds dE_c/dχ_PQ(q,iτ) instead of Wᶜ
       LOGICAL                                   :: rpa_derivative = .FALSE.
       ! v0 = M(0)⁻¹ c/|c| (unit charge)

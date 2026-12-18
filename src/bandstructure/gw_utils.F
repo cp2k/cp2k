@@ -238,6 +238,8 @@ CONTAINS
 
       CALL read_gw_input_parameters(qs_env, bs_env, bs_sec, rpa_sec)
 
+      IF (PRESENT(rpa_sec)) CALL count_frozen_core_bands(bs_env, rpa_sec)
+
       CALL print_header_and_input_parameters(bs_env)
 
       CALL set_heuristic_parameters(bs_env, qs_env)
@@ -304,8 +306,9 @@ CONTAINS
          CALL trafo_V_xc_R_to_kp(qs_env, bs_env)
 
          ! all-electron GW: C̃(k) of χ, W and Σᶜ, before the minimax grids, since bands without
-         ! weight in the valence basis are left out of G
-         IF (ALLOCATED(bs_env%valence_aos)) CALL project_mo_coeff_onto_valence_basis(bs_env)
+         ! weight in the valence basis are left out of G. RPA keeps all bands in χ: the core part of
+         ! the pair densities is in the compensation rows (orbitals_and_Z_with_compensation_gaussians)
+         IF (ALLOCATED(bs_env%valence_aos) .AND. bs_env%do_gw) CALL project_mo_coeff_onto_valence_basis(bs_env)
 
          CALL prepare_ri_rs_gamma_correction(qs_env, bs_env)
 
@@ -354,6 +357,80 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE create_and_init_bs_env_for_gw
+
+! **************************************************************************************************
+!> \brief Number of frozen core bands of RI_RS_RPA%FROZEN_CORE_BELOW_FERMI_LEVEL: the bands with
+!>        ε_nk < ε_F - E_core at every k-point of the SCF mesh. The number must be the same at all
+!>        k-points and for both spins, i.e. E_core lies in a gap between core and valence bands.
+!> \param bs_env eigenvalues ε_nk and Fermi level ε_F; n_frozen_core_bands is set
+!> \param rpa_sec WF_CORRELATION%RI_RS_RPA section
+! **************************************************************************************************
+   SUBROUTINE count_frozen_core_bands(bs_env, rpa_sec)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(section_vals_type), POINTER                   :: rpa_sec
+
+      INTEGER                                            :: ikp, ispin, n_core, n_core_max, &
+                                                            n_core_min, n_l, nkp
+      LOGICAL                                            :: split_explicit
+      REAL(KIND=dp)                                      :: core_below_fermi_level, core_top, &
+                                                            valence_bottom
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: threshold_per_l
+
+      CALL section_vals_val_get(rpa_sec, "FROZEN_CORE_BELOW_FERMI_LEVEL", &
+                                r_val=core_below_fermi_level)
+      CALL section_vals_val_get(rpa_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l, &
+                                explicit=split_explicit)
+      bs_env%n_frozen_core_bands = 0
+      IF (split_explicit .AND. core_below_fermi_level < 0.0_dp) THEN
+         CPABORT("SEPARATE_CORE_VALENCE_BASIS needs FROZEN_CORE_BELOW_FERMI_LEVEL")
+      END IF
+      IF (core_below_fermi_level < 0.0_dp) RETURN
+      IF (split_explicit) THEN
+         ! Σˣ of the core functions is built from the n_occ lowest bands with occupation 1
+         IF (bs_env%temperature > 0.0_dp) THEN
+            CPABORT("SEPARATE_CORE_VALENCE_BASIS is not implemented with SCF%SMEAR")
+         END IF
+         n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
+         bs_env%core_valence_exponent_threshold(0:n_l - 1) = threshold_per_l(1:n_l)
+         bs_env%core_valence_exponent_threshold(n_l:) = threshold_per_l(n_l)
+         bs_env%core_functions_off_grid = .TRUE.
+      END IF
+
+      nkp = bs_env%nkp_scf_desymm
+      n_core_min = bs_env%n_ao
+      n_core_max = 0
+      DO ispin = 1, bs_env%n_spin
+         DO ikp = 1, nkp
+            n_core = COUNT(bs_env%eigenval_scf(:, ikp, ispin) < &
+                           bs_env%e_fermi(ispin) - core_below_fermi_level)
+            n_core_min = MIN(n_core_min, n_core)
+            n_core_max = MAX(n_core_max, n_core)
+         END DO
+      END DO
+      IF (n_core_min /= n_core_max) THEN
+         CALL cp_abort(__LOCATION__, "FROZEN_CORE_BELOW_FERMI_LEVEL is not in a gap between "// &
+                       "core and valence bands")
+      END IF
+      IF (n_core_min >= MINVAL(bs_env%n_occ(1:bs_env%n_spin))) THEN
+         CPABORT("FROZEN_CORE_BELOW_FERMI_LEVEL leaves no occupied valence band")
+      END IF
+      bs_env%n_frozen_core_bands = n_core_min
+
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T71,I10)') 'RI-RS-RPA| Frozen core bands, left out of χ:', n_core_min
+         IF (n_core_min > 0) THEN
+            core_top = MAXVAL(bs_env%eigenval_scf(n_core_min, 1:nkp, 1:bs_env%n_spin)) - &
+                       MAXVAL(bs_env%e_fermi(1:bs_env%n_spin))
+            valence_bottom = MINVAL(bs_env%eigenval_scf(n_core_min + 1, 1:nkp, 1:bs_env%n_spin)) - &
+                             MAXVAL(bs_env%e_fermi(1:bs_env%n_spin))
+            WRITE (bs_env%unit_nr, '(T2,A,T71,F10.1)') &
+               'RI-RS-RPA| Highest core band minus Fermi level (eV):', core_top*evolt
+            WRITE (bs_env%unit_nr, '(T2,A,T71,F10.1)') &
+               'RI-RS-RPA| Lowest valence band minus Fermi level (eV):', valence_bottom*evolt
+         END IF
+      END IF
+
+   END SUBROUTINE count_frozen_core_bands
 
 ! **************************************************************************************************
 !> \brief Points bs_env%ri_rs%atomic_kind_set, %cell and %particle_set to those of qs_env.
@@ -471,6 +548,7 @@ CONTAINS
       n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
       bs_env%core_valence_exponent_threshold(0:n_l - 1) = threshold_per_l(1:n_l)
       bs_env%core_valence_exponent_threshold(n_l:) = threshold_per_l(n_l)
+      bs_env%core_functions_off_grid = bs_env%frozen_core_below_vbm > 0.0_dp
       CALL read_ri_rs_input(bs_env%ri_rs, ri_rs_sec)
       ! k points: set_ri_rs_kp_defaults
       IF (bs_env%ri_rs%tikhonov < 0.0_dp .AND. bs_env%gw_implementation /= ri_rs_kp) THEN
@@ -951,7 +1029,7 @@ CONTAINS
 
       ! all-electron GW: the RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ use the valence basis, so
       ! the RI basis fits products of valence functions only
-      IF (bs_env%frozen_core_below_vbm > 0.0_dp) THEN
+      IF (bs_env%core_functions_off_grid) THEN
          CALL split_core_and_valence_basis_sets(bs_env, particle_set)
          ri_rs_basis_set_AO => bs_env%basis_set_AO_valence
       ELSE
@@ -1005,6 +1083,9 @@ CONTAINS
       REAL(KIND=dp)                                      :: threshold
       TYPE(gto_basis_set_type), POINTER                  :: basis, valence
 
+      IF (ANY(bs_env%core_valence_exponent_threshold < 10.0_dp)) THEN
+         CPABORT("SEPARATE_CORE_VALENCE_BASIS must be at least 10 bohr^-2")
+      END IF
       nkind = SIZE(bs_env%basis_set_AO)
       ALLOCATE (bs_env%basis_set_AO_valence(nkind), ao_is_valence(bs_env%n_ao))
       DO ikind = 1, nkind
@@ -4048,7 +4129,9 @@ CONTAINS
 
       n_kp = bs_env%nkp_scf_desymm
       n_top = MIN(bs_env%n_mo_retained, bs_env%n_ao)
-      energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - MINVAL(bs_env%eigenval_scf(1, 1:n_kp, :))
+      ! the frozen core bands are not in G
+      energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - &
+                    MINVAL(bs_env%eigenval_scf(bs_env%n_frozen_core_bands + 1, 1:n_kp, :))
       ! the poles of Σ^c at ε_n ± Ω_s lie up to twice the span from μ
       largest_energy = energy_span
       IF (bs_env%do_gw) largest_energy = 2.0_dp*energy_span
