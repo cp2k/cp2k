@@ -379,14 +379,13 @@ CONTAINS
          CPABORT("GAPW ADMM not implemented for MCWEENY or NONE_DM purification.")
       END IF
 
-      !ADMMS and ADMMP stress tensors only available for close-shell systesms, because virial cannot
-      !be scaled by gsi spin component wise
+      ! The derivative of the accurate integration weights uses a spin-summed energy density.
       use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
-      IF (use_virial .AND. admm_env%do_admms .AND. dft_control%nspins == 2) THEN
-         CPABORT("ADMMS stress tensor is only available for closed-shell systems")
-      END IF
-      IF (use_virial .AND. admm_env%do_admmp .AND. dft_control%nspins == 2) THEN
-         CPABORT("ADMMP stress tensor is only available for closed-shell systems")
+      IF (use_virial .AND. dft_control%nspins == 2 .AND. (admm_env%do_admms .OR. admm_env%do_admmp)) THEN
+         IF ((dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) .AND. &
+             dft_control%qs_control%gapw_control%accurate_xcint) THEN
+            CPABORT("UKS ADMMS/ADMMP stress is not implemented with GAPW_ACCURATE_XCINT")
+         END IF
       END IF
 
       IF (dft_control%do_admm_dm .AND. .NOT. ASSOCIATED(admm_env%admm_dm)) THEN

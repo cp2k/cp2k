@@ -4,7 +4,9 @@
 "H2O-ADMMP-GAPW_force.inp" = []
 "H2O-ADMMQ-OPTX_geopt.inp" = [{matcher = "M011", tol = 1.0e-10, ref = -16.883679319455688}]
 "H2O-ADMMS-HYB_stress.inp" = [{matcher = "M031", tol = 1.0e-8, ref = 21202.5005379}]
+"O2-ADMMP-GAPW_stress.inp" = [{matcher = "M031", tol = 1.0e-8, ref = 41482.9577878}]
 "O2-ADMMP-HYB_geopt.inp"   = [{matcher = "M011", tol = 1.0e-10, ref = -31.768415551600484}]
 "O2-ADMMQ-GAPW_stress.inp" = [{matcher = "M031", tol = 1.0e-8, ref = 26965.7939509}]
+"O2-ADMMS-GPW_stress.inp"  = [{matcher = "M031", tol = 1.0e-8, ref = 40656.4447706}]
 "O2-ADMMS-OPTX_force.inp"  = []
 #EOF

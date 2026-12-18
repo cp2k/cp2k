@@ -108,6 +108,7 @@ CONTAINS
 !> \param native_gapw_composite_override ...
 !> \param native_skala_defer_to_atom_composite prepare VXC storage while deferring the
 !>        native SKALA evaluation to the atom-centered GAPW composite path
+!> \param exchange_virial_scale spin factors for the auxiliary exchange gradient virial
 !> \par History
 !>      - 05.2002 modified to use the mp_allgather function each pe
 !>        computes only part of the grid and this is broadcasted to all
@@ -121,7 +122,8 @@ CONTAINS
    SUBROUTINE qs_vxc_create(ks_env, rho_struct, xc_section, vxc_rho, vxc_tau, exc, &
                             just_energy, edisp, dispersion_env, adiabatic_rescale_factor, &
                             pw_env_external, native_skala_atom_force, qs_env_external, &
-                            native_gapw_composite_override, native_skala_defer_to_atom_composite)
+                            native_gapw_composite_override, native_skala_defer_to_atom_composite, &
+                            exchange_virial_scale)
 
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho_struct
@@ -138,6 +140,7 @@ CONTAINS
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env_external
       LOGICAL, INTENT(IN), OPTIONAL :: native_gapw_composite_override, &
          native_skala_defer_to_atom_composite
+      REAL(KIND=dp), DIMENSION(2), INTENT(IN), OPTIONAL  :: exchange_virial_scale
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_vxc_create'
 
@@ -670,7 +673,7 @@ CONTAINS
                                   xc_section=xc_section, &
                                   weights=weights_use, pw_pool=xc_pw_pool, &
                                   compute_virial=compute_virial, &
-                                  virial_xc=virial%pv_xc)
+                                  virial_xc=virial%pv_xc, exchange_virial_scale=exchange_virial_scale)
          END IF
 
          IF (upf_atom_xc) THEN

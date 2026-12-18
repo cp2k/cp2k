@@ -63,6 +63,7 @@ MODULE admm_types
 
    IMPLICIT NONE
    PRIVATE
+   PUBLIC :: admm_xc_factors
    PUBLIC :: admm_env_create, admm_env_release, admm_type, admm_gapw_r3d_rs_type, set_admm_env, &
              get_admm_env
 
@@ -196,6 +197,20 @@ MODULE admm_types
    END TYPE admm_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Spin factors for explicit derivatives of the auxiliary exchange correction.
+!> \param admm_env ADMM environment
+!> \return Factors for the two spin channels
+! **************************************************************************************************
+   PURE FUNCTION admm_xc_factors(admm_env) RESULT(factors)
+      TYPE(admm_type), INTENT(IN)                        :: admm_env
+      REAL(KIND=dp), DIMENSION(2)                        :: factors
+
+      factors = 1.0_dp
+      IF (admm_env%do_admms) factors = admm_env%gsi(1:2)**(2.0_dp/3.0_dp)
+      IF (admm_env%do_admmp) factors = admm_env%gsi(1:2)**2
+   END FUNCTION admm_xc_factors
 
 ! **************************************************************************************************
 !> \brief creates ADMM environment, initializes the basic types
