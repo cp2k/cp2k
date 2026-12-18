@@ -38,13 +38,11 @@ MODULE qs_integrate_potential_product
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
-                                              dbcsr_finalize,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_finalize,&
                                               dbcsr_get_block_p,&
                                               dbcsr_get_info,&
                                               dbcsr_p_type,&
                                               dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE gaussian_gridlevels,             ONLY: gridlevel_info_type
    USE grid_api,                        ONLY: grid_integrate_task_list,&
                                               integrate_pgf_product
@@ -64,14 +62,11 @@ MODULE qs_integrate_potential_product
                                               qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type
-   USE realspace_grid_types,            ONLY: realspace_grid_desc_p_type,&
-                                              realspace_grid_type
+   USE realspace_grid_types,            ONLY: realspace_grid_type
    USE rs_pw_interface,                 ONLY: potential_pw2rs
-   USE task_list_methods,               ONLY: rs_distribute_matrix,&
-                                              rs_gather_matrices,&
+   USE task_list_methods,               ONLY: rs_gather_matrices,&
                                               rs_scatter_matrices
-   USE task_list_types,                 ONLY: atom_pair_type,&
-                                              task_list_type,&
+   USE task_list_types,                 ONLY: task_list_type,&
                                               task_type
    USE virial_types,                    ONLY: virial_type
 
@@ -138,12 +133,10 @@ CONTAINS
                                                             rpgfb, sphi_a, sphi_b, work, zeta, zetb
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: habt, hadb, hdab, pabt, workt
       REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: hadbt, hdabt
-      TYPE(atom_pair_type), DIMENSION(:), POINTER        :: atom_pair_recv, atom_pair_send
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(block_p_type)                                 :: vhxc_block(3)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type)                                 :: matrix_image(1)
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: deltap
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
@@ -152,8 +145,6 @@ CONTAINS
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(realspace_grid_desc_p_type), DIMENSION(:), &
-         POINTER                                         :: rs_descs
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
       TYPE(task_list_type), POINTER                      :: task_list
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks
@@ -190,7 +181,7 @@ CONTAINS
 
       ! *** set up the rs multi-grids
       CPASSERT(ASSOCIATED(pw_env))
-      CALL pw_env_get(pw_env, rs_descs=rs_descs, rs_grids=rs_rho)
+      CALL pw_env_get(pw_env, rs_grids=rs_rho)
       redistribute_matrices = ASSOCIATED(task_list%atom_pair_send)
       ! get mpi group from rs_rho
       group = rs_rho(1)%desc%group
@@ -207,23 +198,10 @@ CONTAINS
 
       ! short cuts to task list variables
       tasks => task_list%tasks
-      atom_pair_send => task_list%atom_pair_send
-      atom_pair_recv => task_list%atom_pair_recv
 
       ! needs to be consistent with rho_rspace
       eps_rho_rspace = dft_control%qs_control%eps_rho_rspace
 
-      !   *** Initialize working density matrix ***
-      ! Remote tasks need a working matrix containing the received density blocks.
-      ALLOCATE (deltap(dft_control%nimages))
-      IF (redistribute_matrices) THEN
-         ALLOCATE (deltap(1)%matrix)
-         ! this matrix has no strict sparsity pattern in parallel
-         ! deltap%sparsity_id=-1
-         CALL dbcsr_copy(deltap(1)%matrix, matrix_p, name="DeltaP")
-      ELSE
-         deltap(1)%matrix => matrix_p
-      END IF
       nthread = 1
 !$    nthread = omp_get_max_threads()
 
@@ -236,8 +214,8 @@ CONTAINS
       ALLOCATE (pabt(maxco, maxco, 0:nthread))
 
       IF (redistribute_matrices) THEN
-         CALL rs_distribute_matrix(rs_descs, deltap, atom_pair_send, atom_pair_recv, &
-                                   nimages, scatter=.TRUE.)
+         matrix_image(1)%matrix => matrix_p
+         CALL rs_scatter_matrices(matrix_image, task_list%pab_buffer, task_list, group)
          ! Derivative integrals are accumulated on task ranks before returning to matrix owners.
          ALLOCATE (h_buffer(task_list%buffer_size_recv, 3))
          h_buffer(:, :) = 0.0_dp
@@ -246,7 +224,7 @@ CONTAINS
 
 !$OMP PARALLEL DEFAULT(NONE), &
 !$OMP SHARED(workt,habt,hdabt,hadbt,pabt,tasks,particle_set,natom,maxset), &
-!$OMP SHARED(maxpgf,matrix_vhxc_dbasis,deltap), &
+!$OMP SHARED(maxpgf,matrix_vhxc_dbasis,matrix_p), &
 !$OMP SHARED(pab_required,ncoset,rs_rho,my_compute_tau), &
 !$OMP SHARED(eps_rho_rspace,force,cell), &
 !$OMP SHARED(gridlevel_info,task_list,block_touched,nthread,qs_kind_set), &
@@ -354,9 +332,15 @@ CONTAINS
                   END IF
                END DO
 
-               CALL dbcsr_get_block_p(matrix=deltap(img)%matrix, &
-                                      row=brow, col=bcol, BLOCK=p_block, found=found)
-               CPASSERT(found)
+               IF (redistribute_matrices) THEN
+                  offset = task_list%pair_offsets_recv(tasks(itask)%pair_index)
+                  p_block(1:row_blk_size(brow), 1:col_blk_size(bcol)) => &
+                     task_list%pab_buffer%host_buffer(offset + 1:offset + row_blk_size(brow)*col_blk_size(bcol))
+               ELSE
+                  CALL dbcsr_get_block_p(matrix=matrix_p, &
+                                         row=brow, col=bcol, BLOCK=p_block, found=found)
+                  CPASSERT(found)
+               END IF
 
                ikind_old = ikind
                jkind_old = jkind
@@ -544,15 +528,6 @@ CONTAINS
             matrix_image(1)%matrix => matrix_vhxc_dbasis(i)%matrix
             CALL rs_gather_matrices(task_list%hab_buffer, matrix_image, task_list, group)
          END DO
-      END IF
-
-      IF (redistribute_matrices) THEN
-         CALL dbcsr_deallocate_matrix_set(deltap)
-      ELSE
-         DO img = 1, dft_control%nimages
-            NULLIFY (deltap(img)%matrix)
-         END DO
-         DEALLOCATE (deltap)
       END IF
 
       DEALLOCATE (pabt, habt, workt, hdabt, hadbt)

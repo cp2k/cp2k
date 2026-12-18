@@ -18,7 +18,10 @@ MODULE ri_rs_grid_optimization
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_put_block,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_finalize,&
+                                              dbcsr_get_info,&
+                                              dbcsr_get_stored_coordinates,&
+                                              dbcsr_put_block,&
                                               dbcsr_type
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose,&
                                               cp_fm_cholesky_solve
@@ -76,7 +79,8 @@ MODULE ri_rs_grid_optimization
 
    PUBLIC :: optimize_ri_rs_grid, select_ri_rs_grid_by_cholesky, rs_ao_ratio_of_kind, &
              translation_equivalent_atom_images, ri_rs_fit_error_and_grid_gradient, &
-             solve_Z_lP_of_cluster, store_Z_lP_columns
+             solve_Z_lP_of_cluster, store_Z_lP_columns, scatter_Z_lP_blocks, &
+             z_lp_block_buffer_type
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_optimization'
 
@@ -85,6 +89,13 @@ MODULE ri_rs_grid_optimization
    REAL(KIND=dp), PARAMETER, PRIVATE :: jacobi_floor = 1.0E-16_dp
    ! Largest fit matrix K of the grid optimization that every rank factors itself (LAPACK).
    INTEGER, PARAMETER, PRIVATE :: max_grid_points_of_replicated_K = 2000
+
+   TYPE z_lp_block_buffer_type
+      INTEGER                                            :: nblks = 0
+      INTEGER                                            :: ndata = 0
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rows, cols, sizes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: data
+   END TYPE z_lp_block_buffer_type
 
    TYPE, PRIVATE :: local_cluster_3c_integrals_type
       INTEGER, ALLOCATABLE                 :: atom_indices(:)
@@ -2347,8 +2358,8 @@ CONTAINS
    END SUBROUTINE scale_rows_by_diag
 
 ! **************************************************************************************************
-!> \brief Stores dense Z_lP columns in the distributed block-sparse matrix.
-!> \param mat_Z_lP ...
+!> \brief Buffers dense Z_lP column blocks locally before scattering them to DBCSR owner ranks.
+!> \param buf local block buffer
 !> \param Z_local ...
 !> \param local_grid_idx ...
 !> \param n_local_grid ...
@@ -2358,10 +2369,10 @@ CONTAINS
 !> \param row_offset ...
 !> \param eps_filter ...
 ! **************************************************************************************************
-   SUBROUTINE store_Z_lP_columns(mat_Z_lP, Z_local, local_grid_idx, n_local_grid, n_loc_ri, &
+   SUBROUTINE store_Z_lP_columns(buf, Z_local, local_grid_idx, n_local_grid, n_loc_ri, &
                                  atom_P, r_blk_sizes, row_offset, eps_filter)
 
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: mat_Z_lP
+      TYPE(z_lp_block_buffer_type), INTENT(INOUT)        :: buf
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: Z_local
       INTEGER, DIMENSION(:), INTENT(IN)                  :: local_grid_idx
       INTEGER, INTENT(IN)                                :: n_local_grid, n_loc_ri, atom_P
@@ -2370,8 +2381,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'store_Z_lP_columns'
 
-      INTEGER                                            :: current_chunk_size, g_pt, handle, i_blk, &
-                                                            loc_ptr, r_end, r_start
+      INTEGER                                            :: blk_size, current_chunk_size, g_pt, &
+                                                            handle, i_blk, loc_ptr, new_cap, &
+                                                            r_end, r_start
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: tmp_i
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tmp_r
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Z_blk
 
       CALL timeset(routineN, handle)
@@ -2393,10 +2407,37 @@ CONTAINS
             loc_ptr = loc_ptr + 1
          END DO
 
-         ! The block stays on this rank; compute_Z_lP_gamma moves it to its owner (place_blocks_on_owners).
          IF (MAXVAL(ABS(Z_blk(1:current_chunk_size, 1:n_loc_ri))) > eps_filter) THEN
-            CALL dbcsr_put_block(mat_Z_lP, row=i_blk, col=atom_P, &
-                                 block=Z_blk(1:current_chunk_size, 1:n_loc_ri))
+            blk_size = current_chunk_size*n_loc_ri
+            IF (.NOT. ALLOCATED(buf%rows)) THEN
+               ALLOCATE (buf%rows(64), buf%cols(64), buf%sizes(64))
+            ELSE IF (buf%nblks + 1 > SIZE(buf%rows)) THEN
+               new_cap = 2*SIZE(buf%rows)
+               ALLOCATE (tmp_i(new_cap))
+               tmp_i(1:buf%nblks) = buf%rows(1:buf%nblks)
+               CALL MOVE_ALLOC(tmp_i, buf%rows)
+               ALLOCATE (tmp_i(new_cap))
+               tmp_i(1:buf%nblks) = buf%cols(1:buf%nblks)
+               CALL MOVE_ALLOC(tmp_i, buf%cols)
+               ALLOCATE (tmp_i(new_cap))
+               tmp_i(1:buf%nblks) = buf%sizes(1:buf%nblks)
+               CALL MOVE_ALLOC(tmp_i, buf%sizes)
+            END IF
+            IF (.NOT. ALLOCATED(buf%data)) THEN
+               ALLOCATE (buf%data(MAX(1024, blk_size)))
+            ELSE IF (buf%ndata + blk_size > SIZE(buf%data)) THEN
+               new_cap = MAX(2*SIZE(buf%data), buf%ndata + blk_size)
+               ALLOCATE (tmp_r(new_cap))
+               tmp_r(1:buf%ndata) = buf%data(1:buf%ndata)
+               CALL MOVE_ALLOC(tmp_r, buf%data)
+            END IF
+            buf%nblks = buf%nblks + 1
+            buf%rows(buf%nblks) = i_blk
+            buf%cols(buf%nblks) = atom_P
+            buf%sizes(buf%nblks) = blk_size
+            buf%data(buf%ndata + 1:buf%ndata + blk_size) = &
+               RESHAPE(Z_blk(1:current_chunk_size, 1:n_loc_ri), [blk_size])
+            buf%ndata = buf%ndata + blk_size
          END IF
       END DO
 
@@ -2405,6 +2446,118 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE store_Z_lP_columns
+
+! **************************************************************************************************
+!> \brief Scatters buffered Z_lP blocks to their DBCSR owner ranks and finalizes mat_Z_lP.
+!> \param buf local block buffer (released on exit)
+!> \param mat_Z_lP destination DBCSR matrix
+!> \param r_blk_sizes row block sizes
+!> \param ri_blk_sizes column block sizes
+! **************************************************************************************************
+   SUBROUTINE scatter_Z_lP_blocks(buf, mat_Z_lP, r_blk_sizes, ri_blk_sizes)
+
+      TYPE(z_lp_block_buffer_type), INTENT(INOUT)        :: buf
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: mat_Z_lP
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: r_blk_sizes, ri_blk_sizes
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scatter_Z_lP_blocks'
+
+      INTEGER                                            :: blk_size, c, handle, iblk, ncols, npe, &
+                                                            nrecv_blks, nrows, p, pos, r, src_pos
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: cur_blk, cur_data, owners, rcount_blks, rcount_data, &
+         rcount_rc, rdisp_blks, rdisp_data, rdisp_rc, recv_rc, scount_blks, scount_data, &
+         scount_rc, sdisp_blks, sdisp_data, sdisp_rc, send_rc
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_data, send_data
+      TYPE(mp_comm_type)                                 :: group
+
+      CALL timeset(routineN, handle)
+
+      CALL dbcsr_get_info(mat_Z_lP, group=group)
+      npe = group%num_pe
+
+      ALLOCATE (owners(buf%nblks))
+      ALLOCATE (scount_blks(npe), rcount_blks(npe), sdisp_blks(npe), rdisp_blks(npe))
+      ALLOCATE (scount_data(npe), rcount_data(npe), sdisp_data(npe), rdisp_data(npe))
+      scount_blks = 0
+      scount_data = 0
+
+      DO iblk = 1, buf%nblks
+         CALL dbcsr_get_stored_coordinates(mat_Z_lP, buf%rows(iblk), buf%cols(iblk), p)
+         owners(iblk) = p + 1
+         scount_blks(p + 1) = scount_blks(p + 1) + 1
+         scount_data(p + 1) = scount_data(p + 1) + buf%sizes(iblk)
+      END DO
+
+      CALL group%alltoall(scount_blks, rcount_blks, 1)
+      CALL group%alltoall(scount_data, rcount_data, 1)
+
+      sdisp_blks(1) = 0
+      rdisp_blks(1) = 0
+      sdisp_data(1) = 0
+      rdisp_data(1) = 0
+      DO p = 2, npe
+         sdisp_blks(p) = sdisp_blks(p - 1) + scount_blks(p - 1)
+         rdisp_blks(p) = rdisp_blks(p - 1) + rcount_blks(p - 1)
+         sdisp_data(p) = sdisp_data(p - 1) + scount_data(p - 1)
+         rdisp_data(p) = rdisp_data(p - 1) + rcount_data(p - 1)
+      END DO
+
+      ALLOCATE (scount_rc(npe), rcount_rc(npe), sdisp_rc(npe), rdisp_rc(npe))
+      scount_rc(:) = 2*scount_blks(:)
+      rcount_rc(:) = 2*rcount_blks(:)
+      sdisp_rc(:) = 2*sdisp_blks(:)
+      rdisp_rc(:) = 2*rdisp_blks(:)
+
+      nrecv_blks = SUM(rcount_blks)
+      ALLOCATE (send_rc(2*buf%nblks), recv_rc(2*nrecv_blks))
+      ALLOCATE (send_data(buf%ndata), recv_data(SUM(rcount_data)))
+      ALLOCATE (cur_blk(npe), cur_data(npe))
+      cur_blk(:) = sdisp_blks(:)
+      cur_data(:) = sdisp_data(:)
+
+      src_pos = 0
+      DO iblk = 1, buf%nblks
+         p = owners(iblk)
+         blk_size = buf%sizes(iblk)
+         cur_blk(p) = cur_blk(p) + 1
+         send_rc(2*cur_blk(p) - 1) = buf%rows(iblk)
+         send_rc(2*cur_blk(p)) = buf%cols(iblk)
+         send_data(cur_data(p) + 1:cur_data(p) + blk_size) = buf%data(src_pos + 1:src_pos + blk_size)
+         cur_data(p) = cur_data(p) + blk_size
+         src_pos = src_pos + blk_size
+      END DO
+
+      IF (ALLOCATED(buf%rows)) DEALLOCATE (buf%rows, buf%cols, buf%sizes)
+      IF (ALLOCATED(buf%data)) DEALLOCATE (buf%data)
+      buf%nblks = 0
+      buf%ndata = 0
+
+      CALL group%alltoall(send_rc, scount_rc, sdisp_rc, recv_rc, rcount_rc, rdisp_rc)
+      CALL group%alltoall(send_data, scount_data, sdisp_data, recv_data, rcount_data, rdisp_data)
+
+      DEALLOCATE (owners, scount_blks, rcount_blks, sdisp_blks, rdisp_blks)
+      DEALLOCATE (scount_data, rcount_data, sdisp_data, rdisp_data)
+      DEALLOCATE (scount_rc, rcount_rc, sdisp_rc, rdisp_rc, cur_blk, cur_data)
+      DEALLOCATE (send_rc, send_data)
+
+      pos = 0
+      DO iblk = 1, nrecv_blks
+         r = recv_rc(2*iblk - 1)
+         c = recv_rc(2*iblk)
+         nrows = r_blk_sizes(r)
+         ncols = ri_blk_sizes(c)
+         blk_size = nrows*ncols
+         CALL dbcsr_put_block(mat_Z_lP, row=r, col=c, &
+                              block=RESHAPE(recv_data(pos + 1:pos + blk_size), [nrows, ncols]))
+         pos = pos + blk_size
+      END DO
+      CALL dbcsr_finalize(mat_Z_lP)
+
+      DEALLOCATE (recv_rc, recv_data)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE scatter_Z_lP_blocks
 
 ! **************************************************************************************************
 !> \brief Solves the Jacobi-scaled, regularized RI-RS system with ScaLAPACK.
