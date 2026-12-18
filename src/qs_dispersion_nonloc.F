@@ -1629,15 +1629,17 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: kernel_table(:, 0:, :)
       REAL(dp), INTENT(OUT), OPTIONAL                    :: dkernel_of_dk(:, :)
 
-      INTEGER                                            :: ipair, k_i, q1_i, q2_i
+      INTEGER                                            :: ipair, k_i, k_raw, q1_i, q2_i
       LOGICAL                                            :: on_mesh
       REAL(dp)                                           :: a, b, c, d, da, db, dc, dd, dk, dk_6, &
                                                             value
 
       dk = dispersion_env%dk
+      CPASSERT(dispersion_env%nr_points >= 1)
       CPASSERT(k < dispersion_env%nr_points*dk)
-      k_i = INT(k/dk)
-      on_mesh = MOD(k, dk) == 0.0_dp
+      k_raw = INT(k/dk)
+      k_i = MIN(MAX(k_raw, 0), dispersion_env%nr_points - 1)
+      on_mesh = (MOD(k, dk) == 0.0_dp) .AND. (k_raw == k_i)
       a = (dk*(k_i + 1.0_dp) - k)/dk
       b = (k - dk*k_i)/dk
       c = (a**3 - a)*(dk*dk/6.0_dp)
