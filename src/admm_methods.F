@@ -2856,7 +2856,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, matrix_s_aux_fit, &
                                                             matrix_s_aux_fit_vs_orb, matrix_skap, &
-                                                            matrix_skapa, rho_ao_orb
+                                                            matrix_skapa
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -2865,7 +2865,6 @@ CONTAINS
                                                             sab_aux_fit_vs_orb, sab_kp
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
-      TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
@@ -2877,7 +2876,7 @@ CONTAINS
       !overlap forces
 
       NULLIFY (ks_env, admm_env, matrix_ks_aux_fit, &
-               matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, rho, force, &
+               matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, force, &
                atomic_kind_set, kpoints, sab_aux_fit, &
                sab_aux_fit_vs_orb, sab_aux_fit_asymm, struct_orb_orb, &
                struct_aux_orb, struct_aux_aux)
@@ -2889,8 +2888,7 @@ CONTAINS
                       kpoints=kpoints, &
                       natom=natom, &
                       atomic_kind_set=atomic_kind_set, &
-                      force=force, &
-                      rho=rho)
+                      force=force)
       nimg = dft_control%nimages
       CALL get_admm_env(admm_env, &
                         matrix_s_aux_fit_kp=matrix_s_aux_fit, &
@@ -3094,33 +3092,10 @@ CONTAINS
       ALLOCATE (admm_force(3, natom))
       admm_force = 0.0_dp
 
-      IF (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms) THEN
-         CALL qs_rho_get(rho, rho_ao_kp=rho_ao_orb)
-         DO img = 1, nimg
-            DO ispin = 1, nspins
-               CALL dbcsr_scale(rho_ao_orb(ispin, img)%matrix, -admm_env%lambda_merlot(ispin))
-            END DO
-            IF (nspins == 2) CALL dbcsr_add(rho_ao_orb(1, img)%matrix, rho_ao_orb(2, img)%matrix, 1.0_dp, 1.0_dp)
-         END DO
-
-         !In ADMMQ, ADMMS and ADMMP, there is an extra contribution from lambda*P_orb*S^(x)
-         CALL build_overlap_force(qs_env%ks_env, admm_force, basis_type_a="ORB", basis_type_b="ORB", &
-                                  sab_nl=sab_kp, matrixkp_p=rho_ao_orb(1, :))
-         DO img = 1, nimg
-            IF (nspins == 2) CALL dbcsr_add(rho_ao_orb(1, img)%matrix, rho_ao_orb(2, img)%matrix, 1.0_dp, -1.0_dp)
-            DO ispin = 1, nspins
-               CALL dbcsr_scale(rho_ao_orb(ispin, img)%matrix, -1.0_dp/admm_env%lambda_merlot(ispin))
-            END DO
-         END DO
-      END IF
-
       CALL build_overlap_force(qs_env%ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="ORB", &
                                sab_nl=sab_aux_fit_vs_orb, matrixkp_p=matrix_skap(1, :))
       CALL build_overlap_force(qs_env%ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="AUX_FIT", &
                                sab_nl=sab_aux_fit_asymm, matrixkp_p=matrix_skapa(1, :))
-
-      CALL add_qs_force(admm_force, force, "overlap_admm", atomic_kind_set)
-      DEALLOCATE (admm_force)
 
       DO ispin = 1, nspins
          DO i = 1, 2
@@ -3136,6 +3111,10 @@ CONTAINS
       IF (admm_env%do_admms) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_ks_aux_fit)
       END IF
+
+      CALL add_orbital_overlap_force(qs_env, sab_kp, admm_force)
+      CALL add_qs_force(admm_force, force, "overlap_admm", atomic_kind_set)
+      DEALLOCATE (admm_force)
 
       CALL timestop(handle)
 
@@ -3272,7 +3251,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_mixed_overlap_force'
 
       INTEGER                                            :: handle, ispin, iw, nao_aux_fit, nao_orb, &
-                                                            natom, neighbor_list_id, nmo
+                                                            natom, nmo
       LOGICAL                                            :: omit_headers
       REAL(KIND=dp)                                      :: gsi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: admm_force
@@ -3280,41 +3259,34 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, matrix_s_aux_fit, &
-                                                            matrix_s_aux_fit_vs_orb, rho_ao, &
-                                                            rho_ao_aux
-      TYPE(dbcsr_type), POINTER                          :: matrix_rho_aux_desymm_tmp, matrix_w_q, &
-                                                            matrix_w_s
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s_aux_fit, &
+                                                            matrix_s_aux_fit_vs_orb, rho_ao_aux
+      TYPE(dbcsr_type)                                   :: matrix_rho_aux_desymm_tmp, &
+                                                            matrix_w_q(2), matrix_w_s(2)
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
-      TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
-      TYPE(qs_rho_type), POINTER                         :: rho, rho_aux_fit
+      TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (admm_env, logger, dft_control, para_env, mos, mo_coeff, matrix_w_q, matrix_w_s, &
-               rho, rho_aux_fit, energy, sab_orb, ks_env, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, matrix_s)
+      NULLIFY (admm_env, logger, dft_control, para_env, mos, mo_coeff, rho_aux_fit, sab_orb, ks_env, &
+               matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, atomic_kind_set, force)
 
       CALL get_qs_env(qs_env, &
                       admm_env=admm_env, &
                       ks_env=ks_env, &
                       dft_control=dft_control, &
-                      matrix_s=matrix_s, &
-                      neighbor_list_id=neighbor_list_id, &
-                      rho=rho, &
-                      energy=energy, &
-                      sab_orb=sab_orb, &
+                      sab_orb=sab_orb, natom=natom, atomic_kind_set=atomic_kind_set, force=force, &
                       mos=mos, &
                       para_env=para_env)
       CALL get_admm_env(admm_env, matrix_s_aux_fit=matrix_s_aux_fit, rho_aux_fit=rho_aux_fit, &
                         matrix_s_aux_fit_vs_orb=matrix_s_aux_fit_vs_orb)
 
-      CALL qs_rho_get(rho, rho_ao=rho_ao)
       CALL qs_rho_get(rho_aux_fit, &
                       rho_ao=rho_ao_aux)
 
@@ -3333,20 +3305,14 @@ CONTAINS
          CPABORT("ADMM Forces only implemented without purification or for MO_DIAG.")
       END IF
 
-      ! *** Create sparse work matrices
-
-      ALLOCATE (matrix_w_s)
-      CALL dbcsr_create(matrix_w_s, template=matrix_s_aux_fit(1)%matrix, &
-                        name='W MATRIX AUX S', &
-                        matrix_type=dbcsr_type_no_symmetry)
-      CALL cp_dbcsr_alloc_block_from_nbl(matrix_w_s, admm_env%sab_aux_fit_asymm)
-
-      ALLOCATE (matrix_w_q)
-      CALL dbcsr_copy(matrix_w_q, matrix_s_aux_fit_vs_orb(1)%matrix, &
-                      "W MATRIX AUX Q")
-
       DO ispin = 1, dft_control%nspins
+         CALL dbcsr_create(matrix_w_s(ispin), template=matrix_s_aux_fit(1)%matrix, &
+                           name='W MATRIX AUX S', matrix_type=dbcsr_type_no_symmetry)
+         CALL cp_dbcsr_alloc_block_from_nbl(matrix_w_s(ispin), admm_env%sab_aux_fit_asymm)
+         CALL dbcsr_copy(matrix_w_q(ispin), matrix_s_aux_fit_vs_orb(1)%matrix, "W MATRIX AUX Q")
+
          nmo = admm_env%nmo(ispin)
+         gsi = admm_env%gsi(ispin)
          CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
 
          ! Apply the inverse square root only for purified orbitals.
@@ -3404,7 +3370,6 @@ CONTAINS
          ! Merlot (2014), Eqs. (26), (32), (33). Form A*P = (A*C)*diag(f)*C^T
          ! from the projected orbitals, including only occupied columns.
          IF (admm_env%do_admmp .OR. admm_env%do_admmq .OR. admm_env%do_admms) THEN
-            gsi = admm_env%gsi(ispin)
             CALL cp_fm_column_scale(admm_env%work_aux_nmo(ispin), mos(ispin)%occupation_numbers(1:mos(ispin)%homo), &
                                     source=admm_env%C_hat(ispin))
             CALL parallel_gemm('N', 'T', nao_aux_fit, nao_orb, mos(ispin)%homo, &
@@ -3413,7 +3378,7 @@ CONTAINS
          END IF
 
          ! *** copy to sparse matrix
-         CALL copy_fm_to_dbcsr(admm_env%work_aux_orb, matrix_w_q, keep_sparsity=.TRUE.)
+         CALL copy_fm_to_dbcsr(admm_env%work_aux_orb, matrix_w_q(ispin), keep_sparsity=.TRUE.)
 
          IF (.NOT. (admm_env%purification_method == do_admm_purify_none)) THEN
             ! *** A*C*Y^(T)*C^(T)
@@ -3427,72 +3392,25 @@ CONTAINS
          END IF
 
          ! *** copy to sparse matrix
-         CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, matrix_w_s, keep_sparsity=.TRUE.)
+         CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, matrix_w_s(ispin), keep_sparsity=.TRUE.)
 
          ! Add derivative of Eq. (33) with respect to s_aux Merlot2014 to the force
          IF (admm_env%do_admmp .OR. admm_env%do_admmq .OR. admm_env%do_admms) THEN
 
-            !Create desymmetrized auxiliary density matrix
-            NULLIFY (matrix_rho_aux_desymm_tmp)
-            ALLOCATE (matrix_rho_aux_desymm_tmp)
             CALL dbcsr_create(matrix_rho_aux_desymm_tmp, template=matrix_s_aux_fit(1)%matrix, &
-                              name='Rho_aux non-symm', &
-                              matrix_type=dbcsr_type_no_symmetry)
-
+                              name='Rho_aux non-symm', matrix_type=dbcsr_type_no_symmetry)
             CALL dbcsr_desymmetrize(rho_ao_aux(ispin)%matrix, matrix_rho_aux_desymm_tmp)
-
-            ! ADMMS/Q 1. scale original matrix_w_s by gsi due to inner deriv.
-            !       2. add derivative of variational term with resp. to s
-            IF (admm_env%do_admms .OR. admm_env%do_admmq) THEN
-               CALL dbcsr_scale(matrix_w_s, admm_env%gsi(ispin))
-               CALL dbcsr_add(matrix_w_s, matrix_rho_aux_desymm_tmp, 1.0_dp, &
-                              -admm_env%lambda_merlot(ispin))
-
-               ! ADMMP scale by gsi^2 and add derivative of variational term with resp. to s
-            ELSE IF (admm_env%do_admmp) THEN
-
-               CALL dbcsr_scale(matrix_w_s, admm_env%gsi(ispin)**2)
-               CALL dbcsr_add(matrix_w_s, matrix_rho_aux_desymm_tmp, 1.0_dp, &
-                              (-admm_env%gsi(ispin))*admm_env%lambda_merlot(ispin))
-
-            END IF
-
-            CALL dbcsr_deallocate_matrix(matrix_rho_aux_desymm_tmp)
-
+            CALL dbcsr_add(matrix_w_s(ispin), matrix_rho_aux_desymm_tmp, MERGE(gsi**2, gsi, admm_env%do_admmp), &
+                           -admm_env%lambda_merlot(ispin)*MERGE(gsi, 1.0_dp, admm_env%do_admmp))
+            CALL dbcsr_release(matrix_rho_aux_desymm_tmp)
          END IF
-
-         ! allocate force vector
-         CALL get_qs_env(qs_env=qs_env, natom=natom)
-         ALLOCATE (admm_force(3, natom))
-         admm_force = 0.0_dp
-         CALL build_overlap_force(ks_env, admm_force, &
-                                  basis_type_a="AUX_FIT", basis_type_b="AUX_FIT", &
-                                  sab_nl=admm_env%sab_aux_fit_asymm, matrix_p=matrix_w_s)
-         CALL build_overlap_force(ks_env, admm_force, &
-                                  basis_type_a="AUX_FIT", basis_type_b="ORB", &
-                                  sab_nl=admm_env%sab_aux_fit_vs_orb, matrix_p=matrix_w_q)
-
-         ! Add contribution of original basis set for ADMMQ, P, S
-         IF (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms) THEN
-            CALL dbcsr_scale(rho_ao(ispin)%matrix, -admm_env%lambda_merlot(ispin))
-            CALL build_overlap_force(ks_env, admm_force, &
-                                     basis_type_a="ORB", basis_type_b="ORB", &
-                                     sab_nl=sab_orb, matrix_p=rho_ao(ispin)%matrix)
-            CALL dbcsr_scale(rho_ao(ispin)%matrix, -1.0_dp/admm_env%lambda_merlot(ispin))
-         END IF
-
-         ! add forces
-         CALL get_qs_env(qs_env=qs_env, atomic_kind_set=atomic_kind_set, &
-                         force=force)
-         CALL add_qs_force(admm_force, force, "overlap_admm", atomic_kind_set)
-         DEALLOCATE (admm_force)
 
          CALL section_vals_val_get(qs_env%input, "DFT%PRINT%AO_MATRICES%OMIT_HEADERS", l_val=omit_headers)
          IF (BTEST(cp_print_key_should_output(logger%iter_info, &
                                               qs_env%input, "DFT%PRINT%AO_MATRICES/W_MATRIX_AUX_FIT"), cp_p_file)) THEN
             iw = cp_print_key_unit_nr(logger, qs_env%input, "DFT%PRINT%AO_MATRICES/W_MATRIX_AUX_FIT", &
                                       extension=".Log")
-            CALL cp_dbcsr_write_sparse_matrix(matrix_w_s, 4, 6, qs_env, &
+            CALL cp_dbcsr_write_sparse_matrix(matrix_w_s(ispin), 4, 6, qs_env, &
                                               para_env, output_unit=iw, omit_headers=omit_headers)
             CALL cp_print_key_finished_output(iw, logger, qs_env%input, &
                                               "DFT%PRINT%AO_MATRICES/W_MATRIX_AUX_FIT")
@@ -3501,21 +3419,85 @@ CONTAINS
                                               qs_env%input, "DFT%PRINT%AO_MATRICES/W_MATRIX_AUX_FIT"), cp_p_file)) THEN
             iw = cp_print_key_unit_nr(logger, qs_env%input, "DFT%PRINT%AO_MATRICES/W_MATRIX_AUX_FIT", &
                                       extension=".Log")
-            CALL cp_dbcsr_write_sparse_matrix(matrix_w_q, 4, 6, qs_env, &
+            CALL cp_dbcsr_write_sparse_matrix(matrix_w_q(ispin), 4, 6, qs_env, &
                                               para_env, output_unit=iw, omit_headers=omit_headers)
             CALL cp_print_key_finished_output(iw, logger, qs_env%input, &
                                               "DFT%PRINT%AO_MATRICES/W_MATRIX_AUX_FIT")
          END IF
 
-      END DO !spin loop
+      END DO
 
-      ! *** Deallocated weighted density matrices
-      CALL dbcsr_deallocate_matrix(matrix_w_s)
-      CALL dbcsr_deallocate_matrix(matrix_w_q)
+      ! Overlap derivatives are spin independent. Keep the printed weights spin resolved.
+      IF (dft_control%nspins == 2) THEN
+         CALL dbcsr_add(matrix_w_s(1), matrix_w_s(2), 1.0_dp, 1.0_dp)
+         CALL dbcsr_add(matrix_w_q(1), matrix_w_q(2), 1.0_dp, 1.0_dp)
+         CALL dbcsr_release(matrix_w_s(2))
+         CALL dbcsr_release(matrix_w_q(2))
+      END IF
+
+      ALLOCATE (admm_force(3, natom))
+      admm_force = 0.0_dp
+      CALL build_overlap_force(ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="AUX_FIT", &
+                               sab_nl=admm_env%sab_aux_fit_asymm, matrix_p=matrix_w_s(1))
+      CALL build_overlap_force(ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="ORB", &
+                               sab_nl=admm_env%sab_aux_fit_vs_orb, matrix_p=matrix_w_q(1))
+      CALL dbcsr_release(matrix_w_s(1))
+      CALL dbcsr_release(matrix_w_q(1))
+
+      CALL add_orbital_overlap_force(qs_env, sab_orb, admm_force)
+      CALL add_qs_force(admm_force, force, "overlap_admm", atomic_kind_set)
+      DEALLOCATE (admm_force)
 
       CALL timestop(handle)
 
    END SUBROUTINE calc_mixed_overlap_force
+
+! **************************************************************************************************
+!> \brief Contract the orbital overlap derivative with the spin sum of -lambda P.
+!> \param qs_env Quickstep environment
+!> \param sab_orb Orbital overlap neighbor list
+!> \param admm_force Accumulated ADMM forces
+! **************************************************************************************************
+   SUBROUTINE add_orbital_overlap_force(qs_env, sab_orb, admm_force)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: admm_force
+
+      INTEGER                                            :: img
+      LOGICAL                                            :: do_kpoints
+      TYPE(admm_type), POINTER                           :: admm_env
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: weighted
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao
+      TYPE(qs_rho_type), POINTER                         :: rho
+
+      NULLIFY (admm_env, rho, rho_ao)
+      CALL get_qs_env(qs_env, admm_env=admm_env, do_kpoints=do_kpoints, rho=rho)
+      IF (.NOT. (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms)) RETURN
+
+      ! Leave the SCF density intact, including when a multiplier vanishes.
+      CALL qs_rho_get(rho, rho_ao_kp=rho_ao)
+      ALLOCATE (weighted(SIZE(rho_ao, 2)))
+      DO img = 1, SIZE(rho_ao, 2)
+         ALLOCATE (weighted(img)%matrix)
+         CALL dbcsr_copy(weighted(img)%matrix, rho_ao(1, img)%matrix)
+         IF (SIZE(rho_ao, 1) == 2) THEN
+            CALL dbcsr_add(weighted(img)%matrix, rho_ao(2, img)%matrix, &
+                           -admm_env%lambda_merlot(1), -admm_env%lambda_merlot(2))
+         ELSE
+            CALL dbcsr_scale(weighted(img)%matrix, -admm_env%lambda_merlot(1))
+         END IF
+      END DO
+      IF (do_kpoints) THEN
+         CALL build_overlap_force(qs_env%ks_env, admm_force, basis_type_a="ORB", basis_type_b="ORB", &
+                                  sab_nl=sab_orb, matrixkp_p=weighted)
+      ELSE
+         CALL build_overlap_force(qs_env%ks_env, admm_force, basis_type_a="ORB", basis_type_b="ORB", &
+                                  sab_nl=sab_orb, matrix_p=weighted(1)%matrix)
+      END IF
+      CALL dbcsr_deallocate_matrix_set(weighted)
+
+   END SUBROUTINE add_orbital_overlap_force
 
 ! **************************************************************************************************
 !> \brief ...
