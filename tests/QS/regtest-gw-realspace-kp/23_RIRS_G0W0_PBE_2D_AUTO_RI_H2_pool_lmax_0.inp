@@ -1,6 +1,6 @@
 &GLOBAL
   PRINT_LEVEL MEDIUM
-  PROJECT h2-2d-auto-ri-pool-lmax-libint
+  PROJECT h2-2d-auto-ri-pool-lmax-0
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -65,7 +65,7 @@
         &RI_RS
           TIKHONOV 1.0E-8
           &AUTO_RI
-            LMAX -1
+            LMAX 0
             RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION

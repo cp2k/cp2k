@@ -42,8 +42,8 @@ MODULE auto_ri_types
       LOGICAL                         :: fit_all_occ_occ_pairs = .FALSE.
       LOGICAL                         :: enabled = .FALSE.
       REAL(KIND=dp)                   :: ri_ao_ratio = -1.0_dp
-      ! Largest angular momentum of the reference RI pool; -1: the largest one of libint
-      INTEGER                         :: lmax = 5
+      ! Largest angular momentum of the reference RI pool; -1: largest l of the AO basis + 2
+      INTEGER                         :: lmax = -1
       ! An RT-BSE follows: optimize also for products of two empty orbitals, Eq. (4a)
       LOGICAL                         :: include_empty_empty_products = .FALSE.
       ! Added to the diagonal of the reference RI metric; zero for RI-RS with k-points

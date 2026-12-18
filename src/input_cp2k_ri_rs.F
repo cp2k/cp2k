@@ -251,10 +251,14 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="LMAX", &
                           description="Largest angular momentum l of the Gaussian functions from "// &
-                          "which AUTO_RI selects the RI basis. The default 5 gives the same results "// &
-                          "with every libint build; a larger value adds RI functions of larger l. -1 "// &
-                          "takes the largest l of libint; the results can then differ between builds.", &
-                          default_i_val=5, usage="LMAX 5")
+                          "which AUTO_RI selects the RI basis. The default -1 takes, for every "// &
+                          "element, the largest l of its AO basis plus 2, but at most the largest l "// &
+                          "that libint was compiled with; CP2K prints a warning when libint limits "// &
+                          "it. A fixed value (e.g. LMAX 5) sets the same largest l for all elements "// &
+                          "and gives the same results on all CP2K installations, also when their "// &
+                          "libint has a different largest l; CP2K stops if the value is larger than "// &
+                          "the largest l of libint.", &
+                          default_i_val=-1, usage="LMAX 5")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

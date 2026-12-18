@@ -76,11 +76,11 @@
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.405},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.156}
 ]
-# Test 14 with LMAX -1 (largest l of libint): the pool of H needs only l <= 2, so test 14's values.
-"23_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_libint.inp" = [
-  {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 30},
-  {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 25.598},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 25.824}
+# Test 14 with the reference RI pool of AUTO_RI limited to l = 0 (LMAX): only s functions in the pool.
+"23_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_0.inp"      = [
+  {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 14},
+  {matcher = "Auto_RI_Size", tol = 1e-12, ref = 6},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.430},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.195}
 ]
 #EOF
