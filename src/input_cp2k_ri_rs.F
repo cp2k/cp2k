@@ -218,7 +218,7 @@ CONTAINS
                           "(eigenvectors) of the density matrix of the SCF guess; for N "// &
                           "electrons of a spin, the N orbitals of largest occupation count "// &
                           "as occupied and the others as empty.", &
-                          n_keywords=2, n_subsections=0, repeats=.FALSE.)
+                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RI_AO_RATIO", &
                           description="Ratio between the numbers of optimized RI and AO basis "// &
@@ -246,6 +246,19 @@ CONTAINS
                           "DFT%XC%HF%RI_RS use the default.", &
                           default_r_val=cp_unit_to_cp2k(value=5.0_dp, unit_str="eV"), &
                           unit_str="eV", usage="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5.0")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="LMAX", &
+                          description="Largest angular momentum l of the Gaussian functions from "// &
+                          "which AUTO_RI selects the RI basis. The default -1 takes, for every "// &
+                          "element, the largest l of its AO basis plus 2, but at most the largest l "// &
+                          "that libint was compiled with; CP2K prints a warning when libint limits "// &
+                          "it. A fixed value (e.g. LMAX 5) sets the same largest l for all elements "// &
+                          "and gives the same results on all CP2K installations, also when their "// &
+                          "libint has a different largest l; CP2K stops if the value is larger than "// &
+                          "the largest l of libint.", &
+                          default_i_val=-1, usage="LMAX 5")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

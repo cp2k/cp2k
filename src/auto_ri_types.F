@@ -42,6 +42,8 @@ MODULE auto_ri_types
       LOGICAL                         :: fit_all_occ_occ_pairs = .FALSE.
       LOGICAL                         :: enabled = .FALSE.
       REAL(KIND=dp)                   :: ri_ao_ratio = -1.0_dp
+      ! Largest angular momentum of the reference RI pool; -1: largest l of the AO basis + 2
+      INTEGER                         :: lmax = -1
       ! An RT-BSE follows: optimize also for products of two empty orbitals, Eq. (4a)
       LOGICAL                         :: include_empty_empty_products = .FALSE.
       ! Added to the diagonal of the reference RI metric; zero for RI-RS with k-points
@@ -171,6 +173,7 @@ CONTAINS
       END IF
 
       CALL section_vals_val_get(auto_ri_sec, "RI_AO_RATIO", r_val=auto_ri%ri_ao_ratio)
+      CALL section_vals_val_get(auto_ri_sec, "LMAX", i_val=auto_ri%lmax)
       CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", &
                                 r_val=auto_ri%energy_window_below_homo)
       auto_ri%energy_window_above_lumo = auto_ri%energy_window_below_homo
@@ -179,6 +182,7 @@ CONTAINS
       auto_ri%fit_all_occ_occ_pairs = fit_all_occ_occ_pairs
 
       IF (.NOT. (auto_ri%ri_ao_ratio > 0.0_dp)) CPABORT("AUTO_RI%RI_AO_RATIO must be positive")
+      IF (auto_ri%lmax < -1) CPABORT("AUTO_RI%LMAX must be -1 or at least 0.")
       IF (.NOT. (auto_ri%energy_window_below_homo >= 0.0_dp)) THEN
          CPABORT("AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW must be nonnegative")
       END IF

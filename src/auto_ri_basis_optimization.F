@@ -12,6 +12,7 @@
 ! **************************************************************************************************
 MODULE auto_ri_basis_optimization
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind,&
                                               get_atomic_kind_set
    USE auto_basis,                      ONLY: create_ri_aux_basis_set
    USE auto_ri_integrals,               ONLY: add_RI_metric_regularization,&
@@ -161,10 +162,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_auto_ri_reference_pool'
 
-      INTEGER                                            :: handle, ikind, n_AO, n_pool, &
+      CHARACTER(LEN=2)                                   :: element_symbol
+      CHARACTER(LEN=256)                                 :: message
+      INTEGER                                            :: handle, ikind, maxl, n_AO, n_pool, &
                                                             n_RI_requested, nkind, nsgf, &
                                                             pool_level, sort_basis
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: natom_of_kind
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool_of_kind, natom_of_kind
       LOGICAL                                            :: kind_pool_unusable, largest_pool, &
                                                             pool_unusable
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: ri_aux_given
@@ -192,6 +195,30 @@ CONTAINS
          ri_aux_given(ikind) = ASSOCIATED(pool_basis(ikind)%gto_basis_set)
       END DO
       n_RI_requested = NINT(auto_ri%ri_ao_ratio*REAL(n_AO, dp))
+      ! largest l of the reference RI pool of every element: AUTO_RI%LMAX, or by default the largest
+      ! l of the AO basis plus 2, at most the largest l of libint in this build
+      IF (auto_ri%lmax > libint_max_am) THEN
+         CALL cp_abort(__LOCATION__, "AUTO_RI%LMAX is larger than the largest l of libint in this "// &
+                       "build; choose a smaller value.")
+      END IF
+      ALLOCATE (lmax_pool_of_kind(nkind))
+      DO ikind = 1, nkind
+         IF (auto_ri%lmax >= 0) THEN
+            lmax_pool_of_kind(ikind) = auto_ri%lmax
+            CYCLE
+         END IF
+         CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type=ao_basis_type)
+         CALL get_gto_basis_set(orb_basis, maxl=maxl)
+         lmax_pool_of_kind(ikind) = MIN(maxl + 2, libint_max_am)
+         IF (maxl + 2 > libint_max_am .AND. .NOT. ri_aux_given(ikind)) THEN
+            CALL get_atomic_kind(atomic_kind_set(ikind), element_symbol=element_symbol)
+            WRITE (message, '(A,I0,A,I0,A,I0,A)') "AUTO_RI: the RI functions of "//TRIM(element_symbol)// &
+               " would go up to l = ", maxl + 2, ", but libint of this build has only l up to ", &
+               libint_max_am, ": l is limited to ", libint_max_am, ". Builds with a larger libint l "// &
+               "can differ; set LMAX to avoid this."
+            CALL cp_warn(__LOCATION__, TRIM(message))
+         END IF
+      END DO
 
       pool_level = dft_control%auto_basis_ri_aux
       largest_pool = .FALSE.
@@ -202,7 +229,8 @@ CONTAINS
             IF (.NOT. ri_aux_given(ikind)) THEN
                NULLIFY (pool_basis(ikind)%gto_basis_set)
                CALL create_uncontracted_RI_pool(pool_basis(ikind)%gto_basis_set, qs_kind_set(ikind), &
-                                                ao_basis_type, pool_level, sort_basis)
+                                                ao_basis_type, pool_level, lmax_pool_of_kind(ikind), &
+                                                sort_basis)
                pool_basis(ikind)%gto_basis_set%norm_type = 2
                CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
                CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type=ao_basis_type)
@@ -244,6 +272,12 @@ CONTAINS
       IF (unit_nr > 0) THEN
          WRITE (unit_nr, '(T2,A,T71,I10)') &
             'AUTO_RI| Requested number of RI functions:', n_RI_requested
+         DO ikind = 1, nkind
+            IF (ri_aux_given(ikind)) CYCLE
+            CALL get_atomic_kind(atomic_kind_set(ikind), element_symbol=element_symbol)
+            WRITE (unit_nr, '(T2,A,T71,I10)') 'AUTO_RI| Largest angular momentum of the reference '// &
+               'RI pool of '//TRIM(element_symbol)//':', lmax_pool_of_kind(ikind)
+         END DO
          WRITE (unit_nr, '(T2,A,T71,I10)') &
             'AUTO_RI| Functions in the reference RI pool:', n_pool
       END IF
@@ -252,7 +286,7 @@ CONTAINS
                       "AUTO_RI: the largest usable reference RI pool has fewer functions "// &
                       "than RI_AO_RATIO requests; all functions of the pool are used.")
       END IF
-      DEALLOCATE (natom_of_kind, pool_basis, ri_aux_given)
+      DEALLOCATE (lmax_pool_of_kind, natom_of_kind, pool_basis, ri_aux_given)
 
       CALL timestop(handle)
 
@@ -261,20 +295,21 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reference RI pool of one atomic kind: the automatic RI_AUX basis of level MIN(pool_level, 3)
 !>        with every exponent as its own function (no contraction, no summed diffuse function) and
-!>        angular momenta up to the libint limit. A level above 3 shrinks the ratio of neighbouring
-!>        exponents of every set from b to b^(3/pool_level) over the same exponent range.
+!>        angular momenta up to lmax_ref_pool. A level above 3 shrinks the ratio of
+!>        neighbouring exponents of every set from b to b^(3/pool_level) over the same exponent range.
 !> \param pool_basis ...
 !> \param qs_kind ...
 !> \param ao_basis_type basis whose products the RI basis fits: "ORB", or "AUX_FIT" for ADMM
 !> \param pool_level ...
+!> \param lmax_ref_pool largest angular momentum of the pool functions
 !> \param sort_basis ...
 ! **************************************************************************************************
    SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, ao_basis_type, pool_level, &
-                                          sort_basis)
+                                          lmax_ref_pool, sort_basis)
       TYPE(gto_basis_set_type), POINTER                  :: pool_basis
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
-      INTEGER, INTENT(IN)                                :: pool_level, sort_basis
+      INTEGER, INTENT(IN)                                :: pool_level, lmax_ref_pool, sort_basis
 
       CHARACTER(LEN=default_string_length)               :: bsname
       INTEGER                                            :: ipgf, iset, k, maxl, nset, nset_pool
@@ -301,7 +336,7 @@ CONTAINS
       ALLOCATE (npgf_dense(nset))
       npgf_dense(:) = 0
       DO iset = 1, nset
-         IF (lmin(iset) > libint_max_am) CYCLE
+         IF (lmin(iset) > lmax_ref_pool) CYCLE
          npgf_dense(iset) = npgf(iset)
          IF (pool_level > 3 .AND. npgf(iset) > 1) THEN
             npgf_dense(iset) = CEILING(REAL((npgf(iset) - 1)*pool_level, dp)/3.0_dp) + 1
@@ -311,7 +346,7 @@ CONTAINS
       ! one set per exponent with one function per l
       nset_pool = SUM(npgf_dense)
       ALLOCATE (zet_pool(1, nset_pool), lmin_pool(nset_pool), lmax_pool(nset_pool), &
-                npgf_pool(nset_pool), nl_pool(0:libint_max_am, nset_pool))
+                npgf_pool(nset_pool), nl_pool(0:lmax_ref_pool, nset_pool))
       npgf_pool(:) = 1
       nl_pool(:, :) = 0
       k = 0
@@ -327,7 +362,7 @@ CONTAINS
                zet_pool(1, k) = zet(ipgf, iset)
             END IF
             lmin_pool(k) = lmin(iset)
-            lmax_pool(k) = MIN(lmax(iset), libint_max_am)
+            lmax_pool(k) = MIN(lmax(iset), lmax_ref_pool)
             nl_pool(lmin_pool(k):lmax_pool(k), k) = 1
          END DO
       END DO

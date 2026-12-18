@@ -1534,6 +1534,11 @@ class   = 'GenericMatcher'
 pattern = 'Number of automatic RI functions'
 column  = 11
 
+[Auto_RI_Pool_Size]
+class   = 'GenericMatcher'
+pattern = 'AUTO_RI| Functions in the reference RI pool:'
+column  = 8
+
 [RIRS_Grid]
 class   = 'GenericMatcher'
 pattern = 'Total grid points used for RI-RS:'
