@@ -23,7 +23,7 @@
 namespace gpucub = cub;
 #else
 #include <hipblas/hipblas.h>
-#include <hipcub/block/block_reduce.hpp>
+#include <hipcub/hipcub.hpp>
 namespace gpucub = hipcub;
 #endif
 
