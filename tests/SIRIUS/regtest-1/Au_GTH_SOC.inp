@@ -39,11 +39,11 @@
     &END MIXER
     &PARAMETERS
       ELECTRONIC_STRUCTURE_METHOD pseudopotential
-      GK_CUTOFF 6.0
+      GK_CUTOFF 5.0
       NGRIDK 2 2 2
       NUM_DFT_ITER 100
       NUM_MAG_DIMS 3
-      PW_CUTOFF 20.00
+      PW_CUTOFF 10.00
       SMEARING_WIDTH 0.01
       SO_CORRECTION true
       USE_SYMMETRY false
