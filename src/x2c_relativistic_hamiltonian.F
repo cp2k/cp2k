@@ -869,20 +869,23 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'primitive_matrices_real_space'
 
-      INTEGER :: alpha, first_pair, handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, &
-         irow, iset, jatom, jkind, jmg, jset, katom, kkind, last_pair, ldai, maxco, maxl, mepos, &
-         ncoa, ncob, nkind, nmatrix, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, nspin_orbit, &
-         nthread, owner, pos_int, pos_real
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pair_cell, my_pos_block, &
-         my_pos_int, my_pos_real, recv_count_int, recv_count_real, recv_displ_int, &
-         recv_displ_real, recv_int, send_count_int, send_count_real, send_displ_int, &
-         send_displ_real, send_int
+      INTEGER :: alpha, first_pair, handle, iatom, icol, ikind, imatrix, img, imy, imy_first, &
+         ipair_cell, irow, iset, jatom, jkind, jmg, jset, katom, kkind, last_pair, ldai, maxco, &
+         maxl, mepos, ncoa, ncob, nkind, nmatrix, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
+         nspin_orbit, nthread, owner, pos_int
+      INTEGER(KIND=int_8)                                :: numbers_in_round, numbers_of_pair, &
+                                                            pos_real
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: my_pos_real, numbers_for_owner, &
+                                                            owner_pos_real
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: count_block, my_owner, my_pos_block, my_pos_int, &
+         recv_count_int, recv_count_real, recv_displ_int, recv_displ_real, recv_int, &
+         send_count_int, send_count_real, send_displ_int, send_displ_real, send_int
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
       LOGICAL                                            :: found, found_minus_r
       REAL(KIND=dp)                                      :: background, c2, dab, dac, dbc, &
                                                             transpose_sign
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ff, nucleus_radius, recv_real, &
-                                                            send_real, zeff
+                                                            round_real, send_real, zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dar, kab, pab, pair_rab, pvp_work, sab, &
                                                             vab, vnab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: pair_block, sabc, verf, vnuc, wab
@@ -926,198 +929,239 @@ CONTAINS
       IF (PRESENT(w_so_rs)) nspin_orbit = 3
       nmatrix = n_primitive_matrices + nspin_orbit
 
+      ! the pairs ipair_cell = mepos + 1, mepos + 1 + num_pe, ... of this rank, the rank that owns
+      ! every block and the position of every block in the send buffers
+      CALL atom_pair_blocks_of_this_rank(primitive_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
+                                         particle_set, para_env, nmatrix, &
+                                         nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
+                                         count_block, numbers_for_owner)
+      ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_displ_int(0:para_env%num_pe - 1), &
+                send_count_real(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
+                owner_pos_real(0:para_env%num_pe - 1), my_pos_int(nmy_pair_cell))
+      send_count_int(:) = 3*count_block(:)
+      send_displ_int(0) = 0
+      owner_pos_real(0) = 0
+      DO owner = 1, para_env%num_pe - 1
+         send_displ_int(owner) = send_displ_int(owner - 1) + send_count_int(owner - 1)
+         owner_pos_real(owner) = owner_pos_real(owner - 1) + numbers_for_owner(owner - 1)
+      END DO
+      ALLOCATE (send_int(SUM(send_count_int)), send_real(SUM(numbers_for_owner)))
+      DO imy = 1, nmy_pair_cell
+         my_pos_int(imy) = 3*my_pos_block(imy) + send_displ_int(my_owner(imy))
+         my_pos_real(imy) = my_pos_real(imy) + owner_pos_real(my_owner(imy))
+      END DO
+
       nthread = 1
 !$    nthread = omp_get_max_threads()
       CALL neighbor_list_iterator_create(nucleus_iterator, sac_x2c, search=.TRUE., nthread=nthread)
-      ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_displ_int(0:para_env%num_pe - 1), &
-                send_displ_real(0:para_env%num_pe - 1), recv_count_int(0:para_env%num_pe - 1), &
-                recv_count_real(0:para_env%num_pe - 1), recv_displ_int(0:para_env%num_pe - 1), &
-                recv_displ_real(0:para_env%num_pe - 1))
-
-      ! the atom pairs in rounds of consecutive pairs ipair_cell with at most numbers_per_round
-      ! numbers of all ranks together: integrals of the pairs of this rank in the round, then every
-      ! block to the rank that owns it; buffers, counts and positions stay default integers also
-      ! for many cells R and few ranks (all blocks of a small cell go to a few ranks)
-      npair_cell = SIZE(pair_atoms_cell, 2)
-      last_pair = 0
-      DO WHILE (last_pair < npair_cell)
-         first_pair = last_pair + 1
-         CALL atom_pair_blocks_of_this_rank(primitive_rs(1, 1)%matrix, pair_atoms_cell, &
-                                            prim_basis, particle_set, para_env, nmatrix, &
-                                            first_pair, last_pair, nmy_pair_cell, my_pair_cell, &
-                                            my_owner, my_pos_block, my_pos_real, count_block, &
-                                            send_count_real)
-         send_count_int(:) = 3*count_block(:)
-         send_displ_int(0) = 0
-         send_displ_real(0) = 0
-         DO owner = 1, para_env%num_pe - 1
-            send_displ_int(owner) = send_displ_int(owner - 1) + send_count_int(owner - 1)
-            send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
-         END DO
-         ALLOCATE (send_int(SUM(send_count_int)), send_real(SUM(send_count_real)), &
-                   my_pos_int(nmy_pair_cell))
-         DO imy = 1, nmy_pair_cell
-            my_pos_int(imy) = 3*my_pos_block(imy) + send_displ_int(my_owner(imy))
-            my_pos_real(imy) = my_pos_real(imy) + send_displ_real(my_owner(imy))
-         END DO
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(nmy_pair_cell, my_pair_cell, pair_atoms_cell, pair_rab, particle_set, prim_basis, &
-!$OMP        nkind, nucleus_iterator, nucleus_radius, zeff, c2, maxl, maxco, nsgf_max, ldai, &
-!$OMP        ncoset, x2c_kpoints, my_pos_int, my_pos_real, send_int, send_real, nspin_orbit, &
-!$OMP        nmatrix) &
+!$OMP SHARED(nmy_pair_cell, para_env, pair_atoms_cell, pair_rab, particle_set, prim_basis, nkind, &
+!$OMP        nucleus_iterator, nucleus_radius, zeff, c2, maxl, maxco, nsgf_max, ldai, ncoset, &
+!$OMP        x2c_kpoints, my_pos_int, my_pos_real, send_int, send_real, nspin_orbit, nmatrix) &
 !$OMP PRIVATE(imy, ipair_cell, iatom, jatom, ikind, jkind, rab, basis_a, basis_b, dab, iset, jset, &
 !$OMP         ncoa, ncob, kkind, katom, rac, dac, rbc, dbc, nsa, nsb, img, irow, icol, &
 !$OMP         imatrix, alpha, pos_int, pos_real, mepos, sab, kab, vab, vnab, pab, dar, sabc, &
 !$OMP         pvp_work, verf, vnuc, ff, pair_block, wab)
-         mepos = 0
-!$       mepos = omp_get_thread_num()
-         ! Cartesian integrals of one pair of sets, spherical block of the atom pair
-         ALLOCATE (sab(maxco, maxco), kab(maxco, maxco), vab(maxco, maxco), vnab(maxco, maxco), &
-                   pab(maxco, maxco), dar(maxco, maxco), sabc(maxco, maxco, 1), &
-                   pvp_work(ncoset(maxl), ncoset(maxl)), verf(ldai, ldai, 2*maxl + 3), &
-                   vnuc(ldai, ldai, 2*maxl + 3), ff(0:2*maxl + 3), &
-                   pair_block(nsgf_max, nsgf_max, nmatrix))
-         ! not allocated without w_so_rs: verfc then treats pVxp_sum as absent
-         IF (nspin_orbit > 0) ALLOCATE (wab(maxco, maxco, nspin_orbit))
+      mepos = 0
+!$    mepos = omp_get_thread_num()
+      ! Cartesian integrals of one pair of sets, spherical block of the atom pair
+      ALLOCATE (sab(maxco, maxco), kab(maxco, maxco), vab(maxco, maxco), vnab(maxco, maxco), &
+                pab(maxco, maxco), dar(maxco, maxco), sabc(maxco, maxco, 1), &
+                pvp_work(ncoset(maxl), ncoset(maxl)), verf(ldai, ldai, 2*maxl + 3), &
+                vnuc(ldai, ldai, 2*maxl + 3), ff(0:2*maxl + 3), &
+                pair_block(nsgf_max, nsgf_max, nmatrix))
+      ! not allocated without w_so_rs: verfc then treats pVxp_sum as absent
+      IF (nspin_orbit > 0) ALLOCATE (wab(maxco, maxco, nspin_orbit))
 
 !$OMP DO SCHEDULE(DYNAMIC)
-         DO imy = 1, nmy_pair_cell
-            ipair_cell = my_pair_cell(imy)
-            iatom = pair_atoms_cell(1, ipair_cell)
-            jatom = pair_atoms_cell(2, ipair_cell)
-            ikind = particle_set(iatom)%atomic_kind%kind_number
-            jkind = particle_set(jatom)%atomic_kind%kind_number
-            rab(:) = pair_rab(:, ipair_cell)
-            basis_a => prim_basis(ikind)%gto_basis_set
-            basis_b => prim_basis(jkind)%gto_basis_set
-            dab = NORM2(rab)
+      DO imy = 1, nmy_pair_cell
+         ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
+         iatom = pair_atoms_cell(1, ipair_cell)
+         jatom = pair_atoms_cell(2, ipair_cell)
+         ikind = particle_set(iatom)%atomic_kind%kind_number
+         jkind = particle_set(jatom)%atomic_kind%kind_number
+         rab(:) = pair_rab(:, ipair_cell)
+         basis_a => prim_basis(ikind)%gto_basis_set
+         basis_b => prim_basis(jkind)%gto_basis_set
+         dab = NORM2(rab)
 
-            ! S, T, V, W and D of one pair of sets, V and W of all screened nuclei C, then to the
-            ! spherical primitive functions of the atom pair
-            nsa = basis_a%nsgf
-            nsb = basis_b%nsgf
-            DO iset = 1, basis_a%nset
-               ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
-               DO jset = 1, basis_b%nset
-                  ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
-                  sab(1:ncoa, 1:ncob) = 0.0_dp
-                  kab(1:ncoa, 1:ncob) = 0.0_dp
-                  vab(1:ncoa, 1:ncob) = 0.0_dp
-                  vnab(1:ncoa, 1:ncob) = 0.0_dp
-                  pab(1:ncoa, 1:ncob) = 0.0_dp
-                  dar(1:ncoa, 1:ncob) = 0.0_dp
-                  IF (nspin_orbit > 0) wab(1:ncoa, 1:ncob, :) = 0.0_dp
-                  CALL overlap_ab(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
-                                  basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
-                                  basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
-                                  basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
-                                  rab, sab=sab)
-                  CALL kinetic(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
+         ! S, T, V, W and D of one pair of sets, V and W of all screened nuclei C, then to the
+         ! spherical primitive functions of the atom pair
+         nsa = basis_a%nsgf
+         nsb = basis_b%nsgf
+         DO iset = 1, basis_a%nset
+            ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
+            DO jset = 1, basis_b%nset
+               ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
+               sab(1:ncoa, 1:ncob) = 0.0_dp
+               kab(1:ncoa, 1:ncob) = 0.0_dp
+               vab(1:ncoa, 1:ncob) = 0.0_dp
+               vnab(1:ncoa, 1:ncob) = 0.0_dp
+               pab(1:ncoa, 1:ncob) = 0.0_dp
+               dar(1:ncoa, 1:ncob) = 0.0_dp
+               IF (nspin_orbit > 0) wab(1:ncoa, 1:ncob, :) = 0.0_dp
+               CALL overlap_ab(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
                                basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
                                basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
                                basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
-                               rab, kab=kab)
+                               rab, sab=sab)
+               CALL kinetic(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
+                            basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
+                            basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
+                            basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
+                            rab, kab=kab)
 
-                  DO kkind = 1, nkind
-                     CALL nl_set_sub_iterator(nucleus_iterator, ikind, kkind, iatom, mepos=mepos)
-                     DO WHILE (nl_sub_iterate(nucleus_iterator, mepos=mepos) == 0)
-                        CALL get_iterator_info(nucleus_iterator, jatom=katom, r=rac, mepos=mepos)
-                        dac = NORM2(rac)
-                        rbc(:) = rac(:) - rab(:)
-                        dbc = NORM2(rbc)
-                        CALL verfc(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
+               DO kkind = 1, nkind
+                  CALL nl_set_sub_iterator(nucleus_iterator, ikind, kkind, iatom, mepos=mepos)
+                  DO WHILE (nl_sub_iterate(nucleus_iterator, mepos=mepos) == 0)
+                     CALL get_iterator_info(nucleus_iterator, jatom=katom, r=rac, mepos=mepos)
+                     dac = NORM2(rac)
+                     rbc(:) = rac(:) - rab(:)
+                     dbc = NORM2(rbc)
+                     CALL verfc(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
+                                basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
+                                basis_b%pgf_radius(:, jset), basis_b%lmin(jset), &
+                                screening_exponent, nucleus_radius(kkind), zeff(kkind), &
+                                zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
+                                rab, dab**2, rac, dac**2, dbc**2, vab, verf, vnuc, ff, &
+                                vnabc=vnab, pVp_sum=pab, pVp=pvp_work, dkh_erfc=.TRUE., &
+                                pVxp_sum=wab)
+                     ! overlap3 leaves the rows and columns of l < l_min untouched
+                     sabc(1:ncoa, 1:ncob, 1) = 0.0_dp
+                     CALL overlap3(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
                                    basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
                                    basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
                                    basis_b%pgf_radius(:, jset), basis_b%lmin(jset), &
-                                   screening_exponent, nucleus_radius(kkind), zeff(kkind), &
-                                   zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
-                                   rab, dab**2, rac, dac**2, dbc**2, vab, verf, vnuc, ff, &
-                                   vnabc=vnab, pVp_sum=pab, pVp=pvp_work, dkh_erfc=.TRUE., &
-                                   pVxp_sum=wab)
-                        ! overlap3 leaves the rows and columns of l < l_min untouched
-                        sabc(1:ncoa, 1:ncob, 1) = 0.0_dp
-                        CALL overlap3(basis_a%lmax(iset), basis_a%npgf(iset), &
-                                      basis_a%zet(:, iset), basis_a%pgf_radius(:, iset), &
-                                      basis_a%lmin(iset), basis_b%lmax(jset), basis_b%npgf(jset), &
-                                      basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), &
-                                      basis_b%lmin(jset), &
-                                      0, 1, [screening_exponent], [nucleus_radius(kkind)], 0, &
-                                      rab, dab, rac, dac, rbc, dbc, sabc)
-                        dar(1:ncoa, 1:ncob) = dar(1:ncoa, 1:ncob) + &
-                                              pi/(2.0_dp*c2)*zeff(kkind)* &
-                                              (screening_exponent/pi)**1.5_dp* &
-                                              sabc(1:ncoa, 1:ncob, 1)
-                     END DO
-                  END DO
-
-                  vab(1:ncoa, 1:ncob) = vab(1:ncoa, 1:ncob) + vnab(1:ncoa, 1:ncob)
-                  CALL contract_to_spherical(basis_a, basis_b, iset, jset, sab, .TRUE., &
-                                             pair_block(1:nsa, 1:nsb, 1))
-                  CALL contract_to_spherical(basis_a, basis_b, iset, jset, kab, .TRUE., &
-                                             pair_block(1:nsa, 1:nsb, 2))
-                  CALL contract_to_spherical(basis_a, basis_b, iset, jset, vab, .FALSE., &
-                                             pair_block(1:nsa, 1:nsb, 3))
-                  CALL contract_to_spherical(basis_a, basis_b, iset, jset, pab, .FALSE., &
-                                             pair_block(1:nsa, 1:nsb, 4))
-                  CALL contract_to_spherical(basis_a, basis_b, iset, jset, dar, .FALSE., &
-                                             pair_block(1:nsa, 1:nsb, darwin_row))
-                  DO alpha = 1, nspin_orbit
-                     CALL contract_to_spherical(basis_a, basis_b, iset, jset, wab(:, :, alpha), &
-                                                .FALSE., &
-                                                pair_block(1:nsa, 1:nsb, &
-                                                           n_primitive_matrices + alpha))
+                                   0, 1, [screening_exponent], [nucleus_radius(kkind)], 0, &
+                                   rab, dab, rac, dac, rbc, dbc, sabc)
+                     dar(1:ncoa, 1:ncob) = dar(1:ncoa, 1:ncob) + &
+                                           pi/(2.0_dp*c2)*zeff(kkind)* &
+                                           (screening_exponent/pi)**1.5_dp*sabc(1:ncoa, 1:ncob, 1)
                   END DO
                END DO
-            END DO
 
-            ! block (min(iatom, jatom), max(iatom, jatom)) of cell R, as in build_kinetic_matrix
-            img = 1
-            IF (ASSOCIATED(x2c_kpoints)) THEN
-               img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
-                                               pair_atoms_cell(4, ipair_cell), &
-                                               pair_atoms_cell(5, ipair_cell))
-            END IF
-            irow = MIN(iatom, jatom)
-            icol = MAX(iatom, jatom)
-            pos_int = my_pos_int(imy)
-            send_int(pos_int + 1:pos_int + 3) = [irow, icol, img]
-            pos_real = my_pos_real(imy)
-            DO imatrix = 1, nmatrix
-               IF (iatom <= jatom) THEN
-                  send_real(pos_real + 1:pos_real + nsa*nsb) = &
-                     RESHAPE(pair_block(1:nsa, 1:nsb, imatrix), [nsa*nsb])
-               ELSE IF (imatrix <= n_primitive_matrices) THEN
-                  send_real(pos_real + 1:pos_real + nsa*nsb) = &
-                     RESHAPE(TRANSPOSE(pair_block(1:nsa, 1:nsb, imatrix)), [nsa*nsb])
-               ELSE
-                  ! W^α_qp(-R) = -W^α_pq(R): the block of atoms (B, A) is minus the transpose of
-                  ! (A, B)
-                  send_real(pos_real + 1:pos_real + nsa*nsb) = &
-                     RESHAPE(-TRANSPOSE(pair_block(1:nsa, 1:nsb, imatrix)), [nsa*nsb])
-               END IF
-               pos_real = pos_real + nsa*nsb
+               vab(1:ncoa, 1:ncob) = vab(1:ncoa, 1:ncob) + vnab(1:ncoa, 1:ncob)
+               CALL contract_to_spherical(basis_a, basis_b, iset, jset, sab, .TRUE., &
+                                          pair_block(1:nsa, 1:nsb, 1))
+               CALL contract_to_spherical(basis_a, basis_b, iset, jset, kab, .TRUE., &
+                                          pair_block(1:nsa, 1:nsb, 2))
+               CALL contract_to_spherical(basis_a, basis_b, iset, jset, vab, .FALSE., &
+                                          pair_block(1:nsa, 1:nsb, 3))
+               CALL contract_to_spherical(basis_a, basis_b, iset, jset, pab, .FALSE., &
+                                          pair_block(1:nsa, 1:nsb, 4))
+               CALL contract_to_spherical(basis_a, basis_b, iset, jset, dar, .FALSE., &
+                                          pair_block(1:nsa, 1:nsb, darwin_row))
+               DO alpha = 1, nspin_orbit
+                  CALL contract_to_spherical(basis_a, basis_b, iset, jset, wab(:, :, alpha), &
+                                             .FALSE., &
+                                             pair_block(1:nsa, 1:nsb, n_primitive_matrices + alpha))
+               END DO
             END DO
          END DO
-!$OMP END DO
-         DEALLOCATE (sab, kab, vab, vnab, pab, dar, sabc, pvp_work, verf, vnuc, ff, pair_block)
-         IF (nspin_orbit > 0) DEALLOCATE (wab)
-!$OMP END PARALLEL
 
+         ! block (min(iatom, jatom), max(iatom, jatom)) of cell R, as in build_kinetic_matrix
+         img = 1
+         IF (ASSOCIATED(x2c_kpoints)) THEN
+            img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
+                                            pair_atoms_cell(4, ipair_cell), &
+                                            pair_atoms_cell(5, ipair_cell))
+         END IF
+         irow = MIN(iatom, jatom)
+         icol = MAX(iatom, jatom)
+         pos_int = my_pos_int(imy)
+         send_int(pos_int + 1:pos_int + 3) = [irow, icol, img]
+         pos_real = my_pos_real(imy)
+         DO imatrix = 1, nmatrix
+            IF (iatom <= jatom) THEN
+               send_real(pos_real + 1:pos_real + nsa*nsb) = &
+                  RESHAPE(pair_block(1:nsa, 1:nsb, imatrix), [nsa*nsb])
+            ELSE IF (imatrix <= n_primitive_matrices) THEN
+               send_real(pos_real + 1:pos_real + nsa*nsb) = &
+                  RESHAPE(TRANSPOSE(pair_block(1:nsa, 1:nsb, imatrix)), [nsa*nsb])
+            ELSE
+               ! W^α_qp(-R) = -W^α_pq(R): the block of atoms (B, A) is minus the transpose of (A, B)
+               send_real(pos_real + 1:pos_real + nsa*nsb) = &
+                  RESHAPE(-TRANSPOSE(pair_block(1:nsa, 1:nsb, imatrix)), [nsa*nsb])
+            END IF
+            pos_real = pos_real + nsa*nsb
+         END DO
+      END DO
+!$OMP END DO
+      DEALLOCATE (sab, kab, vab, vnab, pab, dar, sabc, pvp_work, verf, vnuc, ff, pair_block)
+      IF (nspin_orbit > 0) DEALLOCATE (wab)
+!$OMP END PARALLEL
+      CALL neighbor_list_iterator_release(nucleus_iterator)
+      CALL release_neighbor_list_sets(sac_x2c)
+
+      ! every block to the rank that owns it, in rounds of consecutive pairs ipair_cell with at
+      ! most numbers_per_round numbers of all ranks together, so that the counts and positions of
+      ! the receiving ranks stay default integers (all blocks of a small cell go to a few ranks)
+      ALLOCATE (recv_count_int(0:para_env%num_pe - 1), recv_count_real(0:para_env%num_pe - 1), &
+                recv_displ_int(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1))
+      npair_cell = SIZE(pair_atoms_cell, 2)
+      last_pair = 0
+      imy_first = 1
+      DO WHILE (last_pair < npair_cell)
+         first_pair = last_pair + 1
+         numbers_in_round = 0
+         DO WHILE (last_pair < npair_cell)
+            nsa = prim_basis(particle_set(pair_atoms_cell(1, last_pair + 1))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            nsb = prim_basis(particle_set(pair_atoms_cell(2, last_pair + 1))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            numbers_of_pair = nmatrix*INT(nsa*nsb, int_8)
+            IF (last_pair >= first_pair .AND. &
+                numbers_in_round + numbers_of_pair > numbers_per_round) EXIT
+            numbers_in_round = numbers_in_round + numbers_of_pair
+            last_pair = last_pair + 1
+         END DO
+
+         ! the pairs of this rank in the round are consecutive in the send buffers of each owner
+         send_count_int(:) = 0
+         send_count_real(:) = 0
+         send_displ_int(:) = 0
+         DO imy = imy_first, nmy_pair_cell
+            ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
+            IF (ipair_cell > last_pair) EXIT
+            owner = my_owner(imy)
+            IF (send_count_int(owner) == 0) THEN
+               send_displ_int(owner) = my_pos_int(imy)
+               owner_pos_real(owner) = my_pos_real(imy)
+            END IF
+            nsa = prim_basis(particle_set(pair_atoms_cell(1, ipair_cell))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            nsb = prim_basis(particle_set(pair_atoms_cell(2, ipair_cell))%atomic_kind% &
+                             kind_number)%gto_basis_set%nsgf
+            send_count_int(owner) = send_count_int(owner) + 3
+            send_count_real(owner) = send_count_real(owner) + nmatrix*nsa*nsb
+            imy_first = imy + 1
+         END DO
          CALL para_env%alltoall(send_count_int, recv_count_int, 1)
          CALL para_env%alltoall(send_count_real, recv_count_real, 1)
          recv_displ_int(0) = 0
          recv_displ_real(0) = 0
+         send_displ_real(0) = 0
          DO owner = 1, para_env%num_pe - 1
             recv_displ_int(owner) = recv_displ_int(owner - 1) + recv_count_int(owner - 1)
             recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
+            send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
          END DO
-         ALLOCATE (recv_int(SUM(recv_count_int)), recv_real(SUM(recv_count_real)))
+         ALLOCATE (recv_int(SUM(recv_count_int)), recv_real(SUM(recv_count_real)), &
+                   round_real(SUM(send_count_real)))
+         ! the positions in send_real can exceed the default integers of MPI: copy the numbers of
+         ! this round to round_real
+         DO owner = 0, para_env%num_pe - 1
+            round_real(send_displ_real(owner) + 1: &
+                       send_displ_real(owner) + send_count_real(owner)) = &
+               send_real(owner_pos_real(owner) + 1:owner_pos_real(owner) + send_count_real(owner))
+         END DO
          CALL para_env%alltoall(send_int, send_count_int, send_displ_int, &
                                 recv_int, recv_count_int, recv_displ_int)
-         CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
+         CALL para_env%alltoall(round_real, send_count_real, send_displ_real, &
                                 recv_real, recv_count_real, recv_displ_real)
-         DEALLOCATE (send_int, send_real, my_pos_int)
+         DEALLOCATE (round_real)
          pos_real = 0
          DO pos_int = 0, SIZE(recv_int) - 3, 3
             irow = recv_int(pos_int + 1)
@@ -1142,8 +1186,6 @@ CONTAINS
          END DO
          DEALLOCATE (recv_int, recv_real)
       END DO
-      CALL neighbor_list_iterator_release(nucleus_iterator)
-      CALL release_neighbor_list_sets(sac_x2c)
 
       ! M_AA(R) and M_AA(-R)^T of one atom A are computed apart and with the large coefficients of
       ! the orthonormalised primitive Gaussians, so they differ by rounding (ZnSe: 5e-5 in S_AA(0));
@@ -1200,74 +1242,54 @@ CONTAINS
    END SUBROUTINE primitive_matrices_real_space
 
 ! **************************************************************************************************
-!> \brief The next round of consecutive atom pairs (A, B, R) first_pair, ..., last_pair with at most
-!>        numbers_per_round numbers of all MPI ranks together, the pairs ipair_cell of this rank in
-!>        the round (ipair_cell - 1 = mepos modulo num_pe), the rank that owns the block
-!>        (min(A, B), max(A, B)) of each of them and the position of each block among the blocks
-!>        of the round for (or from) that owner.
+!> \brief The atom pairs (A, B, R) ipair_cell = mepos + 1, mepos + 1 + num_pe, ... that this
+!>        MPI rank computes, the rank that owns the block (min(A, B), max(A, B)) of each pair and
+!>        the position of each block among the blocks for (or from) that owner.
 !> \param template matrix with the distribution of the blocks
 !> \param pair_atoms_cell (A, B, R_1, R_2, R_3) of all pairs
 !> \param prim_basis ...
 !> \param particle_set ...
 !> \param para_env ...
 !> \param nmatrix number of matrices sent per block
-!> \param first_pair first pair of the round
-!> \param last_pair last pair of the round
-!> \param nmy_pair_cell number of pairs of this rank in the round
-!> \param my_pair_cell the pairs ipair_cell of this rank in the round
+!> \param nmy_pair_cell number of pairs of this rank
 !> \param my_owner owner of each pair of this rank
-!> \param my_pos_block number of earlier blocks of the round for the same owner
-!> \param my_pos_real number of earlier numbers of the round for the same owner
+!> \param my_pos_block number of earlier blocks for the same owner
+!> \param my_pos_real number of earlier numbers for the same owner
 !> \param count_block number of blocks for each owner
 !> \param count_real number of numbers for each owner, nmatrix n_A n_B per block
 ! **************************************************************************************************
    SUBROUTINE atom_pair_blocks_of_this_rank(template, pair_atoms_cell, prim_basis, particle_set, &
-                                            para_env, nmatrix, first_pair, last_pair, &
-                                            nmy_pair_cell, my_pair_cell, my_owner, my_pos_block, &
-                                            my_pos_real, count_block, count_real)
+                                            para_env, nmatrix, nmy_pair_cell, my_owner, &
+                                            my_pos_block, my_pos_real, count_block, count_real)
       TYPE(dbcsr_type), INTENT(IN)                       :: template
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: pair_atoms_cell
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN)                                      :: prim_basis
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      INTEGER, INTENT(IN)                                :: nmatrix, first_pair
-      INTEGER, INTENT(OUT)                               :: last_pair, nmy_pair_cell
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: my_pair_cell, my_owner, my_pos_block, &
-                                                            my_pos_real, count_block, count_real
+      INTEGER, INTENT(IN)                                :: nmatrix
+      INTEGER, INTENT(OUT)                               :: nmy_pair_cell
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: my_owner, my_pos_block
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: my_pos_real
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: count_block
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: count_real
 
-      INTEGER                                            :: first_my_pair, iatom, imy, ipair_cell, &
-                                                            jatom, npair_cell, nsa, nsb
-      INTEGER(KIND=int_8)                                :: numbers_in_round, numbers_of_pair
+      INTEGER                                            :: iatom, imy, ipair_cell, jatom, &
+                                                            npair_cell, nsa, nsb
 
       npair_cell = SIZE(pair_atoms_cell, 2)
-      numbers_in_round = 0
-      last_pair = first_pair - 1
-      DO WHILE (last_pair < npair_cell)
-         nsa = prim_basis(particle_set(pair_atoms_cell(1, last_pair + 1))%atomic_kind% &
-                          kind_number)%gto_basis_set%nsgf
-         nsb = prim_basis(particle_set(pair_atoms_cell(2, last_pair + 1))%atomic_kind% &
-                          kind_number)%gto_basis_set%nsgf
-         numbers_of_pair = nmatrix*INT(nsa*nsb, int_8)
-         IF (last_pair >= first_pair .AND. &
-             numbers_in_round + numbers_of_pair > numbers_per_round) EXIT
-         numbers_in_round = numbers_in_round + numbers_of_pair
-         last_pair = last_pair + 1
-      END DO
-
-      first_my_pair = first_pair + MODULO(para_env%mepos - first_pair + 1, para_env%num_pe)
       nmy_pair_cell = 0
-      IF (last_pair >= first_my_pair) THEN
-         nmy_pair_cell = (last_pair - first_my_pair)/para_env%num_pe + 1
+      IF (npair_cell > para_env%mepos) THEN
+         nmy_pair_cell = (npair_cell - para_env%mepos - 1)/para_env%num_pe + 1
       END IF
       ALLOCATE (count_block(0:para_env%num_pe - 1), count_real(0:para_env%num_pe - 1), &
-                my_pair_cell(nmy_pair_cell), my_owner(nmy_pair_cell), &
-                my_pos_block(nmy_pair_cell), my_pos_real(nmy_pair_cell))
+                my_owner(nmy_pair_cell), my_pos_block(nmy_pair_cell), my_pos_real(nmy_pair_cell))
       count_block(:) = 0
       count_real(:) = 0
       DO imy = 1, nmy_pair_cell
-         ipair_cell = first_my_pair + (imy - 1)*para_env%num_pe
-         my_pair_cell(imy) = ipair_cell
+         ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
          iatom = pair_atoms_cell(1, ipair_cell)
          jatom = pair_atoms_cell(2, ipair_cell)
          CALL dbcsr_get_stored_coordinates(template, MIN(iatom, jatom), MAX(iatom, jatom), &
@@ -2821,13 +2843,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_forces_and_virial'
 
-      INTEGER :: atom_a, dest, first_pair, handle, iatom, icol, ikind, imatrix, img, imy, &
-         ipair_cell, irow, iset, jatom, jkind, jset, katom, kkind, last_pair, maxco, maxcop, maxl, &
-         mepos, natom, ncoa, ncoa_c, ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, &
-         nsa, nsb, nsgf_max, nthread, owner, pos_real
+      INTEGER :: atom_a, dest, handle, iatom, icol, ikind, imatrix, img, imy, ipair_cell, irow, &
+         iset, jatom, jkind, jset, katom, kkind, maxco, maxcop, maxl, mepos, natom, ncoa, ncoa_c, &
+         ncoap, ncob, ncob_c, ncobp, nkind, nmy_pair_cell, npair_cell, nsa, nsb, nsgf_max, &
+         nthread, owner
+      INTEGER(KIND=int_8)                                :: pos_real
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: my_pos_real, numbers_from_owner
       INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_of_kind, count_block, kind_of, my_owner, &
-         my_pair_cell, my_pos_block, my_pos_real, recv_count_real, recv_displ_real, &
-         send_count_real, send_displ_real, send_fill
+         my_pos_block, recv_count_real, recv_displ_real, send_count_real, send_displ_real, &
+         send_fill
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: pair_atoms_cell
       LOGICAL                                            :: found, use_virial
       REAL(KIND=dp)                                      :: background, dab, dac, darwin_prefactor, &
@@ -2884,6 +2908,67 @@ CONTAINS
          CALL dbcsr_iterator_stop(iter)
       END DO
 
+      ! the atom pairs of this rank (as in primitive_matrices_real_space) and the weights of
+      ! their blocks from the owners
+      CALL atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
+      npair_cell = SIZE(pair_rab, 2)
+      CALL atom_pair_blocks_of_this_rank(adjoint_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
+                                         particle_set, para_env, n_primitive_matrices, &
+                                         nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
+                                         count_block, numbers_from_owner)
+      IF (SUM(numbers_from_owner) > HUGE(0)) &
+         CPABORT("X2C forces: more than 2^31 numbers for one MPI rank")
+      ALLOCATE (send_count_real(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
+                recv_count_real(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1), &
+                send_fill(0:para_env%num_pe - 1))
+      recv_count_real(:) = INT(numbers_from_owner(:))
+      send_count_real(:) = 0
+      DO ipair_cell = 1, npair_cell
+         irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
+         IF (owner /= para_env%mepos) CYCLE
+         dest = MOD(ipair_cell - 1, para_env%num_pe)
+         nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
+         nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
+         send_count_real(dest) = send_count_real(dest) + n_primitive_matrices*nsa*nsb
+      END DO
+      send_displ_real(0) = 0
+      recv_displ_real(0) = 0
+      DO owner = 1, para_env%num_pe - 1
+         send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
+         recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
+      END DO
+      ALLOCATE (send_real(SUM(send_count_real)), recv_real(SUM(recv_count_real)))
+      send_fill(:) = send_displ_real(:)
+      DO ipair_cell = 1, npair_cell
+         irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
+         CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
+         IF (owner /= para_env%mepos) CYCLE
+         dest = MOD(ipair_cell - 1, para_env%num_pe)
+         img = 1
+         IF (ASSOCIATED(x2c_kpoints)) THEN
+            img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
+                                            pair_atoms_cell(4, ipair_cell), &
+                                            pair_atoms_cell(5, ipair_cell))
+         END IF
+         DO imatrix = 1, n_primitive_matrices
+            CALL dbcsr_get_block_p(matrix=adjoint_rs(imatrix, img)%matrix, row=irow, col=icol, &
+                                   block=block, found=found)
+            CPASSERT(found)
+            send_real(send_fill(dest) + 1:send_fill(dest) + SIZE(block)) = &
+               RESHAPE(block, [SIZE(block)])
+            send_fill(dest) = send_fill(dest) + SIZE(block)
+         END DO
+      END DO
+      CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
+                             recv_real, recv_count_real, recv_displ_real)
+      DEALLOCATE (send_real)
+      DO imy = 1, nmy_pair_cell
+         my_pos_real(imy) = my_pos_real(imy) + recv_displ_real(my_owner(imy))
+      END DO
+
       maxl = 0
       nsgf_max = 0
       DO ikind = 1, nkind
@@ -2910,71 +2995,10 @@ CONTAINS
       nthread = 1
 !$    nthread = omp_get_max_threads()
       CALL neighbor_list_iterator_create(nucleus_iterator, sac_x2c, search=.TRUE., nthread=nthread)
-      ALLOCATE (send_count_real(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
-                recv_displ_real(0:para_env%num_pe - 1), send_fill(0:para_env%num_pe - 1))
-
-      ! the atom pairs in rounds as in primitive_matrices_real_space: the weights of the blocks of
-      ! the pairs of this rank in the round from their owners, then the gradients of these pairs
-      CALL atom_pairs_and_cells_on_all_ranks(sab_nl, para_env, pair_atoms_cell, pair_rab)
-      npair_cell = SIZE(pair_atoms_cell, 2)
-      last_pair = 0
-      DO WHILE (last_pair < npair_cell)
-         first_pair = last_pair + 1
-         CALL atom_pair_blocks_of_this_rank(adjoint_rs(1, 1)%matrix, pair_atoms_cell, prim_basis, &
-                                            particle_set, para_env, n_primitive_matrices, &
-                                            first_pair, last_pair, nmy_pair_cell, my_pair_cell, &
-                                            my_owner, my_pos_block, my_pos_real, count_block, &
-                                            recv_count_real)
-         send_count_real(:) = 0
-         DO ipair_cell = first_pair, last_pair
-            irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
-            icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
-            CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
-            IF (owner /= para_env%mepos) CYCLE
-            dest = MOD(ipair_cell - 1, para_env%num_pe)
-            nsa = prim_basis(particle_set(irow)%atomic_kind%kind_number)%gto_basis_set%nsgf
-            nsb = prim_basis(particle_set(icol)%atomic_kind%kind_number)%gto_basis_set%nsgf
-            send_count_real(dest) = send_count_real(dest) + n_primitive_matrices*nsa*nsb
-         END DO
-         send_displ_real(0) = 0
-         recv_displ_real(0) = 0
-         DO owner = 1, para_env%num_pe - 1
-            send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
-            recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
-         END DO
-         ALLOCATE (send_real(SUM(send_count_real)), recv_real(SUM(recv_count_real)))
-         send_fill(:) = send_displ_real(:)
-         DO ipair_cell = first_pair, last_pair
-            irow = MIN(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
-            icol = MAX(pair_atoms_cell(1, ipair_cell), pair_atoms_cell(2, ipair_cell))
-            CALL dbcsr_get_stored_coordinates(adjoint_rs(1, 1)%matrix, irow, icol, owner)
-            IF (owner /= para_env%mepos) CYCLE
-            dest = MOD(ipair_cell - 1, para_env%num_pe)
-            img = 1
-            IF (ASSOCIATED(x2c_kpoints)) THEN
-               img = x2c_kpoints%cell_to_index(pair_atoms_cell(3, ipair_cell), &
-                                               pair_atoms_cell(4, ipair_cell), &
-                                               pair_atoms_cell(5, ipair_cell))
-            END IF
-            DO imatrix = 1, n_primitive_matrices
-               CALL dbcsr_get_block_p(matrix=adjoint_rs(imatrix, img)%matrix, row=irow, &
-                                      col=icol, block=block, found=found)
-               CPASSERT(found)
-               send_real(send_fill(dest) + 1:send_fill(dest) + SIZE(block)) = &
-                  RESHAPE(block, [SIZE(block)])
-               send_fill(dest) = send_fill(dest) + SIZE(block)
-            END DO
-         END DO
-         CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
-                                recv_real, recv_count_real, recv_displ_real)
-         DEALLOCATE (send_real)
-         DO imy = 1, nmy_pair_cell
-            my_pos_real(imy) = my_pos_real(imy) + recv_displ_real(my_owner(imy))
-         END DO
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(nmy_pair_cell, my_pair_cell, pair_atoms_cell, pair_rab, particle_set, prim_basis, &
-!$OMP        nkind, nucleus_iterator, nucleus_radius, zeff, maxl, nsgf_max, maxco, maxcop, ncoset, &
+!$OMP SHARED(nmy_pair_cell, para_env, pair_atoms_cell, pair_rab, particle_set, prim_basis, nkind, &
+!$OMP        nucleus_iterator, nucleus_radius, zeff, maxl, nsgf_max, maxco, maxcop, ncoset, &
 !$OMP        my_pos_real, recv_real, natom, darwin_prefactor, use_virial, gradient) &
 !$OMP PRIVATE(imy, ipair_cell, iatom, jatom, ikind, jkind, rab, basis_a, basis_b, dab, iset, jset, &
 !$OMP         ncoa, ncob, ncoa_c, ncob_c, ncoap, ncobp, kkind, katom, rac, dac, rbc, &
@@ -2984,183 +3008,177 @@ CONTAINS
 !$OMP         vab_plus, vnab_plus, pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, &
 !$OMP         ff, gradient_thread) &
 !$OMP REDUCTION(+:pv_thread)
-         mepos = 0
-!$       mepos = omp_get_thread_num()
-         ! spherical weights of the atom pair, Cartesian weights of one pair of sets
-         ALLOCATE (weight_block(nsgf_max, nsgf_max, n_primitive_matrices), &
-                   weight(maxco, maxco, n_primitive_matrices), &
-                   weight_transposed(maxco, maxco, 2), &
-                   sab(maxco, maxco, 1), dsab(maxco, maxco, 3), &
-                   vab_plus(maxcop, maxcop, 1), vnab_plus(maxcop, maxcop, 1), &
-                   pab_plus(maxcop, maxcop, 1), integrals(maxcop, maxcop, 2), &
-                   sabc(maxco, maxco, 1), sdabc(maxco, maxco, 1, 3), sabdc(maxco, maxco, 1, 3), &
-                   pvp_work(ncoset(maxl + 1), ncoset(maxl + 1)), &
-                   verf(ncoset(maxl + 2), ncoset(maxl + 2), 2*maxl + 5), &
-                   vnuc(ncoset(maxl + 2), ncoset(maxl + 2), 2*maxl + 5), ff(0:2*maxl + 5), &
-                   gradient_thread(3, natom))
-         gradient_thread(:, :) = 0.0_dp
+      mepos = 0
+!$    mepos = omp_get_thread_num()
+      ! spherical weights of the atom pair, Cartesian weights of one pair of sets
+      ALLOCATE (weight_block(nsgf_max, nsgf_max, n_primitive_matrices), &
+                weight(maxco, maxco, n_primitive_matrices), &
+                weight_transposed(maxco, maxco, 2), &
+                sab(maxco, maxco, 1), dsab(maxco, maxco, 3), &
+                vab_plus(maxcop, maxcop, 1), vnab_plus(maxcop, maxcop, 1), &
+                pab_plus(maxcop, maxcop, 1), integrals(maxcop, maxcop, 2), &
+                sabc(maxco, maxco, 1), sdabc(maxco, maxco, 1, 3), sabdc(maxco, maxco, 1, 3), &
+                pvp_work(ncoset(maxl + 1), ncoset(maxl + 1)), &
+                verf(ncoset(maxl + 2), ncoset(maxl + 2), 2*maxl + 5), &
+                vnuc(ncoset(maxl + 2), ncoset(maxl + 2), 2*maxl + 5), ff(0:2*maxl + 5), &
+                gradient_thread(3, natom))
+      gradient_thread(:, :) = 0.0_dp
 
 !$OMP DO SCHEDULE(DYNAMIC)
-         DO imy = 1, nmy_pair_cell
-            ipair_cell = my_pair_cell(imy)
-            iatom = pair_atoms_cell(1, ipair_cell)
-            jatom = pair_atoms_cell(2, ipair_cell)
-            ikind = particle_set(iatom)%atomic_kind%kind_number
-            jkind = particle_set(jatom)%atomic_kind%kind_number
-            rab(:) = pair_rab(:, ipair_cell)
-            basis_a => prim_basis(ikind)%gto_basis_set
-            basis_b => prim_basis(jkind)%gto_basis_set
-            dab = NORM2(rab)
-            nsa = basis_a%nsgf
-            nsb = basis_b%nsgf
-            f0 = 2.0_dp
-            IF (iatom == jatom) f0 = 1.0_dp
+      DO imy = 1, nmy_pair_cell
+         ipair_cell = para_env%mepos + 1 + (imy - 1)*para_env%num_pe
+         iatom = pair_atoms_cell(1, ipair_cell)
+         jatom = pair_atoms_cell(2, ipair_cell)
+         ikind = particle_set(iatom)%atomic_kind%kind_number
+         jkind = particle_set(jatom)%atomic_kind%kind_number
+         rab(:) = pair_rab(:, ipair_cell)
+         basis_a => prim_basis(ikind)%gto_basis_set
+         basis_b => prim_basis(jkind)%gto_basis_set
+         dab = NORM2(rab)
+         nsa = basis_a%nsgf
+         nsb = basis_b%nsgf
+         f0 = 2.0_dp
+         IF (iatom == jatom) f0 = 1.0_dp
 
-            ! spherical weights of S, T, V, W and D in the orientation (A, B) of the pair
-            pos_real = my_pos_real(imy)
-            DO imatrix = 1, n_primitive_matrices
-               IF (iatom <= jatom) THEN
-                  weight_block(1:nsa, 1:nsb, imatrix) = &
-                     RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsa, nsb])
-               ELSE
-                  weight_block(1:nsa, 1:nsb, imatrix) = &
-                     TRANSPOSE(RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsb, nsa]))
-               END IF
-               pos_real = pos_real + nsa*nsb
-            END DO
+         ! spherical weights of S, T, V, W and D in the orientation (A, B) of the pair
+         pos_real = my_pos_real(imy)
+         DO imatrix = 1, n_primitive_matrices
+            IF (iatom <= jatom) THEN
+               weight_block(1:nsa, 1:nsb, imatrix) = &
+                  RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsa, nsb])
+            ELSE
+               weight_block(1:nsa, 1:nsb, imatrix) = &
+                  TRANSPOSE(RESHAPE(recv_real(pos_real + 1:pos_real + nsa*nsb), [nsb, nsa]))
+            END IF
+            pos_real = pos_real + nsa*nsb
+         END DO
 
-            DO iset = 1, basis_a%nset
-               ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
-               ncoa_c = basis_a%npgf(iset)*(ncoset(basis_a%lmax(iset)) - &
-                                            ncoset(basis_a%lmin(iset) - 1))
-               ncoap = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset) + 1)
-               DO jset = 1, basis_b%nset
-                  ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
-                  ncob_c = basis_b%npgf(jset)*(ncoset(basis_b%lmax(jset)) - &
-                                               ncoset(basis_b%lmin(jset) - 1))
-                  ncobp = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset) + 1)
+         DO iset = 1, basis_a%nset
+            ncoa = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
+            ncoa_c = basis_a%npgf(iset)*(ncoset(basis_a%lmax(iset)) - &
+                                         ncoset(basis_a%lmin(iset) - 1))
+            ncoap = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset) + 1)
+            DO jset = 1, basis_b%nset
+               ncob = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
+               ncob_c = basis_b%npgf(jset)*(ncoset(basis_b%lmax(jset)) - &
+                                            ncoset(basis_b%lmin(jset) - 1))
+               ncobp = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset) + 1)
 
-                  ! Cartesian weights of S, T (functions from l_min) and V, W, D (from l = 0)
-                  DO imatrix = 1, n_primitive_matrices
-                     CALL spherical_weights_to_cartesian(basis_a, basis_b, iset, jset, &
-                                                         weight_block(1:nsa, 1:nsb, imatrix), &
-                                                         imatrix <= 2, weight(:, :, imatrix))
-                  END DO
+               ! Cartesian weights of S, T (functions from l_min) and V, W, D (from l = 0)
+               DO imatrix = 1, n_primitive_matrices
+                  CALL spherical_weights_to_cartesian(basis_a, basis_b, iset, jset, &
+                                                      weight_block(1:nsa, 1:nsb, imatrix), &
+                                                      imatrix <= 2, weight(:, :, imatrix))
+               END DO
 
-                  ! overlap and kinetic energy
-                  dsab(1:ncoa_c, 1:ncob_c, :) = 0.0_dp
-                  CALL overlap_ab(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
-                                  basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
-                                  basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
-                                  basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
-                                  rab, sab=sab(:, :, 1), dab=dsab)
-                  fa(:) = trace_with_weight(weight(:, :, 1), dsab, ncoa_c, ncob_c)
-                  dsab(1:ncoa_c, 1:ncob_c, :) = 0.0_dp
-                  CALL kinetic(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
+               ! overlap and kinetic energy
+               dsab(1:ncoa_c, 1:ncob_c, :) = 0.0_dp
+               CALL overlap_ab(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
                                basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
                                basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
                                basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
-                               rab, kab=sab(:, :, 1), dab=dsab)
-                  fa(:) = fa(:) + trace_with_weight(weight(:, :, 2), dsab, ncoa_c, ncob_c)
-                  gradient_thread(:, iatom) = gradient_thread(:, iatom) + f0*fa(:)
-                  gradient_thread(:, jatom) = gradient_thread(:, jatom) - f0*fa(:)
-                  IF (use_virial) CALL virial_pair_force(pv_thread, f0, fa, rab)
+                               rab, sab=sab(:, :, 1), dab=dsab)
+               fa(:) = trace_with_weight(weight(:, :, 1), dsab, ncoa_c, ncob_c)
+               dsab(1:ncoa_c, 1:ncob_c, :) = 0.0_dp
+               CALL kinetic(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
+                            basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
+                            basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
+                            basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), &
+                            rab, kab=sab(:, :, 1), dab=dsab)
+               fa(:) = fa(:) + trace_with_weight(weight(:, :, 2), dsab, ncoa_c, ncob_c)
+               gradient_thread(:, iatom) = gradient_thread(:, iatom) + f0*fa(:)
+               gradient_thread(:, jatom) = gradient_thread(:, jatom) - f0*fa(:)
+               IF (use_virial) CALL virial_pair_force(pv_thread, f0, fa, rab)
 
-                  ! V, W and D of all screened nuclei C: ∂/∂A and ∂/∂B from the integrals with the
-                  ! angular momentum of A or B raised by one,
-                  ! ∂χ_a/∂A_x = 2ζ χ_(a+1_x) - a_x χ_(a-1_x)
-                  DO kkind = 1, nkind
-                     CALL nl_set_sub_iterator(nucleus_iterator, ikind, kkind, iatom, mepos=mepos)
-                     DO WHILE (nl_sub_iterate(nucleus_iterator, mepos=mepos) == 0)
-                        CALL get_iterator_info(nucleus_iterator, jatom=katom, r=rac, mepos=mepos)
-                        dac = NORM2(rac)
-                        rbc(:) = rac(:) - rab(:)
-                        dbc = NORM2(rbc)
-                        vab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
-                        vnab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
-                        pab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
-                        CALL verfc(basis_a%lmax(iset) + 1, basis_a%npgf(iset), &
-                                   basis_a%zet(:, iset), basis_a%pgf_radius(:, iset), &
-                                   MAX(basis_a%lmin(iset) - 1, 0), &
+               ! V, W and D of all screened nuclei C: ∂/∂A and ∂/∂B from the integrals with the A or
+               ! B shell raised by one, ∂χ_a/∂A_x = 2ζ χ_(a+1_x) - a_x χ_(a-1_x)
+               DO kkind = 1, nkind
+                  CALL nl_set_sub_iterator(nucleus_iterator, ikind, kkind, iatom, mepos=mepos)
+                  DO WHILE (nl_sub_iterate(nucleus_iterator, mepos=mepos) == 0)
+                     CALL get_iterator_info(nucleus_iterator, jatom=katom, r=rac, mepos=mepos)
+                     dac = NORM2(rac)
+                     rbc(:) = rac(:) - rab(:)
+                     dbc = NORM2(rbc)
+                     vab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
+                     vnab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
+                     pab_plus(1:ncoap, 1:ncob, 1) = 0.0_dp
+                     CALL verfc(basis_a%lmax(iset) + 1, basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                basis_a%pgf_radius(:, iset), MAX(basis_a%lmin(iset) - 1, 0), &
+                                basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
+                                basis_b%pgf_radius(:, jset), basis_b%lmin(jset), &
+                                screening_exponent, nucleus_radius(kkind), zeff(kkind), &
+                                zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
+                                rab, dab**2, rac, dac**2, dbc**2, vab_plus(:, :, 1), verf, &
+                                vnuc, ff, vnabc=vnab_plus(:, :, 1), pVp_sum=pab_plus(:, :, 1), &
+                                pVp=pvp_work, dkh_erfc=.TRUE.)
+                     integrals(1:ncoap, 1:ncob, 1) = vab_plus(1:ncoap, 1:ncob, 1) + &
+                                                     vnab_plus(1:ncoap, 1:ncob, 1)
+                     integrals(1:ncoap, 1:ncob, 2) = pab_plus(1:ncoap, 1:ncob, 1)
+                     fa(:) = gradient_of_first_function(weight(1:ncoa, 1:ncob, 3:4), integrals, &
+                                                        basis_a%lmax(iset), basis_a%lmin(iset), &
+                                                        basis_a%npgf(iset), basis_a%zet(:, iset))
+                     vab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
+                     vnab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
+                     pab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
+                     CALL verfc(basis_b%lmax(jset) + 1, basis_b%npgf(jset), basis_b%zet(:, jset), &
+                                basis_b%pgf_radius(:, jset), MAX(basis_b%lmin(jset) - 1, 0), &
+                                basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
+                                screening_exponent, nucleus_radius(kkind), zeff(kkind), &
+                                zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
+                                -rab, dab**2, rbc, dbc**2, dac**2, vab_plus(:, :, 1), verf, &
+                                vnuc, ff, vnabc=vnab_plus(:, :, 1), pVp_sum=pab_plus(:, :, 1), &
+                                pVp=pvp_work, dkh_erfc=.TRUE.)
+                     integrals(1:ncobp, 1:ncoa, 1) = vab_plus(1:ncobp, 1:ncoa, 1) + &
+                                                     vnab_plus(1:ncobp, 1:ncoa, 1)
+                     integrals(1:ncobp, 1:ncoa, 2) = pab_plus(1:ncobp, 1:ncoa, 1)
+                     DO imatrix = 1, 2
+                        weight_transposed(1:ncob, 1:ncoa, imatrix) = &
+                           TRANSPOSE(weight(1:ncoa, 1:ncob, imatrix + 2))
+                     END DO
+                     fb(:) = gradient_of_first_function(weight_transposed(1:ncob, 1:ncoa, :), &
+                                                        integrals, basis_b%lmax(jset), &
+                                                        basis_b%lmin(jset), basis_b%npgf(jset), &
+                                                        basis_b%zet(:, jset))
+                     sabc(1:ncoa, 1:ncob, 1) = 0.0_dp
+                     sdabc(1:ncoa, 1:ncob, 1, :) = 0.0_dp
+                     sabdc(1:ncoa, 1:ncob, 1, :) = 0.0_dp
+                     CALL overlap3(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                   basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
                                    basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
                                    basis_b%pgf_radius(:, jset), basis_b%lmin(jset), &
-                                   screening_exponent, nucleus_radius(kkind), zeff(kkind), &
-                                   zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
-                                   rab, dab**2, rac, dac**2, dbc**2, vab_plus(:, :, 1), verf, &
-                                   vnuc, ff, vnabc=vnab_plus(:, :, 1), pVp_sum=pab_plus(:, :, 1), &
-                                   pVp=pvp_work, dkh_erfc=.TRUE.)
-                        integrals(1:ncoap, 1:ncob, 1) = vab_plus(1:ncoap, 1:ncob, 1) + &
-                                                        vnab_plus(1:ncoap, 1:ncob, 1)
-                        integrals(1:ncoap, 1:ncob, 2) = pab_plus(1:ncoap, 1:ncob, 1)
-                        fa(:) = gradient_of_first_function(weight(1:ncoa, 1:ncob, 3:4), integrals, &
-                                                           basis_a%lmax(iset), basis_a%lmin(iset), &
-                                                           basis_a%npgf(iset), basis_a%zet(:, iset))
-                        vab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
-                        vnab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
-                        pab_plus(1:ncobp, 1:ncoa, 1) = 0.0_dp
-                        CALL verfc(basis_b%lmax(jset) + 1, basis_b%npgf(jset), &
-                                   basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), &
-                                   MAX(basis_b%lmin(jset) - 1, 0), &
-                                   basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), &
-                                   basis_a%pgf_radius(:, iset), basis_a%lmin(iset), &
-                                   screening_exponent, nucleus_radius(kkind), zeff(kkind), &
-                                   zeff(kkind)*(screening_exponent/pi)**1.5_dp, &
-                                   -rab, dab**2, rbc, dbc**2, dac**2, vab_plus(:, :, 1), verf, &
-                                   vnuc, ff, vnabc=vnab_plus(:, :, 1), pVp_sum=pab_plus(:, :, 1), &
-                                   pVp=pvp_work, dkh_erfc=.TRUE.)
-                        integrals(1:ncobp, 1:ncoa, 1) = vab_plus(1:ncobp, 1:ncoa, 1) + &
-                                                        vnab_plus(1:ncobp, 1:ncoa, 1)
-                        integrals(1:ncobp, 1:ncoa, 2) = pab_plus(1:ncobp, 1:ncoa, 1)
-                        DO imatrix = 1, 2
-                           weight_transposed(1:ncob, 1:ncoa, imatrix) = &
-                              TRANSPOSE(weight(1:ncoa, 1:ncob, imatrix + 2))
-                        END DO
-                        fb(:) = gradient_of_first_function(weight_transposed(1:ncob, 1:ncoa, :), &
-                                                           integrals, basis_b%lmax(jset), &
-                                                           basis_b%lmin(jset), basis_b%npgf(jset), &
-                                                           basis_b%zet(:, jset))
-                        sabc(1:ncoa, 1:ncob, 1) = 0.0_dp
-                        sdabc(1:ncoa, 1:ncob, 1, :) = 0.0_dp
-                        sabdc(1:ncoa, 1:ncob, 1, :) = 0.0_dp
-                        CALL overlap3(basis_a%lmax(iset), basis_a%npgf(iset), &
-                                      basis_a%zet(:, iset), basis_a%pgf_radius(:, iset), &
-                                      basis_a%lmin(iset), basis_b%lmax(jset), basis_b%npgf(jset), &
-                                      basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), &
-                                      basis_b%lmin(jset), &
-                                      0, 1, [screening_exponent], [nucleus_radius(kkind)], 0, &
-                                      rab, dab, rac, dac, rbc, dbc, sabc, sdabc=sdabc, sabdc=sabdc)
-                        fa_darwin(:) = darwin_prefactor*zeff(kkind)* &
-                                       trace_with_weight(weight(:, :, darwin_row), &
-                                                         sdabc(:, :, 1, :), ncoa, ncob)
-                        fc_darwin(:) = darwin_prefactor*zeff(kkind)* &
-                                       trace_with_weight(weight(:, :, darwin_row), &
-                                                         sabdc(:, :, 1, :), ncoa, ncob)
-                        ! D: ∂/∂B by translation; V, W: ∂/∂C by translation
-                        fa(:) = fa(:) + fa_darwin(:)
-                        fb(:) = fb(:) - fa_darwin(:) - fc_darwin(:)
-                        fc(:) = -fa(:) - fb(:)
-                        gradient_thread(:, iatom) = gradient_thread(:, iatom) + f0*fa(:)
-                        gradient_thread(:, jatom) = gradient_thread(:, jatom) + f0*fb(:)
-                        gradient_thread(:, katom) = gradient_thread(:, katom) + f0*fc(:)
-                        IF (use_virial) THEN
-                           CALL virial_pair_force(pv_thread, f0, fa, rac)
-                           CALL virial_pair_force(pv_thread, f0, fb, rbc)
-                        END IF
-                     END DO
+                                   0, 1, [screening_exponent], [nucleus_radius(kkind)], 0, &
+                                   rab, dab, rac, dac, rbc, dbc, sabc, sdabc=sdabc, sabdc=sabdc)
+                     fa_darwin(:) = darwin_prefactor*zeff(kkind)* &
+                                    trace_with_weight(weight(:, :, darwin_row), sdabc(:, :, 1, :), &
+                                                      ncoa, ncob)
+                     fc_darwin(:) = darwin_prefactor*zeff(kkind)* &
+                                    trace_with_weight(weight(:, :, darwin_row), sabdc(:, :, 1, :), &
+                                                      ncoa, ncob)
+                     ! D: ∂/∂B by translation; V, W: ∂/∂C by translation
+                     fa(:) = fa(:) + fa_darwin(:)
+                     fb(:) = fb(:) - fa_darwin(:) - fc_darwin(:)
+                     fc(:) = -fa(:) - fb(:)
+                     gradient_thread(:, iatom) = gradient_thread(:, iatom) + f0*fa(:)
+                     gradient_thread(:, jatom) = gradient_thread(:, jatom) + f0*fb(:)
+                     gradient_thread(:, katom) = gradient_thread(:, katom) + f0*fc(:)
+                     IF (use_virial) THEN
+                        CALL virial_pair_force(pv_thread, f0, fa, rac)
+                        CALL virial_pair_force(pv_thread, f0, fb, rbc)
+                     END IF
                   END DO
                END DO
             END DO
          END DO
+      END DO
 !$OMP END DO
 !$OMP CRITICAL(x2c_forces_critical)
-         gradient(:, :) = gradient(:, :) + gradient_thread(:, :)
+      gradient(:, :) = gradient(:, :) + gradient_thread(:, :)
 !$OMP END CRITICAL(x2c_forces_critical)
-         DEALLOCATE (weight_block, weight, weight_transposed, sab, dsab, vab_plus, vnab_plus, &
-                     pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, ff, &
-                     gradient_thread)
+      DEALLOCATE (weight_block, weight, weight_transposed, sab, dsab, vab_plus, vnab_plus, &
+                  pab_plus, integrals, sabc, sdabc, sabdc, pvp_work, verf, vnuc, ff, &
+                  gradient_thread)
 !$OMP END PARALLEL
-         DEALLOCATE (recv_real)
-      END DO
       CALL neighbor_list_iterator_release(nucleus_iterator)
       CALL release_neighbor_list_sets(sac_x2c)
 
