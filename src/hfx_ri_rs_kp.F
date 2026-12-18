@@ -121,21 +121,21 @@ MODULE hfx_ri_rs_kp
    USE qs_overlap,                      ONLY: build_overlap_force
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE ri_rs_api,                       ONLY: &
-        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
-        X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, Z_lP_times_coulomb_matrix, &
-        add_exchange_energy_derivative_Z_lP, add_exchange_energy_singular_correction, &
-        add_ll_matrices_times_vectors, ao_bloch_sums_on_grid, budget_after_reserve, &
-        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
-        compute_K_q_from_metric_and_coulomb, discard_auto_ri_basis_of_first_geometry, &
-        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-        exchange_singular_correction_virial, forces_stress_from_ao_values, &
-        forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
-        full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, image_weights_of_ll, &
-        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
-        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
-        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
-        ri_rs_first_geometry_type, ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, &
-        set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
+        X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
+        Z_lP_times_coulomb_matrix, add_exchange_energy_derivative_Z_lP, &
+        add_exchange_energy_singular_correction, add_ll_matrices_times_vectors, &
+        ao_bloch_sums_on_grid, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
+        compute_G_ll_k_from_MOs, compute_K_q_from_metric_and_coulomb, &
+        discard_auto_ri_basis_of_first_geometry, exchange_energy_and_derivative_from_Phi_PQ, &
+        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+        forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
+        forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
+        grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
+        ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
+        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
+        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
+        ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
+        store_grid_and_auto_ri_of_first_geometry
    USE scf_control_types,               ONLY: scf_control_type
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
@@ -345,7 +345,7 @@ CONTAINS
       ALLOCATE (K_k, MOLD=P_k)
       DO ispin = 1, ri_rs_hfx%nspins
          ! With Y = U + U†, accumulate H = ϕ† U† ϕ over all grid batches.
-         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), K_k(:, :, :, ispin), project=.TRUE.)
+         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), K_k(:, :, :, ispin))
 
          ! Complete K = α s (H + H†) and add the 1/q² singularity (zero for erfc).
          !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(K_k, 3) > 1) &
@@ -814,16 +814,13 @@ CONTAINS
       !
       !      Ξ_lμ(k) = ∂E_x/∂ϕ_μ(k,r_l) = (α s/N_k) Σ_σ Σ_ν ([Yϕ]_lν(k) P_νμ(k))*
       !
-      CALL hfx_energy_derivative_ao_on_grid(ri_rs_hfx, P_k, hf_fraction, xi)
-
       ! 3. Derivative of E_x with respect to the fit coefficients and the RI Coulomb matrix
       !    [M⁺ V M⁺]_PQ(q), with Φ_ll'(R) = -(s/2) D_ll'(R)² and its Fourier transform Φ_ll'(q),
       !
       !      R_lP(q) = N_q ∂E_x/∂Z_lP(q)* = α Σ_σ Σ_l'Q Φ_ll'(q) Z_l'Q(q) [M⁺ V M⁺]_QP(q)
       !      Φ_PQ(q) = N_q ∂E_x/∂[M⁺ V M⁺]_QP(q) = α Σ_σ Σ_ll' Z_lP(q)* Φ_ll'(q) Z_l'Q(q)
       !
-      CALL hfx_energy_derivative_fit_coefficients(ri_rs_hfx, P_k, hf_fraction, dE_dZ, &
-                                                  dE_dZ_zero, Phi_PQ)
+      CALL hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, xi, dE_dZ, dE_dZ_zero, Phi_PQ)
 
       ! 4. Derivative of E_x with respect to the RI metric and the Coulomb matrix; F is the
       !    derivative of the regularized inverse M⁺ of the RI metric,
@@ -871,80 +868,43 @@ CONTAINS
    END SUBROUTINE hfx_ri_rs_kp_forces_stress
 
 ! **************************************************************************************************
-!> \brief Derivative of the HFX energy with respect to the AOs on the grid at the owned
-!>        k points, summed over the spins σ,
+!> \brief Exchange derivatives on the grid, summed over spins. Each batch of D(k) is transformed
+!>        once to D(R). The products -V(R) D(R) and -(s/2) D(R)² transform to Y(k) and Φ(q).
 !>
-!>          Ξ_lμ(k) = ∂E_x/∂ϕ_μ(k,r_l) = (α s/N_k) Σ_σ Σ_ν ([Yϕ]_lν(k) P_νμ(k))*,
+!>          Ξ_lμ(k) = ∂E_x/∂ϕ_μ(k,r_l) = (α s/N_k) Σ_σ Σ_ν ([Yϕ]_lν(k) P_νμ(k))*
+!>          R_lP(q) = N_q ∂E_x/∂Z_lP(q)* = α Σ_σ Σ_l'Q Φ_ll'(q) Z_l'Q(q) [M⁺ V M⁺]_QP(q)
+!>          Φ_PQ(q) = N_q ∂E_x/∂[M⁺ V M⁺]_QP(q) = α Σ_σ Σ_ll' Z_lP(q)* Φ_ll'(q) Z_l'Q(q)
 !>
-!>        with [Yϕ]_lν(k) of hfx_matrix_at_k_points (step a), so that
-!>        dE_x = 2 Re Σ_k Σ_lμ Ξ_lμ(k) dϕ_μ(k,r_l).
+!>        The q points of Z_lP(q) are owned by the rank MOD(q, ranks).
 !> \param ri_rs_hfx RI-RS HFX data of the current geometry
 !> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
 !> \param hf_fraction fraction α of the HFX
 !> \param xi Ξ_lμ(k), allocated here, indexed (l, μ, local k, 1)
-! **************************************************************************************************
-   SUBROUTINE hfx_energy_derivative_ao_on_grid(ri_rs_hfx, P_k, hf_fraction, xi)
-      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
-      COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
-      REAL(KIND=dp), INTENT(IN)                          :: hf_fraction
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: xi(:, :, :, :)
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: exchange_times_ao(:, :, :)
-      INTEGER                                            :: ikp_local, ispin, n_grid, nkp_local
-      REAL(KIND=dp)                                      :: alpha_s_per_k
-
-      n_grid = ri_rs_hfx%ri_rs%n_grid_points
-      nkp_local = ri_rs_hfx%k_counts(ri_rs_hfx%ri_rs%para_env%mepos)
-      alpha_s_per_k = hf_fraction*ri_rs_hfx%spin_factor/REAL(ri_rs_hfx%kpoints%nkp, dp)
-      ALLOCATE (xi(n_grid, ri_rs_hfx%n_ao, nkp_local, 1), SOURCE=z_zero)
-      ALLOCATE (exchange_times_ao, MOLD=ri_rs_hfx%ao_on_grid)
-      DO ispin = 1, ri_rs_hfx%nspins
-         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), exchange_times_ao, project=.FALSE.)
-         DO ikp_local = 1, nkp_local
-            xi(:, :, ikp_local, 1) = &
-               xi(:, :, ikp_local, 1) + &
-               alpha_s_per_k*CONJG(MATMUL(exchange_times_ao(:, :, ikp_local), &
-                                          P_k(:, :, ikp_local, ispin)))
-         END DO
-      END DO
-
-   END SUBROUTINE hfx_energy_derivative_ao_on_grid
-
-! **************************************************************************************************
-!> \brief Derivative of the HFX energy with respect to the fit coefficients Z_lP(q) and the
-!>        RI Coulomb matrix [M⁺ V M⁺]_PQ(q) at the owned q points, summed over the spins σ. With
-!>        Φ_ll'(R) = -(s/2) D_ll'(R)² and its Fourier transform Φ_ll'(q),
-!>
-!>          R_lP(q) = N_q ∂E_x/∂Z_lP(q)* = α Σ_σ Σ_l'Q Φ_ll'(q) Z_l'Q(q) [M⁺ V M⁺]_QP(q)
-!>          Φ_PQ(q) = N_q ∂E_x/∂[M⁺ V M⁺]_QP(q) = α Σ_σ Σ_ll' Z_lP(q)* Φ_ll'(q) Z_l'Q(q)
-!>
-!>        (add_exchange_energy_derivative_Z_lP). The (r_l, r_l') and the Fourier transforms are
-!>        those of the q points of Z_lP(q), owned by the rank MOD(q, ranks).
-!> \param ri_rs_hfx RI-RS HFX data of the current geometry
-!> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
-!> \param hf_fraction fraction α of the HFX
 !> \param dE_dZ R_lP(q), allocated here, indexed (l, P, owned q)
 !> \param dE_dZ_zero R_lP(q=0) when q = 0 is not a point of the q mesh but the
 !>        q point N_k + 1 of forces_stress_from_fit_coefficients; allocated here, zero because E_x
 !>        does not depend on Z_lP(q=0)
 !> \param Phi_PQ Φ_PQ(q), allocated here, indexed (owned q)
 ! **************************************************************************************************
-   SUBROUTINE hfx_energy_derivative_fit_coefficients(ri_rs_hfx, P_k, hf_fraction, dE_dZ, &
-                                                     dE_dZ_zero, Phi_PQ)
+   SUBROUTINE hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, xi, dE_dZ, dE_dZ_zero, Phi_PQ)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: hf_fraction
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: dE_dZ(:, :, :), dE_dZ_zero(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: xi(:, :, :, :), dE_dZ(:, :, :), &
+                                                            dE_dZ_zero(:, :)
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: Phi_PQ(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_energy_derivative_fit_coefficients'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_energy_derivatives_on_grid'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), orbitals(:, :, :), &
-                                                            Phi_ll_q(:, :, :), Z_times_V(:, :, :)
-      INTEGER                                            :: handle, i, iq_local, ispin, n_batches, &
-                                                            n_grid, n_q_solved, n_RI
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), &
+                                                            exchange_times_ao(:, :, :), &
+                                                            orbitals(:, :, :), Z_times_V(:, :, :)
+      INTEGER                                            :: handle, i, ikp_local, iq_local, ispin, &
+                                                            n_batches, n_grid, n_q_solved, n_RI, &
+                                                            nkp_local
       INTEGER, ALLOCATABLE                               :: q_counts(:), q_in_send_order(:)
+      REAL(KIND=dp)                                      :: alpha_s_per_k
       REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(X_ll_fft_type)                                :: plan_q
@@ -967,20 +927,37 @@ CONTAINS
          ALLOCATE (Phi_PQ(iq_local)%values(n_RI, n_RI, 1), SOURCE=0.0_dp)
       END DO
       CALL Z_lP_times_coulomb_matrix(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%coulomb_q, Z_times_V)
+      nkp_local = ri_rs_hfx%k_counts(para_env%mepos)
+      alpha_s_per_k = hf_fraction*ri_rs_hfx%spin_factor/REAL(ri_rs_hfx%kpoints%nkp, dp)
       DO ispin = 1, ri_rs_hfx%nspins
          CALL density_orbitals_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), orbitals, weights)
          DO i = 1, n_batches
-            CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, i, n_batches, para_env, plan_q, .FALSE., &
-                                 q_in_send_order, forward_on_q_mesh=.TRUE., reuse=ri_rs_hfx%ll(i)%plan)
-            CALL G_ll_minus_k_from_conjugate_G_ll_k(plan_q)
-            ALLOCATE (D_k(plan_q%n_ll, 1, ri_rs_hfx%kpoints%nkp), Phi_ll_q(plan_q%n_ll, 1, SIZE(q_in_send_order)))
-            CALL compute_G_ll_k_from_MOs(plan_q, para_env, orbitals, weights, D_k)
-            CALL add_exchange_energy_derivative_Z_lP(ri_rs_hfx%ri_rs_kp, plan_q, D_k, &
-                                                     ri_rs_hfx%spin_factor, q_counts, Z_times_V, &
-                                                     Phi_ll_q, dE_dZ, Phi_PQ)
-            DEALLOCATE (D_k, Phi_ll_q)
-            CALL X_ll_fft_release(plan_q)
+            ASSOCIATE (batch => ri_rs_hfx%ll(i))
+               ALLOCATE (D_k(batch%plan%n_ll, 1, ri_rs_hfx%kpoints%nkp))
+               CALL compute_G_ll_k_from_MOs(batch%plan, para_env, orbitals, weights, D_k)
+               ! For a single batch the orbitals and Yϕ need never coexist.
+               IF (i == n_batches) DEALLOCATE (orbitals, weights)
+               IF (i == 1) ALLOCATE (exchange_times_ao(n_grid, ri_rs_hfx%n_ao, nkp_local), SOURCE=z_zero)
+               ! Both forward FFT inputs are live at once, even on an unshifted mesh.
+               CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, i, n_batches, para_env, plan_q, .FALSE., &
+                                    q_in_send_order, forward_on_q_mesh=.TRUE.)
+               CALL exchange_operator_times_orbitals(batch%plan, batch%V_R, D_k, para_env, &
+                                                     ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, exchange_times_ao, &
+                                                     plan_q=plan_q, square_scale=-0.5_dp*ri_rs_hfx%spin_factor)
+               ! Reuse the full k-mesh buffer for the selected q points after applying Y(k).
+               CALL add_exchange_energy_derivative_Z_lP(ri_rs_hfx%ri_rs_kp, plan_q, q_counts, Z_times_V, &
+                                                        D_k(:, :, :SIZE(q_in_send_order)), dE_dZ, Phi_PQ)
+               CALL X_ll_fft_release(plan_q)
+               DEALLOCATE (D_k)
+            END ASSOCIATE
          END DO
+         IF (ispin == 1) ALLOCATE (xi(n_grid, ri_rs_hfx%n_ao, nkp_local, 1), SOURCE=z_zero)
+         DO ikp_local = 1, nkp_local
+            xi(:, :, ikp_local, 1) = xi(:, :, ikp_local, 1) + &
+                                     alpha_s_per_k*CONJG(MATMUL(exchange_times_ao(:, :, ikp_local), &
+                                                                P_k(:, :, ikp_local, ispin)))
+         END DO
+         DEALLOCATE (exchange_times_ao)
       END DO
       dE_dZ(:, :, :) = hf_fraction*dE_dZ
       DO iq_local = 1, n_q_solved
@@ -990,7 +967,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE hfx_energy_derivative_fit_coefficients
+   END SUBROUTINE hfx_energy_derivatives_on_grid
 
 ! **************************************************************************************************
 !> \brief Derivative of the HFX energy with respect to the RI metric M_PQ(q) and the Coulomb
@@ -1183,14 +1160,12 @@ CONTAINS
 !> \brief Apply Y_ll'(k) = -Σ_R e^{ik·R} V_ll'(R) D_ll'(R) to the AOs, one batch at a time.
 !> \param ri_rs_hfx grid, AOs, FFT plans and cached V_ll'(R)
 !> \param P_k density matrix of one spin at the owned k points
-!> \param exchange Yϕ or the partial AO projection ϕ† U† ϕ for Y = U + U†
-!> \param project return the partial AO projection instead of Yϕ
+!> \param exchange partial AO projection ϕ† U† ϕ for Y = U + U†
 ! **************************************************************************************************
-   SUBROUTINE exchange_on_grid(ri_rs_hfx, P_k, exchange, project)
+   SUBROUTINE exchange_on_grid(ri_rs_hfx, P_k, exchange)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: exchange(:, :, :)
-      LOGICAL, INTENT(IN)                                :: project
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), orbitals(:, :, :)
       INTEGER                                            :: i
@@ -1203,7 +1178,7 @@ CONTAINS
             ALLOCATE (D_k(batch%plan%n_ll, 1, ri_rs_hfx%kpoints%nkp))
             CALL compute_G_ll_k_from_MOs(batch%plan, ri_rs_hfx%ri_rs%para_env, orbitals, weights, D_k)
             CALL exchange_operator_times_orbitals(batch%plan, batch%V_R, D_k, ri_rs_hfx%ri_rs%para_env, &
-                                                  ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, exchange, project)
+                                                  ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, exchange, project=.TRUE.)
             DEALLOCATE (D_k)
          END ASSOCIATE
       END DO
@@ -1297,10 +1272,15 @@ CONTAINS
       nk = REAL(ri_rs_hfx%kpoints%nkp, dp)
       n_ll = INT(n_grid, int_8)*(n_grid + 1)/2
       ! Only V(R) stays resident on the untruncated Γ-centred q mesh. D(k) or V(q) and the FFT input
-      ! are needed for one batch only, along with the MPI send buffer. The fit derivative also holds Φ(q).
+      ! are needed for one batch only, along with the MPI send buffer. The two forward transforms
+      ! share the output array and need separate packed inputs for the derivatives.
       cached = real_bytes*nk*REAL((n_ll + n_rank - 1)/n_rank, dp) + REAL(X_ll_fft_batch_bytes, dp)
       work = (complex_bytes + real_bytes)*nk
-      IF (ri_rs_hfx%ri_rs%forces_in_run) work = work + complex_bytes*nk
+      IF (ri_rs_hfx%ri_rs%forces_in_run) THEN
+         work = work + real_bytes*nk
+         IF (ri_rs_hfx%nspins > 1) cached = cached + &
+                                            complex_bytes*REAL(n_grid, dp)*ri_rs_hfx%n_ao*MAXVAL(ri_rs_hfx%k_counts)
+      END IF
       DO WHILE (2*n_batches <= MIN(max_batches, (n_grid + 1)/2))
          ! Rounding the end of a batch to a whole column adds at most n_grid pairs.
          n_batch = MIN(n_ll, n_ll/n_batches + n_grid)

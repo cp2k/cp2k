@@ -443,9 +443,11 @@ CONTAINS
 !> \param orbitals ψ_n(k,r_l), indexed (l, n, own k)
 !> \param exchange_times_orbitals Kψ or its one-sided projection, incremented by the grid columns of the plan
 !> \param project accumulate ψ† U† ψ for K = U + U† instead of Kψ
+!> \param plan_q prepare the fit derivative in a separate q-mesh input from the same D(R)
+!> \param square_scale prefactor -s/2 of D(R)²
 ! **************************************************************************************************
    SUBROUTINE exchange_operator_times_orbitals(plan, V_R, D_ll_k, para_env, k_counts, orbitals, &
-                                               exchange_times_orbitals, project)
+                                               exchange_times_orbitals, project, plan_q, square_scale)
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: V_R(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: D_ll_k(:, :, :)
@@ -454,11 +456,14 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: orbitals(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT) :: exchange_times_orbitals(:, :, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: project
+      TYPE(X_ll_fft_type), INTENT(INOUT), OPTIONAL       :: plan_q
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: square_scale
 
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
 
       ALLOCATE (cell_active(SIZE(V_R, 3)), SOURCE=.TRUE.)
-      CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp)
+      CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp, &
+                           square_scale=square_scale, square_plan=plan_q)
       CALL X_ll_fft_execute(plan, D_ll_k, cell_active, 'E^EXX: product V D of the exchange operator')
       CALL add_ll_matrices_times_vectors(D_ll_k, para_env, plan, k_counts, orbitals, &
                                          exchange_times_orbitals, plan%output_batch, project)
@@ -504,22 +509,17 @@ CONTAINS
 !>          R_lP(q) = Σ_l' Φ_ll'(q) [Z V]_l'P(q).
 !>
 !> \param ri_rs_kp Z_lP(q) and para_env that owns the q points
-!> \param plan (r_l, r_l') and cells R, with the q points in the order of q_counts
-!> \param D_ll_k density matrix D_ll'(k), indexed ((l,l') of this rank, 1, k in the order of the
-!>        plan)
-!> \param spin_degeneracy s
+!> \param plan Φ(R) packed for the forward FFT to q points in the order of q_counts
 !> \param q_counts number of q points of each rank, indexed (rank), from 0
 !> \param Z_times_V [Z V]_lP(q) of Z_lP_times_coulomb_matrix, indexed (l, P, own q)
 !> \param Phi_ll_q Φ_ll'(q), indexed ((l,l') of this rank, 1, q in the order of the plan)
 !> \param dE_dZ_lP R_lP(q) is added, indexed (l, P, own q)
 !> \param Phi_PQ Φ_PQ(q) of the (r_l, r_l') of the plan is added, for the own q
 ! **************************************************************************************************
-   SUBROUTINE add_exchange_energy_derivative_Z_lP(ri_rs_kp, plan, D_ll_k, spin_degeneracy, &
-                                                  q_counts, Z_times_V, Phi_ll_q, dE_dZ_lP, Phi_PQ)
+   SUBROUTINE add_exchange_energy_derivative_Z_lP(ri_rs_kp, plan, q_counts, Z_times_V, Phi_ll_q, &
+                                                  dE_dZ_lP, Phi_PQ)
       TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: D_ll_k(:, :, :)
-      REAL(KIND=dp), INTENT(IN)                          :: spin_degeneracy
       INTEGER, INTENT(IN)                                :: q_counts(0:)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: Z_times_V(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: Phi_ll_q(:, :, :)
@@ -532,8 +532,6 @@ CONTAINS
 
       para_env => ri_rs_kp%ri_rs%para_env
       ALLOCATE (cell_active(SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), SOURCE=.TRUE.)
-      CALL X_ll_k_to_cells(D_ll_k, plan)
-      CALL X_ll_k_to_cells(D_ll_k, plan, product_scale=-0.5_dp*spin_degeneracy)
       CALL X_ll_fft_execute(plan, Phi_ll_q, cell_active, 'E^EXX: product D D of dE^EXX/dZ_lP')
       CALL add_ll_matrices_times_vectors(Phi_ll_q, para_env, plan, q_counts, Z_times_V, &
                                          dE_dZ_lP)
