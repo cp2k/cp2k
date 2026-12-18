@@ -146,12 +146,16 @@ get_virial_b_normal(const orbital a, const orbital b, const int i, const int j,
                     const double zetb, const double rab[3],
                     const cab_store *cab) {
 
+  // At b_j = 0, down(j, b) would clamp to b and up(i, ...) could then
+  // index a shell beyond the allocated range.
+  const double angular =
+      b.l[j] == 0 ? 0.0 : b.l[j] * cab_get(cab, a, up(i, down(j, b)));
   return 2.0 * zetb *
              (cab_get(cab, up(i, up(j, a)), b) -
               cab_get(cab, up(i, a), b) * rab[j] -
               cab_get(cab, up(j, a), b) * rab[i] +
               cab_get(cab, a, b) * rab[j] * rab[i]) -
-         b.l[j] * cab_get(cab, a, up(i, down(j, b)));
+         angular;
 }
 
 /*******************************************************************************
@@ -236,8 +240,9 @@ static process_ldiffs process_get_ldiffs(bool calculate_forces,
   }
 
   if (calculate_virial) {
+    // Both centers use the doubly raised A shell. The angular term on B
+    // lowers one power before raising another, preserving its total degree.
     ldiffs.la_max_diff += 1;
-    ldiffs.lb_max_diff += 1;
   }
 
   if (compute_tau) {
