@@ -448,7 +448,7 @@ CONTAINS
       ASSOCIATE (g_hat => pw_grid%g_hat, g_hatmap => pw_grid%g_hatmap, pmapl => pw_grid%mapl%pos, &
                  pmapm => pw_grid%mapm%pos, pmapn => pw_grid%mapn%pos, nmapl => pw_grid%mapl%neg, &
                  nmapm => pw_grid%mapm%neg, nmapn => pw_grid%mapn%neg, ngpts => SIZE(pw_grid%gsq), &
-                 npts => pw_grid%npts, yzq => pw_grid%para%yzq)
+                 npts => pw_grid%npts)
          ! initialize map array to minus one, to guarantee memory
          ! range checking errors (just to be sure)
          g_hatmap(:, :) = -1
@@ -473,26 +473,33 @@ CONTAINS
                END DO
             END IF
          ELSE
-            DO gpt = 1, ngpts
-               l = pmapl(g_hat(1, gpt))
-               m = pmapm(g_hat(2, gpt)) + 1
-               n = pmapn(g_hat(3, gpt)) + 1
-               !ATTENTION: C-mapping [start-index=0] !!!!
-               !ATTENTION: potential integer overflow !!!!
-               mn = yzq(m, n) - 1
-               g_hatmap(gpt, 1) = l + npts(1)*mn
-            END DO
-            IF (pw_grid%grid_span == HALFSPACE) THEN
+            CPASSERT(ALLOCATED(pw_grid%para%yzq))
+            ASSOCIATE (yzq => pw_grid%para%yzq)
+               IF (INT(npts(1), KIND=int_8)*INT(MAX(MAXVAL(yzq), 0), KIND=int_8) > &
+                   INT(HUGE(0), KIND=int_8)) THEN
+                  CPABORT("g_hatmap index exceeds 32-bit integer range")
+               END IF
                DO gpt = 1, ngpts
-                  l = nmapl(g_hat(1, gpt))
-                  m = nmapm(g_hat(2, gpt)) + 1
-                  n = nmapn(g_hat(3, gpt)) + 1
+                  l = pmapl(g_hat(1, gpt))
+                  m = pmapm(g_hat(2, gpt)) + 1
+                  n = pmapn(g_hat(3, gpt)) + 1
                   !ATTENTION: C-mapping [start-index=0] !!!!
                   !ATTENTION: potential integer overflow !!!!
                   mn = yzq(m, n) - 1
-                  g_hatmap(gpt, 2) = l + npts(1)*mn
+                  g_hatmap(gpt, 1) = l + npts(1)*mn
                END DO
-            END IF
+               IF (pw_grid%grid_span == HALFSPACE) THEN
+                  DO gpt = 1, ngpts
+                     l = nmapl(g_hat(1, gpt))
+                     m = nmapm(g_hat(2, gpt)) + 1
+                     n = nmapn(g_hat(3, gpt)) + 1
+                     !ATTENTION: C-mapping [start-index=0] !!!!
+                     !ATTENTION: potential integer overflow !!!!
+                     mn = yzq(m, n) - 1
+                     g_hatmap(gpt, 2) = l + npts(1)*mn
+                  END DO
+               END IF
+            END ASSOCIATE
          END IF
       END ASSOCIATE
 
