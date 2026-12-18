@@ -438,8 +438,8 @@ CONTAINS
       CPASSERT(SIZE(index_to_cell, 2) > 0)
       CPASSERT(SIZE(weights) == SIZE(index_to_cell, 2))
 
-      ra_pbc = pbc(ra, cell)
-      rb_pbc = pbc(rb, cell)
+      ra_pbc = pbc_stable(ra, cell)
+      rb_pbc = pbc_stable(rb, cell)
       DO i_image = 1, SIZE(index_to_cell, 2)
          rab = ra_pbc - (rb_pbc + MATMUL(cell%hmat, REAL(index_to_cell(:, i_image), KIND=dp)))
          distances(i_image) = NORM2(rab)
