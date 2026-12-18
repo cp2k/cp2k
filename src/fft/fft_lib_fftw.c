@@ -11,10 +11,12 @@
 #include "fft_utils.h"
 
 #include "../base/cp_assert.h"
+#include <limits.h>
 #include <math.h>
 #include <omp.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -775,6 +777,118 @@ static void execute_threaded_3d_c2c_1d(const bool direction,
   }
 }
 
+/*******************************************************************************
+ * \brief Gather FFTW wisdom from all ranks in comm to rank 0 and export it.
+ * \param wisdom_file Path to the FFTW wisdom file.
+ * \param comm MPI communicator spanning ranks participating in finalization.
+ ******************************************************************************/
+static void merge_and_export_wisdom(const char *wisdom_file,
+                                    const cp_mpi_comm_t comm) {
+  const int nprocs = cp_mpi_comm_size(comm);
+  const int my_rank = cp_mpi_comm_rank(comm);
+  if (nprocs > 1) {
+    char *local_str = NULL;
+    int send_len = 0;
+    if (my_rank != 0) {
+      local_str = fftw_export_wisdom_to_string();
+      if (local_str != NULL) {
+        const size_t len = strlen(local_str);
+        if (len < (size_t)INT_MAX) {
+          send_len = (int)(len + 1);
+        } else {
+          fprintf(stderr,
+                  "Exporting FFTW wisdom from rank %d skipped: wisdom string "
+                  "exceeds INT_MAX.\n",
+                  my_rank);
+          fftw_free(local_str);
+          local_str = NULL;
+          send_len = 0;
+        }
+      }
+    }
+
+    int *const sendcounts = calloc((size_t)nprocs, sizeof(int));
+    int *const recvcounts = calloc((size_t)nprocs, sizeof(int));
+    int *const sdispls = calloc((size_t)nprocs, sizeof(int));
+    int *const rdispls = calloc((size_t)nprocs, sizeof(int));
+    cp_assert(sendcounts != NULL && recvcounts != NULL && sdispls != NULL &&
+              rdispls != NULL);
+
+    sendcounts[0] = send_len;
+    cp_mpi_alltoall_int(sendcounts, 1, recvcounts, 1, comm);
+
+    int do_gather = 1;
+    char *recvbuf = NULL;
+    if (my_rank == 0) {
+      size_t total = 0;
+      for (int r = 1; r < nprocs; r++) {
+        if (recvcounts[r] > 0) {
+          if (total > (size_t)INT_MAX - (size_t)recvcounts[r]) {
+            fprintf(stderr,
+                    "Merging FFTW wisdom skipped: total wisdom size exceeds "
+                    "INT_MAX.\n");
+            do_gather = 0;
+            break;
+          }
+          rdispls[r] = (int)total;
+          total += (size_t)recvcounts[r];
+        }
+      }
+      if (do_gather && total > 0) {
+        recvbuf = malloc(total);
+        if (recvbuf == NULL) {
+          fprintf(stderr,
+                  "Merging FFTW wisdom skipped: memory allocation failed.\n");
+          do_gather = 0;
+        }
+      }
+    }
+
+    cp_mpi_bcast_int(&do_gather, 1, 0, comm);
+
+    if (do_gather) {
+      char dummy = '\0';
+      const void *const sendbuf = (local_str != NULL) ? local_str : &dummy;
+      void *const rbuf = (recvbuf != NULL) ? recvbuf : &dummy;
+      cp_mpi_alltoallv_byte(sendbuf, sendcounts, sdispls, rbuf, recvcounts,
+                            rdispls, comm);
+      if (my_rank == 0 && recvbuf != NULL) {
+        int import_failures = 0;
+        for (int r = 1; r < nprocs; r++) {
+          if (recvcounts[r] > 0) {
+            recvbuf[rdispls[r] + recvcounts[r] - 1] = '\0';
+            if (fftw_import_wisdom_from_string(recvbuf + rdispls[r]) == 0) {
+              import_failures++;
+            }
+          }
+        }
+        if (import_failures > 0) {
+          fprintf(stderr, "Importing FFTW wisdom from %d MPI rank(s) failed.\n",
+                  import_failures);
+        }
+      }
+    }
+
+    free(recvbuf);
+    free(rdispls);
+    free(sdispls);
+    free(recvcounts);
+    free(sendcounts);
+    if (local_str != NULL) {
+      fftw_free(local_str);
+    }
+  }
+
+  if (my_rank == 0) {
+    if (fftw_export_wisdom_to_filename(wisdom_file) == 0) {
+      fprintf(stderr,
+              "Exporting FFTW wisdom to '%s' failed! Maybe writing access is "
+              "missing.\n",
+              wisdom_file);
+    }
+  }
+}
+
 #endif
 
 /*******************************************************************************
@@ -827,14 +941,20 @@ int fft_fftw_init_lib(const fftw_plan_type fftw_planning_flag,
     has_guru_interface = is_guru_interface_available();
   }
 
-  // Export wisdom after intializing the library to ensure correct threading
+  // Import wisdom after initializing the library to ensure correct threading
   // etc.
-  if (wisdom_file != NULL) {
-    const bool is_print_rank = cp_mpi_comm_rank(cp_mpi_get_comm_world()) == 0;
-    const int error = fftw_import_wisdom_from_filename(wisdom_file);
-    if (false && error != 0 && is_print_rank)
-      fprintf(stderr,
-              "Importing wisdom failed! Maybe the file does not exist.");
+  if (wisdom_file != NULL && wisdom_file[0] != '\0') {
+    const int status_wisdom = fftw_import_wisdom_from_filename(wisdom_file);
+    if (status_wisdom == 0 && cp_mpi_comm_rank(cp_mpi_get_comm_world()) == 0) {
+      FILE *const f = fopen(wisdom_file, "r");
+      if (f != NULL) {
+        (void)fclose(f);
+        fprintf(stderr,
+                "Importing FFTW wisdom from '%s' failed! The file may be "
+                "corrupted or incompatible.\n",
+                wisdom_file);
+      }
+    }
   }
 
   is_initialized = true;
@@ -851,9 +971,10 @@ int fft_fftw_init_lib(const fftw_plan_type fftw_planning_flag,
 /*******************************************************************************
  * \brief Finalize the FFT library (if not done externally).
  * \param wisdom_file Path to the FFTW wisdom file.
+ * \param comm MPI communicator spanning ranks participating in finalization.
  * \author Frederick Stein
  ******************************************************************************/
-void fft_fftw_finalize_lib(const char *wisdom_file) {
+void fft_fftw_finalize_lib(const char *wisdom_file, const cp_mpi_comm_t comm) {
 #if defined(__FFTW3)
   cp_assert(omp_get_num_threads() == 1);
   if (!is_initialized) {
@@ -876,11 +997,8 @@ void fft_fftw_finalize_lib(const char *wisdom_file) {
   omp_destroy_nest_lock(&cache_lock);
   // Export wisdom before finalizing the library to ensure storing the correct
   // threading etc.
-  if (wisdom_file != NULL) {
-    const int error = fftw_export_wisdom_to_filename(wisdom_file);
-    if (false && error != 0 && cp_mpi_comm_rank(cp_mpi_get_comm_world()))
-      fprintf(stderr,
-              "Exporting wisdom failed! Maybe writing access is missing.");
+  if (wisdom_file != NULL && wisdom_file[0] != '\0') {
+    merge_and_export_wisdom(wisdom_file, comm);
   }
   is_initialized = false;
   fftw_planning_mode = -1;
@@ -888,6 +1006,7 @@ void fft_fftw_finalize_lib(const char *wisdom_file) {
 #else
   cp_assert(false && "The grid library was not compiled with FFTW support.");
   (void)wisdom_file;
+  (void)comm;
 #endif
 }
 

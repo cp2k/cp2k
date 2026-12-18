@@ -155,8 +155,9 @@ CONTAINS
       IF (runtest(2) /= 0) CALL matmul_test(para_env, test_matmul=.TRUE., test_dgemm=.FALSE., iw=iw)
       IF (runtest(5) /= 0) CALL matmul_test(para_env, test_matmul=.FALSE., test_dgemm=.TRUE., iw=iw)
       !
-      IF (runtest(3) /= 0) CALL fft_test(iw, globenv%fftw_plan_type, &
-                                         globenv%fftw_wisdom_file_name)
+      IF (runtest(3) /= 0) CALL fft_test(para_env, iw, globenv%fftw_plan_type, &
+                                         globenv%fftw_wisdom_file_name, &
+                                         globenv%fftw_wisdom_file_explicit)
       !
       IF (runtest(4) /= 0) CALL eri_test(iw)
       !
@@ -545,17 +546,21 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Tests the performance of all available FFT libraries for 3D FFTs
+!> \param para_env ...
 !> \param iw ...
 !> \param fftw_plan_type ...
 !> \param wisdom_file where FFTW3 should look to save/load wisdom
+!> \param export_wisdom whether to export FFTW3 wisdom upon finalization
 !> \par History
 !>      none
 !> \author JGH  6-NOV-2000
 ! **************************************************************************************************
-   SUBROUTINE fft_test(iw, fftw_plan_type, wisdom_file)
+   SUBROUTINE fft_test(para_env, iw, fftw_plan_type, wisdom_file, export_wisdom)
 
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER                                            :: iw, fftw_plan_type
       CHARACTER(LEN=*), INTENT(IN)                       :: wisdom_file
+      LOGICAL, INTENT(IN)                                :: export_wisdom
 
       INTEGER, PARAMETER :: backends(2) = [FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_BACKEND_GPU], &
          ndate(3) = [12, 48, 96]
@@ -672,7 +677,11 @@ CONTAINS
          DEALLOCATE (cb)
          DEALLOCATE (cc)
 
-         CALL finalize_fft(wisdom_file)
+         IF (export_wisdom) THEN
+            CALL finalize_fft(wisdom_file, para_env=para_env)
+         ELSE
+            CALL finalize_fft("")
+         END IF
       END DO
 
    END SUBROUTINE fft_test
@@ -785,7 +794,11 @@ CONTAINS
       CALL ca%release()
       CALL pw_grid_release(grid)
       CALL cell_release(box)
-      CALL finalize_fft(globenv%fftw_wisdom_file_name)
+      IF (globenv%fftw_wisdom_file_explicit) THEN
+         CALL finalize_fft(globenv%fftw_wisdom_file_name, para_env=para_env)
+      ELSE
+         CALL finalize_fft("")
+      END IF
 
       CALL timestop(handle)
 
@@ -1026,7 +1039,11 @@ CONTAINS
 
       ! cleanup
       CALL cell_release(box)
-      CALL finalize_fft(globenv%fftw_wisdom_file_name)
+      IF (globenv%fftw_wisdom_file_explicit) THEN
+         CALL finalize_fft(globenv%fftw_wisdom_file_name, para_env=para_env)
+      ELSE
+         CALL finalize_fft("")
+      END IF
 
    END SUBROUTINE pw_fft_test
 

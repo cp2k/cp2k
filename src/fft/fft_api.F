@@ -130,46 +130,66 @@ CONTAINS
          END FUNCTION fft_library_init_c
       END INTERFACE
 
-      ALLOCATE (wisdom_file_c(LEN_TRIM(wisdom_file) + 1))
-      DO i = 1, LEN_TRIM(wisdom_file)
-         wisdom_file_c(i) = wisdom_file(i:i)
-      END DO
-      wisdom_file_c(LEN_TRIM(wisdom_file) + 1) = C_NULL_CHAR
+      IF (LEN_TRIM(wisdom_file) > 0) THEN
+         ALLOCATE (wisdom_file_c(LEN_TRIM(wisdom_file) + 1))
+         DO i = 1, LEN_TRIM(wisdom_file)
+            wisdom_file_c(i) = wisdom_file(i:i)
+         END DO
+         wisdom_file_c(LEN_TRIM(wisdom_file) + 1) = C_NULL_CHAR
 
-      status = INT(fft_library_init_c(backend, planning_mode, &
-                                      LOGICAL(use_guru_interface, C_BOOL), C_LOC(wisdom_file_c)))
+         status = INT(fft_library_init_c(backend, planning_mode, &
+                                         LOGICAL(use_guru_interface, C_BOOL), C_LOC(wisdom_file_c)))
 
-      DEALLOCATE (wisdom_file_c)
+         DEALLOCATE (wisdom_file_c)
+      ELSE
+         status = INT(fft_library_init_c(backend, planning_mode, &
+                                         LOGICAL(use_guru_interface, C_BOOL), C_NULL_PTR))
+      END IF
 
    END SUBROUTINE fft_library_init
 
 ! **************************************************************************************************
 !> \brief Finalize FFT library
 !> \param wisdom_file ...
+!> \param mpi_comm ...
 !> \author Frederick Stein
 ! **************************************************************************************************
-   SUBROUTINE fft_library_finalize(wisdom_file)
+   SUBROUTINE fft_library_finalize(wisdom_file, mpi_comm)
       CHARACTER(LEN=*), INTENT(IN)                       :: wisdom_file
+      CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: mpi_comm
 
       CHARACTER(KIND=C_CHAR, LEN=1), ALLOCATABLE, &
          DIMENSION(:), TARGET                            :: wisdom_file_c
       INTEGER                                            :: i
+      INTEGER(C_INT), TARGET                             :: comm_handle
+      TYPE(C_PTR)                                        :: comm_ptr, wisdom_ptr
       INTERFACE
-         SUBROUTINE fft_library_finalize_c(wisdom_file) BIND(C, name="fft_library_finalize_F")
+         SUBROUTINE fft_library_finalize_c(wisdom_file, fortran_comm) &
+            BIND(C, name="fft_library_finalize_F")
             IMPORT :: C_PTR
-            TYPE(C_PTR), VALUE :: wisdom_file
+            TYPE(C_PTR), VALUE :: wisdom_file, fortran_comm
          END SUBROUTINE fft_library_finalize_c
       END INTERFACE
 
-      ALLOCATE (wisdom_file_c(LEN_TRIM(wisdom_file) + 1))
-      DO i = 1, LEN_TRIM(wisdom_file)
-         wisdom_file_c(i) = wisdom_file(i:i)
-      END DO
-      wisdom_file_c(LEN_TRIM(wisdom_file) + 1) = C_NULL_CHAR
+      wisdom_ptr = C_NULL_PTR
+      IF (LEN_TRIM(wisdom_file) > 0) THEN
+         ALLOCATE (wisdom_file_c(LEN_TRIM(wisdom_file) + 1))
+         DO i = 1, LEN_TRIM(wisdom_file)
+            wisdom_file_c(i) = wisdom_file(i:i)
+         END DO
+         wisdom_file_c(LEN_TRIM(wisdom_file) + 1) = C_NULL_CHAR
+         wisdom_ptr = C_LOC(wisdom_file_c)
+      END IF
 
-      CALL fft_library_finalize_c(C_LOC(wisdom_file_c))
+      comm_ptr = C_NULL_PTR
+      IF (PRESENT(mpi_comm)) THEN
+         comm_handle = INT(mpi_comm%get_handle(), C_INT)
+         comm_ptr = C_LOC(comm_handle)
+      END IF
 
-      DEALLOCATE (wisdom_file_c)
+      CALL fft_library_finalize_c(wisdom_ptr, comm_ptr)
+
+      IF (ALLOCATED(wisdom_file_c)) DEALLOCATE (wisdom_file_c)
 
    END SUBROUTINE fft_library_finalize
 
