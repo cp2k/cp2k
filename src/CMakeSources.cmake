@@ -359,7 +359,6 @@ list(
   kpoint_unfolding.F
   kpoint_z_vector_solver.F
   kpsym.F
-  pseudopotentials/libgrpp_integrals.F
   pseudopotentials/semilocal_ecp.F
   pseudopotentials/relativistic_ecp.F
   pseudopotentials/grpp_methods.F
@@ -1622,48 +1621,6 @@ list(
   base/machine_memory.c
   base/openmp_trace.c
   common/cp_data_dir.c)
-
-list(
-  APPEND
-  CP2K_SRCS_C
-  grpp/grpp_angular_integrals.c
-  grpp/grpp_binomial.c
-  grpp/grpp_diff_gaussian.c
-  grpp/grpp_factorial.c
-  grpp/grpp_fortran.c
-  grpp/grpp_full_grpp_integrals.c
-  grpp/grpp.c
-  grpp/grpp_integrals_gradient.c
-  grpp/grpp_init_finalize.c
-  grpp/grpp_kinetic.c
-  grpp/grpp_lmatrix.c
-  grpp/grpp_momentum.c
-  grpp/grpp_norm_gaussian.c
-  grpp/grpp_nuclear_attraction.c
-  grpp/grpp_nuclear_models.c
-  grpp/grpp_outercore_integrals.c
-  grpp/grpp_overlap.c
-  grpp/grpp_overlap_gradient.c
-  grpp/grpp_parameters.c
-  grpp/grpp_potential.c
-  grpp/grpp_radial_type1_integral.c
-  grpp/grpp_radial_type2_integral.c
-  grpp/grpp_screening.c
-  grpp/grpp_shell.c
-  grpp/grpp_specfunc_bessel_table.c
-  grpp/grpp_specfunc_boys.c
-  grpp/grpp_specfunc_dawson.c
-  grpp/grpp_specfunc_fermi_sk.c
-  grpp/grpp_specfunc_gfun.c
-  grpp/grpp_specfunc_scaled_mod_sph_bessel.c
-  grpp/grpp_spherical_harmonics.c
-  grpp/grpp_spin_orbit_integrals.c
-  grpp/grpp_type1_integrals.c
-  grpp/grpp_type1_mcmurchie_davidson.c
-  grpp/grpp_type2_integrals.c
-  grpp/grpp_utils.c)
-
-list(APPEND CP2K_SRCS_F grpp/libgrpp.F)
 
 set(CP2K_SRCS_CPP torch_c_api.cpp ace_c_api.cpp)
 

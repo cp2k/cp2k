@@ -38,7 +38,6 @@ FLAG_EXCEPTIONS = (
     r"LIBINT2_MAX_AM_eri",
     r"LIBINT2?_(?:ACCUM_INTS|CONTRACTED_INTS|FLOP_COUNT|MAX_VECLEN|PROFILE)$",
     r"CP2K_LIBINT_IMAGE_CONTRACTION$",
-    r"LIBGRPP",
     r"M_",
     r"XC_MAJOR_VERSION",
     r"XC_MINOR_VERSION",
@@ -72,8 +71,6 @@ FLAG_EXCEPTIONS = (
     r"LIBXSMM_VERSION2",
     r"LIBXSMM_VERSION3",
     r"LIBXSMM_VERSION4",
-    r"LIBGRPP_.+",
-    r"TEST_LIBGRPP_.+",
     r"__LIBXSMM2",
     r"CPVERSION",
     r"_WIN32",
@@ -159,7 +156,6 @@ BSD_PATHS = (
     "src/fft/gpu/",
     "src/fft/LICENSE",
 )
-MIT_PATHS = ("src/grpp/",)
 
 # Redistributed data that is not covered by the CP2K source licenses. Every file
 # below these paths (except the LICENSE file itself) must declare its license
@@ -306,13 +302,7 @@ def check_file(path: pathlib.Path) -> List[str]:
     # check banner
     year = datetime.now(timezone.utc).year
     bsd_licensed = any(str(path).startswith(p) for p in BSD_PATHS)
-    mit_licensed = any(str(path).startswith(p) for p in MIT_PATHS)
-    if bsd_licensed:
-        spdx = "BSD-3-Clause    "
-    elif mit_licensed:
-        spdx = "MIT             "
-    else:
-        spdx = "GPL-2.0-or-later"
+    spdx = "BSD-3-Clause    " if bsd_licensed else "GPL-2.0-or-later"
 
     if fn_ext == ".F" and not content.startswith(BANNER_F.format(year, spdx)):
         warnings += [f"{path}: Copyright banner malformed"]
