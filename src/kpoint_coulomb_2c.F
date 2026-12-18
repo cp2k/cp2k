@@ -1202,7 +1202,7 @@ CONTAINS
       TYPE column_pairs
          COMPLEX(KIND=dp), ALLOCATABLE :: ref_left(:, :), ref_right(:, :)
          COMPLEX(KIND=dp), ALLOCATABLE :: left(:, :), right(:, :)
-         REAL(KIND=dp), ALLOCATABLE    :: rows(:, :), cols(:, :)
+         REAL(KIND=dp), ALLOCATABLE    :: rows(:, :), cols(:, :), delta(:, :)
       END TYPE column_pairs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_ewald_reciprocal'
@@ -1322,15 +1322,15 @@ CONTAINS
       parallel_terms = distributed .OR. (ndim == 3 .AND. SIZE(local_q, 2) == 1)
       accumulator = C_NULL_PTR
       paired_q = .FALSE.
+      ! Only exact half-grid transfers map the reciprocal lattice onto itself under p -> -p.
+      IF (ndim == 3 .AND. ALLOCATED(transforms)) paired_q = ALL(2*local_q == ANINT(2*local_q), DIM=1)
       IF (ndim == 3 .AND. ALLOCATED(transforms) .AND. PRESENT(V_k) .AND. nr >= 512 .AND. &
           SIZE(local_q, 2) > 0 .AND. .NOT. omp_in_parallel()) THEN
          IF (local_gemm_ewald_available() .AND. IS_CONTIGUOUS(V_k)) THEN
-            ! Only exact half-grid transfers map the reciprocal lattice onto itself under p -> -p.
-            paired_q = ALL(2*local_q == ANINT(2*local_q), DIM=1)
             column_bytes = INT(nr, C_SIZE_T)*dp_size
-            ! Allocate a complex-sized region. Paired q points use its real half,
-            ! while ordinary q points retain the full complex accumulator.
-            matrix_bytes = 2_C_SIZE_T*column_bytes*nr
+            ! A batch of only self-conjugate q points needs just the real increment.
+            matrix_bytes = column_bytes*nr
+            IF (.NOT. ALL(paired_q)) matrix_bytes = 2*matrix_bytes
             panel_bytes = 2*column_bytes*batch_size
             CALL offload_activate_chosen_device()
             CALL offload_mem_info(available, total)
@@ -1351,7 +1351,6 @@ CONTAINS
          CALL timestop(handle)
          RETURN
       END IF
-      paired_q = .FALSE.
       IF (parallel_terms) THEN
          CALL accumulate_q(1)
       ELSE
@@ -1395,6 +1394,7 @@ CONTAINS
             ALLOCATE (pairs%right(nr, nt))
             IF (paired) THEN
                ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nr, 2*nt))
+               IF (.NOT. C_ASSOCIATED(accumulator)) ALLOCATE (pairs%delta(nr, MIN(nr, 2*nt)))
             ELSE
                ALLOCATE (pairs%left(nr, nt))
             END IF
@@ -1405,7 +1405,7 @@ CONTAINS
          END IF
          ALLOCATE (f0(nb), plus(nb), minus(nb))
          IF (ndim == 3) THEN
-            IF (paired) THEN
+            IF (paired .AND. C_ASSOCIATED(accumulator)) THEN
                CALL offload_device_zero(accumulator, column_bytes*nr)
             ELSE IF (C_ASSOCIATED(accumulator)) THEN
                CALL offload_device_h2d(accumulator, C_LOC(V_k(1, 1, iq)), matrix_bytes)
@@ -1449,7 +1449,7 @@ CONTAINS
                   END DO
                END DO
             END DO
-            IF (paired) THEN
+            IF (paired .AND. C_ASSOCIATED(accumulator)) THEN
                ! Reuse a panel for the real increment. The input may have a nonzero imaginary part.
                DO first = 1, nr, SIZE(pairs%rows, 2)
                   nt = MIN(SIZE(pairs%rows, 2), nr - first + 1)
@@ -1604,7 +1604,7 @@ CONTAINS
          INTEGER, INTENT(IN)                                :: nt, iq
          REAL(KIND=dp), INTENT(IN), OPTIONAL                :: factors(:)
 
-         INTEGER                                            :: j
+         INTEGER                                            :: first, j, last, width
 
          IF (distributed) THEN
             CALL dgemm('N', 'T', nr, nc, 2*nt, 1.0_dp, pairs%rows, nr, pairs%cols, nc, &
@@ -1619,8 +1619,23 @@ CONTAINS
                      pairs%rows(:, 2*j) = AIMAG(pairs%right(:, j))
                      pairs%cols(:, 2*j - 1:2*j) = factors(j)*pairs%rows(:, 2*j - 1:2*j)
                   END DO
-                  CALL gemm_ctx%gemm('N', 'T', nr, nr, 2*nt, 1.0_dp, pairs%cols, nr, pairs%rows, nr, &
-                                     1.0_dp, accumulator, nr)
+                  IF (C_ASSOCIATED(accumulator)) THEN
+                     CALL gemm_ctx%gemm('N', 'T', nr, nr, 2*nt, 1.0_dp, pairs%cols, nr, pairs%rows, nr, &
+                                        1.0_dp, accumulator, nr)
+                  ELSE
+                     ! Form only the upper block triangle. Mirror the real increment, leaving the
+                     ! input matrix untouched except for the addition on each side.
+                     DO first = 1, nr, SIZE(pairs%delta, 2)
+                        width = MIN(SIZE(pairs%delta, 2), nr - first + 1)
+                        last = first + width - 1
+                        CALL dgemm('N', 'T', last, width, 2*nt, 1.0_dp, pairs%cols, nr, pairs%rows(first, 1), nr, &
+                                   0.0_dp, pairs%delta, nr)
+                        V_k(:last, first:last, iq) = V_k(:last, first:last, iq) + pairs%delta(:last, :width)
+                        DO j = 1, first - 1
+                           V_k(first:last, j, iq) = V_k(first:last, j, iq) + pairs%delta(j, :width)
+                        END DO
+                     END DO
+                  END IF
                   RETURN
                END IF
                IF (PRESENT(factors)) THEN
