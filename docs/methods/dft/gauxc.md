@@ -430,12 +430,10 @@ seeds with equivalent translated neighbor environments assign the outer energy q
 normalization includes all images with nonzero compact support, so the atom-image weights sum to
 one. For a fully periodic cell the compact window uses an inner plateau `inner = outer/2` where
 `outer` is chosen from the equal-volume Wigner-Seitz radius `R_WS` of the periodic subspace:
-`outer = k*R_WS` with `k` selected from the number of atoms per cell: `4*R_WS` for 1-3 atoms,
-`3*R_WS` for 4-12 atoms, and `2*R_WS` for more than 12 atoms (3D). The same tiers are selected in
-lower dimensions via the equivalent Wigner-Seitz-to-mean-spacing ratio `R_WS/spacing` with thresholds
-0.94 and 1.44 (giving 1-2, 3-6, and >=7 atoms per cell in 2D, and 1, 2, and >=3 atoms in 1D). All
-branches scale with the periodic-subspace measure (volume, in-plane area, or wire length). The
-model's Gaussian descriptor convolutions
+`outer = k*R_WS` with `k` selected from the discrete atom count: `4*R_WS` for 3 or fewer atoms,
+`3*R_WS` for 4-11 atoms, and `2*R_WS` for 12 or more atoms. The atom-count selection is fixed for
+the calculation and does not jump under cell strain. All branches scale with the periodic-subspace
+measure (volume, in-plane area, or wire length). The model's Gaussian descriptor convolutions
 instead use the unpartitioned radial/Lebedev weights and the periodic fields on the complete
 target-atom grid, since a self-image window would truncate those convolutions at a cell-dependent
 distance. Radial/angular quadrature and the periodic energy partition still require convergence.
