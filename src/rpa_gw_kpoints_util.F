@@ -533,8 +533,9 @@ CONTAINS
       CALL dbcsr_iterator_start(iter, mat_P_omega(1)%matrix)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
          CALL dbcsr_iterator_next_block(iter, row, col, data_block)
+         ! Keep the same images as compute_v_transl and compute_weight_re_im.
          CALL minimum_image_weights(particle_set(row)%r, particle_set(col)%r, &
-                                    cell, index_to_cell_P, weights)
+                                    cell, index_to_cell_P, weights, use_stable_pbc=.FALSE.)
          ! Keep the Gamma block unchanged until its contributions to all other images are copied.
          DO i_cell = num_cells_P, 1, -1
             CALL dbcsr_get_block_p(matrix=mat_P_omega(i_cell)%matrix, row=row, col=col, &

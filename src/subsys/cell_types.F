@@ -423,12 +423,14 @@ CONTAINS
 !> \param cell Simulation cell used to wrap the positions and translate the images.
 !> \param index_to_cell Candidate lattice translations, indexed (direction, image).
 !> \param weights Normalized image weights; non-nearest images receive zero.
+!> \param use_stable_pbc Select the half-cell convention of the associated Bloch phases.
 ! **************************************************************************************************
-   SUBROUTINE minimum_image_weights(ra, rb, cell, index_to_cell, weights)
+   SUBROUTINE minimum_image_weights(ra, rb, cell, index_to_cell, weights, use_stable_pbc)
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: index_to_cell
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: weights
+      LOGICAL, INTENT(IN)                                :: use_stable_pbc
 
       INTEGER                                            :: i_image
       REAL(KIND=dp), DIMENSION(3)                        :: ra_pbc, rab, rb_pbc
@@ -438,8 +440,13 @@ CONTAINS
       CPASSERT(SIZE(index_to_cell, 2) > 0)
       CPASSERT(SIZE(weights) == SIZE(index_to_cell, 2))
 
-      ra_pbc = pbc_stable(ra, cell)
-      rb_pbc = pbc_stable(rb, cell)
+      IF (use_stable_pbc) THEN
+         ra_pbc = pbc_stable(ra, cell)
+         rb_pbc = pbc_stable(rb, cell)
+      ELSE
+         ra_pbc = pbc(ra, cell)
+         rb_pbc = pbc(rb, cell)
+      END IF
       DO i_image = 1, SIZE(index_to_cell, 2)
          rab = ra_pbc - (rb_pbc + MATMUL(cell%hmat, REAL(index_to_cell(:, i_image), KIND=dp)))
          distances(i_image) = NORM2(rab)

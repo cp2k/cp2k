@@ -59,10 +59,17 @@ CONTAINS
 
       ! Roundoff must not move either atom to the opposite pair of nearest images.
       CALL scaled_to_real(r, [0.5_dp - delta, 0.0_dp, 0.0_dp], cell)
-      CALL minimum_image_weights(r, origin, cell, images, weights)
+      CALL minimum_image_weights(r, origin, cell, images, weights, use_stable_pbc=.TRUE.)
       IF (ANY(ABS(weights - [0.5_dp, 0.5_dp, 0.0_dp]) > delta)) ERROR STOP "Unexpected half-cell image weights"
-      CALL minimum_image_weights(origin, r, cell, images, weights)
+      CALL minimum_image_weights(origin, r, cell, images, weights, use_stable_pbc=.TRUE.)
       IF (ANY(ABS(weights - [0.0_dp, 0.5_dp, 0.5_dp]) > delta)) ERROR STOP "Unexpected reverse half-cell image weights"
+
+      ! Opposite faces coincide in the stable gauge, but ordinary pbc maps them a cell apart.
+      CALL scaled_to_real(r, [0.5_dp, 0.0_dp, 0.0_dp], cell)
+      CALL minimum_image_weights(-r, r, cell, images, weights, use_stable_pbc=.TRUE.)
+      IF (ANY(ABS(weights - [0.0_dp, 1.0_dp, 0.0_dp]) > delta)) ERROR STOP "Unexpected stable boundary image"
+      CALL minimum_image_weights(-r, r, cell, images, weights, use_stable_pbc=.FALSE.)
+      IF (ANY(ABS(weights - [0.0_dp, 0.0_dp, 1.0_dp]) > delta)) ERROR STOP "Unexpected ordinary boundary image"
 
       scaled = [0.5_dp - delta, -0.5_dp + delta, 1.5_dp - delta]
       CALL scaled_to_real(r, scaled, cell)

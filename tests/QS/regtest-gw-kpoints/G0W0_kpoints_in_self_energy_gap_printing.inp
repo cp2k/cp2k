@@ -46,7 +46,7 @@
             RI_SIGMA_X
             &KPOINT_SET
               NPOINTS 3
-              SPECIAL_POINT 0.5 0.0 0.0
+              SPECIAL_POINT 0.0 0.0 0.5
               SPECIAL_POINT 0.0 0.0 0.0
             &END KPOINT_SET
             &PRINT

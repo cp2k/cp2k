@@ -3451,7 +3451,7 @@ CONTAINS
       NULLIFY (cell, particle_set)
       CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set)
       CALL fm_gamma_to_kp(cfm_ikp, fm_Gamma, cell, particle_set, atom_from_bf, &
-                          kpoints%index_to_cell, kpoints%xkp(:, ikp))
+                          kpoints%index_to_cell, kpoints%xkp(:, ikp), use_stable_pbc=.TRUE.)
 
       CALL timestop(handle)
 
