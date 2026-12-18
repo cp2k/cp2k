@@ -6,4 +6,5 @@
 "graph_b111.inp"                    = [{matcher = "M031", tol = 1.0E-10, ref = 216887.72848}]
 "graph_b111_gapw.inp"               = [{matcher = "M031", tol = 1.0E-10, ref = 171732.313733}]
 "Si8_cell_vectors_non_positive.inp" = [{matcher = "E_total", tol = 1.0E-10, ref = -31.467701833002362}]
+"O_fcc_steep_diffuse_g.inp"         = [{matcher = "E_total", tol = 1.0E-08, ref = -12.553260790684623}]
 #EOF

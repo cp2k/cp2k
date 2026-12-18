@@ -1,0 +1,56 @@
+# One oxygen atom in a small fcc cell with a steep and a diffuse g function: the products of these functions
+# centred on neighbouring atoms are wider than the largest radius of the real-space grids was set up for
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT O_fcc_steep_diffuse_g
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      NGRIDS 5
+      REL_CUTOFF 20
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      CHOLESKY OFF
+      EPS_EIGVAL 1.0E-5
+      IGNORE_CONVERGENCE_FAILURE
+      MAX_SCF 3
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 2.687 2.687 2.687
+      ALPHA_BETA_GAMMA 60.0 60.0 60.0
+    &END CELL
+    &COORD
+      O 0.0 0.0 0.0
+    &END COORD
+    &KIND O
+      POTENTIAL GTH-PBE-q6
+      &BASIS
+        3
+        1 0 1 3 1 1
+        5.0 0.3 0.3
+        1.2 0.5 0.5
+        0.3 0.4 0.4
+        1 4 4 1 1
+        5.1 1.0
+        1 4 4 1 1
+        0.06 1.0
+      &END BASIS
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
