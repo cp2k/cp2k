@@ -82,6 +82,15 @@ MODULE ri_rs_kp_compute_d_lP_analytic
       INTEGER, ALLOCATABLE :: index(:)
    END TYPE pair_lookup_type
 
+   TYPE rotation_type
+      REAL(dp), ALLOCATABLE :: adjoint(:, :, :)
+   END TYPE rotation_type
+
+   TYPE ri_projection_type
+      INTEGER :: atom = 0, op = 0
+      REAL(dp), ALLOCATABLE :: coefficients(:, :)
+   END TYPE ri_projection_type
+
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_analytic'
 
    ! A product ϕ_μ ϕ_ν (μ0 νS'|P T') is skipped below this fraction of the d_lP accuracy. The fit
@@ -183,8 +192,8 @@ CONTAINS
 
       INTEGER :: accumulator_rows(2), block(9), cell_shift(3), handle, i_block, i_pair, i_slot, &
          i_unique, iatom, iimage, il, it, mepos, my_rank_group, n_done, n_folded, n_kept, n_l, &
-         n_pairs, n_pairs_with_segments, n_ranks_per_group, n_RI, n_slots, n_T, n_unique_of_rank, &
-         n_unique_of_rank_group, next_progress, num_pe, rank_in_group
+         n_pairs, n_pairs_with_segments, n_projections, n_ranks_per_group, n_RI, n_slots, n_T, &
+         n_unique_of_rank, n_unique_of_rank_group, next_progress, num_pe, op, rank_in_group
       INTEGER(int_8)                                     :: n_blocks, n_blocks_contracted, &
                                                             n_integral_evaluations, n_rows_kept, &
                                                             n_unique
@@ -195,8 +204,8 @@ CONTAINS
          row_bounds(:), row_of(:, :)
       LOGICAL                                            :: auto_select, rpa_derivative
       LOGICAL, ALLOCATABLE                               :: block_of_derivative(:)
-      REAL(dp) :: accuracy, buffer_GB, image_GB, pair_GB, peak_GB, products_ri, rows_ri, setup_GB, &
-         start_time, t_loop, threshold, time_analytic, time_quadrature
+      REAL(dp) :: accuracy, buffer_GB, image_GB, pair_GB, peak_GB, products_ri, rotation_GB, &
+         rows_ri, setup_GB, start_time, t_loop, threshold, time_analytic, time_quadrature
       REAL(dp), ALLOCATABLE :: accumulator(:, :), ao_envelope(:, :), ao_max(:, :), ao_norm(:, :), &
          ao_products_at_rows(:), atom_position(:, :), charge(:), charge_thread(:), cutoffs(:), &
          d_lP_of_rows(:), estimated_cost_of_row(:), flops(:), integrals_of_kept_products(:), &
@@ -207,6 +216,8 @@ CONTAINS
       TYPE(mp_comm_type)                                 :: rank_group_comm, &
                                                             same_rank_in_all_groups_comm
       TYPE(pair_lookup_type)                             :: pair_code
+      TYPE(ri_projection_type), ALLOCATABLE              :: projection(:, :)
+      TYPE(rotation_type), ALLOCATABLE                   :: rotation(:)
       TYPE(space_group_type)                             :: group
       TYPE(three_centre_context_type)                    :: ctx
       TYPE(three_centre_workspace_type), ALLOCATABLE     :: ws(:)
@@ -346,14 +357,15 @@ CONTAINS
       DO il = 1, n_l
          estimated_cost_of_row(il) = REAL(MAX(1, COUNT(row_of(il, :) /= 0)), dp)**2
       END DO
-      ! Each local row holds one AO norm per image in addition to the accumulator. Every
-      ! thread holds three integral buffers of up to
-      ! n_ao(a) n_ao(b) reference RI functions of one RI atom (the integrals of the unique block, the rotated and the
-      ! contracted integrals); the four-fold size also covers the integrals of the kept products, which are not
-      ! larger than the contracted integrals.
-      buffer_GB = 4.0_dp*real_bytes*REAL(MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1), dp)**2* &
-                  REAL(MAXVAL([(nsgf_ri(ri_rs_kp, iatom), iatom=1, ri_rs_kp%ri_rs%n_atom)]), &
-                       dp)/bytes_per_GB
+      ! Each thread holds the unique, contracted and selected integrals. Bound the AUTO_RI
+      ! cache by the maximum number of point-group operations, even for supercells.
+      n_projections = 0
+      IF (ri_rs_kp%auto_ri%enabled .AND. ANY(.NOT. group%is_pure_translation)) n_projections = MIN(48, group%n_op)
+      buffer_GB = real_bytes*(SIZE(U_atom, 1) + 2.0_dp*SIZE(U_atom, 2))* &
+                  REAL(MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1), dp)**2/bytes_per_GB
+      IF (n_projections > 0) THEN
+         buffer_GB = buffer_GB + real_bytes*SIZE(U_atom, 1)*SIZE(U_atom, 2)*(n_projections + 1)/bytes_per_GB
+      END IF
       ! Count the arrays already allocated against the same budget as quadrature. Pairs and
       ! thread buffers are live during contraction but released before reduction and gather.
       setup_GB = image_GB + (integer_bytes*REAL(SIZE(row_of, KIND=int_8), dp) + &
@@ -362,9 +374,12 @@ CONTAINS
       CALL ri_rs_kp%ri_rs%para_env%sum(n_unique)
       buffer_GB = omp_get_max_threads()*buffer_GB
       CALL ri_rs_kp%ri_rs%para_env%max(buffer_GB)
+      ! All threads share one adjoint per nontrivial rotation during contraction.
+      rotation_GB = real_bytes*REAL(SIZE(group%sph_rot(:, :, :, 1), KIND=int_8), dp)* &
+                    COUNT(.NOT. group%is_pure_translation)/bytes_per_GB
       CALL rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, n_folded, SIZE(images), &
-                                                  pair_GB + buffer_GB, budget_GB - setup_GB, n_ranks_per_group, &
-                                                  row_bounds, peak_GB)
+                                                  pair_GB + buffer_GB + rotation_GB, budget_GB - setup_GB, &
+                                                  n_ranks_per_group, row_bounds, peak_GB)
       ! Before allocating the accumulator each rank sorts the global block costs and indices.
       peak_GB = setup_GB + MAX(peak_GB, pair_GB + (2*real_bytes + 3*integer_bytes)*REAL(n_unique, dp)/bytes_per_GB)
       DEALLOCATE (estimated_cost_of_row)
@@ -441,6 +456,14 @@ CONTAINS
       ! the same row after distributing the work, leaving the cost and derivative
       ! estimates above unchanged.
       CALL local_pair_bounds(pairs, images, row_of, accumulator_rows, ao_norm)
+      ! Reuse the adjoint for the AO values and for the AUTO_RI coefficients.
+      ALLOCATE (rotation(group%n_op))
+      DO op = 1, group%n_op
+         IF (group%is_pure_translation(op)) CYCLE
+         ASSOCIATE (D => group%sph_rot(:, :, :, op))
+            ALLOCATE (rotation(op)%adjoint, SOURCE=RESHAPE(D, SHAPE(D), ORDER=[2, 1, 3]))
+         END ASSOCIATE
+      END DO
       ALLOCATE (accumulator(n_RI*n_folded, accumulator_rows(1):accumulator_rows(2)), &
                 locks(n_slots + MERGE(ri_rs_kp%ri_rs%n_atom, 0, map%separate_gamma)))
       accumulator = 0.0_dp
@@ -455,7 +478,7 @@ CONTAINS
       n_blocks = 0
       n_integral_evaluations = 0
       n_blocks_contracted = 0
-      ALLOCATE (ws(0:omp_get_max_threads() - 1))
+      ALLOCATE (ws(0:omp_get_max_threads() - 1), projection(n_projections, 0:omp_get_max_threads() - 1))
       !$OMP PARALLEL DEFAULT(NONE) SHARED(ctx, ws)
       CALL three_centre_workspace_create(ws(omp_get_thread_num()), ctx)
       !$OMP END PARALLEL
@@ -469,14 +492,16 @@ CONTAINS
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-      !$OMP SHARED(ri_rs_kp, ctx, ws, group, codes_of_rank_group, pairs, pair_code, images, row_of, ao_norm, &
+      !$OMP SHARED(ri_rs_kp, ctx, ws, group, rotation, projection, codes_of_rank_group, pairs, pair_code, &
+      !$OMP images, row_of, ao_norm, &
       !$OMP grid_points, cell_of_T, cell_shift, map, ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, &
       !$OMP atom_position, threshold, U_atom, max_column_sum_abs_U, accumulator_rows, locks, accumulator, &
       !$OMP n_slots, n_done, n_unique_of_rank_group, next_progress, t_loop, largest_first) &
       !$OMP PRIVATE(i_block, integrals_of_kept_products, ao_products_at_rows, d_lP_of_rows) &
       !$OMP REDUCTION(+:n_blocks, n_integral_evaluations, n_blocks_contracted)
       DO i_block = 1, n_unique_of_rank_group
-         CALL contract_orbit_of_unique_block(ri_rs_kp, ctx, ws(omp_get_thread_num()), group, &
+         CALL contract_orbit_of_unique_block(ri_rs_kp, ctx, ws(omp_get_thread_num()), group, rotation, &
+                                             projection(:, omp_get_thread_num()), &
                                              codes_of_rank_group(largest_first(i_block)), pairs, pair_code, images, &
                                              row_of, ao_norm, grid_points, cell_of_T, cell_shift, map%slot, ri_centers, cutoffs, &
                                              ri_bound, ri_envelope, ri_first, atom_position, threshold, U_atom, &
@@ -503,7 +528,7 @@ CONTAINS
       DO i_slot = 1, SIZE(locks)
          CALL omp_destroy_lock(locks(i_slot))
       END DO
-      DEALLOCATE (pairs, ao_norm)
+      DEALLOCATE (pairs, ao_norm, projection, rotation)
 
       CALL sum_accumulator_over_rank_groups(ri_rs_kp, same_rank_in_all_groups_comm, n_ranks_per_group, n_folded, &
                                             accumulator_rows, accumulator)
@@ -841,6 +866,8 @@ CONTAINS
 !> \param ctx Data of the three-centre integrals shared by all threads.
 !> \param ws Integral workspace of the calling thread.
 !> \param group Space group of the crystal.
+!> \param rotation Adjoint rotations for the symmetry operations.
+!> \param projection Thread-local transposed AUTO_RI contractions in the unique frame.
 !> \param code Code of the symmetry-unique block.
 !> \param pairs Pair data of all pairs (a 0, b S').
 !> \param pair_code Sorted codes of the AO pairs and their original indices.
@@ -871,7 +898,8 @@ CONTAINS
 !> \param n_integral_evaluations Unique blocks whose integrals were computed.
 !> \param n_blocks_contracted Blocks that were added to d_lP at one grid row or more.
 ! **************************************************************************************************
-   SUBROUTINE contract_orbit_of_unique_block(ri_rs_kp, ctx, ws, group, code, pairs, pair_code, images, row_of, ao_norm, &
+   SUBROUTINE contract_orbit_of_unique_block(ri_rs_kp, ctx, ws, group, rotation, projection, code, pairs, pair_code, &
+                                             images, row_of, ao_norm, &
                                              grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, &
                                              ri_envelope, ri_first, atom_position, threshold, U_atom, &
                                              max_column_sum_abs_U, accumulator_rows, locks, accumulator, n_slots, &
@@ -881,6 +909,8 @@ CONTAINS
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       TYPE(space_group_type), INTENT(IN)                 :: group
+      TYPE(rotation_type), INTENT(IN)                    :: rotation(:)
+      TYPE(ri_projection_type), INTENT(INOUT)            :: projection(:)
       INTEGER(int_8), INTENT(IN)                         :: code
       TYPE(analytic_pair_type), INTENT(IN)               :: pairs(:)
       TYPE(pair_lookup_type), INTENT(IN)                 :: pair_code
@@ -907,16 +937,17 @@ CONTAINS
 
       INTEGER                                            :: i, i_l_block_a, i_l_block_b, &
                                                             i_l_block_c, n_ab, n_kept, n_P, n_ref, &
-                                                            op, unique(9)
+                                                            op, slot, unique(9)
       INTEGER(int_8)                                     :: code_of_kept_block, n_rows
       INTEGER, ALLOCATABLE                               :: kept_block(:, :), kept_pair(:), &
                                                             l_block_range_a(:, :), &
                                                             l_block_range_b(:, :), &
                                                             l_block_range_c(:, :)
-      LOGICAL                                            :: screened
+      LOGICAL                                            :: s_only, screened
       REAL(dp)                                           :: max_norm_of_l_block_triple
-      REAL(dp), ALLOCATABLE :: contracted(:), integrals_unique_block(:, :, :), &
-         max_ao_product_of_kept_block(:), rotated(:, :, :)
+      REAL(dp), ALLOCATABLE :: max_ao_product_of_kept_block(:), U_transposed(:, :)
+      REAL(dp), ALLOCATABLE, TARGET :: integrals_unique_block(:, :, :), transformed(:)
+      REAL(dp), CONTIGUOUS, POINTER                      :: contracted(:)
       TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b, basis_c
 
       unique = decode_integral_block(group, code)
@@ -941,6 +972,7 @@ CONTAINS
       IF (screened) RETURN
       n_ab = basis_a%nsgf*basis_b%nsgf
       n_ref = basis_c%nsgf
+      s_only = MAXVAL(basis_c%lmax) == 0
 
       ! The largest norm of the integrals of a triple of angular-momentum blocks bounds every integral of every block
       ! of the orbit in the reference RI basis (the rotation of the real solid harmonics of an angular-momentum block
@@ -961,8 +993,7 @@ CONTAINS
          END DO
       END DO
 
-      ALLOCATE (rotated(basis_a%nsgf, basis_b%nsgf, n_ref), &
-                contracted(n_ab*MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)))
+      ALLOCATE (transformed(n_ab*SIZE(U_atom, 2)))
       DO i = 1, n_kept
          ASSOCIATE (block => kept_block(:, i), ri_atom => kept_block(6, i))
             CALL unique_integral_block(group, block, code_of_kept_block, op)
@@ -971,16 +1002,38 @@ CONTAINS
             IF (max_ao_product_of_kept_block(i)*max_column_sum_abs_U(ri_atom)*max_norm_of_l_block_triple <= threshold) CYCLE
             ! (μ' ν'|P) = Σ_pp' D(p', p) (μ' ν'|p') U_pP(c) for the RI atom c of the block
             n_P = ri_rs_kp%i_RI_end_from_atom(ri_atom) - ri_rs_kp%i_RI_start_from_atom(ri_atom) + 1
-            IF (group%is_pure_translation(ABS(op))) THEN
-               rotated(:, :, :) = integrals_unique_block
+            contracted => transformed
+            IF (.NOT. ri_rs_kp%auto_ri%enabled) THEN
+               ! U is the identity in an explicit RI basis.
+               IF (s_only .OR. group%is_pure_translation(ABS(op))) THEN
+                  contracted(1:n_ab*n_P) => integrals_unique_block
+               ELSE
+                  CALL rotate_solid_harmonic_index(basis_c, [1, basis_c%nset], group%sph_rot(:, :, :, ABS(op)), &
+                                                   n_ab, n_ref, integrals_unique_block, transformed)
+               END IF
+            ELSE IF (s_only .OR. group%is_pure_translation(ABS(op))) THEN
+               CALL dgemm('N', 'N', n_ab, n_P, n_ref, 1.0_dp, integrals_unique_block, n_ab, &
+                          U_atom(:, :, ri_atom), SIZE(U_atom, 1), 0.0_dp, transformed, n_ab)
             ELSE
-               CALL rotate_solid_harmonic_index(basis_c, [1, basis_c%nset], &
-                                                group%sph_rot(:, :, :, ABS(op)), n_ab, n_ref, &
-                                                integrals_unique_block, rotated)
+               ! (I D) U = I (U^T D^T)^T. The small right factor depends only on the RI atom
+               ! and the rotation. The sign of op exchanges the two AO indices only.
+               slot = MODULO(ABS(op) - 1, SIZE(projection)) + 1
+               ASSOCIATE (p => projection(slot))
+                  IF (p%atom /= ri_atom .OR. p%op /= ABS(op)) THEN
+                     IF (.NOT. ALLOCATED(U_transposed)) ALLOCATE (U_transposed(SIZE(U_atom, 2), n_ref))
+                     U_transposed(:, :) = TRANSPOSE(U_atom(:n_ref, :, ri_atom))
+                     IF (.NOT. ALLOCATED(p%coefficients)) ALLOCATE (p%coefficients(SIZE(U_atom, 2), SIZE(U_atom, 1)))
+                     CALL rotate_solid_harmonic_index(basis_c, [1, basis_c%nset], rotation(ABS(op))%adjoint, &
+                                                      SIZE(U_atom, 2), n_ref, U_transposed, p%coefficients)
+                     p%atom = ri_atom
+                     p%op = ABS(op)
+                  END IF
+                  CALL dgemm('N', 'T', n_ab, n_P, n_ref, 1.0_dp, integrals_unique_block, n_ab, &
+                             p%coefficients, SIZE(U_atom, 2), 0.0_dp, transformed, n_ab)
+               END ASSOCIATE
             END IF
-            CALL dgemm('N', 'N', n_ab, n_P, n_ref, 1.0_dp, rotated, n_ab, U_atom(:, :, ri_atom), SIZE(U_atom, 1), &
-                       0.0_dp, contracted, n_ab)
-            CALL contract_block(group, op, basis_a, basis_b, pairs(kept_pair(i)), images, row_of, ao_norm, ri_atom, block(7:9), &
+            CALL contract_block(rotation(ABS(op))%adjoint, op, basis_a, basis_b, pairs(kept_pair(i)), images, &
+                                row_of, ao_norm, ri_atom, block(7:9), &
                                 ri_rs_kp%i_RI_start_from_atom(ri_atom), n_P, ri_rs_kp%n_RI, contracted(1:n_ab*n_P), &
                                 grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, threshold, &
                                 accumulator_rows, locks, accumulator, MERGE(n_slots + ri_atom, 0, SIZE(locks) > n_slots), &
@@ -1133,7 +1186,7 @@ CONTAINS
 !> RI index is already rotated and contracted (contract_orbit_of_unique_block). Instead of the AO indices of the
 !> integrals, the AO values of the rows are rotated into the frame of the unique block, ϕ'_μ' = Σ_μ D(μ', μ) ϕ_μ
 !> (contract_block_at_segment).
-!> \param group Space group of the crystal.
+!> \param sph_rot_adjoint Adjoint rotation of the solid harmonics, unallocated for a translation.
 !> \param op Operation that maps the unique block onto this block (unique_integral_block).
 !> \param basis_unique_1 AO basis of the first atom of the unique block.
 !> \param basis_unique_2 AO basis of the second atom of the unique block.
@@ -1164,11 +1217,12 @@ CONTAINS
 !> \param d_lP_of_rows Buffer of the calling thread (contract_block_at_segment).
 !> \param n_blocks_contracted Blocks that were added to d_lP at one grid row or more.
 ! **************************************************************************************************
-   SUBROUTINE contract_block(group, op, basis_unique_1, basis_unique_2, pair, images, row_of, ao_norm, ri_atom, block_cell, &
+   SUBROUTINE contract_block(sph_rot_adjoint, op, basis_unique_1, basis_unique_2, pair, images, row_of, ao_norm, &
+                             ri_atom, block_cell, &
                              first_col, n_P, n_RI, integrals, grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, &
                              cutoffs, ri_bound, threshold, accumulator_rows, locks, accumulator, gamma_lock, &
                              integrals_of_kept_products, ao_products_at_rows, d_lP_of_rows, n_blocks_contracted)
-      TYPE(space_group_type), INTENT(IN)                 :: group
+      REAL(dp), ALLOCATABLE, INTENT(IN)                  :: sph_rot_adjoint(:, :, :)
       INTEGER, INTENT(IN)                                :: op
       TYPE(gto_basis_set_type), POINTER                  :: basis_unique_1, basis_unique_2
       TYPE(analytic_pair_type), INTENT(IN)               :: pair
@@ -1196,18 +1250,11 @@ CONTAINS
       LOGICAL                                            :: block_contributed
       REAL(dp)                                           :: max_integral_of_block
       REAL(dp), ALLOCATABLE                              :: l_block_pair_bound(:), &
-                                                            max_integral_of_ao_product(:), &
-                                                            sph_rot_adjoint(:, :, :)
+                                                            max_integral_of_ao_product(:)
 
       ! Index 1 of the unique block runs over the functions of a for op > 0 and of b for op < 0
       n_ao_unique_1 = basis_unique_1%nsgf
       n_ab = n_ao_unique_1*basis_unique_2%nsgf
-      ! A pure lattice translation keeps the orientation of the functions; otherwise the AO values are rotated
-      ! with the adjoint of the rotation of the real solid harmonics.
-      IF (.NOT. group%is_pure_translation(ABS(op))) THEN
-         ALLOCATE (sph_rot_adjoint, SOURCE=RESHAPE(group%sph_rot(:, :, :, ABS(op)), &
-                                                   SHAPE(group%sph_rot(:, :, :, ABS(op))), ORDER=[2, 1, 3]))
-      END IF
       ! Largest |(μ' ν'|P)| over P of every AO product μ' ν'
       ALLOCATE (max_integral_of_ao_product(n_ab))
       max_integral_of_ao_product(:) = MAXVAL(ABS(RESHAPE(integrals, [n_ab, n_P])), DIM=2)
