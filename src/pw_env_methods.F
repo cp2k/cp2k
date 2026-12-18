@@ -15,7 +15,8 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE pw_env_methods
-   USE ao_util,                         ONLY: exp_radius
+   USE ao_util,                         ONLY: exp_radius,&
+                                              exp_radius_very_extended
    USE basis_set_types,                 ONLY: get_gto_basis_set,&
                                               gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
@@ -837,7 +838,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: lshella, lshellb
       REAL(KIND=dp)                                      :: alpha, core_charge, eps_gvg, eps_rho, &
                                                             max_rpgf0_s, maxradius, zet0_h, zetp
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zeta, zetb
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, zeta, zetb
       TYPE(cneo_potential_type), POINTER                 :: cneo_potential
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
@@ -931,16 +932,16 @@ CONTAINS
                CALL get_qs_kind(qs_kind=qs_kind, &
                                 basis_set=orb_basis_set, basis_type=pbas(ibasis_set_type))
                IF (.NOT. ASSOCIATED(orb_basis_set)) CYCLE
-               CALL get_gto_basis_set(gto_basis_set=orb_basis_set, &
-                                      npgf=npgfa, nset=nseta, zet=zeta, l=lshella, nshell=nshella)
+               CALL get_gto_basis_set(gto_basis_set=orb_basis_set, npgf=npgfa, nset=nseta, zet=zeta, &
+                                      l=lshella, nshell=nshella, pgf_radius=rpgfa)
 
                DO jkind = 1, nkind
                   qs_kind => qs_kind_set(jkind)
                   CALL get_qs_kind(qs_kind=qs_kind, &
                                    basis_set=orb_basis_set, basis_type=pbas(ibasis_set_type))
                   IF (.NOT. ASSOCIATED(orb_basis_set)) CYCLE
-                  CALL get_gto_basis_set(gto_basis_set=orb_basis_set, &
-                                         npgf=npgfb, nset=nsetb, zet=zetb, l=lshellb, nshell=nshellb)
+                  CALL get_gto_basis_set(gto_basis_set=orb_basis_set, npgf=npgfb, nset=nsetb, zet=zetb, &
+                                         l=lshellb, nshell=nshellb, pgf_radius=rpgfb)
                   DO iset = 1, nseta
                   DO ipgf = 1, npgfa(iset)
                   DO ishell = 1, nshella(iset)
@@ -952,8 +953,10 @@ CONTAINS
                         lb = lshellb(jshell, jset) + la
                         lgrid_level = gaussian_gridlevel(pw_env%gridlevel_info, zetp)
                         IF (lgrid_level == igrid_level) THEN
-                           ! density (scale is at most 2)
-                           maxradius = MAX(maxradius, exp_radius(lb, zetp, eps_rho, 2.0_dp, rlow=maxradius))
+                           ! density, with the radius of the task list at every distance of the two atoms
+                           maxradius = product_radius_all_distances(la, zeta(ipgf, iset), lshellb(jshell, jset), &
+                                                                    zetb(jpgf, jset), rpgfa(ipgf, iset) + rpgfb(jpgf, jset), &
+                                                                    eps_rho, maxradius)
                            ! tau, properties?
                            maxradius = MAX(maxradius, exp_radius(lb + 1, zetp, eps_rho, 2.0_dp, rlow=maxradius))
                            ! potential
@@ -979,6 +982,48 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_max_radius
+
+! **************************************************************************************************
+!> \brief Largest radius that the task list computes with exp_radius_very_extended for the product of
+!>        two primitive Gaussians, over all distances of the two atoms up to max_dab
+!> \param la angular momentum of the primitive Gaussian at atom a
+!> \param zeta exponent of the primitive Gaussian at atom a
+!> \param lb angular momentum of the primitive Gaussian at atom b
+!> \param zetb exponent of the primitive Gaussian at atom b
+!> \param max_dab largest distance of the two atoms for which the task list maps the product
+!> \param eps threshold of the density
+!> \param rlow radius returned if it is larger
+!> \return radius
+!> \note On an interval [dab_0, dab_1] of the distance, the polynomial of exp_radius_very_extended has its
+!>       largest coefficients at dab_1 and the prefactor EXP(-zeta*zetb/(zeta + zetb)*dab**2) is largest at
+!>       dab_0, so the radius with both is an upper bound on the whole interval.
+! **************************************************************************************************
+   FUNCTION product_radius_all_distances(la, zeta, lb, zetb, max_dab, eps, rlow) RESULT(radius)
+      INTEGER, INTENT(IN)                                :: la
+      REAL(KIND=dp), INTENT(IN)                          :: zeta
+      INTEGER, INTENT(IN)                                :: lb
+      REAL(KIND=dp), INTENT(IN)                          :: zetb, max_dab, eps, rlow
+      REAL(KIND=dp)                                      :: radius
+
+      INTEGER, PARAMETER                                 :: ndab = 50
+
+      INTEGER                                            :: idab
+      REAL(KIND=dp)                                      :: dab_0, dab_1, zetp
+      REAL(KIND=dp), DIMENSION(3)                        :: ra, rb
+
+      zetp = zeta + zetb
+      ra = 0.0_dp
+      radius = rlow
+      DO idab = 1, ndab
+         dab_0 = max_dab*REAL(idab - 1, KIND=dp)/REAL(ndab, KIND=dp)
+         dab_1 = max_dab*REAL(idab, KIND=dp)/REAL(ndab, KIND=dp)
+         rb = [0.0_dp, 0.0_dp, dab_1]
+         radius = MAX(radius, exp_radius_very_extended(la, la, lb, lb, ra=ra, rb=rb, rp=zetb/zetp*rb, zetp=zetp, &
+                                                       eps=eps, prefactor=EXP(-zeta*zetb/zetp*dab_0**2), &
+                                                       cutoff=1.0_dp))
+      END DO
+
+   END FUNCTION product_radius_all_distances
 
 ! **************************************************************************************************
 !> \brief Initialize the super-reference grid for Tuckerman or xc
