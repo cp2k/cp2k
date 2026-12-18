@@ -39,7 +39,8 @@ MODULE rs_methods
       derive_fdm_cd5, &
       derive_fdm_cd7, &
       setup_grid_axes, &
-      pw_mollifier
+      pw_mollifier, &
+      sanitize_xtnt_1d
 
    REAL(dp), PARAMETER, PRIVATE         :: small_value = 1.0E-8_dp
 
@@ -456,5 +457,29 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE pw_mollifier
+
+! **************************************************************************************************
+!> \brief Check 1D region extents against cell bounds with floating-point rounding tolerance
+!>        and clamp accepted values into [lb_cell, ub_cell].
+!> \param lb_cell    cell lower bound along the axis
+!> \param ub_cell    cell upper bound along the axis
+!> \param xtnt_lb    region lower bound (clamped if within tolerance)
+!> \param xtnt_ub    region upper bound (clamped if within tolerance)
+!> \param is_forb_lb .TRUE. if xtnt_lb lies below lb_cell - tol
+!> \param is_forb_ub .TRUE. if xtnt_ub lies above ub_cell + tol
+! **************************************************************************************************
+   PURE SUBROUTINE sanitize_xtnt_1d(lb_cell, ub_cell, xtnt_lb, xtnt_ub, is_forb_lb, is_forb_ub)
+      REAL(dp), INTENT(IN)                               :: lb_cell, ub_cell
+      REAL(dp), INTENT(INOUT)                            :: xtnt_lb, xtnt_ub
+      LOGICAL, INTENT(OUT)                               :: is_forb_lb, is_forb_ub
+
+      REAL(dp)                                           :: tol
+
+      tol = 100.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, ABS(lb_cell), ABS(ub_cell))
+      is_forb_lb = xtnt_lb < lb_cell - tol
+      is_forb_ub = xtnt_ub > ub_cell + tol
+      IF (.NOT. is_forb_lb) xtnt_lb = MAX(xtnt_lb, lb_cell)
+      IF (.NOT. is_forb_ub) xtnt_ub = MIN(xtnt_ub, ub_cell)
+   END SUBROUTINE sanitize_xtnt_1d
 
 END MODULE rs_methods
