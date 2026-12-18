@@ -751,6 +751,10 @@ while [[ $# -gt 0 ]]; do
       fi
       shift 2
       ;;
+    -ntcc | --no_test_cmake_config)
+      TEST_CMAKE_CONFIG="no"
+      shift 1
+      ;;
     -np | --num_packages)
       if (($# > 1)); then
         case "${2}" in
@@ -798,10 +802,6 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       shift 2
-      ;;
-    -ntcc | --no_test_cmake_config)
-      TEST_CMAKE_CONFIG="no"
-      shift 1
       ;;
     -rc | --rebuild_cp2k)
       REBUILD_CP2K="yes"
@@ -1030,8 +1030,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-ip | --install_path PATH]"
   echo "                    [-j #PROCESSES]"
   echo "                    [-mpi | --mpi_mode (mpich | no | openmpi)]"
-  echo "                    [-np | --num_packages #PACKAGES]"
   echo "                    [-ntcc | --no_test_cmake_config]"
+  echo "                    [-np | --num_packages #PACKAGES]"
   echo "                    [-opencl]"
   echo "                    [-pc | --print_config]"
   echo "                    [-preset (asan | native-gnu-x86_64 | native-gnu-arm64 | native-intel | none)]"
@@ -1067,8 +1067,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " -j                    : Maximum number of processes (CPU cores) used in parallel"
   echo "                         (default: number of available CPU cores independent of OMP_NUM_THREADS)"
   echo " --mpi_mode            : Set preferred MPI mode (default: \"mpich\")"
-  echo " --num_packages        : Maximum number of packages built by spack in parallel (default: 2)"
   echo " --no_test_cmake_config: Skip the test of the installed CMake package config of CP2K (find_package(cp2k))"
+  echo " --num_packages        : Maximum number of packages built by spack in parallel (default: 2)"
   echo " -opencl               : Enable the use of the Open Computing Language (OpenCL)"
   echo " -preset               : Use a CMake configure preset, see \"cmake --list-presets\" (default: native-gnu-arm64 on Arm64, otherwise native-gnu-x86_64)"
   echo " --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout"

@@ -305,7 +305,7 @@ the Spack packages are taken from the Spack cache, if they have not changed. As 
 the CP2K regression tests are run. Their summary can be checked with
 
 ```shell
-podman run --rm spack_psmp-gcc15 tail -n 20 /opt/cp2k/report.log
+podman run --rm spack_psmp-gcc15 tail -n 20 /mnt/report.log
 ```
 
 The resulting image `localhost/spack_psmp-gcc15` can be used like the image downloaded from Docker
