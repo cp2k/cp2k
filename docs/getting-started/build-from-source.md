@@ -265,6 +265,7 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-ip | --install_path PATH]
                     [-j #PROCESSES]
                     [-mpi | --mpi_mode (mpich | no | openmpi)]
+                    [-ntcc | --no_test_cmake_config]
                     [-np | --num_packages #PACKAGES]
                     [-opencl]
                     [-pc | --print_config]
@@ -301,9 +302,10 @@ Flags:
  -j                    : Maximum number of processes (CPU cores) used in parallel
                          (default: number of available CPU cores independent of OMP_NUM_THREADS)
  --mpi_mode            : Set preferred MPI mode (default: "mpich")
+ --no_test_cmake_config: Skip the test of the installed CMake package config of CP2K (find_package(cp2k))
  --num_packages        : Maximum number of packages built by spack in parallel (default: 2)
  -opencl               : Enable the use of the Open Computing Language (OpenCL)
- -preset               : Use a CMake configure preset, see "cmake --list-presets" (default: native-gnu-x86_64)
+ -preset               : Use a CMake configure preset, see "cmake --list-presets" (default: native-gnu-arm64 on Arm64, otherwise native-gnu-x86_64)
  --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout
                          and quit without building anything (all other output goes to stderr)
  --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)
@@ -328,6 +330,8 @@ Hints:
  - Remove the folder ${CP2K_ROOT}/spack to (re)build CP2K and all its dependencies from scratch
    (see also --build_deps flag)
  - The folder ${CP2K_ROOT}/install is updated after each successful run
+ - Set the environment variable REPORT_LOG to a file name to write the output of the
+   optional checks and tests (e.g. --check_conventions, --test) also to that file
 
 Packages: all | ace | cosma | deepmd | dftd4 | dlaf | elpa | gauxc | greenx | hdf5 | libfci |
           libgint | libint2 | libsmeagol | libtorch | libvdwxc | libxs | mimic | openpmd | pexsi | plumed |
@@ -389,9 +393,10 @@ even if other GCC versions are installed (e.g. `gcc@14` from Homebrew), since se
 known to Spack make the concretization of the dependencies explode. Thus, the flag `-gv` accepts
 only the version of the default GCC on macOS.
 
-On macOS, the CMake preset `native-gnu-arm64` is used by default. LibTorch and the features
-requiring it (DeePMD-kit, GauXC) are disabled for the time being, because PyTorch cannot be built
-with GCC on macOS yet.
+On Arm64 (macOS and Linux `aarch64`), the CMake preset `native-gnu-arm64` is used by default.
+
+On macOS, LibTorch and the features requiring it (DeePMD-kit, GauXC) are disabled for the time
+being, because PyTorch cannot be built with GCC on macOS yet.
 
 MPICH selects the libfabric provider `sockets` by default on macOS, whose spinning progress threads
 slow down concurrent MPI runs drastically, e.g. during a regression test run. Therefore, the script
@@ -410,9 +415,11 @@ itself, the other steps are separate scripts in the folder `tools/make_cp2k`:
    `install/config/deps.conf`.
 1. `build_cp2k.sh` configures, builds, and installs CP2K with CMake and writes
    `install/config/build.conf`.
-1. `check_conventions.sh`, `run_regtests.sh`, `test_coverage.sh`, `test_performance.sh`,
-   `build_gromacs.sh`, and `build_ase.sh` perform the optional checks, tests, and builds requested
-   by the flags.
+1. `test_cmake_config.sh` tests the installed CMake package config of CP2K (`find_package(cp2k)`),
+   unless it is skipped with `--no_test_cmake_config`. `check_conventions.sh`, `run_regtests.sh`,
+   `test_coverage.sh`, `test_performance.sh`, `build_gromacs.sh`, and `build_ase.sh` perform the
+   optional checks, tests, and builds requested by the flags. `build_gromacs.sh` and `build_ase.sh`
+   run their tests with `test_gromacs.sh` and `test_ase.sh`.
 
 The step scripts read their settings only from the configuration files passed as arguments. These
 files contain `KEY=value` lines, and `unset KEY` lines for unset variables. The resolved
@@ -479,6 +486,12 @@ Alternatively, the ASE version can be specified explicitly using the `-ase` flag
 
 but note that the current CP2K development works only with the ASE master branch.
 
+The ASE tests can be rerun later without rebuilding using
+
+```shell
+./tools/make_cp2k/test_ase.sh install/bin/launch
+```
+
 (build-gromacs-cp2k)=
 
 #### GROMACS/CP2K QM/MM
@@ -494,6 +507,12 @@ for CP2K versions newer than v2026.2. Other (older) GROMACS versions can be buil
 
 ```shell
 ./make_cp2k.sh -bd -gromacs v2025.2 --test_gromacs
+```
+
+The GROMACS/CP2K QM/MM test can be rerun later without rebuilding using
+
+```shell
+./tools/make_cp2k/test_gromacs.sh install/bin/launch
 ```
 
 A Dockerfile for building GROMACS/CP2K within a container with `podman` is also available. A usage
