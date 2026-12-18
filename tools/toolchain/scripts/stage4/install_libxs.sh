@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-libxs_ver="de26d29"
-libxs_sha256="f5d558a4d490ffa9aad0cb842b1eaedb0801a681b99c953b9aa0c7fd66385f63"
+libxs_ver="2.0.0"
+libxs_sha256="757009121d657c4db2f990a7daf960a4667766d07cf0935c958eaa470165c281"
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
 source "${SCRIPT_DIR}"/signal_trap.sh
@@ -27,26 +27,19 @@ case "$with_libxs" in
     if verify_checksums "${install_lock_file}"; then
       echo "libxs-${libxs_ver} is already installed, skipping it."
     else
-      if [ -f "libxs-${libxs_ver}.tar.gz" ] && checksum "${libxs_sha256}" "libxs-${libxs_ver}.tar.gz"; then
-        echo "libxs-${libxs_ver}.tar.gz is found and checksum is right"
-      else
-        download_pkg_from_urlpath "${libxs_sha256}" "${libxs_ver}" \
-          https://codeload.github.com/hfp/libxs/tar.gz "libxs-${libxs_ver}.tar.gz"
-      fi
+      retrieve_package "${libxs_sha256}" "libxs-${libxs_ver}.tar.gz"
       [ -d libxs-${libxs_ver} ] && rm -rf libxs-${libxs_ver}
       tar -xzf libxs-${libxs_ver}.tar.gz
 
       echo "Installing from scratch into ${pkg_install_dir}"
       cd libxs-${libxs_ver}
-      mkdir build && cd build
-      cmake \
+      cmake -Bbuild \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR="lib" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DLIBXS_FORTRAN=ON \
-        .. > configure.log 2>&1 || tail_excerpt configure.log
-      make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-      cd ..
+        > configure.log 2>&1 || tail_excerpt configure.log
+      cmake --build build -t install -j $(get_nprocs) > build.log 2>&1 || tail_excerpt build.log
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage4/$(basename ${SCRIPT_NAME})"
     fi
     ;;

@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-libxstream_ver="7247629"
-libxstream_sha256="a7f37b3c0cfabb0d42cabe3423ed20c491fa119a63b118a61bd8512d1964f40b"
+libxstream_ver="2.0.0"
+libxstream_sha256="d36897a661b9d164f0d86e7f2cee60401fafe8005715239547505e68cab1e03c"
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
 source "${SCRIPT_DIR}"/signal_trap.sh
@@ -34,25 +34,18 @@ case "$with_libxstream" in
     if verify_checksums "${install_lock_file}"; then
       echo "libxstream-${libxstream_ver} is already installed, skipping it."
     else
-      if [ -f "libxstream-${libxstream_ver}.tar.gz" ] && checksum "${libxstream_sha256}" "libxstream-${libxstream_ver}.tar.gz"; then
-        echo "libxstream-${libxstream_ver}.tar.gz is found and checksum is right"
-      else
-        download_pkg_from_urlpath "${libxstream_sha256}" "${libxstream_ver}" \
-          https://codeload.github.com/hfp/libxstream/tar.gz "libxstream-${libxstream_ver}.tar.gz"
-      fi
+      retrieve_package "${libxstream_sha256}" "libxstream-${libxstream_ver}.tar.gz"
       [ -d libxstream-${libxstream_ver} ] && rm -rf libxstream-${libxstream_ver}
       tar -xzf libxstream-${libxstream_ver}.tar.gz
 
       echo "Installing from scratch into ${pkg_install_dir}"
       cd libxstream-${libxstream_ver}
-      mkdir build && cd build
-      cmake \
+      cmake -Bbuild \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR="lib" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
-        .. > configure.log 2>&1 || tail_excerpt configure.log
-      make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-      cd ..
+        > configure.log 2>&1 || tail_excerpt configure.log
+      cmake --build build -t install -j $(get_nprocs) > build.log 2>&1 || tail_excerpt build.log
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage4/$(basename ${SCRIPT_NAME})"
     fi
     ;;
