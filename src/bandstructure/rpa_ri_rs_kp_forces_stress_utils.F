@@ -611,10 +611,9 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
                                     ispin, .TRUE., fft_work, G_grid_k)
-            CALL add_exchange_energy_derivative_Z_lP(bs_env%ri_rs_kp, fft_work, G_grid_k, &
-                                                     bs_env%spin_degeneracy, q_counts, &
-                                                     z_interaction, chi_grid_q, chi_z_adjoint, &
-                                                     exchange_chi_q)
+            CALL X_ll_k_to_cells(G_grid_k, fft_work, square_scale=-0.5_dp*bs_env%spin_degeneracy)
+            CALL add_exchange_energy_derivative_Z_lP(bs_env%ri_rs_kp, fft_work, q_counts, &
+                                                     z_interaction, chi_grid_q, chi_z_adjoint, exchange_chi_q)
             CALL count_time_loop_k_points(bs_env, INT(n_q_needed, int_8))
          END DO
          CALL X_ll_fft_release(fft_work)

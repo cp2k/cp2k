@@ -54,6 +54,10 @@ MODULE ri_rs_kp_compute_d_lP_analytic
                                               ri_rs_kp_type,&
                                               ri_rs_translation_map_type,&
                                               space_group_type
+   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
+                                              bytes_per_GB,&
+                                              complex_bytes,&
+                                              real_bytes
    USE ri_rs_three_centre_integrals,    ONLY: three_centre_context_create,&
                                               three_centre_context_release,&
                                               three_centre_integrals_of_atom_triple,&
@@ -82,9 +86,8 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    REAL(dp), PARAMETER :: screening_fraction = 1.0E-8_dp
    ! ∂d_lP/∂R_A takes the blocks (μ0 νS'|P T') above this fraction of the screening threshold.
    REAL(dp), PARAMETER :: derivative_block_fraction = 1.0E-2_dp
-   ! Rank groups keep the memory reserve max(min_reserve_GB, reserve_share*available) per rank; the sum of the
-   ! accumulator over the rank groups and the exchange within a rank group move at most message_chunk_GB per message.
-   REAL(dp), PARAMETER :: reserve_share = 0.1_dp, min_reserve_GB = 1.0_dp, message_chunk_GB = 0.25_dp
+   ! Target maximum size of a message in the redistribution of grid rows.
+   REAL(dp), PARAMETER :: message_chunk_GB = 0.25_dp
    ! Primitive bounds |x^n exp(-a x²)| <= C exp(-envelope_fraction a x²).
    REAL(dp), PARAMETER :: envelope_fraction = 0.75_dp
    ! Tolerance of the space-group search in fractional coordinates.
@@ -99,8 +102,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    REAL(dp), PARAMETER :: set_cost_offset = 19.0_dp, set_cost_radius = 2.26_dp
    ! Below this distance*ρ, envelope_bound uses the distance -> 0 limit of the erf difference.
    REAL(dp), PARAMETER :: eps_rho_distance = 1.0E-6_dp
-   ! Memory estimates: bytes per real, per integer and per GB (mp_mem_avail_per_rank_GB).
-   REAL(dp), PARAMETER :: real_bytes = 8.0_dp, integer_bytes = 4.0_dp, bytes_per_GB = 1.0E9_dp
+   REAL(dp), PARAMETER :: integer_bytes = 4.0_dp
 
    PUBLIC :: compute_d_lP_R_analytic
 
@@ -109,6 +111,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
              flops_of_integral_block, &
              contracted_ri_coefficients, &
              crystal_space_group, &
+             d_lP_chunk_rows, &
              decode_integral_block, &
              distinct_integral_blocks_of_orbit, &
              function_ranges_of_l_blocks, &
@@ -345,8 +348,7 @@ CONTAINS
       buffer_GB = 4.0_dp*real_bytes*REAL(MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1), dp)**2* &
                   REAL(MAXVAL([(nsgf_ri(ri_rs_kp, iatom), iatom=1, ri_rs_kp%ri_rs%n_atom)]), &
                        dp)/bytes_per_GB
-      CALL rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, &
-                                                  real_bytes*(REAL(n_RI, dp)*n_folded + SIZE(images))/bytes_per_GB, &
+      CALL rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, n_folded, SIZE(images), &
                                                   buffer_GB, n_ranks_per_group, row_bounds, &
                                                   accumulator_fits_in_memory)
       DEALLOCATE (estimated_cost_of_row)
@@ -2193,42 +2195,56 @@ CONTAINS
    END FUNCTION flops_of_integral_block
 
 ! **************************************************************************************************
+!> \brief Number of whole grid rows per message, including at least one row even if it exceeds the target.
+!> \param n_rows Maximum number of rows to transfer.
+!> \param row_bytes Bytes per row across all destinations.
+!> \return Number of rows per chunk.
+! **************************************************************************************************
+   PURE INTEGER FUNCTION d_lP_chunk_rows(n_rows, row_bytes) RESULT(rows)
+      INTEGER, INTENT(IN)                                :: n_rows
+      REAL(dp), INTENT(IN)                               :: row_bytes
+
+      rows = MAX(1, MIN(n_rows, INT(message_chunk_GB*bytes_per_GB/MAX(1.0_dp, row_bytes))))
+   END FUNCTION d_lP_chunk_rows
+
+! **************************************************************************************************
 !> \brief The smallest rank group (consecutive ranks) whose largest range of grid rows fits into the
-!>        available memory minus the reserve max(min_reserve_GB, reserve_share*available), the
-!>        available memory being the free memory of the node per rank rounded down to a whole GB.
+!>        available memory after the RI-RS reserve.
 !>        The rank at position t of the group holds the grid rows row_bounds(t) + 1, ...,
 !>        row_bounds(t + 1), consecutive rows with an equal share of the estimated cost, and in
-!>        every OpenMP thread the integral buffers of one RI atom; it also holds three messages of
-!>        at most message_chunk_GB (reduction, sent and received rows). If no group fits, the group
+!>        every OpenMP thread the integral buffers of one RI atom. If no group fits, the group
 !>        with the least memory per rank is taken.
 !> \param ri_rs_kp ...
 !> \param estimated_cost_of_row Estimated cost of every grid row.
-!> \param GB_per_row Memory of one grid row of the array held by the rank group [GB].
+!> \param n_folded Number of stored translation slots.
+!> \param n_images Number of AO images per row.
 !> \param GB_per_thread Memory of the integral buffers of one OpenMP thread [GB].
 !> \param n_ranks_per_group Ranks per rank group.
 !> \param row_bounds Grid rows of the ranks of a group, indexed 0, ..., n_ranks_per_group.
 !> \param fits_in_memory The rank group fits into memory.
 ! **************************************************************************************************
-   SUBROUTINE rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, GB_per_row, GB_per_thread, &
+   SUBROUTINE rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, n_folded, n_images, GB_per_thread, &
                                                      n_ranks_per_group, row_bounds, fits_in_memory)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(IN)                               :: estimated_cost_of_row(:), GB_per_row, &
-                                                            GB_per_thread
+      REAL(dp), INTENT(IN)                               :: estimated_cost_of_row(:)
+      INTEGER, INTENT(IN)                                :: n_folded, n_images
+      REAL(dp), INTENT(IN)                               :: GB_per_thread
       INTEGER, INTENT(OUT)                               :: n_ranks_per_group
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: row_bounds(:)
       LOGICAL, INTENT(OUT)                               :: fits_in_memory
 
-      INTEGER                                            :: il, n_l, n_trial, num_pe, t
+      INTEGER                                            :: chunk_rows, il, max_rows, n_l, n_trial, &
+                                                            num_pe, output_rows, t
       INTEGER, ALLOCATABLE                               :: trial_row_bounds(:)
-      REAL(dp)                                           :: available_GB, budget_GB, &
-                                                            cost_of_all_rows, cost_up_to_row, &
-                                                            least_GB, rank_GB
+      REAL(dp) :: available_GB, budget_GB, cost_of_all_rows, cost_up_to_row, gather_GB, least_GB, &
+         rank_GB, reduction_GB, row_bytes, scratch_GB
 
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      available_GB = REAL(FLOOR(available_GB), dp)
-      budget_GB = available_GB - MAX(min_reserve_GB, reserve_share*available_GB)
+      budget_GB = budget_after_reserve(available_GB)/bytes_per_GB
       num_pe = ri_rs_kp%ri_rs%para_env%num_pe
       n_l = ri_rs_kp%ri_rs%n_grid_points
+      output_rows = (n_l + num_pe - 1)/num_pe
+      row_bytes = real_bytes*REAL(ri_rs_kp%n_RI, dp)*n_folded
       cost_of_all_rows = SUM(estimated_cost_of_row)
       least_GB = HUGE(1.0_dp)
       fits_in_memory = .TRUE.
@@ -2249,8 +2265,17 @@ CONTAINS
                t = t + 1
             END DO
          END DO
-         rank_GB = GB_per_row*REAL(MAXVAL(trial_row_bounds(1:n_trial) - trial_row_bounds(0:n_trial - 1)), dp) + &
-                   REAL(omp_get_max_threads(), dp)*GB_per_thread + 3.0_dp*message_chunk_GB
+         ! The AO norms and thread buffers are released before the reduction and gather.
+         ! The gather holds the output rows, one send chunk per peer and one receive chunk.
+         max_rows = MAXVAL(trial_row_bounds(1:) - trial_row_bounds(:n_trial - 1))
+         scratch_GB = real_bytes*max_rows*n_images/bytes_per_GB + omp_get_max_threads()*GB_per_thread
+         reduction_GB = 0.0_dp
+         IF (n_trial < num_pe) THEN
+            reduction_GB = row_bytes*d_lP_chunk_rows(MIN(max_rows, output_rows*n_trial), row_bytes)/bytes_per_GB
+         END IF
+         chunk_rows = d_lP_chunk_rows(output_rows, row_bytes*n_trial)
+         gather_GB = row_bytes*(output_rows + REAL(n_trial + 1, dp)*chunk_rows)/bytes_per_GB
+         rank_GB = row_bytes*max_rows/bytes_per_GB + MAX(scratch_GB, reduction_GB, gather_GB)
          IF (rank_GB < least_GB) THEN
             least_GB = rank_GB
             n_ranks_per_group = n_trial
@@ -2724,8 +2749,8 @@ CONTAINS
    END SUBROUTINE contract_block_at_segment
 
 ! **************************************************************************************************
-!> \brief Order of the AO products μ' ν' and of the grid rows for the contraction of one segment
-!> (contract_block_at_segment). A pair of angular-momentum blocks (one of each atom of the unique block) is needed
+!> \brief Order of the AO products μ' ν' and grid rows for the forward and derivative contractions.
+!> A pair of angular-momentum blocks (one of each atom of the unique block) is needed
 !> at a grid row if fac |ϕ'_1(r_l)| |ϕ'_2(r_l)| times the bound of its integrals is above the threshold, with the
 !> norms |ϕ'| over the functions of an angular-momentum block. For the derivative of d_lP they include the
 !> AO gradients. Order the products by pairs of angular-momentum blocks, the pairs needed at most rows first.
@@ -2761,8 +2786,8 @@ CONTAINS
 
       INTEGER :: i_l_block_1, i_l_block_2, i_l_block_pair, i_order, i_row, mu, n_l_block_pairs, &
          n_l_blocks_1, n_l_blocks_2, n_products, n_rows, nu
-      INTEGER, ALLOCATABLE :: l_block_pairs_most_rows_first(:), last_product_of_l_block_pair(:), &
-         minus_last_product_needed(:), minus_n_rows_needing(:), n_rows_needing_l_block_pair(:)
+      INTEGER, ALLOCATABLE :: end_of_group(:), l_block_pairs_most_rows_first(:), &
+         last_pair_at_row(:), last_product_of_pair(:), minus_n_rows_needing(:)
 
       n_rows = SIZE(norm_1, 1)
       n_l_blocks_1 = SIZE(l_block_range_1, 2)
@@ -2770,34 +2795,30 @@ CONTAINS
       n_l_block_pairs = n_l_blocks_1*n_l_blocks_2
       n_products = SUM(l_block_range_1(2, :) - l_block_range_1(1, :) + 1)* &
                    SUM(l_block_range_2(2, :) - l_block_range_2(1, :) + 1)
-      ALLOCATE (n_rows_needing_l_block_pair(n_l_block_pairs), &
-                minus_n_rows_needing(n_l_block_pairs), l_block_pairs_most_rows_first(n_l_block_pairs), &
-                last_product_of_l_block_pair(n_l_block_pairs), &
-                mu_of_product(n_products), &
-                nu_of_product(n_products), &
-                last_product_needed_at_row(n_rows), minus_last_product_needed(n_rows), &
-                rows_most_products_first(n_rows))
+      ALLOCATE (minus_n_rows_needing(n_l_block_pairs), l_block_pairs_most_rows_first(n_l_block_pairs), &
+                last_product_of_pair(0:n_l_block_pairs), end_of_group(0:n_l_block_pairs), &
+                mu_of_product(n_products), nu_of_product(n_products), last_pair_at_row(n_rows), &
+                last_product_needed_at_row(n_rows), rows_most_products_first(n_rows))
 
       DO i_l_block_2 = 1, n_l_blocks_2
          DO i_l_block_1 = 1, n_l_blocks_1
             i_l_block_pair = i_l_block_1 + (i_l_block_2 - 1)*n_l_blocks_1
-            n_rows_needing_l_block_pair(i_l_block_pair) = 0
-            DO i_row = 1, n_rows
-               IF (norm_1(i_row, i_l_block_1)*norm_2(i_row, i_l_block_2)*l_block_pair_bound(i_l_block_pair) > threshold) THEN
-                  n_rows_needing_l_block_pair(i_l_block_pair) = n_rows_needing_l_block_pair(i_l_block_pair) + 1
-               END IF
-            END DO
+            minus_n_rows_needing(i_l_block_pair) = -COUNT(norm_1(:, i_l_block_1)*norm_2(:, i_l_block_2)* &
+                                                          l_block_pair_bound(i_l_block_pair) > threshold)
          END DO
       END DO
 
       ! Products of the pairs of angular-momentum blocks, the pairs needed at most rows first
-      minus_n_rows_needing(:) = -n_rows_needing_l_block_pair
       CALL sort(minus_n_rows_needing, n_l_block_pairs, l_block_pairs_most_rows_first)
       n_products_kept = 0
-      DO i_order = 1, COUNT(n_rows_needing_l_block_pair > 0)
+      last_product_of_pair(0) = 0
+      last_pair_at_row(:) = 0
+      DO i_order = 1, COUNT(minus_n_rows_needing < 0)
          i_l_block_pair = l_block_pairs_most_rows_first(i_order)
          i_l_block_1 = MOD(i_l_block_pair - 1, n_l_blocks_1) + 1
          i_l_block_2 = (i_l_block_pair - 1)/n_l_blocks_1 + 1
+         WHERE (norm_1(:, i_l_block_1)*norm_2(:, i_l_block_2)*l_block_pair_bound(i_l_block_pair) > threshold) &
+            last_pair_at_row(:) = i_order
          DO nu = l_block_range_2(1, i_l_block_2), l_block_range_2(2, i_l_block_2)
             DO mu = l_block_range_1(1, i_l_block_1), l_block_range_1(2, i_l_block_1)
                n_products_kept = n_products_kept + 1
@@ -2805,26 +2826,26 @@ CONTAINS
                nu_of_product(n_products_kept) = nu
             END DO
          END DO
-         last_product_of_l_block_pair(i_l_block_pair) = n_products_kept
+         last_product_of_pair(i_order) = n_products_kept
       END DO
 
-      ! Each row contracts the products up to the last product of the last pair it needs
-      last_product_needed_at_row(:) = 0
-      DO i_l_block_2 = 1, n_l_blocks_2
-         DO i_l_block_1 = 1, n_l_blocks_1
-            i_l_block_pair = i_l_block_1 + (i_l_block_2 - 1)*n_l_blocks_1
-            IF (n_rows_needing_l_block_pair(i_l_block_pair) == 0) CYCLE
-            DO i_row = 1, n_rows
-               IF (norm_1(i_row, i_l_block_1)*norm_2(i_row, i_l_block_2)*l_block_pair_bound(i_l_block_pair) > threshold) THEN
-                  last_product_needed_at_row(i_row) = MAX(last_product_needed_at_row(i_row), &
-                                                          last_product_of_l_block_pair(i_l_block_pair))
-               END IF
-            END DO
-         END DO
+      ! The last product increases with the pair order. Count rows by their last pair and
+      ! fill each group backwards to retain the original row order within ties.
+      end_of_group(:) = 0
+      DO i_row = 1, n_rows
+         i_order = last_pair_at_row(i_row)
+         end_of_group(i_order) = end_of_group(i_order) + 1
+         last_product_needed_at_row(i_row) = last_product_of_pair(i_order)
       END DO
-      minus_last_product_needed(:) = -last_product_needed_at_row
-      CALL sort(minus_last_product_needed, n_rows, rows_most_products_first)
-      n_rows_with_products = COUNT(last_product_needed_at_row > 0)
+      n_rows_with_products = n_rows - end_of_group(0)
+      DO i_order = n_l_block_pairs - 1, 0, -1
+         end_of_group(i_order) = end_of_group(i_order) + end_of_group(i_order + 1)
+      END DO
+      DO i_row = n_rows, 1, -1
+         i_order = last_pair_at_row(i_row)
+         rows_most_products_first(end_of_group(i_order)) = i_row
+         end_of_group(i_order) = end_of_group(i_order) - 1
+      END DO
 
    END SUBROUTINE order_ao_products_by_rows_needing_them
 
@@ -2880,7 +2901,7 @@ CONTAINS
          ranks_on_node_max = node_comm%num_pe
          CALL same_rank_in_all_groups_comm%min(ranks_on_node_min)
          CALL same_rank_in_all_groups_comm%max(ranks_on_node_max)
-         rows_per_reduction = MAX(1, INT(message_chunk_GB*bytes_per_GB/(real_bytes*REAL(ri_rs_kp%n_RI*n_folded, dp))))
+         rows_per_reduction = d_lP_chunk_rows(n_l, real_bytes*REAL(ri_rs_kp%n_RI, dp)*n_folded)
          DO i_rank_group = 0, n_rank_groups - 1
             ! Rows of d_lP of the ranks of rank group i_rank_group (first row of its first rank to last row of its
             ! last rank) among the rows of the accumulator of this rank
@@ -2958,8 +2979,7 @@ CONTAINS
          CALL rows_of_rank(n_l, my_rank_group*n_ranks_per_group + irank, num_pe, &
                            d_lP_rows_of_rank(1, irank), d_lP_rows_of_rank(2, irank))
       END DO
-      rows_per_round = MAX(1, INT(message_chunk_GB*bytes_per_GB/ &
-                                  (real_bytes*REAL(n_RI, dp)*REAL(n_folded, dp)*REAL(n_ranks_per_group, dp))))
+      rows_per_round = d_lP_chunk_rows((n_l + num_pe - 1)/num_pe, real_bytes*n_values_per_row*n_ranks_per_group)
       ! Number of rounds: the largest number of rows of d_lP of a rank, divided by rows_per_round and rounded up
       n_rounds = (MAXVAL(d_lP_rows_of_rank(2, :) - d_lP_rows_of_rank(1, :)) + rows_per_round)/rows_per_round
       ALLOCATE (send_counts(n_ranks_per_group), send_displ(n_ranks_per_group), recv_displ(n_ranks_per_group), &
@@ -3214,15 +3234,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Flops of every RI-atom kind and the smallest rank group (consecutive ranks, every divisor
-!> of the number of ranks) whose memory per rank fits into the available memory minus the reserve
-!> max(min_reserve_GB, reserve_share*available). The available memory is the free memory of the
-!> node per rank, measured once and rounded down to a whole GB, so that fluctuations of the free
-!> memory rarely change the rank group. A rank of the group holds its reference RI columns
-!> (reference_ri_sets_of_rank_in_group) for all grid rows and, in every OpenMP thread, the integral
-!> buffers of its columns on one RI atom; if the columns are summed over the ranks, it also holds
-!> three messages of at most message_chunk_GB (reduction, sent and received rows). The memory of
-!> the rank of the group with the most columns counts. If no rank group fits, the one with the
-!> least memory per rank is taken and a warning gives its memory and the available memory per node.
+!> of the number of ranks) whose memory per rank fits after the RI-RS reserve. B(T) remains
+!> allocated across the redistribution of B(q) and the subsequent integral derivatives.
+!> If no rank group fits, take the one with the least memory per rank and issue a warning.
 !> \param ri_rs_kp RI-RS k-point data: RI basis sets, atoms, para_env, output unit
 !> \param group Space group of the crystal.
 !> \param codes Symmetry-unique blocks of this rank (unique_integral_blocks_of_rank).
@@ -3230,30 +3244,33 @@ CONTAINS
 !> \param GB_per_column Memory of one reference RI column of the array held by the rank group [GB].
 !> \param GB_per_thread_column Memory of the integral buffers of one OpenMP thread per reference RI
 !> column [GB].
-!> \param sum_over_rank_groups The columns are summed over the ranks in messages of at most
-!> message_chunk_GB.
+!> \param n_owned_of_rank Number of weighted q points owned by each rank.
 !> \param n_ranks_per_group Ranks per rank group.
 !> \param kind_flops Estimated flops per reference RI function of all blocks of every RI-atom kind.
+!> \param rows_per_chunk Grid rows exchanged at once when forming B(T).
 ! **************************************************************************************************
    SUBROUTINE rank_group_size_for_ri_columns(ri_rs_kp, group, codes, flops, GB_per_column, &
-                                             GB_per_thread_column, sum_over_rank_groups, &
-                                             n_ranks_per_group, kind_flops)
+                                             GB_per_thread_column, n_owned_of_rank, &
+                                             n_ranks_per_group, kind_flops, rows_per_chunk)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER(int_8), INTENT(IN)                         :: codes(:)
       REAL(dp), INTENT(IN)                               :: flops(:), GB_per_column, &
                                                             GB_per_thread_column
-      LOGICAL, INTENT(IN)                                :: sum_over_rank_groups
+      INTEGER, INTENT(IN)                                :: n_owned_of_rank(:)
       INTEGER, INTENT(OUT)                               :: n_ranks_per_group
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: kind_flops(:)
+      INTEGER, INTENT(OUT)                               :: rows_per_chunk
 
       CHARACTER(LEN=200)                                 :: message
       INTEGER                                            :: block(9), i, ikind, n_max, n_max_atom, &
-                                                            n_trial, num_pe, rank_in_group
+                                                            n_total, n_trial, num_pe, &
+                                                            rank_in_group, trial_rows
       INTEGER, ALLOCATABLE                               :: col_offset(:), functions(:, :), &
                                                             sets(:, :)
-      REAL(dp)                                           :: available_GB, budget_GB, least_GB, &
-                                                            rank_GB
+      REAL(dp)                                           :: available_GB, budget_GB, exchange_GB, &
+                                                            least_GB, rank_GB, recv_bytes, &
+                                                            send_bytes
       REAL(dp), ALLOCATABLE                              :: set_share(:, :)
       TYPE(mp_comm_type)                                 :: node_comm
 
@@ -3266,27 +3283,39 @@ CONTAINS
       END DO
       CALL ri_rs_kp%ri_rs%para_env%sum(kind_flops)
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      available_GB = REAL(FLOOR(available_GB), dp)
-      budget_GB = available_GB - MAX(min_reserve_GB, reserve_share*available_GB)
+      budget_GB = budget_after_reserve(available_GB)/bytes_per_GB
       num_pe = ri_rs_kp%ri_rs%para_env%num_pe
       least_GB = HUGE(1.0_dp)
       DO n_trial = 1, num_pe
          IF (MODULO(num_pe, n_trial) /= 0) CYCLE
          n_max = 0
          n_max_atom = 0
+         n_total = 0
          DO rank_in_group = 0, n_trial - 1
             CALL reference_ri_sets_of_rank_in_group(ri_rs_kp, n_trial, rank_in_group, kind_flops, &
                                                     sets, functions, col_offset, set_share)
             n_max = MAX(n_max, col_offset(ri_rs_kp%ri_rs%n_atom + 1))
+            n_total = n_total + col_offset(ri_rs_kp%ri_rs%n_atom + 1)
             n_max_atom = MAX(n_max_atom, &
                              MAXVAL(col_offset(2:) - col_offset(:ri_rs_kp%ri_rs%n_atom)))
          END DO
-         rank_GB = GB_per_column*REAL(n_max, dp) + &
-                   REAL(omp_get_max_threads(), dp)*GB_per_thread_column*REAL(n_max_atom, dp)
-         IF (sum_over_rank_groups) rank_GB = rank_GB + 3.0_dp*message_chunk_GB
+         ! Single-rank AUTO_RI groups exchange contracted columns. The integral buffers
+         ! still use the reference functions of one atom.
+         IF (ri_rs_kp%auto_ri%enabled .AND. n_trial == 1) THEN
+            n_max = ri_rs_kp%n_RI
+            n_total = n_max
+         END IF
+         ! Send all columns for the local q points, receive and reorder all q points for
+         ! the local columns. B_ref holds one atom of one q point during packing.
+         send_bytes = complex_bytes*MAXVAL(n_owned_of_rank)*n_total
+         recv_bytes = complex_bytes*SUM(n_owned_of_rank)*n_max
+         trial_rows = d_lP_chunk_rows(ri_rs_kp%ri_rs%n_grid_points, MAX(send_bytes, recv_bytes))
+         exchange_GB = trial_rows*(send_bytes + 2.0_dp*recv_bytes + complex_bytes*n_max_atom)/bytes_per_GB
+         rank_GB = GB_per_column*n_max + MAX(exchange_GB, omp_get_max_threads()*GB_per_thread_column*n_max_atom)
          IF (rank_GB < least_GB) THEN
             least_GB = rank_GB
             n_ranks_per_group = n_trial
+            rows_per_chunk = trial_rows
          END IF
          IF (rank_GB <= budget_GB) RETURN
       END DO

@@ -67,11 +67,11 @@ MODULE ri_rs_kp_X_ll_fft
    INTEGER, PARAMETER, PUBLIC :: ll_images_batch = 256
 
    TYPE, EXTENDS(lattice_fft_real_sink_type) :: ll_extraction_type
-      LOGICAL :: product = .FALSE.
-      REAL(KIND=dp) :: scale = 1.0_dp
+      LOGICAL :: product = .FALSE., square = .FALSE.
+      REAL(KIND=dp) :: scale = 1.0_dp, square_scale = 1.0_dp
       REAL(KIND=dp), ALLOCATABLE :: norms(:, :)
       REAL(KIND=dp), CONTIGUOUS, POINTER :: values(:, :, :) => NULL(), multiply(:, :, :) => NULL()
-      TYPE(X_ll_fft_type), POINTER :: fft => NULL()
+      TYPE(X_ll_fft_type), POINTER :: fft => NULL(), square_fft => NULL()
    CONTAINS
       PROCEDURE :: consume => extract_ll
    END TYPE ll_extraction_type
@@ -100,7 +100,7 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(IN)                       :: cell_phase(:)
 
       COMPLEX(KIND=dp)                                   :: input_phase, phase, raw, saved
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :), square_input(:, :)
       INTEGER                                            :: fft_count, i, i_ll, icell, j_ll, slot
       LOGICAL                                            :: collect_norm
       REAL(KIND=dp)                                      :: a, b, norm, offnorm, product_a, product_b
@@ -110,16 +110,21 @@ CONTAINS
       IF (.NOT. sink%two_real) THEN
          CPASSERT(nbatch == 1)
       END IF
-      NULLIFY (input)
+      NULLIFY (input, square_input)
       collect_norm = ALLOCATED(sink%norms)
       plan => sink%fft
       IF (ASSOCIATED(plan)) THEN
          CPASSERT(MODULO(INT(first) - 1, plan%width) == 0)
          input(1:fft_count, 1:INT(plan%nfft_grid)) => plan%batches((INT(first) - 1)/plan%width + 1)%input
+         IF (ASSOCIATED(sink%square_fft)) THEN
+            square_input(1:fft_count, 1:INT(plan%nfft_grid)) => &
+               sink%square_fft%batches((INT(first) - 1)/plan%width + 1)%input
+            CPASSERT(.NOT. ASSOCIATED(square_input, input))
+         END IF
       END IF
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
       !$OMP SHARED(sink, first, nbatch, fft_count, spectrum, cell_slot, cell_phase, plan, input) &
-      !$OMP SHARED(collect_norm) &
+      !$OMP SHARED(collect_norm, square_input) &
       !$OMP PRIVATE(icell, slot, phase, i, i_ll, j_ll, raw, saved, A, b, product_a, product_b, norm, offnorm) &
       !$OMP PRIVATE(input_phase)
       DO icell = 1, SIZE(cell_slot)
@@ -147,6 +152,9 @@ CONTAINS
             IF (ASSOCIATED(sink%multiply)) THEN
                product_a = (sink%scale*a)*sink%multiply(i_ll, 1, icell)
                IF (j_ll > i_ll) product_b = (sink%scale*b)*sink%multiply(j_ll, 1, icell)
+            ELSE IF (sink%square) THEN
+               product_a = (sink%square_scale*a)*a
+               product_b = (sink%square_scale*b)*b
             ELSE IF (sink%product) THEN
                saved = input(i, slot)
                product_a = (sink%scale*REAL(saved, dp))*a
@@ -166,6 +174,11 @@ CONTAINS
                product_b = REAL(plan%weight(j_ll, icell), dp)*product_b
             END IF
             input(i, slot) = input_phase*CMPLX(product_a, product_b, dp)
+            ! The two real densities share a complex FFT. Square them separately before the q-mesh phase.
+            IF (ASSOCIATED(square_input)) THEN
+               square_input(i, slot) = sink%square_fft%product_phase(icell)* &
+                                       CMPLX((sink%square_scale*a)*a, (sink%square_scale*b)*b, dp)
+            END IF
          END DO
          IF (collect_norm) THEN
             sink%norms(1, icell) = sink%norms(1, icell) + norm
@@ -176,7 +189,7 @@ CONTAINS
    END SUBROUTINE extract_ll
 
 ! **************************************************************************************************
-!> \brief Single GW K2R pipeline for unordered (r_l, r_l') and fused product consumers.
+!> \brief Transform unordered (r_l, r_l') to cells and prepare products for the forward FFT.
 !> The squared Frobenius norm counts each upper (r_l, r_l') at R and its missing lower partner at
 !> -R; a diagonal is counted once. The MP boundary twist drops out of this squared norm.
 !> \param values_k unordered (r_l, r_l') on the input mesh
@@ -185,8 +198,11 @@ CONTAINS
 !> \param multiply_R second physical field for the self-energy product
 !> \param product_scale finish the R2K stencil using multiply_R or the saved Green's function of χ
 !> \param norm_squared original full-matrix squared norm per cell
+!> \param square_scale prepare the scaled square of the physical field for the next FFT
+!> \param square_plan separate q-mesh input for the square when work receives a product with multiply_R
 ! **************************************************************************************************
-   SUBROUTINE X_ll_k_to_cells(values_k, work, values_R, multiply_R, product_scale, norm_squared)
+   SUBROUTINE X_ll_k_to_cells(values_k, work, values_R, multiply_R, product_scale, norm_squared, &
+                              square_scale, square_plan)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: values_k(:, :, :)
       TYPE(X_ll_fft_type), INTENT(INOUT), TARGET         :: work
       REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
@@ -195,6 +211,9 @@ CONTAINS
          TARGET                                          :: multiply_R(:, :, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: product_scale
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: norm_squared(:)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: square_scale
+      TYPE(X_ll_fft_type), INTENT(INOUT), OPTIONAL, &
+         TARGET                                          :: square_plan
 
       CHARACTER(LEN=14), PARAMETER :: stages(9) = [CHARACTER(LEN=14) :: 'initialize', 'geometry', &
          'buffers', 'grid-fill', 'FFT-X/plan', 'FFT-Y/plan', 'FFT-Z/plan', 'extract', 'release']
@@ -208,7 +227,20 @@ CONTAINS
       CPASSERT(ALLOCATED(work%batches))
       CPASSERT(SIZE(values_k, 1) == work%n_ll .AND. SIZE(values_k, 2) == 1)
       n_cells = SIZE(work%inverse%cell_slot)
-      sink%product = PRESENT(product_scale)
+      sink%square = PRESENT(square_scale) .AND. .NOT. PRESENT(square_plan)
+      CPASSERT(.NOT. (sink%square .AND. PRESENT(product_scale)))
+      sink%product = PRESENT(product_scale) .OR. sink%square
+      IF (PRESENT(square_scale)) sink%square_scale = square_scale
+      IF (PRESENT(square_plan)) THEN
+         CPASSERT(PRESENT(square_scale) .AND. PRESENT(multiply_R))
+         CPASSERT(square_plan%first_ll == work%first_ll)
+         CPASSERT(square_plan%n_ll == work%n_ll)
+         CPASSERT(square_plan%width == work%width)
+         CPASSERT(ALL(square_plan%nmesh == work%nmesh))
+         CPASSERT(ALL(square_plan%inverse%cell_slot == work%inverse%cell_slot))
+         CPASSERT(.NOT. ALLOCATED(square_plan%weight))
+         sink%square_fft => square_plan
+      END IF
       IF (PRESENT(product_scale)) sink%scale = product_scale
       IF (sink%product .OR. .NOT. PRESENT(values_R)) sink%fft => work
       IF (PRESENT(values_R)) THEN
@@ -216,7 +248,7 @@ CONTAINS
          sink%values => values_R
       END IF
       IF (PRESENT(multiply_R)) THEN
-         CPASSERT(sink%product)
+         CPASSERT(PRESENT(product_scale))
          CPASSERT(ALL(SHAPE(multiply_R) == [work%n_ll, 1, n_cells]))
          sink%multiply => multiply_R
       END IF
