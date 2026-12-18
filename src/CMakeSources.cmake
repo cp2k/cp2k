@@ -1763,6 +1763,7 @@ set(CP2K_PROGS_F
     unittest/nequip_unittest.F
     unittest/skala_periodic_partition_unittest.F
     unittest/gx_ac_unittest.F
+    unittest/semilocal_ecp_unittest.F
     dbt/dbt_unittest.F
     dbt/tas/dbt_tas_unittest.F
     fft/fft_api_unittest.F)

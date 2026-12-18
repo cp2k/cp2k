@@ -18,6 +18,7 @@ following ones:
 - `src/pseudopotentials/upf_inverse_unittest.F`
 - `src/pseudopotentials/upf_local_integrals_unittest.F`
 - `src/pseudopotentials/upf_projector_integrals_unittest.F`
+- `src/pseudopotentials/semilocal_ecp_unittest.F`
 - `src/pw/pw_unittest.F`
 - `src/subsys/cell_types_unittest.F`
 - `src/xc/skala_periodic_partition_unittest.F`

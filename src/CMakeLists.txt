@@ -481,7 +481,8 @@ if(CP2K_INSTALL_UNITTESTS)
     "atom_upf_unittest"
     "upf_inverse_unittest"
     "upf_projector_integrals_unittest"
-    "upf_local_integrals_unittest")
+    "upf_local_integrals_unittest"
+    "semilocal_ecp_unittest")
   foreach(_app ${__CP2K_APPS})
     add_executable(${_app} unittest/${_app}.F)
   endforeach()
