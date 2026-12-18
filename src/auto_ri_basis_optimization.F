@@ -74,6 +74,9 @@ MODULE auto_ri_basis_optimization
    REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-6_dp
    ! Third index of the k-summed AA density matrices of the periodic AUTO_RI target
    INTEGER, PARAMETER :: d_empty_energy_weighted = 2, d_frontier = 4, d_occ = 3, d_occ_energy_weighted = 1
+   ! Largest angular momentum of the reference RI pool, the same for every build: CP2K builds libint with
+   ! angular momenta up to 5 by default, and a limit taken from libint gave other pools on other builds.
+   INTEGER, PARAMETER :: max_l_reference_RI_pool = 5
 
    PUBLIC :: auto_ri_basis_of_first_geometry, create_auto_ri_reference_pool, generate_auto_ri_basis
 
@@ -261,8 +264,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reference RI pool of one atomic kind: the automatic RI_AUX basis of level MIN(pool_level, 3)
 !>        with every exponent as its own function (no contraction, no summed diffuse function) and
-!>        angular momenta up to the libint limit. A level above 3 shrinks the ratio of neighbouring
-!>        exponents of every set from b to b^(3/pool_level) over the same exponent range.
+!>        angular momenta up to max_l_reference_RI_pool. A level above 3 shrinks the ratio of
+!>        neighbouring exponents of every set from b to b^(3/pool_level) over the same exponent range.
 !> \param pool_basis ...
 !> \param qs_kind ...
 !> \param ao_basis_type basis whose products the RI basis fits: "ORB", or "AUX_FIT" for ADMM
@@ -297,11 +300,15 @@ CONTAINS
                                    basis_type=ao_basis_type)
       CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
                              zet=zet)
+      IF (MIN(MAXVAL(lmax), max_l_reference_RI_pool) > libint_max_am) THEN
+         CALL cp_abort(__LOCATION__, "AUTO_RI needs libint built with angular momenta up to "// &
+                       "max_l_reference_RI_pool = 5 (the default of CP2K).")
+      END IF
 
       ALLOCATE (npgf_dense(nset))
       npgf_dense(:) = 0
       DO iset = 1, nset
-         IF (lmin(iset) > libint_max_am) CYCLE
+         IF (lmin(iset) > max_l_reference_RI_pool) CYCLE
          npgf_dense(iset) = npgf(iset)
          IF (pool_level > 3 .AND. npgf(iset) > 1) THEN
             npgf_dense(iset) = CEILING(REAL((npgf(iset) - 1)*pool_level, dp)/3.0_dp) + 1
@@ -311,7 +318,7 @@ CONTAINS
       ! one set per exponent with one function per l
       nset_pool = SUM(npgf_dense)
       ALLOCATE (zet_pool(1, nset_pool), lmin_pool(nset_pool), lmax_pool(nset_pool), &
-                npgf_pool(nset_pool), nl_pool(0:libint_max_am, nset_pool))
+                npgf_pool(nset_pool), nl_pool(0:max_l_reference_RI_pool, nset_pool))
       npgf_pool(:) = 1
       nl_pool(:, :) = 0
       k = 0
@@ -327,7 +334,7 @@ CONTAINS
                zet_pool(1, k) = zet(ipgf, iset)
             END IF
             lmin_pool(k) = lmin(iset)
-            lmax_pool(k) = MIN(lmax(iset), libint_max_am)
+            lmax_pool(k) = MIN(lmax(iset), max_l_reference_RI_pool)
             nl_pool(lmin_pool(k):lmax_pool(k), k) = 1
          END DO
       END DO
