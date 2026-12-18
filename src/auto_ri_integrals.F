@@ -27,8 +27,8 @@ MODULE auto_ri_integrals
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
-        dbcsr_distribution_type, dbcsr_finalize, dbcsr_put_block, dbcsr_release, dbcsr_type, &
-        dbcsr_type_symmetric
+        dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_stored_coordinates, dbcsr_put_block, &
+        dbcsr_release, dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
                                               cp_fm_syrk,&
@@ -578,8 +578,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_contracted_RI_matrix'
 
-      INTEGER                                            :: handle, iatom, jatom, npcol, nprow, &
-                                                            pair_index, RI_size_opt
+      INTEGER                                            :: handle, iatom, jatom, mynode, npcol, &
+                                                            nprow, owner, RI_size_opt
       INTEGER, CONTIGUOUS, POINTER                       :: col_dist(:), row_dist(:), sizes_opt_RI(:)
       REAL(KIND=dp), ALLOCATABLE                         :: matrix_pq_block(:, :)
       TYPE(dbcsr_distribution_type)                      :: dist
@@ -591,7 +591,7 @@ CONTAINS
       ALLOCATE (sizes_opt_RI(ri_rs%n_atom), row_dist(ri_rs%n_atom), col_dist(ri_rs%n_atom))
       sizes_opt_RI(:) = auto_ri%sizes_opt_RI
       CALL get_qs_env(qs_env, dbcsr_dist=template)
-      CALL dbcsr_distribution_get(template, nprows=nprow, npcols=npcol)
+      CALL dbcsr_distribution_get(template, nprows=nprow, npcols=npcol, mynode=mynode)
       DO iatom = 1, SIZE(sizes_opt_RI)
          row_dist(iatom) = MOD(iatom - 1, nprow)
          col_dist(iatom) = MOD(iatom - 1, npcol)
@@ -603,11 +603,10 @@ CONTAINS
                         matrix_type=dbcsr_type_symmetric, &
                         row_blk_size=sizes_opt_RI, col_blk_size=sizes_opt_RI)
 
-      pair_index = 0
       DO iatom = 1, SIZE(sizes_opt_RI)
          DO jatom = 1, iatom
-            pair_index = pair_index + 1
-            IF (MOD(pair_index - 1, ri_rs%para_env%num_pe) /= ri_rs%para_env%mepos) CYCLE
+            CALL dbcsr_get_stored_coordinates(blocks, iatom, jatom, owner)
+            IF (owner /= mynode) CYCLE
             CALL compute_optimized_RI_matrix_block( &
                auto_ri, ri_rs, iatom, jatom, coulomb, matrix_pq_block)
             IF (iatom == jatom) THEN

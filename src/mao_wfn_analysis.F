@@ -21,10 +21,11 @@ MODULE mao_wfn_analysis
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_type, dbcsr_get_block_p, &
-        dbcsr_get_info, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
-        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
-        dbcsr_p_type, dbcsr_release, dbcsr_type, dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, &
+        dbcsr_distribution_type, dbcsr_get_block_p, dbcsr_get_info, dbcsr_iterator_blocks_left, &
+        dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
+        dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_transposed, dbcsr_type, &
+        dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_restore
    USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_create,&
@@ -124,7 +125,8 @@ CONTAINS
                                                             matrix_q, matrix_smm, matrix_smo
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_p, matrix_s
       TYPE(dbcsr_type)                                   :: amat, axmat, cgmat, cholmat, crumat, &
-                                                            qmat, rumat, sumat, tmat
+                                                            qmat, rumat, rumat_t, rumat_tr, sumat, &
+                                                            tmat
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: mao_basis_set_list, orb_basis_set_list
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -622,7 +624,6 @@ CONTAINS
                               matrix_type=dbcsr_type_no_symmetry, row_blk_size=mao_blk, col_blk_size=mao_blk)
             CALL dbcsr_create(rumat, name="Rmat", dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &
                               row_blk_size=orb_blk, col_blk_size=mao_blk)
-            CALL cp_dbcsr_alloc_block_from_nbl(rumat, sab_orb, .TRUE.)
             CALL dbcsr_create(crumat, name="Rmat*Umat", dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &
                               row_blk_size=orb_blk, col_blk_size=mao_blk)
             ! replicate row and col of smo matrix
@@ -640,35 +641,72 @@ CONTAINS
             !
             DO ispin = 1, nspin
                cmao => mao_coef_diag(ispin)%blocks(ia)%block
+               CALL dbcsr_clear(rumat)
+               CALL cp_dbcsr_alloc_block_from_nbl(rumat, sab_orb)
+               CALL dbcsr_create(rumat_t, name="Rmat_t", dist=dbcsr_dist, &
+                                 matrix_type=dbcsr_type_no_symmetry, &
+                                 row_blk_size=mao_blk, col_blk_size=orb_blk)
+               CALL cp_dbcsr_alloc_block_from_nbl(rumat_t, sab_orb)
+               CALL dbcsr_set(rumat_t, 0.0_dp)
                CALL dbcsr_iterator_start(dbcsr_iter, matrix_s(1, 1)%matrix)
                DO WHILE (dbcsr_iterator_blocks_left(dbcsr_iter))
                   CALL dbcsr_iterator_next_block(dbcsr_iter, iatom, jatom, block)
                   CALL dbcsr_get_block_p(matrix=sumat, row=iatom, col=jatom, block=sblk, found=fos)
                   CPASSERT(fos)
-                  CALL dbcsr_get_block_p(matrix=rumat, row=iatom, col=jatom, block=rblku, found=for)
-                  CPASSERT(for)
-                  CALL dbcsr_get_block_p(matrix=rumat, row=jatom, col=iatom, block=rblkl, found=for)
-                  CPASSERT(for)
-                  IF (iatom /= ia .AND. jatom /= ia) THEN
-                     ! copy original overlap matrix
-                     sblk = block
-                     rblku = block
-                     rblkl = TRANSPOSE(block)
-                  ELSE IF (iatom /= ia) THEN
-                     rblkl = TRANSPOSE(block)
-                     sblk = MATMUL(TRANSPOSE(rowblock(iatom)%mat), cmao)
-                     rblku = sblk
-                  ELSE IF (jatom /= ia) THEN
-                     rblku = block
-                     sblk = MATMUL(TRANSPOSE(cmao), rowblock(jatom)%mat)
-                     rblkl = TRANSPOSE(sblk)
+                  IF (MODULO(iatom + jatom, 2) == 0) THEN
+                     CALL dbcsr_get_block_p(matrix=rumat, row=iatom, col=jatom, block=rblku, found=for)
+                     CPASSERT(for)
+                     IF (iatom /= jatom) THEN
+                        CALL dbcsr_get_block_p(matrix=rumat_t, row=iatom, col=jatom, block=rblkl, found=for)
+                        CPASSERT(for)
+                     END IF
+                     IF (iatom /= ia .AND. jatom /= ia) THEN
+                        ! copy original overlap matrix
+                        sblk = block
+                        rblku = block
+                        IF (iatom /= jatom) rblkl = block
+                     ELSE IF (iatom /= ia) THEN
+                        rblkl = block
+                        sblk = MATMUL(TRANSPOSE(rowblock(iatom)%mat), cmao)
+                        rblku = sblk
+                     ELSE IF (jatom /= ia) THEN
+                        rblku = block
+                        sblk = MATMUL(TRANSPOSE(cmao), rowblock(jatom)%mat)
+                        rblkl = sblk
+                     ELSE
+                        block => smat_diag%blocks(ia)%block
+                        sblk = MATMUL(TRANSPOSE(cmao), MATMUL(block, cmao))
+                        rblku = MATMUL(TRANSPOSE(rowblock(ia)%mat), cmao)
+                     END IF
                   ELSE
-                     block => smat_diag%blocks(ia)%block
-                     sblk = MATMUL(TRANSPOSE(cmao), MATMUL(block, cmao))
-                     rblku = MATMUL(TRANSPOSE(rowblock(ia)%mat), cmao)
+                     ! Checkerboard-stored pair (iatom < jatom): (jatom, iatom) is locally owned
+                     CALL dbcsr_get_block_p(matrix=rumat, row=jatom, col=iatom, block=rblkl, found=for)
+                     CPASSERT(for)
+                     CALL dbcsr_get_block_p(matrix=rumat_t, row=jatom, col=iatom, block=rblku, found=for)
+                     CPASSERT(for)
+                     IF (iatom /= ia .AND. jatom /= ia) THEN
+                        ! copy original overlap matrix
+                        sblk = block
+                        rblkl = TRANSPOSE(block)
+                        rblku = TRANSPOSE(block)
+                     ELSE IF (iatom /= ia) THEN
+                        rblkl = TRANSPOSE(block)
+                        sblk = MATMUL(TRANSPOSE(rowblock(iatom)%mat), cmao)
+                        rblku = TRANSPOSE(sblk)
+                     ELSE
+                        rblku = TRANSPOSE(block)
+                        sblk = MATMUL(TRANSPOSE(cmao), rowblock(jatom)%mat)
+                        rblkl = TRANSPOSE(sblk)
+                     END IF
                   END IF
                END DO
                CALL dbcsr_iterator_stop(dbcsr_iter)
+               CALL dbcsr_create(rumat_tr, name="Rmat_tr", template=rumat, &
+                                 matrix_type=dbcsr_type_no_symmetry)
+               CALL dbcsr_transposed(rumat_tr, rumat_t)
+               CALL dbcsr_add(rumat, rumat_tr, 1.0_dp, 1.0_dp)
+               CALL dbcsr_release(rumat_t)
+               CALL dbcsr_release(rumat_tr)
                ! Cholesky decomposition of SUMAT = U'U
                CALL dbcsr_desymmetrize(sumat, cholmat)
                CALL cp_dbcsr_cholesky_decompose(cholmat, para_env=para_env, blacs_env=blacs_env)

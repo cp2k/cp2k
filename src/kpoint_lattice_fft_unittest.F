@@ -371,8 +371,9 @@ CONTAINS
    SUBROUTINE check_image_reconstruction(comm)
       USE cp_dbcsr_api, ONLY: &
          dbcsr_create, dbcsr_distribution_new, dbcsr_distribution_release, dbcsr_distribution_type, &
-         dbcsr_finalize, dbcsr_finalize_lib, dbcsr_init_lib, dbcsr_p_type, dbcsr_put_block, &
-         dbcsr_release, dbcsr_type_antisymmetric, dbcsr_type_symmetric
+         dbcsr_finalize, dbcsr_finalize_lib, dbcsr_get_stored_coordinates, dbcsr_init_lib, &
+         dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_type_antisymmetric, &
+         dbcsr_type_symmetric
       USE cp_log_handling, ONLY: cp_add_default_logger, cp_logger_create, cp_logger_release, &
                                  cp_logger_type, cp_rm_default_logger
       USE kpoint_k_r_trafo_simple, ONLY: replicate_rs_matrices
@@ -385,7 +386,8 @@ CONTAINS
 
       CHARACTER                                          :: matrix_type
       INTEGER                                            :: atom, cart_dims(2), image(3), img, io, &
-                                                            mode, neighbor, orientation, owner
+                                                            mode, neighbor, orientation, owner, &
+                                                            stored_owner
       INTEGER, CONTIGUOUS, POINTER                       :: col_dist(:), row_dist(:), sizes(:)
       REAL(dp)                                           :: expanded(1, 5, 5, 3), expected(5, 5, 3), &
                                                             sign, values(2, 3)
@@ -429,15 +431,18 @@ CONTAINS
             atom = orientation
             neighbor = 3 - orientation
             image = [3 - 2*orientation, 0, 0]
-            CALL allocate_neighbor_list_set(points%sab_nl(1)%neighbor_list_set, symmetric=.TRUE.)
-            CALL add_neighbor_list(points%sab_nl(1)%neighbor_list_set, atom, neighbors%neighbor_list)
-            CALL add_neighbor_node(neighbors%neighbor_list, neighbor, image, REAL(image, dp))
             DO img = 1, 3
                CALL dbcsr_create(source(1, img)%matrix, name="Image reconstruction", dist=distribution, &
                                  matrix_type=matrix_type, row_blk_size=sizes, col_blk_size=sizes)
-               IF (comm%mepos == owner .AND. img == image(1) + 2) THEN
-                  CALL dbcsr_put_block(source(1, img)%matrix, 1, 2, values)
-               END IF
+            END DO
+            CALL dbcsr_get_stored_coordinates(source(1, 1)%matrix, 1, 2, stored_owner)
+            CALL allocate_neighbor_list_set(points%sab_nl(1)%neighbor_list_set, symmetric=.TRUE.)
+            IF (cart_comm%mepos == stored_owner) THEN
+               CALL add_neighbor_list(points%sab_nl(1)%neighbor_list_set, atom, neighbors%neighbor_list)
+               CALL add_neighbor_node(neighbors%neighbor_list, neighbor, image, REAL(image, dp))
+               CALL dbcsr_put_block(source(1, image(1) + 2)%matrix, 1, 2, values)
+            END IF
+            DO img = 1, 3
                CALL dbcsr_finalize(source(1, img)%matrix)
             END DO
             expanded = 0.0_dp

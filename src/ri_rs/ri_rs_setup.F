@@ -21,9 +21,14 @@ MODULE ri_rs_setup
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
-   USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
-        dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_info, dbcsr_type, dbcsr_type_no_symmetry
+   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
+                                              dbcsr_distribution_get,&
+                                              dbcsr_distribution_new,&
+                                              dbcsr_distribution_release,&
+                                              dbcsr_distribution_type,&
+                                              dbcsr_get_info,&
+                                              dbcsr_type,&
+                                              dbcsr_type_no_symmetry
    USE cp_dbcsr_io,                     ONLY: dbcsr_binary_read,&
                                               dbcsr_binary_write
    USE kinds,                           ONLY: dp,&
@@ -40,11 +45,12 @@ MODULE ri_rs_setup
                                               evaluate_ao_basis_on_grid
    USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_ao_values_on_grid_dbcsr,&
                                               pair_images,&
-                                              place_blocks_on_owners,&
                                               print_matrix_occupation
-   USE ri_rs_grid_optimization,         ONLY: solve_Z_lP_of_cluster,&
+   USE ri_rs_grid_optimization,         ONLY: scatter_Z_lP_blocks,&
+                                              solve_Z_lP_of_cluster,&
                                               store_Z_lP_columns,&
-                                              translation_equivalent_atom_images
+                                              translation_equivalent_atom_images,&
+                                              z_lp_block_buffer_type
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
    USE ri_rs_three_centre_integrals,    ONLY: three_centre_context_create,&
                                               three_centre_context_release,&
@@ -230,6 +236,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(three_centre_context_type)                    :: ctx_3c
+      TYPE(z_lp_block_buffer_type)                       :: z_lp_buf
       TYPE(z_lp_fit_type), ALLOCATABLE, DIMENSION(:)     :: fits
 
       CALL timeset(routineN, handle)
@@ -467,7 +474,7 @@ CONTAINS
                do_scatter = .TRUE.
                IF (use_dist) do_scatter = (para_env_sub%mepos == 0)
                IF (do_scatter) THEN
-                  CALL store_Z_lP_columns(mat_Z_lP, d_lp_local, local_grid_idx, n_local_grid, &
+                  CALL store_Z_lP_columns(z_lp_buf, d_lp_local, local_grid_idx, n_local_grid, &
                                           n_loc_ri, atom_P, r_blk_sizes, row_offset, &
                                           eps_filter)
                   IF (n_trans > 1) THEN
@@ -504,15 +511,13 @@ CONTAINS
          CALL three_centre_context_release(ctx_3c)
 
          IF (n_trans > 1) THEN
-            CALL copy_Z_lP_to_images(ri_rs, eps_filter, mat_Z_lP, fits, n_fits, trans_images, ri_blk_sizes, &
+            CALL copy_Z_lP_to_images(ri_rs, eps_filter, z_lp_buf, fits, n_fits, trans_images, ri_blk_sizes, &
                                      r_blk_sizes, row_offset)
          END IF
          DEALLOCATE (fits, fit_atom, trans_images)
 
-         CALL dbcsr_finalize(mat_Z_lP)
+         CALL scatter_Z_lP_blocks(z_lp_buf, mat_Z_lP, r_blk_sizes, ri_blk_sizes)
          CALL para_env%sync()
-
-         CALL place_blocks_on_owners(mat_Z_lP)
 
          CALL print_Z_lP_progress(ri_rs, natom, natom, m_walltime() - t1, &
                                   all_mpi_ranks=.TRUE.)
@@ -576,7 +581,7 @@ CONTAINS
 !>        with C the atom of grid row l, first_row(C) its first grid row and B(C,t) = trans_images(C,t).
 !> \param ri_rs RI-RS grid layout, ranks and output unit
 !> \param eps_filter filter threshold of Z_lP
-!> \param mat_Z_lP ...
+!> \param z_lp_buf local block buffer
 !> \param fits fits held by this rank
 !> \param n_fits number of fits held by this rank
 !> \param trans_images atom maps of the translations; column 1 is the identity
@@ -584,12 +589,12 @@ CONTAINS
 !> \param r_blk_sizes ...
 !> \param row_offset ...
 ! **************************************************************************************************
-   SUBROUTINE copy_Z_lP_to_images(ri_rs, eps_filter, mat_Z_lP, fits, n_fits, trans_images, ri_blk_sizes, &
+   SUBROUTINE copy_Z_lP_to_images(ri_rs, eps_filter, z_lp_buf, fits, n_fits, trans_images, ri_blk_sizes, &
                                   r_blk_sizes, row_offset)
 
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: mat_Z_lP
+      TYPE(z_lp_block_buffer_type), INTENT(INOUT)        :: z_lp_buf
       TYPE(z_lp_fit_type), DIMENSION(:), INTENT(IN)      :: fits
       INTEGER, INTENT(IN)                                :: n_fits
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: trans_images
@@ -662,7 +667,7 @@ CONTAINS
             DO j = 1, n_ri
                Z_image(:, j) = Z(perm, j)
             END DO
-            CALL store_Z_lP_columns(mat_Z_lP, Z_image, image_idx, n_loc, n_ri, trans_images(rep, it), &
+            CALL store_Z_lP_columns(z_lp_buf, Z_image, image_idx, n_loc, n_ri, trans_images(rep, it), &
                                     r_blk_sizes, row_offset, eps_filter)
          END DO
          DEALLOCATE (grid_idx, Z, image_idx, perm, Z_image)

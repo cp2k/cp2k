@@ -12,7 +12,7 @@ MODULE negf_matrix_utils
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_finalize, &
         dbcsr_get_block_p, dbcsr_init_p, dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, &
-        dbcsr_type, dbcsr_type_no_symmetry
+        dbcsr_transposed, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -730,6 +730,8 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), POINTER               :: c2i
       LOGICAL                                            :: found, lwtr
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_offdiag
+      TYPE(dbcsr_type)                                   :: mat_tr
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
@@ -775,17 +777,20 @@ CONTAINS
       ncell = ncell + nomirror
 
       CALL get_kpoint_info(kpoints, sab_nl=sab_nl)
-      ! allocate the nonsymmetric matrices
-      NULLIFY (mat_nosym)
+      ! allocate the nonsymmetric matrices and temporary off-diagonal transpose buffers
+      NULLIFY (mat_nosym, mat_offdiag)
       CALL dbcsr_allocate_matrix_set(mat_nosym, ncell)
+      CALL dbcsr_allocate_matrix_set(mat_offdiag, ncell)
       DO ic = 1, ncell
-         ALLOCATE (mat_nosym(ic)%matrix)
+         ALLOCATE (mat_nosym(ic)%matrix, mat_offdiag(ic)%matrix)
          CALL dbcsr_create(matrix=mat_nosym(ic)%matrix, &
                            template=mat(1)%matrix, &
                            matrix_type=dbcsr_type_no_symmetry)
-         CALL cp_dbcsr_alloc_block_from_nbl(mat_nosym(ic)%matrix, &
-                                            sab_nl, desymmetrize=.TRUE.)
+         CALL cp_dbcsr_alloc_block_from_nbl(mat_nosym(ic)%matrix, sab_nl)
          CALL dbcsr_set(mat_nosym(ic)%matrix, 0.0_dp)
+         CALL dbcsr_create(matrix=mat_offdiag(ic)%matrix, &
+                           template=mat(1)%matrix, &
+                           matrix_type=dbcsr_type_no_symmetry)
       END DO
 
       ! desymmetrize the matrix for real space printing
@@ -811,25 +816,43 @@ CONTAINS
                                 row=irow, col=icol, block=block, found=found)
          CPASSERT(found)
 
-         ! copy to M(R) at (iatom,jatom)
-         ! copy to M(-R) at (jatom,iatom)
+         ! copy to M(R) at owned (iatom,jatom); collect off-diagonal blocks for M(-R) at (jatom,iatom)
          IF (lwtr) THEN
             CALL dbcsr_put_block(matrix=mat_nosym(ic)%matrix, &
                                  row=iatom, col=jatom, block=TRANSPOSE(block))
-            CALL dbcsr_put_block(matrix=mat_nosym(icn)%matrix, &
-                                 row=jatom, col=iatom, block=block)
+            CALL dbcsr_put_block(matrix=mat_offdiag(ic)%matrix, &
+                                 row=iatom, col=jatom, block=TRANSPOSE(block))
          ELSE
             CALL dbcsr_put_block(matrix=mat_nosym(ic)%matrix, &
                                  row=iatom, col=jatom, block=block)
-            CALL dbcsr_put_block(matrix=mat_nosym(icn)%matrix, &
-                                 row=jatom, col=iatom, block=TRANSPOSE(block))
+            IF (iatom == jatom) THEN
+               CALL dbcsr_put_block(matrix=mat_nosym(icn)%matrix, &
+                                    row=iatom, col=jatom, block=TRANSPOSE(block))
+            ELSE
+               CALL dbcsr_put_block(matrix=mat_offdiag(ic)%matrix, &
+                                    row=iatom, col=jatom, block=block)
+            END IF
          END IF
       END DO
       CALL neighbor_list_iterator_release(nl_iterator)
 
       DO ic = 1, ncell
          CALL dbcsr_finalize(mat_nosym(ic)%matrix)
+         CALL dbcsr_finalize(mat_offdiag(ic)%matrix)
       END DO
+
+      DO ic = 1, ncell
+         cell = index_to_cell(:, ic)
+         icn = cell_to_index(-cell(1), -cell(2), -cell(3))
+         CPASSERT(icn > 0)
+         CALL dbcsr_create(matrix=mat_tr, template=mat(1)%matrix, &
+                           matrix_type=dbcsr_type_no_symmetry)
+         CALL dbcsr_transposed(mat_tr, mat_offdiag(ic)%matrix)
+         CALL dbcsr_add(mat_nosym(icn)%matrix, mat_tr, 1.0_dp, 1.0_dp)
+         CALL dbcsr_release(mat_tr)
+      END DO
+
+      CALL dbcsr_deallocate_matrix_set(mat_offdiag)
 
       CALL timestop(handle)
 

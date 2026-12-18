@@ -27,9 +27,10 @@ MODULE qs_wannier90
         cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_desymmetrize, dbcsr_get_block_p, &
-        dbcsr_p_type, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
-        dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, &
+        dbcsr_desymmetrize, dbcsr_get_block_p, dbcsr_p_type, dbcsr_release, dbcsr_scale, &
+        dbcsr_set, dbcsr_transposed, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
+        dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               dbcsr_deallocate_matrix_set
@@ -1099,8 +1100,8 @@ CONTAINS
          CALL cp_dbcsr_alloc_block_from_nbl(rmatrix_full, overlap_nl)
          CALL cp_dbcsr_alloc_block_from_nbl(cmatrix_full, overlap_nl)
       ELSE
-         CALL cp_dbcsr_alloc_block_from_nbl(rmatrix_full, sab_nl, desymmetrize=.TRUE.)
-         CALL cp_dbcsr_alloc_block_from_nbl(cmatrix_full, sab_nl, desymmetrize=.TRUE.)
+         CALL cp_dbcsr_alloc_block_from_nbl(rmatrix_full, sab_nl)
+         CALL cp_dbcsr_alloc_block_from_nbl(cmatrix_full, sab_nl)
       END IF
       !
       CALL get_kpoint_info(kpoint=kpoint, cell_to_index=cell_to_index)
@@ -2865,17 +2866,26 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), POINTER            :: sab_nl(:)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: real_matrix, imag_matrix
 
-      INTEGER                                            :: direction, iatom, ic, icol, &
-                                                            image_cell(3), irow, jatom
+      INTEGER                                            :: iatom, ic, icol, image_cell(3), irow, &
+                                                            jatom
       LOGICAL                                            :: found, symmetric, transposed
       REAL(KIND=dp)                                      :: ci, cr, phase
       REAL(KIND=dp), POINTER                             :: cb(:, :), ib(:, :), rb(:, :), sb(:, :)
+      TYPE(dbcsr_type)                                   :: tmp_imag, tmp_real, tr_imag, tr_real
       TYPE(neighbor_list_iterator_p_type), POINTER       :: iterator(:)
 
       CALL get_neighbor_list_set_p(sab_nl, symmetric=symmetric)
       CPASSERT(symmetric)
+      CALL dbcsr_clear(real_matrix)
+      CALL dbcsr_clear(imag_matrix)
+      CALL cp_dbcsr_alloc_block_from_nbl(real_matrix, sab_nl)
       CALL dbcsr_set(real_matrix, 0.0_dp)
-      CALL dbcsr_set(imag_matrix, 0.0_dp)
+      CALL dbcsr_copy(imag_matrix, real_matrix)
+      CALL dbcsr_create(tmp_real, template=real_matrix, matrix_type=dbcsr_type_no_symmetry)
+      CALL dbcsr_create(tmp_imag, template=imag_matrix, matrix_type=dbcsr_type_no_symmetry)
+      CALL dbcsr_copy(tmp_real, real_matrix)
+      CALL dbcsr_copy(tmp_imag, real_matrix)
+
       CALL neighbor_list_iterator_create(iterator, sab_nl)
       DO WHILE (neighbor_list_iterate(iterator) == 0)
          CALL get_iterator_info(iterator, iatom=iatom, jatom=jatom, cell=image_cell)
@@ -2887,25 +2897,33 @@ CONTAINS
          CPASSERT(found)
          CALL dbcsr_get_block_p(sinmat(1, ic)%matrix, irow, icol, sb, found=found)
          CPASSERT(found)
-         DO direction = 1, 2
-            IF (direction == 1) THEN
-               irow = iatom
-               icol = jatom
-               transposed = iatom > jatom
-               phase = twopi*DOT_PRODUCT(kright, REAL(image_cell, KIND=dp))
-            ELSE
-               ! B_nu,mu(-R,b) = exp(i b.R) B_mu,nu(R,b)^T, not its Hermitian transpose.
-               ! Self-pair images already occur in both directions in the neighbour list.
-               IF (iatom == jatom) CYCLE
-               irow = jatom
-               icol = iatom
-               transposed = iatom < jatom
-               phase = -twopi*DOT_PRODUCT(kleft, REAL(image_cell, KIND=dp))
-            END IF
-            CALL dbcsr_get_block_p(real_matrix, irow, icol, rb, found=found)
+         transposed = iatom > jatom
+
+         ! Direction 1: (iatom, jatom) block (locally owned)
+         CALL dbcsr_get_block_p(real_matrix, iatom, jatom, rb, found=found)
+         CPASSERT(found)
+         CALL dbcsr_get_block_p(imag_matrix, iatom, jatom, ib, found=found)
+         CPASSERT(found)
+         phase = twopi*DOT_PRODUCT(kright, REAL(image_cell, KIND=dp))
+         cr = COS(phase)
+         ci = SIN(phase)
+         IF (transposed) THEN
+            rb(:, :) = rb(:, :) + cr*TRANSPOSE(cb) - bsign*ci*TRANSPOSE(sb)
+            ib(:, :) = ib(:, :) + ci*TRANSPOSE(cb) + bsign*cr*TRANSPOSE(sb)
+         ELSE
+            rb(:, :) = rb(:, :) + cr*cb(:, :) - bsign*ci*sb(:, :)
+            ib(:, :) = ib(:, :) + ci*cb(:, :) + bsign*cr*sb(:, :)
+         END IF
+
+         ! Direction 2: B_nu,mu(-R,b) = exp(i b.R) B_mu,nu(R,b)^T, not its Hermitian transpose.
+         ! Self-pair images already occur in both directions in the neighbour list.
+         ! Accumulate untransposed at owned (iatom, jatom) and transpose via dbcsr_transposed below.
+         IF (iatom /= jatom) THEN
+            CALL dbcsr_get_block_p(tmp_real, iatom, jatom, rb, found=found)
             CPASSERT(found)
-            CALL dbcsr_get_block_p(imag_matrix, irow, icol, ib, found=found)
+            CALL dbcsr_get_block_p(tmp_imag, iatom, jatom, ib, found=found)
             CPASSERT(found)
+            phase = -twopi*DOT_PRODUCT(kleft, REAL(image_cell, KIND=dp))
             cr = COS(phase)
             ci = SIN(phase)
             IF (transposed) THEN
@@ -2915,9 +2933,20 @@ CONTAINS
                rb(:, :) = rb(:, :) + cr*cb(:, :) - bsign*ci*sb(:, :)
                ib(:, :) = ib(:, :) + ci*cb(:, :) + bsign*cr*sb(:, :)
             END IF
-         END DO
+         END IF
       END DO
       CALL neighbor_list_iterator_release(iterator)
+
+      CALL dbcsr_create(tr_real, template=real_matrix, matrix_type=dbcsr_type_no_symmetry)
+      CALL dbcsr_create(tr_imag, template=imag_matrix, matrix_type=dbcsr_type_no_symmetry)
+      CALL dbcsr_transposed(tr_real, tmp_real)
+      CALL dbcsr_transposed(tr_imag, tmp_imag)
+      CALL dbcsr_add(real_matrix, tr_real, 1.0_dp, 1.0_dp)
+      CALL dbcsr_add(imag_matrix, tr_imag, 1.0_dp, 1.0_dp)
+      CALL dbcsr_release(tmp_real)
+      CALL dbcsr_release(tmp_imag)
+      CALL dbcsr_release(tr_real)
+      CALL dbcsr_release(tr_imag)
    END SUBROUTINE transform_wannier90_overlap
 
 ! **************************************************************************************************

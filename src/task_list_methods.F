@@ -19,14 +19,10 @@ MODULE task_list_methods
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_convert_sizes_to_offsets,&
-                                              dbcsr_finalize,&
-                                              dbcsr_get_block_p,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
                                               dbcsr_get_info,&
                                               dbcsr_p_type,&
-                                              dbcsr_put_block,&
-                                              dbcsr_type,&
-                                              dbcsr_work_create
+                                              dbcsr_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_unit_nr
    USE cube_utils,                      ONLY: compute_cube_center,&
                                               cube_info_type,&
@@ -69,9 +65,6 @@ MODULE task_list_methods
                                               task_size_in_int8,&
                                               task_type
    USE util,                            ONLY: sort
-
-!$ USE OMP_LIB, ONLY: omp_destroy_lock, omp_get_num_threads, omp_init_lock, &
-!$                    omp_lock_kind, omp_set_lock, omp_unset_lock
 #include "./base/base_uses.f90"
 
    #:include './common/array_sort.fypp'
@@ -87,7 +80,8 @@ MODULE task_list_methods
    PUBLIC :: generate_qs_task_list, &
              task_list_inner_loop
    PUBLIC :: distribute_tasks, &
-             rs_distribute_matrix, &
+             rs_calc_offsets, &
+             rs_pack_buffer, &
              rs_scatter_matrices, &
              rs_gather_matrices, &
              rs_copy_to_buffer, &
@@ -2225,303 +2219,6 @@ CONTAINS
    END SUBROUTINE get_atom_pair
 
 ! **************************************************************************************************
-!> \brief redistributes the matrix so that it can be used in realspace operations
-!>        i.e. according to the task lists for collocate and integrate.
-!>        This routine can become a bottleneck in large calculations.
-!> \param rs_descs ...
-!> \param pmats ...
-!> \param atom_pair_send ...
-!> \param atom_pair_recv ...
-!> \param natoms ...
-!> \param nimages ...
-!> \param scatter ...
-!> \param hmats ...
-! **************************************************************************************************
-   SUBROUTINE rs_distribute_matrix(rs_descs, pmats, atom_pair_send, atom_pair_recv, &
-                                   nimages, scatter, hmats)
-
-      TYPE(realspace_grid_desc_p_type), DIMENSION(:), &
-         POINTER                                         :: rs_descs
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: pmats
-      TYPE(atom_pair_type), DIMENSION(:), POINTER        :: atom_pair_send, atom_pair_recv
-      INTEGER                                            :: nimages
-      LOGICAL                                            :: scatter
-      TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
-         POINTER                                         :: hmats
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'rs_distribute_matrix'
-
-      INTEGER                                            :: acol, arow, handle, i, img, j, k, l, me, &
-                                                            nblkcols_total, nblkrows_total, ncol, &
-                                                            nrow, nthread, nthread_left
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: first_col, first_row, last_col, last_row, recv_disps, &
-                                            recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
-                                            send_pair_disps, send_sizes
-      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
-      LOGICAL                                            :: found
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf_r, send_buf_r
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: vector
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: h_block, p_block
-      TYPE(dbcsr_type), POINTER                          :: hmat, pmat
-      TYPE(realspace_grid_desc_type), POINTER            :: desc
-
-!$    INTEGER(kind=omp_lock_kind), ALLOCATABLE, DIMENSION(:) :: locks
-
-      CALL timeset(routineN, handle)
-
-      IF (.NOT. scatter) THEN
-         CPASSERT(PRESENT(hmats))
-      END IF
-
-      desc => rs_descs(1)%rs_desc
-      me = desc%my_pos + 1
-
-      ! allocate local arrays
-      ALLOCATE (send_sizes(desc%group_size))
-      ALLOCATE (recv_sizes(desc%group_size))
-      ALLOCATE (send_disps(desc%group_size))
-      ALLOCATE (recv_disps(desc%group_size))
-      ALLOCATE (send_pair_count(desc%group_size))
-      ALLOCATE (recv_pair_count(desc%group_size))
-      ALLOCATE (send_pair_disps(desc%group_size))
-      ALLOCATE (recv_pair_disps(desc%group_size))
-
-      pmat => pmats(1)%matrix
-      CALL dbcsr_get_info(pmat, &
-                          row_blk_size=row_blk_size, &
-                          col_blk_size=col_blk_size, &
-                          nblkrows_total=nblkrows_total, &
-                          nblkcols_total=nblkcols_total)
-      ALLOCATE (first_row(nblkrows_total), last_row(nblkrows_total), &
-                first_col(nblkcols_total), last_col(nblkcols_total))
-      CALL dbcsr_convert_sizes_to_offsets(row_blk_size, first_row, last_row)
-      CALL dbcsr_convert_sizes_to_offsets(col_blk_size, first_col, last_col)
-
-      ! set up send buffer sizes
-      send_sizes = 0
-      send_pair_count = 0
-      DO i = 1, SIZE(atom_pair_send)
-         k = atom_pair_send(i)%rank + 1 ! proc we're sending this block to
-         arow = atom_pair_send(i)%row
-         acol = atom_pair_send(i)%col
-         nrow = last_row(arow) - first_row(arow) + 1
-         ncol = last_col(acol) - first_col(acol) + 1
-         send_sizes(k) = send_sizes(k) + nrow*ncol
-         send_pair_count(k) = send_pair_count(k) + 1
-      END DO
-
-      send_disps = 0
-      send_pair_disps = 0
-      DO i = 2, desc%group_size
-         send_disps(i) = send_disps(i - 1) + send_sizes(i - 1)
-         send_pair_disps(i) = send_pair_disps(i - 1) + send_pair_count(i - 1)
-      END DO
-
-      ALLOCATE (send_buf_r(SUM(send_sizes)))
-
-      ! set up recv buffer
-
-      recv_sizes = 0
-      recv_pair_count = 0
-      DO i = 1, SIZE(atom_pair_recv)
-         k = atom_pair_recv(i)%rank + 1 ! proc we're receiving this data from
-         arow = atom_pair_recv(i)%row
-         acol = atom_pair_recv(i)%col
-         nrow = last_row(arow) - first_row(arow) + 1
-         ncol = last_col(acol) - first_col(acol) + 1
-         recv_sizes(k) = recv_sizes(k) + nrow*ncol
-         recv_pair_count(k) = recv_pair_count(k) + 1
-      END DO
-
-      recv_disps = 0
-      recv_pair_disps = 0
-      DO i = 2, desc%group_size
-         recv_disps(i) = recv_disps(i - 1) + recv_sizes(i - 1)
-         recv_pair_disps(i) = recv_pair_disps(i - 1) + recv_pair_count(i - 1)
-      END DO
-      ALLOCATE (recv_buf_r(SUM(recv_sizes)))
-
-!$OMP PARALLEL DEFAULT(NONE) &
-!$OMP          SHARED(desc,send_pair_count,send_pair_disps,nimages),&
-!$OMP          SHARED(last_row,first_row,last_col,first_col),&
-!$OMP          SHARED(pmats,send_buf_r,send_disps,send_sizes),&
-!$OMP          SHARED(atom_pair_send,me,hmats,nblkrows_total),&
-!$OMP          SHARED(atom_pair_recv,recv_buf_r,scatter,recv_pair_disps), &
-!$OMP          SHARED(recv_sizes,recv_disps,recv_pair_count,locks), &
-!$OMP          PRIVATE(i,img,arow,acol,nrow,ncol,p_block,found,j,k,l),&
-!$OMP          PRIVATE(nthread,h_block,nthread_left,hmat,pmat,vector)
-
-      nthread = 1
-!$    nthread = omp_get_num_threads()
-      nthread_left = 1
-!$    nthread_left = MAX(1, nthread - 1)
-
-      ! do packing
-!$OMP DO schedule(guided)
-      DO l = 1, desc%group_size
-         IF (l == me) CYCLE
-         send_sizes(l) = 0
-         DO i = 1, send_pair_count(l)
-            arow = atom_pair_send(send_pair_disps(l) + i)%row
-            acol = atom_pair_send(send_pair_disps(l) + i)%col
-            img = atom_pair_send(send_pair_disps(l) + i)%image
-            nrow = last_row(arow) - first_row(arow) + 1
-            ncol = last_col(acol) - first_col(acol) + 1
-            pmat => pmats(img)%matrix
-            CALL dbcsr_get_block_p(matrix=pmat, row=arow, col=acol, block=p_block, found=found)
-            CPASSERT(found)
-
-            DO k = 1, ncol
-               DO j = 1, nrow
-                  send_buf_r(send_disps(l) + send_sizes(l) + j + (k - 1)*nrow) = p_block(j, k)
-               END DO
-            END DO
-            send_sizes(l) = send_sizes(l) + nrow*ncol
-         END DO
-      END DO
-!$OMP END DO
-
-      IF (.NOT. scatter) THEN
-         ! We need locks to protect concurrent summation into H
-!$OMP SINGLE
-!$       ALLOCATE (locks(nthread*10))
-!$OMP END SINGLE
-
-!$OMP DO
-!$       do i = 1, nthread*10
-!$          call omp_init_lock(locks(i))
-!$       end do
-!$OMP END DO
-      END IF
-
-!$OMP MASTER
-      ! do communication
-      CALL desc%group%alltoall(send_buf_r, send_sizes, send_disps, &
-                               recv_buf_r, recv_sizes, recv_disps)
-!$OMP END MASTER
-
-      ! If this is a scatter, then no need to copy local blocks,
-      ! If not, we sum them directly into H (bypassing the alltoall)
-      IF (.NOT. scatter) THEN
-
-         ! Distribute work over remaining threads assuming one is still in the alltoall
-!$OMP DO schedule(dynamic,MAX(1,send_pair_count(me)/nthread_left))
-         DO i = 1, send_pair_count(me)
-            arow = atom_pair_send(send_pair_disps(me) + i)%row
-            acol = atom_pair_send(send_pair_disps(me) + i)%col
-            img = atom_pair_send(send_pair_disps(me) + i)%image
-            nrow = last_row(arow) - first_row(arow) + 1
-            ncol = last_col(acol) - first_col(acol) + 1
-            hmat => hmats(img)%matrix
-            pmat => pmats(img)%matrix
-            CALL dbcsr_get_block_p(matrix=hmat, row=arow, col=acol, BLOCK=h_block, found=found)
-            CPASSERT(found)
-            CALL dbcsr_get_block_p(matrix=pmat, row=arow, col=acol, BLOCK=p_block, found=found)
-            CPASSERT(found)
-
-!$          call omp_set_lock(locks((arow - 1)*nthread*10/nblkrows_total + 1))
-            DO k = 1, ncol
-               DO j = 1, nrow
-                  h_block(j, k) = h_block(j, k) + p_block(j, k)
-               END DO
-            END DO
-!$          call omp_unset_lock(locks((arow - 1)*nthread*10/nblkrows_total + 1))
-         END DO
-!$OMP END DO
-      ELSE
-         ! We will insert new blocks into P, so create mutable work matrices
-         DO img = 1, nimages
-            pmat => pmats(img)%matrix
-            CALL dbcsr_work_create(pmat, work_mutable=.TRUE., &
-                                   nblks_guess=SIZE(atom_pair_recv)/nthread, sizedata_guess=SIZE(recv_buf_r)/nthread, &
-                                   n=nthread)
-         END DO
-      END IF
-
-! wait for comm and setup to finish
-!$OMP BARRIER
-
-      !do unpacking
-!$OMP DO schedule(guided)
-      DO l = 1, desc%group_size
-         IF (l == me) CYCLE
-         recv_sizes(l) = 0
-         DO i = 1, recv_pair_count(l)
-            arow = atom_pair_recv(recv_pair_disps(l) + i)%row
-            acol = atom_pair_recv(recv_pair_disps(l) + i)%col
-            img = atom_pair_recv(recv_pair_disps(l) + i)%image
-            nrow = last_row(arow) - first_row(arow) + 1
-            ncol = last_col(acol) - first_col(acol) + 1
-            pmat => pmats(img)%matrix
-            NULLIFY (p_block)
-            CALL dbcsr_get_block_p(matrix=pmat, row=arow, col=acol, BLOCK=p_block, found=found)
-
-            IF (PRESENT(hmats)) THEN
-               hmat => hmats(img)%matrix
-               CALL dbcsr_get_block_p(matrix=hmat, row=arow, col=acol, BLOCK=h_block, found=found)
-               CPASSERT(found)
-            END IF
-
-            IF (scatter .AND. .NOT. ASSOCIATED(p_block)) THEN
-               vector => recv_buf_r(recv_disps(l) + recv_sizes(l) + 1:recv_disps(l) + recv_sizes(l) + nrow*ncol)
-               CALL dbcsr_put_block(pmat, arow, acol, block=RESHAPE(vector, [nrow, ncol]))
-            END IF
-            IF (.NOT. scatter) THEN
-!$             call omp_set_lock(locks((arow - 1)*nthread*10/nblkrows_total + 1))
-               DO k = 1, ncol
-                  DO j = 1, nrow
-                     h_block(j, k) = h_block(j, k) + recv_buf_r(recv_disps(l) + recv_sizes(l) + j + (k - 1)*nrow)
-                  END DO
-               END DO
-!$             call omp_unset_lock(locks((arow - 1)*nthread*10/nblkrows_total + 1))
-            END IF
-            recv_sizes(l) = recv_sizes(l) + nrow*ncol
-         END DO
-      END DO
-!$OMP END DO
-
-!$    IF (.not. scatter) THEN
-!$OMP DO
-!$       do i = 1, nthread*10
-!$          call omp_destroy_lock(locks(i))
-!$       end do
-!$OMP END DO
-!$    END IF
-
-!$OMP SINGLE
-!$    IF (.not. scatter) THEN
-!$       DEALLOCATE (locks)
-!$    END IF
-!$OMP END SINGLE NOWAIT
-
-      IF (scatter) THEN
-         ! Blocks were added to P
-         DO img = 1, nimages
-            pmat => pmats(img)%matrix
-            CALL dbcsr_finalize(pmat)
-         END DO
-      END IF
-!$OMP END PARALLEL
-
-      DEALLOCATE (send_buf_r)
-      DEALLOCATE (recv_buf_r)
-
-      DEALLOCATE (send_sizes)
-      DEALLOCATE (recv_sizes)
-      DEALLOCATE (send_disps)
-      DEALLOCATE (recv_disps)
-      DEALLOCATE (send_pair_count)
-      DEALLOCATE (recv_pair_count)
-      DEALLOCATE (send_pair_disps)
-      DEALLOCATE (recv_pair_disps)
-
-      DEALLOCATE (first_row, last_row, first_col, last_col)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE rs_distribute_matrix
-
-! **************************************************************************************************
 !> \brief Calculates offsets and sizes for rs_scatter_matrix and rs_copy_matrix.
 !> \author Ole Schuett
 ! **************************************************************************************************
@@ -2739,11 +2436,15 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: pair_offsets
 
       INTEGER                                            :: acol, arow, block_size, i, img, offset
+      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
       LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
 
+      CALL dbcsr_get_info(src_matrices(1)%matrix, &
+                          row_blk_size=row_blk_size, col_blk_size=col_blk_size)
+
 !$OMP PARALLEL DEFAULT(NONE), &
-!$OMP          SHARED(src_matrices,atom_pair,pair_offsets,dest_buffer), &
+!$OMP          SHARED(src_matrices,atom_pair,pair_offsets,dest_buffer,row_blk_size,col_blk_size), &
 !$OMP          PRIVATE(acol,arow,img,i,offset,block_size,found,block)
 !$OMP DO schedule(guided)
       DO i = 1, SIZE(atom_pair)
@@ -2752,10 +2453,14 @@ CONTAINS
          img = atom_pair(i)%image
          CALL dbcsr_get_block_p(matrix=src_matrices(img)%matrix, row=arow, col=acol, &
                                 block=block, found=found)
-         CPASSERT(found)
-         block_size = SIZE(block)
          offset = pair_offsets(i)
-         dest_buffer(offset + 1:offset + block_size) = RESHAPE(block, shape=[block_size])
+         IF (found) THEN
+            block_size = SIZE(block)
+            dest_buffer(offset + 1:offset + block_size) = RESHAPE(block, shape=[block_size])
+         ELSE
+            block_size = row_blk_size(arow)*col_blk_size(acol)
+            dest_buffer(offset + 1:offset + block_size) = 0.0_dp
+         END IF
       END DO
 !$OMP END DO
 !$OMP END PARALLEL

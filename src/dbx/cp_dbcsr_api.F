@@ -934,7 +934,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: block
       LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
+      INTEGER                                            :: mynode, processor
+      TYPE(dbcsr_distribution_type_prv)                  :: dist
+
       IF (USE_DBCSR_BACKEND) THEN
+         CALL dbcsr_get_info_prv(matrix%dbcsr, distribution=dist)
+         CALL dbcsr_distribution_get_prv(dist, mynode=mynode)
+         CALL dbcsr_get_stored_coordinates_prv(matrix%dbcsr, row, col, processor)
+         CPASSERT(processor == mynode)
          CALL dbcsr_put_block_prv(matrix%dbcsr, row, col, block, summation=summation)
       ELSE
          CPABORT("Not yet implemented for DBM.")
@@ -965,7 +972,17 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       INTEGER, DIMENSION(:), INTENT(IN)                  :: rows, cols
 
+      INTEGER                                            :: i, mynode, processor
+      TYPE(dbcsr_distribution_type_prv)                  :: dist
+
       IF (USE_DBCSR_BACKEND) THEN
+         CPASSERT(SIZE(rows) == SIZE(cols))
+         CALL dbcsr_get_info_prv(matrix%dbcsr, distribution=dist)
+         CALL dbcsr_distribution_get_prv(dist, mynode=mynode)
+         DO i = 1, SIZE(rows)
+            CALL dbcsr_get_stored_coordinates_prv(matrix%dbcsr, rows(i), cols(i), processor)
+            CPASSERT(processor == mynode)
+         END DO
          CALL dbcsr_reserve_blocks_prv(matrix%dbcsr, rows, cols)
       ELSE
          CPABORT("Not yet implemented for DBM.")

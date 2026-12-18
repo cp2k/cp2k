@@ -15,12 +15,12 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, &
-        dbcsr_distribution_new, dbcsr_distribution_release, dbcsr_distribution_type, &
-        dbcsr_finalize, dbcsr_get_data_size, dbcsr_get_info, dbcsr_get_occupation, &
-        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_start, &
-        dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, &
-        dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
+        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
+        dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_data_size, &
+        dbcsr_get_info, dbcsr_get_occupation, dbcsr_iterator_blocks_left, &
+        dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
+        dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, &
+        dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               max_elements_per_block
@@ -51,7 +51,7 @@ MODULE ri_rs_gamma_dbcsr_matrices
              release_dbcsr_distribution_and_matrices, reserve_blocks_within_radius, &
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
-             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, place_blocks_on_owners, &
+             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, &
              pair_images
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
@@ -1530,29 +1530,6 @@ CONTAINS
       CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
       CALL timestop(handle)
    END SUBROUTINE build_coulomb_matrix_in_ri_basis
-
-! **************************************************************************************************
-!> \brief Moves every block of a finalized DBCSR matrix to its owner rank in the matrix's
-!>        distribution (dbcsr_put_block keeps blocks on the rank that computed them).
-!> \param matrix the matrix, owner-placed on return (same blocking and distribution)
-! **************************************************************************************************
-   SUBROUTINE place_blocks_on_owners(matrix)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'place_blocks_on_owners'
-
-      INTEGER                                            :: handle
-      TYPE(dbcsr_type)                                   :: matrix_owned
-
-      CALL timeset(routineN, handle)
-      CALL dbcsr_create(matrix_owned, template=matrix)
-      CALL dbcsr_complete_redistribute(matrix, matrix_owned)
-      CALL dbcsr_release(matrix)
-      CALL dbcsr_create(matrix, template=matrix_owned)
-      CALL dbcsr_copy(matrix, matrix_owned)
-      CALL dbcsr_release(matrix_owned)
-      CALL timestop(handle)
-   END SUBROUTINE place_blocks_on_owners
 
 ! **************************************************************************************************
 !> \brief Resolve and cache grid-batch boundaries for RI-RS streaming contractions.

@@ -25,9 +25,9 @@ MODULE qs_linres_current
                                               cp_2d_r_p_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_convert_offsets_to_sizes, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, &
-        dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_block_p, dbcsr_p_type, dbcsr_put_block, &
-        dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
+        dbcsr_convert_offsets_to_sizes, dbcsr_copy, dbcsr_create, dbcsr_distribution_type, &
+        dbcsr_get_block_p, dbcsr_get_info, dbcsr_p_type, dbcsr_set, dbcsr_type, &
+        dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_plus_fm_fm_t,&
                                               cp_dbcsr_sm_fm_multiply,&
@@ -73,7 +73,8 @@ MODULE qs_linres_current
                                               int_8
    USE mathconstants,                   ONLY: twopi
    USE memory_utilities,                ONLY: reallocate
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE message_passing,                 ONLY: mp_comm_type,&
+                                              mp_para_env_type
    USE orbital_pointers,                ONLY: ncoset
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_methods,                ONLY: get_particle_set
@@ -125,7 +126,8 @@ MODULE qs_linres_current
                                               rs_grid_zero
    USE rs_pw_interface,                 ONLY: density_rs2pw
    USE task_list_methods,               ONLY: distribute_tasks,&
-                                              rs_distribute_matrix,&
+                                              rs_calc_offsets,&
+                                              rs_pack_buffer,&
                                               task_list_inner_loop
    USE task_list_types,                 ONLY: atom_pair_type,&
                                               reallocate_tasks,&
@@ -588,13 +590,14 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_tasks = 2000
 
       CHARACTER(LEN=default_string_length)               :: basis_type
-      INTEGER :: adbmdab_func, bcol, brow, cindex, curr_tasks, handle, i, iatom, iatom_old, idir2, &
-         igrid_level, iiB, iiiB, ikind, ikind_old, ipgf, iset, iset_old, itask, ithread, jatom, &
-         jatom_old, jkind, jkind_old, jpgf, jset, jset_old, maxco, maxpgf, maxset, maxsgf, &
-         maxsgf_set, na1, na2, natom, nb1, nb2, ncoa, ncob, nimages, nkind, nseta, nsetb, ntasks, &
-         nthread, sgfa, sgfb
-      INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
-                                                            npgfb, nsgfa, nsgfb
+      INTEGER :: adbmdab_func, bcol, brow, buffer_size_recv, buffer_size_send, cindex, curr_tasks, &
+         handle, i, iatom, iatom_old, idir2, igrid_level, iiB, iiiB, ikind, ikind_old, ipgf, iset, &
+         iset_old, itask, ithread, jatom, jatom_old, jkind, jkind_old, jpgf, jset, jset_old, &
+         maxco, maxpgf, maxset, maxsgf, maxsgf_set, na1, na2, natom, nb1, nb2, ncoa, ncob, ncols, &
+         nimages, nkind, nrows, nseta, nsetb, ntasks, nthread, offset, sgfa, sgfb
+      INTEGER, DIMENSION(:), POINTER :: col_blk_size, la_max, la_min, lb_max, lb_min, npgfa, &
+         npgfb, nsgfa, nsgfb, pair_offsets_recv, pair_offsets_send, rank_offsets_recv, &
+         rank_offsets_send, rank_sizes_recv, rank_sizes_send, row_blk_size
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       LOGICAL                                            :: atom_pair_changed, den_found, &
                                                             den_found_a, distributed_rs_grids, &
@@ -603,6 +606,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: eps_rho_rspace, f, kind_radius_a, &
                                                             kind_radius_b, Lxo2, Lyo2, Lzo2, &
                                                             prefactor, radius, scale, scale2, zetp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buf_send
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: buf_a, buf_b, buf_c, buf_d
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb, rp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_a, set_radius_b
       REAL(KIND=dp), DIMENSION(:, :), POINTER :: jp_block_a, jp_block_b, jp_block_c, jp_block_d, &
@@ -611,13 +616,14 @@ CONTAINS
       TYPE(atom_pair_type), DIMENSION(:), POINTER        :: atom_pair_recv, atom_pair_send
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cube_info_type), DIMENSION(:), POINTER        :: cube_info
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: deltajp_a, deltajp_b, deltajp_c, &
-                                                            deltajp_d
+      TYPE(dbcsr_p_type)                                 :: deltajp_a(1), deltajp_b(1), &
+                                                            deltajp_c(1), deltajp_d(1)
       TYPE(dbcsr_type), POINTER                          :: mat_a, mat_b, mat_c, mat_d
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b, orb_basis_set
+      TYPE(mp_comm_type)                                 :: group
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
@@ -639,11 +645,12 @@ CONTAINS
                rs_descs, para_env, set_radius_a, set_radius_b, la_max, la_min, &
                lb_max, lb_min, npgfa, npgfb, nsgfa, nsgfb, rpgfa, rpgfb, &
                sphi_a, sphi_b, zeta, zetb, first_sgfa, first_sgfb, tasks, &
-               workt, mat_a, mat_b, mat_c, mat_d, rs_gauge)
-      NULLIFY (deltajp_a, deltajp_b, deltajp_c, deltajp_d)
+               workt, mat_a, mat_b, mat_c, mat_d, rs_gauge, row_blk_size, col_blk_size)
       NULLIFY (jp_block_a, jp_block_b, jp_block_c, jp_block_d)
       NULLIFY (jpabt_a, jpabt_b, jpabt_c, jpabt_d)
       NULLIFY (atom_pair_send, atom_pair_recv)
+      NULLIFY (pair_offsets_send, rank_offsets_send, rank_sizes_send, &
+               pair_offsets_recv, rank_offsets_recv, rank_sizes_recv)
 
       CALL timeset(routineN, handle)
 
@@ -753,27 +760,11 @@ CONTAINS
          maxpgf = MAX(MAXVAL(npgfa), maxpgf)
       END DO
 
-      !   *** Initialize working density matrix ***
-
-      ! distributed rs grids require a matrix that will be changed (distribute_tasks)
-      ! whereas this is not the case for replicated grids
-      ALLOCATE (deltajp_a(1), deltajp_b(1), deltajp_c(1), deltajp_d(1))
-      IF (distributed_rs_grids) THEN
-         ALLOCATE (deltajp_a(1)%matrix, deltajp_b(1)%matrix, deltajp_c(1)%matrix)
-         IF (do_igaim) THEN
-            ALLOCATE (deltajp_d(1)%matrix)
-         END IF
-
-         CALL dbcsr_create(deltajp_a(1)%matrix, template=mat_a, name='deltajp_a')
-         CALL dbcsr_create(deltajp_b(1)%matrix, template=mat_a, name='deltajp_b')
-         CALL dbcsr_create(deltajp_c(1)%matrix, template=mat_a, name='deltajp_c')
-         IF (do_igaim) CALL dbcsr_create(deltajp_d(1)%matrix, template=mat_a, name='deltajp_d')
-      ELSE
-         deltajp_a(1)%matrix => mat_a !mat_jp
-         deltajp_b(1)%matrix => mat_b !mat_jp_rii
-         deltajp_c(1)%matrix => mat_c !mat_jp_riii
-         IF (do_igaim) deltajp_d(1)%matrix => mat_d !mat_d0
-      END IF
+      !   *** Initialize working density matrix pointers ***
+      deltajp_a(1)%matrix => mat_a !mat_jp
+      deltajp_b(1)%matrix => mat_b !mat_jp_rii
+      deltajp_c(1)%matrix => mat_c !mat_jp_riii
+      IF (do_igaim) deltajp_d(1)%matrix => mat_d !mat_d0
 
       ALLOCATE (basis_set_list(nkind))
       DO ikind = 1, nkind
@@ -827,23 +818,8 @@ CONTAINS
 
          CALL dbcsr_get_block_p(matrix=mat_a, row=brow, col=bcol, &
                                 block=jp_block_a, found=den_found_a)
-         CALL dbcsr_get_block_p(matrix=mat_b, row=brow, col=bcol, &
-                                block=jp_block_b, found=den_found)
-         CALL dbcsr_get_block_p(matrix=mat_c, row=brow, col=bcol, &
-                                block=jp_block_c, found=den_found)
-         IF (do_igaim) CALL dbcsr_get_block_p(matrix=mat_d, row=brow, col=bcol, &
-                                              block=jp_block_d, found=den_found)
 
          IF (.NOT. ASSOCIATED(jp_block_a)) CYCLE
-
-         IF (distributed_rs_grids) THEN
-            CALL dbcsr_put_block(deltajp_a(1)%matrix, brow, bcol, jp_block_a)
-            CALL dbcsr_put_block(deltajp_b(1)%matrix, brow, bcol, jp_block_b)
-            CALL dbcsr_put_block(deltajp_c(1)%matrix, brow, bcol, jp_block_c)
-            IF (do_igaim) THEN
-               CALL dbcsr_put_block(deltajp_d(1)%matrix, brow, bcol, jp_block_d)
-            END IF
-         END IF
 
          CALL task_list_inner_loop(tasks, ntasks, curr_tasks, rs_descs, &
                                    dft_control, cube_info, gridlevel_info, cindex, &
@@ -855,13 +831,6 @@ CONTAINS
       CALL neighbor_list_iterator_release(nl_iterator)
 
       DEALLOCATE (basis_set_list)
-
-      IF (distributed_rs_grids) THEN
-         CALL dbcsr_finalize(deltajp_a(1)%matrix)
-         CALL dbcsr_finalize(deltajp_b(1)%matrix)
-         CALL dbcsr_finalize(deltajp_c(1)%matrix)
-         IF (do_igaim) CALL dbcsr_finalize(deltajp_d(1)%matrix)
-      END IF
 
       ! sorts / redistributes the task list
       ! The replicated current matrices above alias owner-local blocks and are not prepared for migration.
@@ -932,18 +901,32 @@ CONTAINS
       !-------------------------------------------------------------
 
       IF (distributed_rs_grids) THEN
-         CALL rs_distribute_matrix(rs_descs=rs_descs, pmats=deltajp_a, &
-                                   atom_pair_send=atom_pair_send, atom_pair_recv=atom_pair_recv, &
-                                   nimages=nimages, scatter=.TRUE.)
-         CALL rs_distribute_matrix(rs_descs=rs_descs, pmats=deltajp_b, &
-                                   atom_pair_send=atom_pair_send, atom_pair_recv=atom_pair_recv, &
-                                   nimages=nimages, scatter=.TRUE.)
-         CALL rs_distribute_matrix(rs_descs=rs_descs, pmats=deltajp_c, &
-                                   atom_pair_send=atom_pair_send, atom_pair_recv=atom_pair_recv, &
-                                   nimages=nimages, scatter=.TRUE.)
-         IF (do_igaim) CALL rs_distribute_matrix(rs_descs=rs_descs, pmats=deltajp_d, &
-                                                 atom_pair_send=atom_pair_send, atom_pair_recv=atom_pair_recv, &
-                                                 nimages=nimages, scatter=.TRUE.)
+         group = rs_descs(1)%rs_desc%group
+         CALL dbcsr_get_info(mat_a, row_blk_size=row_blk_size, col_blk_size=col_blk_size)
+         CPASSERT(ALL(row_blk_size == col_blk_size))
+         CALL rs_calc_offsets(atom_pair_send, row_blk_size, group%num_pe, &
+                              pair_offsets_send, rank_offsets_send, rank_sizes_send, buffer_size_send)
+         CALL rs_calc_offsets(atom_pair_recv, row_blk_size, group%num_pe, &
+                              pair_offsets_recv, rank_offsets_recv, rank_sizes_recv, buffer_size_recv)
+         ALLOCATE (buf_send(buffer_size_send))
+         ALLOCATE (buf_a(buffer_size_recv), buf_b(buffer_size_recv), buf_c(buffer_size_recv))
+         CALL rs_pack_buffer(deltajp_a, buf_send, atom_pair_send, pair_offsets_send)
+         CALL group%alltoall(buf_send, rank_sizes_send, rank_offsets_send, &
+                             buf_a, rank_sizes_recv, rank_offsets_recv)
+         CALL rs_pack_buffer(deltajp_b, buf_send, atom_pair_send, pair_offsets_send)
+         CALL group%alltoall(buf_send, rank_sizes_send, rank_offsets_send, &
+                             buf_b, rank_sizes_recv, rank_offsets_recv)
+         CALL rs_pack_buffer(deltajp_c, buf_send, atom_pair_send, pair_offsets_send)
+         CALL group%alltoall(buf_send, rank_sizes_send, rank_offsets_send, &
+                             buf_c, rank_sizes_recv, rank_offsets_recv)
+         IF (do_igaim) THEN
+            ALLOCATE (buf_d(buffer_size_recv))
+            CALL rs_pack_buffer(deltajp_d, buf_send, atom_pair_send, pair_offsets_send)
+            CALL group%alltoall(buf_send, rank_sizes_send, rank_offsets_send, &
+                                buf_d, rank_sizes_recv, rank_offsets_recv)
+         END IF
+         DEALLOCATE (buf_send, pair_offsets_send, rank_offsets_send, rank_sizes_send, &
+                     rank_offsets_recv, rank_sizes_recv)
       END IF
 
       ithread = 0
@@ -1016,17 +999,27 @@ CONTAINS
 
             END IF
 
-            CALL dbcsr_get_block_p(matrix=deltajp_a(1)%matrix, row=brow, col=bcol, &
-                                   block=jp_block_a, found=den_found)
-            CALL dbcsr_get_block_p(matrix=deltajp_b(1)%matrix, row=brow, col=bcol, &
-                                   block=jp_block_b, found=den_found)
-            CALL dbcsr_get_block_p(matrix=deltajp_c(1)%matrix, row=brow, col=bcol, &
-                                   block=jp_block_c, found=den_found)
-            IF (do_igaim) CALL dbcsr_get_block_p(matrix=deltajp_d(1)%matrix, row=brow, col=bcol, &
-                                                 block=jp_block_d, found=den_found)
+            IF (distributed_rs_grids) THEN
+               offset = pair_offsets_recv(tasks(itask)%pair_index)
+               nrows = row_blk_size(brow)
+               ncols = col_blk_size(bcol)
+               jp_block_a(1:nrows, 1:ncols) => buf_a(offset + 1:offset + nrows*ncols)
+               jp_block_b(1:nrows, 1:ncols) => buf_b(offset + 1:offset + nrows*ncols)
+               jp_block_c(1:nrows, 1:ncols) => buf_c(offset + 1:offset + nrows*ncols)
+               IF (do_igaim) jp_block_d(1:nrows, 1:ncols) => buf_d(offset + 1:offset + nrows*ncols)
+            ELSE
+               CALL dbcsr_get_block_p(matrix=mat_a, row=brow, col=bcol, &
+                                      block=jp_block_a, found=den_found)
+               CALL dbcsr_get_block_p(matrix=mat_b, row=brow, col=bcol, &
+                                      block=jp_block_b, found=den_found)
+               CALL dbcsr_get_block_p(matrix=mat_c, row=brow, col=bcol, &
+                                      block=jp_block_c, found=den_found)
+               IF (do_igaim) CALL dbcsr_get_block_p(matrix=mat_d, row=brow, col=bcol, &
+                                                    block=jp_block_d, found=den_found)
 
-            IF (.NOT. ASSOCIATED(jp_block_a)) THEN
-               CPABORT("p_block not associated in deltap")
+               IF (.NOT. ASSOCIATED(jp_block_a)) THEN
+                  CPABORT("p_block not associated in deltap")
+               END IF
             END IF
 
             iatom_old = iatom
@@ -1213,12 +1206,9 @@ CONTAINS
       !   *** Release work storage ***
 
       IF (distributed_rs_grids) THEN
-         CALL dbcsr_deallocate_matrix(deltajp_a(1)%matrix)
-         CALL dbcsr_deallocate_matrix(deltajp_b(1)%matrix)
-         CALL dbcsr_deallocate_matrix(deltajp_c(1)%matrix)
-         IF (do_igaim) CALL dbcsr_deallocate_matrix(deltajp_d(1)%matrix)
+         DEALLOCATE (pair_offsets_recv, buf_a, buf_b, buf_c)
+         IF (do_igaim) DEALLOCATE (buf_d)
       END IF
-      DEALLOCATE (deltajp_a, deltajp_b, deltajp_c, deltajp_d)
 
       DEALLOCATE (jpabt_a, jpabt_b, jpabt_c, jpabt_d, workt, tasks)
 

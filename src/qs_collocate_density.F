@@ -46,12 +46,11 @@ MODULE qs_collocate_density
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
-                                              dbcsr_get_block_p,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
+                                              dbcsr_get_info,&
                                               dbcsr_p_type,&
                                               dbcsr_type
    USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_type
-   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_types,                     ONLY: cp_fm_get_element,&
                                               cp_fm_get_info,&
                                               cp_fm_type
@@ -100,15 +99,12 @@ MODULE qs_collocate_density
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_nlcc_methods,                 ONLY: get_nlcc_gaussians
    USE realspace_grid_types,            ONLY: map_gaussian_here,&
-                                              realspace_grid_desc_p_type,&
                                               realspace_grid_type,&
                                               rs_grid_zero,&
                                               transfer_rs2pw
    USE rs_pw_interface,                 ONLY: density_rs2pw
-   USE task_list_methods,               ONLY: rs_distribute_matrix,&
-                                              rs_scatter_matrices
-   USE task_list_types,                 ONLY: atom_pair_type,&
-                                              task_list_type,&
+   USE task_list_methods,               ONLY: rs_scatter_matrices
+   USE task_list_types,                 ONLY: task_list_type,&
                                               task_type
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
@@ -1672,9 +1668,10 @@ CONTAINS
       INTEGER :: bcol, brow, dabqadb_func, handle, iatom, iatom_old, idir, igrid_level, ikind, &
                  ikind_old, img, img_old, ipgf, iset, iset_old, itask, ithread, jatom, jatom_old, jkind, &
                  jkind_old, jpgf, jset, jset_old, maxco, maxsgf_set, na1, na2, natoms, nb1, nb2, ncoa, &
-                 ncob, nimages, nseta, nsetb, ntasks, nthread, sgfa, sgfb
-      INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
-                                                            npgfb, nsgfa, nsgfb
+                 ncob, nimages, nseta, nsetb, ntasks, nthread, offset, sgfa, sgfb
+      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, la_max, la_min, lb_max, &
+                                                            lb_min, npgfa, npgfb, nsgfa, nsgfb, &
+                                                            row_blk_size
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       LOGICAL                                            :: atom_pair_changed, do_kp, found, &
                                                             my_soft, redistribute_matrices, &
@@ -1685,19 +1682,17 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block, pab, sphi_a, sphi_b, work, &
                                                             zeta, zetb
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: pabt, workt
-      TYPE(atom_pair_type), DIMENSION(:), POINTER        :: atom_pair_recv, atom_pair_send
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: deltap
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      TYPE(mp_comm_type)                                 :: group
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(realspace_grid_desc_p_type), DIMENSION(:), &
-         POINTER                                         :: rs_descs
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
       TYPE(task_list_type), POINTER                      :: task_list, task_list_soft
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks
@@ -1708,9 +1703,10 @@ CONTAINS
       do_kp = PRESENT(matrix_p_kp)
 
       NULLIFY (cell, dft_control, orb_basis_set, deltap, qs_kind_set, &
-               sab_orb, particle_set, rs_rho, pw_env, rs_descs, la_max, la_min, &
+               sab_orb, particle_set, rs_rho, pw_env, la_max, la_min, &
                lb_max, lb_min, npgfa, npgfb, nsgfa, nsgfb, p_block, sphi_a, &
-               sphi_b, zeta, zetb, first_sgfa, first_sgfb, tasks, pabt, workt)
+               sphi_b, zeta, zetb, first_sgfa, first_sgfb, tasks, pabt, workt, &
+               row_blk_size, col_blk_size)
 
       ! by default, the full density is calculated
       my_soft = .FALSE.
@@ -1763,49 +1759,30 @@ CONTAINS
       IF (my_soft) task_list => task_list_soft
       CPASSERT(ASSOCIATED(task_list))
       tasks => task_list%tasks
-      atom_pair_send => task_list%atom_pair_send
-      atom_pair_recv => task_list%atom_pair_recv
       ntasks = task_list%ntasks
 
       ! *** set up the rs multi-grids
       CPASSERT(ASSOCIATED(pw_env))
-      CALL pw_env_get(pw_env, rs_descs=rs_descs, rs_grids=rs_rho)
+      CALL pw_env_get(pw_env, rs_grids=rs_rho)
       redistribute_matrices = ASSOCIATED(task_list%atom_pair_send)
+      group = rs_rho(1)%desc%group
 
       eps_rho_rspace = dft_control%qs_control%eps_rho_rspace
 
       !   *** Initialize working density matrix ***
-      ! Remote tasks need a working matrix containing the received density blocks.
       ALLOCATE (deltap(nimages))
-      IF (redistribute_matrices) THEN
+      IF (do_kp) THEN
          DO img = 1, nimages
-            ALLOCATE (deltap(img)%matrix)
+            deltap(img)%matrix => matrix_p_kp(img)%matrix
          END DO
-         ! this matrix has no strict sparsity pattern in parallel
-         ! deltap%sparsity_id=-1
-         IF (do_kp) THEN
-            DO img = 1, nimages
-               CALL dbcsr_copy(deltap(img)%matrix, matrix_p_kp(img)%matrix, &
-                               name="DeltaP")
-            END DO
-         ELSE
-            CALL dbcsr_copy(deltap(1)%matrix, matrix_p, name="DeltaP")
-         END IF
       ELSE
-         IF (do_kp) THEN
-            DO img = 1, nimages
-               deltap(img)%matrix => matrix_p_kp(img)%matrix
-            END DO
-         ELSE
-            deltap(1)%matrix => matrix_p
-         END IF
+         deltap(1)%matrix => matrix_p
       END IF
 
       ! distribute the matrix
       IF (redistribute_matrices) THEN
-         CALL rs_distribute_matrix(rs_descs=rs_descs, pmats=deltap, &
-                                   atom_pair_send=atom_pair_send, atom_pair_recv=atom_pair_recv, &
-                                   nimages=nimages, scatter=.TRUE.)
+         CALL rs_scatter_matrices(deltap, task_list%pab_buffer, task_list, group)
+         CALL dbcsr_get_info(deltap(1)%matrix, row_blk_size=row_blk_size, col_blk_size=col_blk_size)
       END IF
 
       ! map all tasks on the grids
@@ -1887,9 +1864,15 @@ CONTAINS
                                          zet=zetb)
                END IF
 
-               CALL dbcsr_get_block_p(matrix=deltap(img)%matrix, &
-                                      row=brow, col=bcol, BLOCK=p_block, found=found)
-               CPASSERT(found)
+               IF (redistribute_matrices) THEN
+                  offset = task_list%pair_offsets_recv(tasks(itask)%pair_index)
+                  p_block(1:row_blk_size(brow), 1:col_blk_size(bcol)) => &
+                     task_list%pab_buffer%host_buffer(offset + 1:offset + row_blk_size(brow)*col_blk_size(bcol))
+               ELSE
+                  CALL dbcsr_get_block_p(matrix=deltap(img)%matrix, &
+                                         row=brow, col=bcol, BLOCK=p_block, found=found)
+                  CPASSERT(found)
+               END IF
 
                iatom_old = iatom
                jatom_old = jatom
@@ -2010,15 +1993,7 @@ CONTAINS
       END DO loop_xyz
 
       !   *** Release work storage ***
-      IF (redistribute_matrices) THEN
-         CALL dbcsr_deallocate_matrix_set(deltap)
-      ELSE
-         DO img = 1, nimages
-            NULLIFY (deltap(img)%matrix)
-         END DO
-         DEALLOCATE (deltap)
-      END IF
-
+      DEALLOCATE (deltap)
       DEALLOCATE (pabt, workt)
 
       CALL timestop(handle)
@@ -2059,9 +2034,10 @@ CONTAINS
       INTEGER :: bcol, brow, dabqadb_func, handle, iatom, iatom_old, igrid_level, ikind, &
                  ikind_old, img, img_old, ipgf, iset, iset_old, itask, ithread, jatom, jatom_old, jkind, &
                  jkind_old, jpgf, jset, jset_old, maxco, maxsgf_set, na1, na2, natoms, nb1, nb2, ncoa, &
-                 ncob, nimages, nseta, nsetb, ntasks, nthread, sgfa, sgfb
-      INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
-                                                            npgfb, nsgfa, nsgfb
+                 ncob, nimages, nseta, nsetb, ntasks, nthread, offset, sgfa, sgfb
+      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, la_max, la_min, lb_max, &
+                                                            lb_min, npgfa, npgfb, nsgfa, nsgfb, &
+                                                            row_blk_size
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       LOGICAL                                            :: atom_pair_changed, do_kp, found, &
                                                             my_soft, redistribute_matrices, &
@@ -2072,17 +2048,15 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block, pab, sphi_a, sphi_b, work, &
                                                             zeta, zetb
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: pabt, workt
-      TYPE(atom_pair_type), DIMENSION(:), POINTER        :: atom_pair_recv, atom_pair_send
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: deltap
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      TYPE(mp_comm_type)                                 :: group
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(realspace_grid_desc_p_type), DIMENSION(:), &
-         POINTER                                         :: rs_descs
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
       TYPE(task_list_type), POINTER                      :: task_list, task_list_soft
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks
@@ -2093,9 +2067,10 @@ CONTAINS
       do_kp = PRESENT(matrix_p_kp)
 
       NULLIFY (cell, dft_control, orb_basis_set, deltap, qs_kind_set, &
-               particle_set, rs_rho, pw_env, rs_descs, la_max, la_min, lb_max, &
+               particle_set, rs_rho, pw_env, la_max, la_min, lb_max, &
                lb_min, npgfa, npgfb, nsgfa, nsgfb, p_block, sphi_a, sphi_b, &
-               zeta, zetb, first_sgfa, first_sgfb, tasks, pabt, workt)
+               zeta, zetb, first_sgfa, first_sgfb, tasks, pabt, workt, &
+               row_blk_size, col_blk_size)
 
       ! by default, the full density is calculated
       my_soft = .FALSE.
@@ -2147,49 +2122,30 @@ CONTAINS
       IF (my_soft) task_list => task_list_soft
       CPASSERT(ASSOCIATED(task_list))
       tasks => task_list%tasks
-      atom_pair_send => task_list%atom_pair_send
-      atom_pair_recv => task_list%atom_pair_recv
       ntasks = task_list%ntasks
 
       ! *** set up the rs multi-grids
       CPASSERT(ASSOCIATED(pw_env))
-      CALL pw_env_get(pw_env, rs_descs=rs_descs, rs_grids=rs_rho)
+      CALL pw_env_get(pw_env, rs_grids=rs_rho)
       redistribute_matrices = ASSOCIATED(task_list%atom_pair_send)
+      group = rs_rho(1)%desc%group
 
       eps_rho_rspace = dft_control%qs_control%eps_rho_rspace
 
       !   *** Initialize working density matrix ***
-      ! Remote tasks need a working matrix containing the received density blocks.
       ALLOCATE (deltap(nimages))
-      IF (redistribute_matrices) THEN
+      IF (do_kp) THEN
          DO img = 1, nimages
-            ALLOCATE (deltap(img)%matrix)
+            deltap(img)%matrix => matrix_p_kp(img)%matrix
          END DO
-         ! this matrix has no strict sparsity pattern in parallel
-         ! deltap%sparsity_id=-1
-         IF (do_kp) THEN
-            DO img = 1, nimages
-               CALL dbcsr_copy(deltap(img)%matrix, matrix_p_kp(img)%matrix, &
-                               name="DeltaP")
-            END DO
-         ELSE
-            CALL dbcsr_copy(deltap(1)%matrix, matrix_p, name="DeltaP")
-         END IF
       ELSE
-         IF (do_kp) THEN
-            DO img = 1, nimages
-               deltap(img)%matrix => matrix_p_kp(img)%matrix
-            END DO
-         ELSE
-            deltap(1)%matrix => matrix_p
-         END IF
+         deltap(1)%matrix => matrix_p
       END IF
 
       ! distribute the matrix
       IF (redistribute_matrices) THEN
-         CALL rs_distribute_matrix(rs_descs=rs_descs, pmats=deltap, &
-                                   atom_pair_send=atom_pair_send, atom_pair_recv=atom_pair_recv, &
-                                   nimages=nimages, scatter=.TRUE.)
+         CALL rs_scatter_matrices(deltap, task_list%pab_buffer, task_list, group)
+         CALL dbcsr_get_info(deltap(1)%matrix, row_blk_size=row_blk_size, col_blk_size=col_blk_size)
       END IF
 
       ! map all tasks on the grids
@@ -2269,8 +2225,15 @@ CONTAINS
                                       zet=zetb)
             END IF
 
-            CALL dbcsr_get_block_p(matrix=deltap(img)%matrix, &
-                                   row=brow, col=bcol, BLOCK=p_block, found=found)
+            IF (redistribute_matrices) THEN
+               offset = task_list%pair_offsets_recv(tasks(itask)%pair_index)
+               p_block(1:row_blk_size(brow), 1:col_blk_size(bcol)) => &
+                  task_list%pab_buffer%host_buffer(offset + 1:offset + row_blk_size(brow)*col_blk_size(bcol))
+               found = ANY(p_block /= 0.0_dp)
+            ELSE
+               CALL dbcsr_get_block_p(matrix=deltap(img)%matrix, &
+                                      row=brow, col=bcol, BLOCK=p_block, found=found)
+            END IF
 
             iatom_old = iatom
             jatom_old = jatom
@@ -2418,15 +2381,7 @@ CONTAINS
       CALL density_rs2pw(pw_env, rs_rho, drho, drho_gspace)
 
       !   *** Release work storage ***
-      IF (redistribute_matrices) THEN
-         CALL dbcsr_deallocate_matrix_set(deltap)
-      ELSE
-         DO img = 1, nimages
-            NULLIFY (deltap(img)%matrix)
-         END DO
-         DEALLOCATE (deltap)
-      END IF
-
+      DEALLOCATE (deltap)
       DEALLOCATE (pabt, workt)
 
       CALL timestop(handle)

@@ -95,11 +95,14 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dbt_to_dbcsr'
 
       INTEGER                                            :: handle
+      TYPE(dbt_type)                                     :: tensor_tmp
 
       CALL timeset(routineN, handle)
 
-      CALL dbt_copy_tensor_to_matrix(tensor, mat_tensor)
-      CALL dbt_clear(tensor)
+      CALL dbt_create(mat_tensor, tensor_tmp)
+      CALL dbt_copy(tensor, tensor_tmp, move_data=.TRUE.)
+      CALL dbt_copy_tensor_to_matrix(tensor_tmp, mat_tensor)
+      CALL dbt_destroy(tensor_tmp)
       CALL cp_dbcsr_from_subgroups(mat_tensor, mat_global, para_env)
 
       CALL timestop(handle)
