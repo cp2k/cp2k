@@ -42,12 +42,12 @@ MODULE ri_rs_kp_forces_stress
    USE ri_rs_kp_compute_d_lP,           ONLY: cells_R_of_d_lP
    USE ri_rs_kp_compute_d_lP_analytic,  ONLY: &
         block_with_exchanged_ao_atoms, cell_bounds, contracted_ri_coefficients, &
-        crystal_space_group, decode_integral_block, distinct_integral_blocks_of_orbit, &
-        flops_of_integral_block, function_ranges_of_l_blocks, message_chunk_GB, nsgf_ri, &
-        order_ao_products_by_rows_needing_them, rank_group_size_for_ri_columns, &
-        reference_ri_sets_of_block, reference_ri_sets_of_rank_in_group, &
-        rotate_solid_harmonic_index, screening_fraction, unique_integral_block, &
-        unique_integral_blocks_of_rank_group
+        crystal_space_group, d_lP_chunk_rows, decode_integral_block, &
+        distinct_integral_blocks_of_orbit, flops_of_integral_block, function_ranges_of_l_blocks, &
+        message_chunk_GB, nsgf_ri, order_ao_products_by_rows_needing_them, &
+        rank_group_size_for_ri_columns, reference_ri_sets_of_block, &
+        reference_ri_sets_of_rank_in_group, rotate_solid_harmonic_index, screening_fraction, &
+        unique_integral_block, unique_integral_blocks_of_rank_group
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_cutoffs,&
                                               contract_selected_ri_potentials,&
                                               d_lP_integration_accuracy,&
@@ -61,6 +61,8 @@ MODULE ri_rs_kp_forces_stress
                                               radial_interpolation_type,&
                                               ri_rs_kp_type,&
                                               space_group_type
+   USE ri_rs_memory_budget,             ONLY: bytes_per_GB,&
+                                              complex_bytes
    USE ri_rs_regularized_metric_inverse,ONLY: regularized_inverse_eigenvalues,&
                                               regularized_metric_inverse_adjoint,&
                                               similarity_transform
@@ -264,6 +266,8 @@ CONTAINS
 
       CALL solve_adjoint_Z_lP_q(ri_rs_kp, ri_rs_kp%ri_rs%grid_points, ri_rs_kp%local_index_of_q, &
                                 chi_z_adjoint, B_lP_q, chi_z_adjoint_zero, B_lP_zero)
+      DEALLOCATE (chi_z_adjoint)
+      IF (ALLOCATED(chi_z_adjoint_zero)) DEALLOCATE (chi_z_adjoint_zero)
       n_owned_q = SIZE(owned_q)
       IF (n_owned_q > SIZE(Z_lP_q, 3)) THEN
          ! The owner of the q point N_k + 1 appends Z(0) and B(0) to those of its mesh points
@@ -306,8 +310,7 @@ CONTAINS
       CALL ri_rs_kp%ri_rs%para_env%sum(virial_local)
       virial(:, :) = virial + virial_local
 
-      DEALLOCATE (dE_dR_local, chi_z_adjoint)
-      IF (ALLOCATED(chi_z_adjoint_zero)) DEALLOCATE (chi_z_adjoint_zero)
+      DEALLOCATE (dE_dR_local)
 
       CALL timestop(handle)
 
@@ -999,12 +1002,13 @@ CONTAINS
       INTEGER :: a, active_lower(3), b, block(9), handle, i, i_pair, i_unique_block, j, l, &
          max_ao_per_atom, n_active_cells, n_ao, n_grid, n_owned_unique_blocks, n_pairs, &
          n_ranks_per_rank_group, n_rows, n_segments, next_progress, rank_in_rank_group, row, &
-         thread, value_offset
+         rows_per_chunk, thread, value_offset
       INTEGER(KIND=int_8)                                :: n_done, n_done_now, n_rows_orbit
       INTEGER(KIND=int_8), ALLOCATABLE                   :: owned_unique_block_indices(:)
       INTEGER(KIND=int_8), POINTER                       :: unique_block_indices(:)
-      INTEGER, ALLOCATABLE :: active_lookup(:, :, :), largest_first(:), own_functions(:, :), &
-         position_a(:), position_b(:), segment_image(:, :), segment_n_rows(:), shifts_nu(:, :)
+      INTEGER, ALLOCATABLE :: active_lookup(:, :, :), largest_first(:), n_owned_of_rank(:), &
+         own_functions(:, :), position_a(:), position_b(:), segment_image(:, :), &
+         segment_n_rows(:), shifts_nu(:, :)
       REAL(dp)                                           :: center(3), column_GB, &
                                                             rotation_buffer_GB, start_time, &
                                                             threshold
@@ -1135,13 +1139,16 @@ CONTAINS
       END DO
       !$OMP END PARALLEL DO
       ! A column of B(T) of all rows and of the cells with different phases, the rotation buffer of
-      ! every thread (three n_ao(a) n_ao(b) per column) and the chunks of B(q) summed over the ranks
+      ! every thread (three n_ao(a) n_ao(b) per column) and the chunks of B(q) exchanged between ranks
+      ALLOCATE (n_owned_of_rank(ri_rs_kp%ri_rs%para_env%num_pe))
+      CALL ri_rs_kp%ri_rs%para_env%allgather(SIZE(owned_q), n_owned_of_rank)
+      CPASSERT(SUM(n_owned_of_rank) == SIZE(weighted_q))
       column_GB = 8.0_dp*REAL(SIZE(class_phases, 2), dp)*REAL(n_grid, dp)/1.0E9_dp
       max_ao_per_atom = MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1)
       rotation_buffer_GB = 3.0_dp*8.0_dp*REAL(max_ao_per_atom, dp)**2/1.0E9_dp
       CALL rank_group_size_for_ri_columns(ri_rs_kp, space_group, unique_block_indices, flops, &
-                                          column_GB, rotation_buffer_GB, .TRUE., &
-                                          n_ranks_per_rank_group, kind_flops)
+                                          column_GB, rotation_buffer_GB, n_owned_of_rank, &
+                                          n_ranks_per_rank_group, kind_flops, rows_per_chunk)
       rank_in_rank_group = MODULO(ri_rs_kp%ri_rs%para_env%mepos, n_ranks_per_rank_group)
       CALL reference_ri_sets_of_rank_in_group(ri_rs_kp, n_ranks_per_rank_group, rank_in_rank_group, &
                                               kind_flops, grid%own_sets, own_functions, grid%col_offset, &
@@ -1151,8 +1158,8 @@ CONTAINS
       ! the k mesh
       CALL B_lattice_of_own_ri_columns(ri_rs_kp, B_lP_q, owned_q, weighted_q, class_phases, &
                                        n_ranks_per_rank_group, rank_in_rank_group, kind_flops, &
-                                       grid%B_lattice, grid%U_atom)
-      DEALLOCATE (B_lP_q, class_phases)
+                                       n_owned_of_rank, rows_per_chunk, grid%B_lattice, grid%U_atom)
+      DEALLOCATE (B_lP_q, class_phases, n_owned_of_rank)
       IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
          'RI-RS forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
       CALL unique_integral_blocks_of_rank_group(ri_rs_kp, space_group, n_ranks_per_rank_group, &
@@ -2230,12 +2237,14 @@ CONTAINS
 !> \param n_ranks_per_rank_group ranks per rank group, consecutive ranks
 !> \param rank_in_rank_group position of this rank in its rank group, counted from zero
 !> \param kind_flops estimated flops of every RI-atom kind (reference_ri_sets_of_rank_in_group)
+!> \param n_owned_of_rank number of weighted q points owned by each rank
+!> \param rows_per_chunk grid rows exchanged at once
 !> \param B_lattice N_k B(T) on this rank, indexed (RI column, class, l)
 !> \param U_atom RI contraction coefficients, returned only for contracted B(T)
 ! **************************************************************************************************
    SUBROUTINE B_lattice_of_own_ri_columns(ri_rs_kp, B_lP_q, owned_q, weighted_q, class_phases, &
                                           n_ranks_per_rank_group, rank_in_rank_group, kind_flops, &
-                                          B_lattice, U_atom)
+                                          n_owned_of_rank, rows_per_chunk, B_lattice, U_atom)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       COMPLEX(KIND=dp), INTENT(IN)                       :: B_lP_q(:, :, :)
       INTEGER, INTENT(IN)                                :: owned_q(:), weighted_q(:)
@@ -2243,18 +2252,18 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: n_ranks_per_rank_group, &
                                                             rank_in_rank_group
       REAL(KIND=dp), INTENT(IN)                          :: kind_flops(:)
+      INTEGER, INTENT(IN)                                :: n_owned_of_rank(:), rows_per_chunk
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_lattice(:, :, :), U_atom(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'B_lattice_of_own_ri_columns'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: B_ref(:, :)
       INTEGER :: c, first_l, first_P, handle, i_col, i_owned_q, i_position, i_q, i_rank, i_recv, &
-         i_send, im_row, l, last_l, last_P, m_of_q, n_class, n_cols, n_grid, n_owned, n_phase, &
-         n_rows, num_pe, offset, rows_per_chunk
+         i_send, im_row, l, last_l, last_P, n_class, n_cols, n_grid, n_owned, n_phase, n_rows, &
+         num_pe, offset
       INTEGER, ALLOCATABLE :: col_offset(:, :), col_offset_of_position(:), functions(:, :, :), &
-         functions_of_position(:, :), m_displs(:), m_of_rank(:), n_owned_of_rank(:), owned_i_q(:), &
-         owned_m(:), position_offset(:), recv_counts(:), recv_displs(:), send_counts(:), &
-         send_displs(:), sets(:, :)
+         functions_of_position(:, :), m_displs(:), m_of_rank(:), owned_m(:), position_offset(:), &
+         recv_counts(:), recv_displs(:), send_counts(:), send_displs(:), sets(:, :)
       LOGICAL                                            :: project
       REAL(KIND=dp), ALLOCATABLE                         :: buffer(:, :, :), recv_buffer(:), &
                                                             send_buffer(:), set_share(:, :)
@@ -2290,32 +2299,19 @@ CONTAINS
       n_cols = col_offset(ri_rs_kp%ri_rs%n_atom + 1, rank_in_rank_group)
 
       ! Positions m in weighted_q of the q points of every rank
-      ALLOCATE (owned_m(SIZE(owned_q)), owned_i_q(SIZE(owned_q)))
-      n_owned = 0
-      DO i_q = 1, SIZE(owned_q)
-         m_of_q = FINDLOC(weighted_q, owned_q(i_q), DIM=1)
-         IF (m_of_q == 0) CYCLE
-         n_owned = n_owned + 1
-         owned_m(n_owned) = m_of_q
-         owned_i_q(n_owned) = i_q
+      n_owned = SIZE(owned_q)
+      ALLOCATE (owned_m(n_owned), m_displs(num_pe), m_of_rank(SIZE(weighted_q)))
+      DO i_q = 1, n_owned
+         owned_m(i_q) = FINDLOC(weighted_q, owned_q(i_q), DIM=1)
       END DO
-      ALLOCATE (n_owned_of_rank(num_pe), m_displs(num_pe), m_of_rank(SIZE(weighted_q)))
-      CALL ri_rs_kp%ri_rs%para_env%allgather(n_owned, n_owned_of_rank)
-      CPASSERT(SUM(n_owned_of_rank) == SIZE(weighted_q))
+      CPASSERT(ALL(owned_m > 0))
       m_displs(1) = 0
       DO i_rank = 2, num_pe
          m_displs(i_rank) = m_displs(i_rank - 1) + n_owned_of_rank(i_rank - 1)
       END DO
-      CALL ri_rs_kp%ri_rs%para_env%allgatherv(owned_m(1:n_owned), m_of_rank, n_owned_of_rank, &
+      CALL ri_rs_kp%ri_rs%para_env%allgatherv(owned_m, m_of_rank, n_owned_of_rank, &
                                               m_displs)
 
-      rows_per_chunk = &
-         MAX(1, MIN(n_grid, &
-                    INT(message_chunk_GB*1.0E9_dp/ &
-                        (16.0_dp*REAL(SIZE(weighted_q), dp)* &
-                         REAL(MAX(1, MAXVAL(position_offset(1:) - &
-                                            position_offset(:n_ranks_per_rank_group - 1))), &
-                              dp)))))
       ALLOCATE (B_lattice(n_cols, n_class, n_grid), buffer(n_phase, n_cols, rows_per_chunk), &
                 send_buffer(MAX(1, 2*n_owned*position_offset(n_ranks_per_rank_group)* &
                                 rows_per_chunk)), &
@@ -2333,11 +2329,11 @@ CONTAINS
                   first_P = ri_rs_kp%i_RI_start_from_atom(c)
                   last_P = ri_rs_kp%i_RI_end_from_atom(c)
                   IF (project) THEN
-                     ALLOCATE (B_ref, SOURCE=B_lP_q(first_l:last_l, first_P:last_P, owned_i_q(i_owned_q)))
+                     ALLOCATE (B_ref, SOURCE=B_lP_q(first_l:last_l, first_P:last_P, i_owned_q))
                   ELSE
                      IF (functions(1, c, i_position) > functions(2, c, i_position)) CYCLE
                      ALLOCATE (B_ref, SOURCE=MATMUL(B_lP_q(first_l:last_l, first_P:last_P, &
-                                                           owned_i_q(i_owned_q)), &
+                                                           i_owned_q), &
                                                     TRANSPOSE(U_atom(functions(1, c, i_position): &
                                                                      functions(2, c, i_position), &
                                                                      1:last_P - first_P + 1, c))))
@@ -2957,7 +2953,7 @@ CONTAINS
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param active_cells image cells R with nonzero AO values on the grid
 !> \param cells_d cells T of d(T)
-!> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P)
+!> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P), released after forming B(T)
 !> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on even k
 !>        meshes
 !> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
@@ -2972,7 +2968,7 @@ CONTAINS
                                                  index_of_minus_q, prefactor, dE_dR, virial)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: active_cells(:), cells_d(:, :)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: B_lP_q(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: B_lP_q(:, :, :)
       INTEGER, INTENT(IN)                                :: owned_q(:), weighted_q(:), &
                                                             index_of_minus_q(:)
       REAL(KIND=dp), INTENT(IN)                          :: prefactor
@@ -2991,9 +2987,10 @@ CONTAINS
          entry_cell(:), entry_start(:, :), image_atom(:), image_cell(:), image_first_k(:), &
          image_n_rows(:), kind_of_atom(:), lattice_value_start(:), n_per_cell(:, :), &
          row_start(:, :), rows_of(:), selected_rows(:), value_start(:, :)
-      REAL(KIND=dp) :: ao_GB, available_GB, center(3), cube_center(3), cube_radius, decay, &
-         distance, field_max, lattice_GB, mesh_index(3), points(3, points_per_cube), &
-         points_selected(3, points_per_cube), start_time, term(3), thread_GB, threshold
+      REAL(KIND=dp) :: ao_GB, available_GB, budget_GB, center(3), chunk_GB, cube_center(3), &
+         cube_radius, decay, distance, field_max, lattice_GB, mesh_index(3), &
+         points(3, points_per_cube), points_selected(3, points_per_cube), start_time, term(3), &
+         thread_GB, threshold
       REAL(KIND=dp), ALLOCATABLE :: ao_gradients(:, :), ao_radius(:), ao_values(:), B_lattice(:), &
          B_sub(:, :), buffer(:, :, :), cell_phases(:, :), component_terms(:, :), cutoffs(:), &
          dE_dR_thread(:, :, :), envelopes(:, :), f(:, :), grad_f(:, :), grad_f_rows(:, :), &
@@ -3021,9 +3018,8 @@ CONTAINS
       threshold = 0.5_dp* &
                   settings%accuracy/(REAL(PRODUCT(INT(settings%counts, int_8)), dp)*settings%weight)
 
-      ! Rank groups of rows l: the smallest number of rank groups whose B(T), AO values and arrays
-      ! of the threads fit into the memory share of a rank, next to one chunk of B(q) and its
-      ! reduction. The AO values and gradients of all rows (32 bytes per value) are counted on the
+      ! B(T) and AO values coexist first with the reduction buffers, then with the thread arrays.
+      ! The AO values and gradients of all rows (32 bytes per value) are counted on the
       ! rows of every rank. Every thread holds f_l, ∇_g f_l, U_l of every RI atom, Ũ_l and the
       ! components of K_l at the integration points of one cube for all rows l of its rank group.
       CALL lattice_rows_within_cutoff(ri_rs_kp, cells_d, cutoffs, entry_start, entry_cell)
@@ -3045,10 +3041,12 @@ CONTAINS
                   REAL(ri_rs_kp%ri_rs%n_grid_points, dp)*REAL(2*ri_rs_kp%ri_rs%n_atom + 11, &
                                                               dp)/1.0E9_dp
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
+      rows_per_chunk = d_lP_chunk_rows(ri_rs_kp%ri_rs%n_grid_points, complex_bytes*SIZE(weighted_q)*ri_rs_kp%n_RI)
+      chunk_GB = complex_bytes*SIZE(weighted_q)*ri_rs_kp%n_RI*rows_per_chunk/bytes_per_GB
+      budget_GB = MAX(B_lattice_share*available_GB, message_chunk_GB)
       n_rank_groups = MIN(ri_rs_kp%ri_rs%para_env%num_pe, &
-                          MAX(1, CEILING((lattice_GB + ao_GB + thread_GB)/ &
-                                         MAX(B_lattice_share*available_GB - &
-                                             2.0_dp*message_chunk_GB, message_chunk_GB))))
+                          MAX(1, CEILING((lattice_GB + ao_GB)/MAX(budget_GB - 2.0_dp*chunk_GB, message_chunk_GB)), &
+                              CEILING((lattice_GB + ao_GB + thread_GB)/budget_GB)))
       i_rank_group = MODULO(ri_rs_kp%ri_rs%para_env%mepos, n_rank_groups)
       rank_in_rank_group = ri_rs_kp%ri_rs%para_env%mepos/n_rank_groups
       n_ranks_in_rank_group = (ri_rs_kp%ri_rs%para_env%num_pe - 1 - i_rank_group)/n_rank_groups + 1
@@ -3079,16 +3077,14 @@ CONTAINS
       col_offset(ri_rs_kp%ri_rs%n_atom + 1) = ri_rs_kp%n_RI
       CALL allocate_B_lattice_rows(ri_rs_kp, col_offset, entry_start, first_l, last_l, B_lattice, &
                                    lattice_value_start)
-      rows_per_chunk = MAX(1, &
-                           INT(message_chunk_GB* &
-                               1.0E9_dp/(16.0_dp*REAL(SIZE(weighted_q), dp)* &
-                                         REAL(ri_rs_kp%n_RI, dp))))
+      rows_per_chunk = MIN(rows_per_chunk, (ri_rs_kp%ri_rs%n_grid_points + n_rank_groups - 1)/n_rank_groups)
       ALLOCATE (buffer(2*SIZE(weighted_q), ri_rs_kp%n_RI, rows_per_chunk))
       DO j_rank_group = 0, n_rank_groups - 1
          CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, j_rank_group, n_rank_groups, i, j)
          DO chunk_first = i, j, rows_per_chunk
             chunk_last = MIN(chunk_first + rows_per_chunk - 1, j)
-            buffer(:, :, :) = 0.0_dp
+            n_rows = chunk_last - chunk_first + 1
+            buffer(:, :, :n_rows) = 0.0_dp
             DO i_q = 1, SIZE(owned_q)
                m = FINDLOC(weighted_q, owned_q(i_q), DIM=1)
                IF (m == 0) CYCLE
@@ -3097,15 +3093,15 @@ CONTAINS
                   buffer(2*m, :, l - chunk_first + 1) = AIMAG(B_lP_q(l, :, i_q))
                END DO
             END DO
-            CALL ri_rs_kp%ri_rs%para_env%sum(buffer)
+            CALL ri_rs_kp%ri_rs%para_env%sum(buffer(:, :, :n_rows))
             IF (j_rank_group == i_rank_group) THEN
-               CALL B_lattice_rows(ri_rs_kp, buffer, cell_phases, col_offset, entry_start, &
+               CALL B_lattice_rows(ri_rs_kp, buffer(:, :, :n_rows), cell_phases, col_offset, entry_start, &
                                    entry_cell, first_l, chunk_first, chunk_last, &
                                    lattice_value_start, B_lattice)
             END IF
          END DO
       END DO
-      DEALLOCATE (buffer, cell_phases)
+      DEALLOCATE (buffer, cell_phases, B_lP_q)
 
       ! Entries of every RI atom c and cell T: the rows l of this rank group (cell_row) and their
       ! entries (cell_entry)
