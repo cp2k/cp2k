@@ -18,7 +18,8 @@ MODULE admm_types
    USE bibliography,                    ONLY: Guidon2010,&
                                               cite_reference
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_control_types,                ONLY: admm_control_type
+   USE cp_control_types,                ONLY: admm_control_type,&
+                                              dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
@@ -63,7 +64,7 @@ MODULE admm_types
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: admm_xc_factors
+   PUBLIC :: admm_xc_factors, check_admm_response
    PUBLIC :: admm_env_create, admm_env_release, admm_type, admm_gapw_r3d_rs_type, set_admm_env, &
              get_admm_env
 
@@ -211,6 +212,19 @@ CONTAINS
       IF (admm_env%do_admms) factors = admm_env%gsi(1:2)**(2.0_dp/3.0_dp)
       IF (admm_env%do_admmp) factors = admm_env%gsi(1:2)**2
    END FUNCTION admm_xc_factors
+
+! **************************************************************************************************
+!> \brief Response derivatives do not include the spin-dependent ADMM normalization terms.
+!> \param dft_control ground-state DFT settings
+! **************************************************************************************************
+   SUBROUTINE check_admm_response(dft_control)
+      TYPE(dft_control_type), INTENT(IN)                 :: dft_control
+
+      IF (.NOT. dft_control%do_admm .OR. dft_control%nspins /= 2) RETURN
+      IF (dft_control%admm_control%scaling_model == do_admm_exch_scaling_merlot) THEN
+         CPABORT("Response forces and stress are not implemented for UKS ADMMS/ADMMP")
+      END IF
+   END SUBROUTINE check_admm_response
 
 ! **************************************************************************************************
 !> \brief creates ADMM environment, initializes the basic types

@@ -577,6 +577,9 @@ CONTAINS
       END IF
 
       deriv_att => xc_dset_get_derivative(deriv_set, [deriv_norm_drho])
+      IF (PRESENT(exchange_virial_scale)) THEN
+         CPASSERT(.NOT. has_laplace)
+      END IF
       IF (ASSOCIATED(deriv_att)) THEN
          CALL xc_derivative_get(deriv_att, deriv_data=deriv_data)
 
@@ -587,6 +590,10 @@ CONTAINS
          CALL xc_rho_set_recover_pw(rho_set, pw_grid, pw_pool, dealloc_pw_to_deriv_rho, drho=pw_to_deriv_rho)
 
          CPASSERT(ASSOCIATED(deriv_data))
+         ! PBE allocates the total-gradient derivative even when correlation is disabled.
+         IF (PRESENT(exchange_virial_scale) .AND. lsd) THEN
+            CPASSERT(ALL(deriv_data == 0.0_dp))
+         END IF
          IF (use_virial) THEN
             CALL pw_pool%create_pw(virial_pw)
             CALL pw_zero(virial_pw)

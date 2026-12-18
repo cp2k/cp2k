@@ -12,6 +12,7 @@
 MODULE rpa_im_time_force_methods
    USE admm_methods,                    ONLY: admm_projection_derivative
    USE admm_types,                      ONLY: admm_type,&
+                                              check_admm_response,&
                                               get_admm_env
    USE ao_util,                         ONLY: exp_radius_very_extended
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
@@ -256,6 +257,7 @@ CONTAINS
       IF (dft_control%qs_control%gapw) THEN
          CPABORT("Low-scaling RPA/SOS-MP2 forces only available with GPW")
       END IF
+      CALL check_admm_response(dft_control)
 
       use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
 

@@ -648,6 +648,7 @@ CONTAINS
       ! *** calculate the xc potential on the pw density ***
       ! *** associates v_rspace_new if the xc potential needs to be computed.
       ! If we do wavefunction fitting, we need the vxc_potential in the auxiliary basis set
+      vscale = 1.0_dp
       IF (dft_control%do_admm) THEN
          CALL get_qs_env(qs_env, admm_env=admm_env)
          xc_section => admm_env%xc_section_aux
@@ -1296,11 +1297,7 @@ CONTAINS
                   CALL get_qs_env(qs_env, admm_env=admm_env)
                   xc_section => admm_env%xc_section_aux
                   CALL get_admm_env(admm_env, rho_aux_fit=rho_struct)
-                  IF (admm_env%do_admms .OR. admm_env%do_admmp) THEN
-                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, force_scale=vscale)
-                  ELSE
-                     CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section)
-                  END IF
+                  CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, force_scale=vscale)
                END IF
             END IF
          END IF

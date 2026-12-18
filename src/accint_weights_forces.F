@@ -616,8 +616,8 @@ CONTAINS
 
       INTEGER                                            :: handle, ispin, myfun, nspins
       LOGICAL                                            :: native_skala_grid, rho1_g_valid, &
-                                                            rho_g_valid, tau1_valid, tau_valid, &
-                                                            uf_grid
+                                                            rho_g_valid, scale_exchange, &
+                                                            tau1_valid, tau_valid, uf_grid
       REAL(KIND=dp)                                      :: excint, factor
       REAL(KIND=dp), DIMENSION(3, 3)                     :: vdum
       TYPE(cell_type), POINTER                           :: cell
@@ -715,41 +715,19 @@ CONTAINS
          NULLIFY (vxc_rho, vxc_tau)
          SELECT CASE (order)
          CASE (0)
+            scale_exchange = .FALSE.
+            IF (PRESENT(force_scale)) scale_exchange = ANY(force_scale /= 1.0_dp)
             IF (native_skala_grid) THEN
+               IF (scale_exchange) THEN
+                  CPABORT("SKALA_NATIVE does not support ADMM exchange scaling")
+               END IF
                CALL skala_gpw_weight_derivative(exc, rho_r, rho_g, tau_r, xc_section, weights, &
                                                 xc_pw_pool, particle_set, cell, skala_state=qs_env%skala)
-            ELSE IF (PRESENT(force_scale) .AND. nspins == 2) THEN
-               ! Pure exchange is spin separable. Include the partial core only in the active
-               ! channel and combine both densities before the linear grid-weight derivative.
-               BLOCK
-                  TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER :: spin_r, no_tau
-                  TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER :: spin_g
-                  TYPE(pw_r3d_rs_type) :: zero_r, spin_exc
-                  TYPE(pw_c1d_gs_type) :: zero_g
-
-                  NULLIFY (no_tau)
-                  ALLOCATE (spin_r(2), spin_g(2))
-                  CALL xc_pw_pool%create_pw(zero_r)
-                  CALL xc_pw_pool%create_pw(zero_g)
-                  CALL xc_pw_pool%create_pw(spin_exc)
-                  CALL pw_zero(zero_r)
-                  CALL pw_zero(zero_g)
-                  DO ispin = 1, 2
-                     spin_r(ispin) = rho_r_xc(ispin)
-                     spin_g(ispin) = rho_g_xc(ispin)
-                     spin_r(3 - ispin) = zero_r
-                     spin_g(3 - ispin) = zero_g
-                     CALL xc_exc_pw_create(spin_r, spin_g, no_tau, xc_section, weights, xc_pw_pool, spin_exc)
-                     CALL pw_axpy(spin_exc, exc, force_scale(ispin))
-                  END DO
-                  CALL xc_pw_pool%give_back_pw(spin_exc)
-                  CALL xc_pw_pool%give_back_pw(zero_g)
-                  CALL xc_pw_pool%give_back_pw(zero_r)
-                  DEALLOCATE (spin_r, spin_g)
-               END BLOCK
+            ELSE IF (scale_exchange .AND. nspins == 2) THEN
+               CALL spin_scaled_exchange_energy_density(rho_r_xc, rho_g_xc, xc_section, weights, xc_pw_pool, force_scale, exc)
             ELSE
                CALL xc_exc_pw_create(rho_r_xc, rho_g_xc, tau_r_xc, xc_section, weights, xc_pw_pool, exc)
-               IF (PRESENT(force_scale)) CALL pw_scale(exc, force_scale(1))
+               IF (scale_exchange) CALL pw_scale(exc, force_scale(1))
             END IF
          CASE (1)
             IF (native_skala_grid) THEN
@@ -826,6 +804,54 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE xc_density
+
+! **************************************************************************************************
+!> \brief Combine the two pure exchange densities before the linear grid-weight derivative.
+!> \param rho_r real-space spin densities including any partial core
+!> \param rho_g reciprocal-space spin densities
+!> \param xc_section auxiliary exchange section
+!> \param weights integration weights
+!> \param pw_pool XC grid pool
+!> \param force_scale exchange factors for the two spin channels
+!> \param exc weighted exchange energy density
+! **************************************************************************************************
+   SUBROUTINE spin_scaled_exchange_energy_density(rho_r, rho_g, xc_section, weights, pw_pool, force_scale, exc)
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(pw_r3d_rs_type), POINTER                      :: weights
+      TYPE(pw_pool_type), POINTER                        :: pw_pool
+      REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: force_scale
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: exc
+
+      INTEGER                                            :: ispin
+      TYPE(pw_c1d_gs_type)                               :: zero_g
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: spin_g
+      TYPE(pw_r3d_rs_type)                               :: spin_exc, zero_r
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: no_tau, spin_r
+
+      CALL pw_zero(exc)
+      NULLIFY (no_tau)
+      ALLOCATE (spin_r(2), spin_g(2))
+      CALL pw_pool%create_pw(zero_r)
+      CALL pw_pool%create_pw(zero_g)
+      CALL pw_pool%create_pw(spin_exc)
+      CALL pw_zero(zero_r)
+      CALL pw_zero(zero_g)
+      DO ispin = 1, 2
+         spin_r(ispin) = rho_r(ispin)
+         spin_g(ispin) = rho_g(ispin)
+         spin_r(3 - ispin) = zero_r
+         spin_g(3 - ispin) = zero_g
+         CALL xc_exc_pw_create(spin_r, spin_g, no_tau, xc_section, weights, pw_pool, spin_exc)
+         CALL pw_axpy(spin_exc, exc, force_scale(ispin))
+      END DO
+      CALL pw_pool%give_back_pw(spin_exc)
+      CALL pw_pool%give_back_pw(zero_g)
+      CALL pw_pool%give_back_pw(zero_r)
+      DEALLOCATE (spin_r, spin_g)
+   END SUBROUTINE spin_scaled_exchange_energy_density
+
 ! **************************************************************************************************
 !> \brief transfers a g-space density to a given PW pool and creates its r-space representation
 !> \param pw_pool ...
