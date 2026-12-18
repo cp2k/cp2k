@@ -1111,7 +1111,6 @@ CONTAINS
                             mo_coeff_aux_fit)
 
          CALL cp_fm_to_fm(mo_coeff_aux_fit, admm_env%C_hat(ispin))
-         CALL cp_fm_set_all(admm_env%lambda_inv(ispin), 0.0_dp, 1.0_dp)
          DEALLOCATE (eig_work)
       END DO
 
@@ -1154,10 +1153,6 @@ CONTAINS
          CALL cp_fm_to_fm(mo_coeff_aux_fit, admm_env%C_hat(ispin))
 
          occ_num_aux(1:nmo) = occ_num(1:nmo)
-         ! XXXX should only be done first time XXXX
-         CALL cp_fm_set_all(admm_env%lambda(ispin), 0.0_dp, 1.0_dp)
-         CALL cp_fm_set_all(admm_env%lambda_inv(ispin), 0.0_dp, 1.0_dp)
-         CALL cp_fm_set_all(admm_env%lambda_inv_sqrt(ispin), 0.0_dp, 1.0_dp)
       END DO
 
       CALL timestop(handle)
@@ -3473,22 +3468,19 @@ CONTAINS
          nmo = admm_env%nmo(ispin)
          CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
 
-         ! *** S'^(-T)*H'
-         IF (.NOT. admm_env%purification_method == do_admm_purify_none) THEN
+         ! Apply the inverse square root only for purified orbitals.
+         IF (admm_env%purification_method == do_admm_purify_mo_diag) THEN
             CALL parallel_gemm('T', 'N', nao_aux_fit, nmo, nao_aux_fit, &
                                1.0_dp, admm_env%S_inv, admm_env%mo_derivs_aux_fit(ispin), 0.0_dp, &
                                admm_env%work_aux_nmo(ispin))
+            CALL parallel_gemm('N', 'T', nao_aux_fit, nmo, nmo, &
+                               1.0_dp, admm_env%work_aux_nmo(ispin), admm_env%lambda_inv_sqrt(ispin), 0.0_dp, &
+                               admm_env%work_aux_nmo2(ispin))
          ELSE
-
             CALL parallel_gemm('T', 'N', nao_aux_fit, nmo, nao_aux_fit, &
                                1.0_dp, admm_env%S_inv, admm_env%H(ispin), 0.0_dp, &
-                               admm_env%work_aux_nmo(ispin))
+                               admm_env%work_aux_nmo2(ispin))
          END IF
-
-         ! *** S'^(-T)*H'*Lambda^(-T/2)
-         CALL parallel_gemm('N', 'T', nao_aux_fit, nmo, nmo, &
-                            1.0_dp, admm_env%work_aux_nmo(ispin), admm_env%lambda_inv_sqrt(ispin), 0.0_dp, &
-                            admm_env%work_aux_nmo2(ispin))
 
          ! *** C*Lambda^(-1/2)*H'^(T)*S'^(-1) minus sign due to force = -dE/dR
          CALL parallel_gemm('N', 'T', nao_aux_fit, nao_orb, nmo, &
@@ -3666,7 +3658,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_dm_mo_no_diag'
 
       INTEGER                                            :: handle, nao_aux_fit, nmo
-      REAL(KIND=dp)                                      :: alpha, nel_tmp_aux
+      REAL(KIND=dp)                                      :: nel_tmp_aux
 
 ! Number of electrons in the aux. DM
 
@@ -3675,30 +3667,20 @@ CONTAINS
       CALL dbcsr_set(density_matrix, 0.0_dp)
       nao_aux_fit = admm_env%nao_aux_fit
       nmo = admm_env%nmo(ispin)
-      CALL cp_fm_to_fm(admm_env%C_hat(ispin), admm_env%work_aux_nmo(ispin))
-      CALL cp_fm_column_scale(admm_env%work_aux_nmo(ispin), mo_set%occupation_numbers(1:mo_set%homo))
-
-      CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
-                         1.0_dp, admm_env%work_aux_nmo(ispin), admm_env%lambda_inv(ispin), 0.0_dp, &
-                         admm_env%work_aux_nmo2(ispin))
-
-      ! The following IF doesn't do anything unless !alpha=mo_set%maxocc is uncommented.
-      IF (.NOT. mo_set%uniform_occupation) THEN ! not all orbitals 1..homo are equally occupied
-         alpha = 1.0_dp
-         CALL cp_dbcsr_plus_fm_fm_t(sparse_matrix=density_matrix, &
-                                    matrix_v=admm_env%C_hat(ispin), &
-                                    matrix_g=admm_env%work_aux_nmo2(ispin), &
-                                    ncol=mo_set%homo, &
-                                    alpha=alpha)
+      ! Only Cholesky purification leaves a nontrivial inverse metric in the density.
+      IF (admm_env%purification_method == do_admm_purify_mo_no_diag .OR. &
+          admm_env%purification_method == do_admm_purify_cauchy_subspace) THEN
+         CALL cp_fm_to_fm(admm_env%C_hat(ispin), admm_env%work_aux_nmo(ispin))
+         CALL cp_fm_column_scale(admm_env%work_aux_nmo(ispin), mo_set%occupation_numbers(1:mo_set%homo))
+         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
+                            1.0_dp, admm_env%work_aux_nmo(ispin), admm_env%lambda_inv(ispin), 0.0_dp, &
+                            admm_env%work_aux_nmo2(ispin))
       ELSE
-         alpha = 1.0_dp
-         !alpha=mo_set%maxocc
-         CALL cp_dbcsr_plus_fm_fm_t(sparse_matrix=density_matrix, &
-                                    matrix_v=admm_env%C_hat(ispin), &
-                                    matrix_g=admm_env%work_aux_nmo2(ispin), &
-                                    ncol=mo_set%homo, &
-                                    alpha=alpha)
+         CALL cp_fm_column_scale(admm_env%work_aux_nmo2(ispin), mo_set%occupation_numbers(1:mo_set%homo), &
+                                 source=admm_env%C_hat(ispin))
       END IF
+      CALL cp_dbcsr_plus_fm_fm_t(sparse_matrix=density_matrix, matrix_v=admm_env%C_hat(ispin), &
+                                 matrix_g=admm_env%work_aux_nmo2(ispin), ncol=mo_set%homo)
 
       !  The following IF checks whether gsi needs to be calculated. This is the case if
       !   the auxiliary density matrix gets scaled
