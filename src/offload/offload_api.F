@@ -33,45 +33,11 @@ MODULE offload_api
              offload_get_buffer_device_pointer, offload_device_synchronize
    PUBLIC :: offload_malloc_pinned_mem, offload_free_pinned_mem
    PUBLIC :: offload_mempool_stats_print
-   PUBLIC :: offload_device_malloc, offload_device_free, offload_device_zero, &
-             offload_device_h2d, offload_device_d2h
 
    TYPE offload_buffer_type
       REAL(KIND=dp), DIMENSION(:), CONTIGUOUS, POINTER :: host_buffer => Null()
       TYPE(C_PTR)                          :: c_ptr = C_NULL_PTR
    END TYPE offload_buffer_type
-
-   ! Device-only allocations do not require a matching pinned host buffer.
-   INTERFACE
-      FUNCTION offload_device_malloc(bytes) BIND(C, name="offload_mempool_device_malloc")
-         IMPORT :: C_PTR, C_SIZE_T
-         INTEGER(KIND=C_SIZE_T), VALUE :: bytes
-         TYPE(C_PTR) :: offload_device_malloc
-      END FUNCTION offload_device_malloc
-
-      SUBROUTINE offload_device_free(ptr) BIND(C, name="offload_mempool_device_free")
-         IMPORT :: C_PTR
-         TYPE(C_PTR), VALUE :: ptr
-      END SUBROUTINE offload_device_free
-
-      SUBROUTINE offload_device_zero(ptr, bytes) BIND(C, name="offload_device_zero")
-         IMPORT :: C_PTR, C_SIZE_T
-         TYPE(C_PTR), VALUE :: ptr
-         INTEGER(KIND=C_SIZE_T), VALUE :: bytes
-      END SUBROUTINE offload_device_zero
-
-      SUBROUTINE offload_device_h2d(device, host, bytes) BIND(C, name="offload_device_h2d")
-         IMPORT :: C_PTR, C_SIZE_T
-         TYPE(C_PTR), VALUE :: device, host
-         INTEGER(KIND=C_SIZE_T), VALUE :: bytes
-      END SUBROUTINE offload_device_h2d
-
-      SUBROUTINE offload_device_d2h(host, device, offset, bytes) BIND(C, name="offload_device_d2h")
-         IMPORT :: C_PTR, C_SIZE_T
-         TYPE(C_PTR), VALUE :: host, device
-         INTEGER(KIND=C_SIZE_T), VALUE :: offset, bytes
-      END SUBROUTINE offload_device_d2h
-   END INTERFACE
 
 CONTAINS
 
@@ -178,12 +144,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Returns the chosen device.
-!> \param required Abort if no device is selected (default true).
 !> \return ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-   FUNCTION offload_get_chosen_device(required) RESULT(device_id)
-      LOGICAL, INTENT(IN), OPTIONAL                      :: required
+   FUNCTION offload_get_chosen_device() RESULT(device_id)
       INTEGER                                            :: device_id
 
       INTERFACE
@@ -196,9 +160,6 @@ CONTAINS
 
       device_id = offload_get_chosen_device_c()
 
-      IF (PRESENT(required)) THEN
-         IF (.NOT. required) RETURN
-      END IF
       IF (device_id < 0) THEN
          CPABORT("No offload device has been chosen.")
       END IF

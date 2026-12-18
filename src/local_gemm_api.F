@@ -25,7 +25,7 @@ MODULE local_gemm_api
 #endif
 
    USE cp_log_handling, ONLY: cp_to_string
-   USE offload_api, ONLY: offload_activate_chosen_device, offload_get_chosen_device
+   USE offload_api, ONLY: offload_activate_chosen_device, offload_get_device_count
 
 #include "./base/base_uses.f90"
 
@@ -77,7 +77,7 @@ CONTAINS
    LOGICAL FUNCTION local_gemm_ewald_available() RESULT(enabled)
       enabled = .FALSE.
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__NO_OFFLOAD_EWALD)
-      IF (do_dgemm == do_dgemm_spla) enabled = offload_get_chosen_device(required=.FALSE.) >= 0
+      IF (do_dgemm == do_dgemm_spla) enabled = offload_get_device_count() > 0
 #endif
    END FUNCTION local_gemm_ewald_available
 

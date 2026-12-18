@@ -71,10 +71,6 @@ int offload_host_malloc(void **ptr__, const size_t size__);
 int offload_host_free(void *ptr__);
 
 void offload_device_synchronize(void);
-void offload_device_zero(void *ptr, size_t bytes);
-void offload_device_h2d(void *device, const void *host, size_t bytes);
-void offload_device_d2h(void *host, const void *device, size_t offset,
-                        size_t bytes);
 
 #ifdef __cplusplus
 }
