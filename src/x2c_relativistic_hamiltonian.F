@@ -2916,8 +2916,9 @@ CONTAINS
                                          particle_set, para_env, n_primitive_matrices, &
                                          nmy_pair_cell, my_owner, my_pos_block, my_pos_real, &
                                          count_block, numbers_from_owner)
-      IF (SUM(numbers_from_owner) > HUGE(0)) &
+      IF (SUM(numbers_from_owner) > HUGE(0)) THEN
          CPABORT("X2C forces: more than 2^31 numbers for one MPI rank")
+      END IF
       ALLOCATE (send_count_real(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
                 recv_count_real(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1), &
                 send_fill(0:para_env%num_pe - 1))
