@@ -6,6 +6,7 @@
 /*----------------------------------------------------------------------------*/
 
 #include "../offload/offload_blas.h"
+#include "../offload/offload_cub.h"
 #include "../offload/offload_library.h"
 #include "../offload/offload_runtime.h"
 #include "ecp_gpu.h"
@@ -16,14 +17,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
-#if defined(__OFFLOAD_CUDA)
-#include <cub/block/block_reduce.cuh>
-#include <cuda.h>
-namespace gpucub = cub;
-#else
-#include <hipcub/hipcub.hpp>
-namespace gpucub = hipcub;
-#endif
 
 #if defined(_OMP_H)
 #error "OpenMP should not be used in .cu files to accommodate HIP."
@@ -40,35 +33,15 @@ constexpr int threads = 256;
 // Limit grid.y for the gradient reduction. Start a new group at the limit.
 constexpr int max_grid_y = 65535;
 
-#if defined(__OFFLOAD_CUDA)
-constexpr auto out_of_memory = cudaErrorMemoryAllocation;
-#else
-constexpr auto out_of_memory = hipErrorOutOfMemory;
-#endif
-
 struct Workspace {
   offloadStream_t stream;
   offload_blasHandle handle;
-  int device;
+  const int device = offloadGetDevice();
+  const bool pooled = offloadDeviceSupportsMemoryPools(device);
   double *data = nullptr, *host = nullptr;
   size_t capacity = 0, staging = 0;
-#if defined(__OFFLOAD_CUDA) && CUDA_VERSION >= 11020
-  bool pooled = false;
-#endif
   Workspace() {
-#if defined(__OFFLOAD_CUDA)
-    OFFLOAD_CHECK(cudaGetDevice(&device));
-    OFFLOAD_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
-#if CUDA_VERSION >= 11020
-    int available = 0;
-    OFFLOAD_CHECK(cudaDeviceGetAttribute(
-        &available, cudaDevAttrMemoryPoolsSupported, device));
-    pooled = available != 0;
-#endif
-#else
-    OFFLOAD_CHECK(hipGetDevice(&device));
-    OFFLOAD_CHECK(hipStreamCreateWithFlags(&stream, hipStreamNonBlocking));
-#endif
+    offloadStreamCreateNonBlocking(&stream);
     offload_blasCreate(&handle);
     offload_blasSetStream(handle, stream);
   }
@@ -77,49 +50,32 @@ struct Workspace {
     offload_blasDestroy(handle);
     offloadStreamDestroy(stream);
   }
-  // Unlike offloadMalloc, allow the caller to fall back to the CPU on OOM.
-  offloadError_t allocate(double **ptr, size_t bytes) {
-#if defined(__OFFLOAD_CUDA)
-#if CUDA_VERSION >= 11020
-    if (pooled)
-      return cudaMallocAsync(ptr, bytes, stream);
-#endif
-    return cudaMalloc(ptr, bytes);
-#else
-    return hipMalloc(reinterpret_cast<void **>(ptr), bytes);
-#endif
-  }
-  void release(double *ptr) {
-#if defined(__OFFLOAD_CUDA) && CUDA_VERSION >= 11020
-    if (pooled) {
-      OFFLOAD_CHECK(cudaFreeAsync(ptr, stream));
-      return;
-    }
-#endif
-    offloadFree(ptr);
+  void release() {
+    if (data)
+      offloadFreeOnStream(data, stream, pooled);
+    data = nullptr;
+    capacity = 0;
   }
   void clear() {
-    if (data)
-      release(data);
+    release();
     std::free(host);
-    data = nullptr;
     host = nullptr;
-    capacity = staging = 0;
+    staging = 0;
   }
   // The host waits for each batch before recycling the buffers. Registering
   // short-lived staging memory here is more expensive than the copies.
   bool reserve(size_t words, size_t transfer) {
     if (words > capacity) {
-      if (data)
-        release(data);
-      data = nullptr;
-      capacity = 0;
-      auto status = allocate(&data, words * sizeof(double));
-      if (status == out_of_memory) {
+      release();
+      void *ptr = nullptr;
+      auto status = offloadTryMallocOnStream(&ptr, words * sizeof(double),
+                                             stream, pooled);
+      if (status == offloadErrorMemoryAllocation) {
         (void)offloadGetLastError();
         return false;
       }
       OFFLOAD_CHECK(status);
+      data = static_cast<double *>(ptr);
       capacity = words;
     }
     if (transfer > staging) {
@@ -309,7 +265,7 @@ __global__ void reduce_gradient(int n, int k, const double *p,
                                 double *gradient) {
   p += size_t(blockIdx.y) * 4 * n * k;
   gradient += size_t(blockIdx.y) * 3 * k;
-  using Reduce = gpucub::BlockReduce<double, BLOCK>;
+  using Reduce = offload_cub::BlockReduce<double, BLOCK>;
   __shared__ typename Reduce::TempStorage tmp;
   int j = blockIdx.x / 3, a = blockIdx.x % 3;
   double s = 0.;
@@ -409,7 +365,7 @@ namespace {
 template <int BLOCK>
 __global__ void moments(int nr, int nb, int powers, const double *nodes,
                         const double *beta, const double *f, double *out) {
-  using Reduce = gpucub::BlockReduce<double, BLOCK>;
+  using Reduce = offload_cub::BlockReduce<double, BLOCK>;
   __shared__ typename Reduce::TempStorage tmp;
   int id = blockIdx.x, k = id % powers, channel = (id / powers) % nb;
   const double *row = f + size_t(id / (powers * nb)) * nr;
