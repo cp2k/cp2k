@@ -65,7 +65,7 @@
         &RI_RS
           TIKHONOV 1.0E-8
           &AUTO_RI
-            REFERENCE_POOL_LMAX -1
+            LMAX -1
             RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION

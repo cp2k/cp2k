@@ -192,8 +192,8 @@ CONTAINS
          ri_aux_given(ikind) = ASSOCIATED(pool_basis(ikind)%gto_basis_set)
       END DO
       n_RI_requested = NINT(auto_ri%ri_ao_ratio*REAL(n_AO, dp))
-      ! AUTO_RI%REFERENCE_POOL_LMAX -1: the largest angular momentum of libint in this build
-      lmax_ref_pool = auto_ri%lmax_reference_pool
+      ! AUTO_RI%LMAX -1: the largest angular momentum of libint in this build
+      lmax_ref_pool = auto_ri%lmax
       IF (lmax_ref_pool < 0) lmax_ref_pool = libint_max_am
 
       pool_level = dft_control%auto_basis_ri_aux
@@ -304,8 +304,8 @@ CONTAINS
       CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
                              zet=zet)
       IF (MIN(MAXVAL(lmax), lmax_ref_pool) > libint_max_am) THEN
-         CALL cp_abort(__LOCATION__, "AUTO_RI%REFERENCE_POOL_LMAX is larger than the largest "// &
-                       "angular momentum of libint in this build; choose a smaller value.")
+         CALL cp_abort(__LOCATION__, "AUTO_RI%LMAX is larger than the largest l of libint in this "// &
+                       "build; choose a smaller value.")
       END IF
 
       ALLOCATE (npgf_dense(nset))
