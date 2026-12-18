@@ -22,7 +22,7 @@ done
 
 # Setup compiler flags, leading to nice stack traces on crashes but still optimised
 if [ "${with_intel}" != "__DONTUSE__" ]; then
-  CFLAGS="-O2 -fPIC -fp-model=precise -funroll-loops -g -qopenmp -qopenmp-simd -traceback"
+  CFLAGS="-O2 -fPIC -fp-model=precise -funroll-loops -g1 -qopenmp -qopenmp-simd -traceback"
   if [ "${TARGET_CPU}" = "native" ]; then
     CFLAGS="${CFLAGS} -xHost"
   else
@@ -30,10 +30,10 @@ if [ "${with_intel}" != "__DONTUSE__" ]; then
   fi
   FFLAGS="${CFLAGS}"
 elif [ "${with_amd}" != "__DONTUSE__" ]; then
-  CFLAGS="-O2 -fPIC -fopenmp -g -mtune=${TARGET_CPU}"
+  CFLAGS="-O2 -fPIC -fopenmp -g1 -mtune=${TARGET_CPU}"
   FFLAGS="${CFLAGS}"
 else
-  CFLAGS="-O2 -fPIC -fno-omit-frame-pointer -fopenmp -g -mtune=${TARGET_CPU} ${TSANFLAGS}"
+  CFLAGS="-O3 -fPIC -fno-omit-frame-pointer -fopenmp -g1 -mtune=${TARGET_CPU} ${TSANFLAGS}"
   FFLAGS="${CFLAGS} -fbacktrace"
 fi
 CXXFLAGS="${CFLAGS}"

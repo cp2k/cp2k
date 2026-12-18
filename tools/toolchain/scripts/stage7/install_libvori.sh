@@ -38,7 +38,7 @@ case "${with_libvori:=__INSTALL__}" in
       mkdir "libvori-${libvori_ver}/build"
       cd "libvori-${libvori_ver}/build"
       cmake \
-        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DCMAKE_BUILD_TYPE="Release" \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON \
