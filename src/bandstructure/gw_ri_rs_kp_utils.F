@@ -1236,6 +1236,7 @@ CONTAINS
                                                            tau)
                      IF (tau_E < stabilize_exp) virtual_weights(n) = EXP(-2.0_dp*tau_E)
                   END DO
+                  occupied_weights(1:bs_env%n_frozen_core_bands) = 0.0_dp
                   DO v = 1, n_vectors
                      ! Σ_l' ψ_i(r_l')* ψ_a(r_l') vector_l' f_i f_a,
                      ! then Σ_ia ψ_i(r_l) ψ_a(r_l)* of it
@@ -1546,8 +1547,10 @@ CONTAINS
 !> \param occupied G(-i|τ|) of the occupied bands (.FALSE.: G(+i|τ|) of the empty bands)
 !> \param plan (r_l, r_l′) of the batch, their owners and the order of the k points
 !> \param G_ll_k G_ll′(k,iτ), indexed ((l,l′) of this rank, 1, k in the order of the plan)
+!> \param with_frozen_core_bands see band_weights_of_greens_function
 ! **************************************************************************************************
-   SUBROUTINE compute_G_ll_k_tau(bs_env, orbitals, env, tau, ispin, occupied, plan, G_ll_k)
+   SUBROUTINE compute_G_ll_k_tau(bs_env, orbitals, env, tau, ispin, occupied, plan, G_ll_k, &
+                                 with_frozen_core_bands)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: env
@@ -1556,6 +1559,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: occupied
       TYPE(X_ll_fft_type), INTENT(IN)                    :: plan
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET  :: G_ll_k(:, :, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: with_frozen_core_bands
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_G_ll_k_tau'
 
@@ -1568,7 +1572,8 @@ CONTAINS
       gwkp_env => bs_env%gwkp_env
       ! k points owned in env, indexed (n, (k-1)/P+1)
       ALLOCATE (band_weights(bs_env%n_ao, (bs_env%nkp_scf_desymm - 1)/env%num_pe + 1))
-      CALL band_weights_of_greens_function(bs_env, env, ispin, tau, occupied, band_weights)
+      CALL band_weights_of_greens_function(bs_env, env, ispin, tau, occupied, band_weights, &
+                                           with_frozen_core_bands=with_frozen_core_bands)
       CALL compute_G_ll_k_from_MOs(plan, env, orbitals, band_weights, G_ll_k, bs_env%unit_nr, &
                                    TRIM(gwkp_env%progress_label), gwkp_env%k_points_done, &
                                    gwkp_env%k_points_total, gwkp_env%next_progress, &
@@ -1589,7 +1594,9 @@ CONTAINS
 !>
 !>        with the occupations f_nk. At T = 0, w_nk(τ) = e^{-τ|ε_nk-ε_F|} for the n_occ lowest
 !>        bands (occupied) or the other bands (empty) and 0 else. Bands with
-!>        w_nk(τ) <= e^{-2 stabilize_exp} are left out, w_nk = 0.
+!>        w_nk(τ) <= e^{-2 stabilize_exp} are left out, w_nk = 0. The frozen core bands
+!>        n <= n_frozen_core_bands (RI_RS_RPA%FROZEN_CORE_BELOW_FERMI_LEVEL) have w_nk = 0 in the
+!>        occupied G of χ.
 !> \param bs_env ε_nk of G, Fermi level μ, k_B T, number of occupied bands n_occ
 !> \param env ranks that own the k points
 !> \param ispin spin of the bands
@@ -1597,9 +1604,10 @@ CONTAINS
 !> \param occupied weights of the occupied bands (.FALSE.: of the empty bands)
 !> \param band_weights w_nk(τ), indexed (n, (k-1)/P+1)
 !> \param band_weight_derivatives dw_nk/dε_nk, indexed (n, (k-1)/P+1)
+!> \param with_frozen_core_bands keep the frozen core bands (density matrix of E^EXX)
 ! **************************************************************************************************
    SUBROUTINE band_weights_of_greens_function(bs_env, env, ispin, tau, occupied, band_weights, &
-                                              band_weight_derivatives)
+                                              band_weight_derivatives, with_frozen_core_bands)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       INTEGER, INTENT(IN)                                :: ispin
@@ -1607,8 +1615,9 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: occupied
       REAL(KIND=dp), INTENT(OUT)                         :: band_weights(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: band_weight_derivatives(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: with_frozen_core_bands
 
-      INTEGER                                            :: ikp, ikp_local, n
+      INTEGER                                            :: first_band, ikp, ikp_local, n
       REAL(KIND=dp)                                      :: empty_part_per_kT, energy, &
                                                             half_exponent, occupied_sign
 
@@ -1616,9 +1625,14 @@ CONTAINS
       occupied_sign = MERGE(1.0_dp, -1.0_dp, occupied)
       band_weights(:, :) = 0.0_dp
       IF (PRESENT(band_weight_derivatives)) band_weight_derivatives(:, :) = 0.0_dp
+      first_band = 1
+      IF (occupied) first_band = bs_env%n_frozen_core_bands + 1
+      IF (PRESENT(with_frozen_core_bands)) THEN
+         IF (with_frozen_core_bands) first_band = 1
+      END IF
       DO ikp = env%mepos + 1, bs_env%nkp_scf_desymm, env%num_pe
          ikp_local = (ikp - 1)/env%num_pe + 1
-         DO n = 1, bs_env%n_ao
+         DO n = first_band, bs_env%n_ao
             IF (bs_env%temperature == 0.0_dp .AND. &
                 ((n <= bs_env%n_occ(ispin)) .NEQV. occupied)) CYCLE
             energy = occupied_sign*(bs_env%gwkp_env%eigenvalues_G(n, ikp, ispin) - &

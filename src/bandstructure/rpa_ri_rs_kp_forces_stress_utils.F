@@ -294,12 +294,13 @@ CONTAINS
          CALL coulomb_interaction_of_ll(bs_env%ri_rs_kp, coulomb_q, fft_work, values_k, W_R)
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
-                                    ispin, .TRUE., fft_work, values_k)
+                                    ispin, .TRUE., fft_work, values_k, with_frozen_core_bands=.TRUE.)
             J_psi(:, :, :) = z_zero
             CALL exchange_operator_times_orbitals(fft_work, W_R, values_k, para_env, k_counts, &
                                                   gwkp_env%psi_lm_k(:, :, :, ispin), J_psi)
             CALL band_weights_of_greens_function(bs_env, para_env, ispin, 0.0_dp, .TRUE., &
-                                                 band_weights, band_weight_derivatives)
+                                                 band_weights, band_weight_derivatives, &
+                                                 with_frozen_core_bands=.TRUE.)
             ! the one-body operator belongs to no (r_l, r_l'), it is added once
             IF (i_batch == 1) THEN
                CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, band_weights, &
@@ -610,7 +611,7 @@ CONTAINS
          CALL Z_lP_times_coulomb_matrix(bs_env%ri_rs_kp, coulomb_interaction_q, z_interaction)
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
-                                    ispin, .TRUE., fft_work, G_grid_k)
+                                    ispin, .TRUE., fft_work, G_grid_k, with_frozen_core_bands=.TRUE.)
             CALL add_exchange_energy_derivative_Z_lP(bs_env%ri_rs_kp, fft_work, G_grid_k, &
                                                      bs_env%spin_degeneracy, q_counts, &
                                                      z_interaction, chi_grid_q, chi_z_adjoint, &
@@ -714,6 +715,7 @@ CONTAINS
          ikp_local = (ikp - 1)/n_rank + 1
          band_weights(:) = 0.0_dp
          DO m = 1, n_bands
+            IF (occupied .AND. first_band + m - 1 <= bs_env%n_frozen_core_bands) CYCLE
             tau_E = gwkp_env%eigenvalues_G(first_band + m - 1, ikp, ispin) - bs_env%e_fermi(ispin)
             tau_E = greens_function_half_exponent(bs_env, MERGE(tau_E, -tau_E, occupied), &
                                                   bs_env%time_frequency_grid%imaginary_time(i_t))

@@ -208,7 +208,8 @@ CONTAINS
          ALLOCATE (occupations(bs_env%n_ao, (nkp - 1)/bs_env%para_env%num_pe + 1, bs_env%n_spin))
          DO ispin = 1, bs_env%n_spin
             CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &
-                                                 occupations(:, :, ispin))
+                                                 occupations(:, :, ispin), &
+                                                 with_frozen_core_bands=.TRUE.)
          END DO
          CALL compute_exchange_energy_ri_rs(bs_env%ri_rs_kp, gwkp_env%band_orbitals, occupations, &
                                             gwkp_env%eigenvalues_G(:, :, 1), &

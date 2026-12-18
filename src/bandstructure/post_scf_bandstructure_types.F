@@ -174,6 +174,9 @@ MODULE post_scf_bandstructure_types
       INTEGER, DIMENSION(2)                        :: n_occ = -1, &
                                                       n_vir = -1
       INTEGER, DIMENSION(2)                        :: n_electron = -1
+      ! RI_RS_RPA%FROZEN_CORE_BELOW_FERMI_LEVEL: the lowest bands 1, ..., n_frozen_core_bands are
+      ! left out of the occupied G of χ and kept in E^EXX
+      INTEGER                                      :: n_frozen_core_bands = 0
       ! electronic temperature k_B T (Hartree) of G, χ and the RPA energy: 0 for T = 0 (states below
       ! or above the Fermi level), else the temperature of the Fermi-Dirac smearing of the SCF
       REAL(KIND=dp)                                :: temperature = 0.0_dp
