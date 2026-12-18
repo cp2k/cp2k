@@ -61,7 +61,8 @@ MODULE ri_rs_kp_forces_stress
                                               radial_interpolation_type,&
                                               ri_rs_kp_type,&
                                               space_group_type
-   USE ri_rs_memory_budget,             ONLY: bytes_per_GB,&
+   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
+                                              bytes_per_GB,&
                                               complex_bytes
    USE ri_rs_regularized_metric_inverse,ONLY: regularized_inverse_eigenvalues,&
                                               regularized_metric_inverse_adjoint,&
@@ -1009,8 +1010,8 @@ CONTAINS
          own_functions(:, :), position_a(:), position_b(:), segment_image(:, :), &
          segment_n_rows(:), shifts_nu(:, :)
       REAL(dp)                                           :: center(3), column_GB, &
-                                                            rotation_buffer_GB, start_time, &
-                                                            threshold
+                                                            integral_buffer_GB, start_time, &
+                                                            thread_buffers_GB, threshold
       REAL(dp), ALLOCATABLE :: cell_phases(:, :), class_phases(:, :), dE_dR_thread(:, :, :), &
          flops(:), kind_flops(:), pair_weight_buffer(:, :), positions_in_rank_group(:), &
          segment_amax(:), segment_center(:, :), segment_radius(:), virial_thread(:, :, :)
@@ -1139,16 +1140,19 @@ CONTAINS
          IF (n_rows_orbit > 0) flops(i) = flops_of_integral_block(ri_rs_kp, block(1), block(2), n_rows_orbit)
       END DO
       !$OMP END PARALLEL DO
-      ! A column of B(T) of all rows and of the cells with different phases, the rotation buffer of
-      ! every thread (three n_ao(a) n_ao(b) per column) and the chunks of B(q) exchanged between ranks
+      ! A column of B(T) of all rows and of the cells with different phases, the integral buffers of
+      ! every thread and the chunks of B(q) exchanged between ranks. Per column, a thread holds
+      ! n_ao(a) n_ao(b) values of: the integrals of the unique block and their derivatives for both
+      ! AO centres (7), the pair weights (1), the kept integrals and weights (2) and, for B(T) in
+      ! the contracted RI basis, the contracted integrals and weights and the reference weights (3).
       ALLOCATE (n_owned_of_rank(ri_rs_kp%ri_rs%para_env%num_pe))
       CALL ri_rs_kp%ri_rs%para_env%allgather(SIZE(owned_q), n_owned_of_rank)
       CPASSERT(SUM(n_owned_of_rank) == SIZE(weighted_q))
       column_GB = 8.0_dp*REAL(SIZE(class_phases, 2), dp)*REAL(n_grid, dp)/1.0E9_dp
       max_ao_per_atom = MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1)
-      rotation_buffer_GB = 3.0_dp*8.0_dp*REAL(max_ao_per_atom, dp)**2/1.0E9_dp
+      integral_buffer_GB = 13.0_dp*8.0_dp*REAL(max_ao_per_atom, dp)**2/1.0E9_dp
       CALL rank_group_size_for_ri_columns(ri_rs_kp, space_group, unique_block_indices, flops, &
-                                          column_GB, rotation_buffer_GB, n_owned_of_rank, &
+                                          column_GB, integral_buffer_GB, n_owned_of_rank, &
                                           n_ranks_per_rank_group, kind_flops, rows_per_chunk)
       rank_in_rank_group = MODULO(ri_rs_kp%ri_rs%para_env%mepos, n_ranks_per_rank_group)
       CALL reference_ri_sets_of_rank_in_group(ri_rs_kp, n_ranks_per_rank_group, rank_in_rank_group, &
@@ -1161,8 +1165,18 @@ CONTAINS
                                        n_ranks_per_rank_group, rank_in_rank_group, kind_flops, &
                                        n_owned_of_rank, rows_per_chunk, grid%B_lattice, grid%U_atom)
       DEALLOCATE (B_lP_q, class_phases, n_owned_of_rank)
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
-         'RI-RS forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
+      thread_buffers_GB = REAL(omp_get_max_threads(), dp)*integral_buffer_GB* &
+                          REAL(MAXVAL(grid%col_offset(2:) - grid%col_offset(:ri_rs_kp%ri_rs%n_atom)), dp)
+      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
+            'RI-RS forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,F9.2)') &
+            'd_lP derivative B(T) of rank 0 [GB]:', 8.0_dp*REAL(SIZE(grid%B_lattice), dp)/1.0E9_dp
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,F9.2)') &
+            'd_lP derivative integral buffers of the threads of rank 0 [GB]:', thread_buffers_GB
+         FLUSH (ri_rs_kp%ri_rs%unit_nr)
+      END IF
+      CALL build_grid_cache(ri_rs_kp, space_group, thread_buffers_GB, grid)
       CALL unique_integral_blocks_of_rank_group(ri_rs_kp, space_group, n_ranks_per_rank_group, &
                                                 unique_block_indices, flops, owned_unique_block_indices, &
                                                 positions_in_rank_group, largest_first)
@@ -1192,7 +1206,6 @@ CONTAINS
       dE_dR_thread(:, :, :) = 0.0_dp
       virial_thread(:, :, :) = 0.0_dp
       threshold = screening_fraction*d_lP_integration_accuracy(ri_rs_kp)
-      CALL build_grid_cache(ri_rs_kp, space_group, grid)
       n_done = 0
       next_progress = 1
       start_time = m_walltime()
@@ -1245,15 +1258,18 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Cache AO values, gradients and shell norms in the frames used by the derivative.
-!>        Cap the extra storage at a tenth of the available memory per rank. Uncached operations
-!>        use the same transformation on the selected rows of each chunk.
+!>        Cap the extra storage at a tenth of the memory per rank that is left after the reserve
+!>        and the integral buffers of the threads. Uncached operations use the same transformation
+!>        on the selected rows of each chunk.
 !> \param ri_rs_kp RI-RS k-point data
 !> \param space_group crystal operations
+!> \param thread_buffers_GB integral buffers of all threads of a rank, allocated after the cache [GB]
 !> \param grid packed AO data and cached frames
 ! **************************************************************************************************
-   SUBROUTINE build_grid_cache(ri_rs_kp, space_group, grid)
+   SUBROUTINE build_grid_cache(ri_rs_kp, space_group, thread_buffers_GB, grid)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: space_group
+      REAL(dp), INTENT(IN)                               :: thread_buffers_GB
       TYPE(derivative_grid_type), INTENT(INOUT)          :: grid
 
       REAL(dp), PARAMETER                                :: cache_share = 0.1_dp
@@ -1261,7 +1277,7 @@ CONTAINS
       INTEGER                                            :: a, first, i, j, n, n_cached, n_rows, &
                                                             n_values, nao, nshell, ofs, op
       INTEGER, ALLOCATABLE                               :: offsets(:)
-      REAL(dp)                                           :: available_GB, frame_GB
+      REAL(dp)                                           :: available_GB, frame_GB, left_GB
 
       ALLOCATE (grid%atom(ri_rs_kp%ri_rs%n_atom), grid%frame(space_group%n_op))
       nshell = 0
@@ -1280,10 +1296,11 @@ CONTAINS
       n_rows = SIZE(grid%rows_of)
       n_values = SIZE(grid%values)
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
+      left_GB = budget_after_reserve(available_GB)/bytes_per_GB - thread_buffers_GB
       frame_GB = 8.0E-9_dp*(4.0_dp*n_values + REAL(nshell, dp)*n_rows)
       n_cached = 0
       IF (frame_GB > 0.0_dp) n_cached = INT(MIN(REAL(space_group%n_op, dp), &
-                                                cache_share*MAX(0.0_dp, available_GB)/frame_GB))
+                                                cache_share*MAX(0.0_dp, left_GB)/frame_GB))
       IF (n_cached == 0) RETURN
       DO op = 1, n_cached
          ALLOCATE (grid%frame(op)%ao(4, n_values), grid%frame(op)%norms(nshell, n_rows))
