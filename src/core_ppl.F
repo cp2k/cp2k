@@ -167,7 +167,10 @@ CONTAINS
       TYPE(ecp_plan), ALLOCATABLE, TARGET :: plans(:)
       TYPE(ecp_center), ALLOCATABLE, TARGET :: centers(:)
       TYPE(ecp_work) :: scratch
-      INTEGER, ALLOCATABLE :: tasks(:)
+      INTEGER, ALLOCATABLE :: tasks(:), order(:)
+      INTEGER :: workers, c, kind, is
+      REAL(dp) :: zmax
+      REAL(dp), ALLOCATABLE :: cost(:), kind_work(:), kind_width(:)
       INTEGER :: image(3), site, task, ntasks
       REAL(dp) :: ecp_energy
 #if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
@@ -295,6 +298,7 @@ CONTAINS
 !$OMP SHARED (packets) &
 #endif
 !$OMP PRIVATE (scratch, TASK, ecp_energy) &
+!$OMP PRIVATE (workers, c, kind, is, zmax, order, cost, kind_work, kind_width) &
 !$OMP PRIVATE (ikind, jkind, iatom, jatom, rab, basis_set_a, basis_set_b, &
 !$OMP          first_sgfa, la_max, la_min, npgfa, nsgfa, sphi_a, &
 !$OMP          zeta, first_sgfb, lb_max, lb_min, npgfb, nsetb, rpgfb, set_radius_b, sphi_b, &
@@ -641,54 +645,49 @@ CONTAINS
       ! Hamiltonian element, but the images and their gradients are private.
       IF (ALLOCATED(centers)) THEN
 !$OMP SINGLE
-         BLOCK
-            INTEGER :: workers, c, kind, is
-            REAL(dp) :: zmax
-            INTEGER, ALLOCATABLE :: order(:)
-            REAL(dp), ALLOCATABLE :: cost(:), kind_work(:), kind_width(:)
-            workers = 1
-!$          workers = omp_get_num_threads()
-            ntasks = COUNT(centers%npair > 0)
-            ALLOCATE (order(ntasks), cost(ntasks), kind_work(nkind), kind_width(nkind))
-            tasks(:ntasks) = PACK([(c, c=1, natom)], centers%npair > 0)
-            ! Start the expensive centres first to reduce the tail of the dynamic loop.
-            kind_work = 0.0_dp
-            kind_width = 0.0_dp
-            DO c = 1, ntasks
-               kind = centers(tasks(c))%kind
-               cost(c) = -ecp_cost(centers(tasks(c)), plans(kind))
-               kind_work(kind) = kind_work(kind) - cost(c)
-               kind_width(kind) = kind_width(kind) + SQRT(-cost(c)/plans(kind)%angular%nproj)
+         workers = 1
+!$       workers = omp_get_num_threads()
+         ntasks = COUNT(centers%npair > 0)
+         ALLOCATE (order(ntasks), cost(ntasks), kind_work(nkind), kind_width(nkind))
+         tasks(:ntasks) = PACK([(c, c=1, natom)], centers%npair > 0)
+         ! Start the expensive centres first to reduce the tail of the dynamic loop.
+         kind_work = 0.0_dp
+         kind_width = 0.0_dp
+         DO c = 1, ntasks
+            kind = centers(tasks(c))%kind
+            cost(c) = -ecp_cost(centers(tasks(c)), plans(kind))
+            kind_work(kind) = kind_work(kind) - cost(c)
+            kind_width(kind) = kind_width(kind) + SQRT(-cost(c)/plans(kind)%angular%nproj)
+         END DO
+         zmax = 0.0_dp
+         DO kind = 1, nkind
+            IF (.NOT. ASSOCIATED(basis_set_list(kind)%gto_basis_set)) CYCLE
+            basis_set_a => basis_set_list(kind)%gto_basis_set
+            DO is = 1, basis_set_a%nset
+               zmax = MAX(zmax, MAXVAL(basis_set_a%zet(:basis_set_a%npgf(is), is)))
             END DO
-            zmax = 0.0_dp
-            DO kind = 1, nkind
-               IF (.NOT. ASSOCIATED(basis_set_list(kind)%gto_basis_set)) CYCLE
-               basis_set_a => basis_set_list(kind)%gto_basis_set
-               DO is = 1, basis_set_a%nset
-                  zmax = MAX(zmax, MAXVAL(basis_set_a%zet(:basis_set_a%npgf(is), is)))
-               END DO
-            END DO
+         END DO
 #if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-            IF (ANY(plans%use_device)) THEN
-               ! CPU integration can compress individual channels, including for displacement response.
-               IF (.NOT. do_dR .AND. ecp_prefer_device(centers, plans, workers)) THEN
-                  ALLOCATE (packets(ntasks))
-               ELSE
-                  plans%use_device = .FALSE.
-               END IF
+         IF (ANY(plans%use_device)) THEN
+            ! CPU integration can compress individual channels, including for displacement response.
+            IF (.NOT. do_dR .AND. ecp_prefer_device(centers, plans, workers)) THEN
+               ALLOCATE (packets(ntasks))
+            ELSE
+               plans%use_device = .FALSE.
             END IF
+         END IF
 #endif
-            DO kind = 1, nkind
-               IF (kind_work(kind) == 0.0_dp) CYCLE
-               CALL get_qs_kind(qs_kind_set(kind), sgp_potential=sgp_potential)
-               CALL ecp_compress(plans(kind), sgp_potential, zmax, kind_work(kind)/workers, &
-                                 columns=kind_width(kind)/workers, cache=rules(kind))
-            END DO
-            IF (ntasks > 1) THEN
-               CALL sort(cost, ntasks, order)
-               tasks(:ntasks) = tasks(order)
-            END IF
-         END BLOCK
+         DO kind = 1, nkind
+            IF (kind_work(kind) == 0.0_dp) CYCLE
+            CALL get_qs_kind(qs_kind_set(kind), sgp_potential=sgp_potential)
+            CALL ecp_compress(plans(kind), sgp_potential, zmax, kind_work(kind)/workers, &
+                              columns=kind_width(kind)/workers, cache=rules(kind))
+         END DO
+         IF (ntasks > 1) THEN
+            CALL sort(cost, ntasks, order)
+            tasks(:ntasks) = tasks(order)
+         END IF
+         DEALLOCATE (order, cost, kind_work, kind_width)
 !$OMP END SINGLE
 #if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
          IF (ALLOCATED(packets)) THEN
