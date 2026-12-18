@@ -17,7 +17,6 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: do_potential_short
    USE kinds,                           ONLY: dp,&
-                                              dp_size,&
                                               int_8,&
                                               int_size
    USE machine,                         ONLY: m_walltime
@@ -42,6 +41,8 @@ MODULE ri_rs_kp_compute_d_lP_numeric
                                               radial_interpolation_type,&
                                               ri_rs_kp_type,&
                                               ri_rs_translation_map_type
+   USE ri_rs_memory_budget,             ONLY: bytes_per_GB,&
+                                              real_bytes
    USE ri_rs_types,                     ONLY: rows_of_rank
 #include "../base/base_uses.f90"
 
@@ -75,21 +76,25 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    REAL(dp), PARAMETER :: recurrence_b_max = 0.9_dp
    ! Radius [bohr] covered by the uniform-mesh radial moment tables.
    REAL(dp), PARAMETER :: mesh_table_radius = 40.0_dp
-   ! Memory estimates: bytes per real, per MiB and per GB (mp_mem_avail_per_rank_GB).
-   REAL(dp), PARAMETER :: real_bytes = REAL(dp_size, dp), bytes_per_MiB = 1024.0_dp**2, &
-                          bytes_per_GB = 1.0E9_dp
+   ! Quadrature workspaces and rank groups are planned before allocating d_lP or splitting ranks.
+   TYPE d_lP_quadrature_plan_type
+      INTEGER  :: n_l_groups = 1, ngroups = 1
+      REAL(dp) :: peak_GB = HUGE(1.0_dp), partial_GB = 0.0_dp, receive_GB = 0.0_dp, spare_GB = 0.0_dp
+   END TYPE d_lP_quadrature_plan_type
+
+   REAL(dp), PARAMETER :: bytes_per_MiB = 1024.0_dp**2
    ! Fixed workspaces: library calls, OpenMP threads, MPI message batches, radial tables of all atoms.
    REAL(dp), PARAMETER :: library_workspace_bytes = 96.0_dp*bytes_per_MiB, &
                           thread_workspace_bytes = 128.0_dp*bytes_per_MiB, &
                           message_batch_bytes = 32.0_dp*bytes_per_MiB, &
                           radial_table_budget = 256.0_dp*bytes_per_MiB
-   ! Safety factor on the estimated d_lP workspaces and the shares of the available memory
-   ! for the cached RI potentials and AO values of the quadrature blocks.
-   REAL(dp), PARAMETER :: workspace_safety = 1.3_dp, ri_cache_share = 0.4_dp, ao_cache_share = 0.1_dp
+   ! Cache only in memory left over after the required workspaces.
+   REAL(dp), PARAMETER :: ri_cache_share = 0.4_dp, ao_cache_share = 0.1_dp
    ! Share of the available memory for the partial sums d_lP^T of one rank.
    REAL(dp), PARAMETER :: partial_sum_share = 0.1_dp
 
-   PUBLIC :: compute_d_lP_R_numeric, compute_d_lP_cutoffs, d_lP_integration_accuracy, &
+   PUBLIC :: d_lP_quadrature_plan_type, plan_d_lP_quadrature, &
+             compute_d_lP_R_numeric, compute_d_lP_cutoffs, d_lP_integration_accuracy, &
              estimated_d_lP_quadrature_time, prepare_ao_images, ri_potential_bound, &
              contract_selected_ri_potentials, tabulate_ri_potentials, &
              prepare_d_lP_integration_grid, write_ri_rs_progress, &
@@ -106,9 +111,10 @@ CONTAINS
 !> \param qpoints ...
 !> \param charge_lq ...
 !> \param map Translation storage on the reciprocal mesh.
+!> \param plan MPI groups selected by plan_d_lP_quadrature.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, &
-                                     qpoints, charge_lq, map)
+                                     qpoints, charge_lq, map, plan)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
@@ -116,6 +122,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
+      TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_numeric'
 
@@ -131,7 +138,7 @@ CONTAINS
       CALL prepare_d_lP_integration_grid(ri_rs_kp, grid_points, settings)
       ALLOCATE (charge_lq(ri_rs_kp%ri_rs%n_grid_points, SIZE(qpoints, 2)))
       CALL integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                            qpoints, charge_lq, map)
+                            qpoints, charge_lq, map, plan)
 
       IF (.NOT. ALL(ieee_is_finite(d_lP_R))) CPABORT("Nonfinite d_lP value")
 
@@ -181,109 +188,117 @@ CONTAINS
    END SUBROUTINE compute_d_lP_cutoffs
 
 ! **************************************************************************************************
-!> \brief Split the ranks into l groups, memory groups and integration groups for d_lP^T.
-!> An l group is a contiguous block of n_ranks/n_l_groups ranks; it integrates all quadrature points for the union of
-!> the l rows of its ranks, so each rank holds the partial sums of these rows only. The number of
-!> l groups is the smallest divisor of the ranks for which the partial sums fit into partial_sum_share of the memory.
-!> Inside an l group, a memory group has ngroups ranks that divide the T cells and share their
-!> fields; ngroups is the smallest divisor of the l group size whose workspaces fit into memory
-!> with 30 percent reserve. The caller's d_lP_R is already allocated and not charged again.
+!> \brief Estimate peak storage per rank without allocating the quadrature arrays or communicators.
+!>        Prefer the first fitting layout that limits replication of the partial sums.
+!>        If none fits, keep the smallest peak. All ranks use the largest row counts.
 !> \param ri_rs_kp ...
-!> \param nt Number of T cells.
-!> \param first_l First l row of this rank.
-!> \param last_l Last l row of this rank.
-!> \param l_comm Ranks of the l group.
+!> \param map Physical translations and stored output slots.
+!> \param budget_GB Per-rank budget after the RI-RS reserve, negative if unknown.
+!> \param plan Rank groups and memory estimates.
+!> \param image_GB Storage of AO values on the full grid, if already known from ANALYTIC.
+! **************************************************************************************************
+   SUBROUTINE plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, plan, image_GB)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
+      REAL(dp), INTENT(IN)                               :: budget_GB
+      TYPE(d_lP_quadrature_plan_type), INTENT(OUT)       :: plan
+      REAL(dp), INTENT(IN), OPTIONAL                     :: image_GB
+
+      INTEGER                                            :: block_cells, group_size, maxnp, n_grid, &
+                                                            n_l_groups, n_ranks, ngroups, nl, &
+                                                            nlocal_T, nt
+      LOGICAL                                            :: preferred
+      REAL(dp) :: cell_bytes, contraction_bytes, field_bytes, local_bytes, output_bytes, peak_GB, &
+         receive_bytes, reduction_bytes, row_bytes, selection_bytes, summed_rows_bytes, &
+         workspace_bytes
+
+      n_grid = ri_rs_kp%ri_rs%n_grid_points
+      n_ranks = ri_rs_kp%ri_rs%para_env%num_pe
+      nt = SIZE(map%slot)
+      row_bytes = real_bytes*ri_rs_kp%n_RI
+      output_bytes = row_bytes*CEILING(REAL(n_grid, dp)/n_ranks)*map%n_stored
+      receive_bytes = row_bytes*CEILING(REAL(n_grid, dp)/n_ranks)*nt
+      maxnp = MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)
+      layouts: DO n_l_groups = 1, n_ranks
+         IF (MODULO(n_ranks, n_l_groups) /= 0) CYCLE layouts
+         group_size = n_ranks/n_l_groups
+         ! Each l group holds the union of the rows of its consecutive ranks (rows_of_rank).
+         nl = CEILING(REAL(n_grid, dp)/n_l_groups)
+         cell_bytes = row_bytes*nl
+         contraction_bytes = real_bytes*(REAL(nl, dp)*(maxnp + quadrature_block_size) + &
+                                         2.0_dp*quadrature_block_size*maxnp)
+         workspace_bytes = library_workspace_bytes + &
+                           5.0_dp*real_bytes*(nl + 3)*quadrature_block_size + MAX(thread_workspace_bytes, contraction_bytes)
+         DO ngroups = 1, group_size
+            IF (MODULO(group_size, ngroups) /= 0) CYCLE
+            nlocal_T = CEILING(REAL(nt, dp)/ngroups)
+            local_bytes = cell_bytes*nlocal_T
+            selection_bytes = 2.0_dp*(STORAGE_SIZE(.TRUE.)/8)*nl*ri_rs_kp%ri_rs%n_atom*nlocal_T + &
+                              3.0_dp*int_size*nlocal_T
+            ! Each memory group of ngroups ranks holds its rows for this rank's share of T.
+            field_bytes = row_bytes*CEILING(REAL(n_grid, dp)/(n_ranks/ngroups))
+            summed_rows_bytes = field_bytes*nlocal_T
+            reduction_bytes = 0.0_dp
+            IF (ngroups < group_size) THEN
+               ! The smallest nonempty l group can pack the most cells per batch.
+               block_cells = MAX(1, MIN(nlocal_T, INT(message_batch_bytes/(row_bytes*MAX(1, n_grid/n_l_groups)))))
+               reduction_bytes = block_cells*(cell_bytes + field_bytes*(group_size/ngroups))
+            END IF
+            ! During redistribution the summed rows, packed send and full receive coexist
+            ! with the folded output. The local partial sums have already been released.
+            peak_GB = (output_bytes + selection_bytes + radial_table_budget + &
+                       MAX(local_bytes + workspace_bytes, &
+                           local_bytes + summed_rows_bytes + reduction_bytes, &
+                           2.0_dp*summed_rows_bytes + receive_bytes))/bytes_per_GB
+            IF (PRESENT(image_GB)) peak_GB = peak_GB + image_GB/n_l_groups
+            preferred = peak_GB <= budget_GB .AND. cell_bytes*nt <= partial_sum_share*budget_GB*bytes_per_GB
+            IF (preferred .OR. peak_GB < plan%peak_GB) THEN
+               plan = d_lP_quadrature_plan_type(n_l_groups, ngroups, peak_GB, local_bytes/bytes_per_GB, &
+                                                receive_bytes/bytes_per_GB, MAX(0.0_dp, budget_GB - peak_GB))
+            END IF
+            IF (preferred) EXIT layouts
+         END DO
+      END DO layouts
+      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F9.3,A)') 'd_lP estimated quadrature peak per rank:', plan%peak_GB, ' GB'
+      END IF
+   END SUBROUTINE plan_d_lP_quadrature
+
+! **************************************************************************************************
+!> \brief Create the communicators for the selected quadrature layout.
+!> \param ri_rs_kp ...
+!> \param plan Rank groups and memory estimates.
 !> \param first_group_l First l row of the l group.
 !> \param last_group_l Last l row of the l group.
 !> \param integration_comm Ranks of the l group that hold partial sums of the same T cells.
 !> \param field_comm Ranks of the memory group.
-!> \param ngroups Size of the memory group.
 ! **************************************************************************************************
-   SUBROUTINE prepare_d_lP_mpi_groups(ri_rs_kp, nt, first_l, last_l, l_comm, first_group_l, last_group_l, &
-                                      integration_comm, field_comm, ngroups)
+   SUBROUTINE prepare_d_lP_mpi_groups(ri_rs_kp, plan, first_group_l, last_group_l, integration_comm, field_comm)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      INTEGER, INTENT(IN)                                :: nt, first_l, last_l
-      TYPE(mp_comm_type), INTENT(OUT)                    :: l_comm
+      TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
       INTEGER, INTENT(OUT)                               :: first_group_l, last_group_l
       TYPE(mp_comm_type), INTENT(OUT)                    :: integration_comm, field_comm
-      INTEGER, INTENT(OUT)                               :: ngroups
 
-      INTEGER                                            :: igroup, integration_rank, maxnp, &
-                                                            n_l_groups, n_ranks, nl, nlocal_T, np
-      REAL(dp) :: available_GB, cell_bytes, contraction_bytes, local_bytes, receive_bytes, &
-         reduction_bytes, required_bytes, selection_bytes, summed_rows_bytes, workspace_bytes
+      INTEGER                                            :: igroup, integration_rank, l_group
+      TYPE(mp_comm_type)                                 :: l_comm
 
-      np = ri_rs_kp%n_RI
-      n_ranks = ri_rs_kp%ri_rs%para_env%num_pe
-      CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      ! Distribution receives all physical translations before folding into the output.
-      receive_bytes = real_bytes*REAL(last_l - first_l + 1, dp)*REAL(np, dp)*REAL(nt, dp)
-      CALL ri_rs_kp%ri_rs%para_env%max(receive_bytes)
-      ! Smallest divisor n_l_groups of the ranks whose largest l group fits; contiguous rank
-      ! blocks hold at most n_grid/n_l_groups + n_grid/n_ranks + 1 rows.
-      DO n_l_groups = 1, n_ranks
-         IF (MODULO(n_ranks, n_l_groups) /= 0) CYCLE
-         nl = ri_rs_kp%ri_rs%n_grid_points/n_l_groups + ri_rs_kp%ri_rs%n_grid_points/n_ranks + 1
-         IF (real_bytes*REAL(nl, dp)*REAL(np, dp)*REAL(nt, dp) <= &
-             partial_sum_share*available_GB*bytes_per_GB) EXIT
-      END DO
-      IF (n_l_groups > n_ranks) THEN
-         n_l_groups = n_ranks
-         CPWARN("d_lP of the quadrature may exceed the available memory")
-      END IF
-      CALL l_comm%from_split(ri_rs_kp%ri_rs%para_env, &
-                             ri_rs_kp%ri_rs%para_env%mepos/(n_ranks/n_l_groups), &
-                             key=ri_rs_kp%ri_rs%para_env%mepos)
-      first_group_l = first_l
-      last_group_l = last_l
-      CALL l_comm%min(first_group_l)
-      CALL l_comm%max(last_group_l)
-      nl = last_group_l - first_group_l + 1
-      CALL ri_rs_kp%ri_rs%para_env%max(nl)
-
-      cell_bytes = real_bytes*REAL(nl, dp)*REAL(np, dp)
-      summed_rows_bytes = cell_bytes*REAL((nt + l_comm%num_pe - 1)/l_comm%num_pe, dp)
-      maxnp = MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)
-      contraction_bytes = real_bytes*(REAL(nl, dp)*REAL(maxnp + quadrature_block_size, dp) + &
-                                      REAL(quadrature_block_size, dp)*REAL(maxnp, dp))
-      workspace_bytes = library_workspace_bytes + &
-                        5.0_dp*real_bytes*REAL(nl + 3, dp)*REAL(quadrature_block_size, dp) + &
-                        MAX(thread_workspace_bytes, contraction_bytes)
-      DO ngroups = 1, l_comm%num_pe
-         IF (MODULO(l_comm%num_pe, ngroups) /= 0) CYCLE
-         nlocal_T = (nt + ngroups - 1)/ngroups
-         local_bytes = cell_bytes*REAL(nlocal_T, dp)
-         selection_bytes = 2.0_dp*REAL(STORAGE_SIZE(.TRUE.)/8, dp)* &
-                           REAL(nl, dp)*REAL(ri_rs_kp%ri_rs%n_atom, dp)*REAL(nlocal_T, dp)
-         selection_bytes = selection_bytes + 3.0_dp*REAL(int_size, dp)*REAL(nlocal_T, dp)
-         reduction_bytes = MAX(message_batch_bytes, cell_bytes)
-         required_bytes = workspace_safety*(selection_bytes + &
-                                            MAX(local_bytes + workspace_bytes, &
-                                                local_bytes + summed_rows_bytes + reduction_bytes, &
-                                                2.0_dp*summed_rows_bytes + receive_bytes + reduction_bytes))
-         IF (required_bytes <= available_GB*bytes_per_GB) EXIT
-      END DO
-      IF (ngroups > l_comm%num_pe) THEN
-         ngroups = l_comm%num_pe
-         CPWARN('d_lP workspaces exceed memory with all MPI ranks')
-      END IF
-      igroup = MODULO(l_comm%mepos, ngroups)
-      integration_rank = l_comm%mepos/ngroups
+      ! Equal groups of consecutive ranks partition the grid just like individual ranks.
+      l_group = ri_rs_kp%ri_rs%para_env%mepos/(ri_rs_kp%ri_rs%para_env%num_pe/plan%n_l_groups)
+      CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, l_group, plan%n_l_groups, first_group_l, last_group_l)
+      CALL l_comm%from_split(ri_rs_kp%ri_rs%para_env, l_group, key=ri_rs_kp%ri_rs%para_env%mepos)
+      igroup = MODULO(l_comm%mepos, plan%ngroups)
+      integration_rank = l_comm%mepos/plan%ngroups
       CALL integration_comm%from_split(l_comm, igroup, key=integration_rank)
       CALL field_comm%from_split(l_comm, integration_rank, key=igroup)
+      CALL l_comm%free()
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP PSS-aware rank headroom:', &
-            available_GB, ' GB'
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP groups of l rows:', n_l_groups
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP memory group size:', ngroups
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP groups of l rows:', plan%n_l_groups
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP memory group size:', plan%ngroups
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP independent integration groups:', &
             integration_comm%num_pe
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP partial sums per rank:', &
-            cell_bytes*REAL((nt + ngroups - 1)/ngroups, dp)*1.0E-9_dp, ' GB'
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.1,A)') &
-            'd_lP redistribution receive buffer:', receive_bytes*1.0E-9_dp, ' GB'
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP additional memory budget:', &
-            required_bytes*1.0E-9_dp, ' GB'
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.3,A)') 'd_lP partial sums per rank:', plan%partial_GB, ' GB'
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.3,A)') &
+            'd_lP redistribution receive buffer:', plan%receive_GB, ' GB'
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
 
@@ -804,9 +819,10 @@ CONTAINS
 !> \param qpoints ...
 !> \param charge_lq ...
 !> \param map Translation storage on the reciprocal mesh.
+!> \param plan MPI groups selected by plan_d_lP_quadrature.
 ! **************************************************************************************************
    SUBROUTINE integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                               qpoints, charge_lq, map)
+                               qpoints, charge_lq, map, plan)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
@@ -816,14 +832,15 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), INTENT(OUT)                           :: charge_lq(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
+      TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_d_lP_R'
 
       INTEGER :: block_class, block_point(3), copy(3), counts(3), first_block(3), &
-         first_field_group_l, first_group_l, handle, iatom, ibatch, iblock, ig, igroup, il, &
+         first_field_group_l, first_group_l, handle, iatom, ibatch, iblock, ig, il, &
          indices(quadrature_block_size), irank, it, last_group_l, last_rank, n_blocks(3), &
-         n_class(3), n_field_group_rows, next_progress, ngroups, nkeep, nl, np, npoints, nranks, &
-         nreceived, point_index(quadrature_block_size), position, quadrature_block_first(3), &
+         n_class(3), n_field_group_rows, next_progress, nkeep, nl, np, npoints, nranks, nreceived, &
+         point_index(quadrature_block_size), position, quadrature_block_first(3), &
          quadrature_block_points(3), rank, ranks_per_batch
       INTEGER(int_8) :: contraction_products, iround, item, n_completed_quadrature_blocks, &
          n_items, n_local_quadrature_blocks, nrounds, ntotal, potential_points
@@ -841,15 +858,14 @@ CONTAINS
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(grid_blocks_type)                             :: blocks
-      TYPE(mp_comm_type)                                 :: field_comm, integration_comm, l_comm
+      TYPE(mp_comm_type)                                 :: field_comm, integration_comm
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(quadrature_block_values_type)                 :: ao_cache, cache
       TYPE(radial_interpolation_type), ALLOCATABLE       :: aux_potentials(:)
 
       CALL timeset(routineN, handle)
 
-      CALL prepare_d_lP_mpi_groups(ri_rs_kp, SIZE(cells_R_d_lP, 2), first_l, first_l + SIZE(d_lP_R, 1) - 1, &
-                                   l_comm, first_group_l, last_group_l, integration_comm, field_comm, ngroups)
+      CALL prepare_d_lP_mpi_groups(ri_rs_kp, plan, first_group_l, last_group_l, integration_comm, field_comm)
       nl = last_group_l - first_group_l + 1
       ALLOCATE (group_points(3, nl))
       group_points(:, :) = grid_points(:, first_group_l:last_group_l)
@@ -875,12 +891,10 @@ CONTAINS
       CALL group_points_l_by_position(group_points, settings%l_block_edge, blocks)
       bound = MAXVAL(envelopes(1, :))
       d_lP_R = 0.0_dp
-      igroup = field_comm%mepos
       nranks = field_comm%num_pe
       rank = field_comm%mepos
       np = ri_rs_kp%n_RI
-      ALLOCATE (local_cells(3, SIZE(cells_R_d_lP(:, igroup + 1::ngroups), 2)))
-      local_cells(:, :) = cells_R_d_lP(:, igroup + 1::ngroups)
+      ALLOCATE (local_cells, SOURCE=cells_R_d_lP(:, rank + 1::nranks))
 
       CALL compute_d_lP_cutoffs(ri_rs_kp, cutoffs_lP)
       ALLOCATE (include_lP_R(nl, ri_rs_kp%ri_rs%n_atom, SIZE(local_cells, 2)))
@@ -928,6 +942,8 @@ CONTAINS
       n_items = chunk_first(SIZE(chunk_class))
       nrounds = (n_items + INT(nranks, int_8) - 1_int_8)/INT(nranks, int_8)
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
+      ! Both caches survive the reduction and redistribution.
+      available_GB = MIN(available_GB, plan%spare_GB/(ri_cache_share + ao_cache_share))
       CALL prepare_block_class_cache(cache, local_cells, ri_rs_kp%ri_rs%n_atom, &
                                      quadrature_block_size, &
                                      MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1), &
@@ -1047,7 +1063,6 @@ CONTAINS
       DEALLOCATE (summed_rows)
       CALL integration_comm%free()
       CALL field_comm%free()
-      CALL l_comm%free()
       CALL ri_rs_kp%ri_rs%para_env%sum(charge_lq)
       CALL ri_rs_kp%ri_rs%para_env%sum(potential_points)
       CALL ri_rs_kp%ri_rs%para_env%sum(contraction_products)

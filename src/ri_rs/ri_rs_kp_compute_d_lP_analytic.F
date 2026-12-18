@@ -24,6 +24,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
                                               csym_type,&
                                               kpoint_gen,&
                                               release_csym_type
+   USE input_constants,                 ONLY: ri_rs_d_lP_auto
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
@@ -47,6 +48,9 @@ MODULE ri_rs_kp_compute_d_lP_analytic
                                               release_rotmat
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_cutoffs,&
                                               d_lP_integration_accuracy,&
+                                              d_lP_quadrature_plan_type,&
+                                              estimated_d_lP_quadrature_time,&
+                                              plan_d_lP_quadrature,&
                                               prepare_ao_images,&
                                               write_ri_rs_progress
    USE ri_rs_kp_types,                  ONLY: analytic_pair_type,&
@@ -155,13 +159,12 @@ CONTAINS
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
 !> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Γ-point sum.
-!> \param computed False if time_quadrature is present and smaller than the estimated time of
-!>        the analytic d_lP (and of its derivative for RPA forces and stress); then d_lP_R and
-!>        charge_lq are not computed.
-!> \param time_quadrature Estimated time of the quadrature (estimated_d_lP_quadrature_time).
+!> \param budget_GB Per-rank budget after the RI-RS reserve, negative if unknown.
+!> \param computed False if AUTO selects quadrature.
+!> \param quadrature Quadrature layout if AUTO selects the numerical method.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, computed, time_quadrature)
+                                      charge_lq, map, budget_GB, computed, quadrature)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
@@ -169,8 +172,9 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
+      REAL(dp), INTENT(IN)                               :: budget_GB
       LOGICAL, INTENT(OUT)                               :: computed
-      REAL(dp), INTENT(IN), OPTIONAL                     :: time_quadrature
+      TYPE(d_lP_quadrature_plan_type), INTENT(OUT)       :: quadrature
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_analytic'
       REAL(dp), PARAMETER :: time_per_product_ri = 2.7E-12_dp, &
@@ -178,22 +182,21 @@ CONTAINS
          time_per_row_ri_derivative = 1.2E-10_dp
 
       INTEGER :: accumulator_rows(2), block(9), cell_shift(3), handle, i_block, i_pair, i_slot, &
-         i_unique, iatom, il, it, mepos, my_rank_group, n_done, n_folded, n_kept, n_l, n_pairs, &
-         n_pairs_with_segments, n_ranks_per_group, n_RI, n_slots, n_T, n_unique_of_rank, &
+         i_unique, iatom, iimage, il, it, mepos, my_rank_group, n_done, n_folded, n_kept, n_l, &
+         n_pairs, n_pairs_with_segments, n_ranks_per_group, n_RI, n_slots, n_T, n_unique_of_rank, &
          n_unique_of_rank_group, next_progress, num_pe, rank_in_group
       INTEGER(int_8)                                     :: n_blocks, n_blocks_contracted, &
-                                                            n_integral_evaluations, n_rows_kept
+                                                            n_integral_evaluations, n_rows_kept, &
+                                                            n_unique
       INTEGER(int_8), ALLOCATABLE                        :: codes(:), codes_of_rank_group(:)
       INTEGER(KIND=omp_lock_kind), ALLOCATABLE           :: locks(:)
       INTEGER, ALLOCATABLE :: ao_first(:), cell_of_T(:, :, :), image_of(:, :, :, :), &
          kept_block(:, :), kept_pair(:), largest_first(:), pair_atoms_and_cell(:, :), ri_first(:), &
          row_bounds(:), row_of(:, :)
-      LOGICAL                                            :: accumulator_fits_in_memory, &
-                                                            rpa_derivative
+      LOGICAL                                            :: auto_select, rpa_derivative
       LOGICAL, ALLOCATABLE                               :: block_of_derivative(:)
-      REAL(dp)                                           :: accuracy, buffer_GB, pair_GB, &
-                                                            products_ri, rows_ri, start_time, &
-                                                            t_loop, threshold, time_analytic
+      REAL(dp) :: accuracy, buffer_GB, image_GB, pair_GB, peak_GB, products_ri, rows_ri, setup_GB, &
+         start_time, t_loop, threshold, time_analytic, time_quadrature
       REAL(dp), ALLOCATABLE :: accumulator(:, :), ao_envelope(:, :), ao_max(:, :), ao_norm(:, :), &
          ao_products_at_rows(:), atom_position(:, :), charge(:), charge_thread(:), cutoffs(:), &
          d_lP_of_rows(:), estimated_cost_of_row(:), flops(:), integrals_of_kept_products(:), &
@@ -213,6 +216,8 @@ CONTAINS
       ! measured times of 74 (d_lP) and 59 (∂d_lP/∂R_A) HSE06 runs of 2-atom cells with DZVP to
       ! aug-TZVP-MOLOPT-GTH basis sets; estimated_d_lP_quadrature_time is fitted to the same runs
 
+      auto_select = ri_rs_kp%ri_rs%d_lP_computation == ri_rs_d_lP_auto
+      IF (auto_select) time_quadrature = estimated_d_lP_quadrature_time(ri_rs_kp, grid_points, cells_R_d_lP)
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
@@ -225,13 +230,17 @@ CONTAINS
       n_folded = map%n_stored
       num_pe = ri_rs_kp%ri_rs%para_env%num_pe
       mepos = ri_rs_kp%ri_rs%para_env%mepos
-      ALLOCATE (charge_lq(n_l, 1))
 
       accuracy = d_lP_integration_accuracy(ri_rs_kp)
-      rpa_derivative = .FALSE.
       rpa_derivative = ri_rs_kp%keep_derivative_intermediates
       threshold = screening_fraction*accuracy
       CALL prepare_ao_images(ri_rs_kp, grid_points, images)
+      image_GB = 0.0_dp
+      DO iimage = 1, SIZE(images)
+         IF (.NOT. ALLOCATED(images(iimage)%primary)) CYCLE
+         image_GB = image_GB + real_bytes*REAL(SIZE(images(iimage)%primary, KIND=int_8), dp)/bytes_per_GB
+      END DO
+      IF (auto_select) CALL plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, quadrature, image_GB)
       CALL compute_d_lP_cutoffs(ri_rs_kp, cutoffs)
       CALL index_images_and_cells(ri_rs_kp, images, cells_R_d_lP, image_of, row_of, cell_of_T)
       cell_shift = MINVAL(cells_R_d_lP, DIM=2) - 1
@@ -286,9 +295,9 @@ CONTAINS
          IF (pairs(i_pair)%n_seg == 0) CYCLE
          n_pairs_with_segments = n_pairs_with_segments + 1
          pair_code%code(i_pair) = block_code(group, [pair_atoms_and_cell(:, i_pair), 1, 0, 0, 0])
-         pair_GB = pair_GB + integer_bytes*REAL(5*pairs(i_pair)%n_seg, dp)/bytes_per_GB + &
+         pair_GB = pair_GB + integer_bytes*REAL(6*pairs(i_pair)%n_seg, dp)/bytes_per_GB + &
                    real_bytes*REAL(SIZE(pairs(i_pair)%amax_a) + SIZE(pairs(i_pair)%amax_b) + &
-                                   SIZE(pairs(i_pair)%pair_envelope) + 7*pairs(i_pair)%n_seg, dp)/bytes_per_GB
+                                   SIZE(pairs(i_pair)%pair_envelope) + 6*pairs(i_pair)%n_seg, dp)/bytes_per_GB
       END DO
 
       IF (n_pairs > 0) CALL sort(pair_code%code, n_pairs, pair_code%index)
@@ -332,9 +341,6 @@ CONTAINS
          END IF
       END DO
       !$OMP END PARALLEL DO
-      IF (rpa_derivative) ALLOCATE (ri_rs_kp%d_lP_derivative_blocks, &
-                                    SOURCE=PACK(codes, block_of_derivative))
-      DEALLOCATE (block_of_derivative)
       ! Estimated cost of a grid row: the square of the number of AO images with values at the row (their pairs)
       ALLOCATE (estimated_cost_of_row(n_l))
       DO il = 1, n_l
@@ -348,14 +354,22 @@ CONTAINS
       buffer_GB = 4.0_dp*real_bytes*REAL(MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1), dp)**2* &
                   REAL(MAXVAL([(nsgf_ri(ri_rs_kp, iatom), iatom=1, ri_rs_kp%ri_rs%n_atom)]), &
                        dp)/bytes_per_GB
+      ! Count the arrays already allocated against the same budget as quadrature. Pairs and
+      ! thread buffers are live during contraction but released before reduction and gather.
+      setup_GB = image_GB + (integer_bytes*REAL(SIZE(row_of, KIND=int_8), dp) + &
+                             real_bytes*REAL(SIZE(U_atom, KIND=int_8), dp))/bytes_per_GB
+      n_unique = SIZE(codes, KIND=int_8)
+      CALL ri_rs_kp%ri_rs%para_env%sum(n_unique)
+      buffer_GB = omp_get_max_threads()*buffer_GB
+      CALL ri_rs_kp%ri_rs%para_env%max(buffer_GB)
       CALL rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, n_folded, SIZE(images), &
-                                                  buffer_GB, n_ranks_per_group, row_bounds, &
-                                                  accumulator_fits_in_memory)
+                                                  pair_GB + buffer_GB, budget_GB - setup_GB, n_ranks_per_group, &
+                                                  row_bounds, peak_GB)
+      ! Before allocating the accumulator each rank sorts the global block costs and indices.
+      peak_GB = setup_GB + MAX(peak_GB, pair_GB + (2*real_bytes + 3*integer_bytes)*REAL(n_unique, dp)/bytes_per_GB)
       DEALLOCATE (estimated_cost_of_row)
 
-      ! Estimated time from the grid rows times RI functions and the AO products times grid rows
-      ! times RI functions of all blocks; the quadrature is taken if it is estimated to be faster or
-      ! if the accumulator does not fit into memory
+      ! Estimated time from the grid rows and AO products times RI functions of all blocks.
       CALL ri_rs_kp%ri_rs%para_env%sum(rows_ri)
       CALL ri_rs_kp%ri_rs%para_env%sum(products_ri)
       time_analytic = time_per_row_ri*rows_ri + time_per_product_ri*products_ri
@@ -371,24 +385,27 @@ CONTAINS
             'd_lP analytic AO products times rows times RI functions', products_ri
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
             'd_lP estimated time of the analytic integrals', time_analytic, ' s'
-         IF (.NOT. accumulator_fits_in_memory) THEN
-            WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A)') &
-               'd_lP analytic integrals: accumulator exceeds the memory'
-         END IF
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F9.3,A)') 'd_lP estimated analytic peak per rank:', peak_GB, ' GB'
       END IF
       computed = .TRUE.
-      IF (PRESENT(time_quadrature)) THEN
-         computed = time_analytic < time_quadrature .AND. accumulator_fits_in_memory
+      IF (auto_select) THEN
+         ! When either method exceeds the budget, the lower peak wins even if neither fits.
+         IF (budget_GB >= 0.0_dp .AND. MAX(peak_GB, quadrature%peak_GB) > budget_GB) THEN
+            computed = peak_GB <= quadrature%peak_GB
+         ELSE
+            computed = time_analytic < time_quadrature
+         END IF
       END IF
       IF (.NOT. computed) THEN
-         DEALLOCATE (charge_lq)
          CALL timestop(handle)
          RETURN
       END IF
-      IF (.NOT. accumulator_fits_in_memory) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "The accumulator of the analytic d_lP may exceed the available memory")
+      IF (budget_GB >= 0.0_dp .AND. peak_GB > budget_GB) THEN
+         CPWARN("Estimated analytic d_lP peak exceeds the per-rank memory budget")
       END IF
+      IF (rpa_derivative) ALLOCATE (ri_rs_kp%d_lP_derivative_blocks, &
+                                    SOURCE=PACK(codes, block_of_derivative))
+      DEALLOCATE (block_of_derivative)
       my_rank_group = mepos/n_ranks_per_group
       rank_in_group = MODULO(mepos, n_ranks_per_group)
       CALL rank_group_comm%from_split(ri_rs_kp%ri_rs%para_env, my_rank_group, key=rank_in_group)
@@ -413,8 +430,7 @@ CONTAINS
             real_bytes*REAL(n_RI, dp)*REAL(n_folded, dp)*REAL(accumulator_rows(2) - accumulator_rows(1) + 1, dp)/ &
             bytes_per_GB
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,F9.2)') &
-            'd_lP analytic integral buffers of the threads of rank 0 [GB]:', &
-            REAL(omp_get_max_threads(), dp)*buffer_GB
+            'd_lP analytic integral buffers of the threads per rank [GB]:', buffer_GB
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
             'd_lP analytic symmetry-unique blocks of rank 0:', &
             n_unique_of_rank_group
@@ -497,6 +513,7 @@ CONTAINS
       CALL rank_group_comm%free()
       DEALLOCATE (accumulator)
       CALL ri_rs_kp%ri_rs%para_env%sum(charge)
+      ALLOCATE (charge_lq(n_l, 1))
       charge_lq(:, 1) = CMPLX(charge, 0.0_dp, dp)
 
       CALL ri_rs_kp%ri_rs%para_env%sum(n_blocks)
@@ -2218,36 +2235,35 @@ CONTAINS
 !> \param estimated_cost_of_row Estimated cost of every grid row.
 !> \param n_folded Number of stored translation slots.
 !> \param n_images Number of AO images per row.
-!> \param GB_per_thread Memory of the integral buffers of one OpenMP thread [GB].
+!> \param buffer_GB Pair data and all thread buffers per rank [GB].
+!> \param budget_GB Per-rank budget left after setup [GB].
 !> \param n_ranks_per_group Ranks per rank group.
 !> \param row_bounds Grid rows of the ranks of a group, indexed 0, ..., n_ranks_per_group.
-!> \param fits_in_memory The rank group fits into memory.
+!> \param peak_GB Estimated peak workspace for the selected group [GB].
 ! **************************************************************************************************
-   SUBROUTINE rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, n_folded, n_images, GB_per_thread, &
-                                                     n_ranks_per_group, row_bounds, fits_in_memory)
+   SUBROUTINE rank_group_size_and_grid_rows_per_rank(ri_rs_kp, estimated_cost_of_row, n_folded, n_images, buffer_GB, &
+                                                     budget_GB, n_ranks_per_group, row_bounds, peak_GB)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: estimated_cost_of_row(:)
       INTEGER, INTENT(IN)                                :: n_folded, n_images
-      REAL(dp), INTENT(IN)                               :: GB_per_thread
+      REAL(dp), INTENT(IN)                               :: buffer_GB, budget_GB
       INTEGER, INTENT(OUT)                               :: n_ranks_per_group
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: row_bounds(:)
-      LOGICAL, INTENT(OUT)                               :: fits_in_memory
+      REAL(dp), INTENT(OUT)                              :: peak_GB
 
       INTEGER                                            :: chunk_rows, il, max_rows, n_l, n_trial, &
                                                             num_pe, output_rows, t
       INTEGER, ALLOCATABLE                               :: trial_row_bounds(:)
-      REAL(dp) :: available_GB, budget_GB, cost_of_all_rows, cost_up_to_row, gather_GB, least_GB, &
-         rank_GB, reduction_GB, row_bytes, scratch_GB
+      REAL(dp)                                           :: cost_of_all_rows, cost_up_to_row, &
+                                                            gather_GB, rank_GB, reduction_GB, &
+                                                            row_bytes, scratch_GB
 
-      CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      budget_GB = budget_after_reserve(available_GB)/bytes_per_GB
       num_pe = ri_rs_kp%ri_rs%para_env%num_pe
       n_l = ri_rs_kp%ri_rs%n_grid_points
       output_rows = (n_l + num_pe - 1)/num_pe
       row_bytes = real_bytes*REAL(ri_rs_kp%n_RI, dp)*n_folded
       cost_of_all_rows = SUM(estimated_cost_of_row)
-      least_GB = HUGE(1.0_dp)
-      fits_in_memory = .TRUE.
+      peak_GB = HUGE(1.0_dp)
       DO n_trial = 1, num_pe
          IF (MODULO(num_pe, n_trial) /= 0) CYCLE
          ! The rank at position t - 1 ends at the first row where the cost up to the row reaches t/n_trial of the
@@ -2268,7 +2284,7 @@ CONTAINS
          ! The AO norms and thread buffers are released before the reduction and gather.
          ! The gather holds the output rows, one send chunk per peer and one receive chunk.
          max_rows = MAXVAL(trial_row_bounds(1:) - trial_row_bounds(:n_trial - 1))
-         scratch_GB = real_bytes*max_rows*n_images/bytes_per_GB + omp_get_max_threads()*GB_per_thread
+         scratch_GB = real_bytes*max_rows*n_images/bytes_per_GB + buffer_GB
          reduction_GB = 0.0_dp
          IF (n_trial < num_pe) THEN
             reduction_GB = row_bytes*d_lP_chunk_rows(MIN(max_rows, output_rows*n_trial), row_bytes)/bytes_per_GB
@@ -2276,8 +2292,8 @@ CONTAINS
          chunk_rows = d_lP_chunk_rows(output_rows, row_bytes*n_trial)
          gather_GB = row_bytes*(output_rows + REAL(n_trial + 1, dp)*chunk_rows)/bytes_per_GB
          rank_GB = row_bytes*max_rows/bytes_per_GB + MAX(scratch_GB, reduction_GB, gather_GB)
-         IF (rank_GB < least_GB) THEN
-            least_GB = rank_GB
+         IF (rank_GB < peak_GB) THEN
+            peak_GB = rank_GB
             n_ranks_per_group = n_trial
             CALL MOVE_ALLOC(trial_row_bounds, row_bounds)
          ELSE
@@ -2285,7 +2301,6 @@ CONTAINS
          END IF
          IF (rank_GB <= budget_GB) RETURN
       END DO
-      fits_in_memory = .FALSE.
 
    END SUBROUTINE rank_group_size_and_grid_rows_per_rank
 
