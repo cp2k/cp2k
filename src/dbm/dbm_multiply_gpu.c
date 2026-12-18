@@ -142,7 +142,6 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
   // Assume GPU device was activated earlier.
   dbm_shard_gpu_t *const shard_g = &ctx->shards_c_dev[kshard];
   const int ntasks = batch->ntasks;
-  double *old_data_dev = NULL;
 
   if (0 < ntasks) {
     cp_assert(NULL != shard_c && NULL != shard_g);
@@ -157,6 +156,7 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
 #endif
 
     // Reallocate shard_g->data if necessary.
+    double *old_data_dev = NULL;
     if (shard_c->data_promised > shard_g->data_allocated) {
       shard_g->data_allocated = DBM_ALLOCATION_FACTOR * shard_c->data_promised;
       cp_assert(shard_c->data_promised <= shard_g->data_allocated);
@@ -191,16 +191,12 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
       offloadStreamSynchronize(shard_g->stream);
     }
 #endif
-  }
 
-  // Growing the host buffer reads and recycles the old pointer. Wait for
-  // earlier transfers on this stream first. An empty tail can only grow
-  // after a full batch, which already waited for its event.
-  const bool wait_before_grow =
-      finish && 0 < ntasks && shard_c->data != NULL &&
-      shard_c->data_promised > shard_c->data_allocated;
-  if (wait_before_grow) {
+    // Wait for earlier transfers before growing the host buffer.
     offloadEventSynchronize(shard_g->event);
+    if (NULL != old_data_dev) {
+      offload_mempool_device_free(old_data_dev);
+    }
   }
 
   if (finish) { // Start downloading the current shard of matrix_c.
@@ -211,17 +207,6 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
     offloadMemcpyAsyncDtoH(shard_c->data, shard_g->data,
                            shard_g->data_size * sizeof(double),
                            shard_g->stream);
-  }
-
-  if (0 < ntasks) {
-    if (!wait_before_grow) {
-      // Wait for the batch upload and any device-to-device copy.
-      offloadEventSynchronize(shard_g->event);
-    }
-
-    if (NULL != old_data_dev) {
-      offload_mempool_device_free(old_data_dev);
-    }
   }
 }
 
