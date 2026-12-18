@@ -38,6 +38,108 @@ static inline double cab_get(const cab_store *cab, const orbital a,
 #include "../common/grid_process_vab.h"
 
 /*******************************************************************************
+ * \brief Contract ordinary potential integrals with the density before
+ *        assembling the forces and virials of a primitive pair.
+ ******************************************************************************/
+static void contract_derivatives(const int la_max, const int la_min,
+                                 const int lb_max, const int lb_min,
+                                 const double zeta, const double zetb,
+                                 const double rab[3], const cab_store *cab,
+                                 const int o1, const int o2, const int n1,
+                                 const int n2, const double pab[n2][n1],
+                                 double hab[n2][n1], double forces[2][3],
+                                 double virials[2][3][3]) {
+
+  // Each Cartesian orbital occurs in many products. Compute the indices of
+  // its shifted powers once, using the same ordering for both centers.
+  typedef struct {
+    int power[3], lower[3], raise[3], raise_twice[6], lower_raise[3][3];
+  } orbital_shifts;
+  const int na = ncoset(la_max);
+  const int nb = ncoset(lb_max);
+  orbital_shifts shifts[imax(na, nb)];
+  for (int l = imin(la_min, lb_min); l <= imax(la_max, lb_max); l++) {
+    for (int x = 0; x <= l; x++) {
+      for (int y = 0; y <= l - x; y++) {
+        const orbital a = {{x, y, l - x - y}};
+        orbital_shifts *s = &shifts[idx(a)];
+        int k = 0;
+        for (int i = 0; i < 3; i++) {
+          s->power[i] = a.l[i];
+          s->lower[i] = idx(down(i, a));
+          if (l <= la_max) {
+            s->raise[i] = idx(up(i, a));
+            if (virials != NULL) {
+              for (int j = 0; j <= i; j++) {
+                s->raise_twice[k++] = idx(up(i, up(j, a)));
+              }
+            }
+          }
+          if (virials != NULL) {
+            for (int j = 0; j < 3; j++) {
+              // A vanishing angular prefactor still needs a valid index.
+              s->lower_raise[j][i] =
+                  a.l[j] == 0 ? idx(a) : idx(up(i, down(j, a)));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Moments about A are shared by both Gaussians since r-B = (r-A) - rab.
+  // Only the second moment is symmetric. Keep all nine angular terms.
+  double zeroth = 0.0, first[3] = {0}, second[6] = {0};
+  double lower_a[3] = {0}, lower_b[3] = {0};
+  double angular_a[3][3] = {0}, angular_b[3][3] = {0};
+  const int stride = cab->m1;
+  for (int b = ncoset(lb_min - 1); b < nb; b++) {
+    const orbital_shifts *sb = &shifts[b];
+    const double *row = cab->data + b * stride;
+    for (int a = ncoset(la_min - 1); a < na; a++) {
+      const orbital_shifts *sa = &shifts[a];
+      const double p = pab[o2 + b][o1 + a];
+      hab[o2 + b][o1 + a] += row[a];
+      zeroth += p * row[a];
+      for (int i = 0; i < 3; i++) {
+        first[i] += p * row[sa->raise[i]];
+        lower_a[i] += p * sa->power[i] * row[sa->lower[i]];
+        lower_b[i] += p * sb->power[i] * cab->data[sb->lower[i] * stride + a];
+      }
+      if (virials != NULL) {
+        for (int k = 0; k < 6; k++) {
+          second[k] += p * row[sa->raise_twice[k]];
+        }
+        for (int j = 0; j < 3; j++) {
+          const double pa = p * sa->power[j];
+          const double pb = p * sb->power[j];
+          for (int i = 0; i < 3; i++) {
+            angular_a[i][j] += pa * row[sa->lower_raise[j][i]];
+            angular_b[i][j] +=
+                pb * cab->data[sb->lower_raise[j][i] * stride + a];
+          }
+        }
+      }
+    }
+  }
+
+  for (int i = 0; i < 3; i++) {
+    forces[0][i] += 2.0 * zeta * first[i] - lower_a[i];
+    forces[1][i] += 2.0 * zetb * (first[i] - rab[i] * zeroth) - lower_b[i];
+    if (virials != NULL) {
+      for (int j = 0; j < 3; j++) {
+        const int hi = imax(i, j);
+        const double second_a = second[hi * (hi + 1) / 2 + imin(i, j)];
+        const double second_b = second_a - rab[i] * first[j] -
+                                rab[j] * first[i] + rab[i] * rab[j] * zeroth;
+        virials[0][i][j] += 2.0 * zeta * second_a - angular_a[i][j];
+        virials[1][i][j] += 2.0 * zetb * second_b - angular_b[i][j];
+      }
+    }
+  }
+}
+
+/*******************************************************************************
  * \brief Integrates a single task. See grid_cpu_integrate.h for details.
  * \author Ole Schuett
  ******************************************************************************/
@@ -56,6 +158,15 @@ void grid_cpu_integrate_pgf_product(
   const bool calculate_forces = (forces != NULL || hdab != NULL);
   const bool calculate_virial = (virials != NULL || a_hdab != NULL);
   cp_assert(!calculate_virial || calculate_forces);
+
+  // Ordinary potential integrals can accumulate directly into H_ab.
+  if (!compute_tau && !calculate_forces && !calculate_virial && hadb == NULL) {
+    cab_to_grid(orthorhombic, border_mask, la_max, la_min, lb_max, lb_min, zeta,
+                zetb, 1.0, dh, dh_inv, ra, rab, npts_global, npts_local,
+                shift_local, border_width, radius, n1, &hab[o2][o1], grid);
+    return;
+  }
+
   const process_ldiffs ldiffs =
       process_get_ldiffs(calculate_forces, calculate_virial, compute_tau);
   int la_max_local = la_max + ldiffs.la_max_diff;
@@ -74,7 +185,14 @@ void grid_cpu_integrate_pgf_product(
   cab_to_grid(orthorhombic, border_mask, la_max_local, la_min_local,
               lb_max_local, lb_min_local, zeta, zetb, rscale, dh, dh_inv, ra,
               rab, npts_global, npts_local, shift_local, border_width, radius,
-              cab, grid);
+              m1, cab, grid);
+
+  if (!compute_tau && forces != NULL && hdab == NULL && hadb == NULL &&
+      a_hdab == NULL) {
+    contract_derivatives(la_max, la_min, lb_max, lb_min, zeta, zetb, rab,
+                         &cab_obj, o1, o2, n1, n2, pab, hab, forces, virials);
+    return;
+  }
 
   //  cab contains all the information needed to find the elements of hab
   //  and optionally of derivatives of these elements
