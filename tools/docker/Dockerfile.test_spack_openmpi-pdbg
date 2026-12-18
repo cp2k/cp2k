@@ -39,6 +39,7 @@ RUN ${APT_GET} update && \
     zlib1g-dev \
     zstd \
     && rm -rf /var/lib/apt/lists/*
+RUN test -x /usr/bin/gnutee && ln -s /usr/bin/gnutee /usr/local/bin/tee
 
 ARG IMAGE_TAG="spack_openmpi-pdbg"
 ENV IMAGE_TAG="${IMAGE_TAG}"
@@ -89,6 +90,7 @@ RUN ${APT_GET} update && \
     g++ gcc gfortran \
     python3 \
     && rm -rf /var/lib/apt/lists/*
+RUN test -x /usr/bin/gnutee && ln -s /usr/bin/gnutee /usr/local/bin/tee
 
 WORKDIR /opt/cp2k
 

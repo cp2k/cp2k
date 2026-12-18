@@ -8,6 +8,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Avoid uutils tee crashes on pipes (#6622). Remove once all Ubuntu 26.x images
+# ship uutils coreutils 0.13.0 or later (uutils/coreutils#15238).
+GNU_TEE = "RUN test -x /usr/bin/gnutee && ln -s /usr/bin/gnutee /usr/local/bin/tee\n"
+
 
 # ======================================================================================
 def main() -> None:
@@ -503,7 +507,7 @@ WORKDIR /opt/cp2k-precommit
 COPY ./tools/precommit/ /opt/cp2k-precommit/
 RUN ./install_requirements.sh
 ENV PATH="/opt/venv/bin:/opt/cp2k-precommit:$PATH"
-
+{GNU_TEE}
 # Install sources.
 WORKDIR /opt/cp2k
 COPY ./ ./
@@ -545,7 +549,7 @@ COPY ./tools/docker/scripts/install_{name}.sh .
 COPY ./tools/pao-ml/requirements.txt pao-ml-requirements.txt
 RUN ./install_{name}.sh
 ENV PATH="/opt/venv/bin:$PATH"
-
+{GNU_TEE}
 # Install sources.
 ARG GIT_COMMIT_SHA
 COPY ./src ./src
@@ -999,7 +1003,7 @@ def install_toolchain(base_image: str, **kwargs: str) -> str:
             install_args.append(f"    --{k} \\")
     install_args_str = "\n".join(install_args)
 
-    return rf"""
+    output = rf"""
 # Install requirements for the toolchain.
 WORKDIR /opt/cp2k-toolchain
 COPY ./tools/toolchain/install_requirements*.sh ./
@@ -1049,6 +1053,9 @@ RUN  ./scripts/stage8/install_stage8.sh && rm -rf ./build
 COPY ./tools/toolchain/scripts/stage9/ ./scripts/stage9/
 RUN  ./scripts/stage9/install_stage9.sh && rm -rf ./build
 """.lstrip()
+    if "ubuntu:26." in base_image:
+        output += GNU_TEE
+    return output
 
 
 # ======================================================================================
@@ -1452,6 +1459,8 @@ ENV CUDA_CACHE_DISABLE 1
 """
     else:
         sys.exit(f"\nERROR: Unknown stage {stage} specified\n")
+    if "ubuntu:26." in base_image:
+        output += GNU_TEE
     return output
 
 
