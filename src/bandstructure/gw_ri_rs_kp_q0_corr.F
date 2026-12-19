@@ -104,9 +104,9 @@ MODULE gw_ri_rs_kp_q0_corr
    ! Below |a L| = taylor_switch, radial phase moments use their Taylor series.
    REAL(KIND=dp), PARAMETER :: taylor_switch = 1.0E-4_dp
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
-   ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths differ
-   ! by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹, 1 bohr), which
-   ! also finds equal images in cells given with six or seven digits (hexagonal: 0.866025).
+   ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
+   ! differ by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹ or
+   ! 1 bohr), which also finds equal images in cells given with six or seven digits (0.866025).
    REAL(KIND=dp), PARAMETER :: eps_equal_image_length = 1.0E-6_dp
    ! A wave vector q with |q| below eps_q_gamma (bohr⁻¹) is the Γ point.
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
@@ -651,7 +651,8 @@ CONTAINS
       q(:, :) = MATMUL(bmat, q_frac)
       IF (PRESENT(q_mesh)) ALLOCATE (q_mesh, SOURCE=q)
       ! the shells around the Γ-point are built from the shortest image q + G of every mesh point;
-      ! of several equally short images (zone boundary, reached only when N_i = 2) the first is kept
+      ! a mesh point on the zone boundary (even N_i) has several equally short images, of which the
+      ! first is kept; such points belong to the shells around Γ only on very small meshes
       CALL q_mesh_images(bs_env, q, q_images, image_weights, image_point)
       DO i_image = SIZE(image_point), 1, -1
          q(:, image_point(i_image)) = q_images(:, i_image)
@@ -992,8 +993,8 @@ CONTAINS
 !>        2D: κ
 !> \param model Γ-point correction per real-space cell
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_images, image_weights, &
-                                        image_point, shell_weights, head_response, &
+   SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_images, &
+                                        image_weights, image_point, shell_weights, head_response, &
                                         free_carrier_screening, model)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), INTENT(IN)                          :: directions(:, :), weights(:), radii(:), &
