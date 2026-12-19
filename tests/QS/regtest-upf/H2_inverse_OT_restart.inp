@@ -1,0 +1,3 @@
+@SET GUESS RESTART
+@SET MAX_STEPS 1
+@INCLUDE H2_inverse_OT_kpoints.inp
