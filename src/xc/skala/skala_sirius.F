@@ -107,7 +107,9 @@ CONTAINS
       CALL section_vals_val_get(grid_section, "RADIAL_SCALE", r_val=scale)
       CALL section_vals_val_get(grid_section, "EPS_RESPONSE", r_val=response_tolerance, explicit=response_requested)
 #if !defined(__SIRIUS_XC_RESPONSE)
-      IF (response_requested) CPABORT("EPS_RESPONSE requires SIRIUS with external XC response support")
+      IF (response_requested) THEN
+         CPABORT("EPS_RESPONSE requires SIRIUS with external XC response support")
+      END IF
 #else
       MARK_USED(response_requested)
 #endif
@@ -184,7 +186,7 @@ CONTAINS
       MARK_USED(particles)
       MARK_USED(cell)
       MARK_USED(state)
-      CPABORT("Skala with SIRIUS requires LibTorch and SIRIUS with the primitive-field XC callback API")
+      CPABORT("Skala requires LibTorch and the SIRIUS primitive-field XC callback API")
 #endif
    END SUBROUTINE skala_sirius_register
 
