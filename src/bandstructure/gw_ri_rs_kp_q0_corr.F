@@ -104,9 +104,10 @@ MODULE gw_ri_rs_kp_q0_corr
    ! Below |a L| = taylor_switch, radial phase moments use their Taylor series.
    REAL(KIND=dp), PARAMETER :: taylor_switch = 1.0E-4_dp
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
-   ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
-   ! differ by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹, 1 bohr).
-   REAL(KIND=dp), PARAMETER :: eps_equal_image_length = 1.0E-8_dp
+   ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths differ
+   ! by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹, 1 bohr), which
+   ! also finds equal images in cells given with six or seven digits (hexagonal: 0.866025).
+   REAL(KIND=dp), PARAMETER :: eps_equal_image_length = 1.0E-6_dp
    ! A wave vector q with |q| below eps_q_gamma (bohr⁻¹) is the Γ point.
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
@@ -468,7 +469,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Angular rule over the Wigner-Seitz cell of the reciprocal lattice (3D): Gauss-Legendre in
 !> cos θ times a uniform φ rule, the weights are the solid angle over 4π. The radius along d is the
-!> distance to the nearest Bragg plane, min over G with d·G > 0 of |G|²/(2 d·G).
+!> distance to the nearest Bragg plane, min over G with d·G > 0 of |G|²/(2 d·G). Every face of the
+!> cell belongs to a G with |G| <= |b₁|+|b₂|+|b₃|, so all G up to that length are searched, also in
+!> a skewed cell.
 !> \param bs_env ...
 !> \param directions ...
 !> \param weights ...
@@ -478,8 +481,8 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: directions(:, :), weights(:), radii(:)
 
-      INTEGER                                            :: g1, g2, g3, i_direction, i_phi, i_theta, &
-                                                            n_phi, n_theta
+      INTEGER                                            :: g1, g2, g3, g_max(3), i_direction, &
+                                                            i_phi, i_theta, n_phi, n_theta
       REAL(KIND=dp)                                      :: bmat(3, 3), g(3), phi, projection, &
                                                             sin_theta
       REAL(KIND=dp), ALLOCATABLE                         :: cos_theta(:), theta_weights(:)
@@ -489,6 +492,7 @@ CONTAINS
       n_theta = MAX(24, 4*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
       n_phi = 2*n_theta
       bmat = twopi*TRANSPOSE(inv_3x3(bs_env%hmat))
+      g_max(:) = CEILING(SUM(NORM2(bmat, DIM=1))*NORM2(inv_3x3(bmat), DIM=2))
       ALLOCATE (cos_theta(n_theta), theta_weights(n_theta))
       CALL gauss_legendre(n_theta, cos_theta, theta_weights)
       ALLOCATE (directions(3, n_theta*n_phi), weights(n_theta*n_phi), radii(n_theta*n_phi))
@@ -502,9 +506,9 @@ CONTAINS
                                           cos_theta(i_theta)]
             weights(i_direction) = theta_weights(i_theta)/REAL(2*n_phi, dp)
             radii(i_direction) = HUGE(1.0_dp)
-            DO g1 = -2, 2
-               DO g2 = -2, 2
-                  DO g3 = -2, 2
+            DO g1 = -g_max(1), g_max(1)
+               DO g2 = -g_max(2), g_max(2)
+                  DO g3 = -g_max(3), g_max(3)
                      g(:) = MATMUL(bmat, REAL([g1, g2, g3], dp))
                      projection = DOT_PRODUCT(directions(:, i_direction), g)
                      IF (projection > 0.0_dp) THEN
@@ -536,13 +540,13 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: q_images(:, :), image_weights(:)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: image_point(:)
 
-      INTEGER                                            :: g1, g2, g3, i_candidate, iq, n_images, &
-                                                            n_shortest, nk
+      INTEGER                                            :: g1, g2, g3, g_max(3), i_candidate, iq, &
+                                                            n_candidates, n_images, n_shortest, nk
       INTEGER, ALLOCATABLE                               :: buffer_point(:)
-      LOGICAL                                            :: shortest(125)
-      REAL(KIND=dp)                                      :: bmat(3, 3), candidates(3, 125), &
-                                                            lengths(125)
-      REAL(KIND=dp), ALLOCATABLE                         :: buffer_q(:, :), buffer_weights(:)
+      LOGICAL, ALLOCATABLE                               :: shortest(:)
+      REAL(KIND=dp)                                      :: bmat(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: buffer_q(:, :), buffer_weights(:), &
+                                                            candidates(:, :), lengths(:)
 
       nk = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
       IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
@@ -553,13 +557,19 @@ CONTAINS
          RETURN
       END IF
       bmat = twopi*TRANSPOSE(inv_3x3(bs_env%hmat))
-      ALLOCATE (buffer_q(3, 125*nk), buffer_weights(125*nk), buffer_point(125*nk))
+      ! the shortest q + G has |G| <= |q| + |b₁|+|b₂|+|b₃|, also in a skewed cell
+      g_max(:) = CEILING((MAXVAL(NORM2(q_mesh, DIM=1)) + SUM(NORM2(bmat, DIM=1)))* &
+                         NORM2(inv_3x3(bmat), DIM=2))
+      n_candidates = PRODUCT(2*g_max + 1)
+      ALLOCATE (candidates(3, n_candidates), lengths(n_candidates), shortest(n_candidates))
+      ! at most 8 equally short images per point (a Delaunay cell of a 3D lattice has <= 8 corners)
+      ALLOCATE (buffer_q(3, 8*nk), buffer_weights(8*nk), buffer_point(8*nk))
       n_images = 0
       DO iq = 1, nk
          i_candidate = 0
-         DO g1 = -2, 2
-            DO g2 = -2, 2
-               DO g3 = -2, 2
+         DO g1 = -g_max(1), g_max(1)
+            DO g2 = -g_max(2), g_max(2)
+               DO g3 = -g_max(3), g_max(3)
                   i_candidate = i_candidate + 1
                   candidates(:, i_candidate) = q_mesh(:, iq) + MATMUL(bmat, REAL([g1, g2, g3], dp))
                   lengths(i_candidate) = NORM2(candidates(:, i_candidate))
@@ -569,7 +579,8 @@ CONTAINS
          shortest(:) = lengths <= MINVAL(lengths) + &
                        eps_equal_image_length*MAX(1.0_dp, MINVAL(lengths))
          n_shortest = COUNT(shortest)
-         DO i_candidate = 1, 125
+         CPASSERT(n_shortest <= 8)
+         DO i_candidate = 1, n_candidates
             IF (.NOT. shortest(i_candidate)) CYCLE
             n_images = n_images + 1
             buffer_q(:, n_images) = candidates(:, i_candidate)
@@ -580,7 +591,7 @@ CONTAINS
       ALLOCATE (q_images, SOURCE=buffer_q(:, 1:n_images))
       ALLOCATE (image_weights, SOURCE=buffer_weights(1:n_images))
       ALLOCATE (image_point, SOURCE=buffer_point(1:n_images))
-      DEALLOCATE (buffer_q, buffer_weights, buffer_point)
+      DEALLOCATE (buffer_q, buffer_weights, buffer_point, candidates, lengths, shortest)
    END SUBROUTINE q_mesh_images
 
 ! **************************************************************************************************
@@ -616,14 +627,15 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: q_order(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ll_displacement(:, :)
 
-      INTEGER                                            :: col, i, i_ll, i_q0, iq, m1, m2, m3, &
-                                                            m_max(3), n_dim, nk
-      INTEGER, ALLOCATABLE                               :: shell_columns(:)
+      INTEGER                                            :: col, i, i_image, i_ll, i_q0, iq, m1, m2, &
+                                                            m3, m_max(3), n_dim, nk
+      INTEGER, ALLOCATABLE                               :: image_point(:), shell_columns(:)
       LOGICAL, ALLOCATABLE                               :: in_shells(:), neighbour(:)
       REAL(KIND=dp) :: area, basis(3, 3), bmat(3, 3), cell_volume, d(3), dyad_gamma(6), &
          dyad_overlap(6, 6), dyad_overlap_inverse(6, 6), mesh_vectors(3, 3), normal(3), &
          projector(3, 3), r2, radius, sigma, x(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: dyads(:, :), q(:, :), q_frac(:, :), &
+      REAL(KIND=dp), ALLOCATABLE                         :: dyads(:, :), image_weights(:), q(:, :), &
+                                                            q_frac(:, :), q_images(:, :), &
                                                             q_norm(:), shell_dyads(:, :), &
                                                             weights(:)
 
@@ -637,13 +649,19 @@ CONTAINS
       ALLOCATE (q_frac(3, nk), q(3, nk), q_norm(nk), weights(nk))
       q_frac(:, :) = bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk) - ANINT(bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk))
       q(:, :) = MATMUL(bmat, q_frac)
+      IF (PRESENT(q_mesh)) ALLOCATE (q_mesh, SOURCE=q)
+      ! the shells around the Γ-point are built from the shortest image q + G of every mesh point
+      CALL q_mesh_images(bs_env, q, q_images, image_weights, image_point)
+      DO i_image = SIZE(image_point), 1, -1
+         q(:, image_point(i_image)) = q_images(:, i_image)
+      END DO
+      DEALLOCATE (q_images, image_weights, image_point)
       q_norm(:) = NORM2(q, DIM=1)
       weights(:) = 0.0_dp
       i_q0 = MINLOC(q_norm, 1)
       IF (q_norm(i_q0) < 1.0E-8_dp .AND. nk > 1) THEN
          DO i = 1, 3
             mesh_vectors(:, i) = bmat(:, i)/REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)
-            q_frac(i, :) = q_frac(i, :)*REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)
          END DO
          n_dim = 3
          basis(:, :) = mesh_vectors
@@ -679,9 +697,9 @@ CONTAINS
                END DO
             END DO
          END DO
-         ! Neighbours of the Γ-point: mesh points with integer mesh coordinates m_i = -1, 0, 1, m /= 0.
+         ! Neighbours of the Γ-point: all mesh points q /= 0, taken in shells of increasing |q|.
          ALLOCATE (neighbour(nk), in_shells(nk), dyads(6, nk), shell_dyads(6, nk))
-         neighbour(:) = q_norm > 1.0E-8_dp .AND. ALL(ABS(q_frac) < 1.5_dp, DIM=1)
+         neighbour(:) = q_norm > eps_q_gamma
          dyads(:, :) = 0.0_dp
          DO iq = 1, nk
             IF (.NOT. neighbour(iq)) CYCLE
@@ -714,7 +732,6 @@ CONTAINS
             END DO
          END IF
       END IF
-      IF (PRESENT(q_mesh)) CALL MOVE_ALLOC(q, q_mesh)
       IF (PRESENT(shell_weights)) CALL MOVE_ALLOC(weights, shell_weights)
 
    END SUBROUTINE q_mesh_and_gamma_shell_average
@@ -766,12 +783,12 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: f0
       COMPLEX(KIND=dp), ALLOCATABLE                      :: mesh_cells(:, :, :), mesh_values(:, :, :)
-      INTEGER                                            :: i_image, icell, idir, n_dim, nk
+      INTEGER                                            :: i_cell_image, i_image, icell, idir, &
+                                                            n_dim, nk
       INTEGER, ALLOCATABLE                               :: image_point(:)
-      REAL(KIND=dp)                                      :: area, b(3, 2), q_norm, rcart(3), scale
-      REAL(KIND=dp), ALLOCATABLE                         :: directions(:, :), image_weights(:), &
-                                                            q_images(:, :), q_mesh(:, :), &
-                                                            radii(:), shell_weights(:), weights(:)
+      REAL(KIND=dp)                                      :: area, b(3, 2), q_norm, scale
+      REAL(KIND=dp), ALLOCATABLE :: cell_image_weights(:), cell_images(:, :), directions(:, :), &
+         image_weights(:), q_images(:, :), q_mesh(:, :), radii(:), shell_weights(:), weights(:)
 
       nk = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
       IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
@@ -785,12 +802,18 @@ CONTAINS
          scale = bs_env%ri_rs%cell%deth*fourpi/(twopi**3)
       END IF
       ALLOCATE (coefficients(SIZE(cells, 2)), SOURCE=z_zero)
+      ! each cell R takes its shortest images R + N L in the supercell of the k-mesh, as in W
       DO icell = bs_env%para_env%mepos + 1, SIZE(cells, 2), bs_env%para_env%num_pe
-         rcart = MATMUL(bs_env%hmat, REAL(cells(:, icell), dp))
-         DO idir = 1, SIZE(weights)
-            CALL radial_phase_moments(DOT_PRODUCT(directions(:, idir), rcart), radii(idir), f0)
-            coefficients(icell) = coefficients(icell) + scale*weights(idir)*f0
+         CALL supercell_images_of_cell(bs_env, cells(:, icell), cell_images, cell_image_weights)
+         DO i_cell_image = 1, SIZE(cell_image_weights)
+            DO idir = 1, SIZE(weights)
+               CALL radial_phase_moments(DOT_PRODUCT(directions(:, idir), &
+                                                     cell_images(:, i_cell_image)), radii(idir), f0)
+               coefficients(icell) = coefficients(icell) + &
+                                     scale*cell_image_weights(i_cell_image)*weights(idir)*f0
+            END DO
          END DO
+         DEALLOCATE (cell_images, cell_image_weights)
       END DO
       CALL bs_env%para_env%sum(coefficients)
 
@@ -1084,7 +1107,7 @@ CONTAINS
       DO i_image = 1, SIZE(image_weights)
          iq = image_point(i_image)
          length = NORM2(q_images(:, i_image))
-         IF (length < 1.0E-8_dp) CYCLE
+         IF (length < eps_q_gamma) CYCLE
          i_direction = n_angular + i_image
          DO i_frequency = 1, n_frequency
             response = head_response(i_direction, i_frequency)
@@ -1151,9 +1174,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: cell(3)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: cell_images(:, :), cell_image_weights(:)
 
-      INTEGER                                            :: i_candidate, image(3), l1, l2, l3
-      LOGICAL                                            :: shortest(125)
-      REAL(KIND=dp)                                      :: candidates(3, 125), lengths(125)
+      INTEGER                                            :: i_candidate, image(3), l1, l2, l3, &
+                                                            l_max(3)
+      LOGICAL, ALLOCATABLE                               :: shortest(:)
+      REAL(KIND=dp)                                      :: supercell(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: candidates(:, :), lengths(:)
 
       IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
          ALLOCATE (cell_images(3, 1), cell_image_weights(1))
@@ -1161,10 +1186,16 @@ CONTAINS
          cell_image_weights(1) = 1.0_dp
          RETURN
       END IF
+      ! the shortest R + N L has |N L| <= |R| + |N₁a₁|+|N₂a₂|+|N₃a₃|, also in a skewed cell
+      supercell(:, :) = bs_env%hmat*SPREAD(REAL(bs_env%nkp_grid_chi_eps_W_orig, dp), 1, 3)
+      l_max(:) = CEILING((NORM2(MATMUL(bs_env%hmat, REAL(cell, dp))) + &
+                          SUM(NORM2(supercell, DIM=1)))*NORM2(inv_3x3(supercell), DIM=2))
+      ALLOCATE (candidates(3, PRODUCT(2*l_max + 1)), lengths(PRODUCT(2*l_max + 1)), &
+                shortest(PRODUCT(2*l_max + 1)))
       i_candidate = 0
-      DO l1 = -2, 2
-         DO l2 = -2, 2
-            DO l3 = -2, 2
+      DO l1 = -l_max(1), l_max(1)
+         DO l2 = -l_max(2), l_max(2)
+            DO l3 = -l_max(3), l_max(3)
                i_candidate = i_candidate + 1
                image(:) = cell + bs_env%nkp_grid_chi_eps_W_orig*[l1, l2, l3]
                candidates(:, i_candidate) = MATMUL(bs_env%hmat, REAL(image, dp))
@@ -1178,6 +1209,7 @@ CONTAINS
       cell_images(2, :) = PACK(candidates(2, :), shortest)
       cell_images(3, :) = PACK(candidates(3, :), shortest)
       cell_image_weights(:) = 1.0_dp/REAL(COUNT(shortest), dp)
+      DEALLOCATE (candidates, lengths, shortest)
    END SUBROUTINE supercell_images_of_cell
 
 ! **************************************************************************************************
