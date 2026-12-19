@@ -372,10 +372,6 @@ def main() -> None:
         f.write(install_deps_toolchain(base_img, **libs))
         f.write(regtest("toolchain_arm64", "psmp"))
 
-    with OutputFile(f"Dockerfile.test_performance", args.check) as f:
-        f.write(install_deps_toolchain())
-        f.write(performance("toolchain"))
-
     with OutputFile(f"Dockerfile.test_cuda_A40", args.check) as f:
         # TODO Revert A100 -> A40 once #6450 is resolved.
         f.write(install_deps_toolchain_cuda(gpu_ver="A100"))
