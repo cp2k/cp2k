@@ -2737,8 +2737,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dense_k_mesh_chi_head'
       INTEGER, PARAMETER                                 :: n_mesh = 24
-      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp, &
-                                                            eps_overlap = 1.0E-10_dp
+      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
 
       COMPLEX(KIND=dp), ALLOCATABLE :: bloch(:, :, :, :), coeff(:, :), g(:, :, :), h_orth(:, :), &
          operators_k(:, :, :), projected_d(:, :), projected_h(:, :), projected_s(:, :), &
@@ -2834,15 +2833,16 @@ CONTAINS
                                    + recv_counts(i_rank)), &
                        [n_ao, n_rank_col, n_mat])
          END DO
-         ! canonical orthogonalization X = U s^-1/2 over the overlap eigenvalues above eps_overlap
+         ! canonical orthogonalization X = U s^-1/2 over the overlap eigenvalues above EPS_EIGVAL
+         ! of the SCF, the same cut as for the orbitals of the GW k mesh
          CALL diag_complex(0.5_dp*(operators_k(:, :, i_s) + CONJG(TRANSPOSE(operators_k(:, :, &
                                                                                         i_s)))), &
                            u_orth, s_values)
-         n_kept = COUNT(s_values > eps_overlap*MAXVAL(s_values))
+         n_kept = COUNT(s_values > bs_env%eps_eigval_mat_s)
          ALLOCATE (x_orth(n_ao, n_kept), h_orth(n_kept, n_kept), coeff(n_ao, n_kept))
          j = 0
          DO i = 1, n_ao
-            IF (s_values(i) <= eps_overlap*MAXVAL(s_values)) CYCLE
+            IF (s_values(i) <= bs_env%eps_eigval_mat_s) CYCLE
             j = j + 1
             x_orth(:, j) = u_orth(:, i)/SQRT(s_values(i))
          END DO
