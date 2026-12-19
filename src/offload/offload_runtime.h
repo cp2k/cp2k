@@ -35,6 +35,7 @@
 #endif
 
 #if defined(__OFFLOAD_CUDA)
+#include <cuda.h>
 #include <cuda_runtime.h>
 #elif defined(__OFFLOAD_HIP)
 #include <hip/hip_runtime.h>
@@ -53,11 +54,13 @@ typedef cudaStream_t offloadStream_t;
 typedef cudaEvent_t offloadEvent_t;
 typedef cudaError_t offloadError_t;
 #define offloadSuccess cudaSuccess
+#define offloadErrorMemoryAllocation cudaErrorMemoryAllocation
 #elif defined(__OFFLOAD_HIP)
 typedef hipStream_t offloadStream_t;
 typedef hipEvent_t offloadEvent_t;
 typedef hipError_t offloadError_t;
 #define offloadSuccess hipSuccess
+#define offloadErrorMemoryAllocation hipErrorOutOfMemory
 #endif
 
 /*******************************************************************************
@@ -291,6 +294,14 @@ static inline void offloadStreamCreate(offloadStream_t *stream) {
 #endif
 }
 
+static inline void offloadStreamCreateNonBlocking(offloadStream_t *stream) {
+#if defined(__OFFLOAD_CUDA)
+  OFFLOAD_CHECK(cudaStreamCreateWithFlags(stream, cudaStreamNonBlocking));
+#elif defined(__OFFLOAD_HIP)
+  OFFLOAD_CHECK(hipStreamCreateWithFlags(stream, hipStreamNonBlocking));
+#endif
+}
+
 /*******************************************************************************
  * \brief Wrapper around cudaStreamDestroy.
  ******************************************************************************/
@@ -375,6 +386,60 @@ static inline void offloadFree(void *ptr) {
 #else
   cp_assert(NULL == ptr);
 #endif
+}
+
+static inline int offloadGetDevice(void) {
+  int device;
+#if defined(__OFFLOAD_CUDA)
+  OFFLOAD_CHECK(cudaGetDevice(&device));
+#elif defined(__OFFLOAD_HIP)
+  OFFLOAD_CHECK(hipGetDevice(&device));
+#endif
+  return device;
+}
+
+static inline bool offloadDeviceSupportsMemoryPools(int device) {
+#if defined(__OFFLOAD_CUDA) && CUDA_VERSION >= 11020
+  int available;
+  OFFLOAD_CHECK(cudaDeviceGetAttribute(
+      &available, cudaDevAttrMemoryPoolsSupported, device));
+  return available != 0;
+#else
+  (void)device;
+  return false;
+#endif
+}
+
+// Return allocation failures to callers that can fall back to the CPU.
+static inline offloadError_t offloadTryMallocOnStream(void **ptr, size_t size,
+                                                      offloadStream_t stream,
+                                                      bool pooled) {
+#if defined(__OFFLOAD_CUDA) && CUDA_VERSION >= 11020
+  if (pooled)
+    return cudaMallocAsync(ptr, size, stream);
+#else
+  (void)stream;
+  (void)pooled;
+#endif
+#if defined(__OFFLOAD_CUDA)
+  return cudaMalloc(ptr, size);
+#elif defined(__OFFLOAD_HIP)
+  return hipMalloc(ptr, size);
+#endif
+}
+
+static inline void offloadFreeOnStream(void *ptr, offloadStream_t stream,
+                                       bool pooled) {
+#if defined(__OFFLOAD_CUDA) && CUDA_VERSION >= 11020
+  if (pooled) {
+    OFFLOAD_CHECK(cudaFreeAsync(ptr, stream));
+    return;
+  }
+#else
+  (void)stream;
+  (void)pooled;
+#endif
+  offloadFree(ptr);
 }
 
 /*******************************************************************************
