@@ -58,6 +58,9 @@
 /src/pao/                    @oschuett
 /tools/pao-ml/               @oschuett
 
+# Skala
+/src/xc/skala/               @DCM-Uni-Paderborn
+
 # Path integrals and NNP
 /src/motion/pint_*           @hforbert
 /src/motion/helium_*         @hforbert

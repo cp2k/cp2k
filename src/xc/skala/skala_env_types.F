@@ -26,7 +26,7 @@ MODULE skala_env_types
                                               skala_gapw_density_partition_hard_minus_soft,&
                                               skala_gpw_atom_partition_hard,&
                                               skala_gpw_atom_partition_smooth
-#include "../base/base_uses.f90"
+#include "../../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

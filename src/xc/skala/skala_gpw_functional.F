@@ -84,7 +84,7 @@ MODULE skala_gpw_functional
                                               xc_rho_set_update
    USE xc_util,                         ONLY: xc_pw_divergence,&
                                               xc_requires_tmp_g
-#include "../base/base_uses.f90"
+#include "../../base/base_uses.f90"
 
    IMPLICIT NONE
 
@@ -1293,9 +1293,9 @@ CONTAINS
       need_derivatives = PRESENT(density_grad_out)
       CPASSERT(PRESENT(grad_grad_out) .EQV. need_derivatives)
       CPASSERT(PRESENT(kin_grad_out) .EQV. need_derivatives)
-      need_coordinate_derivatives = PRESENT(grid_coord_grad_out)
+      need_coordinate_derivatives = PRESENT(atomic_grid_weight_grad_out)
+      CPASSERT(PRESENT(grid_coord_grad_out) .EQV. need_coordinate_derivatives)
       CPASSERT(PRESENT(grid_weight_grad_out) .EQV. need_coordinate_derivatives)
-      CPASSERT(PRESENT(atomic_grid_weight_grad_out) .EQV. need_coordinate_derivatives)
       CPASSERT(PRESENT(atom_coord_grad_out) .EQV. need_coordinate_derivatives)
       CPASSERT((.NOT. need_coordinate_derivatives) .OR. need_derivatives)
 
@@ -2988,9 +2988,8 @@ CONTAINS
       CPASSERT(SIZE(chunk_grad_grad, 1) == features%chunk_feature_count)
       CPASSERT(SIZE(chunk_grad_grad, 2) == 3)
       CPASSERT(SIZE(chunk_kin_grad, 1) == features%chunk_feature_count)
-      CPASSERT(.NOT. my_collapse_spin_grads .OR. features%uses_collapsed_rks_dynamic)
+      CPASSERT(my_collapse_spin_grads .EQV. features%uses_collapsed_rks_dynamic)
       IF (features%uses_collapsed_rks_dynamic) THEN
-         CPASSERT(my_collapse_spin_grads)
          CPASSERT(SIZE(chunk_density_grad, 2) == 1)
          CPASSERT(SIZE(chunk_grad_grad, 3) == 1)
          CPASSERT(SIZE(chunk_kin_grad, 2) == 1)

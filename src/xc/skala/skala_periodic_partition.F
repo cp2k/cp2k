@@ -15,7 +15,7 @@ MODULE skala_periodic_partition
    USE mathconstants,                   ONLY: fourpi,&
                                               pi
    USE mathlib,                         ONLY: det_3x3
-#include "../base/base_uses.f90"
+#include "../../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -100,7 +100,8 @@ CONTAINS
       extent = (image_shell + 1)*layout%periodicity
       ALLOCATE (layout%atom_count(layout%natom))
       IF (PRESENT(cutoff_radius)) THEN
-         CPASSERT(cutoff_radius > 0.0_dp .AND. cutoff_radius < SQRT(HUGE(1.0_dp)))
+         CPASSERT(cutoff_radius > 0.0_dp)
+         CPASSERT(cutoff_radius < SQRT(HUGE(1.0_dp)))
          layout%cutoff_radius = cutoff_radius
          IF (PRESENT(radius_scales)) layout%radius_scales = radius_scales
          IF (layout%radius_scales) THEN
