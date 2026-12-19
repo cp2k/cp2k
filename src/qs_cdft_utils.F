@@ -84,7 +84,8 @@ MODULE qs_cdft_utils
    PUBLIC :: becke_cavity_bounds, becke_constraint_init, read_becke_section, &
              read_cdft_control_section
    PUBLIC :: hfun_scale, hirshfeld_constraint_init, cdft_constraint_print, &
-             cdft_print_hirshfeld_density, cdft_print_weight_function
+             cdft_print_hirshfeld_density, cdft_print_weight_function, &
+             becke_nonperd_ref, becke_grid_index
 
 CONTAINS
 
@@ -105,12 +106,13 @@ CONTAINS
                                                             ikind, ip, ithread, iw, j, jatom, &
                                                             katom, natom, nkind, npme, nthread, &
                                                             numexp, unit_nr
+      INTEGER, DIMENSION(3)                              :: np
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, cores, stride
       LOGICAL                                            :: build, in_memory, mpi_io
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_constraint
       REAL(KIND=dp)                                      :: alpha, chi, coef, eps_cavity, ircov, &
                                                             jrcov, radius, uij
-      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, r, r1, ra
+      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, k_c, p_shift, r, r1, ra, s_ref
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii_list
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pab
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -221,19 +223,16 @@ CONTAINS
          ALLOCATE (becke_control%vector_buffer%position_vecs(3, natom))
       END IF
       ALLOCATE (becke_control%vector_buffer%R12(natom, natom))
+      np = group(1)%weight%pw_grid%npts
+      s_ref = becke_nonperd_ref(particle_set, cell)
+      k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+      p_shift = MATMUL(group(1)%weight%pw_grid%dh, k_c)
       ! Calculate pairwise distances between each atom pair
-      DO i = 1, 3
-         cell_v(i) = cell%hmat(i, i)
-      END DO
       DO iatom = 1, natom - 1
          DO jatom = iatom + 1, natom
-            r = particle_set(iatom)%r
-            r1 = particle_set(jatom)%r
-            DO i = 1, 3
-               r(i) = MODULO(r(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-               r1(i) = MODULO(r1(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-            END DO
-            dist_vec = (r - r1) - ANINT((r - r1)/cell_v)*cell_v
+            r = pbc(particle_set(iatom)%r, cell, positive_range=.TRUE.) - p_shift
+            r1 = pbc(particle_set(jatom)%r, cell, positive_range=.TRUE.) - p_shift
+            dist_vec = pbc(r1, r, cell)
             ! Store pbc corrected position and pairwise distance vectors for later reuse
             IF (becke_control%vector_buffer%store_vectors) THEN
                becke_control%vector_buffer%position_vecs(:, iatom) = r(:)
@@ -371,11 +370,7 @@ CONTAINS
                   iatom = cores(j)
                   atom_a = atom_list(iatom)
                   pab(1, 1) = coef
-                  IF (becke_control%vector_buffer%store_vectors) THEN
-                     ra(:) = becke_control%vector_buffer%position_vecs(:, atom_a) + cell_v(:)/2._dp
-                  ELSE
-                     ra(:) = pbc(particle_set(atom_a)%r, cell)
-                  END IF
+                  ra(:) = pbc(particle_set(atom_a)%r, cell, positive_range=.TRUE.)
                   IF (is_constraint(atom_a)) THEN
                      radius = exp_radius_very_extended(la_min=0, la_max=0, lb_min=0, lb_max=0, &
                                                        ra=ra, rb=ra, rp=ra, zetp=alpha, &
@@ -1344,5 +1339,58 @@ CONTAINS
       END DO
 
    END SUBROUTINE cdft_print_hirshfeld_density
+
+! **************************************************************************************************
+!> \brief Compute centered scaled reference coordinates along non-periodic axes.
+!> \param particle_set system particle positions
+!> \param cell simulation cell
+!> \return midpoint scaled coordinates for axes with cell%perd(m) == 0, and 0.0 otherwise
+! **************************************************************************************************
+   PURE FUNCTION becke_nonperd_ref(particle_set, cell) RESULT(s_ref)
+      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), DIMENSION(3)                        :: s_ref
+
+      INTEGER                                            :: iatom, m
+      REAL(KIND=dp), DIMENSION(3)                        :: s, s_max, s_min
+
+      s_ref = 0.0_dp
+      IF (SIZE(particle_set) == 0 .OR. ALL(cell%perd /= 0)) RETURN
+      s_min = HUGE(1.0_dp)
+      s_max = -HUGE(1.0_dp)
+      DO iatom = 1, SIZE(particle_set)
+         s = MATMUL(cell%h_inv, particle_set(iatom)%r)
+         s_min = MIN(s_min, s)
+         s_max = MAX(s_max, s)
+      END DO
+      DO m = 1, 3
+         IF (cell%perd(m) == 0) s_ref(m) = 0.5_dp*(s_min(m) + s_max(m))
+      END DO
+
+   END FUNCTION becke_nonperd_ref
+
+! **************************************************************************************************
+!> \brief Map a PW grid index into the unwrapped coordinate frame along non-periodic axes.
+!> \param idx grid index along axis
+!> \param lb global lower bound pw_grid%bounds(1, m)
+!> \param npt total grid points pw_grid%npts(m)
+!> \param perd axis periodicity flag cell%perd(m)
+!> \param s_ref reference scaled coordinate from becke_nonperd_ref
+!> \return effective grid index step multiplying dh(:, m)
+! **************************************************************************************************
+   PURE INTEGER FUNCTION becke_grid_index(idx, lb, npt, perd, s_ref) RESULT(idx_eff)
+      INTEGER, INTENT(IN)                                :: idx, lb, npt, perd
+      REAL(KIND=dp), INTENT(IN)                          :: s_ref
+
+      INTEGER                                            :: idx0
+
+      idx0 = idx - lb
+      IF (perd == 0) THEN
+         idx_eff = idx0 - NINT(REAL(idx0, dp)/REAL(npt, dp) - s_ref)*npt
+      ELSE
+         idx_eff = idx0
+      END IF
+
+   END FUNCTION becke_grid_index
 
 END MODULE qs_cdft_utils

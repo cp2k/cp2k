@@ -96,7 +96,9 @@ MODULE mixed_cdft_methods
                                               pw_zero
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE qs_cdft_types,                   ONLY: cdft_control_type
-   USE qs_cdft_utils,                   ONLY: becke_cavity_bounds
+   USE qs_cdft_utils,                   ONLY: becke_cavity_bounds,&
+                                              becke_grid_index,&
+                                              becke_nonperd_ref
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -2330,7 +2332,7 @@ CONTAINS
       LOGICAL                                            :: build, mpi_io
       REAL(KIND=dp)                                      :: alpha, chi, coef, ircov, jrcov, ra(3), &
                                                             radius, uij
-      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, dr, r, r1, shift
+      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, k_c, p_shift, r, r1, s_ref
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii_list
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pab
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -2434,26 +2436,20 @@ CONTAINS
       END DO
       CALL pw_env_get(pw_env=mixed_cdft%pw_env, auxbas_pw_pool=auxbas_pw_pool)
       bo = auxbas_pw_pool%pw_grid%bounds_local
-      np = auxbas_pw_pool%pw_grid%npts
-      dr = auxbas_pw_pool%pw_grid%dr
-      shift = -REAL(MODULO(np, 2), dp)*dr/2.0_dp
       IF (store_vectors) THEN
          IF (in_memory) ALLOCATE (pair_dist_vecs(3, natom, natom))
          ALLOCATE (position_vecs(3, natom))
       END IF
-      DO i = 1, 3
-         cell_v(i) = cell%hmat(i, i)
-      END DO
       ALLOCATE (R12(natom, natom))
+      np = auxbas_pw_pool%pw_grid%npts
+      s_ref = becke_nonperd_ref(particle_set, cell)
+      k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+      p_shift = MATMUL(auxbas_pw_pool%pw_grid%dh, k_c)
       DO iatom = 1, natom - 1
          DO jatom = iatom + 1, natom
-            r = particle_set(iatom)%r
-            r1 = particle_set(jatom)%r
-            DO i = 1, 3
-               r(i) = MODULO(r(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-               r1(i) = MODULO(r1(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-            END DO
-            dist_vec = (r - r1) - ANINT((r - r1)/cell_v)*cell_v
+            r = pbc(particle_set(iatom)%r, cell, positive_range=.TRUE.) - p_shift
+            r1 = pbc(particle_set(jatom)%r, cell, positive_range=.TRUE.) - p_shift
+            dist_vec = pbc(r1, r, cell)
             IF (store_vectors) THEN
                position_vecs(:, iatom) = r(:)
                IF (iatom == 1 .AND. jatom == natom) position_vecs(:, jatom) = r1(:)
@@ -2597,11 +2593,7 @@ CONTAINS
                   iatom = cores(j)
                   atom_a = atom_list(iatom)
                   pab(1, 1) = coef
-                  IF (store_vectors) THEN
-                     ra(:) = position_vecs(:, atom_a) + cell_v(:)/2._dp
-                  ELSE
-                     ra(:) = pbc(particle_set(atom_a)%r, cell)
-                  END IF
+                  ra(:) = pbc(particle_set(atom_a)%r, cell, positive_range=.TRUE.)
                   IF (is_constraint(atom_a)) THEN
                      radius = exp_radius_very_extended(la_min=0, la_max=0, lb_min=0, lb_max=0, &
                                                        ra=ra, rb=ra, rp=ra, &
@@ -3248,9 +3240,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_becke_constraint_low'
       REAL(KIND=dp), PARAMETER :: eps_sum_cell_f_all = 1.0E-06_dp
 
-      INTEGER :: dest(2), handle, hi(3), i, iatom, icomm, iforce_eval, index, ip, ispecial, iwork, &
-         j, jatom, jcomm, k, lo(3), my_special_work, my_work, natom, nbuffs, nforce_eval, np(3), &
-         nsent_total, nskipped, offset, offset_repl, source
+      INTEGER :: bounds(2, 3), dest(2), handle, hi(3), i, iatom, icomm, iforce_eval, index, ip, &
+         ispecial, iwork, j, jatom, jcomm, k, lo(3), my_special_work, my_work, natom, nbuffs, &
+         nforce_eval, np(3), nsent_total, nskipped, offset, offset_repl, source
       INTEGER, DIMENSION(:, :), POINTER                  :: nsent
       LOGICAL                                            :: completed_recv, should_communicate
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: skip_me
@@ -3263,9 +3255,10 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_sum_const_dR, d_sum_Pm_dR, &
                                                             distance_vecs, dP_i_dRi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
-      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, dmy_dR_i, dmy_dR_j, &
-                                                            dr, dr1_r2, dr_i_dR, dr_ij_dR, &
-                                                            dr_j_dR, grid_p, r, r1, shift
+      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, dmy_dR_i, dmy_dR_j, dr1_r2, &
+                                                            dr_i_dR, dr_ij_dR, dr_j_dR, grid_p, &
+                                                            k_c, p_shift, r, r1, rk, rkj, s_ref
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: dh
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: cavity, weight
       REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: gradients
@@ -3306,9 +3299,12 @@ CONTAINS
       natom = SIZE(particles%els)
       cdft_control => mixed_cdft%cdft_control
       CALL pw_env_get(pw_env=mixed_cdft%pw_env, auxbas_pw_pool=auxbas_pw_pool)
+      bounds = auxbas_pw_pool%pw_grid%bounds
       np = auxbas_pw_pool%pw_grid%npts
-      dr = auxbas_pw_pool%pw_grid%dr
-      shift = -REAL(MODULO(np, 2), dp)*dr/2.0_dp
+      dh = auxbas_pw_pool%pw_grid%dh
+      s_ref = becke_nonperd_ref(particle_set, cell)
+      k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+      p_shift = MATMUL(dh, k_c)
       ALLOCATE (cell_functions(natom), skip_me(natom))
       IF (store_vectors) THEN
          ALLOCATE (distances(natom))
@@ -3396,9 +3392,6 @@ CONTAINS
       END IF
       cutoffs => cdft_control%becke_control%cutoffs
       should_communicate = .FALSE.
-      DO i = 1, 3
-         cell_v(i) = cell%hmat(i, i)
-      END DO
       DO iwork = my_work, 1, -1
          IF (iwork == 2) THEN
             IF (.NOT. mixed_cdft%is_special) THEN
@@ -3434,6 +3427,8 @@ CONTAINS
                END IF
             END IF
             DO k = LBOUND(weight, 1), UBOUND(weight, 1)
+               rk = (REAL(becke_grid_index(k, bounds(1, 1), np(1), cell%perd(1), s_ref(1)), dp) - &
+                     k_c(1))*dh(:, 1)
                DO j = LBOUND(weight, 2), UBOUND(weight, 2)
                   ! Check if any of the buffers have become available for deallocation
                   IF (should_communicate) THEN
@@ -3475,13 +3470,14 @@ CONTAINS
                      completed_recv = mp_testall(req_recv)
                   END IF
                   !
+                  rkj = rk + (REAL(becke_grid_index(j, bounds(1, 2), np(2), cell%perd(2), s_ref(2)), dp) - &
+                              k_c(2))*dh(:, 2)
                   DO i = LBOUND(weight, 3), UBOUND(weight, 3)
                      IF (cdft_control%becke_control%cavity_confine) THEN
                         IF (cavity(k, j, i) < cdft_control%becke_control%eps_cavity) CYCLE
                      END IF
-                     grid_p(1) = k*dr(1) + shift(1)
-                     grid_p(2) = j*dr(2) + shift(2)
-                     grid_p(3) = i*dr(3) + shift(3)
+                     grid_p = rkj + (REAL(becke_grid_index(i, bounds(1, 3), np(3), cell%perd(3), s_ref(3)), dp) - &
+                                     k_c(3))*dh(:, 3)
                      nskipped = 0
                      cell_functions = 1.0_dp
                      skip_me = .FALSE.
@@ -3510,7 +3506,7 @@ CONTAINS
                         IF (store_vectors) THEN
                            IF (distances(iatom) == 0.0_dp) THEN
                               r = position_vecs(:, iatom)
-                              dist_vec = (r - grid_p) - ANINT((r - grid_p)/cell_v)*cell_v
+                              dist_vec = pbc(grid_p, r, cell)
                               dist1 = NORM2(dist_vec)
                               distance_vecs(:, iatom) = dist_vec
                               distances(iatom) = dist1
@@ -3519,11 +3515,8 @@ CONTAINS
                               dist1 = distances(iatom)
                            END IF
                         ELSE
-                           r = particle_set(iatom)%r
-                           DO ip = 1, 3
-                              r(ip) = MODULO(r(ip), cell%hmat(ip, ip)) - cell%hmat(ip, ip)/2._dp
-                           END DO
-                           dist_vec = (r - grid_p) - ANINT((r - grid_p)/cell_v)*cell_v
+                           r = pbc(particle_set(iatom)%r, cell, positive_range=.TRUE.) - p_shift
+                           dist_vec = pbc(grid_p, r, cell)
                            dist1 = NORM2(dist_vec)
                         END IF
                         IF (dist1 <= cutoffs(iatom)) THEN
@@ -3539,7 +3532,7 @@ CONTAINS
                                  IF (store_vectors) THEN
                                     IF (distances(jatom) == 0.0_dp) THEN
                                        r1 = position_vecs(:, jatom)
-                                       dist_vec = (r1 - grid_p) - ANINT((r1 - grid_p)/cell_v)*cell_v
+                                       dist_vec = pbc(grid_p, r1, cell)
                                        dist2 = NORM2(dist_vec)
                                        distance_vecs(:, jatom) = dist_vec
                                        distances(jatom) = dist2
@@ -3548,18 +3541,15 @@ CONTAINS
                                        dist2 = distances(jatom)
                                     END IF
                                  ELSE
-                                    r1 = particle_set(jatom)%r
-                                    DO ip = 1, 3
-                                       r1(ip) = MODULO(r1(ip), cell%hmat(ip, ip)) - cell%hmat(ip, ip)/2._dp
-                                    END DO
-                                    dist_vec = (r1 - grid_p) - ANINT((r1 - grid_p)/cell_v)*cell_v
+                                    r1 = pbc(particle_set(jatom)%r, cell, positive_range=.TRUE.) - p_shift
+                                    dist_vec = pbc(grid_p, r1, cell)
                                     dist2 = NORM2(dist_vec)
                                  END IF
                                  IF (in_memory) THEN
                                     IF (store_vectors) THEN
                                        dr1_r2 = pair_dist_vecs(:, iatom, jatom)
                                     ELSE
-                                       dr1_r2 = (r - r1) - ANINT((r - r1)/cell_v)*cell_v
+                                       dr1_r2 = pbc(r1, r, cell)
                                     END IF
                                     IF (dist2 <= th) dist2 = th
                                     tmp_const = (R12(iatom, jatom)**3)
@@ -3671,7 +3661,7 @@ CONTAINS
                      END DO
                      IF (in_memory) THEN
                         DO iatom = 1, natom
-                           IF (ABS(sum_cell_f_all) > 0.0_dp) THEN
+                           IF (ABS(sum_cell_f_all) > eps_sum_cell_f_all) THEN
                               gradients(3*(iatom - 1) + 1:3*(iatom - 1) + 3, k, j, i) = &
                                  d_sum_const_dR(:, iatom)/sum_cell_f_all - sum_cell_f_constr* &
                                  d_sum_Pm_dR(:, iatom)/(sum_cell_f_all**2)
