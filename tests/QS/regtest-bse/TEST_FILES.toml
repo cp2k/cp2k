@@ -78,6 +78,10 @@
   {matcher = "BSE_osc_str_n2_UKS_ABBA", tol = 7e-02, ref = 0.589},
   {matcher = "BSE_ampl_n2_UKS_ABBA", tol = 7e-02, ref = 0.7132}
 ]
+"ABBA_H2_PBE_UKS_evGW0.inp"               = [
+  {matcher = "BSE_1st_excit_ener_UKS_ABBA", tol = 2e-05, ref = 10.8464},
+  {matcher = "BSE_2nd_excit_ener_UKS_ABBA", tol = 2e-05, ref = 16.1211}
+]
 "TDA_O2_PBE_UKS_G0W0.inp"                 = [
   {matcher = "BSE_1st_excit_ener_UKS", tol = 1e-03, ref = 5.6071},
   {matcher = "BSE_2nd_excit_ener_UKS", tol = 1e-03, ref = 5.6071}
