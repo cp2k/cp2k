@@ -12,6 +12,10 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_X_ll_fft
+   USE, INTRINSIC :: ISO_C_BINDING,     ONLY: C_ASSOCIATED,&
+                                              C_F_POINTER,&
+                                              C_LOC,&
+                                              C_PTR
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE fft_tools,                       ONLY: BWFFT,&
                                               fft_allocate,&
@@ -31,6 +35,13 @@ MODULE ri_rs_kp_X_ll_fft
                                               z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
+   USE offload_api,                     ONLY: offload_buffer_d2h,&
+                                              offload_buffer_h2d,&
+                                              offload_buffer_type,&
+                                              offload_create_buffer,&
+                                              offload_device_synchronize,&
+                                              offload_free_buffer,&
+                                              offload_get_buffer_device_pointer
    USE ri_rs_kp_setup,                  ONLY: local_index_of_q_points_of_rank
    USE ri_rs_kp_types,                  ONLY: X_ll_fft_batch_type,&
                                               X_ll_fft_type,&
@@ -509,18 +520,26 @@ CONTAINS
 !> \param received Source-major receive buffer
 !> \param recv_displs Start of each source rank's block
 !> \param column_batch Output column_batch through its last diagonal row
+!> \param parallel Distribute the panel columns across threads
 ! **************************************************************************************************
-   SUBROUTINE unpack_ll_columns(work, first_col, n_cols, i_job, received, recv_displs, column_batch)
+   SUBROUTINE unpack_ll_columns(work, first_col, n_cols, i_job, received, recv_displs, column_batch, parallel)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: work
       INTEGER, INTENT(IN)                                :: first_col, n_cols, i_job
       COMPLEX(KIND=dp), INTENT(IN)                       :: received(:)
       INTEGER, INTENT(IN)                                :: recv_displs(0:)
       COMPLEX(KIND=dp), INTENT(OUT)                      :: column_batch(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: parallel
 
       INTEGER                                            :: i_batch_col, i_col, i_rank, last_col, &
                                                             offset, row_first, row_last, segment
+      LOGICAL                                            :: distribute
 
+      distribute = .FALSE.
+      IF (PRESENT(parallel)) distribute = parallel
       last_col = first_col + n_cols - 1
+      !$OMP PARALLEL DO IF(distribute) DEFAULT(NONE) SCHEDULE(STATIC) &
+      !$OMP SHARED(first_col,last_col,work,received,recv_displs,i_job,column_batch) &
+      !$OMP PRIVATE(i_batch_col,segment,i_rank,row_first,row_last,offset)
       DO i_col = first_col, last_col
          i_batch_col = i_col - first_col + 1
          DO segment = work%column_segments(i_col), work%column_segments(i_col + 1) - 1
@@ -533,6 +552,7 @@ CONTAINS
          column_batch(i_col, i_batch_col) = CMPLX(0.5_dp*REAL(column_batch(i_col, i_batch_col), dp), 0.0_dp, dp)
          column_batch(i_col + 1:last_col, i_batch_col) = z_zero
       END DO
+      !$OMP END PARALLEL DO
    END SUBROUTINE unpack_ll_columns
 
 ! **************************************************************************************************
@@ -1359,7 +1379,13 @@ CONTAINS
                                                             work(:, :, :)
       INTEGER :: block_size, first, handle, i_column, i_job, iv, job, last, n_grid, n_jobs, n_output, &
                  n_parts, n_recv, n_vectors, n_workers, width
-      LOGICAL                                            :: projected
+      INTEGER, PARAMETER                                 :: panel = 256
+      LOGICAL                                            :: projected, resident
+      TYPE(offload_buffer_type)                          :: y_buf, out_buf, u_buf, w_buf
+      COMPLEX(dp), POINTER, CONTIGUOUS                   :: y_dev(:, :), out_dev(:, :), &
+                                                            u_dev(:, :), w_dev(:, :)
+      COMPLEX(dp), POINTER, CONTIGUOUS                   :: y_host(:, :), out_host(:, :), &
+                                                            u_host(:, :)
       INTEGER :: recv_displs(0:para_env%num_pe - 1)
 
       CALL timeset(routineN, handle)
@@ -1391,15 +1417,39 @@ CONTAINS
       IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
       block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
-      IF (.NOT. projected) CALL fft%gemm%prepare(n_workers)
-      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
-                ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
-      IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
+      CALL fft%gemm%prepare(MERGE(1, n_workers, projected))
+      resident = projected .AND. n_jobs > 0 .AND. n_vectors > 0 .AND. fft%last_col >= fft%first_col .AND. &
+                 C_ASSOCIATED(fft%gemm%worker(1)%spla_context) .AND. &
+                 2_int_8*MAX(n_grid, n_vectors)*MAX(n_vectors, panel) <= HUGE(0)
+      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)))
+      IF (resident) THEN
+         CALL complex_buffer(y_buf, n_grid, n_vectors, y_dev, y_host)
+         CALL complex_buffer(out_buf, n_vectors, n_vectors, out_dev, out_host)
+         CALL complex_buffer(u_buf, n_grid, panel, u_dev, u_host)
+         CALL complex_buffer(w_buf, panel, n_vectors, w_dev)
+      ELSE
+         ALLOCATE (ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
+         IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
+      END IF
       i_column = 0
       DO first = 1, MAXVAL(counts), width
          CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &
                                received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
+         IF (resident) THEN
+            DO i_job = 1, n_recv
+               job = first + i_job - 1
+               y_host(:, :) = vectors(:, :, job)
+               out_host(:, :) = products(:, :, job)
+               CALL offload_buffer_h2d(y_buf, 2*SIZE(y_host))
+               CALL offload_buffer_h2d(out_buf, 2*SIZE(out_host))
+               CALL project_panels(i_job, y_dev)
+               CALL offload_buffer_d2h(out_buf, 2*SIZE(out_host))
+               CALL offload_device_synchronize()
+               products(:, :, job) = out_host
+            END DO
+            CYCLE
+         END IF
          ! Each worker updates disjoint columns in the original grid order.
          !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
          !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products) PRIVATE(job, last)
@@ -1413,9 +1463,62 @@ CONTAINS
          !$OMP END PARALLEL DO
       END DO
       CPASSERT(i_column == SIZE(X_ll_q, 3))
+      IF (resident) THEN
+         CALL offload_free_buffer(w_buf)
+         CALL offload_free_buffer(u_buf)
+         CALL offload_free_buffer(out_buf)
+         CALL offload_free_buffer(y_buf)
+      END IF
       CALL timestop(handle)
 
    CONTAINS
+
+! **************************************************************************************************
+!> \brief ...
+!> \param buffer ...
+!> \param rows ...
+!> \param cols ...
+!> \param device ...
+!> \param host ...
+! **************************************************************************************************
+      SUBROUTINE complex_buffer(buffer, rows, cols, device, host)
+         TYPE(offload_buffer_type), INTENT(INOUT)           :: buffer
+         INTEGER, INTENT(IN)                                :: rows, cols
+         COMPLEX(dp), CONTIGUOUS, INTENT(OUT), POINTER      :: device(:, :)
+         COMPLEX(dp), CONTIGUOUS, INTENT(OUT), OPTIONAL, &
+            POINTER                                         :: host(:, :)
+
+         TYPE(C_PTR)                                        :: ptr
+
+         CALL offload_create_buffer(2*rows*cols, buffer)
+         CALL offload_get_buffer_device_pointer(buffer, ptr)
+         CALL C_F_POINTER(ptr, device, [rows, cols])
+         IF (PRESENT(host)) CALL C_F_POINTER(C_LOC(buffer%host_buffer(1)), host, [rows, cols])
+      END SUBROUTINE complex_buffer
+
+! **************************************************************************************************
+!> \brief ...
+!> \param point ...
+!> \param y ...
+! **************************************************************************************************
+      SUBROUTINE project_panels(point, y)
+         INTEGER, INTENT(IN)                                :: point
+         COMPLEX(dp), INTENT(IN)                            :: y(n_grid, n_vectors)
+
+         INTEGER                                            :: col, nc, stop_col
+
+         DO col = fft%first_col, fft%last_col, panel
+            stop_col = MIN(col + panel - 1, fft%last_col)
+            nc = stop_col - col + 1
+            CALL unpack_ll_columns(fft, col, nc, point, received, recv_displs, u_host, parallel=.TRUE.)
+            CALL offload_buffer_h2d(u_buf, 2*n_grid*nc)
+            CALL offload_device_synchronize()
+            CALL fft%gemm%worker(1)%gemm_z('C', 'N', nc, n_vectors, stop_col, z_one, u_dev, n_grid, &
+                                           y, n_grid, z_zero, w_dev, panel)
+            CALL fft%gemm%worker(1)%gemm_z('C', 'N', n_vectors, n_vectors, nc, z_one, y(col, 1), n_grid, &
+                                           w_dev, panel, z_one, out_dev, n_vectors)
+         END DO
+      END SUBROUTINE project_panels
 
 ! **************************************************************************************************
 !> \brief Apply the triangular grid panels to one point and a block of vector columns.
