@@ -35,6 +35,13 @@ case "${with_openblas}" in
       tar -zxf ${openblas_pkg}
       cd OpenBLAS-${openblas_ver}
 
+      openblas_make_args=()
+      if [ "${SYSTEM_ARCH}" = x86_64 ] && [ "$(uname -s)" = Linux ]; then
+        # Keep LAPACK calls inside OpenBLAS. The prebuilt CPU LibTorch also
+        # exports zdotc_, but with an incompatible complex return convention.
+        openblas_make_args+=("LDFLAGS=${LDFLAGS:+${LDFLAGS} }-Wl,-Bsymbolic-functions")
+      fi
+
       # Build OpenBLAS with DYNAMIC_ARCH unless native architecture is requested.
       # If the latter fails, then build with DYNAMIC_ARCH. Relying on DYNAMIC_ARCH
       # is more flexible and more reliable on ARM64. However, it increaes the time
@@ -56,7 +63,7 @@ case "${with_openblas}" in
         echo "Installing OpenBLAS library for native target"
         # OpenBLAS detects the native CPU target automatically when TARGET is
         # not specified. If that fails, fall back to a DYNAMIC_ARCH build.
-        if ! make -j $(get_nprocs) \
+        if ! make "${openblas_make_args[@]}" -j $(get_nprocs) \
           MAKE_NB_JOBS=0 \
           NUM_THREADS=128 \
           USE_OPENMP=1 \
@@ -72,7 +79,7 @@ case "${with_openblas}" in
       fi
       if [ "0" != "${BUILD_DYNAMIC}" ]; then
         echo "Installing OpenBLAS library for dynamic target"
-        make -j $(get_nprocs) \
+        make "${openblas_make_args[@]}" -j $(get_nprocs) \
           DYNAMIC_ARCH=1 \
           MAKE_NB_JOBS=0 \
           NUM_THREADS=128 \
@@ -83,7 +90,7 @@ case "${with_openblas}" in
           PREFIX="${pkg_install_dir}" \
           > make.log 2>&1 || tail_excerpt make.log
       fi
-      make MAKE_NB_JOBS=0 PREFIX="${pkg_install_dir}" install > install.log 2>&1 || tail_excerpt install.log
+      make "${openblas_make_args[@]}" MAKE_NB_JOBS=0 PREFIX="${pkg_install_dir}" install > install.log 2>&1 || tail_excerpt install.log
       cd ..
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage2/$(basename ${SCRIPT_NAME})"
     fi
