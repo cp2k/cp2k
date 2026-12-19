@@ -48,8 +48,7 @@
 /src/grid/gpu                @mtaillefumier
 
 # SIRIUS
-/src/sirius_interface.F      @mtaillefumier @RMeli
-/src/*pwdft*                 @mtaillefumier @RMeli
+/src/pwdft/                  @mtaillefumier @RMeli @DCM-Uni-Paderborn
 
 # DLA-Future
 /src/fm/*dlaf*               @RMeli @mtaillefumier
