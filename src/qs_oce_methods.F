@@ -203,7 +203,7 @@ CONTAINS
                DO ipgf = 1, npgfb(jset)
                   DO lshell = lb_min(jset), lb_max(jset)
                      IF (zetb(ipgf, jset) >= zisominb(lshell)) THEN
-                        igau = n*(ipgf - 1) + ncoset(lshell - 1)
+                        igau = ncob_max*(ipgf - 1) + ncoset(lshell - 1)
                         ovs_ws(1:np_sph, igau + 1:igau + nco(lshell), 1:maxder) = 0.0_dp
                      END IF
                   END DO
@@ -434,8 +434,7 @@ CONTAINS
             DO lshell = lb_min(jset), lb_max(jset)
                radius = exp_radius(lshell, zetb(ipgf, jset), eps_fit, 1.0_dp)
                IF (radius < rc) THEN
-                  n = ncoset(lb_max(jset)) - ncoset(lb_min(jset) - 1)
-                  igau = n*(ipgf - 1) + ncoset(lshell - 1)
+                  igau = ncoset(lb_max(jset))*(ipgf - 1) + ncoset(lshell - 1)
                   ovs(:, igau + 1 + m1:igau + nco(lshell) + m1) = 0.0_dp
                END IF
             END DO
