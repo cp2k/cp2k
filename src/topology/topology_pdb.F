@@ -109,8 +109,8 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: line
       CHARACTER(LEN=default_string_length)               :: record, root_mol_name, strtmp
-      INTEGER                                            :: handle, id0, inum_mol, istat, iw, natom, &
-                                                            newsize
+      INTEGER                                            :: handle, id0, inum_model, inum_mol, &
+                                                            istat, iw, natom, newsize
       LOGICAL                                            :: my_end
       REAL(KIND=dp)                                      :: pfactor
       TYPE(atom_info_type), POINTER                      :: atom_info
@@ -148,6 +148,7 @@ CONTAINS
 
       natom = 0
       inum_mol = 1
+      inum_model = 0
       WRITE (UNIT=root_mol_name, FMT='(A3,I0)') "MOL", inum_mol
       DO
          line = ""
@@ -248,6 +249,11 @@ CONTAINS
             WRITE (UNIT=root_mol_name, FMT='(A3,I0)') "MOL", inum_mol
          CASE ("REMARK")
             IF (iw > 0) WRITE (UNIT=iw, FMT=*) TRIM(line)
+         CASE ("MODEL")
+            inum_model = inum_model + 1
+            IF (iw > 0) WRITE (UNIT=iw, FMT="(A6,4X,I4)") ADJUSTL(record), inum_model
+         CASE ("ENDMDL")
+            IF (iw > 0) WRITE (UNIT=iw, FMT="(A6)") ADJUSTL(record)
          CASE ("END")
             EXIT
          CASE DEFAULT
@@ -273,6 +279,11 @@ CONTAINS
       IF (iw > 0) THEN
          WRITE (UNIT=iw, FMT="(T2,A)") &
             "END of PDB data read from file "//TRIM(topology%coord_file_name)
+      END IF
+
+      IF (inum_model > 1) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Presence of more than 1 model in the PDB file is not supported!")
       END IF
 
       topology%natoms = natom
