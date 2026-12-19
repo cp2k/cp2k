@@ -1193,7 +1193,7 @@ CONTAINS
                                        ri_rs_kp%ri_rs%atomic_kind_set, &
                                        ri_rs_kp%ri_rs%cell, ri_rs_kp%ri_rs%n_atom, &
                                        ri_rs_kp%ri_rs%para_env, &
-                                       ri_rs_kp%ri_rs%particle_set)
+                                       ri_rs_kp%ri_rs%particle_set, derivative_order=1)
       ALLOCATE (integral_workspace(0:omp_get_max_threads() - 1), &
                 derivative_workspace(0:omp_get_max_threads() - 1))
       !$OMP PARALLEL DEFAULT(NONE) SHARED(integral_context, integral_workspace, &
