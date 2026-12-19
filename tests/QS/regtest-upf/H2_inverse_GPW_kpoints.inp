@@ -28,9 +28,9 @@
     &END QS
     &SCF
       EPS_SCF 1.E-12
-      MAX_SCF 120
+      MAX_SCF ${MAX_STEPS-120}
       @IF ${SOLVER-DIAG} == OT
-      SCF_GUESS CORE
+      SCF_GUESS ${GUESS-CORE}
       &OT
         LINESEARCH NONE
         MINIMIZER LBFGS

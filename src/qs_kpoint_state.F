@@ -69,9 +69,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Reconstructs fixed-rank complex k-point orbitals from a density kernel.
-!>        The density and overlap must first be transferred to kp%ot_hmat and kp%ot_smat. The
-!>        largest natural-orbital subspace gives a metric-defined fixed-rank projector without
-!>        replacing the guess by the ground-state projector of its initial Hamiltonian.
+!>        Use the native Bloch density when available, otherwise the density in kp%ot_hmat.
+!>        The overlap must first be transferred to kp%ot_smat. The most occupied natural
+!>        orbitals define a fixed-rank projector in this metric, preserving the density guess
+!>        instead of replacing it by the ground-state projector of the initial Hamiltonian.
 !> \param kpoints K-point environment containing the transferred density and overlap matrices.
 ! **************************************************************************************************
    SUBROUTINE qs_kpoint_state_prepare_fixed_density(kpoints)
@@ -116,7 +117,13 @@ CONTAINS
 
             CALL cp_fm_struct_create(active_struct, template_fmstruct=cmo_coeff%matrix_struct, &
                                      ncol_global=nocc)
-            CALL cp_fm_to_cfm(kp%ot_hmat(1, ispin), kp%ot_hmat(2, ispin), matrix_p)
+            IF (ALLOCATED(kpoints%native_density)) THEN
+               CPASSERT(kpoints%native_density_seeded)
+               ! The real-space image transform need not preserve the complete Bloch density.
+               CALL cp_cfm_to_cfm(kpoints%native_density(ikpoint_local, ispin), matrix_p)
+            ELSE
+               CALL cp_fm_to_cfm(kp%ot_hmat(1, ispin), kp%ot_hmat(2, ispin), matrix_p)
+            END IF
             CALL cp_cfm_create(projected, active_struct, name="fixed-density natural orbitals")
             CALL cp_cfm_create(density_metric, square_struct, name="natural-orbital metric")
             CALL cp_cfm_create(density_work, square_struct, name="natural-orbital work")
