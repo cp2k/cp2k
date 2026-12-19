@@ -50,15 +50,20 @@ CONTAINS
 !> \param basis_cntrl ...
 !> \param basis_type ...
 !> \param basis_sort ...
+!> \param orb_basis orbital basis from which the RI_AUX basis is made, instead of the basis_type of
+!>        qs_kind
 !> \date    01.11.2017
 !> \author  JGH
 ! **************************************************************************************************
-   SUBROUTINE create_ri_aux_basis_set(ri_aux_basis_set, qs_kind, basis_cntrl, basis_type, basis_sort)
+   SUBROUTINE create_ri_aux_basis_set(ri_aux_basis_set, qs_kind, basis_cntrl, basis_type, &
+                                      basis_sort, &
+                                      orb_basis)
       TYPE(gto_basis_set_type), POINTER                  :: ri_aux_basis_set
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       INTEGER, INTENT(IN)                                :: basis_cntrl
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
       INTEGER, INTENT(IN), OPTIONAL                      :: basis_sort
+      TYPE(gto_basis_set_type), OPTIONAL, POINTER        :: orb_basis
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: bsname, kname
@@ -85,7 +90,9 @@ CONTAINS
       !
       CPASSERT(.NOT. ASSOCIATED(ri_aux_basis_set))
       NULLIFY (orb_basis_set, econf)
-      IF (.NOT. PRESENT(basis_type)) THEN
+      IF (PRESENT(orb_basis)) THEN
+         orb_basis_set => orb_basis
+      ELSE IF (.NOT. PRESENT(basis_type)) THEN
          CALL get_qs_kind(qs_kind, basis_set=orb_basis_set, basis_type="ORB")
       ELSE
          CALL get_qs_kind(qs_kind, basis_set=orb_basis_set, basis_type=basis_type)
