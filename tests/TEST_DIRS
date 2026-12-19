@@ -301,6 +301,7 @@ QS/regtest-admm-qps-2                                       libint
 QS/regtest-constant-potential
 QS/regtest-gpw-2-1
 QS/regtest-gamma-frozen-density
+QS/regtest-bader
 QS/regtest-acc-5-2                                          libint
 QS/regtest-smeagol-2                                        libsmeagol
 QS/regtest-ot-3-3
