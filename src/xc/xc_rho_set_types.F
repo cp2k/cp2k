@@ -170,7 +170,7 @@ CONTAINS
       ELSE
          NULLIFY (rho_set%rho_1_3)
       END IF
-      IF (rho_set%owns%rho_spin) THEN
+      IF (rho_set%owns%rho_spin_1_3) THEN
          IF (ASSOCIATED(rho_set%rhoa_1_3)) THEN
             DEALLOCATE (rho_set%rhoa_1_3)
          END IF

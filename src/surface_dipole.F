@@ -199,8 +199,9 @@ CONTAINS
       IF (dft_control%pos_dir_surf_dip < 0.0_dp) THEN
          ilayer_min = ilow - 1 + MINLOC(ABS(rhoavsurf(ilow:iup)), 1)
       ELSE
-         pos_surf_dip = dft_control%pos_dir_surf_dip*bohr
-         ilayer_min = ilow - 1 + NINT(pos_surf_dip/dh(idir_surfdip, idir_surfdip)) + 1
+         pos_surf_dip = MODULO(dft_control%pos_dir_surf_dip*bohr, &
+                               ngrid(idir_surfdip)*dh(idir_surfdip, idir_surfdip))
+         ilayer_min = ilow + MODULO(NINT(pos_surf_dip/dh(idir_surfdip, idir_surfdip)), ngrid(idir_surfdip))
       END IF
       rhoav_min = ABS(rhoavsurf(ilayer_min))
       IF (rhoav_min >= 1.E-5_dp) THEN
@@ -257,8 +258,10 @@ CONTAINS
          vdip = vdip*cutoff
 
          IF (idir_surfdip == 3) THEN
-            vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), irho) = &
-               vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), irho) + vdip
+            IF (irho >= bo(1, 3) .AND. irho <= bo(2, 3)) THEN
+               vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), irho) = &
+                  vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), irho) + vdip
+            END IF
          ELSE IF (idir_surfdip == 2) THEN
             IF (irho >= bo(1, 2) .AND. irho <= bo(2, 2)) THEN
                vdip_r%array(bo(1, 1):bo(2, 1), irho, bo(1, 3):bo(2, 3)) = &
