@@ -54,6 +54,14 @@
       &END EWALD
     &END POISSON
   &END MM
+  &PRINT
+    &FORCES ON
+      INCLUDE_FIXED_ATOMS TRUE
+      &EACH
+        MD 20
+      &END EACH
+    &END FORCES
+  &END PRINT
   &SUBSYS
     &CELL
       ABC 13.858 13.858 13.858
