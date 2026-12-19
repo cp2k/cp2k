@@ -25,7 +25,7 @@ MODULE skala_torch_api
       torch_model_prepare_higher_derivatives, &
       torch_tensor_item_double, torch_tensor_release, torch_tensor_type, &
       torch_tensor_weighted_sum, torch_tensor_weighted_sum_segments_total
-#include "../base/base_uses.f90"
+#include "../../base/base_uses.f90"
 
    IMPLICIT NONE
 

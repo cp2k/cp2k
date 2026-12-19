@@ -40,7 +40,7 @@ MODULE skala_model_selection
         skala_gapw_density_partition_none, skala_gapw_density_partition_soft_only, &
         skala_gapw_direct_valence, skala_gapw_paw_one_center, skala_gapw_paw_one_center_split, &
         skala_gpw_atom_partition_smooth
-#include "../base/base_uses.f90"
+#include "../../base/base_uses.f90"
 
    IMPLICIT NONE
 
@@ -397,7 +397,8 @@ CONTAINS
       IF (desc%kind /= skala_backend_native) RETURN
 
       IF (desc%atom_chunk_max_rows < -1) THEN
-         CALL cp_abort(__LOCATION__, "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
+         CALL cp_abort(__LOCATION__, &
+                       "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
       END IF
       SELECT CASE (desc%layout)
       CASE (skala_gapw_common_grid, skala_gapw_atom_composite_grid)

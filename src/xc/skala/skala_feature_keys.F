@@ -14,7 +14,7 @@
 ! **************************************************************************************************
 MODULE skala_feature_keys
    USE kinds,                           ONLY: default_string_length
-#include "../base/base_uses.f90"
+#include "../../base/base_uses.f90"
 
    IMPLICIT NONE
 

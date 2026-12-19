@@ -1558,13 +1558,13 @@ list(
   xc_adiabatic_methods.F
   xc_adiabatic_utils.F
   xc/cp_linked_list_xc_deriv.F
-  xc/skala_env_types.F
-  xc/skala_feature_keys.F
-  xc/skala_gpw_features.F
-  xc/skala_gpw_functional.F
-  xc/skala_model_selection.F
-  xc/skala_periodic_partition.F
-  xc/skala_torch_api.F
+  xc/skala/skala_env_types.F
+  xc/skala/skala_feature_keys.F
+  xc/skala/skala_gpw_features.F
+  xc/skala/skala_gpw_functional.F
+  xc/skala/skala_model_selection.F
+  xc/skala/skala_periodic_partition.F
+  xc/skala/skala_torch_api.F
   xc_pot_saop.F
   xc_write_output.F
   xc/xc_atom.F
@@ -1726,5 +1726,5 @@ set(CP2K_PROGS_F
     motion/dumpdcd.F
     motion/xyz2dcd.F
     nequip_unittest.F
-    xc/skala_periodic_partition_unittest.F
+    xc/skala/skala_periodic_partition_unittest.F
     gx_ac_unittest.F)

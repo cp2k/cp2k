@@ -532,7 +532,7 @@ add_executable(cp_cfm_diag_unittest fm/cp_cfm_diag_unittest.F)
 add_executable(atom_upf_unittest pseudopotentials/atom_upf_unittest.F)
 add_executable(xc_semilocal_unittest xc/xc_semilocal_unittest.F)
 add_executable(skala_periodic_partition_unittest
-               xc/skala_periodic_partition_unittest.F)
+               xc/skala/skala_periodic_partition_unittest.F)
 add_executable(upf_projector_integrals_unittest
                pseudopotentials/upf_projector_integrals_unittest.F)
 add_executable(semilocal_ecp_unittest pseudopotentials/semilocal_ecp_unittest.F)
