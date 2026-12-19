@@ -29,11 +29,11 @@ MODULE kpoint_transform
                                               rskp_backend_gemm
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: cell_to_k_grid_fft,&
-                                              cell_to_k_grid_prepare,&
-                                              cell_to_k_grid_release,&
-                                              cell_to_k_grid_work_type,&
-                                              lattice_fft_profile_type
+   USE kpoint_lattice_fft,              ONLY: &
+        cell_to_k_grid_fft, cell_to_k_grid_prepare, cell_to_k_grid_release, &
+        cell_to_k_grid_work_type, k_grid_to_cell_execute, k_grid_to_cell_prepare, &
+        k_grid_to_cell_release, k_grid_to_cell_work_type, lattice_fft_profile_type, &
+        regular_kpoint_grid
    USE local_gemm_api,                  ONLY: local_gemm_ctxt_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: twopi,&
@@ -2278,6 +2278,161 @@ CONTAINS
    END SUBROUTINE k_grid_to_cell_phase_prepare
 
 ! **************************************************************************************************
+!> \brief FFT-assisted weighted K-to-R contraction of one AO block before real-space rotation.
+!>        The operation-group k list, weights, gauge factors, image multiplicities and
+!>        transposition signs match the direct GEMM contraction. Irregular groups return
+!>        handled=.FALSE. so the caller can retain the direct phase-sum path.
+!> \param source borrowed local matrices by k point, real/imaginary component and spin
+!> \param tiles local FM intervals by atom, k, component and spin
+!> \param ikp_index local source indices for this symmetry contribution
+!> \param xkp target reciprocal coordinates for this symmetry contribution
+!> \param weight contribution weights including symmetry multiplicity
+!> \param images translations, real multiplicities and imaginary sign sums
+!> \param source_pair source AO atom pair
+!> \param block_shape source AO block dimensions
+!> \param block_offset global offset of the source block
+!> \param shift column-minus-row gauge shift
+!> \param time_reversal conjugate the source before applying its gauge phase
+!> \param trans conjugate the imaginary contribution on transposition
+!> \param nkp_grid candidate regular reciprocal-grid dimensions
+!> \param sums flattened source blocks by image and spin
+!> \param handled true when the FFT contraction was performed
+! **************************************************************************************************
+   SUBROUTINE k_grid_to_cell_contract_fft(source, tiles, ikp_index, xkp, weight, images, source_pair, &
+                                          block_shape, block_offset, shift, time_reversal, trans, &
+                                          nkp_grid, sums, handled)
+      TYPE(cp_fm_p_type), INTENT(IN)                     :: source(:, :, :)
+      INTEGER, INTENT(IN)                                :: tiles(:, :, :, :, :), ikp_index(:)
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :), weight(:)
+      INTEGER, INTENT(IN)                                :: images(:, :), source_pair(2), &
+                                                            block_shape(2), block_offset(2), &
+                                                            shift(3)
+      LOGICAL, INTENT(IN)                                :: time_reversal, trans
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET  :: sums(:, :, :)
+      LOGICAL, INTENT(OUT)                               :: handled
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: values_k(:, :, :), values_rs(:, :, :)
+      INTEGER                                            :: a, b, e, i, ic, ifirst, ii, ikp, ilast, &
+                                                            image, ispin, j, jj, k, nc, nclass, &
+                                                            nelement, nfield, nimage, nk, nspin
+      INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:)
+      LOGICAL                                            :: real_only, used_fft
+      REAL(KIND=dp)                                      :: coeff, pi_value, pr_value
+      REAL(KIND=dp), ALLOCATABLE                         :: elem_i(:), elem_r(:), red_real(:, :), &
+                                                            red_sin(:, :), zero_sum(:)
+      REAL(KIND=dp), DIMENSION(2, 2)                     :: gauge
+      TYPE(cp_fm_type), POINTER                          :: matrix
+      TYPE(k_grid_to_cell_work_type)                     :: work
+
+      handled = .FALSE.
+      nc = SIZE(source, 2)
+      nspin = SIZE(source, 3)
+      real_only = nc == 1
+      nk = SIZE(ikp_index)
+      a = source_pair(1)
+      b = source_pair(2)
+      nelement = block_shape(1)*block_shape(2)
+      nimage = SIZE(images, 2)
+      IF (nelement == 0 .OR. nimage == 0 .OR. nk == 0) THEN
+         handled = .TRUE.
+         RETURN
+      END IF
+      IF (.NOT. regular_kpoint_grid(xkp, nkp_grid, allow_incomplete=.TRUE.)) RETURN
+
+      CALL rskp_image_classes(images(1:3, :), image_class, cells)
+      nclass = SIZE(cells, 2)
+      IF (nclass > 0) THEN
+         CALL k_grid_to_cell_prepare(work, xkp, nkp_grid, cells, weights=weight, &
+                                     allow_incomplete=.TRUE.)
+      END IF
+      nfield = MERGE(2*nelement, nelement, nc == 2)
+
+      ALLOCATE (elem_r(nelement), elem_i(nelement))
+      ALLOCATE (red_real(nelement, MAX(1, nclass)))
+      IF (nc == 2) ALLOCATE (red_sin(nelement, MAX(1, nclass)))
+      ALLOCATE (values_k(nfield, 1, nk), zero_sum(nelement))
+
+      DO ispin = 1, nspin
+         values_k = (0.0_dp, 0.0_dp)
+         zero_sum = 0.0_dp
+         DO k = 1, nk
+            elem_r = 0.0_dp
+            elem_i = 0.0_dp
+            ikp = ikp_index(k)
+            DO ic = 1, nc
+               matrix => source(ikp, ic, ispin)%matrix
+               ifirst = tiles(1, a, ikp, ic, ispin)
+               ilast = tiles(2, a, ikp, ic, ispin)
+               IF (ifirst > ilast) CYCLE
+               IF (tiles(3, b, ikp, ic, ispin) > tiles(4, b, ikp, ic, ispin)) CYCLE
+               DO j = tiles(3, b, ikp, ic, ispin), tiles(4, b, ikp, ic, ispin)
+                  jj = matrix%matrix_struct%col_indices(j) - block_offset(2)
+                  DO i = ifirst, ilast
+                     ii = matrix%matrix_struct%row_indices(i) - block_offset(1) + 1 + &
+                          jj*block_shape(1)
+                     IF (ic == 1) THEN
+                        elem_r(ii) = matrix%local_data(i, j)
+                     ELSE
+                        elem_i(ii) = matrix%local_data(i, j)
+                     END IF
+                  END DO
+               END DO
+            END DO
+            CALL rskp_phase_factors(shift, xkp(:, k), time_reversal, real_only, gauge)
+            IF (real_only) THEN
+               DO e = 1, nelement
+                  elem_r(e) = gauge(1, 1)*elem_r(e)
+               END DO
+               elem_i = 0.0_dp
+            ELSE
+               DO e = 1, nelement
+                  pr_value = gauge(1, 1)*elem_r(e) + gauge(1, 2)*elem_i(e)
+                  pi_value = gauge(2, 1)*elem_r(e) + gauge(2, 2)*elem_i(e)
+                  elem_r(e) = pr_value
+                  elem_i(e) = pi_value
+               END DO
+            END IF
+            DO e = 1, nelement
+               zero_sum(e) = zero_sum(e) + weight(k)*elem_r(e)
+            END DO
+            values_k(1:nelement, 1, k) = CMPLX(elem_r, 0.0_dp, dp)
+            IF (nc == 2) values_k(nelement + 1:2*nelement, 1, k) = CMPLX(0.0_dp, elem_i, dp)
+         END DO
+
+         IF (nclass > 0) THEN
+            ALLOCATE (values_rs(nfield, 1, nclass))
+            CALL k_grid_to_cell_execute(work, values_k, values_rs, used_fft=used_fft, &
+                                        require_fft=.TRUE., allow_direct_fallback=.FALSE.)
+            red_real(:, 1:nclass) = REAL(values_rs(1:nelement, 1, 1:nclass), dp)
+            IF (nc == 2) THEN
+               red_sin(:, 1:nclass) = REAL(values_rs(nelement + 1:2*nelement, 1, 1:nclass), dp)
+            END IF
+            DEALLOCATE (values_rs)
+         END IF
+
+         DO image = 1, nimage
+            i = ABS(image_class(image))
+            IF (i == 0) THEN
+               sums(:, image, ispin) = REAL(images(4, image), dp)*zero_sum
+            ELSE
+               sums(:, image, ispin) = REAL(images(4, image), dp)*red_real(:, i)
+               IF (nc == 2) THEN
+                  coeff = REAL(images(5, image)*SIGN(1, image_class(image)), dp)* &
+                          MERGE(-1.0_dp, 1.0_dp, trans)
+                  sums(:, image, ispin) = sums(:, image, ispin) + coeff*red_sin(:, i)
+               END IF
+            END IF
+         END DO
+      END DO
+
+      DEALLOCATE (elem_r, elem_i, red_real, values_k, zero_sum)
+      IF (ALLOCATED(red_sin)) DEALLOCATE (red_sin)
+      IF (nclass > 0) CALL k_grid_to_cell_release(work)
+      handled = .TRUE.
+   END SUBROUTINE k_grid_to_cell_contract_fft
+
+! **************************************************************************************************
 !> \brief Weighted K-to-R contraction of one AO block, before spatial rotations and MPI.
 !>        The caller supplies the atom mapping and image multiplicities. Phases include
 !>        the gauge shift, time reversal and conjugation of a transposed source block.
@@ -2296,10 +2451,12 @@ CONTAINS
 !> \param phase_table group-local unweighted one-dimensional phases
 !> \param sums allocated flattened source blocks by image and spin
 !> \param gemm_ctx worker-owned host GEMM contexts
+!> \param nkp_grid optional regular reciprocal-grid dimensions for FFT contraction
+!> \param use_fft optional request to evaluate the contraction with the lattice FFT
 ! **************************************************************************************************
    SUBROUTINE k_grid_to_cell_contract(source, tiles, ikp_index, xkp, weight, images, source_pair, &
                                       block_shape, block_offset, shift, time_reversal, trans, &
-                                      phase_table, sums, gemm_ctx)
+                                      phase_table, sums, gemm_ctx, nkp_grid, use_fft)
       TYPE(cp_fm_p_type), INTENT(IN)                     :: source(:, :, :)
       INTEGER, INTENT(IN)                                :: tiles(:, :, :, :, :), ikp_index(:)
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :), weight(:)
@@ -2310,6 +2467,8 @@ CONTAINS
       TYPE(k_grid_to_cell_phase_type), INTENT(IN)        :: phase_table
       REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: sums(:, :, :)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: nkp_grid(3)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: use_fft
 
       INTEGER(KIND=int_8), PARAMETER                     :: max_elements = 1048576_int_8
 
@@ -2318,8 +2477,8 @@ CONTAINS
          nspin, nworkers, pos, thread
       INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:), &
                                                             phase_index(:, :), sine_index(:)
-      LOGICAL                                            :: contributes, has_zero, identity_gauge, &
-                                                            real_only, zero_shift
+      LOGICAL                                            :: contributes, handled, has_zero, &
+                                                            identity_gauge, real_only, zero_shift
       REAL(KIND=dp)                                      :: cosine_xy, sine, sine_xy, sx, sy, sz
       REAL(KIND=dp), ALLOCATABLE :: beta(:), gauge(:), gauge_factors(:, :, :), packed(:, :), &
          phases(:, :), reduced(:, :, :, :), zero_sum(:, :, :)
@@ -2343,6 +2502,14 @@ CONTAINS
       IF (nelement == 0 .OR. nimage == 0 .OR. SIZE(ikp_index) == 0) THEN
          sums = 0.0_dp
          RETURN
+      END IF
+      IF (PRESENT(use_fft) .AND. PRESENT(nkp_grid)) THEN
+         IF (use_fft) THEN
+            CALL k_grid_to_cell_contract_fft(source, tiles, ikp_index, xkp, weight, images, source_pair, &
+                                             block_shape, block_offset, shift, time_reversal, trans, &
+                                             nkp_grid, sums, handled)
+            IF (handled) RETURN
+         END IF
       END IF
       CALL rskp_image_classes(images(1:3, :), image_class, cells)
       nclass = SIZE(cells, 2)

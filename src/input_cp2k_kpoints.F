@@ -153,9 +153,12 @@ CONTAINS
                           description="Select the backend for bulk real-space/k-point transforms, including RI-RS GW. "// &
                           "GEMM contracts captured image panels with Bloch phases in k-point batches. "// &
                           "FFT uses supported regular grids; forward transforms also accept subsets. "// &
-                          "Inverse FFT accepts weighted regular-grid subsets "// &
-                          "without spatial rotations. Explicit single-point and property Fourier calls "// &
-                          "are independent of this setting. Unsupported forced FFT configurations abort.", &
+                          "Inverse FFT accepts weighted regular-grid subsets, including symmetry-reduced "// &
+                          "grids with spatial rotations; atom permutations and basis rotations are applied "// &
+                          "after the FFT contraction. In symmetry-reduced inverse FFT, operation groups whose "// &
+                          "k-points are not a compatible regular-grid subset fall back to direct phase-sum "// &
+                          "(GEMM) contractions; other unsupported forced FFT configurations abort. "// &
+                          "Explicit single-point and property Fourier calls are independent of this setting.", &
                           usage="RSKP_TRANSFORM GEMM", type_of_var=enum_t, &
                           enum_c_vals=s2a("GEMM", "FFT"), &
                           enum_i_vals=[rskp_backend_gemm, rskp_backend_fft], &
