@@ -396,6 +396,10 @@ CONTAINS
          CALL vsite_force_control(force_env)
          ! External Potential
          CALL add_external_potential(force_env)
+         IF (include_fixed_atoms) THEN
+            CALL pack_subsys_particles(subsys, f=f_tmp)
+            f_fixed(:) = f_tmp(:) + f_fixed(:)
+         END IF
          ! Rescale forces if requested
          CALL rescale_forces(force_env)
       END IF
@@ -447,7 +451,6 @@ CONTAINS
                                    c_val=unit_string)
          IF (ALLOCATED(f_fixed)) THEN
             CALL pack_subsys_particles(subsys, f=f_tmp)
-            f_fixed(:) = f_tmp(:) + f_fixed(:)
             CALL unpack_subsys_particles(subsys, f=f_fixed)
          END IF
          IF (ASSOCIATED(core_particles) .OR. ASSOCIATED(shell_particles)) THEN

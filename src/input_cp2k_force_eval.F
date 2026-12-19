@@ -288,7 +288,8 @@ CONTAINS
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, &
                           name="INCLUDE_FIXED_ATOMS", &
-                          description="Print forces on atoms fixed by FIXED_ATOMS constraints before zeroing them. "// &
+                          description="Print forces including components removed by FIXED_ATOMS constraints, "// &
+                          "evaluated before RESCALE_FORCES scaling. "// &
                           "Does not affect the constrained forces used by dynamics or optimizers.", &
                           usage="INCLUDE_FIXED_ATOMS", &
                           default_l_val=.FALSE., &

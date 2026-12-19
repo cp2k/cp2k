@@ -62,6 +62,12 @@
   {matcher = "Atomic_force_1_z", tol = 1.0E-7, ref = -4.66200967E-03},
   {matcher = "M072", tol = 1.0E-12, ref = 0.0},
 ]
+"nh3_fixd_z_rescale.inp"   = [
+  {matcher = "Atomic_force_1_x", tol = 1.0E-7, ref = -1.47872833E-02},
+  {matcher = "Atomic_force_1_y", tol = 1.0E-7, ref = -1.26344330E-02},
+  {matcher = "Atomic_force_1_z", tol = 1.0E-7, ref = 1.46793910E-02},
+  {matcher = "M072", tol = 1.0E-12, ref = 0.0},
+]
 #Cell opt
 "argon_opt_cell.inp"       = [{matcher = "M007", tol = 2e-04, ref = -0.1916266492}]
 "argon_opt_cell_ks.inp"    = [{matcher = "M007", tol = 8e-05, ref = -0.1705456252}]
