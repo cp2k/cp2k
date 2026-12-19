@@ -159,7 +159,9 @@ CONTAINS
             END DO
          END DO
          block_sizes(b) = row - start
-         IF (block_sizes(b) == 0) CPABORT("Empty Skala atom block. Refine the radial quadrature")
+         IF (block_sizes(b) == 0) THEN
+            CPABORT("Empty Skala atom block. Refine the radial quadrature")
+         END IF
       END DO
       ALLOCATE (points(3, row), energy_weights(row), descriptor_weights(row))
       points(:, :) = positions(:, :row)
