@@ -57,7 +57,11 @@
 "nh3_fixd_x.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.551955955308E+00}]
 "nh3_fixd_xy.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.558215902527E+00}]
 "nh3_fixd_y.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.546765909699E+00}]
-"nh3_fixd_z.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.558873806830E+00}]
+"nh3_fixd_z.inp"           = [
+  {matcher = "M002", tol = 1.0E-14, ref = -0.558873806830E+00},
+  {matcher = "Atomic_force_1_z", tol = 1.0E-7, ref = -4.66200967E-03},
+  {matcher = "M072", tol = 1.0E-12, ref = 0.0},
+]
 #Cell opt
 "argon_opt_cell.inp"       = [{matcher = "M007", tol = 2e-04, ref = -0.1916266492}]
 "argon_opt_cell_ks.inp"    = [{matcher = "M007", tol = 8e-05, ref = -0.1705456252}]

@@ -57,7 +57,9 @@ MODULE force_env_methods
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
                                               cp_subsys_p_type,&
                                               cp_subsys_set,&
-                                              cp_subsys_type
+                                              cp_subsys_type,&
+                                              pack_subsys_particles,&
+                                              unpack_subsys_particles
    USE cp_units,                        ONLY: cp_unit_from_cp2k
    USE eip_environment_types,           ONLY: eip_environment_type
    USE eip_silicon,                     ONLY: eip_bazant,&
@@ -225,14 +227,13 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: ateps = 1.0E-6_dp
 
       CHARACTER(LEN=default_string_length)               :: unit_string
-      INTEGER                                            :: ikind, nat, ndigits, nfixed_atoms, &
-                                                            nfixed_atoms_total, nkind, &
-                                                            output_unit, print_forces, print_grrm, &
-                                                            print_scine
+      INTEGER :: ikind, nat, ndigits, nfixed_atoms, nfixed_atoms_total, nkind, nparticle, &
+         output_unit, print_forces, print_grrm, print_scine
       LOGICAL :: calculate_forces, calculate_stress_tensor, do_apt_fd, energy_consistency, &
-         eval_ef, linres_run, my_skip, print_components
+         eval_ef, include_fixed_atoms, linres_run, my_skip, print_components
       REAL(KIND=dp)                                      :: checksum, e_entropy, e_gap, e_pot, &
                                                             fconv, sum_energy
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: f_fixed, f_tmp
       REAL(KIND=dp), DIMENSION(3)                        :: grand_total_force, total_force
       TYPE(atprop_type), POINTER                         :: atprop_env
       TYPE(cell_type), POINTER                           :: cell
@@ -367,8 +368,28 @@ CONTAINS
                CALL fp_eval(force_env%fp_env, subsys, cell)
             END IF
          END IF
+         include_fixed_atoms = .FALSE.
+         IF (calculate_forces) THEN
+            CALL section_vals_val_get(force_env%force_env_section, &
+                                      "PRINT%FORCES%INCLUDE_FIXED_ATOMS", &
+                                      l_val=include_fixed_atoms)
+            IF (include_fixed_atoms) THEN
+               include_fixed_atoms = BTEST(cp_print_key_should_output(logger%iter_info, &
+                                                                      force_env%force_env_section, "PRINT%FORCES"), cp_p_file)
+            END IF
+         END IF
+         IF (include_fixed_atoms) THEN
+            CALL force_env_get(force_env, subsys=subsys)
+            CALL cp_subsys_get(subsys, nparticle=nparticle)
+            ALLOCATE (f_fixed(3*nparticle), f_tmp(3*nparticle))
+            CALL pack_subsys_particles(subsys, f=f_fixed)
+         END IF
          ! Constraints ONLY of Fixed Atom type
          CALL fix_atom_control(force_env)
+         IF (include_fixed_atoms) THEN
+            CALL pack_subsys_particles(subsys, f=f_tmp)
+            f_fixed(:) = f_fixed(:) - f_tmp(:)
+         END IF
          ! All Restraints
          CALL restraint_control(force_env)
          ! Virtual Sites
@@ -424,6 +445,11 @@ CONTAINS
                                    i_val=ndigits)
          CALL section_vals_val_get(force_env%force_env_section, "PRINT%FORCES%FORCE_UNIT", &
                                    c_val=unit_string)
+         IF (ALLOCATED(f_fixed)) THEN
+            CALL pack_subsys_particles(subsys, f=f_tmp)
+            f_fixed(:) = f_tmp(:) + f_fixed(:)
+            CALL unpack_subsys_particles(subsys, f=f_fixed)
+         END IF
          IF (ASSOCIATED(core_particles) .OR. ASSOCIATED(shell_particles)) THEN
             CALL write_forces(particles, print_forces, "Atomic", ndigits, unit_string, &
                               total_force, zero_force_core_shell_atom=.TRUE.)
@@ -441,8 +467,10 @@ CONTAINS
          ELSE
             CALL write_forces(particles, print_forces, "Atomic", ndigits, unit_string, total_force)
          END IF
+         IF (ALLOCATED(f_fixed)) CALL unpack_subsys_particles(subsys, f=f_tmp)
       END IF
       CALL cp_print_key_finished_output(print_forces, logger, force_env%force_env_section, "PRINT%FORCES")
+      IF (ALLOCATED(f_fixed)) DEALLOCATE (f_fixed, f_tmp)
 
       ! Write stress tensor
       IF (virial%pv_availability) THEN
