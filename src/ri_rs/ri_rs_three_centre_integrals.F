@@ -600,10 +600,8 @@ CONTAINS
 
       INTEGER, PARAMETER                                 :: ncomp = 7
 
-      INTEGER                                            :: first_iset, ikind, iset, j, jkind, jset, &
-                                                            k, kkind, kset, last_iset, ncoi, ncoj, &
-                                                            ncok, ni, nj, nk, nseti, nsetj, nsetk, &
-                                                            p, sgfi, sgfj, sgfk
+      INTEGER :: first_i, first_iset, ikind, iset, j, jkind, jset, k, kkind, kset, last_iset, &
+         ncoi, ncoj, ncok, ni, nj, nk, nseti, nsetj, nsetk, p, sgfi, sgfj, sgfk
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
                                                             lmin_k, npgfi, npgfj, npgfk, nsgfi, &
                                                             nsgfj, nsgfk
@@ -614,7 +612,8 @@ CONTAINS
                                                             kind_radius_j, kind_radius_k
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rk
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, scon_i, scon_j, &
+                                                            scon_k, zeti, zetj, zetk
 
       block_max = 0.0_dp
       int_3c = 0.0_dp
@@ -632,15 +631,15 @@ CONTAINS
       CALL get_gto_basis_set(ctx%basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, &
                              lmax=lmax_i, lmin=lmin_i, npgf=npgfi, nset=nseti, &
                              nsgf_set=nsgfi, pgf_radius=rpgf_i, set_radius=set_radius_i, &
-                             zet=zeti, kind_radius=kind_radius_i)
+                             scon=scon_i, zet=zeti, kind_radius=kind_radius_i)
       CALL get_gto_basis_set(ctx%basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, &
                              lmax=lmax_j, lmin=lmin_j, npgf=npgfj, nset=nsetj, &
                              nsgf_set=nsgfj, pgf_radius=rpgf_j, set_radius=set_radius_j, &
-                             zet=zetj, kind_radius=kind_radius_j)
+                             scon=scon_j, zet=zetj, kind_radius=kind_radius_j)
       CALL get_gto_basis_set(ctx%basis_k(kkind)%gto_basis_set, first_sgf=first_sgf_k, &
                              lmax=lmax_k, lmin=lmin_k, npgf=npgfk, nset=nsetk, &
                              nsgf_set=nsgfk, pgf_radius=rpgf_k, set_radius=set_radius_k, &
-                             zet=zetk, kind_radius=kind_radius_k)
+                             scon=scon_k, zet=zetk, kind_radius=kind_radius_k)
       screened = kind_radius_j + kind_radius_i + ctx%dr_ij < dij .OR. &
                  kind_radius_j + kind_radius_k + ctx%dr_jk < djk .OR. &
                  kind_radius_k + kind_radius_i + ctx%dr_ik < dik
@@ -660,11 +659,13 @@ CONTAINS
             DO kset = 1, nsetk
                IF (set_radius_j(jset) + set_radius_k(kset) + ctx%dr_jk < djk) CYCLE
                IF (set_radius_k(kset) + set_radius_i(iset) + ctx%dr_ik < dik) CYCLE
-               ncoi = npgfi(iset)*ncoset(lmax_i(iset))
-               ncoj = npgfj(jset)*ncoset(lmax_j(jset))
-               ncok = npgfk(kset)*ncoset(lmax_k(kset))
+               ! Match the compact primitive layout of scon for all seven components.
+               ncoi = npgfi(iset)*(ncoset(lmax_i(iset)) - ncoset(lmin_i(iset) - 1))
+               ncoj = npgfj(jset)*(ncoset(lmax_j(jset)) - ncoset(lmin_j(jset) - 1))
+               ncok = npgfk(kset)*(ncoset(lmax_k(kset)) - ncoset(lmin_k(kset) - 1))
                IF (ncoj*ncok*ncoi <= 0) CYCLE
-               sgfi = first_sgf_i(1, iset) - first_sgf_i(1, first_iset) + 1
+               first_i = first_sgf_i(1, iset)
+               sgfi = first_i - first_sgf_i(1, first_iset) + 1
                sgfj = first_sgf_j(1, jset)
                sgfk = first_sgf_k(1, kset)
                ! Components 1:3 and 4:6 are the derivatives on j and k. The last is the value.
@@ -674,7 +675,8 @@ CONTAINS
                                        npgfj(jset), npgfk(kset), npgfi(iset), zetj(:, jset), &
                                        zetk(:, kset), zeti(:, iset), rpgf_j(:, jset), &
                                        rpgf_k(:, kset), rpgf_i(:, iset), rj, rk, ri, &
-                                       dijk(:, :, :, ncomp), ctx%potential_parameter, dab=djk, dac=dij, dbc=dik)
+                                       dijk(:, :, :, ncomp), ctx%potential_parameter, &
+                                       dab=djk, dac=dij, dbc=dik, compact=.TRUE.)
                CALL compute_coulomb_3c_derivs(dijk(:, :, :, 1:3), dijk(:, :, :, 4:6), &
                                               lmin_j(jset), lmax_j(jset), npgfj(jset), &
                                               zetj(:, jset), rpgf_j(:, jset), rj, &
@@ -682,7 +684,7 @@ CONTAINS
                                               zetk(:, kset), rpgf_k(:, kset), rk, &
                                               lmin_i(iset), lmax_i(iset), npgfi(iset), &
                                               zeti(:, iset), rpgf_i(:, iset), ri, &
-                                              djk, dij, dik, ws%integrals, ctx%potential_parameter)
+                                              djk, dij, dik, ws%integrals, ctx%potential_parameter, compact=.TRUE.)
                ! Contract the integral and its six derivatives together. Moving the contracted
                ! index to the end leaves the next primitive index contiguous for the next DGEMM.
                nj = nsgfj(jset)
@@ -697,12 +699,12 @@ CONTAINS
                   ALLOCATE (ws%ccp_buffer(ncomp*ncoi*nj*nk))
                END IF
                ALLOCATE (contracted(ncomp, sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1))
-               CALL dgemm('T', 'T', ncok*ncoi*ncomp, nj, ncoj, 1.0_dp, dijk, ncoj, &
-                          ctx%tspj(jset, jkind)%array, nj, 0.0_dp, ws%cpp_buffer, ncok*ncoi*ncomp)
+               CALL dgemm('T', 'N', ncok*ncoi*ncomp, nj, ncoj, 1.0_dp, dijk, ncoj, &
+                          scon_j(:, sgfj:sgfj + nj - 1), SIZE(scon_j, 1), 0.0_dp, ws%cpp_buffer, ncok*ncoi*ncomp)
                CALL dgemm('T', 'N', ncoi*ncomp*nj, nk, ncok, 1.0_dp, ws%cpp_buffer, ncok, &
-                          ctx%spk(kset, kkind)%array, ncok, 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
+                          scon_k(:, sgfk:sgfk + nk - 1), SIZE(scon_k, 1), 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
                CALL dgemm('T', 'N', ncomp*nj*nk, ni, ncoi, 1.0_dp, ws%ccp_buffer, ncoi, &
-                          ctx%spi(iset, ikind)%array, ncoi, 0.0_dp, contracted, ncomp*nj*nk)
+                          scon_i(:, first_i:first_i + ni - 1), SIZE(scon_i, 1), 0.0_dp, contracted, ncomp*nj*nk)
                ! AO products need random access to the values. The six derivatives only enter
                ! a weighted sum, so append the disjoint set triples without padding with zeros.
                DO p = sgfi, sgfi + ni - 1

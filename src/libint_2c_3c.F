@@ -178,11 +178,12 @@ CONTAINS
 !> \param dbc optional center distance for primitive screening
 !> \param int_abc_ext the extremal value of int_abc, i.e., MAXVAL(ABS(int_abc))
 !>        Available for the Libint backend only.
+!> \param compact omit Cartesian functions below each set's minimum angular momentum (Libint only)
 !> \note Prepare shared radial tables before entering a threaded evaluation region.
 ! **************************************************************************************************
    SUBROUTINE compute_coulomb_3c(context, la_min, la_max, lb_min, lb_max, lc_min, lc_max, &
                                  npgfa, npgfb, npgfc, zeta, zetb, zetc, rpgfa, rpgfb, rpgfc, &
-                                 ra, rb, rc, int_abc, potential_parameter, dab, dac, dbc, int_abc_ext)
+                                 ra, rb, rc, int_abc, potential_parameter, dab, dac, dbc, int_abc_ext, compact)
 
       TYPE(coulomb_integral_context_type), INTENT(INOUT) :: context
       INTEGER, INTENT(IN)                                :: la_min, la_max, lb_min, lb_max, lc_min, &
@@ -193,17 +194,27 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       REAL(dp), INTENT(IN), OPTIONAL                     :: dab, dac, dbc
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: int_abc_ext
+      LOGICAL, INTENT(IN), OPTIONAL                      :: compact
 
       INTEGER                                            :: a_offset, a_start, b_offset, b_start, &
                                                             c_offset, c_start, i, ipgf, j, jpgf, &
                                                             k, kpgf, li, lj, lk, ncoa, ncob, ncoc, &
                                                             op, p1, p2, p3
+      INTEGER, DIMENSION(3)                              :: skip
       REAL(dp)                                           :: distance_ab, distance_ac, distance_bc, &
                                                             dr_ab, dr_ac, dr_bc, zeti, zetj, zetk
       REAL(dp), DIMENSION(:), POINTER                    :: p_work
       TYPE(eri_primitive_data_type)                      :: params
 
       CPASSERT(context%derivative_order_3c == 0)
+
+      skip = 0
+      IF (PRESENT(compact)) THEN
+         IF (compact) THEN
+            CPASSERT(context%library_3c == library_libint)
+            skip = [ncoset(la_min - 1), ncoset(lb_min - 1), ncoset(lc_min - 1)]
+         END IF
+      END IF
 
       IF (context%library_3c == library_native) THEN
          BLOCK
@@ -279,10 +290,10 @@ CONTAINS
       !      having to switch to (ba|c) (or the other way around) due to angular momenta in libint
       !      For a triplet of centers (k|ji), we can only compute integrals for which lj >= li
 
-      !Looping over the pgfs
+      ! Remove the padding both from the primitive stride and from the shell offsets below.
       DO ipgf = 1, npgfa
          zeti = zeta(ipgf)
-         a_start = (ipgf - 1)*ncoset(la_max)
+         a_start = (ipgf - 1)*(ncoset(la_max) - skip(1)) - skip(1)
 
          DO jpgf = 1, npgfb
 
@@ -290,7 +301,7 @@ CONTAINS
             IF (rpgfa(ipgf) + rpgfb(jpgf) + dr_ab < distance_ab) CYCLE
 
             zetj = zetb(jpgf)
-            b_start = (jpgf - 1)*ncoset(lb_max)
+            b_start = (jpgf - 1)*(ncoset(lb_max) - skip(2)) - skip(2)
 
             DO kpgf = 1, npgfc
 
@@ -299,7 +310,7 @@ CONTAINS
                IF (rpgfa(ipgf) + rpgfc(kpgf) + dr_ac < distance_ac) CYCLE
 
                zetk = zetc(kpgf)
-               c_start = (kpgf - 1)*ncoset(lc_max)
+               c_start = (kpgf - 1)*(ncoset(lc_max) - skip(3)) - skip(3)
 
                !start with all the (c|ba) integrals (standard order) and keep to lb >= la
                CALL prepare_3c_primitive(ra, rb, rc, zeti, zetj, zetk, &
@@ -473,6 +484,7 @@ CONTAINS
 !> \param potential_parameter the info about the potential
 !> \param der_abc_1_ext the extremal value of der_abc_1, i.e., MAXVAL(ABS(der_abc_1))
 !> \param der_abc_2_ext ...
+!> \param compact omit Cartesian functions below each set's minimum angular momentum (Libint only)
 !> \note Prepare shared radial tables before entering a threaded evaluation region.
 ! **************************************************************************************************
    SUBROUTINE compute_coulomb_3c_derivs(der_abc_1, der_abc_2, &
@@ -480,7 +492,7 @@ CONTAINS
                                         lb_min, lb_max, npgfb, zetb, rpgfb, rb, &
                                         lc_min, lc_max, npgfc, zetc, rpgfc, rc, &
                                         dab, dac, dbc, context, potential_parameter, &
-                                        der_abc_1_ext, der_abc_2_ext)
+                                        der_abc_1_ext, der_abc_2_ext, compact)
 
       REAL(dp), DIMENSION(:, :, :, :), INTENT(INOUT)     :: der_abc_1, der_abc_2
       INTEGER, INTENT(IN)                                :: la_min, la_max, npgfa
@@ -496,9 +508,11 @@ CONTAINS
       TYPE(coulomb_integral_context_type), INTENT(INOUT) :: context
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       REAL(dp), DIMENSION(3), INTENT(OUT), OPTIONAL      :: der_abc_1_ext, der_abc_2_ext
+      LOGICAL, INTENT(IN), OPTIONAL                      :: compact
 
       INTEGER :: a_offset, a_start, b_offset, b_start, c_offset, c_start, i, i_deriv, ipgf, j, &
          jpgf, k, kpgf, li, lj, lk, ncart, ncoa, ncob, ncoc, op, p1, p2, p3
+      INTEGER, DIMENSION(3)                              :: skip
       LOGICAL                                            :: do_ext
       REAL(dp)                                           :: dr_ab, dr_ac, dr_bc, zeti, zetj, zetk
       REAL(dp), DIMENSION(3)                             :: der_abc_1_ext_prv, der_abc_2_ext_prv
@@ -506,6 +520,11 @@ CONTAINS
 
       CPASSERT(context%derivative_order_3c == 1)
       CPASSERT(context%library_3c == library_libint)
+
+      skip = 0
+      IF (PRESENT(compact)) THEN
+         IF (compact) skip = [ncoset(la_min - 1), ncoset(lb_min - 1), ncoset(lc_min - 1)]
+      END IF
 
       IF (ALLOCATED(context%derivative_work_3c)) THEN
          IF (SIZE(context%derivative_work_3c, 1) < nco(la_max)*nco(lb_max)*nco(lc_max)) DEALLOCATE (context%derivative_work_3c)
@@ -536,10 +555,10 @@ CONTAINS
       !      having to switch to (ba|c) (or the other way around) due to angular momenta in libint
       !      For a triplet of centers (k|ji), we can only compute integrals for which lj >= li
 
-      !Looping over the pgfs
+      ! Remove the padding both from the primitive stride and from the shell offsets below.
       DO ipgf = 1, npgfa
          zeti = zeta(ipgf)
-         a_start = (ipgf - 1)*ncoset(la_max)
+         a_start = (ipgf - 1)*(ncoset(la_max) - skip(1)) - skip(1)
 
          DO jpgf = 1, npgfb
 
@@ -547,7 +566,7 @@ CONTAINS
             IF (rpgfa(ipgf) + rpgfb(jpgf) + dr_ab < dab) CYCLE
 
             zetj = zetb(jpgf)
-            b_start = (jpgf - 1)*ncoset(lb_max)
+            b_start = (jpgf - 1)*(ncoset(lb_max) - skip(2)) - skip(2)
 
             DO kpgf = 1, npgfc
 
@@ -556,7 +575,7 @@ CONTAINS
                IF (rpgfa(ipgf) + rpgfc(kpgf) + dr_ac < dac) CYCLE
 
                zetk = zetc(kpgf)
-               c_start = (kpgf - 1)*ncoset(lc_max)
+               c_start = (kpgf - 1)*(ncoset(lc_max) - skip(3)) - skip(3)
 
                !start with all the (c|ba) integrals (standard order) and keep to lb >= la
                CALL prepare_3c_primitive(ra, rb, rc, zeti, zetj, zetk, &
