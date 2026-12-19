@@ -97,6 +97,11 @@ MODULE libint_wrapper
 #endif
    END TYPE cp_libint_t
 
+!> \brief View of one Libint output component, owned by the integral context.
+   TYPE, PUBLIC :: cp_libint_target_type
+      REAL(dp), CONTIGUOUS, POINTER :: data(:) => NULL()
+   END TYPE cp_libint_target_type
+
 !> \brief Storage for one group of native records. Its leading record borrows the kernel scratch.
    TYPE :: cp_libint_image_workspace_type
       PRIVATE
@@ -464,33 +469,28 @@ CONTAINS
    END SUBROUTINE cp_libint_get_3eris
 
 ! **************************************************************************************************
-!> \brief Copy independent 3-center derivatives into caller-owned compact scratch.
+!> \brief Return views of the independent 3-center derivatives.
 !> \param n_c ...
 !> \param n_b ...
 !> \param n_a ...
 !> \param lib ...
-!> \param p_work leading Cartesian block rows and 6 columns receive Cartesian derivative triplets
+!> \param p_work Views of targets 4:9, valid until the next kernel call or cleanup of lib
 ! **************************************************************************************************
    SUBROUTINE cp_libint_get_3eri_derivs(n_c, n_b, n_a, lib, p_work)
       INTEGER, INTENT(IN)                                :: n_c, n_b, n_a
       TYPE(cp_libint_t)                                  :: lib
-      REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: p_work
+      TYPE(cp_libint_target_type), INTENT(OUT)           :: p_work(6)
 
 #if(__LIBINT)
-      REAL(dp), DIMENSION(:), POINTER                    :: p_work_tmp
       INTEGER                                            :: i, ncart
 
       ncart = nco(n_a)*nco(n_b)*nco(n_c)
-      CPASSERT(SIZE(p_work, 1) >= ncart)
-      CPASSERT(SIZE(p_work, 2) >= 6)
 
       CALL build_eri_kernel(lib%prv, libint2_build_3eri1, [n_c, n_b, n_a], "3-center ERI derivative")
 
-      !Derivatives 1-3 can be obtained using translational invariance
-      DO i = 4, 9
-         NULLIFY (p_work_tmp)
-         CALL C_F_POINTER(lib%prv(1)%targets(i), p_work_tmp, SHAPE=[ncart])
-         p_work(1:ncart, i - 3) = p_work_tmp
+      ! Map each target separately. Translation invariance determines derivatives 1:3.
+      DO i = 1, 6
+         CALL C_F_POINTER(lib%prv(1)%targets(i + 3), p_work(i)%data, SHAPE=[ncart])
       END DO
 #else
       MARK_USED(n_c)

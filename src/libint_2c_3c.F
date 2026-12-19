@@ -31,7 +31,7 @@ MODULE libint_2c_3c
         cp_libint_get_3eri_derivs, cp_libint_get_3eris, cp_libint_init_2eri, cp_libint_init_2eri1, &
         cp_libint_init_3eri, cp_libint_init_3eri1, cp_libint_set_contrdepth, &
         cp_libint_set_params_eri, cp_libint_set_params_eri_deriv, cp_libint_t, &
-        eri_primitive_data_type, libint_max_am, prim_data_f_size
+        cp_libint_target_type, eri_primitive_data_type, libint_max_am, prim_data_f_size
    USE mathconstants,                   ONLY: pi
    USE orbital_pointers,                ONLY: nco,&
                                               ncoset
@@ -56,7 +56,7 @@ MODULE libint_2c_3c
       TYPE(cp_libint_t), ALLOCATABLE :: lib_2c, lib_3c
       INTEGER :: library_2c = library_native, library_3c = library_native
       INTEGER :: derivative_order_2c = -1, derivative_order_3c = -1
-      REAL(dp), ALLOCATABLE :: derivative_work_2c(:, :), derivative_work_3c(:, :)
+      REAL(dp), ALLOCATABLE :: derivative_work_2c(:, :)
 
    END TYPE coulomb_integral_context_type
 
@@ -144,7 +144,6 @@ CONTAINS
       IF (ALLOCATED(context%lib_2c)) DEALLOCATE (context%lib_2c)
       IF (ALLOCATED(context%lib_3c)) DEALLOCATE (context%lib_3c)
       IF (ALLOCATED(context%derivative_work_2c)) DEALLOCATE (context%derivative_work_2c)
-      IF (ALLOCATED(context%derivative_work_3c)) DEALLOCATE (context%derivative_work_3c)
       context%derivative_order_2c = -1
       context%derivative_order_3c = -1
    END SUBROUTINE coulomb_integral_cleanup
@@ -510,12 +509,15 @@ CONTAINS
       REAL(dp), DIMENSION(3), INTENT(OUT), OPTIONAL      :: der_abc_1_ext, der_abc_2_ext
       LOGICAL, INTENT(IN), OPTIONAL                      :: compact
 
-      INTEGER :: a_offset, a_start, b_offset, b_start, c_offset, c_start, i, i_deriv, ipgf, j, &
-         jpgf, k, kpgf, li, lj, lk, ncart, ncoa, ncob, ncoc, op, p1, p2, p3
+      INTEGER                                            :: a_offset, a_start, b_offset, b_start, &
+                                                            c_offset, c_start, i, i_deriv, ipgf, &
+                                                            j, jpgf, k, kpgf, li, lj, lk, ncoa, &
+                                                            ncob, ncoc, op, p1, p2, p3
       INTEGER, DIMENSION(3)                              :: skip
       LOGICAL                                            :: do_ext
       REAL(dp)                                           :: dr_ab, dr_ac, dr_bc, zeti, zetj, zetk
       REAL(dp), DIMENSION(3)                             :: der_abc_1_ext_prv, der_abc_2_ext_prv
+      TYPE(cp_libint_target_type)                        :: work(6)
       TYPE(eri_primitive_data_type)                      :: params
 
       CPASSERT(context%derivative_order_3c == 1)
@@ -525,11 +527,6 @@ CONTAINS
       IF (PRESENT(compact)) THEN
          IF (compact) skip = [ncoset(la_min - 1), ncoset(lb_min - 1), ncoset(lc_min - 1)]
       END IF
-
-      IF (ALLOCATED(context%derivative_work_3c)) THEN
-         IF (SIZE(context%derivative_work_3c, 1) < nco(la_max)*nco(lb_max)*nco(lc_max)) DEALLOCATE (context%derivative_work_3c)
-      END IF
-      IF (.NOT. ALLOCATED(context%derivative_work_3c)) ALLOCATE (context%derivative_work_3c(nco(la_max)*nco(lb_max)*nco(lc_max), 6))
 
       dr_ab = 0.0_dp
       dr_bc = 0.0_dp
@@ -594,16 +591,14 @@ CONTAINS
                         c_offset = c_start + ncoset(lk - 1)
                         ncoc = nco(lk)
 
-                        ncart = ncoa*ncob*ncoc
-
-                        CALL cp_libint_get_3eri_derivs(li, lj, lk, context%lib_3c, context%derivative_work_3c)
+                        CALL cp_libint_get_3eri_derivs(li, lj, lk, context%lib_3c, work)
 
                         DO i_deriv = 1, 3
                            IF (do_ext) THEN
                               der_abc_1_ext_prv(i_deriv) = MAX(der_abc_1_ext_prv(i_deriv), &
-                                                               MAXVAL(ABS(context%derivative_work_3c(1:ncart, i_deriv + 3))))
+                                                               MAXVAL(ABS(work(i_deriv + 3)%data)))
                               der_abc_2_ext_prv(i_deriv) = MAX(der_abc_2_ext_prv(i_deriv), &
-                                                               MAXVAL(ABS(context%derivative_work_3c(1:ncart, i_deriv))))
+                                                               MAXVAL(ABS(work(i_deriv)%data)))
                            END IF
                            DO k = 1, ncoc
                               p1 = (k - 1)*ncob
@@ -612,9 +607,9 @@ CONTAINS
                                  DO i = 1, ncoa
                                     p3 = p2 + i
                                     der_abc_1(a_offset + i, b_offset + j, c_offset + k, i_deriv) = &
-                                       context%derivative_work_3c(p3, i_deriv + 3)
+                                       work(i_deriv + 3)%data(p3)
                                     der_abc_2(a_offset + i, b_offset + j, c_offset + k, i_deriv) = &
-                                       context%derivative_work_3c(p3, i_deriv)
+                                       work(i_deriv)%data(p3)
                                  END DO
                               END DO
                            END DO
@@ -638,15 +633,14 @@ CONTAINS
                         c_offset = c_start + ncoset(lk - 1)
                         ncoc = nco(lk)
 
-                        ncart = ncoa*ncob*ncoc
-                        CALL cp_libint_get_3eri_derivs(lj, li, lk, context%lib_3c, context%derivative_work_3c)
+                        CALL cp_libint_get_3eri_derivs(lj, li, lk, context%lib_3c, work)
 
                         DO i_deriv = 1, 3
                            IF (do_ext) THEN
                               der_abc_1_ext_prv(i_deriv) = MAX(der_abc_1_ext_prv(i_deriv), &
-                                                               MAXVAL(ABS(context%derivative_work_3c(1:ncart, i_deriv))))
+                                                               MAXVAL(ABS(work(i_deriv)%data)))
                               der_abc_2_ext_prv(i_deriv) = MAX(der_abc_2_ext_prv(i_deriv), &
-                                                               MAXVAL(ABS(context%derivative_work_3c(1:ncart, i_deriv + 3))))
+                                                               MAXVAL(ABS(work(i_deriv + 3)%data)))
                            END IF
                            DO k = 1, ncoc
                               p1 = (k - 1)*ncoa
@@ -655,9 +649,9 @@ CONTAINS
                                  DO j = 1, ncob
                                     p3 = p2 + j
                                     der_abc_1(a_offset + i, b_offset + j, c_offset + k, i_deriv) = &
-                                       context%derivative_work_3c(p3, i_deriv)
+                                       work(i_deriv)%data(p3)
                                     der_abc_2(a_offset + i, b_offset + j, c_offset + k, i_deriv) = &
-                                       context%derivative_work_3c(p3, i_deriv + 3)
+                                       work(i_deriv + 3)%data(p3)
                                  END DO
                               END DO
                            END DO
