@@ -246,6 +246,23 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="FCI_ENSEMBLE", &
+                          description="Use zero-temperature ensemble FCI for RKS singlets, fixed-Ms UKS "// &
+                          "or high-spin ROKS (projected onto S = Ms). "// &
+                          "Requires LibFCI built with ensemble support, AS_SOLVER FCI, SCF_EMBEDDING and positive EPS_RDM. "// &
+                          "The solver determines the weights and density updates. Omit MIXING and ALPHA. "// &
+                          "EPS_FCI applies only to the iterative single-state solver.", &
+                          usage="FCI_ENSEMBLE T", type_of_var=logical_t, default_l_val=.FALSE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="EPS_FCI_GAP", &
+                          description="Maximum energy difference from the lowest state in the spin sector in hartree "// &
+                          "for the ground-state manifold in FCI_ENSEMBLE.", &
+                          usage="EPS_FCI_GAP 1.0E-10", type_of_var=real_t, default_r_val=1.0E-10_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="EPS_FCI", &
                           description="Squared residual norm (energy variance) threshold, in hartree squared, "// &
                           "for AS_SOLVER FCI. This controls the inner FCI solver, not the embedding iterations. "// &

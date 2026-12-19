@@ -1,0 +1,75 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT h4_ensemble
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD QS
+  &DFT
+    &ACTIVE_SPACE
+      ACTIVE_ELECTRONS 4
+      ACTIVE_ORBITALS 6
+      ACTIVE_ORBITAL_INDICES 1 2 3 4 5 6
+      AS_SOLVER FCI
+      EPS_ITER 1E-8
+      EPS_RDM 1E-6
+      FCI_ENSEMBLE T
+      MAX_ITER 24
+      ORBITAL_SELECTION MANUAL
+      SCF_EMBEDDING T
+      &ERI
+        EPS_INTEGRAL 1E-10
+        METHOD FULL_GPW
+        OPERATOR COULOMB
+        PERIODICITY 0 0 0
+      &END ERI
+      &ERI_GPW
+        CUTOFF 400
+      &END ERI_GPW
+    &END ACTIVE_SPACE
+    &MGRID
+      CUTOFF 200
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER ANALYTIC
+    &END POISSON
+    &QS
+      METHOD GAPW
+    &END QS
+    &SCF
+      ADDED_MOS 4
+      EPS_EIGVAL 1E-009
+      EPS_SCF 1E-06
+      MAX_SCF 100
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 8.0 8.0 8.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      H 0.0 0.0 -2.25
+      H 0.0 0.0 -0.75
+      H 0.0 0.0  0.75
+      H 0.0 0.0  2.25
+    &END COORD
+    &KIND H
+      BASIS_SET 6-31G*
+      POTENTIAL ALL
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

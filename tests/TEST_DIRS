@@ -442,6 +442,7 @@ QS/regtest-gapw-2
 QS/regtest-ri-rpa-exchange                                  libint
 TMC/regtest_ana_post_proc                                   parallel mpiranks>1
 QS/regtest-as-fci                                           libfci libint libxc
+QS/regtest-as-ensemble                                      libfci_ensemble libint libxc
 QS/regtest-admm-type                                        libint
 QS/regtest-hybrid-1                                         libint
 QS/regtest-stda                                             libint

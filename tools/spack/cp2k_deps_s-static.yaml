@@ -80,6 +80,7 @@ spack:
 
     libfci:
       require:
+        - "+ensemble"
         - "~shared"
 
     libint:
@@ -102,7 +103,7 @@ spack:
 
   repos:
     builtin:
-      commit: 28df997f22f8d078e0dd8ba498f777e1aefe86b1 # 2026-12-16
+      commit: b09043e327d7d1660750bd6504e2ea5fb56e7cb7 # 2026-12-18
 
   specs:
     # Build tools
@@ -116,7 +117,7 @@ spack:
 #   - "dftd4@4.2.0"
     - "fftw@3.3.11"
 #   - "hdf5@2.2.0"
-    - "libfci@0.1.1"
+    - "libfci@0.2.0"
     - "libint@2.14.1-cp2k-lmax-5"
     - "libvori@220621"
     - "libwignernj@0.8.0"

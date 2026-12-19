@@ -44,7 +44,8 @@ CONTAINS
       TYPE(active_space_type), POINTER                   :: active_space_env
       TYPE(section_vals_type), POINTER                   :: as_input
 
-      LOGICAL                                            :: do_mixing, legacy_alpha_explicit, &
+      LOGICAL                                            :: do_mixing, ensemble, &
+                                                            legacy_alpha_explicit, &
                                                             mixing_alpha_explicit, mixing_explicit
       REAL(KIND=dp)                                      :: legacy_alpha
       TYPE(section_vals_type), POINTER                   :: mixing_section
@@ -64,7 +65,11 @@ CONTAINS
       active_space_env%as_mixing_dim = 0
       active_space_env%as_mixing_iter = 0
 
-      IF (.NOT. do_mixing) THEN
+      CALL section_vals_val_get(as_input, "FCI_ENSEMBLE", l_val=ensemble)
+      IF (ensemble .AND. (legacy_alpha_explicit .OR. (mixing_explicit .AND. do_mixing))) THEN
+         CPABORT("Omit ACTIVE_SPACE%ALPHA and MIXING for FCI_ENSEMBLE.")
+      END IF
+      IF (.NOT. do_mixing .OR. ensemble) THEN
          active_space_env%as_mixing_method = no_mixing_nr
          active_space_env%alpha = 1.0_dp
          RETURN
