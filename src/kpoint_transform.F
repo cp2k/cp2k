@@ -2311,7 +2311,8 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: sums(:, :, :)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx(:)
 
-      INTEGER(KIND=int_8), PARAMETER                     :: max_elements = 1048576_int_8
+      INTEGER(KIND=int_8), PARAMETER :: max_elements = 1048576_int_8, &
+         max_reduced_elements = 268435456_int_8
 
       INTEGER :: a, actual_workers, axis, b, batch, column, first, i, ic, ifirst, ii, ikp, ilast, &
          image, ispin, ix, iy, iz, j, jj, k, last, nc, nclass, nelement, nimage, nrow, nsine, &
@@ -2376,6 +2377,9 @@ CONTAINS
       zero_shift = ALL(shift == 0)
       identity_gauge = zero_shift .AND. .NOT. time_reversal
       nworkers = MIN(SIZE(gemm_ctx), SIZE(ikp_index))
+      ! Every worker sums into its own copy of the output block: use only as many workers as keep these copies within 2 GiB
+      nworkers = MAX(1, MIN(nworkers, INT(max_reduced_elements/(INT(nelement, int_8)* &
+                                                                INT(MAX(1, nclass + nsine), int_8)*INT(nspin, int_8)))))
       ! Split K for parallelism and an 8 MiB packed/phase scratch target per worker.
       ! N retains the complete canonical image set; no image-based task limit applies.
       batch = MIN(512, 1 + (SIZE(ikp_index) - 1)/nworkers)
