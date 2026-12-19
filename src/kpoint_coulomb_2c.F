@@ -74,6 +74,10 @@ MODULE kpoint_coulomb_2c
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)  :: block
    END TYPE two_d_util_type
 
+   TYPE atom_transform
+      COMPLEX(KIND=dp), ALLOCATABLE :: U(:, :)
+   END TYPE atom_transform
+
    ! Conservative Gaussian-tail cutoff heuristics of the reciprocal Ewald sum.
    REAL(KIND=dp), PARAMETER :: ewald_tail_exponent = 50.0_dp, ewald_lmax_margin = 4.0_dp
 
@@ -1179,9 +1183,6 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), OPTIONAL, INTENT(IN)         :: contraction(:)
 
-      TYPE atom_transform
-         COMPLEX(KIND=dp), ALLOCATABLE :: U(:, :)
-      END TYPE atom_transform
       TYPE column_pairs
          COMPLEX(KIND=dp), ALLOCATABLE :: ref_left(:, :), ref_right(:, :)
          COMPLEX(KIND=dp), ALLOCATABLE :: left(:, :), right(:, :)
@@ -1230,13 +1231,7 @@ CONTAINS
                              ANY(col_indices(1:nc) >= bf_start(i) .AND. col_indices(1:nc) <= bf_end(i))
          END DO
       ELSE IF (PRESENT(contraction)) THEN
-         ALLOCATE (transforms(natom))
-         nr = 0
-         DO i = 1, natom
-            CPASSERT(SIZE(contraction(i)%array, 1) == bf_end(i) - bf_start(i) + 1)
-            ALLOCATE (transforms(i)%U, SOURCE=CMPLX(contraction(i)%array, 0.0_dp, KIND=dp))
-            nr = nr + SIZE(contraction(i)%array, 2)
-         END DO
+         CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, nr)
          nc = nr
          CPASSERT(SIZE(V_k, 1) == nr .AND. SIZE(V_k, 2) == nc)
       END IF
@@ -1483,29 +1478,6 @@ CONTAINS
       END SUBROUTINE add_term
 
 ! **************************************************************************************************
-!> \brief Project a panel of Fourier vectors before forming their outer products.
-!> \param ref Reference basis vectors, one per column
-!> \param opt Contracted vectors in atom order
-!> \param nt Number of columns in the current panel
-! **************************************************************************************************
-      SUBROUTINE contract_panel(ref, opt, nt)
-         COMPLEX(KIND=dp), INTENT(IN)                       :: ref(nb, *)
-         COMPLEX(KIND=dp), INTENT(OUT)                      :: opt(nr, *)
-         INTEGER, INTENT(IN)                                :: nt
-
-         INTEGER                                            :: atom, first, nopt, nref
-
-         first = 1
-         DO atom = 1, natom
-            nref = SIZE(transforms(atom)%U, 1)
-            nopt = SIZE(transforms(atom)%U, 2)
-            CALL zgemm('T', 'N', nopt, nt, nref, z_one, transforms(atom)%U, nref, &
-                       ref(bf_start(atom), 1), nb, z_zero, opt(first, 1), nr)
-            first = first + nopt
-         END DO
-      END SUBROUTINE contract_panel
-
-! **************************************************************************************************
 !> \brief Apply the n assembled rank-one terms to the selected matrix.
 !> \param pairs column panels
 !> \param nt number of terms
@@ -1524,13 +1496,13 @@ CONTAINS
                        1.0_dp, fm_V%local_data, SIZE(fm_V%local_data, 1))
          ELSE
             IF (ALLOCATED(transforms)) THEN
-               CALL contract_panel(pairs%ref_right, pairs%right, nt)
+               CALL transform_panel(transforms, nt, nb, pairs%ref_right, nr, pairs%right, expand=.FALSE.)
                IF (PRESENT(factors)) THEN
                   DO j = 1, nt
                      pairs%left(:, j) = factors(j)*pairs%right(:, j)
                   END DO
                ELSE
-                  CALL contract_panel(pairs%ref_left, pairs%left, nt)
+                  CALL transform_panel(transforms, nt, nb, pairs%ref_left, nr, pairs%left, expand=.FALSE.)
                END IF
             END IF
             CALL zgemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
@@ -1539,6 +1511,70 @@ CONTAINS
       END SUBROUTINE ewald_flush_batch
 
    END SUBROUTINE sum_ewald_reciprocal
+
+! **************************************************************************************************
+!> \brief Convert the real atom blocks to complex once for all Fourier panels.
+!> \param contraction Atom-local basis transformations
+!> \param bf_start First reference function of each atom
+!> \param bf_end Last reference function of each atom
+!> \param transforms Complex atom blocks
+!> \param n_opt Total number of contracted functions
+! **************************************************************************************************
+   SUBROUTINE init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: contraction(:)
+      INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:)
+      TYPE(atom_transform), ALLOCATABLE, INTENT(OUT)     :: transforms(:)
+      INTEGER, INTENT(OUT)                               :: n_opt
+
+      INTEGER                                            :: i
+
+      CPASSERT(SIZE(contraction) == SIZE(bf_start))
+      ALLOCATE (transforms(SIZE(contraction)))
+      n_opt = 0
+      DO i = 1, SIZE(contraction)
+         CPASSERT(SIZE(contraction(i)%array, 1) == bf_end(i) - bf_start(i) + 1)
+         ALLOCATE (transforms(i)%U, SOURCE=CMPLX(contraction(i)%array, 0.0_dp, KIND=dp))
+         n_opt = n_opt + SIZE(contraction(i)%array, 2)
+      END DO
+   END SUBROUTINE init_atom_transforms
+
+! **************************************************************************************************
+!> \brief Apply Uᵀ or U to a panel of Fourier vectors, one atom block at a time.
+!> \param transforms Complex atom blocks in basis order
+!> \param nt Number of columns in the current panel
+!> \param n_in Input basis size
+!> \param input Input vectors
+!> \param n_out Output basis size
+!> \param output Transformed vectors
+!> \param expand Apply U instead of Uᵀ
+! **************************************************************************************************
+   SUBROUTINE transform_panel(transforms, nt, n_in, input, n_out, output, expand)
+      TYPE(atom_transform), INTENT(IN)                   :: transforms(:)
+      INTEGER, INTENT(IN)                                :: nt, n_in, n_out
+      COMPLEX(KIND=dp), INTENT(IN)                       :: input(n_in, *)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: output(n_out, *)
+      LOGICAL, INTENT(IN)                                :: expand
+
+      INTEGER                                            :: i, iopt, iref, nopt, nref
+
+      iref = 1
+      iopt = 1
+      DO i = 1, SIZE(transforms)
+         nref = SIZE(transforms(i)%U, 1)
+         nopt = SIZE(transforms(i)%U, 2)
+         IF (nopt == 0) THEN
+            IF (expand) output(iref:iref + nref - 1, 1:nt) = z_zero
+         ELSE IF (expand) THEN
+            CALL zgemm('N', 'N', nref, nt, nopt, z_one, transforms(i)%U, nref, &
+                       input(iopt, 1), n_in, z_zero, output(iref, 1), n_out)
+         ELSE
+            CALL zgemm('T', 'N', nopt, nt, nref, z_one, transforms(i)%U, nref, &
+                       input(iref, 1), n_in, z_zero, output(iopt, 1), n_out)
+         END IF
+         iref = iref + nref
+         iopt = iopt + nopt
+      END DO
+   END SUBROUTINE transform_panel
 
 ! **************************************************************************************************
 !> \brief Largest angular momentum of a basis type over all kinds.
@@ -1677,7 +1713,9 @@ CONTAINS
 !>
 !>          dE/dR_A = -2 Σ_q w_q Σ_p c(p) p Im Σ_(P on A) (Γ f)_P* f_P.
 !>
-!> \param gamma_k Hermitian Γ(q) of the k points owned_k of this rank
+!>        With a fixed atom-local contraction U, evaluate (U Γ Uᵀ) f as U [Γ (Uᵀ f)].
+!> \param gamma_k Hermitian Γ(q) of the k points owned_k of this rank, in the contracted basis
+!>        when contraction is present
 !> \param qs_env QS environment: cell, atoms, basis sets
 !> \param kpoints k-point mesh, q = kpoints%xkp
 !> \param basis_type basis set of the functions P
@@ -1689,9 +1727,10 @@ CONTAINS
 !> \param virial adds -dE/dε (CP2K convention of pv_virial): with p -> (1 - εᵀ) p at fixed p·R
 !>        and the volume factor, -dE/dε_ij = δ_ij E + Σ p_i dE_p/dp_j
 !> \param without_q_plus_G_zero leave out the term of q + G = 0, as in add_ewald_reciprocal
+!> \param contraction Atom-local reference-to-optimized basis transformations
 ! **************************************************************************************************
    SUBROUTINE ewald_reciprocal_forces_stress(gamma_k, qs_env, kpoints, basis_type, omega, owned_k, &
-                                             weights, dE_dR, virial, without_q_plus_G_zero)
+                                             weights, dE_dR, virial, without_q_plus_G_zero, contraction)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -1702,21 +1741,23 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :)
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: virial(3, 3)
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
       INTEGER, PARAMETER                                 :: batch_size = 128
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: fourier_basis(:, :), fourier_p(:, :, :), &
-                                                            gamma_f(:, :)
+                                                            f_opt(:, :), gamma_f(:, :), gamma_f_opt(:, :)
       INTEGER                                            :: bounds(3), first, handle, iatom, idim, &
                                                             ikp, ikp_local, ix, iy, iz, j, n_atom, &
-                                                            n_batch, n_bf, n_waves
+                                                            n_batch, n_bf, n_opt, n_waves
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
       REAL(KIND=dp)                                      :: cutoff, energy_p, p(3), p2, prefactor, &
                                                             q(3), reciprocal(3, 3), &
                                                             virial_sum(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_sum(:, :), dE_dR_thread(:, :), &
                                                             waves(:, :)
+      TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
@@ -1731,6 +1772,11 @@ CONTAINS
                                  ewald_lmax_margin*basis_lmax(qs_kinds, basis_type))
       ALLOCATE (fourier_basis(n_bf, batch_size), fourier_p(n_bf, 3, batch_size), &
                 gamma_f(n_bf, batch_size), dE_dR_sum(3, n_atom))
+      IF (PRESENT(contraction)) THEN
+         CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
+         CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. SIZE(gamma_k, 2) == n_opt)
+         ALLOCATE (f_opt(n_opt, batch_size), gamma_f_opt(n_opt, batch_size))
+      END IF
       dE_dR_sum(:, :) = 0.0_dp
       virial_sum(:, :) = 0.0_dp
       CPASSERT(SIZE(owned_k) == SIZE(gamma_k, 3) .AND. SIZE(weights) == SIZE(gamma_k, 3))
@@ -1758,7 +1804,7 @@ CONTAINS
                END DO
             END DO
          END DO
-         ! batches of wave vectors: f(p) and df/dp of the batch, Γ f with one GEMM
+         ! Evaluate f(p), df/dp and Γ f in batches of wave vectors.
          DO first = 1, n_waves, batch_size
             n_batch = MIN(batch_size, n_waves - first + 1)
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
@@ -1770,8 +1816,15 @@ CONTAINS
                                            gradient_p=fourier_p(:, :, j))
             END DO
 !$OMP END PARALLEL DO
-            CALL ZGEMM("N", "N", n_bf, n_batch, n_bf, z_one, gamma_k(:, :, ikp_local), n_bf, &
-                       fourier_basis, n_bf, z_zero, gamma_f, n_bf)
+            IF (ALLOCATED(transforms)) THEN
+               CALL transform_panel(transforms, n_batch, n_bf, fourier_basis, n_opt, f_opt, expand=.FALSE.)
+               CALL zgemm('N', 'N', n_opt, n_batch, n_opt, z_one, gamma_k(:, :, ikp_local), n_opt, &
+                          f_opt, n_opt, z_zero, gamma_f_opt, n_opt)
+               CALL transform_panel(transforms, n_batch, n_opt, gamma_f_opt, n_bf, gamma_f, expand=.TRUE.)
+            ELSE
+               CALL zgemm('N', 'N', n_bf, n_batch, n_bf, z_one, gamma_k(:, :, ikp_local), n_bf, &
+                          fourier_basis, n_bf, z_zero, gamma_f, n_bf)
+            END IF
 !$OMP PARALLEL DEFAULT(NONE) REDUCTION(+: virial_sum) &
 !$OMP    SHARED(n_batch, first, waves, weights, ikp_local, cell, omega, fourier_basis, &
 !$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end, dE_dR_sum) &

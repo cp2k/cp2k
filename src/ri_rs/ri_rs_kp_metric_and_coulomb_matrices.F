@@ -90,7 +90,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    END TYPE metric_block_type
 
    PUBLIC :: compute_K_q_from_metric_and_coulomb, compute_metric_inverse_at_q_zero, &
-             coulomb_matrix_from_K_q, &
+             coulomb_matrix_from_K_q, atom_contractions, &
              ri_2c_integrals_of_all_cells, charges_of_ri_functions, ri_2c_integrals_cells_to_q, &
              neutralise_fitted_ll_charge
 

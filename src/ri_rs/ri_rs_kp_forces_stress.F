@@ -24,6 +24,7 @@ MODULE ri_rs_kp_forces_stress
                                               coulomb_integral_cleanup,&
                                               coulomb_integral_context_type,&
                                               coulomb_integral_init
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE integral_library_types,          ONLY: library_libint
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -56,6 +57,7 @@ MODULE ri_rs_kp_forces_stress
                                               ri_potential_bound,&
                                               tabulate_ri_potentials,&
                                               write_ri_rs_progress
+   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions
    USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                  ONLY: analytic_pair_type,&
                                               d_lP_quadrature_grid_type,&
@@ -321,10 +323,11 @@ CONTAINS
 !> \brief Adds (1/N_k) Σ_q Tr[Γ^M(q) dM(q) + Γ^V(q) dV_rec(q)] with Γ^M(q), Γ^V(q) from
 !>        metric_coulomb_adjoint. M(q) = Σ_R p(q,R) M(R) with M_PQ(R) = (P 0|erfc(ωr)/r|Q R) of
 !>        ri_2c_integrals_of_all_cells gives Σ_R Σ_PQ Γ̃_PQ(R) dM_PQ(R), Γ̃(R) = Re Σ_q w_q Γ^M(q)* p(q,R);
-!>        V_rec is the reciprocal Ewald part of add_ewald_reciprocal. With AUTO_RI, M(q) = Uᵀ
-!>        M_ref(q) U of the reference RI basis and the fixed contraction U, so the integrals are
-!>        differentiated in the reference basis with Γ_ref(q) = U Γ(q) Uᵀ. On even k meshes Γ^M(0)
-!>        of the charge neutralisation is the q point N_k + 1 with w_q = 1 and p = 1.
+!>        V_rec is the reciprocal Ewald part of add_ewald_reciprocal. With AUTO_RI, the metric
+!>        derivatives use U Γ^M(q) Uᵀ in the reference basis. For the reciprocal sum we apply the
+!>        fixed contraction U to Fourier vectors and keep Γ^V(q) in the contracted basis.
+!>        On even k meshes Γ^M(0) of the charge neutralisation is the q point N_k + 1 with
+!>        w_q = 1 and p = 1.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param qs_env Quickstep environment
 !> \param gamma_M Γ^M(q) of the solved q points owned in para_env, MOD(q,P), in the order of local_index_of_q
@@ -349,8 +352,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_and_coulomb'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gamma_M_ref(:, :, :), &
-                                                            gamma_times_U(:, :), &
-                                                            gamma_V_ref(:, :, :), U_Pp(:, :)
+                                                            gamma_times_U(:, :), U_Pp(:, :)
       INTEGER                                            :: batch_end, batch_start, first_cell, &
                                                             handle, i_q, n_batch, n_metric_cells, &
                                                             n_owned_q, n_ri_ref, nkp
@@ -359,6 +361,7 @@ CONTAINS
                                                             virial_local(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_local(:, :), &
                                                             gamma_lattice(:, :, :), q_weights(:)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
 
       CALL timeset(routineN, handle)
 
@@ -373,30 +376,23 @@ CONTAINS
       CPASSERT(n_owned_q == SIZE(gamma_M, 3))
       ALLOCATE (q_weights, SOURCE=MERGE(2.0_dp, 1.0_dp, index_of_minus_q(owned_q) > owned_q))
 
+      ! ∂V(q)/∂M(q) = a. Combine the adjoints before expanding the metric.
+      IF (a_coulomb /= 1.0_dp) gamma_M(:, :, :) = gamma_M + (a_coulomb - 1.0_dp)*gamma_V
       IF (ri_rs_kp%auto_ri%enabled) THEN
          CALL auto_ri_contraction_of_all_atoms(ri_rs_kp%auto_ri, U_Pp)
-         ALLOCATE (gamma_M_ref(SIZE(U_Pp, 1), SIZE(U_Pp, 1), n_owned_q), &
-                   gamma_V_ref(SIZE(U_Pp, 1), SIZE(U_Pp, 1), n_owned_q))
-         ! U Γ Uᵀ
          n_ri_ref = SIZE(U_Pp, 1)
+         ALLOCATE (gamma_M_ref(n_ri_ref, n_ri_ref, n_owned_q))
          ALLOCATE (gamma_times_U(ri_rs_kp%n_RI, n_ri_ref))
          DO i_q = 1, n_owned_q
             CALL ZGEMM("N", "T", ri_rs_kp%n_RI, n_ri_ref, ri_rs_kp%n_RI, z_one, gamma_M(:, :, i_q), &
                        ri_rs_kp%n_RI, U_Pp, n_ri_ref, z_zero, gamma_times_U, ri_rs_kp%n_RI)
             CALL ZGEMM("N", "N", n_ri_ref, n_ri_ref, ri_rs_kp%n_RI, z_one, U_Pp, n_ri_ref, &
                        gamma_times_U, ri_rs_kp%n_RI, z_zero, gamma_M_ref(:, :, i_q), n_ri_ref)
-            CALL ZGEMM("N", "T", ri_rs_kp%n_RI, n_ri_ref, ri_rs_kp%n_RI, z_one, gamma_V(:, :, i_q), &
-                       ri_rs_kp%n_RI, U_Pp, n_ri_ref, z_zero, gamma_times_U, ri_rs_kp%n_RI)
-            CALL ZGEMM("N", "N", n_ri_ref, n_ri_ref, ri_rs_kp%n_RI, z_one, U_Pp, n_ri_ref, &
-                       gamma_times_U, ri_rs_kp%n_RI, z_zero, gamma_V_ref(:, :, i_q), n_ri_ref)
          END DO
-         DEALLOCATE (gamma_times_U)
+         DEALLOCATE (gamma_times_U, U_Pp, gamma_M)
       ELSE
-         ALLOCATE (gamma_M_ref, SOURCE=gamma_M)
-         ALLOCATE (gamma_V_ref, SOURCE=gamma_V)
+         CALL MOVE_ALLOC(gamma_M, gamma_M_ref)
       END IF
-      ! ∂V(q)/∂M(q) = a
-      IF (a_coulomb /= 1.0_dp) gamma_M_ref(:, :, :) = gamma_M_ref + (a_coulomb - 1.0_dp)*gamma_V_ref
 
       CPASSERT(ALLOCATED(ri_rs_kp%metric_lattice_cells))
       ALLOCATE (dE_dR_local(3, ri_rs_kp%ri_rs%n_atom), SOURCE=0.0_dp)
@@ -423,25 +419,28 @@ CONTAINS
                                                     dE_dR_local, virial_local)
          DEALLOCATE (gamma_lattice)
       END DO
+      DEALLOCATE (gamma_M_ref)
+
+      CALL atom_contractions(ri_rs_kp%auto_ri, contraction)
       IF (a_coulomb /= 0.0_dp) THEN
-         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%qpoints, 'RI_AUX', &
+         CALL ewald_reciprocal_forces_stress(gamma_V, qs_env, ri_rs_kp%qpoints, 'RI_AUX', &
                                              ri_rs_kp%ri_rs%ri_metric%omega, owned_q, &
                                              a_coulomb*q_weights/REAL(nkp, dp), &
-                                             dE_dR_local, virial_local)
+                                             dE_dR_local, virial_local, contraction=contraction)
       END IF
       ! b erf(ω r)/r
       IF (b_long_range /= 0.0_dp) THEN
-         CALL ewald_reciprocal_forces_stress(gamma_V_ref, qs_env, ri_rs_kp%qpoints, 'RI_AUX', &
+         CALL ewald_reciprocal_forces_stress(gamma_V, qs_env, ri_rs_kp%qpoints, 'RI_AUX', &
                                              omega_long_range, owned_q, &
                                              b_long_range*q_weights/REAL(nkp, dp), &
                                              dE_dR_local, virial_local, &
-                                             without_q_plus_G_zero=.TRUE.)
+                                             without_q_plus_G_zero=.TRUE., contraction=contraction)
       END IF
       CALL ri_rs_kp%ri_rs%para_env%sum(dE_dR_local)
       dE_dR(:, :) = dE_dR + dE_dR_local
       CALL ri_rs_kp%ri_rs%para_env%sum(virial_local)
       virial(:, :) = virial + virial_local
-      DEALLOCATE (dE_dR_local, gamma_M, gamma_V)
+      DEALLOCATE (dE_dR_local, gamma_V)
 
       CALL timestop(handle)
 
