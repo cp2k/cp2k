@@ -1,0 +1,80 @@
+# Propagate a failed local Cholesky / invert_trm factorization collectively.
+# ELPA's CPU Cholesky (and GPU builds without cuSOLVER/rocSOLVER) returned
+# early on the rank owning the failing diagonal block, leaving the other ranks
+# blocked in the tile MPI broadcasts (deadlock) on non-positive-definite input.
+# Keep all ranks participating in the tile collectives, remember the failure
+# locally and propagate it with an MPI_Allreduce after the tile loop.
+--- a/src/cholesky/elpa_cholesky_template.F90
++++ b/src/cholesky/elpa_cholesky_template.F90
+@@ -99,0 +100 @@
++  integer(kind=MPI_KIND)                     :: success_int
+@@ -108,0 +110 @@
++  logical                                    :: cholesky_failed
+@@ -313,0 +316 @@
++  cholesky_failed = .false.
+@@ -608,2 +611,4 @@
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+@@ -635,2 +640,4 @@
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+@@ -753,2 +760,4 @@
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+@@ -780,2 +789,4 @@
+-            success = .false. ! "
+-            return
++            cholesky_failed = .true. ! "
++            ! Do not return here: the other ranks are about to enter MPI collectives
++            ! for this tile and would deadlock waiting for this rank. The failure is
++            ! propagated collectively after the tile loop instead.
+@@ -1074,0 +1086 @@
++    IF (.NOT. success) cholesky_failed = .TRUE.
+@@ -1130,0 +1143,10 @@
++  ! A failed local POTRF is only detected on the rank owning the failing diagonal
++  ! block. Propagate the failure collectively so that all ranks agree on the
++  ! result and none returns while the others are still in MPI collectives.
++#ifdef WITH_MPI
++  success_int = MERGE(1_MPI_KIND, 0_MPI_KIND, cholesky_failed)
++  call mpi_allreduce(MPI_IN_PLACE, success_int, 1_MPI_KIND, MPI_INTEGER, MPI_MAX, &
++                     int(mpi_comm_all,kind=MPI_KIND), mpierr)
++  success = (success_int == 0_MPI_KIND)
++#endif
++
+--- a/src/invert_trm/invert_trm_template.F90
++++ b/src/invert_trm/invert_trm_template.F90
+@@ -120,0 +121 @@
++  integer(kind=MPI_KIND)                     :: success_int
+@@ -530,6 +531,3 @@
+-          call obj%timer%stop("elpa_invert_trm_&
+-          &MATH_DATATYPE&
+-          &_&
+-                  &PRECISION&
+-          &"//gpuString)
+-          return
++          ! Do not return here: the other ranks are about to enter MPI collectives
++          ! for this tile and would deadlock waiting for this rank. The failure is
++          ! propagated collectively after the tile loop instead.
+@@ -909,0 +908,10 @@
++  ! A failed local TRTRI is only detected on the rank owning the failing diagonal
++  ! block. Propagate the failure collectively so that all ranks agree on the
++  ! result and none returns while the others are still in MPI collectives.
++#ifdef WITH_MPI
++  success_int = MERGE(0_MPI_KIND, 1_MPI_KIND, success)
++  call mpi_allreduce(MPI_IN_PLACE, success_int, 1_MPI_KIND, MPI_INTEGER, MPI_MAX, &
++                     int(mpi_comm_all,kind=MPI_KIND), mpierr)
++  success = (success_int == 0_MPI_KIND)
++#endif
++

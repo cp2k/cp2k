@@ -26,6 +26,7 @@ MODULE input_cp2k_global
    USE cp_dbcsr_cp2k_link,              ONLY: create_dbcsr_section
    USE cp_fm_cholesky,                  ONLY: FM_CHOLESKY_TYPE_DEFAULT,&
                                               FM_CHOLESKY_TYPE_DLAF,&
+                                              FM_CHOLESKY_TYPE_ELPA,&
                                               FM_CHOLESKY_TYPE_SCALAPACK
    USE cp_fm_diag,                      ONLY: FM_DIAG_TYPE_CUSOLVER,&
                                               FM_DIAG_TYPE_DEFAULT,&
@@ -173,11 +174,13 @@ CONTAINS
                           usage="PREFERRED_CHOLESKY_LIBRARY DLAF", &
                           enum_i_vals=[FM_CHOLESKY_TYPE_SCALAPACK, &
                                        FM_CHOLESKY_TYPE_SCALAPACK, &
-                                       FM_CHOLESKY_TYPE_DLAF], &
-                          enum_c_vals=s2a("ScaLAPACK", "SL", "DLAF"), &
+                                       FM_CHOLESKY_TYPE_DLAF, &
+                                       FM_CHOLESKY_TYPE_ELPA], &
+                          enum_c_vals=s2a("ScaLAPACK", "SL", "DLAF", "ELPA"), &
                           enum_desc=s2a("ScaLAPACK library", &
                                         "ScaLAPACK library (shorthand)", &
-                                        "DLA-Future (CUDA/HIP GPU library)"), &
+                                        "DLA-Future (CUDA/HIP GPU library)", &
+                                        "ELPA library (GPU path only; other cases fall back to ScaLAPACK)"), &
                           default_i_val=FM_CHOLESKY_TYPE_DEFAULT)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -287,6 +290,18 @@ CONTAINS
                           "for all smaller cases", &
                           usage="DLAF_CHOLESKY_N_MIN 512", &
                           default_i_val=1024)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="ELPA_CHOLESKY_N_MIN", &
+                          description="Minimum matrix size for the use of the Cholesky decomposition from "// &
+                          "the ELPA library. The Cholesky decomposition from the ScaLAPACK library is used "// &
+                          "as fallback for all smaller cases and for partial-size matrices. On CPU-only "// &
+                          "runs, callers that can recover from a failed decomposition stay on ScaLAPACK "// &
+                          "because ELPA's CPU Cholesky deadlocks on non-positive-definite matrices "// &
+                          "with more than one MPI rank", &
+                          usage="ELPA_CHOLESKY_N_MIN 512", &
+                          default_i_val=64)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

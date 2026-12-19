@@ -11,12 +11,17 @@
 !>      12.2002 Moved routines from cp_cfm_basic_linalg to this new module [Rocco Meli]
 ! **************************************************************************************************
 MODULE cp_cfm_cholesky
+   USE cp_cfm_elpa, ONLY: cp_cfm_cholesky_elpa, &
+                          cp_cfm_cholesky_invert_elpa, &
+                          cp_cfm_elpa_cholesky_usable, &
+                          elpa_c_cholesky_gpu_kind
    USE cp_cfm_types, ONLY: cp_cfm_type
+   USE cp_fm_cholesky, ONLY: cholesky_type, dlaf_cholesky_n_min, elpa_cholesky_n_min, &
+                             FM_CHOLESKY_TYPE_DLAF, FM_CHOLESKY_TYPE_ELPA
    USE kinds, ONLY: dp
 #if defined(__DLAF)
    USE cp_cfm_dlaf_api, ONLY: cp_cfm_pzpotrf_dlaf, cp_cfm_pzpotri_dlaf
    USE cp_dlaf_utils_api, ONLY: cp_dlaf_initialize, cp_dlaf_create_grid
-   USE cp_fm_cholesky, ONLY: cholesky_type, dlaf_cholesky_n_min, FM_CHOLESKY_TYPE_DLAF
 #endif
 
 #include "../base/base_uses.f90"
@@ -58,6 +63,9 @@ CONTAINS
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a
       INTEGER                                            :: handle, info, my_n
+#if defined(__ELPA)
+      LOGICAL                                            :: use_elpa
+#endif
 #if defined(__parallel)
       INTEGER, DIMENSION(9)                              :: desca
 #else
@@ -88,7 +96,30 @@ CONTAINS
          CALL cp_cfm_pzpotrf_dlaf('U', my_n, a(:, :), 1, 1, desca, info)
       ELSE
 #endif
-         CALL pzpotrf('U', my_n, a(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         ! ELPA is used for full-size matrices. Nested conditions so the collective
+         ! usability check is only executed for candidate matrices (Fortran does not
+         ! guarantee short-circuit .AND.).
+         ! ELPA's CPU Cholesky (and the GPU path of ELPA builds without cuSOLVER/rocSOLVER)
+         ! deadlocks on non-positive-definite matrices when more than one MPI rank is used,
+         ! because the failing rank returns before the collective broadcasts. Therefore
+         ! callers that can recover from a failed decomposition (info_out present) stay on
+         ! ScaLAPACK unless an ELPA GPU kernel is active.
+         use_elpa = .FALSE.
+         IF (cholesky_type == FM_CHOLESKY_TYPE_ELPA) THEN
+            IF (my_n == matrix%matrix_struct%nrow_global .AND. my_n >= elpa_cholesky_n_min) THEN
+               use_elpa = cp_cfm_elpa_cholesky_usable(matrix)
+               IF (use_elpa .AND. elpa_c_cholesky_gpu_kind() == 0 .AND. PRESENT(info_out)) use_elpa = .FALSE.
+            END IF
+         END IF
+         IF (use_elpa) THEN
+            CALL cp_cfm_cholesky_elpa(matrix, info)
+         ELSE
+#endif
+            CALL pzpotrf('U', my_n, a(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         END IF
+#endif
 #if defined(__DLAF)
       END IF
 #endif
@@ -128,6 +159,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_cholesky_invert'
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: aa
       INTEGER                                            :: info, handle
+#if defined(__ELPA)
+      LOGICAL                                            :: use_elpa
+#endif
       INTEGER                                            :: my_n
 #if defined(__parallel)
       INTEGER, DIMENSION(9)                              :: desca
@@ -157,7 +191,30 @@ CONTAINS
          CALL cp_cfm_pzpotri_dlaf('U', my_n, aa(:, :), 1, 1, desca, info)
       ELSE
 #endif
-         CALL pzpotri('U', my_n, aa(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         ! ELPA is used for full-size matrices. Nested conditions so the collective
+         ! usability check is only executed for candidate matrices (Fortran does not
+         ! guarantee short-circuit .AND.).
+         ! ELPA's CPU Cholesky (and the GPU path of ELPA builds without cuSOLVER/rocSOLVER)
+         ! deadlocks on non-positive-definite matrices when more than one MPI rank is used,
+         ! because the failing rank returns before the collective broadcasts. Therefore
+         ! callers that can recover from a failed decomposition (info_out present) stay on
+         ! ScaLAPACK unless an ELPA GPU kernel is active.
+         use_elpa = .FALSE.
+         IF (cholesky_type == FM_CHOLESKY_TYPE_ELPA) THEN
+            IF (my_n == matrix%matrix_struct%nrow_global .AND. my_n >= elpa_cholesky_n_min) THEN
+               use_elpa = cp_cfm_elpa_cholesky_usable(matrix)
+               IF (use_elpa .AND. elpa_c_cholesky_gpu_kind() == 0 .AND. PRESENT(info_out)) use_elpa = .FALSE.
+            END IF
+         END IF
+         IF (use_elpa) THEN
+            CALL cp_cfm_cholesky_invert_elpa(matrix, info)
+         ELSE
+#endif
+            CALL pzpotri('U', my_n, aa(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         END IF
+#endif
 #if defined(__DLAF)
       END IF
 #endif

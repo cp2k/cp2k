@@ -12,11 +12,21 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE cp_fm_cholesky
+   USE cp_cfm_elpa,                     ONLY: cp_cfm_elpa_cholesky_finalize,&
+                                              set_elpa_c_kernel
    USE cp_dlaf_utils_api,               ONLY: cp_dlaf_create_grid,&
                                               cp_dlaf_initialize
    USE cp_fm_basic_linalg,              ONLY: cp_fm_uplo_to_full
    USE cp_fm_dlaf_api,                  ONLY: cp_pdpotrf_dlaf,&
                                               cp_pdpotri_dlaf
+   USE cp_fm_elpa,                      ONLY: cp_fm_cholesky_elpa,&
+                                              cp_fm_cholesky_invert_elpa,&
+                                              cp_fm_elpa_cholesky_finalize,&
+                                              cp_fm_elpa_cholesky_usable,&
+                                              elpa_cholesky_gpu_kind,&
+                                              ensure_elpa_initialized,&
+                                              set_elpa_kernel,&
+                                              set_elpa_options
    USE cp_fm_types,                     ONLY: cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
    USE kinds,                           ONLY: dp
@@ -30,7 +40,7 @@ MODULE cp_fm_cholesky
 
    PUBLIC :: cp_fm_cholesky_decompose, cp_fm_cholesky_invert, &
              cp_fm_cholesky_reduce, cp_fm_cholesky_restore, &
-             cp_fm_cholesky_solve
+             cp_fm_cholesky_solve, cholesky_init, cholesky_finalize
 
    ! The following saved variables are Cholesky decomposition global
    ! Stores the default library for Cholesky decomposition
@@ -38,13 +48,101 @@ MODULE cp_fm_cholesky
    ! Minimum matrix size for the use of the DLAF Cholesky decomposition.
    ! ScaLAPACK is used as fallback for all smaller cases.
    INTEGER, SAVE, PUBLIC    :: dlaf_cholesky_n_min = 0
+   ! Minimum matrix size for the use of the ELPA Cholesky decomposition.
+   ! ScaLAPACK is used as fallback for all smaller cases.
+   INTEGER, SAVE, PUBLIC    :: elpa_cholesky_n_min = 0
    ! Constants for the diag_type above
    INTEGER, PARAMETER, PUBLIC  :: FM_CHOLESKY_TYPE_SCALAPACK = 101, &
+                                  FM_CHOLESKY_TYPE_ELPA = 102, &
                                   FM_CHOLESKY_TYPE_DLAF = 104
    INTEGER, PARAMETER, PUBLIC :: FM_CHOLESKY_TYPE_DEFAULT = FM_CHOLESKY_TYPE_SCALAPACK
 
 !***
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Initialize the Cholesky decomposition backend (analogous to diag_init).
+!> \param cholesky_lib Cholesky library name from GLOBAL%PREFERRED_CHOLESKY_LIBRARY
+!> \param fallback_applied .TRUE. if support for the requested library was not compiled-in and
+!>                        fallback to ScaLAPACK was applied
+!> \param elpa_cholesky_n_min_input minimum matrix size for ELPA Cholesky usage
+!> \param dlaf_cholesky_n_min_input minimum matrix size for DLAF Cholesky usage
+!> \param elpa_kernel integer that determines which ELPA real kernel to use
+!> \param elpa_c_kernel integer that determines which ELPA complex kernel to use
+!> \param elpa_qr enable the ELPA two-stage QR variant on suitable real matrices
+!> \param elpa_print print ELPA diagonalization information
+!> \param elpa_one_stage force the one-stage ELPA solver
+!> \param elpa_auto_stage_input select the ELPA stage automatically
+!> \param elpa_gpu_available_input every participating rank has a device
+! **************************************************************************************************
+   SUBROUTINE cholesky_init(cholesky_lib, fallback_applied, elpa_cholesky_n_min_input, &
+                            dlaf_cholesky_n_min_input, elpa_kernel, elpa_c_kernel, elpa_qr, &
+                            elpa_print, elpa_one_stage, elpa_auto_stage_input, elpa_gpu_available_input)
+      CHARACTER(LEN=*), INTENT(IN)                       :: cholesky_lib
+      LOGICAL, INTENT(OUT)                               :: fallback_applied
+      INTEGER, INTENT(IN)                                :: elpa_cholesky_n_min_input, &
+                                                            dlaf_cholesky_n_min_input, elpa_kernel
+      INTEGER, INTENT(IN), OPTIONAL                      :: elpa_c_kernel
+      LOGICAL, INTENT(IN)                                :: elpa_qr, elpa_print, elpa_one_stage, &
+                                                            elpa_auto_stage_input, &
+                                                            elpa_gpu_available_input
+
+      fallback_applied = .FALSE.
+
+      IF (TRIM(cholesky_lib) == "ScaLAPACK") THEN
+         cholesky_type = FM_CHOLESKY_TYPE_SCALAPACK
+      ELSE IF (TRIM(cholesky_lib) == "ELPA") THEN
+#if defined(__ELPA)
+         cholesky_type = FM_CHOLESKY_TYPE_ELPA
+#else
+         ! ELPA library requested but not linked, switch back to ScaLAPACK
+         cholesky_type = FM_CHOLESKY_TYPE_SCALAPACK
+         fallback_applied = .TRUE.
+#endif
+      ELSE IF (TRIM(cholesky_lib) == "DLAF") THEN
+#if defined(__DLAF)
+         cholesky_type = FM_CHOLESKY_TYPE_DLAF
+#else
+         CPABORT("ERROR in cholesky_init: CP2K was not compiled with DLA-Future support")
+#endif
+      ELSE
+         CPABORT("ERROR in cholesky_init: Unknown Cholesky decomposition library requested")
+      END IF
+
+      dlaf_cholesky_n_min = dlaf_cholesky_n_min_input
+      elpa_cholesky_n_min = elpa_cholesky_n_min_input
+
+#if defined(__ELPA)
+      IF (cholesky_type == FM_CHOLESKY_TYPE_ELPA) THEN
+         CALL ensure_elpa_initialized()
+         CALL set_elpa_options(elpa_one_stage, elpa_qr, elpa_print, &
+                               auto_stage=elpa_auto_stage_input, gpu_available=elpa_gpu_available_input)
+         CALL set_elpa_kernel(elpa_kernel)
+         IF (PRESENT(elpa_c_kernel)) CALL set_elpa_c_kernel(elpa_c_kernel)
+      END IF
+#else
+      MARK_USED(elpa_kernel)
+      MARK_USED(elpa_qr)
+      MARK_USED(elpa_print)
+      MARK_USED(elpa_one_stage)
+      MARK_USED(elpa_auto_stage_input)
+      MARK_USED(elpa_gpu_available_input)
+      IF (PRESENT(elpa_c_kernel)) MARK_USED(elpa_c_kernel)
+#endif
+
+   END SUBROUTINE cholesky_init
+
+! **************************************************************************************************
+!> \brief Finalize the Cholesky decomposition backend (analogous to diag_finalize).
+!>        Deallocates cached ELPA Cholesky handles; the ELPA library itself is finalized by
+!>        diag_finalize after this routine has been called.
+! **************************************************************************************************
+   SUBROUTINE cholesky_finalize()
+#if defined(__ELPA)
+      CALL cp_fm_elpa_cholesky_finalize()
+      CALL cp_cfm_elpa_cholesky_finalize()
+#endif
+   END SUBROUTINE cholesky_finalize
 
 ! **************************************************************************************************
 !> \brief used to replace a symmetric positive def. matrix M with its cholesky
@@ -66,6 +164,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_decompose'
 
       INTEGER                                            :: handle, info, my_n
+#if defined(__ELPA)
+      LOGICAL                                            :: use_elpa
+#endif
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
       INTEGER, DIMENSION(9)                              :: desca
@@ -95,7 +196,30 @@ CONTAINS
          CALL cp_pdpotrf_dlaf('U', my_n, a(:, :), 1, 1, desca, info)
       ELSE
 #endif
-         CALL pdpotrf('U', my_n, a(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         ! ELPA is used for full-size matrices. Nested conditions so the collective
+         ! usability check is only executed for candidate matrices (Fortran does not
+         ! guarantee short-circuit .AND.).
+         ! ELPA's CPU Cholesky (and the GPU path of ELPA builds without cuSOLVER/rocSOLVER)
+         ! deadlocks on non-positive-definite matrices when more than one MPI rank is used,
+         ! because the failing rank returns before the collective broadcasts. Therefore
+         ! callers that can recover from a failed decomposition (info_out present) stay on
+         ! ScaLAPACK unless an ELPA GPU kernel is active.
+         use_elpa = .FALSE.
+         IF (cholesky_type == FM_CHOLESKY_TYPE_ELPA) THEN
+            IF (my_n == matrix%matrix_struct%nrow_global .AND. my_n >= elpa_cholesky_n_min) THEN
+               use_elpa = cp_fm_elpa_cholesky_usable(matrix)
+               IF (use_elpa .AND. elpa_cholesky_gpu_kind() == 0 .AND. PRESENT(info_out)) use_elpa = .FALSE.
+            END IF
+         END IF
+         IF (use_elpa) THEN
+            CALL cp_fm_cholesky_elpa(matrix, info)
+         ELSE
+#endif
+            CALL pdpotrf('U', my_n, a(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         END IF
+#endif
 #if defined(__DLAF)
       END IF
 #endif
@@ -190,6 +314,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_invert'
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
       INTEGER                                            :: info, handle, my_n
+#if defined(__ELPA)
+      LOGICAL                                            :: use_elpa
+#endif
 #if defined(__parallel)
       INTEGER, DIMENSION(9)                              :: desca
 #endif
@@ -220,7 +347,30 @@ CONTAINS
          CALL cp_pdpotri_dlaf('U', my_n, a(:, :), 1, 1, desca, info)
       ELSE
 #endif
-         CALL pdpotri('U', my_n, a(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         ! ELPA is used for full-size matrices. Nested conditions so the collective
+         ! usability check is only executed for candidate matrices (Fortran does not
+         ! guarantee short-circuit .AND.).
+         ! ELPA's CPU Cholesky (and the GPU path of ELPA builds without cuSOLVER/rocSOLVER)
+         ! deadlocks on non-positive-definite matrices when more than one MPI rank is used,
+         ! because the failing rank returns before the collective broadcasts. Therefore
+         ! callers that can recover from a failed decomposition (info_out present) stay on
+         ! ScaLAPACK unless an ELPA GPU kernel is active.
+         use_elpa = .FALSE.
+         IF (cholesky_type == FM_CHOLESKY_TYPE_ELPA) THEN
+            IF (my_n == matrix%matrix_struct%nrow_global .AND. my_n >= elpa_cholesky_n_min) THEN
+               use_elpa = cp_fm_elpa_cholesky_usable(matrix)
+               IF (use_elpa .AND. elpa_cholesky_gpu_kind() == 0 .AND. PRESENT(info_out)) use_elpa = .FALSE.
+            END IF
+         END IF
+         IF (use_elpa) THEN
+            CALL cp_fm_cholesky_invert_elpa(matrix, info)
+         ELSE
+#endif
+            CALL pdpotri('U', my_n, a(1, 1), 1, 1, desca, info)
+#if defined(__ELPA)
+         END IF
+#endif
 #if defined(__DLAF)
       END IF
 #endif
