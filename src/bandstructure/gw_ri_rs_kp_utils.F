@@ -626,8 +626,8 @@ CONTAINS
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
       REAL(KIND=dp) :: available_GB, budget, chi_seconds(7), chi_started, common_bytes, fft_bytes, &
          G_ll_bytes, input_bytes, live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, &
-         panel_bytes, peak, previous_peak, projection_bytes, rows_bytes, stage_started, tau, &
-         time_bytes
+         panel_bytes, peak, previous_peak, projection_bytes, rows_bytes, stage_budget, &
+         stage_started, tau, time_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:, :)
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(mp_para_env_type), POINTER                    :: chi_env
@@ -648,6 +648,7 @@ CONTAINS
       ALLOCATE (needed_q(COUNT(needed)))
       CALL mp_mem_avail_per_rank_GB(gwkp_env%group_env, available_GB)
       budget = budget_after_reserve(available_GB)
+      stage_budget = stage_memory_share*available_GB*bytes_per_GB
       n_cells = SIZE(bs_env%ri_rs_kp%cells_R_of_k_mesh, 2)
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
@@ -684,6 +685,7 @@ CONTAINS
          common_bytes = input_bytes + time_bytes + &
                         2.0_dp*complex_bytes*REAL(n_threads*bs_env%nkp_scf_desymm, dp) + library_bytes
          previous_peak = HUGE(0.0_dp)
+         previous_batches = 0
          DO
             ! A batch ends with a full column, so it holds at most n_(r_l, r_l') more than its
             ! share.
@@ -702,19 +704,26 @@ CONTAINS
             IF (n_q_max > 0.0_dp) THEN
                projection_bytes = projection_bytes + complex_bytes*REAL(n_grid + n_aux, dp)*REAL(n_aux, dp) + panel_bytes
             END IF
+            ! On reverting to the previous batch count, restore the sizes used to set q_batch.
+            IF (n_ll_batches == previous_batches) THEN
+               peak = previous_peak
+               EXIT
+            END IF
             G_ll_bytes = ll_bytes*REAL(columns_per_mpi_batch(n_ll_in_batch, bs_env%nkp_scf_desymm, i_size), dp)
             live_bytes = MAX(fft_bytes + rows_bytes + G_ll_bytes + &
                              complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)*REAL(bs_env%n_ao + 32, dp), &
                              projection_bytes + ll_bytes*MIN(1.0_dp, n_q_max))
             peak = common_bytes + MAX(live_bytes, real_bytes*REAL(n_aux, dp)**2*REAL(bs_env%num_time_freq_points, dp))
             CALL gwkp_env%group_env%max(peak)
+            ! Without replicated inputs, accept a batch that fits the single-stage share even
+            ! if the fixed reserve leaves no budget. Keep the original stopping rule otherwise.
+            IF (n_groups == 1 .AND. peak <= stage_budget) budget = MAX(budget, stage_budget)
             IF (peak <= budget .OR. n_groups > 1 .OR. n_ll_batches == max_batches) EXIT
             ! More batches only repeat the per-batch work once the memory left is not held by the
             ! (r_l, r_l').
             IF (previous_peak - peak < 0.01_dp*budget) THEN
                n_ll_batches = previous_batches
-               peak = previous_peak
-               EXIT
+               CYCLE
             END IF
             previous_peak = peak
             previous_batches = n_ll_batches
@@ -738,7 +747,7 @@ CONTAINS
                                                                 gwkp_env%rpa_derivative) + &
              complex_bytes*(3.0_dp*REAL(n_aux, dp)**2 + 2.0_dp*REAL(n_ref, dp)**2)
       CALL gwkp_env%group_env%max(peak)
-      IF (peak > budget) THEN
+      IF (peak > budget_after_reserve(available_GB)) THEN
          CPWARN("GW W(q): the step after χ(iτ) may exceed the available memory")
       END IF
       i_size = MIN(i_size, n_world)
@@ -1286,15 +1295,13 @@ CONTAINS
                                                             n_ll_batches
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: head_metric_zero
-      REAL(KIND=dp), ALLOCATABLE                         :: sigma_band(:, :), Sigma_grid_R(:, :, :), &
-                                                            V_grid_R(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: Sigma_grid_R(:, :, :), V_grid_R(:, :, :)
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
       TYPE(X_ll_fft_type)                                :: fft_stencil_work
 
       CALL timeset(routineN, handle)
 
       ALLOCATE (gwkp_env%sigma_x_bands(bs_env%n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin), SOURCE=0.0_dp)
-      ALLOCATE (sigma_band(bs_env%n_ao, bs_env%nkp_bs_and_DOS))
       n_grid = bs_env%ri_rs%n_grid_points
       IF (SIZE(bs_env%ri_rs_kp%Z_lP_zero, 2) /= bs_env%n_RI + 1 .OR. SIZE(bs_env%ri_rs_kp%Z_lP_zero, 3) /= 1) THEN
          CPABORT("Periodic RI-RS GW requires the direct Gamma auxiliary fit")
@@ -1335,14 +1342,14 @@ CONTAINS
                                   'GW self-energy (K2R extraction feeds R2K input)', Sigma_grid_R)
             CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, bs_env%para_env, &
                                          fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
-                                         ispin, sigma_band, .FALSE.)
-            gwkp_env%sigma_x_bands(:, :, ispin) = gwkp_env%sigma_x_bands(:, :, ispin) + sigma_band
+                                         ispin, gwkp_env%sigma_x_bands(:, :, ispin), .FALSE.)
          END DO
          DEALLOCATE (G_grid_k, V_grid_R, Sigma_grid_R)
          CALL X_ll_fft_release(fft_stencil_work)
       END DO
 
-      DEALLOCATE (coulomb_q, cell_active, head_cell_coefficient, sigma_band)
+      DEALLOCATE (coulomb_q, cell_active, head_cell_coefficient)
+      CALL bs_env%para_env%sum(gwkp_env%sigma_x_bands)
 
       CALL timestop(handle)
 
@@ -1389,8 +1396,10 @@ CONTAINS
                                                             n_ll_batches, n_time_local
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: tau
-      REAL(KIND=dp), ALLOCATABLE :: greens_function_norms(:), sigma_band(:, :), &
-         Sigma_grid_R(:, :, :), sigma_result_buffer(:), W_grid_R(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:), &
+                                                            Sigma_grid_R(:, :, :), &
+                                                            W_grid_R(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: sigma_result_buffer(:)
       TYPE(X_ll_fft_type)                                :: fft_stencil_work
 
       CALL timeset(routineN, handle)
@@ -1401,10 +1410,8 @@ CONTAINS
       n_grid = bs_env%ri_rs%n_grid_points
       ALLOCATE (greens_function_norms(n_cells), cell_active(n_cells))
       CPASSERT(bs_env%n_atom > 0)
-      ALLOCATE (sigma_band(bs_env%n_ao, bs_env%nkp_bs_and_DOS))
       ALLOCATE (gwkp_env%sigma_c_bands(bs_env%n_ao, bs_env%nkp_bs_and_DOS, &
-                                       bs_env%num_time_freq_points, 2, bs_env%n_spin))
-      gwkp_env%sigma_c_bands = 0.0_dp
+                                       bs_env%num_time_freq_points, 2, bs_env%n_spin), SOURCE=0.0_dp)
       n_ll_batches = self_energy_ll_batches(bs_env, gwkp_env, gwkp_env%group_env, 'Σ_c(iτ)')
 
       n_time_local = (bs_env%num_time_freq_points - gwkp_env%my_group + gwkp_env%ngroups - 1)/gwkp_env%ngroups
@@ -1450,9 +1457,7 @@ CONTAINS
                                         'GW self-energy (K2R extraction feeds R2K input)', Sigma_grid_R)
                   CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, gwkp_env%group_env, &
                                                fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
-                                               ispin, sigma_band, .TRUE.)
-                  IF (gwkp_env%group_env%mepos == 0) gwkp_env%sigma_c_bands(:, :, i_t, i_component, ispin) = &
-                     gwkp_env%sigma_c_bands(:, :, i_t, i_component, ispin) + sigma_band
+                                               ispin, gwkp_env%sigma_c_bands(:, :, i_t, i_component, ispin), .TRUE.)
                END DO
             END DO
          END DO
@@ -1461,12 +1466,11 @@ CONTAINS
       END DO
       gwkp_env%k_points_total = 0
 
-      ALLOCATE (sigma_result_buffer(SIZE(gwkp_env%sigma_c_bands)))
-      sigma_result_buffer(:) = RESHAPE(gwkp_env%sigma_c_bands, [SIZE(gwkp_env%sigma_c_bands)])
+      ! Each (time, band point) belongs to one rank. Gather all batches and time groups in one sum.
+      sigma_result_buffer(1:SIZE(gwkp_env%sigma_c_bands)) => gwkp_env%sigma_c_bands
       CALL bs_env%para_env%sum(sigma_result_buffer)
-      gwkp_env%sigma_c_bands(:, :, :, :, :) = RESHAPE(sigma_result_buffer, SHAPE(gwkp_env%sigma_c_bands))
 
-      DEALLOCATE (sigma_band, sigma_result_buffer, greens_function_norms, cell_active)
+      DEALLOCATE (greens_function_norms, cell_active)
 
       CALL timestop(handle)
 
@@ -1892,7 +1896,7 @@ CONTAINS
 !> \param plan Projection jobs and conjugated partner orbitals.
 !> \param orbitals Local band orbitals.
 !> \param ispin Spin channel.
-!> \param sigma_band Diagonals in the original band-point order.
+!> \param sigma_band Accumulated diagonals of the local projection jobs in band-point order.
 !> \param apply_cutoff Use the W distance cutoff in off-mesh image sums.
 ! **************************************************************************************************
    SUBROUTINE self_energy_ll_to_Bloch(bs_env, sigma_mesh, sigma_R, env, fft, plan, orbitals, &
@@ -1905,7 +1909,7 @@ CONTAINS
       TYPE(sigma_projection_type), INTENT(IN), TARGET    :: plan
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: orbitals(:, :, :, :)
       INTEGER, INTENT(IN)                                :: ispin
-      REAL(KIND=dp), INTENT(OUT)                         :: sigma_band(:, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: sigma_band(:, :)
       LOGICAL, INTENT(IN)                                :: apply_cutoff
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'self_energy_ll_to_Bloch'
@@ -1935,7 +1939,6 @@ CONTAINS
       ALLOCATE (recv_counts(0:env%num_pe - 1), recv_displs(0:env%num_pe - 1), &
                 send_counts(0:env%num_pe - 1), send_displs(0:env%num_pe - 1))
       unused_send = z_zero
-      sigma_band(:, :) = 0.0_dp
 
       DO i_first = 1, MAXVAL(plan%counts), m
          ! The send buffer is destination-major, with consecutive k columns per destination.
@@ -1964,14 +1967,13 @@ CONTAINS
          n_done = n_round + COUNT(plan%partner(jobs(:n_round)) > 0)
          CALL count_time_loop_k_points(bs_env, INT(n_done, int_8))
       END DO
-      CALL env%sum(sigma_band)
 
       CALL timestop(handle)
 
    CONTAINS
 
 ! **************************************************************************************************
-!> \brief Contract the received panels and store the band diagonals for this round.
+!> \brief Contract the received panels and accumulate the band diagonals on their owner.
 !> \param n_ao Number of orbitals.
 !> \param n_recv Number of local projection jobs in this round.
 ! **************************************************************************************************
@@ -2026,8 +2028,9 @@ CONTAINS
          !$OMP END PARALLEL
          DO i_job = 1, n_recv
             i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
-            sigma_band(:, i_kp) = 2.0_dp*diagonal(:, 1, i_job)
-            IF (plan%partner(i_kp) > 0) sigma_band(:, plan%partner(i_kp)) = 2.0_dp*diagonal(:, 2, i_job)
+            sigma_band(:, i_kp) = sigma_band(:, i_kp) + 2.0_dp*diagonal(:, 1, i_job)
+            i_target = plan%partner(i_kp)
+            IF (i_target > 0) sigma_band(:, i_target) = sigma_band(:, i_target) + 2.0_dp*diagonal(:, 2, i_job)
          END DO
       END SUBROUTINE project_received_panels
 
@@ -2546,7 +2549,7 @@ CONTAINS
                                                             previous_batches
       INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
       REAL(KIND=dp)                                      :: available_GB, budget, ll_bytes, peak, &
-                                                            previous_peak
+                                                            previous_peak, stage_budget
 
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
@@ -2560,6 +2563,9 @@ CONTAINS
                  REAL(int_1_size*(n_cells + 3) + 3*STORAGE_SIZE(0)/8 + 1, dp)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       budget = budget_after_reserve(available_GB)
+      ! The available memory already excludes the time-group inputs. As for χ, allow the
+      ! single-stage share if the entire workspace fits, including the library reserve.
+      stage_budget = MAX(budget, stage_memory_share*available_GB*bytes_per_GB)
       max_batches = MAX(1, (n_grid + 1)/2)
       n_batches = 1
       previous_peak = HUGE(0.0_dp)
@@ -2583,7 +2589,7 @@ CONTAINS
                 complex_bytes*REAL(bs_env%n_RI, dp)*REAL(MAX(bs_env%n_RI, 64*n_threads), dp) + &
                 REAL(X_ll_fft_batch_bytes, dp) + library_bytes
          CALL bs_env%para_env%max(peak)
-         IF (peak <= budget .OR. n_batches == max_batches) EXIT
+         IF (peak <= stage_budget .OR. n_batches == max_batches) EXIT
          ! More batches only repeat the per-batch work once the memory left is not held by the (r_l,
          ! r_l').
          IF (previous_peak - peak < 0.01_dp*budget) THEN
@@ -2595,7 +2601,7 @@ CONTAINS
          previous_batches = n_batches
          n_batches = MIN(max_batches, 2*n_batches)
       END DO
-      IF (peak > budget) THEN
+      IF (peak > stage_budget) THEN
          CPWARN("GW "//quantity//": estimated memory exceeds the available memory")
       END IF
       IF (bs_env%unit_nr > 0 .AND. n_batches > 1) THEN

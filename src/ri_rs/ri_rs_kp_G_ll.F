@@ -252,22 +252,17 @@ CONTAINS
       CPASSERT(PRESENT(eigenvalues) .EQV. PRESENT(weights_follow_eigenvalues))
       DO i_source = 1, SIZE(plan%input_to_native)
          i_source_minus_k = plan%inverse%k_partner(i_source)
-         IF (i_source_minus_k <= i_source) CYCLE
          i_k = plan%input_to_native(i_source)
          i_minus_k = plan%input_to_native(i_source_minus_k)
+         ! Native mesh indices are distributed cyclically. FFT input order would favour low ranks.
+         IF (i_k >= i_minus_k) CYCLE
          IF (PRESENT(eigenvalues)) THEN
-            IF (.NOT. weights_follow_eigenvalues(i_k)) CYCLE
+            IF (.NOT. (weights_follow_eigenvalues(i_k) .AND. weights_follow_eigenvalues(i_minus_k))) CYCLE
             IF (MAXVAL(ABS(eigenvalues(:, i_k) - eigenvalues(:, i_minus_k))) > &
                 1024.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(eigenvalues(:, i_k))), &
                                               MAXVAL(ABS(eigenvalues(:, i_minus_k))))) CYCLE
          END IF
-         ! The FFT input groups k points by rank. For a real density matrix, choose
-         ! the representative in native mesh order to spread the work over ranks.
-         IF (PRESENT(eigenvalues) .OR. i_k < i_minus_k) THEN
-            plan%G_ll_source_k(i_source_minus_k) = i_source
-         ELSE
-            plan%G_ll_source_k(i_source) = i_source_minus_k
-         END IF
+         plan%G_ll_source_k(i_source_minus_k) = i_source
          plan%n_G_ll_from_conjugate = plan%n_G_ll_from_conjugate + 1
       END DO
 
