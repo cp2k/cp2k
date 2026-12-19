@@ -1428,6 +1428,11 @@ install(
   FILES_MATCHING
   PATTERN "*.cmake")
 
+if(CP2K_INSTALL_UNITTESTS)
+  install(FILES "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/unit_tests_${__cp2k_ext}.txt"
+          DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
+
 # Create symlink: popt -> psmp, sopt -> ssmp
 foreach(__ext_pair "psmp:popt" "ssmp:sopt")
   string(REPLACE ":" ";" __ext_list ${__ext_pair})
