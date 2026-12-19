@@ -78,6 +78,12 @@ MODULE kpoint_coulomb_2c
       COMPLEX(KIND=dp), ALLOCATABLE :: U(:, :)
    END TYPE atom_transform
 
+   TYPE fourier_kind_type
+      TYPE(gto_basis_set_type), POINTER :: basis => NULL()
+      INTEGER, ALLOCATABLE :: first(:)
+      REAL(KIND=dp), ALLOCATABLE :: centre(:, :)
+   END TYPE fourier_kind_type
+
    ! Conservative Gaussian-tail cutoff heuristics of the reciprocal Ewald sum.
    REAL(KIND=dp), PARAMETER :: ewald_tail_exponent = 50.0_dp, ewald_lmax_margin = 4.0_dp
 
@@ -1191,7 +1197,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_ewald_reciprocal'
       TYPE(atom_transform), ALLOCATABLE :: transforms(:)
-      INTEGER :: axis(3), handle, i, iq, lmax, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
+      TYPE(fourier_kind_type), ALLOCATABLE :: kinds(:)
+      INTEGER :: axis(3), handle, i, iq, lmax, max_prim, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
@@ -1201,11 +1208,10 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
       TYPE(cell_type), POINTER :: cell
       TYPE(particle_type), POINTER :: particles(:)
-      TYPE(qs_kind_type), POINTER :: qs_kinds(:)
 
       CALL timeset(routineN, handle)
       CPASSERT(omega > 0.0_dp)
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds)
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles)
       CALL get_basis_sizes(qs_env, natom, basis_type, bf_start, bf_end, nb)
       ndim = COUNT(cell%perd /= 0)
       CPASSERT(ndim >= 1 .AND. ndim <= 3)
@@ -1235,7 +1241,7 @@ CONTAINS
          nc = nr
          CPASSERT(SIZE(V_k, 1) == nr .AND. SIZE(V_k, 2) == nc)
       END IF
-      lmax = basis_lmax(qs_kinds, basis_type)
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_needed)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*REAL(lmax, dp))
       batch_size = MERGE(64, 192, distributed)
       IF (ndim == 3) THEN
@@ -1313,7 +1319,8 @@ CONTAINS
       RECURSIVE SUBROUTINE accumulate_q(iq)
          INTEGER, INTENT(IN)                                :: iq
 
-         COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), plus(:)
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), moments(:, :), &
+                                                               plus(:), primitive(:, :)
          INTEGER                                            :: count_nodes, first, ia, ir, ix, iy, &
                                                                iz, j, n(3), nt, slot
          REAL(KIND=dp)                                      :: factors(128), head, k, p(3), p2, &
@@ -1338,6 +1345,7 @@ CONTAINS
             END IF
          END IF
          ALLOCATE (f0(nb), plus(nb), minus(nb))
+         ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
          IF (ndim == 3) THEN
             ! Collect the G vectors inside the sphere and update the matrix in panels.
             nt = 0
@@ -1357,11 +1365,10 @@ CONTAINS
                      END IF
                      IF (nt < batch_size .AND. ANY([ix, iy, iz] /= n)) CYCLE
                      IF (nt == 0) CYCLE
-!$OMP PARALLEL DO IF(parallel_terms) DEFAULT(NONE) SHARED(nt, waves, factors, particles, qs_kinds, cell, &
-!$OMP           basis_type, bf_start, bf_end, atom_needed, pairs) PRIVATE(j, plus)
+!$OMP PARALLEL DO IF(parallel_terms) DEFAULT(NONE) SHARED(nt, waves, factors, kinds, pairs) &
+!$OMP    PRIVATE(j, plus, moments, primitive)
                      DO j = 1, nt
-                        CALL gaussian_basis_fourier(waves(:, j), particles, qs_kinds, cell, basis_type, &
-                                                    bf_start, bf_end, plus, atom_needed)
+                        CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, plus)
                         CALL add_term(pairs, j, factors(j), plus, plus)
                      END DO
 !$OMP END PARALLEL DO
@@ -1396,7 +1403,7 @@ CONTAINS
                      head = expint(1, p2/(4.0_dp*omega**2))/measure
                   END IF
                END IF
-               CALL gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, bf_start, bf_end, f0, atom_needed)
+               CALL gaussian_basis_fourier(p, kinds, moments, primitive, f0)
                scale = 1.0_dp
                umax = 0.0_dp
                IF (ndim == 1) THEN
@@ -1413,8 +1420,8 @@ CONTAINS
                   END IF
 !$OMP PARALLEL DO IF(distributed) DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP    SHARED(count_nodes, first, nrad, nodes, weights, directions, p, p2, ndim, measure, omega, &
-!$OMP           cutoff, sym, scale, umax, nangle, particles, qs_kinds, cell, basis_type, bf_start, &
-!$OMP           bf_end, atom_needed, f0, pairs) PRIVATE(ir, ia, j, k, w, t, slot, plus, minus)
+!$OMP           cutoff, sym, scale, umax, nangle, kinds, f0, pairs) &
+!$OMP    PRIVATE(ir, ia, j, k, w, t, slot, plus, minus, moments, primitive)
                   DO j = 1, count_nodes
                      ir = MODULO(first + j - 2, nrad) + 1
                      ia = (first + j - 2)/nrad + 1
@@ -1427,10 +1434,8 @@ CONTAINS
                         w = sym*weights(ir)*umax*scale*COSH(t)*k/((p2 + k*k)*measure*REAL(nangle, dp))
                      END IF
                      w = w*EXP(-(p2 + k*k)/(4.0_dp*omega**2))
-                     CALL gaussian_basis_fourier(p + k*directions(:, ia), particles, qs_kinds, cell, basis_type, &
-                                                 bf_start, bf_end, plus, atom_needed)
-                     CALL gaussian_basis_fourier(p - k*directions(:, ia), particles, qs_kinds, cell, basis_type, &
-                                                 bf_start, bf_end, minus, atom_needed)
+                     CALL gaussian_basis_fourier(p + k*directions(:, ia), kinds, moments, primitive, plus)
+                     CALL gaussian_basis_fourier(p - k*directions(:, ia), kinds, moments, primitive, minus)
                      ! Expand the paired residual about f0 before forming outer products.
                      plus(:) = plus - f0
                      minus(:) = minus - f0
@@ -1598,61 +1603,98 @@ CONTAINS
    END FUNCTION basis_lmax
 
 ! **************************************************************************************************
-!> \brief Fourier transforms f_μ(p) = ∫ exp(i p·r) ϕ_μ(r - R_A) dr of the basis functions ϕ_μ of
-!>        all atoms A at the wave vector p
-!> \param p wave vector p (Cartesian)
-!> \param particles atoms, positions R_A
-!> \param qs_kinds kinds with the basis sets
-!> \param cell cell, R_A is folded into it
-!> \param basis_type basis set of μ
-!> \param bf_start first basis function of every atom in values
-!> \param bf_end last basis function of every atom in values
-!> \param values f_μ(p)
-!> \param atom_mask (optional) evaluate only the functions of the atoms flagged .TRUE.; the
-!>        others are left at zero
-!> \param gradient_p (optional) df_μ(p)/dp at fixed phase exp(i p·R_A), indexed
-!>        (μ, Cartesian direction)
+!> \brief Group the required atom blocks by kind and fold their centres once per Ewald sum.
+!> \param qs_env particles, kinds and cell
+!> \param basis_type basis used for the Fourier transforms
+!> \param bf_start first basis function of each atom
+!> \param bf_end last basis function of each atom
+!> \param kinds basis, output offsets and centres of the selected atoms
+!> \param lmax largest angular momentum over all kinds, including masked ones
+!> \param max_prim largest primitive workspace for one set
+!> \param atom_mask atoms contributing to the local matrix rows or columns
 ! **************************************************************************************************
-   SUBROUTINE gaussian_basis_fourier(p, particles, qs_kinds, cell, basis_type, &
-                                     bf_start, bf_end, values, atom_mask, gradient_p)
-      REAL(KIND=dp), INTENT(IN)                          :: p(3)
-      TYPE(particle_type), POINTER                       :: particles(:)
-      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
-      TYPE(cell_type), POINTER                           :: cell
+   SUBROUTINE init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_mask)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:)
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: values(:)
+      TYPE(fourier_kind_type), ALLOCATABLE, INTENT(OUT)  :: kinds(:)
+      INTEGER, INTENT(OUT)                               :: lmax, max_prim
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_mask(:)
-      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: gradient_p(:, :)
+
+      INTEGER                                            :: i, iatom, ikind, n
+      TYPE(atomic_kind_type), POINTER                    :: atomic_kinds(:)
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(gto_basis_set_type), POINTER                  :: basis
+      TYPE(particle_type), POINTER                       :: particles(:)
+      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds, &
+                      atomic_kind_set=atomic_kinds)
+      ALLOCATE (kinds(SIZE(qs_kinds)))
+      lmax = 0
+      max_prim = 0
+      DO ikind = 1, SIZE(kinds)
+         CALL get_qs_kind(qs_kinds(ikind), basis_set=basis, basis_type=basis_type)
+         lmax = MAX(lmax, MAXVAL(basis%lmax))
+         ASSOCIATE (kind => kinds(ikind), atoms => atomic_kinds(ikind))
+            n = atoms%natom
+            IF (n > 0 .AND. PRESENT(atom_mask)) n = COUNT(atom_mask(atoms%atom_list))
+            IF (n == 0 .OR. basis%nsgf == 0) CYCLE
+            kind%basis => basis
+            max_prim = MAX(max_prim, SIZE(basis%sphi, 1))
+            ALLOCATE (kind%first(n), kind%centre(3, n))
+            n = 0
+            DO i = 1, atoms%natom
+               iatom = atoms%atom_list(i)
+               IF (PRESENT(atom_mask)) THEN
+                  IF (.NOT. atom_mask(iatom)) CYCLE
+               END IF
+               CPASSERT(bf_end(iatom) - bf_start(iatom) + 1 == basis%nsgf)
+               n = n + 1
+               kind%first(n) = bf_start(iatom)
+               kind%centre(:, n) = pbc(particles(iatom)%r, cell)
+            END DO
+         END ASSOCIATE
+      END DO
+   END SUBROUTINE init_fourier_kinds
+
+! **************************************************************************************************
+!> \brief Fourier transforms f_μ(p) = ∫ exp(i p·r) ϕ_μ(r - R_A) dr for all selected atoms.
+!> \param p wave vector p (Cartesian)
+!> \param kinds atom blocks grouped by basis
+!> \param moments thread-local Cartesian moments
+!> \param primitive thread-local values (column 0) and optional derivatives (columns 1 to 3)
+!> \param values f_μ(p), zero for masked atoms
+!> \param gradient_p df_μ(p)/dp at fixed phase exp(i p·R_A), indexed (μ, Cartesian direction)
+! **************************************************************************************************
+   SUBROUTINE gaussian_basis_fourier(p, kinds, moments, primitive, values, gradient_p)
+      REAL(KIND=dp), INTENT(IN)                          :: p(3)
+      TYPE(fourier_kind_type), INTENT(IN)                :: kinds(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: moments(0:, :), primitive(:, 0:), &
+                                                            values(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), &
+         OPTIONAL                                        :: gradient_p(:, :)
 
       COMPLEX(KIND=dp)                                   :: phase
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: moments(:, :), primitive(:), &
-                                                            primitive_p(:, :)
-      INTEGER                                            :: iatom, ico, idim, ikind, il, ipgf, iset, &
-                                                            isgf, lmax, ncart, offset
-      REAL(KIND=dp)                                      :: alpha, centre(3)
+      INTEGER                                            :: first, iatom, ico, idim, ikind, il, &
+                                                            ipgf, iset, isgf, lmax, ncart, nprim, &
+                                                            offset
+      REAL(KIND=dp)                                      :: alpha
       TYPE(gto_basis_set_type), POINTER                  :: basis
 
-      values = z_zero
-      IF (PRESENT(gradient_p)) gradient_p = z_zero
-      DO iatom = 1, SIZE(particles)
-         IF (PRESENT(atom_mask)) THEN
-            IF (.NOT. atom_mask(iatom)) CYCLE
-         END IF
-         ikind = particles(iatom)%atomic_kind%kind_number
-         CALL get_qs_kind(qs_kinds(ikind), basis_set=basis, basis_type=basis_type)
-         centre = pbc(particles(iatom)%r, cell)
-         phase = EXP(gaussi*SUM(p*centre))
-         CPASSERT(bf_end(iatom) - bf_start(iatom) + 1 == basis%nsgf)
+      values(:) = z_zero
+      IF (PRESENT(gradient_p)) gradient_p(:, :) = z_zero
+      DO ikind = 1, SIZE(kinds)
+         basis => kinds(ikind)%basis
+         IF (.NOT. ASSOCIATED(basis)) CYCLE
+         ! Use the first selected atom's block for the transform at the origin.
+         first = kinds(ikind)%first(1) - 1
          DO iset = 1, basis%nset
             lmax = basis%lmax(iset)
             ncart = ncoset(lmax)
-            ALLOCATE (moments(0:lmax + 1, 3), primitive(ncart*basis%npgf(iset)))
-            primitive = z_zero
-            IF (PRESENT(gradient_p)) THEN
-               ALLOCATE (primitive_p(ncart*basis%npgf(iset), 3))
-               primitive_p = z_zero
-            END IF
+            nprim = ncart*basis%npgf(iset)
+            ! The Cartesian loop skips the rows below lmin.
+            IF (basis%lmin(iset) > 0) primitive(:nprim, :) = z_zero
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
                DO idim = 1, 3
@@ -1664,17 +1706,17 @@ CONTAINS
                   END DO
                END DO
                DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
-                  primitive((ipgf - 1)*ncart + ico) = &
+                  primitive((ipgf - 1)*ncart + ico, 0) = &
                      moments(indco(1, ico), 1)*moments(indco(2, ico), 2)*moments(indco(3, ico), 3)
                   IF (PRESENT(gradient_p)) THEN
                      ! d m_l(p)/dp = i m_(l+1)(p), at fixed phase exp(i p·R)
-                     primitive_p((ipgf - 1)*ncart + ico, 1) = &
+                     primitive((ipgf - 1)*ncart + ico, 1) = &
                         gaussi*moments(indco(1, ico) + 1, 1)*moments(indco(2, ico), 2)* &
                         moments(indco(3, ico), 3)
-                     primitive_p((ipgf - 1)*ncart + ico, 2) = &
+                     primitive((ipgf - 1)*ncart + ico, 2) = &
                         gaussi*moments(indco(1, ico), 1)*moments(indco(2, ico) + 1, 2)* &
                         moments(indco(3, ico), 3)
-                     primitive_p((ipgf - 1)*ncart + ico, 3) = &
+                     primitive((ipgf - 1)*ncart + ico, 3) = &
                         gaussi*moments(indco(1, ico), 1)*moments(indco(2, ico), 2)* &
                         moments(indco(3, ico) + 1, 3)
                   END IF
@@ -1682,17 +1724,28 @@ CONTAINS
             END DO
             offset = basis%first_sgf(1, iset)
             DO isgf = offset, offset + basis%nsgf_set(iset) - 1
-               values(bf_start(iatom) + isgf - 1) = &
-                  phase*SUM(basis%sphi(1:SIZE(primitive), isgf)*primitive)
+               values(first + isgf) = SUM(basis%sphi(:nprim, isgf)*primitive(:nprim, 0))
                IF (PRESENT(gradient_p)) THEN
                   DO idim = 1, 3
-                     gradient_p(bf_start(iatom) + isgf - 1, idim) = &
-                        phase*SUM(basis%sphi(1:SIZE(primitive), isgf)*primitive_p(:, idim))
+                     gradient_p(first + isgf, idim) = SUM(basis%sphi(:nprim, isgf)*primitive(:nprim, idim))
                   END DO
                END IF
             END DO
-            DEALLOCATE (moments, primitive)
-            IF (PRESENT(gradient_p)) DEALLOCATE (primitive_p)
+         END DO
+         ! Apply the phase to the source block last. Strain derivatives hold p·R fixed.
+         DO iatom = SIZE(kinds(ikind)%first), 1, -1
+            offset = kinds(ikind)%first(iatom) - 1
+            phase = EXP(gaussi*SUM(p*kinds(ikind)%centre(:, iatom)))
+            DO isgf = 1, basis%nsgf
+               values(offset + isgf) = phase*values(first + isgf)
+            END DO
+            IF (PRESENT(gradient_p)) THEN
+               DO idim = 1, 3
+                  DO isgf = 1, basis%nsgf
+                     gradient_p(offset + isgf, idim) = phase*gradient_p(first + isgf, idim)
+                  END DO
+               END DO
+            END IF
          END DO
       END DO
    END SUBROUTINE gaussian_basis_fourier
@@ -1746,11 +1799,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
       INTEGER, PARAMETER                                 :: batch_size = 128
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: fourier_basis(:, :), fourier_p(:, :, :), &
-                                                            f_opt(:, :), gamma_f(:, :), gamma_f_opt(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
+         gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
       INTEGER                                            :: bounds(3), first, handle, iatom, idim, &
-                                                            ikp, ikp_local, ix, iy, iz, j, n_atom, &
-                                                            n_batch, n_bf, n_opt, n_waves
+                                                            ikp, ikp_local, ix, iy, iz, j, lmax, &
+                                                            max_prim, n_atom, n_batch, n_bf, &
+                                                            n_opt, n_waves
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
       REAL(KIND=dp)                                      :: cutoff, energy_p, p(3), p2, prefactor, &
                                                             q(3), reciprocal(3, 3), &
@@ -1759,17 +1813,17 @@ CONTAINS
                                                             waves(:, :)
       TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), POINTER                       :: particles(:)
-      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+      TYPE(fourier_kind_type), ALLOCATABLE               :: kinds(:)
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds)
+      CALL get_qs_env(qs_env, cell=cell)
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
       CPASSERT(COUNT(cell%perd /= 0) == 3)
       reciprocal = twopi*TRANSPOSE(cell%h_inv)
-      cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + &
-                                 ewald_lmax_margin*basis_lmax(qs_kinds, basis_type))
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim)
+      cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*lmax)
+      ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
       ALLOCATE (fourier_basis(n_bf, batch_size), fourier_p(n_bf, 3, batch_size), &
                 gamma_f(n_bf, batch_size), dE_dR_sum(3, n_atom))
       IF (PRESENT(contraction)) THEN
@@ -1808,12 +1862,10 @@ CONTAINS
          DO first = 1, n_waves, batch_size
             n_batch = MIN(batch_size, n_waves - first + 1)
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-!$OMP    SHARED(n_batch, first, waves, particles, qs_kinds, cell, basis_type, bf_start, bf_end, &
-!$OMP           fourier_basis, fourier_p) PRIVATE(j)
+!$OMP    SHARED(n_batch, first, waves, kinds, fourier_basis, fourier_p) PRIVATE(j, moments, primitive)
             DO j = 1, n_batch
-               CALL gaussian_basis_fourier(waves(:, first + j - 1), particles, qs_kinds, cell, &
-                                           basis_type, bf_start, bf_end, fourier_basis(:, j), &
-                                           gradient_p=fourier_p(:, :, j))
+               CALL gaussian_basis_fourier(waves(:, first + j - 1), kinds, moments, primitive, &
+                                           fourier_basis(:, j), gradient_p=fourier_p(:, :, j))
             END DO
 !$OMP END PARALLEL DO
             IF (ALLOCATED(transforms)) THEN
