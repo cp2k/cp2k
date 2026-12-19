@@ -1956,8 +1956,10 @@ CONTAINS
       CALL section_release(print_key)
 
       CALL cp_print_key_section_create(print_key, __LOCATION__, "FIELD", &
-                                       description="Print the time-dependent field applied during an EMD simulation in "// &
-                                       "atomic unit.", &
+                                       description="Print the time-dependent electric field applied during an EMD "// &
+                                       "simulation, in atomic units. With "// &
+                                       "[VELOCITY_GAUGE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.VELOCITY_GAUGE) "// &
+                                       "and in SBE, the vector potential follows in three more columns.", &
                                        print_level=high_print_level, common_iter_levels=1, &
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &
@@ -2735,6 +2737,23 @@ CONTAINS
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &
                                        filename="occupations_kp")
+      CALL section_add_subsection(print_section, print_key)
+      CALL section_release(print_key)
+
+      ! Induced current -- the filled bands carried to k+A subtracted
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "CURRENT_INT_INDUCED", &
+                                       description="Only for SBE: prints the current per unit cell, summed "// &
+                                       "over spins, of the density matrix "// &
+                                       "$\rho(\vec{k},t)$ minus $P^0(\vec{k}+\vec{A}(t))$, the density matrix of the "// &
+                                       "bands filled in the initial state at the $\vec{k}$-point shifted by the vector "// &
+                                       "potential $\vec{A}(t)$. In the $\vec{k}$-continuum, CURRENT_INT_INDUCED equals "// &
+                                       "[CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT); "// &
+                                       "on a finite grid, it lacks the current of the shifted filled bands. "// &
+                                       "Same format as CURRENT_INT.", &
+                                       print_level=high_print_level, common_iter_levels=1, &
+                                       each_iter_names=s2a("MD"), &
+                                       each_iter_values=[1], &
+                                       filename="rtp_j_int_induced")
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 

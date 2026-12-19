@@ -1468,6 +1468,13 @@ pattern = 'SBE_CURRENT\|\s+0\.200+'
 column  = 5
 regex   = true
 
+# Re j_x of CURRENT_INT_INDUCED, along the field (POLARISATION 1 0 0)
+[SBE_GRAPHENE_CURR_INDUCED]
+class   = 'GenericMatcher'
+pattern = 'SBE_CURRENT_INDUCED\|\s+0\.200+'
+column  = 3
+regex   = true
+
 [M126]
 class   = 'GenericMatcher'
 pattern = ' # Total charge '

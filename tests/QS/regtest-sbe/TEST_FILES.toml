@@ -8,7 +8,9 @@
 ]
 "graphene_mpack.inp" = [
   {matcher = "SBE_GRAPHENE_OCC", tol = 3e-3, ref = 0.66548590E-006},
-  {matcher = "SBE_GRAPHENE_CURR", tol = 1e-3, ref = -0.26585408E-004}
+  {matcher = "SBE_GRAPHENE_CURR", tol = 1e-3, ref = -0.26585408E-004},
+  # agrees to 3e-8 at 1 and 2 ranks and with UKS; 1e-5 leaves room for other builds
+  {matcher = "SBE_GRAPHENE_CURR_INDUCED", tol = 1e-5, ref = -0.36728847E-003}
 ]
 "graphene_dual.inp"  = [
   {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-3, ref = 0.66518344E+000},
