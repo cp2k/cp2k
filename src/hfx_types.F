@@ -60,7 +60,9 @@ MODULE hfx_types
    USE input_constants,                 ONLY: &
         do_hfx_auto_shells, do_potential_coulomb, do_potential_gaussian, do_potential_id, &
         do_potential_long, do_potential_mix_cl, do_potential_mix_cl_trunc, do_potential_mix_lg, &
-        do_potential_short, do_potential_truncated, hfx_ri_do_2c_diag, hfx_ri_do_2c_iter
+        do_potential_short, do_potential_truncated, hfx_eri_backend_default, &
+        hfx_eri_backend_hermite, hfx_eri_backend_libint, hfx_library_is_libint, hfx_ri_do_2c_diag, &
+        hfx_ri_do_2c_iter
    USE input_cp2k_hfx,                  ONLY: ri_mo,&
                                               ri_pmat
    USE input_section_types,             ONLY: section_vals_get,&
@@ -189,6 +191,7 @@ MODULE hfx_types
 ! **************************************************************************************************
    TYPE hfx_general_type
       REAL(dp)                                 :: fraction = 0.0_dp !! for hybrids
+      INTEGER                                  :: eri_backend = hfx_eri_backend_default
       INTEGER                                  :: hfx_library = 0
       LOGICAL                                  :: treat_lsd_in_core = .FALSE.
    END TYPE hfx_general_type
@@ -740,6 +743,20 @@ CONTAINS
             hf_sub_section => section_vals_get_subs_vals(hfx_section, "MEMORY", i_rep_section=irep)
             CALL parse_memory_section(actual_x_data%memory_parameter, hf_sub_section, &
                                       skip_disk=.FALSE., skip_in_core_forces=.FALSE.)
+
+            CALL section_vals_val_get(hfx_section, "ERI_BACKEND", i_val=int_val, i_rep_section=irep)
+            IF (int_val == hfx_eri_backend_hermite) THEN
+               IF (actual_x_data%general_parameter%hfx_library /= hfx_library_is_libint .OR. &
+                   actual_x_data%do_hfx_ri .OR. actual_x_data%do_hfx_ri_rs) THEN
+                  CPABORT("ERI_BACKEND HERMITE requires non-RI HFX with HFX_LIBRARY LIBINT.")
+               END IF
+               IF (actual_x_data%memory_parameter%treat_forces_in_core) THEN
+                  CPABORT("ERI_BACKEND HERMITE requires TREAT_FORCES_IN_CORE FALSE.")
+               END IF
+            END IF
+            ! Only Libint provides density-independent AO derivatives for the force cache.
+            IF (actual_x_data%memory_parameter%treat_forces_in_core) int_val = hfx_eri_backend_libint
+            actual_x_data%general_parameter%eri_backend = int_val
             actual_x_data%storage_id = (irep - 1)*para_env%num_pe*n_threads + para_env%mepos*n_threads + i_thread - 1
 
             !! PERIODIC section

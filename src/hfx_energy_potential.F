@@ -36,7 +36,9 @@ MODULE hfx_energy_potential
                                               cp_print_key_finished_output,&
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
-   USE four_center_integral_methods,    ONLY: coulomb4
+   USE four_center_integral_methods,    ONLY: begin_eri4_quartet,&
+                                              coulomb4,&
+                                              eri4_pair_cache_type
    USE hfx_communication,               ONLY: distribute_ks_matrix,&
                                               get_atomic_block_maps,&
                                               get_full_density
@@ -63,14 +65,10 @@ MODULE hfx_energy_potential
         hfx_memory_type, hfx_p_kind, hfx_pgf_list, hfx_potential_type, &
         hfx_reset_memory_usage_counter, hfx_screen_coeff_type, hfx_screening_type, &
         hfx_task_list_type, hfx_type, log_zero, pair_list_type, pair_set_list_type
-   USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_mix_cl_trunc,&
-                                              do_potential_short,&
-                                              do_potential_truncated,&
-                                              hfx_do_eval_energy,&
-                                              hfx_library_is_both,&
-                                              hfx_library_is_libGint,&
-                                              hfx_library_is_libint
+   USE input_constants,                 ONLY: &
+        do_potential_coulomb, do_potential_mix_cl_trunc, do_potential_short, &
+        do_potential_truncated, hfx_do_eval_energy, hfx_eri_backend_hermite, hfx_library_is_both, &
+        hfx_library_is_libGint, hfx_library_is_libint
    USE input_section_types,             ONLY: section_vals_type
    USE, INTRINSIC :: iso_c_binding,     ONLY: c_ptr
    USE kinds,                           ONLY: default_string_length,&
@@ -233,6 +231,7 @@ CONTAINS
       TYPE(hfx_load_balance_type), POINTER               :: load_balance_parameter
       TYPE(hfx_memory_type), POINTER                     :: memory_parameter
       TYPE(hfx_p_kind), DIMENSION(:), POINTER            :: shm_initial_p
+      TYPE(eri4_pair_cache_type), ALLOCATABLE, TARGET :: pair_cache
       TYPE(hfx_pgf_list), ALLOCATABLE, DIMENSION(:)      :: pgf_list_ij, pgf_list_kl
       TYPE(hfx_potential_type)                           :: potential_parameter
       TYPE(hfx_screen_coeff_type), DIMENSION(:, :), &
@@ -389,7 +388,7 @@ CONTAINS
 !$OMP         max_set,particle_set,atomic_kind_set,natom,kind_of,ncos_max,nsgf_max,ikind,&
 !$OMP         nseta,npgfa,la_max,nsgfa,primitive_integrals,pbd_buf,pbc_buf,pad_buf,pac_buf,kbd_buf,kbc_buf,&
 !$OMP         kad_buf,kac_buf,ee_work2,ee_buffer1,ee_buffer2,&
-!$OMP         max_pgf,jatom,jkind,jset,lb_max,nsetb,npgfb,nsgfb,nneighbors,pgf_list_ij,pgf_list_kl,&
+!$OMP         max_pgf,jatom,jkind,jset,lb_max,nsetb,npgfb,nsgfb,nneighbors,pgf_list_ij,pgf_list_kl,pair_cache,&
 !$OMP         nimages,ks_fully_occ,subtr_size_mb,use_disk_storage,counter,do_disk_storage,&
 !$OMP         maxval_container_disk,maxval_cache_disk,integral_containers_disk,integral_caches_disk,eps_schwarz,&
 !$OMP         log10_eps_schwarz,eps_storage,hf_fraction,buffer_overflow,logger,last_sgf_global,handle_getp,&
@@ -531,6 +530,7 @@ CONTAINS
 
       ! ** Allocate buffers for pgf_lists
       nneighbors = SIZE(actual_x_data%neighbor_cells)
+      IF (general_parameter%eri_backend == hfx_eri_backend_hermite) ALLOCATE (pair_cache)
       ALLOCATE (pgf_list_ij(max_pgf**2))
       ALLOCATE (pgf_list_kl(max_pgf**2))
       ALLOCATE (nimages(max_pgf**2))
@@ -1410,6 +1410,12 @@ CONTAINS
                      END IF
                   END IF
 
+                  IF (ALLOCATED(pair_cache)) THEN
+                     CALL begin_eri4_quartet(pair_cache, [ikind, jkind, kkind, lkind], max_set, &
+                                             [i_set_list_ij_stop > i_set_list_ij_start, &
+                                              i_set_list_kl_stop > i_set_list_kl_start], &
+                                             .FALSE.)
+                  END IF
                   DO i_set_list_ij = i_set_list_ij_start, i_set_list_ij_stop
                      iset = set_list_ij(i_set_list_ij)%pair(1)
                      jset = set_list_ij(i_set_list_ij)%pair(2)
@@ -1544,6 +1550,7 @@ CONTAINS
                               tmp_screen_pgf1 => screen_coeffs_pgf(:, :, jset, iset, jkind, ikind)
                               tmp_screen_pgf2 => screen_coeffs_pgf(:, :, lset, kset, lkind, kkind)
 
+                              ! An unallocated cache is an absent optional argument for Libint.
                               CALL coulomb4(actual_x_data%eri4_context, ra, rb, rc, rd, &
                                             npgfa(iset), npgfb(jset), npgfc(kset), npgfd(lset), &
                                             la_min(iset), la_max(iset), lb_min(jset), lb_max(jset), &
@@ -1564,7 +1571,8 @@ CONTAINS
                                             basis_parameter(kkind)%contraction(:, kset), &
                                             basis_parameter(lkind)%contraction(:, lset), &
                                             ee_work2, ee_buffer1, ee_buffer2, &
-                                            nimages, do_periodic)
+                                            nimages, do_periodic, &
+                                            pair_cache, [iset, jset, kset, lset])
 
                               nints = nsgfa(iset)*nsgfb(jset)*nsgfc(kset)*nsgfd(lset)
                               neris_total = neris_total + nints
@@ -2197,6 +2205,7 @@ CONTAINS
          DEALLOCATE (pgf_list_kl(i)%image_list)
       END DO
 
+      IF (ALLOCATED(pair_cache)) DEALLOCATE (pair_cache)
       DEALLOCATE (pgf_list_ij)
       DEALLOCATE (pgf_list_kl)
 
