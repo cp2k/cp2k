@@ -44,7 +44,7 @@ MODULE input_cp2k_pwdft
                                  silent_print_level
    USE kinds, ONLY: dp
    USE string_utilities, ONLY: s2a
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

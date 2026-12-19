@@ -30,7 +30,7 @@ MODULE pwdft_environment_types
                      sirius_kpoint_set_handler
 #endif
 
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
