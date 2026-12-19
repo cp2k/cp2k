@@ -76,13 +76,12 @@ MODULE mixed_cdft_types
 ! **************************************************************************************************
 !> \brief Buffers for load balancing
 !> \param rank indices of the processors the data in this buffer should be sent to
-!> \param tag mpi tags for the messages to send
 !> \param cavity the cavity to send
 !> \param weight the weight to send
 !> \param gradients the gradients to send
 ! **************************************************************************************************
    TYPE buffers
-      INTEGER                                          :: rank(2) = -1, tag(2) = -1
+      INTEGER                                          :: rank(2) = -1
       REAL(KIND=dp), POINTER, &
          DIMENSION(:, :, :)                            :: cavity => NULL(), weight => NULL()
       REAL(KIND=dp), POINTER, &
@@ -107,17 +106,10 @@ MODULE mixed_cdft_types
 ! **************************************************************************************************
 !> \brief Load balancing control for mixed CDFT calculation
 !> \param my_source index of the processor which will send this processor data
-!> \param distributed bounds that determine which grid points this processor will compute after
-!>                    applying load balancing (is_special = .FALSE.)
 !> \param my_dest_repl the dest_list arrays of all processors which send additional work to this
 !>                     processor (indices of the processors where the redistributed slices should be
 !>                     returned)
-!> \param dest_tags_repl tags for the send messages (is_special = .FALSE.)
 !> \param more_work allow heavily overloaded processors to redistribute more_work slices
-!> \param bo bounds of the data that this processor will send to other processors which tells the
-!>           receivers how to rearrange the data correctly
-!> \param expected_work a list of the estimated work per processor
-!> \param prediction_error the difference between the estimated and actual work per processor
 !> \param target_list a list of processors to send data and the size of data to send
 !> \param recv_work flag that determines if this processor will receive data from others
 !> \param send_work flag that determines if this processor will send data to others
@@ -134,11 +126,9 @@ MODULE mixed_cdft_types
 !> \param recv_info additional information on the data this processor will receive
 ! **************************************************************************************************
    TYPE mixed_cdft_dlb_type
-      INTEGER                                          :: my_source = -1, distributed(2) = -1, &
-                                                          my_dest_repl(2) = -1, dest_tags_repl(2) = -1, &
+      INTEGER                                          :: my_source = -1, &
+                                                          my_dest_repl(2) = -1, &
                                                           more_work = -1
-      INTEGER, DIMENSION(:), POINTER                   :: bo => NULL(), expected_work => NULL(), &
-                                                          prediction_error => NULL()
       INTEGER, DIMENSION(:, :), POINTER                :: target_list => NULL()
       LOGICAL                                          :: recv_work = .FALSE., send_work = .FALSE.
       LOGICAL, DIMENSION(:), POINTER                   :: recv_work_repl => NULL()
@@ -422,15 +412,6 @@ CONTAINS
             END IF
          END DO
          DEALLOCATE (dlb_control%recv_info)
-      END IF
-      IF (ASSOCIATED(dlb_control%bo)) THEN
-         DEALLOCATE (dlb_control%bo)
-      END IF
-      IF (ASSOCIATED(dlb_control%expected_work)) THEN
-         DEALLOCATE (dlb_control%expected_work)
-      END IF
-      IF (ASSOCIATED(dlb_control%prediction_error)) THEN
-         DEALLOCATE (dlb_control%prediction_error)
       END IF
       IF (ASSOCIATED(dlb_control%target_list)) THEN
          DEALLOCATE (dlb_control%target_list)

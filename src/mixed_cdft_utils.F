@@ -117,7 +117,7 @@ MODULE mixed_cdft_utils
 
    PUBLIC :: mixed_cdft_parse_settings, mixed_cdft_transfer_settings, &
              mixed_cdft_init_structures, mixed_cdft_redistribute_arrays, &
-             mixed_cdft_print_couplings, map_permutation_to_states, hfun_zero, &
+             mixed_cdft_print_couplings, map_permutation_to_states, &
              mixed_cdft_release_work, mixed_cdft_read_block_diag, &
              mixed_cdft_get_blocks, mixed_cdft_diagonalize_blocks, &
              mixed_cdft_assemble_block_diag
@@ -1541,75 +1541,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE map_permutation_to_states
-
-! **************************************************************************************************
-!> \brief Determine confinement bounds along confinement dir (hardcoded to be z)
-!>        and determine the number of nonzero entries
-!>        Optionally zero entries below a given threshold
-!> \param fun input 3D potential (real space)
-!> \param th threshold for screening values
-!> \param just_zero determines if fun should only be zeroed without returning bounds/work
-!> \param bounds the confinement bounds: fun is nonzero only between these values along 3rd dimension
-!> \param work an estimate of the total number of grid points where fun is nonzero
-! **************************************************************************************************
-   SUBROUTINE hfun_zero(fun, th, just_zero, bounds, work)
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: fun
-      REAL(KIND=dp), INTENT(IN)                          :: th
-      LOGICAL                                            :: just_zero
-      INTEGER, OPTIONAL                                  :: bounds(2), work
-
-      INTEGER                                            :: i1, i2, i3, lb, n1, n2, n3, nzeroed, &
-                                                            nzeroed_total, ub
-      LOGICAL                                            :: lb_final, ub_final
-
-      n1 = SIZE(fun, 1)
-      n2 = SIZE(fun, 2)
-      n3 = SIZE(fun, 3)
-      nzeroed_total = 0
-      IF (.NOT. just_zero) THEN
-         CPASSERT(PRESENT(bounds))
-         CPASSERT(PRESENT(work))
-         lb = 1
-         lb_final = .FALSE.
-         ub_final = .FALSE.
-      END IF
-      DO i3 = 1, n3
-         IF (.NOT. just_zero) nzeroed = 0
-         DO i2 = 1, n2
-            DO i1 = 1, n1
-               IF (fun(i1, i2, i3) < th) THEN
-                  IF (.NOT. just_zero) THEN
-                     nzeroed = nzeroed + 1
-                     nzeroed_total = nzeroed_total + 1
-                  ELSE
-                     fun(i1, i2, i3) = 0.0_dp
-                  END IF
-               END IF
-            END DO
-         END DO
-         IF (.NOT. just_zero) THEN
-            IF (nzeroed == (n2*n1)) THEN
-               IF (.NOT. lb_final) THEN
-                  lb = i3
-               ELSE IF (.NOT. ub_final) THEN
-                  ub = i3
-                  ub_final = .TRUE.
-               END IF
-            ELSE
-               IF (.NOT. lb_final) lb_final = .TRUE.
-               IF (ub_final) ub_final = .FALSE. ! Safeguard against "holes"
-            END IF
-         END IF
-      END DO
-      IF (.NOT. just_zero) THEN
-         IF (.NOT. ub_final) ub = n3
-         bounds(1) = lb
-         bounds(2) = ub
-         bounds = bounds - (n3/2) - 1
-         work = n3*n2*n1 - nzeroed_total
-      END IF
-
-   END SUBROUTINE hfun_zero
 
 ! **************************************************************************************************
 !> \brief Read input section related to block diagonalization of the mixed CDFT Hamiltonian matrix.
