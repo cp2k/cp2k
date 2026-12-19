@@ -95,8 +95,7 @@ MODULE qs_vxc_atom
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
                                               skala_partition_workspace_type,&
-                                              skala_periodic_partition_type,&
-                                              skala_periodic_window_radius
+                                              skala_periodic_partition_type
    USE skala_gpw_functional,            ONLY: build_vxc_from_feature_grads,&
                                               skala_gapw_atom_composite_energy,&
                                               skala_gapw_atom_vxc_of_r_pair,&
@@ -806,9 +805,10 @@ CONTAINS
                          skala_state%native_atom%native_comp_local_atoms(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
-               CALL build_skala_composite_partition(composite_atom_coords, cell, &
-                                                    composite_partition_layout, &
-                                                    composite_partition_target_image)
+               CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
+                                                     composite_partition_layout, &
+                                                     composite_partition_target_image, &
+                                                     atom_composite=.TRUE.)
                composite_partition_layout_valid = .TRUE.
                partition_nthread = 1
 !$             partition_nthread = omp_get_max_threads()
@@ -1627,9 +1627,10 @@ CONTAINS
                END DO
 !$OMP END PARALLEL DO
                IF (.NOT. composite_partition_layout_valid) THEN
-                  CALL build_skala_composite_partition(composite_atom_coords, cell, &
-                                                       composite_partition_layout, &
-                                                       local_partition_target_image)
+                  CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
+                                                        composite_partition_layout, &
+                                                        local_partition_target_image, &
+                                                        atom_composite=.TRUE.)
                   composite_partition_layout_valid = .TRUE.
                END IF
                partition_nthread = 1
@@ -4738,37 +4739,5 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE calculate_vxc_atom_epr
-
-! **************************************************************************************************
-!> \brief Build the SKALA atom-composite partition layout.
-!>        Periodically repeated cells use a basis-invariant Cartesian window whose radius scales
-!>        with the periodic-subspace Wigner-Seitz measure (volume, in-plane area, or length);
-!>        isolated cells keep the fractional (auxiliary-index) window.
-!> \param atom_coords Cartesian base-atom coordinates.
-!> \param cell Current cell.
-!> \param layout Partition layout to build.
-!> \param target_image Reference-atom index of the layout.
-! **************************************************************************************************
-   SUBROUTINE build_skala_composite_partition(atom_coords, cell, layout, target_image)
-      REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
-      INTEGER, INTENT(OUT)                               :: target_image
-
-      INTEGER                                            :: nper
-      REAL(dp)                                           :: cutoff_radius
-
-      nper = COUNT(cell%perd == 1)
-      IF (nper >= 1) THEN
-         ! Basis-invariant Cartesian window scaled by the periodic-subspace Wigner-Seitz radius.
-         cutoff_radius = skala_periodic_window_radius(cell)
-         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, layout, target_image, &
-                                               cutoff_radius, radius_scales=.TRUE.)
-      ELSE
-         ! Isolated systems keep the fractional window with auxiliary-index periodicity.
-         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, layout, target_image, &
-                                               auxiliary_index_periodic=.TRUE.)
-      END IF
-   END SUBROUTINE build_skala_composite_partition
 
 END MODULE qs_vxc_atom

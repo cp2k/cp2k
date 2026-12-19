@@ -10,20 +10,25 @@ PROGRAM skala_periodic_partition_unittest
    USE kinds,                           ONLY: dp
    USE libcp2k,                         ONLY: cp2k_finalize,&
                                               cp2k_init
-   USE mathlib,                         ONLY: inv_3x3
-   USE skala_periodic_partition,        ONLY: build_periodic_atom_image_layout,&
+   USE mathconstants,                   ONLY: fourpi,&
+                                              pi
+   USE mathlib,                         ONLY: det_3x3,&
+                                              inv_3x3
+   USE skala_periodic_partition,        ONLY: atom_window_multiplier,&
+                                              build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
                                               skala_periodic_partition_type
 
    IMPLICIT NONE
    TYPE(cell_type), POINTER :: cell, perturbed, basis_cell
-   TYPE(skala_periodic_partition_type) :: layout
-   REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), point(3), shifted(3)
-   REAL(dp) :: value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
-   REAL(dp) :: unity_error, derivative_error, translation_error, invariance_error
+   TYPE(skala_periodic_partition_type) :: layout, ref_layout
+   REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), hmat_big(3, 3), point(3), shifted(3)
+   REAL(dp) :: atoms_n(3, 13), datom_aw(3, 13), datom_ref(3, 13), dstrain_aw(3, 3), dstrain_ref(3, 3)
+   REAL(dp) :: value, ref_value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
+   REAL(dp) :: unity_error, derivative_error, translation_error, invariance_error, atom_window_error
    REAL(dp), ALLOCATABLE :: cutoff_radius
    REAL(dp), PARAMETER :: h = 2.e-6_dp
-   INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample, variant, unimodular(3, 3, 4)
+   INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample, variant, unimodular(3, 3, 4), natoms
 
    CALL cp2k_init()
    ALLOCATE (cell, perturbed, basis_cell)
@@ -39,6 +44,7 @@ PROGRAM skala_periodic_partition_unittest
    unimodular(:, :, 3) = RESHAPE([1, 1, 0, 0, 1, 0, 0, 0, 1], [3, 3])
    unimodular(:, :, 4) = RESHAPE([-1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3])
    DO mask = 0, 8
+      IF (ALLOCATED(cutoff_radius)) DEALLOCATE (cutoff_radius)
       periodicity = [MERGE(1, 0, BTEST(mask, 0)), MERGE(1, 0, BTEST(mask, 1)), MERGE(1, 0, BTEST(mask, 2))]
       IF (mask == 8) THEN
          ! Also differentiate the fixed Cartesian support used by augmented GAPW_XC.
@@ -107,6 +113,7 @@ PROGRAM skala_periodic_partition_unittest
       END DO
    END DO
    ! Basis invariance of the Cartesian window for 3D, slab and wire periodicity.
+   cutoff_radius = 8.5_dp
    DO mask = 0, 2
       SELECT CASE (mask)
       CASE (0)
@@ -136,14 +143,77 @@ PROGRAM skala_periodic_partition_unittest
          END DO
       END DO
    END DO
+   ! Atom-count dependent window: must match the explicit tier radius and response.
+   atom_window_error = 0.0_dp
+   DO mask = 0, 2
+      SELECT CASE (mask)
+      CASE (0)
+         periodicity = [1, 1, 1]
+      CASE (1)
+         periodicity = [1, 1, 0]
+      CASE (2)
+         periodicity = [1, 0, 0]
+      END SELECT
+      cell%hmat = hmat
+      cell%h_inv = inv_3x3(hmat)
+      cell%perd = periodicity
+      DO natoms = 1, 13
+         CALL make_atom_grid(natoms, hmat, atoms_n)
+         CALL build_periodic_atom_image_layout(atoms_n(:, 1:natoms), cell, 1, layout, TARGET, &
+                                               atom_window=.TRUE.)
+         CALL build_periodic_atom_image_layout(atoms_n(:, 1:natoms), cell, 1, ref_layout, TARGET, &
+                                               cutoff_radius=expected_atom_window_radius(cell, natoms), &
+                                               radius_scales=.TRUE.)
+         point = [1.1_dp, 1.3_dp, 1.7_dp]
+         CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, &
+                                                        datom_aw(:, 1:natoms), dstrain_aw)
+         CALL periodic_atom_image_partition_from_layout(point, ref_layout, TARGET, ref_value, &
+                                                        datom_ref(:, 1:natoms), dstrain_ref)
+         atom_window_error = MAX(atom_window_error, ABS(value - ref_value))
+         atom_window_error = MAX(atom_window_error, &
+                                 MAXVAL(ABS(datom_aw(:, 1:natoms) - datom_ref(:, 1:natoms))))
+         atom_window_error = MAX(atom_window_error, MAXVAL(ABS(dstrain_aw - dstrain_ref)))
+      END DO
+   END DO
+   ! Exercise the 3R and 2R tiers on enlarged cells.
+   DO variant = 1, 2
+      IF (variant == 1) THEN
+         hmat_big = 5.0_dp*hmat
+      ELSE
+         hmat_big = 7.0_dp*hmat
+      END IF
+      cell%hmat = hmat_big
+      cell%h_inv = inv_3x3(hmat_big)
+      cell%perd = 1
+      DO natoms = 1, 12
+         IF (natoms /= 1 .AND. natoms /= 4 .AND. natoms /= 8 .AND. natoms /= 12) CYCLE
+         CALL make_atom_grid(natoms, hmat_big, atoms_n)
+         CALL build_periodic_atom_image_layout(atoms_n(:, 1:natoms), cell, 1, layout, TARGET, &
+                                               atom_window=.TRUE.)
+         CALL build_periodic_atom_image_layout(atoms_n(:, 1:natoms), cell, 1, ref_layout, TARGET, &
+                                               cutoff_radius=expected_atom_window_radius(cell, natoms), &
+                                               radius_scales=.TRUE.)
+         point = MATMUL(hmat_big, [0.5_dp, 0.2_dp, 0.1_dp])
+         CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, &
+                                                        datom_aw(:, 1:natoms), dstrain_aw)
+         CALL periodic_atom_image_partition_from_layout(point, ref_layout, TARGET, ref_value, &
+                                                        datom_ref(:, 1:natoms), dstrain_ref)
+         atom_window_error = MAX(atom_window_error, ABS(value - ref_value))
+         atom_window_error = MAX(atom_window_error, &
+                                 MAXVAL(ABS(datom_aw(:, 1:natoms) - datom_ref(:, 1:natoms))))
+         atom_window_error = MAX(atom_window_error, MAXVAL(ABS(dstrain_aw - dstrain_ref)))
+      END DO
+   END DO
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION UNITY ERROR ', unity_error
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION TRANSLATION ERROR ', translation_error
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION ATOM/STRAIN ERROR ', derivative_error
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION BASIS INVARIANCE ERROR ', invariance_error
+   WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION ATOM-WINDOW ERROR ', atom_window_error
    IF (unity_error > 2.e-13_dp) ERROR STOP 'Periodic atom-image weights do not sum to one'
    IF (translation_error > 2.e-13_dp) ERROR STOP 'Moving an atom by a lattice vector changed its image family'
    IF (derivative_error > 3.e-8_dp) ERROR STOP 'Periodic partition derivatives fail finite differences'
    IF (invariance_error > 2.e-13_dp) ERROR STOP 'Periodic partition is not invariant under a basis change'
+   IF (atom_window_error > 1.e-12_dp) ERROR STOP 'Atom-count window does not match the expected tier radius'
    DEALLOCATE (cell, perturbed, basis_cell, cutoff_radius)
    CALL cp2k_finalize()
 CONTAINS
@@ -168,5 +238,73 @@ CONTAINS
       CALL build_periodic_atom_image_layout(atom_coords, cell, target_atom, layout, TARGET, cutoff_radius)
       CALL periodic_atom_image_partition_from_layout(grid_point, layout, TARGET, weight)
    END SUBROUTINE periodic_atom_image_partition
+
+! **************************************************************************************************
+!> \brief ...
+!> \param natoms ...
+!> \param hmat ...
+!> \param atom_coords ...
+! **************************************************************************************************
+   SUBROUTINE make_atom_grid(natoms, hmat, atom_coords)
+      INTEGER, INTENT(IN)                                :: natoms
+      REAL(dp), INTENT(IN)                               :: hmat(3, 3)
+      REAL(dp), INTENT(OUT)                              :: atom_coords(3, 13)
+
+      INTEGER                                            :: a, ix, iy, iz
+      REAL(dp)                                           :: fractional(3)
+
+      DO a = 1, natoms
+         ix = MOD(a - 1, 3)
+         iy = MOD((a - 1)/3, 3)
+         iz = (a - 1)/9
+         fractional = [REAL(ix, dp) + 0.5_dp, REAL(iy, dp) + 0.5_dp, REAL(iz, dp) + 0.5_dp]/ &
+                      [3.0_dp, 3.0_dp, 2.0_dp]
+         atom_coords(:, a) = MATMUL(hmat, fractional)
+      END DO
+   END SUBROUTINE make_atom_grid
+
+! **************************************************************************************************
+!> \brief ...
+!> \param cell ...
+!> \param natoms ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION expected_atom_window_radius(cell, natoms) RESULT(radius)
+      TYPE(cell_type), POINTER                           :: cell
+      INTEGER, INTENT(IN)                                :: natoms
+      REAL(dp)                                           :: radius
+
+      INTEGER                                            :: i1, i2, idir, nper
+      REAL(dp)                                           :: normal(3), vec1(3), vec2(3), ws
+
+      nper = COUNT(cell%perd == 1)
+      vec1 = 0.0_dp
+      vec2 = 0.0_dp
+      i1 = 0
+      i2 = 0
+      DO idir = 1, 3
+         IF (cell%perd(idir) == 1) THEN
+            IF (i1 == 0) THEN
+               i1 = idir
+            ELSE
+               i2 = idir
+            END IF
+         END IF
+      END DO
+      IF (i1 > 0) vec1 = cell%hmat(:, i1)
+      IF (i2 > 0) vec2 = cell%hmat(:, i2)
+      SELECT CASE (nper)
+      CASE (3)
+         ws = (3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
+      CASE (2)
+         normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
+         normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
+         normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
+         ws = SQRT(NORM2(normal)/pi)
+      CASE (1)
+         ws = 0.5_dp*NORM2(vec1)
+      END SELECT
+      radius = REAL(atom_window_multiplier(natoms), dp)*ws
+   END FUNCTION expected_atom_window_radius
 
 END PROGRAM skala_periodic_partition_unittest

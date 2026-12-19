@@ -20,6 +20,7 @@ MODULE skala_periodic_partition
    IMPLICIT NONE
    PRIVATE
    INTEGER, PARAMETER :: image_shell = 1
+   INTEGER, PARAMETER :: atom_tier_4r_max = 3, atom_tier_2r_min = 12
    REAL(dp), PARAMETER :: log_threshold = 1.e-200_dp
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
@@ -41,7 +42,7 @@ MODULE skala_periodic_partition
 
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
-   PUBLIC :: skala_periodic_window_radius
+   PUBLIC :: atom_window_multiplier
 CONTAINS
 
 ! **************************************************************************************************
@@ -58,24 +59,34 @@ CONTAINS
 !> \param auxiliary_index_periodic Optional: for the isolated (fractional-window) fallback, treat the
 !>        auxiliary grid as index-periodic in all directions (a PW representation detail, not
 !>        physical periodicity). Must not be combined with cutoff_radius.
+!> \param atom_window Optional: use the atom-count-dependent Cartesian window
+!>        (outer = k Wigner-Seitz radii: 4 for N <= 3, 3 for 4 <= N < 12, 2 for N >= 12).
+!>        Must not be combined with cutoff_radius.
+!> \param atom_composite Optional: build the atom-composite layout: atom window for periodic
+!>        cells and the auxiliary-index fractional window for isolated cells. Must not be
+!>        combined with other modes or cutoff_radius.
 ! **************************************************************************************************
    SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, layout, target_image, &
-                                               cutoff_radius, radius_scales, auxiliary_index_periodic)
+                                               cutoff_radius, radius_scales, auxiliary_index_periodic, &
+                                               atom_window, atom_composite)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: target_atom
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
-      LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales, auxiliary_index_periodic
+      LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales, auxiliary_index_periodic, &
+                                                            atom_window, atom_composite
 
       INTEGER                                            :: a, b, base(3), extent(3), i, idir, j, k, &
                                                             lower(3), m, n, ncapacity, nneighbor, &
                                                             nper, shift(3), upper(3)
       INTEGER, ALLOCATABLE                               :: order(:)
+      LOGICAL                                            :: cartesian_window, use_atom_composite, &
+                                                            use_atom_window
       REAL(dp)                                           :: cutoff, delta(3), distance, &
                                                             fractional(3), gradient(3), normal(3), &
-                                                            offset(3), vec1(3), vec2(3)
+                                                            offset(3), vec1(3), vec2(3), ws_radius
 
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
@@ -84,10 +95,31 @@ CONTAINS
       IF (PRESENT(radius_scales)) THEN
          CPASSERT(PRESENT(cutoff_radius))
       END IF
+      use_atom_composite = .FALSE.
+      IF (PRESENT(atom_composite)) use_atom_composite = atom_composite
+      IF (use_atom_composite) THEN
+         CPASSERT(.NOT. PRESENT(cutoff_radius))
+         CPASSERT(.NOT. PRESENT(radius_scales))
+         CPASSERT(.NOT. PRESENT(atom_window))
+         CPASSERT(.NOT. PRESENT(auxiliary_index_periodic))
+      END IF
+      use_atom_window = .FALSE.
+      IF (PRESENT(atom_window)) use_atom_window = atom_window
+      IF (use_atom_window) THEN
+         CPASSERT(.NOT. PRESENT(cutoff_radius))
+      END IF
       layout%periodicity = cell%perd
       IF (PRESENT(auxiliary_index_periodic)) THEN
          IF (auxiliary_index_periodic) THEN
             CPASSERT(.NOT. PRESENT(cutoff_radius))
+            CPASSERT(.NOT. use_atom_window)
+            layout%periodicity = 1
+         END IF
+      END IF
+      IF (use_atom_composite) THEN
+         IF (ANY(layout%periodicity == 1)) THEN
+            use_atom_window = .TRUE.
+         ELSE
             layout%periodicity = 1
          END IF
       END IF
@@ -99,14 +131,27 @@ CONTAINS
       layout%condition_bound = MAX(1.0_dp, SUM(ABS(layout%cell))*SUM(ABS(layout%inverse)))
       extent = (image_shell + 1)*layout%periodicity
       ALLOCATE (layout%atom_count(layout%natom))
-      IF (PRESENT(cutoff_radius)) THEN
-         CPASSERT(cutoff_radius > 0.0_dp .AND. cutoff_radius < SQRT(HUGE(1.0_dp)))
-         layout%cutoff_radius = cutoff_radius
-         IF (PRESENT(radius_scales)) layout%radius_scales = radius_scales
+      cartesian_window = PRESENT(cutoff_radius) .OR. use_atom_window
+      IF (cartesian_window) THEN
+         IF (PRESENT(cutoff_radius)) THEN
+            CPASSERT(cutoff_radius > 0.0_dp)
+            CPASSERT(cutoff_radius < SQRT(HUGE(1.0_dp)))
+            layout%cutoff_radius = cutoff_radius
+            IF (PRESENT(radius_scales)) layout%radius_scales = radius_scales
+         ELSE IF (use_atom_window) THEN
+            layout%radius_scales = .TRUE.
+         END IF
          IF (layout%radius_scales) THEN
-            ! d(log radius)/d(strain): isotropic in the periodic subspace.
+            nper = COUNT(layout%periodicity == 1)
+            IF (use_atom_window) THEN
+               CPASSERT(nper >= 1)
+               CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
+               ws_radius = wigner_seitz_radius(cell, nper, vec1, vec2)
+               layout%cutoff_radius = REAL(atom_window_multiplier(layout%natom), dp)*ws_radius
+            ELSE
+               CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
+            END IF
             layout%radius_strain = 0.0_dp
-            CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
             SELECT CASE (nper)
             CASE (3)
                DO idir = 1, 3
@@ -137,7 +182,7 @@ CONTAINS
             DO b = 1, layout%natom
                fractional = MATMUL(layout%inverse, atom_coords(:, a) - atom_coords(:, b))
                CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
-                                               fractional, cutoff_radius, &
+                                               fractional, layout%cutoff_radius, &
                                                lower=lower, upper=upper, &
                                                condition_bound=layout%condition_bound)
                ncapacity = ncapacity + MAX(0, upper(1) - lower(1) + 1)* &
@@ -163,10 +208,10 @@ CONTAINS
          n = 0
          DO b = 1, layout%natom
             delta(:) = atom_coords(:, a) - atom_coords(:, b)
-            IF (PRESENT(cutoff_radius)) THEN
+            IF (cartesian_window) THEN
                fractional = MATMUL(layout%inverse, delta)
                CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
-                                               fractional, cutoff_radius, &
+                                               fractional, layout%cutoff_radius, &
                                                lower=lower, upper=upper, &
                                                condition_bound=layout%condition_bound)
             ELSE
@@ -183,7 +228,6 @@ CONTAINS
                      distance = NORM2(offset)
                      CPASSERT(distance > 1.e-10_dp)
                      CALL compact_window(layout, offset, cutoff, gradient)
-                     ! Outside the compact support the pair factor is one with zero derivative.
                      IF (cutoff == 0.0_dp) CYCLE
                      n = n + 1
                      layout%owner(n, a) = b
@@ -202,7 +246,6 @@ CONTAINS
             END DO
          END DO
          layout%atom_count(a) = n
-         ! Full-strength switches usually suppress distant images first.
          IF (n > 1) THEN
             order(:n) = [(m, m=1, n)]
             order(:n) = [PACK(order(:n), layout%cutoff(:n, a) == 1.0_dp), &
@@ -523,8 +566,6 @@ CONTAINS
             q = q + LOG(s)
          ELSE
             q = q*s
-            ! All factors are in [0,1]. Bound even the product with one factor
-            ! removed, as required for the first derivatives of the seed.
             smallest = MIN(smallest, s)
             IF (q < threshold*smallest) THEN
                q = 0.0_dp
@@ -566,7 +607,6 @@ CONTAINS
             moment(:, d) = moment(:, d) + gi*center(d)
          END DO
       ELSE
-         ! Include the explicit inverse-cell response of the fractional window.
          DO d = 1, 3
             moment(:, d) = moment(:, d) + gi*point(d)
          END DO
@@ -589,7 +629,6 @@ CONTAINS
          gi = coefficient*(s - 1.0_dp)/pair*layout%cutoff_gradient(:, k, atom)
          datom(:, atom) = datom(:, atom) - gi
          datom(:, b) = datom(:, b) + gi
-         ! Only the fractional taper cancels its center moment under affine strain.
          IF (layout%cutoff_radius > 0.0_dp) THEN
             DO d = 1, 3
                moment(:, d) = moment(:, d) + gi*layout%offset(d, k, atom)
@@ -646,30 +685,51 @@ CONTAINS
    END SUBROUTINE periodic_subspace_vectors
 
 ! **************************************************************************************************
-!> \brief Basis-invariant Cartesian window radius from the periodic-subspace Wigner-Seitz measure.
-!> \param cell Current cell.
-!> \return Outer compact-window radius in bohr (4 Wigner-Seitz radii in 3D, 3 in 1D and 2D).
+!> \brief Select the atom-count window multiplier.
+!> \param natom Number of atoms in the cell.
+!> \return Multiplier for R_WS (4 for N <= 3, 3 for 4 <= N < 12, 2 for N >= 12).
 ! **************************************************************************************************
-   PURE FUNCTION skala_periodic_window_radius(cell) RESULT(radius)
+   PURE FUNCTION atom_window_multiplier(natom) RESULT(multiplier)
+      INTEGER, INTENT(IN)                                :: natom
+      INTEGER                                            :: multiplier
+
+      IF (natom <= atom_tier_4r_max) THEN
+         multiplier = 4
+      ELSE IF (natom < atom_tier_2r_min) THEN
+         multiplier = 3
+      ELSE
+         multiplier = 2
+      END IF
+   END FUNCTION atom_window_multiplier
+
+! **************************************************************************************************
+!> \brief Geometric Wigner-Seitz radius of the periodic subspace.
+!> \param cell Current cell.
+!> \param nper Number of periodic directions.
+!> \param vec1 First periodic cell vector.
+!> \param vec2 Second periodic cell vector.
+!> \return Geometric Wigner-Seitz radius in bohr (zero if not periodic).
+! **************************************************************************************************
+   PURE FUNCTION wigner_seitz_radius(cell, nper, vec1, vec2) RESULT(radius)
       TYPE(cell_type), INTENT(IN)                        :: cell
+      INTEGER, INTENT(IN)                                :: nper
+      REAL(dp), INTENT(IN)                               :: vec1(3), vec2(3)
       REAL(dp)                                           :: radius
 
-      INTEGER                                            :: nper
-      REAL(dp)                                           :: normal(3), vec1(3), vec2(3)
+      REAL(dp)                                           :: normal(3)
 
       radius = 0.0_dp
-      CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
       SELECT CASE (nper)
       CASE (3)
-         radius = 4.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
+         radius = (3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
       CASE (2)
          normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
          normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
          normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
-         radius = 3.0_dp*SQRT(NORM2(normal)/pi)
+         radius = SQRT(NORM2(normal)/pi)
       CASE (1)
-         radius = 3.0_dp*0.5_dp*NORM2(vec1)
+         radius = 0.5_dp*NORM2(vec1)
       END SELECT
-   END FUNCTION skala_periodic_window_radius
+   END FUNCTION wigner_seitz_radius
 
 END MODULE skala_periodic_partition

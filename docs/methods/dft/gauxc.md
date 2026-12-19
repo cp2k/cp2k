@@ -428,17 +428,23 @@ the default production path.
 fields there before constructing the nonlinear Skala features. In periodic cells, compact Becke
 seeds with equivalent translated neighbor environments assign the outer energy quadrature; their
 normalization includes all images with nonzero compact support, so the atom-image weights sum to
-one. The model's Gaussian descriptor convolutions instead use the unpartitioned radial/Lebedev
-weights and the periodic fields on the complete target-atom grid, since a self-image window would
-truncate those convolutions at a cell-dependent distance. Radial/angular quadrature and the periodic
-energy partition still require convergence. `COMMON_GRID` reconstructs the same fields on the
-regular grid and is retained as a cutoff-sensitive diagnostic reference; it does not provide the
-mixed per-kind reconstruction and remains unavailable for mixed core representations. This selector
-does not change the physical density representation (all-electron GAPW, pseudopotential
-`DIRECT_VALENCE`, and pseudopotential `PAW_ONE_CENTER` keep their semantics) and does not affect
-molecular GauXC quadrature. Molecular GauXC `DIRECT_VALENCE` and native `PAW_ONE_CENTER` remain
-distinct pseudopotential density representations; agreement between periodic and non-periodic
-atom-composite calculations does not imply equality with the direct AO-valence result.
+one. For a fully periodic cell the compact window uses an inner plateau `inner = outer/2` where
+`outer` is chosen from the equal-volume Wigner-Seitz radius `R_WS` of the periodic subspace:
+`outer = k*R_WS` with `k` selected from the discrete atom count: `4*R_WS` for 3 or fewer atoms,
+`3*R_WS` for 4-11 atoms, and `2*R_WS` for 12 or more atoms. The atom-count selection is fixed for
+the calculation and does not jump under cell strain. All branches scale with the periodic-subspace
+measure (volume, in-plane area, or wire length). The model's Gaussian descriptor convolutions
+instead use the unpartitioned radial/Lebedev weights and the periodic fields on the complete
+target-atom grid, since a self-image window would truncate those convolutions at a cell-dependent
+distance. Radial/angular quadrature and the periodic energy partition still require convergence.
+`COMMON_GRID` reconstructs the same fields on the regular grid and is retained as a cutoff-sensitive
+diagnostic reference; it does not provide the mixed per-kind reconstruction and remains unavailable
+for mixed core representations. This selector does not change the physical density representation
+(all-electron GAPW, pseudopotential `DIRECT_VALENCE`, and pseudopotential `PAW_ONE_CENTER` keep
+their semantics) and does not affect molecular GauXC quadrature. Molecular GauXC `DIRECT_VALENCE`
+and native `PAW_ONE_CENTER` remain distinct pseudopotential density representations; agreement
+between periodic and non-periodic atom-composite calculations does not imply equality with the
+direct AO-valence result.
 
 The finite all-electron one-center representation error can be converged independently through
 `DFT%QS%GAPW_1C_BASIS` and the radial and Lebedev kind grids. For example, demanding molecular
