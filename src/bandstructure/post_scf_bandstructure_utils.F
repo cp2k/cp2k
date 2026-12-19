@@ -29,9 +29,14 @@ MODULE post_scf_bandstructure_utils
                                               cp_cfm_geeig,&
                                               cp_cfm_geeig_canon_local,&
                                               cp_cfm_heevd
-   USE cp_cfm_types,                    ONLY: &
-        cp_cfm_copy_general, cp_cfm_create, cp_cfm_get_info, cp_cfm_release, cp_cfm_set_all, &
-        cp_cfm_to_cfm, cp_cfm_to_cfm_submat_general, cp_cfm_to_fm, cp_cfm_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
+                                              cp_cfm_create,&
+                                              cp_cfm_get_info,&
+                                              cp_cfm_release,&
+                                              cp_cfm_set_all,&
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_to_fm,&
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
                                               dbcsr_p_type,&
@@ -2187,8 +2192,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'project_soc'
 
-      INTEGER                                            :: first(2), handle, i, m, n
-      TYPE(cp_cfm_type)                                  :: soc_ao, spinor, work
+      INTEGER                                            :: first(2), handle, i, j, m, n
+      TYPE(cp_cfm_type)                                  :: work
+      TYPE(cp_cfm_type), POINTER                         :: soc_ao
+      TYPE(cp_cfm_type), TARGET                          :: gamma_at_k
 
       CALL timeset(routineN, handle)
 
@@ -2209,28 +2216,36 @@ CONTAINS
               gw_window%offset + gw_window%n_mo)
       n = bs_env%n_ao
 
-      CALL cp_cfm_create(soc_ao, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
             ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
-         CALL cfm_ikp_from_cfm_spinor_Gamma(soc_ao, bs_env%cfm_SOC_spinor_ao(1), &
+         CALL cp_cfm_create(gamma_at_k, bs_env%cfm_SOC_spinor_ao(1)%matrix_struct)
+         CALL cfm_ikp_from_cfm_spinor_Gamma(gamma_at_k, bs_env%cfm_SOC_spinor_ao(1), &
                                             bs_env%fm_s_Gamma%matrix_struct, ikp, qs_env, bs_env%kpoints_DOS, "ORB")
+         soc_ao => gamma_at_k
       CASE (tensor_kp, ri_rs_kp)
-         CALL cp_cfm_to_cfm(bs_env%cfm_SOC_spinor_ao(ikp), soc_ao)
+         soc_ao => bs_env%cfm_SOC_spinor_ao(ikp)
+      CASE DEFAULT
+         CPABORT("Unknown SOC representation")
       END SELECT
 
-      CALL cp_cfm_create(spinor, soc_ao%matrix_struct, ncol=2*m, set_zero=.TRUE.)
-      DO i = 1, 2
-         CALL cp_cfm_to_cfm_submat_general(mos(MIN(i, bs_env%n_spin)), spinor, n, m, 1, first(i), &
-                                           1 + (i - 1)*n, 1 + (i - 1)*m, soc_ao%matrix_struct%context)
+      ! C is block diagonal in spin. The Hermitian eigensolver consumes the upper triangle.
+      CALL cp_cfm_create(work, soc_ao%matrix_struct, nrow=m, ncol=n)
+      CALL cp_cfm_create(soc_mo, soc_ao%matrix_struct, nrow=2*m, ncol=2*m, set_zero=.TRUE.)
+      DO j = 1, 2
+         DO i = 1, MIN(j, bs_env%n_spin)
+            CALL parallel_gemm('C', 'N', m, n, n, z_one, mos(i), soc_ao, z_zero, work, &
+                               a_first_col=first(i), b_first_row=1 + (i - 1)*n, b_first_col=1 + (j - 1)*n)
+            CALL parallel_gemm('N', 'N', m, m, n, z_one, work, mos(MIN(j, bs_env%n_spin)), z_zero, soc_mo, &
+                               b_first_col=first(j), c_first_row=1 + (i - 1)*m, c_first_col=1 + (j - 1)*m)
+         END DO
       END DO
-      CALL cp_cfm_create(work, soc_ao%matrix_struct, nrow=2*m)
-      CALL cp_cfm_create(soc_mo, soc_ao%matrix_struct, nrow=2*m, ncol=2*m)
-      CALL parallel_gemm('C', 'N', 2*m, 2*n, 2*n, z_one, spinor, soc_ao, z_zero, work)
-      CALL parallel_gemm('N', 'N', 2*m, 2*m, 2*n, z_one, work, spinor, z_zero, soc_mo)
+      CALL cp_cfm_release(gamma_at_k)
       CALL cp_cfm_release(work)
-      CALL cp_cfm_release(spinor)
-      CALL cp_cfm_release(soc_ao)
+      IF (bs_env%n_spin == 1) THEN
+         ! Identical scalar orbitals preserve V_dd = -V_uu.
+         CALL cp_cfm_to_cfm(soc_mo, soc_mo, m, m, 1, 1, m + 1, m + 1, alpha=-z_one)
+      END IF
       CALL timestop(handle)
    END SUBROUTINE project_soc
 
@@ -2281,9 +2296,9 @@ CONTAINS
       ELSE
          CALL cp_cfm_create(h, soc_mo%matrix_struct, nrow=2*m, ncol=2*m)
          DO j = 0, 1
-            DO i = 0, 1
-               CALL cp_cfm_to_cfm_submat_general(soc_mo, h, m, m, 1 + window%offset + i*width, &
-                                                 1 + window%offset + j*width, 1 + i*m, 1 + j*m, h%matrix_struct%context)
+            DO i = 0, j
+               CALL cp_cfm_to_cfm(soc_mo, h, m, m, 1 + window%offset + i*width, &
+                                  1 + window%offset + j*width, 1 + i*m, 1 + j*m)
             END DO
          END DO
       END IF
