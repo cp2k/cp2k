@@ -1,0 +1,93 @@
+ CP2K| version string:                 CP2K version 2026.2 (Development Version)
+ CP2K| source code revision number:                                      unknown
+ CP2K| cp2kflags: omp libint fftw3 libxc libxc_gpu elpa parallel scalapack mpi_f
+ CP2K|            08 cosma libxs libxsmm spglib mkl libdftd4 s_dftd3 mctc-lib tb
+ CP2K|            blite libvori libbqb hdf5 trexio libwignernj
+ GLOBAL| Total number of message passing processes                             6
+ GLOBAL| Number of threads for this process                                    4
+ GLOBAL| CPU model name                             Intel(R) Core(TM) i9-14900HX
+
+  *** SCF run converged in    17 steps ***
+
+
+  Electronic density on regular grids:        -71.9999999983        0.0000000017
+  Core density on regular grids:               72.0000000000       -0.0000000000
+  Total charge density on r-space grids:        0.0000000016
+  Total charge density g-space grids:           0.0000000016
+
+  Overlap energy of the core charge distribution:               0.00000000000001
+  Self energy of the core charge distribution:               -719.69297494674606
+  Core Hamiltonian energy:                                    205.36411280653587
+  Hartree energy:                                             199.98839125493421
+  Exchange-correlation energy:                                -41.02164801987404
+  Hartree-Fock Exchange energy:                               -10.34733936546310
+
+  Total energy:                                              -365.70945827061314
+
+  Integrated spin density:                                          7.9999999999
+  Integrated absolute spin density:                                 8.2637797790
+  Ideal and single determinant S**2 :                   20.000000      20.095566
+
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]           -365.709423929609784
+
+ STRESS| Analytical stress tensor [bar]
+ STRESS|                        x                   y                   z
+ STRESS|      x       -6.14731621454E+04  -1.13859814602E+04  -1.37085333133E+02
+ STRESS|      y       -1.13859814602E+04  -7.78055356535E+04   5.65311540272E+02
+ STRESS|      z       -1.37085333133E+02   5.65311540272E+02  -5.72398195588E+04
+ STRESS| 1/3 Trace                                            -6.55061724525E+04
+ STRESS| Determinant                                          -2.66331851772E+14
+
+ STRESS| Eigenvectors and eigenvalues of the analytical stress tensor [bar]
+ STRESS|                        1                   2                   3
+ STRESS| Eigenvalues  -8.36583685460E+04  -5.73179509754E+04  -5.55421978363E+04
+ STRESS|      x           0.456455939599      0.202619877214      0.866367797510
+ STRESS|      y           0.889589894944     -0.085689168270     -0.448650404273
+ STRESS|      z          -0.016667153841      0.975501179804     -0.219361925101
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                                T I M I N G                                  -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ SUBROUTINE                       CALLS  ASD         SELF TIME        TOTAL TIME
+                                MAXIMUM       AVERAGE  MAXIMUM  AVERAGE  MAXIMUM
+ CP2K                                 1  1.0    0.020    0.021  418.019  418.034
+ qs_forces                            1  2.0    0.001    0.001  417.760  417.777
+ rebuild_ks_matrix                   18  6.8    0.000    0.000  403.804  403.907
+ qs_ks_build_kohn_sham_matrix        18  7.8    0.018    0.019  403.804  403.907
+ hfx_ks_matrix_kp                    18  8.8    0.062    0.068  366.710  366.856
+ qs_ks_update_qs_env_forces           1  3.0    0.000    0.000  220.843  220.868
+ hfx_ri_rs_kp_forces_stress           1  7.0    0.805    0.911  216.908  216.913
+ forces_stress_from_fit_coeffic       1  8.0    0.127    0.189  201.794  201.802
+ qs_energies                          1  3.0    0.004    0.004  196.275  196.282
+ scf_env_do_scf                       1  4.0    0.000    0.000  195.004  195.011
+ scf_env_do_scf_inner_loop           17  5.0    0.020    0.022  195.004  195.011
+ qs_ks_update_qs_env                 17  6.0    0.000    0.000  183.452  183.529
+ forces_stress_from_d_lP_analyt       1  9.0  133.792  154.372  136.025  156.025
+ hfx_ri_rs_kp_update_ks              18  9.8    0.081    0.086  148.063  148.081
+ setup_hfx_ri_rs_kp                   1 11.0    0.058    0.075  109.344  109.439
+ ri_rs_kp_create                      1 12.0    0.000    0.000  103.351  103.355
+ compute_Z_lP_q                       1 13.0    0.080    0.081   79.729   79.732
+ compute_d_lP_R_analytic              1 14.0   53.202   55.814   60.675   60.677
+ hfx_matrix_at_k_points              17 11.0    4.463    4.489   35.326   35.401
+ mp_sum_dm                          101  4.4   20.764   34.972   20.764   34.972
+ compute_D_llp                        2 12.5   27.736   28.311   28.990   29.598
+ forces_stress_from_D_llp             1  9.0   18.503   19.053   24.366   24.942
+ optimize_ri_rs_grid                  1 13.0    0.000    0.000   23.622   23.623
+ optimize_grid_coordinates            1 14.0    1.639    2.297   22.438   22.438
+ add_ll_matrices_times_vectors       38 11.7   15.258   15.740   20.358   20.559
+ ri_rs_fit_error_and_grid_gradi     402 15.0    0.058    0.086   16.036   19.208
+ solve_adjoint_Z_lP_q                 1  9.0    0.016    0.017   18.795   18.846
+ kpoint_density_transform            56  9.7    0.019    0.028   16.403   17.486
+ kpoint_density_transform_batch      56 10.7    0.401    0.418   16.378   17.469
+ admm_mo_merge_ks_matrix             18  8.8    0.000    0.000   14.735   14.786
+ merge_ks_matrix_none_kp             18  9.8    0.023    0.026   14.735   14.786
+ admm_orbital_ks_images_kp           18 10.8    2.630    2.655   14.522   14.561
+ build_D_llp_R_full                   1 14.0    0.015    0.016   14.558   14.559
+ mp_alltoall_z11v                   732 12.6    8.951   10.372    8.951   10.372
+ kp_density_contract               2072 11.7   10.114   10.189   10.114   10.189
+ admm_mo_calc_rho_aux_kp             18  8.8    0.109    0.115    9.211    9.214
+ ri_rs_fit_error_and_grid_gradi     400 16.0    7.772    8.997    7.772    8.997
+ ao_image_values_on_grid          12925 12.1    8.497    8.594    8.497    8.594
+ -------------------------------------------------------------------------------
