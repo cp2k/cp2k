@@ -4303,7 +4303,9 @@ CONTAINS
       CALL group%max(max_spin)
       IF (min_spin /= max_spin) invalid = 1
       CALL group%max(invalid)
-      IF (invalid /= 0) CPABORT("Invalid or nonfinite distributed Skala atom-block fields")
+      IF (invalid /= 0) THEN
+         CPABORT("Invalid or nonfinite distributed Skala atom-block fields")
+      END IF
 
       CALL ensure_native_skala_grid_scope(xc_section)
       CALL get_skala_model_path(xc_section, model_path, skala_state)
