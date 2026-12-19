@@ -149,9 +149,28 @@ CONTAINS
    END SUBROUTINE coulomb_integral_cleanup
 
 ! **************************************************************************************************
+!> \brief Extra range for screening the two pairs involving the auxiliary center of (ab|c).
+!> \param potential_parameter Radial operator of the integral
+!> \return Range added to the sum of the primitive radii
+! **************************************************************************************************
+   PURE FUNCTION three_center_range(potential_parameter) RESULT(range_c)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
+      REAL(dp)                                           :: range_c
+
+      SELECT CASE (potential_parameter%potential_type)
+      CASE (do_potential_truncated, do_potential_short, do_potential_mix_cl_trunc)
+         range_c = potential_parameter%cutoff_radius*cutoff_screen_factor
+      CASE (do_potential_coulomb)
+         range_c = 1.0E6_dp
+      CASE DEFAULT
+         range_c = 0.0_dp
+      END SELECT
+   END FUNCTION three_center_range
+
+! **************************************************************************************************
 !> \brief Computes the 3-center electron repulsion integrals (ab|c) for a given set of cartesian
 !>        gaussian orbitals
-!> \param context owning per-thread task and derivative scratch
+!> \param context per-thread integral context
 !> \param la_min ...
 !> \param la_max ...
 !> \param lb_min ...
@@ -198,10 +217,10 @@ CONTAINS
       INTEGER                                            :: a_offset, a_start, b_offset, b_start, &
                                                             c_offset, c_start, i, ipgf, j, jpgf, &
                                                             k, kpgf, li, lj, lk, ncoa, ncob, ncoc, &
-                                                            op, p1, p2, p3
+                                                            p1, p2, p3
       INTEGER, DIMENSION(3)                              :: skip
       REAL(dp)                                           :: distance_ab, distance_ac, distance_bc, &
-                                                            dr_ab, dr_ac, dr_bc, zeti, zetj, zetk
+                                                            range_c, zeti, zetj, zetk
       REAL(dp), DIMENSION(:), POINTER                    :: p_work
       TYPE(eri_primitive_data_type)                      :: params
 
@@ -265,31 +284,11 @@ CONTAINS
       END IF
 
       NULLIFY (p_work)
+      range_c = three_center_range(potential_parameter)
+      IF (PRESENT(int_abc_ext)) int_abc_ext = 0.0_dp
 
-      dr_ab = 0.0_dp
-      dr_bc = 0.0_dp
-      dr_ac = 0.0_dp
-
-      op = potential_parameter%potential_type
-
-      IF (op == do_potential_truncated .OR. op == do_potential_short &
-          .OR. op == do_potential_mix_cl_trunc) THEN
-         dr_bc = potential_parameter%cutoff_radius*cutoff_screen_factor
-         dr_ac = potential_parameter%cutoff_radius*cutoff_screen_factor
-      ELSE IF (op == do_potential_coulomb) THEN
-         dr_bc = 1000000.0_dp
-         dr_ac = 1000000.0_dp
-      END IF
-
-      IF (PRESENT(int_abc_ext)) THEN
-         int_abc_ext = 0.0_dp
-      END IF
-
-      !Note: we want to compute all possible integrals based on the 3-centers (ab|c) before
-      !      having to switch to (ba|c) (or the other way around) due to angular momenta in libint
-      !      For a triplet of centers (k|ji), we can only compute integrals for which lj >= li
-
-      ! Remove the padding both from the primitive stride and from the shell offsets below.
+      ! Group shells by the order of the AO centers required by Libint.
+      ! In compact storage, skip removes the padding from both the stride and the shell offset.
       DO ipgf = 1, npgfa
          zeti = zeta(ipgf)
          a_start = (ipgf - 1)*(ncoset(la_max) - skip(1)) - skip(1)
@@ -297,7 +296,7 @@ CONTAINS
          DO jpgf = 1, npgfb
 
             ! screening
-            IF (rpgfa(ipgf) + rpgfb(jpgf) + dr_ab < distance_ab) CYCLE
+            IF (rpgfa(ipgf) + rpgfb(jpgf) < distance_ab) CYCLE
 
             zetj = zetb(jpgf)
             b_start = (jpgf - 1)*(ncoset(lb_max) - skip(2)) - skip(2)
@@ -305,13 +304,13 @@ CONTAINS
             DO kpgf = 1, npgfc
 
                ! screening
-               IF (rpgfb(jpgf) + rpgfc(kpgf) + dr_bc < distance_bc) CYCLE
-               IF (rpgfa(ipgf) + rpgfc(kpgf) + dr_ac < distance_ac) CYCLE
+               IF (rpgfb(jpgf) + rpgfc(kpgf) + range_c < distance_bc) CYCLE
+               IF (rpgfa(ipgf) + rpgfc(kpgf) + range_c < distance_ac) CYCLE
 
                zetk = zetc(kpgf)
                c_start = (kpgf - 1)*(ncoset(lc_max) - skip(3)) - skip(3)
 
-               !start with all the (c|ba) integrals (standard order) and keep to lb >= la
+               ! (c|ba) for lj >= li
                CALL prepare_3c_primitive(ra, rb, rc, zeti, zetj, zetk, &
                                          la_max + lb_max + lc_max, potential_parameter, params)
                IF (la_min <= lb_max) THEN
@@ -346,7 +345,7 @@ CONTAINS
                   END DO !lj
                END DO !li
 
-               !swap centers 3 and 4 to compute (c|ab) with lb < la
+               ! (c|ab) for lj < li
                IF (lb_min < la_max) THEN
                   CALL cp_libint_set_params_eri(context%lib_3c, params, [1, 2, 4, 3], params%prepared_max_order)
                END IF
@@ -479,10 +478,10 @@ CONTAINS
 !> \param dab ...
 !> \param dac ...
 !> \param dbc ...
-!> \param context owning per-thread task and derivative scratch
+!> \param context per-thread integral context
 !> \param potential_parameter the info about the potential
-!> \param der_abc_1_ext the extremal value of der_abc_1, i.e., MAXVAL(ABS(der_abc_1))
-!> \param der_abc_2_ext ...
+!> \param der_abc_1_ext maximum absolute derivative for each direction on the first center
+!> \param der_abc_2_ext maximum absolute derivative for each direction on the second center
 !> \param compact omit Cartesian functions below each set's minimum angular momentum (Libint only)
 !> \note Prepare shared radial tables before entering a threaded evaluation region.
 ! **************************************************************************************************
@@ -512,10 +511,10 @@ CONTAINS
       INTEGER                                            :: a_offset, a_start, b_offset, b_start, &
                                                             c_offset, c_start, i, i_deriv, ipgf, &
                                                             j, jpgf, k, kpgf, li, lj, lk, ncoa, &
-                                                            ncob, ncoc, op, p1, p2, p3
+                                                            ncob, ncoc, p1, p2, p3
       INTEGER, DIMENSION(3)                              :: skip
       LOGICAL                                            :: do_ext
-      REAL(dp)                                           :: dr_ab, dr_ac, dr_bc, zeti, zetj, zetk
+      REAL(dp)                                           :: range_c, zeti, zetj, zetk
       REAL(dp), DIMENSION(3)                             :: der_abc_1_ext_prv, der_abc_2_ext_prv
       TYPE(cp_libint_target_type)                        :: work(6)
       TYPE(eri_primitive_data_type)                      :: params
@@ -528,31 +527,14 @@ CONTAINS
          IF (compact) skip = [ncoset(la_min - 1), ncoset(lb_min - 1), ncoset(lc_min - 1)]
       END IF
 
-      dr_ab = 0.0_dp
-      dr_bc = 0.0_dp
-      dr_ac = 0.0_dp
+      range_c = three_center_range(potential_parameter)
 
-      op = potential_parameter%potential_type
-
-      IF (op == do_potential_truncated .OR. op == do_potential_short &
-          .OR. op == do_potential_mix_cl_trunc) THEN
-         dr_bc = potential_parameter%cutoff_radius*cutoff_screen_factor
-         dr_ac = potential_parameter%cutoff_radius*cutoff_screen_factor
-      ELSE IF (op == do_potential_coulomb) THEN
-         dr_bc = 1000000.0_dp
-         dr_ac = 1000000.0_dp
-      END IF
-
-      do_ext = .FALSE.
-      IF (PRESENT(der_abc_1_ext) .OR. PRESENT(der_abc_2_ext)) do_ext = .TRUE.
+      do_ext = PRESENT(der_abc_1_ext) .OR. PRESENT(der_abc_2_ext)
       der_abc_1_ext_prv = 0.0_dp
       der_abc_2_ext_prv = 0.0_dp
 
-      !Note: we want to compute all possible integrals based on the 3-centers (ab|c) before
-      !      having to switch to (ba|c) (or the other way around) due to angular momenta in libint
-      !      For a triplet of centers (k|ji), we can only compute integrals for which lj >= li
-
-      ! Remove the padding both from the primitive stride and from the shell offsets below.
+      ! Group shells by the order of the AO centers required by Libint.
+      ! In compact storage, skip removes the padding from both the stride and the shell offset.
       DO ipgf = 1, npgfa
          zeti = zeta(ipgf)
          a_start = (ipgf - 1)*(ncoset(la_max) - skip(1)) - skip(1)
@@ -560,7 +542,7 @@ CONTAINS
          DO jpgf = 1, npgfb
 
             ! screening
-            IF (rpgfa(ipgf) + rpgfb(jpgf) + dr_ab < dab) CYCLE
+            IF (rpgfa(ipgf) + rpgfb(jpgf) < dab) CYCLE
 
             zetj = zetb(jpgf)
             b_start = (jpgf - 1)*(ncoset(lb_max) - skip(2)) - skip(2)
@@ -568,13 +550,13 @@ CONTAINS
             DO kpgf = 1, npgfc
 
                ! screening
-               IF (rpgfb(jpgf) + rpgfc(kpgf) + dr_bc < dbc) CYCLE
-               IF (rpgfa(ipgf) + rpgfc(kpgf) + dr_ac < dac) CYCLE
+               IF (rpgfb(jpgf) + rpgfc(kpgf) + range_c < dbc) CYCLE
+               IF (rpgfa(ipgf) + rpgfc(kpgf) + range_c < dac) CYCLE
 
                zetk = zetc(kpgf)
                c_start = (kpgf - 1)*(ncoset(lc_max) - skip(3)) - skip(3)
 
-               !start with all the (c|ba) integrals (standard order) and keep to lb >= la
+               ! (c|ba) for lj >= li
                CALL prepare_3c_primitive(ra, rb, rc, zeti, zetj, zetk, &
                                          la_max + lb_max + lc_max + 1, potential_parameter, params)
                IF (la_min <= lb_max) THEN
@@ -618,7 +600,7 @@ CONTAINS
                   END DO !lj
                END DO !li
 
-               !swap centers 3 and 4 to compute (c|ab) with lb < la
+               ! (c|ab) for lj < li
                IF (lb_min < la_max) THEN
                   CALL cp_libint_set_params_eri_deriv(context%lib_3c, params, [1, 2, 4, 3], params%prepared_max_order)
                END IF
