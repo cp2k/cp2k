@@ -716,13 +716,7 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
         # in `greenx_refine_pade()` at greenx_interface.F:80.
         return (
             "asan",
-            everything
-            + [
-                "-DCP2K_USE_DLAF=OFF",
-                "-DCP2K_USE_PEXSI=OFF",
-                "-DCP2K_USE_GREENX=OFF",
-                "-DCP2K_USE_OPENPMD=OFF",
-            ],
+            everything + default_off + ["-DCP2K_USE_GREENX=OFF"],
             "",
         )
     if profile == "ubuntu" and version == "ssmp":
