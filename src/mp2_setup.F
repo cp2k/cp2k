@@ -471,7 +471,7 @@ CONTAINS
          CASE (mp2_ri_optimize_basis)
             WRITE (unit_nr, '(T2,A)') "MP2| Optimize RI auxiliary basis"
          CASE (ri_rs_rpa_method)
-            WRITE (unit_nr, '(T2,A)') "RI-RS-RPA| using real-space RI with k-point sampling"
+            WRITE (unit_nr, '(T2,A)') "RI-RS-RPA| using the real-space resolution of the identity"
          CASE DEFAULT
             CPABORT("Unknown MP2 method")
          END SELECT

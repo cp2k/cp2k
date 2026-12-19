@@ -67,7 +67,9 @@ MODULE gw_utils
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
         dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_commutator_matrices
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_ao_form_factors,&
+                                              q0_corr_ao_head_wanted,&
+                                              q0_corr_commutator_matrices
    USE gw_gamma_q0_corr_types,          ONLY: q0_corr_type
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_slab_axes
    USE gw_ri_rs_kp_q0_corr,             ONLY: prepare_ri_rs_gamma_correction
@@ -81,6 +83,7 @@ MODULE gw_utils
         nevanlinna_qp_wide_below, nevanlinna_rcond_weights, nevanlinna_sigma_fit_scale, &
         nevanlinna_type, nevanlinna_window_freq_max, nevanlinna_window_freq_min, &
         nevanlinna_window_grid_type, nevanlinna_window_min_points, nevanlinna_window_spread
+   USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_release_kept_panels
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
@@ -111,8 +114,7 @@ MODULE gw_utils
                                               mp_mem_used_per_rank_GB,&
                                               mp_para_env_type
    USE mp2_gpw,                         ONLY: create_mat_munu
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat,&
-                                              trunc_coulomb_for_exchange
+   USE mp2_ri_2c,                       ONLY: trunc_coulomb_for_exchange
    USE parallel_gemm_api,               ONLY: cfm_contract_ABA
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
@@ -125,9 +127,9 @@ MODULE gw_utils
                                               Sigma_x_name,&
                                               W_time_name,&
                                               chi_name,&
-                                              post_scf_bandstructure_type,&
-                                              stabilize_exp
-   USE post_scf_bandstructure_utils,    ONLY: compute_xkp,&
+                                              post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors,&
+                                              compute_xkp,&
                                               create_operator_kpoints,&
                                               gw_flavour_label,&
                                               states_below_chemical_potential
@@ -161,6 +163,7 @@ MODULE gw_utils
                                               local_complex_power,&
                                               min_screening_exponent,&
                                               read_ri_rs_input,&
+                                              ri_2c_matrix_gamma,&
                                               ri_rs_set_basis_and_parallel_environment,&
                                               set_ri_rs_kp_defaults
    USE rpa_gw,                          ONLY: continuation_pade
@@ -190,8 +193,9 @@ MODULE gw_utils
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils'
 
-   ! ε_c of the smooth inverse M⁺_c of the RI metric in the Γ-point correction of W (gamma_point_W)
-   REAL(KIND=dp), PARAMETER, PRIVATE :: regularization_ri_q0_correction = 1.0E-4_dp
+   ! relative eigenvalue cut x_c of the RI metric in the Γ-point correction of W (gamma_point_W):
+   ! the correction leaves out the eigenvectors of M with λ < x_c λ_max
+   REAL(KIND=dp), PARAMETER, PRIVATE :: metric_cut_q0_correction = 1.0E-4_dp
 
    ! grid points per order of magnitude of the energy range: numerically stable weights of the
    ! minimax Fourier integration
@@ -250,6 +254,11 @@ CONTAINS
       CALL get_RI_basis(qs_env, bs_env)
 
       CALL compute_V_xc(qs_env, bs_env)
+
+      ! The panels Z_p Ṽ Zᵀ that the RI-RS HFX kept from the last SCF step (its KS build with α = 0
+      ! in compute_V_xc does not touch them) go to the grid batches of the RI-RS GW / RPA
+      ! (choose_grid_block_batches)
+      IF (bs_env%do_gw_ri_rs) CALL hfx_ri_rs_gamma_release_kept_panels(qs_env)
 
       CALL init_interaction_radii(bs_env)
 
@@ -310,12 +319,16 @@ CONTAINS
       END IF
 
       ! Γ-point W correction: [H, r^α] = −∂^α + [V_nl, r^α] needs the neighbor list sap_ppnl of the
-      ! nonlocal pseudopotential, which is released below
-      IF (bs_env%gamma_point_W) THEN
+      ! nonlocal pseudopotential, which is released below. The Γ-only RI-RS RPA uses W(q = 0)
+      ! without the correction.
+      IF (bs_env%gamma_point_W .AND. .NOT. PRESENT(rpa_sec)) THEN
          IF (ASSOCIATED(bs_env%q0_corr%mat_commutator)) THEN
             CALL dbcsr_deallocate_matrix_set(bs_env%q0_corr%mat_commutator)
          END IF
          CALL q0_corr_commutator_matrices(qs_env, bs_env%q0_corr%mat_commutator)
+         ! GPW slab: E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, of the head in the AO basis,
+         ! integrated on the SCF grid, which is released below
+         IF (q0_corr_ao_head_wanted(qs_env, bs_env)) CALL q0_corr_ao_form_factors(qs_env, bs_env)
       END IF
 
       ! Free memory in qs_env. SCF real-space grids, task  lists, neighbor
@@ -360,7 +373,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Stores the settings of build_ri_rs_grid_and_Z_lP_gamma in bs_env%ri_rs: EPS_FILTER, the
-!>        restart prefix, the RT-BSE W0 cut radius and whether Z_lP is written to the restart file.
+!>        restart prefix, the RT-BSE W0 cut radius and whether Z_lP is written to the restart file
+!>        (never for RI-RS RPA, which also never reads it).
 !>        The GW builds the grid, with the grid-block centroids of the W0 cut, before the RT-BSE starts.
 !> \param qs_env ...
 !> \param bs_env ...
@@ -383,6 +397,16 @@ CONTAINS
       bs_env%ri_rs%write_Z_lP_restart = BTEST(cp_print_key_should_output(logger%iter_info, input, &
                                                                          'PROPERTIES%BANDSTRUCTURE%GW%PRINT%RESTART'), &
                                               cp_p_file)
+      ! RPA total energies are run for many geometries and settings under one project name: a
+      ! Z_lP of another run must not be read, so RPA neither reads nor writes the restart file
+      IF (bs_env%do_ri_rs_rpa) THEN
+         bs_env%ri_rs%Z_lP_exists = .FALSE.
+         bs_env%ri_rs%write_Z_lP_restart = .FALSE.
+      END IF
+      ! AUTO_RI: Z_lp of the AUTO_RI functions is never read back (compute_Z_lP_gamma), and a run
+      ! without AUTO_RI must not read it as Z_lP of its RI_AUX basis (equal block sizes if AUTO_RI
+      ! keeps every reference function)
+      IF (bs_env%auto_ri%enabled) bs_env%ri_rs%write_Z_lP_restart = .FALSE.
 
    END SUBROUTINE set_ri_rs_gamma_build_settings
 
@@ -610,10 +634,6 @@ CONTAINS
       END IF
       IF (bs_env%auto_ri%enabled) THEN
          IF (.NOT. bs_env%do_gw_ri_rs) CPABORT("AUTO_RI is available only with RI-RS GW")
-         IF (bs_env%do_periodic .AND. &
-             bs_env%gw_implementation /= ri_rs_kp) THEN
-            CPABORT('Periodic AUTO_RI requires RI_RS_KP')
-         END IF
          ! RT-BSE: the RI basis must also represent the empty-empty products of the BSE kernel.
          bs_env%auto_ri%include_empty_empty_products = (bs_env%rtp_method == rtp_method_bse .OR. &
                                                         bs_env%rtp_method == rtp_method_bse_linearized)
@@ -652,9 +672,12 @@ CONTAINS
 
       ! Keywords of the sections shared with GW that RI-RS RPA does not use
       IF (PRESENT(rpa_sec)) THEN
+         ! molecules: truncated Coulomb RI metric of radius CUTOFF_RADIUS_RI
          CALL section_vals_val_get(rpa_sec, "CUTOFF_RADIUS_RI", explicit=explicit)
-         IF (explicit) CALL cp_abort(__LOCATION__, "RI_RS_RPA: CUTOFF_RADIUS_RI is not used, "// &
-                                     "the RI metric is set by RI_CUTOFF_ATTENUATION")
+         IF (explicit .AND. bs_env%do_periodic) THEN
+            CALL cp_abort(__LOCATION__, "RI_RS_RPA: CUTOFF_RADIUS_RI is not used in periodic "// &
+                          "cells, the RI metric is set by RI_CUTOFF_ATTENUATION")
+         END IF
          CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", explicit=explicit)
          IF (explicit) THEN
             CALL cp_abort(__LOCATION__, &
@@ -770,12 +793,17 @@ CONTAINS
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A,A78)') '-', '-'
-         WRITE (u, '(T2,A,A46,A32)') '-', 'GW CALCULATION', '-'
+         IF (bs_env%do_ri_rs_rpa) THEN
+            WRITE (u, '(T2,A,A46,A32)') '-', 'RPA CALCULATION', '-'
+         ELSE
+            WRITE (u, '(T2,A,A46,A32)') '-', 'GW CALCULATION', '-'
+         END IF
          WRITE (u, '(T2,A,A78)') '-', '-'
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A,I45)') 'Input: Number of time/freq. points', bs_env%num_time_freq_points
-         IF (.NOT. static_cohsex) THEN
+         ! the RPA has no self-energy: no fit, analytic continuation or Hedin shift
+         IF (.NOT. static_cohsex .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
             WRITE (u, "(T2,A,F44.1,A)") 'Input: ω_max for fitting Σ(iω) (eV)', bs_env%freq_max_fit*evolt
             IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
                WRITE (u, "(T2,A,A51)") 'Input: Analytic continuation', 'NEVANLINNA'
@@ -785,7 +813,7 @@ CONTAINS
          END IF
          WRITE (u, '(T2,A,ES27.1)') 'Input: Filter threshold for sparse tensor operations', &
             bs_env%eps_filter
-         IF (.NOT. static_cohsex) THEN
+         IF (.NOT. static_cohsex .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
             WRITE (u, "(T2,A,L55)") 'Input: Apply Hedin shift', bs_env%do_hedin_shift
          END IF
          IF (bs_env%auto_memory_per_proc) THEN
@@ -839,7 +867,9 @@ CONTAINS
                                      bs_env%ri_rs%cutoff_radius_ri_ao)
       CALL print_cutoff_radius_input(unit_nr, 'G/W panel truncation radius', &
                                      bs_env%ri_rs%cutoff_radius_v_w)
-      WRITE (unit_nr, '(T2,A,A62)') 'Input: GW flavour', TRIM(gw_flavour_label(bs_env))
+      IF (.NOT. bs_env%do_ri_rs_rpa) THEN
+         WRITE (unit_nr, '(T2,A,A62)') 'Input: GW flavour', TRIM(gw_flavour_label(bs_env))
+      END IF
 
       IF (bs_env%ri_rs%grid_opt%enabled) THEN
          WRITE (unit_nr, '(A)') ' '
@@ -921,7 +951,8 @@ CONTAINS
 
       ! AUTO_RI needs a reference pool before its atom-local contraction.
       IF (bs_env%auto_ri%enabled) THEN
-         IF (bs_env%gw_implementation /= ri_rs_kp) THEN
+         ! molecules; a periodic cell, also at the Γ-point only, as with k-points
+         IF (bs_env%gw_implementation /= ri_rs_kp .AND. .NOT. bs_env%do_periodic) THEN
             bs_env%auto_ri%regularization_reference_metric = bs_env%regularization_RI
          END IF
          CALL create_auto_ri_reference_pool(qs_env, "ORB", bs_env%auto_ri, bs_env%ri_metric, &
@@ -1055,9 +1086,9 @@ CONTAINS
             bs_env%regularization_RI = bs_env%input_regularization_RI
          ELSE IF ((bs_env%gamma_point_W .OR. bs_env%gw_implementation == ri_rs_non_periodic .OR. &
                    bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
-                  .NOT. bs_env%auto_ri%enabled) THEN
-            ! Γ-point W and molecular RI-RS: ε of the smooth regularized inverse of the metric
-            ! (compute_Minv_Gamma)
+                  .NOT. (bs_env%auto_ri%enabled .AND. .NOT. bs_env%do_periodic)) THEN
+            ! Γ-point W (also with AUTO_RI) and molecular RI-RS: ε of the smooth regularized
+            ! inverse of the metric (compute_Minv_Gamma)
             bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
          ELSE
             ! default case:
@@ -1102,9 +1133,13 @@ CONTAINS
 
       u = bs_env%unit_nr
       IF (u > 0) THEN
-         IF (bs_env%do_periodic) THEN
+         IF (bs_env%do_periodic .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
             WRITE (u, FMT="(T2,2A,F21.1,A)") "Cutoff radius for the truncated Coulomb ", &
                "operator in Σ^x:", bs_env%trunc_coulomb%cutoff_radius*angstrom, " Å"
+         ELSE IF (bs_env%do_periodic .AND. COUNT(bs_env%periodic /= 0) < 3) THEN
+            ! RPA: E^EXX of 1D and 2D cells with the truncated Coulomb operator (3D: Ewald sum)
+            WRITE (u, FMT="(T2,2A,F19.1,A)") "Cutoff radius for the truncated Coulomb ", &
+               "operator in E^EXX:", bs_env%trunc_coulomb%cutoff_radius*angstrom, " Å"
          END IF
          SELECT CASE (bs_env%ri_metric%potential_type)
          CASE (do_potential_short)
@@ -1119,7 +1154,7 @@ CONTAINS
             WRITE (u, FMT="(T2,A,ES38.1)") "Regularization parameter of minimax grids", &
                bs_env%regularization_minimax
          END IF
-         IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
+         IF (bs_env%ac_method == gw_ac_nevanlinna .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
             WRITE (u, FMT="(T2,A,ES31.1)") "SVD cutoff of minimax weights for Σ(iτ) -> Σ(iω)", &
                nevanlinna_rcond_weights
          END IF
@@ -1228,8 +1263,13 @@ CONTAINS
          CPASSERT(bs_env%auto_ri%ready)
       ELSE IF (u > 0) THEN
          WRITE (u, FMT="(T2,A)") " "
-         WRITE (u, FMT="(T2,2A,T75,I8)") "Number of auxiliary Gaussian basis functions ", &
-            "for χ, ε, W", n_RI
+         IF (bs_env%do_ri_rs_rpa) THEN
+            WRITE (u, FMT="(T2,2A,T75,I8)") "Number of auxiliary Gaussian basis functions ", &
+               "for χ, ε", n_RI
+         ELSE
+            WRITE (u, FMT="(T2,2A,T75,I8)") "Number of auxiliary Gaussian basis functions ", &
+               "for χ, ε, W", n_RI
+         END IF
       END IF
 
       CALL timestop(handle)
@@ -1370,7 +1410,12 @@ CONTAINS
                "(for k-point extrapolation of W)", nkp_grid_extra(1:3)
          CASE DEFAULT
             ! Γ takes one byte more than its column: column 81 in bytes is column 80 on screen.
-            WRITE (u, FMT="(T2,A,T61,A)") "K-point mesh for χ, ε, W", "Γ point + correction"
+            IF (bs_env%do_ri_rs_rpa) THEN
+               ! the RPA has no Γ-point correction of χ and ε
+               WRITE (u, FMT="(T2,A,T76,A)") "K-point mesh for χ, ε", "Γ point"
+            ELSE
+               WRITE (u, FMT="(T2,A,T61,A)") "K-point mesh for χ, ε, W", "Γ point + correction"
+            END IF
          END SELECT
       END IF
 
@@ -1991,14 +2036,20 @@ CONTAINS
    END SUBROUTINE allocate_matrices
 
 ! **************************************************************************************************
-!> \brief Computes and stores the inverse RI metric at the Γ-point.
+!> \brief Computes and stores the inverse RI metric M^-1 at the Γ-point, bs_env%fm_Minv_Gamma.
 !>
-!>        For the Γ-point W (gamma_point_W) and molecular RI-RS GW without AUTO_RI and for
-!>        ε = REGULARIZATION_RI > 0, M^-1 is the smooth regularized inverse of the RI metric,
-!>        M⁺ = U diag(f(λ_i)) Uᵀ, f(λ) = λ/(λ² + μ²), μ = ε Tr(M)/n, used for M^-1 everywhere,
-!>        with no diagonal shift; it damps near-linear dependences of the RI basis. For a periodic
-!>        cell and ε_c = regularization_ri_q0_correction > ε, the Γ-point correction gets its
-!>        own inverse M⁺_c with ε_c, kept in bs_env%q0_corr.
+!>        Molecule with AUTO_RI: the inverse of the metric of the AUTO_RI basis, computed by
+!>        generate_auto_ri_basis. Otherwise the metric M_PQ is computed here (periodic cell with
+!>        AUTO_RI: of the contracted functions, M_pq = Σ_PQ U_Pp M_PQ U_Qq) and inverted:
+!>        - Γ-point W (gamma_point_W: periodic cell, Γ-only GW and static COHSEX, RI-RS and
+!>          tensor-based, and Γ-only RI-RS RPA) and molecular RI-RS GW and RPA, with
+!>          ε = REGULARIZATION_RI > 0: the smooth regularized inverse
+!>            M⁺ = U diag(f(λ_i)) Uᵀ,   f(λ) = λ/(λ² + μ²),   μ = ε Tr(M)/n,
+!>          used for M^-1 everywhere, with no diagonal shift; it damps near-linear dependences of
+!>          the RI basis. The Γ-point correction of the periodic GW (not the RPA) also gets
+!>          M⁺_c = M⁺ without the eigenvectors with λ_i < x_c λ_max, x_c = metric_cut_q0_correction,
+!>          kept in bs_env%q0_corr if such eigenvectors exist.
+!>        - otherwise: the plain inverse of M.
 !> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -2008,10 +2059,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Minv_Gamma'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, n_removed_corr
       LOGICAL                                            :: smooth_inverse
-      REAL(KIND=dp)                                      :: eigenvalue_threshold, &
-                                                            metric_regularization
+      REAL(KIND=dp)                                      :: eigenvalue_threshold
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_M
       TYPE(q0_corr_type), POINTER                        :: qc
 
@@ -2020,27 +2070,29 @@ CONTAINS
       smooth_inverse = (bs_env%gamma_point_W .OR. &
                         bs_env%gw_implementation == ri_rs_non_periodic .OR. &
                         bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
-                       .NOT. bs_env%auto_ri%enabled .AND. bs_env%regularization_RI > 0.0_dp
+                       bs_env%regularization_RI > 0.0_dp
 
       CALL cp_fm_create(bs_env%fm_Minv_Gamma, bs_env%fm_struct_RI_RI)
-      IF (bs_env%auto_ri%enabled) THEN
+      IF (bs_env%auto_ri%enabled .AND. .NOT. bs_env%do_periodic) THEN
+         ! molecular AUTO_RI basis: inverse of its metric (generate_auto_ri_basis)
          CPASSERT(bs_env%auto_ri%ready)
          CALL cp_fm_to_fm(bs_env%auto_ri%M_pq_inv, bs_env%fm_Minv_Gamma)
       ELSE
-         ! M^-1(k=0), folded into W by compute_W: bare metric here, inverted below as the
-         ! smooth regularized inverse (smooth_inverse) or plainly.
-         metric_regularization = 0.0_dp
+         ! M^-1(k=0), folded into W by compute_W: bare metric here (with AUTO_RI of the
+         ! contracted functions, M_pq = Σ_PQ U_Pp M_PQ U_Qq), inverted below as the smooth
+         ! regularized inverse (smooth_inverse) or plainly.
          eigenvalue_threshold = 0.0_dp
-         CALL RI_2c_integral_mat(qs_env, fm_M, bs_env%fm_struct_RI_RI, bs_env%n_RI, &
-                                 bs_env%ri_metric, &
-                                 regularization_RI=metric_regularization)
+         CALL ri_2c_matrix_gamma(qs_env, fm_M, bs_env%fm_struct_RI_RI, bs_env%ri_metric, &
+                                 bs_env%auto_ri)
          IF (smooth_inverse) THEN
-            ! Γ-point W and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
-            ! (compute_coulomb_factor_Gamma)
+            ! Γ-point W and molecular RI-RS (GW and RPA): M⁺(0) of the bare metric, also used for
+            ! M^-1(0) inside ε (compute_coulomb_factor_Gamma)
             qc => bs_env%q0_corr
-            IF (bs_env%do_periodic .AND. bs_env%regularization_RI < regularization_ri_q0_correction) THEN
+            n_removed_corr = 0
+            IF (bs_env%do_periodic .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
                CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI, &
-                                                  regularization_ri_q0_correction, qc%fm_Minv_corr)
+                                                  metric_cut_q0_correction, qc%fm_Minv_corr, &
+                                                  n_removed_corr)
             ELSE
                CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI)
             END IF
@@ -2048,10 +2100,13 @@ CONTAINS
                WRITE (bs_env%unit_nr, '(A)') ' '
                WRITE (bs_env%unit_nr, '(T2,A,T71,ES10.2)') &
                   'RI metric: ε of the smooth regularized inverse', bs_env%regularization_RI
-               IF (ASSOCIATED(qc%fm_Minv_corr%matrix_struct)) THEN
+               IF (bs_env%do_periodic .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
                   WRITE (bs_env%unit_nr, '(T2,A,T72,ES10.2)') &
-                     'RI metric: ε of the smooth regularized inverse of the Γ-point correction', &
-                     regularization_ri_q0_correction
+                     'RI metric: relative eigenvalue cut of the Γ-point correction', &
+                     metric_cut_q0_correction
+                  WRITE (bs_env%unit_nr, '(T2,A,T72,I10)') &
+                     'RI metric: auxiliary functions not used by the Γ-point correction', &
+                     n_removed_corr
                END IF
             END IF
          ELSE
@@ -2886,10 +2941,19 @@ CONTAINS
          bs_env%all_W_exist = .FALSE.
       END SELECT
 
-      ! Tensor GW with the 3D Γ-point W: the Γ-point correction of Σ^c needs χ(iτ) also when all
-      ! W(iτ) are read, so χ is still read or computed per time point.
-      chi_for_q0_corr = bs_env%gw_implementation == tensor_Gamma .AND. &
-                        bs_env%gamma_point_W .AND. ALL(bs_env%periodic == 1)
+      ! AUTO_RI: W(iτ) of a restart file is a matrix in the AUTO_RI functions of the run that wrote
+      ! it, while every run fits its own AUTO_RI basis to its orbitals; W is computed, not read
+      ! (compute_W does not write W(iτ) files with AUTO_RI either)
+      IF (bs_env%auto_ri%enabled .AND. bs_env%all_W_exist) THEN
+         CALL cp_warn(__LOCATION__, "AUTO_RI: the W(iτ) restart files are not read, W is "// &
+                      "computed in the AUTO_RI basis of this run")
+         bs_env%all_W_exist = .FALSE.
+      END IF
+
+      ! Tensor GW with the 3D Γ-point W or the 2D head in the AO basis: the Γ-point correction of
+      ! Σ^c needs χ(iτ) also when all W(iτ) are read, so χ is still read or computed per time point.
+      chi_for_q0_corr = bs_env%gw_implementation == tensor_Gamma .AND. bs_env%gamma_point_W .AND. &
+                        (ALL(bs_env%periodic == 1) .OR. q0_corr_ao_head_wanted(qs_env, bs_env))
       IF (bs_env%all_W_exist .AND. .NOT. chi_for_q0_corr) THEN
          bs_env%read_chi(:) = .FALSE.
          bs_env%calc_chi(:) = .FALSE.
@@ -3962,8 +4026,9 @@ CONTAINS
          END IF
          WRITE (u, '(T2,A,F53.2)') 'Max. SCF eigval diff. (eV)', E_max*evolt
          WRITE (u, '(T2,A,F55.2)') 'E-Range for minimax grid', E_range
-         ! static COHSEX evaluates Σ^c at ω = 0, without fit or analytic continuation
-         IF (.NOT. static_cohsex) THEN
+         ! static COHSEX evaluates Σ^c at ω = 0, without fit or analytic continuation; the RPA
+         ! has no self-energy
+         IF (.NOT. static_cohsex .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
             IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
                WRITE (u, '(T2,A,F37.2)') 'Max. energy of the fit Σ(iτ) -> Σ(iω) (eV)', &
                   nevanlinna_sigma_fit_scale*E_max*evolt
@@ -4662,33 +4727,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'G_occ_vir'
 
-      INTEGER                                            :: first_mo, handle, homo, i_mo, last_mo
-      REAL(KIND=dp)                                      :: tau_E
+      INTEGER                                            :: first_mo, handle
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: column_factors
 
       CALL timeset(routineN, handle)
 
       CPASSERT(occ .NEQV. vir)
 
-      homo = bs_env%n_occ(ispin)
-      first_mo = 1
-      ! Canonical orthogonalization removes the modes above n_mo_retained.
-      last_mo = MIN(bs_env%n_ao, bs_env%n_mo_retained)
-      IF (occ) THEN
-         last_mo = MIN(last_mo, homo)
-      ELSE
-         first_mo = homo + 1
-      END IF
-      ALLOCATE (column_factors(first_mo:last_mo))
-      DO i_mo = first_mo, last_mo
-         tau_E = ABS(tau*0.5_dp*(bs_env%eigenval_scf_Gamma(i_mo, ispin) - bs_env%e_fermi(ispin)))
-         IF (tau_E < stabilize_exp) THEN
-            column_factors(i_mo) = EXP(-tau_E)
-         ELSE
-            column_factors(i_mo) = 0.0_dp
-         END IF
-      END DO
-
+      ! G = Σ_n C_µn f_n² C_νn,  f_n = e^{−|τ (ϵ_n − ϵ_F)|/2} over the sector
+      CALL G_occ_vir_column_factors(bs_env, tau, ispin, occ, first_mo, column_factors)
       CALL build_ao_propagator(bs_env%fm_mo_coeff_Gamma(ispin), column_factors, first_mo, &
                                bs_env%fm_work_mo(1), fm_G_Gamma)
       DEALLOCATE (column_factors)

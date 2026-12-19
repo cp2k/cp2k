@@ -82,12 +82,13 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Populate the RI-RS grid, AO collocation and auxiliary fitting coefficients once.
-!>        Periodic systems use the same neighbouring-image convention for ϕ_μ(r_l) and Z_lP.
+!>        In a periodic cell, ϕ_μ(r_l) and Z_lP use the same image sums: all AO images within the
+!>        AO radius r_AO.
 !>        The basis sets, ranks, output unit, RI metric and sizes_AO are those of
 !>        ri_rs_set_basis_and_parallel_environment.
 !>        The settings of the build are those stored in ri_rs by the caller: eps_filter (filter
 !>        threshold of ϕ_μ(r_l) and Z_lP), restart_prefix and write_Z_lP_restart (Z_lP restart file
-!>        <restart_prefix>Z_lP.matrix) and cutoff_radius_w0 (a positive value builds the grid-block
+!>        <restart_prefix>Z_lP.matrix, read if ri_rs%Z_lP_exists) and cutoff_radius_w0 (a positive value builds the grid-block
 !>        centroids that a cut of grid-block pairs needs, e.g. the W0 cut of RT-BSE).
 !> \param qs_env electronic-structure environment
 !> \param ri_rs RI-RS settings, geometry and owned output matrices
@@ -131,7 +132,7 @@ CONTAINS
                'chi_PQ = Z^T chi(r,r'') Z is rank deficient. Increase RS_AO_RATIO.'
             CPABORT(TRIM(message))
          END IF
-         ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for the Γ-point.
+         ! Collocation matrix ϕ_μl = ϕ_μ(r_l); Γ-point: Σ_R ϕ_μ(r_l − R) over all images within r_AO.
          CALL build_ao_values_on_grid_dbcsr(ri_rs, ri_rs%basis_set_AO, &
                                             matrix_ao_template, ri_rs%para_env, ri_rs%eps_filter, &
                                             ri_rs%unit_nr, &
@@ -184,7 +185,10 @@ CONTAINS
 !>        rank's memory, with ScaLAPACK (pdpotrf/pdpotrs) over rank subgroups of size G.
 !>        The solved Z columns are scattered into the sparse global mat_Z_lP, whose blocks are
 !>        then moved to their owner ranks (place_blocks_on_owners).
-!>        If a Z_lP restart file exists, it is read instead and the solve is skipped entirely.
+!>        If a Z_lP restart file exists (ri_rs%Z_lP_exists; never set for the RI-RS RPA and HFX), it
+!>        is read instead and the solve is skipped, except with AUTO_RI: the file does not record
+!>        the contraction U_Pp, so Z_lP is fitted again. A file whose grid or RI blocks differ
+!>        from those of this run aborts the run.
 !> \param qs_env ...
 !> \param ri_rs RI-RS settings, geometry and fitting statistics
 !> \param auto_ri AUTO_RI basis
@@ -222,9 +226,10 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:) :: ao_atoms, ao_col_start, big_list, local_grid_idx, &
          my_atoms_A, my_atoms_B, n_local_grid_atom, ref_blk_sizes, row_offset, small_list
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: trans_images
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist_ri, r_blk_sizes, ri_blk_sizes, &
-                                                            row_dist_grid
-      LOGICAL                                            :: do_scatter, use_dist
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist_ri, r_blk_sizes, &
+                                                            r_blk_sizes_read, ri_blk_sizes, &
+                                                            ri_blk_sizes_read, row_dist_grid
+      LOGICAL                                            :: do_scatter, same_blocks, use_dist
       LOGICAL, ALLOCATABLE                               :: ao_nonzero(:, :), fit_atom(:)
       REAL(KIND=dp)                                      :: cutoff_ri, item_start_time, r_c, t1, &
                                                             t_fit_max, t_fit_mean, t_fit_rank
@@ -280,10 +285,24 @@ CONTAINS
       CALL dbcsr_distribution_new(dist_Z, template=dist_phi, &
                                   row_dist=row_dist_grid, col_dist=col_dist_ri)
 
-      IF (ri_rs%Z_lP_exists) THEN
+      ! Z_lP of a restart file: not with AUTO_RI, whose contraction U_Pp the file does not record
+      ! (a file of another AUTO_RI%RI_AO_RATIO can have the same blocks)
+      IF (ri_rs%Z_lP_exists .AND. .NOT. auto_ri%enabled) THEN
          CALL dbcsr_binary_read(filepath=TRIM(restart_prefix)//"Z_lP.matrix", &
                                 distribution=dist_Z, &
                                 matrix_new=mat_Z_lP)
+         ! the file must have the grid blocks (rows) and the RI atom blocks (columns) of this run;
+         ! another number of blocks already stops dbcsr_binary_read (blocking vs. distribution)
+         CALL dbcsr_get_info(mat_Z_lP, row_blk_size=r_blk_sizes_read, col_blk_size=ri_blk_sizes_read)
+         same_blocks = SIZE(r_blk_sizes_read) == SIZE(r_blk_sizes) .AND. &
+                       SIZE(ri_blk_sizes_read) == SIZE(ri_blk_sizes)
+         IF (same_blocks) same_blocks = ALL(r_blk_sizes_read == r_blk_sizes) .AND. &
+                                        ALL(ri_blk_sizes_read == ri_blk_sizes)
+         IF (.NOT. same_blocks) THEN
+            CALL cp_abort(__LOCATION__, "The restart file "//TRIM(restart_prefix)// &
+                          "Z_lP.matrix does not belong to this calculation (basis, grid or "// &
+                          "geometry changed); delete it")
+         END IF
          IF (ri_rs%unit_nr > 0) THEN
             WRITE (ri_rs%unit_nr, '(T2,A,T57,A,F7.1,A)') &
                'Read Z_lP from file ', ' Execution time', m_walltime() - t1, ' s'
@@ -805,7 +824,7 @@ CONTAINS
 !>          d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P).
 !>
 !>        OMP-threaded over unordered AO-atom pairs: build (μ ν|P) in the reference cell,
-!>        or sum (μ_R ν_S|P_0) over nearest images for the Γ-point. Contract grid-chunked pair
+!>        or sum (μ_R ν_S|P_0) over all images in range for the Γ-point. Contract grid-chunked pair
 !>        densities into a thread-private d_lp partial, then reduce the partials into d_lp.
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
 !>        owns its integral workspace. three_centre_integrals_of_atom_triple_images skips
@@ -823,7 +842,7 @@ CONTAINS
 !> \param max_ao_size ...
 !> \param atom_j_mepos ...
 !> \param atom_j_stride ...
-!> \param periodic_images sum nearest AO images with RI atom P fixed in the reference cell
+!> \param periodic_images sum the AO images with RI atom P fixed in the reference cell
 ! **************************************************************************************************
    SUBROUTINE compute_d_lp(ri_rs, ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, n_grid_total, n_loc_ri, atom_P, &
                            max_ao_size, atom_j_mepos, atom_j_stride, periodic_images)
@@ -844,7 +863,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_d_lp'
       INTEGER, PARAMETER                                 :: grid_chunk = 1024
 
-      INTEGER :: atom_j, atom_k, c, handle, handle2, i_item, i_thr, image_extent(3), j, jj, &
+      INTEGER :: atom_j, atom_k, c, handle, handle2, i_item, i_thr, j, jj, &
                  jk_idx, jsize, jstart, k, kk, ksize, kstart, l, l0, my_thr, n_ll, n_items, &
                  n_thr, point, ri, thr_min
       INTEGER, ALLOCATABLE                               :: grid_index(:), item_order(:), &
@@ -857,9 +876,6 @@ CONTAINS
       TYPE(three_centre_workspace_type)                                :: ws
 
       CALL timeset(routineN, handle)
-      image_extent = 0
-      IF (periodic_images) image_extent = ri_rs%cell%perd
-
       n_items = SIZE(ao_atoms)
       ALLOCATE (item_cost(n_items), item_order(n_items), item_thread(n_items), n_rows_item(n_items), &
                 neg_cost(n_items))
@@ -880,7 +896,7 @@ CONTAINS
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(ri_rs, ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, &
       !$OMP        n_grid_total, n_loc_ri, atom_P, max_ao_size, &
-      !$OMP        atom_j_mepos, atom_j_stride, image_extent, n_items, item_cost, item_order, &
+      !$OMP        atom_j_mepos, atom_j_stride, periodic_images, n_items, item_cost, item_order, &
       !$OMP        item_thread, thread_load, neg_cost) &
       !$OMP PRIVATE(grid_index, grid_result, n_ll, point, pair_factor, phi_k, &
       !$OMP         jj, kk, atom_j, atom_k, c, handle2, j, jk_idx, jsize, jstart, k, ksize, kstart, &
@@ -949,7 +965,7 @@ CONTAINS
             int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri) = 0.0_dp
             CALL three_centre_integrals_of_atom_triple_images( &
                int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, atom_j, atom_k, atom_P, &
-               image_extent, any_kept)
+               periodic_images, any_kept)
             IF (.NOT. any_kept) CYCLE
 
             ! (μν|P) as an n_RI x (jsize ksize) matrix with combined AO index (ν-1)*jsize + μ.

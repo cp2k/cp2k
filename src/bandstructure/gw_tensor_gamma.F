@@ -38,7 +38,8 @@ MODULE gw_tensor_Gamma
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_dbcsr,&
                                               cp_fm_to_dbt
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
+                                              q0_corr_ao_head_sigma
    USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_tensor_Gamma_3c,              ONLY: check_dist,&
                                               get_3c_integrals,&
@@ -135,6 +136,7 @@ CONTAINS
       ! single point k = 0, M⁺ W(q = 0) M⁺, plus
       !   1D, 2D: M⁺_c ΔW(iτ) M⁺_c, the head and wings,
       !   3D: [Σ_k γ̃^cos(τ, ω_k) (1/ε_0(iω_k) − 1)] M⁺ K M⁺, the sphere tail
+      !   GPW slab: nothing (the head enters Σ^c in the AO basis, below)
       CALL get_W_MIC(bs_env, qs_env, fm_W_MIC_time)
 
       ! (νσ|P) and (λµ|Q) kept (compressed) for Σ^x and the time points of Σ^c if they fit
@@ -176,6 +178,20 @@ CONTAINS
             CALL cp_fm_release(fm_SC)
          END DO
          DEALLOCATE (dSigma)
+      END IF
+
+      ! Γ-point W of a GPW slab: head and zone remainder in the AO basis (W has no 2D correction),
+      !   Σ^c_λσ(−i|τ|) −= ΔS[G^occ(i|τ|)]_λσ,   Σ^c_λσ(+i|τ|) += ΔS[G^vir(i|τ|)]_λσ,
+      !   ΔS[G]_λσ = Σ_n K^(n)(iτ; A(λ), A(σ)) [E^n G E^n]_λσ,   E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩,
+      !   n = 0, 1, 2;  like the 3D shift not part of the Σ^c(iτ) restart files
+      IF (bs_env%q0_corr%ao_head) THEN
+         DO ispin = 1, bs_env%n_spin
+            DO i_t = 1, bs_env%num_time_freq_points
+               CALL q0_corr_ao_head_sigma(bs_env, i_t, bs_env%time_frequency_grid%imaginary_time(i_t), ispin, &
+                                          fm_Sigma_c_Gamma_time(i_t, negative_time, ispin), &
+                                          fm_Sigma_c_Gamma_time(i_t, positive_time, ispin), 1.0_dp)
+            END DO
+         END DO
       END IF
       CALL store_3c_finish(bs_env, bs_env%store_3c_W, bs_env%store_3c_Sigma)
 

@@ -210,6 +210,8 @@ CONTAINS
 !>        arrays, with dense matrices in units of R = 8 n_RI²/n_proc and A = 8 n_AO²/n_proc bytes;
 !>        aborts when it cannot fit. Static COHSEX (one frequency ω = 0, no Σ^c(iτ), no W files):
 !>        Σ^c and QP step 2 R + (15 + 2 n_spin) A, X(iτ) and X(0) only, tables at one frequency.
+!>        GPW slab (head of the correction applied to Σ^c in the AO basis): Σ^c step + (3 n_spin + 3) A, no wing
+!>        remainder tables.
 !> \param qs_env QS environment, for the atoms (form-factor classes) and the input
 !> \param bs_env band-structure environment
 !> \param dense_GB the dense and replicated peak of the governing phase per process (GB)
@@ -286,6 +288,9 @@ CONTAINS
          qp_GB = REAL(n_t + 4, dp)*R + REAL(8 + 2*bs_env%n_spin + 2*n_k*bs_env%n_spin, dp)*A
       END IF
       IF (bulk) qp_GB = qp_GB + REAL(bs_env%n_spin + 1, dp)*A
+      ! GPW slab, head in the AO basis: E^n C (n = 0, 1, 2, per spin; E^1, E^2 are released when
+      ! they are built) and the work matrices X, E^n C f, ΔS of q0_corr_ao_head_sigma
+      IF (bs_env%q0_corr%ao_head) qp_GB = qp_GB + REAL(3*bs_env%n_spin + 3, dp)*A
       corr_GB = 11.0_dp*R + bytes_dp*(2.0_dp*d_grid*d_occ + REAL(bs_env%n_ao, dp)*d_occ + &
                                       3.0_dp*d_occ*d_vir)/REAL(n_proc, dp)*to_GB
       distributed_GB = MAX(w_GB, qp_GB, corr_GB)
@@ -301,8 +306,10 @@ CONTAINS
       IF (slab) THEN
          CALL q0_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
          DEALLOCATE (atom_class, d_class, rep_atom)
-         rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)* &
-                  (REAL(n_class*(n_class + 1)/2, dp) + 2.0_dp*REAL(n_class, dp))*bytes_dp*to_GB
+         ! head per class pair, wing per class and in-plane direction (no wings with the AO head)
+         rem_GB = REAL(n_class*(n_class + 1)/2, dp)
+         IF (.NOT. bs_env%q0_corr%ao_head) rem_GB = rem_GB + 2.0_dp*REAL(n_class, dp)
+         rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)*rem_GB*bytes_dp*to_GB
       END IF
       ! Σ^c_nn(k, ±iτ_j) at the distinct k-points, replicated (not in static COHSEX)
       sig_GB = 0.0_dp
@@ -321,13 +328,14 @@ CONTAINS
       qp_work = REAL(n_k, dp)*REAL(2*n_t + 2, dp)*8.0_dp*REAL(bs_env%n_ao, dp)**3
       w_work = 8.0_dp*REAL(n_t, dp)*REAL(bs_env%n_RI, dp)**3
 
-      ! size of the W(iτ) restart files, if &PRINT%RESTART is active (static COHSEX writes none)
+      ! size of the W(iτ) restart files, if &PRINT%RESTART is active (static COHSEX and AUTO_RI
+      ! write none)
       logger => cp_get_default_logger()
       CALL get_qs_env(qs_env, input=input)
       write_W = BTEST(cp_print_key_should_output(logger%iter_info, input, &
                                                  'PROPERTIES%BANDSTRUCTURE%GW%PRINT%RESTART'), &
                       cp_p_file)
-      IF (static) write_W = .FALSE.
+      IF (static .OR. bs_env%auto_ri%enabled) write_W = .FALSE.
       W_restart_GB = REAL(n_t, dp)*bytes_dp*REAL(bs_env%n_RI, dp)**2*to_GB
 
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_avail_GB)
@@ -483,6 +491,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'print_ri_rs_memory_estimate'
 
+      CHARACTER(LEN=16)                                  :: step_names
       CHARACTER(LEN=max_line_length)                     :: msg
       INTEGER                                            :: handle, ipan, n_grid_total, n_procs, &
                                                             n_RI, n_t, pan_rows, pan_width
@@ -566,7 +575,13 @@ CONTAINS
             'Available memory per process (system)', mem_avail_GB, ' GB'
          WRITE (bs_env%unit_nr, '(T4,A,T69,F9.2,A)') &
             'Required for Z_lP (dense upper bound; actual is sparser)', mem_Z_lP_GB, ' GB'
-         IF (.NOT. PRESENT(panels_GB)) THEN
+         IF (.NOT. PRESENT(panels_GB) .AND. bs_env%do_ri_rs_rpa) THEN
+            ! the RPA has no Σ; its ε(iω) step takes the dense RI matrices of the W step
+            WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
+               'Required for the χ step', mem_chi_Sigma_GB, ' GB'
+            WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
+               'Required for the ε step', mem_W_GB, ' GB'
+         ELSE IF (.NOT. PRESENT(panels_GB)) THEN
             WRITE (bs_env%unit_nr, '(T4,A,F44.2,A)') &
                'Required for the χ and Σ steps', mem_chi_Sigma_GB, ' GB'
             WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
@@ -589,8 +604,11 @@ CONTAINS
 
       IF (.NOT. PRESENT(panels_GB) .AND. mem_avail_GB > 0.0_dp .AND. &
           MAX(mem_chi_Sigma_GB, mem_W_GB) > mem_avail_GB) THEN
+         ! the RPA has the χ and ε steps, the GW the χ, W and Σ steps
+         step_names = "chi, W and Sigma"
+         IF (bs_env%do_ri_rs_rpa) step_names = "chi and epsilon"
          WRITE (msg, '(A,F0.2,A,F0.2,A)') &
-            "The estimated peak memory of the chi, W and Sigma steps, ", &
+            "The estimated peak memory of the "//TRIM(step_names)//" steps, ", &
             MAX(mem_chi_Sigma_GB, mem_W_GB), " GB per process, exceeds the available ", &
             mem_avail_GB, " GB. All matrices of these steps are distributed over all MPI "// &
             "ranks, so only more nodes reduce the memory per node."

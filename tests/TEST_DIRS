@@ -27,12 +27,14 @@ QS/regtest-tddfpt-4                                         libint libxc
 QS/regtest-acc-2                                            libint libxc
 QS/regtest-gpw-3
 QS/regtest-gw-realspace                                     libint
+QS/regtest-gw-realspace-gamma                               libint
 QS/regtest-kp-2                                             libint
 QS/regtest-p-efield
 QS/regtest-debug-7                                          libint
 QS/regtest-rtbse-linearized-restart                         libint
 QS/regtest-upf
 QS/regtest-rpa-realspace-kp                                 libint
+QS/regtest-rpa-realspace-gamma                              libint
 QS/regtest-rtbse-linearized                                 libint
 QS/regtest-bse                                              libint
 QS/regtest-rtp-5
@@ -80,6 +82,7 @@ QS/regtest-gpw-2-3
 QS/regtest-gpw-5
 SE/regtest
 QS/regtest-kp-hfx-ri-rs                                     libint
+QS/regtest-hfx-ri-rs-gamma                                  libint
 QS/regtest-tddfpt-force-2                                   libint
 Fist/regtest-4
 QS/regtest-ot-1

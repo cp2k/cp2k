@@ -238,6 +238,11 @@ CONTAINS
 
       my_x_data => qs_env%x_data
       IF (PRESENT(external_x_data)) my_x_data => external_x_data
+      ! RI-RS HFX without k-points (DFT%XC%HF%RI_RS) has no forces and stress
+      IF (my_x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
+         CALL cp_abort(__LOCATION__, "Forces and stress of DFT%XC%HF%RI_RS without k-points "// &
+                       "are not implemented")
+      END IF
 
       !! One atom systems have no contribution to forces
       IF (SIZE(particle_set, 1) == 1) THEN

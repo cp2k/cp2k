@@ -10,10 +10,12 @@ $$
 where $E^\text{DFT}$ is the DFT total energy, $E^\text{xc}$ the exchange-correlation energy of the
 DFT functional, $E^\text{EXX}$ the exact exchange energy and $E_\text{c}^\text{RPA}$ the RPA
 correlation energy. $E^\text{EXX}$ and $E_\text{c}^\text{RPA}$ are evaluated with the SCF orbitals
-on the *k*-point mesh of [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS). The implementation
-requires 3D periodicity. Nuclear gradients and the stress tensor are in preparation, as is a
-publication on the method. For an introduction to RPA and for the other RPA implementations in CP2K,
-see [](rpa.md).
+on the *k*-point mesh of [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS). With *k*-points, the
+implementation requires 3D periodicity. Without *k*-points, the same input section computes the RPA
+energy of molecules and of large cells of any periodicity at the $\Gamma$-point, see
+[](rpa-gamma.md). Nuclear gradients and the stress tensor are in preparation, as is a publication on
+the method. For an introduction to RPA and for the other RPA implementations in CP2K, see
+[](rpa.md).
 
 ## Real-space resolution of the identity (RI-RS)
 

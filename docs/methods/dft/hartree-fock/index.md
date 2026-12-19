@@ -9,6 +9,7 @@ admm
 ri_gamma
 ri_kpoints
 ri_rs_kpoints
+ri_rs_gamma
 ```
 
 ```{youtube} snG4fbpI0_g

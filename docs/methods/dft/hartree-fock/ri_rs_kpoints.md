@@ -5,7 +5,8 @@ The section [HF/RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS) computes the Hart
 the real-space resolution of the identity (RI-RS) \[[](#Duchemin2019), [](#Duchemin2021)\], the same
 technique as the [*GW* band structures with k-points](../../electronic_structure/band/gw). The
 exchange matrix of the SCF, the energy, the forces, the stress tensor and the band structure are
-available.
+available. Without k-points, the same section computes the exchange of molecules and of large cells
+at the $\Gamma$-point, see [HFX with RI-RS for molecules and large cells](./ri_rs_gamma).
 
 ## Application domain
 
@@ -237,8 +238,10 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   makes the calculation much faster for large basis sets, also for the band structure
   ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)).
 - **k-point mesh**: at least 2 k-points along every direction are needed, for example
-  `SCHEME MONKHORST-PACK 2 2 2`. The $\Gamma$-point alone is not implemented. The cell has to be
-  periodic in all three directions.
+  `SCHEME MONKHORST-PACK 2 2 2`, and the cell has to be periodic in all three directions. A
+  calculation at the $\Gamma$-point alone is run without the section
+  [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), see
+  [HFX with RI-RS for molecules and large cells](./ri_rs_gamma).
 - **Integrals** $d_{\ell P}$:
   [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.D_LP_COMPUTATION) selects how they are
   computed. `ANALYTIC` uses analytic three-center integrals with lattice sums, `NUMERIC` integrates

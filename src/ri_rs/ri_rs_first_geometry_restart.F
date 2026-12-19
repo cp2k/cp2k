@@ -31,7 +31,8 @@ MODULE ri_rs_first_geometry_restart
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_first_geometry_restart'
 
    PUBLIC :: discard_auto_ri_basis_of_first_geometry, grid_and_auto_ri_from_first_geometry, &
-             store_grid_and_auto_ri_of_first_geometry
+             store_grid_and_auto_ri_of_first_geometry, auto_ri_basis_from_first_geometry, &
+             store_auto_ri_basis_of_first_geometry
 
 CONTAINS
 
@@ -71,20 +72,35 @@ CONTAINS
       first_geometry%forces_in_run = first_geometry%forces_in_run .OR. forces_in_this_geometry
       ri_rs%forces_in_run = first_geometry%forces_in_run
       ri_rs%use_grid_and_ri_of_first_geometry = first_geometry%available
-      ! not allocated without AUTO_RI, and after discard_auto_ri_basis_of_first_geometry
-      ri_rs%use_auto_ri_of_first_geometry = ALLOCATED(first_geometry%U_Pp_atom)
+      CALL auto_ri_basis_from_first_geometry(first_geometry, ri_rs, auto_ri)
       IF (.NOT. first_geometry%available) RETURN
       ri_rs%atomic_grids = first_geometry%atomic_grids
       ALLOCATE (ri_rs%fractional_grid_first_geometry, SOURCE=first_geometry%fractional_grid)
       ri_rs%d_lP_by_quadrature = first_geometry%d_lP_by_quadrature
-      IF (ri_rs%use_auto_ri_of_first_geometry) THEN
-         ALLOCATE (auto_ri%sizes_opt_RI, SOURCE=first_geometry%sizes_opt_RI)
-         ALLOCATE (auto_ri%sizes_ref_RI, SOURCE=first_geometry%sizes_ref_RI)
-         ALLOCATE (auto_ri%U_Pp_atom, SOURCE=first_geometry%U_Pp_atom)
-         ALLOCATE (auto_ri%U_Pp_atom_offset, SOURCE=first_geometry%U_Pp_atom_offset)
-      END IF
 
    END SUBROUTINE grid_and_auto_ri_from_first_geometry
+
+! **************************************************************************************************
+!> \brief Gives auto_ri the AUTO_RI contraction U^A of the first geometry, if it is stored; then
+!>        ri_rs%use_auto_ri_of_first_geometry is set and generate_auto_ri_basis keeps it
+!> \param first_geometry data of the first geometry
+!> \param ri_rs RI-RS environment of this geometry
+!> \param auto_ri AUTO_RI basis of this geometry, before it is generated
+! **************************************************************************************************
+   SUBROUTINE auto_ri_basis_from_first_geometry(first_geometry, ri_rs, auto_ri)
+      TYPE(ri_rs_first_geometry_type), INTENT(IN)        :: first_geometry
+      TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
+      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+
+      ! not allocated without AUTO_RI, and after discard_auto_ri_basis_of_first_geometry
+      ri_rs%use_auto_ri_of_first_geometry = ALLOCATED(first_geometry%U_Pp_atom)
+      IF (.NOT. ri_rs%use_auto_ri_of_first_geometry) RETURN
+      ALLOCATE (auto_ri%sizes_opt_RI, SOURCE=first_geometry%sizes_opt_RI)
+      ALLOCATE (auto_ri%sizes_ref_RI, SOURCE=first_geometry%sizes_ref_RI)
+      ALLOCATE (auto_ri%U_Pp_atom, SOURCE=first_geometry%U_Pp_atom)
+      ALLOCATE (auto_ri%U_Pp_atom_offset, SOURCE=first_geometry%U_Pp_atom_offset)
+
+   END SUBROUTINE auto_ri_basis_from_first_geometry
 
 ! **************************************************************************************************
 !> \brief First geometry of an MD or optimisation: keeps its RI-RS grid, AUTO_RI basis and
@@ -122,17 +138,30 @@ CONTAINS
          first_geometry%d_lP_by_quadrature = ri_rs%d_lP_by_quadrature
          first_geometry%available = .TRUE.
       END IF
-      IF (auto_ri_basis_is_new) THEN
-         ALLOCATE (first_geometry%sizes_opt_RI, SOURCE=auto_ri%sizes_opt_RI)
-         ALLOCATE (first_geometry%sizes_ref_RI, SOURCE=auto_ri%sizes_ref_RI)
-         ALLOCATE (first_geometry%U_Pp_atom, SOURCE=auto_ri%U_Pp_atom)
-         ALLOCATE (first_geometry%U_Pp_atom_offset, SOURCE=auto_ri%U_Pp_atom_offset)
-      END IF
+      CALL store_auto_ri_basis_of_first_geometry(first_geometry, auto_ri)
       IF ((grid_is_new .OR. auto_ri_basis_is_new) .AND. para_env%is_source()) THEN
          CALL write_first_geometry_restart_file(first_geometry, particle_set, method)
       END IF
 
    END SUBROUTINE store_grid_and_auto_ri_of_first_geometry
+
+! **************************************************************************************************
+!> \brief Keeps the AUTO_RI contraction U^A of the first geometry for all later geometries
+!>        (auto_ri_basis_from_first_geometry); nothing without AUTO_RI or if one is already stored
+!> \param first_geometry data of the first geometry
+!> \param auto_ri AUTO_RI basis of the first geometry
+! **************************************************************************************************
+   SUBROUTINE store_auto_ri_basis_of_first_geometry(first_geometry, auto_ri)
+      TYPE(ri_rs_first_geometry_type), INTENT(INOUT)     :: first_geometry
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+
+      IF (.NOT. auto_ri%enabled .OR. ALLOCATED(first_geometry%U_Pp_atom)) RETURN
+      ALLOCATE (first_geometry%sizes_opt_RI, SOURCE=auto_ri%sizes_opt_RI)
+      ALLOCATE (first_geometry%sizes_ref_RI, SOURCE=auto_ri%sizes_ref_RI)
+      ALLOCATE (first_geometry%U_Pp_atom, SOURCE=auto_ri%U_Pp_atom)
+      ALLOCATE (first_geometry%U_Pp_atom_offset, SOURCE=auto_ri%U_Pp_atom_offset)
+
+   END SUBROUTINE store_auto_ri_basis_of_first_geometry
 
 ! **************************************************************************************************
 !> \brief Removes the AUTO_RI basis from the data of the first geometry, which keep the RI-RS

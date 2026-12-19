@@ -149,7 +149,7 @@ MODULE hfx_ri_rs_kp
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_kp'
 
-   PUBLIC :: add_hfx_response_forces_stress, add_hfx_response_matrix, &
+   PUBLIC :: add_hfx_response_forces_stress, add_hfx_response_matrix, auto_ri_rebuild_is_due, &
              hfx_matrices_at_band_kpoints, hfx_ri_rs_kp_forces_stress, hfx_ri_rs_kp_update_ks
 
 CONTAINS
@@ -269,19 +269,14 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      INTEGER                                            :: n_ks_builds, rebuild_interval, unit_nr
-      TYPE(qs_scf_env_type), POINTER                     :: scf_env
-      TYPE(scf_control_type), POINTER                    :: scf_control
+      INTEGER                                            :: n_ks_builds, unit_nr
 
       n_ks_builds = ri_rs_hfx%n_ks_builds
       ri_rs_hfx%n_ks_builds = n_ks_builds + 1
-      rebuild_interval = ri_rs_hfx%auto_ri_rebuild_interval
-      IF (rebuild_interval == 0 .OR. n_ks_builds == 0 .OR. calculate_forces) RETURN
-      IF (ri_rs_hfx%ri_rs%use_auto_ri_of_first_geometry) RETURN
-      IF (MODULO(n_ks_builds, rebuild_interval) /= 0) RETURN
-      CALL get_qs_env(qs_env, scf_env=scf_env, scf_control=scf_control)
-      IF (scf_env%iter_delta <= &
-          ri_rs_hfx%auto_ri_rebuild_eps_scf_factor*scf_control%eps_scf) RETURN
+      IF (.NOT. auto_ri_rebuild_is_due(qs_env, n_ks_builds, ri_rs_hfx%auto_ri_rebuild_interval, &
+                                       ri_rs_hfx%auto_ri_rebuild_eps_scf_factor, &
+                                       ri_rs_hfx%ri_rs%use_auto_ri_of_first_geometry, &
+                                       calculate_forces)) RETURN
 
       unit_nr = ri_rs_hfx%ri_rs%unit_nr
       IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T71,I10)') &
@@ -292,6 +287,40 @@ CONTAINS
       ri_rs_hfx%n_ks_builds = n_ks_builds + 1
 
    END SUBROUTINE rebuild_auto_ri_basis_at_interval
+
+! **************************************************************************************************
+!> \brief Whether the AUTO_RI basis of the RI-RS HFX is fitted again to the current density
+!>        matrix before this Kohn-Sham build: AUTO_RI%REBUILD_INTERVAL N > 0, a multiple of N
+!>        builds done, a basis not taken from the first geometry, no build of the forces and an
+!>        SCF error above REBUILD_EPS_SCF_FACTOR times EPS_SCF (with and without k-points)
+!> \param qs_env SCF error and EPS_SCF
+!> \param n_ks_builds number of Kohn-Sham builds of the geometry done so far
+!> \param rebuild_interval AUTO_RI%REBUILD_INTERVAL
+!> \param rebuild_eps_scf_factor AUTO_RI%REBUILD_EPS_SCF_FACTOR
+!> \param use_auto_ri_of_first_geometry the basis is the one of the first geometry
+!> \param calculate_forces the build of the forces after the SCF
+!> \return the basis is built again
+! **************************************************************************************************
+   FUNCTION auto_ri_rebuild_is_due(qs_env, n_ks_builds, rebuild_interval, rebuild_eps_scf_factor, &
+                                   use_auto_ri_of_first_geometry, calculate_forces) RESULT(is_due)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      INTEGER, INTENT(IN)                                :: n_ks_builds, rebuild_interval
+      REAL(KIND=dp), INTENT(IN)                          :: rebuild_eps_scf_factor
+      LOGICAL, INTENT(IN)                                :: use_auto_ri_of_first_geometry, &
+                                                            calculate_forces
+      LOGICAL                                            :: is_due
+
+      TYPE(qs_scf_env_type), POINTER                     :: scf_env
+      TYPE(scf_control_type), POINTER                    :: scf_control
+
+      is_due = .FALSE.
+      IF (rebuild_interval == 0 .OR. n_ks_builds == 0 .OR. calculate_forces) RETURN
+      IF (use_auto_ri_of_first_geometry) RETURN
+      IF (MODULO(n_ks_builds, rebuild_interval) /= 0) RETURN
+      CALL get_qs_env(qs_env, scf_env=scf_env, scf_control=scf_control)
+      is_due = scf_env%iter_delta > rebuild_eps_scf_factor*scf_control%eps_scf
+
+   END FUNCTION auto_ri_rebuild_is_due
 
 ! **************************************************************************************************
 !> \brief Density matrix at the owned k points of the full k mesh, for every spin,
