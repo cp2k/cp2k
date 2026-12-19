@@ -2306,15 +2306,15 @@ CONTAINS
 !> \brief Contract complete image sets of owner-local AO pairs over parallel k-point batches.
 !>        Each worker packs its k interval once for all images. Thread-local parity sums are
 !>        merged before expansion and rotation; MPI then returns the blocks to their DBCSR owner.
-!>        Source AO blocks may span several MPI ranks.
-!> \param kpoint ...
+!>        Batch complete pairs for one owner while bounding the packed output per spin.
+!> \param kpoint k-point distribution, symmetry operations and lattice image map
 !> \param source borrowed P, W or external density matrices
 !> \param denmat real-space output matrices
 !> \param template union of the source AO sparsities
 !> \param plan neighbor-list traversal and storage conventions
-!> \param for_aux_fit ...
-!> \param mixed_aux_orb ...
-!> \param use_fft ...
+!> \param for_aux_fit use auxiliary basis rotations for the density
+!> \param mixed_aux_orb use different auxiliary and orbital basis rotations
+!> \param use_fft transform each pair using the lattice FFT
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform_batched(kpoint, source, denmat, template, plan, for_aux_fit, &
                                                mixed_aux_orb, use_fft)
@@ -2326,14 +2326,16 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb, use_fft
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform_batched'
+      INTEGER, PARAMETER                                 :: max_pairs = 32, max_values = 32768
 
-      INTEGER :: a, b, first, handle, i, ic, igroup, ikp, image, ispin, j, last, nblock, njob, &
-         nlocal, nrow, nthreads, nvalue, orientation, owner, slot, stage_handle, thread
+      INTEGER :: boundaries(0:max_pairs), first, handle, i, ic, igroup, ikp, image, ispin, j, &
+         last, nblock, njob, nlocal, npair, nrow, nthreads, nvalue, offset, orientation, owner, &
+         pair, slot, source_col, source_row, stage_handle, thread
       INTEGER(KIND=int_8)                                :: block_size
       INTEGER(KIND=int_8), ALLOCATABLE                   :: keys(:)
-      INTEGER, ALLOCATABLE                               :: available(:, :), counts(:), jobs(:, :), &
-                                                            local_jobs(:, :), order(:), &
-                                                            tiles(:, :, :, :, :)
+      INTEGER, ALLOCATABLE                               :: available(:, :, :), counts(:), &
+                                                            jobs(:, :), local_jobs(:, :), &
+                                                            order(:), tiles(:, :, :, :, :)
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: slice_counts, slice_displs
       INTEGER, DIMENSION(:), POINTER                     :: col_offset, col_size, row_offset, &
                                                             row_size
@@ -2400,7 +2402,7 @@ CONTAINS
       END IF
       nthreads = 1
 !$    nthreads = MIN(omp_get_max_threads(), MAX(1, SIZE(source, 1)))
-      ALLOCATE (available(2, 0:UBOUND(groups, 1)), gemm_ctx(nthreads))
+      ALLOCATE (gemm_ctx(nthreads))
       DO thread = 1, nthreads
          gemm_ctx(thread) = local_gemm_ctxt_type()
          CALL gemm_ctx(thread)%create(LOCAL_GEMM_PU_HOST, timing=.FALSE.)
@@ -2419,12 +2421,26 @@ CONTAINS
          first = 1
          DO WHILE (first <= counts(owner))
             IF (world%mepos == owner) THEN
-               last = first
-               DO WHILE (last < counts(owner))
-                  IF (ANY(local_jobs(1:2, last + 1) /= local_jobs(1:2, first))) EXIT
-                  last = last + 1
+               ! Keep oversized pairs intact. Only MPI ranks benefit from combining pairs.
+               njob = 0
+               nvalue = 0
+               DO pair = 1, MERGE(max_pairs, 1, world%num_pe > 1)
+                  i = first + njob
+                  last = i
+                  DO WHILE (last < counts(owner))
+                     IF (ANY(local_jobs(1:2, last + 1) /= local_jobs(1:2, i))) EXIT
+                     last = last + 1
+                  END DO
+                  block_size = INT(row_size(local_jobs(1, i)), int_8)*INT(col_size(local_jobs(2, i)), int_8)
+                  IF (block_size > INT(HUGE(nvalue), int_8)/(last - i + 1)) THEN
+                     CPABORT("K-to-R AO-pair output exceeds the integer MPI count range")
+                  END IF
+                  block_size = block_size*(last - i + 1)
+                  IF (pair > 1 .AND. block_size > max_values - nvalue) EXIT
+                  nvalue = nvalue + INT(block_size)
+                  njob = last - first + 1
+                  IF (last == counts(owner) .OR. nvalue >= max_values) EXIT
                END DO
-               njob = last - first + 1
             END IF
             IF (world%num_pe > 1) CALL world%bcast(njob, owner)
             CPASSERT(njob > 0)
@@ -2434,11 +2450,17 @@ CONTAINS
             ALLOCATE (jobs(8, njob))
             IF (world%mepos == owner) jobs(:, :) = local_jobs(:, first:first + njob - 1)
             IF (world%num_pe > 1) CALL world%bcast(jobs, owner)
-            block_size = INT(row_size(jobs(1, 1)), int_8)*INT(col_size(jobs(2, 1)), int_8)
-            IF (block_size > INT(HUGE(nvalue), int_8)/INT(njob, int_8)) THEN
-               CPABORT("K-to-R AO-pair output exceeds the integer MPI count range")
-            END IF
-            nvalue = INT(block_size*INT(njob, int_8))
+            boundaries(0) = 0
+            npair = 1
+            nvalue = 0
+            DO j = 1, njob
+               IF (j > 1) THEN
+                  IF (ANY(jobs(1:2, j) /= jobs(1:2, j - 1))) npair = npair + 1
+               END IF
+               boundaries(npair) = j
+               nvalue = nvalue + row_size(jobs(1, j))*col_size(jobs(2, j))
+            END DO
+            ALLOCATE (available(2, 0:UBOUND(groups, 1), npair))
             ALLOCATE (values(nvalue, SIZE(source, 3)), source=0.0_dp)
             ! equal slices of the values for the reduce-scatter, the last ones shorter or empty
             ALLOCATE (slice_counts(0:world%num_pe - 1), slice_displs(0:world%num_pe - 1))
@@ -2448,24 +2470,34 @@ CONTAINS
                slice_counts(j) = MIN((j + 1)*i, nvalue) - slice_displs(j)
             END DO
             ALLOCATE (slice(MAX(1, slice_counts(world%mepos))))
-            available(:, :) = 0
-            DO slot = 0, UBOUND(groups, 1)
-               IF (.NOT. ALLOCATED(groups(slot)%inverse)) CYCLE
-               DO orientation = 1, 2
-                  CALL kp_density_source_block(groups(slot), jobs(1:2, 1), plan%symmetric, &
-                                               orientation, a, b, trans)
-                  IF (a == 0) CYCLE
-                  CALL dbcsr_get_readonly_block_p(template, a, b, block, found=found)
-                  available(orientation, slot) = MERGE(1, 0, found)
+            available = 0
+            DO pair = 1, npair
+               i = boundaries(pair - 1) + 1
+               DO slot = 0, UBOUND(groups, 1)
+                  IF (.NOT. ALLOCATED(groups(slot)%inverse)) CYCLE
+                  DO orientation = 1, 2
+                     CALL kp_density_source_block(groups(slot), jobs(1:2, i), plan%symmetric, &
+                                                  orientation, source_row, source_col, trans)
+                     IF (source_row == 0) CYCLE
+                     CALL dbcsr_get_readonly_block_p(template, source_row, source_col, block, found=found)
+                     available(orientation, slot, pair) = MERGE(1, 0, found)
+                  END DO
                END DO
             END DO
             ! Source sparsity is distributed independently of the FM layout.
             IF (world%num_pe > 1) CALL world%sum(available)
             CALL timeset('kp_density_contract', stage_handle)
-            CALL kp_density_contract_tile(source, tiles, groups, jobs, available, plan%symmetric, &
-                                          row_size, col_size, row_offset, col_offset, values, &
-                                          sums, rotation_work, gemm_ctx, kpoint%nkp_grid, &
-                                          use_fft_local)
+            offset = 0
+            DO pair = 1, npair
+               i = boundaries(pair - 1) + 1
+               j = boundaries(pair)
+               nblock = row_size(jobs(1, i))*col_size(jobs(2, i))*(j - i + 1)
+               CALL kp_density_contract_tile(source, tiles, groups, jobs(:, i:j), available(:, :, pair), &
+                                             plan%symmetric, row_size, col_size, row_offset, col_offset, &
+                                             values(offset + 1:offset + nblock, :), sums, rotation_work, &
+                                             gemm_ctx, kpoint%nkp_grid, use_fft_local)
+               offset = offset + nblock
+            END DO
             CALL timestop(stage_handle)
             DO ispin = 1, SIZE(source, 3)
                CALL timeset('kp_density_reduce', stage_handle)
@@ -2480,18 +2512,19 @@ CONTAINS
                CALL timestop(stage_handle)
                IF (world%mepos /= owner) CYCLE
                CALL timeset('kp_density_scatter', stage_handle)
+               nblock = 1
                DO j = 1, njob
                   CALL dbcsr_get_block_p(denmat(ispin, jobs(3, j))%matrix, jobs(1, j), jobs(2, j), block, found=found)
                   CPASSERT(found)
                   nrow = SIZE(block, 1)
                   DO i = 1, SIZE(block, 2)
-                     nblock = (j - 1)*INT(block_size) + (i - 1)*nrow + 1
                      block(:, i) = values(nblock:nblock + nrow - 1, ispin)
+                     nblock = nblock + nrow
                   END DO
                END DO
                CALL timestop(stage_handle)
             END DO
-            DEALLOCATE (jobs, values, slice, slice_counts, slice_displs)
+            DEALLOCATE (available, jobs, values, slice, slice_counts, slice_displs)
             first = first + njob
          END DO
       END DO
