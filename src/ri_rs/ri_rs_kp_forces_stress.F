@@ -14,35 +14,35 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_forces_stress
-   USE ai_contraction,                  ONLY: ab_contract
-   USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
-   USE coulomb_integral_interface,      ONLY: compute_coulomb_2c_derivs,&
-                                              coulomb_integral_cleanup,&
-                                              coulomb_integral_context_type,&
-                                              coulomb_integral_init
-   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
-   USE input_constants,                 ONLY: do_potential_short
-   USE integral_library_types,          ONLY: cutoff_screen_factor,&
-                                              library_libint
-   USE kinds,                           ONLY: dp,&
-                                              int_8
-   USE kpoint_coulomb_2c,               ONLY: ewald_reciprocal_forces_stress
-   USE kpoint_transform,                ONLY: cell_to_k_transform
-   USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: z_one,&
-                                              z_zero
-   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB
-   USE omp_lib,                         ONLY: omp_get_max_threads,&
-                                              omp_get_thread_num
-   USE orbital_pointers,                ONLY: ncoset
-   USE qs_environment_types,            ONLY: qs_environment_type
-   USE r12_fundamentals,                ONLY: r12_fundamentals_init
-   USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
-   USE ri_rs_kp_compute_Z_lP,           ONLY: solve_adjoint_Z_lP_q
-   USE ri_rs_kp_compute_d_lP,           ONLY: cells_R_of_d_lP
-   USE ri_rs_kp_compute_d_lP_analytic,  ONLY: &
+   USE ai_contraction,                       ONLY: ab_contract
+   USE basis_set_types,                      ONLY: gto_basis_set_type
+   USE cell_types,                           ONLY: cell_type,&
+                                                   pbc
+   USE coulomb_integral_interface,           ONLY: compute_coulomb_2c_derivs,&
+                                                   coulomb_integral_cleanup,&
+                                                   coulomb_integral_context_type,&
+                                                   coulomb_integral_init
+   USE cp_array_utils,                       ONLY: cp_2d_r_p_type
+   USE input_constants,                      ONLY: do_potential_short
+   USE integral_library_types,               ONLY: cutoff_screen_factor,&
+                                                   library_libint
+   USE kinds,                                ONLY: dp,&
+                                                   int_8
+   USE kpoint_coulomb_2c,                    ONLY: ewald_reciprocal_forces_stress
+   USE kpoint_transform,                     ONLY: cell_to_k_transform
+   USE machine,                              ONLY: m_walltime
+   USE mathconstants,                        ONLY: z_one,&
+                                                   z_zero
+   USE message_passing,                      ONLY: mp_mem_avail_per_rank_GB
+   USE omp_lib,                              ONLY: omp_get_max_threads,&
+                                                   omp_get_thread_num
+   USE orbital_pointers,                     ONLY: ncoset
+   USE qs_environment_types,                 ONLY: qs_environment_type
+   USE r12_fundamentals,                     ONLY: r12_fundamentals_init
+   USE ri_rs_ao_on_grid,                     ONLY: evaluate_ao_basis_on_grid
+   USE ri_rs_kp_compute_Z_lP,                ONLY: solve_adjoint_Z_lP_q
+   USE ri_rs_kp_compute_d_lP,                ONLY: cells_R_of_d_lP
+   USE ri_rs_kp_compute_d_lP_analytic,       ONLY: &
         block_with_exchanged_ao_atoms, cell_bounds, contracted_ri_coefficients, &
         crystal_space_group, d_lP_chunk_rows, decode_integral_block, &
         distinct_integral_blocks_of_orbit, flops_of_integral_block, function_ranges_of_l_blocks, &
@@ -50,35 +50,35 @@ MODULE ri_rs_kp_forces_stress
         reference_ri_sets_of_block, reference_ri_sets_of_rank_in_group, &
         rotate_solid_harmonic_index, screening_fraction, unique_integral_block, &
         unique_integral_blocks_of_rank_group
-   USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_cutoffs,&
-                                              contract_selected_ri_potentials,&
-                                              d_lP_integration_accuracy,&
-                                              prepare_d_lP_integration_grid,&
-                                              ri_potential_bound,&
-                                              tabulate_ri_potentials,&
-                                              write_ri_rs_progress
-   USE ri_rs_kp_metric_and_coulomb_matrices,ONLY: atom_contractions
-   USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
-   USE ri_rs_kp_types,                  ONLY: analytic_pair_type,&
-                                              d_lP_quadrature_grid_type,&
-                                              radial_interpolation_type,&
-                                              ri_rs_kp_type,&
-                                              space_group_type
-   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
-                                              bytes_per_GB,&
-                                              complex_bytes
-   USE ri_rs_regularized_metric_inverse,ONLY: regularized_inverse_eigenvalues,&
-                                              regularized_metric_inverse_adjoint,&
-                                              similarity_transform
-   USE ri_rs_three_centre_integrals,    ONLY: three_centre_context_create,&
-                                              three_centre_context_release,&
-                                              three_centre_integral_derivatives_of_atom_triple,&
-                                              three_centre_workspace_create,&
-                                              three_centre_workspace_release
-   USE ri_rs_types,                     ONLY: ri_rs_env,&
-                                              rows_of_rank,&
-                                              three_centre_context_type,&
-                                              three_centre_workspace_type
+   USE ri_rs_kp_compute_d_lP_numeric,        ONLY: compute_d_lP_cutoffs,&
+                                                   contract_selected_ri_potentials,&
+                                                   d_lP_integration_accuracy,&
+                                                   prepare_d_lP_integration_grid,&
+                                                   ri_potential_bound,&
+                                                   tabulate_ri_potentials,&
+                                                   write_ri_rs_progress
+   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions
+   USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_image_values_on_grid
+   USE ri_rs_kp_types,                       ONLY: analytic_pair_type,&
+                                                   d_lP_quadrature_grid_type,&
+                                                   radial_interpolation_type,&
+                                                   ri_rs_kp_type,&
+                                                   space_group_type
+   USE ri_rs_memory_budget,                  ONLY: budget_after_reserve,&
+                                                   bytes_per_GB,&
+                                                   complex_bytes
+   USE ri_rs_regularized_metric_inverse,     ONLY: regularized_inverse_eigenvalues,&
+                                                   regularized_metric_inverse_adjoint,&
+                                                   similarity_transform
+   USE ri_rs_three_centre_integrals,         ONLY: three_centre_context_create,&
+                                                   three_centre_context_release,&
+                                                   three_centre_integral_derivatives_of_atom_triple,&
+                                                   three_centre_workspace_create,&
+                                                   three_centre_workspace_release
+   USE ri_rs_types,                          ONLY: ri_rs_env,&
+                                                   rows_of_rank,&
+                                                   three_centre_context_type,&
+                                                   three_centre_workspace_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -511,7 +511,7 @@ CONTAINS
       END IF
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(ri_rs_kp, ri_rs, first_cell, gamma_lattice, cells, prefactor, ncoset, max_am, contraction, dr_ab) &
-      !$OMP PRIVATE(context, a, b, basis_a, basis_b, first_P, first_Q, n_a, n_b, ra, rb, dab, i_cell, &
+      !$OMP PRIVATE(context, A, b, basis_a, basis_b, first_P, first_Q, n_a, n_b, ra, rb, dab, i_cell, &
       !$OMP         iset, jset, ncoi, ncoj, sgfi, sgfj, nsgfi, nsgfj, i_xyz, term, &
       !$OMP         max_ref, gamma_ab, gamma_ref, work, derivatives, contracted) &
       !$OMP REDUCTION(+:dE_dR, virial)

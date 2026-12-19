@@ -1321,11 +1321,12 @@ CONTAINS
 
          COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), moments(:, :), &
                                                                plus(:), primitive(:, :)
-         INTEGER                                            :: count_nodes, first, g(3), ia, ir, &
-                                                               ix, iy, j, n(3), nt, slot
+         INTEGER                                            :: count_nodes, first, g(3), ia, ir, ix, &
+                                                               iy, j, n(3), nt, slot
          REAL(KIND=dp)                                      :: factors(ewald_batch_size), head, k, &
                                                                p(3), p2, pnorm, q(3), scale, sym, &
-                                                               t, umax, w, waves(3, ewald_batch_size)
+                                                               t, umax, w, &
+                                                               waves(3, ewald_batch_size)
          TYPE(column_pairs)                                 :: pairs
 
          IF (ANY(ABS(local_q(:, iq)) > 0.0_dp .AND. cell%perd == 0)) THEN
@@ -1668,7 +1669,7 @@ CONTAINS
       DO ikind = 1, SIZE(kinds)
          CALL get_qs_kind(qs_kinds(ikind), basis_set=basis, basis_type=basis_type)
          lmax = MAX(lmax, MAXVAL(basis%lmax))
-         ASSOCIATE (kind => kinds(ikind), atoms => atomic_kinds(ikind))
+         ASSOCIATE (KIND => kinds(ikind), atoms => atomic_kinds(ikind))
             n = atoms%natom
             IF (n > 0 .AND. PRESENT(atom_mask)) n = COUNT(atom_mask(atoms%atom_list))
             IF (n == 0 .OR. basis%nsgf == 0) CYCLE
