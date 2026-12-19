@@ -108,11 +108,14 @@ CONTAINS
 !> \param ri_rs_kp k mesh, RI-RS grid, AO images and para_env
 !> \param mo_coeff C_μn(k) of the k mesh, indexed (k, spin)
 !> \param psi_lm_k ψ_n(k, r_l), indexed (l, n, local k, spin)
+!> \param ao_rows rows of mo_coeff that belong to the AO functions of RI-RS, when mo_coeff is given
+!>        in a larger basis (default: all rows)
 ! **************************************************************************************************
-   SUBROUTINE bloch_orbitals_on_grid(ri_rs_kp, mo_coeff, psi_lm_k)
+   SUBROUTINE bloch_orbitals_on_grid(ri_rs_kp, mo_coeff, psi_lm_k, ao_rows)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: mo_coeff
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: psi_lm_k(:, :, :, :)
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ao_rows
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'bloch_orbitals_on_grid'
 
@@ -122,8 +125,8 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL ao_bloch_sums_on_grid(ri_rs_kp, phi_lmu_k)
-      CALL mo_coefficients_of_rank(ri_rs_kp%ri_rs%para_env, mo_coeff, coeff)
-      ALLOCATE (psi_lm_k(ri_rs_kp%ri_rs%n_grid_points, ri_rs_kp%n_ao, SIZE(phi_lmu_k, 3), &
+      CALL mo_coefficients_of_rank(ri_rs_kp%ri_rs%para_env, mo_coeff, coeff, ao_rows)
+      ALLOCATE (psi_lm_k(ri_rs_kp%ri_rs%n_grid_points, SIZE(coeff, 2), SIZE(phi_lmu_k, 3), &
                          SIZE(mo_coeff, 2)), SOURCE=z_zero)
       DO ispin = 1, SIZE(mo_coeff, 2)
          DO ikp_local = 1, SIZE(coeff, 3)
@@ -143,16 +146,19 @@ CONTAINS
 !> \param para_env ranks that own the k points
 !> \param mo_coeff distributed MO coefficients per k point and spin
 !> \param coeff coeff(:, :, k_local, spin) for the owned k points
+!> \param ao_rows only these rows of mo_coeff are kept in coeff (default: all rows)
 ! **************************************************************************************************
-   SUBROUTINE mo_coefficients_of_rank(para_env, mo_coeff, coeff)
+   SUBROUTINE mo_coefficients_of_rank(para_env, mo_coeff, coeff, ao_rows)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: mo_coeff
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: coeff(:, :, :, :)
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ao_rows
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'mo_coefficients_of_rank'
       INTEGER(KIND=int_8), PARAMETER :: buffer_elements = 64000000_int_8/INT(2*dp_size, int_8)
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: received(:), sent(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coeff_of_ao_rows(:, :, :, :), &
+                                                            received(:), sent(:)
       INTEGER :: batch_size, col, first_k, first_owned, first_owned_k, handle, i_col, i_owned, &
          i_rank, i_row, ikp, ipcol, iprow, ispin, last_k, my_rank, n_ao, n_k, n_mo, n_owned, &
          n_owned_batch, ncol_local, ncol_src, nrow_local, nrow_src, num_pe, offset
@@ -251,6 +257,11 @@ CONTAINS
             END DO
          END DO
       END DO
+      IF (PRESENT(ao_rows)) THEN
+         ALLOCATE (coeff_of_ao_rows(SIZE(ao_rows), n_mo, n_owned, SIZE(mo_coeff, 2)))
+         coeff_of_ao_rows(:, :, :, :) = coeff(ao_rows, :, :, :)
+         CALL MOVE_ALLOC(coeff_of_ao_rows, coeff)
+      END IF
 
       CALL timestop(handle)
 

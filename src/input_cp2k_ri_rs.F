@@ -42,6 +42,7 @@ MODULE input_cp2k_ri_rs
              add_minimax_keywords, &
              add_restart_file_name_keyword, &
              add_ri_keywords, &
+             add_separate_core_valence_basis_keyword, &
              create_ri_rs_rpa_section, &
              create_ri_rs_section
 
@@ -141,6 +142,34 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE add_restart_file_name_keyword
+
+! **************************************************************************************************
+!> \brief Adds the keyword SEPARATE_CORE_VALENCE_BASIS of all-electron RPA and GW with a frozen core
+!> \param section GW or RI_RS_RPA input section
+! **************************************************************************************************
+   SUBROUTINE add_separate_core_valence_basis_keyword(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
+                          description="Gaussian exponent in bohr^-2 that splits the AO basis into "// &
+                          "core functions (all exponents of a contracted function above this value) "// &
+                          "and valence functions (all exponents at or below it). The RI-RS grid can "// &
+                          "represent only the valence functions, so only they enter it; the exchange "// &
+                          "terms with core functions are integrated on atom-centred grids. "// &
+                          "Needs the frozen core (GW%FROZEN_CORE_BELOW_VBM, "// &
+                          "RI_RS_RPA%FROZEN_CORE_BELOW_FERMI_LEVEL). Give one value for all angular "// &
+                          "momenta or one value per l = 0, 1, 2, ...; the last value holds for all "// &
+                          "higher l. A contracted function with exponents on both sides stops the "// &
+                          "calculation.", &
+                          usage="SEPARATE_CORE_VALENCE_BASIS 10.0", &
+                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE add_separate_core_valence_basis_keyword
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the resolution of the identity: regularization and RI metric
@@ -508,7 +537,7 @@ CONTAINS
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
                           "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
-                          n_keywords=8, n_subsections=1, repeats=.FALSE.)
+                          n_keywords=9, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
@@ -522,6 +551,26 @@ CONTAINS
       CALL add_minimax_keywords(section)
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
+
+      CALL keyword_create(keyword, __LOCATION__, name="FROZEN_CORE_BELOW_FERMI_LEVEL", &
+                          description="Frozen core for all-electron calculations: the bands "// &
+                          "more than this energy below the Fermi level at every k-point are core "// &
+                          "bands. They are left out of the polarizability $\chi$, so the core "// &
+                          "electrons are not correlated, and they stay in $E^\text{EXX}$ and "// &
+                          "$E^\text{DFT}$. The correlation between core and valence electrons "// &
+                          "is left out as well, which can change lattice constants by 1.5 % "// &
+                          "(bcc Li). The number of core bands must be the same at all k-points: "// &
+                          "choose the energy inside the gap between the highest core band and "// &
+                          "the lowest valence band, both printed in the output. Forces and "// &
+                          "stress include the frozen core. "// &
+                          "The default -1 switches the frozen core off.", &
+                          usage="FROZEN_CORE_BELOW_FERMI_LEVEL [eV] 20", &
+                          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
+                          type_of_var=real_t, unit_str="eV")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL add_separate_core_valence_basis_keyword(section)
 
       CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
 

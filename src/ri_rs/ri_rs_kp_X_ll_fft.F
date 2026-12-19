@@ -561,9 +561,11 @@ CONTAINS
 !> \param reuse earlier plan sharing FFT buffers and packed inputs. The plans run in sequence and
 !>        are released in reverse order.
 !> \param batch_output return the full mesh in the same rank blocks as the inverse FFT input
+!> \param extra_points points that follow the grid points r_l in (r_l, r_l'), Cartesian
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output, &
+                              extra_points)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
@@ -573,6 +575,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
       TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
       LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: extra_points(:, :)
 
       INTEGER :: count, fft_count, first, first_col, half_shift(3), i, i_col, i_extract, i_first, &
          i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, ll_last, &
@@ -587,7 +590,7 @@ CONTAINS
       LOGICAL                                            :: tie(3), weighted
       REAL(KIND=dp)                                      :: cutoff_squared, hmat(3, 3), started, &
                                                             total_started
-      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :), points(:, :)
       TYPE(k_grid_to_cell_work_type), POINTER            :: forward
       TYPE(k_grid_to_cell_work_type), TARGET             :: forward_on_other_mesh
       TYPE(kpoint_type), POINTER                         :: forward_mesh, kpoints
@@ -607,7 +610,14 @@ CONTAINS
          IF (forward_on_q_mesh) forward_mesh => ri_rs_kp%qpoints
       END IF
       cells => ri_rs_kp%cells_R_of_k_mesh
-      ngrid = ri_rs%n_grid_points
+      IF (PRESENT(extra_points)) THEN
+         ALLOCATE (points(3, ri_rs%n_grid_points + SIZE(extra_points, 2)))
+         points(:, ri_rs%n_grid_points + 1:) = extra_points
+      ELSE
+         ALLOCATE (points(3, ri_rs%n_grid_points))
+      END IF
+      points(:, 1:ri_rs%n_grid_points) = ri_rs%grid_points
+      ngrid = SIZE(points, 2)
       nmesh = kpoints%nkp_grid
       lower = -nmesh/2
       hmat(:, :) = ri_rs%cell%hmat
@@ -742,7 +752,7 @@ CONTAINS
                                    nmesh(3)*(reflected(2) - lower(2) + nmesh(2)*(reflected(1) - lower(1)))
       END DO
       ALLOCATE (fractional_grid(3, ngrid))
-      fractional_grid(:, :) = MATMUL(ri_rs%cell%h_inv, ri_rs%grid_points)
+      fractional_grid(:, :) = MATMUL(ri_rs%cell%h_inv, points)
       IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
          ! RI_RS_RPA, later geometries of an MD or optimisation: the cells of every (r_l, r_l') are
          ! those
@@ -750,7 +760,8 @@ CONTAINS
          ! into the cell since then
          ASSOCIATE (first_geometry => ri_rs%fractional_grid_first_geometry( &
                     :, ri_rs%grid_point_input_order))
-            fractional_grid(:, :) = first_geometry + ANINT(fractional_grid - first_geometry)
+            fractional_grid(:, 1:ri_rs%n_grid_points) = first_geometry + &
+                                                        ANINT(fractional_grid(:, 1:ri_rs%n_grid_points) - first_geometry)
          END ASSOCIATE
       END IF
       DO idir = 1, 3
@@ -819,14 +830,14 @@ CONTAINS
       IF (fft_profile_enabled) started = m_walltime()
       IF (weighted) ALLOCATE (plan%weight(n_ll, SIZE(cells, 2)))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(n_ll, first_ll, fractional_grid, ri_rs, cells, nmesh, half_shift, cutoff_squared, plan, hmat, weighted) &
+      !$OMP SHARED(n_ll, first_ll, fractional_grid, points, cells, nmesh, half_shift, cutoff_squared, plan, hmat, weighted) &
       !$OMP PRIVATE(i, il, ilp, tie, icell)
       DO i = 1, n_ll
          CALL ll_indices(first_ll + i - 1, il, ilp)
          plan%diagonal(i) = il == ilp
          CALL ll_nearest_image(il, ilp, fractional_grid, plan%image_shift(:, i), tie)
          plan%image_tie(:, i) = MERGE(1_int_1, 0_int_1, tie)
-         plan%displacement(:, i) = ri_rs%grid_points(:, il) - ri_rs%grid_points(:, ilp)
+         plan%displacement(:, i) = points(:, il) - points(:, ilp)
          IF (.NOT. weighted) CYCLE
          DO icell = 1, SIZE(cells, 2)
             plan%weight(i, icell) = INT(ll_stencil_weight(cells(:, icell), plan%image_shift(:, i), tie, nmesh, &
