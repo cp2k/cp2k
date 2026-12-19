@@ -352,10 +352,6 @@ def main() -> None:
         f.write(install_deps_toolchain())
         f.write(regtest("toolchain_asan", "psmp", "--timeout 400"))
 
-    with OutputFile(f"Dockerfile.test_coverage", args.check) as f:
-        f.write(install_deps_toolchain())
-        f.write(coverage())
-
     for gcc_version in 9, 10, 11, 12, 13, 14, 15, 16:
         with OutputFile(f"Dockerfile.test_gcc{gcc_version}", args.check) as f:
             f.write(install_deps_ubuntu(gcc_version=gcc_version))
@@ -457,32 +453,6 @@ COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 RUN /opt/cp2k/install/bin/launch run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
     grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
 """ + print_footer()
-
-
-# ======================================================================================
-def coverage() -> str:
-    return (
-        install_cp2k(profile="toolchain_coverage", version="psmp", revision=True)
-        + rf"""
-# Install lcov for the coverage analysis.
-RUN apt-get update -qq && \
-    apt-get install -qq --no-install-recommends lcov libjson-xs-perl && \
-    rm -rf /var/lib/apt/lists/*
-
-# Run coverage test.
-COPY ./tests ./tests
-COPY ./tools/make_cp2k/test_coverage.sh ./tools/make_cp2k/
-RUN ./tools/make_cp2k/test_coverage.sh \
-    --setup /opt/cp2k-toolchain/install/setup \
-    --regtest "--ompthreads=1 --keepalive /opt/cp2k/build/bin psmp" \
-    --build_dir /opt/cp2k/build/src \
-    --output_dir /workspace/artifacts/coverage \
-    --exclude "/opt/cp2k-toolchain/*" \
-    --gcov_timeout 10s \
-    2>&1 | tee report.log
-"""
-        + print_footer()
-    )
 
 
 # ======================================================================================
@@ -741,8 +711,6 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
             + ["-DCP2K_USE_GAUXC=OFF", "-DCP2K_USE_SKALA_FTORCH=OFF"],
             "",
         )
-    if profile == "toolchain_coverage" and version == "psmp":
-        return "coverage", everything + default_off, ""
     if profile == "toolchain_asan" and version == "psmp":
         # TODO Re-enable GREENX. It currently leads to a heap-buffer-overflow
         # in `greenx_refine_pade()` at greenx_interface.F:80.
@@ -1099,6 +1067,11 @@ def install_cp2k_spack(
         report_log = "REPORT_LOG=/mnt/report.log "
     else:
         report_log = ""
+    # Show the tested commit in the title of the coverage report
+    if test_type == "coverage":
+        revision = "ARG GIT_COMMIT_SHA\nENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}\n\n"
+    else:
+        revision = ""
     # Assemble docker file
     output = (
         install_base_image(
@@ -1144,7 +1117,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN {report_log}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
+{revision}RUN {report_log}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{cleanup}
 """
     )
     if test_type == "conventions":

@@ -340,7 +340,9 @@ if CP2K_REVISION=$(git -C "${CP2K_ROOT}" rev-parse --short HEAD 2> /dev/null); t
   # Git succeeded, CP2K_REVISION is already set
   :
 else
-  CP2K_REVISION="unknown"
+  # The CI provides the commit, since the containers have no Git repository
+  CP2K_REVISION="${GIT_COMMIT_SHA:+git:${GIT_COMMIT_SHA::7}}"
+  CP2K_REVISION="${CP2K_REVISION:-unknown}"
 fi
 
 export BUILD_PATH="${BUILD_PATH:-${CP2K_ROOT}}"

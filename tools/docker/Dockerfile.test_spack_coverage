@@ -78,6 +78,9 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
+ARG GIT_COMMIT_SHA
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
+
 RUN REPORT_LOG=/mnt/report.log ./make_cp2k.sh -cv psmp  -gpu none -j${NUM_PROCS} -mpi mpich --test_coverage
 
 ###### Stage 3: Install CP2K ######
