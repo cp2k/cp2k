@@ -650,7 +650,8 @@ CONTAINS
       q_frac(:, :) = bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk) - ANINT(bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk))
       q(:, :) = MATMUL(bmat, q_frac)
       IF (PRESENT(q_mesh)) ALLOCATE (q_mesh, SOURCE=q)
-      ! the shells around the Γ-point are built from the shortest image q + G of every mesh point
+      ! the shells around the Γ-point are built from the shortest image q + G of every mesh point;
+      ! of several equally short images (zone boundary, reached only when N_i = 2) the first is kept
       CALL q_mesh_images(bs_env, q, q_images, image_weights, image_point)
       DO i_image = SIZE(image_point), 1, -1
          q(:, image_point(i_image)) = q_images(:, i_image)
@@ -659,7 +660,7 @@ CONTAINS
       q_norm(:) = NORM2(q, DIM=1)
       weights(:) = 0.0_dp
       i_q0 = MINLOC(q_norm, 1)
-      IF (q_norm(i_q0) < 1.0E-8_dp .AND. nk > 1) THEN
+      IF (q_norm(i_q0) < eps_q_gamma .AND. nk > 1) THEN
          DO i = 1, 3
             mesh_vectors(:, i) = bmat(:, i)/REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)
          END DO
@@ -1087,8 +1088,8 @@ CONTAINS
                      head = measure*weights(i_direction)*fourpi*(response - 1.0_dp)*f0
                      wing = -measure*weights(i_direction)*response*f1
                   END IF
-                  head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + &
-                                                        cell_image_weights(i_cell_image)*head_scale*head
+                  head = cell_image_weights(i_cell_image)*head_scale*head
+                  head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + head
                   model%wing_cell_frequency(:, i_frequency, i_cell) = &
                      model%wing_cell_frequency(:, i_frequency, i_cell) + &
                      cell_image_weights(i_cell_image)*wing*directions(:, i_direction)
