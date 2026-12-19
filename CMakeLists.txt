@@ -1429,7 +1429,7 @@ install(
   PATTERN "*.cmake")
 
 if(CP2K_INSTALL_UNITTESTS)
-  install(FILES "${PROJECT_BINARY_DIR}/unit_tests_${__cp2k_ext}.txt"
+  install(FILES "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/unit_tests_${__cp2k_ext}.txt"
           DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 

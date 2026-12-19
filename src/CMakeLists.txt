@@ -795,7 +795,8 @@ endforeach()
 # generate or remove list of unittests
 # ##############################################################################
 
-set(CP2K_UNIT_TESTS_LIST "${PROJECT_BINARY_DIR}/unit_tests_${__cp2k_ext}.txt")
+set(CP2K_UNIT_TESTS_LIST
+    "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/unit_tests_${__cp2k_ext}.txt")
 
 if(CP2K_INSTALL_UNITTESTS)
   message(STATUS "Generating list of unit tests")
