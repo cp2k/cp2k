@@ -50,7 +50,7 @@ MODULE kpoint_transform
    USE util,                            ONLY: locate,&
                                               sort
 
-!$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
+!$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -2470,18 +2470,25 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: nkp_grid(3)
       LOGICAL, INTENT(IN), OPTIONAL                      :: use_fft
 
-      INTEGER(KIND=int_8), PARAMETER                     :: max_elements = 1048576_int_8
+      INTEGER(KIND=int_8), PARAMETER :: max_scratch_elements = 134217728_int_8, &
+         min_scratch_elements = 1048576_int_8, serial_work = 1048576_int_8
 
-      INTEGER :: a, actual_workers, axis, b, batch, column, first, i, ic, ifirst, ii, ikp, ilast, &
-         image, ispin, ix, iy, iz, j, jj, k, last, nc, nclass, nelement, nimage, nrow, nsine, &
-         nspin, nworkers, pos, thread
+      INTEGER :: a, axis, b, batch, c1, c2, column, first, i, ibatch, ic, ifirst, igroup, ii, ikp, &
+         ilast, image, irange, ispin, itask, ix, iy, iz, izero, j, jj, k, k1, k2, last, nbatch, &
+         nc, nclass, ncolumns, ncos, nelement, ngroup, nimage, nk, nrange, nrow, nsine, nspin, &
+         nworkers, pos, thread
+      INTEGER(KIND=int_8)                                :: batch_elements, scratch_elements
       INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:), &
-                                                            phase_index(:, :), sine_index(:)
-      LOGICAL                                            :: contributes, handled, has_zero, &
-                                                            identity_gauge, real_only, zero_shift
-      REAL(KIND=dp)                                      :: cosine_xy, sine, sine_xy, sx, sy, sz
-      REAL(KIND=dp), ALLOCATABLE :: beta(:), gauge(:), gauge_factors(:, :, :), packed(:, :), &
-         phases(:, :), reduced(:, :, :, :), zero_sum(:, :, :)
+                                                            phase_index(:, :), sine_class(:), &
+                                                            sine_index(:)
+      LOGICAL                                            :: handled, has_zero, identity_gauge, &
+                                                            real_only, zero_shift
+      LOGICAL, ALLOCATABLE                               :: contributes(:, :)
+      REAL(KIND=dp)                                      :: beta, cosine_xy, imag_part, real_part, &
+                                                            sine, sine_xy, sx, sy, sz
+      REAL(KIND=dp), ALLOCATABLE                         :: packed(:, :, :), range_phases(:, :), &
+                                                            reduced(:, :, :, :)
+      REAL(KIND=dp), DIMENSION(2, 2)                     :: gauge_factors
       TYPE(cp_fm_type), POINTER                          :: matrix
 
       CPASSERT(SIZE(gemm_ctx) > 0)
@@ -2542,81 +2549,89 @@ CONTAINS
       END DO
       zero_shift = ALL(shift == 0)
       identity_gauge = zero_shift .AND. .NOT. time_reversal
-      nworkers = MIN(SIZE(gemm_ctx), SIZE(ikp_index))
-      ! Split K for parallelism and an 8 MiB packed/phase scratch target per worker.
-      ! N retains the complete canonical image set; no image-based task limit applies.
-      batch = MIN(512, 1 + (SIZE(ikp_index) - 1)/nworkers)
-      batch = MAX(1, MIN(batch, INT(max_elements/(INT(nc, int_8)*INT(nelement, int_8) + &
-                                                  INT(nclass + nsine, int_8)))))
-      nworkers = MIN(nworkers, 1 + (SIZE(ikp_index) - 1)/batch)
-      actual_workers = 1
-      ALLOCATE (reduced(nelement, nclass + nsine, nspin, nworkers))
-      IF (has_zero) ALLOCATE (zero_sum(nelement, nspin, nworkers), source=0.0_dp)
-!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(source,tiles,ikp_index,xkp,weight,A,b,block_shape,block_offset,shift,time_reversal, &
-!$OMP        nelement,nspin,nclass,nsine,nc,batch,cells,sine_index,identity_gauge,real_only,has_zero, &
-!$OMP        phase_table,phase_index,zero_shift, &
-!$OMP        reduced,zero_sum,gemm_ctx,actual_workers) &
-!$OMP PRIVATE(thread,packed,phases,beta,gauge,gauge_factors,first,last,image,k,ispin, &
-!$OMP         contributes,ikp,ic,ifirst,ilast,column,matrix,nrow,j,jj,ii,i, &
-!$OMP         ix,iy,iz,sx,sy,sz,cosine_xy,sine_xy)
-      thread = 1
-!$    thread = omp_get_thread_num() + 1
-!$OMP MASTER
-!$    actual_workers = omp_get_num_threads()
-!$OMP END MASTER
-      ALLOCATE (beta(nspin), source=0.0_dp)
-      CALL rskp_work_matrix(packed, nelement, nc*batch)
-      CALL rskp_work_matrix(phases, batch, nclass + nsine)
-      IF (.NOT. identity_gauge .AND. nc == 2) ALLOCATE (gauge(nelement))
-      IF (.NOT. identity_gauge) ALLOCATE (gauge_factors(2, 2, batch))
-!$OMP DO SCHEDULE(STATIC)
-      DO first = 1, SIZE(ikp_index), batch
-         last = MIN(first + batch - 1, SIZE(ikp_index))
-         DO image = 1, nclass
-            ix = phase_index(1, image)
-            iy = phase_index(2, image)
-            iz = phase_index(3, image)
-            sx = REAL(SIGN(1, cells(1, image)), dp)
-            sy = REAL(SIGN(1, cells(2, image)), dp)
-            sz = REAL(SIGN(1, cells(3, image)), dp)
-!$OMP SIMD PRIVATE(cosine_xy,sine_xy)
-            DO k = first, last
-               cosine_xy = phase_table%cosine(k, ix)*phase_table%cosine(k, iy) - &
-                           sx*sy*phase_table%sine(k, ix)*phase_table%sine(k, iy)
-               sine_xy = sx*phase_table%sine(k, ix)*phase_table%cosine(k, iy) + &
-                         sy*phase_table%cosine(k, ix)*phase_table%sine(k, iy)
-               phases(k - first + 1, image) = weight(k)*( &
-                                              cosine_xy*phase_table%cosine(k, iz) - sine_xy*sz*phase_table%sine(k, iz))
-               IF (sine_index(image) > 0) THEN
-                  phases(k - first + 1, nclass + sine_index(image)) = weight(k)*( &
-                                                           sine_xy*phase_table%cosine(k, iz) + cosine_xy*sz*phase_table%sine(k, iz))
+      nk = SIZE(ikp_index)
+      ! Output columns: the image classes, the zero cell (phase weight(k)), then the sine columns of the classes
+      ncos = nclass + MERGE(1, 0, has_zero)
+      izero = nclass + 1
+      ncolumns = ncos + nsine
+      ! A thread computes a range of at least 16 output columns, so that GEMM stays efficient; small blocks run on one
+      ! thread. All threads share one output and one batch of k-points, whose scratch is about 1/8 of the output,
+      ! within 8 MiB and 1 GiB (more only when 32 k-points do not fit). With fewer column ranges than threads, the
+      ! k-points of a batch are split into groups of at least 16, each with its own output (at most nworkers copies
+      ! of the output); the batch then grows within 1 GiB so that every thread gets a group.
+      nworkers = SIZE(gemm_ctx)
+      IF (INT(nelement, int_8)*INT(ncolumns, int_8)*INT(nk, int_8) < serial_work) nworkers = 1
+      nrange = MIN(nworkers, MAX(1, ncolumns/16))
+      batch_elements = INT(nc, int_8)*INT(nelement, int_8)*INT(nspin, int_8) + INT(ncolumns, int_8)
+      scratch_elements = MIN(max_scratch_elements, MAX(min_scratch_elements, &
+                                                       INT(nelement, int_8)*INT(ncolumns, int_8)*INT(nspin, int_8)/8))
+      batch = INT(MIN(INT(nk, int_8), MAX(32_int_8, scratch_elements/batch_elements, &
+                                          MIN(16_int_8*INT(nworkers/nrange, int_8), &
+                                              max_scratch_elements/batch_elements))))
+      ! Batches of equal size, so that the last one is not much smaller than the others
+      nbatch = (nk - 1)/batch + 1
+      batch = (nk - 1)/nbatch + 1
+      nbatch = (nk - 1)/batch + 1
+      ! Batches and spins in which this rank owns part of the block; the others add nothing
+      ALLOCATE (contributes(nbatch, nspin), source=.FALSE.)
+      DO ispin = 1, nspin
+         DO k = 1, nk
+            DO ic = 1, nc
+               IF (tiles(1, a, ikp_index(k), ic, ispin) <= tiles(2, a, ikp_index(k), ic, ispin) .AND. &
+                   tiles(3, b, ikp_index(k), ic, ispin) <= tiles(4, b, ikp_index(k), ic, ispin)) THEN
+                  contributes((k - 1)/batch + 1, ispin) = .TRUE.
                END IF
             END DO
          END DO
-         IF (.NOT. identity_gauge) THEN
-            DO k = first, last
+      END DO
+      ! Sine column s of the output belongs to the image class sine_class(s)
+      ALLOCATE (sine_class(nsine))
+      DO image = 1, nclass
+         IF (sine_index(image) > 0) sine_class(sine_index(image)) = image
+      END DO
+      ! A task is a column range and a k group; no group is empty, so the first contributing batch of a spin sets every
+      ! output with beta = 0. Every GEMM argument is contiguous, so GEMM works on the arrays in place.
+      ngroup = MIN(nworkers/nrange, MAX(1, batch/16))
+      ALLOCATE (reduced(nelement, ncolumns, nspin, ngroup), packed(nelement, nc*batch, nspin))
+!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
+!$OMP SHARED(source,tiles,ikp_index,xkp,weight,A,b,block_shape,block_offset,shift,time_reversal, &
+!$OMP        nelement,nspin,ncos,izero,ncolumns,nc,nk,batch,cells,sine_class,identity_gauge, &
+!$OMP        real_only,has_zero,phase_table,phase_index,zero_shift,nrange,ngroup, &
+!$OMP        reduced,packed,contributes,nbatch,gemm_ctx) &
+!$OMP PRIVATE(thread,gauge_factors,first,last,image,k,ispin,ikp,ic,ifirst,ilast,column,matrix,nrow, &
+!$OMP         i,j,jj,ii,ix,iy,iz,sx,sy,sz,cosine_xy,sine_xy,real_part,imag_part,itask,irange,igroup,c1,c2,k1,k2, &
+!$OMP         ibatch,beta,range_phases)
+      thread = 1
+!$    thread = omp_get_thread_num() + 1
+      ALLOCATE (range_phases((batch - 1)/ngroup + 1, (ncolumns - 1)/nrange + 1))
+      DO ibatch = 1, nbatch
+         first = (ibatch - 1)*batch + 1
+         last = MIN(first + batch - 1, nk)
+         IF (.NOT. ANY(contributes(ibatch, :))) CYCLE
+         ! Gather the locally owned part of the block at every k-point of the batch for all spins and apply its gauge
+         ! phase; a shorter last batch is padded with zero columns, so that every GEMM sums over the full batch
+!$OMP DO SCHEDULE(STATIC)
+         DO k = first, first + batch - 1
+            column = k - first + 1
+            IF (k <= last .AND. .NOT. identity_gauge) THEN
                IF (zero_shift) THEN
-                  gauge_factors(:, :, k - first + 1) = 0.0_dp
-                  gauge_factors(1, 1, k - first + 1) = 1.0_dp
-                  gauge_factors(2, 2, k - first + 1) = MERGE(-1.0_dp, 1.0_dp, time_reversal)
+                  gauge_factors(:, :) = 0.0_dp
+                  gauge_factors(1, 1) = 1.0_dp
+                  gauge_factors(2, 2) = MERGE(-1.0_dp, 1.0_dp, time_reversal)
                ELSE
-                  CALL rskp_phase_factors(shift, xkp(:, k), time_reversal, real_only, &
-                                          gauge_factors(:, :, k - first + 1))
+                  CALL rskp_phase_factors(shift, xkp(:, k), time_reversal, real_only, gauge_factors)
                END IF
-            END DO
-         END IF
-         DO ispin = 1, nspin
-            packed = 0.0_dp
-            contributes = .FALSE.
-            DO k = first, last
+            END IF
+            DO ispin = 1, nspin
+               IF (.NOT. contributes(ibatch, ispin)) CYCLE
+               packed(:, column, ispin) = 0.0_dp
+               IF (nc == 2) packed(:, batch + column, ispin) = 0.0_dp
+               IF (k > last) CYCLE
                ikp = ikp_index(k)
                DO ic = 1, nc
                   ifirst = tiles(1, a, ikp, ic, ispin)
                   ilast = tiles(2, a, ikp, ic, ispin)
                   IF (ifirst > ilast .OR. tiles(3, b, ikp, ic, ispin) > tiles(4, b, ikp, ic, ispin)) CYCLE
-                  contributes = .TRUE.
-                  column = k - first + 1 + (ic - 1)*batch
                   matrix => source(ikp, ic, ispin)%matrix
                   nrow = ilast - ifirst + 1
                   DO j = tiles(3, b, ikp, ic, ispin), tiles(4, b, ikp, ic, ispin)
@@ -2624,67 +2639,127 @@ CONTAINS
                      ii = matrix%matrix_struct%row_indices(ifirst) - block_offset(1) + 1 + jj*block_shape(1)
                      IF (matrix%matrix_struct%row_indices(ilast) - &
                          matrix%matrix_struct%row_indices(ifirst) == nrow - 1) THEN
-                        packed(ii:ii + nrow - 1, column) = matrix%local_data(ifirst:ilast, j)
+                        packed(ii:ii + nrow - 1, column + (ic - 1)*batch, ispin) = matrix%local_data(ifirst:ilast, j)
                      ELSE
                         DO i = ifirst, ilast
                            ii = matrix%matrix_struct%row_indices(i) - block_offset(1) + 1 + jj*block_shape(1)
-                           packed(ii, column) = matrix%local_data(i, j)
+                           packed(ii, column + (ic - 1)*batch, ispin) = matrix%local_data(i, j)
                         END DO
                      END IF
                   END DO
                END DO
-               column = k - first + 1
-               IF (.NOT. identity_gauge) THEN
-                  IF (nc == 1) THEN
-                     packed(:, column) = gauge_factors(1, 1, column)*packed(:, column)
-                  ELSE
-                     gauge(:) = gauge_factors(1, 1, column)*packed(:, column) + &
-                                gauge_factors(1, 2, column)*packed(:, batch + column)
-                     packed(:, batch + column) = gauge_factors(2, 1, column)*packed(:, column) + &
-                                                 gauge_factors(2, 2, column)*packed(:, batch + column)
-                     packed(:, column) = gauge
-                  END IF
+               IF (identity_gauge) CYCLE
+               IF (nc == 1) THEN
+                  packed(:, column, ispin) = gauge_factors(1, 1)*packed(:, column, ispin)
+               ELSE
+                  DO i = 1, nelement
+                     real_part = packed(i, column, ispin)
+                     imag_part = packed(i, batch + column, ispin)
+                     packed(i, column, ispin) = gauge_factors(1, 1)*real_part + gauge_factors(1, 2)*imag_part
+                     packed(i, batch + column, ispin) = gauge_factors(2, 1)*real_part + gauge_factors(2, 2)*imag_part
+                  END DO
                END IF
-               IF (has_zero) zero_sum(:, ispin, thread) = zero_sum(:, ispin, thread) + weight(k)*packed(:, column)
             END DO
-            IF (.NOT. contributes .OR. nclass == 0) CYCLE
-            CALL gemm_ctx(thread)%gemm('N', 'N', nelement, nclass, last - first + 1, 1.0_dp, &
-                                       packed, nelement, phases, batch, beta(ispin), reduced(:, :, ispin, thread), nelement)
-            IF (nsine > 0) THEN
-               CALL gemm_ctx(thread)%gemm('N', 'N', nelement, nsine, last - first + 1, 1.0_dp, &
-                                          packed(:, batch + 1:), nelement, phases(:, nclass + 1:), batch, &
-                                          beta(ispin), reduced(:, nclass + 1:, ispin, thread), nelement)
-            END IF
-            beta(ispin) = 1.0_dp
          END DO
-      END DO
 !$OMP END DO
-      ! An idle worker, or a spin with no locally owned source elements, contributes zero.
-      DO ispin = 1, nspin
-         IF (beta(ispin) == 0.0_dp) reduced(:, :, ispin, thread) = 0.0_dp
+         ! Every task computes the phases of its column range and k group once and uses them for all spins
+!$OMP DO SCHEDULE(STATIC)
+         DO itask = 0, nrange*ngroup - 1
+            irange = MOD(itask, nrange) + 1
+            igroup = itask/nrange + 1
+            c1 = (irange - 1)*ncolumns/nrange + 1
+            c2 = irange*ncolumns/nrange
+            k1 = (igroup - 1)*batch/ngroup + 1
+            k2 = igroup*batch/ngroup
+            ! Phases of the column range: classes (cosine), zero cell (weight), sine columns; zero for padded k-points
+            range_phases(:, :) = 0.0_dp
+            DO column = c1, c2
+               j = column - c1 + 1
+               IF (has_zero .AND. column == izero) THEN
+                  DO k = first + k1 - 1, MIN(first + k2 - 1, last)
+                     range_phases(k - first - k1 + 2, j) = weight(k)
+                  END DO
+                  CYCLE
+               END IF
+               image = column
+               IF (column > ncos) image = sine_class(column - ncos)
+               ix = phase_index(1, image)
+               iy = phase_index(2, image)
+               iz = phase_index(3, image)
+               sx = REAL(SIGN(1, cells(1, image)), dp)
+               sy = REAL(SIGN(1, cells(2, image)), dp)
+               sz = REAL(SIGN(1, cells(3, image)), dp)
+               DO k = first + k1 - 1, MIN(first + k2 - 1, last)
+                  cosine_xy = phase_table%cosine(k, ix)*phase_table%cosine(k, iy) - &
+                              sx*sy*phase_table%sine(k, ix)*phase_table%sine(k, iy)
+                  sine_xy = sx*phase_table%sine(k, ix)*phase_table%cosine(k, iy) + &
+                            sy*phase_table%cosine(k, ix)*phase_table%sine(k, iy)
+                  IF (column <= ncos) THEN
+                     range_phases(k - first - k1 + 2, j) = weight(k)*(cosine_xy*phase_table%cosine(k, iz) - &
+                                                                      sine_xy*sz*phase_table%sine(k, iz))
+                  ELSE
+                     range_phases(k - first - k1 + 2, j) = weight(k)*(sine_xy*phase_table%cosine(k, iz) + &
+                                                                      cosine_xy*sz*phase_table%sine(k, iz))
+                  END IF
+               END DO
+            END DO
+            DO ispin = 1, nspin
+               IF (.NOT. contributes(ibatch, ispin)) CYCLE
+               beta = MERGE(1.0_dp, 0.0_dp, ANY(contributes(1:ibatch - 1, ispin)))
+               ! Cosine and zero-cell columns use the real source, sine columns the imaginary source
+               IF (c1 <= ncos) THEN
+                  CALL gemm_ctx(thread)%gemm('N', 'N', nelement, MIN(c2, ncos) - c1 + 1, k2 - k1 + 1, 1.0_dp, &
+                                             packed(:, k1:k2, ispin), nelement, range_phases, SIZE(range_phases, 1), &
+                                             beta, reduced(:, c1:MIN(c2, ncos), ispin, igroup), nelement)
+               END IF
+               IF (c2 > ncos) THEN
+                  j = MAX(c1, ncos + 1)
+                  CALL gemm_ctx(thread)%gemm('N', 'N', nelement, c2 - j + 1, k2 - k1 + 1, 1.0_dp, &
+                                             packed(:, batch + k1:batch + k2, ispin), nelement, &
+                                             range_phases(:, j - c1 + 1:), SIZE(range_phases, 1), beta, &
+                                             reduced(:, j:c2, ispin, igroup), nelement)
+               END IF
+            END DO
+         END DO
+!$OMP END DO
       END DO
-      DEALLOCATE (beta, packed, phases)
-      IF (ALLOCATED(gauge)) DEALLOCATE (gauge)
-      IF (ALLOCATED(gauge_factors)) DEALLOCATE (gauge_factors)
+      ! Sum the outputs of the k groups; a spin without local elements was never set and is skipped
+      IF (ngroup > 1) THEN
+!$OMP DO SCHEDULE(STATIC) COLLAPSE(2)
+         DO ispin = 1, nspin
+            DO column = 1, ncolumns
+               IF (.NOT. ANY(contributes(:, ispin))) CYCLE
+               DO igroup = 2, ngroup
+                  reduced(:, column, ispin, 1) = reduced(:, column, ispin, 1) + reduced(:, column, ispin, igroup)
+               END DO
+            END DO
+         END DO
+!$OMP END DO
+      END IF
+      DEALLOCATE (range_phases)
 !$OMP END PARALLEL
-      ! Merge local k contributions before expanding multiplicities and rotating AO blocks.
-      DO thread = 2, actual_workers
-         reduced(:, :, :, 1) = reduced(:, :, :, 1) + reduced(:, :, :, thread)
-         IF (has_zero) zero_sum(:, :, 1) = zero_sum(:, :, 1) + zero_sum(:, :, thread)
-      END DO
+      DEALLOCATE (packed)
+      ! Expand the classes into the images with their multiplicities; a spin without local elements gives zero
+!$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) NUM_THREADS(nworkers) IF(nworkers > 1) &
+!$OMP SHARED(nspin,nimage,image_class,images,sine_index,trans,izero,ncos,reduced,sums,contributes) &
+!$OMP PRIVATE(i,sine)
       DO ispin = 1, nspin
          DO image = 1, nimage
             i = ABS(image_class(image))
-            IF (i == 0) THEN
-               sums(:, image, ispin) = REAL(images(4, image), dp)*zero_sum(:, ispin, 1)
+            IF (.NOT. ANY(contributes(:, ispin))) THEN
+               sums(:, image, ispin) = 0.0_dp
+            ELSE IF (i == 0) THEN
+               sums(:, image, ispin) = REAL(images(4, image), dp)*reduced(:, izero, ispin, 1)
             ELSE
                sums(:, image, ispin) = REAL(images(4, image), dp)*reduced(:, i, ispin, 1)
-               IF (sine_index(i) == 0) CYCLE
-               sine = REAL(images(5, image)*SIGN(1, image_class(image)), dp)*MERGE(-1.0_dp, 1.0_dp, trans)
-               sums(:, image, ispin) = sums(:, image, ispin) + sine*reduced(:, nclass + sine_index(i), ispin, 1)
+               IF (sine_index(i) > 0) THEN
+                  sine = REAL(images(5, image)*SIGN(1, image_class(image)), dp)*MERGE(-1.0_dp, 1.0_dp, trans)
+                  sums(:, image, ispin) = sums(:, image, ispin) + sine*reduced(:, ncos + sine_index(i), ispin, 1)
+               END IF
             END IF
          END DO
       END DO
+!$OMP END PARALLEL DO
    END SUBROUTINE k_grid_to_cell_contract
 
 ! **************************************************************************************************
