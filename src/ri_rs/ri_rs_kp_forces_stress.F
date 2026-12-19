@@ -86,7 +86,7 @@ MODULE ri_rs_kp_forces_stress
       INTEGER, ALLOCATABLE :: ranges(:, :)
    END TYPE ao_shells_type
 
-   ! One operation in the frame of the unique block. Only cached frames own AO data.
+   ! Shell norms can be cached even when the AO values and gradients do not fit.
    TYPE :: ao_frame_type
       REAL(dp), ALLOCATABLE :: adj(:, :, :), ao(:, :), norms(:, :)
    END TYPE ao_frame_type
@@ -1263,8 +1263,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Cache AO values, gradients and shell norms in the frames used by the derivative.
 !>        Cap the extra storage at a tenth of the memory per rank that is left after the reserve
-!>        and the integral buffers of the threads. Uncached operations use the same transformation
-!>        on the selected rows of each chunk.
+!>        and the integral buffers of the threads. Cache the smaller shell norms first to avoid
+!>        repeating the reductions for every chunk, then as many full AO frames as fit.
 !> \param ri_rs_kp RI-RS k-point data
 !> \param space_group crystal operations
 !> \param thread_buffers_GB integral buffers of all threads of a rank, allocated after the cache [GB]
@@ -1278,10 +1278,11 @@ CONTAINS
 
       REAL(dp), PARAMETER                                :: cache_share = 0.1_dp
 
-      INTEGER                                            :: a, first, i, j, n, n_cached, n_rows, &
-                                                            n_values, nao, nshell, ofs, op
+      INTEGER                                            :: a, first, i, j, n, n_cached, n_full, &
+                                                            n_norms, n_rows, n_values, nao, &
+                                                            nshell, ofs, op
       INTEGER, ALLOCATABLE                               :: offsets(:)
-      REAL(dp)                                           :: available_GB, frame_GB, left_GB
+      REAL(dp)                                           :: ao_GB, available_GB, cache_GB, norms_GB
 
       ALLOCATE (grid%atom(ri_rs_kp%ri_rs%n_atom), grid%frame(space_group%n_op))
       nshell = 0
@@ -1300,18 +1301,26 @@ CONTAINS
       n_rows = SIZE(grid%rows_of)
       n_values = SIZE(grid%values)
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      left_GB = budget_after_reserve(available_GB)/bytes_per_GB - thread_buffers_GB
-      frame_GB = 8.0E-9_dp*(4.0_dp*n_values + REAL(nshell, dp)*n_rows)
-      n_cached = 0
-      IF (frame_GB > 0.0_dp) n_cached = INT(MIN(REAL(space_group%n_op, dp), &
-                                                cache_share*MAX(0.0_dp, left_GB)/frame_GB))
-      IF (n_cached == 0) RETURN
-      DO op = 1, n_cached
-         ALLOCATE (grid%frame(op)%ao(4, n_values), grid%frame(op)%norms(nshell, n_rows))
+      IF (n_rows == 0 .OR. n_values == 0 .OR. nshell == 0) RETURN
+      cache_GB = cache_share*MAX(0.0_dp, budget_after_reserve(available_GB)/bytes_per_GB - thread_buffers_GB)
+      norms_GB = 8.0E-9_dp*REAL(nshell, dp)*n_rows
+      ao_GB = 8.0E-9_dp*4.0_dp*n_values
+      n_full = INT(MIN(REAL(space_group%n_op, dp), cache_GB/(ao_GB + norms_GB)))
+      n_norms = INT(MIN(REAL(space_group%n_op, dp), cache_GB/norms_GB))
+      n_cached = INT(MIN(REAL(n_norms, dp), MAX(0.0_dp, cache_GB - n_norms*norms_GB)/ao_GB))
+      ! Keep the full frames if dropping one would add at most one set of shell norms.
+      IF (n_norms - n_full <= n_full - n_cached) THEN
+         n_norms = n_full
+         n_cached = n_full
+      END IF
+      IF (n_norms == 0) RETURN
+      DO op = 1, n_norms
+         ALLOCATE (grid%frame(op)%norms(nshell, n_rows))
+         IF (op <= n_cached) ALLOCATE (grid%frame(op)%ao(4, n_values))
       END DO
       !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) SCHEDULE(DYNAMIC) &
-      !$OMP SHARED(grid, n_cached) PRIVATE(op, A, i, n, nao, ofs, j, offsets, first)
-      DO op = 1, n_cached
+      !$OMP SHARED(grid, n_norms) PRIVATE(op, A, i, n, nao, ofs, j, offsets, first)
+      DO op = 1, n_norms
          DO a = 1, SIZE(grid%atom)
             nao = grid%atom(a)%basis%nsgf
             DO i = 1, SIZE(grid%cells_active, 2)
@@ -1321,9 +1330,14 @@ CONTAINS
                ofs = grid%value_start(a, i)
                ALLOCATE (offsets(n))
                offsets(:) = [(ofs + (j - 1)*nao, j=1, n)]
-               CALL transform_ao_rows(grid%atom(a), grid%frame(op)%adj, grid%values, grid%gradients, offsets, &
-                                      grid%frame(op)%ao(:, ofs + 1:ofs + n*nao), &
-                                      grid%frame(op)%norms(:, first:first + n - 1))
+               IF (ALLOCATED(grid%frame(op)%ao)) THEN
+                  CALL transform_ao_rows(grid%atom(a), grid%frame(op)%adj, grid%values, grid%gradients, offsets, &
+                                         grid%frame(op)%ao(:, ofs + 1:ofs + n*nao), &
+                                         grid%frame(op)%norms(:, first:first + n - 1))
+               ELSE
+                  CALL transform_ao_rows(grid%atom(a), grid%frame(op)%adj, grid%values, grid%gradients, offsets, &
+                                         norms=grid%frame(op)%norms(:, first:first + n - 1))
+               END IF
                DEALLOCATE (offsets)
             END DO
          END DO
@@ -1346,7 +1360,7 @@ CONTAINS
       REAL(dp), ALLOCATABLE, INTENT(IN)                  :: adj(:, :, :)
       REAL(dp), INTENT(IN)                               :: values(:), gradients(:, :)
       INTEGER, INTENT(IN)                                :: offsets(:)
-      REAL(dp), INTENT(OUT)                              :: ao(:, :), norms(:, :)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: ao(:, :), norms(:, :)
 
       INTEGER                                            :: hi, j, l, lo, n, nao, ofs
       REAL(dp), ALLOCATABLE                              :: raw(:, :, :), rot(:, :, :)
@@ -1368,7 +1382,8 @@ CONTAINS
          CALL MOVE_ALLOC(raw, rot)
       END IF
       DO j = 1, n
-         ao(:, (j - 1)*nao + 1:j*nao) = rot(:, j, :)
+         IF (PRESENT(ao)) ao(:, (j - 1)*nao + 1:j*nao) = rot(:, j, :)
+         IF (.NOT. PRESENT(norms)) CYCLE
          DO l = 1, SIZE(atom%ranges, 2)
             lo = atom%ranges(1, l)
             hi = atom%ranges(2, l)
@@ -1869,7 +1884,7 @@ CONTAINS
             j = pair%seg_image(2, segment)
             offsets_a(k) = grid%value_start(a, i) + (selected_rows(4, row) - 1)*n_mu
             offsets_b(k) = grid%value_start(b, j) + (selected_rows(5, row) - 1)*n_nu
-            IF (ALLOCATED(frame%ao)) THEN
+            IF (ALLOCATED(frame%norms)) THEN
                norms_1(k, :) = frame%norms(1:n_sh1, grid%row_start(a, i) + selected_rows(4, row) - 1)
                norms_2(k, :) = frame%norms(1:n_sh2, grid%row_start(b, j) + selected_rows(5, row) - 1)
             END IF
@@ -1878,16 +1893,20 @@ CONTAINS
             ao_a => frame%ao
             ao_b => frame%ao
          ELSE
-            ALLOCATE (local_a%ao(4, n_mu*n_chunk), local_a%norms(n_sh1, n_chunk))
-            ALLOCATE (local_b%ao(4, n_nu*n_chunk), local_b%norms(n_sh2, n_chunk))
+            ALLOCATE (local_a%ao(4, n_mu*n_chunk), local_b%ao(4, n_nu*n_chunk))
+            ! Unallocated local norms are absent optional arguments to transform_ao_rows.
+            IF (.NOT. ALLOCATED(frame%norms)) ALLOCATE (local_a%norms(n_sh1, n_chunk), local_b%norms(n_sh2, n_chunk))
             CALL transform_ao_rows(grid%atom(a), frame%adj, grid%values, grid%gradients, offsets_a, &
                                    local_a%ao, local_a%norms)
             CALL transform_ao_rows(grid%atom(b), frame%adj, grid%values, grid%gradients, offsets_b, &
                                    local_b%ao, local_b%norms)
             ao_a => local_a%ao
             ao_b => local_b%ao
-            norms_1(:, :) = TRANSPOSE(local_a%norms)
-            norms_2(:, :) = TRANSPOSE(local_b%norms)
+            IF (ALLOCATED(local_a%norms)) THEN
+               norms_1(:, :) = TRANSPOSE(local_a%norms)
+               norms_2(:, :) = TRANSPOSE(local_b%norms)
+               DEALLOCATE (local_a%norms, local_b%norms)
+            END IF
             DO k = 1, n_chunk
                offsets_a(k) = (k - 1)*n_mu
                offsets_b(k) = (k - 1)*n_nu
@@ -2008,7 +2027,7 @@ CONTAINS
             END DO
          END DO
          DEALLOCATE (norms_1, norms_2, last_needed, row_order, offsets_a, offsets_b)
-         IF (ALLOCATED(local_a%ao)) DEALLOCATE (local_a%ao, local_a%norms, local_b%ao, local_b%norms)
+         IF (ALLOCATED(local_a%ao)) DEALLOCATE (local_a%ao, local_b%ao)
       END DO
       ! Back-transform once per block before contracting with the integral derivatives.
       IF (project) THEN
