@@ -42,7 +42,7 @@
   &END DFT
   &SUBSYS
     &CELL
-      ABC [bohr] 5.6 6.1 6.4
+      ABC [bohr] ${FE_CELL-5.6 6.1 6.4}
     &END CELL
     &COORD
       UNIT bohr

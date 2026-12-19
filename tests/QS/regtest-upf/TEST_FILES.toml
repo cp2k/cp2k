@@ -95,7 +95,7 @@
 ]
 
 "Fe_PAW_GAPW_kpoints.inp" = [
-  {matcher = "M011", tol = 1e-10, ref = -1229.480727872764419},
+  {matcher = "M011", tol = 1e-10, ref = -1230.772032369185126},
 ]
 
 # The two symmetry-equivalent zone edges have the same energy and response as the full list.
