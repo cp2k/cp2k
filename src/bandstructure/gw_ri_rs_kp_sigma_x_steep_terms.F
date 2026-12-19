@@ -26,6 +26,7 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_cfm_types,                    ONLY: cp_cfm_get_submatrix
+   USE gw_ri_rs_gamma_q0_corr_kernels,  ONLY: q0_corr_madelung_3d
    USE kinds,                           ONLY: dp
    USE kpoint_coulomb_2c,               ONLY: gaussian_basis_fourier
    USE lebedev,                         ONLY: get_number_of_lebedev_grid,&
@@ -42,7 +43,6 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
                                               inv_3x3
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
-   USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -69,8 +69,9 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    INTEGER, PARAMETER                                   :: smooth_gaussian_set = 1, fit_gaussian_set = 2, &
                                                            exchange_gaussian_set = 3
 
-   ! one-centre expansion around the atoms: angular momenta l <= l_one_centre, radial grid points
-   INTEGER, PARAMETER, PRIVATE                          :: l_one_centre = 6, n_radial_one_centre = 250
+   ! one-centre expansion around the atoms: angular momenta l <= one_centre_lmax (at least
+   ! l_one_centre_min), radial grid points
+   INTEGER, PARAMETER, PRIVATE                          :: l_one_centre_min = 6, n_radial_one_centre = 250
    ! smooth compensation Gaussians: exponent η_a = smooth_exponent_times_distance²/d_a² (d_a distance
    ! of atom a to the nearest other atom or image), so that they do not overlap
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: smooth_exponent_times_distance2 = 60.0_dp
@@ -119,10 +120,9 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE :: atom_grid_potential(:, :, :), coeff(:, :), &
          coeff_occ(:, :, :), coulomb_mesh(:, :, :), multipole_occ(:, :, :), &
          multipole_own(:, :, :), own_coeff(:, :, :, :)
-      INTEGER                                            :: c, cell(3), handle, i_atom, i_gamma, &
-                                                            ispin, j_kp, mesh(3), n_ao, n_atom, &
-                                                            n_ch, n_comp, n_kp, n_kp_scf, n_occ, &
-                                                            n_own
+      INTEGER                                            :: c, handle, i_atom, ispin, j_kp, mesh(3), &
+                                                            n_ao, n_atom, n_ch, n_comp, n_kp, &
+                                                            n_kp_scf, n_occ, n_own
       INTEGER, ALLOCATABLE                               :: ch_ao(:), ch_comp(:), ch_hard(:), &
                                                             exchange_atom(:), exchange_lm(:), &
                                                             hard_aos(:), smooth_atom(:), &
@@ -152,7 +152,9 @@ CONTAINS
       DO i_atom = 1, n_atom
          atom_positions(:, i_atom) = pbc(bs_env%ri_rs%particle_set(i_atom)%r, bs_env%ri_rs%cell)
       END DO
-      madelung = madelung_constant_of_bvk_supercell(bs_env)
+      ! Madelung constant of the Born-von Kármán supercell of the k mesh
+      madelung = q0_corr_madelung_3d(bs_env%ri_rs%cell%hmat* &
+                                     SPREAD(REAL(bs_env%kpoints_scf_desymm%nkp_grid, dp), 1, 3))
 
       CALL pairs_of_compensation_gaussians_and_steep_functions(bs_env, exchange_atom, hard_aos, ch_ao, ch_comp, &
                                                                ch_hard)
@@ -177,21 +179,13 @@ CONTAINS
       coulomb_mesh = z_zero
       DO c = 1, n_kp_scf
          IF (MODULO(c, env%num_pe) /= env%mepos) CYCLE
-         cell = [MODULO(c - 1, mesh(1)), MODULO((c - 1)/mesh(1), mesh(2)), &
-                 (c - 1)/(mesh(1)*mesh(2))]
-         CALL coulomb_of_compensation_gaussians_at_q(bs_env, atom_positions, REAL(cell, dp)/REAL(mesh, dp), &
+         CALL coulomb_of_compensation_gaussians_at_q(bs_env, atom_positions, &
+                                                     REAL(cell_of_class(c, mesh), dp)/REAL(mesh, dp), &
                                                      exchange_atom, exchange_lm, exchange_exponent, &
                                                      smooth_atom, smooth_lm, smooth_exponent, coulomb_mesh(:, :, c))
       END DO
       CALL env%sum(coulomb_mesh)
 
-      i_gamma = gamma_index_of_kpoints_DOS(bs_env)
-      IF (bs_env%unit_nr > 0 .AND. i_gamma > 0) THEN
-         n_occ = bs_env%n_occ(1)
-         WRITE (bs_env%unit_nr, &
-                '(T2,A,T61,2F10.3)') 'Σˣ valence basis (RI-RS), VBM and CBM at Γ (eV):', &
-            sigma_x_bands(n_occ:n_occ + 1, i_gamma, 1)*evolt
-      END IF
       DO ispin = 1, bs_env%n_spin
          n_occ = bs_env%n_occ(ispin)
          sigma_parts = 0.0_dp
@@ -231,20 +225,6 @@ CONTAINS
          CALL env%sum(sigma_parts)
          sigma_x_bands(:, :, ispin) = sigma_x_bands(:, :, ispin) + SUM(sigma_parts, DIM=3)
 
-         IF (bs_env%unit_nr > 0 .AND. i_gamma > 0 .AND. ispin == 1) THEN
-            WRITE (bs_env%unit_nr, &
-                   '(T2,A,T61,2F10.3)') 'Σˣ steep functions, one-centre, VBM, CBM at Γ (eV):', &
-               sigma_parts(n_occ:n_occ + 1, i_gamma, 1)*evolt
-            WRITE (bs_env%unit_nr, &
-                   '(T2,A,T61,2F10.3)') 'Σˣ steep functions, (ĝ|ĝ), VBM, CBM at Γ (eV):', &
-               sigma_parts(n_occ:n_occ + 1, i_gamma, 2)*evolt
-            WRITE (bs_env%unit_nr, &
-                   '(T2,A,T61,2F10.3)') 'Σˣ steep functions, 2Re(ρᵛ|ĝ), VBM, CBM at Γ (eV):', &
-               sigma_parts(n_occ:n_occ + 1, i_gamma, 3)*evolt
-            WRITE (bs_env%unit_nr, &
-                   '(T2,A,T61,2F10.3)') 'Σˣ steep functions, q → 0 head, VBM, CBM at Γ (eV):', &
-               sigma_parts(n_occ:n_occ + 1, i_gamma, 4)*evolt
-         END IF
       END DO
 
       CALL timestop(handle)
@@ -362,14 +342,14 @@ CONTAINS
          is_hard(:) = .FALSE.
          is_hard(bs_env%i_ao_start_from_atom(i_atom):bs_env%i_ao_end_from_atom(i_atom)) = .TRUE.
          is_hard(bs_env%valence_aos) = .FALSE.
-         CALL one_centre_expansion_of_ao_functions(bs_env, atom_position, is_hard, l_one_centre, &
+         CALL one_centre_expansion_of_ao_functions(bs_env, atom_position, is_hard, one_centre_lmax(bs_env, i_atom), &
                                                    n_radial_one_centre, radius, coulomb_kernel, gaunt, &
                                                    n_rad, radial_basis, cells, valence_cells, hard)
          n_c = SIZE(hard, 1)
          ALLOCATE (atom_gaussians, SOURCE=PACK([(i, i=1, SIZE(gaussian_atom))], gaussian_atom == i_atom))
          first_c = atom_gaussians(1)
          CALL compensation_operator_in_one_centre_functions( &
-            l_one_centre, n_rad, radial_basis, gaunt, hard, PACK([(i, i=1, n_ao)], is_hard), &
+            one_centre_lmax(bs_env, i_atom), n_rad, radial_basis, gaunt, hard, PACK([(i, i=1, n_ao)], is_hard), &
             radial_operators_of_atom(radius, coulomb_kernel, gaussian_lm(atom_gaussians), &
                                      gaussian_exponent(atom_gaussians)), &
             gaussian_lm(atom_gaussians), compensation_operator)
@@ -383,9 +363,9 @@ CONTAINS
             row_positions(:, 2*atom_ch(j) - 1:2*atom_ch(j)) = SPREAD(atom_position, 2, 2)
          END DO
          hard_half(:, :) = CMPLX(0.5_dp*hard, KIND=dp)
-         CALL bloch_sums_of_cells(bs_env%kpoints_scf_desymm%xkp(:, bs_env%para_env%mepos + 1: &
-                                                                bs_env%nkp_scf_desymm:bs_env%para_env%num_pe), &
-                                  cells, valence_cells, f_k)
+         CALL bloch_sums_of_distributed_cells(bs_env%para_env, bs_env%kpoints_scf_desymm%xkp(:, bs_env%para_env%mepos + 1: &
+                                                                                    bs_env%nkp_scf_desymm:bs_env%para_env%num_pe), &
+                                              cells, valence_cells, f_k)
          CPASSERT(SIZE(f_k, 3) == n_own)
          DO ispin = 1, SIZE(coeff, 4)
             DO i_k = 1, n_own
@@ -532,12 +512,9 @@ CONTAINS
 !>        of the pair densities with a steep function.
 !>
 !>        All AO functions are expanded around atom a, ϕ_μ(r) = Σ_lm f_μ,lm(r) Y_lm(r̂) (l <=
-!>        l_one_centre,
-!>        radial functions in an orthonormal basis on a logarithmic grid). The one-centre
-!>        coefficients
-!>        of the bands are G(k) = [F(k) C(k); H C(k)], F(k) = Σ_R e^{ik·R} F_R of the valence
-!>        functions,
-!>        H of the steep functions of atom a. The exchange X is built once from the local density
+!>        one_centre_lmax, radial functions in an orthonormal basis on a logarithmic grid). The
+!>        one-centre coefficients of the bands are G(k) = [F(k) C(k); H C(k)], F(k) = Σ_R e^{ik·R}
+!>        F_R of the valence functions, H of the steep functions of atom a. The exchange X is built once from the local density
 !>        matrix
 !>        D = 1/N_k Σ_k' Re G_occ(k') G_occ(k')† and Σ_n(k) = Re [G(k)† X G(k)]_nn. All sums over k
 !>        are
@@ -576,7 +553,8 @@ CONTAINS
                                                             multipole_atom(:, :), &
                                                             multipole_columns(:, :)
       INTEGER :: cols_per_thread, first_col, first_k, handle, i, i_atom, i_k, i_kp, i_local, j, &
-         n_ao, n_c, n_ch_atom, n_cols, n_k, n_k_batch, n_kp_scf, n_occ, n_own, n_threads, t, tp
+         n_ao, n_c, n_ch_atom, n_cols, n_k, n_k_batch, n_kp_scf, n_occ, n_own, n_own_max, &
+         n_scf_kpoints_max, n_threads, t, tp
       INTEGER, ALLOCATABLE                               :: atom_ch(:), atom_gaussians(:), &
                                                             cells(:, :), n_rad(:), own_kpoints(:), &
                                                             scf_kpoints(:)
@@ -600,6 +578,10 @@ CONTAINS
       ALLOCATE (scf_kpoints((n_kp_scf - env%mepos + env%num_pe - 1)/env%num_pe), own_kpoints(n_own))
       scf_kpoints(:) = [(i_kp, i_kp=env%mepos + 1, n_kp_scf, env%num_pe)]
       own_kpoints(:) = [(env%mepos + 1 + (i_local - 1)*env%num_pe, i_local=1, n_own)]
+      n_scf_kpoints_max = SIZE(scf_kpoints)
+      n_own_max = n_own
+      CALL env%max(n_scf_kpoints_max)
+      CALL env%max(n_own_max)
       ALLOCATE (is_hard(n_ao))
       DO i_atom = 1, bs_env%n_atom
          is_hard(:) = .FALSE.
@@ -607,14 +589,14 @@ CONTAINS
          is_hard(bs_env%valence_aos) = .FALSE.
          IF (.NOT. ANY(is_hard)) CYCLE
          CALL one_centre_expansion_of_ao_functions(bs_env, atom_positions(:, i_atom), is_hard, &
-                                                   l_one_centre, n_radial_one_centre, &
+                                                   one_centre_lmax(bs_env, i_atom), n_radial_one_centre, &
                                                    radius, coulomb_kernel, gaunt, n_rad, &
                                                    radial_basis, cells, &
                                                    valence_cells, hard)
          n_c = SIZE(hard, 1)
          ALLOCATE (atom_gaussians, SOURCE=PACK([(i, i=1, SIZE(exchange_atom))], exchange_atom == i_atom))
          CALL compensation_operator_in_one_centre_functions( &
-            l_one_centre, n_rad, radial_basis, gaunt, hard, PACK([(i, i=1, n_ao)], is_hard), &
+            one_centre_lmax(bs_env, i_atom), n_rad, radial_basis, gaunt, hard, PACK([(i, i=1, n_ao)], is_hard), &
             radial_operators_of_atom(radius, coulomb_kernel, exchange_lm(atom_gaussians), &
                                      exchange_exponent(atom_gaussians)), &
             exchange_lm(atom_gaussians), multipole_operator)
@@ -636,11 +618,16 @@ CONTAINS
          ALLOCATE (density_matrix_stacked(2*n_c, 2*n_c), g(2*n_c, n_ao))
          density_matrix_stacked = 0.0_dp
          cols_per_thread = (2*n_c + n_threads - 1)/n_threads
-         DO first_k = 1, SIZE(scf_kpoints), n_k_batch
-            n_k = MIN(n_k_batch, SIZE(scf_kpoints) - first_k + 1)
-            CALL bloch_sums_of_cells( &
-               bs_env%kpoints_DOS%xkp(:, scf_kpoints(first_k:first_k + n_k - 1)), cells, &
+         ! the same number of batches on all ranks: bloch_sums_of_distributed_cells is collective
+         DO first_k = 1, n_scf_kpoints_max, n_k_batch
+            n_k = MAX(0, MIN(n_k_batch, SIZE(scf_kpoints) - first_k + 1))
+            CALL bloch_sums_of_distributed_cells( &
+               env, bs_env%kpoints_DOS%xkp(:, scf_kpoints(first_k:first_k + n_k - 1)), cells, &
                valence_cells, f_k)
+            IF (n_k == 0) THEN
+               DEALLOCATE (f_k)
+               CYCLE
+            END IF
             ALLOCATE (g_split(2*n_c, 2*n_occ*n_k))
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(atom_ch, coeff_occ, f_k, first_k, g_split, hard_complex) &
@@ -684,7 +671,7 @@ CONTAINS
                                                                     (tp - 1)*n_c + 1:tp*n_c)
             END DO
          END DO
-         CALL exchange_in_one_centre_functions(env, l_one_centre, n_rad, radial_basis, radius, &
+         CALL exchange_in_one_centre_functions(env, one_centre_lmax(bs_env, i_atom), n_rad, radial_basis, radius, &
                                                coulomb_kernel, gaunt, &
                                                INT(SQRT(REAL(MAXVAL(exchange_lm(atom_gaussians)) - 1, dp))), &
                                                exchange_exponent(atom_gaussians(1)), &
@@ -701,10 +688,10 @@ CONTAINS
          ! matrix;
          ! the k of a batch on the OpenMP threads
          ALLOCATE (g_split(2*n_c, 2*n_ao), y(2*n_c, 2*n_ao))
-         DO first_k = 1, n_own, n_k_batch
-            n_k = MIN(n_k_batch, n_own - first_k + 1)
-            CALL bloch_sums_of_cells( &
-               bs_env%kpoints_DOS%xkp(:, own_kpoints(first_k:first_k + n_k - 1)), cells, &
+         DO first_k = 1, n_own_max, n_k_batch
+            n_k = MAX(0, MIN(n_k_batch, n_own - first_k + 1))
+            CALL bloch_sums_of_distributed_cells( &
+               env, bs_env%kpoints_DOS%xkp(:, own_kpoints(first_k:first_k + n_k - 1)), cells, &
                valence_cells, f_k)
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(atom_ch, exchange_stacked, f_k, first_k, hard_complex) &
@@ -1151,6 +1138,52 @@ CONTAINS
    END SUBROUTINE valence_compensation_exchange
 
 ! **************************************************************************************************
+!> \brief F(k) = Σ_R e^{ik·R} F_R for the k of this rank, with the cells R distributed over the
+!>        ranks: every rank sums its own cells for the k of each rank, and the partial sums are
+!>        added on the rank of the k. Collective: all ranks call it equally often, a rank without
+!>        k with an empty list.
+!> \param env ...
+!> \param k_frac k of this rank in fractional coordinates
+!> \param cells cells R of this rank
+!> \param f_cells F_R of the cells of this rank
+!> \param f_k F(k) of the k of this rank
+! **************************************************************************************************
+   SUBROUTINE bloch_sums_of_distributed_cells(env, k_frac, cells, f_cells, f_k)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: f_cells(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: f_k(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bloch_sums_of_distributed_cells'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: partial_sum(:, :, :)
+      INTEGER                                            :: handle, rank
+      INTEGER, ALLOCATABLE                               :: n_k_of_rank(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: k_of_rank(:, :, :)
+
+      CALL timeset(routineN, handle)
+
+      ALLOCATE (n_k_of_rank(0:env%num_pe - 1), SOURCE=0)
+      n_k_of_rank(env%mepos) = SIZE(k_frac, 2)
+      CALL env%sum(n_k_of_rank)
+      ALLOCATE (k_of_rank(3, MAXVAL(n_k_of_rank), 0:env%num_pe - 1), SOURCE=0.0_dp)
+      k_of_rank(:, 1:SIZE(k_frac, 2), env%mepos) = k_frac
+      CALL env%sum(k_of_rank)
+      DO rank = 0, env%num_pe - 1
+         IF (n_k_of_rank(rank) == 0) CYCLE
+         CALL bloch_sums_of_cells(k_of_rank(:, 1:n_k_of_rank(rank), rank), cells, f_cells, partial_sum)
+         CALL env%sum(partial_sum, rank)
+         IF (rank == env%mepos) CALL MOVE_ALLOC(partial_sum, f_k)
+         IF (ALLOCATED(partial_sum)) DEALLOCATE (partial_sum)
+      END DO
+      IF (.NOT. ALLOCATED(f_k)) ALLOCATE (f_k(SIZE(f_cells, 1), SIZE(f_cells, 2), 0))
+
+      CALL timestop(handle)
+
+   END SUBROUTINE bloch_sums_of_distributed_cells
+
+! **************************************************************************************************
 !> \brief F(k) = Σ_R e^{ik·R} F_R for a list of k, as two real matrix products with cos(2π k·R) and
 !>        sin(2π k·R), blocks of k on the OpenMP threads.
 !> \param k_frac k in fractional coordinates
@@ -1223,8 +1256,9 @@ CONTAINS
 !> \param gaunt ∫ Y_a Y_b Y_LM dΩ
 !> \param n_rad number of radial basis functions of l
 !> \param radial_basis u_lp(r_i)
-!> \param cells cells R with AO functions on the grid of atom a
-!> \param valence_cells coefficients of the valence functions of cell R (local function, AO, cell)
+!> \param cells cells R of this rank with AO functions on the grid of atom a
+!> \param valence_cells coefficients of the valence functions of the cells R of this rank (local
+!>        function, AO, cell); the cells are distributed over the ranks
 !> \param hard coefficients of the steep functions of atom a in cell 0 (local function, AO)
 ! **************************************************************************************************
    SUBROUTINE one_centre_expansion_of_ao_functions(bs_env, atom_position, is_hard, l_function, &
@@ -1246,13 +1280,13 @@ CONTAINS
       REAL(KIND=dp), PARAMETER :: eps_hard_round_off = 1.0E-10_dp, eps_radial_basis = 1.0E-14_dp
 
       INTEGER                                            :: a, b, first_row, handle, i_angular, &
-                                                            i_own, i_R, i_radial, i_used, l, lm, &
-                                                            n_a, n_angular, n_ao, n_c, n_per_rank
+                                                            i_own, i_R, i_radial, l, lm, n_a, &
+                                                            n_angular, n_ao, n_c
       INTEGER, ALLOCATABLE                               :: cell_is_used(:), used_cells(:)
       LOGICAL, ALLOCATABLE                               :: is_steep(:)
-      REAL(KIND=dp), ALLOCATABLE :: eigenvalues(:, :), f(:, :, :), gathered(:, :, :, :), &
-         gram(:, :, :), grid_points(:, :), own_cells(:, :, :), unit_vectors(:, :), &
-         volume_weights(:), y(:, :), y_lm_weighted(:, :), y_times_y_b(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: eigenvalues(:, :), f(:, :, :), grid_points(:, :), &
+         radial_overlap(:, :, :), unit_vectors(:, :), volume_weights(:), y(:, :), &
+         y_lm_weighted(:, :), y_times_y_b(:, :)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
@@ -1289,10 +1323,10 @@ CONTAINS
       END DO
 
       ! radial basis of every l
-      ALLOCATE (gram(n_radial, n_radial, 0:l_function), eigenvalues(n_radial, 0:l_function), &
+      ALLOCATE (radial_overlap(n_radial, n_radial, 0:l_function), eigenvalues(n_radial, 0:l_function), &
                 f(n_radial, n_ao, n_a))
       ALLOCATE (cell_is_used(bs_env%nimages_3c), n_rad(0:l_function))
-      gram = 0.0_dp
+      radial_overlap = 0.0_dp
       cell_is_used = 0
       DO i_R = env%mepos + 1, bs_env%nimages_3c, env%num_pe
          CALL radial_functions_of_cell(bs_env, grid_points, atom_position, radius(n_radial), i_R, is_hard, &
@@ -1302,53 +1336,44 @@ CONTAINS
          DO a = 1, n_a
             l = INT(SQRT(REAL(a - 1, dp)))
             CALL dsyrk('U', 'N', n_radial, n_ao, 1.0_dp, f(:, :, a), n_radial, 1.0_dp, &
-                       gram(:, :, l), n_radial)
+                       radial_overlap(:, :, l), n_radial)
          END DO
       END DO
-      CALL env%sum(gram)
+      CALL env%sum(radial_overlap)
       CALL env%sum(cell_is_used)
       DO l = 0, l_function
-         CALL diamat_all(gram(:, :, l), eigenvalues(:, l))
+         CALL diamat_all(radial_overlap(:, :, l), eigenvalues(:, l))
       END DO
       n_rad(:) = COUNT(eigenvalues > eps_radial_basis*MAXVAL(eigenvalues), DIM=1)
       ALLOCATE (radial_basis(n_radial, MAXVAL(n_rad), 0:l_function))
       n_c = 0
       DO l = 0, l_function
-         radial_basis(:, 1:n_rad(l), l) = gram(:, n_radial - n_rad(l) + 1:n_radial, l)
+         radial_basis(:, 1:n_rad(l), l) = radial_overlap(:, n_radial - n_rad(l) + 1:n_radial, l)
          n_c = n_c + (2*l + 1)*n_rad(l)
       END DO
 
-      ! coefficients of the AO functions; each rank computes a block of cells, the blocks are
-      ! gathered
-      ALLOCATE (used_cells(COUNT(cell_is_used == 1)))
-      used_cells(:) = PACK([(i_R, i_R=1, SIZE(cell_is_used))], cell_is_used == 1)
-      ALLOCATE (cells(3, SIZE(used_cells)))
+      ! coefficients of the AO functions; every rank keeps its cells of the loop above
+      ALLOCATE (used_cells, SOURCE=PACK([(i_R, i_R=1, SIZE(cell_is_used))], cell_is_used == 1 .AND. &
+                                        MOD([(i_R - 1, i_R=1, SIZE(cell_is_used))], env%num_pe) == env%mepos))
+      ALLOCATE (cells(3, SIZE(used_cells)), valence_cells(n_c, n_ao, SIZE(used_cells)), hard(n_c, n_ao))
       cells(:, :) = bs_env%index_to_cell_3c(:, used_cells)
-      n_per_rank = (SIZE(used_cells) + env%num_pe - 1)/env%num_pe
-      ALLOCATE (own_cells(n_c, n_ao, n_per_rank), gathered(n_c, n_ao, n_per_rank, env%num_pe), &
-                hard(n_c, n_ao))
-      own_cells = 0.0_dp
       hard = 0.0_dp
-      DO i_used = env%mepos*n_per_rank + 1, MIN(SIZE(used_cells), (env%mepos + 1)*n_per_rank)
-         i_own = i_used - env%mepos*n_per_rank
-         CALL radial_functions_of_cell(bs_env, grid_points, atom_position, radius(n_radial), used_cells(i_used), &
+      DO i_own = 1, SIZE(used_cells)
+         CALL radial_functions_of_cell(bs_env, grid_points, atom_position, radius(n_radial), used_cells(i_own), &
                                        is_hard, y_lm_weighted, f)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-         !$OMP SHARED(f, i_own, n_a, n_rad, own_cells, radial_basis) &
+         !$OMP SHARED(f, i_own, n_a, n_rad, valence_cells, radial_basis) &
          !$OMP PRIVATE(first_row, l)
          DO a = 1, n_a
             l = INT(SQRT(REAL(a - 1, dp)))
             first_row = SUM([((2*lm + 1)*n_rad(lm), lm=0, l - 1)]) + (a - l**2 - 1)*n_rad(l) + 1
-            own_cells(first_row:first_row + n_rad(l) - 1, :, i_own) = &
+            valence_cells(first_row:first_row + n_rad(l) - 1, :, i_own) = &
                MATMUL(TRANSPOSE(radial_basis(:, 1:n_rad(l), l)), f(:, :, a))
          END DO
          !$OMP END PARALLEL DO
-         IF (ALL(cells(:, i_used) == 0)) hard(:, :) = own_cells(:, :, i_own)
-         own_cells(:, PACK([(b, b=1, n_ao)], is_steep), i_own) = 0.0_dp
+         IF (ALL(cells(:, i_own) == 0)) hard(:, :) = valence_cells(:, :, i_own)
+         valence_cells(:, PACK([(b, b=1, n_ao)], is_steep), i_own) = 0.0_dp
       END DO
-      CALL env%allgather(own_cells, gathered)
-      ALLOCATE (valence_cells(n_c, n_ao, SIZE(used_cells)))
-      valence_cells(:, :, :) = RESHAPE(gathered, SHAPE(valence_cells))
       CALL env%sum(hard)
       hard(:, PACK([(b, b=1, n_ao)],.NOT. is_hard)) = 0.0_dp
       ! a steep function has only the l of its own atom; the other l are round-off of the angular
@@ -2038,7 +2063,7 @@ CONTAINS
          l_max = INT(SQRT(REAL(MAXVAL(fit_lm(atom_fits)) - 1, dp)))
          n_lm = (l_max + 1)**2
          ! angular grid of the one-centre expansion for the RI functions of the other atoms
-         CALL atom_grid_and_coulomb_kernel(n_radial_one_centre, l_one_centre, radius, unit_vectors, &
+         CALL atom_grid_and_coulomb_kernel(n_radial_one_centre, one_centre_lmax(bs_env, i_atom), radius, unit_vectors, &
                                            volume_weights, y_lm_weighted, coulomb_kernel)
          ! h r³ (v_c - v_s(c)) on the radial grid, up to the last radius where it is not zero
          ALLOCATE (potential(SIZE(radius), SIZE(atom_fits)))
@@ -2333,55 +2358,6 @@ CONTAINS
    END SUBROUTINE reciprocal_vectors_q_plus_G
 
 ! **************************************************************************************************
-!> \brief Madelung constant v_M of the Born-von Kármán supercell (N_1 a_1, N_2 a_2, N_3 a_3) of the
-!>        k mesh: minus the Ewald potential of a point charge in a neutralising background at its
-!>        own position. The q → 0 limit of the exchange of a pair density with charge c is -v_M
-!>        |c|².
-!> \param bs_env ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION madelung_constant_of_bvk_supercell(bs_env) RESULT(madelung)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp)                                      :: madelung
-
-      REAL(KIND=dp), PARAMETER                           :: eta = 0.05_dp
-
-      INTEGER                                            :: i, n_max(3), t1, t2, t3
-      REAL(KIND=dp)                                      :: G(3), L(3), lattice(3, 3), recip(3, 3), &
-                                                            volume
-
-      DO i = 1, 3
-         lattice(:, i) = bs_env%ri_rs%cell%hmat(:, i)*REAL(bs_env%kpoints_scf_desymm%nkp_grid(i), &
-                                                           dp)
-      END DO
-      volume = ABS(bs_env%ri_rs%cell%deth)*REAL(PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid), dp)
-      recip(:, :) = twopi*TRANSPOSE(inv_3x3(lattice))
-      madelung = 2.0_dp*SQRT(eta/pi) + pi/(eta*volume)
-      ! erfc(√η L)/L < 1E-16 for L > 6.3/√η; exp(-G²/4η) < 1E-16 for G > 2√(37η)
-      n_max(:) = CEILING(6.3_dp/SQRT(eta)*NORM2(inv_3x3(lattice), DIM=2)) + 1
-      DO t1 = -n_max(1), n_max(1)
-         DO t2 = -n_max(2), n_max(2)
-            DO t3 = -n_max(3), n_max(3)
-               IF (ALL([t1, t2, t3] == 0)) CYCLE
-               L(:) = MATMUL(lattice, REAL([t1, t2, t3], dp))
-               madelung = madelung - ERFC(SQRT(eta)*NORM2(L))/NORM2(L)
-            END DO
-         END DO
-      END DO
-      n_max(:) = CEILING(2.0_dp*SQRT(37.0_dp*eta)*NORM2(lattice, DIM=1)/twopi) + 1
-      DO t1 = -n_max(1), n_max(1)
-         DO t2 = -n_max(2), n_max(2)
-            DO t3 = -n_max(3), n_max(3)
-               IF (ALL([t1, t2, t3] == 0)) CYCLE
-               G(:) = MATMUL(recip, REAL([t1, t2, t3], dp))
-               madelung = madelung - fourpi/volume*EXP(-SUM(G**2)/(4.0_dp*eta))/SUM(G**2)
-            END DO
-         END DO
-      END DO
-
-   END FUNCTION madelung_constant_of_bvk_supercell
-
-! **************************************************************************************************
 !> \brief Compensation Gaussians of the atoms a with steep (core) functions, unit multipole,
 !>
 !>           g(r) = 2β^(l+3/2)/Γ(l+3/2) r^l exp(-β r²) Y_lm(r̂),   ∫ r^l Y_lm g = 1,
@@ -2433,7 +2409,6 @@ CONTAINS
             END DO
             IF (l_core < 0) CYCLE
             l_max = MAX(2, l_core + MAXVAL(basis%lmax) + 1)
-            CPASSERT(l_max <= l_one_centre)
             SELECT CASE (gaussian_set)
             CASE (smooth_gaussian_set)
                distance = HUGE(1.0_dp)
@@ -2623,22 +2598,30 @@ CONTAINS
    END FUNCTION compensation_gaussians_fourier
 
 ! **************************************************************************************************
-!> \brief Index of Γ in kpoints_DOS (the last k point at Γ), zero if there is none.
+!> \brief Largest angular momentum of the one-centre expansion around atom a: l_core + l_basis + 1
+!>        (l_core, l_basis largest l of the steep and of all functions of a), at least
+!>        l_one_centre_min.
 !> \param bs_env ...
+!> \param i_atom atom a
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION gamma_index_of_kpoints_DOS(bs_env) RESULT(i_gamma)
+   FUNCTION one_centre_lmax(bs_env, i_atom) RESULT(l_max)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER                                            :: i_gamma
+      INTEGER, INTENT(IN)                                :: i_atom
+      INTEGER                                            :: l_max
 
-      INTEGER                                            :: i_kp
+      INTEGER                                            :: iset, l_core
+      TYPE(gto_basis_set_type), POINTER                  :: basis
 
-      i_gamma = 0
-      DO i_kp = 1, bs_env%kpoints_DOS%nkp
-         IF (ALL(ABS(bs_env%kpoints_DOS%xkp(:, i_kp)) < 1.0E-12_dp)) i_gamma = i_kp
+      basis => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(i_atom)%atomic_kind%kind_number)%gto_basis_set
+      l_core = -1
+      DO iset = 1, basis%nset
+         IF (ANY(bs_env%valence_aos == bs_env%i_ao_start_from_atom(i_atom) + basis%first_sgf(1, iset) - 1)) CYCLE
+         l_core = MAX(l_core, basis%lmax(iset))
       END DO
+      l_max = MAX(l_one_centre_min, l_core + MAXVAL(basis%lmax) + 1)
 
-   END FUNCTION gamma_index_of_kpoints_DOS
+   END FUNCTION one_centre_lmax
 
 ! **************************************************************************************************
 !> \brief Cell of class cls of the k mesh: (i1, i2, i3) with 0 <= i < mesh, cls = 1 + i1 + mesh1 (i2
