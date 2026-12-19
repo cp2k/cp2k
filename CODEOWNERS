@@ -65,6 +65,7 @@
 
 # Pseudopotentials
 /src/pseudopotentials/       @DCM-Uni-Paderborn
+/src/qs_upf/                 @DCM-Uni-Paderborn
 
 # Dispersion
 /src/qs_dispersion_*         @jpoto

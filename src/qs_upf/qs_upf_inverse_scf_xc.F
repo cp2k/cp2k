@@ -52,7 +52,7 @@ MODULE qs_upf_inverse_scf_xc
                                               upf_radial_fields_type
    USE xc_input_constants,              ONLY: xc_deriv_pw,&
                                               xc_rho_no_smooth
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

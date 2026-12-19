@@ -33,7 +33,7 @@ MODULE qs_upf_inverse_core
    USE upf_types,                       ONLY: atom_upfpot_type,&
                                               upf_nlcc_kinetic
    USE virial_types,                    ONLY: virial_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

@@ -14,7 +14,7 @@ MODULE qs_upf_inverse_atom_grid
                                               periodic_atom_image_partition_from_layout,&
                                               skala_partition_workspace_type,&
                                               skala_periodic_partition_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

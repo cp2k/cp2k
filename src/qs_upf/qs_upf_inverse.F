@@ -43,7 +43,7 @@ MODULE qs_upf_inverse
                                               upf_projector_init
    USE upf_radial_fields,               ONLY: upf_radial_fields_evaluate,&
                                               upf_radial_fields_periodic
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

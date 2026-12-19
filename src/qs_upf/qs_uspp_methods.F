@@ -13,7 +13,7 @@ MODULE qs_uspp_methods
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type
    USE qs_uspp_types,                   ONLY: qs_uspp_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

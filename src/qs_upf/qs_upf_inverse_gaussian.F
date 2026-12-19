@@ -33,7 +33,7 @@ MODULE qs_upf_inverse_gaussian
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_gaussian_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

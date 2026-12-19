@@ -29,7 +29,7 @@ MODULE qs_upf_inverse_forces
    USE qs_upf_inverse_scf_xc,           ONLY: qs_upf_inverse_scf_xc_response
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE virial_types,                    ONLY: virial_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -89,8 +89,10 @@ CONTAINS
          CALL vtau(spin)%create(potential(spin)%pw_grid)
          vtau(spin)%array = 0.0_dp
          IF (PRESENT(kinetic_potential)) THEN
-            CPASSERT(ASSOCIATED(kinetic_potential(spin)%pw_grid, potential(spin)%pw_grid))
-            vtau(spin)%array = kinetic_potential(spin)%array
+            ASSOCIATE (vkin => kinetic_potential(spin))
+               CPASSERT(ASSOCIATED(vkin%pw_grid, potential(spin)%pw_grid))
+               vtau(spin)%array = vkin%array
+            END ASSOCIATE
          END IF
          DO axis = 1, 3
             CALL vgradient(axis, spin)%create(potential(spin)%pw_grid)
@@ -115,7 +117,7 @@ CONTAINS
       END DO
       IF (virial%pv_availability .AND. .NOT. virial%pv_numer) THEN
          IF (ANY(cell%perd == 0)) THEN
-            CPABORT("Inverse analytic stress requires periodic electrostatics in all directions")
+            CPABORT("Inverse analytic stress requires fully periodic electrostatics")
          END IF
          CALL qs_rho_get(rho, rho_r=density, tau_r=kinetic_density)
          CPASSERT(SIZE(density) == nspin)

@@ -65,21 +65,21 @@ list(
   pseudopotentials/upf_inverse_quadrature.F
   pseudopotentials/upf_radial_fields.F
   pseudopotentials/uspp_augmentation.F
-  qs_upf_inverse.F
-  qs_upf_inverse_atom_grid.F
-  qs_upf_inverse_augmentation.F
-  qs_upf_inverse_core.F
-  qs_upf_inverse_forces.F
-  qs_upf_inverse_gaussian.F
-  qs_upf_inverse_grid.F
-  qs_upf_inverse_kpoints.F
-  qs_upf_inverse_paw.F
-  qs_upf_inverse_scf.F
-  qs_upf_inverse_scf_xc.F
-  qs_upf_inverse_types.F
-  qs_upf_inverse_xc.F
-  qs_uspp_methods.F
-  qs_uspp_types.F
+  qs_upf/qs_upf_inverse.F
+  qs_upf/qs_upf_inverse_atom_grid.F
+  qs_upf/qs_upf_inverse_augmentation.F
+  qs_upf/qs_upf_inverse_core.F
+  qs_upf/qs_upf_inverse_forces.F
+  qs_upf/qs_upf_inverse_gaussian.F
+  qs_upf/qs_upf_inverse_grid.F
+  qs_upf/qs_upf_inverse_kpoints.F
+  qs_upf/qs_upf_inverse_paw.F
+  qs_upf/qs_upf_inverse_scf.F
+  qs_upf/qs_upf_inverse_scf_xc.F
+  qs_upf/qs_upf_inverse_types.F
+  qs_upf/qs_upf_inverse_xc.F
+  qs_upf/qs_uspp_methods.F
+  qs_upf/qs_uspp_types.F
   pseudopotentials/atom_upf.F
   pseudopotentials/upf_projector_integrals.F
   pseudopotentials/upf_local_integrals.F

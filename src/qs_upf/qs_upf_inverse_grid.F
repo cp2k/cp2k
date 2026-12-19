@@ -53,7 +53,7 @@ MODULE qs_upf_inverse_grid
                                               upf_inverse_semilocal_response,&
                                               upf_inverse_smooth_density
    USE upf_radial_fields,               ONLY: upf_radial_fields_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -884,7 +884,8 @@ CONTAINS
       INTEGER, POINTER                                   :: cols(:), rows(:)
 
       CALL dbcsr_get_info(matrix, row_blk_size=rows, col_blk_size=cols)
-      CPASSERT(SIZE(rows) == SIZE(frame%ao_first) .AND. SIZE(cols) == SIZE(frame%ao_first))
+      CPASSERT(SIZE(rows) == SIZE(frame%ao_first))
+      CPASSERT(SIZE(cols) == SIZE(frame%ao_first))
       CPASSERT(ALL(rows == frame%ao_last - frame%ao_first + 1))
       CPASSERT(ALL(cols == rows))
    END SUBROUTINE check_matrix
@@ -905,7 +906,8 @@ CONTAINS
       CPASSERT(ALL(field%pw_grid%bounds_local == frame%bounds_local))
       CPASSERT(ALL(field%pw_grid%npts == frame%npts))
       CPASSERT(field%pw_grid%para%mode == frame%mode)
-      CPASSERT(ALL(field%pw_grid%dh == frame%dh) .AND. field%pw_grid%dvol == frame%dvol)
+      CPASSERT(ALL(field%pw_grid%dh == frame%dh))
+      CPASSERT(field%pw_grid%dvol == frame%dvol)
       extents = MAX(0, frame%bounds_local(2, :) - frame%bounds_local(1, :) + 1)
       CPASSERT(ALL(SHAPE(field%array) == extents))
       IF (SIZE(field%array) > 0) THEN
