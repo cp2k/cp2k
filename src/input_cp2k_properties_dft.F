@@ -52,6 +52,7 @@ MODULE input_cp2k_properties_dft
    USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
                                               add_minimax_keywords,&
                                               add_ri_keywords,&
+                                              add_separate_core_valence_basis_keyword,&
                                               create_ri_rs_section
    USE input_cp2k_xas,                  ONLY: create_xas_tdp_section
    USE input_cp2k_xc,                   ONLY: create_xc_section
@@ -2608,39 +2609,20 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="FROZEN_CORE_BELOW_VBM", &
                           description="Energy that defines the core bands in all-electron GW "// &
-                          "with k-points and RI-RS: every occupied band more than "// &
-                          "this energy below the valence band maximum at every "// &
-                          "k-point is a core band. Use it for calculations "// &
-                          "without pseudopotentials: core bands are left out of "// &
-                          "the polarizability and the correlation self-energy and "// &
-                          "enter only the exchange self-energy. The AO basis is "// &
-                          "split into core and valence functions "// &
-                          "(SEPARATE_CORE_VALENCE_BASIS); the core functions "// &
-                          "never enter the RI-RS grid, and all exchange terms "// &
-                          "with a core function are integrated on atom-centred "// &
-                          "grids. The default -1 switches the frozen core off.", &
+                          "with k-points and RI-RS: every occupied band more than this energy "// &
+                          "below the valence band maximum at every k-point is a core band. Use it "// &
+                          "for calculations without pseudopotentials: core bands are left out of "// &
+                          "the polarizability and the correlation self-energy and enter only the "// &
+                          "exchange self-energy. The AO basis is then split into core and valence "// &
+                          "functions (SEPARATE_CORE_VALENCE_BASIS). The default -1 switches "// &
+                          "the frozen core off.", &
                           usage="FROZEN_CORE_BELOW_VBM [eV] 300", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
                           type_of_var=real_t, unit_str="eV")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
-                          description="Gaussian exponent in bohr^-2 that splits the AO basis "// &
-                          "into core functions (all exponents of a contracted "// &
-                          "function above this value) and valence functions (all "// &
-                          "exponents at or below it). All-electron GW with "// &
-                          "FROZEN_CORE_BELOW_VBM needs this split, because the "// &
-                          "real-space grid of RI-RS can only represent the "// &
-                          "valence functions. Give one value for all angular "// &
-                          "momenta or one value per angular momentum l = 0, 1, 2, "// &
-                          "...; the last value holds for all higher l. A "// &
-                          "contracted function with exponents on both sides stops "// &
-                          "the calculation.", &
-                          usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
-                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
+      CALL add_separate_core_valence_basis_keyword(section)
 
       NULLIFY (subsection)
       CALL section_create(subsection, __LOCATION__, name="COHSEX", &

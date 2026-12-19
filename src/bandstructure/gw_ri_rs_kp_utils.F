@@ -40,7 +40,8 @@ MODULE gw_ri_rs_kp_utils
                                               coulomb_of_compensation_gaussians,&
                                               coulomb_of_ri_functions_and_compensation_gaussians,&
                                               fit_gaussian_set
-   USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
+   USE gw_ri_rs_kp_types,               ONLY: compensation_gaussians_type,&
+                                              gwkp_type,&
                                               sigma_projection_type
    USE input_constants,                 ONLY: G0W0,&
                                               evGW0
@@ -1083,9 +1084,8 @@ CONTAINS
          leak_x(:, :, :), M_zero_inv(:, :), smooth_fit_coulomb(:, :, :), v0(:), X0(:, :), &
          x_coefficients(:, :)
       INTEGER                                            :: c, handle, n_aux, n_RI, P
-      INTEGER, ALLOCATABLE                               :: fit_atom(:), fit_lm(:)
       REAL(KIND=dp)                                      :: charge_norm
-      REAL(KIND=dp), ALLOCATABLE                         :: fit_exponent(:)
+      TYPE(compensation_gaussians_type)                  :: fit
 
       CALL timeset(routineN, handle)
 
@@ -1094,13 +1094,13 @@ CONTAINS
       n_RI = bs_env%n_RI
       n_aux = n_RI
       IF (ALLOCATED(gwkp_env%compensation_row_sign)) THEN
-         CALL compensation_gaussians_of_atoms(bs_env, fit_gaussian_set, fit_atom, fit_lm, fit_exponent)
-         n_aux = n_RI + SIZE(fit_atom)
+         CALL compensation_gaussians_of_atoms(bs_env, fit_gaussian_set, fit)
+         n_aux = n_RI + SIZE(fit%atom)
       END IF
       ALLOCATE (v0(n_aux), SOURCE=z_zero)
       v0(1:n_RI) = MATMUL(M_zero_inv, charge_hat)
       ! charge √(4π) Q of the l = 0 compensation Gaussians
-      IF (n_aux > n_RI) WHERE (fit_lm == 1) v0(n_RI + 1:) = SQRT(fourpi)/charge_norm
+      IF (n_aux > n_RI) WHERE (fit%lm == 1) v0(n_RI + 1:) = SQRT(fourpi)/charge_norm
       ! The fitted densities enter χ as Z^H ρ = M d. Neutralise the fitted coefficients d, which are
       ! continuous in q: X0 = Σ (Z(0)^H ρ) m* becomes M(0)^-1 X0 = Σ d m*, and M(q) M(0)^-1 X0 at q.
       ! Carrying X0 itself to q would let M(q)^-1 amplify its O(q) mismatch in ill-conditioned metrics.
@@ -1135,7 +1135,7 @@ CONTAINS
          leak_e(1:n_RI, :) = gwkp_env%leak_e
          leak_x(1:n_RI, :, :) = gwkp_env%leak_x
          DO c = 1, n_aux - n_RI
-            P = FINDLOC(gwkp_env%ri_function_atom, fit_atom(c), 1)
+            P = FINDLOC(gwkp_env%ri_function_atom, fit%atom(c), 1)
             leak_x(n_RI + c, :, :) = SPREAD(X0(n_RI + c, :), 2, SIZE(leak_x, 3))* &
                                      SPREAD(gwkp_env%leak_bloch_phases(P, :), 1, SIZE(leak_x, 2))
          END DO
@@ -1504,10 +1504,8 @@ CONTAINS
          ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
          CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, coulomb_q, 1, bs_env%para_env, &
                                         fft_stencil_work, G_grid_k)
-         ! all-electron GW: V(q = 0) without its G = 0 term and no Γ-point correction; the q → 0
-         ! limit
-         ! of the whole pair densities, valence and steep parts, is added in
-         ! add_sigma_x_of_steep_functions
+         ! all-electron: V(q = 0) without its G = 0 term and no Γ-point correction; the q → 0 limit
+         ! of the whole pair densities, valence and steep parts, is in add_sigma_x_of_steep_functions
          IF (.NOT. frozen_core) THEN
             CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, &
                                                 q_order=fft_stencil_work%input_to_native, &
@@ -1515,8 +1513,7 @@ CONTAINS
          END IF
          CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=V_grid_R)
          IF (.NOT. frozen_core) THEN
-            CALL add_gamma_corr_ll(bs_env, bs_env%ri_rs_kp%cells_R_of_k_mesh, &
-                                   head_cell_coefficient, &
+            CALL add_gamma_corr_ll(bs_env, bs_env%ri_rs_kp%cells_R_of_k_mesh, head_cell_coefficient, &
                                    bs_env%ri_rs_kp%Z_lP_zero(:, 1, 1), fft_stencil_work, V_grid_R)
          END IF
          DO ispin = 1, bs_env%n_spin
@@ -1616,19 +1613,12 @@ CONTAINS
          IF (i_z == 0 .OR. MODULO(i_q, n_rank) /= env%mepos) CYCLE
          CALL zgemm('N', 'N', n_grid, n_f, bs_env%n_RI, z_one, bs_env%ri_rs_kp%Z_lP_q(:, :, i_z), n_grid, &
                     fit_coulomb(:, :, i_z), bs_env%n_RI, z_zero, potential(:, :, i_own), n_grid)
-      END DO
-      DO i_own = 1, SIZE(own_q)
-         i_q = own_q(i_own)
-         IF (bs_env%ri_rs_kp%local_index_of_q(i_q) == 0 .OR. MODULO(i_q, n_rank) /= env%mepos .OR. &
-             bs_env%ri_rs_kp%index_of_minus_q(i_q) == i_q) THEN
-            CYCLE
+         IF (bs_env%ri_rs_kp%index_of_minus_q(i_q) /= i_q) THEN
+            potential(:, :, FINDLOC(own_q, bs_env%ri_rs_kp%index_of_minus_q(i_q), 1)) = CONJG(potential(:, :, i_own))
          END IF
-         potential(:, :, FINDLOC(own_q, bs_env%ri_rs_kp%index_of_minus_q(i_q), &
-                                 1)) = CONJG(potential(:, :, i_own))
       END DO
 
-      ! all-to-all: per destination rank its grid points, for the own q (ascending) and all
-      ! functions
+      ! all-to-all: per destination rank its grid points, for the own q (ascending) and all functions
       ALLOCATE (send_counts(0:n_rank - 1), send_displs(0:n_rank - 1), recv_counts(0:n_rank - 1), &
                 recv_displs(0:n_rank - 1))
       n_own_points = first_point(env%mepos + 2) - first_point(env%mepos + 1)

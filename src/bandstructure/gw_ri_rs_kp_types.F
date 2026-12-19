@@ -26,6 +26,33 @@ MODULE gw_ri_rs_kp_types
    PUBLIC :: rpa_forces_stress_type
    PUBLIC :: gamma_atom_projection_type, gamma_correction_type, gwkp_type, &
              sigma_projection_type
+   PUBLIC :: compensation_gaussians_type, compensation_steep_pairs_type, one_centre_expansion_type
+
+   ! Compensation Gaussians g_c of the atoms with steep AO functions (compensation_gaussians_of_atoms):
+   ! atom, lm = l² + l + m + 1 and exponent of each c; index and exponent of the smooth Gaussian s(c)
+   ! of the same atom and lm; atom positions folded into the cell; largest l of the one-centre
+   ! expansion of each atom
+   TYPE compensation_gaussians_type
+      INTEGER, ALLOCATABLE       :: atom(:), lm(:), smooth_index(:), l_one_centre(:)
+      REAL(KIND=dp), ALLOCATABLE :: exponent(:), smooth_exponent(:), atom_positions(:, :)
+   END TYPE compensation_gaussians_type
+
+   ! Pairs (c, h) of a compensation Gaussian c and a steep function h of the same atom, ordered by c:
+   ! the steep AO functions of all atoms, and per pair h, c and the index of h in hard_aos
+   TYPE compensation_steep_pairs_type
+      INTEGER, ALLOCATABLE :: hard_aos(:), ao(:), comp(:), hard(:)
+   END TYPE compensation_steep_pairs_type
+
+   ! One-centre expansion of the AO functions around an atom (one_centre_expansion_of_ao_functions):
+   ! l <= l_max, radial grid r_i, Coulomb kernel K_L(r_i, r_j), ∫ Y_a Y_b Y_LM dΩ, n_rad(l) radial
+   ! basis functions u_lp(r_i), coefficients of the valence functions of the cells R of this rank and
+   ! of the steep functions of the atom in cell 0
+   TYPE one_centre_expansion_type
+      INTEGER                    :: l_max = 0
+      INTEGER, ALLOCATABLE       :: n_rad(:), cells(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: radius(:), coulomb_kernel(:, :, :), gaunt(:, :, :), &
+                                    radial_basis(:, :, :), valence_cells(:, :, :), hard(:, :)
+   END TYPE one_centre_expansion_type
 
    ! Γ-point correction of W per real-space cell R, kept factored from the grid vectors:
    ! head_cell_tau(R,τ) multiplies Z_l0 Z_l'0*, and the wing of R at τ is

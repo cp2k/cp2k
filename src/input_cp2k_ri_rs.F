@@ -42,6 +42,7 @@ MODULE input_cp2k_ri_rs
              add_minimax_keywords, &
              add_restart_file_name_keyword, &
              add_ri_keywords, &
+             add_separate_core_valence_basis_keyword, &
              create_ri_rs_rpa_section, &
              create_ri_rs_section
 
@@ -141,6 +142,34 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE add_restart_file_name_keyword
+
+! **************************************************************************************************
+!> \brief Adds the keyword SEPARATE_CORE_VALENCE_BASIS of all-electron RPA and GW with a frozen core
+!> \param section GW or RI_RS_RPA input section
+! **************************************************************************************************
+   SUBROUTINE add_separate_core_valence_basis_keyword(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
+                          description="Gaussian exponent in bohr^-2 that splits the AO basis into "// &
+                          "core functions (all exponents of a contracted function above this value) "// &
+                          "and valence functions (all exponents at or below it). The RI-RS grid can "// &
+                          "represent only the valence functions, so only they enter it; the exchange "// &
+                          "terms with core functions are integrated on atom-centred grids. "// &
+                          "Needs the frozen core (GW%FROZEN_CORE_BELOW_VBM, "// &
+                          "RI_RS_RPA%FROZEN_CORE_BELOW_FERMI_LEVEL). Give one value for all angular "// &
+                          "momenta or one value per l = 0, 1, 2, ...; the last value holds for all "// &
+                          "higher l. A contracted function with exponents on both sides stops the "// &
+                          "calculation.", &
+                          usage="SEPARATE_CORE_VALENCE_BASIS 10.0", &
+                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE add_separate_core_valence_basis_keyword
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the resolution of the identity: regularization and RI metric
@@ -541,18 +570,7 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
-                          description="Gaussian exponent in bohr^-2 that splits the AO basis into "// &
-                          "core functions (all exponents of a contracted function above this value) "// &
-                          "and valence functions. Only the valence functions enter the RI-RS grid, "// &
-                          "which makes all-electron RPA with a frozen core much cheaper; the exchange "// &
-                          "terms with core functions are integrated on atom-centred grids. Needs "// &
-                          "FROZEN_CORE_BELOW_FERMI_LEVEL. Give one value for all angular momenta or "// &
-                          "one value per l = 0, 1, 2, ...; the last value holds for all higher l.", &
-                          usage="SEPARATE_CORE_VALENCE_BASIS 10.0", &
-                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
+      CALL add_separate_core_valence_basis_keyword(section)
 
       CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
 

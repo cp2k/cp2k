@@ -370,16 +370,13 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: rpa_sec
 
       INTEGER                                            :: ikp, ispin, n_core, n_core_max, &
-                                                            n_core_min, n_l, nkp
+                                                            n_core_min, nkp
       LOGICAL                                            :: split_explicit
       REAL(KIND=dp)                                      :: core_below_fermi_level, core_top, &
                                                             valence_bottom
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: threshold_per_l
 
-      CALL section_vals_val_get(rpa_sec, "FROZEN_CORE_BELOW_FERMI_LEVEL", &
-                                r_val=core_below_fermi_level)
-      CALL section_vals_val_get(rpa_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l, &
-                                explicit=split_explicit)
+      CALL section_vals_val_get(rpa_sec, "FROZEN_CORE_BELOW_FERMI_LEVEL", r_val=core_below_fermi_level)
+      CALL section_vals_val_get(rpa_sec, "SEPARATE_CORE_VALENCE_BASIS", explicit=split_explicit)
       bs_env%n_frozen_core_bands = 0
       IF (split_explicit .AND. core_below_fermi_level < 0.0_dp) THEN
          CPABORT("SEPARATE_CORE_VALENCE_BASIS needs FROZEN_CORE_BELOW_FERMI_LEVEL")
@@ -390,9 +387,6 @@ CONTAINS
          IF (bs_env%temperature > 0.0_dp) THEN
             CPABORT("SEPARATE_CORE_VALENCE_BASIS is not implemented with SCF%SMEAR")
          END IF
-         n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
-         bs_env%core_valence_exponent_threshold(0:n_l - 1) = threshold_per_l(1:n_l)
-         bs_env%core_valence_exponent_threshold(n_l:) = threshold_per_l(n_l)
          bs_env%core_functions_off_grid = .TRUE.
       END IF
 
@@ -543,7 +537,7 @@ CONTAINS
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
       CALL section_vals_val_get(gw_sec, "FROZEN_CORE_BELOW_VBM", r_val=bs_env%frozen_core_below_vbm)
-      CALL section_vals_val_get(gw_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l)
+      CALL section_vals_val_get(chi_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l)
       ! one value per l = 0, 1, ...; the last value holds for all higher l
       n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
       bs_env%core_valence_exponent_threshold(0:n_l - 1) = threshold_per_l(1:n_l)
@@ -1060,15 +1054,12 @@ CONTAINS
    END SUBROUTINE setup_AO_and_RI_basis_set
 
 ! **************************************************************************************************
-!> \brief All-electron GW with frozen core (GW%FROZEN_CORE_BELOW_VBM): every contracted function of
-!>        the
-!>        AO basis is a core function (all its exponents above GW%SEPARATE_CORE_VALENCE_BASIS of its
-!>        angular momentum; the smallest value of its l range for sets with several l) or a valence
-!>        function (all its exponents at most this value); the calculation stops for a contracted
-!>        function with exponents on both sides. The valence basis sets go to
-!>        bs_env%basis_set_AO_valence (RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ), the indices μ
-!>        of
-!>        the valence functions in the full basis to bs_env%valence_aos.
+!> \brief Splits the AO basis of all-electron GW and RPA with frozen core into core functions (all
+!>        exponents of a contracted function above SEPARATE_CORE_VALENCE_BASIS of its l, the smallest
+!>        value of its l range for sets with several l) and valence functions (all exponents at most
+!>        this value); a contracted function with exponents on both sides stops the calculation.
+!>        The valence basis sets go to bs_env%basis_set_AO_valence, the indices μ of the valence
+!>        functions in the full basis to bs_env%valence_aos.
 !> \param bs_env ...
 !> \param particle_set ...
 ! **************************************************************************************************
@@ -1090,36 +1081,27 @@ CONTAINS
       ALLOCATE (bs_env%basis_set_AO_valence(nkind), ao_is_valence(bs_env%n_ao))
       DO ikind = 1, nkind
          basis => bs_env%basis_set_AO(ikind)%gto_basis_set
-         ALLOCATE (is_valence_set(basis%nset), is_valence_sgf(basis%nsgf))
-         is_valence_sgf(:) = .FALSE.
+         ALLOCATE (is_valence_set(basis%nset))
          DO iset = 1, basis%nset
-            threshold = MINVAL(bs_env%core_valence_exponent_threshold(basis%lmin(iset): &
-                                                                      basis%lmax(iset)))
+            threshold = MINVAL(bs_env%core_valence_exponent_threshold(basis%lmin(iset):basis%lmax(iset)))
             ASSOCIATE (zet => basis%zet(1:basis%npgf(iset), iset))
                IF (MINVAL(zet) <= threshold .AND. MAXVAL(zet) > threshold) THEN
-                  WRITE (message, '(A,I0,A,ES10.3,A)') 'GW%SEPARATE_CORE_VALENCE_BASIS: set ', &
-                     iset, &
-                     ' of basis set '//TRIM(basis%name)//' has exponents below and above ', &
-                     threshold, &
+                  WRITE (message, '(A,I0,A,ES10.3,A)') 'SEPARATE_CORE_VALENCE_BASIS: set ', iset, &
+                     ' of basis set '//TRIM(basis%name)//' has exponents below and above ', threshold, &
                      ' bohr^-2; every contracted function must be a core or a valence function.'
                   CALL cp_abort(__LOCATION__, TRIM(message))
                END IF
                is_valence_set(iset) = MAXVAL(zet) <= threshold
             END ASSOCIATE
-            IF (is_valence_set(iset)) THEN
-               is_valence_sgf(basis%first_sgf(1, iset):basis%last_sgf(basis%nshell(iset), &
-                                                                      iset)) = .TRUE.
-            END IF
          END DO
          IF (.NOT. ANY(is_valence_set)) THEN
-            CALL cp_abort(__LOCATION__, &
-                          'GW%SEPARATE_CORE_VALENCE_BASIS: basis set '//TRIM(basis%name)// &
+            CALL cp_abort(__LOCATION__, 'SEPARATE_CORE_VALENCE_BASIS: basis set '//TRIM(basis%name)// &
                           ' has no valence function.')
          END IF
 
          NULLIFY (valence)
          CALL allocate_gto_basis_set(valence)
-         CALL valence_sets_of_basis_set(basis, is_valence_set, valence)
+         CALL valence_sets_of_basis_set(basis, is_valence_set, valence, is_valence_sgf)
          bs_env%basis_set_AO_valence(ikind)%gto_basis_set => valence
 
          first_ao = 1
@@ -1146,17 +1128,17 @@ CONTAINS
 !> \param basis ...
 !> \param is_valence_set ...
 !> \param valence allocated basis set that receives the valence sets of basis
+!> \param is_valence_sgf spherical functions of basis that are in valence
 ! **************************************************************************************************
-   SUBROUTINE valence_sets_of_basis_set(basis, is_valence_set, valence)
+   SUBROUTINE valence_sets_of_basis_set(basis, is_valence_set, valence, is_valence_sgf)
       TYPE(gto_basis_set_type), POINTER                  :: basis
       LOGICAL, INTENT(IN)                                :: is_valence_set(:)
       TYPE(gto_basis_set_type), POINTER                  :: valence
+      LOGICAL, ALLOCATABLE, INTENT(OUT)                  :: is_valence_sgf(:)
 
-      INTEGER                                            :: first_cgf, first_sgf, i_cgf, i_sgf, &
-                                                            iset, jset, last_cgf, last_sgf, n_cgf, &
-                                                            n_sgf
+      INTEGER                                            :: i_cgf, i_sgf, iset, jset, n_cgf, n_sgf
       INTEGER, ALLOCATABLE                               :: cgf(:), sets(:), sgf(:)
-      LOGICAL, ALLOCATABLE                               :: is_valence_cgf(:), is_valence_sgf(:)
+      LOGICAL, ALLOCATABLE                               :: is_valence_cgf(:)
 
       ALLOCATE (is_valence_cgf(basis%ncgf), is_valence_sgf(basis%nsgf), SOURCE=.FALSE.)
       DO iset = 1, basis%nset
@@ -1171,26 +1153,19 @@ CONTAINS
       valence%name = basis%name
       valence%aliases = basis%aliases
       valence%norm_type = basis%norm_type
+      valence%short_kind_radius = basis%short_kind_radius
       valence%nset = SIZE(sets)
       valence%ncgf = SIZE(cgf)
       valence%nsgf = SIZE(sgf)
-      ALLOCATE (valence%cgf_symbol(valence%ncgf), valence%norm_cgf(valence%ncgf), &
-                valence%lx(valence%ncgf), &
-                valence%ly(valence%ncgf), valence%lz(valence%ncgf))
-      ALLOCATE (valence%sgf_symbol(valence%nsgf), valence%m(valence%nsgf))
-      ALLOCATE (valence%set_radius(valence%nset), valence%lmax(valence%nset), &
-                valence%lmin(valence%nset), &
-                valence%ncgf_set(valence%nset), valence%npgf(valence%nset), &
-                valence%nsgf_set(valence%nset), &
+      ALLOCATE (valence%cgf_symbol(valence%ncgf), valence%norm_cgf(valence%ncgf), valence%lx(valence%ncgf), &
+                valence%ly(valence%ncgf), valence%lz(valence%ncgf), valence%sgf_symbol(valence%nsgf), valence%m(valence%nsgf))
+      ALLOCATE (valence%set_radius(valence%nset), valence%lmax(valence%nset), valence%lmin(valence%nset), &
+                valence%ncgf_set(valence%nset), valence%npgf(valence%nset), valence%nsgf_set(valence%nset), &
                 valence%nshell(valence%nset))
-      ALLOCATE (valence%cphi(SIZE(basis%cphi, 1), valence%ncgf), valence%ccon(SIZE(basis%cphi, 1), &
-                                                                              valence%ncgf), &
-                valence%sphi(SIZE(basis%sphi, 1), valence%nsgf), valence%scon(SIZE(basis%scon, 1), &
-                                                                              valence%nsgf))
-      ALLOCATE (valence%pgf_radius(SIZE(basis%pgf_radius, 1), valence%nset), &
-                valence%zet(SIZE(basis%zet, 1), valence%nset), valence%l(SIZE(basis%l, 1), &
-                                                                         valence%nset), &
-                valence%n(SIZE(basis%n, 1), valence%nset), &
+      ALLOCATE (valence%cphi(SIZE(basis%cphi, 1), valence%ncgf), valence%ccon(SIZE(basis%cphi, 1), valence%ncgf), &
+                valence%sphi(SIZE(basis%sphi, 1), valence%nsgf), valence%scon(SIZE(basis%scon, 1), valence%nsgf))
+      ALLOCATE (valence%pgf_radius(SIZE(basis%pgf_radius, 1), valence%nset), valence%zet(SIZE(basis%zet, 1), valence%nset), &
+                valence%l(SIZE(basis%l, 1), valence%nset), valence%n(SIZE(basis%n, 1), valence%nset), &
                 valence%gcc(SIZE(basis%gcc, 1), SIZE(basis%gcc, 2), valence%nset), &
                 valence%first_cgf(SIZE(basis%first_cgf, 1), valence%nset), &
                 valence%last_cgf(SIZE(basis%last_cgf, 1), valence%nset), &
@@ -1227,41 +1202,25 @@ CONTAINS
       n_sgf = 0
       DO jset = 1, SIZE(sets)
          iset = sets(jset)
-         first_cgf = basis%first_cgf(1, iset)
-         last_cgf = basis%last_cgf(basis%nshell(iset), iset)
-         first_sgf = basis%first_sgf(1, iset)
-         last_sgf = basis%last_sgf(basis%nshell(iset), iset)
-         valence%first_cgf(:, jset) = basis%first_cgf(:, iset) - first_cgf + n_cgf + 1
-         valence%last_cgf(:, jset) = basis%last_cgf(:, iset) - first_cgf + n_cgf + 1
-         valence%first_sgf(:, jset) = basis%first_sgf(:, iset) - first_sgf + n_sgf + 1
-         valence%last_sgf(:, jset) = basis%last_sgf(:, iset) - first_sgf + n_sgf + 1
-         n_cgf = n_cgf + last_cgf - first_cgf + 1
-         n_sgf = n_sgf + last_sgf - first_sgf + 1
+         valence%first_cgf(:, jset) = basis%first_cgf(:, iset) - basis%first_cgf(1, iset) + n_cgf + 1
+         valence%last_cgf(:, jset) = basis%last_cgf(:, iset) - basis%first_cgf(1, iset) + n_cgf + 1
+         valence%first_sgf(:, jset) = basis%first_sgf(:, iset) - basis%first_sgf(1, iset) + n_sgf + 1
+         valence%last_sgf(:, jset) = basis%last_sgf(:, iset) - basis%first_sgf(1, iset) + n_sgf + 1
+         n_cgf = n_cgf + basis%last_cgf(basis%nshell(iset), iset) - basis%first_cgf(1, iset) + 1
+         n_sgf = n_sgf + basis%last_sgf(basis%nshell(iset), iset) - basis%first_sgf(1, iset) + 1
       END DO
       valence%kind_radius = MAXVAL(valence%set_radius)
-      valence%short_kind_radius = basis%short_kind_radius
 
    END SUBROUTINE valence_sets_of_basis_set
 
 ! **************************************************************************************************
 !> \brief Least-squares projection of the Kohn-Sham orbitals onto the valence basis D (all-electron
-!>        GW
-!>        with frozen core), for χ, W and Σᶜ:
-!>
-!>           C̃_μn(k) = Σ_(ν∈D) [S^DD(k)]⁻¹_μν Σ_λ S_νλ(k) C_λn(k)   (μ ∈ D),   C̃_μn(k) = 0 (μ
-!>           hard).
-!>
-!>        Solved as M X = P S C with the projector P on D and M = P S P + (1 - P), whose hard block
-!>        is the unit matrix. Stored in bs_env%cfm_mo_coeff_kp_valence for all band k points.
-!>        The valence weight w_n(k) = C̃_n(k)† Sᴰᴰ(k) C̃_n(k) is about 1 for the valence and
-!>        conduction bands
-!>        and well below 0.1 for the high bands that are mostly made of hard functions (keV above
-!>        the
-!>        valence band maximum). Their part of χ and Σᶜ is negligible (weight over energy), but they
-!>        set the
-!>        energy range of the minimax grids; bs_env%n_mo_retained is lowered to the highest band
-!>        with
-!>        w_n(k) >= 0.1 at all k points, so that they are left out of G in χ and Σᶜ.
+!>        GW with frozen core), for χ, W and Σᶜ:
+!>           C̃_μn(k) = Σ_(ν∈D) [S^DD(k)]⁻¹_μν Σ_λ S_νλ(k) C_λn(k)  (μ ∈ D),  C̃_μn(k) = 0 (μ ∉ D),
+!>        solved as M X = P S C with the projector P on D and M = P S P + (1 - P). The high bands
+!>        made mostly of core functions have a valence weight w_n(k) = C̃_n(k)† Sᴰᴰ(k) C̃_n(k) well
+!>        below 0.1; they are left out of G (bs_env%n_mo_retained), since they would only widen the
+!>        energy range of the minimax grids.
 !> \param bs_env ...
 ! **************************************************************************************************
    SUBROUTINE project_mo_coeff_onto_valence_basis(bs_env)
@@ -1308,10 +1267,7 @@ CONTAINS
                CALL cp_cfm_to_cfm(bs_env%cfm_s_kp(i_kp), masked_overlap)
                DO i_col = 1, n_col_local
                   DO i_row = 1, n_row_local
-                     IF (ao_is_valence(row_indices(i_row)) .AND. &
-                         ao_is_valence(col_indices(i_col))) THEN
-                        CYCLE
-                     END IF
+                     IF (ao_is_valence(row_indices(i_row)) .AND. ao_is_valence(col_indices(i_col))) CYCLE
                      masked_overlap%local_data(i_row, i_col) = &
                         MERGE(z_one, z_zero, row_indices(i_row) == col_indices(i_col))
                   END DO
@@ -1339,8 +1295,7 @@ CONTAINS
       END DO
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,F4.1,A,T71,I10)') 'Bands with valence weight below', &
-            valence_weight_threshold, &
-            ' left out of G in χ and Σᶜ', MIN(bs_env%n_mo_retained, n_mo) - i_mo
+            valence_weight_threshold, ' left out of G in χ and Σᶜ', MIN(bs_env%n_mo_retained, n_mo) - i_mo
       END IF
       bs_env%n_mo_retained = i_mo
 
