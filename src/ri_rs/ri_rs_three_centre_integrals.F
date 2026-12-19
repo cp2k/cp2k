@@ -30,7 +30,8 @@ MODULE ri_rs_three_centre_integrals
    USE integral_library_types,          ONLY: coulomb_operator_type,&
                                               cutoff_screen_factor,&
                                               library_libint
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
@@ -586,7 +587,8 @@ CONTAINS
 
       INTEGER, INTENT(OUT)                               :: n_der
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
-      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
+      TYPE(three_centre_workspace_type), INTENT(INOUT), &
+         TARGET                                          :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       INTEGER, DIMENSION(3), INTENT(IN)                  :: cell_j, cell_k, cell_i
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
@@ -602,12 +604,14 @@ CONTAINS
 
       INTEGER :: first_i, first_iset, ikind, iset, j, jkind, jset, k, kkind, kset, last_iset, &
          ncoi, ncoj, ncok, ni, nj, nk, nseti, nsetj, nsetk, p, sgfi, sgfj, sgfk
+      INTEGER(int_8)                                     :: n_ccp, n_cpp
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
                                                             lmin_k, npgfi, npgfj, npgfk, nsgfi, &
                                                             nsgfj, nsgfk
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
-      REAL(dp), ALLOCATABLE                              :: contracted(:, :, :, :), &
-                                                            dijk(:, :, :, :), sums(:, :, :)
+      REAL(dp)                                           :: rmin_i, rmin_j, rmin_k
+      REAL(dp), ALLOCATABLE                              :: sums(:, :, :)
+      REAL(dp), CONTIGUOUS, POINTER                      :: contracted(:, :, :, :), dijk(:, :, :, :)
       REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
                                                             kind_radius_j, kind_radius_k
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rk
@@ -654,8 +658,10 @@ CONTAINS
          last_iset = i_sets(2)
       END IF
       DO iset = first_iset, last_iset
+         rmin_i = MINVAL(rpgf_i(1:npgfi(iset), iset))
          DO jset = 1, nsetj
             IF (set_radius_j(jset) + set_radius_i(iset) + ctx%dr_ij < dij) CYCLE
+            rmin_j = MINVAL(rpgf_j(1:npgfj(jset), jset))
             DO kset = 1, nsetk
                IF (set_radius_j(jset) + set_radius_k(kset) + ctx%dr_jk < djk) CYCLE
                IF (set_radius_k(kset) + set_radius_i(iset) + ctx%dr_ik < dik) CYCLE
@@ -663,13 +669,32 @@ CONTAINS
                ncoi = npgfi(iset)*(ncoset(lmax_i(iset)) - ncoset(lmin_i(iset) - 1))
                ncoj = npgfj(jset)*(ncoset(lmax_j(jset)) - ncoset(lmin_j(jset) - 1))
                ncok = npgfk(kset)*(ncoset(lmax_k(kset)) - ncoset(lmin_k(kset) - 1))
-               IF (ncoj*ncok*ncoi <= 0) CYCLE
+               IF (MIN(ncoj, ncok, ncoi) <= 0) CYCLE
                first_i = first_sgf_i(1, iset)
                sgfi = first_i - first_sgf_i(1, first_iset) + 1
                sgfj = first_sgf_j(1, jset)
                sgfk = first_sgf_k(1, kset)
                ! Components 1:3 and 4:6 are the derivatives on j and k. The last is the value.
-               ALLOCATE (dijk(ncoj, ncok, ncoi, ncomp), SOURCE=0.0_dp)
+               nj = nsgfj(jset)
+               nk = nsgfk(kset)
+               ni = nsgfi(iset)
+               ! Alternate the two thread buffers through the three contractions. The second
+               ! product can overwrite dijk and the last can overwrite the first product.
+               n_ccp = INT(ncomp, int_8)*ncoi*MAX(ncoj*ncok, nj*nk)
+               n_cpp = INT(ncomp, int_8)*nj*MAX(ncok*ncoi, nk*ni)
+               IF (SIZE(ws%ccp_buffer, KIND=int_8) < n_ccp) THEN
+                  DEALLOCATE (ws%ccp_buffer)
+                  ALLOCATE (ws%ccp_buffer(n_ccp))
+               END IF
+               IF (SIZE(ws%cpp_buffer, KIND=int_8) < n_cpp) THEN
+                  DEALLOCATE (ws%cpp_buffer)
+                  ALLOCATE (ws%cpp_buffer(n_cpp))
+               END IF
+               dijk(1:ncoj, 1:ncok, 1:ncoi, 1:ncomp) => ws%ccp_buffer
+               ! In compact layout Libint fills every entry unless a primitive pair is screened.
+               rmin_k = MINVAL(rpgf_k(1:npgfk(kset), kset))
+               IF (rmin_j + rmin_k <= djk .OR. rmin_j + rmin_i + ctx%dr_ij <= dij .OR. &
+                   rmin_k + rmin_i + ctx%dr_ik <= dik) dijk = 0.0_dp
                CALL compute_coulomb_3c(value_ws%integrals, lmin_j(jset), lmax_j(jset), &
                                        lmin_k(kset), lmax_k(kset), lmin_i(iset), lmax_i(iset), &
                                        npgfj(jset), npgfk(kset), npgfi(iset), zetj(:, jset), &
@@ -687,22 +712,11 @@ CONTAINS
                                               djk, dij, dik, ws%integrals, ctx%potential_parameter, compact=.TRUE.)
                ! Contract the integral and its six derivatives together. Moving the contracted
                ! index to the end leaves the next primitive index contiguous for the next DGEMM.
-               nj = nsgfj(jset)
-               nk = nsgfk(kset)
-               ni = nsgfi(iset)
-               IF (SIZE(ws%cpp_buffer) < ncomp*ncok*ncoi*nj) THEN
-                  DEALLOCATE (ws%cpp_buffer)
-                  ALLOCATE (ws%cpp_buffer(ncomp*ncok*ncoi*nj))
-               END IF
-               IF (SIZE(ws%ccp_buffer) < ncomp*ncoi*nj*nk) THEN
-                  DEALLOCATE (ws%ccp_buffer)
-                  ALLOCATE (ws%ccp_buffer(ncomp*ncoi*nj*nk))
-               END IF
-               ALLOCATE (contracted(ncomp, sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1))
                CALL dgemm('T', 'N', ncok*ncoi*ncomp, nj, ncoj, 1.0_dp, dijk, ncoj, &
                           scon_j(:, sgfj:sgfj + nj - 1), SIZE(scon_j, 1), 0.0_dp, ws%cpp_buffer, ncok*ncoi*ncomp)
                CALL dgemm('T', 'N', ncoi*ncomp*nj, nk, ncok, 1.0_dp, ws%cpp_buffer, ncok, &
                           scon_k(:, sgfk:sgfk + nk - 1), SIZE(scon_k, 1), 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
+               contracted(1:ncomp, sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1) => ws%cpp_buffer
                CALL dgemm('T', 'N', ncomp*nj*nk, ni, ncoi, 1.0_dp, ws%ccp_buffer, ncoi, &
                           scon_i(:, first_i:first_i + ni - 1), SIZE(scon_i, 1), 0.0_dp, contracted, ncomp*nj*nk)
                ! AO products need random access to the values. The six derivatives only enter
@@ -723,7 +737,6 @@ CONTAINS
                      END DO
                   END DO
                END DO
-               DEALLOCATE (dijk, contracted)
             END DO
          END DO
       END DO
