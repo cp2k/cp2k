@@ -38,7 +38,7 @@ MODULE qs_upf_inverse_augmentation
                                               uspp_augmentation_prepare_realspace,&
                                               uspp_augmentation_realspace,&
                                               uspp_augmentation_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -558,15 +558,17 @@ CONTAINS
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       TYPE(pw_grid_type), INTENT(IN), POINTER            :: grid
 
-      INTEGER                                            :: axis
+      INTEGER                                            :: axis, npoints
       REAL(dp)                                           :: difference, tolerance
 
-      CPASSERT((frame%atom_local .OR. frame%inverse%ready) .AND. ASSOCIATED(grid))
+      CPASSERT(frame%atom_local .OR. frame%inverse%ready)
+      CPASSERT(ASSOCIATED(grid))
       CPASSERT(ASSOCIATED(grid%g) .AND. grid%vol > 0.0_dp)
       ! The quadrature follows the real-space rectangle, not the reciprocal block.
       IF (frame%coarse_points >= 0) THEN
          CPASSERT(frame%coarse_points == PRODUCT(MAX(0, grid%npts_local)))
-         CPASSERT(SIZE(frame%weights) == frame%coarse_points + 2*frame%patch_points)
+         npoints = frame%coarse_points + 2*frame%patch_points
+         CPASSERT(SIZE(frame%weights) == npoints)
          CPASSERT(ALL(frame%weights(:frame%coarse_points) == grid%dvol))
       ELSE
          CPASSERT(SIZE(frame%weights) == PRODUCT(MAX(0, grid%npts_local)))
@@ -803,7 +805,7 @@ CONTAINS
 
       INTEGER                                            :: atom, center, first, ikind, image, last, &
                                                             n, nao, np, point
-      LOGICAL                                            :: derive
+      LOGICAL                                            :: derive, matching_shape
       REAL(dp)                                           :: lower(3), position(3), &
                                                             position_response(3), radius, upper(3)
       REAL(dp), ALLOCATABLE                              :: kernel(:, :), kernel_gradient(:, :, :), &
@@ -826,8 +828,10 @@ CONTAINS
          CPASSERT(ALL(SHAPE(ao_response) == [nao, nao]))
          CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
          CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
-         CPASSERT(ALL(SHAPE(coefficients_response) == SHAPE(frame%coefficients)))
-         CPASSERT(SIZE(weights_response) == np .AND. SIZE(potential_response) == np)
+         matching_shape = ALL(SHAPE(coefficients_response) == SHAPE(frame%coefficients))
+         CPASSERT(matching_shape)
+         CPASSERT(SIZE(weights_response) == np)
+         CPASSERT(SIZE(potential_response) == np)
          ao_response = CMPLX(0.0_dp, 0.0_dp, dp)
       END IF
       ao_operator = CMPLX(0.0_dp, 0.0_dp, dp)

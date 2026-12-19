@@ -109,7 +109,7 @@ MODULE qs_upf_inverse_scf
                                               upf_local_init
    USE upf_radial_fields,               ONLY: upf_radial_fields_type
    USE upf_types,                       ONLY: upf_nlcc_kinetic
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -1006,10 +1006,12 @@ CONTAINS
       CALL get_ks_env(ks_env, cell=cell, particle_set=atoms)
       CPASSERT(state%enabled)
       IF (ASSOCIATED(state%bloch%kpoints)) THEN
-         CPASSERT(ALL(cell%hmat == state%bloch%frames(1)%ao%cell))
-         DO atom = 1, SIZE(atoms)
-            CPASSERT(ALL(atoms(atom)%r == state%bloch%frames(1)%ao%positions(:, atom)))
-         END DO
+         ASSOCIATE (ao => state%bloch%frames(1)%ao)
+            CPASSERT(ALL(cell%hmat == ao%cell))
+            DO atom = 1, SIZE(atoms)
+               CPASSERT(ALL(atoms(atom)%r == ao%positions(:, atom)))
+            END DO
+         END ASSOCIATE
       ELSE
          CPASSERT(ALL(cell%hmat == state%frame%ao%cell))
          DO atom = 1, SIZE(atoms)

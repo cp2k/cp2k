@@ -17,7 +17,7 @@ MODULE qs_uspp_types
    USE upf_projector_integrals,         ONLY: upf_projector_init
    USE uspp_augmentation,               ONLY: uspp_augmentation_init,&
                                               uspp_augmentation_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

@@ -21,7 +21,7 @@ MODULE qs_upf_inverse_paw
    USE paw_xc,                          ONLY: paw_xc_evaluate
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_response
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_grid_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE

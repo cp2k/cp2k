@@ -40,7 +40,7 @@ MODULE qs_upf_inverse_kpoints
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_gaussian_release,&
                                               qs_upf_inverse_kpoints_type
    USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
