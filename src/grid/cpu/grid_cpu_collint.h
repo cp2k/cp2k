@@ -817,13 +817,18 @@ general_precompute_mapping(const int index_min, const int index_max,
   }
 
   // Precompute length of sections with homogeneous cube to grid mapping.
+  // Coalesce consecutive in-bounds or out-of-bounds indices without evaluating
+  // INT_MIN - 1.
   const int range = index_max - index_min + 1;
-  for (int kg = range - 1; kg >= 0; kg--) {
-    if (kg == range - 1 || map[kg] != map[kg + 1] - 1) {
-      sections[kg] = 0;
-    } else {
-      sections[kg] = sections[kg + 1] + 1;
-    }
+  if (range <= 0) {
+    return false;
+  }
+  sections[range - 1] = 0;
+  for (int kg = range - 2; kg >= 0; kg--) {
+    const int a = map[kg];
+    const int b = map[kg + 1];
+    const bool same = (a < 0) ? (b < 0) : (b >= 0 && a == b - 1);
+    sections[kg] = same ? sections[kg + 1] + 1 : 0;
   }
   return true;
 }
