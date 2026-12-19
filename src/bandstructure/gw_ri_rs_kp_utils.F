@@ -2387,7 +2387,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: energy_tolerance, tau
 
       weights_follow_eigenvalues(:) = .FALSE.
-      IF (bs_env%gw_flavour == G0W0 .AND. bs_env%n_spin == 1 .AND. .NOT. bs_env%do_soc) THEN
+      IF (bs_env%gw_flavour == G0W0 .AND. bs_env%n_spin == 1) THEN
          ASSOCIATE (energies => bs_env%gwkp_env%eigenvalues_G(:, :, 1))
             CALL occupied_and_empty_band_range(bs_env, energies, 1, last_occupied, first_empty)
             DO ik = 1, bs_env%nkp_scf_desymm
