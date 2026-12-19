@@ -22,7 +22,7 @@ MODULE qs_upf_inverse_core
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
-   USE qs_kind_types,                   ONLY: has_uspp,&
+   USE qs_kind_types,                   ONLY: has_augmented_upf,&
                                               qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type,&
@@ -119,7 +119,7 @@ CONTAINS
       IF (.NOT. control%use_kinetic_energy_density) RETURN
       IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc .OR. control%qs_control%gapw)) RETURN
       CALL get_ks_env(ks_env, qs_kind_set=kinds, particle_set=atoms, rho_nlcc_g=core_g, rho_nlcc_tau_g=tau_g)
-      IF (has_uspp(kinds)) RETURN
+      IF (has_augmented_upf(kinds)) RETURN
       IF (ASSOCIATED(tau_g)) CALL pw_zero(tau_g)
       DO atom = 1, SIZE(atoms)
          kind = atoms(atom)%atomic_kind%kind_number
