@@ -284,8 +284,9 @@ CONTAINS
 !> \param atom_from_bf Atom index of each row/column basis function.
 !> \param index_to_cell Candidate lattice translations, indexed (direction, image).
 !> \param xkp Target k-point in reciprocal-cell coordinates.
+!> \param use_stable_pbc Match the periodic images used to construct the k-point states.
 ! **************************************************************************************************
-   SUBROUTINE fm_gamma_to_kp(cfm_kp, fm_gamma, cell, particle_set, atom_from_bf, index_to_cell, xkp)
+   SUBROUTINE fm_gamma_to_kp(cfm_kp, fm_gamma, cell, particle_set, atom_from_bf, index_to_cell, xkp, use_stable_pbc)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm_kp
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_gamma
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
@@ -293,6 +294,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_from_bf
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: index_to_cell
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: xkp
+      LOGICAL, INTENT(IN)                                :: use_stable_pbc
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fm_gamma_to_kp'
 
@@ -339,7 +341,7 @@ CONTAINS
                i_atom = atom_from_bf(row_indices(i_row))
                IF (i_atom /= i_atom_old) THEN
                   CALL minimum_image_weights(particle_set(i_atom)%r, particle_set(j_atom)%r, &
-                                             cell, index_to_cell, weights)
+                                             cell, index_to_cell, weights, use_stable_pbc)
                   ! The weights identify the nearest images; use only the last eligible phase.
                   i_mic_cell = FINDLOC(weights > 0.0_dp .AND. &
                                        ALL(ABS(index_to_cell) <= 1, DIM=1), .TRUE., DIM=1, BACK=.TRUE.)

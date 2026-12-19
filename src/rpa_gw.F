@@ -6496,9 +6496,10 @@ CONTAINS
       CALL cp_cfm_create(cfm_self_energy, matrix_struct)
       CALL cp_cfm_create(cfm_work, kpoints_Sigma%kp_env(1)%mos(ispin)%cmo_coeff%matrix_struct)
 
+      ! The auxiliary k-point solver uses the ordinary pbc convention for its MO coefficients.
       DO ikp = 1, nkp_self_energy
          CALL fm_gamma_to_kp(cfm_self_energy, fm_gamma, cell, particle_set, atom_from_bf, &
-                             kpoints_Sigma%index_to_cell, kpoints_Sigma%xkp(:, ikp))
+                             kpoints_Sigma%index_to_cell, kpoints_Sigma%xkp(:, ikp), use_stable_pbc=.FALSE.)
          cfm_mo_coeff => kpoints_Sigma%kp_env(ikp)%mos(ispin)%cmo_coeff
          CPASSERT(cfm_mo_coeff%matrix_struct%nrow_global == nao)
          CPASSERT(cfm_mo_coeff%matrix_struct%ncol_global == nao)

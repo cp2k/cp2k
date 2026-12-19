@@ -7,6 +7,7 @@
 
 PROGRAM cell_types_TEST
    USE cell_types,                      ONLY: cell_type,&
+                                              minimum_image_weights,&
                                               pbc_stable,&
                                               real_to_scaled,&
                                               scaled_to_real
@@ -48,11 +49,27 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
 
       INTEGER, DIMENSION(3), PARAMETER :: lattice_translation = [-1, 1, -2]
-      REAL(KIND=dp), PARAMETER                           :: delta = 8.0_dp*EPSILON(1.0_dp)
+      INTEGER, PARAMETER :: images(3, 3) = RESHAPE([-1, 0, 0, 0, 0, 0, 1, 0, 0], [3, 3])
+      REAL(KIND=dp), PARAMETER                           :: delta = 8.0_dp*EPSILON(1.0_dp), &
+                                                            origin(3) = 0.0_dp
 
-      REAL(KIND=dp), DIMENSION(3)                        :: r, scaled, wrapped, wrapped_scaled, &
-                                                            wrapped_translated, &
+      REAL(KIND=dp), DIMENSION(3)                        :: r, scaled, weights, wrapped, &
+                                                            wrapped_scaled, wrapped_translated, &
                                                             wrapped_translated_scaled
+
+      ! Roundoff must not move either atom to the opposite pair of nearest images.
+      CALL scaled_to_real(r, [0.5_dp - delta, 0.0_dp, 0.0_dp], cell)
+      CALL minimum_image_weights(r, origin, cell, images, weights, use_stable_pbc=.TRUE.)
+      IF (ANY(ABS(weights - [0.5_dp, 0.5_dp, 0.0_dp]) > delta)) ERROR STOP "Unexpected half-cell image weights"
+      CALL minimum_image_weights(origin, r, cell, images, weights, use_stable_pbc=.TRUE.)
+      IF (ANY(ABS(weights - [0.0_dp, 0.5_dp, 0.5_dp]) > delta)) ERROR STOP "Unexpected reverse half-cell image weights"
+
+      ! Opposite faces coincide in the stable gauge, but ordinary pbc maps them a cell apart.
+      CALL scaled_to_real(r, [0.5_dp, 0.0_dp, 0.0_dp], cell)
+      CALL minimum_image_weights(-r, r, cell, images, weights, use_stable_pbc=.TRUE.)
+      IF (ANY(ABS(weights - [0.0_dp, 1.0_dp, 0.0_dp]) > delta)) ERROR STOP "Unexpected stable boundary image"
+      CALL minimum_image_weights(-r, r, cell, images, weights, use_stable_pbc=.FALSE.)
+      IF (ANY(ABS(weights - [0.0_dp, 0.0_dp, 1.0_dp]) > delta)) ERROR STOP "Unexpected ordinary boundary image"
 
       scaled = [0.5_dp - delta, -0.5_dp + delta, 1.5_dp - delta]
       CALL scaled_to_real(r, scaled, cell)
