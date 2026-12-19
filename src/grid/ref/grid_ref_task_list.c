@@ -536,6 +536,9 @@ static void integrate_one_grid_level(
     for (int block_num = 0; block_num < task_list->nblocks; block_num++) {
       const int first_task = first_block_task[block_num];
       const int last_task = last_block_task[block_num];
+      if (last_task < first_task) {
+        continue;
+      }
 
       // Accumulate forces per block as it corresponds to a pair of atoms.
       const int iatom = task_list->tasks[first_task].iatom - 1;
