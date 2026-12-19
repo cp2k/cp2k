@@ -768,13 +768,17 @@ CONTAINS
          ! to Y', W = eigenvectors of 1 - Y' Y'^T with eigenvalue 1
          ALLOCATE (ao_in_canonical(n_orthonormal, n_ao), orthonormal(n_orthonormal, n_orthonormal))
          ao_in_canonical(:, :) = MATMUL(TRANSPOSE(canonical), MATMUL(s_l, coefficients(:, 1:n_ao)))
-         gram(1:n_ao, 1:n_ao) = MATMUL(TRANSPOSE(ao_in_canonical), ao_in_canonical)
-         CALL diamat_all(gram(1:n_ao, 1:n_ao), ao_eigenvalues(1:n_ao))
-         nkeep = MIN(COUNT(ao_eigenvalues(1:n_ao) > 0.5_dp), n_orthonormal)
-         DO i = 1, nkeep
-            j = n_ao - nkeep + i
-            orthonormal(:, i) = MATMUL(ao_in_canonical, gram(1:n_ao, j))/SQRT(ao_eigenvalues(j))
-         END DO
+         ! no atomic orbital of this l has a nonzero coefficient in this range: all X are kept
+         nkeep = 0
+         IF (n_ao > 0) THEN
+            gram(1:n_ao, 1:n_ao) = MATMUL(TRANSPOSE(ao_in_canonical), ao_in_canonical)
+            CALL diamat_all(gram(1:n_ao, 1:n_ao), ao_eigenvalues(1:n_ao))
+            nkeep = MIN(COUNT(ao_eigenvalues(1:n_ao) > 0.5_dp), n_orthonormal)
+            DO i = 1, nkeep
+               j = n_ao - nkeep + i
+               orthonormal(:, i) = MATMUL(ao_in_canonical, gram(1:n_ao, j))/SQRT(ao_eigenvalues(j))
+            END DO
+         END IF
          eigenvectors(1:n_orthonormal, 1:n_orthonormal) = &
             -MATMUL(orthonormal(:, 1:nkeep), TRANSPOSE(orthonormal(:, 1:nkeep)))
          DO i = 1, n_orthonormal
