@@ -234,7 +234,7 @@ spack:
 
   repos:
     builtin:
-      commit: b09043e327d7d1660750bd6504e2ea5fb56e7cb7 # 2026-12-18
+      commit: e5aeee20afcf6926c265fef689278e364b405d48 # 2026-12-20
 
   specs:
     # Build tools
@@ -271,7 +271,7 @@ spack:
     - "libxs@git.de26d29eda689ace57df39c83a9fa9f81ddd5494=main"
     - "libxsmm@git.3fcab121372a87be7f23f2455429fb661603285d=main"
 #   - "libxstream@git.7247629116ab64859cf748b9b23bca46d423dfb0=main"
-    - "mimic-mcl@3.0.0"
+    - "mimic-mcl@3.0.1"
     - "netlib-scalapack@2.2.3"
     - "openblas@0.3.34"
     - "openpmd-api@0.17.1"
