@@ -251,6 +251,7 @@ TOOLCHAIN_CMAKE_OPTIONS="
   hdf5:HDF5
   libfci:LIBFCI
   libgint:LIBGINT
+  libheric:LIBHERIC
   libint:LIBINT2
   libsmeagol:LIBSMEAGOL
   libtorch:LIBTORCH

@@ -28,6 +28,7 @@ MODULE four_center_integral_types
    TYPE eri4_cell_type
       REAL(dp)                                 :: cell(3) = 0.0_dp
       REAL(dp)                                 :: cell_r(3) = 0.0_dp
+      INTEGER                                  :: cell_i(3) = 0
    END TYPE eri4_cell_type
 
 ! **************************************************************************************************
