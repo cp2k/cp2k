@@ -84,6 +84,8 @@ MODULE kpoint_coulomb_2c
       REAL(KIND=dp), ALLOCATABLE :: centre(:, :)
    END TYPE fourier_kind_type
 
+   INTEGER, PARAMETER :: ewald_batch_size = 128
+
    ! Conservative Gaussian-tail cutoff heuristics of the reciprocal Ewald sum.
    REAL(KIND=dp), PARAMETER :: ewald_tail_exponent = 50.0_dp, ewald_lmax_margin = 4.0_dp
 
@@ -1202,7 +1204,7 @@ CONTAINS
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
-      LOGICAL :: distributed, parallel_terms, q_plus_G_zero_kept
+      LOGICAL :: distributed, parallel_terms
       REAL(KIND=dp) :: a(3, 3), b(3, 3), normal(3), tangent(3), origin(3), low(3), high(3), &
                        angle, coord(3), cutoff, measure, span
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
@@ -1220,9 +1222,9 @@ CONTAINS
       a(:, 1:ndim) = cell%hmat(:, axis(1:ndim))
       b = 0.0_dp
       distributed = PRESENT(fm_V)
-      q_plus_G_zero_kept = .TRUE.
-      IF (PRESENT(without_q_plus_G_zero)) q_plus_G_zero_kept = .NOT. without_q_plus_G_zero
-      CPASSERT(q_plus_G_zero_kept .OR. ndim == 3)
+      IF (PRESENT(without_q_plus_G_zero)) THEN
+         CPASSERT(.NOT. without_q_plus_G_zero .OR. ndim == 3)
+      END IF
       nr = nb
       nc = nb
       IF (distributed) THEN
@@ -1245,9 +1247,7 @@ CONTAINS
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*REAL(lmax, dp))
       batch_size = MERGE(64, 192, distributed)
       IF (ndim == 3) THEN
-         measure = cell%deth
-         b = twopi*TRANSPOSE(cell%h_inv)
-         batch_size = 128
+         batch_size = ewald_batch_size
          nrad = 0
          nangle = 0
       ELSE IF (ndim == 2) THEN
@@ -1321,11 +1321,11 @@ CONTAINS
 
          COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), moments(:, :), &
                                                                plus(:), primitive(:, :)
-         INTEGER                                            :: count_nodes, first, ia, ir, ix, iy, &
-                                                               iz, j, n(3), nt, slot
-         REAL(KIND=dp)                                      :: factors(128), head, k, p(3), p2, &
-                                                               pnorm, q(3), scale, sym, t, umax, &
-                                                               w, waves(3, 128)
+         INTEGER                                            :: count_nodes, first, g(3), ia, ir, &
+                                                               ix, iy, j, n(3), nt, slot
+         REAL(KIND=dp)                                      :: factors(ewald_batch_size), head, k, &
+                                                               p(3), p2, pnorm, q(3), scale, sym, &
+                                                               t, umax, w, waves(3, ewald_batch_size)
          TYPE(column_pairs)                                 :: pairs
 
          IF (ANY(ABS(local_q(:, iq)) > 0.0_dp .AND. cell%perd == 0)) THEN
@@ -1333,7 +1333,6 @@ CONTAINS
          END IF
          q = 0.0_dp
          q(1:ndim) = local_q(axis(1:ndim), iq)
-         n = CEILING(cutoff*NORM2(a, DIM=1)/twopi + ABS(q))
          nt = MERGE(batch_size, 4*batch_size + 1, ndim == 3)
          IF (distributed) THEN
             ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nc, 2*nt))
@@ -1344,41 +1343,26 @@ CONTAINS
                IF (ndim < 3) ALLOCATE (pairs%ref_left(nb, nt))
             END IF
          END IF
-         ALLOCATE (f0(nb), plus(nb), minus(nb))
-         ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
+         ALLOCATE (plus(nb), moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
          IF (ndim == 3) THEN
-            ! Collect the G vectors inside the sphere and update the matrix in panels.
-            nt = 0
-            DO ix = -n(1), n(1)
-               DO iy = -n(2), n(2)
-                  DO iz = -n(3), n(3)
-                     p = MATMUL(b, q + REAL([ix, iy, iz], dp))
-                     p2 = DOT_PRODUCT(p, p)
-                     IF (p2 <= cutoff**2 .AND. (p2 > 0.0_dp .OR. q_plus_G_zero_kept)) THEN
-                        nt = nt + 1
-                        waves(:, nt) = p
-                        IF (p2 <= 0.0_dp) THEN
-                           factors(nt) = -pi/(measure*omega**2)
-                        ELSE
-                           factors(nt) = fourpi*EXP(-p2/(4.0_dp*omega**2))/(measure*p2)
-                        END IF
-                     END IF
-                     IF (nt < batch_size .AND. ANY([ix, iy, iz] /= n)) CYCLE
-                     IF (nt == 0) CYCLE
+            g = 0
+            DO
+               CALL next_ewald_batch(cell, q, omega, cutoff, without_q_plus_G_zero, g, waves, factors, nt)
+               IF (nt == 0) EXIT
 !$OMP PARALLEL DO IF(parallel_terms) DEFAULT(NONE) SHARED(nt, waves, factors, kinds, pairs) &
 !$OMP    PRIVATE(j, plus, moments, primitive)
-                     DO j = 1, nt
-                        CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, plus)
-                        CALL add_term(pairs, j, factors(j), plus, plus)
-                     END DO
-!$OMP END PARALLEL DO
-                     CALL ewald_flush_batch(pairs, nt, iq, factors)
-                     nt = 0
-                  END DO
+               DO j = 1, nt
+                  CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, plus)
+                  CALL add_term(pairs, j, factors(j), plus, plus)
                END DO
+!$OMP END PARALLEL DO
+               CALL ewald_flush_batch(pairs, nt, iq, factors)
             END DO
             RETURN
          END IF
+
+         ALLOCATE (f0(nb), minus(nb))
+         n = CEILING(cutoff*NORM2(a, DIM=1)/twopi + ABS(q))
          DO iy = -n(2), n(2)
             DO ix = -n(1), n(1)
                ! At Gamma the conjugate wave gives the same real matrix contribution.
@@ -1501,13 +1485,13 @@ CONTAINS
                        1.0_dp, fm_V%local_data, SIZE(fm_V%local_data, 1))
          ELSE
             IF (ALLOCATED(transforms)) THEN
-               CALL transform_panel(transforms, nt, nb, pairs%ref_right, nr, pairs%right, expand=.FALSE.)
+               CALL transform_panel(transforms, nt, pairs%ref_right, pairs%right, expand=.FALSE.)
                IF (PRESENT(factors)) THEN
                   DO j = 1, nt
                      pairs%left(:, j) = factors(j)*pairs%right(:, j)
                   END DO
                ELSE
-                  CALL transform_panel(transforms, nt, nb, pairs%ref_left, nr, pairs%left, expand=.FALSE.)
+                  CALL transform_panel(transforms, nt, pairs%ref_left, pairs%left, expand=.FALSE.)
                END IF
             END IF
             CALL zgemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
@@ -1516,6 +1500,56 @@ CONTAINS
       END SUBROUTINE ewald_flush_batch
 
    END SUBROUTINE sum_ewald_reciprocal
+
+! **************************************************************************************************
+!> \brief Collect the next panel of p = q + G in the 3D Ewald sphere, in the same order for
+!>        the Coulomb matrix and its derivatives. An empty panel marks the end of the sum.
+!> \param cell periodic cell
+!> \param q fractional wave vector
+!> \param omega Ewald parameter
+!> \param cutoff radius of the sphere
+!> \param without_q_plus_G_zero omit the zero mode
+!> \param g next reciprocal lattice index, counted from the lower corner starting at zero
+!> \param waves Cartesian wave vectors
+!> \param factors coefficients of the Fourier outer products
+!> \param nt number of wave vectors in the panel
+! **************************************************************************************************
+   PURE SUBROUTINE next_ewald_batch(cell, q, omega, cutoff, without_q_plus_G_zero, g, waves, factors, nt)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: q(3), omega, cutoff
+      LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
+      INTEGER, INTENT(INOUT)                             :: g(3)
+      REAL(KIND=dp), INTENT(OUT)                         :: waves(3, ewald_batch_size), factors(ewald_batch_size)
+      INTEGER, INTENT(OUT)                               :: nt
+
+      INTEGER                                            :: idim, n(3)
+      LOGICAL                                            :: skip_zero
+      REAL(KIND=dp)                                      :: b(3, 3), p(3), p2
+
+      skip_zero = .FALSE.
+      IF (PRESENT(without_q_plus_G_zero)) skip_zero = without_q_plus_G_zero
+      b = twopi*TRANSPOSE(cell%h_inv)
+      n = CEILING(cutoff*NORM2(cell%hmat, DIM=1)/twopi + ABS(q))
+      nt = 0
+      DO WHILE (g(1) <= 2*n(1) .AND. nt < ewald_batch_size)
+         p = MATMUL(b, q + REAL(g - n, dp))
+         ! Advance before screening so the next call resumes at the first untested G.
+         DO idim = 3, 1, -1
+            g(idim) = g(idim) + 1
+            IF (g(idim) <= 2*n(idim) .OR. idim == 1) EXIT
+            g(idim) = 0
+         END DO
+         p2 = DOT_PRODUCT(p, p)
+         IF (p2 > cutoff**2 .OR. (skip_zero .AND. p2 <= 0.0_dp)) CYCLE
+         nt = nt + 1
+         waves(:, nt) = p
+         IF (p2 <= 0.0_dp) THEN
+            factors(nt) = -pi/(cell%deth*omega**2)
+         ELSE
+            factors(nt) = fourpi*EXP(-p2/(4.0_dp*omega**2))/(cell%deth*p2)
+         END IF
+      END DO
+   END SUBROUTINE next_ewald_batch
 
 ! **************************************************************************************************
 !> \brief Convert the real atom blocks to complex once for all Fourier panels.
@@ -1547,17 +1581,15 @@ CONTAINS
 !> \brief Apply Uᵀ or U to a panel of Fourier vectors, one atom block at a time.
 !> \param transforms Complex atom blocks in basis order
 !> \param nt Number of columns in the current panel
-!> \param n_in Input basis size
 !> \param input Input vectors
-!> \param n_out Output basis size
 !> \param output Transformed vectors
 !> \param expand Apply U instead of Uᵀ
 ! **************************************************************************************************
-   SUBROUTINE transform_panel(transforms, nt, n_in, input, n_out, output, expand)
+   SUBROUTINE transform_panel(transforms, nt, input, output, expand)
       TYPE(atom_transform), INTENT(IN)                   :: transforms(:)
-      INTEGER, INTENT(IN)                                :: nt, n_in, n_out
-      COMPLEX(KIND=dp), INTENT(IN)                       :: input(n_in, *)
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: output(n_out, *)
+      INTEGER, INTENT(IN)                                :: nt
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(IN)          :: input(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: output(:, :)
       LOGICAL, INTENT(IN)                                :: expand
 
       INTEGER                                            :: i, iopt, iref, nopt, nref
@@ -1571,10 +1603,10 @@ CONTAINS
             IF (expand) output(iref:iref + nref - 1, 1:nt) = z_zero
          ELSE IF (expand) THEN
             CALL zgemm('N', 'N', nref, nt, nopt, z_one, transforms(i)%U, nref, &
-                       input(iopt, 1), n_in, z_zero, output(iref, 1), n_out)
+                       input(iopt, 1), SIZE(input, 1), z_zero, output(iref, 1), SIZE(output, 1))
          ELSE
             CALL zgemm('T', 'N', nopt, nt, nref, z_one, transforms(i)%U, nref, &
-                       input(iref, 1), n_in, z_zero, output(iopt, 1), n_out)
+                       input(iref, 1), SIZE(input, 1), z_zero, output(iopt, 1), SIZE(output, 1))
          END IF
          iref = iref + nref
          iopt = iopt + nopt
@@ -1677,8 +1709,8 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: phase
       INTEGER                                            :: first, iatom, ico, idim, ikind, il, &
-                                                            ipgf, iset, isgf, lmax, ncart, nprim, &
-                                                            offset
+                                                            ipgf, iprim, iset, isgf, lmax, lx, ly, &
+                                                            lz, ncart, nprim, offset
       REAL(KIND=dp)                                      :: alpha
       TYPE(gto_basis_set_type), POINTER                  :: basis
 
@@ -1706,19 +1738,16 @@ CONTAINS
                   END DO
                END DO
                DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
-                  primitive((ipgf - 1)*ncart + ico, 0) = &
-                     moments(indco(1, ico), 1)*moments(indco(2, ico), 2)*moments(indco(3, ico), 3)
+                  iprim = (ipgf - 1)*ncart + ico
+                  lx = indco(1, ico)
+                  ly = indco(2, ico)
+                  lz = indco(3, ico)
+                  primitive(iprim, 0) = moments(lx, 1)*moments(ly, 2)*moments(lz, 3)
                   IF (PRESENT(gradient_p)) THEN
                      ! d m_l(p)/dp = i m_(l+1)(p), at fixed phase exp(i p·R)
-                     primitive((ipgf - 1)*ncart + ico, 1) = &
-                        gaussi*moments(indco(1, ico) + 1, 1)*moments(indco(2, ico), 2)* &
-                        moments(indco(3, ico), 3)
-                     primitive((ipgf - 1)*ncart + ico, 2) = &
-                        gaussi*moments(indco(1, ico), 1)*moments(indco(2, ico) + 1, 2)* &
-                        moments(indco(3, ico), 3)
-                     primitive((ipgf - 1)*ncart + ico, 3) = &
-                        gaussi*moments(indco(1, ico), 1)*moments(indco(2, ico), 2)* &
-                        moments(indco(3, ico) + 1, 3)
+                     primitive(iprim, 1) = gaussi*moments(lx + 1, 1)*moments(ly, 2)*moments(lz, 3)
+                     primitive(iprim, 2) = gaussi*moments(lx, 1)*moments(ly + 1, 2)*moments(lz, 3)
+                     primitive(iprim, 3) = gaussi*moments(lx, 1)*moments(ly, 2)*moments(lz + 1, 3)
                   END IF
                END DO
             END DO
@@ -1797,20 +1826,15 @@ CONTAINS
       TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
-      INTEGER, PARAMETER                                 :: batch_size = 128
 
       COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
          gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
-      INTEGER                                            :: bounds(3), first, handle, iatom, idim, &
-                                                            ikp, ikp_local, ix, iy, iz, j, lmax, &
-                                                            max_prim, n_atom, n_batch, n_bf, &
-                                                            n_opt, n_waves
+      INTEGER                                            :: g(3), handle, iatom, idim, ikp, &
+                                                            ikp_local, j, lmax, max_prim, n_atom, &
+                                                            n_batch, n_bf, n_opt
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
-      REAL(KIND=dp)                                      :: cutoff, energy_p, p(3), p2, prefactor, &
-                                                            q(3), reciprocal(3, 3), &
-                                                            virial_sum(3, 3)
-      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_sum(:, :), dE_dR_thread(:, :), &
-                                                            waves(:, :)
+      REAL(KIND=dp) :: cutoff, energy_p, factors(ewald_batch_size), p(3), p2, prefactor, &
+         virial_sum(3, 3), waves(3, ewald_batch_size), dE_dR_sum(3, SIZE(dE_dR, 2))
       TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(fourier_kind_type), ALLOCATABLE               :: kinds(:)
@@ -1820,16 +1844,15 @@ CONTAINS
       CALL get_qs_env(qs_env, cell=cell)
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
       CPASSERT(COUNT(cell%perd /= 0) == 3)
-      reciprocal = twopi*TRANSPOSE(cell%h_inv)
       CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*lmax)
       ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
-      ALLOCATE (fourier_basis(n_bf, batch_size), fourier_p(n_bf, 3, batch_size), &
-                gamma_f(n_bf, batch_size), dE_dR_sum(3, n_atom))
+      ALLOCATE (fourier_basis(n_bf, ewald_batch_size), fourier_p(n_bf, 3, ewald_batch_size), &
+                gamma_f(n_bf, ewald_batch_size))
       IF (PRESENT(contraction)) THEN
          CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
          CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. SIZE(gamma_k, 2) == n_opt)
-         ALLOCATE (f_opt(n_opt, batch_size), gamma_f_opt(n_opt, batch_size))
+         ALLOCATE (f_opt(n_opt, ewald_batch_size), gamma_f_opt(n_opt, ewald_batch_size))
       END IF
       dE_dR_sum(:, :) = 0.0_dp
       virial_sum(:, :) = 0.0_dp
@@ -1838,95 +1861,59 @@ CONTAINS
          ikp = owned_k(ikp_local)
          IF (ikp > kpoints%nkp) CYCLE
          IF (weights(ikp_local) == 0.0_dp) CYCLE
-         q = kpoints%xkp(:, ikp)
-         DO idim = 1, 3
-            bounds(idim) = CEILING(cutoff*NORM2(cell%hmat(:, idim))/twopi + ABS(q(idim)))
-         END DO
-         ! wave vectors p = q + G below the cutoff
-         ALLOCATE (waves(3, PRODUCT(2*bounds + 1)))
-         n_waves = 0
-         DO ix = -bounds(1), bounds(1)
-            DO iy = -bounds(2), bounds(2)
-               DO iz = -bounds(3), bounds(3)
-                  p = MATMUL(reciprocal, q + REAL([ix, iy, iz], dp))
-                  IF (SUM(p*p) > cutoff**2) CYCLE
-                  IF (SUM(p*p) <= 0.0_dp .AND. PRESENT(without_q_plus_G_zero)) THEN
-                     IF (without_q_plus_G_zero) CYCLE
-                  END IF
-                  n_waves = n_waves + 1
-                  waves(:, n_waves) = p
-               END DO
-            END DO
-         END DO
-         ! Evaluate f(p), df/dp and Γ f in batches of wave vectors.
-         DO first = 1, n_waves, batch_size
-            n_batch = MIN(batch_size, n_waves - first + 1)
+         g = 0
+         DO
+            CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
+                                  g, waves, factors, n_batch)
+            IF (n_batch == 0) EXIT
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-!$OMP    SHARED(n_batch, first, waves, kinds, fourier_basis, fourier_p) PRIVATE(j, moments, primitive)
+!$OMP    SHARED(n_batch, waves, kinds, fourier_basis, fourier_p) PRIVATE(j, moments, primitive)
             DO j = 1, n_batch
-               CALL gaussian_basis_fourier(waves(:, first + j - 1), kinds, moments, primitive, &
-                                           fourier_basis(:, j), gradient_p=fourier_p(:, :, j))
+               CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, fourier_basis(:, j), &
+                                           gradient_p=fourier_p(:, :, j))
             END DO
 !$OMP END PARALLEL DO
             IF (ALLOCATED(transforms)) THEN
-               CALL transform_panel(transforms, n_batch, n_bf, fourier_basis, n_opt, f_opt, expand=.FALSE.)
+               CALL transform_panel(transforms, n_batch, fourier_basis, f_opt, expand=.FALSE.)
                CALL zgemm('N', 'N', n_opt, n_batch, n_opt, z_one, gamma_k(:, :, ikp_local), n_opt, &
                           f_opt, n_opt, z_zero, gamma_f_opt, n_opt)
-               CALL transform_panel(transforms, n_batch, n_opt, gamma_f_opt, n_bf, gamma_f, expand=.TRUE.)
+               CALL transform_panel(transforms, n_batch, gamma_f_opt, gamma_f, expand=.TRUE.)
             ELSE
                CALL zgemm('N', 'N', n_bf, n_batch, n_bf, z_one, gamma_k(:, :, ikp_local), n_bf, &
                           fourier_basis, n_bf, z_zero, gamma_f, n_bf)
             END IF
-!$OMP PARALLEL DEFAULT(NONE) REDUCTION(+: virial_sum) &
-!$OMP    SHARED(n_batch, first, waves, weights, ikp_local, cell, omega, fourier_basis, &
-!$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end, dE_dR_sum) &
-!$OMP    PRIVATE(j, p, p2, prefactor, energy_p, idim, iatom, dE_dR_thread)
-            ALLOCATE (dE_dR_thread(3, n_atom))
-            dE_dR_thread(:, :) = 0.0_dp
-!$OMP DO SCHEDULE(STATIC)
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+:virial_sum, dE_dR_sum) &
+!$OMP    SHARED(n_batch, waves, factors, weights, ikp_local, omega, fourier_basis, &
+!$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end) &
+!$OMP    PRIVATE(j, p, p2, prefactor, energy_p, idim, iatom)
             DO j = 1, n_batch
-               p = waves(:, first + j - 1)
-               p2 = SUM(p*p)
-               IF (p2 <= 0.0_dp) THEN
-                  ! constant times 1/Ω: only the volume factor of the strain derivative
-                  energy_p = -weights(ikp_local)*pi/(cell%deth*omega**2)* &
-                             REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
-                  DO idim = 1, 3
-                     virial_sum(idim, idim) = virial_sum(idim, idim) + energy_p
-                  END DO
-                  CYCLE
-               END IF
-               prefactor = fourpi*EXP(-p2/(4.0_dp*omega**2))/(cell%deth*p2)
-               energy_p = weights(ikp_local)*prefactor* &
-                          REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
+               p = waves(:, j)
+               p2 = DOT_PRODUCT(p, p)
+               prefactor = weights(ikp_local)*factors(j)
+               energy_p = prefactor*REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
                DO idim = 1, 3
                   virial_sum(idim, idim) = virial_sum(idim, idim) + energy_p
+               END DO
+               ! At p = 0 only the volume factor contributes to the strain derivative.
+               IF (p2 <= 0.0_dp) CYCLE
+               DO idim = 1, 3
                   ! d(c f^H Γ f)/dp_j = dc/dp_j f^H Γ f + 2 c Re[(Γ f)^H df/dp_j]
                   virial_sum(:, idim) = virial_sum(:, idim) + p(:)*( &
                                         -energy_p*p(idim)*(0.5_dp/omega**2 + 2.0_dp/p2) + &
-                                        2.0_dp*weights(ikp_local)*prefactor* &
-                                        REAL(DOT_PRODUCT(gamma_f(:, j), fourier_p(:, idim, j)), dp))
+                                        2.0_dp*prefactor*REAL(DOT_PRODUCT(gamma_f(:, j), fourier_p(:, idim, j)), dp))
                END DO
                DO iatom = 1, n_atom
-                  dE_dR_thread(:, iatom) = dE_dR_thread(:, iatom) - &
-                                           2.0_dp*weights(ikp_local)*prefactor*p* &
-                                           AIMAG(DOT_PRODUCT( &
-                                                 gamma_f(bf_start(iatom):bf_end(iatom), j), &
-                                                 fourier_basis(bf_start(iatom):bf_end(iatom), j)))
+                  dE_dR_sum(:, iatom) = dE_dR_sum(:, iatom) - 2.0_dp*prefactor*p* &
+                                        AIMAG(DOT_PRODUCT(gamma_f(bf_start(iatom):bf_end(iatom), j), &
+                                                          fourier_basis(bf_start(iatom):bf_end(iatom), j)))
                END DO
             END DO
-!$OMP END DO
-!$OMP CRITICAL(ewald_reciprocal_force_sum)
-            dE_dR_sum(:, :) = dE_dR_sum + dE_dR_thread
-!$OMP END CRITICAL(ewald_reciprocal_force_sum)
-            DEALLOCATE (dE_dR_thread)
-!$OMP END PARALLEL
+!$OMP END PARALLEL DO
          END DO
-         DEALLOCATE (waves)
       END DO
       dE_dR(:, :) = dE_dR + dE_dR_sum
       IF (PRESENT(virial)) virial(:, :) = virial + virial_sum
-      DEALLOCATE (fourier_basis, gamma_f, fourier_p, dE_dR_sum)
+      DEALLOCATE (fourier_basis, gamma_f, fourier_p)
 
       CALL timestop(handle)
 

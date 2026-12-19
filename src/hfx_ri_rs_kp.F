@@ -150,7 +150,7 @@ MODULE hfx_ri_rs_kp
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_kp'
 
    PUBLIC :: add_hfx_response_forces_stress, add_hfx_response_matrix, &
-             hfx_matrices_at_band_kpoints, hfx_ri_rs_kp_forces_stress, hfx_ri_rs_kp_update_ks
+             hfx_matrices_at_band_kpoints, hfx_ri_rs_kp_update_ks
 
 CONTAINS
 
@@ -233,17 +233,8 @@ CONTAINS
       !
       CALL hfx_matrix_at_k_points(ri_rs_hfx, P_k, hf_fraction, K_k)
 
-      ! 5. HFX energy per unit cell,
-      !
-      !      E_x = 1/(2 N_k) Σ_k Σ_μν K_μν(k) P_νμ(k)
-      !
-      CALL add_hfx_energy(ri_rs_hfx, K_k, P_k, ehfx)
-
-      ! 6. HFX matrix in the cells R, added to the Kohn-Sham matrix,
-      !
-      !      K_μν(R) = (1/N_k) Σ_k e^{-ik·R} K_μν(k)
-      !
-      CALL add_hfx_matrix_of_cells_to_ks_matrix(ri_rs_hfx, K_k, rho_ao, ks_matrix)
+      ! 5. Add the exchange energy and the image matrices, as in the final force build.
+      CALL add_hfx_to_ks(ri_rs_hfx, P_k, K_k, rho_ao, ks_matrix, ehfx)
 
       CALL timestop(handle)
 
@@ -403,54 +394,37 @@ CONTAINS
    END SUBROUTINE complete_hfx_matrix
 
 ! **************************************************************************************************
-!> \brief Adds the HFX energy per unit cell of all spins,
+!> \brief Add the exchange energy and matrix from either the SCF or the final force build.
 !>
 !>          E_x = 1/(2 N_k) Σ_k Σ_μν K_μν(k) P_νμ(k)
+!>          K_μν(R) = (1/N_k) Σ_k e^{-ik·R} K_μν(k)
 !>
-!> \param ri_rs_hfx full k mesh and ranks
-!> \param K_k K_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
-!> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
+!>        Keep K_μν(R) and P_μν(R) for the band structure (hfx_matrices_at_band_kpoints).
+!> \param ri_rs_hfx full k mesh and image blocks of the SCF
+!> \param P_k density matrix at the owned k points, indexed (μ, ν, local k, spin)
+!> \param K_k exchange matrix in the same layout as P_k
+!> \param rho_ao density matrix P_μν(R), indexed (spin, image)
+!> \param ks_matrix Kohn-Sham matrix, indexed (spin, image); K_μν(R) is added
 !> \param ehfx HFX energy; E_x, summed over all ranks, is added
 ! **************************************************************************************************
-   SUBROUTINE add_hfx_energy(ri_rs_hfx, K_k, P_k, ehfx)
+   SUBROUTINE add_hfx_to_ks(ri_rs_hfx, P_k, K_k, rho_ao, ks_matrix, ehfx)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
-      COMPLEX(KIND=dp), INTENT(IN)                       :: K_k(:, :, :, :), P_k(:, :, :, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :), K_k(:, :, :, :)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: rho_ao, ks_matrix
       REAL(KIND=dp), INTENT(INOUT)                       :: ehfx
 
-      INTEGER                                            :: ikp_local, ispin, nkp_local
+      INTEGER                                            :: i_img, ikp_local, ispin, nimages
       REAL(KIND=dp)                                      :: e_x
 
-      nkp_local = ri_rs_hfx%k_counts(ri_rs_hfx%ri_rs%para_env%mepos)
       e_x = 0.0_dp
       DO ispin = 1, ri_rs_hfx%nspins
-         DO ikp_local = 1, nkp_local
+         DO ikp_local = 1, SIZE(K_k, 3)
             e_x = e_x + 0.5_dp/REAL(ri_rs_hfx%kpoints%nkp, dp)* &
                   REAL(SUM(TRANSPOSE(K_k(:, :, ikp_local, ispin))*P_k(:, :, ikp_local, ispin)), dp)
          END DO
       END DO
       CALL ri_rs_hfx%ri_rs%para_env%sum(e_x)
       ehfx = ehfx + e_x
-
-   END SUBROUTINE add_hfx_energy
-
-! **************************************************************************************************
-!> \brief HFX matrix in the cells R, added to the Kohn-Sham matrix,
-!>
-!>          K_μν(R) = (1/N_k) Σ_k e^{-ik·R} K_μν(k)
-!>
-!>        K_μν(R) and P_μν(R) are kept in ri_rs_hfx for a band structure
-!>        (hfx_matrices_at_band_kpoints).
-!> \param ri_rs_hfx full k mesh and image blocks of the SCF; K_μν(R) and P_μν(R) on exit
-!> \param K_k K_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
-!> \param rho_ao density matrix P_μν(R), indexed (spin, image)
-!> \param ks_matrix Kohn-Sham matrix, indexed (spin, image); K_μν(R) is added
-! **************************************************************************************************
-   SUBROUTINE add_hfx_matrix_of_cells_to_ks_matrix(ri_rs_hfx, K_k, rho_ao, ks_matrix)
-      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
-      COMPLEX(KIND=dp), INTENT(IN)                       :: K_k(:, :, :, :)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: rho_ao, ks_matrix
-
-      INTEGER                                            :: i_img, ispin, nimages
 
       nimages = ri_rs_hfx%nimages
       IF (.NOT. ASSOCIATED(ri_rs_hfx%hfx_matrix_images)) THEN
@@ -480,7 +454,7 @@ CONTAINS
          END DO
       END DO
 
-   END SUBROUTINE add_hfx_matrix_of_cells_to_ks_matrix
+   END SUBROUTINE add_hfx_to_ks
 
 ! **************************************************************************************************
 !> \brief Adds the change K_μν(R)[D] of the RI-RS HFX matrix for the change D_μν(R) of the density
@@ -829,6 +803,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE :: dE_dZ(:, :, :), dE_dZ_zero(:, :), gamma_M(:, :, :), &
          gamma_V(:, :, :), K_k(:, :, :, :), P_k(:, :, :, :), xi(:, :, :, :)
       INTEGER                                            :: handle
+      LOGICAL                                            :: build_ks
       REAL(KIND=dp)                                      :: virial(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR(:, :)
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -840,6 +815,8 @@ CONTAINS
       ! the RI-RS setup of this geometry kept what the derivatives of Z_lP(q), M_PQ(q) and
       ! V_PQ(q) need
       CPASSERT(ri_rs_hfx%ri_rs_kp%keep_derivative_intermediates)
+      build_ks = PRESENT(ks_matrix)
+      CPASSERT(build_ks .EQV. PRESENT(ehfx))
 
       ! 1. Density matrix at the k points,
       !
@@ -859,25 +836,22 @@ CONTAINS
       !      R_lP(q) = N_q ∂E_x/∂Z_lP(q)* = α Σ_σ Σ_l'Q Φ_ll'(q) Z_l'Q(q) [M⁺ V M⁺]_QP(q)
       !      Φ_PQ(q) = N_q ∂E_x/∂[M⁺ V M⁺]_QP(q) = α Σ_σ Σ_ll' Z_lP(q)* Φ_ll'(q) Z_l'Q(q)
       !
+      ! ADMMP scales P by g. Apply g² only to explicit derivatives in the final build.
+      ! Leave K, E_x and the response calculations at P ± D unscaled.
       derivative_weight(:) = ri_rs_hfx%spin_factor
-      IF (PRESENT(ks_matrix)) THEN
-         CPASSERT(PRESENT(ehfx))
-         ! scale_dm multiplies P by g for ADMMP. The explicit derivatives are quadratic
-         ! in each spin density, so apply g² to them and keep the original P for K and E_x.
+      IF (build_ks) THEN
          CALL get_qs_env(qs_env, dft_control=dft_control)
          IF (dft_control%do_admm) THEN
             IF (qs_env%admm_env%do_admmp) THEN
-               derivative_weight(:) = ri_rs_hfx%spin_factor*qs_env%admm_env%gsi(1:ri_rs_hfx%nspins)**2
+               derivative_weight(:) = derivative_weight*qs_env%admm_env%gsi(1:ri_rs_hfx%nspins)**2
             END IF
          END IF
-         CALL hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, derivative_weight, &
-                                             xi, dE_dZ, dE_dZ_zero, Phi_PQ, K_k)
-         CALL add_hfx_energy(ri_rs_hfx, K_k, P_k, ehfx)
-         CALL add_hfx_matrix_of_cells_to_ks_matrix(ri_rs_hfx, K_k, rho_ao, ks_matrix)
+      END IF
+      CALL hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, derivative_weight, &
+                                          xi, dE_dZ, dE_dZ_zero, Phi_PQ, build_ks, K_k)
+      IF (build_ks) THEN
+         CALL add_hfx_to_ks(ri_rs_hfx, P_k, K_k, rho_ao, ks_matrix, ehfx)
          DEALLOCATE (K_k)
-      ELSE
-         CALL hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, derivative_weight, &
-                                             xi, dE_dZ, dE_dZ_zero, Phi_PQ)
       END IF
 
       ! 4. Derivative of E_x with respect to the RI metric and the Coulomb matrix; F is the
@@ -945,10 +919,11 @@ CONTAINS
 !>        q point N_k + 1 of forces_stress_from_fit_coefficients; allocated here, zero because E_x
 !>        does not depend on Z_lP(q=0)
 !> \param Phi_PQ Φ_PQ(q), allocated here, indexed (owned q)
-!> \param K_k final exchange matrix at local k points, omitted for response forces
+!> \param build_ks project Yϕ onto the AOs for the final Kohn-Sham build
+!> \param K_k final exchange matrix at local k points, left unallocated for response forces
 ! **************************************************************************************************
    SUBROUTINE hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, derivative_weight, &
-                                             xi, dE_dZ, dE_dZ_zero, Phi_PQ, K_k)
+                                             xi, dE_dZ, dE_dZ_zero, Phi_PQ, build_ks, K_k)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: hf_fraction, derivative_weight(:)
@@ -956,8 +931,8 @@ CONTAINS
                                                             dE_dZ_zero(:, :)
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: Phi_PQ(:)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
-         OPTIONAL                                        :: K_k(:, :, :, :)
+      LOGICAL, INTENT(IN)                                :: build_ks
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: K_k(:, :, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_energy_derivatives_on_grid'
 
@@ -1018,7 +993,7 @@ CONTAINS
          END DO
          ! Finish the projection only after all columns have contributed to Yϕ.
          IF (ispin == ri_rs_hfx%nspins) DEALLOCATE (Z_times_V)
-         IF (PRESENT(K_k)) THEN
+         IF (build_ks) THEN
             IF (ispin == 1) ALLOCATE (K_k, MOLD=P_k)
             CALL complete_hfx_matrix(ri_rs_hfx, P_k(:, :, :, ispin), hf_fraction, &
                                      K_k(:, :, :, ispin), exchange_times_ao(:, :, :, 1))

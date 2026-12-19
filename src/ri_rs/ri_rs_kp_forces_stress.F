@@ -15,8 +15,7 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_forces_stress
    USE ai_contraction,                  ONLY: ab_contract
-   USE basis_set_types,                 ONLY: get_gto_basis_set,&
-                                              gto_basis_set_type
+   USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE coulomb_integral_interface,      ONLY: compute_coulomb_2c_derivs,&
@@ -58,7 +57,7 @@ MODULE ri_rs_kp_forces_stress
                                               ri_potential_bound,&
                                               tabulate_ri_potentials,&
                                               write_ri_rs_progress
-   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions
+   USE ri_rs_kp_metric_and_coulomb_matrices,ONLY: atom_contractions
    USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                  ONLY: analytic_pair_type,&
                                               d_lP_quadrature_grid_type,&
@@ -76,7 +75,8 @@ MODULE ri_rs_kp_forces_stress
                                               three_centre_integral_derivatives_of_atom_triple,&
                                               three_centre_workspace_create,&
                                               three_centre_workspace_release
-   USE ri_rs_types,                     ONLY: rows_of_rank,&
+   USE ri_rs_types,                     ONLY: ri_rs_env,&
+                                              rows_of_rank,&
                                               three_centre_context_type,&
                                               three_centre_workspace_type
 #include "../base/base_uses.f90"
@@ -482,39 +482,38 @@ CONTAINS
 
       INTEGER                                            :: a, b, first_P, first_Q, handle, i_cell, &
                                                             i_xyz, iset, jset, max_am, max_ref, &
-                                                            n_a, n_b, ncoi, ncoj, nseti, nsetj, &
+                                                            n_a, n_b, ncoi, ncoj, nsgfi, nsgfj, &
                                                             sgfi, sgfj
-      INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmin_i, lmin_j, npgfi, &
-                                                            npgfj, nsgfi, nsgfj
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j
-      REAL(KIND=dp)                                      :: dab, dr_ab, term(3)
+      REAL(KIND=dp)                                      :: dab, dr_ab, ra(3), rb(3), term(3)
       REAL(KIND=dp), ALLOCATABLE                         :: contracted(:, :), derivatives(:, :, :), &
                                                             work(:, :)
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: gamma_ref(:, :)
-      REAL(KIND=dp), DIMENSION(3)                        :: ra, rb
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, sphi_i, sphi_j, zeti, &
-                                                            zetj
       REAL(KIND=dp), POINTER                             :: gamma_ab(:, :)
       TYPE(coulomb_integral_context_type)                :: context
       TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
+      TYPE(ri_rs_env), POINTER                           :: ri_rs
 
       CALL timeset(routineN, handle)
 
       ! First derivatives need one extra order. Grow the shared table before any thread reads it.
-      max_am = MAXVAL([(basis_lmax(ri_rs_kp, a), a=1, ri_rs_kp%ri_rs%n_atom)])
-      CALL r12_fundamentals_init(2*max_am + 1, ri_rs_kp%ri_rs%ri_metric, ri_rs_kp%ri_rs%para_env)
+      ri_rs => ri_rs_kp%ri_rs
+      max_am = 0
+      DO a = 1, ri_rs%n_atom
+         basis_a => ri_rs%basis_set_RI(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
+         max_am = MAX(max_am, MAXVAL(basis_a%lmax))
+      END DO
+      CALL r12_fundamentals_init(2*max_am + 1, ri_rs%ri_metric, ri_rs%para_env)
 
       ! For the short-range metric use the same bound as the primitive screening in compute_coulomb_2c_derivs.
       dr_ab = HUGE(1.0_dp)
-      IF (ri_rs_kp%ri_rs%ri_metric%potential_type == do_potential_short) THEN
-         dr_ab = ri_rs_kp%ri_rs%ri_metric%cutoff_radius*cutoff_screen_factor
+      IF (ri_rs%ri_metric%potential_type == do_potential_short) THEN
+         dr_ab = ri_rs%ri_metric%cutoff_radius*cutoff_screen_factor
       END IF
       !$OMP PARALLEL DEFAULT(NONE) &
-      !$OMP SHARED(ri_rs_kp, first_cell, gamma_lattice, cells, prefactor, ncoset, max_am, contraction, dr_ab) &
-      !$OMP PRIVATE(context, a, b, basis_a, basis_b, first_sgf_i, first_sgf_j, lmax_i, lmax_j, lmin_i, lmin_j, &
-      !$OMP         npgfi, npgfj, nseti, nsetj, nsgfi, nsgfj, rpgf_i, rpgf_j, sphi_i, sphi_j, zeti, zetj, &
-      !$OMP         first_P, first_Q, n_a, n_b, ra, rb, dab, i_cell, iset, jset, ncoi, ncoj, sgfi, sgfj, &
-      !$OMP         max_ref, gamma_ab, gamma_ref, work, derivatives, contracted, i_xyz, term) &
+      !$OMP SHARED(ri_rs_kp, ri_rs, first_cell, gamma_lattice, cells, prefactor, ncoset, max_am, contraction, dr_ab) &
+      !$OMP PRIVATE(context, a, b, basis_a, basis_b, first_P, first_Q, n_a, n_b, ra, rb, dab, i_cell, &
+      !$OMP         iset, jset, ncoi, ncoj, sgfi, sgfj, nsgfi, nsgfj, i_xyz, term, &
+      !$OMP         max_ref, gamma_ab, gamma_ref, work, derivatives, contracted) &
       !$OMP REDUCTION(+:dE_dR, virial)
       IF (PRESENT(contraction)) THEN
          max_ref = MAXVAL(ri_rs_kp%auto_ri%sizes_ref_RI)
@@ -523,27 +522,17 @@ CONTAINS
       END IF
       context = coulomb_integral_context_type()
       CALL coulomb_integral_init(context, max_am_2c=max_am, derivative_order=1, library=library_libint)
-      DO a = 1, ri_rs_kp%ri_rs%n_atom
-         basis_a => ri_rs_kp%ri_rs%basis_set_RI(ri_rs_kp%ri_rs%particle_set(a)%atomic_kind% &
-                                                kind_number)% &
-                    gto_basis_set
-         CALL get_gto_basis_set(basis_a, first_sgf=first_sgf_i, lmax=lmax_i, lmin=lmin_i, &
-                                npgf=npgfi, nset=nseti, nsgf_set=nsgfi, pgf_radius=rpgf_i, &
-                                sphi=sphi_i, zet=zeti)
+      DO a = 1, ri_rs%n_atom
          first_P = ri_rs_kp%i_RI_start_from_atom(a)
          n_a = ri_rs_kp%i_RI_end_from_atom(a) - first_P + 1
          IF (n_a == 0) CYCLE
-         ra = pbc(ri_rs_kp%ri_rs%particle_set(a)%r, ri_rs_kp%ri_rs%cell)
-         DO b = 1, ri_rs_kp%ri_rs%n_atom
-            basis_b => ri_rs_kp%ri_rs%basis_set_RI(ri_rs_kp%ri_rs%particle_set(b)%atomic_kind% &
-                                                   kind_number)% &
-                       gto_basis_set
-            CALL get_gto_basis_set(basis_b, first_sgf=first_sgf_j, lmax=lmax_j, lmin=lmin_j, &
-                                   npgf=npgfj, nset=nsetj, nsgf_set=nsgfj, pgf_radius=rpgf_j, &
-                                   sphi=sphi_j, zet=zetj)
+         basis_a => ri_rs%basis_set_RI(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
+         ra = pbc(ri_rs%particle_set(a)%r, ri_rs%cell)
+         DO b = 1, ri_rs%n_atom
             first_Q = ri_rs_kp%i_RI_start_from_atom(b)
             n_b = ri_rs_kp%i_RI_end_from_atom(b) - first_Q + 1
             IF (n_b == 0) CYCLE
+            basis_b => ri_rs%basis_set_RI(ri_rs%particle_set(b)%atomic_kind%kind_number)%gto_basis_set
             !$OMP DO SCHEDULE(DYNAMIC)
             DO i_cell = 1, SIZE(gamma_lattice, 3)
                IF (a == b .AND. ALL(cells(:, first_cell + i_cell - 1) == 0)) CYCLE
@@ -559,27 +548,27 @@ CONTAINS
                ELSE
                   gamma_ab => gamma_lattice(first_P:first_P + n_a - 1, first_Q:first_Q + n_b - 1, i_cell)
                END IF
-               DO iset = 1, nseti
-                  ncoi = npgfi(iset)*ncoset(lmax_i(iset))
-                  sgfi = first_sgf_i(1, iset)
-                  DO jset = 1, nsetj
+               DO iset = 1, basis_a%nset
+                  ncoi = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
+                  sgfi = basis_a%first_sgf(1, iset)
+                  nsgfi = basis_a%nsgf_set(iset)
+                  DO jset = 1, basis_b%nset
                      IF (basis_a%set_radius(iset) + basis_b%set_radius(jset) + dr_ab < dab) CYCLE
-                     ncoj = npgfj(jset)*ncoset(lmax_j(jset))
-                     sgfj = first_sgf_j(1, jset)
-                     ALLOCATE (derivatives(ncoi, ncoj, 3), contracted(nsgfi(iset), nsgfj(jset)))
+                     ncoj = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
+                     sgfj = basis_b%first_sgf(1, jset)
+                     nsgfj = basis_b%nsgf_set(jset)
+                     ALLOCATE (derivatives(ncoi, ncoj, 3), contracted(nsgfi, nsgfj))
                      derivatives = 0.0_dp
-                     CALL compute_coulomb_2c_derivs(derivatives, lmin_i(iset), lmax_i(iset), &
-                                                    npgfi(iset), zeti(:, iset), rpgf_i(:, iset), &
-                                                    ra, lmin_j(jset), lmax_j(jset), npgfj(jset), &
-                                                    zetj(:, jset), rpgf_j(:, jset), rb, &
-                                                    dab, context, &
-                                                    ri_rs_kp%ri_rs%ri_metric)
+                     CALL compute_coulomb_2c_derivs(derivatives, basis_a%lmin(iset), basis_a%lmax(iset), &
+                                                    basis_a%npgf(iset), basis_a%zet(:, iset), basis_a%pgf_radius(:, iset), &
+                                                    ra, basis_b%lmin(jset), basis_b%lmax(jset), basis_b%npgf(jset), &
+                                                    basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), rb, dab, &
+                                                    context, ri_rs%ri_metric)
                      DO i_xyz = 1, 3
                         contracted = 0.0_dp
-                        CALL ab_contract(contracted, derivatives(:, :, i_xyz), sphi_i(:, sgfi:), &
-                                         sphi_j(:, sgfj:), ncoi, ncoj, nsgfi(iset), nsgfj(jset))
-                        term(i_xyz) = prefactor*SUM(contracted*gamma_ab(sgfi:sgfi + nsgfi(iset) - 1, &
-                                                                        sgfj:sgfj + nsgfj(jset) - 1))
+                        CALL ab_contract(contracted, derivatives(:, :, i_xyz), basis_a%sphi(:, sgfi:), &
+                                         basis_b%sphi(:, sgfj:), ncoi, ncoj, nsgfi, nsgfj)
+                        term(i_xyz) = prefactor*SUM(contracted*gamma_ab(sgfi:sgfi + nsgfi - 1, sgfj:sgfj + nsgfj - 1))
                      END DO
                      dE_dR(:, a) = dE_dR(:, a) + term
                      dE_dR(:, b) = dE_dR(:, b) - term
@@ -598,25 +587,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE forces_stress_from_metric_lattice_sum
-
-! **************************************************************************************************
-!> \brief Largest angular momentum of the RI basis of an atom.
-!> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
-!> \param atom index of the atom
-!> \return largest angular momentum quantum number of the RI basis functions of the atom
-! **************************************************************************************************
-   INTEGER FUNCTION basis_lmax(ri_rs_kp, atom)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      INTEGER, INTENT(IN)                                :: atom
-
-      INTEGER, DIMENSION(:), POINTER                     :: lmax
-
-      CALL get_gto_basis_set(ri_rs_kp%ri_rs%basis_set_RI( &
-                             ri_rs_kp%ri_rs%particle_set(atom)%atomic_kind%kind_number)%gto_basis_set, &
-                             lmax=lmax)
-      basis_lmax = MAXVAL(lmax)
-
-   END FUNCTION basis_lmax
 
 ! **************************************************************************************************
 !> \brief virial -= term ⊗ separation: -dE/dε of a force term along the relative position of its
@@ -696,7 +666,7 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: phases(:, :)
       INTEGER                                            :: first_col, high, i_q, i_rank, last_cell, &
-                                                            last_col, low, n_cell, n_cols, &
+                                                            last_col, low, n_cell, n_cols, n_pack, &
                                                             n_phase, n_rows
       INTEGER, ALLOCATABLE                               :: counts(:)
       REAL(dp), ALLOCATABLE                              :: packed(:, :, :), weights(:, :)
@@ -721,12 +691,13 @@ CONTAINS
          n_cols = MIN(SIZE(values_q, 2), MAX(1, 1048576/n_phase/n_rows))
          ALLOCATE (packed(n_rows, n_cols, n_phase))
          DO first_col = 1, SIZE(values_q, 2), n_cols
-            last_col = MIN(first_col + n_cols - 1, SIZE(values_q, 2))
+            n_pack = MIN(n_cols, SIZE(values_q, 2) - first_col + 1)
+            last_col = first_col + n_pack - 1
             DO i_q = 1, SIZE(owned_q)
-               packed(:, 1:last_col - first_col + 1, 2*i_q - 1) = REAL(values_q(:, first_col:last_col, i_q), dp)
-               packed(:, 1:last_col - first_col + 1, 2*i_q) = AIMAG(values_q(:, first_col:last_col, i_q))
+               packed(:, :n_pack, 2*i_q - 1) = REAL(values_q(:, first_col:last_col, i_q), dp)
+               packed(:, :n_pack, 2*i_q) = AIMAG(values_q(:, first_col:last_col, i_q))
             END DO
-            CALL dgemm('N', 'N', n_rows*(last_col - first_col + 1), n_cell, n_phase, 1.0_dp, &
+            CALL dgemm('N', 'N', n_rows*n_pack, n_cell, n_phase, 1.0_dp, &
                        packed, n_rows*n_cols, weights, n_phase, 0.0_dp, lattice_all(1, first_col, 1), &
                        n_rows*SIZE(values_q, 2))
          END DO
@@ -742,7 +713,7 @@ CONTAINS
       ALLOCATE (counts(ri_rs_kp%ri_rs%para_env%num_pe))
       DO i_rank = 0, ri_rs_kp%ri_rs%para_env%num_pe - 1
          CALL rows_of_rank(n_cell, i_rank, ri_rs_kp%ri_rs%para_env%num_pe, low, high)
-         counts(i_rank + 1) = SIZE(values_q, 1)*SIZE(values_q, 2)*MAX(0, high - low + 1)
+         counts(i_rank + 1) = n_rows*SIZE(values_q, 2)*MAX(0, high - low + 1)
       END DO
       CALL rows_of_rank(n_cell, ri_rs_kp%ri_rs%para_env%mepos, ri_rs_kp%ri_rs%para_env%num_pe, &
                         first_cell, last_cell)
