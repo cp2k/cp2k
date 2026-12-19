@@ -12,4 +12,6 @@
 # Check restart for nmo = 0
 "H2-pbe-restart-run.inp"   = [{matcher = "E_total", tol = 6e-13, ref = -0.60698327541571}]
 "H2-pbe-restart-rerun.inp" = [{matcher = "E_total", tol = 7e-13, ref = -0.60698327541577}]
+# All-electron potential of an element beyond Kr
+"Sr-all-electron.inp"      = [{matcher = "E_total", tol = 1.0E-10, ref = -3123.622211478683}]
 #EOF
