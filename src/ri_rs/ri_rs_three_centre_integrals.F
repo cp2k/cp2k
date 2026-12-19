@@ -30,7 +30,8 @@ MODULE ri_rs_three_centre_integrals
    USE integral_library_types,          ONLY: coulomb_operator_type,&
                                               cutoff_screen_factor,&
                                               library_libint
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
@@ -556,12 +557,12 @@ CONTAINS
    END SUBROUTINE build_3c_set_triples
 
 ! **************************************************************************************************
-!> \brief Values and derivatives of the 3c integrals (μ(atom_j) ν(atom_k) | P(atom_i)) of ONE atom triple
-!>        with respect to the centres R_j of atom_j and R_k of atom_k; the derivative with respect
-!>        to the centre of atom_i is minus their sum. The screening is the same as in
-!>        three_centre_integrals_of_atom_triple.
-!> \param der_j d/dR_j, indexed (μ, ν, P, Cartesian direction), overwritten
-!> \param der_k d/dR_k, same layout
+!> \brief Evaluate (μ_j ν_k | P_i) and its derivatives for one atom triple.
+!>        The derivative on the RI centre i is minus the sum of the derivatives on j and k.
+!>        The screening follows three_centre_integrals_of_atom_triple.
+!> \param deriv derivatives on j (1:3) and k (4:6) of the retained set triples
+!> \param der_index linear index in int_3c of each column of deriv
+!> \param n_der number of columns written
 !> \param ctx shared context from three_centre_context_create
 !> \param ws per-thread workspace from three_centre_workspace_create with derivative_order = 1
 !> \param atom_j atom of the AO function μ
@@ -575,42 +576,44 @@ CONTAINS
 !> \param int_3c values of the same block, indexed (μ, ν, P)
 !> \param value_ws per-thread workspace for the values, with derivative_order = 0
 !> \param screened whether the atom triple is outside the kind radii
+!> \param block_max largest absolute value or derivative in the block
+!> \param squares sum of squares over P and all seven components for each AO pair, if not screened
 ! **************************************************************************************************
-   SUBROUTINE three_centre_integral_derivatives_of_atom_triple(der_j, der_k, ctx, ws, atom_j, &
-                                                               atom_k, atom_i, cell_j, cell_k, &
-                                                               cell_i, i_sets, int_3c, &
-                                                               value_ws, screened)
+   SUBROUTINE three_centre_integral_derivatives_of_atom_triple(deriv, der_index, n_der, ctx, ws, &
+                                                               atom_j, atom_k, atom_i, cell_j, &
+                                                               cell_k, cell_i, i_sets, int_3c, &
+                                                               value_ws, screened, block_max, squares)
 
-      REAL(KIND=dp), DIMENSION(:, :, :, :), INTENT(OUT)  :: der_j, der_k
+      INTEGER, INTENT(OUT)                               :: n_der
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
-      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
+      TYPE(three_centre_workspace_type), INTENT(INOUT), &
+         TARGET                                          :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       INTEGER, DIMENSION(3), INTENT(IN)                  :: cell_j, cell_k, cell_i
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
       REAL(dp), INTENT(OUT)                              :: int_3c(:, :, :)
+      INTEGER, INTENT(OUT)                               :: der_index(SIZE(int_3c))
+      REAL(dp), INTENT(OUT)                              :: deriv(6, SIZE(int_3c))
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: value_ws
       LOGICAL, INTENT(OUT)                               :: screened
+      REAL(dp), INTENT(OUT)                              :: block_max
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: squares(:, :)
 
       INTEGER, PARAMETER                                 :: ncomp = 7
 
-      INTEGER                                            :: first_iset, i_xyz, ikind, iset, jkind, &
-                                                            jset, kkind, kset, last_iset, ncoi, &
-                                                            ncoj, ncok, ni, nj, nk, nseti, nsetj, &
-                                                            nsetk, sgfi, sgfj, sgfk
-      INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
-                                                            lmin_k, npgfi, npgfj, npgfk, nsgfi, &
-                                                            nsgfj, nsgfk
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j, first_sgf_k
-      REAL(dp), ALLOCATABLE                              :: contracted(:, :, :, :), dijk(:, :, :, :)
-      REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
-                                                            kind_radius_j, kind_radius_k
-      REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rk
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_i, set_radius_j, set_radius_k
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, rpgf_k, zeti, zetj, zetk
+      INTEGER                                            :: first_i, first_iset, iset, j, jset, k, &
+                                                            kset, last_iset, ncoi, ncoj, ncok, ni, &
+                                                            nj, nk, p, sgfi, sgfj, sgfk
+      INTEGER(int_8)                                     :: n_ccp, n_cpp
+      REAL(dp)                                           :: dij, dik, djk, ri(3), rj(3), rk(3), &
+                                                            rmin_i, rmin_j, rmin_k
+      REAL(dp), ALLOCATABLE                              :: sums(:, :, :)
+      REAL(dp), CONTIGUOUS, POINTER                      :: contracted(:, :, :, :), dijk(:, :, :, :)
+      TYPE(gto_basis_set_type), POINTER                  :: basis_i, basis_j, basis_k
 
+      block_max = 0.0_dp
       int_3c = 0.0_dp
-      der_j = 0.0_dp
-      der_k = 0.0_dp
+      n_der = 0
       ri = pbc(ctx%particle_set(atom_i)%r(1:3), ctx%cell) + MATMUL(ctx%hmat, REAL(cell_i, dp))
       rj = pbc(ctx%particle_set(atom_j)%r(1:3), ctx%cell) + MATMUL(ctx%hmat, REAL(cell_j, dp))
       rk = pbc(ctx%particle_set(atom_k)%r(1:3), ctx%cell) + MATMUL(ctx%hmat, REAL(cell_k, dp))
@@ -618,93 +621,112 @@ CONTAINS
       dij = NORM2(rj - ri)
       dik = NORM2(rk - ri)
 
-      ikind = ctx%kind_of(atom_i)
-      jkind = ctx%kind_of(atom_j)
-      kkind = ctx%kind_of(atom_k)
-      CALL get_gto_basis_set(ctx%basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, &
-                             lmax=lmax_i, lmin=lmin_i, npgf=npgfi, nset=nseti, &
-                             nsgf_set=nsgfi, pgf_radius=rpgf_i, set_radius=set_radius_i, &
-                             zet=zeti, kind_radius=kind_radius_i)
-      CALL get_gto_basis_set(ctx%basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, &
-                             lmax=lmax_j, lmin=lmin_j, npgf=npgfj, nset=nsetj, &
-                             nsgf_set=nsgfj, pgf_radius=rpgf_j, set_radius=set_radius_j, &
-                             zet=zetj, kind_radius=kind_radius_j)
-      CALL get_gto_basis_set(ctx%basis_k(kkind)%gto_basis_set, first_sgf=first_sgf_k, &
-                             lmax=lmax_k, lmin=lmin_k, npgf=npgfk, nset=nsetk, &
-                             nsgf_set=nsgfk, pgf_radius=rpgf_k, set_radius=set_radius_k, &
-                             zet=zetk, kind_radius=kind_radius_k)
-      screened = kind_radius_j + kind_radius_i + ctx%dr_ij < dij .OR. &
-                 kind_radius_j + kind_radius_k + ctx%dr_jk < djk .OR. &
-                 kind_radius_k + kind_radius_i + ctx%dr_ik < dik
+      basis_i => ctx%basis_i(ctx%kind_of(atom_i))%gto_basis_set
+      basis_j => ctx%basis_j(ctx%kind_of(atom_j))%gto_basis_set
+      basis_k => ctx%basis_k(ctx%kind_of(atom_k))%gto_basis_set
+      screened = basis_j%kind_radius + basis_i%kind_radius + ctx%dr_ij < dij .OR. &
+                 basis_j%kind_radius + basis_k%kind_radius + ctx%dr_jk < djk .OR. &
+                 basis_k%kind_radius + basis_i%kind_radius + ctx%dr_ik < dik
       IF (screened) RETURN
 
+      ! Keep separate sums over P for the value and the two gradient norms.
+      ALLOCATE (sums(3, SIZE(int_3c, 1), SIZE(int_3c, 2)), SOURCE=0.0_dp)
       first_iset = 1
-      last_iset = nseti
+      last_iset = basis_i%nset
       IF (PRESENT(i_sets)) THEN
          first_iset = i_sets(1)
          last_iset = i_sets(2)
       END IF
+
+      ! The primitive indices use the compact Cartesian layout of scon. Only the RI
+      ! index is shifted in the output when this rank owns a subset of the RI sets.
       DO iset = first_iset, last_iset
-         DO jset = 1, nsetj
-            IF (set_radius_j(jset) + set_radius_i(iset) + ctx%dr_ij < dij) CYCLE
-            DO kset = 1, nsetk
-               IF (set_radius_j(jset) + set_radius_k(kset) + ctx%dr_jk < djk) CYCLE
-               IF (set_radius_k(kset) + set_radius_i(iset) + ctx%dr_ik < dik) CYCLE
-               ncoi = npgfi(iset)*ncoset(lmax_i(iset))
-               ncoj = npgfj(jset)*ncoset(lmax_j(jset))
-               ncok = npgfk(kset)*ncoset(lmax_k(kset))
-               IF (ncoj*ncok*ncoi <= 0) CYCLE
-               sgfi = first_sgf_i(1, iset) - first_sgf_i(1, first_iset) + 1
-               sgfj = first_sgf_j(1, jset)
-               sgfk = first_sgf_k(1, kset)
-               ! Components 1:3 and 4:6 are the derivatives on j and k. The last is the value.
-               ALLOCATE (dijk(ncoj, ncok, ncoi, ncomp), SOURCE=0.0_dp)
-               CALL compute_coulomb_3c(value_ws%integrals, lmin_j(jset), lmax_j(jset), &
-                                       lmin_k(kset), lmax_k(kset), lmin_i(iset), lmax_i(iset), &
-                                       npgfj(jset), npgfk(kset), npgfi(iset), zetj(:, jset), &
-                                       zetk(:, kset), zeti(:, iset), rpgf_j(:, jset), &
-                                       rpgf_k(:, kset), rpgf_i(:, iset), rj, rk, ri, &
-                                       dijk(:, :, :, ncomp), ctx%potential_parameter, dab=djk, dac=dij, dbc=dik)
-               CALL compute_coulomb_3c_derivs(dijk(:, :, :, 1:3), dijk(:, :, :, 4:6), &
-                                              lmin_j(jset), lmax_j(jset), npgfj(jset), &
-                                              zetj(:, jset), rpgf_j(:, jset), rj, &
-                                              lmin_k(kset), lmax_k(kset), npgfk(kset), &
-                                              zetk(:, kset), rpgf_k(:, kset), rk, &
-                                              lmin_i(iset), lmax_i(iset), npgfi(iset), &
-                                              zeti(:, iset), rpgf_i(:, iset), ri, &
-                                              djk, dij, dik, ws%integrals, ctx%potential_parameter)
-               ! Contract the integral and its six derivatives together. Moving the contracted
-               ! index to the end leaves the next primitive index contiguous for the next DGEMM.
-               nj = nsgfj(jset)
-               nk = nsgfk(kset)
-               ni = nsgfi(iset)
-               IF (SIZE(ws%cpp_buffer) < ncomp*ncok*ncoi*nj) THEN
-                  DEALLOCATE (ws%cpp_buffer)
-                  ALLOCATE (ws%cpp_buffer(ncomp*ncok*ncoi*nj))
-               END IF
-               IF (SIZE(ws%ccp_buffer) < ncomp*ncoi*nj*nk) THEN
+         ncoi = basis_i%npgf(iset)*(ncoset(basis_i%lmax(iset)) - ncoset(basis_i%lmin(iset) - 1))
+         IF (ncoi <= 0) CYCLE
+         first_i = basis_i%first_sgf(1, iset)
+         sgfi = first_i - basis_i%first_sgf(1, first_iset) + 1
+         ni = basis_i%nsgf_set(iset)
+         rmin_i = MINVAL(basis_i%pgf_radius(1:basis_i%npgf(iset), iset))
+         DO jset = 1, basis_j%nset
+            IF (basis_j%set_radius(jset) + basis_i%set_radius(iset) + ctx%dr_ij < dij) CYCLE
+            ncoj = basis_j%npgf(jset)*(ncoset(basis_j%lmax(jset)) - ncoset(basis_j%lmin(jset) - 1))
+            IF (ncoj <= 0) CYCLE
+            sgfj = basis_j%first_sgf(1, jset)
+            nj = basis_j%nsgf_set(jset)
+            rmin_j = MINVAL(basis_j%pgf_radius(1:basis_j%npgf(jset), jset))
+            DO kset = 1, basis_k%nset
+               IF (basis_j%set_radius(jset) + basis_k%set_radius(kset) + ctx%dr_jk < djk) CYCLE
+               IF (basis_k%set_radius(kset) + basis_i%set_radius(iset) + ctx%dr_ik < dik) CYCLE
+               ncok = basis_k%npgf(kset)*(ncoset(basis_k%lmax(kset)) - ncoset(basis_k%lmin(kset) - 1))
+               IF (ncok <= 0) CYCLE
+               sgfk = basis_k%first_sgf(1, kset)
+               nk = basis_k%nsgf_set(kset)
+               rmin_k = MINVAL(basis_k%pgf_radius(1:basis_k%npgf(kset), kset))
+
+               ! The primitive block and the second contraction share one buffer.
+               ! The first and final contractions share the other.
+               n_ccp = MAX(INT(ncoj, int_8)*ncok, INT(nj, int_8)*nk)*ncoi*ncomp
+               n_cpp = MAX(INT(ncok, int_8)*ncoi, INT(nk, int_8)*ni)*nj*ncomp
+               IF (SIZE(ws%ccp_buffer, KIND=int_8) < n_ccp) THEN
                   DEALLOCATE (ws%ccp_buffer)
-                  ALLOCATE (ws%ccp_buffer(ncomp*ncoi*nj*nk))
+                  ALLOCATE (ws%ccp_buffer(n_ccp))
                END IF
-               ALLOCATE (contracted(ncomp, nj, nk, ni))
-               CALL dgemm('T', 'T', ncok*ncoi*ncomp, nj, ncoj, 1.0_dp, dijk, ncoj, &
-                          ctx%tspj(jset, jkind)%array, nj, 0.0_dp, ws%cpp_buffer, ncok*ncoi*ncomp)
+               IF (SIZE(ws%cpp_buffer, KIND=int_8) < n_cpp) THEN
+                  DEALLOCATE (ws%cpp_buffer)
+                  ALLOCATE (ws%cpp_buffer(n_cpp))
+               END IF
+               ! Libint writes the full block unless a primitive pair is screened.
+               ! Components 1:3 and 4:6 hold the derivatives on j and k, followed by the value.
+               dijk(1:ncoj, 1:ncok, 1:ncoi, 1:ncomp) => ws%ccp_buffer
+               IF (rmin_j + rmin_k <= djk .OR. rmin_j + rmin_i + ctx%dr_ij <= dij .OR. &
+                   rmin_k + rmin_i + ctx%dr_ik <= dik) dijk = 0.0_dp
+               CALL compute_coulomb_3c(value_ws%integrals, basis_j%lmin(jset), basis_j%lmax(jset), &
+                                       basis_k%lmin(kset), basis_k%lmax(kset), basis_i%lmin(iset), basis_i%lmax(iset), &
+                                       basis_j%npgf(jset), basis_k%npgf(kset), basis_i%npgf(iset), &
+                                       basis_j%zet(:, jset), basis_k%zet(:, kset), basis_i%zet(:, iset), &
+                                       basis_j%pgf_radius(:, jset), basis_k%pgf_radius(:, kset), basis_i%pgf_radius(:, iset), &
+                                       rj, rk, ri, dijk(:, :, :, ncomp), ctx%potential_parameter, &
+                                       dab=djk, dac=dij, dbc=dik, compact=.TRUE.)
+               CALL compute_coulomb_3c_derivs(dijk(:, :, :, 1:3), dijk(:, :, :, 4:6), &
+                                              basis_j%lmin(jset), basis_j%lmax(jset), basis_j%npgf(jset), &
+                                              basis_j%zet(:, jset), basis_j%pgf_radius(:, jset), rj, &
+                                              basis_k%lmin(kset), basis_k%lmax(kset), basis_k%npgf(kset), &
+                                              basis_k%zet(:, kset), basis_k%pgf_radius(:, kset), rk, &
+                                              basis_i%lmin(iset), basis_i%lmax(iset), basis_i%npgf(iset), &
+                                              basis_i%zet(:, iset), basis_i%pgf_radius(:, iset), ri, &
+                                              djk, dij, dik, ws%integrals, ctx%potential_parameter, compact=.TRUE.)
+
+               ! Each contraction moves its index to the end so the next one is contiguous.
+               CALL dgemm('T', 'N', ncok*ncoi*ncomp, nj, ncoj, 1.0_dp, dijk, ncoj, &
+                          basis_j%scon(:, sgfj:sgfj + nj - 1), SIZE(basis_j%scon, 1), 0.0_dp, ws%cpp_buffer, ncok*ncoi*ncomp)
                CALL dgemm('T', 'N', ncoi*ncomp*nj, nk, ncok, 1.0_dp, ws%cpp_buffer, ncok, &
-                          ctx%spk(kset, kkind)%array, ncok, 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
+                          basis_k%scon(:, sgfk:sgfk + nk - 1), SIZE(basis_k%scon, 1), 0.0_dp, ws%ccp_buffer, ncoi*ncomp*nj)
+               contracted(1:ncomp, sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1) => ws%cpp_buffer
                CALL dgemm('T', 'N', ncomp*nj*nk, ni, ncoi, 1.0_dp, ws%ccp_buffer, ncoi, &
-                          ctx%spi(iset, ikind)%array, ncoi, 0.0_dp, contracted, ncomp*nj*nk)
-               int_3c(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1) = &
-                  contracted(ncomp, :, :, :)
-               DO i_xyz = 1, 3
-                  der_j(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1, i_xyz) = &
-                     contracted(i_xyz, :, :, :)
-                  der_k(sgfj:sgfj + nj - 1, sgfk:sgfk + nk - 1, sgfi:sgfi + ni - 1, i_xyz) = &
-                     contracted(i_xyz + 3, :, :, :)
+                          basis_i%scon(:, first_i:first_i + ni - 1), SIZE(basis_i%scon, 1), 0.0_dp, contracted, ncomp*nj*nk)
+
+               ! Keep the values dense for AO products. Pack the derivatives with their
+               ! linear indices into the corresponding array of pair weights.
+               DO p = sgfi, sgfi + ni - 1
+                  DO k = sgfk, sgfk + nk - 1
+                     DO j = sgfj, sgfj + nj - 1
+                        ASSOCIATE (v => contracted(:, j, k, p))
+                           int_3c(j, k, p) = v(ncomp)
+                           n_der = n_der + 1
+                           der_index(n_der) = j + SIZE(int_3c, 1)*(k - 1 + SIZE(int_3c, 2)*(p - 1))
+                           deriv(:, n_der) = v(1:6)
+                           block_max = MAX(block_max, MAXVAL(ABS(v)))
+                           sums(1, j, k) = sums(1, j, k) + v(ncomp)**2
+                           sums(2, j, k) = sums(2, j, k) + SUM(v(1:3)**2)
+                           sums(3, j, k) = sums(3, j, k) + SUM(v(4:6)**2)
+                        END ASSOCIATE
+                     END DO
+                  END DO
                END DO
-               DEALLOCATE (dijk, contracted)
             END DO
          END DO
       END DO
+      ALLOCATE (squares, SOURCE=sums(1, :, :) + sums(2, :, :) + sums(3, :, :))
 
    END SUBROUTINE three_centre_integral_derivatives_of_atom_triple
 
