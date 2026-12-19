@@ -632,6 +632,11 @@ class   = 'GenericMatcher'
 pattern = 'STRESS| 1/3 Trace'
 column  = 4
 
+[Stress_component_sum]
+class   = 'GenericMatcher'
+pattern = 'STRESS| Sum of components'
+column  = 5
+
 [M032]
 class   = 'GenericMatcher'
 pattern = 'MD| Potential energy'

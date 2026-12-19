@@ -243,7 +243,7 @@ CONTAINS
                                                             cdft_electronic_charge, &
                                                             native_skala_atom_force
       REAL(KIND=dp), DIMENSION(3, 3)                     :: h_stress, native_skala_composite_virial, &
-                                                            pv_loc
+                                                            pv_loc, pv_overlap_before
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cdft_control_type), POINTER                   :: cdft_control
@@ -1246,6 +1246,7 @@ CONTAINS
 
          IF (use_virial .AND. calculate_forces) THEN
             pv_loc = virial%pv_virial
+            pv_overlap_before = virial%pv_overlap
          END IF
          ! sum up potentials and integrate
          ! Pointing my_rho to the density matrix rho_ao
@@ -1303,7 +1304,9 @@ CONTAINS
          END IF
 
          IF (use_virial .AND. calculate_forces) THEN
-            virial%pv_ehartree = virial%pv_ehartree + (virial%pv_virial - pv_loc)
+            ! The USPP and PAW metric response is already counted in the overlap stress.
+            virial%pv_ehartree = virial%pv_ehartree + (virial%pv_virial - pv_loc) - &
+                                 (virial%pv_overlap - pv_overlap_before)
          END IF
          IF (dft_control%qs_control%do_kg) THEN
             CPASSERT(nimages == 1)
