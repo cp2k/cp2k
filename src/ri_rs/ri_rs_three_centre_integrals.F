@@ -68,9 +68,10 @@ CONTAINS
 !> \param natom ...
 !> \param para_env ...
 !> \param particle_set ...
+!> \param derivative_order Highest derivative order needed by any workspace, default 0
 ! **************************************************************************************************
    SUBROUTINE three_centre_context_create(ctx, potential_parameter, basis_j, basis_k, basis_i, &
-                                          atomic_kind_set, cell, natom, para_env, particle_set)
+                                          atomic_kind_set, cell, natom, para_env, particle_set, derivative_order)
       TYPE(three_centre_context_type), INTENT(OUT)       :: ctx
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_j, basis_k, basis_i
@@ -81,6 +82,7 @@ CONTAINS
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
       TYPE(particle_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: particle_set
+      INTEGER, INTENT(IN), OPTIONAL                      :: derivative_order
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'three_centre_context_create'
 
@@ -153,7 +155,9 @@ CONTAINS
          ctx%max_nsgfk = MAX(ctx%max_nsgfk, MAXVAL(nsgfk))
          ctx%max_ncok = MAX(ctx%max_ncok, MAXVAL(npgfk)*ncoset(ctx%maxlk))
       END DO
+      ! Grow the shared Boys table before any OpenMP thread can read it.
       ctx%m_max = ctx%maxli + ctx%maxlj + ctx%maxlk
+      IF (PRESENT(derivative_order)) ctx%m_max = ctx%m_max + derivative_order
       ctx%max_am = MAX(ctx%maxli, ctx%maxlj, ctx%maxlk)
 
       ! contiguous (and for j transposed) sphi copies, shared read-only across threads
@@ -234,10 +238,12 @@ CONTAINS
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       INTEGER, INTENT(IN), OPTIONAL                      :: derivative_order
 
-      INTEGER                                            :: my_derivative_order
+      INTEGER                                            :: my_derivative_order, required_order
 
       my_derivative_order = 0
       IF (PRESENT(derivative_order)) my_derivative_order = derivative_order
+      required_order = ctx%maxli + ctx%maxlj + ctx%maxlk + my_derivative_order
+      CPASSERT(ctx%m_max >= required_order)
       CALL coulomb_integral_init(ws%integrals, max_am_3c=ctx%max_am, &
                                  derivative_order=my_derivative_order, library=library_libint)
       ALLOCATE (ws%cpp_buffer(ctx%max_nsgfj*ctx%max_ncok), &
