@@ -554,22 +554,27 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(3)                        :: rab_pbc
 
-      INTEGER                                            :: icell, jcell, kcell
-      INTEGER, DIMENSION(3)                              :: periodic
-      REAL(KIND=dp)                                      :: rab2, rab2_pbc
-      REAL(KIND=dp), DIMENSION(3)                        :: r, ra_pbc, rab, rb_image, rb_pbc, s2r
+      INTEGER                                            :: axis_p, axis_q, axis_r, icell, jcell, &
+                                                            n_perd, nq_max, nq_min, nr_max, nr_min
+      INTEGER, DIMENSION(3)                              :: perd_axes
+      REAL(KIND=dp)                                      :: c_q, inv_hp2, inv_hq_perp2, r_min, &
+                                                            r_par2, r_par_p, rab2, rab2_pbc, &
+                                                            shift, span_q, span_r
+      REAL(KIND=dp), DIMENSION(3)                        :: g_norm, hp, hq, hq_perp, hr, r0, ra_pbc, &
+                                                            rab, rb_pbc, s0, v, vq
 
       CPASSERT(ASSOCIATED(cell))
 
-      ra_pbc(:) = pbc(ra(:), cell)
-      rb_pbc(:) = pbc(rb(:), cell)
-
       IF (ALL(cell%perd == 0)) THEN
+         ra_pbc(:) = pbc(ra(:), cell)
+         rb_pbc(:) = pbc(rb(:), cell)
          rab_pbc(:) = rb_pbc(:) - ra_pbc(:)
          RETURN
       END IF
 
       IF (cell%orthorhombic) THEN
+         ra_pbc(:) = pbc(ra(:), cell)
+         rb_pbc(:) = pbc(rb(:), cell)
          DO icell = 1, 3
             IF (cell%perd(icell) == 0) THEN
                rab_pbc(icell) = rb_pbc(icell) - ra_pbc(icell)
@@ -588,23 +593,103 @@ CONTAINS
          RETURN
       END IF
 
-      CALL get_cell(cell=cell, periodic=periodic)
+      r0(:) = rb(:) - ra(:)
+      CALL real_to_scaled(s0, r0, cell)
+      DO icell = 1, 3
+         IF (cell%perd(icell) /= 0) THEN
+            shift = ANINT(s0(icell))
+            r0(:) = r0(:) - shift*cell%hmat(:, icell)
+         END IF
+      END DO
+      CALL real_to_scaled(s0, r0, cell)
 
-      rab2_pbc = HUGE(1.0_dp)
+      n_perd = 0
+      g_norm(:) = 0.0_dp
+      DO icell = 1, 3
+         IF (cell%perd(icell) /= 0) THEN
+            n_perd = n_perd + 1
+            perd_axes(n_perd) = icell
+            g_norm(icell) = NORM2(cell%h_inv(icell, :))
+         END IF
+      END DO
 
-      DO icell = -periodic(1), periodic(1)
-         DO jcell = -periodic(2), periodic(2)
-            DO kcell = -periodic(3), periodic(3)
-               r = REAL([icell, jcell, kcell], dp)
-               CALL scaled_to_real(s2r, r, cell)
-               rb_image(:) = rb_pbc(:) + s2r
-               rab(:) = rb_image(:) - ra_pbc(:)
-               rab2 = rab(1)*rab(1) + rab(2)*rab(2) + rab(3)*rab(3)
-               IF (rab2 < rab2_pbc) THEN
-                  rab2_pbc = rab2
-                  rab_pbc(:) = rab(:)
-               END IF
-            END DO
+      SELECT CASE (n_perd)
+      CASE (1)
+         axis_p = perd_axes(1)
+      CASE (2)
+         axis_p = perd_axes(1)
+         axis_q = perd_axes(2)
+         IF (DOT_PRODUCT(cell%hmat(:, axis_q), cell%hmat(:, axis_q)) < &
+             DOT_PRODUCT(cell%hmat(:, axis_p), cell%hmat(:, axis_p))) THEN
+            axis_p = perd_axes(2)
+            axis_q = perd_axes(1)
+         END IF
+      CASE (3)
+         axis_p = 1
+         IF (g_norm(2) > g_norm(axis_p)) axis_p = 2
+         IF (g_norm(3) > g_norm(axis_p)) axis_p = 3
+         SELECT CASE (axis_p)
+         CASE (1)
+            axis_q = 2
+            axis_r = 3
+         CASE (2)
+            axis_q = 1
+            axis_r = 3
+         CASE (3)
+            axis_q = 1
+            axis_r = 2
+         END SELECT
+      END SELECT
+
+      hp(:) = cell%hmat(:, axis_p)
+      inv_hp2 = 1.0_dp/DOT_PRODUCT(hp, hp)
+      rab_pbc(:) = r0(:) - ANINT(DOT_PRODUCT(r0, hp)*inv_hp2)*hp(:)
+      rab2_pbc = DOT_PRODUCT(rab_pbc, rab_pbc)
+      IF (n_perd == 1) RETURN
+
+      IF (n_perd == 2) THEN
+         hq(:) = cell%hmat(:, axis_q)
+         hq_perp(:) = hq(:) - (DOT_PRODUCT(hq, hp)*inv_hp2)*hp(:)
+         inv_hq_perp2 = 1.0_dp/DOT_PRODUCT(hq_perp, hq_perp)
+         c_q = DOT_PRODUCT(r0, hq_perp)*inv_hq_perp2
+         r_par_p = DOT_PRODUCT(rab_pbc, hp)
+         r_par2 = r_par_p*r_par_p*inv_hp2 + c_q*c_q/inv_hq_perp2
+         span_q = SQRT(r_par2*inv_hq_perp2)*(1.0_dp + 1.0E-12_dp) + 1.0E-12_dp
+         nq_min = CEILING(-c_q - span_q)
+         nq_max = FLOOR(-c_q + span_q)
+         DO jcell = nq_min, nq_max
+            IF (jcell == 0) CYCLE
+            v(:) = r0(:) + REAL(jcell, dp)*hq(:)
+            rab(:) = v(:) - ANINT(DOT_PRODUCT(v, hp)*inv_hp2)*hp(:)
+            rab2 = DOT_PRODUCT(rab, rab)
+            IF (rab2 < rab2_pbc) THEN
+               rab2_pbc = rab2
+               rab_pbc(:) = rab(:)
+            END IF
+         END DO
+         RETURN
+      END IF
+
+      r_min = SQRT(rab2_pbc)
+      span_q = g_norm(axis_q)*r_min*(1.0_dp + 1.0E-12_dp) + 1.0E-12_dp
+      span_r = g_norm(axis_r)*r_min*(1.0_dp + 1.0E-12_dp) + 1.0E-12_dp
+      nq_min = CEILING(-s0(axis_q) - span_q)
+      nq_max = FLOOR(-s0(axis_q) + span_q)
+      nr_min = CEILING(-s0(axis_r) - span_r)
+      nr_max = FLOOR(-s0(axis_r) + span_r)
+      hq(:) = cell%hmat(:, axis_q)
+      hr(:) = cell%hmat(:, axis_r)
+      DO icell = nq_min, nq_max
+         vq(:) = r0(:) + REAL(icell, dp)*hq(:)
+         DO jcell = nr_min, nr_max
+            IF (icell == 0 .AND. jcell == 0) CYCLE
+            v(:) = vq(:) + REAL(jcell, dp)*hr(:)
+            rab(:) = v(:) - ANINT(DOT_PRODUCT(v, hp)*inv_hp2)*hp(:)
+            rab2 = DOT_PRODUCT(rab, rab)
+            IF (rab2 < rab2_pbc) THEN
+               rab2_pbc = rab2
+               rab_pbc(:) = rab(:)
+            END IF
          END DO
       END DO
 
