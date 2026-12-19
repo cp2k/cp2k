@@ -226,15 +226,15 @@ CONTAINS
 
       INTEGER                                            :: my_val, npts(3)
       INTEGER, DIMENSION(:), POINTER                     :: ngrids
-      LOGICAL :: analyt, decoupling, do_qmmm_periodic_decpl, do_restraint, do_restraintB, &
-         do_solvation, use_mm_spline, use_qm_spline
+      LOGICAL :: analyt, ddapc_explicit, decoupling, do_qmmm_periodic_decpl, do_restraint, &
+         do_restraintB, do_solvation, use_mm_spline, use_qm_spline
       REAL(KIND=dp)                                      :: hmat(3, 3)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: gx, gy, gz, LG
       TYPE(cell_type), POINTER                           :: dummy_cell, mm_cell
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(section_vals_type), POINTER :: cell_section, grid_print_section, multipole_section, &
-         poisson_section, printC_section, qmmm_per_section, restraint_section, restraint_sectionB, &
-         solvation_section
+      TYPE(section_vals_type), POINTER :: cell_section, ddapc_section, grid_print_section, &
+         multipole_section, poisson_section, printC_section, qmmm_per_section, restraint_section, &
+         restraint_sectionB, solvation_section
 
       logger => cp_get_default_logger()
       CPASSERT(.NOT. ASSOCIATED(cp_ddapc_ewald))
@@ -283,6 +283,13 @@ CONTAINS
          END SELECT
       END IF
       cp_ddapc_ewald%do_decoupling = decoupling
+      ddapc_section => section_vals_get_subs_vals(force_env_section, "DFT%QS%DDAPC")
+      CALL section_vals_get(ddapc_section, explicit=ddapc_explicit)
+      IF (ddapc_explicit .AND. .NOT. (cp_ddapc_ewald%do_solvation .OR. cp_ddapc_ewald%do_decoupling .OR. &
+                                      cp_ddapc_ewald%do_qmmm_periodic_decpl .OR. &
+                                      cp_ddapc_ewald%do_restraint .OR. cp_ddapc_ewald%do_property)) THEN
+         CPWARN("Section DFT/QS/DDAPC has no effect: nothing in this calculation uses DDAP charges.")
+      END IF
       IF (cp_ddapc_ewald%do_qmmm_periodic_decpl) THEN
          ! QMMM periodic
          multipole_section => section_vals_get_subs_vals(qmmm_per_section, "MULTIPOLE")
