@@ -14,14 +14,13 @@ MODULE cp_control_types
                                               cp_fm_type
    USE eeq_input,                       ONLY: eeq_solver_type
    USE input_constants,                 ONLY: &
-        do_full_density, mtlr_initialization_unresolved, rtp_bse_ham_gw, rtp_bse_header_bse, &
-        rtp_bse_screening_screened, rtp_method_tddft, soc_method_none, &
-        tblite_cli_born_kernel_auto, tblite_cli_solution_state_gsolv, tblite_cli_solvation_none, &
-        tblite_guess_ceh, tblite_guess_sad, tblite_mixer_damping_default, &
-        tblite_mixer_iterations_default, tblite_mixer_max_weight_default, &
-        tblite_mixer_min_weight_default, tblite_mixer_omega0_default, &
-        tblite_mixer_weight_factor_default, tblite_scc_mixer_auto, tblite_solver_gvd, &
-        use_mom_ref_coac
+        do_full_density, rtp_bse_ham_gw, rtp_bse_header_bse, rtp_bse_screening_screened, &
+        rtp_method_tddft, soc_method_none, tblite_cli_born_kernel_auto, &
+        tblite_cli_solution_state_gsolv, tblite_cli_solvation_none, tblite_guess_ceh, &
+        tblite_guess_sad, tblite_mixer_damping_default, tblite_mixer_iterations_default, &
+        tblite_mixer_max_weight_default, tblite_mixer_min_weight_default, &
+        tblite_mixer_omega0_default, tblite_mixer_weight_factor_default, tblite_scc_mixer_auto, &
+        tblite_solver_gvd, use_mom_ref_coac
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
@@ -788,11 +787,23 @@ MODULE cp_control_types
    END TYPE rixs_control_type
 
 ! **************************************************************************************************
+!> \brief MTLR iteration settings and the active perturbation. A zero KIND denotes an unperturbed SCF.
+! **************************************************************************************************
+   TYPE mtlr_control_type
+      INTEGER :: max_iter = 0
+      REAL(KIND=dp) :: eps_u_j = 0.0_dp
+      LOGICAL :: reference_scf = .FALSE.
+      INTEGER :: ikind = 0, atom = 0
+      REAL(KIND=dp) :: shift(2) = 0.0_dp, trq(2) = 0.0_dp, vhxc(2) = 0.0_dp
+   END TYPE mtlr_control_type
+
+! **************************************************************************************************
 ! \brief Control parameters for a DFT calculation
 ! \par History
 !      10.2019 added variables related to surface dipole correction [Soumya Ghosh]
 ! **************************************************************************************************
    TYPE dft_control_type
+      TYPE(mtlr_control_type)              :: mtlr
       TYPE(admm_control_type), POINTER     :: admm_control => NULL()
       TYPE(period_efield_type), POINTER    :: period_efield => NULL()
       TYPE(qs_control_type), POINTER       :: qs_control => NULL()
@@ -827,18 +838,11 @@ MODULE cp_control_types
                                               auto_basis_ri_xas = 1, &
                                               auto_basis_ri_hfx = 1, &
                                               localize_each = 1, &
-                                              soc_method = soc_method_none, &
-                                              mtlr_ikind = 1, &
-                                              mtlr_initialization_mode = mtlr_initialization_unresolved, &
-                                              max_mtlr_iter = 10
-      REAL(KIND=dp)                        :: eps_u_j_loop = 0.01_dp, &
-                                              relax_multiplicity = 0.0_dp, &
+                                              soc_method = soc_method_none
+      REAL(KIND=dp)                        :: relax_multiplicity = 0.0_dp, &
                                               sic_scaling_a = 0.0_dp, &
                                               sic_scaling_b = 0.0_dp, &
-                                              pos_dir_surf_dip = 0.0_dp, &
-                                              perturbation_strength = 0.0_dp, &
-                                              trq(2) = 0.0_dp, &
-                                              vhxc(2) = 0.0_dp
+                                              pos_dir_surf_dip = 0.0_dp
       LOGICAL                              :: do_xas_calculation = .FALSE., &
                                               do_xas_tdp_calculation = .FALSE., &
                                               drho_by_collocation = .FALSE., &
@@ -849,9 +853,6 @@ MODULE cp_control_types
                                               lsd = .FALSE., &
                                               dft_plus_u = .FALSE., &
                                               soc_self_consistent = .FALSE., &
-                                              mtlr_u_j = .FALSE., &
-                                              mtlr_reference_scf = .FALSE., &
-                                              mtlr_reference_scf_explicit = .FALSE., &
                                               apply_efield = .FALSE., &
                                               apply_efield_field = .FALSE., &
                                               apply_vector_potential = .FALSE., &
@@ -880,8 +881,7 @@ MODULE cp_control_types
                                               do_fde = .FALSE., &
                                               ! If true, then no other XC functionals are allowed
                                               ! (set for both the GauXC and native SKALA backends)
-                                              use_model_backend = .FALSE., &
-                                              mtlr_dft_with_perturbation = .FALSE.
+                                              use_model_backend = .FALSE.
    END TYPE dft_control_type
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_control_types'

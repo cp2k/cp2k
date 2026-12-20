@@ -12,8 +12,6 @@
 ! **************************************************************************************************
 MODULE mtlr_u_j_methods
 
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -21,9 +19,7 @@ MODULE mtlr_u_j_methods
                                               cp_logger_type
    USE force_env_methods,               ONLY: force_env_calc_energy_force
    USE force_env_types,                 ONLY: force_env_type
-   USE input_constants,                 ONLY: mtlr_atomic_perturbations,&
-                                              mtlr_reference_from_atomic,&
-                                              mtlr_reference_from_restart
+   USE input_constants,                 ONLY: restart_guess
    USE kinds,                           ONLY: dp
    USE physcon,                         ONLY: evolt
    USE qs_environment_types,            ONLY: get_qs_env
@@ -41,16 +37,7 @@ MODULE mtlr_u_j_methods
 
 CONTAINS
 ! **************************************************************************************************
-!> \brief         Driver for self-consistent MTLR U/J iteration.
-!>                Each outer iteration performs:
-!>                  1) one standard ENERGY SCF
-!>                  2) one MTLR evaluation of U and J
-!>                  3) one update of the Hubbard parameters
-!>                until U and J are converged.
-!>                using a method based on Lowdin charges
-!>                \f[Q = S^{1/2} P S^{1/2}\f]
-!>                where \b P and \b S are the density and the
-!>                overlap matrix, respectively.
+!> \brief Fit all selected sites at fixed U and J, then update their KINDs together.
 !> \param[in,out] force_env ...
 !> \date          29.07.2026
 !> \author        Ziwei Chai
@@ -62,538 +49,229 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_mtlr_u_j'
 
-      INTEGER                                            :: handle, ikind, iset, k, max_mtlr_iter, &
-                                                            n, nkind, output_unit, p_iter, u_iter
-      INTEGER, DIMENSION(:), POINTER                     :: atom_list
-      LOGICAL                                            :: any_dft_plus_u, any_mtlr_kind, &
-                                                            converged, do_reference_scf
-      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: mtlr_kind
-      REAL(KIND=dp) :: delta_j, delta_u, denominator_minus, denominator_plus, eps_u_j_loop, &
-         fhxc_minus, fhxc_plus, intercept_minus, intercept_plus, l, max_delta_j, max_delta_u, &
-         std_j, std_minus, std_plus, std_u, sum_trq_minus, sum_trq_minus_x_trq_minus, &
-         sum_trq_minus_x_vhxc_minus, sum_trq_plus, sum_trq_plus_x_trq_plus, &
-         sum_trq_plus_x_vhxc_plus, sum_vhxc_minus, sum_vhxc_plus
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: j_new, j_old, perturbation_strength, &
-                                                            trq_minus, trq_plus, u_new, u_old, &
-                                                            vhxc_minus, vhxc_plus
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      INTEGER                                            :: handle, i, ikind, iset, iter, ntarget, &
+                                                            output_unit
+      INTEGER, ALLOCATABLE                               :: targets(:)
+      LOGICAL                                            :: converged
+      REAL(KIND=dp)                                      :: delta(2)
+      REAL(KIND=dp), ALLOCATABLE                         :: old(:, :), uj(:, :)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mo_set_type), ALLOCATABLE, DIMENSION(:)       :: reference_mos
+      TYPE(mo_set_type), ALLOCATABLE                     :: reference_mos(:)
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
-
-      NULLIFY (atom_list, qs_kind_set, dft_control, logger, mos)
-
       logger => cp_get_default_logger()
       output_unit = cp_logger_get_default_io_unit(logger)
+      CALL get_qs_env(force_env%qs_env, qs_kind_set=qs_kind_set, dft_control=dft_control, mos=mos)
 
-      CPASSERT(ASSOCIATED(force_env))
-      CPASSERT(ASSOCIATED(force_env%qs_env))
-
-      CALL get_qs_env(force_env%qs_env, &
-                      qs_kind_set=qs_kind_set, &
-                      dft_control=dft_control, &
-                      mos=mos, &
-                      atomic_kind_set=atomic_kind_set)
-
-      CPASSERT(ASSOCIATED(atomic_kind_set))
-      CPASSERT(ASSOCIATED(dft_control))
-      CPASSERT(ASSOCIATED(mos))
-      CPASSERT(ASSOCIATED(qs_kind_set))
-
-      nkind = SIZE(atomic_kind_set)
-      IF (SIZE(qs_kind_set) /= nkind) THEN
-         CPABORT("The atomic-kind and Quickstep-kind arrays have inconsistent sizes.")
-      END IF
-      ALLOCATE (mtlr_kind(nkind))
-      mtlr_kind(:) = .FALSE.
-      any_dft_plus_u = .FALSE.
-      any_mtlr_kind = .FALSE.
-      DO ikind = 1, nkind
+      ALLOCATE (targets(SIZE(qs_kind_set)))
+      ntarget = 0
+      DO ikind = 1, SIZE(qs_kind_set)
          IF (.NOT. ASSOCIATED(qs_kind_set(ikind)%dft_plus_u)) CYCLE
-         any_dft_plus_u = .TRUE.
-         IF (qs_kind_set(ikind)%dft_plus_u%do_mtlr) THEN
-            mtlr_kind(ikind) = .TRUE.
-            any_mtlr_kind = .TRUE.
-         END IF
-      END DO
-      IF (.NOT. any_dft_plus_u) THEN
-         CALL cp_abort(__LOCATION__, "RUN_TYPE MTLR requires at least one active "// &
-                       "DFT_PLUS_U section.")
-      END IF
-      IF (.NOT. any_mtlr_kind) THEN
-         CALL cp_abort(__LOCATION__, "RUN_TYPE MTLR requires an active "// &
-                       "MINIMUM_TRACKING_LINEAR_RESPONSE subsection.")
-      END IF
-
-      SELECT CASE (dft_control%mtlr_initialization_mode)
-      CASE (mtlr_atomic_perturbations)
-         do_reference_scf = .FALSE.
-      CASE (mtlr_reference_from_atomic, mtlr_reference_from_restart)
-         do_reference_scf = .TRUE.
-      CASE DEFAULT
-         CPABORT("The MTLR SCF initialization mode was not resolved.")
-      END SELECT
-
-      IF (output_unit > 0) THEN
-         WRITE (UNIT=output_unit, FMT="(/,T2,78('='))")
-         WRITE (UNIT=output_unit, FMT="(T2,A)") &
-            "MTLR| SCF initialization"
-         WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-         SELECT CASE (dft_control%mtlr_initialization_mode)
-         CASE (mtlr_atomic_perturbations)
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Reference SCF:", "OFF"
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Perturbation initial guess:", "ATOMIC"
-         CASE (mtlr_reference_from_atomic)
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Reference SCF:", "ON"
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Reference SCF initial guess:", "ATOMIC"
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Perturbation initial guess:", "REFERENCE MOs"
-         CASE (mtlr_reference_from_restart)
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Reference SCF:", "ON"
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Reference SCF initial guess:", "RESTART"
-            WRITE (UNIT=output_unit, FMT="(T2,A,T66,A13)") &
-               "MTLR| Perturbation initial guess:", "REFERENCE MOs"
-         END SELECT
-         WRITE (UNIT=output_unit, FMT="(T2,78('='))")
-      END IF
-
-      ALLOCATE (u_new(nkind))
-      ALLOCATE (j_new(nkind))
-      ALLOCATE (u_old(nkind))
-      ALLOCATE (j_old(nkind))
-      u_new(:) = 0.0_dp
-      j_new(:) = 0.0_dp
-      u_old(:) = 0.0_dp
-      j_old(:) = 0.0_dp
-      converged = .FALSE.
-      eps_u_j_loop = dft_control%eps_u_j_loop
-      max_mtlr_iter = dft_control%max_mtlr_iter
-      IF (dft_control%nspins /= 2) THEN
-         CPABORT("Unrestricted KS has to be used (the number of spin channels should be 2).")
-      END IF
-      IF (max_mtlr_iter < 1) THEN
-         CPABORT("MAX_MTLR_LOOP must be at least one.")
-      END IF
-      IF (eps_u_j_loop <= 0.0_dp) THEN
-         CPABORT("EPS_U_J_LOOP must be positive.")
-      END IF
-
-      ! Ensure that the DFT+U+J machinery remains active during the
-      ! initial MTLR calculation, even when a parameter starts from zero.
-      DO ikind = 1, nkind
-         IF (.NOT. mtlr_kind(ikind)) CYCLE
-         IF (qs_kind_set(ikind)%dft_plus_u%u_minus_j == 0.0_dp) THEN
-            qs_kind_set(ikind)%dft_plus_u%u_minus_j = EPSILON(1.0_dp)
-         END IF
-         IF (qs_kind_set(ikind)%dft_plus_u%hund_j == 0.0_dp) THEN
-            qs_kind_set(ikind)%dft_plus_u%hund_j = EPSILON(1.0_dp)
-         END IF
-         j_old(ikind) = qs_kind_set(ikind)%dft_plus_u%hund_j
-         u_old(ikind) = qs_kind_set(ikind)%dft_plus_u%u_minus_j + &
-                        qs_kind_set(ikind)%dft_plus_u%hund_j
-      END DO
-
-      DO u_iter = 1, max_mtlr_iter
-
-         dft_control%mtlr_dft_with_perturbation = .FALSE.
-
-         IF (do_reference_scf) THEN
-            IF (output_unit > 0) THEN
-               WRITE (UNIT=output_unit, FMT="(/,T2,78('='))")
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| Starting the unperturbed reference SCF."
-               WRITE (UNIT=output_unit, FMT="(T2,A,T72,I8)") &
-                  "MTLR| U/J iteration:", u_iter
-               WRITE (UNIT=output_unit, FMT="(T2,78('='))")
+         ASSOCIATE (site => qs_kind_set(ikind)%dft_plus_u%mtlr)
+            IF (.NOT. ALLOCATED(site%strength)) CYCLE
+            IF (SIZE(site%strength) < 3 .OR. SIZE(site%strength) > 9) THEN
+               CPABORT("PERTURBATION_STRENGTH must contain between 3 and 9 values.")
             END IF
-            CALL force_env_calc_energy_force(force_env, calc_force=.FALSE.)
+            IF (MAXVAL(site%strength) - MINVAL(site%strength) <= 100.0_dp*EPSILON(1.0_dp)) THEN
+               CPABORT("MTLR perturbation strengths must contain distinct values.")
+            END IF
+         END ASSOCIATE
+         ntarget = ntarget + 1
+         targets(ntarget) = ikind
+      END DO
+      IF (ntarget == 0) CPABORT("RUN_TYPE MTLR requires at least one DFT%MTLR%TARGET.")
+      ALLOCATE (old(2, ntarget), uj(2, ntarget))
+      DO i = 1, ntarget
+         ASSOCIATE (hubbard => qs_kind_set(targets(i))%dft_plus_u)
+            old(:, i) = [hubbard%u_minus_j + hubbard%hund_j, hubbard%hund_j]
+         END ASSOCIATE
+      END DO
 
-            IF (.NOT. ALLOCATED(reference_mos)) THEN
-               ALLOCATE (reference_mos(SIZE(mos)))
+      ASSOCIATE (mtlr => dft_control%mtlr)
+         IF (output_unit > 0) THEN
+            WRITE (output_unit, '(/,T2,A)') "MTLR| SCF initialization"
+            WRITE (output_unit, '(T2,A,T66,I13)') "MTLR| Maximum U/J iterations:", mtlr%max_iter
+            WRITE (output_unit, '(T2,A,T66,ES13.5)') "MTLR| Convergence threshold [eV]:", mtlr%eps_u_j*evolt
+            IF (mtlr%reference_scf) THEN
+               WRITE (output_unit, '(T2,A,T66,A13)') "MTLR| Reference SCF:", "ON"
+               WRITE (output_unit, '(T2,A,T66,A13)') "MTLR| Reference SCF initial guess:", &
+                  MERGE("RESTART", " ATOMIC", force_env%qs_env%scf_control%density_guess == restart_guess)
+               WRITE (output_unit, '(T2,A,T66,A13)') "MTLR| Perturbation initial guess:", "REFERENCE MOs"
             ELSE
-               DO iset = 1, SIZE(reference_mos)
-                  CALL deallocate_mo_set(reference_mos(iset))
-               END DO
+               WRITE (output_unit, '(T2,A,T66,A13)') "MTLR| Reference SCF:", "OFF"
+               WRITE (output_unit, '(T2,A,T66,A13)') "MTLR| Perturbation initial guess:", "ATOMIC"
             END IF
-            DO iset = 1, SIZE(mos)
-               CALL duplicate_mo_set(reference_mos(iset), mos(iset))
-            END DO
          END IF
 
-         DO ikind = 1, nkind
-
-            IF (.NOT. mtlr_kind(ikind)) CYCLE
-            CALL get_atomic_kind(atomic_kind_set(ikind), atom_list=atom_list)
-            IF (.NOT. ANY(atom_list == qs_kind_set(ikind)%dft_plus_u%lr_atom)) THEN
-               CPABORT("INDEX_PERTURBED_ATOM does not belong to the KIND containing the MTLR section.")
-            END IF
-            IF (.NOT. ALLOCATED( &
-                qs_kind_set(ikind)%dft_plus_u%perturbation_strength)) THEN
-               CPABORT("MTLR target does not contain perturbation strengths.")
-            END IF
-
-            dft_control%mtlr_ikind = ikind
-
-            n = SIZE(qs_kind_set(ikind)%dft_plus_u%perturbation_strength)
-            IF (n < 3) THEN
-               CPABORT("MTLR linear regression requires at least three perturbation strengths.")
-            END IF
-            l = REAL(n, dp)
-            ALLOCATE (perturbation_strength(n))
-            ALLOCATE (trq_plus(n))
-            ALLOCATE (vhxc_plus(n))
-            ALLOCATE (trq_minus(n))
-            ALLOCATE (vhxc_minus(n))
-            trq_plus = 0.0_dp
-            trq_minus = 0.0_dp
-            vhxc_plus = 0.0_dp
-            vhxc_minus = 0.0_dp
-            sum_trq_plus = 0.0_dp
-            sum_vhxc_plus = 0.0_dp
-            sum_trq_plus_x_trq_plus = 0.0_dp
-            sum_trq_plus_x_vhxc_plus = 0.0_dp
-            sum_trq_minus = 0.0_dp
-            sum_vhxc_minus = 0.0_dp
-            sum_trq_minus_x_trq_minus = 0.0_dp
-            sum_trq_minus_x_vhxc_minus = 0.0_dp
-            std_plus = 0.0_dp
-            std_minus = 0.0_dp
-            perturbation_strength(:) = qs_kind_set(ikind)%dft_plus_u%perturbation_strength(:)
-
-            DO p_iter = 1, n
-
-               IF (output_unit > 0) THEN
-                  WRITE (UNIT=output_unit, FMT="(/,T2,78('='))")
-                  WRITE (UNIT=output_unit, FMT="(T2,A,T72,I8)") &
-                     "MTLR| U/J iteration:", u_iter
-                  WRITE (UNIT=output_unit, FMT="(T2,A,T74,I1,A4,I1)") &
-                     "MTLR| Perturbation SCF:", p_iter, " of ", n
-                  WRITE (UNIT=output_unit, FMT="(T2,A,T72,I8)") &
-                     "MTLR| Target KIND index:", ikind
-                  WRITE (UNIT=output_unit, FMT="(T2,A,T72,I8)") &
-                     "MTLR| Target atom index:", &
-                     qs_kind_set(ikind)%dft_plus_u%lr_atom
-                  WRITE (UNIT=output_unit, FMT="(T2,A,T63,F14.8,A3)") &
-                     "MTLR| Perturbation strength:", &
-                     perturbation_strength(p_iter)*evolt, " eV"
-                  WRITE (UNIT=output_unit, FMT="(T2,78('='))")
-               END IF
-
-               dft_control%perturbation_strength = perturbation_strength(p_iter)
-               dft_control%mtlr_dft_with_perturbation = .TRUE.
-
-               IF (do_reference_scf) CALL restore_reference_mos(mos, reference_mos)
+         converged = .FALSE.
+         DO iter = 1, mtlr%max_iter
+            IF (mtlr%reference_scf) THEN
+               IF (output_unit > 0) WRITE (output_unit, '(T2,A)') "MTLR| Starting the unperturbed reference SCF."
                CALL force_env_calc_energy_force(force_env, calc_force=.FALSE.)
-
-               trq_plus(p_iter) = dft_control%trq(1) + dft_control%trq(2)
-               trq_minus(p_iter) = dft_control%trq(1) - dft_control%trq(2)
-               vhxc_plus(p_iter) = dft_control%vhxc(1) + dft_control%vhxc(2)
-               vhxc_minus(p_iter) = dft_control%vhxc(1) - dft_control%vhxc(2)
-
-            END DO
-
-            !Calculate all the number about vhxc and trq.
-            DO k = 1, n
-               sum_trq_plus_x_vhxc_plus = sum_trq_plus_x_vhxc_plus + trq_plus(k)*vhxc_plus(k)
-               sum_trq_plus = sum_trq_plus + trq_plus(k)
-               sum_vhxc_plus = sum_vhxc_plus + vhxc_plus(k)
-               sum_trq_plus_x_trq_plus = sum_trq_plus_x_trq_plus + trq_plus(k)*trq_plus(k)
-            END DO
-
-            DO k = 1, n
-               sum_trq_minus_x_vhxc_minus = sum_trq_minus_x_vhxc_minus + trq_minus(k)*vhxc_minus(k)
-               sum_trq_minus = sum_trq_minus + trq_minus(k)
-               sum_vhxc_minus = sum_vhxc_minus + vhxc_minus(k)
-               sum_trq_minus_x_trq_minus = sum_trq_minus_x_trq_minus + trq_minus(k)*trq_minus(k)
-            END DO
-
-            denominator_plus = l*sum_trq_plus_x_trq_plus - sum_trq_plus**2.0_dp
-            denominator_minus = l*sum_trq_minus_x_trq_minus - sum_trq_minus**2.0_dp
-            IF (ABS(denominator_plus) < 100.0_dp*EPSILON(1.0_dp)) THEN
-               CPABORT("MTLR regression is singular.")
+               IF (.NOT. ALLOCATED(reference_mos)) THEN
+                  ALLOCATE (reference_mos(SIZE(mos)))
+                  DO iset = 1, SIZE(mos)
+                     CALL duplicate_mo_set(reference_mos(iset), mos(iset))
+                  END DO
+               ELSE
+                  DO iset = 1, SIZE(mos)
+                     CALL reassign_allocated_mos(reference_mos(iset), mos(iset))
+                  END DO
+               END IF
             END IF
-            IF (ABS(denominator_minus) < 100.0_dp*EPSILON(1.0_dp)) THEN
-               CPABORT("MTLR regression is singular.")
-            END IF
-            fhxc_minus = (l*sum_trq_minus_x_vhxc_minus - sum_trq_minus*sum_vhxc_minus) &
-                         /denominator_minus
-            fhxc_plus = (l*sum_trq_plus_x_vhxc_plus - sum_trq_plus*sum_vhxc_plus) &
-                        /denominator_plus
-            intercept_minus = (sum_vhxc_minus - fhxc_minus*sum_trq_minus)/l
-            intercept_plus = (sum_vhxc_plus - fhxc_plus*sum_trq_plus)/l
-            DO k = 1, n
-               std_minus = std_minus + (vhxc_minus(k) - (trq_minus(k)*fhxc_minus + intercept_minus))**2/(l - 2)
-            END DO
-            DO k = 1, n
-               std_plus = std_plus + (vhxc_plus(k) - (trq_plus(k)*fhxc_plus + intercept_plus))**2/(l - 2)
-            END DO
-            std_minus = SQRT(std_minus)
-            std_plus = SQRT(std_plus)
 
-            u_new(ikind) = 0.5_dp*fhxc_plus
-            j_new(ikind) = -0.5_dp*fhxc_minus
-            delta_u = u_new(ikind) - u_old(ikind)
-            delta_j = j_new(ikind) - j_old(ikind)
-            std_u = 0.5_dp*std_plus
-            std_j = 0.5_dp*std_minus
+            DO i = 1, ntarget
+               ikind = targets(i)
+               ASSOCIATE (site => qs_kind_set(ikind)%dft_plus_u%mtlr)
+                  mtlr%ikind = ikind
+                  mtlr%atom = site%atom
+                  CALL evaluate_target(force_env, reference_mos, site%strength, iter, output_unit, uj(:, i))
+               END ASSOCIATE
+            END DO
+            mtlr%ikind = 0
+            mtlr%atom = 0
+            mtlr%shift = 0.0_dp
+            IF (mtlr%reference_scf) CALL restore_reference_mos(mos, reference_mos)
 
+            delta = MAXVAL(ABS(uj - old), DIM=2)
+            DO i = 1, ntarget
+               ikind = targets(i)
+               ASSOCIATE (hubbard => qs_kind_set(ikind)%dft_plus_u)
+                  hubbard%u_minus_j = uj(1, i) - uj(2, i)
+                  hubbard%hund_j = uj(2, i)
+               END ASSOCIATE
+               IF (output_unit > 0) THEN
+                  WRITE (output_unit, '(/,T2,A,I0,A,I0,A)') "MTLR| U/J iteration ", iter, " results for KIND ", ikind, "."
+                  WRITE (output_unit, '(T2,A,T22,A16,T43,A16,T64,A16)') &
+                     "MTLR| Parameter", "Old [eV]", "New [eV]", "Change [eV]"
+                  WRITE (output_unit, '(T2,A,T22,ES16.8,T43,ES16.8,T64,ES16.8)') &
+                     "MTLR| Hubbard U", old(1, i)*evolt, uj(1, i)*evolt, (uj(1, i) - old(1, i))*evolt, &
+                     "MTLR| Hund J", old(2, i)*evolt, uj(2, i)*evolt, (uj(2, i) - old(2, i))*evolt
+               END IF
+            END DO
             IF (output_unit > 0) THEN
-               WRITE (UNIT=output_unit, FMT="(/,T2,78('='))")
-               WRITE (UNIT=output_unit, FMT="(T2,A,I0,A,I0,A)") &
-                  "MTLR| U/J iteration ", u_iter, &
-                  " results for KIND ", ikind, "."
-               WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| Linear-regression data for Hubbard U"
-               WRITE (UNIT=output_unit, &
-                      FMT="(T2,A3,T8,A10,T22,A12,T37,A13,T52,A13,T67,A13)") &
-                  "Pt", &
-                  "Pert.[eV]", &
-                  "trq(+)", &
-                  "vhxc(+)[eV]", &
-                  "vhxc(+)-fit", &
-                  "vhxc(+)-resid"
-               DO k = 1, n
-                  WRITE (UNIT=output_unit, &
-                         FMT="(T2,I3,T8,F10.4,T22,ES12.4,T37,ES13.5,"// &
-                         " T52,ES13.5,T67,ES13.4)") &
-                     k, &
-                     perturbation_strength(k)*evolt, &
-                     trq_plus(k), &
-                     vhxc_plus(k)*evolt, &
-                     (fhxc_plus*trq_plus(k) + intercept_plus)*evolt, &
-                     (vhxc_plus(k) - &
-                      (fhxc_plus*trq_plus(k) + intercept_plus))*evolt
-               END DO
-               WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| Linear-regression data for Hund J"
-               WRITE (UNIT=output_unit, &
-                      FMT="(T2,A3,T8,A10,T22,A12,T37,A13,T52,A13,T67,A13)") &
-                  "Pt", &
-                  "Pert.[eV]", &
-                  "trq(-)", &
-                  "vhxc(-)[eV]", &
-                  "vhxc(-)-fit", &
-                  "vhxc(-)-resid"
-               DO k = 1, n
-                  WRITE (UNIT=output_unit, &
-                         FMT="(T2,I3,T8,F10.4,T22,ES12.4,T37,ES13.5,"// &
-                         " T52,ES13.5,T67,ES13.4)") &
-                     k, &
-                     perturbation_strength(k)*evolt, &
-                     trq_minus(k), &
-                     vhxc_minus(k)*evolt, &
-                     (fhxc_minus*trq_minus(k) + intercept_minus)*evolt, &
-                     (vhxc_minus(k) - &
-                      (fhxc_minus*trq_minus(k) + intercept_minus))*evolt
-               END DO
-               WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-               WRITE (UNIT=output_unit, &
-                      FMT="(T2,A,T22,A16,T43,A16,T64,A16)") &
-                  "MTLR| Parameter", &
-                  "Old [eV]", &
-                  "New [eV]", &
-                  "Change [eV]"
-               WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-               WRITE (UNIT=output_unit, &
-                      FMT="(T2,A,T22,ES16.8,T43,ES16.8,T64,ES16.8)") &
-                  "MTLR| Hubbard U", &
-                  u_old(ikind)*evolt, &
-                  u_new(ikind)*evolt, &
-                  (u_new(ikind) - u_old(ikind))*evolt
-               WRITE (UNIT=output_unit, &
-                      FMT="(T2,A,T22,ES16.8,T43,ES16.8,T64,ES16.8)") &
-                  "MTLR| Hund J", &
-                  j_old(ikind)*evolt, &
-                  j_new(ikind)*evolt, &
-                  (j_new(ikind) - j_old(ikind))*evolt
-               WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-               WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES16.8,A3)") &
-                  "MTLR| Absolute change in U:", &
-                  ABS(u_new(ikind) - u_old(ikind))*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES16.8,A3)") &
-                  "MTLR| Absolute change in J:", &
-                  ABS(j_new(ikind) - j_old(ikind))*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES16.8,A3)") &
-                  "MTLR| U fit residual:", &
-                  std_u*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES16.8,A3)") &
-                  "MTLR| J fit residual:", &
-                  std_j*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,78('='))")
+               WRITE (output_unit, '(T2,A,ES16.8,A)') "MTLR| Maximum change in U:          ", delta(1)*evolt, " eV", &
+                  "MTLR| Maximum change in J:          ", delta(2)*evolt, " eV"
             END IF
-
-            DEALLOCATE (perturbation_strength)
-            DEALLOCATE (trq_plus)
-            DEALLOCATE (vhxc_plus)
-            DEALLOCATE (trq_minus)
-            DEALLOCATE (vhxc_minus)
-
+            converged = ALL(delta < mtlr%eps_u_j)
+            IF (converged) EXIT
+            old(:, :) = uj
          END DO
-
-         IF (do_reference_scf) CALL restore_reference_mos(mos, reference_mos)
-
-         DO ikind = 1, nkind
-            IF (.NOT. mtlr_kind(ikind)) CYCLE
-            qs_kind_set(ikind)%dft_plus_u%u_minus_j = u_new(ikind) - j_new(ikind)
-            qs_kind_set(ikind)%dft_plus_u%hund_j = j_new(ikind)
-         END DO
-
-         max_delta_u = MAXVAL(ABS(PACK(u_new(:) - u_old(:), mtlr_kind)))
-         max_delta_j = MAXVAL(ABS(PACK(j_new(:) - j_old(:), mtlr_kind)))
-         IF (max_delta_u < eps_u_j_loop .AND. max_delta_j < eps_u_j_loop) THEN
-            converged = .TRUE.
-         END IF
 
          IF (output_unit > 0) THEN
-            WRITE (UNIT=output_unit, FMT="(/,T2,78('='))")
-
-            WRITE (UNIT=output_unit, FMT="(T2,A,I0,A)") &
-               "MTLR| Iteration ", u_iter, &
-               " completed for all atomic kinds."
-
-            WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-
-            WRITE (UNIT=output_unit, FMT="(T2,A,ES16.8,A)") &
-               "MTLR| Maximum change in U:          ", &
-               max_delta_u*evolt, " eV"
-
-            WRITE (UNIT=output_unit, FMT="(T2,A,ES16.8,A)") &
-               "MTLR| Maximum change in J:          ", &
-               max_delta_j*evolt, " eV"
-
-            WRITE (UNIT=output_unit, FMT="(T2,A,ES16.8,A)") &
-               "MTLR| Convergence threshold:        ", &
-               eps_u_j_loop*evolt, " eV"
-
-            WRITE (UNIT=output_unit, FMT="(T2,78('-'))")
-
             IF (converged) THEN
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| U and J have converged."
-
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| Both maximum changes are below the convergence threshold."
-
-            ELSE IF (u_iter < max_mtlr_iter) THEN
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| U and J have not yet converged."
-
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| Proceeding to the next linear response U/J iteration."
-
+               WRITE (output_unit, '(T2,A,I0,A)') "MTLR| U and J converged after ", iter, " iterations."
             ELSE
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| U and J have not converged."
-
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| The maximum number of MTLR iterations has been reached."
+               WRITE (output_unit, '(T2,A,I0,A)') "MTLR| U and J did not converge within the maximum of ", &
+                  mtlr%max_iter, " iterations."
+               WRITE (output_unit, '(T2,A)') "MTLR| Results from the final iteration will be reported."
             END IF
-
-            WRITE (UNIT=output_unit, FMT="(T2,78('='))")
+            WRITE (output_unit, '(T2,A,ES16.8,A)') "MTLR| Maximum change over U and J: ", MAXVAL(delta)*evolt, " eV"
+            DO i = 1, ntarget
+               WRITE (output_unit, '(/,T2,A,I0,A)') "MTLR| Final parameters for KIND ", targets(i), ":"
+               WRITE (output_unit, '(T2,A,F16.8,A)') "MTLR| Calculated Hubbard U:      ", uj(1, i)*evolt, " eV", &
+                  "MTLR| Calculated Hund J:         ", uj(2, i)*evolt, " eV"
+               WRITE (output_unit, '(T2,A)') "MTLR| Recommended CP2K input parameters:"
+               WRITE (output_unit, '(T2,A,F16.8)') "MTLR|   U_MINUS_J [eV]           ", (uj(1, i) - uj(2, i))*evolt, &
+                  "MTLR|   J         [eV]           ", uj(2, i)*evolt
+            END DO
          END IF
-
-         IF (converged) THEN
-            IF (output_unit > 0) THEN
-               WRITE (UNIT=output_unit, FMT="(/,T2,78('*'))")
-               WRITE (UNIT=output_unit, FMT="(T2,A,I0,A)") &
-                  "MTLR| U and J converged after ", &
-                  u_iter, " iterations."
-               WRITE (UNIT=output_unit, FMT="(T2,78('*'),/)")
-            END IF
-         ELSE IF (u_iter == max_mtlr_iter) THEN
-            IF (output_unit > 0) THEN
-               WRITE (UNIT=output_unit, FMT="(/,T2,78('*'))")
-               WRITE (UNIT=output_unit, FMT="(T2,A,I0,A)") &
-                  "MTLR| U and J did not converge within the maximum of ", &
-                  max_mtlr_iter, " iterations."
-               WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                  "MTLR| Results from the final iteration will be reported."
-               WRITE (UNIT=output_unit, FMT="(T2,78('*'),/)")
-            END IF
-         END IF
-
-         IF (converged .OR. u_iter == max_mtlr_iter) THEN
-            IF (output_unit > 0) THEN
-               WRITE (UNIT=output_unit, FMT="(/,T2,78('*'))")
-               WRITE (UNIT=output_unit, FMT="(T2,A,ES16.8,A)") &
-                  "MTLR| Maximum change in U:          ", &
-                  max_delta_u*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,A,ES16.8,A)") &
-                  "MTLR| Maximum change in J:          ", &
-                  max_delta_j*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,A,ES16.8,A)") &
-                  "MTLR| Maximum change over U and J: ", &
-                  MAX(max_delta_u, max_delta_j)*evolt, " eV"
-               WRITE (UNIT=output_unit, FMT="(T2,78('*'))")
-               DO ikind = 1, nkind
-                  IF (.NOT. mtlr_kind(ikind)) CYCLE
-                  WRITE (UNIT=output_unit, FMT="(/,T2,A,I0,A)") &
-                     "MTLR| Final parameters for KIND ", ikind, ":"
-                  WRITE (UNIT=output_unit, FMT="(T2,A,F16.8,A)") &
-                     "MTLR| Calculated Hubbard U:      ", &
-                     u_new(ikind)*evolt, " eV"
-                  WRITE (UNIT=output_unit, FMT="(T2,A,F16.8,A)") &
-                     "MTLR| Calculated Hund J:         ", &
-                     j_new(ikind)*evolt, " eV"
-                  WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                     "MTLR| Recommended CP2K input parameters:"
-                  WRITE (UNIT=output_unit, FMT="(T2,A,F16.8)") &
-                     "MTLR|   U_MINUS_J [eV]           ", &
-                     (u_new(ikind) - j_new(ikind))*evolt
-                  WRITE (UNIT=output_unit, FMT="(T2,A,F16.8)") &
-                     "MTLR|   J         [eV]           ", &
-                     j_new(ikind)*evolt
-               END DO
-               WRITE (UNIT=output_unit, FMT="(/,T2,78('*'),/)")
-            END IF
-         END IF
-
-         IF (converged) THEN
-            EXIT
-         END IF
-
-         u_old(:) = u_new
-         j_old(:) = j_new
-
-      END DO
-
-      DO ikind = 1, nkind
-         IF (.NOT. mtlr_kind(ikind)) CYCLE
-         qs_kind_set(ikind)%dft_plus_u%u_minus_j = u_new(ikind) - j_new(ikind)
-         qs_kind_set(ikind)%dft_plus_u%hund_j = j_new(ikind)
-      END DO
-      dft_control%mtlr_dft_with_perturbation = .FALSE.
-      dft_control%perturbation_strength = 0.0_dp
-
-      CALL force_env_calc_energy_force(force_env, calc_force=.FALSE.)
+      END ASSOCIATE
 
       IF (ALLOCATED(reference_mos)) THEN
          DO iset = 1, SIZE(reference_mos)
             CALL deallocate_mo_set(reference_mos(iset))
          END DO
-         DEALLOCATE (reference_mos)
       END IF
-      DEALLOCATE (u_new)
-      DEALLOCATE (j_new)
-      DEALLOCATE (u_old)
-      DEALLOCATE (j_old)
-      DEALLOCATE (mtlr_kind)
-
+      CALL force_env_calc_energy_force(force_env, calc_force=.FALSE.)
       CALL timestop(handle)
-
    END SUBROUTINE do_mtlr_u_j
+
+! **************************************************************************************************
+!> \brief Evaluate the charge and spin responses of a single representative atom.
+!> \param force_env ...
+!> \param reference_mos ...
+!> \param strength ...
+!> \param iter ...
+!> \param unit ...
+!> \param uj ...
+! **************************************************************************************************
+   SUBROUTINE evaluate_target(force_env, reference_mos, strength, iter, unit, uj)
+      TYPE(force_env_type), INTENT(INOUT), POINTER       :: force_env
+      TYPE(mo_set_type), DIMENSION(:), INTENT(INOUT), &
+         OPTIONAL                                        :: reference_mos
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: strength
+      INTEGER, INTENT(IN)                                :: iter, unit
+      REAL(KIND=dp), DIMENSION(2), INTENT(OUT)           :: uj
+
+      INTEGER                                            :: i
+      REAL(KIND=dp)                                      :: residual(2), v(SIZE(strength), 2), &
+                                                            q(SIZE(strength), 2)
+      TYPE(dft_control_type), POINTER                    :: dft_control
+
+      CALL get_qs_env(force_env%qs_env, dft_control=dft_control)
+      ASSOCIATE (mtlr => dft_control%mtlr)
+         DO i = 1, SIZE(strength)
+            IF (unit > 0) THEN
+               WRITE (unit, '(/,T2,A,T72,I8)') "MTLR| U/J iteration:", iter
+               WRITE (unit, '(T2,A,T74,I1,A4,I1)') "MTLR| Perturbation SCF:", i, " of ", SIZE(strength)
+               WRITE (unit, '(T2,A,T72,I8)') "MTLR| Target KIND index:", mtlr%ikind, "MTLR| Target atom index:", mtlr%atom
+               WRITE (unit, '(T2,A,T63,F14.8,A3)') "MTLR| Perturbation strength:", strength(i)*evolt, " eV"
+            END IF
+            mtlr%shift = [0.9_dp, 1.1_dp]*strength(i)
+            IF (PRESENT(reference_mos)) CALL restore_reference_mos(force_env%qs_env%mos, reference_mos)
+            CALL force_env_calc_energy_force(force_env, calc_force=.FALSE.)
+            q(i, :) = [SUM(mtlr%trq), mtlr%trq(1) - mtlr%trq(2)]
+            v(i, :) = [SUM(mtlr%vhxc), mtlr%vhxc(1) - mtlr%vhxc(2)]
+         END DO
+      END ASSOCIATE
+
+      CALL fit_response(strength, q(:, 1), v(:, 1), "+", unit, uj(1), residual(1))
+      CALL fit_response(strength, q(:, 2), v(:, 2), "-", unit, uj(2), residual(2))
+      uj = [0.5_dp, -0.5_dp]*uj
+      IF (unit > 0) WRITE (unit, '(T2,A,T61,ES16.8,A3)') &
+         "MTLR| U fit residual:", 0.5_dp*residual(1)*evolt, " eV", "MTLR| J fit residual:", 0.5_dp*residual(2)*evolt, " eV"
+   END SUBROUTINE evaluate_target
+
+! **************************************************************************************************
+!> \brief Fit the projected Hartree-XC potential against the subspace occupation.
+!> \param strength ...
+!> \param q ...
+!> \param v ...
+!> \param channel ...
+!> \param unit ...
+!> \param slope ...
+!> \param residual ...
+! **************************************************************************************************
+   SUBROUTINE fit_response(strength, q, v, channel, unit, slope, residual)
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: strength, q, v
+      CHARACTER, INTENT(IN)                              :: channel
+      INTEGER, INTENT(IN)                                :: unit
+      REAL(KIND=dp), INTENT(OUT)                         :: slope, residual
+
+      INTEGER                                            :: i
+      REAL(KIND=dp)                                      :: denominator, intercept, n, fit(SIZE(q))
+
+      n = REAL(SIZE(q), dp)
+      denominator = n*DOT_PRODUCT(q, q) - SUM(q)**2
+      IF (ABS(denominator) < 100.0_dp*EPSILON(1.0_dp)) CPABORT("MTLR regression is singular.")
+      slope = (n*DOT_PRODUCT(q, v) - SUM(q)*SUM(v))/denominator
+      intercept = (SUM(v) - slope*SUM(q))/n
+      fit = slope*q + intercept
+      residual = SQRT(SUM((v - fit)**2)/(n - 2.0_dp))
+      IF (unit > 0) THEN
+         WRITE (unit, '(T2,A)') "MTLR| Linear-regression data for "//MERGE("Hubbard U", "Hund J   ", channel == "+")
+         WRITE (unit, '(T2,A3,T8,A10,T22,A12,T37,A13,T52,A13,T67,A13)') "Pt", "Pert.[eV]", &
+            "trq("//channel//")", "vhxc("//channel//")[eV]", "vhxc("//channel//")-fit", "vhxc("//channel//")-resid"
+         DO i = 1, SIZE(q)
+            WRITE (unit, '(T2,I3,T8,F10.4,T22,ES12.4,T37,ES13.5,T52,ES13.5,T67,ES13.4)') &
+               i, strength(i)*evolt, q(i), v(i)*evolt, fit(i)*evolt, (v(i) - fit(i))*evolt
+         END DO
+      END IF
+   END SUBROUTINE fit_response
 
 ! **************************************************************************************************
 !> \brief Restore the fixed reference MOs before an MTLR perturbation.

@@ -1048,7 +1048,7 @@ CONTAINS
          DEALLOCATE (cdft_gapw_values)
       END IF
 
-      IF (dft_control%mtlr_dft_with_perturbation .AND. .NOT. just_energy) THEN
+      IF (dft_control%mtlr%ikind > 0 .AND. .NOT. just_energy) THEN
          IF (do_adiabatic_rescaling .OR. use_gauxc_matrix) THEN
             CPABORT("MTLR requires an XC potential on the real-space grid.")
          END IF

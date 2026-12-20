@@ -958,7 +958,7 @@ CONTAINS
             IF (do_kpoints) THEN
                CALL write_kpoints_restart(rho_ao_kp, kpoints, scf_env, dft_section, particle_set, qs_kind_set)
             ELSE
-               IF (.NOT. dft_control%mtlr_dft_with_perturbation) THEN
+               IF (dft_control%mtlr%ikind == 0) THEN
                   ! Write wavefunction restart file
                   ! A low-spin ROKS state is not invariant under separate occupied-space
                   ! rotations of the two spins. Preserve its shared orbitals in GAPW restarts.
