@@ -68,8 +68,7 @@ MODULE admm_methods
                                               cp_fm_to_fm,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type,&
-                                              cp_to_string
+                                              cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_finished_output,&
                                               cp_print_key_should_output,&
@@ -610,41 +609,39 @@ CONTAINS
    END SUBROUTINE admm_mo_calc_rho_aux_kp
 
 ! **************************************************************************************************
-!> \brief Multiplies the image blocks of real-space matrices by their Wigner-Seitz weights in the
+!> \brief Compute the Wigner-Seitz weights of the neighbor-list entries in the
 !>        Born-von Karman supercell of the k-point mesh. The cells R of one atom pair fall into the
 !>        classes R mod N_k of the mesh N_k. A cell whose atom-pair vector is one of the m shortest
 !>        of its class gets the weight 1/m, all other cells get the weight zero.
 !>        A matrix X(R) = sum_k w_k X(k) exp(-ikR) repeats itself in every supercell, so on a
 !>        neighbor list larger than the supercell, sum_R X(R) exp(ikR) counts each class several
 !>        times. After the weighting, sum_R X(R) exp(ikR) = X(k) holds on the mesh.
-!> \param matrices real-space matrices (spin, image) with the blocks of sab_nl
 !> \param sab_nl symmetric neighbor list of the matrices
 !> \param kpoints k-point environment with the mesh and the image indices
+!> \param weight image weights in neighbor-list order
+!> \param entry_block optional (block row, block column, image) per entry
 ! **************************************************************************************************
-   SUBROUTINE scale_images_by_bvk_wigner_seitz_weight(matrices, sab_nl, kpoints)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrices
+   SUBROUTINE bvk_wigner_seitz_weights(sab_nl, kpoints, weight, entry_block)
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(kpoint_type), POINTER                         :: kpoints
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: weight(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: entry_block(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'scale_images_by_bvk_wigner_seitz_weight'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bvk_wigner_seitz_weights'
       REAL(KIND=dp), PARAMETER                           :: eps_distance = 1.0E-6_dp
 
       CHARACTER(LEN=default_string_length)               :: kp_scheme
-      INTEGER                                            :: first, handle, iatom, ientry, img, &
-                                                            ispin, jatom, last, natom, nentry, &
-                                                            nshortest
+      INTEGER                                            :: first, handle, iatom, ientry, jatom, &
+                                                            last, natom, nentry, nshortest
       INTEGER(KIND=int_8)                                :: nclass
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: class_key
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: order
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: entry_block
       INTEGER, DIMENSION(3)                              :: cell, cell_class, nkp_grid
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: shortest
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: distance, weight
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: distance
       REAL(KIND=dp), DIMENSION(3)                        :: rab
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
 
@@ -666,14 +663,17 @@ CONTAINS
       END DO
       CALL neighbor_list_iterator_release(nl_iterator)
 
-      ALLOCATE (entry_block(3, nentry), distance(nentry), class_key(nentry), order(nentry), weight(nentry))
+      IF (PRESENT(entry_block)) ALLOCATE (entry_block(3, nentry))
+      ALLOCATE (distance(nentry), class_key(nentry), order(nentry), weight(nentry))
       ientry = 0
       CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
       DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
          CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell, r=rab)
          ientry = ientry + 1
          ! symmetric storage: the block of the pair (iatom, jatom) has row MIN and column MAX
-         entry_block(:, ientry) = [MIN(iatom, jatom), MAX(iatom, jatom), cell_to_index(cell(1), cell(2), cell(3))]
+         IF (PRESENT(entry_block)) THEN
+            entry_block(:, ientry) = [MIN(iatom, jatom), MAX(iatom, jatom), cell_to_index(cell(1), cell(2), cell(3))]
+         END IF
          distance(ientry) = NORM2(rab)
          cell_class(:) = MODULO(cell(:), nkp_grid(:))
          class_key(ientry) = (INT(iatom - 1, int_8)*INT(natom, int_8) + INT(jatom - 1, int_8))*nclass + &
@@ -703,7 +703,30 @@ CONTAINS
          first = last + 1
       END DO
 
-      DO ientry = 1, nentry
+      CALL timestop(handle)
+
+   END SUBROUTINE bvk_wigner_seitz_weights
+
+! **************************************************************************************************
+!> \brief Scale the density images before the forward transform.
+!> \param matrices real-space matrices (spin, image)
+!> \param sab_nl symmetric neighbor list
+!> \param kpoints k-point mesh and image indices
+! **************************************************************************************************
+   SUBROUTINE scale_images_by_bvk_wigner_seitz_weight(matrices, sab_nl, kpoints)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrices
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(kpoint_type), POINTER                         :: kpoints
+
+      INTEGER                                            :: ientry, img, ispin
+      INTEGER, ALLOCATABLE                               :: entry_block(:, :)
+      LOGICAL                                            :: found
+      REAL(KIND=dp), ALLOCATABLE                         :: weight(:)
+      REAL(KIND=dp), POINTER                             :: block(:, :)
+
+      CALL bvk_wigner_seitz_weights(sab_nl, kpoints, weight, entry_block)
+      DO ientry = 1, SIZE(weight)
          IF (weight(ientry) == 1.0_dp) CYCLE
          img = entry_block(3, ientry)
          DO ispin = 1, SIZE(matrices, 1)
@@ -712,10 +735,6 @@ CONTAINS
             IF (found) block(:, :) = weight(ientry)*block(:, :)
          END DO
       END DO
-
-      DEALLOCATE (entry_block, distance, class_key, order, weight)
-
-      CALL timestop(handle)
 
    END SUBROUTINE scale_images_by_bvk_wigner_seitz_weight
 
@@ -1818,14 +1837,16 @@ CONTAINS
       REAL(dp)                                           :: ener_k(2), ener_x(2), ener_x1(2), tmp, &
                                                             trace_tmp, trace_tmp_two
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: matrix_k_tilde, matrix_ks_aux_fit, &
-         matrix_ks_aux_fit_dft, matrix_ks_aux_fit_hfx, matrix_ks_kp, matrix_s, rho_ao_aux
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, &
+                                                            matrix_ks_aux_fit_dft, &
+                                                            matrix_ks_aux_fit_hfx, matrix_ks_kp, &
+                                                            matrix_s, rho_ao_aux
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
 
       CALL timeset(routineN, handle)
-      NULLIFY (admm_env, rho_ao_aux, rho_aux_fit, energy, matrix_k_tilde, matrix_ks_kp, &
+      NULLIFY (admm_env, rho_ao_aux, rho_aux_fit, energy, matrix_ks_kp, &
                matrix_ks_aux_fit, matrix_ks_aux_fit_hfx, matrix_ks_aux_fit_dft)
 
       CALL get_qs_env(qs_env, &
@@ -1915,18 +1936,17 @@ CONTAINS
          CALL admms_aux_ks_matrix_kp(admm_env, matrix_ks_aux_fit)
       END IF
 
-      CALL admm_orbital_ks_images_kp(qs_env, matrix_ks_aux_fit, matrix_k_tilde)
+      CALL admm_orbital_ks_images_kp(qs_env, matrix_ks_aux_fit, matrix_ks_kp, 1.0_dp)
 
-      DO ispin = 1, nspins
-         DO img = 1, dft_control%nimages
-            CALL dbcsr_add(matrix_ks_kp(ispin, img)%matrix, matrix_k_tilde(ispin, img)%matrix, 1.0_dp, 1.0_dp)
-            IF (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms) THEN
-               !In ADMMQ and ADMMP, need to add lambda*S_orb (Merlot eq 27)
+      IF (admm_env%do_admmq .OR. admm_env%do_admmp .OR. admm_env%do_admms) THEN
+         DO ispin = 1, nspins
+            DO img = 1, dft_control%nimages
+               ! Add lambda*S_orb (Merlot et al., Eq. 27).
                CALL dbcsr_add(matrix_ks_kp(ispin, img)%matrix, matrix_s(1, img)%matrix, &
                               1.0_dp, admm_env%lambda_merlot(ispin))
-            END IF
+            END DO
          END DO
-      END DO
+      END IF
 
       !Scale the energies
       IF (admm_env%do_admmp) THEN
@@ -1962,8 +1982,6 @@ CONTAINS
 
          CALL dbcsr_deallocate_matrix_set(matrix_ks_aux_fit)
       END IF
-
-      CALL dbcsr_deallocate_matrix_set(matrix_k_tilde)
 
       CALL timestop(handle)
 
@@ -2011,15 +2029,17 @@ CONTAINS
 !>
 !>        with A(k) the ADMM projection, X^'(k) the Bloch sum of X^(R) with the overlap terms of
 !>        ADMMQ, ADMMS and ADMMP (add_admm_overlap_terms_at_k), and the images weighted by
-!>        scale_images_by_bvk_wigner_seitz_weight, so that Σ_R e^{ik·R} M(R) = A(k)† X^'(k) A(k) on
+!>        bvk_wigner_seitz_weights, so that Σ_R e^{ik·R} M(R) = A(k)† X^'(k) A(k) on
 !>        the mesh. merge_ks_matrix_none_kp adds M(R) to the Kohn-Sham matrix.
 !> \param qs_env k points of the SCF with A(k) and the auxiliary overlap S~(k)
 !> \param matrix_ks_aux_fit X^(R), indexed (spin, image)
-!> \param matrix_k_tilde M(R), indexed (spin, image), allocated here
+!> \param matrix_ks_kp add factor times M(R) to these orbital images
+!> \param factor +1 for SCF, -1 to remove the SCF contribution for band interpolation
 ! **************************************************************************************************
-   SUBROUTINE admm_orbital_ks_images_kp(qs_env, matrix_ks_aux_fit, matrix_k_tilde)
+   SUBROUTINE admm_orbital_ks_images_kp(qs_env, matrix_ks_aux_fit, matrix_ks_kp, factor)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, matrix_k_tilde
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, matrix_ks_kp
+      REAL(KIND=dp), INTENT(IN)                          :: factor
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_orbital_ks_images_kp'
 
@@ -2027,6 +2047,7 @@ CONTAINS
                                                             kplocal, nao_aux_fit, nao_orb, nspins
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL                                            :: use_real_wfn
+      REAL(KIND=dp), ALLOCATABLE                         :: weight(:)
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(cp_cfm_type)                                  :: cK, cwork_aux_orb, cwork_orb_orb
       TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_aux, struct_aux_orb, &
@@ -2035,7 +2056,7 @@ CONTAINS
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fmwork
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_ks
       TYPE(dbcsr_nbl_pattern_type)                       :: pattern
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -2044,13 +2065,12 @@ CONTAINS
       TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
-      NULLIFY (admm_env, dft_control, kpoints, matrix_ks_kp, matrix_s, sab_aux_fit, sab_kp, &
+      NULLIFY (admm_env, dft_control, kpoints, matrix_s, sab_aux_fit, sab_kp, &
                struct_aux_aux, struct_aux_orb, struct_orb_orb, kp)
 
       CALL get_qs_env(qs_env, &
                       admm_env=admm_env, &
                       dft_control=dft_control, &
-                      matrix_ks_kp=matrix_ks_kp, &
                       matrix_s_kp=matrix_s, &
                       kpoints=kpoints)
       CALL get_admm_env(admm_env, sab_aux_fit=sab_aux_fit)
@@ -2124,7 +2144,7 @@ CONTAINS
                                   work_aux_orb)
                !! A^T*K*A
                CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                                  1.0_dp, kp%amat, work_aux_orb, 0.0_dp, &
+                                  factor, kp%amat, work_aux_orb, 0.0_dp, &
                                   fm_ks(ikp, 1, ispin))
             ELSE
 
@@ -2134,7 +2154,7 @@ CONTAINS
                                   z_one, cK, kp%camat, z_zero, cwork_aux_orb)
 
                CALL parallel_gemm('C', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                                  z_one, kp%camat, cwork_aux_orb, z_zero, cwork_orb_orb)
+                                  factor*z_one, kp%camat, cwork_aux_orb, z_zero, cwork_orb_orb)
 
                CALL cp_cfm_to_fm(cwork_orb_orb, mtargetr=fm_ks(ikp, 1, ispin), mtargeti=fm_ks(ikp, 2, ispin))
             END IF
@@ -2152,16 +2172,10 @@ CONTAINS
          CALL cp_cfm_release(cwork_orb_orb)
       END IF
 
-      NULLIFY (matrix_k_tilde)
-      CALL dbcsr_allocate_matrix_set(matrix_k_tilde, dft_control%nspins, dft_control%nimages)
-
+      ! Filtering may have removed KS blocks. Reserve missing blocks without clearing existing ones.
       DO ispin = 1, nspins
          DO img = 1, dft_control%nimages
-            ALLOCATE (matrix_k_tilde(ispin, img)%matrix)
-            CALL dbcsr_create(matrix=matrix_k_tilde(ispin, img)%matrix, template=matrix_ks_kp(1, 1)%matrix, &
-                              name='MATRIX K_tilde '//TRIM(ADJUSTL(cp_to_string(ispin)))//'_'//TRIM(ADJUSTL(cp_to_string(img))), &
-                              matrix_type=dbcsr_type_symmetric)
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_k_tilde(ispin, img)%matrix, sab_kp, pattern)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_kp(ispin, img)%matrix, sab_kp, pattern)
          END DO
       END DO
 
@@ -2170,11 +2184,9 @@ CONTAINS
       CALL cp_fm_create(fmwork(1), struct_orb_orb)
       CALL cp_fm_create(fmwork(2), struct_orb_orb)
 
-      ! reuse the density transform to FT the KS matrix
-      CALL kpoint_density_transform(kpoints, matrix_k_tilde, .FALSE., &
-                                    matrix_k_tilde(1, 1)%matrix, sab_kp, &
-                                    fmwork, for_aux_fit=.FALSE., pmat_ext=fm_ks, overlap_rs=matrix_s)
-      CALL scale_images_by_bvk_wigner_seitz_weight(matrix_k_tilde, sab_kp, kpoints)
+      CALL bvk_wigner_seitz_weights(sab_kp, kpoints, weight)
+      CALL kpoint_density_transform(kpoints, matrix_ks_kp, .FALSE., matrix_s(1, 1)%matrix, sab_kp, &
+                                    fmwork, pmat_ext=fm_ks, overlap_rs=matrix_s, add_weights=weight)
       CALL cp_fm_release(fmwork(1))
       CALL cp_fm_release(fmwork(2))
 
@@ -2263,16 +2275,15 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_aux, struct_aux_orb
       TYPE(cp_fm_type)                                   :: im_aux_aux, im_aux_orb, re_aux_aux, &
                                                             re_aux_orb
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: matrix_k_tilde, matrix_ks_aux_fit, &
-         matrix_ks_aux_fit_hfx, matrix_ks_aux_fit_without_hfx, matrix_s_aux_fit, &
-         matrix_s_aux_fit_vs_orb
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: matrix_ks_aux_fit, matrix_ks_aux_fit_hfx, &
+         matrix_ks_aux_fit_without_hfx, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_aux_fit, sab_aux_fit_vs_orb
       TYPE(rskp_prepared_transform_type)                 :: transform_ks, transform_mixed_overlap, &
                                                             transform_overlap
 
       CALL timeset(routineN, handle)
-      NULLIFY (admm_env, matrix_k_tilde, matrix_ks_aux_fit, matrix_ks_aux_fit_hfx, &
+      NULLIFY (admm_env, matrix_ks_aux_fit, matrix_ks_aux_fit_hfx, &
                matrix_ks_aux_fit_without_hfx, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, &
                sab_aux_fit, sab_aux_fit_vs_orb, struct_aux_aux, struct_aux_orb)
 
@@ -2294,7 +2305,6 @@ CONTAINS
       ELSE
          CALL get_admm_env(admm_env, matrix_ks_aux_fit_kp=matrix_ks_aux_fit)
       END IF
-      CALL admm_orbital_ks_images_kp(qs_env, matrix_ks_aux_fit, matrix_k_tilde)
 
       ! H(R) - M(R) and X^(R) - K^(R)
       CALL dbcsr_allocate_matrix_set(matrix_ks_bands, nspins, nimages)
@@ -2304,15 +2314,13 @@ CONTAINS
             ALLOCATE (matrix_ks_bands(ispin, img)%matrix, &
                       matrix_ks_aux_fit_without_hfx(ispin, img)%matrix)
             CALL dbcsr_copy(matrix_ks_bands(ispin, img)%matrix, matrix_ks(ispin, img)%matrix)
-            CALL dbcsr_add(matrix_ks_bands(ispin, img)%matrix, matrix_k_tilde(ispin, img)%matrix, &
-                           1.0_dp, -1.0_dp)
             CALL dbcsr_copy(matrix_ks_aux_fit_without_hfx(ispin, img)%matrix, &
                             matrix_ks_aux_fit(ispin, img)%matrix)
             CALL dbcsr_add(matrix_ks_aux_fit_without_hfx(ispin, img)%matrix, &
                            matrix_ks_aux_fit_hfx(ispin, img)%matrix, 1.0_dp, -1.0_dp)
          END DO
       END DO
-      CALL dbcsr_deallocate_matrix_set(matrix_k_tilde)
+      CALL admm_orbital_ks_images_kp(qs_env, matrix_ks_aux_fit, matrix_ks_bands, -1.0_dp)
       IF (admm_env%do_admms) CALL dbcsr_deallocate_matrix_set(matrix_ks_aux_fit)
 
       CALL cp_fm_struct_create(struct_aux_aux, context=kpoint%blacs_env, para_env=kpoint%para_env_kp, &

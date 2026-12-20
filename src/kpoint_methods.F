@@ -130,8 +130,7 @@ MODULE kpoint_methods
    USE smearing_utils,                  ONLY: Smearkp,&
                                               smearing_separate_spin,&
                                               smearing_spin_targets
-   USE util,                            ONLY: get_limit,&
-                                              sort
+   USE util,                            ONLY: get_limit
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, &
 !$                    omp_get_thread_num
@@ -2140,9 +2139,10 @@ CONTAINS
 !> \param pmat_ext ...
 !> \param overlap_rs ...
 !> \param mixed_aux_orb ...
+!> \param add_weights if present, add weighted blocks to denmat. Weights follow sab_nl.
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform(kpoint, denmat, wtype, tempmat, sab_nl, fmwork, for_aux_fit, &
-                                       pmat_ext, overlap_rs, mixed_aux_orb)
+                                       pmat_ext, overlap_rs, mixed_aux_orb, add_weights)
 
       TYPE(kpoint_type), POINTER                         :: kpoint
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
@@ -2157,6 +2157,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: overlap_rs
       LOGICAL, OPTIONAL                                  :: mixed_aux_orb
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: add_weights(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform'
 
@@ -2217,7 +2218,7 @@ CONTAINS
       nc = SIZE(kp%pmat, 1)
       nimg = SIZE(denmat, 2)
       CALL kp_transform_plan_create(transform_plan, sab_nl, cell_to_index, nimg, &
-                                    group_entries=.TRUE.)
+                                    group_entries=.TRUE., add_weights=add_weights)
 
       ! Borrow one common view for ordinary P, W, auxiliary and external matrices.
       ! Pointers remain within this call, including the TARGET lifetime of pmat_ext.
@@ -2315,15 +2316,15 @@ CONTAINS
          last, nblock, njob, nlocal, npair, nrow, nthreads, nvalue, offset, orientation, owner, &
          pair, slot, source_col, source_row, stage_handle, thread
       INTEGER(KIND=int_8)                                :: block_size
-      INTEGER(KIND=int_8), ALLOCATABLE                   :: keys(:)
       INTEGER, ALLOCATABLE                               :: available(:, :, :), counts(:), &
                                                             jobs(:, :), local_jobs(:, :), &
-                                                            order(:), tiles(:, :, :, :, :)
+                                                            tiles(:, :, :, :, :)
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: slice_counts, slice_displs
       INTEGER, DIMENSION(:), POINTER                     :: col_offset, col_size, row_offset, &
                                                             row_size
       LOGICAL                                            :: found, trans, use_fft_local
-      REAL(KIND=dp), ALLOCATABLE                         :: rotation_work(:, :), slice(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: local_weight(:), rotation_work(:, :), &
+                                                            slice(:)
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: sums(:, :, :), values(:, :)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(kp_density_group_type), ALLOCATABLE           :: groups(:)
@@ -2348,35 +2349,34 @@ CONTAINS
                                              row_offset, col_offset, tiles(:, :, ikp, ic, ispin))
             END DO
          END DO
-         DO image = 1, SIZE(denmat, 2)
-            CALL dbcsr_set(denmat(ispin, image)%matrix, 0.0_dp)
-         END DO
+         IF (.NOT. ALLOCATED(plan%add_weight)) THEN
+            DO image = 1, SIZE(denmat, 2)
+               CALL dbcsr_set(denmat(ispin, image)%matrix, 0.0_dp)
+            END DO
+         END IF
       END DO
 
       ! Only owners request blocks. A group contains one (image,row,col), hence
       ! all its entries have the same cell; retain both multiplicity and sign.
       ALLOCATE (local_jobs(8, plan%ngroup), counts(0:world%num_pe - 1))
+      ! The grouped plan already orders blocks by (column, row, image).
+      IF (ALLOCATED(plan%add_weight)) ALLOCATE (local_weight(plan%ngroup))
       nlocal = 0
       DO igroup = 1, plan%ngroup
+         IF (ALLOCATED(plan%add_weight)) THEN
+            IF (plan%add_weight(igroup) == 0.0_dp) CYCLE
+         END IF
          first = plan%group_start(igroup)
          last = plan%group_start(igroup + 1) - 1
          CALL dbcsr_get_readonly_block_p(denmat(1, plan%image(first))%matrix, &
                                          plan%row(first), plan%col(first), block, found=found)
          IF (.NOT. found) CYCLE
          nlocal = nlocal + 1
+         IF (ALLOCATED(local_weight)) local_weight(nlocal) = plan%add_weight(igroup)
          local_jobs(:, nlocal) = [plan%row(first), plan%col(first), plan%image(first), &
                                   plan%cell(:, first), last - first + 1, &
                                   NINT(SUM(plan%symmetry_sign(first:last)))]
       END DO
-      ! Keep every image of a canonical AO pair together, irrespective of image order.
-      IF (nlocal > 1) THEN
-         ALLOCATE (keys(nlocal), order(nlocal))
-         DO i = 1, nlocal
-            keys(i) = INT(local_jobs(1, i), int_8) + INT(SIZE(row_size), int_8)*INT(local_jobs(2, i) - 1, int_8)
-         END DO
-         CALL sort(keys, nlocal, order)
-         local_jobs(:, 1:nlocal) = local_jobs(:, order)
-      END IF
       CALL world%allgather(nlocal, counts)
       CALL timestop(stage_handle)
       IF (MAXVAL(counts) == 0) THEN
@@ -2501,7 +2501,11 @@ CONTAINS
                   CPASSERT(found)
                   nrow = SIZE(block, 1)
                   DO i = 1, SIZE(block, 2)
-                     block(:, i) = values(nblock:nblock + nrow - 1, ispin)
+                     IF (ALLOCATED(local_weight)) THEN
+                        block(:, i) = block(:, i) + local_weight(first + j - 1)*values(nblock:nblock + nrow - 1, ispin)
+                     ELSE
+                        block(:, i) = values(nblock:nblock + nrow - 1, ispin)
+                     END IF
                      nblock = nblock + nrow
                   END DO
                END DO
@@ -2870,7 +2874,7 @@ CONTAINS
                END DO
             END IF
             CALL cp_array_to_dbcsr_blocks(fft_density, fft_range(1), fft_range(2), para_env, &
-                                          denmat(ispin, :), blocks, factors)
+                                          denmat(ispin, :), blocks, factors, add_weight=plan%add_weight)
             DEALLOCATE (fft_density)
             CYCLE
          END IF
@@ -3121,13 +3125,16 @@ CONTAINS
       LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cblock, dblock, rblock
 
-      CALL dbcsr_set(denmat, 0.0_dp)
+      IF (.NOT. ALLOCATED(plan%add_weight)) CALL dbcsr_set(denmat, 0.0_dp)
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP SHARED(denmat, rpmat, cpmat, image, real_only, plan) &
 !$OMP PRIVATE(igroup, first, last, found, dblock, rblock, cblock)
       DO igroup = 1, plan%ngroup
          first = plan%group_start(igroup)
          IF (plan%image(first) /= image) CYCLE
+         IF (ALLOCATED(plan%add_weight)) THEN
+            IF (plan%add_weight(igroup) == 0.0_dp) CYCLE
+         END IF
          last = plan%group_start(igroup + 1) - 1
          CALL dbcsr_get_block_p(denmat, plan%row(first), plan%col(first), dblock, found=found)
          IF (.NOT. found) CYCLE
@@ -3137,8 +3144,13 @@ CONTAINS
             CALL dbcsr_get_readonly_block_p(cpmat, plan%row(first), plan%col(first), cblock, found=found)
             IF (.NOT. found) CYCLE
          END IF
-         dblock = REAL(last - first + 1, dp)*rblock
-         IF (.NOT. real_only) dblock = dblock + SUM(plan%symmetry_sign(first:last))*cblock
+         IF (ALLOCATED(plan%add_weight)) THEN
+            dblock(:, :) = dblock + plan%add_weight(igroup)*REAL(last - first + 1, dp)*rblock
+            IF (.NOT. real_only) dblock(:, :) = dblock + plan%add_weight(igroup)*SUM(plan%symmetry_sign(first:last))*cblock
+         ELSE
+            dblock(:, :) = REAL(last - first + 1, dp)*rblock
+            IF (.NOT. real_only) dblock(:, :) = dblock + SUM(plan%symmetry_sign(first:last))*cblock
+         END IF
       END DO
 !$OMP END PARALLEL DO
 

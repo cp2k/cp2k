@@ -89,6 +89,7 @@ MODULE kpoint_transform
       INTEGER, ALLOCATABLE, DIMENSION(:) :: col, col_offset, group_start, image, row, row_offset
       INTEGER, ALLOCATABLE, DIMENSION(:, :) :: cell
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: symmetry_sign
+      REAL(KIND=dp), ALLOCATABLE :: add_weight(:) ! Optional multiplier per output block
    END TYPE kp_transform_plan_type
 
    ! Numerical plans borrow no FM, DBCSR or SCF objects.
@@ -859,8 +860,9 @@ CONTAINS
 !> \param nimg ...
 !> \param block_template ...
 !> \param group_entries ...
+!> \param add_weights optional multipliers in neighbor-list order, one per entry
 ! **************************************************************************************************
-   SUBROUTINE kp_transform_plan_create(plan, sab_nl, cell_to_index, nimg, block_template, group_entries)
+   SUBROUTINE kp_transform_plan_create(plan, sab_nl, cell_to_index, nimg, block_template, group_entries, add_weights)
 
       TYPE(kp_transform_plan_type), INTENT(OUT)          :: plan
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
@@ -869,6 +871,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nimg
       TYPE(dbcsr_type), INTENT(IN), OPTIONAL             :: block_template
       LOGICAL, INTENT(IN), OPTIONAL                      :: group_entries
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: add_weights(:)
 
       INTEGER                                            :: i, iatom, icell, icol, igroup, irow, &
                                                             jatom, nblock
@@ -962,7 +965,14 @@ CONTAINS
             END IF
          END DO
          plan%group_start(plan%ngroup + 1) = plan%nentry + 1
-         DEALLOCATE (key, order)
+      END IF
+      IF (PRESENT(add_weights)) THEN
+         CPASSERT(do_grouping .AND. SIZE(add_weights) == plan%nentry)
+         ALLOCATE (plan%add_weight(plan%ngroup))
+         DO igroup = 1, plan%ngroup
+            ! Repeated entries used to scale the same stored block successively.
+            plan%add_weight(igroup) = PRODUCT(add_weights(order(plan%group_start(igroup):plan%group_start(igroup + 1) - 1)))
+         END DO
       END IF
 
    END SUBROUTINE kp_transform_plan_create
