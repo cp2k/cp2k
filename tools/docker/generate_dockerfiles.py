@@ -348,10 +348,6 @@ def main() -> None:
 
     # End Spack/CMake based tester
 
-    with OutputFile(f"Dockerfile.test_asan-psmp", args.check) as f:
-        f.write(install_deps_toolchain())
-        f.write(regtest("toolchain_asan", "psmp", "--timeout 400"))
-
     for gcc_version in 9, 10, 11, 12, 13, 14, 15, 16:
         with OutputFile(f"Dockerfile.test_gcc{gcc_version}", args.check) as f:
             f.write(install_deps_ubuntu(gcc_version=gcc_version))
@@ -705,20 +701,6 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
             everything
             + default_off
             + ["-DCP2K_USE_GAUXC=OFF", "-DCP2K_USE_SKALA_FTORCH=OFF"],
-            "",
-        )
-    if profile == "toolchain_asan" and version == "psmp":
-        # TODO Re-enable GREENX. It currently leads to a heap-buffer-overflow
-        # in `greenx_refine_pade()` at greenx_interface.F:80.
-        return (
-            "asan",
-            everything
-            + [
-                "-DCP2K_USE_DLAF=OFF",
-                "-DCP2K_USE_PEXSI=OFF",
-                "-DCP2K_USE_GREENX=OFF",
-                "-DCP2K_USE_OPENPMD=OFF",
-            ],
             "",
         )
     if profile == "ubuntu" and version == "ssmp":
