@@ -101,7 +101,9 @@ MODULE hfx_ri_rs_kp
    USE mathlib,                         ONLY: gemm_square
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
-                                              mp_para_env_type
+                                              mp_para_env_type,&
+                                              mp_request_type,&
+                                              mp_waitall
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
@@ -1236,22 +1238,89 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: exchange(:, :, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), orbitals(:, :, :)
-      INTEGER                                            :: i
+      INTEGER                                            :: i, ik, n_rank, nk, width
+      INTEGER, ALLOCATABLE                               :: counts(:), local_k(:), &
+                                                            native_to_input(:), order(:), source(:)
+      LOGICAL, ALLOCATABLE                               :: active(:), needed(:)
       REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :)
+      TYPE(mp_para_env_type), POINTER                    :: env
 
-      CALL density_orbitals_on_grid(ri_rs_hfx, P_k, orbitals, weights)
+      env => ri_rs_hfx%ri_rs%para_env
+      n_rank = env%num_pe
+      nk = ri_rs_hfx%kpoints%nkp
+      ! Use the same representatives as G. The AO Bloch sums and the exchange
+      ! operator both conjugate under k -> -k, so project only once per pair.
+      ALLOCATE (source(nk), needed(nk), native_to_input(nk), active(nk))
+      ASSOCIATE (plan => ri_rs_hfx%ll(1)%plan)
+         source(plan%input_to_native) = plan%input_to_native(plan%G_ll_source_k)
+      END ASSOCIATE
+      needed(:) = source == [(ik, ik=1, nk)]
+      width = MINVAL(ri_rs_hfx%ll%plan%output_batch)
+      CALL mesh_points_in_exchange_order(needed, n_rank, 1, order, counts, width)
+      ALLOCATE (local_k(counts(env%mepos)))
+      local_k(:) = PACK([(ik, ik=1, SIZE(P_k, 3))], needed(env%mepos + 1:nk:n_rank))
+      CALL density_orbitals_on_grid(ri_rs_hfx, P_k, orbitals, weights, needed(env%mepos + 1:nk:n_rank))
+      active(:) = .TRUE.
       exchange(:, :, :) = z_zero
       DO i = 1, SIZE(ri_rs_hfx%ll)
          ASSOCIATE (batch => ri_rs_hfx%ll(i))
-            ALLOCATE (D_k(batch%plan%n_ll, 1, ri_rs_hfx%kpoints%nkp))
-            CALL compute_G_ll_k_from_MOs(batch%plan, ri_rs_hfx%ri_rs%para_env, orbitals, weights, D_k)
-            CALL exchange_operator_times_orbitals(batch%plan, batch%V_R, D_k, ri_rs_hfx%ri_rs%para_env, &
-                                                  ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, exchange, project=.TRUE.)
+            ALLOCATE (D_k(batch%plan%n_ll, 1, nk))
+            CALL compute_G_ll_k_from_MOs(batch%plan, env, orbitals, weights, D_k)
+            IF (i == SIZE(ri_rs_hfx%ll)) DEALLOCATE (orbitals, weights)
+            CALL X_ll_k_to_cells(D_k, batch%plan, multiply_R=batch%V_R, product_scale=-1.0_dp)
+            native_to_input(batch%plan%input_to_native) = [(ik, ik=1, nk)]
+            CALL X_ll_fft_execute(batch%plan, D_k(:, :, :SIZE(order)), active, &
+                                  'E^EXX: product V D of the exchange operator', output_indices=native_to_input(order))
+            CALL add_ll_matrices_times_vectors(D_k(:, :, :SIZE(order)), env, batch%plan, counts, &
+                                               ri_rs_hfx%ao_on_grid, exchange, width, project=.TRUE., local_indices=local_k)
             DEALLOCATE (D_k)
          END ASSOCIATE
       END DO
+      CALL fill_conjugate_exchange(env, source, exchange)
 
    END SUBROUTINE exchange_on_grid
+
+! **************************************************************************************************
+!> \brief Transfer only projected AO matrices. Post matching pairs in native k order.
+!> \param env cyclic distribution of k points
+!> \param source native index of the representative of each point
+!> \param exchange projected exchange on the local k points
+! **************************************************************************************************
+   SUBROUTINE fill_conjugate_exchange(env, source, exchange)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      INTEGER, INTENT(IN)                                :: source(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: exchange(:, :, :)
+
+      INTEGER                                            :: dst, ik, n, np, src
+      TYPE(mp_request_type), ALLOCATABLE                 :: requests(:)
+
+      np = env%num_pe
+      ! Each local k point is the source or destination of at most one transfer.
+      ALLOCATE (requests(SIZE(exchange, 3)))
+      n = 0
+      DO ik = 1, SIZE(source)
+         IF (source(ik) == ik) CYCLE
+         src = MODULO(source(ik) - 1, np)
+         dst = MODULO(ik - 1, np)
+         IF (src == dst) CYCLE
+         IF (src == env%mepos) THEN
+            n = n + 1
+            CALL env%isend(exchange(:, :, (source(ik) - 1)/np + 1), dst, requests(n), tag=0)
+         ELSE IF (dst == env%mepos) THEN
+            n = n + 1
+            CALL env%irecv(exchange(:, :, (ik - 1)/np + 1), src, requests(n), tag=0)
+         END IF
+      END DO
+      IF (n > 0) CALL mp_waitall(requests(:n))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(env, source, exchange, np) PRIVATE(dst, src)
+      DO ik = env%mepos + 1, SIZE(source), np
+         IF (source(ik) == ik) CYCLE
+         dst = (ik - 1)/np + 1
+         src = MERGE((source(ik) - 1)/np + 1, dst, MODULO(source(ik) - 1, np) == env%mepos)
+         exchange(:, :, dst) = CONJG(exchange(:, :, src))
+      END DO
+      !$OMP END PARALLEL DO
+   END SUBROUTINE fill_conjugate_exchange
 
 ! **************************************************************************************************
 !> \brief Project the nonzero eigenvectors of P(k) = U λ U† once for all grid-column batches.
@@ -1260,12 +1329,14 @@ CONTAINS
 !> \param P_k P(k) of the owned k points, indexed (μ, ν, local k)
 !> \param orbitals ψ_n(k,r_l), indexed (l, n, local k)
 !> \param weights signed λ_n, indexed (n, local k)
+!> \param needed local points used to construct the grid density
 ! **************************************************************************************************
-   SUBROUTINE density_orbitals_on_grid(ri_rs_hfx, P_k, orbitals, weights)
+   SUBROUTINE density_orbitals_on_grid(ri_rs_hfx, P_k, orbitals, weights, needed)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: orbitals(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: weights(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: needed(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'density_orbitals_on_grid'
 
@@ -1282,8 +1353,14 @@ CONTAINS
       ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
       layout => cp_cfm_local_diag_layout(ri_rs_hfx%ao_local)
       !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) SCHEDULE(STATIC) &
-      !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues, layout)
+      !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues, layout, needed)
       DO ik = 1, nkp_local
+         IF (PRESENT(needed)) THEN
+            IF (.NOT. needed(ik)) THEN
+               eigenvalues(:, ik) = 0.0_dp
+               CYCLE
+            END IF
+         END IF
          CALL cp_cfm_heevd_array(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik), layout)
          WHERE (ABS(eigenvalues(:, ik)) < eps_density_matrix_eigenvalue*MAXVAL(ABS(eigenvalues(:, ik)))) &
             eigenvalues(:, ik) = 0.0_dp
