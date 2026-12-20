@@ -371,6 +371,9 @@ export SPACK_CACHE="file:///work/spack_cache"
 ./make_cp2k.sh --spack_path /work/deps --build_path /work/cp2k --install_path /work/cp2k/install
 ```
 
+`SPACK_CACHE` requires `file://` followed by the absolute path of the folder, i.e. three slashes in
+total, whereas the paths of the three options can also be relative to the current working directory.
+
 The dependencies are then located in `/work/deps/spack` and CP2K is built in `/work/cp2k/build`. Use
 the same flags and the same `SPACK_CACHE` for each subsequent run. Note that `--build_deps` and
 `--rebuild_cp2k` remove the whole installation folder, i.e. `--install_path` should not point to a
