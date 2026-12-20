@@ -472,11 +472,12 @@ CONTAINS
 !> \param blocks requested (block row, block column, slice) columns; absent local blocks are skipped
 !> \param factors optional integer component multiplicities per requested block; default one component
 !> \param row_major flatten with column index fastest; default Fortran column-major ordering
+!> \param add_weight if present, add the weighted result to each requested block
 !> \note Source ranges must partition the whole flattened matrix. Requested blocks must be unique.
-!>       Unrequested output entries are zeroed. The 64 MiB workspace target includes the borrowed
+!>       Without add_weight, unrequested entries are zeroed. The 64 MiB target includes the borrowed
 !>       array and descriptors; an irreducible single-slice exchange may exceed this target.
 ! **************************************************************************************************
-   SUBROUTINE cp_array_to_dbcsr_blocks(array, first_entry, last_entry, comm, matrices, blocks, factors, row_major)
+   SUBROUTINE cp_array_to_dbcsr_blocks(array, first_entry, last_entry, comm, matrices, blocks, factors, row_major, add_weight)
       REAL(KIND=dp), INTENT(IN)                          :: array(:, :, :)
       INTEGER, INTENT(IN)                                :: first_entry, last_entry
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -484,6 +485,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: blocks(:, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: factors(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: row_major
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: add_weight(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_array_to_dbcsr_blocks'
       INTEGER(KIND=int_8), PARAMETER                     :: max_bytes = 64_int_8*1024**2
@@ -497,7 +499,7 @@ CONTAINS
       INTEGER, POINTER                                   :: fast_offset(:), fast_size(:), &
                                                             slow_offset(:), slow_size(:)
       LOGICAL                                            :: found, row_order
-      REAL(KIND=dp), POINTER                             :: block(:, :)
+      REAL(KIND=dp), POINTER                             :: block(:, :), segment(:)
       TYPE(matrix_buffer_type)                           :: requests_rec, requests_send
 
       CALL timeset(routineN, handle)
@@ -545,9 +547,13 @@ CONTAINS
       width = INT(MIN(INT(SIZE(matrices), int_8), &
                       MAX(1_int_8, (max_bytes - fixed_bytes)/((80_int_8 + 8*nc)*nel))))
       CALL comm%min(width)
-      DO image = 1, SIZE(matrices)
-         CALL dbcsr_set(matrices(image)%matrix, 0.0_dp)
-      END DO
+      IF (PRESENT(add_weight)) THEN
+         CPASSERT(SIZE(add_weight) == SIZE(blocks, 2))
+      ELSE
+         DO image = 1, SIZE(matrices)
+            CALL dbcsr_set(matrices(image)%matrix, 0.0_dp)
+         END DO
+      END IF
       DO first = 1, SIZE(matrices), width
          last = MIN(SIZE(matrices), first + width - 1)
          counts_send(:, :) = 0
@@ -560,6 +566,9 @@ CONTAINS
                counter(:) = requests_send%indx_offset(:nprocs - 1)
             END IF
             DO i = 1, SIZE(blocks, 2)
+               IF (PRESENT(add_weight)) THEN
+                  IF (add_weight(i) == 0.0_dp) CYCLE
+               END IF
                image = blocks(3, i)
                IF (image < first .OR. image > last) CYCLE
                CALL dbcsr_get_readonly_block_p(matrices(image)%matrix, blocks(1, i), blocks(2, i), block, found=found)
@@ -630,9 +639,14 @@ CONTAINS
                CALL dbcsr_get_block_p(matrices(blocks(3, i))%matrix, blocks(1, i), blocks(2, i), block, found=found)
                CPASSERT(found)
                IF (row_order) THEN
-                  block(col, row:row + length - 1) = requests_send%msg(pos + 1:pos + length)
+                  segment => block(col, row:row + length - 1)
                ELSE
-                  block(row:row + length - 1, col) = requests_send%msg(pos + 1:pos + length)
+                  segment => block(row:row + length - 1, col)
+               END IF
+               IF (PRESENT(add_weight)) THEN
+                  segment(:) = segment + add_weight(i)*requests_send%msg(pos + 1:pos + length)
+               ELSE
+                  segment(:) = requests_send%msg(pos + 1:pos + length)
                END IF
                pos = pos + length
             END DO
