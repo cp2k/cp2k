@@ -48,14 +48,19 @@
   &END DFT
   &PROPERTIES
     &BANDSTRUCTURE
+      # (1/4, 0, 0) is not a k point of the SCF mesh: Σˣ needs the q → 0 term of the steep functions there
       &BANDSTRUCTURE_PATH
+        NPOINTS 1
         SPECIAL_POINT GAMMA 0 0 0
+        SPECIAL_POINT Q 0.25 0 0
       &END BANDSTRUCTURE_PATH
       &GW
         EPS_FILTER 1.0E-10
         FREQ_MAX_FIT 27.211
         # The Li 1s band (about 45 eV below the valence band maximum) is a core band. The contracted
         # s function of Li with exponents above 5 bohr^-2 is a core function: it never enters the RI-RS grid.
+        # The second s function of Li mixes exponents above and below 5 bohr^-2: its diffuse part enters
+        # the RI-RS grid, its steep part is treated in the one-centre terms of the exchange self-energy.
         FROZEN_CORE_BELOW_VBM [eV] 30
         NUM_TIME_FREQ_POINTS 10
         SEPARATE_CORE_VALENCE_BASIS 5.0
@@ -84,8 +89,9 @@
         266.2778552 0.0062505
         40.0697834 0.0459719
         9.0559944 0.1951490
-        1 0 0 1 1
-        2.4503009 1.0
+        1 0 0 2 1
+        15.0000000 -0.1500000
+        2.4503009 1.0000000
         1 0 0 2 2
         0.7220957 1.0 0.0
         0.2500000 0.0 1.0

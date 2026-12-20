@@ -82,9 +82,9 @@
 # even 4x3x1 mesh (q → 0 constant of the shifted q mesh); 1e-6 Ha/bohr and 3 bar.
 "11_RIRS_RPA_PBE_LiH_all_electron_GAPW_frozen_core_off_grid_forces_stress.inp" = [
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0593592611},
-  {matcher = "M011", tol = 1e-6, ref = -7.522022697038592},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 4.90408094E-03},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -2.41250617E-03},
-  {matcher = "M031", tol = 1e-5, ref = -1.05824543830E+05}
+  {matcher = "M011", tol = 1e-6, ref = -7.522101334185820},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 4.90412820E-03},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -2.41253688E-03},
+  {matcher = "M031", tol = 1e-5, ref = -1.05825478590E+05}
 ]
 #EOF

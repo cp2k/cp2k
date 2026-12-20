@@ -14,6 +14,7 @@
 ! **************************************************************************************************
 MODULE gw_utils
    USE admm_types,                      ONLY: admm_type
+   USE ai_onecenter,                    ONLY: sg_overlap
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
    USE auto_ri_basis_optimization,      ONLY: create_auto_ri_reference_pool,&
@@ -22,7 +23,8 @@ MODULE gw_utils
                                               read_auto_ri_input
    USE basis_set_types,                 ONLY: allocate_gto_basis_set,&
                                               gto_basis_set_p_type,&
-                                              gto_basis_set_type
+                                              gto_basis_set_type,&
+                                              init_cphi_and_sphi
    USE bibliography,                    ONLY: Fei2021,&
                                               Graml2024,&
                                               cite_reference
@@ -32,20 +34,22 @@ MODULE gw_utils
                                               scaled_to_real
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
-                                              cp_cfm_solve
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm
+   USE cp_cfm_diag,                     ONLY: cp_cfm_power
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
-                                              cp_cfm_type
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
-                                              dbcsr_copy,&
-                                              dbcsr_create,&
-                                              dbcsr_p_type,&
-                                              dbcsr_type_symmetric
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_release, dbcsr_distribution_type, &
+        dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry, &
+        dbcsr_type_symmetric
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              cp_dbcsr_dist2d_to_dist,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file,&
@@ -69,6 +73,7 @@ MODULE gw_utils
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
         dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
+   USE distribution_2d_types,           ONLY: distribution_2d_type
    USE gw_gamma_q0_corr,                ONLY: q0_corr_ao_form_factors,&
                                               q0_corr_ao_head_wanted,&
                                               q0_corr_commutator_matrices
@@ -89,32 +94,38 @@ MODULE gw_utils
    USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_release_kept_panels
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
-        G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
-        evGW0, gw_ac_nevanlinna, gw_ac_pade, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, &
-        ri_rs_Gamma_static_cohsex, ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, &
-        rtp_bse_kernel_ri_ao, rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, &
-        tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp, xc_none
+        G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_id, do_potential_short, &
+        do_potential_truncated, evGW0, gw_ac_nevanlinna, gw_ac_pade, ri_rpa_g0w0_crossing_newton, &
+        ri_rs_Gamma, ri_rs_Gamma_static_cohsex, ri_rs_kp, ri_rs_non_periodic, &
+        ri_rs_non_periodic_static_cohsex, rtp_bse_kernel_ri_ao, rtp_method_bse, &
+        rtp_method_bse_linearized, smear_fermi_dirac, tensor_Gamma, tensor_Gamma_static_cohsex, &
+        tensor_kp, xc_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get,&
                                               section_vals_val_set
+   USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp,&
                                               int_8
    USE kpoint_k_r_trafo_simple,         ONLY: rs_to_kp
+   USE kpoint_methods,                  ONLY: kpoint_init_cell_index
    USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
+                                              rskp_transform,&
                                               rskp_transform_evaluate,&
                                               rskp_transform_release
    USE kpoint_types,                    ONLY: kpoint_create,&
+                                              kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
    USE mathconstants,                   ONLY: pi,&
                                               z_one,&
                                               z_zero
-   USE mathlib,                         ONLY: gcd
+   USE mathlib,                         ONLY: gcd,&
+                                              get_pseudo_inverse_diag
    USE message_passing,                 ONLY: mp_cart_type,&
                                               mp_mem_avail_per_rank_GB,&
                                               mp_mem_used_per_rank_GB,&
@@ -148,9 +159,13 @@ MODULE gw_utils
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
    USE qs_ks_methods,                   ONLY: qs_ks_build_kohn_sham_matrix
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
+                                              release_neighbor_list_sets
    USE qs_rho_methods,                  ONLY: qs_rho_update_rho
    USE qs_rho_types,                    ONLY: qs_rho_type
-   USE qs_tensors,                      ONLY: build_3c_integrals,&
+   USE qs_tensors,                      ONLY: build_2c_integrals,&
+                                              build_2c_neighbor_lists,&
+                                              build_3c_integrals,&
                                               build_3c_neighbor_lists,&
                                               get_tensor_occupancy,&
                                               neighbor_list_3c_destroy
@@ -200,6 +215,10 @@ MODULE gw_utils
    ! grid points per order of magnitude of the energy range: numerically stable weights of the
    ! minimax Fourier integration
    INTEGER, PARAMETER, PRIVATE :: num_points_per_magnitude = 200
+
+   ! eigenvalues of overlap matrices below this are left out of their pseudo-inverse (all-electron GW,
+   ! diffuse parts of the AO functions)
+   REAL(KIND=dp), PARAMETER, PRIVATE :: eps_pseudo_inverse = 1.0E-10_dp
 
 CONTAINS
 
@@ -283,6 +302,8 @@ CONTAINS
 
       CALL allocate_GW_eigenvalues(bs_env)
 
+      IF (bs_env%frozen_core_below_vbm > 0.0_dp) CALL count_frozen_core_bands(bs_env)
+
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma, tensor_Gamma_static_cohsex)
 
@@ -313,7 +334,7 @@ CONTAINS
 
          ! all-electron GW: C̃(k) of χ, W and Σᶜ, before the minimax grids, since bands without
          ! weight in the valence basis are left out of G
-         IF (ALLOCATED(bs_env%valence_aos)) CALL project_mo_coeff_onto_valence_basis(bs_env)
+         IF (ALLOCATED(bs_env%valence_aos)) CALL project_mo_coeff_onto_valence_basis(qs_env, bs_env)
 
          CALL prepare_ri_rs_gamma_correction(qs_env, bs_env)
 
@@ -322,7 +343,6 @@ CONTAINS
       ! settings of the RI-RS grid and Z_lP build of the Γ-only and molecular GW and of RT-BSE
       CALL set_ri_rs_gamma_build_settings(qs_env, bs_env)
 
-      IF (bs_env%frozen_core_below_vbm > 0.0_dp) CALL count_frozen_core_bands(bs_env)
       IF (bs_env%temperature == 0.0_dp) THEN
          CALL setup_time_and_frequency_minimax_grid(qs_env, bs_env)
       ELSE
@@ -1003,7 +1023,7 @@ CONTAINS
       ! all-electron GW: the RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ use the valence basis, so
       ! the RI basis fits products of valence functions only
       IF (bs_env%frozen_core_below_vbm > 0.0_dp) THEN
-         CALL split_core_and_valence_basis_sets(bs_env, particle_set)
+         CALL split_ao_functions_into_diffuse_and_steep_parts(bs_env, particle_set)
          ri_rs_basis_set_AO => bs_env%basis_set_AO_valence
       ELSE
          ri_rs_basis_set_AO => bs_env%basis_set_AO
@@ -1034,168 +1054,179 @@ CONTAINS
    END SUBROUTINE setup_AO_and_RI_basis_set
 
 ! **************************************************************************************************
-!> \brief All-electron GW with frozen core (GW%FROZEN_CORE_BELOW_VBM): every contracted function of
-!>        the
-!>        AO basis is a core function (all its exponents above GW%SEPARATE_CORE_VALENCE_BASIS of its
-!>        angular momentum; the smallest value of its l range for sets with several l) or a valence
-!>        function (all its exponents at most this value); the calculation stops for a contracted
-!>        function with exponents on both sides. The valence basis sets go to
-!>        bs_env%basis_set_AO_valence (RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ), the indices μ
-!>        of the valence functions in the full basis to bs_env%valence_aos, which is allocated only
-!>        if the basis has core functions.
+!> \brief All-electron GW and RPA with frozen core (FROZEN_CORE_BELOW_VBM): every contracted function is
+!>        split exactly into a diffuse and a steep part, ϕ_μ = v_μ + h_μ. A primitive g_p is steep
+!>        when its exponent is above GW%SEPARATE_CORE_VALENCE_BASIS of its angular momentum (the
+!>        smallest value of the l range for sets with several l). In a set with only diffuse (only
+!>        steep) primitives, v_μ = ϕ_μ (h_μ = ϕ_μ). In a set with both, v_μ is the least-squares fit
+!>        of ϕ_μ by the diffuse primitives of the contracted functions of the set and h_μ = ϕ_μ - v_μ
+!>        (fit_diffuse_parts_of_mixed_sets). A band is then
+!>
+!>           ψ_n(k) = Σ_μ C_μn(k) v_μ + Σ_μ C_μn(k) h_μ
+!>
+!>        with the same coefficients C_μn(k). The v_μ go to bs_env%basis_set_AO_valence (RI-RS grid,
+!>        χ, W, Σᶜ and the RI-RS part of Σˣ), the h_μ to bs_env%basis_set_AO_steep (exchange terms
+!>        on atom-centred grids). The indices μ of the functions with a diffuse part go to
+!>        bs_env%valence_aos, those with a steep part to bs_env%steep_aos; a function with only
+!>        diffuse (only steep) primitives has no steep (no diffuse) part. Both index arrays are
+!>        allocated only if the basis has steep primitives.
+!>
 !> \param bs_env ...
 !> \param particle_set ...
 ! **************************************************************************************************
-   SUBROUTINE split_core_and_valence_basis_sets(bs_env, particle_set)
+   SUBROUTINE split_ao_functions_into_diffuse_and_steep_parts(bs_env, particle_set)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CHARACTER(LEN=256)                                 :: message
-      INTEGER                                            :: first_ao, i_ao, iatom, ikind, iset, nkind
-      LOGICAL, ALLOCATABLE                               :: ao_is_valence(:), is_valence_set(:), &
-                                                            is_valence_sgf(:)
+      INTEGER                                            :: first_ao, first_sgf, i_ao, iatom, ikind, &
+                                                            iset, last_sgf, n_pgf, nkind
+      LOGICAL, ALLOCATABLE :: ao_is_steep(:), ao_is_valence(:), is_diffuse_pgf(:, :), &
+         is_steep_pgf(:, :), is_steep_set_pgf(:, :), is_steep_sgf(:), is_valence_sgf(:)
       REAL(KIND=dp)                                      :: threshold
-      TYPE(gto_basis_set_type), POINTER                  :: basis, valence
+      TYPE(gto_basis_set_type), POINTER                  :: basis, steep, valence
 
       nkind = SIZE(bs_env%basis_set_AO)
-      ALLOCATE (bs_env%basis_set_AO_valence(nkind), ao_is_valence(bs_env%n_ao))
+      ALLOCATE (bs_env%basis_set_AO_valence(nkind), bs_env%basis_set_AO_steep(nkind))
+      ALLOCATE (ao_is_valence(bs_env%n_ao), ao_is_steep(bs_env%n_ao), SOURCE=.FALSE.)
       DO ikind = 1, nkind
          basis => bs_env%basis_set_AO(ikind)%gto_basis_set
-         ALLOCATE (is_valence_set(basis%nset), is_valence_sgf(basis%nsgf))
-         is_valence_sgf(:) = .FALSE.
+         ALLOCATE (is_diffuse_pgf(SIZE(basis%zet, 1), basis%nset), &
+                   is_steep_pgf(SIZE(basis%zet, 1), basis%nset), &
+                   is_steep_set_pgf(SIZE(basis%zet, 1), basis%nset), SOURCE=.FALSE.)
+         ALLOCATE (is_valence_sgf(basis%nsgf), is_steep_sgf(basis%nsgf), SOURCE=.FALSE.)
          DO iset = 1, basis%nset
             threshold = MINVAL(bs_env%core_valence_exponent_threshold(basis%lmin(iset): &
                                                                       basis%lmax(iset)))
-            ASSOCIATE (zet => basis%zet(1:basis%npgf(iset), iset))
-               IF (MINVAL(zet) <= threshold .AND. MAXVAL(zet) > threshold) THEN
-                  WRITE (message, '(A,I0,A,ES10.3,A)') 'GW%SEPARATE_CORE_VALENCE_BASIS: set ', &
-                     iset, &
-                     ' of basis set '//TRIM(basis%name)//' has exponents below and above ', &
-                     threshold, &
-                     ' bohr^-2; every contracted function must be a core or a valence function.'
-                  CALL cp_abort(__LOCATION__, TRIM(message))
-               END IF
-               is_valence_set(iset) = MAXVAL(zet) <= threshold
-            END ASSOCIATE
-            IF (is_valence_set(iset)) THEN
-               is_valence_sgf(basis%first_sgf(1, iset):basis%last_sgf(basis%nshell(iset), &
-                                                                      iset)) = .TRUE.
-            END IF
+            n_pgf = basis%npgf(iset)
+            is_diffuse_pgf(1:n_pgf, iset) = basis%zet(1:n_pgf, iset) <= threshold
+            is_steep_pgf(1:n_pgf, iset) = basis%zet(1:n_pgf, iset) > threshold
+            ! h_μ = ϕ_μ - v_μ has all primitives of its set
+            is_steep_set_pgf(1:n_pgf, iset) = ANY(is_steep_pgf(:, iset))
+            first_sgf = basis%first_sgf(1, iset)
+            last_sgf = basis%last_sgf(basis%nshell(iset), iset)
+            is_valence_sgf(first_sgf:last_sgf) = ANY(is_diffuse_pgf(:, iset))
+            is_steep_sgf(first_sgf:last_sgf) = ANY(is_steep_pgf(:, iset))
          END DO
-         IF (.NOT. ANY(is_valence_set)) THEN
+         IF (.NOT. ANY(is_diffuse_pgf)) THEN
             CALL cp_abort(__LOCATION__, &
                           'GW%SEPARATE_CORE_VALENCE_BASIS: basis set '//TRIM(basis%name)// &
                           ' has no valence function.')
          END IF
 
-         NULLIFY (valence)
-         CALL allocate_gto_basis_set(valence)
-         CALL valence_sets_of_basis_set(basis, is_valence_set, valence)
+         NULLIFY (valence, steep)
+         CALL basis_set_of_marked_primitives(basis, is_diffuse_pgf, valence)
+         IF (ANY(is_steep_pgf)) THEN
+            CALL basis_set_of_marked_primitives(basis, is_steep_set_pgf, steep)
+            CALL fit_diffuse_parts_of_mixed_sets(basis, is_diffuse_pgf, is_steep_pgf, valence, steep)
+            CALL init_cphi_and_sphi(steep, lccon=.TRUE.)
+         END IF
+         CALL init_cphi_and_sphi(valence, lccon=.TRUE.)
          bs_env%basis_set_AO_valence(ikind)%gto_basis_set => valence
+         bs_env%basis_set_AO_steep(ikind)%gto_basis_set => steep
 
          first_ao = 1
          DO iatom = 1, bs_env%n_atom
             IF (particle_set(iatom)%atomic_kind%kind_number == ikind) THEN
                ao_is_valence(first_ao:first_ao + basis%nsgf - 1) = is_valence_sgf
+               ao_is_steep(first_ao:first_ao + basis%nsgf - 1) = is_steep_sgf
             END IF
             first_ao = first_ao + bs_env%sizes_AO(iatom)
          END DO
 
          IF (bs_env%unit_nr > 0) THEN
-            WRITE (bs_env%unit_nr, '(T2,A,T61,2I10)') 'Core and valence functions of basis set '// &
-               TRIM(basis%name), basis%nsgf - valence%nsgf, valence%nsgf
+            WRITE (bs_env%unit_nr, '(T2,A,T61,2I10)') 'Steep and diffuse parts of functions of '// &
+               TRIM(basis%name), COUNT(is_steep_sgf), COUNT(is_valence_sgf)
          END IF
-         DEALLOCATE (is_valence_set, is_valence_sgf)
+         DEALLOCATE (is_diffuse_pgf, is_steep_pgf, is_steep_set_pgf, is_valence_sgf, is_steep_sgf)
       END DO
-      IF (.NOT. ALL(ao_is_valence)) THEN
-         ALLOCATE (bs_env%valence_aos(COUNT(ao_is_valence)))
+      IF (ANY(ao_is_steep)) THEN
+         ALLOCATE (bs_env%valence_aos(COUNT(ao_is_valence)), bs_env%steep_aos(COUNT(ao_is_steep)))
          bs_env%valence_aos(:) = PACK([(i_ao, i_ao=1, bs_env%n_ao)], ao_is_valence)
+         bs_env%steep_aos(:) = PACK([(i_ao, i_ao=1, bs_env%n_ao)], ao_is_steep)
       END IF
 
-   END SUBROUTINE split_core_and_valence_basis_sets
+   END SUBROUTINE split_ao_functions_into_diffuse_and_steep_parts
 
 ! **************************************************************************************************
-!> \brief Copy of the sets of a basis set that are marked as valence sets.
+!> \brief New basis set made of the marked primitives of a basis set: each contracted function
+!>        keeps the contraction coefficients of its marked primitives; sets without a marked
+!>        primitive are left out. cphi, sphi, scon and ccon are set by init_cphi_and_sphi once the
+!>        contraction coefficients are final.
 !> \param basis ...
-!> \param is_valence_set ...
-!> \param valence allocated basis set that receives the valence sets of basis
+!> \param is_kept_pgf marked primitives (primitive, set)
+!> \param part new basis set
 ! **************************************************************************************************
-   SUBROUTINE valence_sets_of_basis_set(basis, is_valence_set, valence)
+   SUBROUTINE basis_set_of_marked_primitives(basis, is_kept_pgf, part)
       TYPE(gto_basis_set_type), POINTER                  :: basis
-      LOGICAL, INTENT(IN)                                :: is_valence_set(:)
-      TYPE(gto_basis_set_type), POINTER                  :: valence
+      LOGICAL, INTENT(IN)                                :: is_kept_pgf(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: part
 
       INTEGER                                            :: first_cgf, first_sgf, i_cgf, i_sgf, &
-                                                            iset, jset, last_cgf, last_sgf, n_cgf, &
-                                                            n_sgf
+                                                            ipgf, iset, jpgf, jset, last_cgf, &
+                                                            last_sgf, n_cgf, n_sgf
       INTEGER, ALLOCATABLE                               :: cgf(:), sets(:), sgf(:)
-      LOGICAL, ALLOCATABLE                               :: is_valence_cgf(:), is_valence_sgf(:)
+      LOGICAL, ALLOCATABLE                               :: is_kept_cgf(:), is_kept_set(:), &
+                                                            is_kept_sgf(:)
 
-      ALLOCATE (is_valence_cgf(basis%ncgf), is_valence_sgf(basis%nsgf), SOURCE=.FALSE.)
+      ALLOCATE (is_kept_set(basis%nset))
+      is_kept_set(:) = ANY(is_kept_pgf, DIM=1)
+      ALLOCATE (is_kept_cgf(basis%ncgf), is_kept_sgf(basis%nsgf), SOURCE=.FALSE.)
       DO iset = 1, basis%nset
-         IF (.NOT. is_valence_set(iset)) CYCLE
-         is_valence_cgf(basis%first_cgf(1, iset):basis%last_cgf(basis%nshell(iset), iset)) = .TRUE.
-         is_valence_sgf(basis%first_sgf(1, iset):basis%last_sgf(basis%nshell(iset), iset)) = .TRUE.
+         IF (.NOT. is_kept_set(iset)) CYCLE
+         is_kept_cgf(basis%first_cgf(1, iset):basis%last_cgf(basis%nshell(iset), iset)) = .TRUE.
+         is_kept_sgf(basis%first_sgf(1, iset):basis%last_sgf(basis%nshell(iset), iset)) = .TRUE.
       END DO
-      ALLOCATE (sets(COUNT(is_valence_set)), cgf(COUNT(is_valence_cgf)), sgf(COUNT(is_valence_sgf)))
-      sets(:) = PACK([(iset, iset=1, basis%nset)], is_valence_set)
-      cgf(:) = PACK([(i_cgf, i_cgf=1, basis%ncgf)], is_valence_cgf)
-      sgf(:) = PACK([(i_sgf, i_sgf=1, basis%nsgf)], is_valence_sgf)
-      valence%name = basis%name
-      valence%aliases = basis%aliases
-      valence%norm_type = basis%norm_type
-      valence%nset = SIZE(sets)
-      valence%ncgf = SIZE(cgf)
-      valence%nsgf = SIZE(sgf)
-      ALLOCATE (valence%cgf_symbol(valence%ncgf), valence%norm_cgf(valence%ncgf), &
-                valence%lx(valence%ncgf), &
-                valence%ly(valence%ncgf), valence%lz(valence%ncgf))
-      ALLOCATE (valence%sgf_symbol(valence%nsgf), valence%m(valence%nsgf))
-      ALLOCATE (valence%set_radius(valence%nset), valence%lmax(valence%nset), &
-                valence%lmin(valence%nset), &
-                valence%ncgf_set(valence%nset), valence%npgf(valence%nset), &
-                valence%nsgf_set(valence%nset), &
-                valence%nshell(valence%nset))
-      ALLOCATE (valence%cphi(SIZE(basis%cphi, 1), valence%ncgf), valence%ccon(SIZE(basis%cphi, 1), &
-                                                                              valence%ncgf), &
-                valence%sphi(SIZE(basis%sphi, 1), valence%nsgf), valence%scon(SIZE(basis%scon, 1), &
-                                                                              valence%nsgf))
-      ALLOCATE (valence%pgf_radius(SIZE(basis%pgf_radius, 1), valence%nset), &
-                valence%zet(SIZE(basis%zet, 1), valence%nset), valence%l(SIZE(basis%l, 1), &
-                                                                         valence%nset), &
-                valence%n(SIZE(basis%n, 1), valence%nset), &
-                valence%gcc(SIZE(basis%gcc, 1), SIZE(basis%gcc, 2), valence%nset), &
-                valence%first_cgf(SIZE(basis%first_cgf, 1), valence%nset), &
-                valence%last_cgf(SIZE(basis%last_cgf, 1), valence%nset), &
-                valence%first_sgf(SIZE(basis%first_sgf, 1), valence%nset), &
-                valence%last_sgf(SIZE(basis%last_sgf, 1), valence%nset))
-      valence%cgf_symbol(:) = basis%cgf_symbol(cgf)
-      valence%norm_cgf(:) = basis%norm_cgf(cgf)
-      valence%lx(:) = basis%lx(cgf)
-      valence%ly(:) = basis%ly(cgf)
-      valence%lz(:) = basis%lz(cgf)
-      valence%sgf_symbol(:) = basis%sgf_symbol(sgf)
-      valence%m(:) = basis%m(sgf)
-      valence%set_radius(:) = basis%set_radius(sets)
-      valence%lmax(:) = basis%lmax(sets)
-      valence%lmin(:) = basis%lmin(sets)
-      valence%ncgf_set(:) = basis%ncgf_set(sets)
-      valence%npgf(:) = basis%npgf(sets)
-      valence%nsgf_set(:) = basis%nsgf_set(sets)
-      valence%nshell(:) = basis%nshell(sets)
-      valence%cphi(:, :) = basis%cphi(:, cgf)
-      valence%ccon(:, :) = 0.0_dp
-      IF (ASSOCIATED(basis%ccon)) THEN
-         IF (ALL(SHAPE(basis%ccon) == SHAPE(basis%cphi))) valence%ccon(:, :) = basis%ccon(:, cgf)
-      END IF
-      valence%sphi(:, :) = basis%sphi(:, sgf)
-      valence%scon(:, :) = basis%scon(:, sgf)
-      valence%pgf_radius(:, :) = basis%pgf_radius(:, sets)
-      valence%zet(:, :) = basis%zet(:, sets)
-      valence%l(:, :) = basis%l(:, sets)
-      valence%n(:, :) = basis%n(:, sets)
-      valence%gcc(:, :, :) = basis%gcc(:, :, sets)
-      ! indices of the contracted and spherical functions, counted within the valence basis
+      ALLOCATE (sets(COUNT(is_kept_set)), cgf(COUNT(is_kept_cgf)), sgf(COUNT(is_kept_sgf)))
+      sets(:) = PACK([(iset, iset=1, basis%nset)], is_kept_set)
+      cgf(:) = PACK([(i_cgf, i_cgf=1, basis%ncgf)], is_kept_cgf)
+      sgf(:) = PACK([(i_sgf, i_sgf=1, basis%nsgf)], is_kept_sgf)
+      CALL allocate_gto_basis_set(part)
+      part%name = basis%name
+      part%aliases = basis%aliases
+      part%norm_type = basis%norm_type
+      part%nset = SIZE(sets)
+      part%ncgf = SIZE(cgf)
+      part%nsgf = SIZE(sgf)
+      ALLOCATE (part%cgf_symbol(part%ncgf), part%norm_cgf(part%ncgf), part%lx(part%ncgf), &
+                part%ly(part%ncgf), part%lz(part%ncgf))
+      ALLOCATE (part%sgf_symbol(part%nsgf), part%m(part%nsgf))
+      ALLOCATE (part%set_radius(part%nset), part%lmax(part%nset), part%lmin(part%nset), &
+                part%ncgf_set(part%nset), part%npgf(part%nset), part%nsgf_set(part%nset), &
+                part%nshell(part%nset))
+      ALLOCATE (part%cphi(SIZE(basis%cphi, 1), part%ncgf), &
+                part%ccon(SIZE(basis%cphi, 1), part%ncgf), &
+                part%sphi(SIZE(basis%sphi, 1), part%nsgf), &
+                part%scon(SIZE(basis%scon, 1), part%nsgf))
+      ALLOCATE (part%pgf_radius(SIZE(basis%pgf_radius, 1), part%nset), &
+                part%zet(SIZE(basis%zet, 1), part%nset), part%l(SIZE(basis%l, 1), part%nset), &
+                part%n(SIZE(basis%n, 1), part%nset), &
+                part%gcc(SIZE(basis%gcc, 1), SIZE(basis%gcc, 2), part%nset), &
+                part%first_cgf(SIZE(basis%first_cgf, 1), part%nset), &
+                part%last_cgf(SIZE(basis%last_cgf, 1), part%nset), &
+                part%first_sgf(SIZE(basis%first_sgf, 1), part%nset), &
+                part%last_sgf(SIZE(basis%last_sgf, 1), part%nset))
+      part%cgf_symbol(:) = basis%cgf_symbol(cgf)
+      part%norm_cgf(:) = basis%norm_cgf(cgf)
+      part%lx(:) = basis%lx(cgf)
+      part%ly(:) = basis%ly(cgf)
+      part%lz(:) = basis%lz(cgf)
+      part%sgf_symbol(:) = basis%sgf_symbol(sgf)
+      part%m(:) = basis%m(sgf)
+      part%lmax(:) = basis%lmax(sets)
+      part%lmin(:) = basis%lmin(sets)
+      part%ncgf_set(:) = basis%ncgf_set(sets)
+      part%nsgf_set(:) = basis%nsgf_set(sets)
+      part%nshell(:) = basis%nshell(sets)
+      part%l(:, :) = basis%l(:, sets)
+      part%n(:, :) = basis%n(:, sets)
+      part%pgf_radius(:, :) = 0.0_dp
+      part%zet(:, :) = 0.0_dp
+      part%gcc(:, :, :) = 0.0_dp
+      part%cphi(:, :) = 0.0_dp
+      part%ccon(:, :) = 0.0_dp
+      part%sphi(:, :) = 0.0_dp
+      part%scon(:, :) = 0.0_dp
+      ! indices of the contracted and spherical functions, counted within the new basis set
       n_cgf = 0
       n_sgf = 0
       DO jset = 1, SIZE(sets)
@@ -1204,108 +1235,268 @@ CONTAINS
          last_cgf = basis%last_cgf(basis%nshell(iset), iset)
          first_sgf = basis%first_sgf(1, iset)
          last_sgf = basis%last_sgf(basis%nshell(iset), iset)
-         valence%first_cgf(:, jset) = basis%first_cgf(:, iset) - first_cgf + n_cgf + 1
-         valence%last_cgf(:, jset) = basis%last_cgf(:, iset) - first_cgf + n_cgf + 1
-         valence%first_sgf(:, jset) = basis%first_sgf(:, iset) - first_sgf + n_sgf + 1
-         valence%last_sgf(:, jset) = basis%last_sgf(:, iset) - first_sgf + n_sgf + 1
+         part%first_cgf(:, jset) = basis%first_cgf(:, iset) - first_cgf + n_cgf + 1
+         part%last_cgf(:, jset) = basis%last_cgf(:, iset) - first_cgf + n_cgf + 1
+         part%first_sgf(:, jset) = basis%first_sgf(:, iset) - first_sgf + n_sgf + 1
+         part%last_sgf(:, jset) = basis%last_sgf(:, iset) - first_sgf + n_sgf + 1
+         jpgf = 0
+         DO ipgf = 1, basis%npgf(iset)
+            IF (.NOT. is_kept_pgf(ipgf, iset)) CYCLE
+            jpgf = jpgf + 1
+            part%zet(jpgf, jset) = basis%zet(ipgf, iset)
+            part%pgf_radius(jpgf, jset) = basis%pgf_radius(ipgf, iset)
+            part%gcc(jpgf, :, jset) = basis%gcc(ipgf, :, iset)
+         END DO
+         part%npgf(jset) = jpgf
+         part%set_radius(jset) = MAXVAL(part%pgf_radius(1:jpgf, jset))
          n_cgf = n_cgf + last_cgf - first_cgf + 1
          n_sgf = n_sgf + last_sgf - first_sgf + 1
       END DO
-      valence%kind_radius = MAXVAL(valence%set_radius)
-      valence%short_kind_radius = basis%short_kind_radius
+      part%kind_radius = MAXVAL(part%set_radius)
+      part%short_kind_radius = MIN(basis%short_kind_radius, part%kind_radius)
 
-   END SUBROUTINE valence_sets_of_basis_set
+   END SUBROUTINE basis_set_of_marked_primitives
 
 ! **************************************************************************************************
-!> \brief Least-squares projection of the Kohn-Sham orbitals onto the valence basis D (all-electron
-!>        GW
-!>        with frozen core), for χ, W and Σᶜ:
+!> \brief Diffuse and steep parts of the contracted functions of the sets with diffuse and steep
+!>        primitives. With u_ν = Σ_(p diffuse) d_pν g_p the diffuse primitives of the functions ν of
+!>        the set with the same l (d_pν the contraction coefficients), v_μ is the least-squares fit
 !>
-!>           C̃_μn(k) = Σ_(ν∈D) [S^DD(k)]⁻¹_μν Σ_λ S_νλ(k) C_λn(k)   (μ ∈ D),   C̃_μn(k) = 0 (μ
-!>           hard).
+!>           v_μ = Σ_ν u_ν T_νμ,   T = [⟨u|u⟩]⁺ ⟨u|ϕ⟩,   h_μ = ϕ_μ - v_μ,
 !>
-!>        Solved as M X = P S C with the projector P on D and M = P S P + (1 - P), whose hard block
-!>        is the unit matrix. Stored in bs_env%cfm_mo_coeff_kp_valence for all band k points.
-!>        The valence weight w_n(k) = C̃_n(k)† Sᴰᴰ(k) C̃_n(k) is about 1 for the valence and
-!>        conduction bands
-!>        and well below 0.1 for the high bands that are mostly made of hard functions (keV above
-!>        the
-!>        valence band maximum). Their part of χ and Σᶜ is negligible (weight over energy), but they
-!>        set the
-!>        energy range of the minimax grids; bs_env%n_mo_retained is lowered to the highest band
-!>        with
-!>        w_n(k) >= 0.1 at all k points, so that they are left out of G in χ and Σᶜ.
+!>        so that ‖v_μ‖ <= ‖ϕ_μ‖ and ‖h_μ‖ <= ‖ϕ_μ‖. The u_μ themselves can be many times larger
+!>        than ϕ_μ when a contraction has steep and diffuse primitives with large coefficients of
+!>        opposite sign; Σˣ of a band would then be a small difference of large terms.
+!> \param basis ...
+!> \param is_diffuse_pgf diffuse primitives (primitive, set)
+!> \param is_steep_pgf steep primitives (primitive, set)
+!> \param valence on input the u_μ (basis_set_of_marked_primitives of the diffuse primitives), on output
+!>        the v_μ
+!> \param steep on input ϕ_μ of the sets with a steep primitive (basis_set_of_marked_primitives of all
+!>        their primitives), on output the h_μ
+! **************************************************************************************************
+   SUBROUTINE fit_diffuse_parts_of_mixed_sets(basis, is_diffuse_pgf, is_steep_pgf, valence, steep)
+      TYPE(gto_basis_set_type), POINTER                  :: basis
+      LOGICAL, INTENT(IN)                                :: is_diffuse_pgf(:, :), is_steep_pgf(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: valence, steep
+
+      INTEGER                                            :: i, ipgf, iset, l, n_pgf, n_shell, set_h, &
+                                                            set_v
+      INTEGER, ALLOCATABLE                               :: diffuse(:), shells(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: coeff(:, :), norm_of_shell(:), &
+                                                            overlap_pgf(:, :), pinv_uu(:, :), &
+                                                            s_uphi(:, :), s_uu(:, :), t(:, :)
+
+      set_v = 0
+      set_h = 0
+      DO iset = 1, basis%nset
+         IF (ANY(is_diffuse_pgf(:, iset))) set_v = set_v + 1
+         IF (ANY(is_steep_pgf(:, iset))) set_h = set_h + 1
+         IF (.NOT. (ANY(is_diffuse_pgf(:, iset)) .AND. ANY(is_steep_pgf(:, iset)))) CYCLE
+         n_pgf = basis%npgf(iset)
+         ALLOCATE (diffuse(COUNT(is_diffuse_pgf(1:n_pgf, iset))))
+         diffuse(:) = PACK([(ipgf, ipgf=1, n_pgf)], is_diffuse_pgf(1:n_pgf, iset))
+         DO l = basis%lmin(iset), basis%lmax(iset)
+            n_shell = COUNT(basis%l(1:basis%nshell(iset), iset) == l)
+            IF (n_shell == 0) CYCLE
+            ALLOCATE (shells(n_shell), norm_of_shell(n_shell), coeff(n_pgf, n_shell), &
+                      overlap_pgf(n_pgf, n_pgf), s_uu(n_shell, n_shell), &
+                      pinv_uu(n_shell, n_shell), s_uphi(n_shell, n_shell), t(n_shell, n_shell))
+            shells(:) = PACK([(i, i=1, basis%nshell(iset))], basis%l(1:basis%nshell(iset), iset) == l)
+            ! radial coefficients of the primitives r^l exp(-ζ r²) in the functions of the shells
+            ! and the radial overlap of the primitives
+            norm_of_shell(:) = basis%norm_cgf(basis%first_cgf(shells, iset))
+            coeff(:, :) = basis%gcc(1:n_pgf, shells, iset)*SPREAD(norm_of_shell, 1, n_pgf)
+            CALL sg_overlap(overlap_pgf, l, basis%zet(1:n_pgf, iset), basis%zet(1:n_pgf, iset))
+            s_uu(:, :) = MATMUL(TRANSPOSE(coeff(diffuse, :)), &
+                                MATMUL(overlap_pgf(diffuse, diffuse), coeff(diffuse, :)))
+            s_uphi(:, :) = MATMUL(TRANSPOSE(coeff(diffuse, :)), MATMUL(overlap_pgf(diffuse, :), coeff))
+            CALL get_pseudo_inverse_diag(s_uu, pinv_uu, eps_pseudo_inverse)
+            t(:, :) = MATMUL(pinv_uu, s_uphi)
+
+            ! v_μ = Σ_ν u_ν T_νμ, h_μ = ϕ_μ - v_μ (the rows of the diffuse primitives change)
+            valence%gcc(1:SIZE(diffuse), shells, set_v) = MATMUL(coeff(diffuse, :), t)/ &
+                                                          SPREAD(norm_of_shell, 1, SIZE(diffuse))
+            steep%gcc(diffuse, shells, set_h) = steep%gcc(diffuse, shells, set_h) - &
+                                                valence%gcc(1:SIZE(diffuse), shells, set_v)
+            DEALLOCATE (shells, norm_of_shell, coeff, overlap_pgf, s_uu, pinv_uu, s_uphi, t)
+         END DO
+         DEALLOCATE (diffuse)
+      END DO
+
+   END SUBROUTINE fit_diffuse_parts_of_mixed_sets
+
+! **************************************************************************************************
+!> \brief Least-squares fit of the Kohn-Sham orbitals by the diffuse parts v_μ of the AO functions
+!>        (all-electron GW), for χ, W and Σᶜ:
+!>
+!>           C̃_μn(k) = Σ_νλ [Sᵛᵛ(k)]⁺_μν Sᵛᵠ_νλ(k) C_λn(k),
+!>
+!>           Sᵛᵛ_μν(k) = Σ_R exp(2πik·R) ⟨v_μ,0|v_ν,R⟩,   Sᵛᵠ_νλ(k) = Σ_R exp(2πik·R) ⟨v_ν,0|ϕ_λ,R⟩.
+!>
+!>        μ, ν run over the diffuse parts (rows bs_env%valence_aos of C̃, the other rows are zero),
+!>        λ over all AO functions. Σ_μ C̃_μn(k) v_μ is the function closest to ψ_n(k) in the span of
+!>        the diffuse parts. Copying C_μn(k) to the diffuse parts instead would keep the diffuse
+!>        primitives of contractions whose steep primitives cancel them near the nucleus.
+!>        Sᵛᵛ(k) is singular when a set has more contractions than diffuse primitives; ⁺ is the
+!>        pseudo-inverse without the eigenvalues below eps_pseudo_inverse.
+!>
+!>        The valence weight w_n(k) = C̃_n(k)† Sᵛᵛ(k) C̃_n(k) is about 1 for the valence and
+!>        conduction bands and well below 0.1 for the high bands that are mostly made of steep
+!>        functions (keV above the valence band maximum). Their part of χ and Σᶜ is negligible
+!>        (weight over energy), but they set the energy range of the minimax grids;
+!>        bs_env%n_mo_retained is lowered to the highest band with w_n(k) >= 0.1 at all k points,
+!>        so that they are left out of G in χ and Σᶜ. An occupied band above the frozen core with
+!>        w_n(k) < 0.1 aborts.
+!>
+!> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
-   SUBROUTINE project_mo_coeff_onto_valence_basis(bs_env)
+   SUBROUTINE project_mo_coeff_onto_valence_basis(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'project_mo_coeff_onto_valence_basis'
       REAL(KIND=dp), PARAMETER :: valence_weight_threshold = 0.1_dp
 
+      CHARACTER(LEN=512)                                 :: message
       INTEGER                                            :: handle, i_col, i_kp, i_mo, i_row, ispin, &
-                                                            n_ao, n_col_local, n_mo, &
-                                                            n_mo_col_local, n_row_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, mo_col_indices, row_indices
-      LOGICAL, ALLOCATABLE                               :: ao_is_valence(:)
+                                                            n_ao, n_col_local, n_mo, n_row_local, &
+                                                            n_val
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       REAL(KIND=dp), ALLOCATABLE                         :: valence_weight(:), valence_weight_k(:)
-      TYPE(cp_cfm_type)                                  :: masked_overlap, overlap_times_projected
+      TYPE(cp_cfm_type)                                  :: c_tilde, embedding, overlap_vphi, &
+                                                            overlap_vv, pinv_vv, work_v_mo, work_vv
+      TYPE(cp_fm_struct_type), POINTER                   :: struct_ao_v, struct_v_ao, struct_v_mo, &
+                                                            struct_vv
+      TYPE(cp_fm_type)                                   :: fm_im_vphi, fm_im_vv, fm_re_vphi, &
+                                                            fm_re_vv
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: images_vphi, images_vv
+      TYPE(kpoint_type), POINTER                         :: image_map_vphi, image_map_vv
 
       CALL timeset(routineN, handle)
 
       CALL cp_cfm_get_info(bs_env%cfm_mo_coeff_kp(1, 1), nrow_global=n_ao, ncol_global=n_mo)
-      ALLOCATE (ao_is_valence(n_ao), SOURCE=.FALSE.)
-      ao_is_valence(bs_env%valence_aos) = .TRUE.
-      CALL cp_cfm_create(masked_overlap, bs_env%cfm_s_kp(1)%matrix_struct)
-      CALL cp_cfm_create(overlap_times_projected, bs_env%cfm_mo_coeff_kp(1, 1)%matrix_struct)
-      CALL cp_cfm_get_info(overlap_times_projected, ncol_local=n_mo_col_local, &
-                           col_indices=mo_col_indices)
-      ALLOCATE (valence_weight(n_mo), SOURCE=HUGE(1.0_dp))
-      ALLOCATE (valence_weight_k(n_mo))
-      CALL cp_cfm_get_info(masked_overlap, nrow_local=n_row_local, ncol_local=n_col_local, &
+      n_val = SIZE(bs_env%valence_aos)
+
+      ! ⟨v_μ,0|v_ν,R⟩ and ⟨v_ν,0|ϕ_λ,R⟩ on all cells R where they are nonzero
+      CALL overlap_images_of_basis_sets(qs_env, bs_env%basis_set_AO_valence, &
+                                        bs_env%basis_set_AO_valence, "S_vv", image_map_vv, &
+                                        images_vv)
+      CALL overlap_images_of_basis_sets(qs_env, bs_env%basis_set_AO_valence, bs_env%basis_set_AO, &
+                                        "S_vphi", image_map_vphi, images_vphi)
+
+      ASSOCIATE (context => bs_env%cfm_s_kp(1)%matrix_struct%context, &
+                 para_env => bs_env%cfm_s_kp(1)%matrix_struct%para_env)
+         CALL cp_fm_struct_create(struct_vv, context=context, nrow_global=n_val, &
+                                  ncol_global=n_val, para_env=para_env)
+         CALL cp_fm_struct_create(struct_v_ao, context=context, nrow_global=n_val, &
+                                  ncol_global=n_ao, para_env=para_env)
+         CALL cp_fm_struct_create(struct_v_mo, context=context, nrow_global=n_val, &
+                                  ncol_global=n_mo, para_env=para_env)
+         CALL cp_fm_struct_create(struct_ao_v, context=context, nrow_global=n_ao, &
+                                  ncol_global=n_val, para_env=para_env)
+      END ASSOCIATE
+      CALL cp_fm_create(fm_re_vv, struct_vv)
+      CALL cp_fm_create(fm_im_vv, struct_vv)
+      CALL cp_fm_create(fm_re_vphi, struct_v_ao)
+      CALL cp_fm_create(fm_im_vphi, struct_v_ao)
+      CALL cp_cfm_create(overlap_vv, struct_vv)
+      CALL cp_cfm_create(pinv_vv, struct_vv)
+      CALL cp_cfm_create(work_vv, struct_vv)
+      CALL cp_cfm_create(overlap_vphi, struct_v_ao)
+      CALL cp_cfm_create(c_tilde, struct_v_mo)
+      CALL cp_cfm_create(work_v_mo, struct_v_mo)
+
+      ! embedding E_μ'μ = 1 for the AO row μ' = valence_aos(μ) of the diffuse part μ
+      CALL cp_cfm_create(embedding, struct_ao_v)
+      CALL cp_cfm_get_info(embedding, nrow_local=n_row_local, ncol_local=n_col_local, &
                            row_indices=row_indices, col_indices=col_indices)
-      ALLOCATE (bs_env%cfm_mo_coeff_kp_valence(bs_env%nkp_bs_and_DOS, bs_env%n_spin))
-      DO i_kp = 1, bs_env%nkp_bs_and_DOS
-         DO ispin = 1, bs_env%n_spin
-            ASSOCIATE (projected => bs_env%cfm_mo_coeff_kp_valence(i_kp, ispin))
-               CALL cp_cfm_create(projected, bs_env%cfm_mo_coeff_kp(i_kp, ispin)%matrix_struct)
-               ! P S C
-               CALL cp_cfm_gemm('N', 'N', n_ao, n_mo, n_ao, z_one, bs_env%cfm_s_kp(i_kp), &
-                                bs_env%cfm_mo_coeff_kp(i_kp, ispin), z_zero, projected)
-               DO i_row = 1, n_row_local
-                  IF (.NOT. ao_is_valence(row_indices(i_row))) THEN
-                     projected%local_data(i_row, :) = z_zero
-                  END IF
-               END DO
-               ! M = P S P + (1 - P)
-               CALL cp_cfm_to_cfm(bs_env%cfm_s_kp(i_kp), masked_overlap)
-               DO i_col = 1, n_col_local
-                  DO i_row = 1, n_row_local
-                     IF (ao_is_valence(row_indices(i_row)) .AND. &
-                         ao_is_valence(col_indices(i_col))) THEN
-                        CYCLE
-                     END IF
-                     masked_overlap%local_data(i_row, i_col) = &
-                        MERGE(z_one, z_zero, row_indices(i_row) == col_indices(i_col))
-                  END DO
-               END DO
-               CALL cp_cfm_solve(masked_overlap, projected)
-               ! w_n(k) = C̃_n† S C̃_n; the hard rows of C̃ are zero
-               CALL cp_cfm_gemm('N', 'N', n_ao, n_mo, n_ao, z_one, bs_env%cfm_s_kp(i_kp), &
-                                projected, z_zero, overlap_times_projected)
-               valence_weight_k(:) = 0.0_dp
-               DO i_col = 1, n_mo_col_local
-                  valence_weight_k(mo_col_indices(i_col)) = &
-                     REAL(SUM(CONJG(projected%local_data(:, i_col)) &
-                              *overlap_times_projected%local_data(:, i_col)), dp)
-               END DO
-               CALL projected%matrix_struct%para_env%sum(valence_weight_k)
-               valence_weight(:) = MIN(valence_weight, valence_weight_k)
-            END ASSOCIATE
+      embedding%local_data(:, :) = z_zero
+      DO i_col = 1, n_col_local
+         DO i_row = 1, n_row_local
+            IF (row_indices(i_row) == bs_env%valence_aos(col_indices(i_col))) THEN
+               embedding%local_data(i_row, i_col) = z_one
+            END IF
          END DO
       END DO
-      CALL cp_cfm_release(masked_overlap)
-      CALL cp_cfm_release(overlap_times_projected)
+
+      ALLOCATE (valence_weight(n_mo), SOURCE=HUGE(1.0_dp))
+      ALLOCATE (valence_weight_k(n_mo))
+      CALL cp_cfm_get_info(c_tilde, nrow_local=n_row_local, ncol_local=n_col_local, &
+                           col_indices=col_indices)
+      ALLOCATE (bs_env%cfm_mo_coeff_kp_valence(bs_env%nkp_bs_and_DOS, bs_env%n_spin))
+      DO i_kp = 1, bs_env%nkp_bs_and_DOS
+         CALL overlap_at_kpoint(images_vv, image_map_vv, bs_env%kpoints_DOS%xkp(1:3, i_kp), &
+                                fm_re_vv, fm_im_vv, overlap_vv)
+         CALL overlap_at_kpoint(images_vphi, image_map_vphi, bs_env%kpoints_DOS%xkp(1:3, i_kp), &
+                                fm_re_vphi, fm_im_vphi, overlap_vphi)
+
+         ! pseudo-inverse [Sᵛᵛ(k)]⁺: the diffuse part of a contraction with steep and diffuse
+         ! exponents is a combination of the other diffuse functions of its set
+         CALL cp_cfm_to_cfm(overlap_vv, pinv_vv)
+         CALL cp_cfm_power(pinv_vv, work=work_vv, exponent=-1.0_dp, threshold=eps_pseudo_inverse)
+
+         DO ispin = 1, bs_env%n_spin
+            ! C̃(k) = [Sᵛᵛ(k)]⁺ Sᵛᵠ(k) C(k)
+            CALL cp_cfm_gemm('N', 'N', n_val, n_mo, n_ao, z_one, overlap_vphi, &
+                             bs_env%cfm_mo_coeff_kp(i_kp, ispin), z_zero, work_v_mo)
+            CALL cp_cfm_gemm('N', 'N', n_val, n_mo, n_val, z_one, pinv_vv, work_v_mo, z_zero, &
+                             c_tilde)
+            ASSOCIATE (projected => bs_env%cfm_mo_coeff_kp_valence(i_kp, ispin))
+               CALL cp_cfm_create(projected, bs_env%cfm_mo_coeff_kp(i_kp, ispin)%matrix_struct)
+               CALL cp_cfm_gemm('N', 'N', n_ao, n_mo, n_val, z_one, embedding, c_tilde, z_zero, &
+                                projected)
+            END ASSOCIATE
+
+            ! w_n(k) = C̃_n(k)† Sᵛᵛ(k) C̃_n(k)
+            CALL cp_cfm_gemm('N', 'N', n_val, n_mo, n_val, z_one, overlap_vv, c_tilde, z_zero, &
+                             work_v_mo)
+            valence_weight_k(:) = 0.0_dp
+            DO i_col = 1, n_col_local
+               valence_weight_k(col_indices(i_col)) = &
+                  REAL(SUM(CONJG(c_tilde%local_data(1:n_row_local, i_col))* &
+                           work_v_mo%local_data(1:n_row_local, i_col)), dp)
+            END DO
+            CALL c_tilde%matrix_struct%para_env%sum(valence_weight_k)
+            valence_weight(:) = MIN(valence_weight, valence_weight_k)
+
+            ! occupied bands in G (above the frozen core) must be described by the diffuse parts
+            DO i_mo = 1, bs_env%n_occ(ispin)
+               IF (valence_weight_k(i_mo) < valence_weight_threshold .AND. &
+                   i_mo > bs_env%n_frozen_core_bands) THEN
+                  WRITE (message, '(A,I0,A,I0,A,ES8.1,A)') 'Occupied band ', i_mo, ' at k point ', &
+                     i_kp, ' has the valence weight ', valence_weight_k(i_mo), ': the diffuse '// &
+                     'parts of the AO functions do not describe it. Raise '// &
+                     'GW%SEPARATE_CORE_VALENCE_BASIS or freeze the band with '// &
+                     'GW%FROZEN_CORE_BELOW_VBM.'
+                  CALL cp_abort(__LOCATION__, TRIM(message))
+               END IF
+            END DO
+         END DO
+      END DO
+
+      CALL cp_cfm_release(overlap_vv)
+      CALL cp_cfm_release(pinv_vv)
+      CALL cp_cfm_release(work_vv)
+      CALL cp_cfm_release(overlap_vphi)
+      CALL cp_cfm_release(c_tilde)
+      CALL cp_cfm_release(work_v_mo)
+      CALL cp_cfm_release(embedding)
+      CALL cp_fm_release(fm_re_vv)
+      CALL cp_fm_release(fm_im_vv)
+      CALL cp_fm_release(fm_re_vphi)
+      CALL cp_fm_release(fm_im_vphi)
+      CALL cp_fm_struct_release(struct_vv)
+      CALL cp_fm_struct_release(struct_v_ao)
+      CALL cp_fm_struct_release(struct_v_mo)
+      CALL cp_fm_struct_release(struct_ao_v)
+      CALL dbcsr_deallocate_matrix_set(images_vv)
+      CALL dbcsr_deallocate_matrix_set(images_vphi)
+      CALL release_neighbor_list_sets(image_map_vv%sab_nl)
+      CALL release_neighbor_list_sets(image_map_vphi%sab_nl)
+      CALL kpoint_release(image_map_vv)
+      CALL kpoint_release(image_map_vphi)
 
       DO i_mo = MIN(bs_env%n_mo_retained, n_mo), MAXVAL(bs_env%n_occ(1:bs_env%n_spin)) + 2, -1
          IF (valence_weight(i_mo) >= valence_weight_threshold) EXIT
@@ -1320,6 +1511,102 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE project_mo_coeff_onto_valence_basis
+
+! **************************************************************************************************
+!> \brief Overlap ⟨a_μ,0|b_ν,R⟩ of two basis sets on all cells R where it is nonzero; the image
+!>        map is built from the non-symmetric neighbor list of the pairs (a,b), since the image map
+!>        of the SCF need not contain both R and -R.
+!> \param qs_env ...
+!> \param basis_a basis set of the rows
+!> \param basis_b basis set of the columns
+!> \param name ...
+!> \param image_map cells R and neighbor list of the pairs (a,b), released by the caller
+!> \param images overlap on the cells R, released by the caller
+! **************************************************************************************************
+   SUBROUTINE overlap_images_of_basis_sets(qs_env, basis_a, basis_b, name, image_map, images)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_a, basis_b
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
+      TYPE(kpoint_type), POINTER                         :: image_map
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: images
+
+      INTEGER                                            :: img, natom, nimages
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_bsize, row_bsize
+      TYPE(coulomb_operator_type)                        :: identity
+      TYPE(dbcsr_distribution_type)                      :: dbcsr_dist
+      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: overlap
+      TYPE(distribution_2d_type), POINTER                :: dist_2d
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: nl_ab
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL get_qs_env(qs_env, distribution_2d=dist_2d, particle_set=particle_set, &
+                      qs_kind_set=qs_kind_set, para_env=para_env, natom=natom)
+      identity%potential_type = do_potential_id
+
+      NULLIFY (nl_ab, image_map)
+      CALL build_2c_neighbor_lists(nl_ab, basis_a, basis_b, identity, name, qs_env, &
+                                   sym_ij=.FALSE., dist_2d=dist_2d)
+      CALL kpoint_create(image_map)
+      CALL kpoint_init_cell_index(image_map, nl_ab, para_env, nimages)
+      ALLOCATE (row_bsize(natom), col_bsize(natom))
+      CALL get_particle_set(particle_set, qs_kind_set, nsgf=row_bsize, basis=basis_a)
+      CALL get_particle_set(particle_set, qs_kind_set, nsgf=col_bsize, basis=basis_b)
+      CALL cp_dbcsr_dist2d_to_dist(dist_2d, dbcsr_dist)
+      ALLOCATE (overlap(nimages))
+      DO img = 1, nimages
+         CALL dbcsr_create(overlap(img), name, dbcsr_dist, dbcsr_type_no_symmetry, row_bsize, &
+                           col_bsize)
+      END DO
+      DEALLOCATE (row_bsize, col_bsize)
+      CALL build_2c_integrals(overlap, 0.0_dp, qs_env, nl_ab, basis_a, basis_b, identity, &
+                              do_kpoints=.TRUE., ext_kpoints=image_map)
+
+      NULLIFY (images)
+      CALL dbcsr_allocate_matrix_set(images, 1, nimages)
+      DO img = 1, nimages
+         ALLOCATE (images(1, img)%matrix)
+         CALL dbcsr_copy(images(1, img)%matrix, overlap(img))
+         CALL dbcsr_release(overlap(img))
+      END DO
+      CALL dbcsr_distribution_release(dbcsr_dist)
+
+   END SUBROUTINE overlap_images_of_basis_sets
+
+! **************************************************************************************************
+!> \brief S_μν(k) = Σ_R exp(2πik·R) ⟨a_μ,0|b_ν,R⟩ from the images of overlap_images_of_basis_sets.
+!> \param images ...
+!> \param image_map ...
+!> \param xkp k point in units of the reciprocal lattice vectors
+!> \param fm_re work matrix with the shape of S(k)
+!> \param fm_im work matrix with the shape of S(k)
+!> \param overlap_k S(k)
+! **************************************************************************************************
+   SUBROUTINE overlap_at_kpoint(images, image_map, xkp, fm_re, fm_im, overlap_k)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: images
+      TYPE(kpoint_type), POINTER                         :: image_map
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: xkp
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_re, fm_im
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: overlap_k
+
+      TYPE(dbcsr_type)                                   :: s_im, s_re
+
+      CALL dbcsr_create(s_re, template=images(1, 1)%matrix)
+      CALL cp_dbcsr_alloc_block_from_nbl(s_re, image_map%sab_nl)
+      CALL dbcsr_set(s_re, 0.0_dp)
+      CALL dbcsr_create(s_im, template=s_re)
+      CALL cp_dbcsr_alloc_block_from_nbl(s_im, image_map%sab_nl)
+      CALL dbcsr_set(s_im, 0.0_dp)
+      CALL rskp_transform(s_re, s_im, images, 1, xkp, image_map%cell_to_index, image_map%sab_nl)
+      CALL copy_dbcsr_to_fm(s_re, fm_re)
+      CALL copy_dbcsr_to_fm(s_im, fm_im)
+      CALL cp_fm_to_cfm(fm_re, fm_im, overlap_k)
+      CALL dbcsr_release(s_re)
+      CALL dbcsr_release(s_im)
+
+   END SUBROUTINE overlap_at_kpoint
 
 ! **************************************************************************************************
 !> \brief Length of the shortest nonzero lattice vector L = n1 a1 + n2 a2 + n3 a3 with n_i = 0 in
@@ -2673,6 +2960,16 @@ CONTAINS
 
          ri_basis => bs_env%basis_set_RI(ibasis)%gto_basis_set
          CALL init_interaction_radii_orb_basis(ri_basis, bs_env%eps_filter)
+
+         ! all-electron GW: diffuse and steep parts of the AO functions
+         IF (ALLOCATED(bs_env%basis_set_AO_valence)) THEN
+            CALL init_interaction_radii_orb_basis(bs_env%basis_set_AO_valence(ibasis)%gto_basis_set, &
+                                                  bs_env%eps_filter)
+            IF (ASSOCIATED(bs_env%basis_set_AO_steep(ibasis)%gto_basis_set)) THEN
+               CALL init_interaction_radii_orb_basis(bs_env%basis_set_AO_steep(ibasis)%gto_basis_set, &
+                                                     bs_env%eps_filter)
+            END IF
+         END IF
 
       END DO
 

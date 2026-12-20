@@ -1202,6 +1202,13 @@ class   = 'GenericMatcher'
 pattern = 'G0W0 indirect band gap'
 column  = 6
 
+# Σˣ of band 2 at k-point 2 in the file bandstructure_SCF_and_G0W0 of periodic GW
+[GW_Sigma_x_band_2_kpoint_2]
+class   = 'GenericMatcher'
+pattern = '^\s*2\s+\(occ\)\s+2\s'
+regex   = true
+column  = 6
+
 # evGW0 bandgap of solid, of the last evGW0 cycle
 [E_evGW0_direct_gap]
 class   = 'GenericMatcher'

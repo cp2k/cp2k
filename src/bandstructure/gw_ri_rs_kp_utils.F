@@ -154,6 +154,12 @@ CONTAINS
                                      bs_env%cfm_mo_coeff_kp_valence(1:bs_env%nkp_scf_desymm, :), &
                                      gwkp_env%psi_lm_k, bs_env%valence_aos)
          IF (gwkp_env%rpa_derivative) THEN
+            ! a contracted function with a diffuse and a steep part is in both index lists
+            IF (SIZE(bs_env%valence_aos) + SIZE(bs_env%steep_aos) > bs_env%n_ao) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "RI_RS_RPA forces and stress are not implemented for contracted "// &
+                             "functions with both steep and diffuse exponents")
+            END IF
             CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
                                         bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
                                         gwkp_env%psi_valence_rows_lm_k, bs_env%valence_aos)

@@ -65,12 +65,12 @@ CONTAINS
                           "this energy below the valence band maximum (the Fermi level with "// &
                           "SCF%SMEAR) at every k-point is a core band. Core bands are left out "// &
                           "of the polarizability and the correlation self-energy and enter "// &
-                          "only the exchange self-energy and the exact-exchange energy. The AO "// &
-                          "basis is split into core and valence functions "// &
-                          "(SEPARATE_CORE_VALENCE_BASIS); the core functions never enter the "// &
-                          "RI-RS grid, and the exchange terms with a core function are "// &
+                          "only the exchange self-energy and the exact-exchange energy. Every "// &
+                          "AO function is split into a steep and a diffuse part "// &
+                          "(SEPARATE_CORE_VALENCE_BASIS); the steep parts never enter the "// &
+                          "RI-RS grid, and the exchange terms with a steep part are "// &
                           "computed with compensation Gaussians and atom-centred grids. Without "// &
-                          "core functions every AO function stays on the RI-RS grid. The default "// &
+                          "steep parts every AO function stays on the RI-RS grid. The default "// &
                           "-1 switches the frozen core off.", &
                           usage="FROZEN_CORE_BELOW_VBM [eV] 300", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
@@ -79,18 +79,21 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
-                          description="Gaussian exponent in bohr^-2 that splits the AO basis "// &
-                          "into core functions (all exponents of a contracted "// &
-                          "function above this value) and valence functions (all "// &
-                          "exponents at or below it). All-electron GW and RPA with "// &
-                          "FROZEN_CORE_BELOW_VBM need this split, because the "// &
-                          "real-space grid of RI-RS can only represent the "// &
-                          "valence functions. Give one value for all angular "// &
-                          "momenta or one value per angular momentum l = 0, 1, 2, "// &
-                          "...; the last value holds for all higher l. A "// &
-                          "contracted function with exponents on both sides stops "// &
-                          "the calculation. A value above the largest AO exponent keeps every "// &
-                          "function on the RI-RS grid.", &
+                          description="Gaussian exponent in bohr^-2 that splits every AO "// &
+                          "function exactly into a diffuse part and a steep part. "// &
+                          "The diffuse part is the least-squares fit of the "// &
+                          "function by the primitive Gaussians of its set with "// &
+                          "exponents at or below this value, combined as in the "// &
+                          "functions of that set; the steep part is the rest. "// &
+                          "All-electron GW and RPA with FROZEN_CORE_BELOW_VBM need "// &
+                          "this split, because the real-space grid of RI-RS can only "// &
+                          "represent the diffuse parts; the SCF and its basis set are "// &
+                          "not changed. Give one value for all angular momenta or one "// &
+                          "value per angular momentum l = 0, 1, 2, ...; the last value "// &
+                          "holds for all higher l. RPA forces and stress stop for a "// &
+                          "contracted function with exponents on both sides. A value "// &
+                          "above the largest AO exponent keeps every function on the "// &
+                          "RI-RS grid.", &
                           usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
                           n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
       CALL section_add_keyword(section, keyword)

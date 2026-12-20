@@ -90,11 +90,13 @@
   {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 35.988}
 ]
 # All-electron LiH with the Li 1s band as frozen core (GW%FROZEN_CORE_BELOW_VBM): the steep Li function is a core
-# function (GW%SEPARATE_CORE_VALENCE_BASIS); its exchange terms are integrated on the atom, not on the RI-RS grid;
+# function (GW%SEPARATE_CORE_VALENCE_BASIS); its exchange terms are integrated on the atom, not on the RI-RS grid; the
+# second Li s function mixes steep and diffuse exponents and is split into a diffuse and a steep part;
 # Γ-centred 2x2x1 mesh, so the q → 0 term of the exchange is included
 "25_RIRS_G0W0_PBE_LiH_all_electron_frozen_core.inp"   = [
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 13.963},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 13.970}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 13.960},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 13.968},
+  {matcher = "GW_Sigma_x_band_2_kpoint_2", file = "bandstructure_SCF_and_G0W0", tol = 1e-4, ref = -14.043}
 ]
 
 # Closed-shell H2Se on a shifted 2x2x2 mesh. The four pairs of opposite k-points share
