@@ -1349,15 +1349,17 @@ CONTAINS
    END SUBROUTINE plus_u_kp_population
 
 ! **************************************************************************************************
-!> \brief Project and reduce a Bloch density with one accumulator and matrix workspace per worker.
+!> \brief Project a Bloch density and reduce the on-site occupations.
 !> \param kpoints Selected overlap columns and parallel distribution.
 !> \param q Weighted occupations; does not change the ground-state occupation caches.
-!> \param density Optional split-complex response; absent uses the current Bloch density.
+!> \param density Optional split-complex response from OT.
+!> \param cdensity Optional complex response. Without either response, use the SCF density.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_project(kpoints, q, density)
+   SUBROUTINE plus_u_kp_project(kpoints, q, density, cdensity)
       TYPE(kpoint_type), POINTER                         :: kpoints
       REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: q(:, :)
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: cdensity(:, :)
 
       INTEGER                                            :: handle, ik, ispin, kplocal, m, nspin, &
                                                             nworkers, thread
@@ -1380,13 +1382,15 @@ CONTAINS
          END DO
       END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(kpoints,density,work,nspin,kplocal,nworkers) PRIVATE(ik,ispin,kp,thread) REDUCTION(+:q)
+!$OMP SHARED(kpoints,density,cdensity,work,nspin,kplocal,nworkers) PRIVATE(ik,ispin,kp,thread) REDUCTION(+:q)
       DO ik = 1, kplocal
          thread = 1
 !$       thread = omp_get_thread_num() + 1
          kp => kpoints%kp_env(ik)
          DO ispin = 1, nspin
-            IF (PRESENT(density)) THEN
+            IF (PRESENT(cdensity)) THEN
+               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=cdensity(ik, ispin))
+            ELSE IF (PRESENT(density)) THEN
                CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(thread))
                CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=work(thread))
             ELSE IF (kpoints%use_real_wfn) THEN
@@ -1562,12 +1566,14 @@ CONTAINS
 !> \brief Project a Bloch density response and return its orbital potential response, including +J.
 !> \param qs_env Quickstep environment with Bloch projectors and current U/J.
 !> \param density Unweighted split-complex Bloch density response (local k point, component, spin).
+!> \param cdensity Unweighted complex Bloch density response (local k point, spin).
 !> \param response Globally summed on-site potential response; ground-state caches are preserved.
 !> \param occupations On-site occupations of density, from which response is computed.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_kernel(qs_env, density, response, occupations)
+   SUBROUTINE plus_u_kp_kernel(qs_env, density, response, occupations, cdensity)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(IN)                       :: density(:, :, :)
+      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: cdensity(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: response(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: occupations(:, :)
 
@@ -1581,11 +1587,16 @@ CONTAINS
 
       CALL get_qs_env(qs_env, kpoints=kpoints, particle_set=particles, qs_kind_set=qs_kinds)
       m = SIZE(kpoints%hubbard_q, 1)
-      nspin = SIZE(density, 3)
+      CPASSERT(PRESENT(density) .NEQV. PRESENT(cdensity))
+      IF (PRESENT(cdensity)) THEN
+         nspin = SIZE(cdensity, 2)
+      ELSE
+         nspin = SIZE(density, 3)
+      END IF
       ALLOCATE (response(m, nspin))
       response(:, :) = 0.0_dp
       IF (m == 0) RETURN
-      CALL plus_u_kp_project(kpoints, response, density)
+      CALL plus_u_kp_project(kpoints, response, density, cdensity)
       IF (PRESENT(occupations)) occupations(:, :) = response(:, :)
       IF (ALLOCATED(kpoints%shells)) THEN
          DO i = 1, SIZE(kpoints%shells)
@@ -1624,18 +1635,18 @@ CONTAINS
 !>        The optional arguments replace the Bloch density, occupations, on-site potential and W(k)
 !>        of the SCF, e.g. for the response of an energy that is not variational (DFT%SOC).
 !> \param kpoints Final Bloch densities, projector data and on-site potentials.
-!> \param density Split-complex Bloch density (local k point, component, spin) instead of P(k).
+!> \param density Complex Bloch density (local k point, spin) instead of P(k).
 !> \param occupations On-site occupations of density, instead of those of the SCF.
 !> \param potential On-site potential, instead of the one of the SCF.
-!> \param w_matrix Split-complex Bloch matrix (local k point, component, spin) updated instead of W(k).
+!> \param w_matrix Complex Bloch matrix (local k point, spin) updated instead of W(k).
 ! **************************************************************************************************
    SUBROUTINE plus_u_kp_forces(kpoints, density, occupations, potential, w_matrix)
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(cp_fm_type), DIMENSION(:, :, :), INTENT(IN), &
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: density
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: occupations, potential
-      TYPE(cp_fm_type), DIMENSION(:, :, :), &
+      TYPE(cp_cfm_type), DIMENSION(:, :), &
          INTENT(INOUT), OPTIONAL                         :: w_matrix
 
       INTEGER                                            :: handle, ik, ispin, iw, nworkers, thread
@@ -1690,8 +1701,8 @@ CONTAINS
 !> \param ispin Spin channel.
 !> \param q Packed on-site occupations of pmat for this spin.
 !> \param v Packed on-site potential for this spin.
-!> \param density Optional split-complex response replacing P(k).
-!> \param w_matrix Optional split-complex output replacing W(k).
+!> \param density Optional complex response replacing P(k).
+!> \param w_matrix Optional complex output replacing W(k).
 !> \param work Two square matrices and selected-column scratch, private to this worker.
 !> \param gemm Private local GEMM context; concurrent spins must not share the k-point context.
 ! **************************************************************************************************
@@ -1701,8 +1712,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: q, v
       TYPE(cp_cfm_type), INTENT(INOUT), TARGET           :: work(3)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm
-      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
-      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: w_matrix(:, :, :)
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL, TARGET    :: density(:, :)
+      TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL         :: w_matrix(:, :)
 
       COMPLEX(KIND=dp)                                   :: value
       INTEGER                                            :: i, j, m, n, nc, nr
@@ -1716,11 +1727,11 @@ CONTAINS
       CALL cp_cfm_get_info(work(1), nrow_global=n, nrow_local=nr, ncol_local=nc, &
                            row_indices=rows, col_indices=columns)
       local = PRODUCT(work(1)%matrix_struct%context%num_pe) == 1
-      pmat => work(1)
       IF (PRESENT(density)) THEN
-         CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(1))
+         pmat => density(ik, ispin)
       ELSE IF (state%use_real_wfn) THEN
          CALL cp_fm_to_cfm(kp%pmat(ispin), mtarget=work(1))
+         pmat => work(1)
       ELSE
          pmat => kp%cpmat(ispin)
       END IF
@@ -1768,8 +1779,7 @@ CONTAINS
                value = work(2)%local_data(i, j) + work(1)%local_data(i, j)
             END IF
             IF (PRESENT(w_matrix)) THEN
-               w_matrix(ik, 1, ispin)%local_data(i, j) = w_matrix(ik, 1, ispin)%local_data(i, j) - REAL(value, dp)
-               w_matrix(ik, 2, ispin)%local_data(i, j) = w_matrix(ik, 2, ispin)%local_data(i, j) - AIMAG(value)
+               w_matrix(ik, ispin)%local_data(i, j) = w_matrix(ik, ispin)%local_data(i, j) - value
             ELSE IF (state%use_real_wfn) THEN
                kp%wmat(ispin)%local_data(i, j) = kp%wmat(ispin)%local_data(i, j) - REAL(value, dp)
             ELSE
