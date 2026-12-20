@@ -25,7 +25,10 @@ MODULE ri_rs_kp_X_ll_fft
         k_grid_to_cell_prepare, k_grid_to_cell_release, k_grid_to_cell_work_type, &
         lattice_fft_execute_pair_major, lattice_fft_profile_type, lattice_fft_real_sink_type
    USE kpoint_types,                    ONLY: kpoint_type
-   USE local_gemm_api,                  ONLY: local_gemm_ctxt_type
+   USE local_gemm_api,                  ONLY: local_gemm_ctxt_type,&
+                                              local_gemm_pool_type,&
+                                              local_zmatrix,&
+                                              prepare_matrices
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: twopi,&
                                               z_one,&
@@ -1355,7 +1358,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_ll_matrices_times_vectors'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: ll_columns(:, :, :), received(:), &
+      TYPE(local_gemm_pool_type)                         :: projection_pool
+      COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: ll_columns(:, :, :), received(:), &
                                                             work(:, :, :)
       INTEGER :: block_size, first, handle, i_column, i_job, iv, job, last, n_grid, n_jobs, n_output, &
                  n_parts, n_recv, n_vectors, n_workers, width
@@ -1389,9 +1393,17 @@ CONTAINS
 !$    n_workers = omp_get_max_threads()
       n_parts = 1
       IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
-      block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
-      IF (.NOT. projected) CALL fft%gemm%prepare(n_workers)
+      IF (projected) THEN
+         CALL prepare_matrices(projection_pool, n_workers, para_env%num_pe, &
+                               [2_int_8*n_grid*n_vectors, 2_int_8*n_vectors*n_vectors, &
+                                2_int_8*n_grid*MIN(n_grid, ll_batch_cols), 2_int_8*ll_batch_cols*n_vectors], &
+                               [1, 1, 1, 1], n_parts)
+         n_workers = SIZE(projection_pool%worker)
+      ELSE
+         CALL fft%gemm%prepare(n_workers)
+      END IF
+      block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
                 ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
       IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
@@ -1412,6 +1424,7 @@ CONTAINS
          END DO
          !$OMP END PARALLEL DO
       END DO
+      CALL projection_pool%release()
       CPASSERT(i_column == SIZE(X_ll_q, 3))
       CALL timestop(handle)
 
@@ -1427,24 +1440,34 @@ CONTAINS
 ! **************************************************************************************************
       RECURSIVE SUBROUTINE apply_columns(point, iv, nv, Y, out_columns)
          INTEGER, INTENT(IN)                                :: point, iv, nv
-         COMPLEX(KIND=dp), INTENT(IN)                       :: Y(n_grid, n_vectors)
-         COMPLEX(KIND=dp), INTENT(INOUT)                    :: out_columns(n_output, nv)
+         COMPLEX(KIND=dp), INTENT(IN), TARGET               :: Y(n_grid, n_vectors)
+         COMPLEX(KIND=dp), INTENT(INOUT), TARGET            :: out_columns(n_output, nv)
 
          INTEGER                                            :: first_col, last_col, n_cols, t
+         TYPE(local_zmatrix)                                :: ao_columns, grid_vectors, &
+                                                               panel_columns, projected_work
 
          t = 1
 !$       t = omp_get_thread_num() + 1
+         IF (projected) THEN
+            CALL grid_vectors%create(projection_pool, Y)
+            CALL ao_columns%create(projection_pool, out_columns)
+            CALL panel_columns%create(projection_pool, ll_columns(:, :, t))
+            CALL projected_work%create(projection_pool, work(:, :, t))
+            CALL grid_vectors%upload(Y)
+            CALL ao_columns%upload(out_columns)
+         END IF
          DO first_col = fft%first_col, fft%last_col, ll_batch_cols
             last_col = MIN(first_col + ll_batch_cols - 1, fft%last_col)
             n_cols = last_col - first_col + 1
             CALL unpack_ll_columns(fft, first_col, n_cols, point, received, recv_displs, ll_columns(:, :, t))
             IF (projected) THEN
                ! W = U(:,C)† Y(:,J), then add Y(C,:)† W to the AO columns J.
-               ! Keep Y and the accumulated AO columns on the host across the narrow grid panels.
-               CALL zgemm('C', 'N', n_cols, nv, last_col, z_one, ll_columns(1, 1, t), n_grid, &
-                          Y(1, iv), n_grid, z_zero, work(1, 1, t), ll_batch_cols)
-               CALL zgemm('C', 'N', n_vectors, nv, n_cols, z_one, Y(first_col, 1), n_grid, &
-                          work(1, 1, t), ll_batch_cols, z_one, out_columns, n_vectors)
+               CALL panel_columns%upload(ll_columns(:, :, t), n_cols)
+               CALL projection_pool%worker(t)%gemm('C', 'N', n_cols, nv, last_col, z_one, panel_columns, &
+                                                   grid_vectors, z_zero, projected_work, multiplier_col=iv)
+               CALL projection_pool%worker(t)%gemm('C', 'N', n_vectors, nv, n_cols, z_one, grid_vectors, &
+                                                   projected_work, z_one, ao_columns, factor_row=first_col)
             ELSE
                CALL fft%gemm%worker(t)%gemm_z('N', 'N', last_col, nv, n_cols, z_one, ll_columns(1, 1, t), n_grid, &
                                               Y(first_col, iv), n_grid, z_one, out_columns, n_grid)
@@ -1452,6 +1475,13 @@ CONTAINS
                                               Y(1, iv), n_grid, z_one, out_columns(first_col, 1), n_grid)
             END IF
          END DO
+         IF (projected) THEN
+            CALL ao_columns%download(out_columns)
+            CALL projected_work%free()
+            CALL panel_columns%free()
+            CALL ao_columns%free()
+            CALL grid_vectors%free()
+         END IF
       END SUBROUTINE apply_columns
    END SUBROUTINE add_ll_matrices_times_vectors
 

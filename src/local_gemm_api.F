@@ -8,11 +8,11 @@
 MODULE local_gemm_api
    USE ISO_C_BINDING, ONLY: C_NULL_PTR, &
                             C_PTR
-   USE kinds, ONLY: dp
+   USE kinds, ONLY: dp, int_8
+   USE ISO_C_BINDING, ONLY: C_F_POINTER, C_LOC
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
    USE input_constants, ONLY: do_dgemm_spla
-   USE ISO_C_BINDING, ONLY: C_ASSOCIATED, &
-                            C_LOC
+   USE ISO_C_BINDING, ONLY: C_ASSOCIATED
    USE spla, ONLY: SPLA_OP_NONE, &
                    SPLA_OP_TRANSPOSE, &
                    SPLA_OP_CONJ_TRANSPOSE, &
@@ -25,7 +25,9 @@ MODULE local_gemm_api
 #endif
 
    USE cp_log_handling, ONLY: cp_to_string
-   USE offload_api, ONLY: offload_activate_chosen_device
+   USE offload_api, ONLY: offload_activate_chosen_device, offload_buffer_type, offload_create_buffer, &
+                          offload_free_buffer, offload_get_buffer_device_pointer, offload_buffer_h2d, &
+                          offload_buffer_d2h, offload_device_synchronize, offload_get_device_count, offload_mem_info
 
 #include "./base/base_uses.f90"
 
@@ -54,7 +56,9 @@ MODULE local_gemm_api
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d => local_dgemm
       ! The specific binding also accepts a submatrix starting at an array element.
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: gemm_z => local_zgemm
-      GENERIC :: gemm => gemm_d, gemm_z
+      PROCEDURE, PASS(ctx), PRIVATE :: matrix_d => local_dgemm_matrix
+      PROCEDURE, PASS(ctx), PRIVATE :: matrix_z => local_zgemm_matrix
+      GENERIC :: gemm => gemm_d, gemm_z, matrix_d, matrix_z
    END TYPE
 
    ! One independent context per concurrent caller on this rank's chosen device.
@@ -66,7 +70,200 @@ MODULE local_gemm_api
       PROCEDURE :: release => local_gemm_pool_release
    END TYPE
 
+   #:for scalar, prefix in [('REAL', 'd'), ('COMPLEX', 'z')]
+      TYPE, PUBLIC :: local_${prefix}$matrix
+         PRIVATE
+         TYPE(offload_buffer_type) :: buffer
+         ${scalar}$ (dp), CONTIGUOUS, POINTER :: values(:, :) => NULL(), staging(:, :) => NULL()
+      CONTAINS
+         PROCEDURE :: create => create_${prefix}$matrix
+         PROCEDURE :: upload => upload_${prefix}$matrix
+         PROCEDURE :: download => download_${prefix}$matrix
+         PROCEDURE :: free => free_${prefix}$matrix
+      END TYPE
+   #:endfor
+   PUBLIC :: prepare_matrices
+
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Budget all live matrices before creating any buffer. Assume all ranks share the device.
+!> \param pool contexts for concurrent calls, without SPLA handles on the BLAS path
+!> \param workers number of concurrent callers
+!> \param ranks number of participating ranks
+!> \param lengths per-buffer sizes in double precision words
+!> \param copies number of buffers for each length
+!> \param partitions optional CPU column partitions, combined for a single resident product
+!> \param width caller column block size, unchanged on host fallback
+!> \param resident_width column block size used to calculate device lengths
+! **************************************************************************************************
+   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, partitions, width, resident_width)
+      TYPE(local_gemm_pool_type), INTENT(OUT)            :: pool
+      INTEGER, INTENT(IN)                                :: workers, ranks, copies(:)
+      INTEGER(int_8), INTENT(IN)                         :: lengths(:)
+      INTEGER, OPTIONAL, INTENT(INOUT)                   :: partitions
+      INTEGER, OPTIONAL, INTENT(INOUT)                   :: width
+      INTEGER, OPTIONAL, INTENT(IN)                      :: resident_width
+
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
+      INTEGER                                            :: index_buffer
+      INTEGER(int_8)                                     :: available, capacity, reserve, remaining
+
+      ALLOCATE (pool%worker(workers))
+      IF (do_dgemm /= do_dgemm_spla) RETURN
+      IF (ANY(lengths <= 0 .OR. lengths > HUGE(0))) RETURN
+      IF (offload_get_device_count() <= 0) RETURN
+      CALL offload_activate_chosen_device()
+      CALL offload_mem_info(available, capacity)
+      reserve = MAX(capacity/5, 512_int_8*1024*1024)
+      IF (available <= reserve) RETURN
+      remaining = (available - reserve)/8/ranks
+      DO index_buffer = 1, SIZE(lengths)
+         IF (copies(index_buffer) <= 0) RETURN
+         IF (lengths(index_buffer) > remaining/copies(index_buffer)) RETURN
+         remaining = remaining - lengths(index_buffer)*copies(index_buffer)
+      END DO
+      DEALLOCATE (pool%worker)
+      IF (PRESENT(partitions)) partitions = 1
+      IF (PRESENT(width) .AND. PRESENT(resident_width)) width = resident_width
+      CALL pool%prepare(MERGE(1, workers, PRESENT(partitions)))
+#else
+      ALLOCATE (pool%worker(workers))
+      MARK_USED(ranks)
+      MARK_USED(lengths)
+      MARK_USED(copies)
+      MARK_USED(partitions)
+      MARK_USED(width)
+      MARK_USED(resident_width)
+#endif
+   END SUBROUTINE prepare_matrices
+
+   #:for scalar, prefix in [('REAL', 'd'), ('COMPLEX', 'z')]
+      #:set words = 2 if prefix == 'z' else 1
+! **************************************************************************************************
+!> \brief Bind caller storage for BLAS or allocate matching pinned and device storage.
+!> \param matrix matrix view
+!> \param pool execution contexts for this group
+!> \param storage contiguous caller array kept alive until free
+! **************************************************************************************************
+      SUBROUTINE create_${prefix}$matrix(matrix, pool, storage)
+         CLASS(local_${prefix}$matrix), INTENT(OUT) :: matrix
+         TYPE(local_gemm_pool_type), INTENT(IN) :: pool
+         ${scalar}$ (dp), CONTIGUOUS, TARGET, INTENT(IN) :: storage(:, :)
+
+         TYPE(C_PTR) :: address
+
+         IF (pool%backend >= 0) THEN
+            CALL offload_create_buffer(${words}$*SIZE(storage), matrix%buffer)
+            CALL offload_get_buffer_device_pointer(matrix%buffer, address)
+            CALL C_F_POINTER(address, matrix%values, SHAPE(storage))
+            CALL C_F_POINTER(C_LOC(matrix%buffer%host_buffer(1)), matrix%staging, SHAPE(storage))
+         ELSE
+            matrix%values => storage
+         END IF
+      END SUBROUTINE create_${prefix}$matrix
+
+! **************************************************************************************************
+!> \brief Refresh the leading columns of a device matrix before use by any worker.
+!> \param matrix bound matrix
+!> \param storage original caller array
+!> \param columns number of columns to transfer, default all
+! **************************************************************************************************
+      SUBROUTINE upload_${prefix}$matrix(matrix, storage, columns)
+         CLASS(local_${prefix}$matrix), INTENT(INOUT) :: matrix
+         ${scalar}$ (dp), CONTIGUOUS, INTENT(IN) :: storage(:, :)
+         INTEGER, OPTIONAL, INTENT(IN) :: columns
+
+         INTEGER :: count_cols
+
+         IF (.NOT. ASSOCIATED(matrix%staging)) RETURN
+         count_cols = SIZE(storage, 2)
+         IF (PRESENT(columns)) count_cols = columns
+         matrix%staging(:, :count_cols) = storage(:, :count_cols)
+         CALL offload_buffer_h2d(matrix%buffer, ${words}$*SIZE(storage, 1)*count_cols)
+         CALL offload_device_synchronize()
+      END SUBROUTINE upload_${prefix}$matrix
+
+! **************************************************************************************************
+!> \brief Publish the accumulated matrix in the original array.
+!> \param matrix bound matrix
+!> \param storage original caller array
+! **************************************************************************************************
+      SUBROUTINE download_${prefix}$matrix(matrix, storage)
+         CLASS(local_${prefix}$matrix), INTENT(INOUT) :: matrix
+         ${scalar}$ (dp), CONTIGUOUS, INTENT(INOUT) :: storage(:, :)
+
+         IF (.NOT. ASSOCIATED(matrix%staging)) RETURN
+         CALL offload_buffer_d2h(matrix%buffer, ${words}$*SIZE(storage))
+         CALL offload_device_synchronize()
+         storage = matrix%staging
+      END SUBROUTINE download_${prefix}$matrix
+
+! **************************************************************************************************
+!> \brief Release owned storage and detach the caller array.
+!> \param matrix matrix to release
+! **************************************************************************************************
+      SUBROUTINE free_${prefix}$matrix(matrix)
+         CLASS(local_${prefix}$matrix), INTENT(INOUT) :: matrix
+
+         IF (ASSOCIATED(matrix%staging)) CALL offload_free_buffer(matrix%buffer)
+         NULLIFY (matrix%values, matrix%staging)
+      END SUBROUTINE free_${prefix}$matrix
+
+! **************************************************************************************************
+!> \brief Multiply submatrices using one context per worker or direct BLAS.
+!> \param ctx execution context
+!> \param opA first operation
+!> \param opB second operation
+!> \param m product rows
+!> \param n product columns
+!> \param k contraction dimension
+!> \param alpha product scale
+!> \param factor first operand
+!> \param multiplier second operand
+!> \param beta accumulation scale
+!> \param accumulator output matrix
+!> \param factor_row starting row of first operand
+!> \param multiplier_col starting column of second operand
+! **************************************************************************************************
+      SUBROUTINE local_${prefix}$gemm_matrix(opA, opB, m, n, k, alpha, factor, multiplier, beta, accumulator, &
+                                             ctx, factor_row, multiplier_col)
+         CHARACTER, INTENT(IN) :: opA, opB
+         INTEGER, INTENT(IN) :: m, n, k
+         ${scalar}$ (dp), INTENT(IN) :: alpha, beta
+         TYPE(local_${prefix}$matrix), INTENT(IN) :: factor, multiplier
+         TYPE(local_${prefix}$matrix), INTENT(INOUT) :: accumulator
+         CLASS(local_gemm_ctxt_type), INTENT(INOUT) :: ctx
+         INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col
+
+         INTEGER :: row_start, col_start
+
+         row_start = 1
+         col_start = 1
+         IF (PRESENT(factor_row)) row_start = factor_row
+         IF (PRESENT(multiplier_col)) col_start = multiplier_col
+         CALL multiply(factor%values, multiplier%values, accumulator%values)
+      CONTAINS
+! **************************************************************************************************
+!> \brief Use explicit leading dimensions to pass offsets without packing.
+!> \param operand first matrix
+!> \param weights second matrix
+!> \param product accumulated output
+! **************************************************************************************************
+         SUBROUTINE multiply(operand, weights, product)
+            ${scalar}$ (dp), INTENT(IN) :: operand(SIZE(factor%values, 1), *), weights(SIZE(multiplier%values, 1), *)
+            ${scalar}$ (dp), INTENT(INOUT) :: product(SIZE(accumulator%values, 1), *)
+
+            IF (ASSOCIATED(accumulator%staging)) THEN
+               CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(row_start, 1), SIZE(operand, 1), &
+                                         weights(1, col_start), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
+            ELSE
+               CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(row_start, 1), SIZE(operand, 1), &
+                                   weights(1, col_start), SIZE(weights, 1), beta, product, SIZE(product, 1))
+            END IF
+         END SUBROUTINE multiply
+      END SUBROUTINE local_${prefix}$gemm_matrix
+   #:endfor
 
 ! **************************************************************************************************
 !> \brief Prepare GPU-capable contexts before entering an OpenMP region.

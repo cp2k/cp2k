@@ -16,6 +16,9 @@ MODULE ri_rs_kp_compute_Z_lP
                                               int_8
    USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
    USE kpoint_transform,                ONLY: cell_to_k_transform
+   USE local_gemm_api,                  ONLY: local_dmatrix,&
+                                              local_gemm_pool_type,&
+                                              prepare_matrices
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: pi,&
                                               z_one,&
@@ -30,6 +33,9 @@ MODULE ri_rs_kp_compute_Z_lP
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type,&
                                               ri_rs_translation_map_type
    USE ri_rs_types,                     ONLY: rows_of_rank
+
+!$ USE omp_lib, ONLY: omp_get_max_threads, &
+!$                    omp_get_thread_num
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -529,7 +535,7 @@ CONTAINS
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, ALLOCATABLE, INTENT(IN)                   :: cell_to_index(:, :, :)
-      TYPE(ao_cell_type), INTENT(IN)                     :: active_cells(:)
+      TYPE(ao_cell_type), INTENT(IN), TARGET             :: active_cells(:)
       INTEGER, INTENT(IN)                                :: slot(:)
       REAL(dp), CONTIGUOUS, INTENT(OUT), TARGET          :: D_llp_R(:, :, :)
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: D_gamma(:, :, :)
@@ -537,14 +543,17 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_D_llp'
       INTEGER(int_8), PARAMETER :: work_elements = 64_int_8*1024**2/8
 
-      INTEGER                                            :: bin, cell_A(3), first, handle, i, i_A, &
-                                                            i_R, j, j_R, last, n_active, n_grid, &
-                                                            n_rows, next_progress, width
+      INTEGER :: bin, block_first, block_last, cell_A(3), first, handle, i, i_A, i_R, j, j_R, &
+         last, n_active, n_grid, n_rows, next_progress, resident_width, width, worker_count, &
+         worker_index
       INTEGER(int_8)                                     :: block_elements, n_done, n_total
       REAL(dp)                                           :: progress_start, weight
-      REAL(dp), ALLOCATABLE                              :: phi(:, :)
-      REAL(dp), ALLOCATABLE, TARGET                      :: work(:, :, :)
+      REAL(dp), ALLOCATABLE, TARGET                      :: phi(:, :), work(:, :, :)
       REAL(dp), CONTIGUOUS, POINTER                      :: blocks(:, :, :)
+      TYPE(local_dmatrix)                                :: grid_image, &
+                                                            image_rows(SIZE(active_cells)), &
+                                                            translations(SIZE(slot))
+      TYPE(local_gemm_pool_type)                         :: image_pool
 
       CALL timeset(routineN, handle)
       n_rows = SIZE(D_llp_R, 1)
@@ -564,17 +573,36 @@ CONTAINS
       progress_start = m_walltime()
       next_progress = 1
       n_done = 0_int_8
+      resident_width = INT(MAX(1_int_8, MIN(INT(width, int_8), work_elements/(INT(n_rows, int_8)*SIZE(slot)))))
+      worker_count = 1
+!$    worker_count = omp_get_max_threads()
+      CALL prepare_matrices(image_pool, worker_count, ri_rs_kp%ri_rs%para_env%num_pe, &
+                            [INT(n_rows, int_8)*ri_rs_kp%n_ao, INT(resident_width, int_8)*ri_rs_kp%n_ao, &
+                             INT(n_rows, int_8)*resident_width], [n_active, 1, SIZE(slot)], &
+                            width=width, resident_width=resident_width)
       n_total = INT(n_active, int_8)*(n_active + 1_int_8)/2*((n_grid - 1)/width + 1)
+      DO i = 1, n_active
+         CALL image_rows(i)%create(image_pool, active_cells(i)%phi_local)
+         CALL image_rows(i)%upload(active_cells(i)%phi_local)
+      END DO
       DO first = 1, n_grid, width
          last = MIN(first + width - 1, n_grid)
          IF (ALLOCATED(D_gamma)) THEN
             ALLOCATE (work(n_rows, last - first + 1, SIZE(slot)))
             blocks => work
+            block_first = 1
          ELSE
             blocks => D_llp_R
+            block_first = first
          END IF
-         blocks = 0.0_dp
+         block_last = block_first + (last - first)
+         blocks(:, block_first:block_last, :) = 0.0_dp
          ALLOCATE (phi(last - first + 1, ri_rs_kp%n_ao))
+         CALL grid_image%create(image_pool, phi)
+         DO i_A = 1, SIZE(slot)
+            CALL translations(i_A)%create(image_pool, blocks(:, block_first:block_last, i_A))
+            CALL translations(i_A)%upload(blocks(:, block_first:block_last, i_A))
+         END DO
          DO j = 1, n_active
             j_R = active_cells(j)%index
             IF (n_rows == n_grid) THEN
@@ -582,27 +610,33 @@ CONTAINS
             ELSE
                CALL ao_image_values_on_grid(ri_rs_kp, grid_points(:, first:last), j_R, phi)
             END IF
+            CALL grid_image%upload(phi)
             ! At fixed j each i contributes to a distinct translation. Keep the sum over j in order.
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC, 4) &
-            !$OMP SHARED(ri_rs_kp, active_cells, n_active, j_R, cell_to_index, n_rows, phi, blocks) &
-            !$OMP PRIVATE(i_R, cell_A, i_A) REDUCTION(+:n_done)
+            !$OMP SHARED(ri_rs_kp, active_cells, n_active, j_R, cell_to_index, n_rows, phi, image_pool) &
+            !$OMP SHARED(image_rows, grid_image, translations) PRIVATE(i_R, cell_A, i_A, worker_index) REDUCTION(+:n_done)
             DO i = 1, n_active
                i_R = active_cells(i)%index
                cell_A = ri_rs_kp%ao_image_cells(:, i_R) - ri_rs_kp%ao_image_cells(:, j_R)
                i_A = cell_to_index(cell_A(1), cell_A(2), cell_A(3))
                IF (i_A < 0) CYCLE
-               CALL dgemm('N', 'T', n_rows, SIZE(phi, 1), ri_rs_kp%n_ao, 1.0_dp, active_cells(i)%phi_local, n_rows, &
-                          phi, SIZE(phi, 1), 1.0_dp, blocks(:, :, i_A), n_rows)
+               worker_index = 1
+!$             worker_index = omp_get_thread_num() + 1
+               CALL image_pool%worker(worker_index)%gemm('N', 'T', n_rows, SIZE(phi, 1), ri_rs_kp%n_ao, &
+                                                         1.0_dp, image_rows(i), grid_image, 1.0_dp, translations(i_A))
                n_done = n_done + 1
             END DO
             !$OMP END PARALLEL DO
             CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, "D_ll'^R Cell-image pairs", &
                                       n_done, n_total, next_progress, progress_start)
          END DO
+         CALL grid_image%free()
          DEALLOCATE (phi)
          DO i_A = 1, SIZE(slot)
+            CALL translations(i_A)%download(blocks(:, block_first:block_last, i_A))
+            CALL translations(i_A)%free()
             weight = MERGE(1.0_dp, 2.0_dp, i_A == cell_to_index(0, 0, 0))
-            blocks(:, :, i_A) = weight*(blocks(:, :, i_A)**2)
+            blocks(:, block_first:block_last, i_A) = weight*(blocks(:, block_first:block_last, i_A)**2)
             IF (.NOT. ALLOCATED(D_gamma)) CYCLE
             bin = ABS(slot(i_A))
             D_llp_R(:, first:last, bin) = D_llp_R(:, first:last, bin) + REAL(SIGN(1, slot(i_A)), dp)*blocks(:, :, i_A)
@@ -610,6 +644,10 @@ CONTAINS
          END DO
          IF (ALLOCATED(work)) DEALLOCATE (work)
       END DO
+      DO i = 1, n_active
+         CALL image_rows(i)%free()
+      END DO
+      CALL image_pool%release()
       CALL timestop(handle)
    END SUBROUTINE compute_D_llp
 
