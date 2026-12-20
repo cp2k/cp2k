@@ -1411,9 +1411,19 @@ CONTAINS
       DO first = 1, MAXVAL(counts), width
          CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &
                                received, recv_displs, n_recv)
-         IF (n_recv == 0) CYCLE
+         IF (n_recv == 0 .OR. n_vectors == 0) CYCLE
+         ! With one worker all columns are one block. No OpenMP region here, because inside a region
+         ! (even an inactive one) every call of an OpenMP-threaded BLAS creates new threads.
+         IF (n_workers == 1) THEN
+            CPASSERT(block_size == n_vectors)
+            DO i_job = 1, n_recv
+               job = first + i_job - 1
+               CALL apply_columns(i_job, 1, n_vectors, vectors(:, :, job), products(:, :, job))
+            END DO
+            CYCLE
+         END IF
          ! Each worker updates disjoint columns in the original grid order.
-         !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
+         !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(n_workers) &
          !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products) PRIVATE(job, last)
          DO i_job = 1, n_recv
             DO iv = 1, n_vectors, block_size
