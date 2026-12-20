@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-mpich_ver="5.0.2"
-mpich_sha256="928c2f18d350a91443fe8024ad01ce2c6009e9c551e0a73e797fc567f119137d"
+mpich_ver="5.0.3"
+mpich_sha256="918238f0f68360f4b101138fe83f458a2b10851403de45f330b384acdfc6630d"
 mpich_pkg="mpich-${mpich_ver}.tar.gz"
 
 source "${SCRIPT_DIR}"/common_vars.sh
