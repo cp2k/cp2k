@@ -139,6 +139,9 @@ CONTAINS
       IF (ABS(NORM2(pbc(ra + shift_x, rb + shift_x, cell)) - d_ref) > tol) THEN
          ERROR STOP "Triclinic pbc3 not invariant under +1 A x-translation"
       END IF
+      IF (ABS(NORM2(pbc(ra, rb + 2.0_dp*cell%hmat(:, 1) - cell%hmat(:, 2), cell)) - d_ref) > tol) THEN
+         ERROR STOP "Triclinic pbc3 not invariant under periodic lattice translation"
+      END IF
 
       CALL scaled_to_real(ra, [-0.48_dp, -0.22_dp, 0.50_dp], cell)
       CALL scaled_to_real(rb, [0.48_dp, 0.22_dp, 0.50_dp], cell)

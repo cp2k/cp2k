@@ -554,6 +554,8 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(3)                        :: rab_pbc
 
+      REAL(KIND=dp), PARAMETER                           :: bound_tol = 1.0E-12_dp
+
       INTEGER                                            :: axis_p, axis_q, axis_r, icell, jcell, &
                                                             n_perd, nq_max, nq_min, nr_max, nr_min
       INTEGER, DIMENSION(3)                              :: perd_axes
@@ -654,7 +656,7 @@ CONTAINS
          c_q = DOT_PRODUCT(r0, hq_perp)*inv_hq_perp2
          r_par_p = DOT_PRODUCT(rab_pbc, hp)
          r_par2 = r_par_p*r_par_p*inv_hp2 + c_q*c_q/inv_hq_perp2
-         span_q = SQRT(r_par2*inv_hq_perp2)*(1.0_dp + 1.0E-12_dp) + 1.0E-12_dp
+         span_q = SQRT(r_par2*inv_hq_perp2)*(1.0_dp + bound_tol) + bound_tol
          nq_min = CEILING(-c_q - span_q)
          nq_max = FLOOR(-c_q + span_q)
          DO jcell = nq_min, nq_max
@@ -671,8 +673,8 @@ CONTAINS
       END IF
 
       r_min = SQRT(rab2_pbc)
-      span_q = g_norm(axis_q)*r_min*(1.0_dp + 1.0E-12_dp) + 1.0E-12_dp
-      span_r = g_norm(axis_r)*r_min*(1.0_dp + 1.0E-12_dp) + 1.0E-12_dp
+      span_q = g_norm(axis_q)*r_min*(1.0_dp + bound_tol) + bound_tol
+      span_r = g_norm(axis_r)*r_min*(1.0_dp + bound_tol) + bound_tol
       nq_min = CEILING(-s0(axis_q) - span_q)
       nq_max = FLOOR(-s0(axis_q) + span_q)
       nr_min = CEILING(-s0(axis_r) - span_r)
