@@ -7,8 +7,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-mcl_ver="3.0.0"
-mcl_sha256="3e740582836fe90e04a693cfc5a219826bcac03217f70ea5570bad6aeafda685"
+mcl_ver="3.0.1"
+mcl_sha256="0286582a0d104d14c6d74e12043bb430e2f98f26640b7d40921d85618dd676ee"
 
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}"/common_vars.sh
@@ -34,30 +34,6 @@ case "${with_mcl:=__INSTALL__}" in
       echo "Installing from scratch into ${pkg_install_dir}"
       [ -d mcl-${mcl_ver} ] && rm -rf mcl-${mcl_ver}
       tar -xzf mcl-${mcl_ver}.tar.gz
-
-      # Fix: ensure Fortran wrapper (mclf) links against the core MCL library (mcl)
-      # (otherwise you get undefined _MCL_* at link time)
-      mcl_src_cmake="mcl-${mcl_ver}/src/CMakeLists.txt"
-      mcl_top_cmake="mcl-${mcl_ver}/CMakeLists.txt"
-
-      if [ -f "${mcl_src_cmake}" ]; then
-        mcl_cmake_to_patch="${mcl_src_cmake}"
-      elif [ -f "${mcl_top_cmake}" ]; then
-        mcl_cmake_to_patch="${mcl_top_cmake}"
-      else
-        echo "ERROR: could not find MCL CMakeLists.txt to patch" >&2
-        exit 1
-      fi
-
-      if ! grep -q "target_link_libraries(mclf PRIVATE mcl)" "${mcl_cmake_to_patch}"; then
-        cat >> "${mcl_cmake_to_patch}" <<- 'EOF'
-      
-      # CP2K toolchain fix: ensure Fortran API links against the core library
-      if(TARGET mclf AND TARGET mcl)
-        target_link_libraries(mclf PRIVATE mcl)
-      endif()
-EOF
-      fi
 
       mkdir "mcl-${mcl_ver}/build"
       cd "mcl-${mcl_ver}/build"
