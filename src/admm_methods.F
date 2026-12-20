@@ -310,9 +310,8 @@ CONTAINS
                                                             tmp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: occ_num, occ_num_aux, tot_rho_r_aux
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(cp_cfm_type)                                  :: cpmatrix, cwork_aux_aux, cwork_aux_orb
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_aux, struct_aux_orb, &
-                                                            struct_orb_orb
+      TYPE(cp_cfm_type)                                  :: cpmatrix, cwork_aux_orb
+      TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_orb, struct_orb_orb
       TYPE(cp_fm_type)                                   :: work_aux_orb, work_orb_orb, work_orb_orb2
       TYPE(cp_fm_type), POINTER                          :: mo_coeff, mo_coeff_aux_fit
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
@@ -339,7 +338,7 @@ CONTAINS
                matrix_s_aux_fit, rho_aux_fit, rho_ao_orb, &
                para_env, rho_g_aux, rho_r_aux, rho_ao_aux, tot_rho_r_aux, &
                kpoints, sab_aux_fit, sab_kp, kp, &
-               struct_orb_orb, struct_aux_orb, struct_aux_aux)
+               struct_orb_orb, struct_aux_orb)
 
       CALL get_qs_env(qs_env, &
                       ks_env=ks_env, &
@@ -375,24 +374,17 @@ CONTAINS
       CALL cp_fm_create(work_orb_orb, struct_orb_orb)
       CALL cp_fm_create(work_orb_orb2, struct_orb_orb)
 
-      CALL cp_fm_struct_create(struct_aux_aux, context=kpoints%blacs_env, para_env=kpoints%para_env_kp, &
-                               nrow_global=nao_aux_fit, ncol_global=nao_aux_fit)
-
       CALL cp_fm_struct_create(struct_aux_orb, context=kpoints%blacs_env, para_env=kpoints%para_env_kp, &
                                nrow_global=nao_aux_fit, ncol_global=nao_orb)
       CALL cp_fm_create(work_aux_orb, struct_aux_orb)
 
       IF (.NOT. use_real_wfn) THEN
          CALL cp_cfm_create(cpmatrix, struct_orb_orb)
-
-         CALL cp_cfm_create(cwork_aux_aux, struct_aux_aux)
-
          CALL cp_cfm_create(cwork_aux_orb, struct_aux_orb)
 
       END IF
 
       CALL cp_fm_struct_release(struct_orb_orb)
-      CALL cp_fm_struct_release(struct_aux_aux)
       CALL cp_fm_struct_release(struct_aux_orb)
 
       para_env => kpoints%blacs_env_all%para_env
@@ -477,7 +469,7 @@ CONTAINS
                   CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, 1.0_dp, kp%amat, &
                                      work_orb_orb, 0.0_dp, work_aux_orb)
                   CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, work_aux_orb, &
-                                     kp%amat, 0.0_dp, kpoints%kp_aux_env(ikp)%pmat(1, ispin))
+                                     kp%amat, 0.0_dp, kpoints%kp_aux_env(ikp)%pmat(ispin))
                END IF
 
             ELSE !complex wfn
@@ -501,10 +493,7 @@ CONTAINS
                   CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, z_one, kp%camat, &
                                      cpmatrix, z_zero, cwork_aux_orb)
                   CALL parallel_gemm('N', 'C', nao_aux_fit, nao_aux_fit, nao_orb, z_one, cwork_aux_orb, &
-                                     kp%camat, z_zero, cwork_aux_aux)
-
-                  CALL cp_cfm_to_fm(cwork_aux_aux, mtargetr=kpoints%kp_aux_env(ikp)%pmat(1, ispin), &
-                                    mtargeti=kpoints%kp_aux_env(ikp)%pmat(2, ispin))
+                                     kp%camat, z_zero, kpoints%kp_aux_env(ikp)%cpmat(ispin))
                END IF
             END IF
 
@@ -529,7 +518,6 @@ CONTAINS
       CALL cp_fm_release(work_aux_orb)
       IF (.NOT. use_real_wfn) THEN
          CALL cp_cfm_release(cpmatrix)
-         CALL cp_cfm_release(cwork_aux_aux)
          CALL cp_cfm_release(cwork_aux_orb)
       END IF
 
@@ -2842,11 +2830,9 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: admm_force
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cp_cfm_type)                                  :: ckmatrix, cpmatrix, cS_inv, &
-                                                            cwork_aux_aux, cwork_aux_orb, &
-                                                            cwork_aux_orb2
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_aux, struct_aux_orb, &
-                                                            struct_orb_orb
+      TYPE(cp_cfm_type)                                  :: ckmatrix, cS_inv, cwork_aux_aux, &
+                                                            cwork_aux_orb, cwork_aux_orb2
+      TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_aux, struct_aux_orb
       TYPE(cp_fm_type)                                   :: S_inv, work_aux_aux, work_aux_aux2, &
                                                             work_aux_aux3, work_aux_orb
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_skap, fm_skapa
@@ -2876,7 +2862,7 @@ CONTAINS
       NULLIFY (ks_env, admm_env, matrix_ks_aux_fit, &
                matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, force, &
                atomic_kind_set, kpoints, sab_aux_fit, &
-               sab_aux_fit_vs_orb, sab_aux_fit_asymm, struct_orb_orb, &
+               sab_aux_fit_vs_orb, sab_aux_fit_asymm, &
                struct_aux_orb, struct_aux_aux)
 
       CALL get_qs_env(qs_env, &
@@ -2917,13 +2903,8 @@ CONTAINS
                                nrow_global=nao_aux_fit, ncol_global=nao_orb)
       CALL cp_fm_create(work_aux_orb, struct_aux_orb)
 
-      CALL cp_fm_struct_create(struct_orb_orb, context=kpoints%blacs_env, para_env=kpoints%para_env_kp, &
-                               nrow_global=nao_orb, ncol_global=nao_orb)
-
       !Create cfm work matrices
       IF (.NOT. use_real_wfn) THEN
-         CALL cp_cfm_create(cpmatrix, struct_orb_orb)
-
          CALL cp_cfm_create(cS_inv, struct_aux_aux)
          CALL cp_cfm_create(cwork_aux_aux, struct_aux_aux)
          CALL cp_cfm_create(ckmatrix, struct_aux_aux)
@@ -2945,7 +2926,6 @@ CONTAINS
 
       CALL cp_fm_struct_release(struct_aux_aux)
       CALL cp_fm_struct_release(struct_aux_orb)
-      CALL cp_fm_struct_release(struct_orb_orb)
 
       CALL rskp_transform_prepare(transform, matrix_ks_aux_fit, [(irow, irow=1, nspins)], sab_aux_fit, &
                                   kpoints%cell_to_index, work_aux_aux%matrix_struct, &
@@ -2989,20 +2969,17 @@ CONTAINS
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, 1.0_dp, work_aux_aux3, &
                                   kp%amat, 0.0_dp, work_aux_orb) ! S^-1 * K * A
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, 1.0_dp, work_aux_orb, &
-                                  kpoints%kp_env(ikp)%pmat(1, ispin), 0.0_dp, &
+                                  kpoints%kp_env(ikp)%pmat(ispin), 0.0_dp, &
                                   fm_skap(ikp, 1, ispin)) ! S^-1 * K * A * P
                CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, fm_skap(ikp, 1, ispin), &
                                   kp%amat, 0.0_dp, fm_skapa(ikp, 1, ispin))
 
             ELSE
                CALL add_admm_overlap_terms_at_k(admm_env, ispin, ckmatrix, kp%csmat)
-               CALL cp_fm_to_cfm(kpoints%kp_env(ikp)%pmat(1, ispin), &
-                                 kpoints%kp_env(ikp)%pmat(2, ispin), &
-                                 cpmatrix)
 
                ! X = A P, Y = S_aux^(-1) K X. Save Y before adding the overlap correction.
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, z_one, kp%camat, &
-                                  cpmatrix, z_zero, cwork_aux_orb)
+                                  kpoints%kp_env(ikp)%cpmat(ispin), z_zero, cwork_aux_orb)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, z_one, cS_inv, &
                                   ckmatrix, z_zero, cwork_aux_aux)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, z_one, cwork_aux_aux, &
@@ -3032,7 +3009,6 @@ CONTAINS
       CALL cp_fm_release(work_aux_orb)
       IF (.NOT. use_real_wfn) THEN
          CALL cp_cfm_release(ckmatrix)
-         CALL cp_cfm_release(cpmatrix)
          CALL cp_cfm_release(cS_inv)
          CALL cp_cfm_release(cwork_aux_aux)
          CALL cp_cfm_release(cwork_aux_orb)

@@ -6328,7 +6328,7 @@ CONTAINS
                                                             nmo, nspins
       TYPE(cp_cfm_type)                                  :: cfm_dummy, cfm_mo_coeff, cfm_work, vxc
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
-      TYPE(cp_fm_type)                                   :: fm_dummy, fm_tmp_im, fm_tmp_re
+      TYPE(cp_fm_type)                                   :: fm_dummy, fm_tmp_re
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_Sigma, kpoints_Sigma_no_xc
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -6345,13 +6345,12 @@ CONTAINS
 
       nspins = dft_control%nspins
 
-      matrix_struct => kpoints_Sigma%kp_env(1)%wmat(1, 1)%matrix_struct
+      matrix_struct => kpoints_Sigma%kp_env(1)%density_struct
 
       CALL cp_cfm_create(vxc, matrix_struct)
       CALL cp_cfm_create(cfm_mo_coeff, matrix_struct)
       CALL cp_cfm_create(cfm_work, matrix_struct)
-      CALL cp_fm_create(fm_tmp_re, matrix_struct)
-      CALL cp_fm_create(fm_tmp_im, matrix_struct)
+      IF (kpoints_Sigma%use_real_wfn) CALL cp_fm_create(fm_tmp_re, matrix_struct)
 
       CALL cp_cfm_get_info(cfm_mo_coeff, nrow_global=nmo)
 
@@ -6370,8 +6369,7 @@ CONTAINS
                ELSE
                   CALL cp_fm_copy_general(fm_dummy, fm_tmp_re, para_env)
                END IF
-               CALL cp_fm_set_all(fm_tmp_im, 0.0_dp)
-               CALL cp_fm_to_cfm(fm_tmp_re, fm_tmp_im, cfm_mo_coeff)
+               CALL cp_fm_to_cfm(fm_tmp_re, mtarget=cfm_mo_coeff)
             ELSE
                IF (ASSOCIATED(mo_set%cmo_coeff)) THEN
                   CALL cp_cfm_copy_general(mo_set%cmo_coeff, cfm_mo_coeff, para_env)
@@ -6381,20 +6379,13 @@ CONTAINS
             END IF
             END ASSOCIATE
 
-            ASSOCIATE (wmat => kpoints_Sigma_no_xc%kp_env(ikp)%wmat)
-            IF (ASSOCIATED(wmat(1, ispin)%matrix_struct)) THEN
-               CALL cp_fm_copy_general(wmat(1, ispin), fm_tmp_re, para_env)
+            ASSOCIATE (wmat => kpoints_Sigma_no_xc%kp_env(ikp)%cwmat(ispin))
+            IF (ASSOCIATED(wmat%matrix_struct)) THEN
+               CALL cp_cfm_copy_general(wmat, vxc, para_env)
             ELSE
-               CALL cp_fm_copy_general(fm_dummy, fm_tmp_re, para_env)
-            END IF
-            IF (ASSOCIATED(wmat(2, ispin)%matrix_struct)) THEN
-               CALL cp_fm_copy_general(wmat(2, ispin), fm_tmp_im, para_env)
-            ELSE
-               CALL cp_fm_copy_general(fm_dummy, fm_tmp_im, para_env)
+               CALL cp_cfm_copy_general(cfm_dummy, vxc, para_env)
             END IF
             END ASSOCIATE
-
-            CALL cp_fm_to_cfm(fm_tmp_re, fm_tmp_im, vxc)
 
             CALL contract_ABA_diag(cfm_mo_coeff, vxc, &
                                    qs_env%mp2_env%ri_g0w0%vec_Sigma_x_minus_vxc_gw(:, ispin, ikp), cfm_work)
@@ -6406,8 +6397,7 @@ CONTAINS
       CALL cp_cfm_release(vxc)
       CALL cp_cfm_release(cfm_mo_coeff)
       CALL cp_cfm_release(cfm_work)
-      CALL cp_fm_release(fm_tmp_re)
-      CALL cp_fm_release(fm_tmp_im)
+      IF (kpoints_Sigma%use_real_wfn) CALL cp_fm_release(fm_tmp_re)
 
       CALL timestop(handle)
 
@@ -6456,7 +6446,7 @@ CONTAINS
       CALL get_atom_index_from_basis_function_index(qs_env, atom_from_bf, nao, "ORB")
 
       ! Use the AO layout for the operator; the auxiliary k-point solver supplies all nao MOs.
-      matrix_struct => kpoints_Sigma%kp_env(1)%wmat(1, ispin)%matrix_struct
+      matrix_struct => kpoints_Sigma%kp_env(1)%density_struct
       CALL cp_fm_create(fm_gamma, matrix_struct)
       ! The Gamma self-energy is real symmetric in exact arithmetic. Its general
       ! DBCSR storage allows tensor batches to accumulate both matrix orientations.

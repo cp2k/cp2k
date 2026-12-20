@@ -370,7 +370,7 @@ CONTAINS
                             CMPLX(0.5_dp/wkp(ikp), 0.0_dp, KIND=dp), &
                             spinor_coeff(ikp_local), spinor_coeff(ikp_local), z_zero, &
                             density_matrix_spinor, a_first_col=j_first, b_first_col=j_first)
-         ao_square_struct => kpoints%kp_env(ikp_local)%pmat(1, 1)%matrix_struct
+         ao_square_struct => kpoints%kp_env(ikp_local)%density_struct
          CALL cp_cfm_create(up_up, ao_square_struct)
          CALL cp_cfm_create(up_down, ao_square_struct)
          CALL cp_cfm_create(down_up, ao_square_struct)

@@ -136,11 +136,11 @@ CONTAINS
             CPASSERT(ASSOCIATED(matrices(ik, row)%matrix_struct))
             compatible = ASSOCIATED(matrices(ik, row)%matrix_struct%para_env, kpoints%para_env_kp)
             compatible = compatible .AND. matrices(ik, row)%matrix_struct%nrow_global == &
-               kpoints%kp_env(ik)%pmat(1, 1)%matrix_struct%nrow_global
+               kpoints%kp_env(ik)%density_struct%nrow_global
             compatible = compatible .AND. matrices(ik, row)%matrix_struct%ncol_global == &
-               kpoints%kp_env(ik)%pmat(1, 1)%matrix_struct%ncol_global
+               kpoints%kp_env(ik)%density_struct%ncol_global
             compatible = compatible .AND. native_layout(matrices(ik, row)%matrix_struct, &
-                                                        kpoints%kp_env(ik)%pmat(1, 1)%matrix_struct)
+                                                        kpoints%kp_env(ik)%density_struct)
             CPASSERT(compatible)
             IF (kpoints%use_real_wfn) THEN
                imaginary = MAXVAL(ABS(AIMAG(matrices(ik, row)%local_data)))

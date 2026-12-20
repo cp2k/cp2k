@@ -1867,10 +1867,10 @@ CONTAINS
                   action_re, action_im, 1.0_dp, 0.0_dp)
                ! The Hubbard response uses the AO density layout.
                CALL cp_fm_create(density_kp(local_kpoint, 1, ispin), &
-                                 kp%pmat(1, ispin)%matrix_struct, &
+                                 kp%density_struct, &
                                  name="hxc_density_k_re", set_zero=.TRUE.)
                CALL cp_fm_create(density_kp(local_kpoint, 2, ispin), &
-                                 kp%pmat(1, ispin)%matrix_struct, &
+                                 kp%density_struct, &
                                  name="hxc_density_k_im", set_zero=.TRUE.)
                CALL multiply_complex_fm_right_adjoint( &
                   action_re, action_im, local_ot_env(local_channel)%mermin_physical(1)%c0, &

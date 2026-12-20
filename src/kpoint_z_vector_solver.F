@@ -746,8 +746,8 @@ CONTAINS
                                matrix_mo(ikp_local, ispin), z_zero, work)
             CALL parallel_gemm('N', 'C', n_ao, n_ao, n_ao, spin_degeneracy, work, &
                                kp%mos(ispin)%cmo_coeff, z_zero, matrix_k_complex)
-            CALL cp_fm_create(matrix_k(ikp_local, 1, ispin), kp%pmat(1, ispin)%matrix_struct)
-            CALL cp_fm_create(matrix_k(ikp_local, 2, ispin), kp%pmat(1, ispin)%matrix_struct)
+            CALL cp_fm_create(matrix_k(ikp_local, 1, ispin), kp%density_struct)
+            CALL cp_fm_create(matrix_k(ikp_local, 2, ispin), kp%density_struct)
             CALL cp_cfm_to_fm(matrix_k_complex, matrix_k(ikp_local, 1, ispin), &
                               matrix_k(ikp_local, 2, ispin))
             CALL cp_cfm_release(work)
@@ -1271,7 +1271,7 @@ CONTAINS
       DO ispin = 1, dft_control%nspins
          DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
             kp => kpoints%kp_env(ikp_local)
-            CALL cp_cfm_create(matrices(ikp_local, ispin), kp%pmat(1, ispin)%matrix_struct, &
+            CALL cp_cfm_create(matrices(ikp_local, ispin), kp%density_struct, &
                                set_zero=.TRUE.)
          END DO
       END DO

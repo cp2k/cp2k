@@ -143,38 +143,37 @@ CONTAINS
       INTEGER                                            :: ik, local
       LOGICAL                                            :: use_energy_weighted
       REAL(dp)                                           :: defect, tolerance
-      REAL(dp), ALLOCATABLE                              :: imaginary(:, :), real_part(:, :)
+      REAL(dp), ALLOCATABLE                              :: real_part(:, :)
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       CALL check_live(frame)
       use_energy_weighted = .FALSE.
       IF (PRESENT(energy_weighted)) use_energy_weighted = energy_weighted
-      ALLOCATE (density(frame%nao, frame%nao, frame%kpoints%nkp), &
-                real_part(frame%nao, frame%nao), imaginary(frame%nao, frame%nao))
+      ALLOCATE (density(frame%nao, frame%nao, frame%kpoints%nkp))
+      IF (frame%kpoints%use_real_wfn) ALLOCATE (real_part(frame%nao, frame%nao))
       density = CMPLX(0.0_dp, 0.0_dp, dp)
       DO local = 1, SIZE(frame%kpoints%kp_env)
          kp => frame%kpoints%kp_env(local)
          ik = frame%kp_range(1) + local - 1
          CPASSERT(kp%nkpoint == ik)
-         CPASSERT(spin >= 1 .AND. spin <= SIZE(kp%pmat, 2))
-         CPASSERT(kp%pmat(1, spin)%matrix_struct%nrow_global == frame%nao)
-         CPASSERT(kp%pmat(1, spin)%matrix_struct%ncol_global == frame%nao)
-         IF (use_energy_weighted) THEN
-            CPASSERT(ASSOCIATED(kp%wmat))
-            CPASSERT(ALL(SHAPE(kp%wmat) == SHAPE(kp%pmat)))
-            CALL cp_fm_get_submatrix(kp%wmat(1, spin), real_part)
-            imaginary = 0.0_dp
-            IF (.NOT. frame%kpoints%use_real_wfn) CALL cp_fm_get_submatrix(kp%wmat(2, spin), imaginary)
-            IF (frame%kpoints%para_env_kp%is_source()) density(:, :, ik) = CMPLX(real_part, imaginary, dp)
-         ELSE IF (ALLOCATED(frame%kpoints%native_density)) THEN
+         CPASSERT(spin >= 1 .AND. spin <= SIZE(kp%mos))
+         CPASSERT(kp%density_struct%nrow_global == frame%nao)
+         CPASSERT(kp%density_struct%ncol_global == frame%nao)
+         IF (.NOT. use_energy_weighted .AND. ALLOCATED(frame%kpoints%native_density)) THEN
             CALL cp_cfm_get_submatrix(frame%kpoints%native_density(local, spin), density(:, :, ik))
-            IF (.NOT. frame%kpoints%para_env_kp%is_source()) density(:, :, ik) = CMPLX(0.0_dp, 0.0_dp, dp)
+         ELSE IF (frame%kpoints%use_real_wfn) THEN
+            IF (use_energy_weighted) THEN
+               CALL cp_fm_get_submatrix(kp%wmat(spin), real_part)
+            ELSE
+               CALL cp_fm_get_submatrix(kp%pmat(spin), real_part)
+            END IF
+            density(:, :, ik) = CMPLX(real_part, 0.0_dp, dp)
+         ELSE IF (use_energy_weighted) THEN
+            CALL cp_cfm_get_submatrix(kp%cwmat(spin), density(:, :, ik))
          ELSE
-            CALL cp_fm_get_submatrix(kp%pmat(1, spin), real_part)
-            imaginary = 0.0_dp
-            IF (.NOT. frame%kpoints%use_real_wfn) CALL cp_fm_get_submatrix(kp%pmat(2, spin), imaginary)
-            IF (frame%kpoints%para_env_kp%is_source()) density(:, :, ik) = CMPLX(real_part, imaginary, dp)
+            CALL cp_cfm_get_submatrix(kp%cpmat(spin), density(:, :, ik))
          END IF
+         IF (.NOT. frame%kpoints%para_env_kp%is_source()) density(:, :, ik) = CMPLX(0.0_dp, 0.0_dp, dp)
       END DO
       DO ik = 1, frame%kpoints%nkp
          CALL frame%kpoints%para_env%sum(density(:, :, ik))
@@ -323,7 +322,7 @@ CONTAINS
       ALLOCATE (operators(SIZE(frame%kpoints%kp_env)))
       DO local = 1, SIZE(operators)
          ik = frame%kp_range(1) + local - 1
-         layout => frame%kpoints%kp_env(local)%pmat(1, 1)%matrix_struct
+         layout => frame%kpoints%kp_env(local)%density_struct
          CPASSERT(ASSOCIATED(layout%para_env, frame%kpoints%para_env_kp))
          CALL cp_cfm_create(operators(local), layout)
          operators(local)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)

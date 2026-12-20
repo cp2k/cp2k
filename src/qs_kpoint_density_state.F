@@ -56,15 +56,15 @@ CONTAINS
       INTEGER                                            :: ik, nspin, spin
 
       CPASSERT(.NOT. ALLOCATED(kpoints%native_density))
-      nspin = SIZE(kpoints%kp_env(1)%pmat, 2)
+      nspin = SIZE(kpoints%kp_env(1)%mos)
       ALLOCATE (kpoints%native_density(SIZE(kpoints%kp_env), nspin), &
                 kpoints%native_trial(SIZE(kpoints%kp_env), nspin))
       DO spin = 1, nspin
          DO ik = 1, SIZE(kpoints%kp_env)
             CALL cp_cfm_create(kpoints%native_density(ik, spin), &
-                               kpoints%kp_env(ik)%pmat(1, spin)%matrix_struct)
+                               kpoints%kp_env(ik)%density_struct)
             CALL cp_cfm_create(kpoints%native_trial(ik, spin), &
-                               kpoints%kp_env(ik)%pmat(1, spin)%matrix_struct)
+                               kpoints%kp_env(ik)%density_struct)
             kpoints%native_density(ik, spin)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
             kpoints%native_trial(ik, spin)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
          END DO
@@ -290,10 +290,10 @@ CONTAINS
       DO spin = 1, SIZE(kpoints%native_trial, 2)
          DO ik = 1, SIZE(kpoints%native_trial, 1)
             kp => kpoints%kp_env(ik)
-            kpoints%native_trial(ik, spin)%local_data(:, :) = CMPLX(kp%pmat(1, spin)%local_data, 0.0_dp, dp)
-            IF (.NOT. kpoints%use_real_wfn) THEN
-               kpoints%native_trial(ik, spin)%local_data(:, :) = &
-                  kpoints%native_trial(ik, spin)%local_data + CMPLX(0.0_dp, kp%pmat(2, spin)%local_data, dp)
+            IF (kpoints%use_real_wfn) THEN
+               kpoints%native_trial(ik, spin)%local_data(:, :) = CMPLX(kp%pmat(spin)%local_data, 0.0_dp, dp)
+            ELSE
+               kpoints%native_trial(ik, spin)%local_data(:, :) = kp%cpmat(spin)%local_data
             END IF
          END DO
       END DO
@@ -363,9 +363,10 @@ CONTAINS
       DO spin = 1, SIZE(kpoints%native_density, 2)
          DO ik = 1, SIZE(kpoints%native_density, 1)
             kp => kpoints%kp_env(ik)
-            kp%pmat(1, spin)%local_data(:, :) = REAL(kpoints%native_density(ik, spin)%local_data, dp)
-            IF (.NOT. kpoints%use_real_wfn) THEN
-               kp%pmat(2, spin)%local_data(:, :) = AIMAG(kpoints%native_density(ik, spin)%local_data)
+            IF (kpoints%use_real_wfn) THEN
+               kp%pmat(spin)%local_data(:, :) = REAL(kpoints%native_density(ik, spin)%local_data, dp)
+            ELSE
+               kp%cpmat(spin)%local_data(:, :) = kpoints%native_density(ik, spin)%local_data
             END IF
          END DO
       END DO
