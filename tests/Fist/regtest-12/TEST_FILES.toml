@@ -61,6 +61,7 @@
   {matcher = "M002", tol = 1.0E-14, ref = -0.558873806830E+00},
   {matcher = "Atomic_force_1_z", tol = 1.0E-7, ref = -4.66200967E-03},
   {matcher = "M072", tol = 1.0E-12, ref = 0.0},
+  {file = "nh3_fixd_z-frc-1.xyz", matcher = "Traj_force_1_z", tol = 1.0E-7, ref = 1.46793910E-02},
 ]
 "nh3_fixd_z_rescale.inp"   = [
   {matcher = "Atomic_force_1_x", tol = 1.0E-7, ref = -1.47872833E-02},

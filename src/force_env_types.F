@@ -145,6 +145,7 @@ MODULE force_env_types
    TYPE force_env_type
       INTEGER :: ref_count = 0, in_use = 0, method_name_id = 0
       REAL(KIND=dp)                                    :: additional_potential = 0.0_dp
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE         :: f_with_fixed_atoms
       TYPE(fist_environment_type), POINTER             :: fist_env => NULL()
       TYPE(meta_env_type), POINTER                     :: meta_env => NULL()
       TYPE(fp_type), POINTER                           :: fp_env => NULL()
@@ -296,6 +297,7 @@ CONTAINS
             END IF
             CALL section_vals_release(force_env%force_env_section)
             CALL section_vals_release(force_env%root_section)
+            IF (ALLOCATED(force_env%f_with_fixed_atoms)) DEALLOCATE (force_env%f_with_fixed_atoms)
             DEALLOCATE (force_env)
          END IF
       END IF
