@@ -498,7 +498,7 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="RI_RS_RPA", &
-                          description="RPA total energy of periodic systems with k-point "// &
+                          description="RPA total energy of 3D periodic systems (PERIODIC XYZ) with k-point "// &
                           "sampling, computed with the real-space resolution of the identity "// &
                           "(RI-RS): $E^\text{RPA} = E^\text{DFT} - E^\text{xc} + E^\text{EXX} "// &
                           "+ E_\text{c}^\text{RPA}$. The exact exchange energy $E^\text{EXX}$ "// &

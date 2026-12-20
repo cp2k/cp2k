@@ -96,11 +96,12 @@ MODULE qs_environment
         do_qmmm_swave, do_spin_density, general_roks, gfn1xtb, hden_atomic, kg_tnadd_embed_ri, &
         linear_response_run, mtlr_atomic_perturbations, mtlr_reference_from_atomic, &
         mtlr_reference_from_restart, rel_dkh, rel_none, rel_x2c, rel_zora, restart_guess, &
-        sic_none, smear_energy_window, smear_fermi_dirac, smear_list, soc_method_x2c, &
-        tblite_scc_mixer_tblite, tddfpt_kernel_none, vdw_pairpot_dftd2, vdw_pairpot_dftd3, &
-        vdw_pairpot_dftd3bj, vdw_pairpot_dftd4, wfi_linear_ps_method_nr, wfi_linear_wf_method_nr, &
-        wfi_use_guess_method_nr, wfi_use_prev_wf_method_nr, xc_vdw_fun_none, xc_vdw_fun_nonloc, &
-        xc_vdw_fun_pairpot, xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
+        ri_rs_rpa_method, sic_none, smear_energy_window, smear_fermi_dirac, smear_list, &
+        soc_method_x2c, tblite_scc_mixer_tblite, tddfpt_kernel_none, vdw_pairpot_dftd2, &
+        vdw_pairpot_dftd3, vdw_pairpot_dftd3bj, vdw_pairpot_dftd4, wfi_linear_ps_method_nr, &
+        wfi_linear_wf_method_nr, wfi_use_guess_method_nr, wfi_use_prev_wf_method_nr, &
+        xc_vdw_fun_none, xc_vdw_fun_nonloc, xc_vdw_fun_pairpot, xtb_vdw_type_d3, xtb_vdw_type_d4, &
+        xtb_vdw_type_none
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_get_ivals,&
                                               section_vals_get,&
@@ -711,6 +712,10 @@ CONTAINS
       IF (mp2_present) THEN
          CPASSERT(ASSOCIATED(qs_env%mp2_env))
          CALL read_mp2_section(qs_env%input, qs_env%mp2_env)
+         ! E^EXX and the forces of RI_RS_RPA exist only for 3D cells; stop before the SCF
+         IF (qs_env%mp2_env%method == ri_rs_rpa_method .AND. ANY(my_cell%perd /= 1)) THEN
+            CPABORT("RI_RS_RPA requires PERIODIC XYZ")
+         END IF
          ! create the EXX section if necessary
          do_exx = .FALSE.
          rpa_hfx_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%WF_CORRELATION%RI_RPA%HF")

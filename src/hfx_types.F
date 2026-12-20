@@ -706,6 +706,7 @@ CONTAINS
                                                     l_val=actual_x_data%do_hfx_ri_rs)
             IF (actual_x_data%do_hfx_ri_rs) THEN
                IF (.NOT. PRESENT(nkp_grid)) CPABORT("DFT%XC%HF%RI_RS requires DFT%KPOINTS")
+               IF (ANY(cell%perd /= 1)) CPABORT("DFT%XC%HF%RI_RS requires PERIODIC XYZ")
                IF (ANY(nkp_grid < 2)) THEN
                   CALL cp_abort(__LOCATION__, &
                                 "DFT%XC%HF%RI_RS needs at least 2 k points along every "// &
@@ -716,7 +717,6 @@ CONTAINS
                IF (n_rep_hf > 1) THEN
                   CPABORT("DFT%XC%HF%RI_RS is implemented for a single DFT%XC%HF section")
                END IF
-               IF (ANY(cell%perd /= 1)) CPABORT("DFT%XC%HF%RI_RS requires PERIODIC XYZ")
                ! the k-point SCF has no ROKS
                IF (dft_control%roks) CPABORT("DFT%XC%HF%RI_RS is not implemented with ROKS")
                CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS_RI", explicit=explicit)
