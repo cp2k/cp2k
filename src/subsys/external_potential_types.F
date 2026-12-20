@@ -2951,17 +2951,18 @@ CONTAINS
       IF (PRESENT(ecp_semi_local)) potential%ecp_semi_local = ecp_semi_local
       IF (PRESENT(sl_lmax)) potential%sl_lmax = sl_lmax
       IF (PRESENT(npot)) potential%npot = npot
+      ! Explicit bounds: gfortran up to 11.3 gives lower bound 1 from an assumed-shape SOURCE
       IF (PRESENT(nrpot)) THEN
          IF (ALLOCATED(potential%nrpot)) DEALLOCATE (potential%nrpot)
-         ALLOCATE (potential%nrpot, SOURCE=nrpot)
+         ALLOCATE (potential%nrpot(SIZE(nrpot, 1), 0:UBOUND(nrpot, 2)), SOURCE=nrpot)
       END IF
       IF (PRESENT(apot)) THEN
          IF (ALLOCATED(potential%apot)) DEALLOCATE (potential%apot)
-         ALLOCATE (potential%apot, SOURCE=apot)
+         ALLOCATE (potential%apot(SIZE(apot, 1), 0:UBOUND(apot, 2)), SOURCE=apot)
       END IF
       IF (PRESENT(bpot)) THEN
          IF (ALLOCATED(potential%bpot)) DEALLOCATE (potential%bpot)
-         ALLOCATE (potential%bpot, SOURCE=bpot)
+         ALLOCATE (potential%bpot(SIZE(bpot, 1), 0:UBOUND(bpot, 2)), SOURCE=bpot)
       END IF
 
       IF (PRESENT(n_nonlocal)) potential%n_nonlocal = n_nonlocal
