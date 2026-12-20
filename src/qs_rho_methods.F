@@ -19,7 +19,8 @@ MODULE qs_rho_methods
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_p_type, dbcsr_scale, dbcsr_set, dbcsr_type, &
         dbcsr_type_antisymmetric, dbcsr_type_symmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_log_handling,                 ONLY: cp_to_string
@@ -111,6 +112,7 @@ CONTAINS
       LOGICAL                                            :: do_kpoints, my_admm, my_rebuild_ao, &
                                                             my_rebuild_grids, rho_ao_is_complex
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_r
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, rho_ao_im_kp, rho_ao_kp
       TYPE(dbcsr_type), POINTER                          :: refmatrix, tmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -207,7 +209,7 @@ CONTAINS
                tmatrix => rho_ao_kp(i, ic)%matrix
                CALL dbcsr_create(matrix=tmatrix, template=refmatrix, name=TRIM(headline), &
                                  matrix_type=dbcsr_type_symmetric)
-               CALL cp_dbcsr_alloc_block_from_nbl(tmatrix, sab_orb)
+               CALL cp_dbcsr_alloc_block_from_nbl(tmatrix, sab_orb, pattern)
                IF (.NOT. my_admm) CALL qs_uspp_init_ao_matrix(qs_env%ks_env, tmatrix)
                CALL dbcsr_set(tmatrix, 0.0_dp)
             END DO
@@ -233,7 +235,7 @@ CONTAINS
                   tmatrix => rho_ao_im_kp(i, ic)%matrix
                   CALL dbcsr_create(matrix=tmatrix, template=refmatrix, name=TRIM(headline), &
                                     matrix_type=dbcsr_type_antisymmetric)
-                  CALL cp_dbcsr_alloc_block_from_nbl(tmatrix, sab_orb)
+                  CALL cp_dbcsr_alloc_block_from_nbl(tmatrix, sab_orb, pattern)
                   CALL dbcsr_set(tmatrix, 0.0_dp)
                END DO
             END DO

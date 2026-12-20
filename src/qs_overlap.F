@@ -33,7 +33,8 @@ MODULE qs_overlap
         dbcsr_create, dbcsr_distribution_type, dbcsr_filter, dbcsr_finalize, dbcsr_get_block_p, &
         dbcsr_p_type, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
         dbcsr_type_symmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
@@ -1177,6 +1178,7 @@ CONTAINS
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_sizes, row_blk_sizes
       LOGICAL                                            :: my_lcart
       TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
@@ -1240,7 +1242,7 @@ CONTAINS
                               name=TRIM(name), &
                               dist=dbcsr_dist, matrix_type=symmetry_string, &
                               row_blk_size=row_blk_sizes, col_blk_size=col_blk_sizes)
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_s(i1, i2)%matrix, sab_nl)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_s(i1, i2)%matrix, sab_nl, pattern)
          END DO
       END DO
 
