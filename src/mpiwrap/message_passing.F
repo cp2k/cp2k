@@ -986,7 +986,7 @@ MODULE message_passing
    ! we make some assumptions on the length of INTEGERS, REALS and LOGICALS
    INTEGER, PARAMETER :: intlen = BIT_SIZE(0)/8
    INTEGER, PARAMETER :: reallen = 8
-   INTEGER, PARAMETER :: loglen = BIT_SIZE(0)/8
+   INTEGER(KIND=int_8), PARAMETER :: loglen = BIT_SIZE(0)/8
    INTEGER, PARAMETER :: charlen = 1
 
    LOGICAL, PUBLIC, SAVE :: mp_collect_timings = .FALSE.
@@ -3442,7 +3442,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*real_8_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(real_8_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3484,7 +3484,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*int_4_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(int_4_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3526,7 +3526,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*int_8_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(int_8_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3568,7 +3568,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*real_4_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(real_4_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3610,7 +3610,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*real_8_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(real_8_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3652,7 +3652,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*int_4_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(int_4_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3694,7 +3694,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*int_8_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(int_8_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -3736,7 +3736,7 @@ CONTAINS
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
          msg = res
          DEALLOCATE (res)
-         CALL add_perf(perf_id=3, count=1, msg_size=msglen*real_4_size)
+         CALL add_perf(perf_id=3, count=1, msg_size=msglen*INT(real_4_size, int_8))
 #else
          MARK_USED(msg)
          MARK_USED(comm)
@@ -4552,7 +4552,7 @@ CONTAINS
          MARK_USED(type_descriptor)
          CALL MPI_File_read_all(fh%handle, buffer, ndims*msglen, MPI_CHARACTER, MPI_STATUS_IGNORE, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_file_set_errhandler @ MPI_File_read_all")
-         CALL add_perf(perf_id=28, count=1, msg_size=ndims*msglen)
+         CALL add_perf(perf_id=28, count=1, msg_size=INT(ndims, int_8)*msglen)
 #else
          MARK_USED(msglen)
          MARK_USED(ndims)
@@ -4607,7 +4607,7 @@ CONTAINS
          CALL mpi_file_set_errhandler(fh%handle, MPI_ERRORS_RETURN, ierr)
          CALL MPI_File_write_all(fh%handle, buffer, ndims*msglen, MPI_CHARACTER, MPI_STATUS_IGNORE, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_file_set_errhandler @ MPI_File_write_all")
-         CALL add_perf(perf_id=28, count=1, msg_size=ndims*msglen)
+         CALL add_perf(perf_id=28, count=1, msg_size=INT(ndims, int_8)*msglen)
 #else
          MARK_USED(msglen)
          MARK_USED(ndims)
