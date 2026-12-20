@@ -8,10 +8,12 @@
 PROGRAM cell_types_TEST
    USE cell_types,                      ONLY: cell_type,&
                                               minimum_image_weights,&
+                                              pbc,&
                                               pbc_stable,&
                                               real_to_scaled,&
                                               scaled_to_real
    USE kinds,                           ONLY: dp
+   USE mathlib,                         ONLY: inv_3x3
 
    IMPLICIT NONE
 
@@ -37,6 +39,8 @@ PROGRAM cell_types_TEST
    CALL check_half_cell_boundaries(cell)
 
    DEALLOCATE (cell)
+
+   CALL check_triclinic_min_image()
 
 CONTAINS
 
@@ -100,5 +104,53 @@ CONTAINS
       END IF
 
    END SUBROUTINE check_half_cell_boundaries
+
+! **************************************************************************************************
+!> \brief Check exact triclinic minimum-image distance in pbc3 beyond the [-1, 1] image shell.
+! **************************************************************************************************
+   SUBROUTINE check_triclinic_min_image()
+
+      REAL(KIND=dp), DIMENSION(3), PARAMETER :: shift_x = [1.0_dp, 0.0_dp, 0.0_dp]
+      REAL(KIND=dp), PARAMETER                           :: tol = 1.0E-12_dp
+
+      REAL(KIND=dp)                                      :: d_ref
+      REAL(KIND=dp), DIMENSION(3)                        :: r_ref, ra, rb
+      TYPE(cell_type), POINTER                           :: cell
+
+      ALLOCATE (cell)
+      cell%hmat = 0.0_dp
+      cell%hmat(1, 1) = 4.0_dp
+      cell%hmat(1, 2) = 6.0_dp
+      cell%hmat(2, 2) = 6.0_dp*SQRT(3.0_dp)
+      cell%hmat(3, 3) = 10.0_dp
+      cell%h_inv = inv_3x3(cell%hmat)
+      cell%deth = cell%hmat(1, 1)*cell%hmat(2, 2)*cell%hmat(3, 3)
+      cell%perd = [1, 1, 0]
+      cell%orthorhombic = .FALSE.
+
+      CALL scaled_to_real(r_ref, [-1.04_dp, 0.44_dp, 0.0_dp], cell)
+      d_ref = NORM2(r_ref)
+
+      CALL scaled_to_real(ra, [0.02_dp, 0.28_dp, 0.50_dp], cell)
+      CALL scaled_to_real(rb, [0.98_dp, 0.72_dp, 0.50_dp], cell)
+      IF (ABS(NORM2(pbc(ra, rb, cell)) - d_ref) > tol) THEN
+         ERROR STOP "Triclinic pbc3 mismatch for [0.02, 0.28] / [0.98, 0.72]"
+      END IF
+      IF (ABS(NORM2(pbc(ra + shift_x, rb + shift_x, cell)) - d_ref) > tol) THEN
+         ERROR STOP "Triclinic pbc3 not invariant under +1 A x-translation"
+      END IF
+      IF (ABS(NORM2(pbc(ra, rb + 2.0_dp*cell%hmat(:, 1) - cell%hmat(:, 2), cell)) - d_ref) > tol) THEN
+         ERROR STOP "Triclinic pbc3 not invariant under periodic lattice translation"
+      END IF
+
+      CALL scaled_to_real(ra, [-0.48_dp, -0.22_dp, 0.50_dp], cell)
+      CALL scaled_to_real(rb, [0.48_dp, 0.22_dp, 0.50_dp], cell)
+      IF (ABS(NORM2(pbc(ra, rb, cell)) - d_ref) > tol) THEN
+         ERROR STOP "Triclinic pbc3 mismatch for centered [-0.48, -0.22] / [0.48, 0.22]"
+      END IF
+
+      DEALLOCATE (cell)
+
+   END SUBROUTINE check_triclinic_min_image
 
 END PROGRAM cell_types_TEST

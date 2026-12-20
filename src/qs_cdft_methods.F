@@ -140,10 +140,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'becke_constraint_low'
       REAL(KIND=dp), PARAMETER :: eps_sum_cell_f_all = 1.0E-06_dp
 
-      INTEGER                                            :: handle, i, iatom, igroup, ind(3), ip, j, &
-                                                            jatom, jp, k, natom, np(3), nskipped
+      INTEGER                                            :: handle, i, iatom, igroup, ip, j, jatom, &
+                                                            jp, k, natom, np(3), nskipped
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: catom
-      INTEGER, DIMENSION(2, 3)                           :: bo, bo_conf
+      INTEGER, DIMENSION(2, 3)                           :: bo, bo_conf, bounds
       LOGICAL                                            :: in_memory, my_just_gradients
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_constraint, skip_me
       LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: atom_in_group
@@ -154,9 +154,10 @@ CONTAINS
                                                             sum_cell_f_group
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_sum_Pm_dR, dP_i_dRi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
-      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, dmy_dR_i, dmy_dR_j, &
-                                                            dr, dr1_r2, dr_i_dR, dr_ij_dR, &
-                                                            dr_j_dR, grid_p, r, r1, shift
+      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, dmy_dR_i, dmy_dR_j, dr1_r2, &
+                                                            dr_i_dR, dr_ij_dR, dr_j_dR, grid_p, &
+                                                            k_c, p_shift, r, r1, rk, rkj
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: dh
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
       TYPE(becke_constraint_type), POINTER               :: becke_control
       TYPE(cdft_control_type), POINTER                   :: cdft_control
@@ -199,18 +200,14 @@ CONTAINS
             ALLOCATE (becke_control%vector_buffer%position_vecs(3, natom))
          END IF
          ALLOCATE (becke_control%vector_buffer%R12(natom, natom))
-         DO i = 1, 3
-            cell_v(i) = cell%hmat(i, i)
-         END DO
+         np = group(1)%weight%pw_grid%npts
+         k_c = 0.5_dp*REAL(np, dp)
+         p_shift = MATMUL(group(1)%weight%pw_grid%dh, k_c)
          DO iatom = 1, natom - 1
             DO jatom = iatom + 1, natom
-               r = particle_set(iatom)%r
-               r1 = particle_set(jatom)%r
-               DO i = 1, 3
-                  r(i) = MODULO(r(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-                  r1(i) = MODULO(r1(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-               END DO
-               dist_vec = (r - r1) - ANINT((r - r1)/cell_v)*cell_v
+               r = pbc(particle_set(iatom)%r, cell, positive_range=.TRUE.) - p_shift
+               r1 = pbc(particle_set(jatom)%r, cell, positive_range=.TRUE.) - p_shift
+               dist_vec = pbc(r1, r, cell)
                IF (becke_control%vector_buffer%store_vectors) THEN
                   becke_control%vector_buffer%position_vecs(:, iatom) = r(:)
                   IF (iatom == 1 .AND. jatom == natom) becke_control%vector_buffer%position_vecs(:, jatom) = r1(:)
@@ -246,13 +243,12 @@ CONTAINS
          END IF
       END DO
       bo = group(1)%weight%pw_grid%bounds_local
+      bounds = group(1)%weight%pw_grid%bounds
       dvol = group(1)%weight%pw_grid%dvol
-      dr = group(1)%weight%pw_grid%dr
       np = group(1)%weight%pw_grid%npts
-      shift = -REAL(MODULO(np, 2), dp)*dr/2.0_dp
-      DO i = 1, 3
-         cell_v(i) = cell%hmat(i, i)
-      END DO
+      dh = group(1)%weight%pw_grid%dh
+      k_c = 0.5_dp*REAL(np, dp)
+      p_shift = MATMUL(dh, k_c)
       ! If requested, allocate storage for gradients
       IF (in_memory) THEN
          bo_conf = bo
@@ -289,17 +285,16 @@ CONTAINS
       END IF
       ! Build constraint
       DO k = bo(1, 1), bo(2, 1)
+         rk = (REAL(k - bounds(1, 1), dp) - k_c(1))*dh(:, 1)
          DO j = bo(1, 2), bo(2, 2)
+            rkj = rk + (REAL(j - bounds(1, 2), dp) - k_c(2))*dh(:, 2)
             DO i = bo(1, 3), bo(2, 3)
                ! If the grid point is too far from all constraint atoms and cavity confinement is active,
                ! we can skip this grid point as it does not contribute to the weight or gradients
                IF (becke_control%cavity_confine) THEN
                   IF (becke_control%cavity%array(k, j, i) < eps_cavity) CYCLE
                END IF
-               ind = [k, j, i]
-               grid_p(1) = k*dr(1) + shift(1)
-               grid_p(2) = j*dr(2) + shift(2)
-               grid_p(3) = i*dr(3) + shift(3)
+               grid_p = rkj + (REAL(i - bounds(1, 3), dp) - k_c(3))*dh(:, 3)
                nskipped = 0
                cell_functions = 1.0_dp
                skip_me = .FALSE.
@@ -331,7 +326,7 @@ CONTAINS
                   IF (becke_control%vector_buffer%store_vectors) THEN
                      IF (becke_control%vector_buffer%distances(iatom) == 0.0_dp) THEN
                         r = becke_control%vector_buffer%position_vecs(:, iatom)
-                        dist_vec = (r - grid_p) - ANINT((r - grid_p)/cell_v)*cell_v
+                        dist_vec = pbc(grid_p, r, cell)
                         dist1 = NORM2(dist_vec)
                         becke_control%vector_buffer%distance_vecs(:, iatom) = dist_vec
                         becke_control%vector_buffer%distances(iatom) = dist1
@@ -340,11 +335,8 @@ CONTAINS
                         dist1 = becke_control%vector_buffer%distances(iatom)
                      END IF
                   ELSE
-                     r = particle_set(iatom)%r
-                     DO ip = 1, 3
-                        r(ip) = MODULO(r(ip), cell%hmat(ip, ip)) - cell%hmat(ip, ip)/2._dp
-                     END DO
-                     dist_vec = (r - grid_p) - ANINT((r - grid_p)/cell_v)*cell_v
+                     r = pbc(particle_set(iatom)%r, cell, positive_range=.TRUE.) - p_shift
+                     dist_vec = pbc(grid_p, r, cell)
                      dist1 = NORM2(dist_vec)
                   END IF
                   IF (dist1 <= cutoffs(iatom)) THEN
@@ -365,7 +357,7 @@ CONTAINS
                            IF (becke_control%vector_buffer%store_vectors) THEN
                               IF (becke_control%vector_buffer%distances(jatom) == 0.0_dp) THEN
                                  r1 = becke_control%vector_buffer%position_vecs(:, jatom)
-                                 dist_vec = (r1 - grid_p) - ANINT((r1 - grid_p)/cell_v)*cell_v
+                                 dist_vec = pbc(grid_p, r1, cell)
                                  dist2 = NORM2(dist_vec)
                                  becke_control%vector_buffer%distance_vecs(:, jatom) = dist_vec
                                  becke_control%vector_buffer%distances(jatom) = dist2
@@ -374,18 +366,15 @@ CONTAINS
                                  dist2 = becke_control%vector_buffer%distances(jatom)
                               END IF
                            ELSE
-                              r1 = particle_set(jatom)%r
-                              DO ip = 1, 3
-                                 r1(ip) = MODULO(r1(ip), cell%hmat(ip, ip)) - cell%hmat(ip, ip)/2._dp
-                              END DO
-                              dist_vec = (r1 - grid_p) - ANINT((r1 - grid_p)/cell_v)*cell_v
+                              r1 = pbc(particle_set(jatom)%r, cell, positive_range=.TRUE.) - p_shift
+                              dist_vec = pbc(grid_p, r1, cell)
                               dist2 = NORM2(dist_vec)
                            END IF
                            IF (in_memory) THEN
                               IF (becke_control%vector_buffer%store_vectors) THEN
                                  dr1_r2 = becke_control%vector_buffer%pair_dist_vecs(:, iatom, jatom)
                               ELSE
-                                 dr1_r2 = (r - r1) - ANINT((r - r1)/cell_v)*cell_v
+                                 dr1_r2 = pbc(r1, r, cell)
                               END IF
                               IF (dist2 <= th) dist2 = th
                               tmp_const = (becke_control%vector_buffer%R12(iatom, jatom)**3)
@@ -522,7 +511,7 @@ CONTAINS
                   sum_cell_f_all = sum_cell_f_all + cell_functions(ip)
                END DO
                ! Gradients at (k,j,i)
-               IF (in_memory .AND. ABS(sum_cell_f_all) > 0.0_dp) THEN
+               IF (in_memory .AND. ABS(sum_cell_f_all) > eps_sum_cell_f_all) THEN
                   DO igroup = 1, SIZE(group)
                      DO iatom = 1, natom
                         group(igroup)%gradients(3*(iatom - 1) + 1:3*(iatom - 1) + 3, k, j, i) = &

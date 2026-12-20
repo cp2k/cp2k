@@ -22,4 +22,10 @@
 "HeH-cdft-8.inp"               = [{matcher = "M071", tol = 3e-11, ref = 1.415849431280}]
 # Two fragment based spin constraints
 "HeH-cdft-10.inp"              = [{matcher = "M071", tol = 2e-11, ref = -0.000000000000}]
+# Skewed non-orthorhombic PERIODIC XY Becke constraint + forces
+"HeH-cdft-triclinic-xy.inp"    = [
+  {matcher = "M071", tol = 1e-07, ref = 0.500000462},
+  {matcher = "M072", tol = 1e-08, ref = 4.51565322E-02},
+  {matcher = "Atomic_force_1_z", tol = 1e-07, ref = 4.85521693E-02},
+]
 #EOF
