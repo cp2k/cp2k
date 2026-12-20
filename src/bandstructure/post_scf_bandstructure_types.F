@@ -13,7 +13,8 @@
 MODULE post_scf_bandstructure_types
    USE auto_ri_types,                   ONLY: auto_ri_release,&
                                               auto_ri_type
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE basis_set_types,                 ONLY: deallocate_gto_basis_set,&
+                                              gto_basis_set_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_release,&
                                               cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_release,&
@@ -174,6 +175,12 @@ MODULE post_scf_bandstructure_types
       INTEGER, DIMENSION(2)                        :: n_occ = -1, &
                                                       n_vir = -1
       INTEGER, DIMENSION(2)                        :: n_electron = -1
+      ! all-electron GW (GW%FROZEN_CORE_BELOW_VBM): occupied bands more than frozen_core_below_vbm
+      ! below the VBM are core bands 1, ..., n_frozen_core_bands; they are left out of G in χ and Σᶜ
+      REAL(KIND=dp)                                :: frozen_core_below_vbm = -1.0_dp
+      INTEGER                                      :: n_frozen_core_bands = 0
+      ! exponent (bohr^-2) separating core and valence functions per angular momentum l = 0, 1, ...
+      REAL(KIND=dp), DIMENSION(0:19)               :: core_valence_exponent_threshold = 10.0_dp
       ! electronic temperature k_B T (Hartree) of G, χ and the RPA energy: 0 for T = 0 (states below
       ! or above the Fermi level), else the temperature of the Fermi-Dirac smearing of the SCF
       REAL(KIND=dp)                                :: temperature = 0.0_dp
@@ -338,6 +345,12 @@ MODULE post_scf_bandstructure_types
                                                       basis_set_RI
       INTEGER, DIMENSION(:), ALLOCATABLE           :: sizes_AO, &
                                                       sizes_RI
+      ! all-electron GW with frozen core: the valence basis sets (contracted functions with all
+      ! exponents <= GW%SEPARATE_CORE_VALENCE_BASIS) of the RI-RS grid, of χ, W, Σᶜ and of the RI-RS
+      ! part of Σˣ; valence_aos(i) is the index μ in basis_set_AO of the i-th valence function
+      TYPE(gto_basis_set_p_type), &
+         DIMENSION(:), ALLOCATABLE                 :: basis_set_AO_valence
+      INTEGER, DIMENSION(:), ALLOCATABLE           :: valence_aos
       TYPE(neighbor_list_3c_type)                  :: nl_3c = neighbor_list_3c_type()
       TYPE(coulomb_operator_type)                  :: ri_metric = coulomb_operator_type(), &
                                                       trunc_coulomb = coulomb_operator_type()
@@ -415,6 +428,10 @@ MODULE post_scf_bandstructure_types
       TYPE(cp_cfm_type), DIMENSION(:), ALLOCATABLE      :: cfm_s_kp
       TYPE(cp_cfm_type), DIMENSION(:, :), ALLOCATABLE   :: cfm_mo_coeff_kp, &
                                                            cfm_ks_kp
+      ! all-electron GW with frozen core: C̃_μn(k) of the orbitals projected onto the valence basis
+      ! by
+      ! least squares (zero rows for the core functions), used by χ, W and Σᶜ
+      TYPE(cp_cfm_type), DIMENSION(:, :), ALLOCATABLE   :: cfm_mo_coeff_kp_valence
       TYPE(cp_fm_type), DIMENSION(:), ALLOCATABLE       :: fm_G_S, &
                                                            fm_Sigma_x_R
       TYPE(cp_fm_type), DIMENSION(:, :), ALLOCATABLE    :: fm_V_xc_R, &
@@ -449,7 +466,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bs_env_release'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, ikind
 
       CALL timeset(routineN, handle)
 
@@ -546,6 +563,7 @@ CONTAINS
       CALL safe_cfm_destroy_1d(bs_env%cfm_s_kp)
       CALL safe_cfm_destroy_2d(bs_env%cfm_ks_kp)
       CALL safe_cfm_destroy_2d(bs_env%cfm_mo_coeff_kp)
+      CALL safe_cfm_destroy_2d(bs_env%cfm_mo_coeff_kp_valence)
 
       CALL ri_rs_release(bs_env%ri_rs)
       CALL ri_rs_kp_release(bs_env%ri_rs_kp)
@@ -564,6 +582,12 @@ CONTAINS
       CALL store_3c_release(bs_env%store_3c_Sigma)
 
       IF (ALLOCATED(bs_env%basis_set_AO)) DEALLOCATE (bs_env%basis_set_AO)
+      IF (ALLOCATED(bs_env%basis_set_AO_valence)) THEN
+         DO ikind = 1, SIZE(bs_env%basis_set_AO_valence)
+            CALL deallocate_gto_basis_set(bs_env%basis_set_AO_valence(ikind)%gto_basis_set)
+         END DO
+         DEALLOCATE (bs_env%basis_set_AO_valence)
+      END IF
       IF (ALLOCATED(bs_env%basis_set_RI)) DEALLOCATE (bs_env%basis_set_RI)
 
       ! SOC cfm_1d and arrays

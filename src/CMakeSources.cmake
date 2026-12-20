@@ -966,6 +966,7 @@ list(
   bandstructure/gw_ri_rs_gamma_static_cohsex.F
   bandstructure/gw_ri_rs_kp.F
   bandstructure/gw_ri_rs_kp_q0_corr.F
+  bandstructure/gw_ri_rs_kp_sigma_x_steep_terms.F
   bandstructure/gw_ri_rs_kp_types.F
   bandstructure/gw_ri_rs_kp_utils.F
   bandstructure/gw_ri_rs_non_periodic.F
