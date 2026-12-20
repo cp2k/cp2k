@@ -41,7 +41,8 @@ MODULE qs_ks_methods
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_filter, dbcsr_get_info, dbcsr_multiply, &
         dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
         dbcsr_type_symmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_copy_columns_hack
    USE cp_ddapc,                        ONLY: qs_ks_ddapc
@@ -1893,6 +1894,7 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: headline
       INTEGER                                            :: ic, ispin, nimages, nspins
       LOGICAL                                            :: do_kpoints
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, matrixkp_im_ks, matrixkp_ks
       TYPE(dbcsr_type), POINTER                          :: refmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1938,8 +1940,7 @@ CONTAINS
                ALLOCATE (matrixkp_ks(ispin, ic)%matrix)
                CALL dbcsr_create(matrix=matrixkp_ks(ispin, ic)%matrix, template=refmatrix, &
                                  name=TRIM(headline), matrix_type=dbcsr_type_symmetric)
-               CALL cp_dbcsr_alloc_block_from_nbl(matrixkp_ks(ispin, ic)%matrix, sab_orb)
-               CALL dbcsr_set(matrixkp_ks(ispin, ic)%matrix, 0.0_dp)
+               CALL cp_dbcsr_alloc_block_from_nbl(matrixkp_ks(ispin, ic)%matrix, sab_orb, pattern)
             END DO
          END DO
          CALL set_ks_env(ks_env, matrix_ks_kp=matrixkp_ks)
@@ -1965,8 +1966,7 @@ CONTAINS
                   refmatrix => matrixkp_ks(ispin, ic)%matrix  ! base on real part, but anti-symmetric
                   CALL dbcsr_create(matrix=matrixkp_im_ks(ispin, ic)%matrix, template=refmatrix, &
                                     name=TRIM(headline), matrix_type=dbcsr_type_antisymmetric)
-                  CALL cp_dbcsr_alloc_block_from_nbl(matrixkp_im_ks(ispin, ic)%matrix, sab_orb)
-                  CALL dbcsr_set(matrixkp_im_ks(ispin, ic)%matrix, 0.0_dp)
+                  CALL cp_dbcsr_alloc_block_from_nbl(matrixkp_im_ks(ispin, ic)%matrix, sab_orb, pattern)
                END DO
             END DO
             CALL set_ks_env(ks_env, matrix_ks_im_kp=matrixkp_im_ks)

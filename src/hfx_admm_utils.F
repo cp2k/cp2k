@@ -41,7 +41,8 @@ MODULE hfx_admm_utils
                                               dbcsr_set,&
                                               dbcsr_type,&
                                               dbcsr_type_no_symmetry
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_m_by_n_from_row_template,&
                                               dbcsr_allocate_matrix_set
    USE cp_fm_pool_types,                ONLY: cp_fm_pool_p_type
@@ -887,6 +888,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_alloc_ks_matrices'
 
       INTEGER                                            :: handle, ic, ispin
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit_dft_kp, &
                                                             matrix_ks_aux_fit_hfx_kp, &
                                                             matrix_ks_aux_fit_kp, &
@@ -913,20 +915,17 @@ CONTAINS
             ALLOCATE (matrix_ks_aux_fit_kp(ispin, ic)%matrix)
             CALL dbcsr_create(matrix_ks_aux_fit_kp(ispin, ic)%matrix, template=matrix_s_aux_fit_kp(1, ic)%matrix, &
                               name="KOHN-SHAM_MATRIX for ADMM")
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_aux_fit_kp(ispin, ic)%matrix, admm_env%sab_aux_fit)
-            CALL dbcsr_set(matrix_ks_aux_fit_kp(ispin, ic)%matrix, 0.0_dp)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_aux_fit_kp(ispin, ic)%matrix, admm_env%sab_aux_fit, pattern)
 
             ALLOCATE (matrix_ks_aux_fit_dft_kp(ispin, ic)%matrix)
             CALL dbcsr_create(matrix_ks_aux_fit_dft_kp(ispin, ic)%matrix, template=matrix_s_aux_fit_kp(1, 1)%matrix, &
                               name="KOHN-SHAM_MATRIX for ADMM")
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_aux_fit_dft_kp(ispin, ic)%matrix, admm_env%sab_aux_fit)
-            CALL dbcsr_set(matrix_ks_aux_fit_dft_kp(ispin, ic)%matrix, 0.0_dp)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_aux_fit_dft_kp(ispin, ic)%matrix, admm_env%sab_aux_fit, pattern)
 
             ALLOCATE (matrix_ks_aux_fit_hfx_kp(ispin, ic)%matrix)
             CALL dbcsr_create(matrix_ks_aux_fit_hfx_kp(ispin, ic)%matrix, template=matrix_s_aux_fit_kp(1, 1)%matrix, &
                               name="KOHN-SHAM_MATRIX for ADMM")
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_aux_fit_hfx_kp(ispin, ic)%matrix, admm_env%sab_aux_fit)
-            CALL dbcsr_set(matrix_ks_aux_fit_hfx_kp(ispin, ic)%matrix, 0.0_dp)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_ks_aux_fit_hfx_kp(ispin, ic)%matrix, admm_env%sab_aux_fit, pattern)
          END DO
       END DO
 

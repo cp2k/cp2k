@@ -86,7 +86,8 @@ MODULE qs_core_hamiltonian
                                               dbcsr_set,&
                                               dbcsr_type,&
                                               dbcsr_type_antisymmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_dbcsr_output,                 ONLY: cp_dbcsr_write_matrix_dist,&
@@ -554,6 +555,7 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: headline
       INTEGER                                            :: img, nimages
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h, matrix_h_im
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
@@ -574,7 +576,7 @@ CONTAINS
       DO img = 1, nimages
          ALLOCATE (matrix_h(1, img)%matrix)
          CALL dbcsr_create(matrix_h(1, img)%matrix, name=TRIM(headline), template=template)
-         CALL cp_dbcsr_alloc_block_from_nbl(matrix_h(1, img)%matrix, sab_orb)
+         CALL cp_dbcsr_alloc_block_from_nbl(matrix_h(1, img)%matrix, sab_orb, pattern)
          CALL qs_uspp_init_ao_matrix(ks_env, matrix_h(1, img)%matrix)
          CALL dbcsr_set(matrix_h(1, img)%matrix, 0.0_dp)
       END DO
@@ -587,8 +589,7 @@ CONTAINS
             ALLOCATE (matrix_h_im(1, img)%matrix)
             CALL dbcsr_create(matrix_h_im(1, img)%matrix, name=TRIM(headline), template=template, &
                               matrix_type=dbcsr_type_antisymmetric)
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_h_im(1, img)%matrix, sab_orb)
-            CALL dbcsr_set(matrix_h_im(1, img)%matrix, 0.0_dp)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_h_im(1, img)%matrix, sab_orb, pattern)
          END DO
          CALL set_ks_env(ks_env, matrix_h_im_kp=matrix_h_im)
       END IF

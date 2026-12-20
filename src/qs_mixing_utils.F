@@ -15,7 +15,8 @@ MODULE qs_mixing_utils
                                               dbcsr_set,&
                                               dbcsr_type,&
                                               dbcsr_type_symmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
    USE distribution_1d_types,           ONLY: distribution_1d_type
    USE kinds,                           ONLY: dp
@@ -127,6 +128,7 @@ CONTAINS
                                                             max_shell, na, natom, nbuffer, nel, &
                                                             nimg, nkind
       LOGICAL                                            :: charge_mixing
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type), POINTER                          :: refmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -157,8 +159,7 @@ CONTAINS
                   ALLOCATE (p_mix_new(i, ic)%matrix)
                   CALL dbcsr_create(matrix=p_mix_new(i, ic)%matrix, template=refmatrix, &
                                     name="SCF DENSITY", matrix_type=dbcsr_type_symmetric)
-                  CALL cp_dbcsr_alloc_block_from_nbl(p_mix_new(i, ic)%matrix, sab_orb)
-                  CALL dbcsr_set(p_mix_new(i, ic)%matrix, 0.0_dp)
+                  CALL cp_dbcsr_alloc_block_from_nbl(p_mix_new(i, ic)%matrix, sab_orb, pattern)
                END DO
             END DO
          END IF
@@ -174,8 +175,7 @@ CONTAINS
                      ALLOCATE (p_delta(i, ic)%matrix)
                      CALL dbcsr_create(matrix=p_delta(i, ic)%matrix, template=refmatrix, &
                                        name="SCF DENSITY", matrix_type=dbcsr_type_symmetric)
-                     CALL cp_dbcsr_alloc_block_from_nbl(p_delta(i, ic)%matrix, sab_orb)
-                     CALL dbcsr_set(p_delta(i, ic)%matrix, 0.0_dp)
+                     CALL cp_dbcsr_alloc_block_from_nbl(p_delta(i, ic)%matrix, sab_orb, pattern)
                   END DO
                END DO
             END IF
