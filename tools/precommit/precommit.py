@@ -99,9 +99,10 @@ def main() -> None:
         walk_list = []
         try:
             output = subprocess.check_output(["git", "ls-files"], encoding="utf8")
-            for line in filter(None, output.split("\n")):
-                dir, file = os.path.split(line)
-                walk_list.append((os.path.join(".", dir), [dir], [file]))
+            for line in output.split("\n"):
+                if os.path.lexists(line):  # Skip deleted files that are not staged.
+                    dir, file = os.path.split(line)
+                    walk_list.append((os.path.join(".", dir), [dir], [file]))
         except Exception:
             walk_list = []
             pass
