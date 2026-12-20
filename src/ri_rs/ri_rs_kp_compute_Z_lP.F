@@ -23,9 +23,7 @@ MODULE ri_rs_kp_compute_Z_lP
    USE mathconstants,                   ONLY: pi,&
                                               z_one,&
                                               z_zero
-   USE message_passing,                 ONLY: mp_print_mem_per_rank,&
-                                              mp_request_type,&
-                                              mp_waitall
+   USE message_passing,                 ONLY: mp_print_mem_per_rank
    USE ri_rs_kp_compute_d_lP,           ONLY: compute_d_lP_R
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: map_cells_under_lattice_translations,&
                                               write_ri_rs_progress
@@ -43,7 +41,7 @@ MODULE ri_rs_kp_compute_Z_lP
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_Z_lP'
 
-   ! Complex numbers in the 64 MiB batches of q points.
+   ! Base transform budget and limit for concurrent solve workspaces, in complex elements.
    INTEGER(KIND=int_8), PARAMETER :: q_batch_elements = 64_int_8*1024_int_8**2/16_int_8
 
    TYPE :: ao_cell_type
@@ -182,21 +180,16 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'solve_for_Z_lP_q'
 
-      COMPLEX(KIND=dp)                                   :: phase
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: D_llp_q_batch(:, :, :), d_lP_q(:, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: D_llp_q(:, :), D_lpl_q_batch(:, :, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: receive_D(:), send_D(:)
-      INTEGER :: backend, d_timer, first_l_rank, first_q, handle, i_batch, i_rank, info, iq, &
-         iq_batch, iq_store, l, last_l_rank, last_q, lp, n_active, n_grid, n_q, n_q_local, n_rank, &
-         n_RI, n_RI_solve, n_sub, next_progress
-      INTEGER(KIND=int_8)                                :: block_size, n_done, n_local
-      INTEGER, ALLOCATABLE                               :: displs(:), q_batch(:), &
-                                                            receive_counts(:), recvcounts(:), &
-                                                            send_counts(:), send_offsets(:)
-      LOGICAL, ALLOCATABLE                               :: active_grid_point(:)
-      REAL(KIND=dp)                                      :: cut_factor, metric_head, progress_start, &
-                                                            volume
-      REAL(KIND=dp), ALLOCATABLE                         :: scale(:)
+      COMPLEX(KIND=dp), ALLOCATABLE :: D_received(:, :, :), D_llp_batch(:, :, :), d_lP_batch(:, :, :), d_Pl_q(:, :), &
+                                       send_D(:, :), send_d_lP(:, :)
+      INTEGER :: backend, first, first_owner, first_slot, handle, i_buf, iq, j, last_owner, last_slot, me, n, n_batch, &
+                 n_d, n_grid, n_owners, n_q, n_q_local, n_rank, n_recv, n_RI, n_RI_solve, n_rounds, n_rows, n_slots, &
+                 n_threads, n_workers, next_progress, owner, rhs_first, send_rows, slot, start
+      INTEGER(KIND=int_8)                                :: block_size, budget, n_local, &
+                                                            solve_size
+      INTEGER, ALLOCATABLE                               :: by_owner(:, :), q_batch(:), receive_counts(:), row_counts(:), &
+                                                            row_offsets(:), send_counts(:), send_offsets(:)
+      REAL(KIND=dp)                                      :: progress_start
 
       CALL timeset(routineN, handle)
 
@@ -214,101 +207,198 @@ CONTAINS
       n_rank = ri_rs_kp%ri_rs%para_env%num_pe
       CPASSERT(SIZE(local_index_of_q) == n_q)
       backend = MERGE(ri_rs_kp%kpoints%rskp_transform, rskp_backend_gemm, distributed)
-      ! q points are cyclic: rank MOD(q,P) for the SCF mesh, MOD(q-1,P) otherwise.
-      iq = MODULO(ri_rs_kp%ri_rs%para_env%mepos - MERGE(1, 0, distributed), n_rank) + 1
-      n_q_local = COUNT(local_index_of_q(iq:n_q:n_rank) > 0)
-      ! The alltoall wrapper takes default-integer counts and displacements.
-      IF (INT(n_grid, int_8)*n_grid > HUGE(0)) THEN
-         CPABORT('RI-RS D(q) exceeds the MPI integer range')
-      END IF
-      ALLOCATE (Z_lP_q(n_grid, n_RI_solve, MERGE(n_q_local, n_q, distributed)))
-      ! Only ranks solving a q point need a complete D(q).
-      IF (n_q_local > 0) THEN
-         ALLOCATE (D_llp_q(n_grid, n_grid))
-      ELSE
-         ALLOCATE (D_llp_q(0, 0))
-      END IF
-      ! D(q) of up to n_sub q points at a time, bounded to 64 MiB unless one q is larger. n_sub is
-      ! the same on all ranks (largest row block), since each batch is one collective all-to-all.
-      n_sub = INT(MAX(1_int_8, MIN(INT(ri_rs_kp%ri_rs%para_env%num_pe, int_8), q_batch_elements/ &
-                                   MAX(1_int_8, INT((n_grid + ri_rs_kp%ri_rs%para_env%num_pe - 1)/ &
-                                                    ri_rs_kp%ri_rs%para_env%num_pe, &
-                                                    int_8)*n_grid))))
-      ALLOCATE (D_lpl_q_batch(n_grid, last_l - first_l + 1, n_sub), &
-                D_llp_q_batch(last_l - first_l + 1, n_grid, n_sub), &
-                recvcounts(ri_rs_kp%ri_rs%para_env%num_pe), &
-                displs(ri_rs_kp%ri_rs%para_env%num_pe), &
-                receive_counts(ri_rs_kp%ri_rs%para_env%num_pe), &
-                send_counts(ri_rs_kp%ri_rs%para_env%num_pe), &
-                send_offsets(ri_rs_kp%ri_rs%para_env%num_pe), d_lP_q(n_grid, n_RI_solve), &
-                q_batch(n_rank))
-      DO i_rank = 0, ri_rs_kp%ri_rs%para_env%num_pe - 1
-         CALL rows_of_rank(n_grid, i_rank, ri_rs_kp%ri_rs%para_env%num_pe, first_l_rank, &
-                           last_l_rank)
-         recvcounts(i_rank + 1) = INT(INT(last_l_rank - first_l_rank + 1, int_8)*n_grid)
-         displs(i_rank + 1) = INT(INT(first_l_rank - 1, int_8)*n_grid)
+
+      ! Group q points by their compact local index. Each column is one parallel solve
+      ! round, with at most one q per owner. The separate Gamma head belongs to rank zero.
+      me = ri_rs_kp%ri_rs%para_env%mepos + 1
+      n_rows = last_l - first_l + 1
+      n_slots = MAX(0, MAXVAL(local_index_of_q))
+      ALLOCATE (by_owner(n_rank, n_slots), SOURCE=0)
+      DO iq = 1, n_q
+         IF (local_index_of_q(iq) == 0) CYCLE
+         owner = MODULO(iq - 1 + MERGE(1, 0, distributed), n_rank) + 1
+         by_owner(owner, local_index_of_q(iq)) = iq
       END DO
-      block_size = SIZE(D_lpl_q_batch(:, :, 1), KIND=int_8)
-      IF (block_size*n_sub > HUGE(0)) THEN
-         CPABORT('RI-RS D(q) send batch exceeds the MPI integer range')
+      n_q_local = COUNT(by_owner(me, :) > 0)
+      ALLOCATE (Z_lP_q(n_grid, n_RI_solve, MERGE(n_q_local, n_q, distributed)))
+      IF (.NOT. distributed) Z_lP_q = z_zero
+
+      ! Agree on the batch size before any exchanges. Allow 16 MiB per extra thread,
+      ! up to 192 MiB per rank. A single q may exceed this budget.
+      n_threads = 1
+!$    n_threads = omp_get_max_threads()
+      IF (n_rank > 1) CALL ri_rs_kp%ri_rs%para_env%min(n_threads)
+      budget = q_batch_elements + MIN(n_threads - 1, 8)*(q_batch_elements/4)
+
+      ! A single rank transforms d directly into Z and solves D in place.
+      n_d = MERGE(0, n_RI, PRESENT(rhs_q) .OR. n_rank == 1)
+      IF (INT(n_grid, int_8)*MAX(n_grid, n_d) > HUGE(0)) THEN
+         CPABORT('RI-RS q matrix exceeds the MPI integer range')
       END IF
-      ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
-      Z_lP_q = z_zero
+      block_size = INT((n_grid - 1)/n_rank + 1, int_8)*(INT(n_grid, int_8) + n_d)
+      n_batch = MAX(1, INT(budget/MAX(1_int_8, block_size)))
+      n_owners = MIN(n_rank, n_batch)
+      n_rounds = MAX(1, n_batch/n_rank)
+      IF (n_rounds > n_threads) n_rounds = (n_rounds/n_threads)*n_threads
+      n_batch = MIN(COUNT(local_index_of_q > 0), n_owners*n_rounds)
+      ALLOCATE (D_llp_batch(n_rows, n_grid, n_batch), q_batch(n_batch))
+
+      ! Bound the number of assembled matrices and projected right-hand sides.
+      n_recv = MERGE(n_grid, 0, n_rank > 1 .AND. n_q_local > 0)
+      solve_size = INT(n_grid, int_8)*n_recv
+      IF (ri_rs_kp%ri_rs%tikhonov <= 0.0_dp) solve_size = solve_size + INT(n_grid, int_8)*n_RI_solve
+      n_workers = MAX(1, MIN(n_threads, n_rounds, n_q_local, INT(q_batch_elements/MAX(1_int_8, solve_size))))
+      ALLOCATE (D_received(n_grid, n_recv, n_workers))
+      rhs_first = 1 + MERGE(1, 0, PRESENT(charge_lq))
+      send_rows = MERGE(n_rows*MIN(n_owners, n_batch), 0, n_rank > 1)
+      ALLOCATE (d_lP_batch(n_rows, n_d, n_batch), d_Pl_q(n_d, n_recv), &
+                send_D(n_grid, send_rows), send_d_lP(n_d, send_rows), send_counts(n_rank), send_offsets(n_rank), &
+                receive_counts(n_rank), row_counts(n_rank), row_offsets(n_rank))
+      DO owner = 1, n_rank
+         CALL rows_of_rank(n_grid, owner - 1, n_rank, first, n_rows=row_counts(owner))
+         row_offsets(owner) = first - 1
+      END DO
 
       progress_start = m_walltime()
       next_progress = 1
-      n_done = 0_int_8
       n_local = INT(n_q_local, int_8)
-      DO i_batch = 0, (n_q - 1)/n_rank
-         n_active = 0
-         DO iq_batch = i_batch*n_rank + 1, MIN(n_q, (i_batch + 1)*n_rank)
-            IF (local_index_of_q(iq_batch) == 0) CYCLE
-            n_active = n_active + 1
-            q_batch(n_active) = iq_batch
-         END DO
-         IF (n_active == 0) CYCLE
-         ! D_ll'(q) = sum_A exp(i q.A) D_ll'^A; gather only retained q points.
-         DO first_q = 1, n_active, n_sub
-            last_q = MIN(first_q + n_sub - 1, n_active)
-            CALL timeset('ri_rs_D_R_to_q', d_timer)
-            CALL cell_to_k_transform(D_llp_R, cells_R_D_llp, -qpoints(:, q_batch(first_q:last_q)), &
-                                     ri_rs_kp%kpoints%nkp_grid, &
-                                     D_llp_q_batch(:, :, 1:last_q - first_q + 1), backend, &
-                                     profile_fft=fft_profile_enabled, profile_label='RI-RS D_R -> D_q')
-            CALL timestop(d_timer)
-            ! One all-to-all sends the transposed row blocks of every q to its owner, where they
-            ! are contiguous columns of D(q); all owners of the batch receive at the same time.
-            send_counts(:) = 0
-            send_offsets(:) = 0
-            receive_counts(:) = 0
-            DO iq_batch = first_q, last_q
-               D_lpl_q_batch(:, :, iq_batch - first_q + 1) = TRANSPOSE(D_llp_q_batch(:, :, iq_batch - first_q + 1))
-               i_rank = MODULO(q_batch(iq_batch) - 1 + MERGE(1, 0, distributed), n_rank)
-               send_counts(i_rank + 1) = INT(block_size)
-               send_offsets(i_rank + 1) = INT((iq_batch - first_q)*block_size)
-               IF (ri_rs_kp%ri_rs%para_env%mepos == i_rank) receive_counts(:) = recvcounts
-            END DO
-            send_D(1:SIZE(D_lpl_q_batch, KIND=int_8)) => D_lpl_q_batch
-            receive_D(1:SIZE(D_llp_q, KIND=int_8)) => D_llp_q
-            CALL ri_rs_kp%ri_rs%para_env%alltoall(send_D, send_counts, send_offsets, &
-                                                  receive_D, receive_counts, displs)
-         END DO
-         IF (PRESENT(rhs_q)) THEN
-            iq = i_batch*n_rank + &
-                 MODULO(ri_rs_kp%ri_rs%para_env%mepos - MERGE(1, 0, distributed), n_rank) + 1
-            IF (iq <= n_q) THEN
-               IF (local_index_of_q(iq) > 0) d_lP_q(:, :) = rhs_q(:, :, local_index_of_q(iq))
+      DO first_slot = 1, n_slots, n_rounds
+         last_slot = MIN(first_slot + n_rounds - 1, n_slots)
+         DO first_owner = 1, n_rank, n_owners
+            last_owner = MIN(first_owner + n_owners - 1, n_rank)
+            ASSOCIATE (indices => by_owner(first_owner:last_owner, first_slot:last_slot))
+               n = COUNT(indices > 0)
+               q_batch(:n) = PACK(indices, indices > 0)
+            END ASSOCIATE
+            IF (n_rank == 1) THEN
+               CALL transform_batch(q_batch(:n), Z_lP_q(:, rhs_first:, first_slot:last_slot))
+               CALL solve_batch(D_llp_batch, first_slot, last_slot)
+               CYCLE
+            ELSE IF (n > 0) THEN
+               CALL transform_batch(q_batch(:n), d_lP_batch(:, :, :n))
             END IF
-         ELSE IF (PRESENT(charge_lq)) THEN
-            CALL fourier_transform_d_lP_R_to_q(ri_rs_kp, cells_R_d_lP, d_lP_R, qpoints, i_batch, &
-                                               distributed, local_index_of_q, d_lP_q(:, 2:), iq)
-         ELSE
-            CALL fourier_transform_d_lP_R_to_q(ri_rs_kp, cells_R_d_lP, d_lP_R, qpoints, i_batch, &
-                                               distributed, local_index_of_q, d_lP_q, iq)
+
+            ! Walk the packed q points in the same order to recover the send displacements.
+            j = 0
+            DO slot = first_slot, last_slot
+               i_buf = MOD(slot - first_slot, n_workers) + 1
+               IF (n > 0) THEN
+                  start = j + 1
+                  send_counts(:) = 0
+                  send_offsets(:) = 0
+                  DO owner = first_owner, last_owner
+                     IF (by_owner(owner, slot) == 0) CYCLE
+                     j = j + 1
+                     send_counts(owner) = n_rows
+                     send_offsets(owner) = (j - start)*n_rows
+                  END DO
+                  receive_counts(:) = 0
+                  IF (me >= first_owner .AND. me <= last_owner .AND. by_owner(me, slot) > 0) receive_counts(:) = row_counts
+                  CALL gather_rows(D_llp_batch(:, :, start:j), send_D, D_received(:, :, i_buf))
+                  IF (.NOT. PRESENT(rhs_q)) CALL gather_rows(d_lP_batch(:, :, start:j), send_d_lP, d_Pl_q)
+               END IF
+               ! Solve only complete matrices. Flush the last partial group on each owner.
+               IF (last_owner < n_rank .OR. by_owner(me, slot) == 0) CYCLE
+               IF (.NOT. PRESENT(rhs_q)) Z_lP_q(:, rhs_first:, slot) = TRANSPOSE(d_Pl_q)
+               IF (i_buf == n_workers .OR. slot == MIN(last_slot, n_q_local)) THEN
+                  CALL solve_batch(D_received, slot - i_buf + 1, slot)
+               END IF
+            END DO
+         END DO
+      END DO
+      IF (.NOT. distributed) CALL ri_rs_kp%ri_rs%para_env%sum(Z_lP_q)
+      CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Transform local rows of D and, unless supplied, the right-hand sides.
+!> \param indices Global q indices in solve order
+!> \param rhs Transformed d, stored directly in Z for a single rank
+! **************************************************************************************************
+      SUBROUTINE transform_batch(indices, rhs)
+         INTEGER, INTENT(IN)                                :: indices(:)
+         COMPLEX(KIND=dp), INTENT(OUT)                      :: rhs(:, :, :)
+
+         INTEGER                                            :: d_timer
+
+         CALL timeset('ri_rs_D_R_to_q', d_timer)
+         CALL cell_to_k_transform(D_llp_R, cells_R_D_llp, -qpoints(:, indices), &
+                                  ri_rs_kp%kpoints%nkp_grid, D_llp_batch(:, :, :SIZE(indices)), backend, &
+                                  profile_fft=fft_profile_enabled, profile_label='RI-RS D_R -> D_q')
+         CALL timestop(d_timer)
+         IF (PRESENT(rhs_q)) RETURN
+         CALL timeset('ri_rs_d_lP_R_to_q', d_timer)
+         CALL cell_to_k_transform(d_lP_R, cells_R_d_lP, qpoints(:, indices), &
+                                  ri_rs_kp%kpoints%nkp_grid, rhs, backend, &
+                                  profile_fft=fft_profile_enabled, profile_label='RI-RS d_lP_R -> d_lP_q')
+         CALL timestop(d_timer)
+      END SUBROUTINE transform_batch
+
+! **************************************************************************************************
+!> \brief Transpose local row blocks so each owner receives contiguous columns in grid order.
+!> \param batch Local rows of the q points in this round
+!> \param sent Send buffer
+!> \param matrix Matrix on its owner
+! **************************************************************************************************
+      SUBROUTINE gather_rows(batch, sent, matrix)
+         COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: batch(:, :, :)
+         COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: sent(:, :)
+         COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: matrix(:, :)
+
+         INTEGER                                            :: k, width
+
+         width = SIZE(batch, 2)
+         DO k = 1, SIZE(batch, 3)
+            sent(:, (k - 1)*n_rows + 1:k*n_rows) = TRANSPOSE(batch(:, :, k))
+         END DO
+         CALL ri_rs_kp%ri_rs%para_env%alltoall(sent, send_counts*width, send_offsets*width, &
+                                               matrix, receive_counts*width, row_offsets*width)
+      END SUBROUTINE gather_rows
+
+! **************************************************************************************************
+!> \brief Solve independent systems in place after all required MPI exchanges.
+!> \param matrices Complete D matrices starting at the first local slot
+!> \param first_q First local slot
+!> \param last_q Last local slot
+! **************************************************************************************************
+      SUBROUTINE solve_batch(matrices, first_q, last_q)
+         COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: matrices(:, :, :)
+         INTEGER, INTENT(IN)                                :: first_q, last_q
+
+         INTEGER                                            :: i, workers
+
+         workers = MIN(n_workers, last_q - first_q + 1)
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF(workers > 1) NUM_THREADS(workers) &
+         !$OMP SHARED(first_q, last_q, matrices, by_owner, me, Z_lP_q) PRIVATE(i)
+         DO i = first_q, last_q
+            CALL solve_q(by_owner(me, i), matrices(:, :, i - first_q + 1), Z_lP_q(:, :, i))
+         END DO
+         !$OMP END PARALLEL DO
+         IF (me == 1 .AND. n_local > 1) THEN
+            CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, 'Z_lP(q) q-point', &
+                                      INT(last_q, int_8), n_local, next_progress, progress_start)
          END IF
-         IF (iq > n_q) CYCLE
-         iq_store = local_index_of_q(iq)
-         IF (iq_store == 0) CYCLE
+      END SUBROUTINE solve_batch
+
+! **************************************************************************************************
+!> \brief Solve the regularized or unregularized fit on the owner of one q point.
+!> \param iq Global q index
+!> \param D_llp_q Local transform or transposed assembled matrix, overwritten by the solve
+!> \param d_lP_q Right-hand side, overwritten by the solution
+! **************************************************************************************************
+      SUBROUTINE solve_q(iq, D_llp_q, d_lP_q)
+         INTEGER, INTENT(IN)                                :: iq
+         COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: D_llp_q(:, :), d_lP_q(:, :)
+
+         COMPLEX(KIND=dp)                                   :: phase
+         INTEGER                                            :: info, l, lp
+         LOGICAL, ALLOCATABLE                               :: active_grid_point(:)
+         REAL(KIND=dp)                                      :: cut_factor, metric_head, volume
+         REAL(KIND=dp), ALLOCATABLE                         :: scale(:)
+
+         ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
+         IF (PRESENT(rhs_q)) d_lP_q(:, :) = rhs_q(:, :, local_index_of_q(iq))
          IF (PRESENT(charge_lq)) THEN
             ! The scalar head of the Γ-point correction is separate. Keep all Gaussian RI functions.
             volume = ri_rs_kp%ri_rs%cell%deth
@@ -328,9 +418,11 @@ CONTAINS
          END IF
 
          ! Each nonzero representative carries weight two; its adjoint supplies the omitted -R.
+         ! Only the MPI gather transposes D. For local rows use Hermitian(D^T) = conjg(Hermitian(D)).
          DO lp = 1, n_grid
             DO l = 1, lp
                phase = 0.5_dp*(D_llp_q(l, lp) + CONJG(D_llp_q(lp, l)))
+               IF (n_rank == 1) phase = CONJG(phase)
                D_llp_q(l, lp) = phase
                D_llp_q(lp, l) = CONJG(phase)
             END DO
@@ -376,19 +468,9 @@ CONTAINS
          END IF
 
          DO l = 1, n_grid
-            Z_lP_q(l, :, iq_store) = d_lP_q(l, :)/SCALE(l)
+            d_lP_q(l, :) = d_lP_q(l, :)/SCALE(l)
          END DO
-         IF (ri_rs_kp%ri_rs%para_env%mepos == 0 .AND. n_local > 1) THEN
-            n_done = n_done + 1_int_8
-            CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, 'Z_lP(q) q-point', &
-                                      n_done, n_local, next_progress, progress_start)
-         END IF
-      END DO
-      IF (.NOT. distributed) CALL ri_rs_kp%ri_rs%para_env%sum(Z_lP_q)
-      DEALLOCATE (D_llp_q, D_llp_q_batch, D_lpl_q_batch, recvcounts, displs, receive_counts, send_counts, &
-                  send_offsets, d_lP_q, q_batch, scale, active_grid_point)
-
-      CALL timestop(handle)
+      END SUBROUTINE solve_q
 
    END SUBROUTINE solve_for_Z_lP_q
 
@@ -650,141 +732,6 @@ CONTAINS
       CALL image_pool%release()
       CALL timestop(handle)
    END SUBROUTINE compute_D_llp
-
-! **************************************************************************************************
-!> \brief Fourier-transform d_lP(R) to d_lP(q) and gather l rows on each q owner.
-!> d_lP(q)=Σ_T exp(iqT)d_lP(T); two send buffers overlap transfer with the next q-point transform.
-!> Each rank holds all P and T for its l interval; each destination receives one complete q.
-!> \param ri_rs_kp ...
-!> \param cells_R_d_lP ...
-!> \param d_lP_R ...
-!> \param qpoints ...
-!> \param i_batch ...
-!> \param distributed ...
-!> \param local_index_of_q compact local indices; zero omits a q point
-!> \param d_lP_q ...
-!> \param iq ...
-! **************************************************************************************************
-   SUBROUTINE fourier_transform_d_lP_R_to_q(ri_rs_kp, cells_R_d_lP, d_lP_R, qpoints, i_batch, distributed, &
-                                            local_index_of_q, d_lP_q, iq)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: d_lP_R(:, :, :)
-      REAL(dp), INTENT(IN)                               :: qpoints(:, :)
-      INTEGER, INTENT(IN)                                :: i_batch
-      LOGICAL, INTENT(IN)                                :: distributed
-      INTEGER, INTENT(IN)                                :: local_index_of_q(:)
-      COMPLEX(dp), ASYNCHRONOUS, CONTIGUOUS, INTENT(OUT) :: d_lP_q(:, :)
-      INTEGER, INTENT(OUT)                               :: iq
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'fourier_transform_d_lP_R_to_q'
-
-      COMPLEX(dp), ALLOCATABLE                           :: result_q(:, :, :)
-      COMPLEX(dp), ALLOCATABLE, ASYNCHRONOUS             :: receive_q(:), send_q(:, :, :)
-      INTEGER :: backend, d_timer, first_l, first_q, handle, i_dest, i_l, i_P, i_q, i_rank, &
-         i_slot, last_l, last_q, local_first_l, local_last_l, n_active_q, n_l, n_P, n_ranks, &
-         n_recv, n_sub, position, q_column, q_offset
-      INTEGER, ALLOCATABLE                               :: q_dest(:), q_indices(:)
-      LOGICAL                                            :: receiving, sending(2)
-      TYPE(mp_request_type)                              :: send_requests(2)
-      TYPE(mp_request_type), ALLOCATABLE                 :: recv_requests(:)
-
-      CALL timeset(routineN, handle)
-
-      n_ranks = ri_rs_kp%ri_rs%para_env%num_pe
-      backend = MERGE(ri_rs_kp%kpoints%rskp_transform, rskp_backend_gemm, distributed)
-      i_rank = ri_rs_kp%ri_rs%para_env%mepos
-      q_offset = 0
-      IF (distributed) q_offset = 1
-      iq = i_batch*n_ranks + MODULO(i_rank - q_offset, n_ranks) + 1
-      CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, i_rank, n_ranks, local_first_l, &
-                        local_last_l)
-      CPASSERT(SIZE(d_lP_R, 1) == local_last_l - local_first_l + 1)
-      CPASSERT(SIZE(d_lP_R, 2) == SIZE(d_lP_q, 2))
-      CPASSERT(SIZE(d_lP_q, KIND=int_8) <= INT(HUGE(0), int_8))
-      n_P = ri_rs_kp%n_RI
-      ALLOCATE (recv_requests(n_ranks), send_q(SIZE(d_lP_R, 1), n_P, 2))
-      d_lP_q = z_zero
-      n_recv = 0
-      receiving = iq <= SIZE(qpoints, 2)
-      IF (receiving) receiving = local_index_of_q(iq) > 0
-      IF (receiving) THEN
-         ! Packed rank blocks: offset=(first_l-1)*n_P, followed by local (l,P) order.
-         ! Receive into contiguous storage before assigning the noncontiguous output rows.
-         ALLOCATE (receive_q(SIZE(d_lP_q)))
-         DO i_dest = 0, n_ranks - 1
-            IF (i_dest == i_rank) CYCLE
-            CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, i_dest, n_ranks, first_l, last_l)
-            IF (last_l < first_l .OR. n_P == 0) CYCLE
-            n_recv = n_recv + 1
-            CALL ri_rs_kp%ri_rs%para_env%irecv(receive_q((first_l - 1)*n_P + 1:last_l*n_P), &
-                                               i_dest, recv_requests(n_recv), tag=29571)
-         END DO
-      END IF
-      n_active_q = 0
-      ALLOCATE (q_indices(n_ranks), q_dest(n_ranks))
-      DO i_dest = 0, n_ranks - 1
-         i_q = i_batch*n_ranks + MODULO(i_dest - q_offset, n_ranks) + 1
-         IF (i_q > SIZE(qpoints, 2)) CYCLE
-         IF (local_index_of_q(i_q) == 0) CYCLE
-         n_active_q = n_active_q + 1
-         q_indices(n_active_q) = i_q
-         q_dest(n_active_q) = i_dest
-      END DO
-      sending = .FALSE.
-      IF (SIZE(d_lP_R, 1) > 0 .AND. n_P > 0) THEN
-         ! Sums of up to n_sub q points at a time, bounded to 64 MiB unless one q is larger.
-         n_sub = INT(MAX(1_int_8, MIN(INT(n_active_q, int_8), q_batch_elements/ &
-                                      (SIZE(d_lP_R, 1, KIND=int_8)*n_P))))
-         ALLOCATE (result_q(SIZE(d_lP_R, 1), n_P, n_sub))
-         DO first_q = 1, n_active_q, n_sub
-            last_q = MIN(first_q + n_sub - 1, n_active_q)
-            CALL timeset('ri_rs_d_lP_R_to_q', d_timer)
-            CALL cell_to_k_transform(d_lP_R, cells_R_d_lP, qpoints(:, q_indices(first_q:last_q)), &
-                                     ri_rs_kp%kpoints%nkp_grid, &
-                                     result_q(:, :, 1:last_q - first_q + 1), backend, &
-                                     profile_fft=fft_profile_enabled, profile_label='RI-RS d_lP_R -> d_lP_q')
-            CALL timestop(d_timer)
-            DO q_column = first_q, last_q
-               i_dest = q_dest(q_column)
-               i_slot = MODULO(i_dest, 2) + 1
-               IF (sending(i_slot)) CALL mp_waitall(send_requests(i_slot:i_slot))
-               sending(i_slot) = .FALSE.
-               send_q(:, :, i_slot) = result_q(:, :, q_column - first_q + 1)
-               IF (i_dest == i_rank) THEN
-                  d_lP_q(local_first_l:local_last_l, :) = send_q(:, :, i_slot)
-               ELSE
-                  CALL ri_rs_kp%ri_rs%para_env%isend(send_q(:, :, i_slot), i_dest, &
-                                                     send_requests(i_slot), tag=29571)
-                  sending(i_slot) = .TRUE.
-               END IF
-            END DO
-         END DO
-         DEALLOCATE (result_q)
-      END IF
-      DO i_slot = 1, 2
-         IF (sending(i_slot)) CALL mp_waitall(send_requests(i_slot:i_slot))
-      END DO
-      IF (n_recv > 0) CALL mp_waitall(recv_requests(:n_recv))
-      IF (receiving) THEN
-         DO i_dest = 0, n_ranks - 1
-            IF (i_dest == i_rank) CYCLE
-            CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, i_dest, n_ranks, first_l, last_l)
-            n_l = last_l - first_l + 1
-            DO i_P = 1, n_P
-               position = (first_l - 1)*n_P + (i_P - 1)*n_l
-               DO i_l = 1, n_l
-                  d_lP_q(first_l + i_l - 1, i_P) = receive_q(position + i_l)
-               END DO
-            END DO
-         END DO
-         DEALLOCATE (receive_q)
-      END IF
-      DEALLOCATE (send_q, recv_requests)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE fourier_transform_d_lP_R_to_q
 
 ! **************************************************************************************************
 !> \brief Solve the adjoint RI-RS equations, manuscript Eq. (59),
