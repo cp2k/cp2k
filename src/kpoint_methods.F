@@ -53,7 +53,7 @@ MODULE kpoint_methods
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: &
         copy_info_type, cp_fm_cleanup_copy_general, cp_fm_create, cp_fm_finish_copy_general, &
-        cp_fm_get_diag, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_p_type, cp_fm_release, &
+        cp_fm_get_info, cp_fm_get_submatrix, cp_fm_p_type, cp_fm_release, &
         cp_fm_start_copy_general, cp_fm_to_fm, cp_fm_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE cryssym,                         ONLY: crys_sym_gen,&
@@ -107,7 +107,8 @@ MODULE kpoint_methods
    USE message_passing,                 ONLY: mp_cart_type,&
                                               mp_comm_type,&
                                               mp_para_env_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
+                                              parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE qs_matrix_pools,                 ONLY: mpools_create,&
                                               mpools_get,&
@@ -2035,17 +2036,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: pmat_diag
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'lowdin_kp_trans'
-      COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
-                                                            czero = (0.0_dp, 0.0_dp)
 
       INTEGER                                            :: handle, ikpgr, ispin, kplocal, nao, nspin
       INTEGER, DIMENSION(2)                              :: kp_range
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dele
       TYPE(cp_cfm_type)                                  :: cf1work, cf2work
-      TYPE(cp_cfm_type), POINTER                         :: cshalf
-      TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
-      TYPE(cp_fm_type)                                   :: f1work, f2work
-      TYPE(cp_fm_type), POINTER                          :: cpmat, pmat, rpmat, shalf
+      TYPE(cp_fm_type)                                   :: f1work
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp
 
@@ -2055,15 +2051,12 @@ CONTAINS
       pmat_diag = 0.0_dp
 
       ! work matrix
-      CALL cp_fm_get_info(kpoint%kp_env(1)%pmat(1, 1), &
-                          matrix_struct=matrix_struct, nrow_global=nao)
+      CALL cp_fm_get_info(kpoint%kp_env(1)%pmat(1, 1), nrow_global=nao)
       IF (kpoint%use_real_wfn) THEN
-         CALL cp_fm_create(f1work, matrix_struct, nrow=nao, ncol=nao)
-         CALL cp_fm_create(f2work, matrix_struct, nrow=nao, ncol=nao)
+         CALL cp_fm_create(f1work, kpoint%kp_env(1)%shalf%matrix_struct)
       ELSE
-         CALL cp_fm_create(f2work, matrix_struct, nrow=nao, ncol=nao)
-         CALL cp_cfm_create(cf1work, matrix_struct, nrow=nao, ncol=nao)
-         CALL cp_cfm_create(cf2work, matrix_struct, nrow=nao, ncol=nao)
+         CALL cp_cfm_create(cf1work, kpoint%kp_env(1)%pmat(1, 1)%matrix_struct)
+         CALL cp_cfm_create(cf2work, kpoint%kp_env(1)%cshalf%matrix_struct)
       END IF
       ALLOCATE (dele(nao))
 
@@ -2072,21 +2065,13 @@ CONTAINS
       DO ikpgr = 1, kplocal
          kp => kpoint%kp_env(ikpgr)
          DO ispin = 1, nspin
+            ! S^(1/2) is Hermitian, so its columns give both sides of the Lowdin transform.
             IF (kpoint%use_real_wfn) THEN
-               pmat => kp%pmat(1, ispin)
-               shalf => kp%shalf
-               CALL parallel_gemm("N", "N", nao, nao, nao, 1.0_dp, pmat, shalf, 0.0_dp, f1work)
-               CALL parallel_gemm("N", "N", nao, nao, nao, 1.0_dp, shalf, f1work, 0.0_dp, f2work)
+               CALL contract_ABA_diag(kp%shalf, kp%pmat(1, ispin), dele, f1work)
             ELSE
-               rpmat => kp%pmat(1, ispin)
-               cpmat => kp%pmat(2, ispin)
-               cshalf => kp%cshalf
-               CALL cp_fm_to_cfm(rpmat, cpmat, cf1work)
-               CALL parallel_gemm("N", "N", nao, nao, nao, cone, cf1work, cshalf, czero, cf2work)
-               CALL parallel_gemm("N", "N", nao, nao, nao, cone, cshalf, cf2work, czero, cf1work)
-               CALL cp_cfm_to_fm(cf1work, mtargetr=f2work)
+               CALL cp_fm_to_cfm(kp%pmat(1, ispin), kp%pmat(2, ispin), cf1work)
+               CALL contract_ABA_diag(kp%cshalf, cf1work, dele, cf2work)
             END IF
-            CALL cp_fm_get_diag(f2work, dele)
             pmat_diag(1:nao, ispin) = pmat_diag(1:nao, ispin) + kp%wkp*dele(1:nao)
          END DO
       END DO
@@ -2096,9 +2081,7 @@ CONTAINS
 
       IF (kpoint%use_real_wfn) THEN
          CALL cp_fm_release(f1work)
-         CALL cp_fm_release(f2work)
       ELSE
-         CALL cp_fm_release(f2work)
          CALL cp_cfm_release(cf1work)
          CALL cp_cfm_release(cf2work)
       END IF

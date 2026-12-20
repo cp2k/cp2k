@@ -37,7 +37,6 @@ MODULE minbas_wfn_analysis
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
@@ -59,7 +58,8 @@ MODULE minbas_wfn_analysis
    USE molden_utils,                    ONLY: write_mos_molden
    USE mulliken,                        ONLY: compute_bond_order,&
                                               mulliken_charges
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
+                                              parallel_gemm
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
@@ -119,8 +119,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: occupation_numbers
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_a, fm_struct_b, fm_struct_c
-      TYPE(cp_fm_type)                                   :: fm1, fm2, fm3, fm4
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_a, fm_struct_b
+      TYPE(cp_fm_type)                                   :: fm1, fm2, fm3
       TYPE(cp_fm_type), POINTER                          :: fm_mos
       TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mao_coef, pqmat, quambo, sqmat
@@ -220,9 +220,6 @@ CONTAINS
                                   para_env=para_env, context=blacs_env)
          CALL cp_fm_create(fm2, fm_struct_b)
          CALL cp_fm_create(fm3, fm_struct_b)
-         CALL cp_fm_struct_create(fm_struct_c, nrow_global=nmo, ncol_global=nmo, &
-                                  para_env=para_env, context=blacs_env)
-         CALL cp_fm_create(fm4, fm_struct_c)
          ALLOCATE (fnorm(nmo, nspin), ecount(natom, 3, nspin), prmao(natom, nspin))
          ecount = 0
          prmao = 0.0_dp
@@ -244,8 +241,7 @@ CONTAINS
             CALL get_mo_set(mos(ispin), mo_coeff=fm_mos, homo=homo)
             CALL parallel_gemm("T", "N", nmao, nmo, nao, 1.0_dp, fm1, fm_mos, 0.0_dp, fm2)
             CALL cp_dbcsr_sm_fm_multiply(sqmat(ispin)%matrix, fm2, fm3, nmo)
-            CALL parallel_gemm("T", "N", nmo, nmo, nmao, 1.0_dp, fm2, fm3, 0.0_dp, fm4)
-            CALL cp_fm_get_diag(fm4, fnorm(1:nmo, ispin))
+            CALL contract_AB_diag(fm2, fm3, fnorm(:, ispin))
             ! fm2 are the projected MOs (in MAO basis); orthogonalize the occupied subspace
             CALL make_basis_lowdin(vmatrix=fm2, ncol=homo, matrix_s=sqmat(ispin)%matrix)
             ! pmat
@@ -377,10 +373,8 @@ CONTAINS
          CALL cp_fm_release(fm1)
          CALL cp_fm_release(fm2)
          CALL cp_fm_release(fm3)
-         CALL cp_fm_release(fm4)
          CALL cp_fm_struct_release(fm_struct_a)
          CALL cp_fm_struct_release(fm_struct_b)
-         CALL cp_fm_struct_release(fm_struct_c)
 
          ! clean up
          CALL dbcsr_deallocate_matrix_set(sqmat)

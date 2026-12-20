@@ -86,7 +86,8 @@ MODULE iao_analysis
    USE min_basis_set,                   ONLY: create_minbas_set
    USE molden_utils,                    ONLY: write_mos_molden
    USE orbital_pointers,                ONLY: ncoset
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
+                                              parallel_gemm
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
@@ -1216,20 +1217,18 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'center_spread_loc'
       INTEGER, DIMENSION(6), PARAMETER                   :: list = [1, 2, 3, 4, 7, 9]
 
-      INTEGER                                            :: handle, i, iop, iorb, ispin, nao, norb, &
-                                                            nspin
-      REAL(KIND=dp)                                      :: xmii
+      INTEGER                                            :: handle, i, iop, iorb, ispin, norb, nspin
+      REAL(KIND=dp), ALLOCATABLE                         :: diag(:)
       REAL(KIND=dp), DIMENSION(3)                        :: rpoint
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: ccmat, ocvec
+      TYPE(cp_fm_type)                                   :: ocvec
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: dipmat
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type), POINTER                          :: omat, smat
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s)
+      CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s, cell=cell)
       smat => matrix_s(1, 1)%matrix
       rpoint = 0.0_dp
       nspin = SIZE(c_loc_orb)
@@ -1245,31 +1244,26 @@ CONTAINS
       CALL build_local_moment_matrix(qs_env, dipmat, 2, rpoint)
 
       DO ispin = 1, nspin
-         CALL cp_fm_get_info(c_loc_orb(ispin), nrow_global=nao, ncol_global=norb)
+         CALL cp_fm_get_info(c_loc_orb(ispin), ncol_global=norb)
          CALL cp_fm_create(ocvec, c_loc_orb(ispin)%matrix_struct)
-         NULLIFY (fm_struct)
-         CALL cp_fm_struct_create(fm_struct, nrow_global=norb, ncol_global=norb, &
-                                  template_fmstruct=c_loc_orb(ispin)%matrix_struct)
-         CALL cp_fm_create(ccmat, fm_struct)
-         CALL cp_fm_struct_release(fm_struct)
+         ALLOCATE (diag(norb))
          DO i = 1, 6
             iop = list(i)
             omat => dipmat(iop)%matrix
             CALL cp_dbcsr_sm_fm_multiply(omat, c_loc_orb(ispin), ocvec, ncol=norb)
-            CALL parallel_gemm('T', 'N', norb, norb, nao, 1.0_dp, c_loc_orb(ispin), ocvec, &
-                               0.0_dp, ccmat)
-            DO iorb = 1, norb
-               CALL cp_fm_get_element(ccmat, iorb, iorb, xmii)
-               IF (iop <= 3) THEN
-                  moments(iop, iorb, ispin) = moments(iop, iorb, ispin) + xmii
-                  moments(4, iorb, ispin) = moments(4, iorb, ispin) - xmii**2
-               ELSE
-                  moments(4, iorb, ispin) = moments(4, iorb, ispin) + xmii
-               END IF
-            END DO
+            CALL contract_AB_diag(c_loc_orb(ispin), ocvec, diag)
+            IF (iop <= 3) THEN
+               moments(iop, 1:norb, ispin) = diag
+               moments(4, 1:norb, ispin) = moments(4, 1:norb, ispin) - diag**2
+            ELSE
+               moments(4, 1:norb, ispin) = moments(4, 1:norb, ispin) + diag
+            END IF
          END DO
          CALL cp_fm_release(ocvec)
-         CALL cp_fm_release(ccmat)
+         DEALLOCATE (diag)
+         DO iorb = 1, norb
+            moments(1:3, iorb, ispin) = pbc(moments(1:3, iorb, ispin), cell)
+         END DO
       END DO
 
       DO i = 1, 9
@@ -1277,13 +1271,6 @@ CONTAINS
          DEALLOCATE (dipmat(i)%matrix)
       END DO
       DEALLOCATE (dipmat)
-
-      CALL get_qs_env(qs_env=qs_env, cell=cell)
-      DO ispin = 1, nspin
-         DO iorb = 1, norb
-            moments(1:3, iorb, ispin) = pbc(moments(1:3, iorb, ispin), cell)
-         END DO
-      END DO
 
       CALL timestop(handle)
 
@@ -1304,14 +1291,13 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: z
       INTEGER                                            :: dim_op, handle, i, idir, ispin, istate, &
-                                                            j, jdir, nao, norb, nspin
+                                                            j, jdir, norb, nspin
       REAL(dp), DIMENSION(3)                             :: c, cpbc
       REAL(dp), DIMENSION(6)                             :: weights
       REAL(KIND=dp)                                      :: imagpart, realpart, spread_i, spread_ii
+      REAL(KIND=dp), ALLOCATABLE                         :: zdiag(:, :, :)
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type)                                   :: opvec
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: zij
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: op_sm_set
 
@@ -1338,24 +1324,16 @@ CONTAINS
 
       nspin = SIZE(c_loc_orb, 1)
       DO ispin = 1, nspin
-         CALL cp_fm_get_info(c_loc_orb(ispin), nrow_global=nao, ncol_global=norb)
+         CALL cp_fm_get_info(c_loc_orb(ispin), ncol_global=norb)
          CALL cp_fm_create(opvec, c_loc_orb(ispin)%matrix_struct)
-         NULLIFY (fm_struct)
-         CALL cp_fm_struct_create(fm_struct, nrow_global=norb, ncol_global=norb, &
-                                  template_fmstruct=c_loc_orb(ispin)%matrix_struct)
-         ALLOCATE (zij(2, dim_op))
-
-         ! Compute zij here
+         ALLOCATE (zdiag(norb, 2, dim_op))
          DO i = 1, dim_op
             DO j = 1, 2
-               CALL cp_fm_create(zij(j, i), fm_struct)
-               CALL cp_fm_set_all(zij(j, i), 0.0_dp)
                CALL cp_dbcsr_sm_fm_multiply(op_sm_set(j, i)%matrix, c_loc_orb(ispin), opvec, ncol=norb)
-               CALL parallel_gemm("T", "N", norb, norb, nao, 1.0_dp, c_loc_orb(ispin), opvec, 0.0_dp, zij(j, i))
+               CALL contract_AB_diag(c_loc_orb(ispin), opvec, zdiag(:, j, i))
             END DO
          END DO
 
-         CALL cp_fm_struct_release(fm_struct)
          CALL cp_fm_release(opvec)
 
          DO istate = 1, norb
@@ -1363,8 +1341,8 @@ CONTAINS
             spread_i = 0.0_dp
             spread_ii = 0.0_dp
             DO jdir = 1, dim_op
-               CALL cp_fm_get_element(zij(1, jdir), istate, istate, realpart)
-               CALL cp_fm_get_element(zij(2, jdir), istate, istate, imagpart)
+               realpart = zdiag(istate, 1, jdir)
+               imagpart = zdiag(istate, 2, jdir)
                z = CMPLX(realpart, imagpart, dp)
                spread_i = spread_i - weights(jdir)* &
                           LOG(realpart*realpart + imagpart*imagpart)/twopi/twopi
@@ -1383,7 +1361,7 @@ CONTAINS
             moments(5, istate, ispin) = spread_ii
          END DO
 
-         CALL cp_fm_release(zij)
+         DEALLOCATE (zdiag)
 
       END DO
 
