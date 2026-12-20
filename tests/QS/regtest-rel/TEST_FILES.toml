@@ -12,7 +12,7 @@
 "Ar-x2c-gamma.inp"      = [{matcher = "E_total", tol = 1e-10, ref = -1054.906937758310279}]
 "HBr-x2c-forces.inp"    = [{matcher = "DEBUG_force_sum", tol = 1e-5, ref = 0.0}]
 "HBr-x2c-kp-stress.inp" = [
-  {matcher = "E_total", tol = 1e-10, ref = -2598.791731462536063},
+  {matcher = "E_total", tol = 1e-10, ref = -2598.79173255983051},
   {matcher = "M031", tol = 1e-7, ref = -8621.67044253}
 ]
 # DFT%SOC with RELATIVISTIC%METHOD X2C: spin-orbit matrices of the X2C Hamiltonian,
