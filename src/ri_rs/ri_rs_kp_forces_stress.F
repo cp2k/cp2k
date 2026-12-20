@@ -190,14 +190,28 @@ CONTAINS
       DO i_cell = 1, n_cell
          IF (n_owned_k == 0) EXIT
          CALL ao_image_values_on_grid(ri_rs_kp, ri_rs_kp%ri_rs%grid_points, i_cell, ao_values, ao_gradients)
+         IF (ALL(ao_gradients == 0.0_dp)) CYCLE
+
+         ! Only the gradients are needed below. Reuse the AO value buffer for Ξ(R)
+         ! to keep the force and virial sums in their original order.
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC, 1) &
+         !$OMP SHARED(ri_rs_kp, ao_values, ao_gradients, phases, xi, i_cell, n_grid) &
+         !$OMP PRIVATE(i_mu, ispin, l)
+         DO i_mu = 1, ri_rs_kp%n_ao
+            DO l = 1, n_grid
+               ao_values(l, i_mu) = 0.0_dp
+               IF (ALL(ao_gradients(:, l, i_mu) == 0.0_dp)) CYCLE
+               DO ispin = 1, SIZE(xi, 4)
+                  ao_values(l, i_mu) = ao_values(l, i_mu) + REAL(SUM(phases(i_cell, :)*xi(l, i_mu, :, ispin)), dp)
+               END DO
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
          DO i_mu = 1, ri_rs_kp%n_ao
             atom_mu = atom_of_ao(i_mu)
             position_mu(:) = image_position(ri_rs_kp, atom_mu, ri_rs_kp%ao_image_cells(:, i_cell))
             DO l = 1, n_grid
-               xi_R = 0.0_dp
-               DO ispin = 1, SIZE(xi, 4)
-                  xi_R = xi_R + REAL(SUM(phases(i_cell, :)*xi(l, i_mu, :, ispin)), dp)
-               END DO
+               xi_R = ao_values(l, i_mu)
                IF (xi_R == 0.0_dp) CYCLE
                atom_l = ri_rs_kp%ri_rs%grid_point_atom(l)
                term(:) = 2.0_dp*xi_R*ao_gradients(:, l, i_mu)
