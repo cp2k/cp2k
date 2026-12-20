@@ -2201,7 +2201,7 @@ CONTAINS
       ALLOCATE (source(kplocal, nspin))
       DO ispin = 1, nspin
          DO ikp = 1, kplocal
-            ASSOCIATE (src => source(ikp, ispin), env => kp(ikp))
+            ASSOCIATE (src => source(ikp, ispin))
                IF (PRESENT(pmat_ext)) THEN
                   src%matrix_struct => pmat_ext(ikp, 1, ispin)%matrix_struct
                   src%re => pmat_ext(ikp, 1, ispin)%local_data
@@ -2213,18 +2213,18 @@ CONTAINS
                      src%im => pmat_ext(ikp, 2, ispin)%local_data
                   END IF
                ELSE
-                  src%matrix_struct => env%density_struct
+                  src%matrix_struct => kp(ikp)%density_struct
                   IF (kpoint%use_real_wfn) THEN
                      IF (wtype) THEN
-                        src%re => env%wmat(ispin)%local_data
+                        src%re => kp(ikp)%wmat(ispin)%local_data
                      ELSE
-                        src%re => env%pmat(ispin)%local_data
+                        src%re => kp(ikp)%pmat(ispin)%local_data
                      END IF
                   ELSE
                      IF (wtype) THEN
-                        src%z => env%cwmat(ispin)%local_data
+                        src%z => kp(ikp)%cwmat(ispin)%local_data
                      ELSE
-                        src%z => env%cpmat(ispin)%local_data
+                        src%z => kp(ikp)%cpmat(ispin)%local_data
                      END IF
                   END IF
                END IF
