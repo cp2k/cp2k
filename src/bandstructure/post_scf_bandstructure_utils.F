@@ -102,6 +102,7 @@ MODULE post_scf_bandstructure_utils
                                               evolt
    USE post_scf_bandstructure_types,    ONLY: band_edges_type,&
                                               post_scf_bandstructure_type,&
+                                              soc_window_type,&
                                               stabilize_exp
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
@@ -153,12 +154,6 @@ MODULE post_scf_bandstructure_utils
              greens_function_half_exponent
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
-
-   TYPE :: soc_window_type
-      INTEGER :: first(2) = 1  ! First MO for each spin
-      INTEGER :: n_mo = 0      ! Number of MOs per spin
-      INTEGER :: offset = 0    ! Columns before this window in each projected spin block
-   END TYPE soc_window_type
 
 CONTAINS
 
@@ -2294,7 +2289,7 @@ CONTAINS
          CALL cp_cfm_create(h, soc_mo%matrix_struct)
          CALL cp_cfm_to_cfm(soc_mo, h)
       ELSE
-         CALL cp_cfm_create(h, soc_mo%matrix_struct, nrow=2*m, ncol=2*m)
+         CALL cp_cfm_create(h, soc_mo%matrix_struct, nrow=2*m, ncol=2*m, set_zero=.TRUE.)
          DO j = 0, 1
             DO i = 0, j
                CALL cp_cfm_to_cfm(soc_mo, h, m, m, 1 + window%offset + i*width, &

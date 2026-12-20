@@ -59,8 +59,8 @@ MODULE post_scf_bandstructure_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_types'
 
-   PUBLIC :: post_scf_bandstructure_type, band_edges_type, bs_env_release, store_3c_release, &
-             store_3c_type, t_destroy_1d, t_destroy_2d
+   PUBLIC :: post_scf_bandstructure_type, band_edges_type, soc_window_type, bs_env_release, &
+             store_3c_release, store_3c_type, t_destroy_1d, t_destroy_2d
 
    ! valence band maximum (VBM), conduction band minimum (CBM), direct band gap (DBG),
    ! indirect band gap (IDBG)
@@ -71,6 +71,12 @@ MODULE post_scf_bandstructure_types
                                                          IDBG = -1.0_dp, &
                                                          E_fermi = -1.0_dp
    END TYPE band_edges_type
+
+   TYPE :: soc_window_type
+      INTEGER :: first(2) = 1  ! First MO for each spin
+      INTEGER :: n_mo = 0      ! Number of MOs per spin
+      INTEGER :: offset = 0    ! Columns before this window in each projected spin block
+   END TYPE soc_window_type
 
    ! 3-center integrals of one set of atom ranges (RI, AO_1, AO_2; zero: all atoms), compressed
    ! (blk_indices, compressed) or as a tensor (t_3c)
