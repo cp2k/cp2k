@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-ftorch_ver="1.0.0"
-ftorch_sha256="c4b6741e582623b7ecaecd59d02f779e8a6f6017f8068c85da8a034f468df375"
+ftorch_ver="2.0.0"
+ftorch_sha256="825cf3772720a651ed82b314ddaf0147b3469b0220228363fda3c1b5dc276893"
 ftorch_pkg="FTorch-${ftorch_ver}.tar.gz"
 ftorch_urlpath="https://github.com/Cambridge-ICCS/FTorch/archive/refs/tags"
 
@@ -59,8 +59,8 @@ case "${with_skala_ftorch}" in
       rm -rf "FTorch-${ftorch_ver}" "${pkg_install_dir}"
       tar -xzf "${ftorch_pkg}"
 
-      mkdir -p build_ftorch
-      cd build_ftorch
+      mkdir -p "build_ftorch-${ftorch_ver}"
+      cd "build_ftorch-${ftorch_ver}"
 
       # Set GPU device option if CUDA is enabled
       if [ "${ENABLE_CUDA}" = "__TRUE__" ]; then
