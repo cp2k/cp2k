@@ -2118,9 +2118,10 @@ CONTAINS
 !> \param overlap_rs ...
 !> \param mixed_aux_orb ...
 !> \param add_weights if present, add weighted blocks to denmat. Weights follow sab_nl.
+!> \param cpmat_ext Optional external complex FMs by local k point and spin.
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform(kpoint, denmat, wtype, tempmat, sab_nl, fmwork, for_aux_fit, &
-                                       pmat_ext, overlap_rs, mixed_aux_orb, add_weights)
+                                       pmat_ext, overlap_rs, mixed_aux_orb, add_weights, cpmat_ext)
 
       TYPE(kpoint_type), POINTER                         :: kpoint
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
@@ -2136,6 +2137,7 @@ CONTAINS
          POINTER                                         :: overlap_rs
       LOGICAL, OPTIONAL                                  :: mixed_aux_orb
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: add_weights(:)
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: cpmat_ext(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform'
 
@@ -2198,11 +2200,18 @@ CONTAINS
 
       ! Borrow one common view for ordinary P, W, auxiliary and external matrices.
       kplocal = kpoint%kp_range(2) - kpoint%kp_range(1) + 1
+      IF (PRESENT(cpmat_ext)) THEN
+         CPASSERT(.NOT. PRESENT(pmat_ext))
+         CPASSERT(ALL(SHAPE(cpmat_ext) == [kplocal, nspin]))
+      END IF
       ALLOCATE (source(kplocal, nspin))
       DO ispin = 1, nspin
          DO ikp = 1, kplocal
             ASSOCIATE (src => source(ikp, ispin))
-               IF (PRESENT(pmat_ext)) THEN
+               IF (PRESENT(cpmat_ext)) THEN
+                  src%matrix_struct => cpmat_ext(ikp, ispin)%matrix_struct
+                  src%z => cpmat_ext(ikp, ispin)%local_data
+               ELSE IF (PRESENT(pmat_ext)) THEN
                   src%matrix_struct => pmat_ext(ikp, 1, ispin)%matrix_struct
                   src%re => pmat_ext(ikp, 1, ispin)%local_data
                   IF (.NOT. kpoint%use_real_wfn) THEN
@@ -2815,7 +2824,7 @@ CONTAINS
       inter => kpoint%para_env_inter_kp
       local = para_env%num_pe == 1
       kplocal = SIZE(source, 1)
-      nc = MERGE(1, 2, kpoint%use_real_wfn)
+      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z) .OR. ASSOCIATED(source(1, 1)%im))
       fms => source(1, 1)%matrix_struct
       same_layout = .TRUE.
       DO ispin = 1, SIZE(source, 2)
@@ -2978,7 +2987,7 @@ CONTAINS
       ngroup = inter%num_pe
       mine = inter%mepos + 1
       local_k = SIZE(source)
-      nc = MERGE(1, 2, kpoint%use_real_wfn)
+      nc = MERGE(2, 1, ASSOCIATED(source(1)%z) .OR. ASSOCIATED(source(1)%im))
       tile_size = INT(nrow, int_8)*ncol
       ! Avoid default-integer overflow, including float-rounded partition limits.
       nel = 0
