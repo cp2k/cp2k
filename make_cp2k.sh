@@ -347,6 +347,7 @@ fi
 
 export BUILD_PATH="${BUILD_PATH:-${CP2K_ROOT}}"
 export INSTALL_PREFIX="${INSTALL_PREFIX:-${CP2K_ROOT}/install}"
+SPACK_PATH="" # default: BUILD_PATH
 
 # Parse flags
 while [[ $# -gt 0 ]]; do
@@ -370,8 +371,8 @@ while [[ $# -gt 0 ]]; do
       shift 1
       ;;
     -bp | --build_path)
-      if (($# > 1)); then
-        BUILD_PATH="$(realpath "${2}")"
+      if (($# > 1)) && [[ -n "${2}" ]]; then
+        BUILD_PATH="$(absolute_path "${2}")"
       else
         echo "ERROR: No build path argument found for flag \"${1}\""
         exit 1
@@ -699,8 +700,8 @@ while [[ $# -gt 0 ]]; do
       shift 1
       ;;
     -ip | --install_path | --install_prefix)
-      if (($# > 1)); then
-        INSTALL_PREFIX="$(realpath "${2}")"
+      if (($# > 1)) && [[ -n "${2}" ]]; then
+        INSTALL_PREFIX="$(absolute_path "${2}")"
       else
         echo "ERROR: No install path argument found for flag \"${1}\""
         exit 1
@@ -808,6 +809,15 @@ while [[ $# -gt 0 ]]; do
     -rc | --rebuild_cp2k)
       REBUILD_CP2K="yes"
       shift 1
+      ;;
+    -sp | --spack_path)
+      if (($# > 1)) && [[ -n "${2}" ]]; then
+        SPACK_PATH="$(absolute_path "${2}")"
+      else
+        echo "ERROR: No Spack path argument found for flag \"${1}\""
+        exit 1
+      fi
+      shift 2
       ;;
     -t | --test)
       RUN_TEST="yes"
@@ -1011,6 +1021,9 @@ export ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_SHARED_LIB
   REBUILD_CP2K RUN_BENCHMARK RUN_TEST TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
   VERBOSE_FLAG VERBOSE_MAKEFILE VERBOSE_SPACK
 
+# The Spack folder is created in the build path by default
+SPACK_PATH="${SPACK_PATH:-${BUILD_PATH}}"
+
 # Show help if requested
 if [[ "${HELP}" == "yes" ]]; then
   echo ""
@@ -1039,6 +1052,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-preset (asan | native-gnu-x86_64 | native-gnu-arm64 | native-intel | none)]"
   echo "                    [-rc | --rebuild_cp2k]"
   echo "                    [-si | --system_info]"
+  echo "                    [-sp | --spack_path PATH]"
   echo "                    [-t | --test \"TESTOPTS\"]"
   echo "                    [-ta | --test_ase]"
   echo "                    [-tc | --test_coverage]"
@@ -1052,7 +1066,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " -ase                  : Build CP2K with ASE support"
   echo " --build_deps          : Force a rebuild of all CP2K dependencies from scratch (removes the spack folder)"
   echo " --build_deps_only     : Rebuild ONLY the CP2K dependencies from scratch (removes the spack folder)"
-  echo " --build_path          : Define the CP2K build path (default: ${CP2K_ROOT})"
+  echo " --build_path          : Define the path in which the build folder is created (default: ${CP2K_ROOT})"
   echo " --build_static_libcp2k: Build a static CP2K library libcp2k.a instead of the default shared one libcp2k.so"
   echo " --build_type          : Set preferred CMake build type for CP2K (default: \"Release\")"
   echo " --check_conventions   : Check compliance with CP2K's coding conventions"
@@ -1076,6 +1090,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout"
   echo "                         and quit without building anything (all other output goes to stderr)"
   echo " --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)"
+  echo " --spack_path          : Define the path in which the spack folder with the CP2K dependencies is created"
+  echo "                         (default: the path defined by --build_path)"
   echo " --system_info         : Print information about the system (OS, hardware, tools) and quit,"
   echo "                         e.g. to be included in a bug report"
   echo " --test                : Perform a regression test run after a successful build"
@@ -1086,17 +1102,18 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --use_cache           : Use a \"folder\", a \"MinIO\" object storage container (requires podman) or \"no\" cache"
   echo "                         Set the environment variable SPACK_CACHE to specify the folder name, e.g."
   echo "                         SPACK_CACHE=\"file://${CP2K_ROOT}/spack_cache\" (default)"
+  echo "                         The Spack bootstrap store is also kept in that folder"
   echo " --use_externals       : Use external packages installed on the host system. This results in much"
   echo "                         faster build times, but it can also cause conflicts with outdated packages"
   echo "                         pulled in from the host system, e.g. old python or gcc versions"
   echo " --verbose             : Write verbose output"
   echo ""
   echo "Hints:"
-  echo " - Remove the folder ${CP2K_ROOT}/build to (re)build CP2K from scratch"
+  echo " - Remove the folder ${BUILD_PATH}/build to (re)build CP2K from scratch"
   echo "   (see also --rebuild_cp2k flag)"
-  echo " - Remove the folder ${CP2K_ROOT}/spack to (re)build CP2K and all its dependencies from scratch"
+  echo " - Remove the folder ${SPACK_PATH}/spack to (re)build CP2K and all its dependencies from scratch"
   echo "   (see also --build_deps flag)"
-  echo " - The folder ${CP2K_ROOT}/install is updated after each successful run"
+  echo " - The folder ${INSTALL_PREFIX} is updated after each successful run"
   echo " - Set the environment variable REPORT_LOG to a file name to write the output of the"
   echo "   optional checks and tests (e.g. --check_conventions, --test) also to that file"
   echo ""
@@ -1159,6 +1176,7 @@ echo "RUN_TEST            = ${RUN_TEST}"
 if [[ "${RUN_TEST}" == "yes" ]]; then
   echo "TESTOPTS            = \"${TESTOPTS}\""
 fi
+echo "SPACK_PATH          = ${SPACK_PATH}"
 echo "TEST_ASE            = ${TEST_ASE}"
 echo "TEST_CMAKE_CONFIG   = ${TEST_CMAKE_CONFIG}"
 echo "TEST_COVERAGE       = ${TEST_COVERAGE}"
@@ -1350,7 +1368,7 @@ export VERSION=${CP2K_VERSION%%-*}
 
 # Spack version and installation path
 export SPACK_VERSION="${SPACK_VERSION:-1.2.3}"
-export SPACK_BUILD_PATH="${BUILD_PATH}/spack"
+export SPACK_BUILD_PATH="${SPACK_PATH}/spack"
 export SPACK_ROOT="${SPACK_BUILD_PATH}/spack"
 
 # Isolate user configuration for spack
@@ -1422,7 +1440,7 @@ echo ""
 
 # If requested, remove the spack folder for (re)building all CP2K dependencies
 if [[ "${BUILD_DEPS}" == "always" ]]; then
-  for folder in ${SPACK_BUILD_PATH} ${CMAKE_BUILD_PATH} ${INSTALL_PREFIX}; do
+  for folder in "${SPACK_BUILD_PATH}" "${CMAKE_BUILD_PATH}" "${INSTALL_PREFIX}"; do
     if [[ -d "${folder}" ]]; then
       echo "Removing folder \"${folder}\""
       rm -rf "${folder}"
@@ -1432,7 +1450,7 @@ fi
 
 # If requested, remove the build folder for (re)building CP2K
 if [[ "${REBUILD_CP2K}" == "yes" ]]; then
-  for folder in ${CMAKE_BUILD_PATH} ${INSTALL_PREFIX}; do
+  for folder in "${CMAKE_BUILD_PATH}" "${INSTALL_PREFIX}"; do
     if [[ -d "${folder}" ]]; then
       echo "Removing folder \"${folder}\""
       rm -rf "${folder}"

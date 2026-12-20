@@ -30,6 +30,20 @@ retry_download() {
   return 1
 }
 
+# Print the absolute path of the given path. Unlike realpath, this works also on
+# macOS if the path does not exist and on Linux if its parent folder does not exist
+absolute_path() {
+  local path="${1}" missing=""
+  [[ "${path}" == /* ]] || path="${PWD}/${path}"
+  while [[ ! -d "${path}" ]]; do
+    missing="/$(basename "${path}")${missing}"
+    path="$(dirname "${path}")"
+  done
+  path="$(cd "${path}" && pwd -P)"
+  path="${path%/}${missing}"
+  echo "${path:-/}"
+}
+
 # Write the given variables as KEY=value lines to stdout, or as unset KEY lines
 # for unset variables, so that loading a configuration reproduces its state
 write_config() {

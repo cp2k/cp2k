@@ -132,8 +132,14 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
   source "${SPACK_ROOT}/share/spack/setup-env.sh"
 
   # Keep the Spack bootstrap store (e.g. clingo) outside of the Spack folder, which is removed by
-  # the (-bd | --build_deps) flag, because a bootstrap from source can take several minutes
-  SPACK_BOOTSTRAP_ROOT="${CP2K_ROOT}/spack_cache/bootstrap"
+  # the (-bd | --build_deps) flag, because a bootstrap from source can take several minutes.
+  # It is kept in the folder used as Spack cache, if any.
+  if [[ "${SPACK_CACHE}" == file:///* ]]; then
+    SPACK_BOOTSTRAP_ROOT="${SPACK_CACHE#file://}"
+    SPACK_BOOTSTRAP_ROOT="${SPACK_BOOTSTRAP_ROOT%% *}/bootstrap" # drop additional options
+  else
+    SPACK_BOOTSTRAP_ROOT="${CP2K_ROOT}/spack_cache/bootstrap"
+  fi
   if ! spack bootstrap root "${SPACK_BOOTSTRAP_ROOT}" &> /dev/null; then
     echo "ERROR: Setting the Spack bootstrap store to ${SPACK_BOOTSTRAP_ROOT} failed"
     exit 1
