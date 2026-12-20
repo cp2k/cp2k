@@ -46,7 +46,7 @@ MODULE xas_tdp_methods
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: &
-        cp_fm_copy_general, cp_fm_create, cp_fm_get_diag, cp_fm_get_info, cp_fm_get_submatrix, &
+        cp_fm_copy_general, cp_fm_create, cp_fm_get_info, cp_fm_get_submatrix, &
         cp_fm_read_unformatted, cp_fm_release, cp_fm_set_all, cp_fm_to_fm, cp_fm_to_fm_submat, &
         cp_fm_type, cp_fm_write_unformatted
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -81,7 +81,8 @@ MODULE xas_tdp_methods
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
+                                              parallel_gemm
    USE parallel_rng_types,              ONLY: UNIFORM,&
                                               rng_stream_type
    USE particle_methods,                ONLY: get_particle_set
@@ -1510,8 +1511,8 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      INTEGER                                            :: at_index, i, iat, imo, ispin, l, my_mo, &
-                                                            n_search, n_states, nao, ndo_so, nj, &
+      INTEGER                                            :: at_index, first_col, i, iat, imo, ispin, &
+                                                            l, my_mo, n_search, n_states, nao, nj, &
                                                             nsgf_kind, nsgf_sto, nspins, &
                                                             output_unit, zval
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: my_mos
@@ -1527,8 +1528,8 @@ CONTAINS
       REAL(dp), DIMENSION(:), POINTER                    :: mo_evals, zeta
       REAL(dp), DIMENSION(:, :), POINTER                 :: overlap_matrix, tmp_coeff
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_struct_type), POINTER                   :: eval_mat_struct, gs_struct, matrix_struct
-      TYPE(cp_fm_type)                                   :: eval_mat, work_mat
+      TYPE(cp_fm_struct_type), POINTER                   :: gs_struct, matrix_struct
+      TYPE(cp_fm_type)                                   :: work_mat
       TYPE(cp_fm_type), POINTER                          :: gs_coeffs, mo_coeff
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(gto_basis_set_type), POINTER                  :: kind_basis_set, sto_to_gto_basis_set
@@ -1541,7 +1542,7 @@ CONTAINS
       NULLIFY (sto_basis_set, sto_to_gto_basis_set, qs_kind_set, kind_basis_set, lq, nq, zeta)
       NULLIFY (overlap_matrix, mos, mo_coeff, mos_of_ex_atoms, tmp_coeff, first_sgf, particle_set)
       NULLIFY (mo_evals, matrix_ks, para_env, blacs_env)
-      NULLIFY (eval_mat_struct, gs_struct, gs_coeffs)
+      NULLIFY (gs_struct, gs_coeffs)
 
       output_unit = cp_logger_get_default_io_unit()
 
@@ -1771,54 +1772,19 @@ CONTAINS
                END DO
             END DO
 
-!           MO have been rotated or non-physical ROKS MO eigrenvalues:
-!           => need epsilon_ij = <psi_i|F|psi_j> = sum_{pq} c_{qi}c_{pj} F_{pq}
-!           Note: only have digonal elements by construction
-            ndo_so = nspins*n_states
+            ! ROKS applies both KS matrices to the same donor orbitals.
+            ALLOCATE (donor_state%energy_evals(n_states, MERGE(2, nspins, xas_tdp_control%do_roks)))
+            ALLOCATE (diag(n_states))
             CALL cp_fm_create(work_mat, gs_struct)
-            CALL cp_fm_struct_create(eval_mat_struct, nrow_global=ndo_so, ncol_global=ndo_so, &
-                                     para_env=para_env, context=blacs_env)
-            CALL cp_fm_create(eval_mat, eval_mat_struct)
-            ALLOCATE (diag(ndo_so))
-
-            IF (.NOT. xas_tdp_control%do_roks) THEN
-
-               ALLOCATE (donor_state%energy_evals(n_states, nspins))
-               donor_state%energy_evals = 0.0_dp
-
-!              Compute gs_coeff^T * matrix_ks * gs_coeff to get the epsilon_ij matrix
-               DO ispin = 1, nspins
-                  CALL cp_dbcsr_sm_fm_multiply(matrix_ks(ispin)%matrix, gs_coeffs, work_mat, ncol=ndo_so)
-                  CALL parallel_gemm('T', 'N', ndo_so, ndo_so, nao, 1.0_dp, gs_coeffs, work_mat, 0.0_dp, eval_mat)
-
-!                 Put the epsilon_ii into the donor_state. No off-diagonal element because of subset diag
-                  CALL cp_fm_get_diag(eval_mat, diag)
-                  donor_state%energy_evals(:, ispin) = diag((ispin - 1)*n_states + 1:ispin*n_states)
-
-               END DO
-
-            ELSE
-               ! If ROKS, slightly different procedure => 2 KS matrices but one type of MOs
-               ALLOCATE (donor_state%energy_evals(n_states, 2))
-               donor_state%energy_evals = 0.0_dp
-
-!              Compute gs_coeff^T * matrix_ks * gs_coeff to get the epsilon_ij matrix
-               DO ispin = 1, 2
-                  CALL cp_dbcsr_sm_fm_multiply(matrix_ks(ispin)%matrix, gs_coeffs, work_mat, ncol=ndo_so)
-                  CALL parallel_gemm('T', 'N', ndo_so, ndo_so, nao, 1.0_dp, gs_coeffs, work_mat, 0.0_dp, eval_mat)
-
-                  CALL cp_fm_get_diag(eval_mat, diag)
-                  donor_state%energy_evals(:, ispin) = diag(:)
-
-               END DO
-
-               DEALLOCATE (diag)
-            END IF
-
-!           Clean-up
+            DO ispin = 1, SIZE(donor_state%energy_evals, 2)
+               first_col = MERGE(1, (ispin - 1)*n_states + 1, xas_tdp_control%do_roks)
+               CALL cp_dbcsr_sm_fm_multiply(matrix_ks(ispin)%matrix, gs_coeffs, work_mat, &
+                                            ncol=first_col + n_states - 1)
+               CALL contract_AB_diag(gs_coeffs, work_mat, diag, first_col)
+               donor_state%energy_evals(:, ispin) = diag
+            END DO
             CALL cp_fm_release(work_mat)
-            CALL cp_fm_release(eval_mat)
-            CALL cp_fm_struct_release(eval_mat_struct)
+            DEALLOCATE (diag)
 
          END IF ! do_localize and/or ROKS
 
