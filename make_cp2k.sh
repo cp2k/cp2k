@@ -1119,7 +1119,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo ""
   echo "Packages: all | ace | cosma | deepmd | dftd4 | dlaf | elpa | gauxc | greenx | hdf5 | libfci |"
   echo "          libgint | libint2 | libsmeagol | libtorch | libvdwxc | libxs | mimic | openpmd | pexsi | plumed |"
-  echo "          sirius | spfft | spglib | spla | tblite | trexio | vori "
+  echo "          sirius | spfft | spglib | spla | taco | tblite | trexio | vori "
   echo ""
   echo "Features: cray_pm_accel_energy | cusolver_mp | dbm_gpu | elpa_gpu | grid_gpu | libxc_gpu | fft_gpu |"
   echo "          spla_gemm_offloading | unified_memory"
