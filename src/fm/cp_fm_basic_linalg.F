@@ -761,7 +761,8 @@ CONTAINS
 !>      sum_{i,j}(matrix_a(i,j)*matrix_b(i,j))
 !> \param matrix_a a matrix
 !> \param matrix_b another matrix
-!> \param trace ...
+!> \param trace Frobenius inner product
+!> \param ncol restrict the trace to the first ncol global columns
 !> \par History
 !>      11.06.2001 Creation (Matthias Krack)
 !>      12.2002 added doc [fawzi]
@@ -769,10 +770,11 @@ CONTAINS
 !> \note
 !>      note the transposition of matrix_a!
 ! **************************************************************************************************
-   SUBROUTINE cp_fm_trace_a0b0t0(matrix_a, matrix_b, trace)
+   SUBROUTINE cp_fm_trace_a0b0t0(matrix_a, matrix_b, trace, ncol)
 
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_b
       REAL(KIND=dp), INTENT(OUT)                         :: trace
+      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_trace_a0b0t0'
 
@@ -795,8 +797,13 @@ CONTAINS
 
       nrow_local = MIN(matrix_a%matrix_struct%nrow_locals(myprow), matrix_b%matrix_struct%nrow_locals(myprow))
       ncol_local = MIN(matrix_a%matrix_struct%ncol_locals(mypcol), matrix_b%matrix_struct%ncol_locals(mypcol))
+      IF (PRESENT(ncol)) THEN
+         CPASSERT(ncol >= 0)
+         CPASSERT(ncol <= matrix_a%matrix_struct%ncol_global)
+         CPASSERT(ncol <= matrix_b%matrix_struct%ncol_global)
+         ncol_local = COUNT(matrix_a%matrix_struct%col_indices(:ncol_local) <= ncol)
+      END IF
 
-      ! cries for an accurate_dot_product
       trace = accurate_dot_product(a(1:nrow_local, 1:ncol_local), &
                                    b(1:nrow_local, 1:ncol_local))
 
