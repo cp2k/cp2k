@@ -204,7 +204,7 @@ CONTAINS
       ELSE
          ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
          ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
-         CALL collect_band_bloch_orbitals(bs_env, gwkp_env%band_orbitals)
+         CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
          ALLOCATE (occupations(bs_env%n_ao, (nkp - 1)/bs_env%para_env%num_pe + 1, bs_env%n_spin))
          DO ispin = 1, bs_env%n_spin
             CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &

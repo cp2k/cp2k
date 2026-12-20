@@ -68,6 +68,7 @@ MODULE gw_ri_rs_kp_q0_corr
                                               z_one,&
                                               z_zero
    USE mathlib,                         ONLY: det_3x3,&
+                                              diag_complex,&
                                               diamat_all,&
                                               gauss_legendre,&
                                               get_pseudo_inverse_diag,&
@@ -204,17 +205,18 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_point_correction'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: dipole(:, :, :, :, :), eps_P_cartesian(:, :), &
-         F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), intraband_head(:, :, :), &
-         metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), pi_cartesian(:, :), &
-         response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
-         time_response(:, :, :), V_sqrt_zero(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE :: dense_head(:, :, :), dipole(:, :, :, :, :), &
+         eps_P_cartesian(:, :), F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), &
+         intraband_head(:, :, :), metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), &
+         pi_cartesian(:, :), response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
+         time_head_gw_k_mesh(:, :, :), time_response(:, :, :), V_sqrt_zero(:, :)
       INTEGER                                            :: first_row, handle, i, ikp, ispin, j_w, &
-                                                            n_grid
+                                                            n_grid, t
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :)
       INTEGER, DIMENSION(2)                              :: first_empty, last_occupied
       LOGICAL                                            :: is_slab
-      REAL(KIND=dp)                                      :: slab_b(3, 2), thomas_fermi_k2, volume
+      REAL(KIND=dp)                                      :: pi_trace_gw_k_mesh, slab_b(3, 2), &
+                                                            thomas_fermi_k2, volume
       REAL(KIND=dp), ALLOCATABLE                         :: free_carrier_screening(:), q_mesh(:, :), &
                                                             response_tensor(:, :, :), &
                                                             shell_weights(:), xi(:)
@@ -265,10 +267,21 @@ CONTAINS
       END DO
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
-      CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
-                                       bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), gwkp_env%eigenvalues_G, &
-                                       last_occupied(1:bs_env%n_spin), &
-                                       first_empty(1:bs_env%n_spin), volume, dipole, intraband_head)
+      IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence)) THEN
+         ! all-electron GW: the transition moments need the eigenvectors of H(k); the orbitals
+         ! projected onto the valence basis are none (∂H/∂k of the hard functions does not cancel)
+         CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
+                                          bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
+                                          gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
+                                          first_empty(1:bs_env%n_spin), volume, dipole, &
+                                          intraband_head, dense_head)
+      ELSE
+         CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
+                                          bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
+                                          gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
+                                          first_empty(1:bs_env%n_spin), volume, dipole, &
+                                          intraband_head)
+      END IF
       ! Static screening of the free carriers at the electronic temperature (Thomas-Fermi, Debye),
       !
       !   3D: ε_00(q, ω = 0) = ... + k²/q²,  k² = 4π s/V Σ_k w_k Σ_n (-∂f_nk/∂ε)
@@ -314,6 +327,19 @@ CONTAINS
       n_grid = bs_env%ri_rs%n_grid_points
       CALL accumulate_time_state(bs_env, gwkp_env%psi_lm_k, dipole, volume, last_occupied, &
                                  first_empty, first_row, time_response, time_head)
+      IF (ALLOCATED(dense_head)) THEN
+         IF (bs_env%unit_nr > 0) THEN
+            WRITE (bs_env%unit_nr, '(T2,A,T61,F10.3,F10.3)') &
+               'Head of χ(q → 0, τ_1), Tr/3, GW k mesh and dense k mesh:', &
+               REAL(time_head(1, 1, 1) + time_head(2, 2, 1) + time_head(3, 3, 1), dp)/3.0_dp, &
+               REAL(dense_head(1, 1, 1) + dense_head(2, 2, 1) + dense_head(3, 3, 1), dp)/3.0_dp
+         END IF
+         ! The wings come from the transitions of the GW k mesh, which bias the head and the
+         ! local-field term E†B⁻¹E in the same way: the local-field term of the GW k mesh is
+         ! scaled by the ratio of the heads of the dense and the GW k mesh.
+         CALL MOVE_ALLOC(time_head, time_head_gw_k_mesh)
+         CALL MOVE_ALLOC(dense_head, time_head)
+      END IF
       CALL metric_grid_rows(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), F_zero, first_row, SIZE(time_response, 1), metric_rows)
       DO j_w = 1, bs_env%num_time_freq_points
          CALL gamma_ao_time_response(bs_env, time_response(:, :n_grid, :), time_response(:, n_grid + 1:, :), &
@@ -325,6 +351,19 @@ CONTAINS
          CALL zgemm('C', 'N', 3, 3, bs_env%n_RI, CMPLX(fourpi, 0.0_dp, dp), &
                     eps_P_cartesian, bs_env%n_RI, response_cartesian, bs_env%n_RI, &
                     z_zero, schur_cartesian, 3)
+         IF (ALLOCATED(time_head_gw_k_mesh)) THEN
+            pi_trace_gw_k_mesh = 0.0_dp
+            DO t = 1, bs_env%num_time_freq_points
+               pi_trace_gw_k_mesh = pi_trace_gw_k_mesh + &
+                                    bs_env%time_frequency_grid%cosine_time_to_frequency(j_w, t)* &
+                                    REAL(time_head_gw_k_mesh(1, 1, t) + time_head_gw_k_mesh(2, 2, t) + &
+                                         time_head_gw_k_mesh(3, 3, t), dp)
+            END DO
+            IF (pi_trace_gw_k_mesh > 0.0_dp) THEN
+               schur_cartesian(:, :) = schur_cartesian*REAL(pi_cartesian(1, 1) + pi_cartesian(2, 2) + &
+                                                            pi_cartesian(3, 3), dp)/pi_trace_gw_k_mesh
+            END IF
+         END IF
          ! The 2D Coulomb kernel is 2π/q, the 3D one 4π/q².
          CALL zgemm('N', 'N', bs_env%n_RI, 3, bs_env%n_RI, z_one, &
                     F_external, bs_env%n_RI, response_cartesian, bs_env%n_RI, &
@@ -352,6 +391,7 @@ CONTAINS
                                      free_carrier_screening, gwkp_env%gamma_correction)
       DEALLOCATE (free_carrier_screening, intraband_head, q_mesh, response_tensor, shell_weights)
       DEALLOCATE (time_response, time_head, metric_rows)
+      IF (ALLOCATED(time_head_gw_k_mesh)) DEALLOCATE (time_head_gw_k_mesh)
       DEALLOCATE (F_external)
 
       DEALLOCATE (dipole, &
@@ -1356,7 +1396,8 @@ CONTAINS
          lo = MIN(lo, MINVAL(gwkp_env%eigenvalues_G(no + 1, 1:bs_env%nkp_scf_desymm, spin) - &
                              gwkp_env%eigenvalues_G(no, 1:bs_env%nkp_scf_desymm, spin)))
          hi = MAX(hi, MAXVAL(gwkp_env%eigenvalues_G(no + nv, 1:bs_env%nkp_scf_desymm, spin) - &
-                             gwkp_env%eigenvalues_G(1, 1:bs_env%nkp_scf_desymm, spin)))
+                             gwkp_env%eigenvalues_G(bs_env%n_frozen_core_bands + 1, &
+                                                    1:bs_env%nkp_scf_desymm, spin)))
       END DO
       IF (hi == 0.0_dp) RETURN
       IF (lo <= 0.0_dp) THEN
@@ -1658,6 +1699,8 @@ CONTAINS
       DO t = 1, bs_env%num_time_freq_points
          tau = bs_env%time_frequency_grid%imaginary_time(t)
          occ_weight(:) = EXP(-greens_function_half_exponent(bs_env, xi(1:no), tau))
+         ! the frozen core bands of all-electron GW are left out of the response, as in χ(iτ)
+         occ_weight(1:bs_env%n_frozen_core_bands) = 0.0_dp
          vir_weight(:) = EXP(-greens_function_half_exponent(bs_env, -xi(first_empty:), tau))
          DO i = 1, no
             scaled(:, i) = orbitals(first:last, i)*occ_weight(i)**2
@@ -2138,10 +2181,11 @@ CONTAINS
 !> \param dipole ...
 !> \param intraband_head head of the pairs with |ε_m - ε_n| ≤ k_BT at the frequencies ω_j > 0,
 !>        zero at T = 0
+!> \param dense_head head P_cd(τ) of χ(q → 0) from a dense k mesh (3D only, all-electron GW)
 ! **************************************************************************************************
    SUBROUTINE gw_gamma_transition_moments(bs_env, gwkp_env, kpoints, mo_coeff, eigenvalues, &
                                           last_occupied, first_empty, volume, dipole, &
-                                          intraband_head)
+                                          intraband_head, dense_head)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
@@ -2153,6 +2197,8 @@ CONTAINS
          DIMENSION(:, :, :, :, :), INTENT(OUT)           :: dipole
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :), INTENT(OUT)                 :: intraband_head
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :), INTENT(OUT), OPTIONAL       :: dense_head
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_gamma_transition_moments'
       REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
@@ -2365,6 +2411,10 @@ CONTAINS
          END DO
       END DO
       CALL para_env%sum(intraband_head)
+      IF (PRESENT(dense_head) .AND. ALL(periodic == 1)) THEN
+         CALL dense_k_mesh_chi_head(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                    n_ao, dense_head)
+      END IF
       DEALLOCATE (bloch, cell_cartesian, coeff_owned, d_cols, h_cols, nmo_spin, operators_k, phase_angle, phase_cos, &
                   phase_sin, recv_buffer, recv_counts, recv_displs, s_cols, send_counts, send_displs, &
                   weight_im, weight_re)
@@ -2686,6 +2736,212 @@ CONTAINS
          i_first = i_first + n_cols
       END DO
    END SUBROUTINE pack_image_piece
+
+! **************************************************************************************************
+!> \brief Head P_cd(τ) of χ(q → 0) from a dense Γ-centred k mesh.
+!>        On the k mesh of GW the interband transitions near the band edges are few and far apart,
+!>        and
+!>        ε⁻¹_00(ω) built from them has spurious poles between them (zeros of ε_00 between two
+!>        isolated
+!>        transitions). They enter Σ^c of the band edges through the Γ correction and split its
+!>        quasiparticle solution. H(k), S(k) and the moments are exact Bloch sums of the AO images,
+!>        so the
+!>        head is computed here on a mesh fine enough to resolve the onset of the transitions:
+!>        P_cd(τ) = Σ_kia f_k conjg(g_ia,c) g_ia,d exp[-(ε_a - ε_i)τ], g_ia,c = -i
+!>        d_ia,c/sqrt(volume),
+!>        f_k = spin_degeneracy/N_k; the frozen core bands are left out, as in χ(iτ).
+!> \param bs_env ...
+!> \param s_cols S(R), owned AO columns
+!> \param h_cols H(R) per spin, owned AO columns
+!> \param d_cols position-operator images per direction, owned AO columns
+!> \param index_to_cell ...
+!> \param cell_cartesian ...
+!> \param n_ao ...
+!> \param head_tau P_cd(τ)
+! **************************************************************************************************
+   SUBROUTINE dense_k_mesh_chi_head(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                    n_ao, head_tau)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+                                                            d_cols(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: cell_cartesian(:, :)
+      INTEGER, INTENT(IN)                                :: n_ao
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: head_tau(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dense_k_mesh_chi_head'
+      INTEGER, PARAMETER                                 :: n_mesh = 24
+      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
+
+      COMPLEX(KIND=dp), ALLOCATABLE :: bloch(:, :, :, :), coeff(:, :), g(:, :, :), h_orth(:, :), &
+         operators_k(:, :, :), projected_d(:, :), projected_h(:, :), projected_s(:, :), &
+         recv_buffer(:), u_orth(:, :), x_orth(:, :)
+      INTEGER :: c, d, first_col, first_k, first_rank_col, handle, i, i_dir, i_h, i_k, i_rank, &
+         i_s, i_spin, ib, j, j_k, k_k, n_batch, n_col, n_frozen, n_img, n_k, n_kept, n_mat, n_mo, &
+         n_rank_col, n_spin, n_time, n_virt, nocc, t
+      INTEGER, ALLOCATABLE                               :: recv_counts(:), recv_displs(:), &
+                                                            send_counts(:), send_displs(:)
+      REAL(KIND=dp)                                      :: energy_diff, f_k, time_weight, xk(3)
+      REAL(KIND=dp), ALLOCATABLE :: e_orth(:), eigenvalues(:), phase_angle(:), phase_cos(:, :), &
+         phase_sin(:, :), s_values(:), weight_im(:, :), weight_re(:, :)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+! number of k points per direction of the mesh of the head
+
+      CALL timeset(routineN, handle)
+
+      para_env => bs_env%para_env
+      n_spin = bs_env%n_spin
+      n_time = bs_env%num_time_freq_points
+      n_frozen = bs_env%n_frozen_core_bands
+      n_img = SIZE(index_to_cell, 2)
+      n_k = n_mesh**3
+      f_k = bs_env%spin_degeneracy/REAL(n_k, dp)
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T71,I3,A,I3,A,I3)') &
+            'k mesh of the head of ε for the Γ-point correction of W:', n_mesh, ' x', n_mesh, &
+            ' x', n_mesh
+      END IF
+
+      CALL rows_of_rank(n_ao, para_env%mepos, para_env%num_pe, first_col, n_rows=n_col)
+      ! matrices per k: ∂S/∂k_α, d_α, ∂H/∂k_α per spin, then S and H per spin
+      i_s = 3*(2 + n_spin) + 1
+      n_mat = i_s + n_spin
+      ALLOCATE (head_tau(3, 3, n_time), SOURCE=z_zero)
+      ALLOCATE (bloch(n_ao, n_col, n_mat, para_env%num_pe), operators_k(n_ao, n_ao, n_mat), &
+                phase_angle(n_img), phase_cos(n_img, para_env%num_pe), phase_sin(n_img, &
+                                                                                 para_env%num_pe), &
+                weight_re(n_img, para_env%num_pe), weight_im(n_img, para_env%num_pe), &
+                recv_buffer(n_ao*n_ao*n_mat), &
+                send_counts(0:para_env%num_pe - 1), send_displs(0:para_env%num_pe - 1), &
+                recv_counts(0:para_env%num_pe - 1), recv_displs(0:para_env%num_pe - 1))
+      ALLOCATE (u_orth(n_ao, n_ao), s_values(n_ao), e_orth(n_ao), eigenvalues(n_ao))
+      DO first_k = 1, n_k, para_env%num_pe
+         n_batch = MIN(para_env%num_pe, n_k - first_k + 1)
+         DO ib = 1, n_batch
+            i_k = first_k + ib - 2
+            k_k = MODULO(i_k, n_mesh)
+            j_k = MODULO(i_k/n_mesh, n_mesh)
+            i = i_k/(n_mesh*n_mesh)
+            xk(:) = REAL([i, j_k, k_k], dp)/REAL(n_mesh, dp)
+            phase_angle(:) = twopi*MATMUL(xk, REAL(index_to_cell, dp))
+            phase_cos(:, ib) = COS(phase_angle)
+            phase_sin(:, ib) = SIN(phase_angle)
+         END DO
+         bloch(:, :, :, 1:n_batch) = z_zero
+         CALL bloch_sum_columns(s_cols(:, :, :, 1), phase_cos, phase_sin, n_batch, bloch(:, :, &
+                                                                                         i_s, :))
+         DO i_spin = 1, n_spin
+            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), phase_cos, phase_sin, n_batch, &
+                                   bloch(:, :, i_s + i_spin, :))
+         END DO
+         DO i_dir = 1, 3
+            ! ∂X(k)/∂k_α = Σ_R i R_α e^{ikR} X(R)
+            DO ib = 1, n_batch
+               weight_re(:, ib) = -cell_cartesian(i_dir, :)*phase_sin(:, ib)
+               weight_im(:, ib) = cell_cartesian(i_dir, :)*phase_cos(:, ib)
+            END DO
+            CALL bloch_sum_columns(s_cols(:, :, :, 1), weight_re, weight_im, n_batch, &
+                                   bloch(:, :, i_dir, :))
+            CALL bloch_sum_columns(d_cols(:, :, :, i_dir), phase_cos, phase_sin, n_batch, &
+                                   bloch(:, :, 3 + i_dir, :))
+            DO i_spin = 1, n_spin
+               CALL bloch_sum_columns(h_cols(:, :, :, i_spin), weight_re, weight_im, n_batch, &
+                                      bloch(:, :, 3*(1 + i_spin) + i_dir, :))
+            END DO
+         END DO
+         DO i_rank = 0, para_env%num_pe - 1
+            send_displs(i_rank) = n_ao*n_col*n_mat*i_rank
+            send_counts(i_rank) = MERGE(n_ao*n_col*n_mat, 0, i_rank < n_batch)
+            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
+            recv_displs(i_rank) = n_ao*(first_rank_col - 1)*n_mat
+            recv_counts(i_rank) = MERGE(n_ao*n_rank_col*n_mat, 0, para_env%mepos < n_batch)
+         END DO
+         CALL para_env%alltoall(RESHAPE(bloch, [SIZE(bloch)]), send_counts, send_displs, &
+                                recv_buffer, recv_counts, recv_displs)
+         IF (para_env%mepos >= n_batch) CYCLE
+         DO i_rank = 0, para_env%num_pe - 1
+            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
+            operators_k(:, first_rank_col:first_rank_col + n_rank_col - 1, :) = &
+               RESHAPE(recv_buffer(recv_displs(i_rank) + 1:recv_displs(i_rank) &
+                                   + recv_counts(i_rank)), &
+                       [n_ao, n_rank_col, n_mat])
+         END DO
+         ! canonical orthogonalization X = U s^-1/2 over the overlap eigenvalues above EPS_EIGVAL
+         ! of the SCF, the same cut as for the orbitals of the GW k mesh
+         CALL diag_complex(0.5_dp*(operators_k(:, :, i_s) + CONJG(TRANSPOSE(operators_k(:, :, &
+                                                                                        i_s)))), &
+                           u_orth, s_values)
+         n_kept = COUNT(s_values > bs_env%eps_eigval_mat_s)
+         ALLOCATE (x_orth(n_ao, n_kept), h_orth(n_kept, n_kept), coeff(n_ao, n_kept))
+         j = 0
+         DO i = 1, n_ao
+            IF (s_values(i) <= bs_env%eps_eigval_mat_s) CYCLE
+            j = j + 1
+            x_orth(:, j) = u_orth(:, i)/SQRT(s_values(i))
+         END DO
+         DO i_spin = 1, n_spin
+            nocc = bs_env%n_occ(i_spin)
+            n_mo = MIN(bs_env%n_mo_retained, n_kept)
+            n_virt = n_mo - nocc
+            IF (nocc <= n_frozen .OR. n_virt <= 0) CYCLE
+            i_h = i_s + i_spin
+            h_orth(:, :) = MATMUL(CONJG(TRANSPOSE(x_orth)), MATMUL(operators_k(:, :, i_h), x_orth))
+            h_orth(:, :) = 0.5_dp*(h_orth + CONJG(TRANSPOSE(h_orth)))
+            CALL diag_complex(h_orth, u_orth(1:n_kept, 1:n_kept), e_orth(1:n_kept))
+            coeff(:, :) = MATMUL(x_orth, u_orth(1:n_kept, 1:n_kept))
+            eigenvalues(1:n_kept) = e_orth(1:n_kept)
+            ALLOCATE (projected_h(n_virt, nocc), projected_s(n_virt, nocc), projected_d(n_virt, &
+                                                                                        nocc), &
+                      g(nocc, n_virt, 3), SOURCE=z_zero)
+            DO i_dir = 1, 3
+               CALL project_virtual_occupied(operators_k(:, :, 3*(1 + i_spin) + i_dir), &
+                                             coeff(:, 1:n_mo), nocc, nocc + 1, projected_h)
+               CALL project_virtual_occupied(operators_k(:, :, i_dir), coeff(:, 1:n_mo), nocc, &
+                                             nocc + 1, &
+                                             projected_s)
+               CALL project_virtual_occupied(operators_k(:, :, 3 + i_dir), coeff(:, 1:n_mo), nocc, &
+                                             nocc + 1, &
+                                             projected_d)
+               DO i = n_frozen + 1, nocc
+                  DO j = 1, n_virt
+                     energy_diff = eigenvalues(nocc + j) - eigenvalues(i)
+                     IF (ABS(energy_diff) <= eps_degenerate) CYCLE
+                     g(i, j, i_dir) &
+                        = -gaussi*((-gaussi*projected_h(j, i) &
+                                    + gaussi*eigenvalues(nocc + j)*projected_s(j, i))/energy_diff &
+                                   + projected_d(j, i))/SQRT(bs_env%ri_rs%cell%deth)
+                  END DO
+               END DO
+            END DO
+            DO t = 1, n_time
+               DO j = 1, n_virt
+                  DO i = n_frozen + 1, nocc
+                     energy_diff = eigenvalues(nocc + j) - eigenvalues(i)
+                     time_weight = f_k*EXP(-energy_diff* &
+                                           bs_env%time_frequency_grid%imaginary_time(t))
+                     DO d = 1, 3
+                        DO c = 1, 3
+                           head_tau(c, d, t) = head_tau(c, d, t) + &
+                                               time_weight*CONJG(g(i, j, c))*g(i, j, d)
+                        END DO
+                     END DO
+                  END DO
+               END DO
+            END DO
+            DEALLOCATE (projected_h, projected_s, projected_d, g)
+         END DO
+         DEALLOCATE (x_orth, h_orth, coeff)
+      END DO
+      CALL para_env%sum(head_tau)
+      DEALLOCATE (bloch, operators_k, phase_angle, phase_cos, phase_sin, weight_re, weight_im, &
+                  recv_buffer, &
+                  send_counts, send_displs, recv_counts, recv_displs, u_orth, s_values, e_orth, &
+                  eigenvalues)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE dense_k_mesh_chi_head
 
 ! **************************************************************************************************
 !> \brief Bloch sums of AO-image column slices for a batch of k points with one GEMM each,
