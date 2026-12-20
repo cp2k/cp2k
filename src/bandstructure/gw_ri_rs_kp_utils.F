@@ -2371,11 +2371,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief k points for which G_ll′(-k,iτ) = G_ll′(k,iτ)* can be used
-!>        (G_ll_minus_k_from_conjugate_G_ll_k): G₀W₀ without spin-orbit coupling, one spin, and
-!>        band weights w_nk(τ) of band_weights_of_greens_function that do not change within the
-!>        numerical noise of ε_nk at any time point: no band is left out or kept depending on
-!>        this noise, and the occupied and empty bands are not degenerate. Eigenvalue updates in
-!>        evGW₀ may give k and -k different weights.
+!>        (G_ll_minus_k_from_conjugate_G_ll_k) in spin-restricted G₀W₀. G is built from
+!>        scalar Kohn-Sham states even when spin-orbit coupling is added after GW.
+!>        The band selection in band_weights_of_greens_function must be insensitive to
+!>        numerical noise in ε_nk at every time point. Occupied and empty bands must not be degenerate.
+!>        Eigenvalue updates in evGW₀ may give k and -k different weights.
 !> \param bs_env eigenvalues ε_nk of G, Fermi level and time grid
 !> \return .TRUE. for the k points whose band weights are fixed by ε_nk, indexed (k)
 ! **************************************************************************************************
