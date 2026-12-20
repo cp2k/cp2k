@@ -87,7 +87,7 @@ CONTAINS
                                    coordinate_power(3, powers(3))
             IF (.NOT. PRESENT(gradient) .AND. .NOT. PRESENT(hessian)) CYCLE
             cartesian_gradient(:, ico) = 0.0_dp
-            cartesian_hessian(:, :, ico) = 0.0_dp
+            IF (PRESENT(hessian)) cartesian_hessian(:, :, ico) = 0.0_dp
             DO axis = 1, 3
                IF (powers(axis) == 0) CYCLE
                reduced = powers
@@ -110,6 +110,7 @@ CONTAINS
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
                exponential = EXP(-alpha*r_squared)
+               IF (exponential == 0.0_dp) CYCLE
                DO ishell = 1, basis%nshell(iset)
                   l = basis%l(ishell, iset)
                   first = basis%first_sgf(ishell, iset)
@@ -120,7 +121,7 @@ CONTAINS
                      polynomial = cartesian_value(ico)
                      IF (PRESENT(gradient) .OR. PRESENT(hessian)) THEN
                         polynomial_gradient = cartesian_gradient(:, ico)
-                        polynomial_hessian = cartesian_hessian(:, :, ico)
+                        IF (PRESENT(hessian)) polynomial_hessian = cartesian_hessian(:, :, ico)
                         DO axis = 1, 3
                            primitive_gradient(axis) = polynomial_gradient(axis) - 2.0_dp*alpha*r(axis)*polynomial
                            IF (.NOT. PRESENT(hessian)) CYCLE
@@ -135,7 +136,9 @@ CONTAINS
                         END DO
                      END IF
                      DO isgf = first, last
-                        weight = basis%sphi(irow, isgf)*exponential
+                        weight = basis%sphi(irow, isgf)
+                        IF (weight == 0.0_dp) CYCLE
+                        weight = weight*exponential
                         value(ipoint, isgf) = value(ipoint, isgf) + weight*polynomial
                         IF (.NOT. PRESENT(gradient) .AND. .NOT. PRESENT(hessian)) CYCLE
                         DO axis = 1, 3
@@ -192,17 +195,19 @@ CONTAINS
                                                             reduced_k_response(3), cutoff_squared
 
       COMPLEX(dp)                                        :: phase, phase_response
-      INTEGER                                            :: axis, axis2, image, npoint
-      LOGICAL                                            :: need_gradient, need_hessian
-      REAL(dp)                                           :: dc(3, 3), dcenter(3), dk(3), lattice(3)
-      REAL(dp), ALLOCATABLE                              :: ddisplacement(:, :), displacement(:, :), &
+      INTEGER                                            :: ao, axis, axis2, image, npoint, point
+      LOGICAL                                            :: need_geometry, need_gradient, &
+                                                            need_hessian
+      REAL(dp)                                           :: dc(3, 3), dcenter(3), distance(3), &
+                                                            dk(3), dshift(3), lattice(3), &
+                                                            lower(3), shift(3), upper(3)
+      REAL(dp), ALLOCATABLE                              :: ddisplacement(:), displacement(:, :), &
                                                             field(:, :), g(:, :, :), h(:, :, :, :)
 
       npoint = SIZE(points, 2)
       CPASSERT(SIZE(points, 1) == 3 .AND. SIZE(images, 1) == 3)
       CPASSERT(ALL(SHAPE(value) == [npoint, basis%nsgf]))
-      need_gradient = PRESENT(gradient) .OR. PRESENT(response) .OR. PRESENT(gradient_response)
-      need_hessian = PRESENT(gradient_response)
+      value = CMPLX(0.0_dp, 0.0_dp, dp)
       IF (PRESENT(gradient)) THEN
          CPASSERT(ALL(SHAPE(gradient) == [npoint, basis%nsgf, 3]))
          gradient = CMPLX(0.0_dp, 0.0_dp, dp)
@@ -215,26 +220,42 @@ CONTAINS
          CPASSERT(ALL(SHAPE(gradient_response) == [npoint, basis%nsgf, 3]))
          gradient_response = CMPLX(0.0_dp, 0.0_dp, dp)
       END IF
+      IF (npoint == 0) RETURN
+      IF (PRESENT(cutoff_squared)) THEN
+         lower = MINVAL(points, DIM=2)
+         upper = MAXVAL(points, DIM=2)
+      END IF
       dc = 0.0_dp
       dcenter = 0.0_dp
       dk = 0.0_dp
       IF (PRESENT(cell_response)) dc = cell_response
       IF (PRESENT(center_response)) dcenter = center_response
       IF (PRESENT(reduced_k_response)) dk = reduced_k_response
-      ALLOCATE (displacement(3, npoint), ddisplacement(3, npoint), field(npoint, basis%nsgf))
+      ! A change in the Bloch phase alone does not require spatial Hessians.
+      need_geometry = ANY(dcenter /= 0.0_dp) .OR. ANY(dc /= 0.0_dp)
+      IF (PRESENT(point_response)) THEN
+         CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
+         need_geometry = need_geometry .OR. ANY(point_response /= 0.0_dp)
+      END IF
+      need_geometry = need_geometry .AND. (PRESENT(response) .OR. PRESENT(gradient_response))
+      need_gradient = PRESENT(gradient) .OR. PRESENT(gradient_response) .OR. need_geometry
+      need_hessian = PRESENT(gradient_response) .AND. need_geometry
+      ALLOCATE (displacement(3, npoint), field(npoint, basis%nsgf))
+      IF (need_geometry) ALLOCATE (ddisplacement(npoint))
       IF (need_gradient) ALLOCATE (g(npoint, basis%nsgf, 3))
       IF (need_hessian) ALLOCATE (h(npoint, basis%nsgf, 3, 3))
-      value = CMPLX(0.0_dp, 0.0_dp, dp)
       DO image = 1, SIZE(images, 2)
          lattice = REAL(images(:, image), dp)
-         displacement(:, :) = points - SPREAD(center + MATMUL(cell, lattice), 2, npoint)
-         ddisplacement(:, :) = -SPREAD(dcenter + MATMUL(dc, lattice), 2, npoint)
-         IF (PRESENT(point_response)) THEN
-            CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
-            ddisplacement(:, :) = ddisplacement + point_response
+         shift = center + MATMUL(cell, lattice)
+         IF (PRESENT(cutoff_squared)) THEN
+            ! Leave borderline images to the pointwise cutoff, allowing for rounding in the squared norm.
+            distance = MAX(lower - shift, shift - upper, 0.0_dp)
+            IF (SUM(distance**2)*(1.0_dp - 8.0_dp*EPSILON(1.0_dp)) > cutoff_squared) CYCLE
          END IF
+         DO point = 1, npoint
+            displacement(:, point) = points(:, point) - shift
+         END DO
          phase = EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(reduced_k, lattice), dp))
-         phase_response = CMPLX(0.0_dp, twopi*DOT_PRODUCT(dk, lattice), dp)*phase
          IF (need_hessian) THEN
             CALL gaussian_basis_fields_evaluate(basis, displacement, field, g, h, cutoff_squared)
          ELSE IF (need_gradient) THEN
@@ -244,21 +265,26 @@ CONTAINS
          END IF
          value = value + phase*field
          IF (PRESENT(gradient)) gradient = gradient + phase*g
-         IF (PRESENT(response)) THEN
-            response = response + phase_response*field
-            DO axis = 1, 3
-               response = response + phase*SPREAD(ddisplacement(axis, :), 2, basis%nsgf)*g(:, :, axis)
-            END DO
+         phase_response = CMPLX(0.0_dp, twopi*DOT_PRODUCT(dk, lattice), dp)*phase
+         IF (phase_response /= 0.0_dp) THEN
+            IF (PRESENT(response)) response = response + phase_response*field
+            IF (PRESENT(gradient_response)) gradient_response = gradient_response + phase_response*g
          END IF
-         IF (PRESENT(gradient_response)) THEN
-            gradient_response = gradient_response + phase_response*g
-            DO axis = 1, 3
-               DO axis2 = 1, 3
-                  gradient_response(:, :, axis) = gradient_response(:, :, axis) + &
-                                                  phase*SPREAD(ddisplacement(axis2, :), 2, basis%nsgf)*h(:, :, axis, axis2)
+         IF (.NOT. need_geometry) CYCLE
+         dshift = dcenter + MATMUL(dc, lattice)
+         DO axis2 = 1, 3
+            ddisplacement(:) = -dshift(axis2)
+            IF (PRESENT(point_response)) ddisplacement(:) = ddisplacement(:) + point_response(axis2, :)
+            IF (ALL(ddisplacement(:) == 0.0_dp)) CYCLE
+            DO ao = 1, basis%nsgf
+               IF (PRESENT(response)) response(:, ao) = response(:, ao) + phase*ddisplacement(:)*g(:, ao, axis2)
+               IF (.NOT. PRESENT(gradient_response)) CYCLE
+               DO axis = 1, 3
+                  gradient_response(:, ao, axis) = gradient_response(:, ao, axis) + &
+                                                   phase*ddisplacement(:)*h(:, ao, axis, axis2)
                END DO
             END DO
-         END IF
+         END DO
       END DO
    END SUBROUTINE gaussian_basis_fields_periodic
 
