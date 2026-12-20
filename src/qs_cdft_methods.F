@@ -55,8 +55,6 @@ MODULE qs_cdft_methods
                                               cdft_group_type,&
                                               hirshfeld_constraint_type
    USE qs_cdft_utils,                   ONLY: becke_constraint_init,&
-                                              becke_grid_index,&
-                                              becke_nonperd_ref,&
                                               cdft_constraint_print,&
                                               cdft_print_hirshfeld_density,&
                                               hfun_scale,&
@@ -158,7 +156,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
       REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, dmy_dR_i, dmy_dR_j, dr1_r2, &
                                                             dr_i_dR, dr_ij_dR, dr_j_dR, grid_p, &
-                                                            k_c, p_shift, r, r1, rk, rkj, s_ref
+                                                            k_c, p_shift, r, r1, rk, rkj
       REAL(KIND=dp), DIMENSION(3, 3)                     :: dh
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
       TYPE(becke_constraint_type), POINTER               :: becke_control
@@ -203,8 +201,7 @@ CONTAINS
          END IF
          ALLOCATE (becke_control%vector_buffer%R12(natom, natom))
          np = group(1)%weight%pw_grid%npts
-         s_ref = becke_nonperd_ref(particle_set, cell)
-         k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+         k_c = 0.5_dp*REAL(np, dp)
          p_shift = MATMUL(group(1)%weight%pw_grid%dh, k_c)
          DO iatom = 1, natom - 1
             DO jatom = iatom + 1, natom
@@ -250,8 +247,7 @@ CONTAINS
       dvol = group(1)%weight%pw_grid%dvol
       np = group(1)%weight%pw_grid%npts
       dh = group(1)%weight%pw_grid%dh
-      s_ref = becke_nonperd_ref(particle_set, cell)
-      k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+      k_c = 0.5_dp*REAL(np, dp)
       p_shift = MATMUL(dh, k_c)
       ! If requested, allocate storage for gradients
       IF (in_memory) THEN
@@ -289,19 +285,16 @@ CONTAINS
       END IF
       ! Build constraint
       DO k = bo(1, 1), bo(2, 1)
-         rk = (REAL(becke_grid_index(k, bounds(1, 1), np(1), cell%perd(1), s_ref(1)), dp) - &
-               k_c(1))*dh(:, 1)
+         rk = (REAL(k - bounds(1, 1), dp) - k_c(1))*dh(:, 1)
          DO j = bo(1, 2), bo(2, 2)
-            rkj = rk + (REAL(becke_grid_index(j, bounds(1, 2), np(2), cell%perd(2), s_ref(2)), dp) - &
-                        k_c(2))*dh(:, 2)
+            rkj = rk + (REAL(j - bounds(1, 2), dp) - k_c(2))*dh(:, 2)
             DO i = bo(1, 3), bo(2, 3)
                ! If the grid point is too far from all constraint atoms and cavity confinement is active,
                ! we can skip this grid point as it does not contribute to the weight or gradients
                IF (becke_control%cavity_confine) THEN
                   IF (becke_control%cavity%array(k, j, i) < eps_cavity) CYCLE
                END IF
-               grid_p = rkj + (REAL(becke_grid_index(i, bounds(1, 3), np(3), cell%perd(3), s_ref(3)), dp) - &
-                               k_c(3))*dh(:, 3)
+               grid_p = rkj + (REAL(i - bounds(1, 3), dp) - k_c(3))*dh(:, 3)
                nskipped = 0
                cell_functions = 1.0_dp
                skip_me = .FALSE.

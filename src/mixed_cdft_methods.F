@@ -96,9 +96,7 @@ MODULE mixed_cdft_methods
                                               pw_zero
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE qs_cdft_types,                   ONLY: cdft_control_type
-   USE qs_cdft_utils,                   ONLY: becke_cavity_bounds,&
-                                              becke_grid_index,&
-                                              becke_nonperd_ref
+   USE qs_cdft_utils,                   ONLY: becke_cavity_bounds
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -2332,7 +2330,7 @@ CONTAINS
       LOGICAL                                            :: build, mpi_io
       REAL(KIND=dp)                                      :: alpha, chi, coef, ircov, jrcov, ra(3), &
                                                             radius, uij
-      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, k_c, p_shift, r, r1, s_ref
+      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, k_c, p_shift, r, r1
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii_list
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pab
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -2442,8 +2440,7 @@ CONTAINS
       END IF
       ALLOCATE (R12(natom, natom))
       np = auxbas_pw_pool%pw_grid%npts
-      s_ref = becke_nonperd_ref(particle_set, cell)
-      k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+      k_c = 0.5_dp*REAL(np, dp)
       p_shift = MATMUL(auxbas_pw_pool%pw_grid%dh, k_c)
       DO iatom = 1, natom - 1
          DO jatom = iatom + 1, natom
@@ -3257,7 +3254,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
       REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, dmy_dR_i, dmy_dR_j, dr1_r2, &
                                                             dr_i_dR, dr_ij_dR, dr_j_dR, grid_p, &
-                                                            k_c, p_shift, r, r1, rk, rkj, s_ref
+                                                            k_c, p_shift, r, r1, rk, rkj
       REAL(KIND=dp), DIMENSION(3, 3)                     :: dh
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: cavity, weight
@@ -3302,8 +3299,7 @@ CONTAINS
       bounds = auxbas_pw_pool%pw_grid%bounds
       np = auxbas_pw_pool%pw_grid%npts
       dh = auxbas_pw_pool%pw_grid%dh
-      s_ref = becke_nonperd_ref(particle_set, cell)
-      k_c = MERGE(0.5_dp*REAL(np, dp), REAL(NINT(s_ref*REAL(np, dp)), dp), cell%perd /= 0)
+      k_c = 0.5_dp*REAL(np, dp)
       p_shift = MATMUL(dh, k_c)
       ALLOCATE (cell_functions(natom), skip_me(natom))
       IF (store_vectors) THEN
@@ -3427,8 +3423,7 @@ CONTAINS
                END IF
             END IF
             DO k = LBOUND(weight, 1), UBOUND(weight, 1)
-               rk = (REAL(becke_grid_index(k, bounds(1, 1), np(1), cell%perd(1), s_ref(1)), dp) - &
-                     k_c(1))*dh(:, 1)
+               rk = (REAL(k - bounds(1, 1), dp) - k_c(1))*dh(:, 1)
                DO j = LBOUND(weight, 2), UBOUND(weight, 2)
                   ! Check if any of the buffers have become available for deallocation
                   IF (should_communicate) THEN
@@ -3470,14 +3465,12 @@ CONTAINS
                      completed_recv = mp_testall(req_recv)
                   END IF
                   !
-                  rkj = rk + (REAL(becke_grid_index(j, bounds(1, 2), np(2), cell%perd(2), s_ref(2)), dp) - &
-                              k_c(2))*dh(:, 2)
+                  rkj = rk + (REAL(j - bounds(1, 2), dp) - k_c(2))*dh(:, 2)
                   DO i = LBOUND(weight, 3), UBOUND(weight, 3)
                      IF (cdft_control%becke_control%cavity_confine) THEN
                         IF (cavity(k, j, i) < cdft_control%becke_control%eps_cavity) CYCLE
                      END IF
-                     grid_p = rkj + (REAL(becke_grid_index(i, bounds(1, 3), np(3), cell%perd(3), s_ref(3)), dp) - &
-                                     k_c(3))*dh(:, 3)
+                     grid_p = rkj + (REAL(i - bounds(1, 3), dp) - k_c(3))*dh(:, 3)
                      nskipped = 0
                      cell_functions = 1.0_dp
                      skip_me = .FALSE.
