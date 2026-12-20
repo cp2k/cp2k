@@ -2790,7 +2790,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="DELTA_E", &
                           description="Energy spacing of the DOS/PDOS output grid. "// &
                           "Values without an explicit unit are in Hartree, "// &
-                          "also when the DOS is printed in eV.", &
+                          "also when the energy axis of the DOS is printed in eV.", &
                           usage="DELTA_E [eV] 0.01", type_of_var=real_t, unit_str="hartree", &
                           default_r_val=0.001_dp)
       CALL section_add_keyword(print_key, keyword)
