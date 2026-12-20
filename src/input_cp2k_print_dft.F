@@ -2788,8 +2788,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DELTA_E", &
-                          description="Energy spacing of the DOS/PDOS output grid.", &
-                          usage="DELTA_E 0.0005", type_of_var=real_t, unit_str="au_e", &
+                          description="Energy spacing of the DOS/PDOS output grid. "// &
+                          "Values without an explicit unit are in Hartree, "// &
+                          "even when CURVE%ENERGY_UNIT is set to EV.", &
+                          usage="DELTA_E [eV] 0.01", type_of_var=real_t, unit_str="hartree", &
                           default_r_val=0.001_dp)
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
