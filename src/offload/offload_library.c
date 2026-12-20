@@ -216,44 +216,4 @@ void offload_device_synchronize(void) {
 #endif
 }
 
-/*******************************************************************************
- * \brief Zero a device allocation on the default stream.
- ******************************************************************************/
-void offload_device_zero(void *ptr, const size_t bytes) {
-#if defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)
-  offloadMemset(ptr, 0, bytes);
-#else
-  (void)ptr;
-  (void)bytes;
-#endif
-}
-
-/*******************************************************************************
- * \brief Copy host data to a device allocation.
- ******************************************************************************/
-void offload_device_h2d(void *device, const void *host, const size_t bytes) {
-#if defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)
-  offloadMemcpyHtoD(device, host, bytes);
-#else
-  (void)device;
-  (void)host;
-  (void)bytes;
-#endif
-}
-
-/*******************************************************************************
- * \brief Copy a range of a device allocation to host memory.
- ******************************************************************************/
-void offload_device_d2h(void *host, const void *device, const size_t offset,
-                        const size_t bytes) {
-#if defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)
-  offloadMemcpyDtoH(host, (const char *)device + offset, bytes);
-#else
-  (void)host;
-  (void)device;
-  (void)offset;
-  (void)bytes;
-#endif
-}
-
 // EOF

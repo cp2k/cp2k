@@ -14,10 +14,9 @@
 ! **************************************************************************************************
 MODULE kpoint_coulomb_2c
    USE ISO_C_BINDING,                   ONLY: C_ASSOCIATED,&
-                                              C_LOC,&
+                                              C_INT,&
                                               C_NULL_PTR,&
-                                              C_PTR,&
-                                              C_SIZE_T
+                                              C_PTR
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
    USE basis_set_types,                 ONLY: gto_basis_set_type
@@ -56,11 +55,12 @@ MODULE kpoint_coulomb_2c
                                               vector_product
    USE message_passing,                 ONLY: mp_para_env_type
    USE offload_api,                     ONLY: offload_activate_chosen_device,&
-                                              offload_device_d2h,&
-                                              offload_device_free,&
-                                              offload_device_h2d,&
-                                              offload_device_malloc,&
-                                              offload_device_zero,&
+                                              offload_buffer_d2h,&
+                                              offload_buffer_type,&
+                                              offload_create_buffer,&
+                                              offload_device_synchronize,&
+                                              offload_free_buffer,&
+                                              offload_get_buffer_device_pointer,&
                                               offload_mem_info
    USE omp_lib,                         ONLY: omp_in_parallel
    USE orbital_pointers,                ONLY: indco,&
@@ -1206,7 +1206,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega, local_q(:, :)
-      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL, TARGET  :: V_k(:, :, :)
+      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: V_k(:, :, :)
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_V
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), OPTIONAL, INTENT(IN)         :: contraction(:)
@@ -1215,6 +1215,7 @@ CONTAINS
          COMPLEX(KIND=dp), ALLOCATABLE :: ref_left(:, :), ref_right(:, :)
          COMPLEX(KIND=dp), ALLOCATABLE :: left(:, :), right(:, :)
          REAL(KIND=dp), ALLOCATABLE    :: rows(:, :), cols(:, :), delta(:, :)
+         REAL(KIND=dp) :: beta
       END TYPE column_pairs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_ewald_reciprocal'
@@ -1228,7 +1229,8 @@ CONTAINS
       LOGICAL :: distributed, parallel_terms
       TYPE(local_gemm_ctxt_type) :: gemm_ctx
       TYPE(C_PTR) :: accumulator
-      INTEGER(KIND=C_SIZE_T) :: column_bytes, matrix_bytes, panel_bytes
+      TYPE(offload_buffer_type) :: buffer
+      INTEGER(KIND=int_8) :: elements, panel_bytes
       INTEGER(KIND=int_8) :: available, total
       REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, measure
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
@@ -1291,15 +1293,17 @@ CONTAINS
       IF (ndim == 3 .AND. ALLOCATED(transforms) .AND. PRESENT(V_k) .AND. nr >= 512 .AND. &
           SIZE(local_q, 2) > 0 .AND. .NOT. omp_in_parallel()) THEN
          IF (local_gemm_ewald_available() .AND. IS_CONTIGUOUS(V_k)) THEN
-            column_bytes = INT(nr, C_SIZE_T)*dp_size
-            ! A batch of only self-conjugate q points needs just the real increment.
-            matrix_bytes = column_bytes*nr
-            IF (.NOT. ALL(paired_q)) matrix_bytes = 2*matrix_bytes
-            panel_bytes = 2*column_bytes*batch_size
-            CALL offload_activate_chosen_device()
-            CALL offload_mem_info(available, total)
-            IF (matrix_bytes + 2*panel_bytes <= available/2) THEN
-               accumulator = offload_device_malloc(matrix_bytes)
+            ! The shared buffer counts real elements and allocates both host and device storage.
+            elements = INT(nr, int_8)*nr
+            IF (.NOT. ALL(paired_q)) elements = 2*elements
+            IF (elements <= HUGE(0_C_INT)) THEN
+               panel_bytes = 2_int_8*nr*batch_size*dp_size
+               CALL offload_activate_chosen_device()
+               CALL offload_mem_info(available, total)
+               IF (2*elements*dp_size + 2*panel_bytes <= available/2) THEN
+                  CALL offload_create_buffer(INT(elements), buffer)
+                  CALL offload_get_buffer_device_pointer(buffer, accumulator)
+               END IF
             END IF
          END IF
       END IF
@@ -1311,7 +1315,7 @@ CONTAINS
             CALL accumulate_q(iq)
          END DO
          CALL gemm_ctx%destroy()
-         CALL offload_device_free(accumulator)
+         CALL offload_free_buffer(buffer)
          CALL timestop(handle)
          RETURN
       END IF
@@ -1344,7 +1348,7 @@ CONTAINS
                                                                p(3), pnorm, q(3), sym, w, &
                                                                waves(3, ewald_batch_size)
          REAL(KIND=dp), ALLOCATABLE                         :: node_weights(:), offsets(:, :)
-         TYPE(column_pairs), TARGET                         :: pairs
+         TYPE(column_pairs)                                 :: pairs
 
          IF (ANY(ABS(local_q(:, iq)) > 0.0_dp .AND. cell%perd == 0)) THEN
             CPABORT("Transfer along a nonperiodic direction")
@@ -1352,6 +1356,7 @@ CONTAINS
          q = 0.0_dp
          q(1:ndim) = local_q(axis(1:ndim), iq)
          paired = paired_q(iq)
+         pairs%beta = 0.0_dp
          nt = MERGE(batch_size, 4*batch_size + 1, ndim == 3)
          IF (distributed) THEN
             ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nc, 2*nt))
@@ -1370,11 +1375,6 @@ CONTAINS
          END IF
          ALLOCATE (plus(nb), moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
          IF (ndim == 3) THEN
-            IF (paired .AND. C_ASSOCIATED(accumulator)) THEN
-               CALL offload_device_zero(accumulator, column_bytes*nr)
-            ELSE IF (C_ASSOCIATED(accumulator)) THEN
-               CALL offload_device_h2d(accumulator, C_LOC(V_k(1, 1, iq)), matrix_bytes)
-            END IF
             g = 0
             DO
                CALL next_ewald_batch(cell, q, omega, cutoff, without_q_plus_G_zero, g, waves, factors, nt)
@@ -1406,18 +1406,19 @@ CONTAINS
 !$OMP END PARALLEL DO
                CALL ewald_flush_batch(pairs, nt, iq, factors)
             END DO
-            IF (paired .AND. C_ASSOCIATED(accumulator)) THEN
-               ! Reuse a panel for the real increment. The input may have a nonzero imaginary part.
-               DO first = 1, nr, SIZE(pairs%rows, 2)
-                  nt = MIN(SIZE(pairs%rows, 2), nr - first + 1)
-                  CALL offload_device_d2h(C_LOC(pairs%rows(1, 1)), accumulator, &
-                                          column_bytes*(first - 1), column_bytes*nt)
-                  DO j = 1, nt
-                     V_k(:, first + j - 1, iq) = V_k(:, first + j - 1, iq) + pairs%rows(:, j)
-                  END DO
+            IF (pairs%beta > 0.0_dp) THEN
+               CALL offload_buffer_d2h(buffer, MERGE(nr*nr, INT(elements), paired))
+               CALL offload_device_synchronize()
+               DO j = 1, nr
+                  IF (paired) THEN
+                     first = (j - 1)*nr + 1
+                     V_k(:, j, iq) = V_k(:, j, iq) + buffer%host_buffer(first:first + nr - 1)
+                  ELSE
+                     first = 2*(j - 1)*nr + 1
+                     V_k(:, j, iq) = V_k(:, j, iq) + CMPLX(buffer%host_buffer(first:first + 2*nr - 2:2), &
+                                                           buffer%host_buffer(first + 1:first + 2*nr - 1:2), KIND=dp)
+                  END IF
                END DO
-            ELSE IF (C_ASSOCIATED(accumulator)) THEN
-               CALL offload_device_d2h(C_LOC(V_k(1, 1, iq)), accumulator, 0_C_SIZE_T, matrix_bytes)
             END IF
             RETURN
          END IF
@@ -1525,7 +1526,8 @@ CONTAINS
                   END DO
                   IF (C_ASSOCIATED(accumulator)) THEN
                      CALL gemm_ctx%gemm('N', 'T', nr, nr, 2*nt, 1.0_dp, pairs%cols, nr, pairs%rows, nr, &
-                                        1.0_dp, accumulator, nr)
+                                        pairs%beta, accumulator, nr)
+                     pairs%beta = 1.0_dp
                   ELSE
                      ! Form only the upper block triangle. Mirror the real increment, leaving the
                      ! input matrix untouched except for the addition on each side.
@@ -1552,7 +1554,8 @@ CONTAINS
             END IF
             IF (C_ASSOCIATED(accumulator)) THEN
                CALL gemm_ctx%gemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
-                                  z_one, accumulator, nr)
+                                  CMPLX(pairs%beta, 0.0_dp, KIND=dp), accumulator, nr)
+               pairs%beta = 1.0_dp
             ELSE
                CALL zgemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
                           z_one, V_k(:, :, iq), nr)
