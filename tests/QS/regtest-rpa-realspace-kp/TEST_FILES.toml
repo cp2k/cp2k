@@ -58,4 +58,9 @@
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0477147483},
   {matcher = "M011", tol = 1e-5, ref = -0.937982723775312}
 ]
+# all-electron LiH with Li 1s frozen: E^EXX with the core functions off the RI-RS grid
+"11_RIRS_RPA_PBE_LiH_frozen_core.inp"                 = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
+]
 #EOF

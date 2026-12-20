@@ -16,6 +16,7 @@ MODULE gw_ri_rs_kp
                                               compute_W0,&
                                               compute_chi,&
                                               compute_sigma_c_from_w_pq,&
+                                              prepare_band_orbitals_of_sigma_c,&
                                               prepare_ri_rs,&
                                               release_gw_work
    USE gw_utils,                        ONLY: de_init_bs_env,&
@@ -170,6 +171,7 @@ CONTAINS
       n_mo = bs_env%n_mo_retained
       e_fermi_scf = bs_env%e_fermi
       IF (bs_env%gw_flavour == evGW0) ALLOCATE (eigenvalues_G_next(n_mo, nkp, bs_env%n_spin))
+      CALL prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
 
       ! G₀W₀ takes one cycle. evGW₀ updates G on the SCF mesh while W₀ stays fixed.
       DO i_iter = 1, bs_env%evgw0_n_iter

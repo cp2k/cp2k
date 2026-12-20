@@ -190,12 +190,15 @@ CONTAINS
 !>        V(0) can be indefinite (split_indefinite_coulomb_zero)
 !> \param positive_coulomb_zero with charge_direction and full_coulomb_zero: K(0) K(0)ᴴ =
 !>        M(0)⁻¹ (V(0) + μ ĉ ĉᴴ) M(0)⁻¹, ĉ = c/|c|, instead of dropping the negative eigenvalue
+!> \param coulomb_of_functions (φ_P|v|f_c)(q) of further functions f_c of the owned q points,
+!>        indexed (P, c, local q); overwritten with their fit coefficients M(q)⁻¹ (φ|v|f_c)(q)
 ! **************************************************************************************************
    SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
                                                   fitted_charge_coefficients, e_q, X_q, &
                                                   bloch_phases, ri_function_atom, scale_coulomb, &
                                                   scale_long_range, omega_long_range, layout, &
-                                                  full_coulomb_zero, positive_coulomb_zero)
+                                                  full_coulomb_zero, positive_coulomb_zero, &
+                                                  coulomb_of_functions)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -209,6 +212,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, TARGET :: layout
       LOGICAL, INTENT(IN), OPTIONAL                      :: full_coulomb_zero, &
                                                             positive_coulomb_zero
+      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: coulomb_of_functions(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
@@ -364,6 +368,9 @@ CONTAINS
             CALL split_indefinite_coulomb_zero(coulomb, charge_direction, shift_coulomb_zero, &
                                                ri_rs_kp%coulomb_zero_weight, direction, layout)
             ri_rs_kp%coulomb_zero_vector(:) = MATMUL(M_inv, direction)
+         END IF
+         IF (PRESENT(coulomb_of_functions)) THEN
+            coulomb_of_functions(:, :, iq) = MATMUL(M_inv, coulomb_of_functions(:, :, iq))
          END IF
          CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
          CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))

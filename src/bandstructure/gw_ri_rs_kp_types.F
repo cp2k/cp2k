@@ -113,6 +113,9 @@ MODULE gw_ri_rs_kp_types
       REAL(dp)                                  :: dE_c_d_sum_f_one_minus_f = 0.0_dp
       ! t = 1/|c|, the exact value of the charge Σ_P c*_P ⟨P|ψ_nk ψ*_nk⟩ in units of |c|
       REAL(dp)                                  :: exact_ll_charge = 0.0_dp
+      ! Frozen core, from compute_K_q_and_charge_neutralisation_of_chi to compute_Sigma_x_from_V:
+      ! fit coefficients M(q)⁻¹ (φ_P|v|g_c)(q) of the potential of the compensation Gaussians g_c
+      COMPLEX(dp), ALLOCATABLE                  :: compensation_potential_fit(:, :, :)
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
       ! E^EXX per unit cell without the correction of the 1/q² singularity,

@@ -13,14 +13,10 @@
 MODULE rpa_ri_rs_kp
    USE cp_control_types,                ONLY: dft_control_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
-   USE gw_ri_rs_kp_utils,               ONLY: band_weights_follow_eigenvalues,&
-                                              band_weights_of_greens_function,&
-                                              collect_band_bloch_orbitals,&
-                                              compute_W0,&
-                                              compute_chi,&
-                                              prepare_ri_rs,&
-                                              release_gw_work,&
-                                              sum_of_squared_occupations
+   USE gw_ri_rs_kp_utils,               ONLY: &
+        band_weights_follow_eigenvalues, band_weights_of_greens_function, &
+        collect_band_bloch_orbitals, compute_Sigma_x, compute_W0, compute_chi, prepare_ri_rs, &
+        release_gw_work, sum_of_squared_occupations
    USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
                                               de_init_bs_env
    USE hfx_exx,                         ONLY: remove_exc_energy
@@ -165,7 +161,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_calc_ri_rs_kp'
 
-      INTEGER                                            :: handle, ispin, nkp
+      INTEGER                                            :: handle, ikp, ispin, nkp
       REAL(KIND=dp)                                      :: singular_weight
       REAL(KIND=dp), ALLOCATABLE                         :: occupations(:, :, :)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
@@ -176,6 +172,10 @@ CONTAINS
       IF (ANY(MOD(bs_env%nkp_grid_chi_eps_W_orig, 2) == 0 .AND. &
               bs_env%nkp_grid_chi_eps_W_orig < 4)) THEN
          CPABORT("RI_RS_RPA: E^EXX needs >= 4 k-points per direction on even meshes")
+      END IF
+      IF (calc_forces .AND. ALLOCATED(bs_env%valence_aos)) THEN
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA: forces and stress with FROZEN_CORE_BELOW_VBM "// &
+                       "need SEPARATE_CORE_VALENCE_BASIS above the largest AO exponent")
       END IF
 
       gwkp_env => bs_env%gwkp_env
@@ -204,20 +204,37 @@ CONTAINS
                                                       bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
                                                       singular_weight, bs_env%unit_nr, e_exx)
       ELSE
-         ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
-         ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
-         CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
+         ! f_nk of all bands, the frozen core bands included, k of this rank
          ALLOCATE (occupations(bs_env%n_ao, (nkp - 1)/bs_env%para_env%num_pe + 1, bs_env%n_spin))
          DO ispin = 1, bs_env%n_spin
             CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &
-                                                 occupations(:, :, ispin))
+                                                 occupations(:, :, ispin), &
+                                                 with_frozen_core_bands=.TRUE.)
          END DO
-         CALL compute_exchange_energy_ri_rs(bs_env%ri_rs_kp, gwkp_env%band_orbitals, occupations, &
-                                            gwkp_env%eigenvalues_G(:, :, 1), &
-                                            band_weights_follow_eigenvalues(bs_env), &
-                                            bs_env%spin_degeneracy, &
-                                            sum_of_squared_occupations(bs_env), &
-                                            e_exx, gwkp_env%fitted_grid_charges)
+         IF (ALLOCATED(bs_env%valence_aos)) THEN
+            ! E^EXX = s/(2N_k) Σ_σ Σ_nk f_nk Σˣ_nn(k) with Σˣ of all-electron GW: valence functions
+            ! with RI-RS, all terms with a core function on atom-centred grids
+            CALL compute_Sigma_x(bs_env, gwkp_env)
+            e_exx = 0.0_dp
+            DO ispin = 1, bs_env%n_spin
+               DO ikp = bs_env%para_env%mepos + 1, nkp, bs_env%para_env%num_pe
+                  e_exx = e_exx + SUM(occupations(:, (ikp - 1)/bs_env%para_env%num_pe + 1, ispin)* &
+                                      gwkp_env%sigma_x_bands(:, ikp, ispin))
+               END DO
+            END DO
+            CALL bs_env%para_env%sum(e_exx)
+            e_exx = 0.5_dp*bs_env%spin_degeneracy*e_exx/REAL(nkp, dp)
+         ELSE
+            ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
+            ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
+            CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
+            CALL compute_exchange_energy_ri_rs(bs_env%ri_rs_kp, gwkp_env%band_orbitals, occupations, &
+                                               gwkp_env%eigenvalues_G(:, :, 1), &
+                                               band_weights_follow_eigenvalues(bs_env), &
+                                               bs_env%spin_degeneracy, &
+                                               sum_of_squared_occupations(bs_env), &
+                                               e_exx, gwkp_env%fitted_grid_charges)
+         END IF
          DEALLOCATE (occupations)
       END IF
 

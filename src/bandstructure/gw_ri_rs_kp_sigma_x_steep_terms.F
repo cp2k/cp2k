@@ -22,8 +22,10 @@
 MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: pbc
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_cfm_types,                    ONLY: cp_cfm_get_submatrix
    USE kinds,                           ONLY: dp
+   USE kpoint_coulomb_2c,               ONLY: basis_fourier_transforms
    USE lebedev,                         ONLY: get_number_of_lebedev_grid,&
                                               init_lebedev_grids,&
                                               lebedev_grid
@@ -38,7 +40,9 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE message_passing,                 ONLY: mp_para_env_type
    USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE ri_rs_api,                       ONLY: evaluate_ao_basis_on_grid,&
+   USE qs_environment_types,            ONLY: qs_environment_type
+   USE ri_rs_api,                       ONLY: atom_contractions,&
+                                              evaluate_ao_basis_on_grid,&
                                               mo_coefficients_of_rank
    USE spherical_harmonics,             ONLY: y_lm
 
@@ -52,7 +56,7 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_sigma_x_steep_terms'
 
    PUBLIC :: add_sigma_x_of_steep_functions, bloch_sums_of_cells, &
-             compensation_gaussians_at_grid_points
+             coulomb_of_ri_functions_and_compensation_gaussians
 
    ! compensation charges of the pair densities with a steep function: multipoles l <= 2 (9 per
    ! atom)
@@ -97,8 +101,10 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE :: coeff(:, :), coeff_occ(:, :, :), coulomb_mesh(:, :, :), &
          multipole_occ(:, :, :), multipole_own(:, :, :), own_coeff(:, :, :, :)
-      INTEGER :: c, cell(3), first, handle, i, i_atom, i_ch, i_gamma, i_h, ispin, j_kp, mesh(3), &
-         n_ao, n_atom, n_ch, n_comp, n_h, n_kp, n_kp_scf, n_occ, n_own
+      INTEGER                                            :: c, cell(3), handle, i, i_atom, i_ch, &
+                                                            i_gamma, i_h, ispin, j_kp, mesh(3), &
+                                                            n_ao, n_atom, n_ch, n_comp, n_h, n_kp, &
+                                                            n_kp_scf, n_occ, n_own
       INTEGER, ALLOCATABLE                               :: ch_ao(:), ch_comp(:), ch_hard(:), &
                                                             hard_aos(:)
       LOGICAL, ALLOCATABLE                               :: is_steep(:)
@@ -109,13 +115,18 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! the steep terms take every band below the Fermi level as fully occupied
+      IF (bs_env%temperature > 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Core functions (SEPARATE_CORE_VALENCE_BASIS) need an SCF without Fermi-Dirac smearing")
+      END IF
+
       env => bs_env%para_env
       n_atom = bs_env%n_atom
       n_ao = bs_env%n_ao
       n_comp = n_lm_compensation*n_atom
       n_kp = bs_env%kpoints_DOS%nkp
       n_kp_scf = bs_env%nkp_scf_desymm
-      first = bs_env%n_frozen_core_bands + 1
       DO i_atom = 1, n_atom
          atom_positions(:, i_atom) = pbc(bs_env%ri_rs%particle_set(i_atom)%r, bs_env%ri_rs%cell)
       END DO
@@ -201,9 +212,7 @@ CONTAINS
          DEALLOCATE (coeff_occ, multipole_occ)
 
          CALL env%sum(sigma_parts)
-         sigma_x_bands(first:, :, ispin) = sigma_x_bands(first:, :, &
-                                                         ispin) + SUM(sigma_parts(first:, :, :), &
-                                                                      DIM=3)
+         sigma_x_bands(:, :, ispin) = sigma_x_bands(:, :, ispin) + SUM(sigma_parts, DIM=3)
 
          IF (bs_env%unit_nr > 0 .AND. i_gamma > 0 .AND. ispin == 1) THEN
             WRITE (bs_env%unit_nr, &
@@ -485,7 +494,7 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: a_rows(:, :), b(:, :), coulomb(:, :), &
                                                             p(:, :, :), t(:, :), tb(:, :)
-      INTEGER                                            :: alpha, alpha_p, first, handle, i, i_kp, &
+      INTEGER                                            :: alpha, alpha_p, handle, i, i_kp, &
                                                             i_local, j_kp, n_alpha, n_ao, n_ch, &
                                                             n_h, n_kp_scf, n_occ, n_own, n_rows
       INTEGER, ALLOCATABLE                               :: comp_of_alpha(:), row_of_alpha(:)
@@ -503,7 +512,6 @@ CONTAINS
       n_ch = SIZE(ch_ao)
       n_rows = n_h + n_ch
       n_alpha = 2*n_ch
-      first = bs_env%n_frozen_core_bands + 1
       ALLOCATE (row_of_alpha(n_alpha), comp_of_alpha(n_alpha))
       row_of_alpha(:) = [ch_hard, n_h + [(i, i=1, n_ch)]]
       comp_of_alpha(:) = [ch_comp, ch_comp]
@@ -522,7 +530,7 @@ CONTAINS
       !$OMP END PARALLEL DO
 
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-      !$OMP SHARED(atom_positions, bs_env, ch_ao, comp_of_alpha, coulomb_mesh, env, first) &
+      !$OMP SHARED(atom_positions, bs_env, ch_ao, comp_of_alpha, coulomb_mesh, env) &
       !$OMP SHARED(madelung) &
       !$OMP SHARED(multipole_own, n_alpha, n_ao, n_ch, n_kp_scf, n_occ, n_own, own_coeff, p) &
       !$OMP SHARED(row_of_alpha, sigma_compensation, sigma_head) &
@@ -553,7 +561,7 @@ CONTAINS
             ! q → 0 head of the Coulomb interaction of the whole pair densities (charge δ_mn at q =
             ! 0)
             IF (ALL(ABS(q_frac - ANINT(q_frac)) < 1.0E-8_dp)) THEN
-               sigma_head(first:n_occ, i_kp) = sigma_head(first:n_occ, i_kp) - madelung
+               sigma_head(1:n_occ, i_kp) = sigma_head(1:n_occ, i_kp) - madelung
             END IF
          END DO
          b(1:n_ch, :) = multipole_own(:, :, i_local)
@@ -1400,69 +1408,6 @@ CONTAINS
    END SUBROUTINE exchange_in_one_centre_functions
 
 ! **************************************************************************************************
-!> \brief Bloch sums of the compensation Gaussians at the RI-RS grid points,
-!>        g_c(q, r_l) = Σ_R e^{iq·R} g_c(r_l - R_a - R), for all q of the mesh of χ and W.
-!> \param bs_env ...
-!> \param values_q g_c(q, r_l): (grid point, compensation Gaussian, q)
-! **************************************************************************************************
-   SUBROUTINE compensation_gaussians_at_grid_points(bs_env, values_q)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: values_q(:, :, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compensation_gaussians_at_grid_points'
-
-      INTEGER                                            :: handle, i_atom, i_grid, i_q, n_max(3), &
-                                                            t1, t2, t3
-      REAL(KIND=dp)                                      :: d(3), g(n_lm_compensation), h_inv(3, 3), &
-                                                            r_max
-
-      CALL timeset(routineN, handle)
-
-      ! exp(-α r²) < 1E-16 for r² > 37/α
-      r_max = SQRT(37.0_dp/compensation_exponent)
-      h_inv(:, :) = inv_3x3(bs_env%ri_rs%cell%hmat)
-      ALLOCATE (values_q(bs_env%ri_rs%n_grid_points, n_lm_compensation*bs_env%n_atom, &
-                         bs_env%nkp_scf_desymm))
-      values_q = z_zero
-      DO i_atom = 1, bs_env%n_atom
-         DO i_grid = 1, bs_env%ri_rs%n_grid_points
-            d(:) = bs_env%ri_rs%grid_points(:, i_grid) - pbc(bs_env%ri_rs%particle_set(i_atom)%r, &
-                                                             bs_env%ri_rs%cell)
-            n_max(:) = CEILING(ABS(MATMUL(h_inv, d)) + r_max*NORM2(h_inv, DIM=2))
-            DO t1 = -n_max(1), n_max(1)
-               DO t2 = -n_max(2), n_max(2)
-                  DO t3 = -n_max(3), n_max(3)
-                     IF (NORM2(d - MATMUL(bs_env%ri_rs%cell%hmat, REAL([t1, t2, t3], dp))) > &
-                         r_max) THEN
-                        CYCLE
-                     END IF
-                     g(:) &
-                        = compensation_gaussians(d &
-                                                 - MATMUL(bs_env%ri_rs%cell%hmat, &
-                                                          REAL([t1, t2, t3], dp)), &
-                                                 compensation_exponent)
-                     DO i_q = 1, bs_env%nkp_scf_desymm
-                        values_q(i_grid, n_lm_compensation*(i_atom - 1) &
-                                 + 1:n_lm_compensation*i_atom, i_q) &
-                           = values_q(i_grid, n_lm_compensation*(i_atom - 1) &
-                                      + 1:n_lm_compensation*i_atom, i_q) &
-                             + g*EXP(gaussi*twopi*SUM(bs_env%kpoints_chi_eps_W%xkp(:, &
-                                                                                   i_q)*REAL([t1, &
-                                                                                              t2, &
-                                                                                              t3], &
-                                                                                             dp)))
-                     END DO
-                  END DO
-               END DO
-            END DO
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compensation_gaussians_at_grid_points
-
-! **************************************************************************************************
 !> \brief Logarithmic radial grid r_i = r_min exp((i-1) h), r_min = 1E-6, r_max = 8 bohr, times a
 !>        Lebedev grid exact up to l = 2 l_max + 9, and the radial Coulomb kernel of the multipole
 !>        expansion,
@@ -1547,7 +1492,7 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: coulomb(:, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: g_tilde(:)
-      INTEGER                                            :: b, i_G, n_comp
+      INTEGER                                            :: i_G, n_comp
       REAL(KIND=dp)                                      :: K
       REAL(KIND=dp), ALLOCATABLE                         :: K_vectors(:, :)
 
@@ -1559,13 +1504,7 @@ CONTAINS
       DO i_G = 1, SIZE(K_vectors, 2)
          K = NORM2(K_vectors(:, i_G))
          IF (K < 1.0E-10_dp) CYCLE
-         DO b = 1, bs_env%n_atom
-            g_tilde(n_lm_compensation*(b - 1) + 1:n_lm_compensation*b) = &
-               compensation_gaussians_fourier(K_vectors(:, i_G), exponent)*(-gaussi)**[0, 1, 1, 1, &
-                                                                                       2, 2, 2, 2, &
-                                                                                       2]* &
-               EXP(-gaussi*DOT_PRODUCT(K_vectors(:, i_G), atom_positions(:, b)))
-         END DO
+         g_tilde(:) = compensation_gaussians_of_atoms_fourier(K_vectors(:, i_G), atom_positions, exponent)
          CALL zgerc(n_comp, n_comp, CMPLX(fourpi/(bs_env%ri_rs%cell%deth*K**2), 0.0_dp, KIND=dp), &
                     g_tilde, 1, g_tilde, 1, coulomb, n_comp)
       END DO
@@ -1573,6 +1512,100 @@ CONTAINS
       coulomb(:, :) = CONJG(coulomb)
 
    END SUBROUTINE compensation_coulomb_matrix
+
+! **************************************************************************************************
+!> \brief Coulomb integrals of the RI functions P with the periodic compensation Gaussians c at the
+!>        q of this rank, in the convention of V_PQ(q) of compute_K_q_from_metric_and_coulomb (the
+!>        K = 0 term left out as in V(q = 0)),
+!>
+!>           (φ_P|v|g_c)(q) = 1/Ω Σ_(K = q+G ≠ 0) 4π/K² φ̃_P(K)* g̃_c(K).
+!>
+!>        Their fit coefficients M(q)⁻¹ (φ|v|g_c)(q) give the potential of g_c at the RI-RS grid
+!>        points for 2 Re (ρᵛ|ĝ) without fitting the steep g_c on the grid.
+!> \param bs_env ...
+!> \param qs_env atoms, cell and RI basis
+!> \param coulomb (φ_P|v|g_c)(q), indexed (P, c, local q of ri_rs_kp)
+! **************************************************************************************************
+   SUBROUTINE coulomb_of_ri_functions_and_compensation_gaussians(bs_env, qs_env, coulomb)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: coulomb(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: &
+         routineN = 'coulomb_of_ri_functions_and_compensation_gaussians'
+      INTEGER, PARAMETER                                 :: K_per_block = 256
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: kernel_times_g_tilde(:, :), &
+                                                            ri_fourier(:, :)
+      INTEGER                                            :: first_K, handle, i_atom, i_K, i_q, i_z, &
+                                                            n_block, n_comp
+      REAL(KIND=dp)                                      :: K, K_vector(3)
+      REAL(KIND=dp), ALLOCATABLE                         :: K_vectors(:, :)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
+      REAL(KIND=dp) :: atom_positions(3, bs_env%n_atom)
+
+      CALL timeset(routineN, handle)
+
+      n_comp = n_lm_compensation*bs_env%n_atom
+      DO i_atom = 1, bs_env%n_atom
+         atom_positions(:, i_atom) = pbc(bs_env%ri_rs%particle_set(i_atom)%r, bs_env%ri_rs%cell)
+      END DO
+      CALL atom_contractions(bs_env%ri_rs_kp%auto_ri, contraction)
+      ALLOCATE (coulomb(bs_env%n_RI, n_comp, SIZE(bs_env%ri_rs_kp%Z_lP_q, 3)), SOURCE=z_zero)
+      ALLOCATE (kernel_times_g_tilde(n_comp, K_per_block))
+      DO i_q = 1, bs_env%ri_rs_kp%nkp
+         i_z = bs_env%ri_rs_kp%local_index_of_q(i_q)
+         IF (i_z == 0 .OR. MODULO(i_q, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
+         ! exp(-K²/4α) < 1E-16 for K² > 148 α
+         CALL reciprocal_vectors_q_plus_G(bs_env, bs_env%ri_rs_kp%qpoints%xkp(:, i_q), &
+                                          SQRT(148.0_dp*compensation_exponent), K_vectors)
+         DO first_K = 1, SIZE(K_vectors, 2), K_per_block
+            n_block = MIN(K_per_block, SIZE(K_vectors, 2) - first_K + 1)
+            ! ri_fourier = φ̃_P(K)* of the real φ_P
+            CALL basis_fourier_transforms(qs_env, "RI_AUX", K_vectors(:, first_K:first_K + n_block - 1), &
+                                          ri_fourier, contraction)
+            DO i_K = 1, n_block
+               K_vector(:) = K_vectors(:, first_K + i_K - 1)
+               K = NORM2(K_vector)
+               IF (K < 1.0E-10_dp) THEN
+                  kernel_times_g_tilde(:, i_K) = z_zero
+               ELSE
+                  kernel_times_g_tilde(:, i_K) = fourpi/(bs_env%ri_rs%cell%deth*K**2)* &
+                                            compensation_gaussians_of_atoms_fourier(K_vector, atom_positions, compensation_exponent)
+               END IF
+            END DO
+            CALL zgemm('N', 'T', bs_env%n_RI, n_comp, n_block, z_one, ri_fourier, bs_env%n_RI, &
+                       kernel_times_g_tilde, n_comp, z_one, coulomb(:, :, i_z), bs_env%n_RI)
+         END DO
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE coulomb_of_ri_functions_and_compensation_gaussians
+
+! **************************************************************************************************
+!> \brief Fourier transforms g̃_c(K) = ∫ e^{-iK·r} g_c(r - R_a) dr of the compensation Gaussians
+!>        of all atoms a, c = 9 (a - 1) + lm.
+!> \param K_vector ...
+!> \param atom_positions R_a
+!> \param exponent α
+!> \return g̃_c(K)
+! **************************************************************************************************
+   FUNCTION compensation_gaussians_of_atoms_fourier(K_vector, atom_positions, exponent) RESULT(g)
+      REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), atom_positions(:, :), &
+                                                            exponent
+      COMPLEX(KIND=dp) :: g(n_lm_compensation*SIZE(atom_positions, 2))
+
+      COMPLEX(KIND=dp)                                   :: g_origin(n_lm_compensation)
+      INTEGER                                            :: a
+
+      g_origin(:) = compensation_gaussians_fourier(K_vector, exponent)*(-gaussi)**[0, 1, 1, 1, 2, 2, 2, 2, 2]
+      DO a = 1, SIZE(atom_positions, 2)
+         g(n_lm_compensation*(a - 1) + 1:n_lm_compensation*a) = &
+            g_origin*EXP(-gaussi*DOT_PRODUCT(K_vector, atom_positions(:, a)))
+      END DO
+
+   END FUNCTION compensation_gaussians_of_atoms_fourier
 
 ! **************************************************************************************************
 !> \brief All K = q + G with |K| < K_max, Cartesian.
@@ -1659,31 +1692,6 @@ CONTAINS
       END DO
 
    END FUNCTION madelung_constant_of_bvk_supercell
-
-! **************************************************************************************************
-!> \brief Compensation Gaussians with unit multipole lm, g_lm(r) = c_l r^l exp(-α r²) Y_lm(r̂),
-!>        c_l = 2 α^(l+3/2)/Γ(l+3/2), so that ∫ r^l Y_lm g_lm = 1, l <= 2, lm = l² + l + m + 1.
-!> \param d r
-!> \param exponent α
-!> \return g_lm(r)
-! **************************************************************************************************
-   FUNCTION compensation_gaussians(d, exponent) RESULT(g)
-      REAL(KIND=dp), INTENT(IN)                          :: d(3), exponent
-      REAL(KIND=dp)                                      :: g(n_lm_compensation)
-
-      INTEGER                                            :: l, lm, m
-      REAL(KIND=dp)                                      :: r
-
-      r = NORM2(d)
-      DO l = 0, 2
-         DO m = -l, l
-            lm = l**2 + l + m + 1
-            CALL y_lm(d/MAX(r, 1.0E-12_dp), g(lm), l, m)
-            g(lm) = g(lm)*2.0_dp*exponent**(l + 1.5_dp)/GAMMA(l + 1.5_dp)*r**l*EXP(-exponent*r**2)
-         END DO
-      END DO
-
-   END FUNCTION compensation_gaussians
 
 ! **************************************************************************************************
 !> \brief Fourier transform of the compensation Gaussians without the factor (-i)^l,

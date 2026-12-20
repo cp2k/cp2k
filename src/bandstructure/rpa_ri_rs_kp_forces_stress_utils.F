@@ -296,12 +296,14 @@ CONTAINS
          CALL coulomb_interaction_of_ll(bs_env%ri_rs_kp, coulomb_q, fft_work, values_k, W_R)
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
-                                    ispin, .TRUE., fft_work, values_k)
+                                    ispin, .TRUE., fft_work, values_k, &
+                                    with_frozen_core_bands=.TRUE.)
             J_psi(:, :, :) = z_zero
             CALL exchange_operator_times_orbitals(fft_work, W_R, values_k, para_env, k_counts, &
                                                   gwkp_env%psi_lm_k(:, :, :, ispin), J_psi)
             CALL band_weights_of_greens_function(bs_env, para_env, ispin, 0.0_dp, .TRUE., &
-                                                 band_weights, band_weight_derivatives)
+                                                 band_weights, band_weight_derivatives, &
+                                                 with_frozen_core_bands=.TRUE.)
             ! Slab or wire: Λ ∂W/∂ψ_n*(k,r_l) = (s/N_k) f_nk Λ X_ln(k) of the weight W of the
             ! 1/|q| or ln|q| term of E^EXX, an exchange term with V_ll'(R) = -2Λ q_l q_l'*
             IF (ALLOCATED(gwkp_env%fitted_grid_charges) .AND. i_batch == 1) THEN
@@ -619,7 +621,8 @@ CONTAINS
          z_interaction(:, :, :) = z_zero
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
-                                    ispin, .TRUE., fft_work, G_grid_k)
+                                    ispin, .TRUE., fft_work, G_grid_k, &
+                                    with_frozen_core_bands=.TRUE.)
             CALL X_ll_k_to_cells(G_grid_k, fft_work, square_scale=-0.5_dp*bs_env%spin_degeneracy)
             CALL accumulate_exchange_phi_z(bs_env%ri_rs_kp, fft_work, q_counts, chi_grid_q, z_interaction)
             CALL count_time_loop_k_points(bs_env, INT(n_q_needed, int_8))
@@ -744,6 +747,7 @@ CONTAINS
                                                   bs_env%time_frequency_grid%imaginary_time(i_t))
             IF (tau_E < stabilize_exp) band_weights(m) = EXP(-2.0_dp*tau_E)
          END DO
+         IF (occupied) band_weights(1:bs_env%n_frozen_core_bands) = 0.0_dp
          ASSOCIATE (psi => gwkp_env%psi_lm_k(:, :, ikp_local, ispin), &
                     psi_of_G => gwkp_env%psi_lm_k(:, first_band:first_band + n_bands - 1, &
                                                   ikp_local, ispin))

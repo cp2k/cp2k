@@ -353,9 +353,8 @@ MODULE post_scf_bandstructure_types
                                                       basis_set_RI
       INTEGER, DIMENSION(:), ALLOCATABLE           :: sizes_AO, &
                                                       sizes_RI
-      ! all-electron GW with frozen core: the valence basis sets (contracted functions with all
-      ! exponents <= GW%SEPARATE_CORE_VALENCE_BASIS) of the RI-RS grid, of χ, W, Σᶜ and of the RI-RS
-      ! part of Σˣ; valence_aos(i) is the index μ in basis_set_AO of the i-th valence function
+      ! frozen core with core functions: valence basis sets (exponents <= SEPARATE_CORE_VALENCE_BASIS)
+      ! of the RI-RS grid, χ, W, Σᶜ; valence_aos(i) = index μ of the i-th valence function
       TYPE(gto_basis_set_p_type), &
          DIMENSION(:), ALLOCATABLE                 :: basis_set_AO_valence
       INTEGER, DIMENSION(:), ALLOCATABLE           :: valence_aos

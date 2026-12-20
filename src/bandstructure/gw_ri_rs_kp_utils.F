@@ -35,7 +35,7 @@ MODULE gw_ri_rs_kp_utils
                                               ri_metric_head_zero,&
                                               singular_head_cell_coefficients
    USE gw_ri_rs_kp_sigma_x_steep_terms, ONLY: add_sigma_x_of_steep_functions,&
-                                              compensation_gaussians_at_grid_points
+                                              coulomb_of_ri_functions_and_compensation_gaussians
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               sigma_projection_type
    USE input_constants,                 ONLY: G0W0,&
@@ -88,6 +88,7 @@ MODULE gw_ri_rs_kp_utils
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_utils'
 
    PUBLIC :: compute_Sigma_x, &
+             prepare_band_orbitals_of_sigma_c, &
              compute_chi, &
              compute_W0, &
              compute_sigma_c_from_w_pq, &
@@ -187,7 +188,7 @@ CONTAINS
       INTEGER :: handle, i_batch, i_group_size, ikp, ikp_local, j_w, my_qgroup, n_qgroups, n_RI, &
          next_progress, nkp, nkp_local, q_group, q_owner, q_root
       INTEGER, ALLOCATABLE                               :: group_load(:), q_batch(:, :), q_roots(:)
-      LOGICAL                                            :: need_W
+      LOGICAL                                            :: need_W, neutralise_charge
       REAL(KIND=dp)                                      :: available_GB, required_bytes, &
                                                             rpa_integrand, t_start
       TYPE(cp_blacs_env_type), POINTER                   :: w_blacs
@@ -196,6 +197,9 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: w_group_env
 
       CALL timeset(routineN, handle)
+
+      ! orbitals projected onto the valence basis are not normalised: no charge δ_nm to restore
+      neutralise_charge = .NOT. ALLOCATED(bs_env%valence_aos)
 
       CALL compute_K_q_and_charge_neutralisation_of_chi(bs_env, qs_env, gwkp_env)
       ! Σˣ and Σᶜ use the band-path orbitals, which include the SCF mesh. The RPA derivatives use
@@ -306,10 +310,7 @@ CONTAINS
                   ! χ' = χ - e X^H - X e^H + L0 e e^H. m and d are taken at q = 0, so the physical
                   ! O(q) dipole charge is kept; the error is O(q). e and X carry the Bloch phases
                   ! exp(i q.τ_A) of the atoms (compute_K_q_from_metric_and_coulomb).
-                  ! All-electron GW: the orbitals projected onto the valence basis are not
-                  ! normalised,
-                  ! so their pair densities have no exact charge δ_nm to restore.
-                  IF (bs_env%n_frozen_core_bands == 0) THEN
+                  IF (neutralise_charge) THEN
                      CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_w), &
                                                       gwkp_env%leak_e(:, ikp_local), &
                                                       gwkp_env%leak_x(:, j_w, ikp_local), MWM_k_w)
@@ -385,7 +386,7 @@ CONTAINS
    END SUBROUTINE compute_W0
 
 ! **************************************************************************************************
-!> \brief Evaluate exchange and prepare band orbitals for correlation.
+!> \brief Exchange self-energy Σˣ_nn(k) of all bands.
 !> \param bs_env Band-structure settings and physical results.
 !> \param gwkp_env Temporary periodic GW work data.
 ! **************************************************************************************************
@@ -402,6 +403,26 @@ CONTAINS
       CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
       CALL prepare_sigma_projection(bs_env, bs_env%para_env, gwkp_env%band_orbitals, gwkp_env%sigma_projection)
       CALL compute_Sigma_x_from_V(bs_env, gwkp_env)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_Sigma_x
+
+! **************************************************************************************************
+!> \brief Band orbitals of Σᶜ, distributed over the self-energy groups.
+!> \param bs_env Band-structure settings and physical results.
+!> \param gwkp_env Temporary periodic GW work data.
+! **************************************************************************************************
+   SUBROUTINE prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_band_orbitals_of_sigma_c'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
       IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence)) THEN
          ! all-electron GW: Σᶜ with the orbitals projected onto the valence basis, as χ and W
          DEALLOCATE (gwkp_env%sigma_projection%partner_orbitals)
@@ -419,7 +440,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_Sigma_x
+   END SUBROUTINE prepare_band_orbitals_of_sigma_c
 
 ! **************************************************************************************************
 !> \brief Retain Z and fixed W in the smallest memory-feasible time groups.
@@ -1055,6 +1076,11 @@ CONTAINS
          ALLOCATE (gwkp_env%leak_x_coefficients, SOURCE=x_coefficients)
       END IF
       DEALLOCATE (X0, M_zero_inv)
+      ! frozen core: (φ_P|v|g_c)(q) of the compensation Gaussians, turned into fit coefficients
+      IF (ALLOCATED(bs_env%valence_aos)) THEN
+         CALL coulomb_of_ri_functions_and_compensation_gaussians(bs_env, qs_env, &
+                                                                 gwkp_env%compensation_potential_fit)
+      END IF
       gwkp_env%full_slab_coulomb_at_q_zero = bs_env%do_gw .AND. slab_without_frozen_core .AND. &
                                              bs_env%ri_rs_kp%iq_zero > 0
       ! Slab (Σˣ) or slab and wire (E^EXX of RPA) on a Γ-centred mesh: V(0) in full. RPA makes K(0)
@@ -1067,7 +1093,8 @@ CONTAINS
                                                                        low_dimensional_without_frozen_core, &
                                                                        bs_env%do_gw), &
                                                positive_coulomb_zero=low_dimensional_without_frozen_core .AND. &
-                                               .NOT. bs_env%do_gw)
+                                               .NOT. bs_env%do_gw, &
+                                               coulomb_of_functions=gwkp_env%compensation_potential_fit)
       DEALLOCATE (charge_coefficients, charge_hat, x_coefficients)
       IF (gwkp_env%rpa_derivative) THEN
          ALLOCATE (gwkp_env%leak_bloch_phase_gradient(3, bs_env%n_atom), SOURCE=0.0_dp)
@@ -1326,6 +1353,7 @@ CONTAINS
                                                            tau)
                      IF (tau_E < stabilize_exp) virtual_weights(n) = EXP(-2.0_dp*tau_E)
                   END DO
+                  occupied_weights(1:bs_env%n_frozen_core_bands) = 0.0_dp
                   DO v = 1, n_vectors
                      ! Σ_l' ψ_i(r_l')* ψ_a(r_l') vector_l' f_i f_a,
                      ! then Σ_ia ψ_i(r_l) ψ_a(r_l)* of it
@@ -1374,11 +1402,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_x_from_V'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: compensation_at_grid(:, :, :), G_grid_k(:, :, :), &
-         head_cell_coefficient(:), potential_of_compensation(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE :: G_grid_k(:, :, :), head_cell_coefficient(:), &
+         potential_of_compensation(:, :, :)
       INTEGER                                            :: first_own_point, handle, i_batch, ispin, &
                                                             n_cells, n_grid, n_ll_batches
-      LOGICAL                                            :: frozen_core
+      LOGICAL                                            :: with_core_functions
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: head_metric_zero
       REAL(KIND=dp), ALLOCATABLE                         :: Sigma_grid_R(:, :, :), V_grid_R(:, :, :)
@@ -1387,7 +1415,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      frozen_core = bs_env%n_frozen_core_bands > 0
+      with_core_functions = ALLOCATED(bs_env%valence_aos)
       ALLOCATE (gwkp_env%sigma_x_bands(bs_env%n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin), SOURCE=0.0_dp)
       n_grid = bs_env%ri_rs%n_grid_points
       IF (SIZE(bs_env%ri_rs_kp%Z_lP_zero, 2) /= bs_env%n_RI + 1 .OR. SIZE(bs_env%ri_rs_kp%Z_lP_zero, 3) /= 1) THEN
@@ -1420,13 +1448,13 @@ CONTAINS
          ! all-electron GW: V(q = 0) without its G = 0 term and no Γ-point correction; the q → 0
          ! limit of the whole pair densities, valence and steep parts, is added in
          ! add_sigma_x_of_steep_functions. Slab on a Γ-centred mesh: V(q = 0) keeps its own value.
-         IF (.NOT. (frozen_core .OR. gwkp_env%full_slab_coulomb_at_q_zero)) THEN
+         IF (.NOT. (with_core_functions .OR. gwkp_env%full_slab_coulomb_at_q_zero)) THEN
             CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, &
                                                 q_order=fft_stencil_work%input_to_native, &
                                                 ll_displacement=fft_stencil_work%displacement)
          END IF
          CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=V_grid_R)
-         IF (.NOT. frozen_core) THEN
+         IF (.NOT. with_core_functions) THEN
             CALL add_gamma_corr_ll(bs_env, bs_env%ri_rs_kp%cells_R_of_k_mesh, &
                                    head_cell_coefficient, &
                                    gwkp_env%gamma_model_charges, fft_stencil_work, V_grid_R)
@@ -1450,15 +1478,14 @@ CONTAINS
 
       ! all-electron GW: the terms with a steep function in a pair density; their compensation
       ! Gaussians ĝ interact with the valence pair densities through the RI-RS Coulomb potential
-      IF (frozen_core) THEN
-         CALL compensation_gaussians_at_grid_points(bs_env, compensation_at_grid)
-         CALL coulomb_potential_at_grid_points(bs_env, coulomb_q, compensation_at_grid, &
-                                               first_own_point, &
-                                               potential_of_compensation)
+      IF (with_core_functions) THEN
+         CALL coulomb_potential_at_grid_points(bs_env, gwkp_env%compensation_potential_fit, &
+                                               first_own_point, potential_of_compensation)
+         DEALLOCATE (gwkp_env%compensation_potential_fit)
       END IF
       DEALLOCATE (coulomb_q, cell_active, head_cell_coefficient)
       CALL bs_env%para_env%sum(gwkp_env%sigma_x_bands)
-      IF (frozen_core) THEN
+      IF (with_core_functions) THEN
          CALL add_sigma_x_of_steep_functions(bs_env, potential_of_compensation, first_own_point, &
                                              gwkp_env%sigma_x_bands)
       END IF
@@ -1468,35 +1495,31 @@ CONTAINS
    END SUBROUTINE compute_Sigma_x_from_V
 
 ! **************************************************************************************************
-!> \brief Coulomb potential at the RI-RS grid points of functions f given at the grid points,
+!> \brief Coulomb potential at the RI-RS grid points of functions f from the fit coefficients
+!>        a(q) = M(q)⁻¹ (φ|v|f)(q) of their potential,
 !>
-!>           W_lf(q) = Σ_l' V_ll'(q) f(q, r_l'),   V(q) = Z(q) X(q) Z(q)†,
+!>           W_lf(q) = Σ_P Z_lP(q) a_Pf(q).
 !>
-!>        with the fit coefficients Z_lP(q) and the Coulomb matrix X(q) of coulomb_matrix_from_K_q.
-!>        The functions are real in real space, f(-q) = f(q)*. W is computed for the q of this rank
-!>        and all grid points and sent (all-to-all) to the ranks that own blocks of grid points:
+!>        The functions are real in real space, W_f(-q) = W_f(q)*. W is computed for the q of this
+!>        rank and all grid points and sent (all-to-all) to the ranks that own blocks of grid points:
 !>        every rank receives W of its grid points for all q.
 !> \param bs_env ...
-!> \param coulomb_q X(q) of the stored q points
-!> \param functions_q f(q, r_l), indexed (grid point, function, q)
+!> \param potential_fit a_Pf(q) of the stored q points, indexed (P, function, local q)
 !> \param first_own_point first grid point of this rank
 !> \param potential_own W_lf(q) of the grid points first_own_point, ... of this rank
 ! **************************************************************************************************
-   SUBROUTINE coulomb_potential_at_grid_points(bs_env, coulomb_q, functions_q, first_own_point, &
-                                               potential_own)
+   SUBROUTINE coulomb_potential_at_grid_points(bs_env, potential_fit, first_own_point, potential_own)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(ri_matrix_of_q_type), INTENT(IN)              :: coulomb_q(:)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: functions_q(:, :, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: potential_fit(:, :, :)
       INTEGER, INTENT(OUT)                               :: first_own_point
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: potential_own(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'coulomb_potential_at_grid_points'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: coulomb(:, :), potential(:, :, :), &
-                                                            received(:), sent(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: potential(:, :, :), received(:), sent(:)
       INTEGER                                            :: handle, i_f, i_own, i_q, i_rank, i_z, &
                                                             n_f, n_grid, n_own_points, n_q, &
-                                                            n_rank, n_RI, n_rows, packed
+                                                            n_rank, n_rows, packed
       INTEGER, ALLOCATABLE :: claims_of_q(:), first_point(:), own_q(:), owner_of_q(:), &
          recv_counts(:), recv_displs(:), send_counts(:), send_displs(:)
       TYPE(mp_para_env_type), POINTER                    :: env
@@ -1505,9 +1528,8 @@ CONTAINS
 
       env => bs_env%para_env
       n_rank = env%num_pe
-      n_RI = bs_env%n_RI
-      n_grid = SIZE(functions_q, 1)
-      n_f = SIZE(functions_q, 2)
+      n_grid = bs_env%ri_rs%n_grid_points
+      n_f = SIZE(potential_fit, 2)
       n_q = bs_env%nkp_scf_desymm
       ! blocks of grid points of the ranks, and the rank that computes W(q) (stored q and -q)
       ALLOCATE (first_point(n_rank + 1), owner_of_q(n_q), claims_of_q(n_q))
@@ -1530,23 +1552,12 @@ CONTAINS
 
       ! W(q) of the own q for all grid points
       ALLOCATE (potential(n_grid, n_f, SIZE(own_q)))
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-      !$OMP SHARED(bs_env, coulomb_q, env, functions_q, n_rank, n_RI, own_q, potential) &
-      !$OMP PRIVATE(coulomb, i_q, i_z)
       DO i_own = 1, SIZE(own_q)
          i_q = own_q(i_own)
          i_z = bs_env%ri_rs_kp%local_index_of_q(i_q)
          IF (i_z == 0 .OR. MODULO(i_q, n_rank) /= env%mepos) CYCLE
-         ALLOCATE (coulomb(n_RI, n_RI))
-         CALL hermitian_columns_from_real(coulomb_q(i_z)%values(:, :, 1), 1, n_RI, coulomb)
-         potential(:, :, i_own) &
-            = MATMUL(bs_env%ri_rs_kp%Z_lP_q(:, :, i_z), &
-                     MATMUL(coulomb, &
-                            MATMUL(CONJG(TRANSPOSE(bs_env%ri_rs_kp%Z_lP_q(:, :, i_z))), &
-                                   functions_q(:, :, i_q))))
-         DEALLOCATE (coulomb)
+         potential(:, :, i_own) = MATMUL(bs_env%ri_rs_kp%Z_lP_q(:, :, i_z), potential_fit(:, :, i_z))
       END DO
-      !$OMP END PARALLEL DO
       DO i_own = 1, SIZE(own_q)
          i_q = own_q(i_own)
          IF (bs_env%ri_rs_kp%local_index_of_q(i_q) == 0 .OR. MODULO(i_q, n_rank) /= env%mepos .OR. &
