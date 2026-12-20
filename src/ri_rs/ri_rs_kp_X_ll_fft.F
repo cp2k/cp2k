@@ -1400,17 +1400,29 @@ CONTAINS
          CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &
                                received, recv_displs, n_recv)
          IF (n_recv == 0) CYCLE
-         ! Each worker updates disjoint columns in the original grid order.
-         !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) IF(n_workers > 1) NUM_THREADS(n_workers) &
-         !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products) PRIVATE(job, last)
-         DO i_job = 1, n_recv
-            DO iv = 1, n_vectors, block_size
-               job = first + i_job - 1
-               last = MIN(iv + block_size - 1, n_vectors)
-               CALL apply_columns(i_job, iv, last - iv + 1, vectors(:, :, job), products(:, iv:last, job))
+         IF (n_workers > 1) THEN
+            ! Each worker updates disjoint columns in the original grid order.
+            !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(n_workers) &
+            !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products) PRIVATE(job, last)
+            DO i_job = 1, n_recv
+               DO iv = 1, n_vectors, block_size
+                  job = first + i_job - 1
+                  last = MIN(iv + block_size - 1, n_vectors)
+                  CALL apply_columns(i_job, iv, last - iv + 1, vectors(:, :, job), products(:, iv:last, job))
+               END DO
             END DO
-         END DO
-         !$OMP END PARALLEL DO
+            !$OMP END PARALLEL DO
+         ELSE
+            ! One worker: no OpenMP region, because inside a region (even with one thread) a threaded
+            ! BLAS runs the matrix products of apply_columns on one thread only
+            DO i_job = 1, n_recv
+               DO iv = 1, n_vectors, block_size
+                  job = first + i_job - 1
+                  last = MIN(iv + block_size - 1, n_vectors)
+                  CALL apply_columns(i_job, iv, last - iv + 1, vectors(:, :, job), products(:, iv:last, job))
+               END DO
+            END DO
+         END IF
       END DO
       CPASSERT(i_column == SIZE(X_ll_q, 3))
       CALL timestop(handle)
