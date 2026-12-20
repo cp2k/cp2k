@@ -19,7 +19,6 @@ MODULE qs_scf_block_davidson
 
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
                                               cp_cfm_gemm,&
-                                              cp_cfm_get_diag,&
                                               cp_cfm_scale_and_add,&
                                               cp_cfm_triangular_multiply,&
                                               cp_cfm_vectorsnorm
@@ -58,7 +57,6 @@ MODULE qs_scf_block_davidson
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -70,7 +68,8 @@ MODULE qs_scf_block_davidson
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_comm_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
+                                              parallel_gemm
    USE preconditioner,                  ONLY: apply_preconditioner
    USE preconditioner_types,            ONLY: preconditioner_type
    USE qs_block_davidson_types,         ONLY: davidson_type
@@ -152,21 +151,12 @@ CONTAINS
       DO iter = 1, max_iter
 
          ! compute Ritz values
-         ritz_coeff = 0.0_dp
          CALL cp_fm_create(m_hc, mo_coeff%matrix_struct, name="hc")
          CALL cp_dbcsr_sm_fm_multiply(matrix_h, mo_coeff, m_hc, nmo)
          CALL cp_fm_create(m_sc, mo_coeff%matrix_struct, name="sc")
          CALL cp_dbcsr_sm_fm_multiply(matrix_s, mo_coeff, m_sc, nmo)
 
-         CALL cp_fm_struct_create(fm_struct_tmp, nrow_global=nmo, ncol_global=nmo, &
-                                  context=mo_coeff%matrix_struct%context, &
-                                  para_env=mo_coeff%matrix_struct%para_env)
-         CALL cp_fm_create(m_tmp, fm_struct_tmp, name="matrix_tmp")
-         CALL cp_fm_struct_release(fm_struct_tmp)
-
-         CALL parallel_gemm('T', 'N', nmo, nmo, nao, 1.0_dp, mo_coeff, m_hc, 0.0_dp, m_tmp)
-         CALL cp_fm_get_diag(m_tmp, ritz_coeff)
-         CALL cp_fm_release(m_tmp)
+         CALL contract_AB_diag(mo_coeff, m_hc, ritz_coeff)
 
          ! Check for converged eigenvectors
          c_z => bdav_env%matrix_z
@@ -513,7 +503,7 @@ CONTAINS
                                                             occ_tol = 1.0E-3_dp
 
       COMPLEX(KIND=dp)                                   :: lambda_c
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: cdiag, scaling
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: scaling
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: colbuf, submat_buffer
       INTEGER :: handle, homo, i_first, i_last, imo, info, iter, j, jj, max_iter, n, nao, ncol_z, &
          nmat, nmat2, nmo, nmo_converged, nmo_not_converged, nset, nset_conv, nset_not_conv
@@ -566,29 +556,18 @@ CONTAINS
       ALLOCATE (inotconv(nmo))
       ALLOCATE (ritz_coeff(nmo))
       ALLOCATE (vnorm(nmo))
-      ALLOCATE (cdiag(nmo))
 
       converged = .FALSE.
       exhausted = .FALSE.
       DO iter = 1, max_iter
 
          ! compute Ritz values
-         ritz_coeff = 0.0_dp
          CALL cp_cfm_create(m_hc, cmo%matrix_struct, name="hc")
          CALL cp_cfm_gemm('N', 'N', nao, nmo, nao, z_one, matrix_h, cmo, z_zero, m_hc)
          CALL cp_cfm_create(m_sc, cmo%matrix_struct, name="sc")
          CALL cp_cfm_gemm('N', 'N', nao, nmo, nao, z_one, matrix_s, cmo, z_zero, m_sc)
 
-         CALL cp_fm_struct_create(fm_struct_tmp, nrow_global=nmo, ncol_global=nmo, &
-                                  context=cmo%matrix_struct%context, &
-                                  para_env=cmo%matrix_struct%para_env)
-         CALL cp_cfm_create(m_tmp, fm_struct_tmp, name="matrix_tmp")
-         CALL cp_fm_struct_release(fm_struct_tmp)
-
-         CALL cp_cfm_gemm('C', 'N', nmo, nmo, nao, z_one, cmo, m_hc, z_zero, m_tmp)
-         CALL cp_cfm_get_diag(m_tmp, cdiag)
-         ritz_coeff(1:nmo) = REAL(cdiag(1:nmo), KIND=dp)
-         CALL cp_cfm_release(m_tmp)
+         CALL contract_AB_diag(cmo, m_hc, ritz_coeff)
 
          ! Check for converged eigenvectors: residual C_z = S*C*diag(ritz) - H*C
          CALL cp_cfm_create(c_z, cmo%matrix_struct, name="z")
@@ -1065,7 +1044,6 @@ CONTAINS
       DEALLOCATE (inotconv)
       DEALLOCATE (ritz_coeff)
       DEALLOCATE (vnorm)
-      DEALLOCATE (cdiag)
       IF (ALLOCATED(scaling)) DEALLOCATE (scaling)
 
       CALL timestop(handle)

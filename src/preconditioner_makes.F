@@ -73,7 +73,8 @@ MODULE preconditioner_makes
    USE low_rank_preconditioner_model,   ONLY: low_rank_select_rank
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
+                                              parallel_gemm
    USE preconditioner_types,            ONLY: preconditioner_type
 #include "./base/base_uses.f90"
 
@@ -880,8 +881,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_full_all'
       REAL(KIND=dp), PARAMETER                           :: fudge_factor = 0.25_dp
 
-      INTEGER                                            :: handle, j, k, n, ncol_local, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices
+      INTEGER                                            :: handle, k, n
       REAL(KIND=dp)                                      :: error_estimate, reference_level
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diag
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
@@ -925,21 +925,16 @@ CONTAINS
       END IF
       CALL cp_fm_create(matrix_hc0, matrix_c0%matrix_struct, name="hc0")
       CALL cp_dbcsr_sm_fm_multiply(matrix_h, matrix_c0, matrix_hc0, k)
+      ALLOCATE (diag(k))
       IF (PRESENT(c0_evals)) THEN
          preconditioner_env%occ_evals(:) = c0_evals(1:k)
       ELSE
          ! Keep each energy label attached to its physical orbital, including empty ones.
-         CALL cp_fm_get_info(matrix_c0, nrow_local=nrow_local, ncol_local=ncol_local, col_indices=col_indices)
-         preconditioner_env%occ_evals(:) = 0.0_dp
-         DO j = 1, ncol_local
-            preconditioner_env%occ_evals(col_indices(j)) = DOT_PRODUCT(matrix_c0%local_data(:nrow_local, j), &
-                                                                       matrix_hc0%local_data(:nrow_local, j))
-         END DO
-         CALL preconditioner_env%para_env%sum(preconditioner_env%occ_evals)
+         CALL contract_AB_diag(matrix_c0, matrix_hc0, diag)
+         preconditioner_env%occ_evals(:) = diag
       END IF
 
       ! Only the diagonal of (U^-T H C)^T (U^-T H C) is needed, with S = U^T U.
-      ALLOCATE (diag(k))
       IF (PRESENT(matrix_s)) THEN
          CALL cp_fm_create(matrix_shc0, matrix_c0%matrix_struct, name="shc0")
          SELECT CASE (preconditioner_env%cholesky_use)
