@@ -903,9 +903,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Contract matching distributed columns to obtain the real part of diag(A^H B).
 !> \param A left matrix
-!> \param B right matrix with the same layout as A
+!> \param B right matrix with the same dimensions as A
 !> \param diag replicated result for SIZE(diag) consecutive columns
 !> \param first_col first global column to contract (default 1)
+!> \note Each rank pairs entries by local index. A and B must use the same BLACS process grid,
+!>       block sizes and source process.
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_contract_AB_diag(A, B, diag, first_col)
       TYPE(cp_cfm_type), INTENT(IN)                      :: A, B
@@ -943,8 +945,8 @@ CONTAINS
 !> \par History
 !>    * 09.2017 created [Sergey Chulkov]
 !> \author Sergey Chulkov
-!> \note
-!>      Based on the subroutine cp_fm_trace(). Note the transposition of matrix_a!
+!> \note As in cp_fm_trace, each rank pairs entries by local index. Both matrices must use
+!>       the same BLACS process grid, block sizes and source process.
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_trace(matrix_a, matrix_b, trace, conjugate_a, local)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_a, matrix_b

@@ -760,9 +760,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Contract matching distributed columns to obtain diag(A^T B).
 !> \param A left matrix
-!> \param B right matrix with the same layout as A
+!> \param B right matrix with the same dimensions as A
 !> \param diag replicated result for SIZE(diag) consecutive columns
 !> \param first_col first global column to contract (default 1)
+!> \note Each rank pairs entries by local index. A and B must use the same BLACS process grid,
+!>       block sizes and source process.
 ! **************************************************************************************************
    SUBROUTINE cp_fm_contract_AB_diag(A, B, diag, first_col)
       TYPE(cp_fm_type), INTENT(IN)                       :: A, B
@@ -800,8 +802,8 @@ CONTAINS
 !>      11.06.2001 Creation (Matthias Krack)
 !>      12.2002 added doc [fawzi]
 !> \author Matthias Krack
-!> \note
-!>      note the transposition of matrix_a!
+!> \note Each rank pairs entries by local index. Both matrices must use the same BLACS process grid,
+!>       block sizes and source process, even when only the first ncol columns are used.
 ! **************************************************************************************************
    SUBROUTINE cp_fm_trace_a0b0t0(matrix_a, matrix_b, trace, ncol)
 
