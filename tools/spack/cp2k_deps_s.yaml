@@ -166,7 +166,7 @@ spack:
     - "fftw@3.3.11"
     - "gauxc@dev20260923"
     - "greenx@2.2"
-    - "hdf5@2.2.0"
+    - "hdf5@2.3.0"
     - "libfci@0.2.0"
     - "libgint@release_v1"
     - "libint@2.14.1-cp2k-lmax-5"
