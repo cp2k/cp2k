@@ -356,6 +356,11 @@ target_link_libraries(cp2k PUBLIC cp2k_link_libs)
 if(CP2K_USE_GAUXC)
   target_include_directories(
     cp2k PUBLIC $<TARGET_PROPERTY:gauxc::gauxc,INTERFACE_INCLUDE_DIRECTORIES>)
+  if(BUILD_SHARED_LIBS AND GAUXC_HAS_ONEDFT)
+    # Link BLAS directly before GauXC pulls in LibTorch, which can export zdotc_
+    # with an incompatible complex return convention.
+    target_link_libraries(cp2k PRIVATE ${CP2K_BLAS_LINK_LIBRARIES})
+  endif()
 endif()
 target_link_libraries(
   cp2k PRIVATE $<$<BOOL:${CP2K_USE_GAUXC}>:gauxc::gauxc>
