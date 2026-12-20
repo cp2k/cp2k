@@ -272,6 +272,7 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-preset (asan | native-gnu-x86_64 | native-gnu-arm64 | native-intel | none)]
                     [-rc | --rebuild_cp2k]
                     [-si | --system_info]
+                    [-sp | --spack_path PATH]
                     [-t | --test "TESTOPTS"]
                     [-ta | --test_ase]
                     [-tc | --test_coverage]
@@ -285,7 +286,7 @@ Flags:
  -ase                  : Build CP2K with ASE support
  --build_deps          : Force a rebuild of all CP2K dependencies from scratch (removes the spack folder)
  --build_deps_only     : Rebuild ONLY the CP2K dependencies from scratch (removes the spack folder)
- --build_path          : Define the CP2K build path (default: ${CP2K_ROOT})
+ --build_path          : Define the path in which the build folder is created (default: ${CP2K_ROOT})
  --build_static_libcp2k: Build a static CP2K library libcp2k.a instead of the default shared one libcp2k.so
  --build_type          : Set preferred CMake build type for CP2K (default: "Release")
  --check_conventions   : Check compliance with CP2K's coding conventions
@@ -309,6 +310,8 @@ Flags:
  --print_config        : Print the resolved configuration (options.conf) as KEY=value lines to stdout
                          and quit without building anything (all other output goes to stderr)
  --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)
+ --spack_path          : Define the path in which the spack folder with the CP2K dependencies is created
+                         (default: the path defined by --build_path)
  --system_info         : Print information about the system (OS, hardware, tools) and quit,
                          e.g. to be included in a bug report
  --test                : Perform a regression test run after a successful build
@@ -319,6 +322,7 @@ Flags:
  --use_cache           : Use a "folder", a "MinIO" object storage container (requires podman) or "no" cache
                          Set the environment variable SPACK_CACHE to specify the folder name, e.g.
                          SPACK_CACHE="file://${CP2K_ROOT}/spack_cache" (default)
+                         The Spack bootstrap store is also kept in that folder
  --use_externals       : Use external packages installed on the host system. This results in much
                          faster build times, but it can also cause conflicts with outdated packages
                          pulled in from the host system, e.g. old python or gcc versions
@@ -348,12 +352,32 @@ If the `-j` flag is not supplied, then the maximum number of processes is given 
 cores (e.g. limited by a container or a batch job), whereas the variable `OMP_NUM_THREADS` is ignored
 ```
 
-`make_cp2k.sh` creates and reuses a `spack/` directory under the `CP2K_ROOT`. It contains the local
-Spack installation and dependency stack. Remove or rename it to rebuild all dependencies from
-scratch; `--build_deps` and `--build_deps_only` provide the same behavior from the script.
+By default, `make_cp2k.sh` creates and reuses a `spack/` directory under the `CP2K_ROOT`. It
+contains the local Spack installation and dependency stack. Remove or rename it to rebuild all
+dependencies from scratch; `--build_deps` and `--build_deps_only` provide the same behavior from the
+script.
 
-By default, compiled packages are also stored in a local cache. This significantly accelerates later
-dependency builds; see `--use_cache` for the available cache backends.
+Compiled packages are also stored in a local cache, which significantly accelerates later dependency
+builds. By default, this is the folder `spack_cache/` under the `CP2K_ROOT`, which also contains the
+Spack bootstrap store; see `--use_cache` for the available cache backends.
+
+(build-outside-of-cp2k-root)=
+
+All these folders, the CMake build folder `build/`, and the installation folder `install/` can also
+be created outside of the `CP2K_ROOT`, e.g. with
+
+```shell
+export SPACK_CACHE="file:///work/spack_cache"
+./make_cp2k.sh --spack_path /work/deps --build_path /work/cp2k --install_path /work/cp2k/install
+```
+
+`SPACK_CACHE` requires `file://` followed by the absolute path of the folder, i.e. three slashes in
+total, whereas the paths of the three options can also be relative to the current working directory.
+
+The dependencies are then located in `/work/deps/spack` and CP2K is built in `/work/cp2k/build`. Use
+the same flags and the same `SPACK_CACHE` for each subsequent run. Note that `--build_deps` and
+`--rebuild_cp2k` remove the whole installation folder, i.e. `--install_path` should not point to a
+folder which contains other files.
 
 At the beginning of each run, `make_cp2k.sh` prints information about the system, i.e. the operating
 system, the environment (e.g. container, Cray, or batch job), the CPU, the memory, the versions and
