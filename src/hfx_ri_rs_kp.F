@@ -122,21 +122,20 @@ MODULE hfx_ri_rs_kp
    USE qs_overlap,                      ONLY: build_overlap_force
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE ri_rs_api,                       ONLY: &
-        X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
-        Z_lP_times_coulomb_matrix, add_exchange_energy_derivative_Z_lP, &
-        add_exchange_energy_singular_correction, add_ll_matrices_times_vectors, &
-        ao_bloch_sums_on_grid, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
-        compute_G_ll_k_from_MOs, compute_K_q_from_metric_and_coulomb, &
-        discard_auto_ri_basis_of_first_geometry, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
-        forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
-        forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
-        grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
-        ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
-        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
-        store_grid_and_auto_ri_of_first_geometry
+        X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
+        X_ll_k_to_cells, add_exchange_energy_singular_correction, add_hermitian_columns_to_real, &
+        add_ll_matrices_times_vectors, ao_bloch_sums_on_grid, budget_after_reserve, &
+        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
+        compute_K_q_from_metric_and_coulomb, discard_auto_ri_basis_of_first_geometry, &
+        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+        exchange_singular_correction_virial, forces_stress_from_ao_values, &
+        forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
+        full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, hermitian_columns_from_real, &
+        image_weights_of_ll, library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
+        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
+        ri_rs_first_geometry_type, ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, &
+        set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
    USE scf_control_types,               ONLY: scf_control_type
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
@@ -938,11 +937,13 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), &
                                                             exchange_times_ao(:, :, :, :), &
-                                                            orbitals(:, :, :), Z_times_V(:, :, :)
+                                                            orbitals(:, :, :), V_q(:, :), &
+                                                            work(:, :)
       INTEGER                                            :: handle, i, ikp_local, iq_local, ispin, &
-                                                            n_batches, n_grid, n_q_solved, n_RI, &
-                                                            nkp_local
+                                                            n_ao, n_batches, n_grid, n_q_solved, &
+                                                            n_RI, nkp_local, q_batch
       INTEGER, ALLOCATABLE                               :: q_counts(:), q_in_send_order(:)
+      LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: alpha_s_per_k
       REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -952,20 +953,17 @@ CONTAINS
 
       para_env => ri_rs_hfx%ri_rs%para_env
       n_grid = ri_rs_hfx%ri_rs%n_grid_points
+      n_ao = ri_rs_hfx%n_ao
       n_RI = ri_rs_hfx%ri_rs_kp%n_RI
       n_q_solved = SIZE(ri_rs_hfx%ri_rs_kp%Z_lP_q, 3)
 
-      ! (r_l, r_l') and Fourier transforms of the q points of Z_lP(q)
-      CALL mesh_points_in_exchange_order(ri_rs_hfx%ri_rs_kp%local_index_of_q > 0, &
-                                         para_env%num_pe, 0, q_in_send_order, q_counts)
+      ! Use the same bounded exchange width for every batch of grid columns.
       n_batches = SIZE(ri_rs_hfx%ll)
-      ALLOCATE (Z_times_V(n_grid, n_RI, n_q_solved), dE_dZ(n_grid, n_RI, n_q_solved), &
-                Phi_PQ(n_q_solved))
-      dE_dZ(:, :, :) = z_zero
-      DO iq_local = 1, n_q_solved
-         ALLOCATE (Phi_PQ(iq_local)%values(n_RI, n_RI, 1), SOURCE=0.0_dp)
-      END DO
-      CALL Z_lP_times_coulomb_matrix(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%coulomb_q, Z_times_V)
+      q_batch = MINVAL(ri_rs_hfx%ll%plan%output_batch)
+      CALL mesh_points_in_exchange_order(ri_rs_hfx%ri_rs_kp%local_index_of_q > 0, &
+                                         para_env%num_pe, 0, q_in_send_order, q_counts, q_batch)
+      ALLOCATE (cell_active(ri_rs_hfx%kpoints%nkp), SOURCE=.TRUE.)
+      ALLOCATE (dE_dZ(n_grid, n_RI, n_q_solved), SOURCE=z_zero)
       nkp_local = ri_rs_hfx%k_counts(para_env%mepos)
       DO ispin = 1, ri_rs_hfx%nspins
          alpha_s_per_k = hf_fraction*derivative_weight(ispin)/REAL(ri_rs_hfx%kpoints%nkp, dp)
@@ -984,37 +982,56 @@ CONTAINS
                                                      ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, &
                                                      exchange_times_ao(:, :, :, 1), plan_q=plan_q, &
                                                      square_scale=-0.5_dp*derivative_weight(ispin))
-               ! Reuse the full k-mesh buffer for the selected q points after applying Y(k).
-               CALL add_exchange_energy_derivative_Z_lP(ri_rs_hfx%ri_rs_kp, plan_q, q_counts, Z_times_V, &
-                                                        D_k(:, :, :SIZE(q_in_send_order)), dE_dZ, Phi_PQ)
+               ! Accumulate T = Φ Z across spins and grid batches. Both derivatives use T,
+               ! so each packed Φ(q) travels to its owner only once.
+               CALL X_ll_fft_execute(plan_q, D_k(:, :, :SIZE(q_in_send_order)), cell_active, &
+                                     'E^EXX: product D D of dE^EXX/dZ_lP')
+               CALL add_ll_matrices_times_vectors(D_k(:, :, :SIZE(q_in_send_order)), para_env, plan_q, q_counts, &
+                                                  ri_rs_hfx%ri_rs_kp%Z_lP_q, dE_dZ, q_batch)
                CALL X_ll_fft_release(plan_q)
                DEALLOCATE (D_k)
             END ASSOCIATE
          END DO
          ! Finish the projection only after all columns have contributed to Yϕ.
-         IF (ispin == ri_rs_hfx%nspins) DEALLOCATE (Z_times_V)
          IF (build_ks) THEN
             IF (ispin == 1) ALLOCATE (K_k, MOLD=P_k)
             CALL complete_hfx_matrix(ri_rs_hfx, P_k(:, :, :, ispin), hf_fraction, &
                                      K_k(:, :, :, ispin), exchange_times_ao(:, :, :, 1))
          END IF
-         ! Reuse Yϕ for Ξ on the first spin. Only one k point is overwritten at a time.
-         IF (ispin == 1) CALL MOVE_ALLOC(exchange_times_ao, xi)
+         ! Reuse Yϕ for Ξ. Finish each k point before overwriting it.
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(MAX(1, MIN(nkp_local, omp_get_max_threads()))) &
+         !$OMP SHARED(nkp_local, xi, P_k, ispin, exchange_times_ao, alpha_s_per_k, n_grid, n_ao) PRIVATE(work)
          DO ikp_local = 1, nkp_local
-            ASSOCIATE (X => xi(:, :, ikp_local, 1), P => P_k(:, :, ikp_local, ispin))
-               IF (ispin == 1) THEN
-                  X(:, :) = alpha_s_per_k*CONJG(MATMUL(X, P))
-               ELSE
-                  X(:, :) = X + alpha_s_per_k*CONJG(MATMUL(exchange_times_ao(:, :, ikp_local, 1), P))
-               END IF
-            END ASSOCIATE
+            ALLOCATE (work(n_grid, n_ao))
+            CALL zgemm('N', 'N', n_grid, n_ao, n_ao, alpha_s_per_k*z_one, exchange_times_ao(:, :, ikp_local, 1), &
+                       n_grid, P_k(:, :, ikp_local, ispin), n_ao, z_zero, work, n_grid)
+            IF (ispin > 1) work(:, :) = work + CONJG(xi(:, :, ikp_local, 1))
+            exchange_times_ao(:, :, ikp_local, 1) = CONJG(work)
+            DEALLOCATE (work)
          END DO
-         IF (ispin > 1) DEALLOCATE (exchange_times_ao)
+         !$OMP END PARALLEL DO
+         CALL MOVE_ALLOC(exchange_times_ao, xi)
       END DO
-      dE_dZ(:, :, :) = hf_fraction*dE_dZ
+
+      ! Φ_PQ = α Zᴴ T is Hermitian. Reuse its scratch matrix for V before replacing T by α T V.
+      ALLOCATE (Phi_PQ(n_q_solved))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+      !$OMP NUM_THREADS(MAX(1, MIN(n_q_solved, omp_get_max_threads(), &
+      !$OMP                        INT(X_ll_fft_batch_bytes/(complex_bytes*n_RI*(n_grid + n_RI)))))) &
+      !$OMP SHARED(n_q_solved, ri_rs_hfx, n_grid, n_RI, hf_fraction, dE_dZ, Phi_PQ) PRIVATE(V_q, work)
       DO iq_local = 1, n_q_solved
-         Phi_PQ(iq_local)%values(:, :, :) = hf_fraction*Phi_PQ(iq_local)%values
+         ALLOCATE (V_q(n_RI, n_RI), work(n_grid, n_RI))
+         ALLOCATE (Phi_PQ(iq_local)%values(n_RI, n_RI, 1), SOURCE=0.0_dp)
+         CALL zher2k('U', 'C', n_RI, n_grid, 0.5_dp*hf_fraction*z_one, ri_rs_hfx%ri_rs_kp%Z_lP_q(:, :, iq_local), &
+                     n_grid, dE_dZ(:, :, iq_local), n_grid, 0.0_dp, V_q, n_RI)
+         CALL add_hermitian_columns_to_real(V_q, 1, n_RI, Phi_PQ(iq_local)%values(:, :, 1))
+         CALL hermitian_columns_from_real(ri_rs_hfx%coulomb_q(iq_local)%values(:, :, 1), 1, n_RI, V_q)
+         CALL zgemm('N', 'N', n_grid, n_RI, n_RI, hf_fraction*z_one, dE_dZ(:, :, iq_local), n_grid, &
+                    V_q, n_RI, z_zero, work, n_grid)
+         dE_dZ(:, :, iq_local) = work
+         DEALLOCATE (V_q, work)
       END DO
+      !$OMP END PARALLEL DO
       IF (ri_rs_hfx%ri_rs_kp%iq_zero == 0) ALLOCATE (dE_dZ_zero(n_grid, n_RI), SOURCE=z_zero)
 
       CALL timestop(handle)

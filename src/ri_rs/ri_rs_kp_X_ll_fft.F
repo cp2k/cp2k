@@ -1342,7 +1342,7 @@ CONTAINS
 !> \param counts number of points of each rank, indexed (rank), from 0
 !> \param vectors Y(p), indexed (grid point l, vector, own point)
 !> \param products accumulate H Y on the grid or Y† U† Y in the vector basis
-!> \param batch_width points per rank per exchange (one for mesh_points_in_exchange_order)
+!> \param batch_width points per rank per exchange (default one)
 !> \param project accumulate Y† U† Y only. Complete the Hermitian sum after all batches.
 ! **************************************************************************************************
    SUBROUTINE add_ll_matrices_times_vectors(X_ll_q, para_env, fft, counts, vectors, &
@@ -1872,7 +1872,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Order of the k or q points in the exchange of add_ll_matrices_times_vectors:
-!>        exchange j sends the j-th needed point of every rank, and the owner of point i is
+!>        each exchange sends a block of needed points per rank. The owner of point i is
 !>        MODULO(i - owner_shift, n_rank). On its owner, the j-th received point is its j-th own
 !>        point.
 !> \param needed points that are exchanged
@@ -1881,13 +1881,15 @@ CONTAINS
 !>        MOD(k-1,P)
 !> \param order needed points in exchange order
 !> \param counts counts(r), number of needed points of rank r
+!> \param batch_width points per rank in each exchange (default one)
 ! **************************************************************************************************
-   SUBROUTINE mesh_points_in_exchange_order(needed, n_rank, owner_shift, order, counts)
+   SUBROUTINE mesh_points_in_exchange_order(needed, n_rank, owner_shift, order, counts, batch_width)
       LOGICAL, INTENT(IN)                                :: needed(:)
       INTEGER, INTENT(IN)                                :: n_rank, owner_shift
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: order(:), counts(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
 
-      INTEGER                                            :: i, i_order, i_rank, job
+      INTEGER                                            :: first, i, i_order, i_rank, job, width
       INTEGER, ALLOCATABLE                               :: owned(:, :)
 
       ALLOCATE (counts(0:n_rank - 1), SOURCE=0)
@@ -1904,12 +1906,16 @@ CONTAINS
          counts(i_rank) = counts(i_rank) + 1
          owned(counts(i_rank), i_rank) = i
       END DO
+      width = 1
+      IF (PRESENT(batch_width)) width = batch_width
+      CPASSERT(width > 0)
       i_order = 0
-      DO job = 1, MAXVAL(counts)
+      DO first = 1, MAXVAL(counts), width
          DO i_rank = 0, n_rank - 1
-            IF (job > counts(i_rank)) CYCLE
-            i_order = i_order + 1
-            order(i_order) = owned(job, i_rank)
+            DO job = first, MIN(first + width - 1, counts(i_rank))
+               i_order = i_order + 1
+               order(i_order) = owned(job, i_rank)
+            END DO
          END DO
       END DO
       DEALLOCATE (owned)
