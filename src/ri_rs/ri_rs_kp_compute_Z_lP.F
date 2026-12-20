@@ -576,8 +576,8 @@ CONTAINS
       worker_count = 1
 !$    worker_count = omp_get_max_threads()
       CALL prepare_matrices(image_pool, worker_count, ri_rs_kp%ri_rs%para_env%num_pe, &
-                            [(INT(n_rows, int_8)*ri_rs_kp%n_ao, i=1, n_active), INT(width, int_8)*ri_rs_kp%n_ao, &
-                             (INT(n_rows, int_8)*width, i=1, SIZE(slot))], 1)
+                            [INT(n_rows, int_8)*ri_rs_kp%n_ao, INT(width, int_8)*ri_rs_kp%n_ao, &
+                             INT(n_rows, int_8)*width], [n_active, 1, SIZE(slot)])
       DO i = 1, n_active
          CALL image_rows(i)%create(image_pool, active_cells(i)%phi_local)
          CALL image_rows(i)%upload(active_cells(i)%phi_local)

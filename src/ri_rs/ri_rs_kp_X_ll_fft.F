@@ -1393,17 +1393,20 @@ CONTAINS
 !$    n_workers = omp_get_max_threads()
       n_parts = 1
       IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
-      block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
-      IF (.NOT. projected) CALL fft%gemm%prepare(n_workers)
+      IF (projected) THEN
+         CALL prepare_matrices(projection_pool, n_workers, para_env%num_pe, &
+                               [2_int_8*n_grid*n_vectors, 2_int_8*n_vectors*n_vectors, &
+                                2_int_8*n_grid*MIN(n_grid, ll_batch_cols), 2_int_8*ll_batch_cols*n_vectors], &
+                               [1, 1, 1, 1], n_parts)
+         n_workers = SIZE(projection_pool%worker)
+      ELSE
+         CALL fft%gemm%prepare(n_workers)
+      END IF
+      block_size = MAX(1, (n_vectors + n_parts - 1)/n_parts)
       ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_jobs)), &
                 ll_columns(n_grid, MIN(n_grid, ll_batch_cols), n_workers))
-      IF (projected) THEN
-         ALLOCATE (work(ll_batch_cols, block_size, n_workers))
-         CALL prepare_matrices(projection_pool, n_workers, para_env%num_pe, &
-                               [2_int_8*n_grid*n_vectors, 2_int_8*n_vectors*block_size, &
-                                2_int_8*n_grid*MIN(n_grid, ll_batch_cols), 2_int_8*ll_batch_cols*block_size], n_workers)
-      END IF
+      IF (projected) ALLOCATE (work(ll_batch_cols, block_size, n_workers))
       i_column = 0
       DO first = 1, MAXVAL(counts), width
          CALL receive_ll_batch(X_ll_q, para_env, fft, counts, first, width, i_column, &

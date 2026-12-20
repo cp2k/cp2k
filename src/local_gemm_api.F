@@ -92,15 +92,18 @@ CONTAINS
 !> \param workers number of concurrent callers
 !> \param ranks number of participating ranks
 !> \param lengths per-buffer sizes in double precision words
-!> \param copies number of identical sets of buffers
+!> \param copies number of buffers for each length
+!> \param partitions optional CPU column partitions, combined for a single resident product
 ! **************************************************************************************************
-   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies)
+   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, partitions)
       TYPE(local_gemm_pool_type), INTENT(OUT)            :: pool
-      INTEGER, INTENT(IN)                                :: workers, ranks, copies
+      INTEGER, INTENT(IN)                                :: workers, ranks, copies(:)
       INTEGER(int_8), INTENT(IN)                         :: lengths(:)
+      INTEGER, OPTIONAL, INTENT(INOUT)                   :: partitions
 
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
-      INTEGER(int_8)                                     :: available, capacity, reserve
+      INTEGER                                            :: index_buffer
+      INTEGER(int_8)                                     :: available, capacity, reserve, remaining
 
       ALLOCATE (pool%worker(workers))
       IF (do_dgemm /= do_dgemm_spla) RETURN
@@ -110,14 +113,21 @@ CONTAINS
       CALL offload_mem_info(available, capacity)
       reserve = MAX(capacity/5, 512_int_8*1024*1024)
       IF (available <= reserve) RETURN
-      IF (SUM(lengths) > (available - reserve)/8/ranks/copies) RETURN
+      remaining = (available - reserve)/8/ranks
+      DO index_buffer = 1, SIZE(lengths)
+         IF (copies(index_buffer) <= 0) RETURN
+         IF (lengths(index_buffer) > remaining/copies(index_buffer)) RETURN
+         remaining = remaining - lengths(index_buffer)*copies(index_buffer)
+      END DO
       DEALLOCATE (pool%worker)
-      CALL pool%prepare(workers)
+      IF (PRESENT(partitions)) partitions = 1
+      CALL pool%prepare(MERGE(1, workers, PRESENT(partitions)))
 #else
       ALLOCATE (pool%worker(workers))
       MARK_USED(ranks)
       MARK_USED(lengths)
       MARK_USED(copies)
+      MARK_USED(partitions)
 #endif
    END SUBROUTINE prepare_matrices
 
