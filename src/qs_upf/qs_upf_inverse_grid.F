@@ -33,6 +33,7 @@ MODULE qs_upf_inverse_grid
                                               qs_upf_inverse_release,&
                                               qs_upf_inverse_response,&
                                               qs_upf_inverse_type,&
+                                              split_gaussians,&
                                               split_reconstruction
    USE qs_upf_inverse_augmentation,     ONLY: qs_upf_inverse_augmentation_collocate,&
                                               qs_upf_inverse_augmentation_fourier_collocate,&
@@ -139,6 +140,7 @@ CONTAINS
       frame%ao%patch_points = SIZE(patch_center)
       CALL MOVE_ALLOC(patch_center, frame%ao%patch_center)
       CALL MOVE_ALLOC(metric_weights, frame%ao%metric_weights)
+      CALL split_gaussians(frame%ao, frame%ao%gaussian, frame%ao%gaussian_gradient)
       CALL split_reconstruction(frame%ao, frame%ao%delta)
       CALL upf_inverse_basis(frame%ao%gaussian, frame%ao%delta, frame%ao%coefficients, frame%ao%soft)
       DO axis = 1, 3

@@ -527,6 +527,7 @@ MODULE cp_control_types
    TYPE qs_control_type
       REAL(dp)                             :: upf_angular_reference_cell(3, 3) = 0.0_dp
       INTEGER                              :: uspp_method = 2
+      LOGICAL                              :: upf_inverse_compact = .FALSE.
       INTEGER                              :: method_id = 0
       REAL(KIND=dp)                        :: eps_core_charge = 0.0_dp, &
                                               eps_kg_orb = 0.0_dp, &

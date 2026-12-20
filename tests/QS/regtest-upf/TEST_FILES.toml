@@ -39,6 +39,13 @@
   {matcher = "M031", tol = 1e-7, ref = 250155.303782},
 ]
 
+# Tight and diffuse primitives in the same contracted basis.
+"H2_USPP_COMPACT.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -2.149767813704040},
+  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = -0.0204875174},
+  {matcher = "M031", tol = 1e-7, ref = 246133.876562},
+]
+
 # Complete complex Bloch density with unequal k-point weights.
 "H2_inverse_GPW_kpoints.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -2.016320547908366},

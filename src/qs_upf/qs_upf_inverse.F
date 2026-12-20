@@ -23,6 +23,7 @@ MODULE qs_upf_inverse
                                               lebedev_average_points,&
                                               lebedev_grid
    USE message_passing,                 ONLY: mp_comm_type
+   USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
    USE qs_grid_atom,                    ONLY: allocate_grid_atom,&
                                               create_grid_atom,&
@@ -49,7 +50,7 @@ MODULE qs_upf_inverse
    PRIVATE
 
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_prepare, qs_upf_inverse_from_ks
-   PUBLIC :: qs_upf_inverse_response, qs_upf_inverse_release, split_reconstruction
+   PUBLIC :: qs_upf_inverse_response, qs_upf_inverse_release, split_reconstruction, split_gaussians
    PUBLIC :: qs_upf_inverse_evaluate, qs_upf_inverse_coefficients_response, qs_upf_atom_kind_grid
    PUBLIC :: qs_upf_inverse_atomic_overlap
    PUBLIC :: qs_upf_inverse_atomic_operators
@@ -101,6 +102,7 @@ CONTAINS
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
                                   frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, rotations)
+      frame%compact_gaussians = control%qs_control%upf_inverse_compact .AND. ALL(cell%perd == 1) .AND. .NOT. frame%direct
    END SUBROUTINE qs_upf_inverse_from_ks
 
 ! **************************************************************************************************
@@ -718,6 +720,7 @@ CONTAINS
       END DO
       CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response, coefficients_response)
       IF (ALLOCATED(frame%patch_center)) THEN
+         CALL split_gaussians(frame, dchi, dgc, point_response, atom_response, cell_response, reduced_k_response)
          CALL split_reconstruction(frame, ddelta)
          IF (PRESENT(gradient_response)) THEN
             DO axis = 1, 3
@@ -792,6 +795,95 @@ CONTAINS
          delta(n + np + p, first:last) = 0.0_dp
       END DO
    END SUBROUTINE split_reconstruction
+
+! **************************************************************************************************
+!> \brief Sample compact Gaussian primitives on the same moving grid as their difference waves.
+!>        For each center, remove its compact part on the coarse grid and the negative row of
+!>        its own patch. Both rows of every other patch retain half, as in split_reconstruction.
+!> \param frame Inverse quadrature and original Gaussian contractions.
+!> \param gaussian Gaussian values or their geometry response.
+!> \param gradient Spatial gradients or their geometry response.
+!> \param point_response Motion of the grid points.
+!> \param atom_response Motion of the atomic centers.
+!> \param cell_response Lattice response.
+!> \param reduced_k_response Change in the reduced Bloch vector.
+! **************************************************************************************************
+   SUBROUTINE split_gaussians(frame, gaussian, gradient, point_response, atom_response, cell_response, reduced_k_response)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      COMPLEX(dp), INTENT(INOUT)                         :: gaussian(:, :)
+      COMPLEX(dp), INTENT(INOUT), OPTIONAL               :: gradient(:, :, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
+                                                            atom_response(:, :), &
+                                                            cell_response(3, 3), &
+                                                            reduced_k_response(3)
+
+      COMPLEX(dp), ALLOCATABLE                           :: compact(:, :), grad(:, :, :), &
+                                                            values(:, :)
+      INTEGER                                            :: atom, axis, center, column, first, ipgf, &
+                                                            iset, last, n, ncart, np, row
+      REAL(dp)                                           :: radius
+      REAL(dp), ALLOCATABLE                              :: remove_weight(:)
+      REAL(dp), ALLOCATABLE, TARGET                      :: sphi(:, :)
+      TYPE(gto_basis_set_type)                           :: basis
+
+      IF (.NOT. frame%compact_gaussians) RETURN
+      IF (PRESENT(point_response)) THEN
+         CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
+         CPASSERT(PRESENT(reduced_k_response))
+      END IF
+      n = frame%coarse_points
+      np = frame%patch_points
+      DO center = 1, SIZE(frame%center_atoms)
+         radius = frame%delta_cache(frame%center_kinds(center))%radius
+         IF (radius <= 0.0_dp) CYCLE
+         atom = frame%center_atoms(center)
+         basis = frame%bases(atom)%gto_basis_set
+         IF (.NOT. ASSOCIATED(basis%pgf_radius)) CYCLE
+         ! Keep the original normalization and AO order, including partially compact contractions.
+         DO iset = 1, basis%nset
+            ncart = ncoset(basis%lmax(iset))
+            first = basis%first_sgf(1, iset)
+            last = basis%last_sgf(basis%nshell(iset), iset)
+            DO ipgf = 1, basis%npgf(iset)
+               IF (basis%pgf_radius(ipgf, iset) <= 0.0_dp .OR. basis%pgf_radius(ipgf, iset) >= radius) CYCLE
+               IF (.NOT. ALLOCATED(sphi)) ALLOCATE (sphi(SIZE(basis%sphi, 1), basis%nsgf), SOURCE=0.0_dp)
+               row = (ipgf - 1)*ncart
+               sphi(row + 1:row + ncart, first:last) = basis%sphi(row + 1:row + ncart, first:last)
+            END DO
+         END DO
+         IF (.NOT. ALLOCATED(sphi)) CYCLE
+         basis%sphi => sphi
+         ALLOCATE (compact(n + 2*np, basis%nsgf))
+         IF (PRESENT(gradient)) ALLOCATE (grad(n + 2*np, basis%nsgf, 3))
+         IF (PRESENT(point_response)) THEN
+            ALLOCATE (values, MOLD=compact)
+            CALL gaussian_basis_fields_periodic(basis, frame%points, frame%positions(:, atom), frame%cell, frame%images, &
+                                                frame%reduced_k, values, response=compact, gradient_response=grad, &
+                                                point_response=point_response, center_response=atom_response(:, atom), &
+                                                cell_response=cell_response, reduced_k_response=reduced_k_response, &
+                                                cutoff_squared=4.0_dp*basis%kind_radius**2)
+            DEALLOCATE (values)
+         ELSE
+            CALL gaussian_basis_fields_periodic(basis, frame%points, frame%positions(:, atom), frame%cell, frame%images, &
+                                                frame%reduced_k, compact, grad, cutoff_squared=4.0_dp*basis%kind_radius**2)
+         END IF
+         IF (.NOT. ALLOCATED(remove_weight)) ALLOCATE (remove_weight(n + 2*np))
+         remove_weight(:n) = 1.0_dp
+         remove_weight(n + 1:n + np) = MERGE(0.0_dp, 0.5_dp, frame%patch_center == center)
+         remove_weight(n + np + 1:) = 1.0_dp - remove_weight(n + 1:n + np)
+         DO column = 1, basis%nsgf
+            first = frame%ao_first(atom) + column - 1
+            gaussian(:, first) = gaussian(:, first) - remove_weight*compact(:, column)
+            IF (.NOT. PRESENT(gradient)) CYCLE
+            DO axis = 1, 3
+               gradient(:, first, axis) = gradient(:, first, axis) - remove_weight*grad(:, column, axis)
+            END DO
+         END DO
+         NULLIFY (basis%sphi)
+         DEALLOCATE (sphi, compact)
+         IF (ALLOCATED(grad)) DEALLOCATE (grad)
+      END DO
+   END SUBROUTINE split_gaussians
 
 ! **************************************************************************************************
 !> \brief Release owned fields and borrowed basis pointers before destroying their KS environment.

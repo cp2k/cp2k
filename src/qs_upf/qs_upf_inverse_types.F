@@ -54,6 +54,7 @@ MODULE qs_upf_inverse_types
       LOGICAL :: atom_local = .FALSE., direct = .FALSE.
       TYPE(upf_inverse_atomic_type), ALLOCATABLE :: atomic_cache(:)
       INTEGER :: coarse_points = -1, patch_points = 0
+      LOGICAL :: compact_gaussians = .FALSE.
       INTEGER, ALLOCATABLE :: patch_center(:)
       REAL(dp), ALLOCATABLE :: metric_weights(:)
       TYPE(mp_comm_type) :: point_comm

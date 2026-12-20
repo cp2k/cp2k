@@ -514,6 +514,14 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="UPF_INVERSE_COMPACT", &
+                          description="For periodic USPP and PAW with INVERSE or INVERSE_1C, integrate Gaussian primitives "// &
+                          "whose screening radii fit inside the reconstruction region on the moving atomic grid. "// &
+                          "The basis and interpolation order are unchanged. Check convergence in CUTOFF and EPS_PGF_ORB.", &
+                          usage="UPF_INVERSE_COMPACT TRUE", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="CORE_PPL", &
                           description="Specifies the method used to calculate the local pseudopotential contribution.", &
                           usage="CORE_PPL ANALYTIC", &
