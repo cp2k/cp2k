@@ -209,15 +209,8 @@ CONTAINS
                                                             ncol_global, ncol_local, nrow_global, &
                                                             nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp)                                      :: E_i, E_j, w_i, w_j, x_i, x_j
-
-!REAL(KIND=dp)                                      :: E_HOMO, E_LUMO, e_fermi
-
-      ! Remove SOC from empty levels high above the Fermi level (otherwise, numerical problems
-      ! arise because energetically very high unbound states couple to the states around the
-      ! Fermi level).
-      ! This routine is for cfm_ks_spinor being in the molecular-orbital (mo) with
-      ! corresponding eigenvalues "eigenval".
+      REAL(dp)                                           :: x
+      REAL(dp), ALLOCATABLE                              :: weight(:)
 
       CALL timeset(routineN, handle)
 
@@ -232,36 +225,26 @@ CONTAINS
       CPASSERT(nrow_global == SIZE(eigenval))
       CPASSERT(ncol_global == SIZE(eigenval))
 
-      ! Apply a smooth energy window to the SOC coupling matrix. Each state gets a
-      ! weight in [0,1]: 1 = full SOC, decaying to 0 outside the window via a
-      ! Fermi-like function of width temp_smear. A matrix element coupling states i
-      ! and j is scaled by SQRT(w_i*w_j), applying the damping symmetrically to both.
+      ! The smooth cutoff is a property of each scalar state. Apply it symmetrically
+      ! to both indices before adding the scalar eigenvalues to the diagonal.
+      ALLOCATE (weight(nrow_global))
+      DO i_glob = 1, nrow_global
+         weight(i_glob) = 1.0_dp
+         IF (eigenval(i_glob) <= e_fermi) CYCLE
+         x = (eigenval(i_glob) - e_fermi - e_win_cbm)/temp_smear
+         IF (x > LOG(HUGE(1.0_dp))) THEN
+            weight(i_glob) = EXP(-x)
+         ELSE
+            weight(i_glob) = 1.0_dp/(EXP(x) + 1.0_dp)
+         END IF
+      END DO
+
       DO jjB = 1, ncol_local
          j_glob = col_indices(jjB)
          DO iiB = 1, nrow_local
             i_glob = row_indices(iiB)
-
-            E_i = eigenval(i_glob)
-            E_j = eigenval(j_glob)
-            IF (E_i <= e_fermi) THEN
-               !x_i = ABS(E_i - e_fermi) - 0.5_dp * e_win_vbm
-               w_i = 1.0_dp
-            ELSE
-               x_i = ABS(E_i - e_fermi) - e_win_cbm
-               w_i = 1.0_dp/(EXP(x_i/temp_smear) + 1.0_dp)
-            END IF
-
-            IF (E_j <= e_fermi) THEN
-               !x_j = ABS(E_j - e_fermi) - 0.5_dp * e_win_vbm
-               w_j = 1.0_dp
-            ELSE
-               x_j = ABS(E_j - e_fermi) - e_win_cbm
-               w_j = 1.0_dp/(EXP(x_j/temp_smear) + 1.0_dp)
-            END IF
-
             cfm_ks_spinor%local_data(iiB, jjB) = &
-               cfm_ks_spinor%local_data(iiB, jjB)*SQRT(w_i*w_j)
-
+               cfm_ks_spinor%local_data(iiB, jjB)*SQRT(weight(i_glob)*weight(j_glob))
          END DO
       END DO
 

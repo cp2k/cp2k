@@ -1207,6 +1207,12 @@ class   = 'GenericMatcher'
 pattern = 'G0W0+SOC direct band gap'
 column  = 6
 
+# evGW0 + perturbative SOC bandgap of solid
+[E_evGW0_SOC_gap]
+class   = 'GenericMatcher'
+pattern = 'evGW0+SOC direct band gap'
+column  = 6
+
 # Lowest BSE excitation energy in Tamm-Dancoff approximation (TDA)
 [BSE_1st_excit_ener_TDA]
 class   = 'GenericMatcher'

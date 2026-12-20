@@ -57,7 +57,8 @@ MODULE cp_cfm_types
 
    INTERFACE cp_cfm_to_cfm
       MODULE PROCEDURE cp_cfm_to_cfm_matrix, & ! a full matrix
-         cp_cfm_to_cfm_columns ! just a number of columns
+         cp_cfm_to_cfm_columns, & ! just a number of columns
+         cp_cfm_to_cfm_submat ! a scaled block on the same process grid
    END INTERFACE
 
 ! **************************************************************************************************
@@ -743,6 +744,62 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cp_cfm_to_cfm_columns
+
+! **************************************************************************************************
+!> \brief Copy a scaled submatrix on one BLACS grid. The blocks may belong to
+!>        the same matrix provided they are disjoint.
+!> \param source Source matrix
+!> \param destination Destination matrix
+!> \param nrows Number of rows to copy
+!> \param ncols Number of columns to copy
+!> \param srow First source row
+!> \param scol First source column
+!> \param drow First destination row
+!> \param dcol First destination column
+!> \param alpha Scale factor applied during the copy, defaults to one
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_to_cfm_submat(source, destination, nrows, ncols, srow, scol, drow, dcol, alpha)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: source, destination
+      INTEGER, INTENT(IN)                                :: nrows, ncols, srow, scol, drow, dcol
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: alpha
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_submat'
+
+      COMPLEX(KIND=dp)                                   :: scale
+      INTEGER                                            :: handle
+#if defined(__parallel)
+      INTEGER, DIMENSION(9)                              :: desca, descb
+#else
+      INTEGER                                            :: i, j
+#endif
+
+      CALL timeset(routineN, handle)
+      CPASSERT(MIN(nrows, ncols) >= 0)
+      CPASSERT(MIN(srow, scol, drow, dcol) >= 1)
+      CPASSERT(srow + nrows - 1 <= source%matrix_struct%nrow_global)
+      CPASSERT(scol + ncols - 1 <= source%matrix_struct%ncol_global)
+      CPASSERT(drow + nrows - 1 <= destination%matrix_struct%nrow_global)
+      CPASSERT(dcol + ncols - 1 <= destination%matrix_struct%ncol_global)
+      IF (ASSOCIATED(source%local_data, destination%local_data)) THEN
+         CPASSERT(ABS(srow - drow) >= nrows .OR. ABS(scol - dcol) >= ncols)
+      END IF
+      scale = z_one
+      IF (PRESENT(alpha)) scale = alpha
+#if defined(__parallel)
+      desca = source%matrix_struct%descriptor
+      descb = destination%matrix_struct%descriptor
+      CPASSERT(desca(2) == descb(2))
+      CALL pzgeadd('N', nrows, ncols, scale, source%local_data(1, 1), srow, scol, desca, &
+                   z_zero, destination%local_data(1, 1), drow, dcol, descb)
+#else
+      DO j = 0, ncols - 1
+         DO i = 0, nrows - 1
+            destination%local_data(drow + i, dcol + j) = scale*source%local_data(srow + i, scol + j)
+         END DO
+      END DO
+#endif
+      CALL timestop(handle)
+   END SUBROUTINE cp_cfm_to_cfm_submat
 
 ! **************************************************************************************************
 !> \brief Copy just a triangular matrix.
