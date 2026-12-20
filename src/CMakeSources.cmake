@@ -317,7 +317,6 @@ list(
   input_cp2k_poisson.F
   input_cp2k_projection_rtp.F
   input_cp2k_properties_dft.F
-  input_cp2k_pwdft.F
   input_cp2k_read.F
   input_cp2k_resp.F
   input_cp2k_restarts_util.F
@@ -848,7 +847,6 @@ list(
   semi_empirical_types.F
   semi_empirical_utils.F
   simpar_types.F
-  sirius_interface.F
   smeagol_control_types.F
   smeagol_emtoptions.F
   smeagol_interface.F
@@ -1317,8 +1315,10 @@ list(
   pw/cp_linked_list_pw.F
   pw/cube_utils.F
   pw/dct.F
-  pwdft_environment.F
-  pwdft_environment_types.F
+  pwdft/input_cp2k_pwdft.F
+  pwdft/pwdft_environment.F
+  pwdft/pwdft_environment_types.F
+  pwdft/sirius_interface.F
   pw/dg_rho0_types.F
   pw/dgs.F
   pw/dg_types.F
