@@ -17,12 +17,14 @@ MODULE parallel_gemm_api
                                               C_INT,&
                                               C_LOC,&
                                               C_PTR
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_contract_AB_diag,&
+                                              cp_cfm_gemm
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
                                               cp_cfm_type
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_gemm
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag,&
+                                              cp_fm_gemm
    USE cp_fm_struct,                    ONLY: cp_fm_struct_equivalent
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
@@ -43,16 +45,12 @@ MODULE parallel_gemm_api
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'parallel_gemm_api'
 
-   PUBLIC :: cfm_contract_ABA, contract_AB_diag, contract_ABA_diag, fm_contract_ABA, parallel_gemm
+   PUBLIC :: cfm_contract_ABA, contract_ABA_diag, fm_contract_ABA, parallel_gemm
 
    INTERFACE parallel_gemm
       MODULE PROCEDURE parallel_gemm_fm
       MODULE PROCEDURE parallel_gemm_cfm
    END INTERFACE parallel_gemm
-
-   INTERFACE contract_AB_diag
-      MODULE PROCEDURE fm_contract_AB_diag, cfm_contract_AB_diag
-   END INTERFACE contract_AB_diag
 
    INTERFACE contract_ABA_diag
       MODULE PROCEDURE fm_contract_ABA_diag, cfm_contract_ABA_diag
@@ -358,70 +356,6 @@ CONTAINS
    END SUBROUTINE cfm_contract_ABA
 
 ! **************************************************************************************************
-!> \brief Contract matching distributed columns to obtain the real part of diag(A^T B).
-!> \param A left matrix
-!> \param B right matrix with the same layout as A
-!> \param diag replicated result for SIZE(diag) consecutive columns
-!> \param first_col first global column to contract (default 1)
-! **************************************************************************************************
-   SUBROUTINE fm_contract_AB_diag(A, B, diag, first_col)
-      TYPE(cp_fm_type), INTENT(IN)                       :: A, B
-      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: diag(:)
-      INTEGER, INTENT(IN), OPTIONAL                      :: first_col
-
-      INTEGER                                            :: first, i, j, ncol_local, nrow_local
-      INTEGER, POINTER                                   :: col_indices(:)
-
-      first = 1
-      IF (PRESENT(first_col)) first = first_col
-      CPASSERT(first >= 1)
-      CPASSERT(SIZE(diag) <= A%matrix_struct%ncol_global - first + 1)
-      CPASSERT(cp_fm_struct_equivalent(A%matrix_struct, B%matrix_struct))
-      IF (SIZE(diag) == 0) RETURN
-
-      CALL cp_fm_get_info(A, nrow_local=nrow_local, ncol_local=ncol_local, col_indices=col_indices)
-      diag = 0.0_dp
-      DO j = 1, ncol_local
-         i = col_indices(j) - first + 1
-         IF (i < 1 .OR. i > SIZE(diag)) CYCLE
-         diag(i) = DOT_PRODUCT(A%local_data(:nrow_local, j), B%local_data(:nrow_local, j))
-      END DO
-      CALL A%matrix_struct%para_env%sum(diag)
-   END SUBROUTINE fm_contract_AB_diag
-
-! **************************************************************************************************
-!> \brief Contract matching distributed columns to obtain the real part of diag(A^H B).
-!> \param A left matrix
-!> \param B right matrix with the same layout as A
-!> \param diag replicated result for SIZE(diag) consecutive columns
-!> \param first_col first global column to contract (default 1)
-! **************************************************************************************************
-   SUBROUTINE cfm_contract_AB_diag(A, B, diag, first_col)
-      TYPE(cp_cfm_type), INTENT(IN)                      :: A, B
-      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: diag(:)
-      INTEGER, INTENT(IN), OPTIONAL                      :: first_col
-
-      INTEGER                                            :: first, i, j, ncol_local, nrow_local
-      INTEGER, POINTER                                   :: col_indices(:)
-
-      first = 1
-      IF (PRESENT(first_col)) first = first_col
-      CPASSERT(first >= 1)
-      CPASSERT(SIZE(diag) <= A%matrix_struct%ncol_global - first + 1)
-      CPASSERT(cp_fm_struct_equivalent(A%matrix_struct, B%matrix_struct))
-      IF (SIZE(diag) == 0) RETURN
-
-      CALL cp_cfm_get_info(A, nrow_local=nrow_local, ncol_local=ncol_local, col_indices=col_indices)
-      diag = 0.0_dp
-      DO j = 1, ncol_local
-         i = col_indices(j) - first + 1
-         IF (i < 1 .OR. i > SIZE(diag)) CYCLE
-         diag(i) = REAL(DOT_PRODUCT(A%local_data(:nrow_local, j), B%local_data(:nrow_local, j)), dp)
-      END DO
-      CALL A%matrix_struct%para_env%sum(diag)
-   END SUBROUTINE cfm_contract_AB_diag
-
-! **************************************************************************************************
 !> \brief Compute the real part of diag(A^T B A) for a range of columns of A.
 !> \param A coefficient matrix (m x n)
 !> \param B operator (m x m)
@@ -451,7 +385,7 @@ CONTAINS
       IF (n == 0) RETURN
 
       CALL parallel_gemm('N', 'N', m, n, m, 1.0_dp, B, A, 0.0_dp, work, b_first_col=first, c_first_col=first)
-      CALL contract_AB_diag(A, work, diag, first)
+      CALL cp_fm_contract_AB_diag(A, work, diag, first)
    END SUBROUTINE fm_contract_ABA_diag
 
 ! **************************************************************************************************
@@ -484,7 +418,7 @@ CONTAINS
       IF (n == 0) RETURN
 
       CALL parallel_gemm('N', 'N', m, n, m, z_one, B, A, z_zero, work, b_first_col=first, c_first_col=first)
-      CALL contract_AB_diag(A, work, diag, first)
+      CALL cp_cfm_contract_AB_diag(A, work, diag, first)
    END SUBROUTINE cfm_contract_ABA_diag
 
 #if defined(__COSMA)

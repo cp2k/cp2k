@@ -18,6 +18,7 @@
 MODULE qs_scf_block_davidson
 
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
+                                              cp_cfm_contract_AB_diag,&
                                               cp_cfm_gemm,&
                                               cp_cfm_scale_and_add,&
                                               cp_cfm_triangular_multiply,&
@@ -44,6 +45,7 @@ MODULE qs_scf_block_davidson
                                               cp_dbcsr_m_by_n_from_template,&
                                               cp_dbcsr_sm_fm_multiply
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag,&
                                               cp_fm_scale_and_add,&
                                               cp_fm_symm,&
                                               cp_fm_transpose,&
@@ -68,8 +70,7 @@ MODULE qs_scf_block_davidson
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_comm_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE preconditioner,                  ONLY: apply_preconditioner
    USE preconditioner_types,            ONLY: preconditioner_type
    USE qs_block_davidson_types,         ONLY: davidson_type
@@ -156,7 +157,7 @@ CONTAINS
          CALL cp_fm_create(m_sc, mo_coeff%matrix_struct, name="sc")
          CALL cp_dbcsr_sm_fm_multiply(matrix_s, mo_coeff, m_sc, nmo)
 
-         CALL contract_AB_diag(mo_coeff, m_hc, ritz_coeff)
+         CALL cp_fm_contract_AB_diag(mo_coeff, m_hc, ritz_coeff)
 
          ! Check for converged eigenvectors
          c_z => bdav_env%matrix_z
@@ -567,7 +568,7 @@ CONTAINS
          CALL cp_cfm_create(m_sc, cmo%matrix_struct, name="sc")
          CALL cp_cfm_gemm('N', 'N', nao, nmo, nao, z_one, matrix_s, cmo, z_zero, m_sc)
 
-         CALL contract_AB_diag(cmo, m_hc, ritz_coeff)
+         CALL cp_cfm_contract_AB_diag(cmo, m_hc, ritz_coeff)
 
          ! Check for converged eigenvectors: residual C_z = S*C*diag(ritz) - H*C
          CALL cp_cfm_create(c_z, cmo%matrix_struct, name="z")

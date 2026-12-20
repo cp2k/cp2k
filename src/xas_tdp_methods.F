@@ -38,7 +38,8 @@ MODULE xas_tdp_methods
                                               cp_dbcsr_sm_fm_multiply
    USE cp_files,                        ONLY: close_file,&
                                               open_file
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag
    USE cp_fm_diag,                      ONLY: cp_fm_geeig,&
                                               cp_fm_power,&
                                               cp_fm_syevd
@@ -81,8 +82,7 @@ MODULE xas_tdp_methods
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE parallel_rng_types,              ONLY: UNIFORM,&
                                               rng_stream_type
    USE particle_methods,                ONLY: get_particle_set
@@ -1780,7 +1780,7 @@ CONTAINS
                first_col = MERGE(1, (ispin - 1)*n_states + 1, xas_tdp_control%do_roks)
                CALL cp_dbcsr_sm_fm_multiply(matrix_ks(ispin)%matrix, gs_coeffs, work_mat, &
                                             ncol=first_col + n_states - 1)
-               CALL contract_AB_diag(gs_coeffs, work_mat, diag, first_col)
+               CALL cp_fm_contract_AB_diag(gs_coeffs, work_mat, diag, first_col)
                donor_state%energy_evals(:, ispin) = diag
             END DO
             CALL cp_fm_release(work_mat)

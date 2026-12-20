@@ -36,6 +36,7 @@ MODULE xas_tdp_utils
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag,&
                                               cp_fm_scale,&
                                               cp_fm_trace,&
                                               cp_fm_transpose,&
@@ -62,8 +63,7 @@ MODULE xas_tdp_utils
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: get_diag
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: a_fine
    USE preconditioner_types,            ONLY: destroy_preconditioner,&
                                               init_preconditioner,&
@@ -621,7 +621,7 @@ CONTAINS
 
          ! Normalize c_diff in the response metric, retaining the sign of small norms.
          CALL cp_dbcsr_sm_fm_multiply(donor_state%metric(1)%matrix, c_diff, work, ncol=nrow)
-         CALL contract_AB_diag(c_diff, work, scaling)
+         CALL cp_fm_contract_AB_diag(c_diff, work, scaling)
          WHERE (ABS(scaling) > 1.0E-8_dp) scaling = 1.0_dp/SQRT(ABS(scaling))
          CALL cp_fm_column_scale(c_diff, scaling)
 

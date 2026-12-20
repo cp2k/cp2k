@@ -32,6 +32,7 @@ MODULE xas_tdp_correction
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_deallocate_matrix_set
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag
    USE cp_fm_diag,                      ONLY: choose_eigv_solver
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_p_type,&
@@ -61,8 +62,7 @@ MODULE xas_tdp_correction
    USE machine,                         ONLY: m_flush
    USE mathlib,                         ONLY: diag_complex
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -347,8 +347,8 @@ CONTAINS
             CALL cp_fm_release(lulu_work)
             CALL cp_fm_release(lulu_fock)
          ELSE
-            CALL contract_AB_diag(homo_coeffs(ispin), homo_work, homo_evals(ispin)%array)
-            CALL contract_AB_diag(lumo_coeffs(ispin), lumo_work, lumo_evals(ispin)%array)
+            CALL cp_fm_contract_AB_diag(homo_coeffs(ispin), homo_work, homo_evals(ispin)%array)
+            CALL cp_fm_contract_AB_diag(lumo_coeffs(ispin), lumo_work, lumo_evals(ispin)%array)
          END IF
          CALL cp_fm_release(homo_work)
          CALL cp_fm_release(lumo_work)

@@ -50,6 +50,7 @@ MODULE cp_cfm_basic_linalg
              cp_cfm_schur_product, &
              cp_cfm_schur_product_cc, &
              cp_cfm_solve, &
+             cp_cfm_contract_AB_diag, &
              cp_cfm_trace, &
              cp_cfm_transpose, &
              cp_cfm_triangular_invert, &
@@ -898,6 +899,38 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cp_cfm_lu_invert
+
+! **************************************************************************************************
+!> \brief Contract matching distributed columns to obtain the real part of diag(A^H B).
+!> \param A left matrix
+!> \param B right matrix with the same layout as A
+!> \param diag replicated result for SIZE(diag) consecutive columns
+!> \param first_col first global column to contract (default 1)
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_contract_AB_diag(A, B, diag, first_col)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: A, B
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: diag(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: first_col
+
+      INTEGER                                            :: first, i, j, ncol_local, nrow_local
+      INTEGER, POINTER                                   :: col_indices(:)
+
+      first = 1
+      IF (PRESENT(first_col)) first = first_col
+      CPASSERT(first >= 1)
+      CPASSERT(SIZE(diag) <= A%matrix_struct%ncol_global - first + 1)
+      CPASSERT(cp_fm_struct_equivalent(A%matrix_struct, B%matrix_struct))
+      IF (SIZE(diag) == 0) RETURN
+
+      CALL cp_cfm_get_info(A, nrow_local=nrow_local, ncol_local=ncol_local, col_indices=col_indices)
+      diag = 0.0_dp
+      DO j = 1, ncol_local
+         i = col_indices(j) - first + 1
+         IF (i < 1 .OR. i > SIZE(diag)) CYCLE
+         diag(i) = REAL(DOT_PRODUCT(A%local_data(:nrow_local, j), B%local_data(:nrow_local, j)), dp)
+      END DO
+      CALL A%matrix_struct%para_env%sum(diag)
+   END SUBROUTINE cp_cfm_contract_AB_diag
 
 ! **************************************************************************************************
 !> \brief By default, returns the trace of matrix_a^T matrix_b, i.e

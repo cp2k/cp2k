@@ -23,7 +23,8 @@ MODULE minbas_methods
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag
    USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
                                               cp_fm_power
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
@@ -36,8 +37,7 @@ MODULE minbas_methods
    USE kinds,                           ONLY: dp
    USE mao_basis,                       ONLY: mao_generate_basis
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -270,7 +270,7 @@ CONTAINS
             ! Contract the occupied and projected virtual rows together before normalization.
             CALL cp_fm_to_fm_submat(fm2, fma, homo, nmao, 1, 1, 1, 1)
             CALL cp_fm_to_fm_submat(fm5, fma, nvirt, nmao, 1, 1, homo + 1, 1)
-            CALL contract_AB_diag(fm2, fma, dval)
+            CALL cp_fm_contract_AB_diag(fm2, fma, dval)
             dval(:) = 1.0_dp/SQRT(dval)
             CALL cp_fm_column_scale(fma, dval)
             ! Orthogonalization

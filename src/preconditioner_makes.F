@@ -43,6 +43,7 @@ MODULE preconditioner_makes
                                               cp_dbcsr_sm_fm_multiply,&
                                               cp_fm_to_dbcsr_row_template
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag,&
                                               cp_fm_norm,&
                                               cp_fm_triangular_invert,&
                                               cp_fm_triangular_multiply,&
@@ -73,8 +74,7 @@ MODULE preconditioner_makes
    USE low_rank_preconditioner_model,   ONLY: low_rank_select_rank
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE preconditioner_types,            ONLY: preconditioner_type
 #include "./base/base_uses.f90"
 
@@ -930,7 +930,7 @@ CONTAINS
          preconditioner_env%occ_evals(:) = c0_evals(1:k)
       ELSE
          ! Keep each energy label attached to its physical orbital, including empty ones.
-         CALL contract_AB_diag(matrix_c0, matrix_hc0, diag)
+         CALL cp_fm_contract_AB_diag(matrix_c0, matrix_hc0, diag)
          preconditioner_env%occ_evals(:) = diag
       END IF
 

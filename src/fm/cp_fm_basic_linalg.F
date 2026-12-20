@@ -47,6 +47,7 @@ MODULE cp_fm_basic_linalg
              cp_fm_add_columns, & ! daxpy type column add
              cp_fm_column_scale, & ! scale columns of a matrix
              cp_fm_row_scale, & ! scale rows of a matrix
+             cp_fm_contract_AB_diag, &
              cp_fm_trace, & ! trace of the transpose(A)*B
              cp_fm_contracted_trace, & ! sum_{i,...,k} Tr [A(i,...,k)^T * B(i,...,k)]
              cp_fm_norm, & ! different norms of A
@@ -755,6 +756,38 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cp_fm_schur_product
+
+! **************************************************************************************************
+!> \brief Contract matching distributed columns to obtain diag(A^T B).
+!> \param A left matrix
+!> \param B right matrix with the same layout as A
+!> \param diag replicated result for SIZE(diag) consecutive columns
+!> \param first_col first global column to contract (default 1)
+! **************************************************************************************************
+   SUBROUTINE cp_fm_contract_AB_diag(A, B, diag, first_col)
+      TYPE(cp_fm_type), INTENT(IN)                       :: A, B
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: diag(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: first_col
+
+      INTEGER                                            :: first, i, j, ncol_local, nrow_local
+      INTEGER, POINTER                                   :: col_indices(:)
+
+      first = 1
+      IF (PRESENT(first_col)) first = first_col
+      CPASSERT(first >= 1)
+      CPASSERT(SIZE(diag) <= A%matrix_struct%ncol_global - first + 1)
+      CPASSERT(cp_fm_struct_equivalent(A%matrix_struct, B%matrix_struct))
+      IF (SIZE(diag) == 0) RETURN
+
+      CALL cp_fm_get_info(A, nrow_local=nrow_local, ncol_local=ncol_local, col_indices=col_indices)
+      diag = 0.0_dp
+      DO j = 1, ncol_local
+         i = col_indices(j) - first + 1
+         IF (i < 1 .OR. i > SIZE(diag)) CYCLE
+         diag(i) = DOT_PRODUCT(A%local_data(:nrow_local, j), B%local_data(:nrow_local, j))
+      END DO
+      CALL A%matrix_struct%para_env%sum(diag)
+   END SUBROUTINE cp_fm_contract_AB_diag
 
 ! **************************************************************************************************
 !> \brief returns the trace of matrix_a^T matrix_b, i.e

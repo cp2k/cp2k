@@ -46,6 +46,7 @@ MODULE iao_analysis
                                               cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag,&
                                               cp_fm_geadd,&
                                               cp_fm_invert,&
                                               cp_fm_rot_cols,&
@@ -86,8 +87,7 @@ MODULE iao_analysis
    USE min_basis_set,                   ONLY: create_minbas_set
    USE molden_utils,                    ONLY: write_mos_molden
    USE orbital_pointers,                ONLY: ncoset
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
@@ -1251,7 +1251,7 @@ CONTAINS
             iop = list(i)
             omat => dipmat(iop)%matrix
             CALL cp_dbcsr_sm_fm_multiply(omat, c_loc_orb(ispin), ocvec, ncol=norb)
-            CALL contract_AB_diag(c_loc_orb(ispin), ocvec, diag)
+            CALL cp_fm_contract_AB_diag(c_loc_orb(ispin), ocvec, diag)
             IF (iop <= 3) THEN
                moments(iop, 1:norb, ispin) = diag
                moments(4, 1:norb, ispin) = moments(4, 1:norb, ispin) - diag**2
@@ -1330,7 +1330,7 @@ CONTAINS
          DO i = 1, dim_op
             DO j = 1, 2
                CALL cp_dbcsr_sm_fm_multiply(op_sm_set(j, i)%matrix, c_loc_orb(ispin), opvec, ncol=norb)
-               CALL contract_AB_diag(c_loc_orb(ispin), opvec, zdiag(:, j, i))
+               CALL cp_fm_contract_AB_diag(c_loc_orb(ispin), opvec, zdiag(:, j, i))
             END DO
          END DO
 

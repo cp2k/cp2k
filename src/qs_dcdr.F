@@ -24,7 +24,8 @@ MODULE qs_dcdr
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale,&
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag,&
+                                              cp_fm_scale,&
                                               cp_fm_scale_and_add,&
                                               cp_fm_trace
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -41,8 +42,7 @@ MODULE qs_dcdr
    USE kinds,                           ONLY: dp
    USE molecule_types,                  ONLY: molecule_of_atom,&
                                               molecule_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE qs_dcdr_ao,                      ONLY: apply_op_constant_term,&
                                               core_dR,&
@@ -653,16 +653,16 @@ CONTAINS
                                              res=tmp_fm_like_mos)
                END DO
 
-               CALL contract_AB_diag(mo_coeff, tmp_fm_like_mos, diagonal_elements)
+               CALL cp_fm_contract_AB_diag(mo_coeff, tmp_fm_like_mos, diagonal_elements)
 
             ELSE
                CALL get_qs_env(qs_env=qs_env, polar_env=polar_env)
                CALL get_polar_env(polar_env=polar_env, psi1_dBerry=psi1_dBerry, &
                                   dBerry_psi0=dBerry_psi0)
 
-               CALL contract_AB_diag(dcdr_env%dCR_prime(ispin), dBerry_psi0(alpha, ispin), diagonal_elements)
-               CALL contract_AB_diag(dcdr_env%matrix_m_alpha(dcdr_env%beta, ispin), &
-                                     psi1_dBerry(alpha, ispin), diagonal_elements2)
+               CALL cp_fm_contract_AB_diag(dcdr_env%dCR_prime(ispin), dBerry_psi0(alpha, ispin), diagonal_elements)
+               CALL cp_fm_contract_AB_diag(dcdr_env%matrix_m_alpha(dcdr_env%beta, ispin), &
+                                           psi1_dBerry(alpha, ispin), diagonal_elements2)
 
                diagonal_elements(:) = diagonal_elements(:) - diagonal_elements2(:)
             END IF
@@ -705,7 +705,7 @@ CONTAINS
                                           res=tmp_fm_like_mos)
             END DO ! icenter
 
-            CALL contract_AB_diag(mo_coeff, tmp_fm_like_mos, diagonal_elements)
+            CALL cp_fm_contract_AB_diag(mo_coeff, tmp_fm_like_mos, diagonal_elements)
 
             DO icenter = 1, dcdr_env%nbr_center(ispin)
                map_atom = mapping_wannier_atom(icenter, ispin)

@@ -9,7 +9,8 @@ MODULE qs_tddfpt2_assign
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_geadd,&
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag,&
+                                              cp_fm_geadd,&
                                               cp_fm_scale,&
                                               cp_fm_trace
    USE cp_fm_diag,                      ONLY: cp_fm_power
@@ -24,8 +25,7 @@ MODULE qs_tddfpt2_assign
    USE exstates_types,                  ONLY: wfn_history_type
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: contract_AB_diag,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
 #include "./base/base_uses.f90"
@@ -264,7 +264,7 @@ CONTAINS
       CALL lowdin_orthogonalization(vmatrix, xmatrix, ncol, matrix_s)
       !
       CALL cp_dbcsr_sm_fm_multiply(matrix_s, vmatrix, sc, ncol)
-      CALL contract_AB_diag(gmatrix, sc, rdiag)
+      CALL cp_fm_contract_AB_diag(gmatrix, sc, rdiag)
 
       CALL cp_fm_release(csc)
       CALL cp_fm_release(sc)
