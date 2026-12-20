@@ -40,7 +40,7 @@ MODULE atom_kind_orbitals
         barrier_conf, do_analytic, do_dkh0_atom, do_dkh1_atom, do_dkh2_atom, do_dkh3_atom, &
         do_gapw_log, do_nonrel_atom, do_numeric, do_rks_atom, do_sczoramp_atom, do_uks_atom, &
         do_zoramp_atom, ecp_pseudo, gth_pseudo, no_pseudo, poly_conf, rel_dkh, rel_none, &
-        rel_sczora_mp, rel_zora, rel_zora_mp, sgp_pseudo, upf_pseudo
+        rel_sczora_mp, rel_x2c, rel_zora, rel_zora_mp, sgp_pseudo, upf_pseudo
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: dfac,&
@@ -100,10 +100,12 @@ CONTAINS
 !> \param which_n ...
 !> \param proj_shell_charge ...
 !> \param ao_coef ...
+!> \param rel_control relativistic method of the SCF: an all-electron atom is computed with the same
+!>        scalar-relativistic Hamiltonian (scaled ZORA for X2C), otherwise without relativistic terms
 ! **************************************************************************************************
    SUBROUTINE calculate_atomic_orbitals(atomic_kind, qs_kind, agrid, iunit, pmat, fmat, &
                                         density, wavefunction, wfninfo, confine, xc_section, nocc, &
-                                        which_l, which_n, proj_shell_charge, ao_coef)
+                                        which_l, which_n, proj_shell_charge, ao_coef, rel_control)
       TYPE(atomic_kind_type), INTENT(IN)                 :: atomic_kind
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       TYPE(grid_atom_type), OPTIONAL                     :: agrid
@@ -119,10 +121,11 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: proj_shell_charge(4)
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL, POINTER                               :: ao_coef
+      TYPE(rel_control_type), OPTIONAL, POINTER          :: rel_control
 
       INTEGER                                            :: i, ii, j, k, k1, k2, l, ll, m, mb, mo, &
                                                             nr, nset, nsgf, projector_index, &
-                                                            valence_n, z
+                                                            relativistic, valence_n, z
       INTEGER, DIMENSION(0:lmat)                         :: nbb
       INTEGER, DIMENSION(0:lmat, 10)                     :: ncalc, ncore, nelem
       INTEGER, DIMENSION(0:lmat, 100)                    :: set_index, shell_index
@@ -170,13 +173,18 @@ CONTAINS
 
       has_pp = ASSOCIATED(gth_potential) .OR. ASSOCIATED(sgp_potential)
 
+      ! the core density of a heavy atom differs by many electrons between a non-relativistic and a
+      ! relativistic atom; a non-relativistic guess makes the relativistic SCF of 5d atoms diverge
+      relativistic = do_nonrel_atom
+      IF (PRESENT(rel_control) .AND. .NOT. has_pp) relativistic = atom_relativistic_method(rel_control)
+
       atom%z = z
       CALL set_atom(atom, &
                     pp_calc=has_pp, &
                     do_zmp=.FALSE., &
                     doread=.FALSE., &
                     read_vxc=.FALSE., &
-                    relativistic=do_nonrel_atom, &
+                    relativistic=relativistic, &
                     coulomb_integral_type=do_numeric, &
                     exchange_integral_type=do_numeric)
 
@@ -916,33 +924,7 @@ CONTAINS
          NULLIFY (atom%orbitals)
          atom%z = z
 
-         ! set the method flag
-         SELECT CASE (rel_control%rel_method)
-         CASE DEFAULT
-            CPABORT("Unknown relativistic method for calculate_atomic_relkin")
-         CASE (rel_dkh)
-            SELECT CASE (rel_control%rel_DKH_order)
-            CASE DEFAULT
-               CPABORT("Unknown DKH order for calculate_atomic_relkin")
-            CASE (0)
-               relativistic = do_dkh0_atom
-            CASE (1)
-               relativistic = do_dkh1_atom
-            CASE (2)
-               relativistic = do_dkh2_atom
-            CASE (3)
-               relativistic = do_dkh3_atom
-            END SELECT
-         CASE (rel_zora)
-            SELECT CASE (rel_control%rel_zora_type)
-            CASE DEFAULT
-               CPABORT("Unknown ZORA type for calculate_atomic_relkin")
-            CASE (rel_zora_mp)
-               relativistic = do_zoramp_atom
-            CASE (rel_sczora_mp)
-               relativistic = do_sczoramp_atom
-            END SELECT
-         END SELECT
+         relativistic = atom_relativistic_method(rel_control)
 
          CALL set_atom(atom, &
                        pp_calc=.FALSE., &
@@ -1197,6 +1179,51 @@ CONTAINS
       END IF
 
    END SUBROUTINE calculate_atomic_relkin
+
+! **************************************************************************************************
+!> \brief The relativistic method of the atom code for the relativistic method of the SCF; the atom
+!>        code has no X2C and takes scaled ZORA for it (its DKH orthogonalises the primitive Gaussians
+!>        and fails for nearly equal exponents, e.g. 10.0 and 10.12 bohr^-2 of In in the all-electron
+!>        core-valence basis sets)
+!> \param rel_control relativistic method of the SCF
+!> \return relativistic method of the atom code
+! **************************************************************************************************
+   FUNCTION atom_relativistic_method(rel_control) RESULT(relativistic)
+      TYPE(rel_control_type), POINTER                    :: rel_control
+      INTEGER                                            :: relativistic
+
+      SELECT CASE (rel_control%rel_method)
+      CASE DEFAULT
+         CPABORT("Unknown relativistic method for the atom code")
+      CASE (rel_none)
+         relativistic = do_nonrel_atom
+      CASE (rel_dkh)
+         SELECT CASE (rel_control%rel_DKH_order)
+         CASE DEFAULT
+            CPABORT("Unknown DKH order for the atom code")
+         CASE (0)
+            relativistic = do_dkh0_atom
+         CASE (1)
+            relativistic = do_dkh1_atom
+         CASE (2)
+            relativistic = do_dkh2_atom
+         CASE (3)
+            relativistic = do_dkh3_atom
+         END SELECT
+      CASE (rel_zora)
+         SELECT CASE (rel_control%rel_zora_type)
+         CASE DEFAULT
+            CPABORT("Unknown ZORA type for the atom code")
+         CASE (rel_zora_mp)
+            relativistic = do_zoramp_atom
+         CASE (rel_sczora_mp)
+            relativistic = do_sczoramp_atom
+         END SELECT
+      CASE (rel_x2c)
+         relativistic = do_sczoramp_atom
+      END SELECT
+
+   END FUNCTION atom_relativistic_method
 
 ! **************************************************************************************************
 !> \brief ...

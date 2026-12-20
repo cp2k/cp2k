@@ -649,7 +649,8 @@ CONTAINS
                                        para_env)
             ELSE
                CALL calculate_atomic_block_dm(rho_ao, matrix_s(1)%matrix, atomic_kind_set, qs_kind_set, &
-                                              nspins, nelectron_spin, unit_nr, para_env)
+                                              nspins, nelectron_spin, unit_nr, para_env, &
+                                              qs_env%rel_control)
             END IF
 
             DO ispin = 1, nspins

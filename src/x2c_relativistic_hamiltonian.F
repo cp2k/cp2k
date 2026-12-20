@@ -187,9 +187,10 @@ MODULE x2c_relativistic_hamiltonian
    REAL(KIND=dp), PARAMETER, PRIVATE    :: one_centre_eigenvalue_threshold = 1.0E-8_dp
 
    ! of the orthonormal functions of one exponent range, combinations whose part outside the
-   ! space of the steeper ranges has a norm squared below this are left out; well above the
-   ! rounding errors (about one_centre_eigenvalue_threshold) of the orthonormal functions
-   REAL(KIND=dp), PARAMETER, PRIVATE    :: steeper_range_dependence_threshold = 1.0E-6_dp
+   ! space of the steeper ranges has a norm squared below this are left out; at the rounding
+   ! errors (about one_centre_eigenvalue_threshold) of the orthonormal functions (1e-6 left out
+   ! parts of the atomic orbitals of 18 of the 32 atoms Rb-Bi in the core-valence basis sets)
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: steeper_range_dependence_threshold = 1.0E-8_dp
 
    ! in the crystal, combinations of the primitive Gaussians at one k-point with an overlap
    ! eigenvalue below this fraction of the largest one are left out (canonical orthogonalisation);

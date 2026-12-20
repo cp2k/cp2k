@@ -1,18 +1,18 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"h2o-1.inp"             = [{matcher = "E_total", tol = 1e-12, ref = -75.89331293832801}]
-"h2o-2.inp"             = [{matcher = "E_total", tol = 1E-12, ref = -75.89334274132082}]
-"h2o-3.inp"             = [{matcher = "E_total", tol = 7e-11, ref = -75.94409346321665}]
+"h2o-1.inp"             = [{matcher = "E_total", tol = 1e-12, ref = -75.893312939009220}]
+"h2o-2.inp"             = [{matcher = "E_total", tol = 1E-12, ref = -75.893342742006439}]
+"h2o-3.inp"             = [{matcher = "E_total", tol = 7e-11, ref = -75.944093473530785}]
 "h2o-4.inp"             = [{matcher = "E_total", tol = 6e-11, ref = -75.95928407476514}]
-"h2o-5.inp"             = [{matcher = "E_total", tol = 1E-10, ref = -75.46752520560763}]
+"h2o-5.inp"             = [{matcher = "E_total", tol = 1E-10, ref = -75.467525251798264}]
 "Hg_rel.inp"            = [{matcher = "E_total", tol = 1e-10, ref = -19596.665356255707593}]
 "h2o-x2c.inp"           = [{matcher = "E_total", tol = 1e-10, ref = -75.89415001163322}]
 "Ar-x2c-kp.inp"         = [{matcher = "E_total", tol = 1e-10, ref = -1054.920525546715908}]
 "Ar-x2c-gamma.inp"      = [{matcher = "E_total", tol = 1e-10, ref = -1054.906937758310279}]
 "HBr-x2c-forces.inp"    = [{matcher = "DEBUG_force_sum", tol = 1e-5, ref = 0.0}]
 "HBr-x2c-kp-stress.inp" = [
-  {matcher = "E_total", tol = 1e-10, ref = -2598.791732223833},
+  {matcher = "E_total", tol = 1e-10, ref = -2598.791731462536063},
   {matcher = "M031", tol = 1e-7, ref = -8621.67044253}
 ]
 # DFT%SOC with RELATIVISTIC%METHOD X2C: spin-orbit matrices of the X2C Hamiltonian,
@@ -25,7 +25,7 @@
 # X2C gives no spurious levels at Gamma in fcc Ar with an all-electron basis whose contracted functions
 # are built from nearly linearly dependent primitive Gaussians
 "Ar-x2c-kp-bands.inp"   = [
-  {matcher = "MO_energy_eV_band_10_first_kpoint", tol = 1e-6, ref = 1.2621902431},
-  {matcher = "MO_energy_eV_band_14_first_kpoint", tol = 1e-6, ref = 25.2428066242}
+  {matcher = "MO_energy_eV_band_10_first_kpoint", tol = 1e-6, ref = 1.2716487163},
+  {matcher = "MO_energy_eV_band_14_first_kpoint", tol = 1e-6, ref = 25.2778307050}
 ]
 #EOF

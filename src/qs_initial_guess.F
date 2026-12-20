@@ -671,7 +671,8 @@ CONTAINS
          END IF
 
          CALL calculate_atomic_block_dm(p_rmpv, s_sparse(1)%matrix, atomic_kind_set, qs_kind_set, &
-                                        nspin, nelectron_spin, ounit, para_env)
+                                        nspin, nelectron_spin, ounit, para_env, &
+                                        qs_env%rel_control)
 
          DO ispin = 1, nspin
 
