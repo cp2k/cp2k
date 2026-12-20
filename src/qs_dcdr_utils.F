@@ -30,7 +30,8 @@ MODULE qs_dcdr_utils
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_retain
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_get_submatrix,&
@@ -812,8 +813,8 @@ CONTAINS
          CALL cp_fm_struct_create(dcdr_env%momo_fm_struct(ispin)%struct, nrow_global=nmo, &
                                   ncol_global=nmo, para_env=para_env, &
                                   context=mo_coeff%matrix_struct%context)
-         CALL cp_fm_struct_create(dcdr_env%likemos_fm_struct(ispin)%struct, &
-                                  template_fmstruct=mo_coeff%matrix_struct)
+         dcdr_env%likemos_fm_struct(ispin)%struct => mo_coeff%matrix_struct
+         CALL cp_fm_struct_retain(dcdr_env%likemos_fm_struct(ispin)%struct)
          dcdr_env%nmo(ispin) = nmo
       END DO
 
@@ -863,7 +864,7 @@ CONTAINS
          ALLOCATE (dcdr_env%matrix_m_alpha(3, nspins))
          DO i = 1, 3
             DO ispin = 1, nspins
-               CALL cp_fm_create(dcdr_env%matrix_m_alpha(i, ispin), dcdr_env%likemos_fm_struct(1)%struct)
+               CALL cp_fm_create(dcdr_env%matrix_m_alpha(i, ispin), dcdr_env%likemos_fm_struct(ispin)%struct)
                CALL cp_fm_set_all(dcdr_env%matrix_m_alpha(i, ispin), 0.0_dp)
             END DO
          END DO

@@ -21,11 +21,7 @@ MODULE qs_linres_polar_utils
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_fm_basic_linalg,              ONLY: cp_fm_trace
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -89,9 +85,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'polar_env_init'
 
-      INTEGER                                            :: handle, idir, iounit, ispin, m, nao, &
-                                                            nmo, nspins
-      TYPE(cp_fm_struct_type), POINTER                   :: tmp_fm_struct
+      INTEGER                                            :: handle, idir, iounit, ispin, nspins
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -169,17 +163,11 @@ CONTAINS
          END DO
       END IF
       DO ispin = 1, nspins
-         CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nao=nao, nmo=nmo)
-         CALL cp_fm_get_info(mo_coeff, ncol_global=m, nrow_global=nao)
-         NULLIFY (tmp_fm_struct)
-         CALL cp_fm_struct_create(tmp_fm_struct, nrow_global=nao, &
-                                  ncol_global=m, &
-                                  context=mo_coeff%matrix_struct%context)
+         CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
          DO idir = 1, 3
-            CALL cp_fm_create(polar_env%dBerry_psi0(idir, ispin), tmp_fm_struct)
-            CALL cp_fm_create(polar_env%psi1_dBerry(idir, ispin), tmp_fm_struct)
+            CALL cp_fm_create(polar_env%dBerry_psi0(idir, ispin), mo_coeff%matrix_struct)
+            CALL cp_fm_create(polar_env%psi1_dBerry(idir, ispin), mo_coeff%matrix_struct)
          END DO
-         CALL cp_fm_struct_release(tmp_fm_struct)
       END DO
 
       CALL cp_print_key_finished_output(iounit, logger, lr_section, &
@@ -384,10 +372,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'polar_response'
 
-      INTEGER                                            :: handle, idir, iounit, ispin, nao, nmo, &
-                                                            nspins
+      INTEGER                                            :: handle, idir, iounit, ispin, nspins
       LOGICAL                                            :: do_periodic, do_raman, should_stop
-      TYPE(cp_fm_struct_type), POINTER                   :: tmp_fm_struct
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: h1_psi0, psi0_order, psi1
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0, psi1_dBerry
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -404,7 +390,7 @@ CONTAINS
 
       NULLIFY (dft_control, linres_control, lr_section, polar_section)
       NULLIFY (logger, mpools, mo_coeff, para_env)
-      NULLIFY (tmp_fm_struct, psi1_dBerry, dBerry_psi0)
+      NULLIFY (psi1_dBerry, dBerry_psi0)
 
       logger => cp_get_default_logger()
       lr_section => section_vals_get_subs_vals(qs_env%input, "PROPERTIES%LINRES")
@@ -436,14 +422,8 @@ CONTAINS
       DO ispin = 1, nspins
          CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
          psi0_order(ispin) = mo_coeff
-         CALL cp_fm_get_info(mo_coeff, ncol_global=nmo, nrow_global=nao)
-         NULLIFY (tmp_fm_struct)
-         CALL cp_fm_struct_create(tmp_fm_struct, nrow_global=nao, &
-                                  ncol_global=nmo, &
-                                  context=mo_coeff%matrix_struct%context)
-         CALL cp_fm_create(psi1(ispin), tmp_fm_struct)
-         CALL cp_fm_create(h1_psi0(ispin), tmp_fm_struct)
-         CALL cp_fm_struct_release(tmp_fm_struct)
+         CALL cp_fm_create(psi1(ispin), mo_coeff%matrix_struct)
+         CALL cp_fm_create(h1_psi0(ispin), mo_coeff%matrix_struct)
       END DO
 
       IF (do_raman) THEN
