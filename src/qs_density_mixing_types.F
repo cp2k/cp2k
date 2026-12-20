@@ -54,7 +54,7 @@ MODULE qs_density_mixing_types
                                  multisecant_mixing_nr = 6, &
                                  new_pulay_mixing_nr = 7
    PUBLIC :: cp_1d_z_p_type, mixing_storage_create, mixing_storage_type, mixing_storage_release, &
-             create_mixing_section
+             create_mixing_section, mixing_vector_history_release
 
    TYPE cp_1d_z_p_type
       COMPLEX(dp), DIMENSION(:), POINTER :: cc => NULL()
@@ -64,6 +64,9 @@ MODULE qs_density_mixing_types
       ! Replicated density coordinates are appended on world rank zero only.
       INTEGER                                           :: naux = 0
       COMPLEX(KIND=dp), ALLOCATABLE                     :: aux_buffer(:, :)
+      ! Rank-local coordinates and consecutive residuals for complete Bloch densities.
+      COMPLEX(dp), ALLOCATABLE                         :: vector_input(:, :), vector_residual(:, :)
+      INTEGER                                           :: vector_next = 1, vector_count = 0, vector_iteration = -1
    INTEGER                                           :: ig_max = -1, ncall = -1, ncall_p(2) = -1, nbuffer = -1, n_simple_mix = -1, &
                                                            nskip_mixing = -1, p_metric_method = -1
       INTEGER, POINTER, DIMENSION(:)                    :: ig_global_index => NULL()
@@ -114,6 +117,20 @@ MODULE qs_density_mixing_types
    END TYPE mixing_storage_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Release a local-vector history at an SCF, geometry or distribution boundary.
+!> \param mixing_store Mixing owner whose grid and atomic histories remain unchanged.
+! **************************************************************************************************
+   SUBROUTINE mixing_vector_history_release(mixing_store)
+      TYPE(mixing_storage_type), INTENT(INOUT)           :: mixing_store
+
+      IF (ALLOCATED(mixing_store%vector_input)) DEALLOCATE (mixing_store%vector_input)
+      IF (ALLOCATED(mixing_store%vector_residual)) DEALLOCATE (mixing_store%vector_residual)
+      mixing_store%vector_next = 1
+      mixing_store%vector_count = 0
+      mixing_store%vector_iteration = -1
+   END SUBROUTINE mixing_vector_history_release
 
 ! **************************************************************************************************
 !> \brief creates a mixing_storage
@@ -253,6 +270,7 @@ CONTAINS
       INTEGER                                            :: i, j, k
 
       IF (ALLOCATED(mixing_store%aux_buffer)) DEALLOCATE (mixing_store%aux_buffer)
+      CALL mixing_vector_history_release(mixing_store)
       IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
       mixing_store%naux = 0
 
@@ -272,10 +290,11 @@ CONTAINS
          DEALLOCATE (mixing_store%pulay_matrix)
       END IF
 
+      ! History descriptors can exist before their individual vectors.
       IF (ASSOCIATED(mixing_store%rhoin_buffer)) THEN
          DO i = 1, SIZE(mixing_store%rhoin_buffer, 2)
             DO j = 1, SIZE(mixing_store%rhoin_buffer, 1)
-               DEALLOCATE (mixing_store%rhoin_buffer(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%rhoin_buffer(j, i)%cc)) DEALLOCATE (mixing_store%rhoin_buffer(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%rhoin_buffer)
@@ -367,7 +386,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%res_buffer)) THEN
          DO i = 1, SIZE(mixing_store%res_buffer, 2)
             DO j = 1, SIZE(mixing_store%res_buffer, 1)
-               DEALLOCATE (mixing_store%res_buffer(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%res_buffer(j, i)%cc)) DEALLOCATE (mixing_store%res_buffer(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%res_buffer)
@@ -384,7 +403,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%drho_buffer)) THEN
          DO i = 1, SIZE(mixing_store%drho_buffer, 2)
             DO j = 1, SIZE(mixing_store%drho_buffer, 1)
-               DEALLOCATE (mixing_store%drho_buffer(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%drho_buffer(j, i)%cc)) DEALLOCATE (mixing_store%drho_buffer(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%drho_buffer)
@@ -392,21 +411,21 @@ CONTAINS
 
       IF (ASSOCIATED(mixing_store%last_res)) THEN
          DO i = 1, SIZE(mixing_store%last_res)
-            DEALLOCATE (mixing_store%last_res(i)%cc)
+            IF (ASSOCIATED(mixing_store%last_res(i)%cc)) DEALLOCATE (mixing_store%last_res(i)%cc)
          END DO
          DEALLOCATE (mixing_store%last_res)
       END IF
 
       IF (ASSOCIATED(mixing_store%rhoin)) THEN
          DO i = 1, SIZE(mixing_store%rhoin)
-            DEALLOCATE (mixing_store%rhoin(i)%cc)
+            IF (ASSOCIATED(mixing_store%rhoin(i)%cc)) DEALLOCATE (mixing_store%rhoin(i)%cc)
          END DO
          DEALLOCATE (mixing_store%rhoin)
       END IF
 
       IF (ASSOCIATED(mixing_store%rhoin_old)) THEN
          DO i = 1, SIZE(mixing_store%rhoin_old)
-            DEALLOCATE (mixing_store%rhoin_old(i)%cc)
+            IF (ASSOCIATED(mixing_store%rhoin_old(i)%cc)) DEALLOCATE (mixing_store%rhoin_old(i)%cc)
          END DO
          DEALLOCATE (mixing_store%rhoin_old)
       END IF
@@ -453,7 +472,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%delta_res)) THEN
          DO i = 1, SIZE(mixing_store%delta_res, 2)
             DO j = 1, SIZE(mixing_store%delta_res, 1)
-               DEALLOCATE (mixing_store%delta_res(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%delta_res(j, i)%cc)) DEALLOCATE (mixing_store%delta_res(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%delta_res)
@@ -462,7 +481,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%u_vec)) THEN
          DO i = 1, SIZE(mixing_store%u_vec, 2)
             DO j = 1, SIZE(mixing_store%u_vec, 1)
-               DEALLOCATE (mixing_store%u_vec(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%u_vec(j, i)%cc)) DEALLOCATE (mixing_store%u_vec(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%u_vec)
@@ -471,7 +490,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%z_vec)) THEN
          DO i = 1, SIZE(mixing_store%z_vec, 2)
             DO j = 1, SIZE(mixing_store%z_vec, 1)
-               DEALLOCATE (mixing_store%z_vec(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%z_vec(j, i)%cc)) DEALLOCATE (mixing_store%z_vec(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%z_vec)
@@ -564,7 +583,9 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, &
                           name="METHOD", &
-                          description="Mixing method to be applied", &
+                          description="Mixing method to be applied. For complete Bloch densities, "// &
+                          "the Broyden methods mix the distributed complex density matrices "// &
+                          "using their k-point weights.", &
                           repeats=.FALSE., &
                           usage="METHOD KERKER_MIXING", &
                           default_i_val=default_mix, &
