@@ -23,7 +23,6 @@ MODULE post_scf_bandstructure_utils
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale
    USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose
    USE cp_cfm_diag,                     ONLY: cp_cfm_diag_workspace_type,&
                                               cp_cfm_geeig,&
@@ -80,8 +79,12 @@ MODULE post_scf_bandstructure_utils
    USE kpoint_k_r_trafo_simple,         ONLY: fm_gamma_to_kp
    USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
                                               kpoint_init_cell_index,&
-                                              kpoint_initialize_mos,&
-                                              rsmat_to_kp
+                                              kpoint_initialize_mos
+   USE kpoint_transform,                ONLY: rskp_backend_gemm,&
+                                              rskp_prepared_transform_type,&
+                                              rskp_transform_evaluate,&
+                                              rskp_transform_prepare,&
+                                              rskp_transform_release
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
@@ -3471,9 +3474,9 @@ CONTAINS
    END SUBROUTINE H_KS_spinor_Gamma
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param qs_env ...
-!> \param bs_env ...
+!> \brief Assemble the SOC spinor matrix at each k-point.
+!> \param qs_env Quickstep environment with the SCF image geometry
+!> \param bs_env band structure environment with the DOS mesh and band path
 ! **************************************************************************************************
    SUBROUTINE H_KS_spinor_kp(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -3481,71 +3484,37 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'H_KS_spinor_kp'
 
-      INTEGER                                            :: handle, i_dim, ikp, n_spin, &
-                                                            nkp_bs_and_DOS, s
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_scf
-      REAL(KIND=dp), DIMENSION(3)                        :: xkp
-      TYPE(cp_cfm_type)                                  :: cfm_V_SOC_xyz_ikp
-      TYPE(cp_fm_struct_type), POINTER                   :: str
+      INTEGER                                            :: handle, ikp, s
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
+      TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
-
-      nkp_bs_and_DOS = bs_env%nkp_bs_and_DOS
-      n_spin = bs_env%n_spin
-      s = bs_env%n_ao + 1
-      str => bs_env%cfm_ks_kp(1, 1)%matrix_struct
-
-      CALL cp_cfm_create(cfm_V_SOC_xyz_ikp, bs_env%cfm_work_mo%matrix_struct)
-
-      CALL alloc_cfm_double_array_1d(bs_env%cfm_SOC_spinor_ao, bs_env%cfm_ks_kp(1, 1), nkp_bs_and_DOS)
-
       CALL get_qs_env(qs_env, kpoints=kpoints_scf)
+      layout => bs_env%cfm_work_mo%matrix_struct
+      ! The band path may contain off-mesh points. Mirror the real antisymmetric
+      ! coefficients before multiplying the Bloch sum by the imaginary unit.
+      CALL rskp_transform_prepare(transform, bs_env%mat_V_SOC_xyz, [1, 2, 3], kpoints_scf%sab_nl, &
+                                  kpoints_scf%cell_to_index, layout, layout%para_env, backend=rskp_backend_gemm, &
+                                  xkp=bs_env%kpoints_DOS%xkp, nkp_grid=bs_env%kpoints_DOS%nkp_grid, &
+                                  mirror_sign=-1, scale=gaussi)
+      CALL alloc_cfm_double_array_1d(bs_env%cfm_SOC_spinor_ao, bs_env%cfm_ks_kp(1, 1), bs_env%nkp_bs_and_DOS)
 
-      NULLIFY (sab_nl)
-      CALL get_kpoint_info(kpoints_scf, sab_nl=sab_nl, cell_to_index=cell_to_index_scf)
-
-      DO i_dim = 1, 3
-
-         DO ikp = 1, nkp_bs_and_DOS
-
-            xkp(1:3) = bs_env%kpoints_DOS%xkp(1:3, ikp)
-
-            CALL cp_cfm_set_all(cfm_V_SOC_xyz_ikp, z_zero)
-
-            CALL rsmat_to_kp(bs_env%mat_V_SOC_xyz, i_dim, xkp, cell_to_index_scf, &
-                             sab_nl, bs_env%fm_work_mo(1), bs_env%fm_work_mo(2), cfm_V_SOC_xyz_ikp, &
-                             imag_rs_mat=.TRUE.)
-
-            ! multiply V_SOC with i because bs_env%mat_V_SOC_xyz stores imag. part (real part = 0)
-            CALL cp_cfm_scale(gaussi, cfm_V_SOC_xyz_ikp)
-
-            SELECT CASE (i_dim)
-            CASE (1)
-               ! add V^SOC_x * σ_x for σ_x = ( (0,1) (1,0) )
-               CALL add_cfm_submat(bs_env%cfm_SOC_spinor_ao(ikp), cfm_V_SOC_xyz_ikp, 1, s)
-               CALL add_cfm_submat(bs_env%cfm_SOC_spinor_ao(ikp), cfm_V_SOC_xyz_ikp, s, 1)
-            CASE (2)
-               ! add V^SOC_y * σ_y for σ_y = ( (0,-i) (i,0) )
-               CALL cp_cfm_scale(gaussi, cfm_V_SOC_xyz_ikp)
-               CALL add_cfm_submat(bs_env%cfm_SOC_spinor_ao(ikp), cfm_V_SOC_xyz_ikp, 1, s)
-               CALL cp_cfm_scale(-z_one, cfm_V_SOC_xyz_ikp)
-               CALL add_cfm_submat(bs_env%cfm_SOC_spinor_ao(ikp), cfm_V_SOC_xyz_ikp, s, 1)
-            CASE (3)
-               ! add V^SOC_z * σ_z for σ_z = ( (1,0) (0,1) )
-               CALL add_cfm_submat(bs_env%cfm_SOC_spinor_ao(ikp), cfm_V_SOC_xyz_ikp, 1, 1)
-               CALL cp_cfm_scale(-z_one, cfm_V_SOC_xyz_ikp)
-               CALL add_cfm_submat(bs_env%cfm_SOC_spinor_ao(ikp), cfm_V_SOC_xyz_ikp, s, s)
-            END SELECT
-
-         END DO
-
-      END DO ! ikp
-
-      CALL cp_cfm_release(cfm_V_SOC_xyz_ikp)
-
+      s = bs_env%n_ao + 1
+      DO ikp = 1, bs_env%nkp_bs_and_DOS
+         ASSOCIATE (h => bs_env%cfm_SOC_spinor_ao(ikp), v => bs_env%cfm_work_mo, xkp => bs_env%kpoints_DOS%xkp)
+            CALL rskp_transform_evaluate(transform, 1, ikp, xkp, cfm=v)
+            CALL add_cfm_submat(h, v, 1, s)
+            CALL add_cfm_submat(h, v, s, 1)
+            CALL rskp_transform_evaluate(transform, 2, ikp, xkp, cfm=v)
+            CALL add_cfm_submat(h, v, 1, s, gaussi)
+            CALL add_cfm_submat(h, v, s, 1, -gaussi)
+            CALL rskp_transform_evaluate(transform, 3, ikp, xkp, cfm=v)
+            CALL add_cfm_submat(h, v, 1, 1)
+            CALL add_cfm_submat(h, v, s, s, -z_one)
+         END ASSOCIATE
+      END DO
+      CALL rskp_transform_release(transform)
       CALL timestop(handle)
 
    END SUBROUTINE H_KS_spinor_kp
