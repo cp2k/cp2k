@@ -1147,7 +1147,7 @@ CONTAINS
             END DO
             soc_h(1:nmo, 1:nmo) = soc_xyz(:, :, 3)
             soc_h(nmo + 1:, nmo + 1:) = -soc_xyz(:, :, 3)
-            ! Match H_KS_spinor_kp and CP2K's real-spherical angular-momentum convention.
+            ! Match project_soc and CP2K's real-spherical angular-momentum convention.
             soc_h(1:nmo, nmo + 1:) = soc_xyz(:, :, 1) + CMPLX(0.0_dp, 1.0_dp, dp)*soc_xyz(:, :, 2)
             soc_h(nmo + 1:, 1:nmo) = soc_xyz(:, :, 1) - CMPLX(0.0_dp, 1.0_dp, dp)*soc_xyz(:, :, 2)
             DO ib = 1, 2*nmo

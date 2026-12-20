@@ -3388,7 +3388,7 @@ CONTAINS
 !> \brief Add the spin-orbit coupling operator V^SOC(k) = sigma . V(k) (or its k-derivative) to a
 !>        2*nao spinor matrix. The real-space components VSOC_rs store V^SOC without the imaginary
 !>        unit (real, antisymmetric), so the physical Hermitian component is W_c = i*V_c(k). The
-!>        Pauli placement mirrors H_KS_spinor_kp in post_scf_bandstructure_utils.F:
+!>        Pauli placement mirrors project_soc in post_scf_bandstructure_utils.F:
 !>        uu += W_z ; dd += -W_z ; ud += W_x + i*W_y ; du += W_x - i*W_y.
 !> \param mat_spinor 2*nao spinor matrix to be updated in place
 !> \param VSOC_rs real-space SOC images, dim (3=xyz, nao, nao, n_img)

@@ -6,19 +6,13 @@
 !--------------------------------------------------------------------------------------------------!
 
 MODULE soc_pseudopotential_utils
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale,&
-                                              cp_cfm_scale_and_add,&
-                                              cp_cfm_scale_and_add_fm,&
-                                              cp_cfm_transpose
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add_fm
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
-                                              cp_cfm_release,&
                                               cp_cfm_set_all,&
                                               cp_cfm_to_fm,&
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
-   USE cp_dbcsr_api,                    ONLY: dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -40,78 +34,9 @@ MODULE soc_pseudopotential_utils
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_pseudopotential_utils'
 
-   PUBLIC :: add_dbcsr_submat, cfm_add_on_diag, add_fm_submat, add_cfm_submat, &
-             get_cfm_submat, create_cfm_double
+   PUBLIC :: cfm_add_on_diag, add_fm_submat, add_cfm_submat, get_cfm_submat, create_cfm_double
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat_target ...
-!> \param mat_source ...
-!> \param fm_struct_source ...
-!> \param nstart_row ...
-!> \param nstart_col ...
-!> \param factor ...
-!> \param add_also_herm_conj ...
-! **************************************************************************************************
-   SUBROUTINE add_dbcsr_submat(cfm_mat_target, mat_source, fm_struct_source, &
-                               nstart_row, nstart_col, factor, add_also_herm_conj)
-      TYPE(cp_cfm_type)                                  :: cfm_mat_target
-      TYPE(dbcsr_type)                                   :: mat_source
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_source
-      INTEGER                                            :: nstart_row, nstart_col
-      COMPLEX(KIND=dp)                                   :: factor
-      LOGICAL                                            :: add_also_herm_conj
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_dbcsr_submat'
-
-      INTEGER                                            :: handle, nao
-      TYPE(cp_cfm_type)                                  :: cfm_mat_work_double, &
-                                                            cfm_mat_work_double_2
-      TYPE(cp_fm_type)                                   :: fm_mat_work_double_im, fm_mat_work_im
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mat_work_double_im, cfm_mat_target%matrix_struct)
-      CALL cp_fm_set_all(fm_mat_work_double_im, 0.0_dp)
-
-      CALL cp_cfm_create(cfm_mat_work_double, cfm_mat_target%matrix_struct)
-      CALL cp_cfm_create(cfm_mat_work_double_2, cfm_mat_target%matrix_struct)
-      CALL cp_cfm_set_all(cfm_mat_work_double, z_zero)
-      CALL cp_cfm_set_all(cfm_mat_work_double_2, z_zero)
-
-      CALL cp_fm_create(fm_mat_work_im, fm_struct_source)
-
-      CALL copy_dbcsr_to_fm(mat_source, fm_mat_work_im)
-
-      CALL cp_fm_get_info(fm_mat_work_im, nrow_global=nao)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_work_im, mtarget=fm_mat_work_double_im, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-      ! careful: inside add_dbcsr_submat, mat_V_SOC_xyz is multiplied by i because the real matrix
-      !          mat_V_SOC_xyz is antisymmetric as V_SOC matrix is purely imaginary and Hermitian
-      CALL cp_cfm_scale_and_add_fm(z_zero, cfm_mat_work_double, gaussi, fm_mat_work_double_im)
-
-      CALL cp_cfm_scale(factor, cfm_mat_work_double)
-
-      CALL cp_cfm_scale_and_add(z_one, cfm_mat_target, z_one, cfm_mat_work_double)
-
-      IF (add_also_herm_conj) THEN
-         CALL cp_cfm_transpose(cfm_mat_work_double, 'C', cfm_mat_work_double_2)
-         CALL cp_cfm_scale_and_add(z_one, cfm_mat_target, z_one, cfm_mat_work_double_2)
-      END IF
-
-      CALL cp_fm_release(fm_mat_work_double_im)
-      CALL cp_cfm_release(cfm_mat_work_double)
-      CALL cp_cfm_release(cfm_mat_work_double_2)
-      CALL cp_fm_release(fm_mat_work_im)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE add_dbcsr_submat
 
 ! **************************************************************************************************
 !> \brief ...

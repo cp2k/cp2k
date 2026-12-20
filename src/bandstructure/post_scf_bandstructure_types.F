@@ -40,6 +40,8 @@ MODULE post_scf_bandstructure_types
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
+   USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
+                                              rskp_transform_release
    USE kpoint_types,                    ONLY: kpoint_release,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_release,&
@@ -374,10 +376,9 @@ MODULE post_scf_bandstructure_types
       INTEGER, DIMENSION(:), ALLOCATABLE           :: spin_texture_atoms, &
                                                       soc_wf_state_index
 
-      ! sizes: mat_V_SOC_xyz: xyz, img
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: mat_V_SOC_xyz => NULL()
-      ! small-cell GW: dimension = number of kpoints; large-cell GW: Gamma-point, dimension = 1
-      TYPE(cp_cfm_type), DIMENSION(:), ALLOCATABLE :: cfm_SOC_spinor_ao
+      ! Cartesian SOC coefficients before multiplication by the imaginary unit.
+      TYPE(cp_fm_type), ALLOCATABLE :: fm_soc_Gamma(:)
+      TYPE(rskp_prepared_transform_type), ALLOCATABLE :: soc_transform
 
       ! parameters for DOS and PDOS calculation
       REAL(KIND=dp)                                :: energy_window_DOS = -1.0_dp, &
@@ -477,6 +478,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CPASSERT(ASSOCIATED(bs_env))
+
+      IF (ALLOCATED(bs_env%soc_transform)) CALL rskp_transform_release(bs_env%soc_transform)
+      CALL cp_fm_release(bs_env%fm_soc_Gamma)
 
       CALL safe_kpoints_release(bs_env%kpoints_chi_eps_W)
       CALL safe_kpoints_release(bs_env%kpoints_DOS)
@@ -596,10 +600,6 @@ CONTAINS
       END IF
       IF (ALLOCATED(bs_env%basis_set_RI)) DEALLOCATE (bs_env%basis_set_RI)
 
-      ! SOC cfm_1d and arrays
-      CALL safe_dbcsr_deallocate_matrix_set_2d(bs_env%mat_V_SOC_xyz)
-      CALL safe_cfm_destroy_1d(bs_env%cfm_SOC_spinor_ao)
-
       CALL auto_ri_release(bs_env%auto_ri)
 
       IF (ALLOCATED(bs_env%spin_texture_atoms)) DEALLOCATE (bs_env%spin_texture_atoms)
@@ -682,17 +682,6 @@ CONTAINS
       IF (ASSOCIATED(dbcsr_array)) CALL dbcsr_deallocate_matrix_set(dbcsr_array)
 
    END SUBROUTINE safe_dbcsr_deallocate_matrix_set_1d
-
-! **************************************************************************************************
-!> \brief ...
-!> \param dbcsr_array ...
-! **************************************************************************************************
-   SUBROUTINE safe_dbcsr_deallocate_matrix_set_2d(dbcsr_array)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: dbcsr_array
-
-      IF (ASSOCIATED(dbcsr_array)) CALL dbcsr_deallocate_matrix_set(dbcsr_array)
-
-   END SUBROUTINE safe_dbcsr_deallocate_matrix_set_2d
 
 ! **************************************************************************************************
 !> \brief ...
