@@ -483,7 +483,8 @@ CONTAINS
                CALL dbcsr_set(tmatrix, 0.0_dp)
             END DO
             CALL calculate_atomic_block_dm(p_rmpv, refmatrix, atomic_kind_set, qs_kind_set, &
-                                           dft_control%nspins, nelectron_spin, 0, para_env)
+                                           dft_control%nspins, nelectron_spin, 0, para_env, &
+                                           qs_env%rel_control)
          CASE (do_loc_cpo_restart)
             my_guess_atomic = .FALSE.
             my_guess_wan = .TRUE.

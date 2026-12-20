@@ -24,6 +24,7 @@ MODULE qs_atomic_block
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
    USE qs_kind_types,                   ONLY: qs_kind_type
+   USE rel_control_types,               ONLY: rel_control_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -50,9 +51,10 @@ CONTAINS
 !> \param nelectron_spin ...
 !> \param ounit ...
 !> \param para_env ...
+!> \param rel_control relativistic method of the SCF, also used for the all-electron atoms
 ! **************************************************************************************************
    SUBROUTINE calculate_atomic_block_dm(pmatrix, matrix_s, atomic_kind_set, &
-                                        qs_kind_set, nspin, nelectron_spin, ounit, para_env)
+                                        qs_kind_set, nspin, nelectron_spin, ounit, para_env, rel_control)
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT)    :: pmatrix
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_s
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -61,6 +63,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: nelectron_spin
       INTEGER, INTENT(IN)                                :: ounit
       TYPE(mp_para_env_type)                             :: para_env
+      TYPE(rel_control_type), POINTER                    :: rel_control
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_atomic_block_dm'
 
@@ -93,7 +96,7 @@ CONTAINS
                "Guess for atomic kind: "//TRIM(atomic_kind%name)
          END IF
          CALL calculate_atomic_orbitals(atomic_kind, qs_kind, iunit=ounit, &
-                                        pmat=pmat(ikind)%mat, nocc=nocc)
+                                        pmat=pmat(ikind)%mat, nocc=nocc, rel_control=rel_control)
          nok(1:2, ikind) = nocc(1:2)
       END DO
 
