@@ -184,11 +184,14 @@ CONTAINS
 !>        left out of V(q) and added to the term of the 1/q² singularity of the exchange energy
 !> \param omega_long_range ω
 !> \param layout optional single-rank eigensolver layout
+!> \param coulomb_zero M(0)⁻¹ V(0) M(0)⁻¹ in full (gwkp_type%coulomb_zero), passed only by the rank
+!>        that owns q = 0
 ! **************************************************************************************************
    SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
                                                   fitted_charge_coefficients, e_q, X_q, &
                                                   bloch_phases, ri_function_atom, scale_coulomb, &
-                                                  scale_long_range, omega_long_range, layout)
+                                                  scale_long_range, omega_long_range, layout, &
+                                                  coulomb_zero)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -200,6 +203,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
                                                             omega_long_range
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, TARGET :: layout
+      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: coulomb_zero(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
@@ -335,6 +339,11 @@ CONTAINS
             END ASSOCIATE
          ELSE
             CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, layout=layout)
+         END IF
+         IF (PRESENT(coulomb_zero)) THEN
+            IF (q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero) THEN
+               CALL similarity_transform(M_inv, .FALSE., coulomb, coulomb_zero)
+            END IF
          END IF
          CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
          CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
