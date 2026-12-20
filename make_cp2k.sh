@@ -1349,7 +1349,7 @@ export CMAKE_CUDA_FLAGS
 export VERSION=${CP2K_VERSION%%-*}
 
 # Spack version and installation path
-export SPACK_VERSION="${SPACK_VERSION:-1.2.2}"
+export SPACK_VERSION="${SPACK_VERSION:-1.2.3}"
 export SPACK_BUILD_PATH="${BUILD_PATH}/spack"
 export SPACK_ROOT="${SPACK_BUILD_PATH}/spack"
 
