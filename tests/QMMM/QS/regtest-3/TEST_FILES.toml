@@ -16,9 +16,9 @@
 "C4H10-qmmm-gauss-10.inp" = [{matcher = "M007", tol = 2e-12, ref = -58.8400532041}]
 "C4H10-qmmm-gauss-11.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -69.3788905094}]
 "C11H24-qmmm-gauss-0.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -27.4319779499}]
-"sio2-qmmm-gauss-1.inp"   = [{matcher = "E_total", tol = 2e-13, ref = -487.25602644824545}]
-"sio2-qmmm-gauss-2.inp"   = [{matcher = "E_total", tol = 3e-13, ref = -487.31898444828801}]
-"sio2-qmmm-gauss-3.inp"   = [{matcher = "E_total", tol = 2e-13, ref = -488.02714101892349}]
+"sio2-qmmm-gauss-1.inp"   = [{matcher = "E_total", tol = 2e-13, ref = -487.2560312018842}]
+"sio2-qmmm-gauss-2.inp"   = [{matcher = "E_total", tol = 3e-13, ref = -487.31898921198734}]
+"sio2-qmmm-gauss-3.inp"   = [{matcher = "E_total", tol = 2e-13, ref = -488.02714051121336}]
 "constr.inp"              = [{matcher = "M007", tol = 7e-12, ref = -28.2303933636}]
 # different parallel scheme
 "C4H10-qmmm-gauss-12.inp" = [{matcher = "E_total", tol = 2E-13, ref = -14.31222248477186}]

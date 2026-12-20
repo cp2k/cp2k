@@ -28,6 +28,7 @@ MODULE commutator_rpnl
    USE sap_kind_types,                  ONLY: alist_type,&
                                               build_sap_ints,&
                                               get_alist,&
+                                              ppnl_negligible,&
                                               release_sap_int,&
                                               sap_int_type,&
                                               sap_sort
@@ -315,7 +316,7 @@ CONTAINS
                      END IF
 
                      IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                        IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                        IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
                         acint => alist_ac%clist(kac)%acint
                         bcint => alist_bc%clist(kbc)%acint
                         achint => alist_ac%clist(kac)%achint
@@ -508,7 +509,7 @@ CONTAINS
                   DO kbc = 1, alist_bc%nclist
                      IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                      IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                        IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                        IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                         acint => alist_ac%clist(kac)%acint
                         bcint => alist_bc%clist(kbc)%acint
@@ -721,7 +722,7 @@ CONTAINS
                   IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
 
                   IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                     IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                     IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
                      bcint => alist_bc%clist(kbc)%acint
                      achint => alist_ac%clist(kac)%achint
 !$                   hash = INT(MOD(INT(irow - 1, int_8)*INT(natom, int_8) + INT(icol, int_8), INT(nlock, int_8))) + 1

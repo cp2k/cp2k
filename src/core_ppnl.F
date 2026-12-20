@@ -42,6 +42,7 @@ MODULE core_ppnl
    USE sap_kind_types, ONLY: alist_type, &
                              clist_type, &
                              get_alist, &
+                             ppnl_negligible, &
                              release_sap_int, &
                              sap_int_type, &
                              sap_sort
@@ -655,7 +656,7 @@ CONTAINS
                      b_edge => alist_bc%clist(kbc)
                      IF (a_edge%catom /= b_edge%catom) CYCLE
                      IF (ANY(cell_b + b_edge%cell - a_edge%cell /= 0)) CYCLE
-                     scalar_active = a_edge%maxac*b_edge%maxach >= eps_ppnl
+                     scalar_active = .NOT. ppnl_negligible(a_edge, b_edge, eps_ppnl)
                      soc_active = .FALSE.
                      IF (do_soc) THEN
                         ! Keep the scalar acceptance for SOC forces, and screen the SOC interaction independently.

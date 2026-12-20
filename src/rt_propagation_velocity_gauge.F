@@ -64,6 +64,7 @@ MODULE rt_propagation_velocity_gauge
    USE sap_kind_types,                  ONLY: alist_complex_type,&
                                               clist_complex_type,&
                                               get_alist,&
+                                              ppnl_negligible,&
                                               release_sap_int,&
                                               sap_int_complex_type,&
                                               sap_sort
@@ -435,7 +436,7 @@ CONTAINS
                         IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                         IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                            ! screening
-                           IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                           IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                            ! Orient the projector factors to the stored upper atom block.
                            IF (iatom <= jatom) THEN
@@ -648,7 +649,7 @@ CONTAINS
                      IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                      IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                         ! screening
-                        IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                        IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                         ! Orient the projector factors to the stored upper atom block.
                         IF (iatom <= jatom) THEN
@@ -1178,7 +1179,7 @@ CONTAINS
                         IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                         IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                            ! screening
-                           IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                           IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                            acint => alist_ac%clist(kac)%acint
                            bcint => alist_bc%clist(kbc)%acint
