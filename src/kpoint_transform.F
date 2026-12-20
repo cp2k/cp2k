@@ -1029,9 +1029,8 @@ CONTAINS
                                                             nrow, p, pos, rank
       INTEGER(KIND=int_8)                                :: nr(2), ns(2), storage
       INTEGER(KIND=int_8), ALLOCATABLE                   :: recv_size(:, :), send_size(:, :)
-      INTEGER, ALLOCATABLE                               :: identities(:, :), owner(:), &
-                                                            position(:, :), send_metadata(:, :), &
-                                                            value_count(:), value_start(:)
+      INTEGER, ALLOCATABLE :: identities(:, :), owner(:), position(:, :), proc_col(:), &
+         proc_row(:), send_metadata(:, :), value_count(:), value_start(:)
       INTEGER, POINTER                                   :: col_size(:), row_size(:)
       LOGICAL, ALLOCATABLE                               :: needed(:)
 
@@ -1094,12 +1093,21 @@ CONTAINS
          END DO
       END IF
       CPASSERT(ALL(owner >= 0))
+      IF (nowner > 1) THEN
+         ALLOCATE (proc_row(matrix_struct%nrow_global), proc_col(matrix_struct%ncol_global))
+         DO i = 1, SIZE(proc_row)
+            proc_row(i) = matrix_struct%g2p_row(i)
+         END DO
+         DO i = 1, SIZE(proc_col)
+            proc_col(i) = matrix_struct%g2p_col(i)
+         END DO
+      END IF
       ALLOCATE (send_size(2, 0:world%num_pe - 1), recv_size(2, 0:world%num_pe - 1))
       send_size(:, :) = 0_int_8
       DO i = 1, route%traversal%nentry
          nrow = row_size(route%traversal%row(i))
          ncol = col_size(route%traversal%col(i))
-         CALL rskp_owners(route, matrix_struct, i, needed, value_count)
+         CALL rskp_owners(route, matrix_struct, i, proc_row, proc_col, needed, value_count)
          DO p = 0, SIZE(owner) - 1
             IF (.NOT. needed(p)) CYCLE
             dest = owner(p)
@@ -1156,10 +1164,10 @@ CONTAINS
          ncol = col_size(route%traversal%col(i))
          IF (ALLOCATED(route%send_element)) THEN
             value_start(:) = position(2, owner)
-            CALL rskp_owners(route, matrix_struct, i, needed, value_count, &
+            CALL rskp_owners(route, matrix_struct, i, proc_row, proc_col, needed, value_count, &
                              value_start, route%send_element)
          ELSE
-            CALL rskp_owners(route, matrix_struct, i, needed, value_count)
+            CALL rskp_owners(route, matrix_struct, i, proc_row, proc_col, needed, value_count)
          END IF
          DO p = 0, SIZE(owner) - 1
             IF (.NOT. needed(p)) CYCLE
@@ -1327,16 +1335,19 @@ CONTAINS
 !> \param route source AO block layout and neighbor traversal
 !> \param fms target FM layout within each group
 !> \param i traversal entry
+!> \param proc_row BLACS process rows by global row, unallocated for a single owner
+!> \param proc_col BLACS process columns by global column, unallocated for a single owner
 !> \param needed recipient group-local ranks, without duplicate mirror sends
 !> \param value_count cropped value counts by target rank
 !> \param value_start optional offsets into the value-index buffer
 !> \param value_index optional column-major source indices, packed by recipient
 ! **************************************************************************************************
-   SUBROUTINE rskp_owners(route, fms, i, needed, value_count, value_start, value_index)
+   SUBROUTINE rskp_owners(route, fms, i, proc_row, proc_col, needed, value_count, value_start, value_index)
 
       TYPE(rskp_route_type), INTENT(IN)                  :: route
       TYPE(cp_fm_struct_type), INTENT(IN)                :: fms
       INTEGER, INTENT(IN)                                :: i
+      INTEGER, ALLOCATABLE, INTENT(IN)                   :: proc_row(:), proc_col(:)
       LOGICAL, INTENT(OUT)                               :: needed(0:)
       INTEGER, INTENT(OUT)                               :: value_count(0:)
       INTEGER, INTENT(IN), OPTIONAL                      :: value_start(0:)
@@ -1362,10 +1373,10 @@ CONTAINS
       ! even when that rank owns both its direct and mirrored destinations.
       DO col = 0, nc - 1
          DO row = 0, nr - 1
-            direct = fms%context%blacs2mpi(fms%g2p_row(r0 + row), fms%g2p_col(c0 + col))
+            direct = fms%context%blacs2mpi(proc_row(r0 + row), proc_col(c0 + col))
             mirror = direct
             IF (mirror_block) THEN
-               mirror = fms%context%blacs2mpi(fms%g2p_row(c0 + col), fms%g2p_col(r0 + row))
+               mirror = fms%context%blacs2mpi(proc_row(c0 + col), proc_col(r0 + row))
             END IF
             value_count(direct) = value_count(direct) + 1
             IF (PRESENT(value_index)) THEN
