@@ -67,7 +67,9 @@ MODULE gw_ri_rs_kp_q0_corr
                                               twopi,&
                                               z_one,&
                                               z_zero
-   USE mathlib,                         ONLY: gauss_legendre,&
+   USE mathlib,                         ONLY: det_3x3,&
+                                              diamat_all,&
+                                              gauss_legendre,&
                                               get_pseudo_inverse_diag,&
                                               inv_3x3,&
                                               vector_product
@@ -101,9 +103,16 @@ MODULE gw_ri_rs_kp_q0_corr
    PUBLIC :: add_gamma_corr_ll, gamma_point_correction, prepare_ri_rs_gamma_correction, &
              q_mesh_and_gamma_shell_average, singular_head_cell_coefficients, ri_metric_head_zero
 
-   ! Below |a L| = taylor_switch, radial phase moments use their Taylor series.
-   REAL(KIND=dp), PARAMETER :: taylor_switch = 1.0E-4_dp
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
+   ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
+   ! differ by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹ or
+   ! 1 bohr), which also finds equal images in cells given with six or seven digits (0.866025).
+   REAL(KIND=dp), PARAMETER :: eps_equal_image_length = 1.0E-6_dp
+   ! The Gaussian factors exp(-x) of the Γ-point model are left out where x > gaussian_cutoff,
+   ! exp(-36) = 2E-16.
+   REAL(KIND=dp), PARAMETER :: gaussian_cutoff = 36.0_dp
+   ! A wave vector q with |q| below eps_q_gamma (bohr⁻¹) is the Γ point.
+   REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
 CONTAINS
 
@@ -180,9 +189,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Γ-point correction: head and wing coefficients, integrated over the Brillouin zone.
-!> The q → 0 limit of the dielectric function is computed along the directions q̂ of the angular
-!> integration rule and of the χ/W mesh points. Head and wings follow from the SCF transition
-!> dipoles, the other elements from Z_lP(q=0), fitted at q = 0 with all Gaussian RI functions.
+!> The q → 0 limit of the dielectric function is a quadratic form in q̂ per frequency,
+!> ε_00(q̂) = q̂ᵀ E q̂ in 3D and ε_00(q) = 1 + 2π|q| q̂ᵀ A q̂ in 2D. Head and wings follow from the
+!> SCF transition dipoles, the other elements from Z_lP(q=0), fitted at q = 0 with all Gaussian
+!> RI functions.
 !> \param bs_env ...
 !> \param qs_env ...
 !> \param gwkp_env RI-RS work data and Γ-point correction.
@@ -194,54 +204,29 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_point_correction'
 
-      COMPLEX(KIND=dp)                                   :: eps_00, pi_00, pi_q(3), &
-                                                            q_direction_complex(3), &
-                                                            schur_contribution, schur_denom
       COMPLEX(KIND=dp), ALLOCATABLE :: dipole(:, :, :, :, :), eps_P_cartesian(:, :), &
          F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), intraband_head(:, :, :), &
          metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), pi_cartesian(:, :), &
          response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
          time_response(:, :, :), V_sqrt_zero(:, :)
-      INTEGER                                            :: first_row, handle, i_cartesian, &
-                                                            i_direction, ikp, iq, ispin, &
-                                                            j_cartesian, j_w, n_angular, &
-                                                            n_directions, n_grid
+      INTEGER                                            :: first_row, handle, i, ikp, ispin, j_w, &
+                                                            n_grid
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :)
       INTEGER, DIMENSION(2)                              :: first_empty, last_occupied
       LOGICAL                                            :: is_slab
-      REAL(KIND=dp)                                      :: q_norm, slab_b(3, 2), thomas_fermi_k2, &
-                                                            volume
-      REAL(KIND=dp), ALLOCATABLE :: angular_directions(:, :), angular_radii(:), &
-         angular_weights(:), directions(:, :), free_carrier_screening(:), head_response(:, :), &
-         q_mesh(:, :), shell_weights(:), xi(:)
+      REAL(KIND=dp)                                      :: slab_b(3, 2), thomas_fermi_k2, volume
+      REAL(KIND=dp), ALLOCATABLE                         :: free_carrier_screening(:), q_mesh(:, :), &
+                                                            response_tensor(:, :, :), &
+                                                            shell_weights(:), xi(:)
       TYPE(cp_fm_type), ALLOCATABLE                      :: fm_metric(:)
 
       CALL timeset(routineN, handle)
 
       is_slab = ALL(bs_env%periodic == [1, 1, 0])
       volume = bs_env%ri_rs%cell%deth
-      IF (is_slab) THEN
-         CALL slab_reciprocal_vectors(bs_env, slab_b, volume)
-         CALL slab_cell_face_directions(bs_env, angular_directions, angular_weights, angular_radii)
-      ELSE
-         CALL gamma_cell_face_directions(bs_env, angular_directions, angular_weights, angular_radii)
-      END IF
-      n_angular = SIZE(angular_weights)
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T72,I10)') &
-            'Number of angular points for the Γ-point correction of W:', n_angular
-      END IF
-      ! Directions: the angular rule, then q/|q| of the mesh points (zero vector for q = 0).
+      IF (is_slab) CALL slab_reciprocal_vectors(bs_env, slab_b, volume)
       CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
-      n_directions = n_angular + SIZE(q_mesh, 2)
-      ALLOCATE (directions(3, n_directions), SOURCE=0.0_dp)
-      directions(:, 1:n_angular) = angular_directions
-      DEALLOCATE (angular_directions)
-      DO iq = 1, SIZE(q_mesh, 2)
-         q_norm = NORM2(q_mesh(:, iq))
-         IF (q_norm > 1.0E-8_dp) directions(:, n_angular + iq) = q_mesh(:, iq)/q_norm
-      END DO
-      ALLOCATE (head_response(n_directions, bs_env%num_time_freq_points))
+      ALLOCATE (response_tensor(3, 3, bs_env%num_time_freq_points))
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
       ! The singular full-Coulomb Γ-correction head is integrated separately.
       ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI), F_zero(bs_env%n_RI, bs_env%n_RI))
@@ -348,39 +333,24 @@ CONTAINS
                     CMPLX(MERGE(twopi, fourpi, is_slab)/ri_metric_head_zero(bs_env%ri_metric), 0.0_dp, dp), &
                     bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, F_response_cartesian, bs_env%n_RI, &
                     z_zero, gwkp_env%gamma_correction%wing_cartesian(:, :, j_w), bs_env%ri_rs%n_grid_points)
-         DO i_direction = 1, n_directions
-            q_direction_complex(:) = CMPLX(directions(:, i_direction), 0.0_dp, dp)
-            pi_q(:) = MATMUL(pi_cartesian, q_direction_complex)
-            pi_00 = DOT_PRODUCT(q_direction_complex, pi_q)
-            eps_00 = z_one + fourpi*pi_00
-            schur_contribution = z_zero
-            DO j_cartesian = 1, 3
-               DO i_cartesian = 1, 3
-                  schur_contribution = schur_contribution + &
-                                       CONJG(q_direction_complex(i_cartesian))* &
-                                       schur_cartesian(i_cartesian, j_cartesian)*q_direction_complex(j_cartesian)
-               END DO
+         ! The Schur complement S = 4π e† B⁻¹ e is Hermitian, so for real q̂ only the symmetric real
+         ! part of a matrix enters q̂ᵀ(...)q̂. 3D: E = 1 + 4πΠ - S; 2D: A = Π - S/(4π) is the
+         ! screened polarizability of the slab.
+         IF (is_slab) THEN
+            response_tensor(:, :, j_w) = REAL(pi_cartesian - schur_cartesian/fourpi, dp)
+         ELSE
+            response_tensor(:, :, j_w) = REAL(fourpi*pi_cartesian - schur_cartesian, dp)
+            DO i = 1, 3
+               response_tensor(i, i, j_w) = response_tensor(i, i, j_w) + 1.0_dp
             END DO
-            IF (is_slab) THEN
-               ! A(d,ω) = d†[α - E† B⁻¹ E]d is the screened 2D polarizability.
-               head_response(i_direction, j_w) = MAX(0.0_dp, REAL(pi_00 - schur_contribution/fourpi, dp))
-               CYCLE
-            END IF
-            schur_denom = eps_00 - schur_contribution
-            IF (REAL(schur_denom, dp) <= 0.0_dp) THEN
-               CPABORT("Gamma dielectric Schur complement is not positive")
-            END IF
-            ! The Schur complement is a Hermitian quadratic form in the real d, so ε⁻¹_00(d) is real.
-            head_response(i_direction, j_w) = REAL(z_one/schur_denom, dp)
-         END DO
-
+         END IF
+         response_tensor(:, :, j_w) = 0.5_dp*(response_tensor(:, :, j_w) + &
+                                              TRANSPOSE(response_tensor(:, :, j_w)))
       END DO
 
-      CALL gamma_corr_cell_integrals(bs_env, directions, angular_weights, angular_radii, q_mesh, &
-                                     shell_weights, head_response, free_carrier_screening, &
-                                     gwkp_env%gamma_correction)
-      DEALLOCATE (angular_radii, angular_weights, directions, free_carrier_screening, &
-                  head_response, intraband_head, q_mesh, shell_weights)
+      CALL gamma_corr_cell_integrals(bs_env, q_mesh, shell_weights, response_tensor, &
+                                     free_carrier_screening, gwkp_env%gamma_correction)
+      DEALLOCATE (free_carrier_screening, intraband_head, q_mesh, response_tensor, shell_weights)
       DEALLOCATE (time_response, time_head, metric_rows)
       DEALLOCATE (F_external)
 
@@ -455,54 +425,152 @@ CONTAINS
    END SUBROUTINE coulomb_matrix_gamma
 
 ! **************************************************************************************************
-!> \brief Angular cubature over the Brillouin zone, the parallelepiped |q_i| <= 1/2 in
-!> fractional coordinates. The face Jacobian is Ω_BZ/(8 r³).
+!> \brief Reciprocal lattice, volume element and Gaussian exponent of the Γ-point model.
+!> The model of W at small q is multiplied by a Gaussian and summed over all reciprocal lattice
+!> vectors G, which makes it periodic and smooth everywhere except at the Γ-point. Its integral
+!> over the Brillouin zone, times exp(-iq·R) for a lattice vector R, is then the integral of the
+!> G = 0 term over all q, which does not depend on the shape of the zone. The exponent
+!> α = 1/|G_min|², with the shortest reciprocal lattice vector G_min, keeps the Gaussian broad
+!> (exp(-1/4) on the nearest zone face) and below 1E-15 at |q| = 6/√α. The mesh sum of the
+!> model also contains the images R + L of R in the supercell of the k mesh, weighted with
+!> erfc(|L|/(2√α))/|L|; α <= |L_min|²/144, with the shortest supercell vector L_min, keeps
+!> them below erfc(6) = 2E-17 also in long cells with few mesh points along the long axis.
 !> \param bs_env ...
-!> \param directions ...
-!> \param weights ...
-!> \param radii ...
+!> \param bmat reciprocal lattice vectors b_i (columns); for a slab b₁, b₂ and b₃ = 0
+!> \param n_dim number of periodic directions, 2 or 3
+!> \param measure volume element Ω/(2π)³ in 3D, A/(2π)² in 2D
+!> \param alpha Gaussian exponent α
 ! **************************************************************************************************
-   SUBROUTINE gamma_cell_face_directions(bs_env, directions, weights, radii)
+   SUBROUTINE reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: directions(:, :), weights(:), radii(:)
+      REAL(KIND=dp), INTENT(OUT)                         :: bmat(3, 3)
+      INTEGER, INTENT(OUT)                               :: n_dim
+      REAL(KIND=dp), INTENT(OUT)                         :: measure, alpha
 
-      INTEGER                                            :: face, i, ia, ib, j, k, n, n_angular, &
-                                                            sign_index
-      REAL(KIND=dp)                                      :: bmat(3, 3), q(3), qfrac(3), volume
-      REAL(KIND=dp), ALLOCATABLE                         :: nodes(:), rule_weights(:)
+      INTEGER                                            :: i
+      REAL(KIND=dp)                                      :: area, g_min, l_min, supercell(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: g_vectors(:, :), lengths(:), &
+                                                            supercell_vectors(:, :)
 
-      ! Over a face, the phase exp(-iqR) runs through up to N/2 periods for the largest cells
-      ! |R_i| = N/2; 2N Gauss-Legendre nodes per face direction integrate it to machine precision.
-      n = MAX(18, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
-      n_angular = 6*n*n
-      volume = bs_env%ri_rs%cell%deth
-      bmat = twopi*TRANSPOSE(inv_3x3(bs_env%hmat))
-      ALLOCATE (nodes(n), rule_weights(n))
-      CALL gauss_legendre(n, nodes, rule_weights)
-      ALLOCATE (directions(3, n_angular), weights(n_angular), radii(n_angular))
-      face = 0
+      IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
+         n_dim = 2
+         CALL slab_reciprocal_vectors(bs_env, bmat(:, 1:2), area)
+         bmat(:, 3) = 0.0_dp
+         measure = area/twopi**2
+      ELSE
+         n_dim = 3
+         bmat = twopi*TRANSPOSE(inv_3x3(bs_env%hmat))
+         measure = bs_env%ri_rs%cell%deth/twopi**3
+      END IF
+      ! the shortest G is not longer than the shortest b_i
+      CALL lattice_vectors_within_radius(bmat, n_dim, MINVAL(NORM2(bmat(:, 1:n_dim), DIM=1)), &
+                                         g_vectors)
+      ALLOCATE (lengths(SIZE(g_vectors, 2)))
+      lengths(:) = NORM2(g_vectors, DIM=1)
+      g_min = MINVAL(lengths, MASK=lengths > 0.0_dp)
+      DEALLOCATE (g_vectors, lengths)
+      ! the shortest supercell vector is not longer than the shortest N_i a_i
       DO i = 1, 3
-         j = MODULO(i, 3) + 1
-         k = MODULO(i + 1, 3) + 1
-         DO sign_index = -1, 1, 2
-            DO ia = 1, n
-               DO ib = 1, n
-                  face = face + 1
-                  qfrac(i) = 0.5_dp*REAL(sign_index, dp)
-                  qfrac(j) = 0.5_dp*nodes(ia)
-                  qfrac(k) = 0.5_dp*nodes(ib)
-                  q = MATMUL(bmat, qfrac)
-                  radii(face) = NORM2(q)
-                  directions(:, face) = q/radii(face)
-                  weights(face) = (twopi**3/volume)/(8.0_dp*fourpi*radii(face)**3)* &
-                                  rule_weights(ia)*rule_weights(ib)
+         supercell(:, i) = REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)*bs_env%hmat(:, i)
+      END DO
+      CALL lattice_vectors_within_radius(supercell, n_dim, &
+                                         MINVAL(NORM2(supercell(:, 1:n_dim), DIM=1)), &
+                                         supercell_vectors)
+      ALLOCATE (lengths(SIZE(supercell_vectors, 2)))
+      lengths(:) = NORM2(supercell_vectors, DIM=1)
+      l_min = MINVAL(lengths, MASK=lengths > 0.0_dp)
+      alpha = MIN(1.0_dp/g_min**2, l_min**2/(4.0_dp*gaussian_cutoff))
+      DEALLOCATE (supercell_vectors, lengths)
+   END SUBROUTINE reciprocal_lattice_and_gaussian_exponent
+
+! **************************************************************************************************
+!> \brief All lattice vectors v = Σ_i n_i basis_i (i = 1, ..., n_dim) with |v| <= radius.
+!> |n_i| <= radius (g⁻¹)_ii^(1/2) with the metric g_ij = basis_i·basis_j, also in a skewed cell.
+!> \param basis lattice vectors (columns)
+!> \param n_dim number of lattice vectors used, 2 or 3
+!> \param radius ...
+!> \param vectors Cartesian lattice vectors, the zero vector included
+! **************************************************************************************************
+   SUBROUTINE lattice_vectors_within_radius(basis, n_dim, radius, vectors)
+      REAL(KIND=dp), INTENT(IN)                          :: basis(3, 3)
+      INTEGER, INTENT(IN)                                :: n_dim
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: vectors(:, :)
+
+      INTEGER                                            :: i_pass, n1, n2, n3, n_max(3), n_vectors
+      REAL(KIND=dp)                                      :: metric(3, 3), metric_inverse(3, 3), v(3)
+
+      metric(:, :) = MATMUL(TRANSPOSE(basis), basis)
+      IF (n_dim == 2) THEN
+         metric(:, 3) = [0.0_dp, 0.0_dp, 1.0_dp]
+         metric(3, :) = [0.0_dp, 0.0_dp, 1.0_dp]
+      END IF
+      metric_inverse(:, :) = inv_3x3(metric)
+      DO n1 = 1, 3
+         n_max(n1) = FLOOR(radius*SQRT(metric_inverse(n1, n1)) + 1.0E-8_dp)
+      END DO
+      IF (n_dim == 2) n_max(3) = 0
+      n_vectors = 0
+      DO i_pass = 1, 2
+         n_vectors = 0
+         DO n1 = -n_max(1), n_max(1)
+            DO n2 = -n_max(2), n_max(2)
+               DO n3 = -n_max(3), n_max(3)
+                  v(:) = MATMUL(basis, REAL([n1, n2, n3], dp))
+                  IF (NORM2(v) > radius*(1.0_dp + 1.0E-8_dp)) CYCLE
+                  n_vectors = n_vectors + 1
+                  IF (i_pass == 2) vectors(:, n_vectors) = v
                END DO
             END DO
          END DO
+         IF (i_pass == 1) ALLOCATE (vectors(3, n_vectors))
       END DO
-      CPASSERT(face == n_angular)
-      DEALLOCATE (nodes, rule_weights)
-   END SUBROUTINE gamma_cell_face_directions
+   END SUBROUTINE lattice_vectors_within_radius
+
+! **************************************************************************************************
+!> \brief Shortest images q + G of the χ/W mesh points. A mesh point on the boundary of the
+!> Wigner-Seitz cell (even meshes) has several equally short images; all of them are returned.
+!> \param bmat reciprocal lattice vectors (columns)
+!> \param n_dim number of periodic directions, 2 or 3
+!> \param q Cartesian q of the mesh points
+!> \param q_images Cartesian q + G of all shortest images
+!> \param image_point mesh point of each image
+! **************************************************************************************************
+   SUBROUTINE shortest_images_of_mesh_points(bmat, n_dim, q, q_images, image_point)
+      REAL(KIND=dp), INTENT(IN)                          :: bmat(3, 3)
+      INTEGER, INTENT(IN)                                :: n_dim
+      REAL(KIND=dp), INTENT(IN)                          :: q(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: q_images(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: image_point(:)
+
+      INTEGER                                            :: i_g, i_pass, iq, n_g, n_images
+      REAL(KIND=dp)                                      :: shortest
+      REAL(KIND=dp), ALLOCATABLE                         :: g_vectors(:, :), lengths(:)
+
+      ! the shortest image is not longer than q, so |G| <= 2|q|
+      CALL lattice_vectors_within_radius(bmat, n_dim, 2.0_dp*MAXVAL(NORM2(q, DIM=1)), g_vectors)
+      n_g = SIZE(g_vectors, 2)
+      ALLOCATE (lengths(n_g))
+      n_images = 0
+      DO i_pass = 1, 2
+         n_images = 0
+         DO iq = 1, SIZE(q, 2)
+            DO i_g = 1, n_g
+               lengths(i_g) = NORM2(q(:, iq) + g_vectors(:, i_g))
+            END DO
+            shortest = MINVAL(lengths)
+            DO i_g = 1, n_g
+               IF (lengths(i_g) > shortest + eps_equal_image_length*MAX(1.0_dp, shortest)) CYCLE
+               n_images = n_images + 1
+               IF (i_pass == 1) CYCLE
+               q_images(:, n_images) = q(:, iq) + g_vectors(:, i_g)
+               image_point(n_images) = iq
+            END DO
+         END DO
+         IF (i_pass == 1) ALLOCATE (q_images(3, n_images), image_point(n_images))
+      END DO
+      DEALLOCATE (g_vectors, lengths)
+   END SUBROUTINE shortest_images_of_mesh_points
 
 ! **************************************************************************************************
 !> \brief Cartesian q of the χ/W mesh, folded into |q_i| <= 1/2, and the weights of the shells
@@ -519,15 +587,19 @@ CONTAINS
 !> Shells of neighbours of the Γ-point are added by increasing |q| until T is reproduced. On cubic and
 !> hexagonal meshes T = I/d and the nearest shell has equal weights; anisotropic meshes need
 !> further shells with weights of both signs. The error is O(1/N) in a mesh point of weight 1/N^d.
+!> The neighbours are the shortest images q + G of the mesh points; a point with several equally
+!> short images (on the zone boundary of small even meshes) enters with all of them, so the
+!> weights keep the point symmetry of the crystal.
 !> \param bs_env ...
 !> \param q_mesh Cartesian q of all mesh points
-!> \param shell_weights weights w_q of the shells around the Γ-point, 0 elsewhere and on shifted meshes
+!> \param shell_weights weights w_q of the mesh points in the value at q = 0 (summed over their
+!>        images), 0 elsewhere and on shifted meshes
 !> \param values_q values on the χ/W mesh, last index q; the value at q = 0 is replaced by the
 !>        weighted shell average
 !> \param q_order native q index of each column of values_q
 !> \param ll_displacement r_l - r_l' of each row of values_q; the rows carry the phase
 !>        exp(i q·(r_l - r_l')) of the grid points folded into the cell, so the average runs over
-!>        exp(-i q·(r_l - r_l')) values_q, which is smooth in q
+!>        exp(-i (q + G)·(r_l - r_l')) values_q of the images q + G, which is smooth in q
 ! **************************************************************************************************
    SUBROUTINE q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights, values_q, q_order, &
                                              ll_displacement)
@@ -537,43 +609,40 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: q_order(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ll_displacement(:, :)
 
-      INTEGER                                            :: col, i, i_ll, i_q0, iq, m1, m2, m3, &
-                                                            m_max(3), n_dim, nk
-      INTEGER, ALLOCATABLE                               :: shell_columns(:)
+      INTEGER                                            :: col, i, i_image, i_ll, i_q0, m1, m2, m3, &
+                                                            m_max(3), n_dim, n_images, nk
+      INTEGER, ALLOCATABLE                               :: column_of_point(:), image_point(:)
       LOGICAL, ALLOCATABLE                               :: in_shells(:), neighbour(:)
-      REAL(KIND=dp) :: area, basis(3, 3), bmat(3, 3), cell_volume, d(3), dyad_gamma(6), &
-         dyad_overlap(6, 6), dyad_overlap_inverse(6, 6), mesh_vectors(3, 3), normal(3), &
+      REAL(KIND=dp) :: alpha, basis(3, 3), bmat(3, 3), cell_volume, d(3), dyad_gamma(6), &
+         dyad_overlap(6, 6), dyad_overlap_inverse(6, 6), measure, mesh_vectors(3, 3), normal(3), &
          projector(3, 3), r2, radius, sigma, x(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: dyads(:, :), q(:, :), q_frac(:, :), &
+      REAL(KIND=dp), ALLOCATABLE                         :: dyads(:, :), image_weights(:), q(:, :), &
+                                                            q_frac(:, :), q_images(:, :), &
                                                             q_norm(:), shell_dyads(:, :), &
                                                             weights(:)
 
       nk = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
-      IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
-         CALL slab_reciprocal_vectors(bs_env, bmat(:, 1:2), area)
-         bmat(:, 3) = 0.0_dp
-      ELSE
-         bmat = twopi*TRANSPOSE(inv_3x3(bs_env%hmat))
-      END IF
-      ALLOCATE (q_frac(3, nk), q(3, nk), q_norm(nk), weights(nk))
+      CALL reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
+      ALLOCATE (q_frac(3, nk), q(3, nk), weights(nk))
       q_frac(:, :) = bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk) - ANINT(bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk))
       q(:, :) = MATMUL(bmat, q_frac)
-      q_norm(:) = NORM2(q, DIM=1)
+      IF (PRESENT(q_mesh)) ALLOCATE (q_mesh, SOURCE=q)
+      CALL shortest_images_of_mesh_points(bmat, n_dim, q, q_images, image_point)
+      n_images = SIZE(image_point)
+      ALLOCATE (q_norm(n_images))
+      q_norm(:) = NORM2(q_images, DIM=1)
       weights(:) = 0.0_dp
       i_q0 = MINLOC(q_norm, 1)
-      IF (q_norm(i_q0) < 1.0E-8_dp .AND. nk > 1) THEN
+      IF (q_norm(i_q0) < eps_q_gamma .AND. nk > 1) THEN
          DO i = 1, 3
             mesh_vectors(:, i) = bmat(:, i)/REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)
-            q_frac(i, :) = q_frac(i, :)*REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)
          END DO
-         n_dim = 3
          basis(:, :) = mesh_vectors
          projector(:, :) = 0.0_dp
          DO i = 1, 3
             projector(i, i) = 1.0_dp
          END DO
-         IF (ALL(mesh_vectors(:, 3) == 0.0_dp)) THEN
-            n_dim = 2
+         IF (n_dim == 2) THEN
             normal(:) = vector_product(mesh_vectors(:, 1), mesh_vectors(:, 2))
             normal(:) = normal/NORM2(normal)
             basis(:, 3) = normal
@@ -600,14 +669,15 @@ CONTAINS
                END DO
             END DO
          END DO
-         ! Neighbours of the Γ-point: mesh points with integer mesh coordinates m_i = -1, 0, 1, m /= 0.
-         ALLOCATE (neighbour(nk), in_shells(nk), dyads(6, nk), shell_dyads(6, nk))
-         neighbour(:) = q_norm > 1.0E-8_dp .AND. ALL(ABS(q_frac) < 1.5_dp, DIM=1)
+         ! Neighbours of the Γ-point: all images q + G /= 0, taken in shells of increasing |q + G|.
+         ALLOCATE (neighbour(n_images), in_shells(n_images), dyads(6, n_images), &
+                   shell_dyads(6, n_images), image_weights(n_images))
+         neighbour(:) = q_norm > eps_q_gamma
          dyads(:, :) = 0.0_dp
-         DO iq = 1, nk
-            IF (.NOT. neighbour(iq)) CYCLE
-            d(:) = q(:, iq)/q_norm(iq)
-            dyads(:, iq) = [d(1)**2, d(2)**2, d(3)**2, d(1)*d(2), d(1)*d(3), d(2)*d(3)]
+         DO i_image = 1, n_images
+            IF (.NOT. neighbour(i_image)) CYCLE
+            d(:) = q_images(:, i_image)/q_norm(i_image)
+            dyads(:, i_image) = [d(1)**2, d(2)**2, d(3)**2, d(1)*d(2), d(1)*d(3), d(2)*d(3)]
          END DO
          radius = 0.0_dp
          DO
@@ -617,65 +687,203 @@ CONTAINS
             shell_dyads(:, :) = dyads*SPREAD(MERGE(1.0_dp, 0.0_dp, in_shells), 1, 6)
             dyad_overlap(:, :) = MATMUL(shell_dyads, TRANSPOSE(shell_dyads))
             CALL get_pseudo_inverse_diag(dyad_overlap, dyad_overlap_inverse, 1.0E-10_dp)
-            weights(:) = MATMUL(MATMUL(dyad_overlap_inverse, dyad_gamma), shell_dyads)
-            IF (NORM2(MATMUL(shell_dyads, weights) - dyad_gamma) < 1.0E-8_dp .OR. &
+            image_weights(:) = MATMUL(MATMUL(dyad_overlap_inverse, dyad_gamma), shell_dyads)
+            IF (NORM2(MATMUL(shell_dyads, image_weights) - dyad_gamma) < 1.0E-8_dp .OR. &
                 ALL(in_shells .EQV. neighbour)) EXIT
+         END DO
+         DO i_image = 1, n_images
+            weights(image_point(i_image)) = weights(image_point(i_image)) + image_weights(i_image)
          END DO
          IF (PRESENT(values_q)) THEN
             CPASSERT(PRESENT(q_order) .AND. PRESENT(ll_displacement))
             CPASSERT(SIZE(q_order) == nk)
-            i_q0 = FINDLOC(q_order, i_q0, DIM=1)
-            CPASSERT(i_q0 > 0)
-            ALLOCATE (shell_columns(COUNT(weights(q_order) /= 0.0_dp)))
-            shell_columns(:) = PACK([(col, col=1, nk)], weights(q_order) /= 0.0_dp)
-            DO i_ll = 1, SIZE(values_q, 1)
-               values_q(i_ll, 1, i_q0) = SUM(weights(q_order(shell_columns))*values_q(i_ll, 1, shell_columns)* &
-                                             EXP(CMPLX(0.0_dp, -MATMUL(ll_displacement(:, i_ll), &
-                                                                       q(:, q_order(shell_columns))), KIND=dp)))
+            ALLOCATE (column_of_point(nk))
+            DO col = 1, nk
+               column_of_point(q_order(col)) = col
+            END DO
+            i_q0 = column_of_point(image_point(i_q0))
+            values_q(:, 1, i_q0) = z_zero
+            DO i_image = 1, n_images
+               IF (image_weights(i_image) == 0.0_dp) CYCLE
+               col = column_of_point(image_point(i_image))
+               DO i_ll = 1, SIZE(values_q, 1)
+                  values_q(i_ll, 1, i_q0) = values_q(i_ll, 1, i_q0) + image_weights(i_image)* &
+                                            values_q(i_ll, 1, col)* &
+                                            EXP(-gaussi*DOT_PRODUCT(ll_displacement(:, i_ll), &
+                                                                    q_images(:, i_image)))
+               END DO
             END DO
          END IF
       END IF
-      IF (PRESENT(q_mesh)) CALL MOVE_ALLOC(q, q_mesh)
       IF (PRESENT(shell_weights)) CALL MOVE_ALLOC(weights, shell_weights)
 
    END SUBROUTINE q_mesh_and_gamma_shell_average
 
 ! **************************************************************************************************
-!> \brief Radial moments f0 = int_0^L exp(-i a q) dq and f1 = int_0^L q exp(-i a q) dq.
-!> A Taylor series replaces the closed forms where they cancel for small |a L|.
-!> \param a ...
-!> \param L ...
-!> \param f0 ...
-!> \param f1 ...
+!> \brief Fourier integral of the Gaussian-damped screened Coulomb potential (derived here),
+!>
+!>    Y(x) = ∫ d³p exp(-a(p² + k²)) exp(-ip·x) / (p² + k²)
+!>         = π²/x [exp(-kx) erfc(k√a - x/(2√a)) - exp(kx) erfc(k√a + x/(2√a))],
+!>    Y(0) = 2π² [exp(-ak²)/√(πa) - k erfc(k√a)],   for k = 0: Y(x) = 2π² erf(x/(2√a))/x,
+!>
+!> and dY/dx. Both exp(±kx) erfc(...) are written as exp(-ak² - x²/(4a)) erfc_scaled(...) where the
+!> argument of erfc is positive, so nothing overflows.
+!> \param x |x|
+!> \param a Gaussian exponent
+!> \param k screening wave vector
+!> \param y Y(x)
+!> \param dy dY/dx, zero at x = 0
 ! **************************************************************************************************
-   PURE SUBROUTINE radial_phase_moments(a, L, f0, f1)
-      REAL(KIND=dp), INTENT(IN)                          :: a, L
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: f0
-      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: f1
+   ELEMENTAL SUBROUTINE gaussian_damped_coulomb_integral(x, a, k, y, dy)
+      REAL(KIND=dp), INTENT(IN)                          :: x, a, k
+      REAL(KIND=dp), INTENT(OUT)                         :: y, dy
 
-      COMPLEX(KIND=dp)                                   :: phase
+      REAL(KIND=dp)                                      :: b, db, gauss, sqrt_a, t1, t2, z1, z2
 
-      IF (ABS(a*L) < taylor_switch) THEN
-         f0 = CMPLX(L - a*a*L**3/6.0_dp + a**4*L**5/120.0_dp, &
-                    -a*L*L/2.0_dp + a**3*L**4/24.0_dp, dp)
-         IF (PRESENT(f1)) f1 = CMPLX(L*L/2.0_dp - a*a*L**4/8.0_dp, &
-                                     -a*L**3/3.0_dp + a**3*L**5/30.0_dp, dp)
-      ELSE
-         phase = EXP(-gaussi*a*L)
-         f0 = (z_one - phase)/(gaussi*a)
-         IF (PRESENT(f1)) f1 = (phase*(z_one + gaussi*a*L) - z_one)/(a*a)
+      sqrt_a = SQRT(a)
+      IF (x < 1.0E-8_dp*sqrt_a) THEN
+         y = 2.0_dp*pi**2*(EXP(-a*k*k)/SQRT(pi*a) - k*ERFC(k*sqrt_a))
+         dy = 0.0_dp
+         RETURN
       END IF
-
-   END SUBROUTINE radial_phase_moments
+      z1 = k*sqrt_a - 0.5_dp*x/sqrt_a
+      z2 = k*sqrt_a + 0.5_dp*x/sqrt_a
+      gauss = EXP(-a*k*k - 0.25_dp*x*x/a)
+      IF (z1 >= 0.0_dp) THEN
+         t1 = gauss*ERFC_SCALED(z1)
+      ELSE
+         t1 = EXP(-k*x)*ERFC(z1)
+      END IF
+      t2 = gauss*ERFC_SCALED(z2)
+      b = t1 - t2
+      db = -k*(t1 + t2) + 2.0_dp*gauss/SQRT(pi*a)
+      y = pi**2*b/x
+      dy = pi**2*(db/x - b/(x*x))
+   END SUBROUTINE gaussian_damped_coulomb_integral
 
 ! **************************************************************************************************
-!> \brief Integrate 1/q² (3D) or 1/|q| (2D slab) over the Brillouin zone.
-!> The regular mesh sum already contains the model at all mesh points q /= 0, which is
-!> subtracted here by the lattice FFT; the nearest-shell average is subtracted once more with
-!> phase 1 for the value at q = 0 of a Γ-centred mesh. In 3D the returned coefficient multiplies
-!> the factored head density 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of
-!> inverse in-plane momentum. The face-to-polar Jacobian resolves the integrable singularity
-!> without evaluating q=0.
+!> \brief G = 0 term of the Gaussian-damped model of head and wings of Wc at p /= 0,
+!> 3D: Wc_00 = 4π exp(-a(pᵀEp + k²))/(pᵀEp + k²) - 4π exp(-α p²)/p²,
+!>     Wc_l0 = -t_l·p exp(-a(pᵀEp + k²))/(pᵀEp + k²),
+!>     with ε_00(p) = (pᵀEp + k²)/p² and a = α/λ_max(E), so the screened Gaussian is at most as
+!>     narrow as the bare one;
+!> 2D: Wc_00 = 2π (ε⁻¹_00 - 1)/|p| exp(-α p²), Wc_l0 = -t_l·p̂ ε⁻¹_00 exp(-α p²),
+!>     ε_00(p) = 1 + 2π|p| p̂ᵀAp̂ + κ/|p|.
+!> head is Wc_00 without the factor 1/M_0(0)², wing the vector multiplying t_l.
+!> At p = 0 (3D, mesh of one point) head is the regular part of Wc_00, as in the Ewald sum:
+!> 4π(α - a) for an insulator (k = 0), 4π(exp(-a k²)/k² + α) with free carriers; the singular part
+!> 4π/(pᵀEp) - 4π/p² and the wings, odd in p, are left to the zone integral.
+!> \param p Cartesian q + G
+!> \param is_slab ...
+!> \param response_tensor E (3D) or A (2D)
+!> \param screening k² (3D) or κ (2D) of the free carriers
+!> \param screened_exponent a (3D)
+!> \param alpha α
+!> \param head ...
+!> \param wing ...
+! **************************************************************************************************
+   PURE SUBROUTINE gaussian_damped_head_and_wing(p, is_slab, response_tensor, screening, &
+                                                 screened_exponent, alpha, head, wing)
+      REAL(KIND=dp), INTENT(IN)                          :: p(3)
+      LOGICAL, INTENT(IN)                                :: is_slab
+      REAL(KIND=dp), INTENT(IN)                          :: response_tensor(3, 3), screening, &
+                                                            screened_exponent, alpha
+      REAL(KIND=dp), INTENT(OUT)                         :: head, wing(3)
+
+      REAL(KIND=dp)                                      :: eps_inverse, gauss, p2, p_norm, quadratic
+
+      head = 0.0_dp
+      wing(:) = 0.0_dp
+      p2 = DOT_PRODUCT(p, p)
+      IF (is_slab) THEN
+         IF (alpha*p2 > gaussian_cutoff) RETURN
+         p_norm = SQRT(p2)
+         gauss = EXP(-alpha*p2)
+         quadratic = MAX(0.0_dp, DOT_PRODUCT(p, MATMUL(response_tensor, p)))
+         eps_inverse = p_norm/(p_norm + twopi*quadratic + screening)
+         head = twopi*(eps_inverse - 1.0_dp)/p_norm*gauss
+         wing(:) = -eps_inverse*gauss*p/p_norm
+      ELSE IF (NORM2(p) < eps_q_gamma) THEN
+         IF (screening > 0.0_dp) THEN
+            head = fourpi*(EXP(-screened_exponent*screening)/screening + alpha)
+         ELSE
+            head = fourpi*(alpha - screened_exponent)
+         END IF
+      ELSE
+         quadratic = DOT_PRODUCT(p, MATMUL(response_tensor, p)) + screening
+         IF (screened_exponent*quadratic <= gaussian_cutoff) THEN
+            gauss = EXP(-screened_exponent*quadratic)
+            head = fourpi*gauss/quadratic
+            wing(:) = -gauss*p/quadratic
+         END IF
+         IF (alpha*p2 <= gaussian_cutoff) head = head - fourpi*EXP(-alpha*p2)/p2
+      END IF
+   END SUBROUTINE gaussian_damped_head_and_wing
+
+! **************************************************************************************************
+!> \brief Quadrature of the slab plane, ∫ d²q f(q) A/(2π)², for the G = 0 term of the
+!> Gaussian-damped model times exp(-iq·R): uniform in the polar angle, which is exact for the
+!> periodic angular dependence up to the order of the nodes, Gauss-Legendre in |q| ∈ [0, 6/√α].
+!> exp(-iq·R) runs through up to 6|R|/√α radians; the node counts follow from the largest cell.
+!> \param bs_env ...
+!> \param cells integer lattice vectors of the cells
+!> \param alpha Gaussian exponent α
+!> \param nodes Cartesian q of the nodes
+!> \param weights weights, including |q| d|q| dθ A/(2π)²
+! **************************************************************************************************
+   SUBROUTINE slab_plane_quadrature(bs_env, cells, alpha, nodes, weights)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: nodes(:, :), weights(:)
+
+      INTEGER                                            :: i_angle, i_cell, i_node, i_radial, &
+                                                            n_angle, n_radial
+      REAL(KIND=dp)                                      :: area, b(3, 2), e1(3), e2(3), phase_max, &
+                                                            q_max, theta
+      REAL(KIND=dp), ALLOCATABLE                         :: radial_nodes(:), radial_weights(:)
+
+      CALL slab_reciprocal_vectors(bs_env, b, area)
+      e1(:) = b(:, 1)/NORM2(b(:, 1))
+      e2(:) = b(:, 2) - DOT_PRODUCT(b(:, 2), e1)*e1
+      e2(:) = e2/NORM2(e2)
+      q_max = SQRT(gaussian_cutoff/alpha)
+      phase_max = 0.0_dp
+      DO i_cell = 1, SIZE(cells, 2)
+         phase_max = MAX(phase_max, q_max*NORM2(MATMUL(bs_env%hmat, REAL(cells(:, i_cell), dp))))
+      END DO
+      n_radial = 32 + CEILING(phase_max)
+      n_angle = 2*(16 + CEILING(phase_max))
+      ALLOCATE (radial_nodes(n_radial), radial_weights(n_radial))
+      CALL gauss_legendre(n_radial, radial_nodes, radial_weights)
+      ALLOCATE (nodes(3, n_radial*n_angle), weights(n_radial*n_angle))
+      i_node = 0
+      DO i_angle = 1, n_angle
+         theta = twopi*REAL(i_angle, dp)/REAL(n_angle, dp)
+         DO i_radial = 1, n_radial
+            i_node = i_node + 1
+            nodes(:, i_node) = 0.5_dp*q_max*(radial_nodes(i_radial) + 1.0_dp)* &
+                               (COS(theta)*e1 + SIN(theta)*e2)
+            weights(i_node) = area/twopi**2*twopi/REAL(n_angle, dp)*0.5_dp*q_max* &
+                              radial_weights(i_radial)*NORM2(nodes(:, i_node))
+         END DO
+      END DO
+      DEALLOCATE (radial_nodes, radial_weights)
+   END SUBROUTINE slab_plane_quadrature
+
+! **************************************************************************************************
+!> \brief Integrate the 1/q² (3D) or 1/|q| (2D slab) head of V over the Brillouin zone, minus its
+!> sum over the mesh. 1/q² is damped by exp(-α q²) and summed over all G (Gaussian-damped
+!> model, reciprocal_lattice_and_gaussian_exponent), so the zone integral is
+!>
+!>    Ω/(2π)³ ∫ d³q exp(-α q²) exp(-iq·R')/q² = Ω/(2π)³ 2π² erf(|R'|/(2√α))/|R'|
+!>
+!> in 3D, a quadrature of the plane in 2D. R' are the shortest images R + N L of the cell in the
+!> supercell of the mesh, exp(iq₁·(R' - R)) with a mesh point q₁ the Bloch phase of a shifted
+!> mesh. The mesh sum at q /= 0 is subtracted by the lattice FFT, the shell average of the value at
+!> q = 0 of a Γ-centred mesh once more with phase 1. In 3D the returned coefficient multiplies
+!> the factored head density 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of inverse
+!> in-plane momentum.
 !> \param bs_env ...
 !> \param cells ...
 !> \param coefficients ...
@@ -685,46 +893,69 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: cells(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: coefficients(:)
 
-      COMPLEX(KIND=dp)                                   :: f0
+      COMPLEX(KIND=dp)                                   :: bloch_phase
       COMPLEX(KIND=dp), ALLOCATABLE                      :: mesh_cells(:, :, :), mesh_values(:, :, :)
-      INTEGER                                            :: icell, idir, iq, n_dim, nk
-      REAL(KIND=dp)                                      :: area, b(3, 2), q_norm, rcart(3), scale
-      REAL(KIND=dp), ALLOCATABLE                         :: directions(:, :), q_mesh(:, :), &
-                                                            radii(:), shell_weights(:), weights(:)
+      INTEGER                                            :: i_cell_image, i_g, icell, iq, n_dim, nk
+      LOGICAL                                            :: is_slab
+      REAL(KIND=dp)                                      :: alpha, bmat(3, 3), dy, measure, p(3), &
+                                                            p2, y
+      REAL(KIND=dp), ALLOCATABLE :: cell_image_weights(:), cell_images(:, :), g_vectors(:, :), &
+         nodes(:, :), q_mesh(:, :), shell_weights(:), weights(:)
 
       nk = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
-      IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
-         n_dim = 2
-         CALL slab_cell_face_directions(bs_env, directions, weights, radii)
-         CALL slab_reciprocal_vectors(bs_env, b, area)
-         scale = area/twopi**2
-      ELSE
-         n_dim = 3
-         CALL gamma_cell_face_directions(bs_env, directions, weights, radii)
-         scale = bs_env%ri_rs%cell%deth*fourpi/(twopi**3)
-      END IF
+      is_slab = ALL(bs_env%periodic == [1, 1, 0])
+      CALL reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
+      CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
+      IF (is_slab) CALL slab_plane_quadrature(bs_env, cells, alpha, nodes, weights)
       ALLOCATE (coefficients(SIZE(cells, 2)), SOURCE=z_zero)
       DO icell = bs_env%para_env%mepos + 1, SIZE(cells, 2), bs_env%para_env%num_pe
-         rcart = MATMUL(bs_env%hmat, REAL(cells(:, icell), dp))
-         DO idir = 1, SIZE(weights)
-            CALL radial_phase_moments(DOT_PRODUCT(directions(:, idir), rcart), radii(idir), f0)
-            coefficients(icell) = coefficients(icell) + scale*weights(idir)*f0
+         CALL supercell_images_of_cell(bs_env, cells(:, icell), cell_images, cell_image_weights)
+         DO i_cell_image = 1, SIZE(cell_image_weights)
+            bloch_phase = cell_image_weights(i_cell_image)* &
+                          EXP(gaussi*DOT_PRODUCT(q_mesh(:, 1), cell_images(:, i_cell_image) - &
+                                                 MATMUL(bs_env%hmat, REAL(cells(:, icell), dp))))
+            IF (is_slab) THEN
+               coefficients(icell) = coefficients(icell) + bloch_phase* &
+                                     SUM(weights*EXP(-alpha*SUM(nodes**2, DIM=1))/ &
+                                         NORM2(nodes, DIM=1)* &
+                                         EXP(-gaussi*MATMUL(cell_images(:, i_cell_image), nodes)))
+            ELSE
+               CALL gaussian_damped_coulomb_integral(NORM2(cell_images(:, i_cell_image)), alpha, &
+                                                     0.0_dp, y, dy)
+               coefficients(icell) = coefficients(icell) + bloch_phase*measure*y
+            END IF
          END DO
+         DEALLOCATE (cell_images, cell_image_weights)
       END DO
       CALL bs_env%para_env%sum(coefficients)
 
-      ! (1/N_q) Σ_q≠0 exp(-iqR)/|q|^(d-1) for all cells R at once
-      CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
+      ! (1/N_q) Σ_q≠0 Σ_G exp(-α|q+G|²) exp(-iqR)/|q+G|^(d-1) for all cells R at once; the mesh
+      ! point q = 0 enters only through the shell average, or, on a mesh of one point, with the
+      ! terms G /= 0, which W(q = 0) keeps, and in 3D with the regular part -α of the term G = 0,
+      ! exp(-α q²)/q² = 1/q² - α + O(q²), like the Ewald sum
+      CALL lattice_vectors_within_radius(bmat, n_dim, SQRT(gaussian_cutoff/alpha) + &
+                                         MAXVAL(NORM2(q_mesh, DIM=1)), g_vectors)
       ALLOCATE (mesh_values(1, 1, nk), SOURCE=z_zero)
       ALLOCATE (mesh_cells(1, 1, SIZE(cells, 2)))
-      DO iq = 1, nk
-         q_norm = NORM2(q_mesh(:, iq))
-         IF (q_norm > 1.0E-8_dp) mesh_values(1, 1, iq) = 1.0_dp/q_norm**(n_dim - 1)
+      DO iq = bs_env%para_env%mepos + 1, nk, bs_env%para_env%num_pe
+         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
+         DO i_g = 1, SIZE(g_vectors, 2)
+            p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
+            p2 = DOT_PRODUCT(p, p)
+            IF (alpha*p2 > gaussian_cutoff) CYCLE
+            IF (NORM2(p) < eps_q_gamma) THEN
+               IF (n_dim == 3) mesh_values(1, 1, iq) = mesh_values(1, 1, iq) - alpha
+               CYCLE
+            END IF
+            mesh_values(1, 1, iq) = mesh_values(1, 1, iq) + EXP(-alpha*p2)/SQRT(p2)**(n_dim - 1)
+         END DO
       END DO
+      CALL bs_env%para_env%sum(mesh_values)
       CALL k_grid_to_cell_fft(mesh_values, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk), &
                               bs_env%nkp_grid_chi_eps_W_orig, cells, mesh_cells)
       coefficients(:) = coefficients - mesh_cells(1, 1, :) - SUM(shell_weights*mesh_values(1, 1, :))/REAL(nk, dp)
-      DEALLOCATE (directions, weights, radii, q_mesh, shell_weights, mesh_values, mesh_cells)
+      DEALLOCATE (g_vectors, mesh_cells, mesh_values, q_mesh, shell_weights)
+      IF (is_slab) DEALLOCATE (nodes, weights)
    END SUBROUTINE singular_head_cell_coefficients
 
 ! **************************************************************************************************
@@ -813,194 +1044,158 @@ CONTAINS
    END SUBROUTINE slab_reciprocal_vectors
 
 ! **************************************************************************************************
-!> \brief Polar boundary quadrature of the in-plane Brillouin zone |q_i| <= 1/2.
-!> Directions d, radii L and weights approximate dθ on the bounding parallelogram.
-!> \param bs_env ...
-!> \param directions ...
-!> \param weights ...
-!> \param radii ...
-! **************************************************************************************************
-   SUBROUTINE slab_cell_face_directions(bs_env, directions, weights, radii)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: directions(:, :), weights(:), radii(:)
-
-      INTEGER                                            :: i_axis, i_direction, i_node, i_sign, &
-                                                            j_axis, n_face
-      REAL(KIND=dp)                                      :: area, b(3, 2), dq(3), q(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: nodes(:), rule(:)
-
-      ! Along an edge, exp(-iqR) runs through up to N/2 periods for the largest cells |R_i| = N/2.
-      n_face = MAX(24, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
-      CALL slab_reciprocal_vectors(bs_env, b, area)
-      ALLOCATE (nodes(n_face), rule(n_face))
-      CALL gauss_legendre(n_face, nodes, rule)
-      ALLOCATE (directions(3, 4*n_face), weights(4*n_face), radii(4*n_face))
-      i_direction = 0
-      DO i_axis = 1, 2
-         j_axis = 3 - i_axis
-         dq = 0.5_dp*b(:, j_axis)
-         DO i_sign = -1, 1, 2
-            DO i_node = 1, n_face
-               i_direction = i_direction + 1
-               q = 0.5_dp*REAL(i_sign, dp)*b(:, i_axis) + nodes(i_node)*dq
-               radii(i_direction) = NORM2(q)
-               directions(:, i_direction) = q/radii(i_direction)
-               weights(i_direction) = rule(i_node)*NORM2(vector_product(q, dq))/SUM(q*q)
-            END DO
-         END DO
-      END DO
-      DEALLOCATE (nodes, rule)
-   END SUBROUTINE slab_cell_face_directions
-
-! **************************************************************************************************
 !> \brief Integrate head and wings of the Γ-point correction over the Brillouin zone, in 2D and 3D.
-!> The regular mesh sum already contains the model at all mesh points q /= 0, which is subtracted
-!> here with exp(-iqR) for all real-space cells R by one lattice FFT. The value at q = 0 of a
+!> The model of Wc at small q is damped by a Gaussian and summed over all G
+!> (gaussian_damped_head_and_wing), which makes it periodic and smooth except at the Γ-point. Its
+!> zone integral times exp(-iq·R') is the integral of the G = 0 term over all q, in closed form in
+!> 3D (derived here, E = LLᵀ, ρ = (R'ᵀE⁻¹R')^(1/2), Y from gaussian_damped_coulomb_integral):
+!>
+!>    ∫ d³q exp(-a(qᵀEq + k²)) exp(-iq·R')/(qᵀEq + k²) = det(E)^(-1/2) Y(ρ),
+!>    ∫ d³q exp(-a(qᵀEq + k²)) q exp(-iq·R')/(qᵀEq + k²) = i det(E)^(-1/2) dY/dρ E⁻¹R'/ρ,
+!>
+!> and a quadrature of the plane in 2D. R' are the shortest images R + N L of the cell in the
+!> supercell of the mesh, exp(iq₁·(R' - R)) with a mesh point q₁ the Bloch phase of a shifted
+!> mesh. The regular mesh sum already contains the model at all mesh points q /= 0, which is
+!> subtracted here with exp(-iqR) for all cells R by one lattice FFT. The value at q = 0 of a
 !> Γ-centred mesh is the weighted shell average (q_mesh_and_gamma_shell_average), so the shells
-!> are subtracted once more with phase 1.
-!> Integrating over the whole zone instead of the cells next to the Γ-point removes the discretization error
-!> of the non-analytic model on the mesh, which does not decay with N in 2D (2π/(q(1+2πqA))
-!> changes from 1/q to 1/q² within the first mesh cells) and decays only as 1/N in 3D. Γ-centred
-!> and shifted meshes then converge to the same value.
-!> Per cell only the head and one Cartesian wing coefficient per frequency are stored; the wing
-!> on the grid is wing_cartesian(ω) times that coefficient.
-!> 3D: ε⁻¹_00(d,ω) does not depend on |q|, so Wc_00 = 4π(ε⁻¹_00-1)/q² and Wc_l0 = -4π ε⁻¹_00 t_l·d/q
-!>     have time-independent radial moments.
-!> 2D: with A(d,ω)=d†[α-E†B⁻¹E]d, v=2π/q and ε_00(q,ω) = 1 + 2πqA + κ/q, Wc_00=2π(ε⁻¹_00-1)/q
-!>     and Wc_l0=-2π t_l·d ε⁻¹_00 are integrated radially by Gauss-Legendre. With free carriers
-!>     ε⁻¹_00 → q/κ, so W_00 stays finite at q = 0.
+!> are subtracted once more with phase 1. Per cell only the head and one Cartesian wing coefficient
+!> per frequency are stored; the wing on the grid is wing_cartesian(ω) times that coefficient.
 !> \param bs_env ...
-!> \param directions unit directions d of the angular rule, then q/|q| of the mesh points
-!> \param weights weights of the angular rule
-!> \param radii extent of the Brillouin zone along the directions of the angular rule
 !> \param q_mesh Cartesian q of the mesh points
 !> \param shell_weights weights of the mesh points in the value at q = 0
-!> \param head_response ε⁻¹_00(d,ω) in 3D, A(d,ω) in 2D, for all directions
+!> \param response_tensor E(ω) in 3D, ε_00(q̂) = q̂ᵀEq̂; A(ω) in 2D, ε_00(q) = 1 + 2π|q| q̂ᵀAq̂
 !> \param free_carrier_screening static screening of free carriers at the electronic temperature,
-!>        3D: k² in ε⁻¹_00(q,ω) = q²/(q²/ε⁻¹_00(d,ω) + k²), integrated radially by Gauss-Legendre;
-!>        2D: κ
+!>        3D: k² in ε_00(q) = (qᵀEq + k²)/q², 2D: κ in ε_00(q) = 1 + 2π|q| q̂ᵀAq̂ + κ/|q|
 !> \param model Γ-point correction per real-space cell
 ! **************************************************************************************************
-   SUBROUTINE gamma_corr_cell_integrals(bs_env, directions, weights, radii, q_mesh, shell_weights, &
-                                        head_response, free_carrier_screening, model)
+   SUBROUTINE gamma_corr_cell_integrals(bs_env, q_mesh, shell_weights, response_tensor, &
+                                        free_carrier_screening, model)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN) :: directions(:, :), weights(:), radii(:), q_mesh(:, :), &
-         shell_weights(:), head_response(:, :), free_carrier_screening(:)
+      REAL(KIND=dp), INTENT(IN)                          :: q_mesh(:, :), shell_weights(:), &
+                                                            response_tensor(:, :, :), &
+                                                            free_carrier_screening(:)
       TYPE(gamma_correction_type), INTENT(INOUT)         :: model
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_cell_integrals'
 
-      COMPLEX(KIND=dp)                                   :: f0, f1, head, wing
+      COMPLEX(KIND=dp)                                   :: bloch_phase
       COMPLEX(KIND=dp), ALLOCATABLE                      :: head_frequency(:, :), &
                                                             mesh_cells(:, :, :), &
-                                                            mesh_values(:, :, :), radial_phase(:), &
+                                                            mesh_values(:, :, :), node_phase(:), &
                                                             shell_average(:, :)
-      INTEGER                                            :: handle, i_cell, i_direction, &
-                                                            i_frequency, iq, n_angular, n_cells, &
-                                                            n_frequency, n_radial, nk
+      INTEGER                                            :: handle, i_cell, i_cell_image, &
+                                                            i_frequency, i_g, i_node, iq, n_cells, &
+                                                            n_dim, n_frequency, nk
       INTEGER, ALLOCATABLE                               :: cells(:, :)
       LOGICAL                                            :: is_slab
-      REAL(KIND=dp)                                      :: area, b(3, 2), head_scale, length, &
-                                                            measure, projection, rcart(3), response
-      REAL(KIND=dp), ALLOCATABLE                         :: nodes(:), q_nodes(:), response_q(:), &
-                                                            rule(:)
+      REAL(KIND=dp) :: alpha, bmat(3, 3), dy, dy_bare, eigenvalues(3), head, head_scale, measure, &
+         p(3), p_max, r(3), rho, tensor_inverse(3, 3), wing(3), y, y_bare
+      REAL(KIND=dp), ALLOCATABLE :: cell_image_weights(:), cell_images(:, :), determinant(:), &
+         g_vectors(:, :), nodes(:, :), screened_exponent(:), tensor_eigenvectors(:, :), weights(:)
 
       CALL timeset(routineN, handle)
 
       is_slab = ALL(bs_env%periodic == [1, 1, 0])
       ALLOCATE (cells, SOURCE=bs_env%ri_rs_kp%cells_R_of_k_mesh)
-      nk = SIZE(q_mesh, 2)
-      n_angular = SIZE(weights)
+      nk = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
       n_cells = SIZE(cells, 2)
       n_frequency = bs_env%num_time_freq_points
       head_scale = 1.0_dp/ri_metric_head_zero(bs_env%ri_metric)**2
-      ! Volume element of the angular rule: Ω/(2π)³ times the 4π of the solid angle in 3D,
-      ! A/(2π)² in 2D.
-      IF (is_slab) THEN
-         CALL slab_reciprocal_vectors(bs_env, b, area)
-         measure = area/twopi**2
-         ! Along d, exp(-iqR) runs through up to N/2 periods, as along an edge of the zone.
-         n_radial = MAX(32, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
-         ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial), &
-                   response_q(n_radial))
-         CALL gauss_legendre(n_radial, nodes, rule)
-      ELSE
-         measure = bs_env%ri_rs%cell%deth*fourpi/twopi**3
-         IF (ANY(free_carrier_screening > 0.0_dp)) THEN
-            n_radial = MAX(32, 2*MAXVAL(bs_env%nkp_grid_chi_eps_W_orig))
-            ALLOCATE (nodes(n_radial), rule(n_radial), q_nodes(n_radial), radial_phase(n_radial), &
-                      response_q(n_radial))
-            CALL gauss_legendre(n_radial, nodes, rule)
-         END IF
+      CALL reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
+      ! 3D: exponent a = α/λ_max(E) of the screened Gaussian, which reaches exp(-36) at
+      ! |q| = 6/√(a λ_min(E)); 2D: α
+      ALLOCATE (screened_exponent(n_frequency), determinant(n_frequency), tensor_eigenvectors(3, 3))
+      screened_exponent(:) = alpha
+      p_max = SQRT(gaussian_cutoff/alpha)
+      IF (.NOT. is_slab) THEN
+         DO i_frequency = 1, n_frequency
+            tensor_eigenvectors(:, :) = response_tensor(:, :, i_frequency)
+            CALL diamat_all(tensor_eigenvectors, eigenvalues)
+            IF (eigenvalues(1) <= 0.0_dp) THEN
+               CPABORT("Γ-point dielectric tensor is not positive definite")
+            END IF
+            screened_exponent(i_frequency) = alpha/eigenvalues(3)
+            determinant(i_frequency) = det_3x3(response_tensor(:, :, i_frequency))
+            p_max = MAX(p_max, SQRT(gaussian_cutoff/ &
+                                    (screened_exponent(i_frequency)*eigenvalues(1))))
+         END DO
       END IF
+      IF (is_slab) THEN
+         CALL slab_plane_quadrature(bs_env, cells, alpha, nodes, weights)
+         ALLOCATE (node_phase(SIZE(weights)))
+      END IF
+
       ALLOCATE (head_frequency(n_cells, n_frequency), SOURCE=z_zero)
       ALLOCATE (model%wing_cell_frequency(3, n_frequency, n_cells), SOURCE=z_zero)
       DO i_cell = bs_env%para_env%mepos + 1, n_cells, bs_env%para_env%num_pe
-         rcart = MATMUL(bs_env%hmat, REAL(cells(:, i_cell), dp))
-         DO i_direction = 1, n_angular
-            length = radii(i_direction)
-            projection = DOT_PRODUCT(directions(:, i_direction), rcart)
-            IF (is_slab) THEN
-               q_nodes(:) = 0.5_dp*length*(nodes + 1.0_dp)
-               radial_phase(:) = 0.5_dp*length*rule*q_nodes*EXP(-gaussi*q_nodes*projection)
-            ELSE
-               CALL radial_phase_moments(projection, length, f0, f1)
-               IF (ALLOCATED(nodes)) THEN
-                  q_nodes(:) = 0.5_dp*length*(nodes + 1.0_dp)
-                  radial_phase(:) = 0.5_dp*length*rule*EXP(-gaussi*q_nodes*projection)
-               END IF
-            END IF
+         CALL supercell_images_of_cell(bs_env, cells(:, i_cell), cell_images, cell_image_weights)
+         DO i_cell_image = 1, SIZE(cell_image_weights)
+            r(:) = cell_images(:, i_cell_image)
+            bloch_phase = cell_image_weights(i_cell_image)* &
+                          EXP(gaussi*DOT_PRODUCT(q_mesh(:, 1), r - &
+                                                 MATMUL(bs_env%hmat, REAL(cells(:, i_cell), dp))))
+            IF (is_slab) node_phase(:) = weights*EXP(-gaussi*MATMUL(r, nodes))
+            IF (.NOT. is_slab) CALL gaussian_damped_coulomb_integral(NORM2(r), alpha, 0.0_dp, &
+                                                                     y_bare, dy_bare)
             DO i_frequency = 1, n_frequency
-               response = head_response(i_direction, i_frequency)
                IF (is_slab) THEN
-                  ! ε⁻¹_00(q) = 1/(1 + 2πqA + κ/q)
-                  response_q(:) = q_nodes/(q_nodes + twopi*response*q_nodes**2 + &
-                                           free_carrier_screening(i_frequency))
-                  head = measure*weights(i_direction)*twopi* &
-                         SUM(radial_phase/q_nodes*(response_q - 1.0_dp))
-                  wing = -measure*weights(i_direction)*SUM(radial_phase*response_q)
-               ELSE IF (free_carrier_screening(i_frequency) > 0.0_dp) THEN
-                  response_q(:) = response*q_nodes**2/ &
-                                  (q_nodes**2 + response*free_carrier_screening(i_frequency))
-                  head = measure*weights(i_direction)*fourpi*SUM(radial_phase*(response_q - 1.0_dp))
-                  wing = -measure*weights(i_direction)*SUM(radial_phase*q_nodes*response_q)
+                  DO i_node = 1, SIZE(weights)
+                     CALL gaussian_damped_head_and_wing(nodes(:, i_node), is_slab, &
+                                                        response_tensor(:, :, i_frequency), &
+                                                        free_carrier_screening(i_frequency), &
+                                                        screened_exponent(i_frequency), alpha, &
+                                                        head, wing)
+                     head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + &
+                                                           bloch_phase*node_phase(i_node)* &
+                                                           head_scale*head
+                     model%wing_cell_frequency(:, i_frequency, i_cell) = &
+                        model%wing_cell_frequency(:, i_frequency, i_cell) + &
+                        bloch_phase*node_phase(i_node)*wing
+                  END DO
                ELSE
-                  head = measure*weights(i_direction)*fourpi*(response - 1.0_dp)*f0
-                  wing = -measure*weights(i_direction)*response*f1
+                  tensor_inverse(:, :) = inv_3x3(response_tensor(:, :, i_frequency))
+                  rho = SQRT(DOT_PRODUCT(r, MATMUL(tensor_inverse, r)))
+                  CALL gaussian_damped_coulomb_integral(rho, screened_exponent(i_frequency), &
+                                                        SQRT(free_carrier_screening(i_frequency)), &
+                                                        y, dy)
+                  head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + &
+                                                        bloch_phase*measure*head_scale*fourpi* &
+                                                        (y/SQRT(determinant(i_frequency)) - y_bare)
+                  IF (rho > 0.0_dp) model%wing_cell_frequency(:, i_frequency, i_cell) = &
+                     model%wing_cell_frequency(:, i_frequency, i_cell) - &
+                     bloch_phase*measure*gaussi*dy/(SQRT(determinant(i_frequency))*rho)* &
+                     MATMUL(tensor_inverse, r)
                END IF
-               head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + head_scale*head
-               model%wing_cell_frequency(:, i_frequency, i_cell) = &
-                  model%wing_cell_frequency(:, i_frequency, i_cell) + wing*directions(:, i_direction)
             END DO
          END DO
+         DEALLOCATE (cell_images, cell_image_weights)
       END DO
       CALL bs_env%para_env%sum(head_frequency)
       CALL bs_env%para_env%sum(model%wing_cell_frequency)
 
-      ! Model head (index 1) and wings (2:4) at the mesh points q /= 0, without the factor 1/N_q
-      ! of the mesh sum, which the lattice FFT applies.
+      ! Model head (index 1) and wings (2:4) at the mesh points q /= 0, summed over G, without
+      ! the factor 1/N_q of the mesh sum, which the lattice FFT applies. The mesh point q = 0
+      ! enters only through the shell average, or, on a mesh of one point, with the terms G /= 0
+      ! and in 3D with the regular part of the term G = 0 (gaussian_damped_head_and_wing at p = 0).
+      CALL lattice_vectors_within_radius(bmat, n_dim, p_max + MAXVAL(NORM2(q_mesh, DIM=1)), &
+                                         g_vectors)
       ALLOCATE (mesh_values(4, n_frequency, nk), SOURCE=z_zero)
       ALLOCATE (mesh_cells(4, n_frequency, n_cells), shell_average(4, n_frequency))
-      DO iq = 1, nk
-         length = NORM2(q_mesh(:, iq))
-         IF (length < 1.0E-8_dp) CYCLE
-         DO i_frequency = 1, n_frequency
-            response = head_response(n_angular + iq, i_frequency)
-            IF (is_slab) THEN
-               response = length/(length + twopi*response*length**2 + &
-                                  free_carrier_screening(i_frequency))
-               mesh_values(1, i_frequency, iq) = head_scale*twopi*(response - 1.0_dp)/length
-               mesh_values(2:4, i_frequency, iq) = -response*directions(:, n_angular + iq)
-            ELSE
-               IF (free_carrier_screening(i_frequency) > 0.0_dp) THEN
-                  response = response*length**2/ &
-                             (length**2 + response*free_carrier_screening(i_frequency))
-               END IF
-               mesh_values(1, i_frequency, iq) = head_scale*fourpi*(response - 1.0_dp)/length**2
-               mesh_values(2:4, i_frequency, iq) = -response*directions(:, n_angular + iq)/length
-            END IF
+      DO iq = bs_env%para_env%mepos + 1, nk, bs_env%para_env%num_pe
+         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
+         DO i_g = 1, SIZE(g_vectors, 2)
+            p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
+            IF (NORM2(p) > p_max .OR. (is_slab .AND. NORM2(p) < eps_q_gamma)) CYCLE
+            DO i_frequency = 1, n_frequency
+               CALL gaussian_damped_head_and_wing(p, is_slab, response_tensor(:, :, i_frequency), &
+                                                  free_carrier_screening(i_frequency), &
+                                                  screened_exponent(i_frequency), alpha, head, wing)
+               mesh_values(1, i_frequency, iq) = mesh_values(1, i_frequency, iq) + head_scale*head
+               mesh_values(2:4, i_frequency, iq) = mesh_values(2:4, i_frequency, iq) + wing
+            END DO
          END DO
       END DO
+      CALL bs_env%para_env%sum(mesh_values)
       CALL k_grid_to_cell_fft(mesh_values, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nk), &
                               bs_env%nkp_grid_chi_eps_W_orig, cells, mesh_cells)
       shell_average(:, :) = z_zero
@@ -1016,13 +1211,68 @@ CONTAINS
       ALLOCATE (model%head_cell_tau(n_cells, n_frequency))
       model%head_cell_tau(:, :) = MATMUL(head_frequency, &
                                          TRANSPOSE(bs_env%time_frequency_grid%cosine_frequency_to_time))
-      DEALLOCATE (cells, head_frequency, mesh_cells, mesh_values, shell_average)
-      IF (ALLOCATED(nodes)) DEALLOCATE (nodes, rule, q_nodes, radial_phase)
-      IF (ALLOCATED(response_q)) DEALLOCATE (response_q)
+      DEALLOCATE (cells, determinant, screened_exponent, g_vectors, head_frequency, mesh_cells, &
+                  mesh_values, shell_average, tensor_eigenvectors)
+      IF (is_slab) DEALLOCATE (nodes, node_phase, weights)
 
       CALL timestop(handle)
 
    END SUBROUTINE gamma_corr_cell_integrals
+
+! **************************************************************************************************
+!> \brief Cartesian lattice vectors at which the zone integral of the Γ correction is taken for a
+!> cell R of the Born-von Karman supercell of the k mesh. The mesh sum and G(R) are periodic in the
+!> supercell, the zone integral is not. In 3D the cell is represented by its shortest images
+!> R + N L, which lie in the Wigner-Seitz supercell; cells on its boundary (always on even meshes)
+!> share their weight equally among all shortest images, so the correction keeps the point
+!> symmetry of the crystal. A 2D slab takes the cell R as it is.
+!> \param bs_env ...
+!> \param cell integer lattice vector R of the cell
+!> \param cell_images Cartesian R + N L of the images
+!> \param cell_image_weights share of each image in the cell
+! **************************************************************************************************
+   SUBROUTINE supercell_images_of_cell(bs_env, cell, cell_images, cell_image_weights)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: cell(3)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: cell_images(:, :), cell_image_weights(:)
+
+      INTEGER                                            :: i_candidate, image(3), l1, l2, l3, &
+                                                            l_max(3)
+      LOGICAL, ALLOCATABLE                               :: shortest(:)
+      REAL(KIND=dp)                                      :: supercell(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: candidates(:, :), lengths(:)
+
+      IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
+         ALLOCATE (cell_images(3, 1), cell_image_weights(1))
+         cell_images(:, 1) = MATMUL(bs_env%hmat, REAL(cell, dp))
+         cell_image_weights(1) = 1.0_dp
+         RETURN
+      END IF
+      ! the shortest R + N L has |N L| <= |R| + |N₁a₁|+|N₂a₂|+|N₃a₃|, also in a skewed cell
+      supercell(:, :) = bs_env%hmat*SPREAD(REAL(bs_env%nkp_grid_chi_eps_W_orig, dp), 1, 3)
+      l_max(:) = CEILING((NORM2(MATMUL(bs_env%hmat, REAL(cell, dp))) + &
+                          SUM(NORM2(supercell, DIM=1)))*NORM2(inv_3x3(supercell), DIM=2))
+      ALLOCATE (candidates(3, PRODUCT(2*l_max + 1)), lengths(PRODUCT(2*l_max + 1)), &
+                shortest(PRODUCT(2*l_max + 1)))
+      i_candidate = 0
+      DO l1 = -l_max(1), l_max(1)
+         DO l2 = -l_max(2), l_max(2)
+            DO l3 = -l_max(3), l_max(3)
+               i_candidate = i_candidate + 1
+               image(:) = cell + bs_env%nkp_grid_chi_eps_W_orig*[l1, l2, l3]
+               candidates(:, i_candidate) = MATMUL(bs_env%hmat, REAL(image, dp))
+               lengths(i_candidate) = NORM2(candidates(:, i_candidate))
+            END DO
+         END DO
+      END DO
+      shortest(:) = lengths <= MINVAL(lengths) + eps_equal_image_length*MAX(1.0_dp, MINVAL(lengths))
+      ALLOCATE (cell_images(3, COUNT(shortest)), cell_image_weights(COUNT(shortest)))
+      cell_images(1, :) = PACK(candidates(1, :), shortest)
+      cell_images(2, :) = PACK(candidates(2, :), shortest)
+      cell_images(3, :) = PACK(candidates(3, :), shortest)
+      cell_image_weights(:) = 1.0_dp/REAL(COUNT(shortest), dp)
+      DEALLOCATE (candidates, lengths, shortest)
+   END SUBROUTINE supercell_images_of_cell
 
 ! **************************************************************************************************
 !> \brief Transform cached response and solve (I+F^H Z^H B Z F) X = F^H Z^H E.
