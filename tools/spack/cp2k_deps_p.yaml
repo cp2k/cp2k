@@ -234,14 +234,14 @@ spack:
 
   repos:
     builtin:
-      commit: e5aeee20afcf6926c265fef689278e364b405d48 # 2026-12-20
+      commit: c46b8dc0163a4e6ca104734a3100221adf8822fe # 2026-12-20
 
   specs:
     # Build tools
     - "cmake@3.27:"
     - "gcc@10:"
     - "gmake@4.2:"
-    - "mpich@5.0.2"
+    - "mpich@5.0.3"
     - "ninja@1.13"
 #   - "openmpi@5.0.11"
     - "python@3.11:"
