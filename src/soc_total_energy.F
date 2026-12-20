@@ -68,11 +68,15 @@ MODULE soc_total_energy
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_copy, dbcsr_create, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
-        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, &
-        dbcsr_type_antisymmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
+                                              dbcsr_iterator_blocks_left,&
+                                              dbcsr_iterator_next_block,&
+                                              dbcsr_iterator_start,&
+                                              dbcsr_iterator_stop,&
+                                              dbcsr_iterator_type,&
+                                              dbcsr_p_type,&
+                                              dbcsr_type_antisymmetric
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_create_set_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -1295,7 +1299,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_spin_orbit_pseudopotential_forces'
 
-      INTEGER                                            :: handle, i_dim, i_img, nimages
+      INTEGER                                            :: handle, nimages
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: use_virial
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -1326,38 +1330,23 @@ CONTAINS
       ! 2. Σ_α Σ_R Σ_μν p^α_μν(R) ∂L^α_μν(R)/∂R_A; build_core_ppnl also rebuilds L^α_μν(R) and the
       !    scalar projector term into scratch matrices; a zero density matrix gives no scalar force
       NULLIFY (matrix_l, potential_scratch, zero_density)
-      CALL dbcsr_allocate_matrix_set(matrix_l, 3, nimages)
-      CALL dbcsr_allocate_matrix_set(potential_scratch, 1, nimages)
-      CALL dbcsr_allocate_matrix_set(zero_density, 1, nimages)
-      DO i_img = 1, nimages
-         DO i_dim = 1, 3
-            ALLOCATE (matrix_l(i_dim, i_img)%matrix)
-            CALL dbcsr_create(matrix_l(i_dim, i_img)%matrix, template=matrix_s(1, 1)%matrix, &
-                              matrix_type=dbcsr_type_antisymmetric)
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_l(i_dim, i_img)%matrix, sab_orb)
-            CALL dbcsr_set(matrix_l(i_dim, i_img)%matrix, 0.0_dp)
-         END DO
-         ALLOCATE (potential_scratch(1, i_img)%matrix, zero_density(1, i_img)%matrix)
-         CALL dbcsr_create(potential_scratch(1, i_img)%matrix, template=matrix_s(1, 1)%matrix)
-         CALL cp_dbcsr_alloc_block_from_nbl(potential_scratch(1, i_img)%matrix, sab_orb)
-         CALL dbcsr_set(potential_scratch(1, i_img)%matrix, 0.0_dp)
-         CALL dbcsr_create(zero_density(1, i_img)%matrix, template=matrix_s(1, 1)%matrix)
-         CALL cp_dbcsr_alloc_block_from_nbl(zero_density(1, i_img)%matrix, sab_orb)
-         CALL dbcsr_set(zero_density(1, i_img)%matrix, 0.0_dp)
-      END DO
-      IF (ASSOCIATED(sap_ppnl)) CALL build_core_ppnl(potential_scratch, zero_density, force, virial, .TRUE., use_virial, 1, &
-                                                     qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
-                                                     dft_control%qs_control%eps_ppnl, nimages=nimages, &
-                                                     cell_to_index=cell_to_index, &
-                                                     basis_type="ORB", matrix_l=matrix_l, matrix_p_l=soc_density_matrix_rs)
+      CALL cp_dbcsr_create_set_from_nbl(matrix_l, 3, nimages, matrix_s(1, 1)%matrix, sab_orb, dbcsr_type_antisymmetric)
+      IF (ASSOCIATED(sap_ppnl)) THEN
+         CALL cp_dbcsr_create_set_from_nbl(potential_scratch, 1, nimages, matrix_s(1, 1)%matrix, sab_orb)
+         CALL cp_dbcsr_create_set_from_nbl(zero_density, 1, nimages, matrix_s(1, 1)%matrix, sab_orb)
+         CALL build_core_ppnl(potential_scratch, zero_density, force, virial, .TRUE., use_virial, 1, &
+                              qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
+                              dft_control%qs_control%eps_ppnl, nimages=nimages, cell_to_index=cell_to_index, &
+                              basis_type="ORB", matrix_l=matrix_l, matrix_p_l=soc_density_matrix_rs)
+         CALL dbcsr_deallocate_matrix_set(potential_scratch)
+         CALL dbcsr_deallocate_matrix_set(zero_density)
+      END IF
       IF (has_grpp(qs_kind_set)) THEN
          CALL build_core_grpp(matrix_l, soc_density_matrix_rs, force, virial, .TRUE., use_virial, qs_kind_set, &
                               atomic_kind_set, sab_orb, sac_ppl, nimages, cell_to_index, "ORB", .TRUE.)
       END IF
 
       CALL dbcsr_deallocate_matrix_set(matrix_l)
-      CALL dbcsr_deallocate_matrix_set(potential_scratch)
-      CALL dbcsr_deallocate_matrix_set(zero_density)
       CALL dbcsr_deallocate_matrix_set(soc_density_matrix_rs)
 
       CALL timestop(handle)
