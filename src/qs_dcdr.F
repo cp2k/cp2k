@@ -24,11 +24,11 @@ MODULE qs_dcdr
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale,&
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag,&
+                                              cp_fm_scale,&
                                               cp_fm_scale_and_add,&
                                               cp_fm_trace
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -542,8 +542,7 @@ CONTAINS
       TYPE(cp_2d_r_p_type), DIMENSION(:), POINTER        :: centers_set
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0, psi1_dBerry
       TYPE(cp_fm_type), POINTER                          :: mo_coeff, overlap1_MO, tmp_fm, &
-                                                            tmp_fm_like_mos, tmp_fm_momo, &
-                                                            tmp_fm_momo2
+                                                            tmp_fm_like_mos
       TYPE(molecule_type), DIMENSION(:), POINTER         :: molecule_set
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(polar_env_type), POINTER                      :: polar_env
@@ -637,11 +636,7 @@ CONTAINS
 
          ! Allocate temporary matrices
          ALLOCATE (tmp_fm)
-         ALLOCATE (tmp_fm_momo)
-         ALLOCATE (tmp_fm_momo2)
          CALL cp_fm_create(tmp_fm, dcdr_env%likemos_fm_struct(ispin)%struct)
-         CALL cp_fm_create(tmp_fm_momo, dcdr_env%momo_fm_struct(ispin)%struct)
-         CALL cp_fm_create(tmp_fm_momo2, dcdr_env%momo_fm_struct(ispin)%struct)
 
          ! FIRST CONTRIBUTION: dCR * moments * mo
          this_factor = -2._dp*f_spin
@@ -658,25 +653,16 @@ CONTAINS
                                              res=tmp_fm_like_mos)
                END DO
 
-               CALL parallel_gemm("T", "N", nmo, nmo, nao, &
-                                  1.0_dp, mo_coeff, tmp_fm_like_mos, &
-                                  0.0_dp, tmp_fm_momo)
-               CALL cp_fm_get_diag(tmp_fm_momo, diagonal_elements)
+               CALL cp_fm_contract_AB_diag(mo_coeff, tmp_fm_like_mos, diagonal_elements)
 
             ELSE
                CALL get_qs_env(qs_env=qs_env, polar_env=polar_env)
                CALL get_polar_env(polar_env=polar_env, psi1_dBerry=psi1_dBerry, &
                                   dBerry_psi0=dBerry_psi0)
 
-               CALL parallel_gemm("T", "N", nmo, nmo, nao, &
-                                  1.0_dp, dcdr_env%dCR_prime(ispin), dBerry_psi0(alpha, ispin), &
-                                  0.0_dp, tmp_fm_momo)
-               CALL cp_fm_get_diag(tmp_fm_momo, diagonal_elements)
-
-               CALL parallel_gemm("T", "N", nmo, nmo, nao, &
-                                  1.0_dp, dcdr_env%matrix_m_alpha(dcdr_env%beta, ispin), &
-                                  psi1_dBerry(alpha, ispin), 0.0_dp, tmp_fm_momo2)
-               CALL cp_fm_get_diag(tmp_fm_momo2, diagonal_elements2)
+               CALL cp_fm_contract_AB_diag(dcdr_env%dCR_prime(ispin), dBerry_psi0(alpha, ispin), diagonal_elements)
+               CALL cp_fm_contract_AB_diag(dcdr_env%matrix_m_alpha(dcdr_env%beta, ispin), &
+                                           psi1_dBerry(alpha, ispin), diagonal_elements2)
 
                diagonal_elements(:) = diagonal_elements(:) - diagonal_elements2(:)
             END IF
@@ -719,10 +705,7 @@ CONTAINS
                                           res=tmp_fm_like_mos)
             END DO ! icenter
 
-            CALL parallel_gemm("T", "N", nmo, nmo, nao, &
-                               1.0_dp, mo_coeff, tmp_fm_like_mos, &
-                               0.0_dp, tmp_fm_momo)
-            CALL cp_fm_get_diag(tmp_fm_momo, diagonal_elements)
+            CALL cp_fm_contract_AB_diag(mo_coeff, tmp_fm_like_mos, diagonal_elements)
 
             DO icenter = 1, dcdr_env%nbr_center(ispin)
                map_atom = mapping_wannier_atom(icenter, ispin)
@@ -748,13 +731,9 @@ CONTAINS
 
          CALL cp_fm_release(tmp_fm)
          CALL cp_fm_release(tmp_fm_like_mos)
-         CALL cp_fm_release(tmp_fm_momo)
-         CALL cp_fm_release(tmp_fm_momo2)
          DEALLOCATE (overlap1_MO)
          DEALLOCATE (tmp_fm)
          DEALLOCATE (tmp_fm_like_mos)
-         DEALLOCATE (tmp_fm_momo)
-         DEALLOCATE (tmp_fm_momo2)
       END DO !ispin
 
       ! Finally the nuclear contribution: nuclear charge * Kronecker_delta_{dcdr_env%beta,i}

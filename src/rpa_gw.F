@@ -21,8 +21,7 @@ MODULE rpa_gw
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell
    USE core_ppnl,                       ONLY: build_core_ppnl
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_get_diag,&
-                                              cp_cfm_scale,&
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale,&
                                               cp_cfm_scale_and_add,&
                                               cp_cfm_scale_and_add_fm,&
                                               cp_cfm_transpose
@@ -109,7 +108,7 @@ MODULE rpa_gw
                                               one_dim_real_array,&
                                               ri_g0w0_type,&
                                               two_dim_int_array
-   USE parallel_gemm_api,               ONLY: cfm_contract_ABA,&
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
                                               parallel_gemm
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_types,                  ONLY: particle_type
@@ -6348,7 +6347,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_minus_vxc_kpoints'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: diag_Sigma_x_minus_vxc_mo_mo
       INTEGER                                            :: handle, ikp, ispin, nkp_self_energy, &
                                                             nmo, nspins
       TYPE(cp_cfm_type)                                  :: cfm_dummy, cfm_mo_coeff, cfm_work, vxc
@@ -6379,7 +6377,6 @@ CONTAINS
       CALL cp_fm_create(fm_tmp_im, matrix_struct)
 
       CALL cp_cfm_get_info(cfm_mo_coeff, nrow_global=nmo)
-      ALLOCATE (diag_Sigma_x_minus_vxc_mo_mo(nmo))
 
       DEALLOCATE (qs_env%mp2_env%ri_g0w0%vec_Sigma_x_minus_vxc_gw)
 
@@ -6422,12 +6419,8 @@ CONTAINS
 
             CALL cp_fm_to_cfm(fm_tmp_re, fm_tmp_im, vxc)
 
-            CALL cfm_contract_ABA(cfm_mo_coeff, vxc, workspace=cfm_work)
-
-            CALL cp_cfm_get_diag(vxc, diag_Sigma_x_minus_vxc_mo_mo)
-
-            qs_env%mp2_env%ri_g0w0%vec_Sigma_x_minus_vxc_gw(:, ispin, ikp) = &
-               REAL(diag_Sigma_x_minus_vxc_mo_mo, KIND=dp)
+            CALL contract_ABA_diag(cfm_mo_coeff, vxc, &
+                                   qs_env%mp2_env%ri_g0w0%vec_Sigma_x_minus_vxc_gw(:, ispin, ikp), cfm_work)
 
          END DO
 
@@ -6438,8 +6431,6 @@ CONTAINS
       CALL cp_cfm_release(cfm_work)
       CALL cp_fm_release(fm_tmp_re)
       CALL cp_fm_release(fm_tmp_im)
-
-      DEALLOCATE (diag_Sigma_x_minus_vxc_mo_mo)
 
       CALL timestop(handle)
 
@@ -6465,10 +6456,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'trafo_to_mo_and_kpoints'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: diag_self_energy
       INTEGER                                            :: handle, ikp, nao, ncol_ao, &
                                                             nkp_self_energy
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_from_bf
+      REAL(KIND=dp), ALLOCATABLE                         :: diag_self_energy(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_cfm_type)                                  :: cfm_self_energy, cfm_work
       TYPE(cp_cfm_type), POINTER                         :: cfm_mo_coeff
@@ -6484,7 +6475,7 @@ CONTAINS
       nkp_self_energy = kpoints_Sigma%nkp
       CALL dbcsr_get_info(mat_self_energy_ao_ao, nfullrows_total=nao, nfullcols_total=ncol_ao)
       CPASSERT(nao == ncol_ao)
-      ALLOCATE (diag_self_energy(nao), atom_from_bf(nao))
+      ALLOCATE (diag_self_energy(gw_corr_lev_occ + gw_corr_lev_virt), atom_from_bf(nao))
       CALL get_atom_index_from_basis_function_index(qs_env, atom_from_bf, nao, "ORB")
 
       ! Use the AO layout for the operator; the auxiliary k-point solver supplies all nao MOs.
@@ -6503,10 +6494,10 @@ CONTAINS
          cfm_mo_coeff => kpoints_Sigma%kp_env(ikp)%mos(ispin)%cmo_coeff
          CPASSERT(cfm_mo_coeff%matrix_struct%nrow_global == nao)
          CPASSERT(cfm_mo_coeff%matrix_struct%ncol_global == nao)
-         CALL cfm_contract_ABA(cfm_mo_coeff, cfm_self_energy, workspace=cfm_work)
-         CALL cp_cfm_get_diag(cfm_self_energy, diag_self_energy)
-         ! Taking the real MO diagonal selects the Hermitian part of the operator.
-         vec_Sigma(:, ikp) = REAL(diag_self_energy(homo - gw_corr_lev_occ + 1:homo + gw_corr_lev_virt), KIND=dp)
+         ! The real diagonal selects the Hermitian part within the GW window.
+         CALL contract_ABA_diag(cfm_mo_coeff, cfm_self_energy, diag_self_energy, cfm_work, &
+                                first_col=homo - gw_corr_lev_occ + 1)
+         vec_Sigma(:, ikp) = diag_self_energy
       END DO
 
       CALL cp_fm_release(fm_gamma)

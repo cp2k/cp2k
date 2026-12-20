@@ -31,10 +31,7 @@ MODULE gw_utils
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
-                                              cp_cfm_create,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
                                               cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
@@ -53,7 +50,6 @@ MODULE gw_utils
                                               cp_fm_struct_retain,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -113,7 +109,7 @@ MODULE gw_utils
    USE mp2_gpw,                         ONLY: create_mat_munu
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat,&
                                               trunc_coulomb_for_exchange
-   USE parallel_gemm_api,               ONLY: cfm_contract_ABA
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom,&
@@ -3428,8 +3424,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'trafo_V_xc_R_to_kp'
 
       INTEGER                                            :: handle, ikp, img, ispin, n_ao
-      TYPE(cp_cfm_type)                                  :: cfm_kp_group, cfm_mo_coeff, cfm_V_xc
-      TYPE(cp_fm_type)                                   :: fm_V_xc_re
+      TYPE(cp_cfm_type)                                  :: cfm_kp_group
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks
       TYPE(kpoint_operator_context_type)                 :: operators
       TYPE(kpoint_type), POINTER                         :: kpoints_bs
@@ -3440,10 +3435,6 @@ CONTAINS
       n_ao = bs_env%n_ao
 
       CALL get_qs_env(qs_env, para_env=para_env, matrix_ks_kp=matrix_ks)
-
-      CALL cp_cfm_create(cfm_V_xc, bs_env%cfm_work_mo%matrix_struct)
-      CALL cp_cfm_create(cfm_mo_coeff, bs_env%cfm_work_mo%matrix_struct)
-      CALL cp_fm_create(fm_V_xc_re, bs_env%cfm_work_mo%matrix_struct)
 
       DO img = 1, bs_env%nimages_scf
          DO ispin = 1, bs_env%n_spin
@@ -3465,18 +3456,9 @@ CONTAINS
             ! v^xc^R -> v^xc(k)  (matrix_ks stores v^xc^R, see SUBROUTINE compute_V_xc)
             CALL kpoint_operator_get(operators, ikp, ispin, matrix_ks, cmat=cfm_kp_group, &
                                      matrix_row=ispin, slot=kpoint_slot_ks)
-            CALL cp_cfm_copy_general(cfm_kp_group, cfm_V_xc, para_env)
-
-            ! get C_µn(k)
-            CALL cp_cfm_to_cfm(bs_env%cfm_mo_coeff_kp(ikp, ispin), cfm_mo_coeff)
-
-            ! v^xc_nm(k_i) = sum_µν C^*_µn(k_i) v^xc_µν(k_i) C_νn(k_i)
-            CALL cfm_contract_ABA(cfm_mo_coeff, cfm_V_xc)
-
-            ! get v^xc_nn(k_i) which is a real quantity as v^xc is Hermitian
-            CALL cp_cfm_to_fm(cfm_V_xc, fm_V_xc_re)
-            CALL cp_fm_get_diag(fm_V_xc_re, bs_env%v_xc_n(:, ikp, ispin))
-
+            CALL cp_cfm_copy_general(cfm_kp_group, bs_env%cfm_work_mo, para_env)
+            CALL contract_ABA_diag(bs_env%cfm_mo_coeff_kp(ikp, ispin), bs_env%cfm_work_mo, &
+                                   bs_env%v_xc_n(:, ikp, ispin), bs_env%cfm_work_mo_2)
          END DO
 
       END DO
@@ -3487,10 +3469,6 @@ CONTAINS
 
       ! just rebuild the overwritten KS matrix again
       CALL build_periodic_ks_with_gapw_density(qs_env)
-
-      CALL cp_cfm_release(cfm_V_xc)
-      CALL cp_cfm_release(cfm_mo_coeff)
-      CALL cp_fm_release(fm_V_xc_re)
 
       CALL timestop(handle)
 

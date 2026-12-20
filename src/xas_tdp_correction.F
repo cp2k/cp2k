@@ -17,7 +17,7 @@ MODULE xas_tdp_correction
                                               Shigeta2001,&
                                               cite_reference
    USE cp_array_utils,                  ONLY: cp_1d_i_cp_type,&
-                                              cp_1d_r_p_type
+                                              cp_1d_r_cp_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_submatrix,&
@@ -32,13 +32,13 @@ MODULE xas_tdp_correction
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_deallocate_matrix_set
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag
    USE cp_fm_diag,                      ONLY: choose_eigv_solver
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_p_type,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_get_submatrix,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
@@ -115,7 +115,7 @@ CONTAINS
       REAL(dp)                                           :: og_hfx_frac
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: contract_coeffs_backup
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(cp_1d_r_p_type), ALLOCATABLE, DIMENSION(:)    :: homo_evals, lumo_evals
+      TYPE(cp_1d_r_cp_type), ALLOCATABLE, DIMENSION(:)   :: homo_evals, lumo_evals
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: all_struct, homo_struct, lumo_struct
@@ -295,26 +295,21 @@ CONTAINS
       ALLOCATE (contract_coeffs_backup(nsgf_blk(exat), nspins*ndo_mo))
 
       DO ispin = 1, nspins
-         CALL cp_fm_struct_create(hoho_struct, para_env=para_env, context=blacs_env, &
-                                  ncol_global=nhomo(ispin), nrow_global=nhomo(ispin))
-         CALL cp_fm_struct_create(lulu_struct, para_env=para_env, context=blacs_env, &
-                                  ncol_global=nlumo(ispin), nrow_global=nlumo(ispin))
-
-         CALL cp_fm_create(hoho_work, hoho_struct)
-         CALL cp_fm_create(lulu_work, lulu_struct)
          CALL cp_fm_create(homo_work, homo_struct(ispin)%struct)
          CALL cp_fm_create(lumo_work, lumo_struct(ispin)%struct)
+         ALLOCATE (homo_evals(ispin)%array(nhomo(ispin)), lumo_evals(ispin)%array(nlumo(ispin)))
+         CALL cp_dbcsr_sm_fm_multiply(fock_matrix(ispin)%matrix, homo_coeffs(ispin), &
+                                      homo_work, ncol=nhomo(ispin))
+         CALL cp_dbcsr_sm_fm_multiply(fock_matrix(ispin)%matrix, lumo_coeffs(ispin), &
+                                      lumo_work, ncol=nlumo(ispin))
 
          IF (pseudo_canonical) THEN
-            !That is where we rotate the MOs to make them pseudo canonical
-            !The eigenvalues we get from the diagonalization
-
-            !The Fock matrix in the HOMO subspace
+            ! The orbital rotation requires the full Fock matrix in each subspace.
+            CALL cp_fm_struct_create(hoho_struct, para_env=para_env, context=blacs_env, &
+                                     ncol_global=nhomo(ispin), nrow_global=nhomo(ispin))
+            CALL cp_fm_create(hoho_work, hoho_struct)
             CALL cp_fm_create(hoho_fock, hoho_struct)
-            NULLIFY (homo_evals(ispin)%array)
-            ALLOCATE (homo_evals(ispin)%array(nhomo(ispin)))
-            CALL cp_dbcsr_sm_fm_multiply(fock_matrix(ispin)%matrix, homo_coeffs(ispin), &
-                                         homo_work, ncol=nhomo(ispin))
+            CALL cp_fm_struct_release(hoho_struct)
             CALL parallel_gemm('T', 'N', nhomo(ispin), nhomo(ispin), nao, 1.0_dp, homo_coeffs(ispin), &
                                homo_work, 0.0_dp, hoho_fock)
 
@@ -323,6 +318,8 @@ CONTAINS
             CALL parallel_gemm('N', 'N', nao, nhomo(ispin), nhomo(ispin), 1.0_dp, homo_coeffs(ispin), &
                                hoho_work, 0.0_dp, homo_work)
             CALL cp_fm_to_fm(homo_work, homo_coeffs(ispin))
+            CALL cp_fm_release(hoho_work)
+            CALL cp_fm_release(hoho_fock)
 
             !overwrite the donor_state's contract coeffs with those
             contract_coeffs_backup(:, (ispin - 1)*ndo_mo + 1:ispin*ndo_mo) = &
@@ -334,11 +331,11 @@ CONTAINS
                                      n_rows=nsgf_blk(exat), n_cols=ndo_mo)
 
             !do the same for the pseudo-LUMOs
+            CALL cp_fm_struct_create(lulu_struct, para_env=para_env, context=blacs_env, &
+                                     ncol_global=nlumo(ispin), nrow_global=nlumo(ispin))
+            CALL cp_fm_create(lulu_work, lulu_struct)
             CALL cp_fm_create(lulu_fock, lulu_struct)
-            NULLIFY (lumo_evals(ispin)%array)
-            ALLOCATE (lumo_evals(ispin)%array(nlumo(ispin)))
-            CALL cp_dbcsr_sm_fm_multiply(fock_matrix(ispin)%matrix, lumo_coeffs(ispin), &
-                                         lumo_work, ncol=nlumo(ispin))
+            CALL cp_fm_struct_release(lulu_struct)
             CALL parallel_gemm('T', 'N', nlumo(ispin), nlumo(ispin), nao, 1.0_dp, lumo_coeffs(ispin), &
                                lumo_work, 0.0_dp, lulu_fock)
 
@@ -347,34 +344,14 @@ CONTAINS
             CALL parallel_gemm('N', 'N', nao, nlumo(ispin), nlumo(ispin), 1.0_dp, lumo_coeffs(ispin), &
                                lulu_work, 0.0_dp, lumo_work)
             CALL cp_fm_to_fm(lumo_work, lumo_coeffs(ispin))
-
+            CALL cp_fm_release(lulu_work)
             CALL cp_fm_release(lulu_fock)
-            CALL cp_fm_release(hoho_fock)
-
-         ELSE !using the generalized Fock matrix diagonal elements
-
-            !Compute their Fock matrix diagonal
-            ALLOCATE (homo_evals(ispin)%array(nhomo(ispin)))
-            CALL cp_dbcsr_sm_fm_multiply(fock_matrix(ispin)%matrix, homo_coeffs(ispin), &
-                                         homo_work, ncol=nhomo(ispin))
-            CALL parallel_gemm('T', 'N', nhomo(ispin), nhomo(ispin), nao, 1.0_dp, homo_coeffs(ispin), &
-                               homo_work, 0.0_dp, hoho_work)
-            CALL cp_fm_get_diag(hoho_work, homo_evals(ispin)%array)
-
-            ALLOCATE (lumo_evals(ispin)%array(nlumo(ispin)))
-            CALL cp_dbcsr_sm_fm_multiply(fock_matrix(ispin)%matrix, lumo_coeffs(ispin), &
-                                         lumo_work, ncol=nlumo(ispin))
-            CALL parallel_gemm('T', 'N', nlumo(ispin), nlumo(ispin), nao, 1.0_dp, lumo_coeffs(ispin), &
-                               lumo_work, 0.0_dp, lulu_work)
-            CALL cp_fm_get_diag(lulu_work, lumo_evals(ispin)%array)
-
+         ELSE
+            CALL cp_fm_contract_AB_diag(homo_coeffs(ispin), homo_work, homo_evals(ispin)%array)
+            CALL cp_fm_contract_AB_diag(lumo_coeffs(ispin), lumo_work, lumo_evals(ispin)%array)
          END IF
          CALL cp_fm_release(homo_work)
-         CALL cp_fm_release(hoho_work)
-         CALL cp_fm_struct_release(hoho_struct)
          CALL cp_fm_release(lumo_work)
-         CALL cp_fm_release(lulu_work)
-         CALL cp_fm_struct_release(lulu_struct)
 
          !Put back homo and lumo coeffs together, to fit tensor structure
          CALL cp_fm_struct_create(all_struct(ispin)%struct, para_env=para_env, context=blacs_env, &
@@ -681,7 +658,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first_domo(2)
       TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: ja_X, oI_Y
       TYPE(dbt_type), DIMENSION(:, :), INTENT(INOUT)     :: mo_template
-      TYPE(cp_1d_r_p_type), DIMENSION(:), INTENT(IN)     :: homo_evals, lumo_evals
+      TYPE(cp_1d_r_cp_type), DIMENSION(:), INTENT(IN)    :: homo_evals, lumo_evals
       TYPE(donor_state_type), POINTER                    :: donor_state
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env

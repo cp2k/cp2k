@@ -18,9 +18,9 @@ MODULE localized_moments
                                               cite_reference
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
+                                              cp_cfm_trace
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_element,&
                                               cp_cfm_release,&
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
@@ -130,8 +130,8 @@ CONTAINS
       REAL(dp), DIMENSION(:), POINTER                    :: ref_point
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_cfm_type)                                  :: ov_cfm, v_cfm, vov_cfm
-      TYPE(cp_fm_struct_type), POINTER                   :: o_struct, v_struct, vov_struct
+      TYPE(cp_cfm_type)                                  :: o_cfm, ov_cfm, v_cfm
+      TYPE(cp_fm_struct_type), POINTER                   :: o_struct, v_struct
       TYPE(cp_fm_type)                                   :: or_fm, vi_fm, vr_fm
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: magmom, matrix_s, moments, momentum
@@ -260,6 +260,8 @@ CONTAINS
          CALL cp_fm_struct_create(o_struct, nrow_global=nao, ncol_global=nao, &
                                   template_fmstruct=mo_local(1)%matrix_struct)
          CALL cp_fm_create(or_fm, o_struct)
+         CALL cp_cfm_create(o_cfm, o_struct)
+         CALL cp_fm_struct_release(o_struct)
 
          DO ispin = 1, nspins
             IF (ASSOCIATED(molecule_set(imol)%lmi)) THEN
@@ -290,8 +292,6 @@ CONTAINS
 
             CALL cp_fm_struct_create(v_struct, nrow_global=nao, ncol_global=ns, &
                                      template_fmstruct=mo_local(imo_re)%matrix_struct)
-            CALL cp_fm_struct_create(vov_struct, nrow_global=ns, ncol_global=ns, &
-                                     template_fmstruct=mo_local(imo_re)%matrix_struct)
             CALL cp_fm_create(vr_fm, v_struct, name="vr")
             CALL cp_fm_set_all(vr_fm, 0.0_dp)
             IF (do_rtp) THEN
@@ -300,9 +300,7 @@ CONTAINS
             END IF
             CALL cp_cfm_create(v_cfm, v_struct, name="v")
             CALL cp_cfm_create(ov_cfm, v_struct, name="ov")
-            CALL cp_cfm_create(vov_cfm, vov_struct, name="vov")
             CALL cp_fm_struct_release(v_struct)
-            CALL cp_fm_struct_release(vov_struct)
 
             DO i = 1, ns
                CALL cp_fm_to_fm(mo_local(imo_re), vr_fm, 1, states(i), i)
@@ -319,16 +317,16 @@ CONTAINS
             CALL cp_fm_release(vr_fm)
 
             DO i = 1, nm
-               CALL trace_op_in_mo(moments(i)%matrix, or_fm, v_cfm, ov_cfm, vov_cfm, &
-                                   o_struct, ns, nao, re_part, im_part)
+               CALL trace_op_in_mo(moments(i)%matrix, or_fm, o_cfm, v_cfm, ov_cfm, &
+                                   ns, nao, re_part, im_part)
                rmom(i + 1, 1) = rmom(i + 1, 1) + zwfc*re_part
             END DO
             rmom(1, 1) = rmom(1, 1) + zwfc*REAL(ns, KIND=dp)
 
             IF (magnetic) THEN
                DO i = 1, 3
-                  CALL trace_op_in_mo(magmom(i)%matrix, or_fm, v_cfm, ov_cfm, vov_cfm, &
-                                      o_struct, ns, nao, re_part, im_part)
+                  CALL trace_op_in_mo(magmom(i)%matrix, or_fm, o_cfm, v_cfm, ov_cfm, &
+                                      ns, nao, re_part, im_part)
                   mmom(i) = mmom(i) - zwfc*im_part
                END DO
             END IF
@@ -338,8 +336,8 @@ CONTAINS
                   SELECT CASE (order)
                   CASE (1)
                      DO i = 1, 3
-                        CALL trace_op_in_mo(momentum(i)%matrix, or_fm, v_cfm, ov_cfm, vov_cfm, &
-                                            o_struct, ns, nao, re_part, im_part)
+                        CALL trace_op_in_mo(momentum(i)%matrix, or_fm, o_cfm, v_cfm, ov_cfm, &
+                                            ns, nao, re_part, im_part)
                         rmom_vel(i) = rmom_vel(i) - zwfc*im_part
                      END DO
                   CASE (2)
@@ -347,8 +345,8 @@ CONTAINS
                      qupole_der = 0.0_dp
                      DO i = 1, 3
                         DO idir = 1, 3
-                           CALL trace_op_in_mo(moments_der(i, idir)%matrix, or_fm, v_cfm, ov_cfm, &
-                                               vov_cfm, o_struct, ns, nao, re_part, im_part)
+                           CALL trace_op_in_mo(moments_der(i, idir)%matrix, or_fm, o_cfm, v_cfm, ov_cfm, &
+                                               ns, nao, re_part, im_part)
                            qupole_der((i - 1)*3 + idir) = &
                               qupole_der((i - 1)*3 + idir) + zwfc*(re_part - im_part)
                         END DO
@@ -366,12 +364,11 @@ CONTAINS
 
             CALL cp_cfm_release(v_cfm)
             CALL cp_cfm_release(ov_cfm)
-            CALL cp_cfm_release(vov_cfm)
             DEALLOCATE (states)
          END DO
 
          CALL cp_fm_release(or_fm)
-         CALL cp_fm_struct_release(o_struct)
+         CALL cp_cfm_release(o_cfm)
          ! the traces from trace_op_in_mo are already global, no sum over the ranks
 
          DO iatom = first_atom, first_atom + natom - 1
@@ -476,44 +473,32 @@ CONTAINS
 !> \brief Trace a real dbcsr operator against a complex MO matrix
 !> \param op_dbcsr ...
 !> \param or_fm ...
-!> \param v_cfm ...
-!> \param ov_cfm ...
-!> \param vov_cfm ...
-!> \param o_struct ...
+!> \param o_cfm complex operator workspace
+!> \param v_cfm orbital coefficients
+!> \param ov_cfm operator applied to the orbitals
 !> \param ns ...
 !> \param nao ...
 !> \param re_sum ...
 !> \param im_sum ...
 ! **************************************************************************************************
-   SUBROUTINE trace_op_in_mo(op_dbcsr, or_fm, v_cfm, ov_cfm, vov_cfm, o_struct, ns, nao, &
-                             re_sum, im_sum)
+   SUBROUTINE trace_op_in_mo(op_dbcsr, or_fm, o_cfm, v_cfm, ov_cfm, ns, nao, re_sum, im_sum)
       TYPE(dbcsr_type), POINTER                          :: op_dbcsr
       TYPE(cp_fm_type), INTENT(INOUT)                    :: or_fm
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: o_cfm
       TYPE(cp_cfm_type), INTENT(IN)                      :: v_cfm
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: ov_cfm, vov_cfm
-      TYPE(cp_fm_struct_type), POINTER                   :: o_struct
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: ov_cfm
       INTEGER, INTENT(IN)                                :: ns, nao
       REAL(dp), INTENT(OUT)                              :: re_sum, im_sum
 
-      COMPLEX(dp)                                        :: di
-      INTEGER                                            :: j
-      TYPE(cp_cfm_type)                                  :: o_cfm
+      COMPLEX(dp)                                        :: trace
 
       CALL copy_dbcsr_to_fm(op_dbcsr, or_fm)
-      CALL cp_cfm_create(o_cfm, o_struct)
       CALL cp_fm_to_cfm(or_fm, mtarget=o_cfm)
       CALL cp_cfm_gemm("N", "N", nao, ns, nao, (1._dp, 0._dp), o_cfm, v_cfm, &
                        (0._dp, 0._dp), ov_cfm)
-      CALL cp_cfm_gemm("C", "N", ns, ns, nao, (1._dp, 0._dp), v_cfm, ov_cfm, &
-                       (0._dp, 0._dp), vov_cfm)
-      re_sum = 0.0_dp
-      im_sum = 0.0_dp
-      DO j = 1, ns
-         CALL cp_cfm_get_element(vov_cfm, j, j, di)
-         re_sum = re_sum + REAL(di, KIND=dp)
-         im_sum = im_sum + AIMAG(di)
-      END DO
-      CALL cp_cfm_release(o_cfm)
+      CALL cp_cfm_trace(v_cfm, ov_cfm, trace, conjugate_a=.TRUE.)
+      re_sum = REAL(trace, KIND=dp)
+      im_sum = AIMAG(trace)
 
    END SUBROUTINE trace_op_in_mo
 

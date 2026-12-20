@@ -10,7 +10,6 @@
 ! **************************************************************************************************
 MODULE gw_ri_rs_chi_sigma_kernels
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
                                               cp_cfm_release,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
@@ -28,9 +27,7 @@ MODULE gw_ri_rs_chi_sigma_kernels
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
-   USE mathconstants,                   ONLY: z_one,&
-                                              z_zero
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma
    USE qs_environment_types,            ONLY: qs_environment_type
@@ -617,38 +614,17 @@ CONTAINS
       TYPE(sigma_mo_diag_type), INTENT(INOUT)            :: mo_diag
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_Gamma
       INTEGER, INTENT(IN)                                :: i_kd, ispin
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: diag
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: diag(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sigma_mo_diag_at_k'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: diag_loc
-      INTEGER                                            :: handle, i_col, i_row, n, n_ao, &
-                                                            ncol_local, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices
+      INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
 
-      n_ao = bs_env%n_ao
       CALL cfm_ikp_from_fm_Gamma(mo_diag%cfm_ikp, fm_Gamma, mo_diag%ikp_distinct(i_kd), &
                                  mo_diag%qs_env, bs_env%kpoints_DOS, "ORB")
-      ! X = O(k) C(k)
-      CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, mo_diag%cfm_ikp, &
-                         mo_diag%cfm_mos(i_kd, ispin), z_zero, mo_diag%cfm_work)
-      ! o_n = Σ_µ C*_µn X_µn on the local elements (C and X share the layout), summed over ranks
-      CALL cp_cfm_get_info(mo_diag%cfm_work, nrow_local=nrow_local, ncol_local=ncol_local, &
-                           col_indices=col_indices)
-      ALLOCATE (diag_loc(n_ao))
-      diag_loc(:) = (0.0_dp, 0.0_dp)
-      DO i_col = 1, ncol_local
-         n = col_indices(i_col)
-         DO i_row = 1, nrow_local
-            diag_loc(n) = diag_loc(n) + CONJG(mo_diag%cfm_mos(i_kd, ispin)%local_data(i_row, i_col))* &
-                          mo_diag%cfm_work%local_data(i_row, i_col)
-         END DO
-      END DO
-      CALL mo_diag%cfm_work%matrix_struct%para_env%sum(diag_loc)
-      diag(1:n_ao) = REAL(diag_loc, KIND=dp)
-      DEALLOCATE (diag_loc)
+      CALL contract_ABA_diag(mo_diag%cfm_mos(i_kd, ispin), mo_diag%cfm_ikp, diag, mo_diag%cfm_work)
 
       CALL timestop(handle)
 

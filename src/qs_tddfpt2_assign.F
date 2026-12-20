@@ -9,14 +9,15 @@ MODULE qs_tddfpt2_assign
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_geadd,&
-                                              cp_fm_scale
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag,&
+                                              cp_fm_geadd,&
+                                              cp_fm_scale,&
+                                              cp_fm_trace
    USE cp_fm_diag,                      ONLY: cp_fm_power
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
@@ -66,6 +67,7 @@ CONTAINS
                                                             nstate
       REAL(KIND=dp)                                      :: xsum
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dv, rdiag
+      TYPE(cp_fm_type)                                   :: s_history
       TYPE(dbcsr_type), POINTER                          :: smat
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -79,7 +81,7 @@ CONTAINS
       !
       IF (ASSOCIATED(wfn_history%evect)) THEN
          ALLOCATE (dv(nstate))
-         !
+         dv = 0.0_dp
          wfn_history%gsval = 0.0_dp
          wfn_history%gsmin = 1.0_dp
          DO ispin = 1, nspins
@@ -92,18 +94,17 @@ CONTAINS
             wfn_history%gsval = wfn_history%gsval + SUM(rdiag)/REAL(ncol*nspins, KIND=dp)
             wfn_history%gsmin = MIN(wfn_history%gsmin, MINVAL(rdiag))
             DEALLOCATE (rdiag)
-         END DO
-         DO is = 1, nstate
-            xsum = 0.0_dp
-            DO ispin = 1, nspins
-               CALL cp_fm_get_info(wfn_history%evect(ispin), ncol_global=ncol)
-               ALLOCATE (rdiag(ncol))
-               CALL xvec_ovlp(evects(ispin, is), wfn_history%evect(ispin), rdiag, smat)
-               xsum = xsum + SUM(rdiag)
-               DEALLOCATE (rdiag)
+
+            ! Every candidate state uses the same metric-weighted history vector.
+            CALL cp_fm_create(s_history, evects(ispin, 1)%matrix_struct)
+            CALL cp_dbcsr_sm_fm_multiply(smat, wfn_history%evect(ispin), s_history, ncol)
+            DO is = 1, nstate
+               CALL cp_fm_trace(evects(ispin, is), s_history, xsum, ncol=ncol)
+               dv(is) = dv(is) + xsum
             END DO
-            dv(is) = ABS(xsum)/SQRT(REAL(nspins, dp))
+            CALL cp_fm_release(s_history)
          END DO
+         dv(:) = ABS(dv)/SQRT(REAL(nspins, dp))
          my_state = MAXVAL(MAXLOC(dv))
          wfn_history%xsval = dv(my_state)
          IF (wfn_history%xsval < 0.75_dp) THEN
@@ -168,7 +169,6 @@ CONTAINS
 
       INTEGER                                            :: handle, n, ncol_global, ndep
       REAL(dp)                                           :: threshold, xsum
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: rdiag
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
       TYPE(cp_fm_type)                                   :: csc, sc, work
 
@@ -205,11 +205,7 @@ CONTAINS
       CALL cp_fm_geadd(-1.0_dp, 'N', sc, 1.0_dp, xmatrix)
       ! normalisation
       CALL cp_dbcsr_sm_fm_multiply(matrix_s, xmatrix, sc, ncol)
-      CALL parallel_gemm('T', 'N', ncol, ncol, n, rone, xmatrix, sc, rzero, csc)
-      ALLOCATE (rdiag(ncol))
-      CALL cp_fm_get_diag(csc, rdiag)
-      xsum = SUM(rdiag)
-      DEALLOCATE (rdiag)
+      CALL cp_fm_trace(xmatrix, sc, xsum, ncol=ncol)
       xsum = 1._dp/SQRT(xsum)
       CALL cp_fm_scale(xsum, xmatrix)
 
@@ -232,7 +228,7 @@ CONTAINS
    SUBROUTINE wfn_align(gmatrix, vmatrix, xmatrix, rdiag, matrix_s)
 
       TYPE(cp_fm_type), INTENT(IN)                       :: gmatrix, vmatrix, xmatrix
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: rdiag
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: rdiag(:)
       TYPE(dbcsr_type)                                   :: matrix_s
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'wfn_align'
@@ -248,7 +244,8 @@ CONTAINS
       CALL cp_fm_get_info(matrix=vmatrix, nrow_global=n, ncol_global=ncol_global)
       IF (ncol > ncol_global) CPABORT("Wrong ncol value")
 
-      CALL cp_fm_create(sc, vmatrix%matrix_struct, "SC")
+      ! Match the ground-state distribution even when only a subset of orbitals is active.
+      CALL cp_fm_create(sc, gmatrix%matrix_struct, "SC")
       CALL cp_dbcsr_sm_fm_multiply(matrix_s, vmatrix, sc, ncol)
 
       NULLIFY (fm_struct_tmp)
@@ -267,8 +264,7 @@ CONTAINS
       CALL lowdin_orthogonalization(vmatrix, xmatrix, ncol, matrix_s)
       !
       CALL cp_dbcsr_sm_fm_multiply(matrix_s, vmatrix, sc, ncol)
-      CALL parallel_gemm('T', 'N', ncol, ncol, n, rone, gmatrix, sc, rzero, csc)
-      CALL cp_fm_get_diag(csc, rdiag)
+      CALL cp_fm_contract_AB_diag(gmatrix, sc, rdiag)
 
       CALL cp_fm_release(csc)
       CALL cp_fm_release(sc)
@@ -276,51 +272,5 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE wfn_align
-
-! **************************************************************************************************
-!> \brief ...
-!> \param ematrix ...
-!> \param xmatrix ...
-!> \param rdiag ...
-!> \param matrix_s ...
-! **************************************************************************************************
-   SUBROUTINE xvec_ovlp(ematrix, xmatrix, rdiag, matrix_s)
-
-      TYPE(cp_fm_type), INTENT(IN)                       :: ematrix, xmatrix
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: rdiag
-      TYPE(dbcsr_type)                                   :: matrix_s
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xvec_ovlp'
-      REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
-
-      INTEGER                                            :: handle, n, ncol, ncol_global
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
-      TYPE(cp_fm_type)                                   :: csc, sc
-
-      CALL timeset(routineN, handle)
-
-      ncol = SIZE(rdiag)
-      CALL cp_fm_get_info(matrix=xmatrix, nrow_global=n, ncol_global=ncol_global)
-      IF (ncol > ncol_global) CPABORT("Wrong ncol value")
-
-      CALL cp_fm_create(sc, xmatrix%matrix_struct, "SC")
-      CALL cp_dbcsr_sm_fm_multiply(matrix_s, xmatrix, sc, ncol)
-
-      NULLIFY (fm_struct_tmp)
-      CALL cp_fm_struct_create(fm_struct_tmp, nrow_global=ncol, ncol_global=ncol, &
-                               para_env=xmatrix%matrix_struct%para_env, &
-                               context=xmatrix%matrix_struct%context)
-      CALL cp_fm_create(csc, fm_struct_tmp, "csc")
-      CALL cp_fm_struct_release(fm_struct_tmp)
-
-      CALL parallel_gemm('T', 'N', ncol, ncol, n, rone, ematrix, sc, rzero, csc)
-      CALL cp_fm_get_diag(csc, rdiag)
-
-      CALL cp_fm_release(csc)
-      CALL cp_fm_release(sc)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE xvec_ovlp
 
 END MODULE qs_tddfpt2_assign

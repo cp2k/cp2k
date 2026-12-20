@@ -23,14 +23,14 @@ MODULE minbas_methods
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_contract_AB_diag
    USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
                                               cp_fm_power
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_to_fm_submat,&
                                               cp_fm_type
@@ -82,13 +82,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'minbas_calculation'
 
-      INTEGER                                            :: handle, homo, i, iab, ispin, nao, natom, &
+      INTEGER                                            :: handle, homo, iab, ispin, nao, natom, &
                                                             ndep, nmao, nmo, nmx, np, np1, nspin, &
                                                             nvirt, unit_nr
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_sizes, row_blk_sizes
       LOGICAL                                            :: do_minbas, my_full_ortho
       REAL(KIND=dp)                                      :: my_eps_filter
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dval, dvalo, dvalv, eigval
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dval, eigval
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_a, fm_struct_b, fm_struct_c, &
                                                             fm_struct_d, fm_struct_e
@@ -254,7 +254,7 @@ CONTAINS
             CALL parallel_gemm("N", "T", nvirt, nvirt, np, 1.0_dp, fm4, fm4, 0.0_dp, fm3, &
                                a_first_col=np1, b_first_col=np1)
             !
-            ALLOCATE (dval(nmao), dvalo(nmao), dvalv(nmao))
+            ALLOCATE (dval(nmao))
             NULLIFY (fm_struct_d)
             CALL cp_fm_struct_create(fm_struct_d, nrow_global=nvirt, ncol_global=nmao, &
                                      para_env=para_env, context=blacs_env)
@@ -266,17 +266,12 @@ CONTAINS
             ! D(j) = SUM_n (a(nj)*)^2 + SUM_vw R(vw) * a(vj)* * a(wj)*
             CALL parallel_gemm("N", "N", nvirt, nmao, nvirt, 1.0_dp, fm3, fm2, 0.0_dp, fm5, &
                                b_first_row=homo + 1)
-            CALL parallel_gemm("T", "N", nmao, nmao, nvirt, 1.0_dp, fm2, fm5, 0.0_dp, fm6, &
-                               a_first_row=homo + 1)
-            CALL cp_fm_get_diag(fm6, dvalv(1:nmao))
-            CALL parallel_gemm("T", "N", nmao, nmao, homo, 1.0_dp, fm2, fm2, 0.0_dp, fm6)
-            CALL cp_fm_get_diag(fm6, dvalo(1:nmao))
-            DO i = 1, nmao
-               dval(i) = 1.0_dp/SQRT(dvalo(i) + dvalv(i))
-            END DO
-            ! scale intermediate expansion
+
+            ! Contract the occupied and projected virtual rows together before normalization.
             CALL cp_fm_to_fm_submat(fm2, fma, homo, nmao, 1, 1, 1, 1)
             CALL cp_fm_to_fm_submat(fm5, fma, nvirt, nmao, 1, 1, homo + 1, 1)
+            CALL cp_fm_contract_AB_diag(fm2, fma, dval)
+            dval(:) = 1.0_dp/SQRT(dval)
             CALL cp_fm_column_scale(fma, dval)
             ! Orthogonalization
             CALL cp_fm_create(fmwork, fm_struct_e)
@@ -300,7 +295,7 @@ CONTAINS
             CALL copy_fm_to_dbcsr(fm1, quambo(ispin)%matrix)
             CALL dbcsr_filter(quambo(ispin)%matrix, my_eps_filter)
             !
-            DEALLOCATE (eigval, dval, dvalo, dvalv)
+            DEALLOCATE (eigval, dval)
             CALL cp_fm_release(fm3)
             CALL cp_fm_release(fm4)
             CALL cp_fm_release(fm5)
