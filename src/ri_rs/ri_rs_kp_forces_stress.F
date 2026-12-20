@@ -165,9 +165,9 @@ CONTAINS
                                                             n_owned_k
       INTEGER, ALLOCATABLE                               :: atom_of_ao(:), owned_k(:)
       REAL(KIND=dp)                                      :: position_mu(3), term(3), &
-                                                            virial_local(3, 3), xi_R
+                                                            virial_local(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: ao_gradients(:, :, :), ao_values(:, :), &
-                                                            dE_dR_local(:, :)
+                                                            dE_dR_local(:, :), xi_R(:, :)
 
       CALL timeset(routineN, handle)
 
@@ -185,22 +185,35 @@ CONTAINS
       CALL ao_atoms(ri_rs_kp, atom_of_ao)
 
       ALLOCATE (ao_values(n_grid, ri_rs_kp%n_ao), ao_gradients(3, n_grid, ri_rs_kp%n_ao))
+      ALLOCATE (xi_R(n_grid, ri_rs_kp%n_ao))
       ALLOCATE (dE_dR_local(3, ri_rs_kp%ri_rs%n_atom), SOURCE=0.0_dp)
       virial_local(:, :) = 0.0_dp
       DO i_cell = 1, n_cell
          IF (n_owned_k == 0) EXIT
          CALL ao_image_values_on_grid(ri_rs_kp, ri_rs_kp%ri_rs%grid_points, i_cell, ao_values, ao_gradients)
+         IF (ALL(ao_gradients == 0.0_dp)) CYCLE
+
+         ! Form Ξ(R) in parallel and sum the forces and virial in the original order.
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC, 1) &
+         !$OMP SHARED(ri_rs_kp, xi_R, ao_gradients, phases, xi, i_cell, n_grid) &
+         !$OMP PRIVATE(i_mu, ispin, l)
+         DO i_mu = 1, ri_rs_kp%n_ao
+            DO l = 1, n_grid
+               xi_R(l, i_mu) = 0.0_dp
+               IF (ALL(ao_gradients(:, l, i_mu) == 0.0_dp)) CYCLE
+               DO ispin = 1, SIZE(xi, 4)
+                  xi_R(l, i_mu) = xi_R(l, i_mu) + REAL(SUM(phases(i_cell, :)*xi(l, i_mu, :, ispin)), dp)
+               END DO
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
          DO i_mu = 1, ri_rs_kp%n_ao
             atom_mu = atom_of_ao(i_mu)
             position_mu(:) = image_position(ri_rs_kp, atom_mu, ri_rs_kp%ao_image_cells(:, i_cell))
             DO l = 1, n_grid
-               xi_R = 0.0_dp
-               DO ispin = 1, SIZE(xi, 4)
-                  xi_R = xi_R + REAL(SUM(phases(i_cell, :)*xi(l, i_mu, :, ispin)), dp)
-               END DO
-               IF (xi_R == 0.0_dp) CYCLE
+               IF (xi_R(l, i_mu) == 0.0_dp) CYCLE
                atom_l = ri_rs_kp%ri_rs%grid_point_atom(l)
-               term(:) = 2.0_dp*xi_R*ao_gradients(:, l, i_mu)
+               term(:) = 2.0_dp*xi_R(l, i_mu)*ao_gradients(:, l, i_mu)
                dE_dR_local(:, atom_l) = dE_dR_local(:, atom_l) + term
                dE_dR_local(:, atom_mu) = dE_dR_local(:, atom_mu) - term
                CALL add_virial(virial_local, term, grid_atom_position(ri_rs_kp, l) - position_mu)
@@ -212,7 +225,7 @@ CONTAINS
       CALL ri_rs_kp%ri_rs%para_env%sum(virial_local)
       virial(:, :) = virial_local
 
-      DEALLOCATE (phases, atom_of_ao, ao_values, ao_gradients, dE_dR_local, xi)
+      DEALLOCATE (phases, atom_of_ao, ao_values, ao_gradients, dE_dR_local, xi_R, xi)
 
       CALL timestop(handle)
 

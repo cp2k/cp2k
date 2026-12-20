@@ -28,10 +28,10 @@ MODULE ri_rs_kp_exchange_energy
    USE ri_rs_kp_X_ll_fft,                    ONLY: X_ll_fft_create,&
                                                    X_ll_fft_execute,&
                                                    X_ll_k_to_cells,&
+                                                   add_hermitian_columns_to_real,&
                                                    add_ll_matrices_times_vectors,&
                                                    hermitian_columns_from_real,&
                                                    ll_stencil_denominator,&
-                                                   project_X_ll_to_ri_basis,&
                                                    project_ri_matrix_to_X_ll
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: coulomb_matrix_from_K_q
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
@@ -49,7 +49,7 @@ MODULE ri_rs_kp_exchange_energy
    ! |q| below which a mesh point is the Γ-point
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
-   PUBLIC :: Z_lP_times_coulomb_matrix, add_exchange_energy_derivative_Z_lP, &
+   PUBLIC :: accumulate_exchange_phi_z, finish_exchange_derivatives, &
              add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
              compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
@@ -472,75 +472,81 @@ CONTAINS
    END SUBROUTINE exchange_operator_times_orbitals
 
 ! **************************************************************************************************
-!> \brief Fit coefficients times the RI Coulomb matrix, [Z V]_lP(q) = Σ_Q Z_lQ(q) V_QP(q), for
-!>        add_exchange_energy_derivative_Z_lP.
-!> \param ri_rs_kp Z_lP(q) of the q points owned by this rank
-!> \param coulomb_q V_PQ(q) of coulomb_matrix_from_K_q, same q points
-!> \param Z_times_V [Z V]_lP(q), indexed (l, P, own q)
+!> \brief Transform Φ(R) = -(s/2) D(R)² and accumulate Φ(q) Z(q) for both exchange
+!>        derivatives. Each packed Φ(q) is sent to its owner only once.
+!> \param ri_rs_kp Z_lP(q) of the owned q points
+!> \param plan Φ(R) packed for the forward FFT
+!> \param q_counts number of q points of each rank, indexed from 0
+!> \param Phi_ll_q scratch space for Φ(q), indexed (local pair, 1, q in send order)
+!> \param Phi_Z sum over spins and grid batches, indexed (l, P, owned q)
+!> \param batch_width number of q points per rank and exchange
 ! **************************************************************************************************
-   SUBROUTINE Z_lP_times_coulomb_matrix(ri_rs_kp, coulomb_q, Z_times_V)
-      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
-      TYPE(ri_matrix_of_q_type), INTENT(IN)              :: coulomb_q(:)
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: Z_times_V(:, :, :)
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: V_q(:, :)
-      INTEGER                                            :: iq_local, n_grid, n_RI
-
-      n_grid = ri_rs_kp%ri_rs%n_grid_points
-      n_RI = ri_rs_kp%n_RI
-      ALLOCATE (V_q(n_RI, n_RI))
-      DO iq_local = 1, SIZE(coulomb_q)
-         CALL hermitian_columns_from_real(coulomb_q(iq_local)%values(:, :, 1), 1, n_RI, V_q)
-         CALL zgemm('N', 'N', n_grid, n_RI, n_RI, z_one, ri_rs_kp%Z_lP_q(:, :, iq_local), &
-                    n_grid, V_q, n_RI, z_zero, Z_times_V(:, :, iq_local), n_grid)
-      END DO
-      DEALLOCATE (V_q)
-
-   END SUBROUTINE Z_lP_times_coulomb_matrix
-
-! **************************************************************************************************
-!> \brief Derivative of the exchange energy of one spin with respect to the fit coefficients, for
-!>        the (r_l, r_l') of a plan. With Φ_ll'(R) = -(s/2) D_ll'(R)² and its transform Φ_ll'(q),
-!>
-!>          E^EXX = (1/N_q) Σ_q Σ_PQ V_PQ(q) Φ_QP(q),   Φ_PQ(q) = Σ_ll' Z_lP(q)* Φ_ll'(q) Z_l'Q(q),
-!>
-!>        so that dE^EXX = (1/N_q) Σ_q 2 Re Σ_lP R_lP(q)* dZ_lP(q) with
-!>
-!>          R_lP(q) = Σ_l' Φ_ll'(q) [Z V]_l'P(q).
-!>
-!> \param ri_rs_kp Z_lP(q) and para_env that owns the q points
-!> \param plan Φ(R) packed for the forward FFT to q points in the order of q_counts
-!> \param q_counts number of q points of each rank, indexed (rank), from 0
-!> \param Z_times_V [Z V]_lP(q) of Z_lP_times_coulomb_matrix, indexed (l, P, own q)
-!> \param Phi_ll_q Φ_ll'(q), indexed ((l,l') of this rank, 1, q in the order of the plan)
-!> \param dE_dZ_lP R_lP(q) is added, indexed (l, P, own q)
-!> \param Phi_PQ Φ_PQ(q) of the (r_l, r_l') of the plan is added, for the own q
-! **************************************************************************************************
-   SUBROUTINE add_exchange_energy_derivative_Z_lP(ri_rs_kp, plan, q_counts, Z_times_V, Phi_ll_q, &
-                                                  dE_dZ_lP, Phi_PQ)
+   SUBROUTINE accumulate_exchange_phi_z(ri_rs_kp, plan, q_counts, Phi_ll_q, Phi_Z, batch_width)
       TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
       TYPE(X_ll_fft_type), INTENT(INOUT)                 :: plan
       INTEGER, INTENT(IN)                                :: q_counts(0:)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: Z_times_V(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: Phi_ll_q(:, :, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: dE_dZ_lP(:, :, :)
-      TYPE(ri_matrix_of_q_type), INTENT(INOUT)           :: Phi_PQ(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: Phi_Z(:, :, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
 
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
-      REAL(KIND=dp)                                      :: projection_seconds
-      TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      para_env => ri_rs_kp%ri_rs%para_env
       ALLOCATE (cell_active(SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), SOURCE=.TRUE.)
       CALL X_ll_fft_execute(plan, Phi_ll_q, cell_active, 'E^EXX: product D D of dE^EXX/dZ_lP')
-      CALL add_ll_matrices_times_vectors(Phi_ll_q, para_env, plan, q_counts, Z_times_V, &
-                                         dE_dZ_lP)
-      CALL project_X_ll_to_ri_basis(Phi_ll_q, para_env, plan, q_counts, &
-                                    ri_rs_kp%ri_rs%n_grid_points, ri_rs_kp%n_RI, ri_rs_kp%Z_lP_q, &
-                                    Phi_PQ, 1, 1, 1, projection_seconds)
+      CALL add_ll_matrices_times_vectors(Phi_ll_q, ri_rs_kp%ri_rs%para_env, plan, q_counts, &
+                                         ri_rs_kp%Z_lP_q, Phi_Z, batch_width)
       DEALLOCATE (cell_active)
 
-   END SUBROUTINE add_exchange_energy_derivative_Z_lP
+   END SUBROUTINE accumulate_exchange_phi_z
+
+! **************************************************************************************************
+!> \brief Contract T = Φ Z to obtain Φ_PQ = α Zᴴ T and R = α T V at the owned q points.
+!>        HFX overwrites T with R. RPA adds R to the correlation derivative after each grid batch.
+!> \param ri_rs_kp Z_lP(q) of the owned q points
+!> \param coulomb_q RI Coulomb interaction V(q)
+!> \param scale exchange fraction α
+!> \param Phi_Z T on entry, replaced by R when dE_dZ is absent
+!> \param Phi_PQ accumulated derivative with respect to V, allocated on the first call
+!> \param dE_dZ optional accumulator for R, indexed (l, P, owned q)
+! **************************************************************************************************
+   SUBROUTINE finish_exchange_derivatives(ri_rs_kp, coulomb_q, scale, Phi_Z, Phi_PQ, dE_dZ)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      TYPE(ri_matrix_of_q_type), INTENT(IN)              :: coulomb_q(:)
+      REAL(KIND=dp), INTENT(IN)                          :: scale
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: Phi_Z(:, :, :)
+      TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
+         INTENT(INOUT)                                   :: Phi_PQ(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
+         OPTIONAL                                        :: dE_dZ(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: Phi_q(:, :), V_q(:, :), work(:, :)
+      INTEGER                                            :: iq, n_grid, n_RI
+
+      n_grid = ri_rs_kp%ri_rs%n_grid_points
+      n_RI = ri_rs_kp%n_RI
+      IF (.NOT. ALLOCATED(Phi_PQ)) ALLOCATE (Phi_PQ(SIZE(coulomb_q)))
+      IF (SIZE(coulomb_q) == 0) RETURN
+      ALLOCATE (Phi_q(n_RI, n_RI), V_q(n_RI, n_RI))
+      ! Only the in-place HFX update needs a temporary for the BLAS output.
+      ALLOCATE (work(n_grid, MERGE(0, n_RI, PRESENT(dE_dZ))))
+      DO iq = 1, SIZE(coulomb_q)
+         IF (.NOT. ALLOCATED(Phi_PQ(iq)%values)) ALLOCATE (Phi_PQ(iq)%values(n_RI, n_RI, 1), SOURCE=0.0_dp)
+         CALL zher2k('U', 'C', n_RI, n_grid, 0.5_dp*scale*z_one, ri_rs_kp%Z_lP_q(:, :, iq), &
+                     n_grid, Phi_Z(:, :, iq), n_grid, 0.0_dp, Phi_q, n_RI)
+         CALL add_hermitian_columns_to_real(Phi_q, 1, n_RI, Phi_PQ(iq)%values(:, :, 1))
+         CALL hermitian_columns_from_real(coulomb_q(iq)%values(:, :, 1), 1, n_RI, V_q)
+         IF (PRESENT(dE_dZ)) THEN
+            CALL zgemm('N', 'N', n_grid, n_RI, n_RI, scale*z_one, Phi_Z(:, :, iq), n_grid, &
+                       V_q, n_RI, z_one, dE_dZ(:, :, iq), n_grid)
+         ELSE
+            CALL zgemm('N', 'N', n_grid, n_RI, n_RI, scale*z_one, Phi_Z(:, :, iq), n_grid, &
+                       V_q, n_RI, z_zero, work, n_grid)
+            Phi_Z(:, :, iq) = work
+         END IF
+      END DO
+      DEALLOCATE (Phi_q, V_q, work)
+
+   END SUBROUTINE finish_exchange_derivatives
 
 ! **************************************************************************************************
 !> \brief Exchange energy per unit cell without the correction of the 1/q² singularity, and its
@@ -548,7 +554,7 @@ CONTAINS
 !>
 !>          E^EXX = (1/N_q) Σ_q Σ_PQ V_PQ(q) Φ_QP(q),   N_q dE^EXX/dV_QP(q) = Φ_PQ(q),
 !>
-!>        with Φ_PQ(q) of add_exchange_energy_derivative_Z_lP. Of q and -q only one is kept and
+!>        with Φ_PQ(q) of finish_exchange_derivatives. Of q and -q only one is kept and
 !>        counts twice in E^EXX. The derivative is added in the basis of the eigenvectors U(q) of
 !>        the RI metric, Uᴴ(q) Φ(q) U(q).
 !> \param ri_rs_kp q mesh, eigenvectors U(q) of the RI metric and para_env that owns the q points

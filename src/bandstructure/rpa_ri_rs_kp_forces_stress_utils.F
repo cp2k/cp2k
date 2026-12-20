@@ -37,15 +37,14 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE ri_rs_api,                       ONLY: &
         G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
         X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
-        Z_lP_times_coulomb_matrix, add_exchange_energy_derivative_Z_lP, &
-        add_exchange_singular_correction_orbital_energy_derivative, add_hermitian_columns_to_real, &
-        add_ll_matrices_times_vectors, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
-        coulomb_interaction_of_ll, coulomb_matrix_from_K_q, &
+        accumulate_exchange_phi_z, add_exchange_singular_correction_orbital_energy_derivative, &
+        add_hermitian_columns_to_real, add_ll_matrices_times_vectors, budget_after_reserve, &
+        columns_per_mpi_batch, complex_bytes, coulomb_interaction_of_ll, coulomb_matrix_from_K_q, &
         exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-        hermitian_columns_from_real, library_bytes, ll_batch_cols, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, mo_coefficients_of_rank, project_ri_matrix_to_X_ll, &
-        real_bytes, regularized_inverse_eigenvalues, regularized_metric_inverse_adjoint, &
-        ri_matrix_of_q_type, similarity_transform
+        finish_exchange_derivatives, hermitian_columns_from_real, library_bytes, ll_batch_cols, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, mo_coefficients_of_rank, &
+        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
+        regularized_metric_inverse_adjoint, ri_matrix_of_q_type, similarity_transform
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -556,10 +555,6 @@ CONTAINS
       ! E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)], Φ_PQ = Zᴴ Φ Z with Φ_ll'(R) = -(s/2) D_ll'(R)²,
       ! D = G^occ(iτ = 0): R += Φ Z K, and dE^EXX/dK = Φ_PQ/N_k is added to gamma_K
       CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp%K_q, coulomb_interaction_q)
-      ALLOCATE (exchange_chi_q(n_q_local))
-      DO iq_local = 1, n_q_local
-         ALLOCATE (exchange_chi_q(iq_local)%values(n_RI, n_RI, 1), SOURCE=0.0_dp)
-      END DO
 
       CALL start_time_loop_progress(bs_env, 'dE_c/dZ_lP(q)', 'k points of G and q points of χ', 1, &
                                     para_env%num_pe, &
@@ -607,17 +602,19 @@ CONTAINS
                CALL count_time_loop_k_points(bs_env, INT(n_q_needed, int_8))
             END DO
          END DO
-         CALL Z_lP_times_coulomb_matrix(bs_env%ri_rs_kp, coulomb_interaction_q, z_interaction)
+         ! After the time loop, reuse Z A for the spin sum of Φ Z of this batch.
+         z_interaction(:, :, :) = z_zero
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, 0.0_dp, &
                                     ispin, .TRUE., fft_work, G_grid_k)
             CALL X_ll_k_to_cells(G_grid_k, fft_work, square_scale=-0.5_dp*bs_env%spin_degeneracy)
-            CALL add_exchange_energy_derivative_Z_lP(bs_env%ri_rs_kp, fft_work, q_counts, &
-                                                     z_interaction, chi_grid_q, chi_z_adjoint, exchange_chi_q)
+            CALL accumulate_exchange_phi_z(bs_env%ri_rs_kp, fft_work, q_counts, chi_grid_q, z_interaction)
             CALL count_time_loop_k_points(bs_env, INT(n_q_needed, int_8))
          END DO
          CALL X_ll_fft_release(fft_work)
          DEALLOCATE (G_grid_k, chi_grid_q)
+         CALL finish_exchange_derivatives(bs_env%ri_rs_kp, coulomb_interaction_q, 1.0_dp, &
+                                          z_interaction, exchange_chi_q, chi_z_adjoint)
       END DO
       gwkp_env%k_points_total = 0
       ! E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)] without the correction of the 1/q² singularity

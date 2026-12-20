@@ -855,13 +855,15 @@ CONTAINS
 !> \param cell_active full-cell mask from the global norms of the Green's functions
 !> \param profile_label χ or self-energy
 !> \param values_R physical product retained for off-mesh self-energy projection
+!> \param output_indices selected output slots in exchange order, one per conjugate pair
 ! **************************************************************************************************
-   SUBROUTINE X_ll_fft_execute(plan, values_k, cell_active, profile_label, values_R)
+   SUBROUTINE X_ll_fft_execute(plan, values_k, cell_active, profile_label, values_R, output_indices)
       TYPE(X_ll_fft_type), INTENT(INOUT), TARGET         :: plan
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: values_k(:, :, :)
       LOGICAL, INTENT(IN)                                :: cell_active(:)
       CHARACTER(LEN=*), INTENT(IN)                       :: profile_label
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: values_R(:, :, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: output_indices(:)
 
       COMPLEX(KIND=dp)                                   :: result_a, result_b, spectrum_a, &
                                                             spectrum_b
@@ -869,8 +871,8 @@ CONTAINS
                                                             output(:, :), scratch(:)
       INTEGER                                            :: count, fft_count, first, i, i_extract, &
                                                             ibatch, icell, ik, n_extract, nfft(3), &
-                                                            nmesh(3), partner_output, unit_nr, &
-                                                            width
+                                                            nmesh(3), partner_output, slot, &
+                                                            unit_nr, width
       INTEGER(KIND=int_8)                                :: extract_reads, fft_transforms, &
                                                             nfft_grid, spectrum_columns, &
                                                             stencil_bytes
@@ -886,7 +888,6 @@ CONTAINS
       CPASSERT(SIZE(cell_active) == SIZE(plan%inverse%cell_slot))
       CPASSERT(SIZE(values_k, 1) == plan%n_ll)
       CPASSERT(SIZE(values_k, 2) == 1)
-      CPASSERT(SIZE(values_k, 3) == SIZE(plan%grid_linear))
       IF (fft_profile_enabled) THEN
          ALLOCATE (profile, SOURCE=plan%profile)
          prepared_seconds = SUM(profile%seconds(1:3))
@@ -896,6 +897,12 @@ CONTAINS
       nfft_grid = plan%nfft_grid
       width = plan%width
       n_extract = SIZE(plan%extract_q)
+      IF (PRESENT(output_indices)) THEN
+         n_extract = SIZE(output_indices)
+         CPASSERT(SIZE(values_k, 3) == n_extract)
+      ELSE
+         CPASSERT(SIZE(values_k, 3) == SIZE(plan%grid_linear))
+      END IF
       spectrum_columns = plan%spectrum_columns
       grid_linear => plan%grid_linear
       partner_linear => plan%partner_linear
@@ -938,25 +945,32 @@ CONTAINS
          IF (fft_profile_enabled) started = m_walltime()
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(values_k, output, grid_linear, partner_linear, first, count, fft_count) &
-         !$OMP SHARED(n_extract, extract_q, extract_partner) &
-         !$OMP PRIVATE(ik, partner_output, i, spectrum_a, spectrum_b, result_a, result_b)
+         !$OMP SHARED(n_extract, extract_q, extract_partner, output_indices) &
+         !$OMP PRIVATE(ik, slot, partner_output, i, spectrum_a, spectrum_b, result_a, result_b)
          DO i_extract = 1, n_extract
-            ik = extract_q(i_extract)
-            partner_output = extract_partner(i_extract)
+            IF (PRESENT(output_indices)) THEN
+               ik = i_extract
+               slot = output_indices(i_extract)
+               partner_output = 0
+            ELSE
+               ik = extract_q(i_extract)
+               slot = ik
+               partner_output = extract_partner(i_extract)
+            END IF
             ! The cached stencil packs Z=(F_a+i*F_b)/2. Extract with real
             ! additions/subtractions only; partner_linear includes the MP shift.
-            IF (grid_linear(ik) == partner_linear(ik)) THEN
+            IF (grid_linear(slot) == partner_linear(slot)) THEN
                !$OMP SIMD PRIVATE(spectrum_a)
                DO i = 1, count/2
-                  spectrum_a = output(i, grid_linear(ik))
+                  spectrum_a = output(i, grid_linear(slot))
                   values_k(first + 2*i - 2, 1, ik) = CMPLX(2.0_dp*REAL(spectrum_a, dp), 0.0_dp, dp)
                   values_k(first + 2*i - 1, 1, ik) = CMPLX(2.0_dp*AIMAG(spectrum_a), 0.0_dp, dp)
                END DO
             ELSE IF (partner_output > 0) THEN
                !$OMP SIMD PRIVATE(spectrum_a, spectrum_b, result_a, result_b)
                DO i = 1, count/2
-                  spectrum_a = output(i, grid_linear(ik))
-                  spectrum_b = output(i, partner_linear(ik))
+                  spectrum_a = output(i, grid_linear(slot))
+                  spectrum_b = output(i, partner_linear(slot))
                   result_a = CMPLX(REAL(spectrum_a, dp) + REAL(spectrum_b, dp), &
                                    AIMAG(spectrum_a) - AIMAG(spectrum_b), dp)
                   result_b = CMPLX(AIMAG(spectrum_a) + AIMAG(spectrum_b), &
@@ -969,8 +983,8 @@ CONTAINS
             ELSE
                !$OMP SIMD PRIVATE(spectrum_a, spectrum_b)
                DO i = 1, count/2
-                  spectrum_a = output(i, grid_linear(ik))
-                  spectrum_b = output(i, partner_linear(ik))
+                  spectrum_a = output(i, grid_linear(slot))
+                  spectrum_b = output(i, partner_linear(slot))
                   values_k(first + 2*i - 2, 1, ik) = &
                      CMPLX(REAL(spectrum_a, dp) + REAL(spectrum_b, dp), AIMAG(spectrum_a) - AIMAG(spectrum_b), dp)
                   values_k(first + 2*i - 1, 1, ik) = &
@@ -979,7 +993,7 @@ CONTAINS
             END IF
             IF (MODULO(count, 2) /= 0) THEN
                ! The lone transform is also half-scaled; preserve its complex roundoff.
-               values_k(first + count - 1, 1, ik) = 2.0_dp*output(fft_count, grid_linear(ik))
+               values_k(first + count - 1, 1, ik) = 2.0_dp*output(fft_count, grid_linear(slot))
                IF (partner_output > 0) THEN
                   values_k(first + count - 1, 1, partner_output) = CONJG(values_k(first + count - 1, 1, ik))
                END IF
@@ -1342,11 +1356,12 @@ CONTAINS
 !> \param counts number of points of each rank, indexed (rank), from 0
 !> \param vectors Y(p), indexed (grid point l, vector, own point)
 !> \param products accumulate H Y on the grid or Y† U† Y in the vector basis
-!> \param batch_width points per rank per exchange (one for mesh_points_in_exchange_order)
+!> \param batch_width points per rank per exchange (default one)
 !> \param project accumulate Y† U† Y only. Complete the Hermitian sum after all batches.
+!> \param local_indices local point for each received matrix (default all local points)
 ! **************************************************************************************************
    SUBROUTINE add_ll_matrices_times_vectors(X_ll_q, para_env, fft, counts, vectors, &
-                                            products, batch_width, project)
+                                            products, batch_width, project, local_indices)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET   :: X_ll_q(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
@@ -1355,6 +1370,7 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: products(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
       LOGICAL, INTENT(IN), OPTIONAL                      :: project
+      INTEGER, INTENT(IN), OPTIONAL                      :: local_indices(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_ll_matrices_times_vectors'
 
@@ -1383,7 +1399,11 @@ CONTAINS
       END IF
       CPASSERT(SIZE(X_ll_q, 2) == 1)
       CPASSERT(SIZE(X_ll_q, 3) == SUM(counts))
-      CPASSERT(SIZE(vectors, 3) == counts(para_env%mepos))
+      IF (PRESENT(local_indices)) THEN
+         CPASSERT(SIZE(local_indices) == counts(para_env%mepos))
+      ELSE
+         CPASSERT(SIZE(vectors, 3) == counts(para_env%mepos))
+      END IF
       width = 1
       IF (PRESENT(batch_width)) width = batch_width
       CPASSERT(width > 0 .AND. width <= MAX(1, fft%k_batch))
@@ -1418,16 +1438,18 @@ CONTAINS
             CPASSERT(block_size == n_vectors)
             DO i_job = 1, n_recv
                job = first + i_job - 1
+               IF (PRESENT(local_indices)) job = local_indices(job)
                CALL apply_columns(i_job, 1, n_vectors, vectors(:, :, job), products(:, :, job))
             END DO
             CYCLE
          END IF
          ! Each worker updates disjoint columns in the original grid order.
          !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(n_workers) &
-         !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products) PRIVATE(job, last)
+         !$OMP SHARED(first, n_recv, n_vectors, block_size, vectors, products, local_indices) PRIVATE(job, last)
          DO i_job = 1, n_recv
             DO iv = 1, n_vectors, block_size
                job = first + i_job - 1
+               IF (PRESENT(local_indices)) job = local_indices(job)
                last = MIN(iv + block_size - 1, n_vectors)
                CALL apply_columns(i_job, iv, last - iv + 1, vectors(:, :, job), products(:, iv:last, job))
             END DO
@@ -1872,7 +1894,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Order of the k or q points in the exchange of add_ll_matrices_times_vectors:
-!>        exchange j sends the j-th needed point of every rank, and the owner of point i is
+!>        each exchange sends a block of needed points per rank. The owner of point i is
 !>        MODULO(i - owner_shift, n_rank). On its owner, the j-th received point is its j-th own
 !>        point.
 !> \param needed points that are exchanged
@@ -1881,13 +1903,15 @@ CONTAINS
 !>        MOD(k-1,P)
 !> \param order needed points in exchange order
 !> \param counts counts(r), number of needed points of rank r
+!> \param batch_width points per rank in each exchange (default one)
 ! **************************************************************************************************
-   SUBROUTINE mesh_points_in_exchange_order(needed, n_rank, owner_shift, order, counts)
+   SUBROUTINE mesh_points_in_exchange_order(needed, n_rank, owner_shift, order, counts, batch_width)
       LOGICAL, INTENT(IN)                                :: needed(:)
       INTEGER, INTENT(IN)                                :: n_rank, owner_shift
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: order(:), counts(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: batch_width
 
-      INTEGER                                            :: i, i_order, i_rank, job
+      INTEGER                                            :: first, i, i_order, i_rank, job, width
       INTEGER, ALLOCATABLE                               :: owned(:, :)
 
       ALLOCATE (counts(0:n_rank - 1), SOURCE=0)
@@ -1904,12 +1928,16 @@ CONTAINS
          counts(i_rank) = counts(i_rank) + 1
          owned(counts(i_rank), i_rank) = i
       END DO
+      width = 1
+      IF (PRESENT(batch_width)) width = batch_width
+      CPASSERT(width > 0)
       i_order = 0
-      DO job = 1, MAXVAL(counts)
+      DO first = 1, MAXVAL(counts), width
          DO i_rank = 0, n_rank - 1
-            IF (job > counts(i_rank)) CYCLE
-            i_order = i_order + 1
-            order(i_order) = owned(job, i_rank)
+            DO job = first, MIN(first + width - 1, counts(i_rank))
+               i_order = i_order + 1
+               order(i_order) = owned(job, i_rank)
+            END DO
          END DO
       END DO
       DEALLOCATE (owned)
