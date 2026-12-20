@@ -14,7 +14,6 @@
 MODULE gw_ri_rs_non_periodic
    USE cp_fm_diag,                      ONLY: cp_fm_geeig
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
@@ -34,7 +33,7 @@ MODULE gw_ri_rs_non_periodic
    USE input_constants,                 ONLY: G0W0
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_print_mem_per_rank
-   USE parallel_gemm_api,               ONLY: fm_contract_ABA
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
@@ -236,15 +235,15 @@ CONTAINS
          CALL cp_fm_geeig(fm_ks, fm_s, fm_mos, bs_env%eigenval_scf(:, 1, ispin), fm_work)
 
          ! 2. v^xc_µν -> v^xc_nn  and  Σ^x_µν -> Σ^x_nn
-         CALL to_Gamma_and_mo_real(V_xc_n, bs_env%fm_V_xc_Gamma(ispin), fm_mos)
-         CALL to_Gamma_and_mo_real(Sigma_x_n, fm_Sigma_x_Gamma(ispin), fm_mos)
+         CALL contract_ABA_diag(fm_mos, bs_env%fm_V_xc_Gamma(ispin), V_xc_n, fm_work)
+         CALL contract_ABA_diag(fm_mos, fm_Sigma_x_Gamma(ispin), Sigma_x_n, fm_work)
 
          ! 3. Σ^c_µν(+/-i|τ_j|) -> Σ^c_nn(+/-i|τ_j|)
          DO j_t = 1, bs_env%num_time_freq_points
-            CALL to_Gamma_and_mo_real(Sigma_c_n_time(:, j_t, positive_time), &
-                                      fm_Sigma_c_Gamma_time(j_t, positive_time, ispin), fm_mos)
-            CALL to_Gamma_and_mo_real(Sigma_c_n_time(:, j_t, negative_time), &
-                                      fm_Sigma_c_Gamma_time(j_t, negative_time, ispin), fm_mos)
+            CALL contract_ABA_diag(fm_mos, fm_Sigma_c_Gamma_time(j_t, positive_time, ispin), &
+                                   Sigma_c_n_time(:, j_t, positive_time), fm_work)
+            CALL contract_ABA_diag(fm_mos, fm_Sigma_c_Gamma_time(j_t, negative_time, ispin), &
+                                   Sigma_c_n_time(:, j_t, negative_time), fm_work)
          END DO
 
          ! 4. Σ^c_nn(iτ) -> Σ^c_nn(iω) -> Σ^c_nn(ϵ) and the QP levels
@@ -266,36 +265,5 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_QP_energies
-
-! **************************************************************************************************
-!> \brief AO -> MO transform of a Γ-point matrix
-!> \param array_n ...
-!> \param fm_Gamma ...
-!> \param fm_mos ...
-! **************************************************************************************************
-   SUBROUTINE to_Gamma_and_mo_real(array_n, fm_Gamma, fm_mos)
-
-      REAL(KIND=dp), DIMENSION(:)                        :: array_n
-      TYPE(cp_fm_type)                                   :: fm_Gamma, fm_mos
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'to_Gamma_and_mo_real'
-
-      INTEGER                                            :: handle
-      TYPE(cp_fm_type)                                   :: fm_mo
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mo, fm_Gamma%matrix_struct)
-
-      ! A_nn' = Σ_μν C_μn A_μν C_νn'
-      CALL fm_contract_ABA(fm_mos, fm_Gamma, fm_mo)
-
-      CALL cp_fm_get_diag(fm_mo, array_n)
-
-      CALL cp_fm_release(fm_mo)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE to_Gamma_and_mo_real
 
 END MODULE gw_ri_rs_non_periodic

@@ -15,7 +15,6 @@
 MODULE gw_tensor_Gamma
    USE bibliography,                    ONLY: Graml2024,&
                                               cite_reference
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_get_diag
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
@@ -58,7 +57,7 @@ MODULE gw_tensor_Gamma
                                               int_8
    USE machine,                         ONLY: m_walltime
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE parallel_gemm_api,               ONLY: cfm_contract_ABA,&
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
                                               fm_contract_ABA,&
                                               parallel_gemm
    USE post_scf_bandstructure_types,    ONLY: Sigma_n_name,&
@@ -1365,12 +1364,12 @@ CONTAINS
 !> \param qs_env Quantum simulation environment.
 !> \param bs_env Band-structure environment containing the target k-points.
 !> \param cfm_mos_ikp Complex MO coefficients at the target k-point.
-!> \param cfm_ikp Reusable AO operator buffer; overwritten by its MO projection.
+!> \param cfm_ikp Reusable AO operator buffer at the target k-point.
 !> \param workspace Reusable projection scratch matrix with the MO coefficient layout.
 ! **************************************************************************************************
    SUBROUTINE to_ikp_and_mo(array_ikp_n, fm_Gamma, ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ikp, workspace)
 
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: array_ikp_n
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: array_ikp_n(:)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_Gamma
       INTEGER, INTENT(IN)                                :: ikp
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -1380,7 +1379,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'to_ikp_and_mo'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: cdiag
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
@@ -1388,12 +1386,7 @@ CONTAINS
       ! get cfm_µν(k_i) from fm_µν(k=0)
       CALL cfm_ikp_from_fm_Gamma(cfm_ikp, fm_Gamma, ikp, qs_env, bs_env%kpoints_DOS, "ORB")
 
-      CALL cfm_contract_ABA(cfm_mos_ikp, cfm_ikp, workspace=workspace)
-
-      ! Taking the real MO diagonal selects the Hermitian part of the operator.
-      ALLOCATE (cdiag(SIZE(array_ikp_n)))
-      CALL cp_cfm_get_diag(cfm_ikp, cdiag)
-      array_ikp_n = REAL(cdiag, KIND=dp)
+      CALL contract_ABA_diag(cfm_mos_ikp, cfm_ikp, array_ikp_n, workspace)
 
       CALL timestop(handle)
 

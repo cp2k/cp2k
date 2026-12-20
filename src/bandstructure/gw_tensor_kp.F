@@ -13,11 +13,6 @@
 MODULE gw_tensor_kp
    USE bibliography,                    ONLY: Pasquier2025,&
                                               cite_reference
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_get_diag
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_type
    USE cp_fm_redistribution,            ONLY: cp_fm_to_replicated_array
    USE cp_fm_types,                     ONLY: cp_fm_set_all,&
                                               cp_fm_set_submatrix,&
@@ -48,7 +43,7 @@ MODULE gw_tensor_kp
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE mathlib,                         ONLY: gemm_square
-   USE parallel_gemm_api,               ONLY: cfm_contract_ABA
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
                                               stabilize_exp,&
                                               t_destroy_1d,&
@@ -1384,12 +1379,10 @@ CONTAINS
       INTEGER                                            :: handle, ikp, ispin, j_t
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
-      TYPE(cp_cfm_type)                                  :: cfm_mo_coeff
       TYPE(gw_qp_summary_type)                           :: qp_summary
 
       CALL timeset(routineN, handle)
 
-      CALL cp_cfm_create(cfm_mo_coeff, bs_env%fm_s_Gamma%matrix_struct)
       ALLOCATE (Sigma_x_ikp_n(bs_env%n_ao))
       ALLOCATE (Sigma_c_ikp_n_time(bs_env%n_ao, bs_env%num_time_freq_points, 2))
 
@@ -1398,23 +1391,20 @@ CONTAINS
 
          DO ikp = 1, bs_env%nkp_bs_and_DOS
 
-            ! 1. get C_µn(k)
-            CALL cp_cfm_to_cfm(bs_env%cfm_mo_coeff_kp(ikp, ispin), cfm_mo_coeff)
-
-            ! 2. Σ^x_µν(k) = sum_R Σ^x_µν^R e^ikR
+            ! 1. Σ^x_µν(k) = sum_R Σ^x_µν^R e^ikR
             !    Σ^x_nn(k) = sum_µν C^*_µn(k) Σ^x_µν(k) C_νn(k)
-            CALL trafo_to_k_and_nn(bs_env%fm_Sigma_x_R, Sigma_x_ikp_n, cfm_mo_coeff, bs_env, ikp)
+            CALL trafo_to_k_and_nn(bs_env%fm_Sigma_x_R, Sigma_x_ikp_n, bs_env, ikp, ispin)
 
-            ! 3. Σ^c_µν(k,+/-i|τ_j|) = sum_R Σ^c_µν^R(+/-i|τ_j|) e^ikR
+            ! 2. Σ^c_µν(k,+/-i|τ_j|) = sum_R Σ^c_µν^R(+/-i|τ_j|) e^ikR
             !    Σ^c_nn(k,+/-i|τ_j|) = sum_µν C^*_µn(k) Σ^c_µν(k,+/-i|τ_j|) C_νn(k)
             DO j_t = 1, bs_env%num_time_freq_points
                CALL trafo_to_k_and_nn(bs_env%fm_Sigma_c_R_pos_tau(:, j_t, ispin), &
-                                      Sigma_c_ikp_n_time(:, j_t, positive_time), cfm_mo_coeff, bs_env, ikp)
+                                      Sigma_c_ikp_n_time(:, j_t, positive_time), bs_env, ikp, ispin)
                CALL trafo_to_k_and_nn(bs_env%fm_Sigma_c_R_neg_tau(:, j_t, ispin), &
-                                      Sigma_c_ikp_n_time(:, j_t, negative_time), cfm_mo_coeff, bs_env, ikp)
+                                      Sigma_c_ikp_n_time(:, j_t, negative_time), bs_env, ikp, ispin)
             END DO
 
-            ! 4. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ), analytic continuation
+            ! 3. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ), analytic continuation
             !    Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
             !    ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
             CALL qp_energies_at_k(bs_env, Sigma_c_ikp_n_time, Sigma_x_ikp_n, &
@@ -1426,50 +1416,33 @@ CONTAINS
 
       CALL get_all_VBM_CBM_bandgaps(bs_env)
 
-      CALL cp_cfm_release(cfm_mo_coeff)
-
       CALL timestop(handle)
 
    END SUBROUTINE compute_QP_energies
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param fm_rs ...
-!> \param array_ikp_n ...
-!> \param cfm_mo_coeff ...
-!> \param bs_env ...
-!> \param ikp ...
+!> \brief Fourier transform an AO self-energy and project its MO diagonal at one k-point.
+!> \param fm_rs real-space AO matrices
+!> \param array_ikp_n real MO diagonal
+!> \param bs_env band-structure environment holding the orbitals and AO workspaces
+!> \param ikp target k-point
+!> \param ispin spin channel
 ! **************************************************************************************************
-   SUBROUTINE trafo_to_k_and_nn(fm_rs, array_ikp_n, cfm_mo_coeff, bs_env, ikp)
+   SUBROUTINE trafo_to_k_and_nn(fm_rs, array_ikp_n, bs_env, ikp, ispin)
       TYPE(cp_fm_type), DIMENSION(:)                     :: fm_rs
-      REAL(KIND=dp), DIMENSION(:)                        :: array_ikp_n
-      TYPE(cp_cfm_type)                                  :: cfm_mo_coeff
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: array_ikp_n(:)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER                                            :: ikp
+      INTEGER, INTENT(IN)                                :: ikp, ispin
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'trafo_to_k_and_nn'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: cdiag
       INTEGER                                            :: handle
-      TYPE(cp_cfm_type)                                  :: cfm_ikp
 
       CALL timeset(routineN, handle)
 
-      CALL cp_cfm_create(cfm_ikp, cfm_mo_coeff%matrix_struct)
-
-      ! Σ_µν(k_i) = sum_R e^ik_iR Σ_µν^R
-      CALL fm_rs_to_kp(cfm_ikp, fm_rs, bs_env%kpoints_DOS, ikp)
-
-      ! Σ_nm(k_i) = sum_µν C^*_µn(k_i) Σ_µν(k_i) C_νn(k_i)
-      CALL cfm_contract_ABA(cfm_mo_coeff, cfm_ikp)
-
-      ! get Σ_nn(k_i) which is a real quantity as Σ^x and Σ^c(iτ) is Hermitian
-      ALLOCATE (cdiag(SIZE(array_ikp_n)))
-      CALL cp_cfm_get_diag(cfm_ikp, cdiag)
-      array_ikp_n = REAL(cdiag, KIND=dp)
-
-      DEALLOCATE (cdiag)
-      CALL cp_cfm_release(cfm_ikp)
+      CALL fm_rs_to_kp(bs_env%cfm_work_mo, fm_rs, bs_env%kpoints_DOS, ikp)
+      CALL contract_ABA_diag(bs_env%cfm_mo_coeff_kp(ikp, ispin), bs_env%cfm_work_mo, &
+                             array_ikp_n, bs_env%cfm_work_mo_2)
 
       CALL timestop(handle)
 
