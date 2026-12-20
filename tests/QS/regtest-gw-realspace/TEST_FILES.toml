@@ -101,4 +101,12 @@
 # Ne with FREQ_MAX_FIT 1 eV: only one imaginary frequency lies below FREQ_MAX_FIT; the analytic continuation
 # then uses the two lowest frequencies.
 "21_RIRS_G0W0_PBE_Ne_one_fit_frequency.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 28.404}]
+
+# SeH doublet with 4 alpha and 3 beta occupied orbitals. The SCF, G0W0 and evGW0 windows keep
+# 1+1, 2+1 and 1+2 occupied+virtual states per spin, with offsets 1, 0 and 1 in the shared 2+2 window.
+"22_RIRS_EVGW0_PBE_1D_Gamma_SeH_SOC.inp" = [
+  {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 0.310},
+  {matcher = "E_G0W0_SOC_gap", tol = 3e-04, ref = 4.920},
+  {matcher = "E_evGW0_SOC_gap", tol = 3e-04, ref = 5.378}
+]
 #EOF
