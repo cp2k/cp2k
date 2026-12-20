@@ -94,12 +94,16 @@ CONTAINS
 !> \param lengths per-buffer sizes in double precision words
 !> \param copies number of buffers for each length
 !> \param partitions optional CPU column partitions, combined for a single resident product
+!> \param width caller column block size, unchanged on host fallback
+!> \param resident_width column block size used to calculate device lengths
 ! **************************************************************************************************
-   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, partitions)
+   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, partitions, width, resident_width)
       TYPE(local_gemm_pool_type), INTENT(OUT)            :: pool
       INTEGER, INTENT(IN)                                :: workers, ranks, copies(:)
       INTEGER(int_8), INTENT(IN)                         :: lengths(:)
       INTEGER, OPTIONAL, INTENT(INOUT)                   :: partitions
+      INTEGER, OPTIONAL, INTENT(INOUT)                   :: width
+      INTEGER, OPTIONAL, INTENT(IN)                      :: resident_width
 
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
       INTEGER                                            :: index_buffer
@@ -121,6 +125,7 @@ CONTAINS
       END DO
       DEALLOCATE (pool%worker)
       IF (PRESENT(partitions)) partitions = 1
+      IF (PRESENT(width) .AND. PRESENT(resident_width)) width = resident_width
       CALL pool%prepare(MERGE(1, workers, PRESENT(partitions)))
 #else
       ALLOCATE (pool%worker(workers))
@@ -128,6 +133,8 @@ CONTAINS
       MARK_USED(lengths)
       MARK_USED(copies)
       MARK_USED(partitions)
+      MARK_USED(width)
+      MARK_USED(resident_width)
 #endif
    END SUBROUTINE prepare_matrices
 
