@@ -83,4 +83,10 @@
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.716},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.612}
 ]
+# k mesh of one point: the Γ-point model enters with its regular part at q = 0
+"24_RIRS_G0W0_PBE_periodic_H2_k1.inp"                 = [
+  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.952},
+  {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 25.036},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 35.988}
+]
 #EOF

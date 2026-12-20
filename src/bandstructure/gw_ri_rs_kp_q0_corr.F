@@ -770,6 +770,9 @@ CONTAINS
 !> 2D: Wc_00 = 2π (ε⁻¹_00 - 1)/|p| exp(-α p²), Wc_l0 = -t_l·p̂ ε⁻¹_00 exp(-α p²),
 !>     ε_00(p) = 1 + 2π|p| p̂ᵀAp̂ + κ/|p|.
 !> head is Wc_00 without the factor 1/M_0(0)², wing the vector multiplying t_l.
+!> At p = 0 (3D, mesh of one point) head is the regular part of Wc_00, as in the Ewald sum:
+!> 4π(α - a) for an insulator (k = 0), 4π(exp(-a k²)/k² + α) with free carriers; the singular part
+!> 4π/(pᵀEp) - 4π/p² and the wings, odd in p, are left to the zone integral.
 !> \param p Cartesian q + G
 !> \param is_slab ...
 !> \param response_tensor E (3D) or A (2D)
@@ -800,6 +803,12 @@ CONTAINS
          eps_inverse = p_norm/(p_norm + twopi*quadratic + screening)
          head = twopi*(eps_inverse - 1.0_dp)/p_norm*gauss
          wing(:) = -eps_inverse*gauss*p/p_norm
+      ELSE IF (NORM2(p) < eps_q_gamma) THEN
+         IF (screening > 0.0_dp) THEN
+            head = fourpi*(EXP(-screened_exponent*screening)/screening + alpha)
+         ELSE
+            head = fourpi*(alpha - screened_exponent)
+         END IF
       ELSE
          quadratic = DOT_PRODUCT(p, MATMUL(response_tensor, p)) + screening
          IF (screened_exponent*quadratic <= gaussian_cutoff) THEN
@@ -922,7 +931,8 @@ CONTAINS
 
       ! (1/N_q) Σ_q≠0 Σ_G exp(-α|q+G|²) exp(-iqR)/|q+G|^(d-1) for all cells R at once; the mesh
       ! point q = 0 enters only through the shell average, or, on a mesh of one point, with the
-      ! terms G /= 0, which W(q = 0) keeps
+      ! terms G /= 0, which W(q = 0) keeps, and in 3D with the regular part -α of the term G = 0,
+      ! exp(-α q²)/q² = 1/q² - α + O(q²), like the Ewald sum
       CALL lattice_vectors_within_radius(bmat, n_dim, SQRT(gaussian_cutoff/alpha) + &
                                          MAXVAL(NORM2(q_mesh, DIM=1)), g_vectors)
       ALLOCATE (mesh_values(1, 1, nk), SOURCE=z_zero)
@@ -932,7 +942,11 @@ CONTAINS
          DO i_g = 1, SIZE(g_vectors, 2)
             p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
             p2 = DOT_PRODUCT(p, p)
-            IF (alpha*p2 > gaussian_cutoff .OR. NORM2(p) < eps_q_gamma) CYCLE
+            IF (alpha*p2 > gaussian_cutoff) CYCLE
+            IF (NORM2(p) < eps_q_gamma) THEN
+               IF (n_dim == 3) mesh_values(1, 1, iq) = mesh_values(1, 1, iq) - alpha
+               CYCLE
+            END IF
             mesh_values(1, 1, iq) = mesh_values(1, 1, iq) + EXP(-alpha*p2)/SQRT(p2)**(n_dim - 1)
          END DO
       END DO
@@ -1161,7 +1175,8 @@ CONTAINS
 
       ! Model head (index 1) and wings (2:4) at the mesh points q /= 0, summed over G, without
       ! the factor 1/N_q of the mesh sum, which the lattice FFT applies. The mesh point q = 0
-      ! enters only through the shell average, or, on a mesh of one point, with the terms G /= 0.
+      ! enters only through the shell average, or, on a mesh of one point, with the terms G /= 0
+      ! and in 3D with the regular part of the term G = 0 (gaussian_damped_head_and_wing at p = 0).
       CALL lattice_vectors_within_radius(bmat, n_dim, p_max + MAXVAL(NORM2(q_mesh, DIM=1)), &
                                          g_vectors)
       ALLOCATE (mesh_values(4, n_frequency, nk), SOURCE=z_zero)
@@ -1170,7 +1185,7 @@ CONTAINS
          IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
          DO i_g = 1, SIZE(g_vectors, 2)
             p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
-            IF (NORM2(p) > p_max .OR. NORM2(p) < eps_q_gamma) CYCLE
+            IF (NORM2(p) > p_max .OR. (is_slab .AND. NORM2(p) < eps_q_gamma)) CYCLE
             DO i_frequency = 1, n_frequency
                CALL gaussian_damped_head_and_wing(p, is_slab, response_tensor(:, :, i_frequency), &
                                                   free_carrier_screening(i_frequency), &
