@@ -60,7 +60,7 @@
 ]
 # Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 1000 K on an odd k-point mesh
 "20_RIRS_G0W0_PBE_H_finite_temperature_UKS.inp"       = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.051},
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.045},
   {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 7.765269},
   {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 4.760164}
 ]

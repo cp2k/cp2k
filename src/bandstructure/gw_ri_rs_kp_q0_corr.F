@@ -431,7 +431,10 @@ CONTAINS
 !> over the Brillouin zone, times exp(-iq·R) for a lattice vector R, is then the integral of the
 !> G = 0 term over all q, which does not depend on the shape of the zone. The exponent
 !> α = 1/|G_min|², with the shortest reciprocal lattice vector G_min, keeps the Gaussian broad
-!> (exp(-1/4) on the nearest zone face) and below 1E-15 at |q| = 6/√α.
+!> (exp(-1/4) on the nearest zone face) and below 1E-15 at |q| = 6/√α. The mesh sum of the
+!> model also contains the images R + L of R in the supercell of the k mesh, weighted with
+!> erfc(|L|/(2√α))/|L|; α <= |L_min|²/144, with the shortest supercell vector L_min, keeps
+!> them below erfc(6) = 2E-17 also in long cells with few mesh points along the long axis.
 !> \param bs_env ...
 !> \param bmat reciprocal lattice vectors b_i (columns); for a slab b₁, b₂ and b₃ = 0
 !> \param n_dim number of periodic directions, 2 or 3
@@ -444,8 +447,10 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: n_dim
       REAL(KIND=dp), INTENT(OUT)                         :: measure, alpha
 
-      REAL(KIND=dp)                                      :: area, g_min
-      REAL(KIND=dp), ALLOCATABLE                         :: g_vectors(:, :), lengths(:)
+      INTEGER                                            :: i
+      REAL(KIND=dp)                                      :: area, g_min, l_min, supercell(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: g_vectors(:, :), lengths(:), &
+                                                            supercell_vectors(:, :)
 
       IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
          n_dim = 2
@@ -463,8 +468,19 @@ CONTAINS
       ALLOCATE (lengths(SIZE(g_vectors, 2)))
       lengths(:) = NORM2(g_vectors, DIM=1)
       g_min = MINVAL(lengths, MASK=lengths > 0.0_dp)
-      alpha = 1.0_dp/g_min**2
       DEALLOCATE (g_vectors, lengths)
+      ! the shortest supercell vector is not longer than the shortest N_i a_i
+      DO i = 1, 3
+         supercell(:, i) = REAL(bs_env%nkp_grid_chi_eps_W_orig(i), dp)*bs_env%hmat(:, i)
+      END DO
+      CALL lattice_vectors_within_radius(supercell, n_dim, &
+                                         MINVAL(NORM2(supercell(:, 1:n_dim), DIM=1)), &
+                                         supercell_vectors)
+      ALLOCATE (lengths(SIZE(supercell_vectors, 2)))
+      lengths(:) = NORM2(supercell_vectors, DIM=1)
+      l_min = MINVAL(lengths, MASK=lengths > 0.0_dp)
+      alpha = MIN(1.0_dp/g_min**2, l_min**2/(4.0_dp*gaussian_cutoff))
+      DEALLOCATE (supercell_vectors, lengths)
    END SUBROUTINE reciprocal_lattice_and_gaussian_exponent
 
 ! **************************************************************************************************
@@ -905,17 +921,18 @@ CONTAINS
       CALL bs_env%para_env%sum(coefficients)
 
       ! (1/N_q) Σ_q≠0 Σ_G exp(-α|q+G|²) exp(-iqR)/|q+G|^(d-1) for all cells R at once; the mesh
-      ! point q = 0 enters only through the shell average
+      ! point q = 0 enters only through the shell average, or, on a mesh of one point, with the
+      ! terms G /= 0, which W(q = 0) keeps
       CALL lattice_vectors_within_radius(bmat, n_dim, SQRT(gaussian_cutoff/alpha) + &
                                          MAXVAL(NORM2(q_mesh, DIM=1)), g_vectors)
       ALLOCATE (mesh_values(1, 1, nk), SOURCE=z_zero)
       ALLOCATE (mesh_cells(1, 1, SIZE(cells, 2)))
       DO iq = bs_env%para_env%mepos + 1, nk, bs_env%para_env%num_pe
-         IF (NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
+         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
          DO i_g = 1, SIZE(g_vectors, 2)
             p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
             p2 = DOT_PRODUCT(p, p)
-            IF (alpha*p2 > gaussian_cutoff) CYCLE
+            IF (alpha*p2 > gaussian_cutoff .OR. NORM2(p) < eps_q_gamma) CYCLE
             mesh_values(1, 1, iq) = mesh_values(1, 1, iq) + EXP(-alpha*p2)/SQRT(p2)**(n_dim - 1)
          END DO
       END DO
@@ -1144,16 +1161,16 @@ CONTAINS
 
       ! Model head (index 1) and wings (2:4) at the mesh points q /= 0, summed over G, without
       ! the factor 1/N_q of the mesh sum, which the lattice FFT applies. The mesh point q = 0
-      ! enters only through the shell average.
+      ! enters only through the shell average, or, on a mesh of one point, with the terms G /= 0.
       CALL lattice_vectors_within_radius(bmat, n_dim, p_max + MAXVAL(NORM2(q_mesh, DIM=1)), &
                                          g_vectors)
       ALLOCATE (mesh_values(4, n_frequency, nk), SOURCE=z_zero)
       ALLOCATE (mesh_cells(4, n_frequency, n_cells), shell_average(4, n_frequency))
       DO iq = bs_env%para_env%mepos + 1, nk, bs_env%para_env%num_pe
-         IF (NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
+         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
          DO i_g = 1, SIZE(g_vectors, 2)
             p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
-            IF (NORM2(p) > p_max) CYCLE
+            IF (NORM2(p) > p_max .OR. NORM2(p) < eps_q_gamma) CYCLE
             DO i_frequency = 1, n_frequency
                CALL gaussian_damped_head_and_wing(p, is_slab, response_tensor(:, :, i_frequency), &
                                                   free_carrier_screening(i_frequency), &
