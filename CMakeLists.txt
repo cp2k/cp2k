@@ -936,9 +936,40 @@ if(CP2K_USE_PLUMED)
   find_package(Plumed REQUIRED)
 endif()
 
+if(CP2K_USE_SKALA_FTORCH)
+  set(CP2K_USE_LIBTORCH ON)
+endif()
 set(CP2K_USE_LIBTORCH_CUDA OFF)
 if(CP2K_USE_LIBTORCH)
   find_package(Torch REQUIRED)
+  if(CP2K_USE_SKALA_FTORCH)
+    find_package(FTorch CONFIG REQUIRED)
+    # FTorch 2.0 does not install a package version file. Check its array API.
+    include(CheckFortranSourceCompiles)
+    function(cp2k_check_ftorch)
+      get_target_property(CMAKE_REQUIRED_INCLUDES FTorch::ftorch
+                          INTERFACE_INCLUDE_DIRECTORIES)
+      set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+      CHECK_Fortran_SOURCE_COMPILES(
+        "program check_ftorch
+           use ftorch, only: torch_tensor, torch_tensor_from_array, torch_kCPU
+           type(torch_tensor) :: tensor
+           real, pointer, contiguous :: data(:,:)
+           allocate(data(2,3))
+           call torch_tensor_from_array(tensor, data, torch_kCPU, permute_dims=[2,1])
+         end program"
+        CP2K_FTORCH_HAS_PERMUTE_DIMS
+        SRC_EXT
+        F90)
+    endfunction()
+    cp2k_check_ftorch()
+    if(NOT CP2K_FTORCH_HAS_PERMUTE_DIMS)
+      message(
+        FATAL_ERROR
+          "Skala requires FTorch 2 built with a compatible Fortran compiler and LibTorch."
+      )
+    endif()
+  endif()
   # Torch's CMake package disables CMAKE_CUDA_ARCHITECTURES after adding its own
   # NVCC flags. Restore CP2K's selected target for the targets below.
   if(CP2K_USE_ACCEL MATCHES CUDA)
