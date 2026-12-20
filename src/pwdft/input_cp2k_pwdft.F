@@ -481,8 +481,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DELTA_E", &
-                          description="Histogramm energy spacing.", &
-                          usage="DELTA_E 0.0005", type_of_var=real_t, default_r_val=0.001_dp)
+                          description="Energy spacing of the DOS histogram. "// &
+                          "Values without an explicit unit are in Hartree.", &
+                          usage="DELTA_E [eV] 0.01", type_of_var=real_t, unit_str="hartree", &
+                          default_r_val=0.001_dp)
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
 
