@@ -13,6 +13,11 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE kpoint_coulomb_2c
+   USE ISO_C_BINDING,                   ONLY: C_ASSOCIATED,&
+                                              C_LOC,&
+                                              C_NULL_PTR,&
+                                              C_PTR,&
+                                              C_SIZE_T
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
    USE basis_set_types,                 ONLY: gto_basis_set_type
@@ -32,9 +37,13 @@ MODULE kpoint_coulomb_2c
    USE generic_shg_integrals,           ONLY: int_operators_r12_ab_shg
    USE generic_shg_integrals_init,      ONLY: contraction_matrix_shg
    USE kinds,                           ONLY: dp,&
-                                              dp_size
+                                              dp_size,&
+                                              int_8
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
+   USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
+                                              local_gemm_ctxt_type,&
+                                              local_gemm_ewald_available
    USE mathconstants,                   ONLY: euler,&
                                               fourpi,&
                                               gaussi,&
@@ -46,6 +55,14 @@ MODULE kpoint_coulomb_2c
                                               gauss_legendre,&
                                               vector_product
    USE message_passing,                 ONLY: mp_para_env_type
+   USE offload_api,                     ONLY: offload_activate_chosen_device,&
+                                              offload_device_d2h,&
+                                              offload_device_free,&
+                                              offload_device_h2d,&
+                                              offload_device_malloc,&
+                                              offload_device_zero,&
+                                              offload_mem_info
+   USE omp_lib,                         ONLY: omp_in_parallel
    USE orbital_pointers,                ONLY: indco,&
                                               ncoset
    USE particle_types,                  ONLY: particle_type
@@ -1189,7 +1206,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega, local_q(:, :)
-      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: V_k(:, :, :)
+      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL, TARGET  :: V_k(:, :, :)
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_V
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), OPTIONAL, INTENT(IN)         :: contraction(:)
@@ -1207,7 +1224,12 @@ CONTAINS
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
+      LOGICAL :: paired_q(SIZE(local_q, 2))
       LOGICAL :: distributed, parallel_terms
+      TYPE(local_gemm_ctxt_type) :: gemm_ctx
+      TYPE(C_PTR) :: accumulator
+      INTEGER(KIND=C_SIZE_T) :: column_bytes, matrix_bytes, panel_bytes
+      INTEGER(KIND=int_8) :: available, total
       REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, measure
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
       TYPE(cell_type), POINTER :: cell
@@ -1262,6 +1284,38 @@ CONTAINS
       ! A dense 3D batch may contain just one local q point. Parallelize its G vectors
       ! as at Gamma, without starting an outer OpenMP team for a single iteration.
       parallel_terms = distributed .OR. (ndim == 3 .AND. SIZE(local_q, 2) == 1)
+      accumulator = C_NULL_PTR
+      paired_q = .FALSE.
+      IF (ndim == 3 .AND. ALLOCATED(transforms) .AND. PRESENT(V_k) .AND. nr >= 512 .AND. &
+          SIZE(local_q, 2) > 0 .AND. .NOT. omp_in_parallel()) THEN
+         IF (local_gemm_ewald_available() .AND. IS_CONTIGUOUS(V_k)) THEN
+            ! Only exact half-grid transfers map the reciprocal lattice onto itself under p -> -p.
+            paired_q = ALL(2*local_q == ANINT(2*local_q), DIM=1)
+            column_bytes = INT(nr, C_SIZE_T)*dp_size
+            ! Allocate a complex-sized region. Paired q points use its real half,
+            ! while ordinary q points retain the full complex accumulator.
+            matrix_bytes = 2_C_SIZE_T*column_bytes*nr
+            panel_bytes = 2*column_bytes*batch_size
+            CALL offload_activate_chosen_device()
+            CALL offload_mem_info(available, total)
+            IF (matrix_bytes + 2*panel_bytes <= available/2) THEN
+               accumulator = offload_device_malloc(matrix_bytes)
+            END IF
+         END IF
+      END IF
+      ! One owner of the device matrix. Parallelize Fourier columns within a q point.
+      IF (C_ASSOCIATED(accumulator)) THEN
+         CALL gemm_ctx%create(LOCAL_GEMM_PU_GPU, timing=.FALSE.)
+         parallel_terms = .TRUE.
+         DO iq = 1, SIZE(local_q, 2)
+            CALL accumulate_q(iq)
+         END DO
+         CALL gemm_ctx%destroy()
+         CALL offload_device_free(accumulator)
+         CALL timestop(handle)
+         RETURN
+      END IF
+      paired_q = .FALSE.
       IF (parallel_terms) THEN
          CALL accumulate_q(1)
       ELSE
@@ -1286,22 +1340,29 @@ CONTAINS
                                                                plus(:), primitive(:, :)
          INTEGER                                            :: count_nodes, first, g(3), ix, iy, j, &
                                                                n(3), nt, slot
+         LOGICAL                                            :: paired
          REAL(KIND=dp)                                      :: factors(ewald_batch_size), head, &
                                                                p(3), pnorm, q(3), sym, w, &
                                                                waves(3, ewald_batch_size)
          REAL(KIND=dp), ALLOCATABLE                         :: node_weights(:), offsets(:, :)
-         TYPE(column_pairs)                                 :: pairs
+         TYPE(column_pairs), TARGET                         :: pairs
 
          IF (ANY(ABS(local_q(:, iq)) > 0.0_dp .AND. cell%perd == 0)) THEN
             CPABORT("Transfer along a nonperiodic direction")
          END IF
          q = 0.0_dp
          q(1:ndim) = local_q(axis(1:ndim), iq)
+         paired = paired_q(iq)
          nt = MERGE(batch_size, 4*batch_size + 1, ndim == 3)
          IF (distributed) THEN
             ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nc, 2*nt))
          ELSE
-            ALLOCATE (pairs%left(nr, nt), pairs%right(nr, nt))
+            ALLOCATE (pairs%right(nr, nt))
+            IF (paired) THEN
+               ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nr, 2*nt))
+            ELSE
+               ALLOCATE (pairs%left(nr, nt))
+            END IF
             IF (ALLOCATED(transforms)) THEN
                ALLOCATE (pairs%ref_right(nb, nt))
                IF (ndim < 3) ALLOCATE (pairs%ref_left(nb, nt))
@@ -1309,10 +1370,33 @@ CONTAINS
          END IF
          ALLOCATE (plus(nb), moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
          IF (ndim == 3) THEN
+            IF (paired) THEN
+               CALL offload_device_zero(accumulator, column_bytes*nr)
+            ELSE IF (C_ASSOCIATED(accumulator)) THEN
+               CALL offload_device_h2d(accumulator, C_LOC(V_k(1, 1, iq)), matrix_bytes)
+            END IF
             g = 0
             DO
                CALL next_ewald_batch(cell, q, omega, cutoff, without_q_plus_G_zero, g, waves, factors, nt)
                IF (nt == 0) EXIT
+               IF (paired) THEN
+                  ! Keep one of each opposite pair only in the forward sum.
+                  slot = 0
+                  DO j = 1, nt
+                     p = waves(:, j)
+                     IF (p(1) < 0.0_dp) CYCLE
+                     IF (p(1) == 0.0_dp) THEN
+                        IF (p(2) < 0.0_dp) CYCLE
+                        IF (p(2) == 0.0_dp .AND. p(3) < 0.0_dp) CYCLE
+                     END IF
+                     slot = slot + 1
+                     waves(:, slot) = p
+                     factors(slot) = factors(j)
+                     IF (ANY(p /= 0.0_dp)) factors(slot) = 2.0_dp*factors(slot)
+                  END DO
+                  nt = slot
+                  IF (nt == 0) CYCLE
+               END IF
 !$OMP PARALLEL DO IF(parallel_terms) DEFAULT(NONE) SHARED(nt, waves, factors, kinds, pairs) &
 !$OMP    PRIVATE(j, plus, moments, primitive)
                DO j = 1, nt
@@ -1322,6 +1406,19 @@ CONTAINS
 !$OMP END PARALLEL DO
                CALL ewald_flush_batch(pairs, nt, iq, factors)
             END DO
+            IF (paired) THEN
+               ! Reuse a panel for the real increment. The input may have a nonzero imaginary part.
+               DO first = 1, nr, SIZE(pairs%rows, 2)
+                  nt = MIN(SIZE(pairs%rows, 2), nr - first + 1)
+                  CALL offload_device_d2h(C_LOC(pairs%rows(1, 1)), accumulator, &
+                                          column_bytes*(first - 1), column_bytes*nt)
+                  DO j = 1, nt
+                     V_k(:, first + j - 1, iq) = V_k(:, first + j - 1, iq) + pairs%rows(:, j)
+                  END DO
+               END DO
+            ELSE IF (C_ASSOCIATED(accumulator)) THEN
+               CALL offload_device_d2h(C_LOC(V_k(1, 1, iq)), accumulator, 0_C_SIZE_T, matrix_bytes)
+            END IF
             RETURN
          END IF
 
@@ -1419,6 +1516,17 @@ CONTAINS
          ELSE
             IF (ALLOCATED(transforms)) THEN
                CALL transform_panel(transforms, nt, pairs%ref_right, pairs%right, expand=.FALSE.)
+               IF (paired_q(iq)) THEN
+                  ! Re(F F^H) = Re(F) Re(F)^T + Im(F) Im(F)^T. Leave Im(V) untouched.
+                  DO j = 1, nt
+                     pairs%rows(:, 2*j - 1) = REAL(pairs%right(:, j), dp)
+                     pairs%rows(:, 2*j) = AIMAG(pairs%right(:, j))
+                     pairs%cols(:, 2*j - 1:2*j) = factors(j)*pairs%rows(:, 2*j - 1:2*j)
+                  END DO
+                  CALL gemm_ctx%gemm('N', 'T', nr, nr, 2*nt, 1.0_dp, pairs%cols, nr, pairs%rows, nr, &
+                                     1.0_dp, accumulator, nr)
+                  RETURN
+               END IF
                IF (PRESENT(factors)) THEN
                   DO j = 1, nt
                      pairs%left(:, j) = factors(j)*pairs%right(:, j)
@@ -1427,8 +1535,13 @@ CONTAINS
                   CALL transform_panel(transforms, nt, pairs%ref_left, pairs%left, expand=.FALSE.)
                END IF
             END IF
-            CALL zgemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
-                       z_one, V_k(:, :, iq), nr)
+            IF (C_ASSOCIATED(accumulator)) THEN
+               CALL gemm_ctx%gemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
+                                  z_one, accumulator, nr)
+            ELSE
+               CALL zgemm('N', 'C', nr, nr, nt, z_one, pairs%left, nr, pairs%right, nr, &
+                          z_one, V_k(:, :, iq), nr)
+            END IF
          END IF
       END SUBROUTINE ewald_flush_batch
 

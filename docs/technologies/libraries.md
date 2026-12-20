@@ -363,6 +363,10 @@ SPLA support requires an MPI build and is enabled with `-DCP2K_USE_SPLA=ON`. To 
 SPLA must be built with its Fortran interface and a GPU backend. SPLA decides at runtime whether an
 individual operation is suitable for offloading.
 
+With `PREFERRED_DGEMM_LIBRARY SPLA`, large contracted 3D reciprocal Ewald sums can keep their
+accumulator on the GPU. Set `-DCP2K_ENABLE_EWALD_GPU=OFF` to run these sums on the CPU while keeping
+SPLA offloading enabled elsewhere.
+
 ## DeePMD-kit (wider range of interaction potentials)
 
 DeePMD-kit provides Deep Potential models. Support for its C interface can be enabled by passing

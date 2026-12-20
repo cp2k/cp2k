@@ -441,6 +441,7 @@ if(CP2K_USE_CUDA
            $<$<NOT:$<BOOL:${CP2K_ENABLE_FFT_GPU}>>:__NO_OFFLOAD_FFT>
            $<$<NOT:$<BOOL:${CP2K_ENABLE_ECP_GPU}>>:__NO_OFFLOAD_ECP>
            $<$<NOT:$<BOOL:${CP2K_ENABLE_NNP_GPU}>>:__NO_OFFLOAD_NNP>
+           $<$<NOT:$<BOOL:${CP2K_ENABLE_EWALD_GPU}>>:__NO_OFFLOAD_EWALD>
            $<$<NOT:$<BOOL:${CP2K_ENABLE_LIBXC_GPU}>>:__NO_OFFLOAD_LIBXC>)
 endif()
 
