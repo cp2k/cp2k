@@ -31,7 +31,8 @@ MODULE preconditioner
                                               dbcsr_release_p,&
                                               dbcsr_type,&
                                               dbcsr_type_no_symmetry
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_fm,&
                                               copy_dbcsr_to_local,&
                                               cp_dbcsr_sm_fm_multiply
    USE cp_fm_basic_linalg,              ONLY: cp_fm_uplo_to_full
@@ -1375,9 +1376,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(OUT)                     :: matrix
 
       INTEGER                                            :: ncol, nrow
-      REAL(dp), ALLOCATABLE                              :: buffer(:, :)
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: matrix_im_fm, matrix_re_fm
 
       NULLIFY (fm_struct)
       CPASSERT(ASSOCIATED(matrix_re))
@@ -1390,20 +1389,9 @@ CONTAINS
       IF (preconditioner_env%para_env%num_pe == 1 .AND. &
           dbcsr_get_matrix_type(matrix_re) == dbcsr_type_no_symmetry .AND. &
           dbcsr_get_matrix_type(matrix_im) == dbcsr_type_no_symmetry) THEN
-         ALLOCATE (buffer(nrow, ncol))
-         CALL copy_dbcsr_to_local(matrix_re, buffer)
-         matrix%local_data(1:nrow, 1:ncol) = CMPLX(buffer, 0.0_dp, KIND=dp)
-         CALL copy_dbcsr_to_local(matrix_im, buffer)
-         matrix%local_data(1:nrow, 1:ncol) = &
-            matrix%local_data(1:nrow, 1:ncol) + CMPLX(0.0_dp, buffer, KIND=dp)
+         CALL copy_dbcsr_to_local(matrix_re, matrix_im, matrix%local_data(1:nrow, 1:ncol))
       ELSE
-         CALL cp_fm_create(matrix_re_fm, fm_struct, name=TRIM(matrix_name)//' real')
-         CALL cp_fm_create(matrix_im_fm, fm_struct, name=TRIM(matrix_name)//' imaginary')
-         CALL copy_dbcsr_to_fm(matrix_re, matrix_re_fm)
-         CALL copy_dbcsr_to_fm(matrix_im, matrix_im_fm)
-         CALL cp_fm_to_cfm(matrix_re_fm, matrix_im_fm, matrix)
-         CALL cp_fm_release(matrix_im_fm)
-         CALL cp_fm_release(matrix_re_fm)
+         CALL copy_dbcsr_to_cfm(matrix_re, matrix_im, matrix)
       END IF
       CALL cp_fm_struct_release(fm_struct)
 

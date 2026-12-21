@@ -69,7 +69,7 @@ MODULE qs_ot_kp
    PUBLIC :: qs_ot_complex_exp_frechet_kernel
    PUBLIC :: qs_ot_density_secant_orbital_overlaps
    PUBLIC :: qs_ot_density_secant_projected_hessian
-   PUBLIC :: qs_ot_density_tangent
+   PUBLIC :: qs_ot_density_tangent, qs_ot_unpack_rotation_step
    PUBLIC :: qs_ot_fixed_n_energy_gradient
    PUBLIC :: qs_ot_fixed_n_multigroup_schur_block
    PUBLIC :: qs_ot_fixed_n_response_mu_shift
@@ -88,20 +88,18 @@ MODULE qs_ot_kp
                                                             inner(:, :)
    END TYPE qs_ot_rotation_work_type
 
-   ! Transient per-worker storage. The last index is 1 for real and 2 for imaginary.
+   ! Transient per-worker storage.
    TYPE qs_ot_local_work_type
       INTEGER                                            :: n = 0, k = 0, info = 0
       LOGICAL                                            :: do_rotation = .FALSE., filtered = .FALSE.
       TYPE(local_gemm_ctxt_type)                         :: gemm_ctx = local_gemm_ctxt_type()
       TYPE(cp_cfm_diag_workspace_type)                   :: solver = cp_cfm_diag_workspace_type()
       TYPE(qs_ot_rotation_work_type)                     :: rotation = qs_ot_rotation_work_type()
-      COMPLEX(dp), ALLOCATABLE                           :: vectors(:, :), zx(:, :), zsx(:, :)
-      REAL(dp), ALLOCATABLE                              :: values(:)
-      REAL(dp), ALLOCATABLE                              :: cosp(:, :, :), rot(:, :, :), rot_g(:, :, :)
-      REAL(dp), ALLOCATABLE :: hc(:, :, :), x(:, :, :), sx(:, :, :), c0(:, :, :), out(:, :, :), &
-                               r(:, :, :), sinp(:, :, :), sc0(:, :, :), TARGET(:, :, :), os(:, :, :), &
-                               buf1(:, :, :), buf2(:, :, :), buf3(:, :, :), buf4(:, :, :), buf_nk(:, :, :), &
-                               buf1_ortho(:, :, :), buf2_ortho(:, :, :), sinp_b(:, :), cosp_b(:, :), tmp(:, :), tmp_ortho(:, :)
+      REAL(dp), ALLOCATABLE :: values(:), sinp_b(:, :), cosp_b(:, :)
+      COMPLEX(dp), ALLOCATABLE :: cosp(:, :), rot(:, :), rot_g(:, :), hc(:, :), x(:, :), sx(:, :), &
+                                  c0(:, :), out(:, :), r(:, :), sinp(:, :), sc0(:, :), TARGET(:, :), os(:, :), &
+                                  buf1(:, :), buf2(:, :), buf3(:, :), buf4(:, :), buf_nk(:, :), &
+                                  buf1_ortho(:, :), buf2_ortho(:, :)
    END TYPE qs_ot_local_work_type
 
 CONTAINS
@@ -130,6 +128,30 @@ CONTAINS
       DEALLOCATE (eigenvalues, eigenvectors)
 
    END FUNCTION qs_ot_antihermitian_spectral_norm
+
+! **************************************************************************************************
+!> \brief Expand the interleaved upper triangle of an anti-Hermitian OT rotation.
+!> \param step real and imaginary parts of each independent pair
+!> \param direction generator with zero diagonal
+! **************************************************************************************************
+   SUBROUTINE qs_ot_unpack_rotation_step(step, direction)
+      REAL(dp), INTENT(IN)                               :: step(:)
+      COMPLEX(dp), INTENT(OUT)                           :: direction(:, :)
+
+      INTEGER                                            :: i, j, n, r
+
+      n = SIZE(direction, 1)
+      CPASSERT(SIZE(direction, 2) == n .AND. SIZE(step) == n*(n - 1))
+      r = 0
+      DO i = 1, n
+         direction(i, i) = 0.0_dp
+         DO j = i + 1, n
+            direction(i, j) = CMPLX(step(r + 1), step(r + 2), KIND=dp)
+            direction(j, i) = -CONJG(direction(i, j))
+            r = r + 2
+         END DO
+      END DO
+   END SUBROUTINE qs_ot_unpack_rotation_step
 
 ! **************************************************************************************************
 !> \brief chemical-potential response for one fixed-electron-number group
@@ -485,17 +507,15 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: direction, generator_minus, &
          generator_plus, mode_ref, rotation, rotation_minus, rotation_plus, weighted_rotation
-      INTEGER                                            :: i, j, n, nrotation, r
+      INTEGER                                            :: j, n
       REAL(KIND=dp)                                      :: step, step_scale
       TYPE(local_gemm_ctxt_type)                         :: gemm_ctx
       TYPE(qs_ot_rotation_work_type)                     :: rotation_work
 
       n = SIZE(rotation_generator, 1)
-      nrotation = n*(n - 1)
       CPASSERT(n > 0)
       CPASSERT(ALL(SHAPE(rotation_generator) == [n, n]))
       CPASSERT(SIZE(occupation) == n)
-      CPASSERT(SIZE(rotation_step) == nrotation)
       CPASSERT(SIZE(weighted_occupation_step) == n)
       CPASSERT(ALL(SHAPE(density_tangent) == [n, n]))
       CPASSERT(kpoint_weight > 0.0_dp)
@@ -503,21 +523,7 @@ CONTAINS
       ALLOCATE (direction(n, n), generator_minus(n, n), generator_plus(n, n), &
                 mode_ref(n, n), rotation(n, n), rotation_minus(n, n), &
                 rotation_plus(n, n), weighted_rotation(n, n))
-      direction(:, :) = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
-      r = 0
-      DO i = 1, n - 1
-         DO j = i + 1, n
-            r = r + 1
-            direction(i, j) = CMPLX(rotation_step(r), 0.0_dp, KIND=dp)
-            direction(j, i) = -direction(i, j)
-            r = r + 1
-            direction(i, j) = direction(i, j) + &
-                              CMPLX(0.0_dp, rotation_step(r), KIND=dp)
-            direction(j, i) = direction(j, i) + &
-                              CMPLX(0.0_dp, rotation_step(r), KIND=dp)
-         END DO
-      END DO
-      CPASSERT(r == nrotation)
+      CALL qs_ot_unpack_rotation_step(rotation_step, direction)
 
       step_scale = MAX(1.0_dp, MAXVAL(ABS(direction)))
       step = 1.0E-5_dp/step_scale
@@ -703,6 +709,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: rotation_hessian, rayleigh_response
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: difference_step
 
+      COMPLEX(dp), ALLOCATABLE                           :: gradient(:, :), gradient_minus(:, :), &
+                                                            gradient_plus(:, :)
       COMPLEX(KIND=dp)                                   :: perturbation
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: base_hamiltonian, generator_minus, &
                                                             generator_plus
@@ -710,8 +718,6 @@ CONTAINS
       REAL(KIND=dp)                                      :: step
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: occupation_scale, rayleigh, &
                                                             rayleigh_minus, rayleigh_plus
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: gradient_imag, gradient_minus_imag, &
-         gradient_minus_real, gradient_plus_imag, gradient_plus_real, gradient_real
       TYPE(local_gemm_ctxt_type)                         :: gemm_ctx
       TYPE(qs_ot_rotation_work_type)                     :: rotation_work
 
@@ -732,9 +738,7 @@ CONTAINS
 
       ALLOCATE (base_hamiltonian(n, n), generator_minus(n, n), generator_plus(n, n), &
                 occupation_scale(n), rayleigh(n), rayleigh_minus(n), &
-                rayleigh_plus(n), gradient_imag(n, n), gradient_minus_imag(n, n), &
-                gradient_minus_real(n, n), gradient_plus_imag(n, n), &
-                gradient_plus_real(n, n), gradient_real(n, n))
+                rayleigh_plus(n), gradient_minus(n, n), gradient_plus(n, n), gradient(n, n))
 
       CALL qs_ot_prepare_rotation_work(rotation_work, n)
       CALL gemm_ctx%create(LOCAL_GEMM_PU_HOST, timing=.FALSE.)
@@ -746,15 +750,15 @@ CONTAINS
                          (0.0_dp, 0.0_dp), base_hamiltonian, n)
       occupation_scale(:) = 2.0_dp*kpoint_weight*occupation(:)
       CALL qs_ot_dense_rotation_gradient(base_hamiltonian, occupation_scale, &
-                                         gradient_real, gradient_imag, rayleigh, rotation_work, gemm_ctx)
+                                         gradient, rayleigh, rotation_work, gemm_ctx)
 
       r = 0
       DO i = 1, n - 1
          DO j = i + 1, n
             r = r + 1
-            rotation_gradient(r) = gradient_real(i, j)
+            rotation_gradient(r) = gradient(i, j)%re
             r = r + 1
-            rotation_gradient(r) = gradient_imag(i, j)
+            rotation_gradient(r) = gradient(i, j)%im
          END DO
       END DO
       CPASSERT(r == nrotation)
@@ -775,13 +779,13 @@ CONTAINS
                CALL qs_ot_rotation_state_local(generator_plus, rotation_work, gemm_ctx)
                CPASSERT(rotation_work%info == 0)
                CALL qs_ot_dense_rotation_gradient(base_hamiltonian, occupation_scale, &
-                                                  gradient_plus_real, gradient_plus_imag, rayleigh_plus, rotation_work, gemm_ctx)
+                                                  gradient_plus, rayleigh_plus, rotation_work, gemm_ctx)
                CALL qs_ot_rotation_state_local(generator_minus, rotation_work, gemm_ctx)
                CPASSERT(rotation_work%info == 0)
                CALL qs_ot_dense_rotation_gradient(base_hamiltonian, occupation_scale, &
-                                                  gradient_minus_real, gradient_minus_imag, rayleigh_minus, rotation_work, gemm_ctx)
+                                                  gradient_minus, rayleigh_minus, rotation_work, gemm_ctx)
                CALL qs_ot_pack_rotation_response( &
-                  gradient_plus_real, gradient_plus_imag, gradient_minus_real, gradient_minus_imag, &
+                  gradient_plus, gradient_minus, &
                   rayleigh_plus, rayleigh_minus, step, rotation_hessian(:, s), &
                   rayleigh_response(:, s))
             END DO
@@ -792,17 +796,14 @@ CONTAINS
 
       CALL gemm_ctx%destroy()
       DEALLOCATE (base_hamiltonian, generator_minus, generator_plus, occupation_scale, &
-                  rayleigh, rayleigh_minus, rayleigh_plus, gradient_imag, gradient_minus_imag, &
-                  gradient_minus_real, gradient_plus_imag, gradient_plus_real, gradient_real)
+                  rayleigh, rayleigh_minus, rayleigh_plus, gradient_minus, gradient_plus, gradient)
 
    END SUBROUTINE qs_ot_finite_rotation_response
 
 ! **************************************************************************************************
 !> \brief pack one finite complex rotation response column
-!> \param gradient_plus_real real gradient at the positive endpoint
-!> \param gradient_plus_imag imaginary gradient at the positive endpoint
-!> \param gradient_minus_real real gradient at the negative endpoint
-!> \param gradient_minus_imag imaginary gradient at the negative endpoint
+!> \param gradient_plus gradient at the positive endpoint
+!> \param gradient_minus gradient at the negative endpoint
 !> \param rayleigh_plus Rayleigh energies at the positive endpoint
 !> \param rayleigh_minus Rayleigh energies at the negative endpoint
 !> \param step central finite-difference step
@@ -810,22 +811,18 @@ CONTAINS
 !> \param rayleigh_column packed Rayleigh-response column
 ! **************************************************************************************************
    SUBROUTINE qs_ot_pack_rotation_response( &
-      gradient_plus_real, gradient_plus_imag, gradient_minus_real, gradient_minus_imag, &
+      gradient_plus, gradient_minus, &
       rayleigh_plus, rayleigh_minus, step, hessian_column, rayleigh_column)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: gradient_plus_real, gradient_plus_imag, &
-                                                            gradient_minus_real, &
-                                                            gradient_minus_imag
+      COMPLEX(dp), INTENT(IN)                            :: gradient_plus(:, :), gradient_minus(:, :)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: rayleigh_plus, rayleigh_minus
       REAL(KIND=dp), INTENT(IN)                          :: step
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: hessian_column, rayleigh_column
 
       INTEGER                                            :: i, j, n, r
 
-      n = SIZE(gradient_plus_real, 1)
-      CPASSERT(ALL(SHAPE(gradient_plus_real) == [n, n]))
-      CPASSERT(ALL(SHAPE(gradient_plus_imag) == [n, n]))
-      CPASSERT(ALL(SHAPE(gradient_minus_real) == [n, n]))
-      CPASSERT(ALL(SHAPE(gradient_minus_imag) == [n, n]))
+      n = SIZE(gradient_plus, 1)
+      CPASSERT(ALL(SHAPE(gradient_plus) == [n, n]))
+      CPASSERT(ALL(SHAPE(gradient_minus) == [n, n]))
       CPASSERT(SIZE(hessian_column) == n*(n - 1))
       CPASSERT(SIZE(rayleigh_column) == n)
 
@@ -834,10 +831,10 @@ CONTAINS
          DO j = i + 1, n
             r = r + 1
             hessian_column(r) = &
-               (gradient_plus_real(i, j) - gradient_minus_real(i, j))/(2.0_dp*step)
+               (gradient_plus(i, j)%re - gradient_minus(i, j)%re)/(2.0_dp*step)
             r = r + 1
             hessian_column(r) = &
-               (gradient_plus_imag(i, j) - gradient_minus_imag(i, j))/(2.0_dp*step)
+               (gradient_plus(i, j)%im - gradient_minus(i, j)%im)/(2.0_dp*step)
          END DO
       END DO
       rayleigh_column(:) = (rayleigh_plus(:) - rayleigh_minus(:))/(2.0_dp*step)
@@ -848,17 +845,16 @@ CONTAINS
 !> \brief Rotation gradient and projected-Hamiltonian diagonal from an already prepared rotation.
 !> \param base_hamiltonian fixed Hamiltonian in the unrotated REF basis
 !> \param occupation_scale twice the weighted occupations
-!> \param gradient_real real-antisymmetric gradient component
-!> \param gradient_imag imaginary-symmetric gradient component
+!> \param gradient anti-Hermitian generator gradient
 !> \param rayleigh diagonal of the rotated Hamiltonian
 !> \param w rotation state and private scratch
 !> \param gemm_ctx caller-owned GEMM context
 ! **************************************************************************************************
    SUBROUTINE qs_ot_dense_rotation_gradient( &
-      base_hamiltonian, occupation_scale, gradient_real, gradient_imag, rayleigh, w, gemm_ctx)
+      base_hamiltonian, occupation_scale, gradient, rayleigh, w, gemm_ctx)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: base_hamiltonian(:, :)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: occupation_scale
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: gradient_real, gradient_imag
+      COMPLEX(dp), INTENT(OUT)                           :: gradient(:, :)
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: rayleigh
       TYPE(qs_ot_rotation_work_type), INTENT(INOUT)      :: w
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx
@@ -878,21 +874,21 @@ CONTAINS
       DO j = 1, n
          w%work(:, j) = occupation_scale(j)*w%work(:, j)
       END DO
-      CALL qs_ot_rotation_pullback_local(w, gemm_ctx, gradient_real, gradient_imag)
+      CALL qs_ot_rotation_pullback_local(w, gemm_ctx, gradient)
 
    END SUBROUTINE qs_ot_dense_rotation_gradient
 
 ! **************************************************************************************************
 !> \brief Pull back dE/dU through exp(A) and project onto anti-Hermitian generator coordinates.
+!>        The real part is antisymmetric and the imaginary part is symmetric.
 !> \param w prepared rotation spectrum; work contains dE/dU on entry and is overwritten
 !> \param gemm_ctx caller-owned GEMM context
-!> \param gradient_real real-antisymmetric gradient component
-!> \param gradient_imag imaginary-symmetric gradient component
+!> \param gradient anti-Hermitian generator gradient
 ! **************************************************************************************************
-   SUBROUTINE qs_ot_rotation_pullback_local(w, gemm_ctx, gradient_real, gradient_imag)
+   SUBROUTINE qs_ot_rotation_pullback_local(w, gemm_ctx, gradient)
       TYPE(qs_ot_rotation_work_type), INTENT(INOUT)      :: w
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx
-      REAL(KIND=dp), INTENT(OUT)                         :: gradient_real(:, :), gradient_imag(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: gradient(:, :)
 
       INTEGER                                            :: i, j, n
 
@@ -913,8 +909,7 @@ CONTAINS
                          (0.0_dp, 0.0_dp), w%work, n)
       DO j = 1, n
          DO i = 1, n
-            gradient_real(i, j) = REAL(w%work(i, j), KIND=dp) - REAL(w%work(j, i), KIND=dp)
-            gradient_imag(i, j) = AIMAG(w%work(i, j)) + AIMAG(w%work(j, i))
+            gradient(i, j) = w%work(i, j) - CONJG(w%work(j, i))
          END DO
       END DO
    END SUBROUTINE qs_ot_rotation_pullback_local
@@ -2030,27 +2025,24 @@ CONTAINS
             IF (ALLOCATED(work(j)%sc0)) THEN
                IF (n /= work(j)%n .OR. k /= work(j)%k) THEN
                   DEALLOCATE (work(j)%sc0, work(j)%target, work(j)%os, work(j)%r, &
-                              work(j)%buf1, work(j)%buf2, work(j)%vectors, work(j)%values)
+                              work(j)%buf1, work(j)%values)
                END IF
             END IF
             IF (.NOT. ALLOCATED(work(j)%sc0)) THEN
-               ALLOCATE (work(j)%sc0(n, k, 2), work(j)%target(n, k, 2), work(j)%os(k, k, 2), &
-                         work(j)%r(k, k, 2), work(j)%buf1(k, k, 2), work(j)%buf2(k, k, 2), &
-                         work(j)%vectors(k, k), work(j)%values(k))
+               ALLOCATE (work(j)%sc0(n, k), work(j)%target(n, k), work(j)%os(k, k), &
+                         work(j)%r(k, k), work(j)%buf1(k, k), work(j)%values(k))
                work(j)%n = n
                work(j)%k = k
             END IF
-            CALL cp_cfm_local_workspace_prepare(work(j)%solver, k, work(j)%vectors)
-            CALL qs_ot_load_local_pair(matrix_in(1, j)%matrix, matrix_in(2, j)%matrix, work(j)%sc0)
-            CALL qs_ot_load_local_pair(matrix_out(1, j)%matrix, matrix_out(2, j)%matrix, work(j)%target)
+            CALL cp_cfm_local_workspace_prepare(work(j)%solver, k, work(j)%r)
+            CALL copy_dbcsr_to_local(matrix_in(1, j)%matrix, matrix_in(2, j)%matrix, work(j)%sc0)
+            CALL copy_dbcsr_to_local(matrix_out(1, j)%matrix, matrix_out(2, j)%matrix, work(j)%target)
          END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) &
 !$OMP SHARED(work,nbatch) PRIVATE(eval_threshold)
          DO j = 1, nbatch
-            CALL qs_ot_complex_multiply_local('C', 'N', work(j)%sc0, work(j)%target, &
-                                              work(j)%os, work(j)%buf2(:, :, 1), work(j)%gemm_ctx)
-            work(j)%vectors(:, :) = CMPLX(work(j)%os(:, :, 1), work(j)%os(:, :, 2), KIND=dp)
-            CALL cp_cfm_heevd_local(work(j)%vectors, info=work(j)%info, ws=work(j)%solver)
+            CALL qs_ot_complex_multiply_local('C', 'N', work(j)%sc0, work(j)%target, work(j)%r, work(j)%gemm_ctx)
+            CALL cp_cfm_heevd_local(work(j)%r, info=work(j)%info, ws=work(j)%solver)
             IF (work(j)%info /= 0) CYCLE
             eval_threshold = 100.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(work(j)%solver%evals)))
             IF (MINVAL(work(j)%solver%evals) <= eval_threshold) THEN
@@ -2058,15 +2050,13 @@ CONTAINS
                CYCLE
             END IF
             work(j)%values(:) = 1.0_dp/work(j)%solver%evals(:)
-            work(j)%r(:, :, 1) = REAL(work(j)%vectors, KIND=dp)
-            work(j)%r(:, :, 2) = AIMAG(work(j)%vectors)
             CALL qs_ot_spectral_matrix_local(work(j), matrix=work(j)%os)
          END DO
 !$OMP END PARALLEL DO
          DO j = 1, nbatch
             IF (work(j)%info /= 0) CYCLE
             i = channels(first + j - 1)
-            CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_os, qs_ot_env(i)%matrix_os_im, work(j)%os)
+            CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_os, qs_ot_env(i)%matrix_os_im, work(j)%os)
             qs_ot_env(i)%os_valid = .TRUE.
          END DO
       END DO
@@ -2261,19 +2251,17 @@ CONTAINS
             i = first + j - 1
             CALL dbcsr_get_info(qs_ot_env(i)%matrix_x, nfullrows_total=n, nfullcols_total=k)
             CALL qs_ot_allocate_local_work(work(j), n, k)
-            IF (.NOT. ALLOCATED(work(j)%zx)) ALLOCATE (work(j)%zx(n, k), work(j)%zsx(n, k))
             work(j)%do_rotation = qs_ot_env(i)%settings%do_rotation .AND. .NOT. initial
             IF (.NOT. initial .OR. ref) CALL qs_ot_prepare_local_spectrum(work(j))
             IF (work(j)%do_rotation) THEN
-               CALL qs_ot_load_local_pair(qs_ot_env(i)%rot_mat_x, qs_ot_env(i)%rot_mat_x_im, work(j)%rot)
+               CALL copy_dbcsr_to_local(qs_ot_env(i)%rot_mat_x, qs_ot_env(i)%rot_mat_x_im, work(j)%rot)
             END IF
             IF (initial) THEN
-               work(j)%x(:, :, 1) = REAL(matrix_c(i)%matrix%local_data(1:n, 1:k), KIND=dp)
-               work(j)%x(:, :, 2) = AIMAG(matrix_c(i)%matrix%local_data(1:n, 1:k))
+               work(j)%x(:, :) = matrix_c(i)%matrix%local_data(1:n, 1:k)
             ELSE
-               CALL qs_ot_load_local_pair(qs_ot_env(i)%matrix_x, qs_ot_env(i)%matrix_x_im, work(j)%x)
+               CALL copy_dbcsr_to_local(qs_ot_env(i)%matrix_x, qs_ot_env(i)%matrix_x_im, work(j)%x)
                IF (.NOT. ref) THEN
-                  CALL qs_ot_load_local_pair(qs_ot_env(i)%matrix_c0, qs_ot_env(i)%matrix_c0_im, work(j)%c0)
+                  CALL copy_dbcsr_to_local(qs_ot_env(i)%matrix_c0, qs_ot_env(i)%matrix_c0_im, work(j)%c0)
                END IF
             END IF
          END DO
@@ -2282,7 +2270,8 @@ CONTAINS
          DO j = 1, nbatch
             i = first + j - 1
             IF (work(j)%do_rotation) THEN
-               CALL qs_ot_generate_rotation_local(work(j))
+               CALL qs_ot_rotation_state_local(work(j)%rot, work(j)%rotation, work(j)%gemm_ctx)
+               work(j)%info = work(j)%rotation%info
                IF (work(j)%info /= 0) CYCLE
             END IF
             CALL qs_ot_orbitals_local(work(j), matrix_s(i)%matrix%local_data, ref, update, initial)
@@ -2290,13 +2279,13 @@ CONTAINS
             IF (initial) CYCLE
             IF (work(j)%do_rotation) THEN
                ! IRAC retraction updates X to Q; rotate only the physical orbitals.
-               CALL qs_ot_complex_multiply_local('N', 'N', work(j)%out, work(j)%rot, &
-                                                 work(j)%buf_nk, work(j)%tmp, work(j)%gemm_ctx)
-               work(j)%out(:, :, :) = work(j)%buf_nk(:, :, :)
+               CALL qs_ot_complex_multiply_local('N', 'N', work(j)%out, work(j)%rotation%u, &
+                                                 work(j)%buf_nk, work(j)%gemm_ctx)
+               work(j)%out(:, :) = work(j)%buf_nk(:, :)
             END IF
             n = work(j)%n
             k = work(j)%k
-            matrix_c(i)%matrix%local_data(1:n, 1:k) = CMPLX(work(j)%out(:, :, 1), work(j)%out(:, :, 2), KIND=dp)
+            matrix_c(i)%matrix%local_data(1:n, 1:k) = work(j)%out(:, :)
          END DO
 !$OMP END PARALLEL DO
          DO j = 1, nbatch
@@ -2304,24 +2293,24 @@ CONTAINS
             IF (work(j)%info /= 0) CPABORT('Local complex OT diagonalization failed')
             i = first + j - 1
             IF (work(j)%do_rotation) THEN
-               CALL qs_ot_store_local_pair(qs_ot_env(i)%rot_mat_u, qs_ot_env(i)%rot_mat_u_im, work(j)%rot)
+               CALL copy_local_to_dbcsr(qs_ot_env(i)%rot_mat_u, qs_ot_env(i)%rot_mat_u_im, work(j)%rotation%u)
             END IF
             IF (initial) THEN
-               CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_c0, qs_ot_env(i)%matrix_c0_im, work(j)%out)
-               CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_sc0, qs_ot_env(i)%matrix_sc0_im, work(j)%buf_nk)
+               CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_c0, qs_ot_env(i)%matrix_c0_im, work(j)%out)
+               CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_sc0, qs_ot_env(i)%matrix_sc0_im, work(j)%buf_nk)
                IF (.NOT. ref) CYCLE
             END IF
-            CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_sx, qs_ot_env(i)%matrix_sx_im, work(j)%sx)
+            CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_sx, qs_ot_env(i)%matrix_sx_im, work(j)%sx)
             IF (ref) THEN
-               CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_ref_inv_sqrt, &
-                                           qs_ot_env(i)%matrix_ref_inv_sqrt_im, work(j)%sinp)
-               IF (update .OR. initial) CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_x, qs_ot_env(i)%matrix_x_im, work(j)%x)
+               CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_ref_inv_sqrt, &
+                                        qs_ot_env(i)%matrix_ref_inv_sqrt_im, work(j)%sinp)
+               IF (update .OR. initial) CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_x, qs_ot_env(i)%matrix_x_im, work(j)%x)
                CYCLE
             END IF
-            CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_p, qs_ot_env(i)%matrix_p_im, work(j)%buf3)
-            CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_r, qs_ot_env(i)%matrix_r_im, work(j)%r)
-            CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_cosp, qs_ot_env(i)%matrix_cosp_im, work(j)%buf4)
-            CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_sinp, qs_ot_env(i)%matrix_sinp_im, work(j)%sinp)
+            CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_p, qs_ot_env(i)%matrix_p_im, work(j)%buf3)
+            CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_r, qs_ot_env(i)%matrix_r_im, work(j)%r)
+            CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_cosp, qs_ot_env(i)%matrix_cosp_im, work(j)%buf4)
+            CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_sinp, qs_ot_env(i)%matrix_sinp_im, work(j)%sinp)
             CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_cosp_b, work(j)%cosp_b)
             CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_sinp_b, work(j)%sinp_b)
             qs_ot_env(i)%evals(:) = work(j)%solver%evals(:)
@@ -2350,34 +2339,26 @@ CONTAINS
 
       INTEGER                                            :: i
 
-      w%zx(:, :) = CMPLX(w%x(:, :, 1), w%x(:, :, 2), KIND=dp)
       CALL w%gemm_ctx%gemm('N', 'N', w%n, w%k, w%n, (1.0_dp, 0.0_dp), overlap, SIZE(overlap, 1), &
-                           w%zx, w%n, (0.0_dp, 0.0_dp), w%zsx, w%n)
-      w%sx(:, :, 1) = REAL(w%zsx, dp)
-      w%sx(:, :, 2) = AIMAG(w%zsx)
+                           w%x, w%n, (0.0_dp, 0.0_dp), w%sx, w%n)
       IF (PRESENT(initialize)) THEN
          IF (initialize) THEN
             ! Keep the incoming SC0, as in the distributed initializer. IRAC may
             ! subsequently normalize C0 and accept a different X/SX pair.
-            w%buf_nk(:, :, :) = w%sx(:, :, :)
+            w%buf_nk(:, :) = w%sx(:, :)
             IF (.NOT. ref) THEN
-               w%out(:, :, :) = w%x(:, :, :)
+               w%out(:, :) = w%x(:, :)
                w%info = 0
                RETURN
             END IF
          END IF
       END IF
-      CALL w%gemm_ctx%gemm('C', 'N', w%k, w%k, w%n, (1.0_dp, 0.0_dp), w%zx, w%n, &
-                           w%zsx, w%n, (0.0_dp, 0.0_dp), w%vectors, w%k)
+      CALL w%gemm_ctx%gemm('C', 'N', w%k, w%k, w%n, (1.0_dp, 0.0_dp), w%x, w%n, &
+                           w%sx, w%n, (0.0_dp, 0.0_dp), w%r, w%k)
       ! STRICT also stores X^H S X in the OT state. The eigensolver overwrites its input.
-      IF (.NOT. ref) THEN
-         w%buf3(:, :, 1) = REAL(w%vectors, KIND=dp)
-         w%buf3(:, :, 2) = AIMAG(w%vectors)
-      END IF
-      CALL cp_cfm_heevd_local(w%vectors, info=w%info, ws=w%solver)
+      IF (.NOT. ref) w%buf3(:, :) = w%r(:, :)
+      CALL cp_cfm_heevd_local(w%r, info=w%info, ws=w%solver)
       IF (w%info /= 0) RETURN
-      w%r(:, :, 1) = REAL(w%vectors, KIND=dp)
-      w%r(:, :, 2) = AIMAG(w%vectors)
       IF (ref) THEN
          IF (ANY(w%solver%evals <= EPSILON(1.0_dp))) THEN
             w%info = -1
@@ -2385,19 +2366,16 @@ CONTAINS
          END IF
          w%values(:) = 1.0_dp/SQRT(w%solver%evals(:))
          CALL qs_ot_spectral_matrix_local(w, matrix=w%sinp)
-         CALL qs_ot_complex_multiply_local('N', 'N', w%x, w%sinp, w%out, w%tmp, w%gemm_ctx)
+         CALL qs_ot_complex_multiply_local('N', 'N', w%x, w%sinp, w%out, w%gemm_ctx)
          IF (update) THEN
-            w%x(:, :, :) = w%out(:, :, :)
-            w%sinp(:, :, :) = 0.0_dp
+            w%x(:, :) = w%out(:, :)
+            w%sinp(:, :) = 0.0_dp
             DO i = 1, w%k
-               w%sinp(i, i, 1) = 1.0_dp
+               w%sinp(i, i) = 1.0_dp
             END DO
             ! Use the retracted X for SX, keeping the initial SC0 in buf_nk.
-            w%zx(:, :) = CMPLX(w%x(:, :, 1), w%x(:, :, 2), KIND=dp)
             CALL w%gemm_ctx%gemm('N', 'N', w%n, w%k, w%n, (1.0_dp, 0.0_dp), overlap, SIZE(overlap, 1), &
-                                 w%zx, w%n, (0.0_dp, 0.0_dp), w%zsx, w%n)
-            w%sx(:, :, 1) = REAL(w%zsx, dp)
-            w%sx(:, :, 2) = AIMAG(w%zsx)
+                                 w%x, w%n, (0.0_dp, 0.0_dp), w%sx, w%n)
          END IF
          RETURN
       END IF
@@ -2407,30 +2385,28 @@ CONTAINS
       w%values(:) = SQRT(w%solver%evals(:))
       CALL qs_ot_spectral_kernel(w%values, w%values, w%cosp_b, .TRUE.)
       CALL qs_ot_spectral_kernel(w%values, w%values, w%sinp_b, .FALSE.)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%c0, w%buf4, w%out, w%tmp, w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%x, w%sinp, w%buf_nk, w%tmp, w%gemm_ctx)
-      w%out(:, :, :) = w%out(:, :, :) + w%buf_nk(:, :, :)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%c0, w%buf4, w%out, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%x, w%sinp, w%out, w%gemm_ctx, add=1.0_dp)
    END SUBROUTINE qs_ot_orbitals_local
 
 ! **************************************************************************************************
 !> \brief Reconstruct one spectral matrix function from the local eigenvectors.
 !> \param w private eigenvectors, eigenvalues and scratch
 !> \param cosine select cos/sinc(sqrt(P)); if absent, use the supplied spectral values
-!> \param matrix dense real/imaginary result
+!> \param matrix dense complex result
 ! **************************************************************************************************
    SUBROUTINE qs_ot_spectral_matrix_local(w, cosine, matrix)
       TYPE(qs_ot_local_work_type), INTENT(INOUT)         :: w
       LOGICAL, INTENT(IN), OPTIONAL                      :: cosine
-      REAL(dp), CONTIGUOUS, INTENT(INOUT)                :: matrix(:, :, :)
+      COMPLEX(dp), CONTIGUOUS, INTENT(INOUT)             :: matrix(:, :)
 
       INTEGER                                            :: i
 
       IF (PRESENT(cosine)) CALL qs_ot_spectral_values(w%solver%evals, w%values, cosine)
       DO i = 1, w%k
-         w%buf1(:, i, 1) = w%r(:, i, 1)*w%values(i)
-         w%buf1(:, i, 2) = w%r(:, i, 2)*w%values(i)
+         w%buf1(:, i) = w%r(:, i)*w%values(i)
       END DO
-      CALL qs_ot_complex_multiply_local('N', 'C', w%buf1, w%r, matrix, w%buf2(:, :, 1), w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'C', w%buf1, w%r, matrix, w%gemm_ctx)
    END SUBROUTINE qs_ot_spectral_matrix_local
 
 ! **************************************************************************************************
@@ -2445,14 +2421,13 @@ CONTAINS
 
       IF (ALLOCATED(w%x)) THEN
          IF (n == w%n .AND. k == w%k) RETURN
-         IF (ALLOCATED(w%zx)) DEALLOCATE (w%zx, w%zsx)
          DEALLOCATE (w%x, w%sx, w%c0, w%out, w%r, w%sinp, w%buf1, w%buf2, w%buf3, w%buf4, &
-                     w%buf_nk, w%sinp_b, w%cosp_b, w%tmp)
+                     w%buf_nk, w%sinp_b, w%cosp_b)
       END IF
-      ALLOCATE (w%x(n, k, 2), w%sx(n, k, 2), w%c0(n, k, 2), w%out(n, k, 2), &
-                w%r(k, k, 2), w%sinp(k, k, 2), w%buf1(k, k, 2), w%buf2(k, k, 2), &
-                w%buf3(k, k, 2), w%buf4(k, k, 2), w%buf_nk(n, k, 2), &
-                w%sinp_b(k, k), w%cosp_b(k, k), w%tmp(n, k))
+      ALLOCATE (w%x(n, k), w%sx(n, k), w%c0(n, k), w%out(n, k), &
+                w%r(k, k), w%sinp(k, k), w%buf1(k, k), w%buf2(k, k), &
+                w%buf3(k, k), w%buf4(k, k), w%buf_nk(n, k), &
+                w%sinp_b(k, k), w%cosp_b(k, k))
       w%n = n
       w%k = k
    END SUBROUTINE qs_ot_allocate_local_work
@@ -2464,48 +2439,19 @@ CONTAINS
    SUBROUTINE qs_ot_prepare_local_spectrum(w)
       TYPE(qs_ot_local_work_type), INTENT(INOUT)         :: w
 
-      IF (ALLOCATED(w%vectors)) THEN
-         IF (SIZE(w%vectors, 1) /= w%k) DEALLOCATE (w%vectors, w%values)
+      IF (ALLOCATED(w%values)) THEN
+         IF (SIZE(w%values) /= w%k) DEALLOCATE (w%values)
       END IF
-      IF (.NOT. ALLOCATED(w%vectors)) ALLOCATE (w%vectors(w%k, w%k), w%values(w%k))
-      CALL cp_cfm_local_workspace_prepare(w%solver, w%k, w%vectors)
+      IF (.NOT. ALLOCATED(w%values)) ALLOCATE (w%values(w%k))
+      CALL cp_cfm_local_workspace_prepare(w%solver, w%k, w%r)
       IF (w%do_rotation) THEN
          CALL qs_ot_prepare_rotation_work(w%rotation, w%k)
          IF (ALLOCATED(w%rot)) THEN
             IF (SIZE(w%rot, 1) /= w%k) DEALLOCATE (w%rot, w%rot_g)
          END IF
-         IF (.NOT. ALLOCATED(w%rot)) ALLOCATE (w%rot(w%k, w%k, 2), w%rot_g(w%k, w%k, 2))
+         IF (.NOT. ALLOCATED(w%rot)) ALLOCATE (w%rot(w%k, w%k), w%rot_g(w%k, w%k))
       END IF
    END SUBROUTINE qs_ot_prepare_local_spectrum
-
-! **************************************************************************************************
-!> \brief Evaluate a worker's rotation and retain its spectrum for the gradient pullback.
-!> \param w prepared storage; rot contains A on entry and U on return
-! **************************************************************************************************
-   SUBROUTINE qs_ot_generate_rotation_local(w)
-      TYPE(qs_ot_local_work_type), INTENT(INOUT)         :: w
-
-      w%vectors(:, :) = CMPLX(w%rot(:, :, 1), w%rot(:, :, 2), KIND=dp)
-      CALL qs_ot_rotation_state_local(w%vectors, w%rotation, w%gemm_ctx)
-      w%info = w%rotation%info
-      IF (w%info /= 0) RETURN
-      w%rot(:, :, 1) = REAL(w%rotation%u, KIND=dp)
-      w%rot(:, :, 2) = AIMAG(w%rotation%u)
-   END SUBROUTINE qs_ot_generate_rotation_local
-
-! **************************************************************************************************
-!> \brief Write a dense complex pair back to two DBCSR matrices outside OpenMP.
-!> \param matrix_re real DBCSR output
-!> \param matrix_im imaginary DBCSR output
-!> \param dense dense real/imaginary pair
-! **************************************************************************************************
-   SUBROUTINE qs_ot_store_local_pair(matrix_re, matrix_im, dense)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_re, matrix_im
-      REAL(dp), INTENT(IN)                               :: dense(:, :, :)
-
-      CALL copy_local_to_dbcsr(matrix_re, dense(:, :, 1))
-      CALL copy_local_to_dbcsr(matrix_im, dense(:, :, 2))
-   END SUBROUTINE qs_ot_store_local_pair
 
 ! **************************************************************************************************
 !> \brief Evaluate independent, single-rank STRICT/IRAC gradients in bounded OpenMP batches.
@@ -2558,23 +2504,21 @@ CONTAINS
             IF (pass == 2) THEN
                DO j = 1, nbatch
                   i = first + j - 1
-                  CALL qs_ot_load_local_pair(matrix_hc_physical(i)%matrix, matrix_hc_physical_im(i)%matrix, work(j)%hc)
+                  CALL copy_dbcsr_to_local(matrix_hc_physical(i)%matrix, matrix_hc_physical_im(i)%matrix, work(j)%hc)
                END DO
             END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) &
 !$OMP SHARED(work,nbatch,ref,pass,npasses)
             DO j = 1, nbatch
                IF (ref) THEN
-                  CALL qs_ot_complex_multiply_local('N', 'N', work(j)%x, work(j)%sinp, &
-                                                    work(j)%c0, work(j)%tmp, work(j)%gemm_ctx)
+                  CALL qs_ot_complex_multiply_local('N', 'N', work(j)%x, work(j)%sinp, work(j)%c0, work(j)%gemm_ctx)
                END IF
                IF (work(j)%do_rotation) THEN
                   CALL qs_ot_rotation_gradient_local(work(j), ref, prepare=pass == 1, physical=pass == npasses)
                   IF (work(j)%info /= 0) CYCLE
                END IF
                IF (ref) THEN
-                  CALL qs_ot_complex_multiply_local('C', 'N', work(j)%c0, work(j)%hc, &
-                                                    work(j)%buf3, work(j)%buf2(:, :, 1), work(j)%gemm_ctx)
+                  CALL qs_ot_complex_multiply_local('C', 'N', work(j)%c0, work(j)%hc, work(j)%buf3, work(j)%gemm_ctx)
                   IF (.NOT. work(j)%filtered) CALL qs_ot_ref_gradient_local(work(j))
                ELSE
                   CALL qs_ot_strict_gradient_local(work(j))
@@ -2592,10 +2536,10 @@ CONTAINS
                DO j = 1, nbatch
                   IF (.NOT. work(j)%filtered) CYCLE
                   i = first + j - 1
-                  CALL qs_ot_store_local_pair(qs_ot_env(i)%buf1_k_k_sym, qs_ot_env(i)%buf2_k_k_sym, work(j)%buf3)
+                  CALL copy_local_to_dbcsr(qs_ot_env(i)%buf1_k_k_sym, qs_ot_env(i)%buf2_k_k_sym, work(j)%buf3)
                   CALL dbcsr_filter(qs_ot_env(i)%buf1_k_k_sym, qs_ot_env(i)%settings%eps_irac_filter_matrix)
                   CALL dbcsr_filter(qs_ot_env(i)%buf2_k_k_sym, qs_ot_env(i)%settings%eps_irac_filter_matrix)
-                  CALL qs_ot_load_local_pair(qs_ot_env(i)%buf1_k_k_sym, qs_ot_env(i)%buf2_k_k_sym, work(j)%buf3)
+                  CALL copy_dbcsr_to_local(qs_ot_env(i)%buf1_k_k_sym, qs_ot_env(i)%buf2_k_k_sym, work(j)%buf3)
                END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) SHARED(work,nbatch)
                DO j = 1, nbatch
@@ -2606,10 +2550,10 @@ CONTAINS
             DO j = 1, nbatch
                i = first + j - 1
                IF (work(j)%do_rotation .AND. pass == npasses) THEN
-                  CALL qs_ot_store_local_pair(qs_ot_env(i)%rot_mat_u, qs_ot_env(i)%rot_mat_u_im, work(j)%rot)
-                  CALL qs_ot_store_local_pair(qs_ot_env(i)%rot_mat_gx, qs_ot_env(i)%rot_mat_gx_im, work(j)%rot_g)
+                  CALL copy_local_to_dbcsr(qs_ot_env(i)%rot_mat_u, qs_ot_env(i)%rot_mat_u_im, work(j)%rotation%u)
+                  CALL copy_local_to_dbcsr(qs_ot_env(i)%rot_mat_gx, qs_ot_env(i)%rot_mat_gx_im, work(j)%rot_g)
                END IF
-               CALL qs_ot_store_local_pair(qs_ot_env(i)%matrix_gx, qs_ot_env(i)%matrix_gx_im, work(j)%out)
+               CALL copy_local_to_dbcsr(qs_ot_env(i)%matrix_gx, qs_ot_env(i)%matrix_gx_im, work(j)%out)
                IF (work(j)%filtered) THEN
                   CALL dbcsr_filter(qs_ot_env(i)%matrix_gx, qs_ot_env(i)%settings%eps_irac_filter_matrix)
                   CALL dbcsr_filter(qs_ot_env(i)%matrix_gx_im, qs_ot_env(i)%settings%eps_irac_filter_matrix)
@@ -2639,35 +2583,32 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: ref, prepare, physical
 
       IF (prepare) THEN
-         CALL qs_ot_generate_rotation_local(w)
+         CALL qs_ot_rotation_state_local(w%rot, w%rotation, w%gemm_ctx)
+         w%info = w%rotation%info
          IF (w%info /= 0) RETURN
          IF (ref) THEN
-            w%vectors(:, :) = CMPLX(w%sinp(:, :, 1), w%sinp(:, :, 2), KIND=dp)
-            CALL cp_cfm_heevd_local(w%vectors, info=w%info, ws=w%solver)
+            w%r(:, :) = w%sinp(:, :)
+            CALL cp_cfm_heevd_local(w%r, info=w%info, ws=w%solver)
             IF (w%info /= 0) RETURN
             IF (ANY(w%solver%evals <= EPSILON(1.0_dp))) THEN
                w%info = -1
                RETURN
             END IF
-            w%r(:, :, 1) = REAL(w%vectors, KIND=dp)
-            w%r(:, :, 2) = AIMAG(w%vectors)
          END IF
       END IF
       IF (physical) THEN
          IF (ref) THEN
-            CALL qs_ot_complex_multiply_local('C', 'N', w%c0, w%hc, w%buf3, w%buf2(:, :, 1), w%gemm_ctx)
+            CALL qs_ot_complex_multiply_local('C', 'N', w%c0, w%hc, w%rotation%work, w%gemm_ctx)
          ELSE
             ! Q(X) = C0*cos(sqrt(P)) + X*sinc(sqrt(P)), preserving C0 and the STRICT kernels.
-            CALL qs_ot_complex_multiply_local('N', 'N', w%c0, w%cosp, w%out, w%tmp, w%gemm_ctx)
-            CALL qs_ot_complex_multiply_local('N', 'N', w%x, w%sinp, w%buf_nk, w%tmp, w%gemm_ctx)
-            w%out(:, :, :) = w%out(:, :, :) + w%buf_nk(:, :, :)
-            CALL qs_ot_complex_multiply_local('C', 'N', w%out, w%hc, w%buf3, w%buf2(:, :, 1), w%gemm_ctx)
+            CALL qs_ot_complex_multiply_local('N', 'N', w%c0, w%cosp, w%out, w%gemm_ctx)
+            CALL qs_ot_complex_multiply_local('N', 'N', w%x, w%sinp, w%out, w%gemm_ctx, add=1.0_dp)
+            CALL qs_ot_complex_multiply_local('C', 'N', w%out, w%hc, w%rotation%work, w%gemm_ctx)
          END IF
-         w%rotation%work(:, :) = CMPLX(w%buf3(:, :, 1), w%buf3(:, :, 2), KIND=dp)
-         CALL qs_ot_rotation_pullback_local(w%rotation, w%gemm_ctx, w%rot_g(:, :, 1), w%rot_g(:, :, 2))
+         CALL qs_ot_rotation_pullback_local(w%rotation, w%gemm_ctx, w%rot_g)
       END IF
-      CALL qs_ot_complex_multiply_local('N', 'C', w%hc, w%rot, w%buf_nk, w%tmp, w%gemm_ctx)
-      w%hc(:, :, :) = w%buf_nk(:, :, :)
+      CALL qs_ot_complex_multiply_local('N', 'C', w%hc, w%rotation%u, w%buf_nk, w%gemm_ctx)
+      w%hc(:, :) = w%buf_nk(:, :)
    END SUBROUTINE qs_ot_rotation_gradient_local
 
 ! **************************************************************************************************
@@ -2680,28 +2621,26 @@ CONTAINS
       INTEGER                                            :: i, j
       REAL(dp)                                           :: denominator
 
-      CALL qs_ot_complex_multiply_local('N', 'N', w%sx, w%sinp, w%buf_nk, w%tmp, w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%buf_nk, w%buf3, w%c0, w%tmp, w%gemm_ctx)
-      w%c0(:, :, :) = w%hc(:, :, :) - w%c0(:, :, :)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%c0, w%sinp, w%out, w%tmp, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%sx, w%sinp, w%buf_nk, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%buf_nk, w%buf3, w%c0, w%gemm_ctx)
+      w%c0(:, :) = w%hc(:, :) - w%c0(:, :)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%c0, w%sinp, w%out, w%gemm_ctx)
       IF (.NOT. w%do_rotation) RETURN
 
       ! Solve P*Z+Z*P=antiherm(B), P=F^(-1), using the shared eigensystem of F.
-      w%buf1(:, :, 1) = 0.5_dp*(w%buf3(:, :, 1) - TRANSPOSE(w%buf3(:, :, 1)))
-      w%buf1(:, :, 2) = 0.5_dp*(w%buf3(:, :, 2) + TRANSPOSE(w%buf3(:, :, 2)))
-      CALL qs_ot_complex_multiply_local('N', 'N', w%buf1, w%r, w%buf2, w%buf3(:, :, 1), w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('C', 'N', w%r, w%buf2, w%buf1, w%buf3(:, :, 1), w%gemm_ctx)
+      w%buf1(:, :) = 0.5_dp*(w%buf3 - CONJG(TRANSPOSE(w%buf3)))
+      CALL qs_ot_complex_multiply_local('N', 'N', w%buf1, w%r, w%buf2, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('C', 'N', w%r, w%buf2, w%buf1, w%gemm_ctx)
       DO j = 1, w%k
          DO i = 1, w%k
             denominator = 1.0_dp/w%solver%evals(i) + 1.0_dp/w%solver%evals(j)
-            w%buf1(i, j, :) = w%buf1(i, j, :)/denominator
+            w%buf1(i, j) = w%buf1(i, j)/denominator
          END DO
       END DO
-      CALL qs_ot_complex_multiply_local('N', 'N', w%r, w%buf1, w%buf2, w%buf3(:, :, 1), w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'C', w%buf2, w%r, w%buf1, w%buf3(:, :, 1), w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%r, w%buf1, w%buf2, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'C', w%buf2, w%r, w%buf1, w%gemm_ctx)
       ! buf_nk still contains S*Q. Add the adjoint vertical contribution 2*S*Q*Z.
-      CALL qs_ot_complex_multiply_local('N', 'N', w%buf_nk, w%buf1, w%c0, w%tmp, w%gemm_ctx)
-      w%out(:, :, :) = w%out(:, :, :) + 2.0_dp*w%c0(:, :, :)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%buf_nk, w%buf1, w%out, w%gemm_ctx, add=2.0_dp)
    END SUBROUTINE qs_ot_ref_gradient_local
 
 ! **************************************************************************************************
@@ -2752,122 +2691,100 @@ CONTAINS
       IF (ALLOCATED(w%hc)) THEN
          IF (SIZE(w%hc, 1) /= n .OR. SIZE(w%hc, 2) /= k) DEALLOCATE (w%hc)
       END IF
-      IF (.NOT. ALLOCATED(w%hc)) ALLOCATE (w%hc(n, k, 2))
-      CALL qs_ot_load_local_pair(matrix_hc, matrix_hc_im, w%hc)
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_x, qs_ot_env%matrix_x_im, w%x)
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_sx, qs_ot_env%matrix_sx_im, w%sx)
+      IF (.NOT. ALLOCATED(w%hc)) ALLOCATE (w%hc(n, k))
+      CALL copy_dbcsr_to_local(matrix_hc, matrix_hc_im, w%hc)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_x, qs_ot_env%matrix_x_im, w%x)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_sx, qs_ot_env%matrix_sx_im, w%sx)
       w%do_rotation = qs_ot_env%settings%do_rotation
       IF (w%do_rotation) THEN
          CALL qs_ot_prepare_local_spectrum(w)
-         CALL qs_ot_load_local_pair(qs_ot_env%rot_mat_x, qs_ot_env%rot_mat_x_im, w%rot)
+         CALL copy_dbcsr_to_local(qs_ot_env%rot_mat_x, qs_ot_env%rot_mat_x_im, w%rot)
       END IF
       IF (qs_ot_env%settings%ot_algorithm == 'REF') THEN
-         CALL qs_ot_load_local_pair(qs_ot_env%matrix_ref_inv_sqrt, qs_ot_env%matrix_ref_inv_sqrt_im, w%sinp)
+         CALL copy_dbcsr_to_local(qs_ot_env%matrix_ref_inv_sqrt, qs_ot_env%matrix_ref_inv_sqrt_im, w%sinp)
          RETURN
       END IF
       IF (w%do_rotation) THEN
          IF (ALLOCATED(w%cosp)) THEN
             IF (SIZE(w%cosp, 1) /= k) DEALLOCATE (w%cosp)
          END IF
-         IF (.NOT. ALLOCATED(w%cosp)) ALLOCATE (w%cosp(k, k, 2))
-         CALL qs_ot_load_local_pair(qs_ot_env%matrix_cosp, qs_ot_env%matrix_cosp_im, w%cosp)
+         IF (.NOT. ALLOCATED(w%cosp)) ALLOCATE (w%cosp(k, k))
+         CALL copy_dbcsr_to_local(qs_ot_env%matrix_cosp, qs_ot_env%matrix_cosp_im, w%cosp)
       END IF
       CALL dbcsr_get_info(qs_ot_env%matrix_sc0, nfullcols_total=o)
       IF (ALLOCATED(w%sc0)) THEN
          IF (SIZE(w%sc0, 1) /= n .OR. SIZE(w%buf1_ortho, 2) /= k .OR. o /= SIZE(w%sc0, 2)) THEN
-            DEALLOCATE (w%sc0, w%target, w%os, w%buf1_ortho, w%buf2_ortho, w%tmp_ortho)
+            DEALLOCATE (w%sc0, w%target, w%os, w%buf1_ortho, w%buf2_ortho)
          END IF
       END IF
       IF (.NOT. ALLOCATED(w%sc0)) THEN
-         ALLOCATE (w%sc0(n, o, 2), w%target(n, o, 2), w%os(o, o, 2), &
-                   w%buf1_ortho(o, k, 2), w%buf2_ortho(o, k, 2), w%tmp_ortho(o, k))
+         ALLOCATE (w%sc0(n, o), w%target(n, o), w%os(o, o), &
+                   w%buf1_ortho(o, k), w%buf2_ortho(o, k))
       END IF
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_c0, qs_ot_env%matrix_c0_im, w%c0)
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_r, qs_ot_env%matrix_r_im, w%r)
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_sinp, qs_ot_env%matrix_sinp_im, w%sinp)
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_sc0, qs_ot_env%matrix_sc0_im, w%sc0)
-      CALL qs_ot_load_local_pair(qs_ot_env%matrix_os, qs_ot_env%matrix_os_im, w%os)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_c0, qs_ot_env%matrix_c0_im, w%c0)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_r, qs_ot_env%matrix_r_im, w%r)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_sinp, qs_ot_env%matrix_sinp_im, w%sinp)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_sc0, qs_ot_env%matrix_sc0_im, w%sc0)
+      CALL copy_dbcsr_to_local(qs_ot_env%matrix_os, qs_ot_env%matrix_os_im, w%os)
       CALL copy_dbcsr_to_local(qs_ot_env%matrix_sinp_b, w%sinp_b)
       CALL copy_dbcsr_to_local(qs_ot_env%matrix_cosp_b, w%cosp_b)
       IF (ASSOCIATED(qs_ot_env%preconditioner)) THEN
-         CALL qs_ot_load_local_pair(qs_ot_env%matrix_psc0, qs_ot_env%matrix_psc0_im, w%target)
+         CALL copy_dbcsr_to_local(qs_ot_env%matrix_psc0, qs_ot_env%matrix_psc0_im, w%target)
       ELSE
-         w%target(:, :, :) = w%sc0(:, :, :)
+         w%target(:, :) = w%sc0(:, :)
       END IF
    END SUBROUTINE qs_ot_load_local_work
 
 ! **************************************************************************************************
-!> \brief Pack a complex pair, allowing different sparse patterns in its two components.
-!> \param matrix_re real DBCSR matrix
-!> \param matrix_im imaginary DBCSR matrix
-!> \param dense dense real/imaginary pair
-! **************************************************************************************************
-   SUBROUTINE qs_ot_load_local_pair(matrix_re, matrix_im, dense)
-      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_re, matrix_im
-      REAL(dp), INTENT(OUT)                              :: dense(:, :, :)
-
-      CALL copy_dbcsr_to_local(matrix_re, dense(:, :, 1))
-      CALL copy_dbcsr_to_local(matrix_im, dense(:, :, 2))
-   END SUBROUTINE qs_ot_load_local_pair
-
-! **************************************************************************************************
-!> \brief Multiply dense real/imaginary pairs in the same four-product order as DBCSR.
+!> \brief Multiply local complex matrices, optionally accumulating into C.
 !> \param op_a N or C
 !> \param op_b N or C
 !> \param a left operand
 !> \param b right operand
 !> \param c result
-!> \param tmp real workspace, at least as large as one component of C
 !> \param gemm_ctx caller-owned GEMM context
+!> \param add if present, add this multiple of the product to C
 ! **************************************************************************************************
-   SUBROUTINE qs_ot_complex_multiply_local(op_a, op_b, a, b, c, tmp, gemm_ctx)
+   SUBROUTINE qs_ot_complex_multiply_local(op_a, op_b, a, b, c, gemm_ctx, add)
       CHARACTER(LEN=1), INTENT(IN)                       :: op_a, op_b
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: a(:, :, :), b(:, :, :)
-      REAL(dp), CONTIGUOUS, INTENT(INOUT)                :: c(:, :, :), tmp(:, :)
-      TYPE(local_gemm_ctxt_type)                         :: gemm_ctx
+      COMPLEX(dp), CONTIGUOUS, INTENT(IN)                :: a(:, :), b(:, :)
+      COMPLEX(dp), CONTIGUOUS, INTENT(INOUT)             :: c(:, :)
+      TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx
+      REAL(dp), INTENT(IN), OPTIONAL                     :: add
 
-      CHARACTER(LEN=1)                                   :: trans_a, trans_b
-      INTEGER                                            :: k, m, n
-      REAL(dp)                                           :: sign_a, sign_b
+      COMPLEX(dp)                                        :: alpha, beta
+      INTEGER                                            :: k
 
       CPASSERT(op_a == 'N' .OR. op_a == 'C')
       CPASSERT(op_b == 'N' .OR. op_b == 'C')
-      trans_a = MERGE('N', 'T', op_a == 'N')
-      trans_b = MERGE('N', 'T', op_b == 'N')
-      sign_a = MERGE(1.0_dp, -1.0_dp, op_a == 'N')
-      sign_b = MERGE(1.0_dp, -1.0_dp, op_b == 'N')
-      m = SIZE(c, 1)
-      n = SIZE(c, 2)
       k = MERGE(SIZE(a, 2), SIZE(a, 1), op_a == 'N')
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, 1.0_dp, a(:, :, 1), SIZE(a, 1), &
-                         b(:, :, 1), SIZE(b, 1), 0.0_dp, c(:, :, 1), SIZE(c, 1))
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, 1.0_dp, a(:, :, 2), SIZE(a, 1), &
-                         b(:, :, 2), SIZE(b, 1), 0.0_dp, tmp, SIZE(tmp, 1))
-      c(:, :, 1) = c(:, :, 1) - sign_a*sign_b*tmp(1:m, 1:n)
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, sign_b, a(:, :, 1), SIZE(a, 1), &
-                         b(:, :, 2), SIZE(b, 1), 0.0_dp, c(:, :, 2), SIZE(c, 1))
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, sign_a, a(:, :, 2), SIZE(a, 1), &
-                         b(:, :, 1), SIZE(b, 1), 0.0_dp, tmp, SIZE(tmp, 1))
-      c(:, :, 2) = c(:, :, 2) + tmp(1:m, 1:n)
+      alpha = 1.0_dp
+      beta = 0.0_dp
+      IF (PRESENT(add)) THEN
+         alpha = add
+         beta = 1.0_dp
+      END IF
+      CALL gemm_ctx%gemm(op_a, op_b, SIZE(c, 1), SIZE(c, 2), k, alpha, a, SIZE(a, 1), &
+                         b, SIZE(b, 1), beta, c, SIZE(c, 1))
    END SUBROUTINE qs_ot_complex_multiply_local
 
 ! **************************************************************************************************
 !> \brief Contract one STRICT term in the local eigenvector basis.
 !> \param w channel matrices and scratch
-!> \param orbital dense X or C0 pair
+!> \param orbital dense X or C0
 !> \param kernel real sinc or cos divided differences
 !> \param RESULT contraction in the eigenvector basis
 ! **************************************************************************************************
    SUBROUTINE qs_ot_strict_frechet_local(w, orbital, kernel, RESULT)
       TYPE(qs_ot_local_work_type)                        :: w
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: orbital(:, :, :), kernel(:, :)
-      REAL(dp), CONTIGUOUS, INTENT(INOUT)                :: result(:, :, :)
+      COMPLEX(dp), CONTIGUOUS, INTENT(IN)                :: orbital(:, :)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: kernel(:, :)
+      COMPLEX(dp), CONTIGUOUS, INTENT(OUT)               :: result(:, :)
 
-      CALL qs_ot_complex_multiply_local('C', 'N', w%hc, orbital, w%buf2, w%buf1(:, :, 1), w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%buf2, w%r, w%buf1, w%buf4(:, :, 1), w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('C', 'N', w%r, w%buf1, w%buf2, w%buf4(:, :, 1), w%gemm_ctx)
-      RESULT(:, :, 1) = w%buf2(:, :, 1)*kernel(:, :)
-      RESULT(:, :, 2) = w%buf2(:, :, 2)*kernel(:, :)
+      CALL qs_ot_complex_multiply_local('C', 'N', w%hc, orbital, w%buf2, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%buf2, w%r, w%buf1, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('C', 'N', w%r, w%buf1, w%buf2, w%gemm_ctx)
+      RESULT(:, :) = w%buf2*kernel
    END SUBROUTINE qs_ot_strict_frechet_local
 
 ! **************************************************************************************************
@@ -2878,37 +2795,29 @@ CONTAINS
       TYPE(qs_ot_local_work_type)                        :: w
 
       INTEGER                                            :: i, j
-      REAL(dp)                                           :: im, re
 
       ! Direct term, followed by the X*sinc and C0*cos Frechet contributions.
-      CALL qs_ot_complex_multiply_local('N', 'N', w%hc, w%sinp, w%out, w%tmp, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%hc, w%sinp, w%out, w%gemm_ctx)
       CALL qs_ot_strict_frechet_local(w, w%x, w%sinp_b, w%buf3)
       CALL qs_ot_strict_frechet_local(w, w%c0, w%cosp_b, w%buf4)
-      w%buf3(:, :, :) = w%buf3(:, :, :) + w%buf4(:, :, :)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%r, w%buf3, w%buf1, w%buf2(:, :, 1), w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'C', w%buf1, w%r, w%buf3, w%buf2(:, :, 1), w%gemm_ctx)
+      w%buf3(:, :) = w%buf3(:, :) + w%buf4(:, :)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%r, w%buf3, w%buf1, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'C', w%buf1, w%r, w%buf3, w%gemm_ctx)
 
       ! Merge each conjugate pair in place, without a transpose temporary.
       DO j = 1, w%k
-         w%buf3(j, j, 1) = w%buf3(j, j, 1) + w%buf3(j, j, 1)
-         w%buf3(j, j, 2) = 0.0_dp
+         w%buf3(j, j) = 2.0_dp*REAL(w%buf3(j, j), dp)
          DO i = j + 1, w%k
-            re = w%buf3(i, j, 1) + w%buf3(j, i, 1)
-            im = w%buf3(i, j, 2) - w%buf3(j, i, 2)
-            w%buf3(i, j, 1) = re
-            w%buf3(j, i, 1) = re
-            w%buf3(i, j, 2) = im
-            w%buf3(j, i, 2) = -im
+            w%buf3(i, j) = w%buf3(i, j) + CONJG(w%buf3(j, i))
+            w%buf3(j, i) = CONJG(w%buf3(i, j))
          END DO
       END DO
-      CALL qs_ot_complex_multiply_local('N', 'N', w%sx, w%buf3, w%buf_nk, w%tmp, w%gemm_ctx)
-      w%out(:, :, :) = w%out(:, :, :) + w%buf_nk(:, :, :)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%sx, w%buf3, w%out, w%gemm_ctx, add=1.0_dp)
 
       ! Tangent projection with the same preconditioned reference and inverse metric.
-      CALL qs_ot_complex_multiply_local('C', 'N', w%target, w%out, w%buf1_ortho, w%tmp_ortho, w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%os, w%buf1_ortho, w%buf2_ortho, w%tmp_ortho, w%gemm_ctx)
-      CALL qs_ot_complex_multiply_local('N', 'N', w%sc0, w%buf2_ortho, w%buf_nk, w%tmp, w%gemm_ctx)
-      w%out(:, :, :) = w%out(:, :, :) - w%buf_nk(:, :, :)
+      CALL qs_ot_complex_multiply_local('C', 'N', w%target, w%out, w%buf1_ortho, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%os, w%buf1_ortho, w%buf2_ortho, w%gemm_ctx)
+      CALL qs_ot_complex_multiply_local('N', 'N', w%sc0, w%buf2_ortho, w%out, w%gemm_ctx, add=-1.0_dp)
    END SUBROUTINE qs_ot_strict_gradient_local
 
 END MODULE qs_ot_kp

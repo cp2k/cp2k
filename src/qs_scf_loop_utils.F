@@ -33,8 +33,8 @@ MODULE qs_scf_loop_utils
                                               dbcsr_scale_by_vector
    USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
                                               copy_dbcsr_to_cfm,&
-                                              copy_dbcsr_to_fm,&
-                                              copy_fm_to_dbcsr,&
+                                              copy_dbcsr_to_local,&
+                                              copy_local_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_external_control,             ONLY: external_control
@@ -42,11 +42,7 @@ MODULE qs_scf_loop_utils
                                               cp_fm_struct_equivalent,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_submatrix,&
-                                              cp_fm_release,&
-                                              cp_fm_set_submatrix,&
-                                              cp_fm_type
+   USE cp_fm_types,                     ONLY: cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_apply_mo,&
@@ -126,7 +122,7 @@ MODULE qs_scf_loop_utils
         qs_ot_finite_rotation_response, qs_ot_fixed_n_energy_gradient, &
         qs_ot_fixed_n_multigroup_schur_block, qs_ot_get_orbitals_complex, &
         qs_ot_get_orbitals_local_batch, qs_ot_get_orbitals_ref_complex, &
-        qs_ot_projected_response_update, qs_ot_symmetric_abs_solve
+        qs_ot_projected_response_update, qs_ot_symmetric_abs_solve, qs_ot_unpack_rotation_step
    USE qs_ot_minimizer,                 ONLY: ot_mermin_response_preparation_needed,&
                                               ot_mermin_secant_curvature,&
                                               ot_mini,&
@@ -1887,7 +1883,7 @@ CONTAINS
       INTEGER, PARAMETER :: finite_response_max_rotation = 800
       REAL(KIND=dp), PARAMETER :: rotation_trust_rms = 0.25_dp, rotation_trust_spectral = 0.25_dp
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: chc, generator
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: dense
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: channel_generator
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :, :)                           :: channel_density_modes
@@ -1907,10 +1903,10 @@ CONTAINS
          shadow_energy_metric_step, shadow_energy_weighted_sum, shadow_rayleigh_step, &
          spin_rotation_gradient, vy
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: channel_response_weight, &
-         channel_rotation_gradient, chc_im, chc_re, coupling, dense_im, dense_re, fixed_n_matrix, &
-         fixed_n_rhs, fixed_n_solution, generator_im, generator_re, previous_rotation_step, &
-         rayleigh_response, rhs, rotation_gradient, rotation_hessian, rotation_step, rotation_y, &
-         schur_block, solution, spin_rayleigh_response, spin_rotation_hessian, vz
+         channel_rotation_gradient, coupling, fixed_n_matrix, fixed_n_rhs, fixed_n_solution, &
+         previous_rotation_step, rayleigh_response, rhs, rotation_gradient, rotation_hessian, &
+         rotation_step, rotation_y, schur_block, solution, spin_rayleigh_response, &
+         spin_rotation_hessian, vz
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: channel_rayleigh_response, &
                                                             channel_rotation_hessian, rotation_z
       REAL(KIND=dp), DIMENSION(2) :: hxc_density_overlap, hxc_density_overlap_channel, &
@@ -2020,7 +2016,7 @@ CONTAINS
                 channel_rotation_gradient(nrotation, nlocal_channels), &
                 channel_response_weight(nenergy, nlocal_channels), &
                 channel_response_group(nenergy, nlocal_channels), &
-                channel_generator(nmo, nmo, nlocal_channels))
+                channel_generator(nmo, nmo, nlocal_channels), dense(nmo, nmo))
       curvature_sum(:) = 0.0_dp
       vy(:) = 0.0_dp
       vz(:, :) = 0.0_dp
@@ -2042,13 +2038,9 @@ CONTAINS
          DO ispin = 1, nspin_ot
             group = MERGE(ispin, 1, ngroups == nspin_ot)
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-            CALL qs_scf_loop_ot_matrix_to_dense( &
-               local_ot_env(local_channel)%rot_mat_x, local_ot_env(local_channel), generator_re)
-            CALL qs_scf_loop_ot_matrix_to_dense( &
-               local_ot_env(local_channel)%rot_mat_x_im, local_ot_env(local_channel), generator_im)
-            ALLOCATE (generator(nmo, nmo))
-            generator(:, :) = CMPLX(generator_re, generator_im, KIND=dp)
-            channel_generator(:, :, local_channel) = generator
+            CALL qs_scf_loop_ot_matrix_to_dense(local_ot_env(local_channel)%rot_mat_x, &
+                                                local_ot_env(local_channel)%rot_mat_x_im, &
+                                                local_ot_env(local_channel), channel_generator(:, :, local_channel))
             rotation_gradient(:, 1) = 0.0_dp
             rotation_hessian(:, :) = 0.0_dp
             rayleigh_response(:, :) = 0.0_dp
@@ -2071,15 +2063,14 @@ CONTAINS
                   channel_response_weight(energy_start:energy_stop, local_channel) = response_weight
                   channel_response_group(energy_start:energy_stop, local_channel) = group
 
-                  ALLOCATE (chc(nmo, nmo))
-                  CALL qs_scf_kp_project_hamiltonian(kpoints, kp, energy_spin, chc)
+                  CALL qs_scf_kp_project_hamiltonian(kpoints, kp, energy_spin, dense)
                   CALL qs_ot_finite_rotation_response( &
-                     chc, generator, trial_occupation(:, ikpoint, energy_spin), wkp(ikpoint), &
+                     dense, channel_generator(:, :, local_channel), &
+                     trial_occupation(:, ikpoint, energy_spin), wkp(ikpoint), &
                      spin_rotation_gradient, spin_rotation_hessian, spin_rayleigh_response)
                   rotation_gradient(:, 1) = rotation_gradient(:, 1) + spin_rotation_gradient
                   rotation_hessian(:, :) = rotation_hessian + spin_rotation_hessian
                   rayleigh_response(energy_start:energy_stop, :) = spin_rayleigh_response
-                  DEALLOCATE (chc)
                END DO
             ELSE
                CALL get_mo_set(kp%mos(ispin), maxocc=maxocc)
@@ -2092,16 +2083,13 @@ CONTAINS
                curvature_sum(group) = curvature_sum(group) + SUM(response_weight)
                channel_response_weight(:, local_channel) = response_weight
                channel_response_group(:, local_channel) = group
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_chc, local_ot_env(local_channel), chc_re)
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_chc_im, local_ot_env(local_channel), chc_im)
-               ALLOCATE (chc(nmo, nmo))
-               chc(:, :) = CMPLX(chc_re, chc_im, KIND=dp)
+               CALL qs_scf_loop_ot_matrix_to_dense(local_ot_env(local_channel)%rot_mat_chc, &
+                                                   local_ot_env(local_channel)%rot_mat_chc_im, &
+                                                   local_ot_env(local_channel), dense)
                CALL qs_ot_finite_rotation_response( &
-                  chc, generator, trial_occupation(:, ikpoint, ispin), wkp(ikpoint), &
+                  dense, channel_generator(:, :, local_channel), &
+                  trial_occupation(:, ikpoint, ispin), wkp(ikpoint), &
                   rotation_gradient(:, 1), rotation_hessian, rayleigh_response)
-               DEALLOCATE (chc, chc_im, chc_re)
             END IF
             channel_rotation_gradient(:, local_channel) = rotation_gradient(:, 1)
             channel_rotation_hessian(:, :, local_channel) = rotation_hessian
@@ -2132,23 +2120,20 @@ CONTAINS
                failure = 1
             END IF
             IF (shadow_pending .AND. local_ot_env(local_channel)%use_dx) THEN
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_dx, local_ot_env(local_channel), dense_re)
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_dx_im, local_ot_env(local_channel), dense_im)
+               CALL qs_scf_loop_ot_matrix_to_dense(local_ot_env(local_channel)%rot_mat_dx, &
+                                                   local_ot_env(local_channel)%rot_mat_dx_im, &
+                                                   local_ot_env(local_channel), dense)
                r = 0
                DO i = 1, nmo - 1
                   DO j = i + 1, nmo
                      r = r + 1
-                     previous_rotation_step(r, local_channel) = dense_re(i, j)
+                     previous_rotation_step(r, local_channel) = dense(i, j)%re
                      r = r + 1
-                     previous_rotation_step(r, local_channel) = dense_im(i, j)
+                     previous_rotation_step(r, local_channel) = dense(i, j)%im
                   END DO
                END DO
                CPASSERT(r == nrotation)
-               DEALLOCATE (dense_im, dense_re)
             END IF
-            DEALLOCATE (generator, generator_im, generator_re)
          END DO
       END DO
 
@@ -2167,7 +2152,7 @@ CONTAINS
                      previous_rotation_step, rotation_step, &
                      rotation_y, rotation_z, schur_block, solution, channel_rayleigh_response, &
                      channel_rotation_hessian, channel_rotation_gradient, channel_response_weight, &
-                     channel_response_group, channel_generator, &
+                     channel_response_group, channel_generator, dense, &
                      fixed_n_matrix, fixed_n_rhs, &
                      fixed_n_solution)
          RETURN
@@ -2206,7 +2191,7 @@ CONTAINS
                      previous_rotation_step, rotation_step, rotation_y, rotation_z, schur_block, &
                      solution, channel_rayleigh_response, channel_rotation_hessian, &
                      channel_rotation_gradient, channel_response_weight, channel_response_group, &
-                     channel_generator, fixed_n_matrix, fixed_n_rhs, fixed_n_solution)
+                     channel_generator, dense, fixed_n_matrix, fixed_n_rhs, fixed_n_solution)
          RETURN
       END IF
 
@@ -2261,29 +2246,9 @@ CONTAINS
                energy_count(group) = energy_count(group) + 1.0_dp
             END DO
 
-            ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-            dense_re(:, :) = 0.0_dp
-            dense_im(:, :) = 0.0_dp
-            r = 0
-            DO i = 1, nmo - 1
-               DO j = i + 1, nmo
-                  r = r + 1
-                  dense_re(i, j) = rotation_step(r, local_channel)
-                  dense_re(j, i) = -rotation_step(r, local_channel)
-                  r = r + 1
-                  dense_im(i, j) = rotation_step(r, local_channel)
-                  dense_im(j, i) = rotation_step(r, local_channel)
-               END DO
-            END DO
-            CPASSERT(r == nrotation)
-            CALL qs_scf_loop_ot_dense_to_matrix( &
-               dense_re, local_ot_env(local_channel), &
-               local_ot_env(local_channel)%rot_mat_response_gx)
-            CALL qs_scf_loop_ot_dense_to_matrix( &
-               dense_im, local_ot_env(local_channel), &
-               local_ot_env(local_channel)%rot_mat_response_gx_im)
+            CALL qs_ot_unpack_rotation_step(rotation_step(:, local_channel), dense)
+            CALL qs_scf_loop_ot_dense_to_matrix(dense, local_ot_env(local_channel))
             local_ot_env(local_channel)%rotation_response_valid = .TRUE.
-            DEALLOCATE (dense_im, dense_re)
          END DO
       END DO
       CALL para_env_inter_kp%sum(energy_shift)
@@ -2653,25 +2618,9 @@ CONTAINS
                END IF
                unscaled_rotation_norm = 0.0_dp
                DO local_channel = 1, nlocal_channels
-                  ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-                  dense_re(:, :) = 0.0_dp
-                  dense_im(:, :) = 0.0_dp
-                  r = 0
-                  DO i = 1, nmo - 1
-                     DO j = i + 1, nmo
-                        r = r + 1
-                        dense_re(i, j) = rotation_step(r, local_channel)
-                        dense_re(j, i) = -rotation_step(r, local_channel)
-                        r = r + 1
-                        dense_im(i, j) = rotation_step(r, local_channel)
-                        dense_im(j, i) = rotation_step(r, local_channel)
-                     END DO
-                  END DO
-                  CPASSERT(r == nrotation)
+                  CALL qs_ot_unpack_rotation_step(rotation_step(:, local_channel), dense)
                   unscaled_rotation_norm = MAX( &
-                                           unscaled_rotation_norm, qs_ot_antihermitian_spectral_norm( &
-                                           CMPLX(dense_re, dense_im, KIND=dp)))
-                  DEALLOCATE (dense_im, dense_re)
+                                           unscaled_rotation_norm, qs_ot_antihermitian_spectral_norm(dense))
                END DO
                CALL para_env_inter_kp%max(unscaled_rotation_norm)
                IF (unscaled_rotation_norm > EPSILON(unscaled_rotation_norm)) THEN
@@ -2703,28 +2652,8 @@ CONTAINS
                                      local_ot_env(local_channel)%matrix_dx_im)
                      CALL dbcsr_scale(local_ot_env(local_channel)%matrix_response_gx_im, &
                                       response_scale*projected_coefficients(2))
-                     ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-                     dense_re(:, :) = 0.0_dp
-                     dense_im(:, :) = 0.0_dp
-                     r = 0
-                     DO i = 1, nmo - 1
-                        DO j = i + 1, nmo
-                           r = r + 1
-                           dense_re(i, j) = rotation_step(r, local_channel)
-                           dense_re(j, i) = -rotation_step(r, local_channel)
-                           r = r + 1
-                           dense_im(i, j) = rotation_step(r, local_channel)
-                           dense_im(j, i) = rotation_step(r, local_channel)
-                        END DO
-                     END DO
-                     CPASSERT(r == nrotation)
-                     CALL qs_scf_loop_ot_dense_to_matrix( &
-                        dense_re, local_ot_env(local_channel), &
-                        local_ot_env(local_channel)%rot_mat_response_gx)
-                     CALL qs_scf_loop_ot_dense_to_matrix( &
-                        dense_im, local_ot_env(local_channel), &
-                        local_ot_env(local_channel)%rot_mat_response_gx_im)
-                     DEALLOCATE (dense_im, dense_re)
+                     CALL qs_ot_unpack_rotation_step(rotation_step(:, local_channel), dense)
+                     CALL qs_scf_loop_ot_dense_to_matrix(dense, local_ot_env(local_channel))
                   END DO
                END DO
                local_ot_env(1)%response_hxc_direction_valid = .TRUE.
@@ -2745,68 +2674,65 @@ CONTAINS
                   previous_rotation_step, rotation_step, &
                   rotation_y, rotation_z, schur_block, solution, channel_rayleigh_response, &
                   channel_rotation_hessian, channel_rotation_gradient, channel_response_weight, &
-                  channel_response_group, channel_generator, &
+                  channel_response_group, channel_generator, dense, &
                   fixed_n_matrix, fixed_n_rhs, &
                   fixed_n_solution)
 
    END SUBROUTINE qs_scf_loop_prepare_ot_kp_rotation_response
 
 ! **************************************************************************************************
-!> \brief copy a distributed OT matrix to a replicated dense matrix
-!> \param matrix distributed matrix
+!> \brief Collect a complex rotation matrix on the k-point group.
+!> \param matrix_re real part
+!> \param matrix_im imaginary part
 !> \param ot_env channel owning the matrix distribution
 !> \param dense replicated result
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_loop_ot_matrix_to_dense(matrix, ot_env, dense)
-      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+   SUBROUTINE qs_scf_loop_ot_matrix_to_dense(matrix_re, matrix_im, ot_env, dense)
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_re, matrix_im
       TYPE(qs_ot_type), INTENT(IN)                       :: ot_env
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: dense
+      COMPLEX(dp), INTENT(OUT)                           :: dense(:, :)
 
-      INTEGER                                            :: ncol, nrow
+      TYPE(cp_cfm_type)                                  :: fm
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm
 
-      NULLIFY (fm_struct)
-      CPASSERT(ASSOCIATED(ot_env%blacs_env))
-      CPASSERT(ASSOCIATED(ot_env%para_env))
-      CALL dbcsr_get_info(matrix, nfullrows_total=nrow, nfullcols_total=ncol)
-      ALLOCATE (dense(nrow, ncol))
-      CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
-                               nrow_global=nrow, ncol_global=ncol)
-      CALL cp_fm_create(fm, fm_struct)
-      CALL copy_dbcsr_to_fm(matrix, fm)
-      CALL cp_fm_get_submatrix(fm, dense, n_rows=nrow, n_cols=ncol)
-      CALL cp_fm_release(fm)
-      CALL cp_fm_struct_release(fm_struct)
-
+      IF (ot_env%para_env%num_pe == 1) THEN
+         CALL copy_dbcsr_to_local(matrix_re, matrix_im, dense)
+      ELSE
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
+                                  nrow_global=SIZE(dense, 1), ncol_global=SIZE(dense, 2))
+         CALL cp_cfm_create(fm, fm_struct)
+         CALL copy_dbcsr_to_cfm(matrix_re, matrix_im, fm)
+         CALL cp_cfm_get_submatrix(fm, dense)
+         CALL cp_cfm_release(fm)
+         CALL cp_fm_struct_release(fm_struct)
+      END IF
    END SUBROUTINE qs_scf_loop_ot_matrix_to_dense
 
 ! **************************************************************************************************
-!> \brief copy a replicated dense matrix into a distributed OT matrix
-!> \param dense replicated source
-!> \param ot_env channel owning the matrix distribution
-!> \param matrix distributed result
+!> \brief Store the replicated rotation response in the OT channel.
+!> \param dense anti-Hermitian rotation step
+!> \param ot_env channel owning the response matrices
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_loop_ot_dense_to_matrix(dense, ot_env, matrix)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: dense
-      TYPE(qs_ot_type), INTENT(IN)                       :: ot_env
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
+   SUBROUTINE qs_scf_loop_ot_dense_to_matrix(dense, ot_env)
+      COMPLEX(dp), INTENT(IN)                            :: dense(:, :)
+      TYPE(qs_ot_type), INTENT(INOUT)                    :: ot_env
 
+      TYPE(cp_cfm_type)                                  :: fm
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm
 
-      NULLIFY (fm_struct)
-      CPASSERT(ASSOCIATED(ot_env%blacs_env))
-      CPASSERT(ASSOCIATED(ot_env%para_env))
-      CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
-                               nrow_global=SIZE(dense, 1), ncol_global=SIZE(dense, 2))
-      CALL cp_fm_create(fm, fm_struct)
-      CALL cp_fm_set_submatrix(fm, dense)
-      CALL copy_fm_to_dbcsr(fm, matrix)
-      CALL cp_fm_release(fm)
-      CALL cp_fm_struct_release(fm_struct)
-
+      IF (ot_env%para_env%num_pe == 1) THEN
+         CALL copy_local_to_dbcsr(ot_env%rot_mat_response_gx, ot_env%rot_mat_response_gx_im, dense)
+      ELSE
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
+                                  nrow_global=SIZE(dense, 1), ncol_global=SIZE(dense, 2))
+         CALL cp_cfm_create(fm, fm_struct)
+         CALL cp_cfm_set_submatrix(fm, dense)
+         CALL copy_cfm_to_dbcsr(fm, ot_env%rot_mat_response_gx, ot_env%rot_mat_response_gx_im)
+         CALL cp_cfm_release(fm)
+         CALL cp_fm_struct_release(fm_struct)
+      END IF
    END SUBROUTINE qs_scf_loop_ot_dense_to_matrix
 
 ! **************************************************************************************************

@@ -17,14 +17,14 @@ MODULE preconditioner_apply
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_get_info, dbcsr_init_p, dbcsr_iterator_blocks_left, &
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
         dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_fm,&
                                               copy_dbcsr_to_local,&
                                               copy_fm_to_dbcsr,&
                                               copy_local_to_dbcsr,&
@@ -74,7 +74,7 @@ MODULE preconditioner_apply
    ! Reused across channels in each worker's batch; no FM/CFM lifecycle in the local path.
    TYPE complex_preconditioner_work_type
       COMPLEX(dp), ALLOCATABLE :: buffer(:, :, :)
-      REAL(dp), ALLOCATABLE :: packed(:, :, :)
+      INTEGER :: output = 1
    END TYPE complex_preconditioner_work_type
 
 CONTAINS
@@ -135,14 +135,13 @@ CONTAINS
             CPASSERT(n == p%complex_fm%matrix_struct%nrow_global)
             IF (ALLOCATED(work(j)%buffer)) THEN
                IF (SIZE(work(j)%buffer, 1) /= n .OR. SIZE(work(j)%buffer, 2) /= k) THEN
-                  DEALLOCATE (work(j)%buffer, work(j)%packed)
+                  DEALLOCATE (work(j)%buffer)
                END IF
             END IF
             IF (.NOT. ALLOCATED(work(j)%buffer)) THEN
-               ALLOCATE (work(j)%buffer(n, k, 2), work(j)%packed(n, k, 2))
+               ALLOCATE (work(j)%buffer(n, k, 2))
             END IF
-            CALL copy_dbcsr_to_local(matrix_in(1, i)%matrix, work(j)%packed(:, :, 1))
-            CALL copy_dbcsr_to_local(matrix_in(2, i)%matrix, work(j)%packed(:, :, 2))
+            CALL copy_dbcsr_to_local(matrix_in(1, i)%matrix, matrix_in(2, i)%matrix, work(j)%buffer(:, :, 1))
          END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) &
 !$OMP SHARED(work,preconditioners,first,nbatch,output_scale,pool) PRIVATE(i)
@@ -150,14 +149,16 @@ CONTAINS
             i = first + j - 1
             CALL apply_preconditioner_complex_local(preconditioners(i)%preconditioner, work(j), pool%worker(j))
             IF (PRESENT(output_scale)) THEN
-               IF (output_scale(i) /= 1.0_dp) work(j)%packed(:, :, :) = output_scale(i)*work(j)%packed(:, :, :)
+               ASSOCIATE (res => work(j)%buffer(:, :, work(j)%output))
+                  IF (output_scale(i) /= 1.0_dp) res(:, :) = output_scale(i)*res
+               END ASSOCIATE
             END IF
          END DO
 !$OMP END PARALLEL DO
          DO j = 1, nbatch
             i = first + j - 1
-            CALL copy_local_to_dbcsr(matrix_out(1, i)%matrix, work(j)%packed(:, :, 1))
-            CALL copy_local_to_dbcsr(matrix_out(2, i)%matrix, work(j)%packed(:, :, 2))
+            CALL copy_local_to_dbcsr(matrix_out(1, i)%matrix, matrix_out(2, i)%matrix, &
+                                     work(j)%buffer(:, :, work(j)%output))
          END DO
       END DO
       handled = .TRUE.
@@ -187,7 +188,6 @@ CONTAINS
       basis => p%complex_fm%local_data
       rhs => w%buffer(:, :, 1)
       RESULT => w%buffer(:, :, 2)
-      rhs(:, :) = CMPLX(w%packed(:, :, 1), w%packed(:, :, 2), KIND=dp)
       SELECT CASE (p%in_use)
       CASE (ot_precond_full_all, ot_precond_full_all_covariant, ot_precond_fermi_low_rank)
          CPASSERT(ASSOCIATED(p%full_evals))
@@ -213,15 +213,13 @@ CONTAINS
          IF (p%in_use == ot_precond_full_all_covariant) THEN
             CALL gemm_ctx%gemm('N', 'C', n, k, k, z_one, rhs, n, &
                                rotation, SIZE(rotation, 1), z_zero, RESULT, n)
-         ELSE
-            RESULT => rhs
          END IF
+         w%output = 1
       CASE DEFAULT
+         w%output = 2
          CALL gemm_ctx%gemm('N', 'N', n, k, n, z_one, basis, SIZE(basis, 1), &
                             rhs, n, z_zero, RESULT, n)
       END SELECT
-      w%packed(:, :, 1) = REAL(RESULT, KIND=dp)
-      w%packed(:, :, 2) = AIMAG(RESULT)
    END SUBROUTINE apply_preconditioner_complex_local
 
 ! **************************************************************************************************
@@ -477,8 +475,6 @@ CONTAINS
       INTEGER                                            :: handle, k, n
       LOGICAL                                            :: handled
       TYPE(cp_cfm_type)                                  :: matrix_in, matrix_out
-      TYPE(cp_fm_type)                                   :: matrix_in_im_fm, matrix_in_re_fm, &
-                                                            matrix_out_im_fm, matrix_out_re_fm
       TYPE(dbcsr_p_type)                                 :: input(2, 1), output(2, 1)
       TYPE(local_gemm_pool_type)                         :: pool
       TYPE(preconditioner_p_type)                        :: preconditioners(1)
@@ -497,35 +493,16 @@ CONTAINS
       CALL dbcsr_get_info(matrix_in_re, nfullrows_total=n, nfullcols_total=k)
       CPASSERT(ASSOCIATED(preconditioner_env%complex_fm))
 
-      CALL cp_fm_create(matrix_in_re_fm, preconditioner_env%complex_fm%matrix_struct, &
-                        nrow=n, ncol=k, name='complex preconditioner input real')
-      CALL cp_fm_create(matrix_in_im_fm, preconditioner_env%complex_fm%matrix_struct, &
-                        nrow=n, ncol=k, name='complex preconditioner input imaginary')
-      CALL cp_fm_create(matrix_out_re_fm, preconditioner_env%complex_fm%matrix_struct, &
-                        nrow=n, ncol=k, name='complex preconditioner output real')
-      CALL cp_fm_create(matrix_out_im_fm, preconditioner_env%complex_fm%matrix_struct, &
-                        nrow=n, ncol=k, name='complex preconditioner output imaginary')
-      CALL copy_dbcsr_to_fm(matrix_in_re, matrix_in_re_fm)
-      CALL copy_dbcsr_to_fm(matrix_in_im, matrix_in_im_fm)
-
-      CALL cp_cfm_create(matrix_in, matrix_in_re_fm%matrix_struct, &
-                         name='complex preconditioner input')
-      CALL cp_cfm_create(matrix_out, matrix_in_re_fm%matrix_struct, &
-                         name='complex preconditioner output')
-      CALL cp_fm_to_cfm(matrix_in_re_fm, matrix_in_im_fm, matrix_in)
+      CALL cp_cfm_create(matrix_in, preconditioner_env%complex_fm%matrix_struct, &
+                         nrow=n, ncol=k, name='complex preconditioner input')
+      CALL cp_cfm_create(matrix_out, matrix_in%matrix_struct, name='complex preconditioner output')
+      CALL copy_dbcsr_to_cfm(matrix_in_re, matrix_in_im, matrix_in)
       CALL apply_preconditioner_cfm_complex(preconditioner_env, matrix_in, matrix_out)
-      CALL cp_cfm_to_fm(matrix_out, matrix_out_re_fm, matrix_out_im_fm)
       CALL dbcsr_set(matrix_out_re, 0.0_dp)
       CALL dbcsr_set(matrix_out_im, 0.0_dp)
-      CALL copy_fm_to_dbcsr(matrix_out_re_fm, matrix_out_re)
-      CALL copy_fm_to_dbcsr(matrix_out_im_fm, matrix_out_im)
-
+      CALL copy_cfm_to_dbcsr(matrix_out, matrix_out_re, matrix_out_im)
       CALL cp_cfm_release(matrix_out)
       CALL cp_cfm_release(matrix_in)
-      CALL cp_fm_release(matrix_out_im_fm)
-      CALL cp_fm_release(matrix_out_re_fm)
-      CALL cp_fm_release(matrix_in_im_fm)
-      CALL cp_fm_release(matrix_in_re_fm)
 
       CALL timestop(handle)
 
