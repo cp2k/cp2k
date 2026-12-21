@@ -104,7 +104,7 @@ case "${with_dbcsr}" in
         echo "Installing from scratch into ${pkg_install_dir}-hip"
         mkdir build-hip
         cd build-hip
-        CMAKE_OPTIONS="${CMAKE_OPTIONS} -DUSE_ACCEL=hip -DWITH_GPU=Mi250"
+        CMAKE_OPTIONS="${CMAKE_OPTIONS} -DUSE_ACCEL=hip -DWITH_GPU={GPUVER:-Mi250}"
         cmake \
           -DCMAKE_INSTALL_PREFIX=${pkg_install_dir}-hip \
           ${CMAKE_OPTIONS} .. \
