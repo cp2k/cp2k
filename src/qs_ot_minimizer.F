@@ -241,8 +241,8 @@ CONTAINS
 !> \param para_env_inter_kp communicator between distributed k-point groups
 !> \param gradient_only return after evaluating the current OT gradient
 !> \param gradient_prepared reuse a gradient evaluated by a gradient-only call
-!> \param local_hc dense products and column weights for single-rank k-point SCF
 !> \param restart_history restart already performed by ot_mini_prepare; absent prepares here
+!> \param local_hc dense products and column weights for single-rank k-point SCF
 ! **************************************************************************************************
    SUBROUTINE ot_mini(qs_ot_env, matrix_hc, matrix_hc_im, &
                       matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &
