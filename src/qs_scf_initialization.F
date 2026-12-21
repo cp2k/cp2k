@@ -513,7 +513,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_ensure_work_matrices'
 
       INTEGER                                            :: handle, is, nao, nrow_block, nw
-      LOGICAL                                            :: do_kpoints
+      LOGICAL                                            :: do_kpoints, need_diag_work
       TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER     :: ao_mo_fm_pools
       TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_fmstruct, ao_mo_fmstruct
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
@@ -545,18 +545,19 @@ CONTAINS
                                ncol_global=nao, &
                                template_fmstruct=ao_mo_fmstruct)
 
-      IF ((scf_env%method /= ot_method_nr) .AND. &
-          (scf_env%method /= block_davidson_diag_method_nr)) THEN
-         IF (.NOT. ASSOCIATED(scf_env%scf_work1)) THEN
-            nw = dft_control%nspins
-            IF (do_kpoints) nw = 4
-            ALLOCATE (scf_env%scf_work1(nw))
-            DO is = 1, SIZE(scf_env%scf_work1)
-               CALL cp_fm_create(scf_env%scf_work1(is), &
-                                 matrix_struct=ao_ao_fmstruct, &
-                                 name="SCF-WORK_MATRIX-1-"//TRIM(ADJUSTL(cp_to_string(is))))
-            END DO
-         END IF
+      need_diag_work = scf_env%method /= ot_method_nr .AND. scf_env%method /= block_davidson_diag_method_nr
+      IF ((do_kpoints .OR. need_diag_work) .AND. .NOT. ASSOCIATED(scf_env%scf_work1)) THEN
+         ! The k-point density transform needs at most one real and one imaginary image.
+         nw = MERGE(2, dft_control%nspins, do_kpoints)
+         ALLOCATE (scf_env%scf_work1(nw))
+         DO is = 1, nw
+            CALL cp_fm_create(scf_env%scf_work1(is), &
+                              matrix_struct=ao_ao_fmstruct, &
+                              name="SCF-WORK_MATRIX-1-"//TRIM(ADJUSTL(cp_to_string(is))))
+         END DO
+      END IF
+
+      IF (need_diag_work) THEN
          IF ((.NOT. ASSOCIATED(scf_env%ortho)) .AND. &
              ((scf_env%method /= ot_diag_method_nr) .OR. &
               dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb .OR. &
@@ -604,18 +605,6 @@ CONTAINS
                                  matrix_struct=ao_ao_fmstruct, &
                                  name="S**(1/2) MATRIX")
             END IF
-         END IF
-      END IF
-
-      IF (do_kpoints) THEN
-         IF (.NOT. ASSOCIATED(scf_env%scf_work1)) THEN
-            nw = 4
-            ALLOCATE (scf_env%scf_work1(nw))
-            DO is = 1, SIZE(scf_env%scf_work1)
-               CALL cp_fm_create(scf_env%scf_work1(is), &
-                                 matrix_struct=ao_ao_fmstruct, &
-                                 name="SCF-WORK_MATRIX-1-"//TRIM(ADJUSTL(cp_to_string(is))))
-            END DO
          END IF
       END IF
 

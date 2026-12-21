@@ -1480,8 +1480,8 @@ CONTAINS
 
       CALL get_qs_env(qs_env, mpools=mpools)
       CALL mpools_get(mpools, ao_ao_fm_pool=ao_ao_fm_pool)
-      ALLOCATE (fmwork(4))
-      DO i = 1, 4
+      ALLOCATE (fmwork(2))
+      DO i = 1, SIZE(fmwork)
          CALL fm_pool_create_fm(ao_ao_fm_pool, fmwork(i))
       END DO
       CALL kpoint_operator_context_create(op_ctx, kpoints, fmwork(1), nspin)
@@ -1511,7 +1511,7 @@ CONTAINS
       CALL kpoint_operator_context_release(op_ctx)
       CALL get_qs_env(qs_env, mpools=mpools)
       CALL mpools_get(mpools, ao_ao_fm_pool=ao_ao_fm_pool)
-      DO i = 1, 4
+      DO i = 1, SIZE(fmwork)
          CALL fm_pool_give_back_fm(ao_ao_fm_pool, fmwork(i))
       END DO
       DEALLOCATE (fmwork)
