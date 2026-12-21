@@ -75,9 +75,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Reconstructs fixed-rank complex k-point orbitals from a density kernel.
-!>        The density and overlap must first be transferred to kp%ot_hmat and kp%ot_smat. The
-!>        largest natural-orbital subspace gives a metric-defined fixed-rank projector without
-!>        replacing the guess by the ground-state projector of its initial Hamiltonian.
+!>        Use the native Bloch density when available, otherwise the density in kp%ot_hmat.
+!>        The overlap must first be transferred to kp%ot_smat. The most occupied natural
+!>        orbitals define a fixed-rank projector in this metric, preserving the density guess
+!>        instead of replacing it by the ground-state projector of the initial Hamiltonian.
 !> \param kpoints K-point environment containing the transferred density and overlap matrices.
 ! **************************************************************************************************
    SUBROUTINE qs_kpoint_state_prepare_fixed_density(kpoints)
@@ -88,7 +89,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: density_eigenvalues
       TYPE(cp_cfm_type)                                  :: density_metric, density_work, &
                                                             matrix_s_work, projected
-      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
+      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff, matrix_p
       TYPE(cp_fm_struct_type), POINTER                   :: active_struct, square_struct
       TYPE(kpoint_env_type), POINTER                     :: kp
 
@@ -118,6 +119,13 @@ CONTAINS
 
             CALL cp_fm_struct_create(active_struct, template_fmstruct=cmo_coeff%matrix_struct, &
                                      ncol_global=nocc)
+            IF (ALLOCATED(kpoints%native_density)) THEN
+               CPASSERT(kpoints%native_density_seeded)
+               ! The real-space image transform need not preserve the complete Bloch density.
+               matrix_p => kpoints%native_density(ikpoint_local, ispin)
+            ELSE
+               matrix_p => kp%ot_hmat(ispin)%cfm
+            END IF
             CALL cp_cfm_create(projected, active_struct, name="fixed-density natural orbitals")
             CALL cp_cfm_create(density_metric, square_struct, name="natural-orbital metric")
             CALL cp_cfm_create(density_work, square_struct, name="natural-orbital work")
@@ -126,7 +134,7 @@ CONTAINS
             ! The largest eigenvectors of S*P*S*C = S*C*n are the natural orbitals of
             ! S**(1/2)*P*S**(1/2). Negating the left-hand side lets the generalized
             ! eigensolver request only its lowest nocc eigenpairs when supported.
-            CALL parallel_gemm('N', 'N', nao, nao, nao, z_one, kp%ot_hmat(ispin)%cfm, kp%ot_smat%cfm, &
+            CALL parallel_gemm('N', 'N', nao, nao, nao, z_one, matrix_p, kp%ot_smat%cfm, &
                                z_zero, density_work)
             CALL parallel_gemm('N', 'N', nao, nao, nao, z_one, kp%ot_smat%cfm, density_work, &
                                z_zero, density_metric)
