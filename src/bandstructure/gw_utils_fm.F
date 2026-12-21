@@ -15,8 +15,8 @@ MODULE gw_utils_fm
                                               cp_fm_uplo_to_full
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose,&
                                               cp_fm_cholesky_invert
-   USE cp_fm_diag,                      ONLY: cp_fm_power,&
-                                              cp_fm_syevd
+   USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
+                                              cp_fm_power
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
@@ -188,8 +188,8 @@ CONTAINS
       CALL cp_fm_create(fm_U, matrix%matrix_struct)
       CALL cp_fm_create(fm_U_scaled, matrix%matrix_struct)
 
-      ! M = U diag(λ_i) Uᵀ (cp_fm_syevd destroys M)
-      CALL cp_fm_syevd(matrix, fm_U, eigval)
+      ! M = U diag(λ_i) Uᵀ. The eigensolver may overwrite M.
+      CALL choose_eigv_solver(matrix, fm_U, eigval, scalapack_fallback=.TRUE.)
       ! M⁺ = (U diag(f)) Uᵀ
       f(:) = regularized_inverse_eigenvalues(eigval, relative_eps)
       CALL cp_fm_to_fm(fm_U, fm_U_scaled)

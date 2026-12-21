@@ -63,14 +63,16 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Diagonalize a real symmetric matrix with cuSOLVER.
+!> \param fallback request a retry on the CPU if workspace allocation fails
 !> \param matrix the matrix that is diagonalized
 !> \param eigenvectors eigenvectors of the input matrix
 !> \param eigenvalues eigenvalues of the input matrix
 !> \author Ole Schuett
 ! **************************************************************************************************
-   SUBROUTINE cp_fm_diag_cusolver(matrix, eigenvectors, eigenvalues)
+   SUBROUTINE cp_fm_diag_cusolver(matrix, eigenvectors, eigenvalues, fallback)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
+      LOGICAL, OPTIONAL, INTENT(OUT)                     :: fallback
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_diag_cusolver'
 
@@ -79,7 +81,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       CALL solve_cusolver(matrix%matrix_struct, C_LOC(matrix%local_data), &
                           C_LOC(eigenvectors%local_data), SIZE(eigenvectors%local_data, 1), eigenvalues, 0_C_INT, &
-                          C_NULL_PTR, -1)
+                          C_NULL_PTR, -1, fallback)
       CALL timestop(handle)
    END SUBROUTINE cp_fm_diag_cusolver
 
@@ -114,21 +116,23 @@ CONTAINS
 !> \param overlap local overlap matrix, or a null pointer for a standard solve
 !> \param ldb local leading dimension of the overlap, or -1 for a standard solve
 !> \param is_complex nonzero for double complex matrices
+!> \param fallback return true if a workspace allocation failed on any rank
 ! **************************************************************************************************
-   SUBROUTINE solve_cusolver(layout, matrix, eigenvectors, ldz, eigenvalues, is_complex, overlap, ldb)
+   SUBROUTINE solve_cusolver(layout, matrix, eigenvectors, ldz, eigenvalues, is_complex, overlap, ldb, fallback)
       TYPE(cp_fm_struct_type), INTENT(IN)                :: layout
       TYPE(C_PTR), INTENT(IN)                            :: matrix, eigenvectors, overlap
       INTEGER, INTENT(IN)                                :: ldz, ldb
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       INTEGER(KIND=C_INT), INTENT(IN)                    :: is_complex
+      LOGICAL, OPTIONAL, INTENT(OUT)                     :: fallback
 
 #if defined(__CUSOLVER) || defined(__CUSOLVERMP)
-      INTEGER(KIND=C_INT)                                :: desc(9)
+      INTEGER(KIND=C_INT)                                :: desc(9), retry
 
       INTERFACE
          SUBROUTINE cp_fm_diag_cusolver_c(cusolver_context, fortran_comm, matrix_desc, &
                                           nprow, npcol, myprow, mypcol, &
-                                          matrix, overlap, ldb, eigenvectors, ldz, eigenvalues, neig, is_complex) &
+                                          matrix, overlap, ldb, eigenvectors, ldz, eigenvalues, neig, is_complex, retry) &
             BIND(C, name="cp_fm_cusolver_solve")
             IMPORT :: C_INT, C_DOUBLE, C_PTR
             TYPE(C_PTR), INTENT(INOUT)                 :: cusolver_context
@@ -141,6 +145,7 @@ CONTAINS
             TYPE(C_PTR), VALUE                        :: matrix, overlap, eigenvectors
             INTEGER(KIND=C_INT), VALUE                :: ldb, ldz, neig, is_complex
             REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvalues
+            INTEGER(KIND=C_INT), INTENT(INOUT)        :: retry
          END SUBROUTINE cp_fm_diag_cusolver_c
       END INTERFACE
 
@@ -150,13 +155,16 @@ CONTAINS
       desc(3:9) = INT([layout%nrow_global, layout%ncol_global, layout%nrow_block, layout%ncol_block, &
                        0, 0, layout%local_leading_dimension], C_INT)
 #endif
+      retry = MERGE(1_C_INT, 0_C_INT, PRESENT(fallback))
       CALL cp_fm_diag_cusolver_c( &
          cusolver_context=layout%context%cusolver_context, fortran_comm=INT(layout%para_env%get_handle(), C_INT), &
          matrix_desc=desc, nprow=INT(layout%context%num_pe(1), C_INT), &
          npcol=INT(layout%context%num_pe(2), C_INT), myprow=INT(layout%context%mepos(1), C_INT), &
          mypcol=INT(layout%context%mepos(2), C_INT), matrix=matrix, overlap=overlap, ldb=INT(ldb, C_INT), &
          eigenvectors=eigenvectors, ldz=INT(ldz, C_INT), &
-         eigenvalues=eigenvalues, neig=INT(MIN(SIZE(eigenvalues), layout%nrow_global), C_INT), is_complex=is_complex)
+         eigenvalues=eigenvalues, neig=INT(MIN(SIZE(eigenvalues), layout%nrow_global), C_INT), &
+         is_complex=is_complex, retry=retry)
+      IF (PRESENT(fallback)) fallback = retry /= 0
 #else
       MARK_USED(layout)
       MARK_USED(matrix)
@@ -165,6 +173,7 @@ CONTAINS
       MARK_USED(ldb)
       MARK_USED(ldz)
       MARK_USED(is_complex)
+      IF (PRESENT(fallback)) fallback = .TRUE.
       eigenvalues = 0.0_dp
       CPABORT("CP2K compiled without cuSOLVER.")
 #endif
