@@ -84,8 +84,9 @@ CONTAINS
 !> \param info Inverse-factorization status.
 !> \param atom_local Optional nonoverlapping one-center inverse.
 !> \param direct Use original projectors and soft orbitals without reconstruction.
+!> \param basis_type Gaussian basis for these columns. Defaults to ORB.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_grid_prepare(ks_env, grid, images, reduced_k, frame, info, atom_local, direct)
+   SUBROUTINE qs_upf_inverse_grid_prepare(ks_env, grid, images, reduced_k, frame, info, atom_local, direct, basis_type)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_grid_type), INTENT(IN)                     :: grid
       INTEGER, INTENT(IN)                                :: images(:, :)
@@ -93,6 +94,7 @@ CONTAINS
       TYPE(qs_upf_inverse_grid_type), INTENT(OUT)        :: frame
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
       INTEGER                                            :: axis, ix, iy, iz, n, point
       INTEGER, ALLOCATABLE                               :: patch_center(:)
@@ -134,7 +136,7 @@ CONTAINS
       IF (refine) THEN
          CALL reconstruction_quadrature(frame, ks_env, points, weights, metric_weights, patch_center)
       END IF
-      CALL qs_upf_inverse_from_ks(ks_env, points, weights, images, reduced_k, comm, frame%ao, info, atom_local, direct)
+      CALL qs_upf_inverse_from_ks(ks_env, points, weights, images, reduced_k, comm, frame%ao, info, atom_local, direct, basis_type)
       IF (info /= 0 .OR. .NOT. refine) RETURN
       frame%ao%coarse_points = n
       frame%ao%patch_points = SIZE(patch_center)
@@ -577,30 +579,37 @@ CONTAINS
 !> \param frame ...
 !> \param projector_metric ...
 !> \param metric New owned dense metric; radial Q and supplied PP_Q remain distinct.
+!> \param right_frame Optional orbital columns for the mixed auxiliary-orbital overlap.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_grid_metric_dense(frame, projector_metric, metric)
-      TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
+   SUBROUTINE qs_upf_inverse_grid_metric_dense(frame, projector_metric, metric, right_frame)
+      TYPE(qs_upf_inverse_grid_type), INTENT(IN), TARGET :: frame
       COMPLEX(dp), INTENT(IN)                            :: projector_metric(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: metric(:, :)
+      TYPE(qs_upf_inverse_grid_type), INTENT(IN), &
+         OPTIONAL, TARGET                                :: right_frame
 
       INTEGER                                            :: nao, nproj
+      TYPE(qs_upf_inverse_grid_type), POINTER            :: right
+
+      right => frame
+      IF (PRESENT(right_frame)) right => right_frame
 
       CPASSERT((frame%ao%atom_local .OR. frame%ao%inverse%ready))
       nao = SIZE(frame%ao%soft, 2)
       nproj = SIZE(frame%ao%coefficients, 1)
       CPASSERT(ALL(SHAPE(projector_metric) == [nproj, nproj]))
-      ALLOCATE (metric(nao, nao))
+      ALLOCATE (metric(nao, SIZE(right%ao%soft, 2)))
       IF (frame%native_gaussian) THEN
          metric = 0.0_dp
       ELSE
          IF (ALLOCATED(frame%ao%metric_weights)) THEN
-            CALL upf_inverse_pair(frame%ao%soft, frame%ao%soft, frame%ao%metric_weights, metric, frame%ao%point_comm)
+            CALL upf_inverse_pair(frame%ao%soft, right%ao%soft, frame%ao%metric_weights, metric, frame%ao%point_comm)
          ELSE
-            CALL upf_inverse_pair(frame%ao%soft, frame%ao%soft, frame%ao%weights, metric, frame%ao%point_comm)
+            CALL upf_inverse_pair(frame%ao%soft, right%ao%soft, frame%ao%weights, metric, frame%ao%point_comm)
          END IF
       END IF
       metric(:, :) = metric + MATMUL(CONJG(TRANSPOSE(frame%ao%coefficients)), &
-                                     MATMUL(projector_metric, frame%ao%coefficients))
+                                     MATMUL(projector_metric, right%ao%coefficients))
    END SUBROUTINE qs_upf_inverse_grid_metric_dense
 
 ! **************************************************************************************************

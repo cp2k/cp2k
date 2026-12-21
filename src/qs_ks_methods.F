@@ -1106,8 +1106,9 @@ CONTAINS
          DO contribution = 1, SIZE(exchange, 1)
             IF (.NOT. exchange(contribution, 1)%do_hfx_ri) CPABORT("USPP and PAW exchange requires RI")
             ASSOCIATE (ri => exchange(contribution, 1)%ri_data)
-               IF (ri%input_flavor /= ri_pmat .OR. ri%orb_basis_type /= 'ORB') THEN
-                  CPABORT("USPP and PAW exchange requires RI-RHO in the orbital basis")
+               IF (ri%input_flavor /= ri_pmat .OR. &
+                   ri%orb_basis_type /= MERGE('AUX_FIT', 'ORB    ', dft_control%do_admm)) THEN
+                  CPABORT("USPP and PAW exchange requires RI-RHO with the selected exchange basis")
                END IF
                IF (ri%ri_metric%potential_type /= do_potential_id) THEN
                   CPABORT("USPP and PAW exchange requires RI_METRIC IDENTITY")

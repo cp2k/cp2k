@@ -71,8 +71,9 @@ CONTAINS
 !> \param info Zero on success, otherwise the inverse-factorization status.
 !> \param atom_local Optional nonoverlapping one-center inverse; the general reference is the default.
 !> \param direct Use original projectors and soft orbitals without reconstruction.
+!> \param basis_type Gaussian basis for these columns. Defaults to ORB.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_from_ks(ks_env, points, weights, images, reduced_k, comm, frame, info, atom_local, direct)
+   SUBROUTINE qs_upf_inverse_from_ks(ks_env, points, weights, images, reduced_k, comm, frame, info, atom_local, direct, basis_type)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       REAL(dp), INTENT(IN)                               :: points(:, :), weights(:)
       INTEGER, INTENT(IN)                                :: images(:, :)
@@ -81,6 +82,7 @@ CONTAINS
       TYPE(qs_upf_inverse_type), INTENT(OUT)             :: frame
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
       INTEGER                                            :: ikind
       LOGICAL                                            :: average_nc
@@ -113,7 +115,7 @@ CONTAINS
          CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
-                                  frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, rotations)
+                                 frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, rotations, basis_type)
       frame%compact_gaussians = control%qs_control%upf_inverse_compact .AND. ALL(cell%perd == 1) .AND. .NOT. frame%direct
    END SUBROUTINE qs_upf_inverse_from_ks
 
@@ -137,9 +139,10 @@ CONTAINS
 !> \param direct Use original projectors and soft orbitals without reconstruction.
 !> \param quadrature Radial quadrature rule for the atom-centered integrals.
 !> \param rotations Optional reference-cell rotations used to average the angular quadrature.
+!> \param basis_type Gaussian basis for these columns. Defaults to ORB.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
-                                     frame, info, atom_local, direct, quadrature, rotations)
+                                     frame, info, atom_local, direct, quadrature, rotations, basis_type)
       TYPE(qs_kind_type), INTENT(INOUT)                  :: kinds(:)
       TYPE(particle_type), INTENT(IN)                    :: particles(:)
       TYPE(cell_type), INTENT(IN)                        :: cell
@@ -153,6 +156,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
       INTEGER, INTENT(IN)                                :: quadrature
       REAL(dp), INTENT(IN), OPTIONAL                     :: rotations(:, :, :)
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
       COMPLEX(dp), ALLOCATABLE                           :: coupling(:, :), overlaps(:, :)
       INTEGER                                            :: atom, axis, center, degree, first, &
@@ -191,7 +195,7 @@ CONTAINS
          CPASSERT(ASSOCIATED(particles(atom)%atomic_kind))
          ikind = particles(atom)%atomic_kind%kind_number
          CPASSERT(ikind >= 1 .AND. ikind <= SIZE(kinds))
-         CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type='ORB')
+         CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type=basis_type)
          CPASSERT(ASSOCIATED(basis))
          degree = MAX(degree, MAXVAL(basis%lmax) + 3)
          frame%bases(atom)%gto_basis_set => basis

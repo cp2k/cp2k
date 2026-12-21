@@ -54,6 +54,19 @@ MODULE qs_upf_inverse_ri
 CONTAINS
 
 ! **************************************************************************************************
+!> \brief Select the columns used by both RI integrals and their derivatives.
+!> \param state The primary and, for ADMM, auxiliary representations.
+!> \return Frame for valence exchange.
+! **************************************************************************************************
+   FUNCTION exchange_frame(state) RESULT(frame)
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN), TARGET  :: state
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
+
+      frame => state%frame%ao
+      IF (ALLOCATED(state%auxiliary)) frame => state%auxiliary%ao
+   END FUNCTION exchange_frame
+
+! **************************************************************************************************
 !> \brief Add the transition correction or contract its derivative with the RI energy derivative.
 !> \param state Gamma reconstruction and original UPF augmentation.
 !> \param kinds Atomic data.
@@ -84,7 +97,7 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(state%bloch%kpoints))
       CALL init_lebedev_grids()
       ALLOCATE (paw(SIZE(kinds)))
-      ASSOCIATE (frame => state%frame%ao)
+      ASSOCIATE (frame => exchange_frame(state))
          DO center = 1, SIZE(frame%center_atoms)
             ik = frame%center_kinds(center)
             ASSOCIATE (source => kinds(ik)%sgp_potential)
@@ -495,7 +508,7 @@ CONTAINS
 !> \param virial Native stress accumulator.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_ri_forces(state, kinds, bases, atoms, tensor, force, atom_of_kind, use_virial, virial)
-      TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN), TARGET  :: state
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: bases(:)
       TYPE(particle_type), INTENT(IN)                    :: atoms(:)
@@ -511,7 +524,7 @@ CONTAINS
       REAL(dp), ALLOCATABLE                              :: dr(:, :)
       TYPE(transition_gradient_type)                     :: gradient
 
-      ASSOCIATE (frame => state%frame%ao)
+      ASSOCIATE (frame => exchange_frame(state))
         ALLOCATE (gradient%atoms(3, SIZE(atoms)), gradient%coefficients(SIZE(frame%coefficients, 1), SIZE(frame%coefficients, 2)), &
                    SOURCE=0.0_dp)
          CALL qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, gradient)
