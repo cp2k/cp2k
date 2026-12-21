@@ -2271,23 +2271,30 @@ CONTAINS
    END SUBROUTINE k_grid_to_cell_phase_prepare
 
 ! **************************************************************************************************
-!> \brief Pack the owned entries of a Bloch block into the cosine and sine columns.
+!> \brief Pack the owned entries of a Bloch block into real columns or one complex FFT column.
 !> \param source Borrowed matrix for one k point and spin.
 !> \param tile Local row and column intervals by atom.
 !> \param pair Source row and column atoms.
 !> \param nrow Global row count of the block.
 !> \param offset Global indices of the first row and column.
 !> \param packed Flattened real and optional imaginary columns.
+!> \param spectrum FFT column for a complex Bloch matrix.
 ! **************************************************************************************************
-   SUBROUTINE pack_density_block(source, tile, pair, nrow, offset, packed)
+   SUBROUTINE pack_density_block(source, tile, pair, nrow, offset, packed, spectrum)
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source
       INTEGER, INTENT(IN)                                :: tile(:, :), pair(2), nrow, offset(2)
-      REAL(dp), INTENT(OUT)                              :: packed(:, :)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: packed(:, :)
+      COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: spectrum(:)
 
       INTEGER                                            :: first, i, j, last, pos, start
       TYPE(cp_fm_struct_type), POINTER                   :: fms
 
-      packed(:, :) = 0.0_dp
+      CPASSERT(PRESENT(packed) .NEQV. PRESENT(spectrum))
+      IF (PRESENT(spectrum)) THEN
+         spectrum(:) = z_zero
+      ELSE
+         packed(:, :) = 0.0_dp
+      END IF
       first = tile(1, pair(1))
       last = tile(2, pair(1))
       IF (first > last) RETURN
@@ -2296,7 +2303,13 @@ CONTAINS
          start = (fms%col_indices(j) - offset(2))*nrow + 1 - offset(1)
          IF (fms%row_indices(last) - fms%row_indices(first) == last - first) THEN
             pos = start + fms%row_indices(first)
-            IF (ASSOCIATED(source%z)) THEN
+            IF (PRESENT(spectrum)) THEN
+               IF (ASSOCIATED(source%z)) THEN
+                  spectrum(pos:pos + last - first) = source%z(first:last, j)
+               ELSE
+                  spectrum(pos:pos + last - first) = CMPLX(source%re(first:last, j), source%im(first:last, j), dp)
+               END IF
+            ELSE IF (ASSOCIATED(source%z)) THEN
                DO i = first, last
                   packed(pos + i - first, 1) = REAL(source%z(i, j), dp)
                   packed(pos + i - first, 2) = AIMAG(source%z(i, j))
@@ -2308,7 +2321,13 @@ CONTAINS
          ELSE
             DO i = first, last
                pos = start + fms%row_indices(i)
-               IF (ASSOCIATED(source%z)) THEN
+               IF (PRESENT(spectrum)) THEN
+                  IF (ASSOCIATED(source%z)) THEN
+                     spectrum(pos) = source%z(i, j)
+                  ELSE
+                     spectrum(pos) = CMPLX(source%re(i, j), source%im(i, j), dp)
+                  END IF
+               ELSE IF (ASSOCIATED(source%z)) THEN
                   packed(pos, 1) = REAL(source%z(i, j), dp)
                   packed(pos, 2) = AIMAG(source%z(i, j))
                ELSE
@@ -2355,14 +2374,13 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET  :: sums(:, :, :)
       LOGICAL, INTENT(OUT)                               :: handled
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: values_k(:, :, :), values_rs(:, :, :)
-      INTEGER                                            :: e, i, ikp, image, ispin, k, nc, nclass, &
-                                                            nelement, nfield, nimage, nk, nspin
-      INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:)
-      LOGICAL                                            :: real_only, used_fft
-      REAL(KIND=dp)                                      :: coeff, pi_value, pr_value
-      REAL(KIND=dp), ALLOCATABLE                         :: elem(:, :), red_real(:, :), &
-                                                            red_sin(:, :), zero_sum(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: values_k(:, :, :)
+      INTEGER                                            :: ikp, image, ispin, j, k, nc, ncell, &
+                                                            nelement, nimage, nk, nspin
+      INTEGER, ALLOCATABLE                               :: cells(:, :)
+      LOGICAL                                            :: origin_only, real_only
+      REAL(KIND=dp)                                      :: coeff, mult
+      REAL(KIND=dp), ALLOCATABLE                         :: elem(:, :), values_rs(:, :, :)
       REAL(KIND=dp), DIMENSION(2, 2)                     :: gauge
       TYPE(k_grid_to_cell_work_type)                     :: work
 
@@ -2379,75 +2397,77 @@ CONTAINS
       END IF
       IF (.NOT. regular_kpoint_grid(xkp, nkp_grid, allow_incomplete=.TRUE.)) RETURN
 
-      CALL rskp_image_classes(images(1:3, :), image_class, cells)
-      nclass = SIZE(cells, 2)
-      IF (nclass > 0) THEN
-         CALL k_grid_to_cell_prepare(work, xkp, nkp_grid, cells, weights=weight, &
-                                     allow_incomplete=.TRUE.)
+      origin_only = ALL(images(1:3, :) == 0)
+      IF (origin_only .OR. real_only) ALLOCATE (elem(nelement, nc))
+      IF (origin_only) THEN
+         ALLOCATE (values_rs(nelement, 1, 1))
+      ELSE
+         ! For F(T) = Re sum_k w(k) P(k) exp(-2 pi i k.T), the gauge moves
+         ! the sample to shift +/- R. Conjugating P reverses the whole translation.
+         ! Only images with both orientations need a second sample.
+         ncell = nimage
+         IF (.NOT. real_only) ncell = ncell + COUNT(ABS(images(5, :)) /= images(4, :))
+         ALLOCATE (cells(3, ncell), values_rs(nelement, 1, ncell), values_k(nelement, 1, nk))
+         cells(:, 1:nimage) = images(1:3, :)
+         IF (.NOT. real_only) THEN
+            j = nimage
+            DO image = 1, nimage
+               IF ((images(5, image) < 0) .NEQV. trans) cells(:, image) = -cells(:, image)
+               IF (ABS(images(5, image)) /= images(4, image)) THEN
+                  j = j + 1
+                  cells(:, j) = shift - cells(:, image)
+               END IF
+               cells(:, image) = shift + cells(:, image)
+            END DO
+            IF (time_reversal) cells(:, :) = -cells
+         END IF
+         CALL k_grid_to_cell_prepare(work, xkp, nkp_grid, cells, weights=weight, allow_incomplete=.TRUE.)
       END IF
-      nfield = MERGE(2*nelement, nelement, nc == 2)
-
-      ALLOCATE (elem(nelement, nc))
-      ALLOCATE (red_real(nelement, MAX(1, nclass)))
-      IF (nc == 2) ALLOCATE (red_sin(nelement, MAX(1, nclass)))
-      ALLOCATE (values_k(nfield, 1, nk), zero_sum(nelement))
 
       DO ispin = 1, nspin
-         values_k = (0.0_dp, 0.0_dp)
-         zero_sum = 0.0_dp
+         IF (origin_only) values_rs(:, 1, 1) = 0.0_dp
          DO k = 1, nk
             ikp = ikp_index(k)
+            IF (.NOT. (origin_only .OR. real_only)) THEN
+               CALL pack_density_block(source(ikp, ispin), tiles(:, :, ikp, ispin), source_pair, &
+                                       block_shape(1), block_offset, spectrum=values_k(:, 1, k))
+               CYCLE
+            END IF
             CALL pack_density_block(source(ikp, ispin), tiles(:, :, ikp, ispin), source_pair, &
                                     block_shape(1), block_offset, elem)
             CALL rskp_phase_factors(shift, xkp(:, k), time_reversal, real_only, gauge)
-            IF (real_only) THEN
-               DO e = 1, nelement
-                  elem(e, 1) = gauge(1, 1)*elem(e, 1)
-               END DO
+            IF (origin_only) THEN
+               elem(:, 1) = gauge(1, 1)*elem(:, 1)
+               IF (.NOT. real_only) elem(:, 1) = elem(:, 1) + gauge(1, 2)*elem(:, 2)
+               values_rs(:, 1, 1) = values_rs(:, 1, 1) + weight(k)*elem(:, 1)
             ELSE
-               DO e = 1, nelement
-                  pr_value = gauge(1, 1)*elem(e, 1) + gauge(1, 2)*elem(e, 2)
-                  pi_value = gauge(2, 1)*elem(e, 1) + gauge(2, 2)*elem(e, 2)
-                  elem(e, 1) = pr_value
-                  elem(e, 2) = pi_value
-               END DO
+               values_k(:, 1, k) = CMPLX(gauge(1, 1)*elem(:, 1), 0.0_dp, KIND=dp)
             END IF
-            DO e = 1, nelement
-               zero_sum(e) = zero_sum(e) + weight(k)*elem(e, 1)
-            END DO
-            values_k(1:nelement, 1, k) = CMPLX(elem(:, 1), 0.0_dp, dp)
-            IF (nc == 2) values_k(nelement + 1:2*nelement, 1, k) = CMPLX(0.0_dp, elem(:, 2), dp)
          END DO
 
-         IF (nclass > 0) THEN
-            ALLOCATE (values_rs(nfield, 1, nclass))
-            CALL k_grid_to_cell_execute(work, values_k, values_rs, used_fft=used_fft, &
-                                        require_fft=.TRUE., allow_direct_fallback=.FALSE.)
-            red_real(:, 1:nclass) = REAL(values_rs(1:nelement, 1, 1:nclass), dp)
-            IF (nc == 2) THEN
-               red_sin(:, 1:nclass) = REAL(values_rs(nelement + 1:2*nelement, 1, 1:nclass), dp)
-            END IF
-            DEALLOCATE (values_rs)
+         IF (origin_only) THEN
+            DO image = 1, nimage
+               sums(:, image, ispin) = REAL(images(4, image), dp)*values_rs(:, 1, 1)
+            END DO
+            CYCLE
          END IF
-
+         CALL k_grid_to_cell_execute(work, values_k, values_real=values_rs, require_fft=.TRUE.)
+         ! Recover the counts of the two orientations from their sum and signed difference.
+         j = nimage
          DO image = 1, nimage
-            i = ABS(image_class(image))
-            IF (i == 0) THEN
-               sums(:, image, ispin) = REAL(images(4, image), dp)*zero_sum
+            mult = REAL(images(4, image), dp)
+            IF (real_only .OR. ABS(images(5, image)) == images(4, image)) THEN
+               sums(:, image, ispin) = mult*values_rs(:, 1, image)
             ELSE
-               sums(:, image, ispin) = REAL(images(4, image), dp)*red_real(:, i)
-               IF (nc == 2) THEN
-                  coeff = REAL(images(5, image)*SIGN(1, image_class(image)), dp)* &
-                          MERGE(-1.0_dp, 1.0_dp, trans)
-                  sums(:, image, ispin) = sums(:, image, ispin) + coeff*red_sin(:, i)
-               END IF
+               j = j + 1
+               coeff = REAL(ABS(images(5, image)), dp)
+               sums(:, image, ispin) = (0.5_dp*(mult + coeff))*values_rs(:, 1, image) + &
+                                       (0.5_dp*(mult - coeff))*values_rs(:, 1, j)
             END IF
          END DO
       END DO
 
-      DEALLOCATE (elem, red_real, values_k, zero_sum)
-      IF (ALLOCATED(red_sin)) DEALLOCATE (red_sin)
-      IF (nclass > 0) CALL k_grid_to_cell_release(work)
+      IF (.NOT. origin_only) CALL k_grid_to_cell_release(work)
       handled = .TRUE.
    END SUBROUTINE k_grid_to_cell_contract_fft
 
