@@ -140,7 +140,8 @@ OPTIONS:
                           Default = native
   --gpu-ver               Select the target GPU architecture for compiling.
                           Available options are: K20X, K40, K80, P100, V100,
-                          A100, H100, B200, GB10, A40, Mi50, Mi100, Mi250, and no.
+                          A100, H100, B200, GB10, A40, Mi50, Mi100, Mi250, Mi300,
+                          and no.
                           This option determines the value of nvcc -arch flag.
                           Default = no
   --libint-lmax           Maximum supported angular momentum by libint if the
@@ -260,9 +261,9 @@ Specific options of --with-PKG:
                           support also enables libtorch and installs Skala.
                           Default = no
   --with-skala-ftorch     Enable Skala neural network density functional
-                          via ftorch. This also installs Skala and libtorch. 
+                          via ftorch. This also installs Skala and libtorch.
                           Use either this option or --with-gauxc, not both.
-                          Default = no 
+                          Default = no
   --with-eigen            Enable Eigen; required by libint, LibFCI and SIRIUS.
                           Default = no
   --with-libint           Enable libint for two-body molecular integrals in
@@ -368,7 +369,7 @@ Specific options of --with-PKG:
   --with-cusolvermp       NVIDIA cusolverMp: CUDA library for distributed dense
                           linear algebra.
                           Default = no
-  --with-libgint          Enable the use of libGint for the calculation of the 
+  --with-libgint          Enable the use of libGint for the calculation of the
                           Hartree-Fock exchange on (nvidia) GPUs.
                           Default = no
 
@@ -675,13 +676,13 @@ Otherwise use option no."
     --gpu-ver=*)
       user_input="${1#*=}"
       case "${user_input}" in
-        K20X | K40 | K80 | P100 | V100 | A100 | H100 | B200 | GB10 | A40 | Mi50 | Mi100 | Mi250 | no)
+        K20X | K40 | K80 | P100 | V100 | A100 | H100 | B200 | GB10 | A40 | Mi50 | Mi100 | Mi250 | Mi300 | no)
           export GPUVER="${user_input}"
           ;;
         *)
           echo "ERROR: Invalid value for --gpu-ver found."
           echo "Currently only one of the following options is supported:
-            K20X, K40, K80, P100, V100, A100, H100, B200, GB10, A40, Mi50, Mi100, Mi250.
+            K20X, K40, K80, P100, V100, A100, H100, B200, GB10, A40, Mi50, Mi100, Mi250, Mi300.
 Otherwise use option no."
           exit 1
           ;;
@@ -1294,13 +1295,16 @@ case ${GPUVER} in
   Mi250)
     export ARCH_NUM="gfx90a"
     ;;
+  Mi300)
+    export ARCH_NUM="gfx942"
+    ;;
   no)
     export ARCH_NUM="no"
     ;;
   *)
     echo "ERROR: Invalid value for --gpu-ver found."
     echo "Currently only one of the following options is supported:
-      K20X, K40, K80, P100, V100, A100, H100, B200, GB10, A40, Mi50, Mi100, Mi250.
+      K20X, K40, K80, P100, V100, A100, H100, B200, GB10, A40, Mi50, Mi100, Mi250, Mi300.
 Otherwise use option no."
     exit 1
     ;;
