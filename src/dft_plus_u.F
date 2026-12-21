@@ -273,9 +273,9 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, nshell, orbitals
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf, l, last_sgf
       LOGICAL                                            :: debug, dft_plus_u_atom, do_kpoints, &
-                                                            found, if_plus_j, just_energy, smear
+                                                            found, if_plus_j, just_energy, smear, mtlr_kind, target_atom
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: orb_occ
-      REAL(KIND=dp) :: eps_scf, eps_u_ramping, fspin, hund_j, occ, perturbation_strength, sij, &
+      REAL(KIND=dp) :: eps_scf, eps_u_ramping, fspin, hund_j, occ, sij, &
                        trq, trq2, trqxq_hund_j, u_minus_j, u_minus_j_target, u_ramping
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigval, q_eigval
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: orbq, q_eigvec, q_matrix, q_opp_matrix, &
@@ -329,7 +329,7 @@ CONTAINS
       energy%dft_plus_u = 0.0_dp
 
       nspin = dft_control%nspins
-      IF (dft_control%mtlr_dft_with_perturbation) THEN
+      IF (dft_control%mtlr%ikind > 0) THEN
          IF (.NOT. ASSOCIATED(matrix_vhxc)) THEN
             CPABORT("MTLR requires the projected Hxc matrix for every spin channel.")
          END IF
@@ -450,9 +450,7 @@ CONTAINS
          END IF
          CALL dbcsr_set(sm_v, 0.0_dp)
 
-         IF (dft_control%mtlr_dft_with_perturbation) THEN
-            IF (ispin == 1) perturbation_strength = 0.9_dp*dft_control%perturbation_strength
-            IF (ispin == 2) perturbation_strength = 1.1_dp*dft_control%perturbation_strength
+         IF (dft_control%mtlr%ikind > 0) THEN
             IF (.NOT. ASSOCIATED(matrix_vhxc(ispin)%matrix)) THEN
                CPABORT("MTLR projected Hxc matrix is not initialized.")
             END IF
@@ -559,7 +557,8 @@ CONTAINS
                END IF
             END IF
 
-            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp) CYCLE
+            mtlr_kind = dft_control%mtlr%ikind == ikind
+            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp .AND. .NOT. mtlr_kind) CYCLE
 
             ! Load the required Gaussian basis set data
             CALL get_gto_basis_set(gto_basis_set=orb_basis_set, &
@@ -592,10 +591,9 @@ CONTAINS
                q_opp_matrix(:, :) = 0.0_dp
             END IF
 
-            IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                dft_control%mtlr_ikind == ikind) THEN
-               dft_control%vhxc(ispin) = 0.0_dp
-               dft_control%trq(ispin) = 0.0_dp
+            IF (mtlr_kind) THEN
+               dft_control%mtlr%vhxc(ispin) = 0.0_dp
+               dft_control%mtlr%trq(ispin) = 0.0_dp
             END IF
 
             ! Print headline if requested
@@ -639,9 +637,9 @@ CONTAINS
                                          block=q_opp_block, &
                                          found=found)
                END IF
-               IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                   dft_control%mtlr_ikind == ikind .AND. &
-                   qs_kind_set(ikind)%dft_plus_u%lr_atom == atom_a) THEN
+               target_atom = dft_control%mtlr%atom == atom_a
+               NULLIFY (vhxc_block)
+               IF (target_atom) THEN
                   CALL dbcsr_get_block_p(matrix=sm_vhxc, &
                                          row=atom_a, &
                                          col=atom_a, &
@@ -657,10 +655,9 @@ CONTAINS
                      IF (hund_j /= 0.0_dp .AND. nspin == 2 .AND. ASSOCIATED(q_opp_block)) THEN
                         q_opp_matrix(i, i) = q_opp_block(isgf, isgf)
                      END IF
-                     IF (ASSOCIATED(vhxc_block) .AND. dft_control%mtlr_dft_with_perturbation .AND. &
-                         dft_control%mtlr_ikind == ikind .AND. qs_kind_set(ikind)%dft_plus_u%lr_atom == atom_a) THEN
-                        dft_control%vhxc(ispin) = dft_control%vhxc(ispin) + vhxc_block(isgf, isgf)
-                        dft_control%trq(ispin) = dft_control%trq(ispin) + q_block(isgf, isgf)
+                     IF (ASSOCIATED(vhxc_block)) THEN
+                        dft_control%mtlr%vhxc(ispin) = dft_control%mtlr%vhxc(ispin) + vhxc_block(isgf, isgf)
+                        dft_control%mtlr%trq(ispin) = dft_control%mtlr%trq(ispin) + q_block(isgf, isgf)
                      END IF
                   END DO
 
@@ -753,10 +750,8 @@ CONTAINS
                            isgf = shell_sgf(i)
                            IF (i == j) THEN
                               v_block(isgf, isgf) = u_minus_j*(0.5_dp - fspin*q_matrix(i, i))
-                              IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                                  dft_control%mtlr_ikind == ikind .AND. &
-                                  qs_kind_set(ikind)%dft_plus_u%lr_atom == atom_a) THEN
-                                 v_block(isgf, isgf) = v_block(isgf, isgf) + perturbation_strength
+                              IF (target_atom) THEN
+                                 v_block(isgf, isgf) = v_block(isgf, isgf) + dft_control%mtlr%shift(ispin)
                               END IF
                            ELSE
                               CPASSERT(ABS(q_matrix(j, i)) < 1.0E-14_dp)
@@ -853,11 +848,10 @@ CONTAINS
 
             END DO ! next atom "iatom" of atomic kind "ikind"
 
-            IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                dft_control%mtlr_ikind == ikind) THEN
-               dft_control%vhxc(ispin) = dft_control%vhxc(ispin)/REAL(n, dp)
-               CALL para_env%sum(dft_control%vhxc(ispin))
-               CALL para_env%sum(dft_control%trq(ispin))
+            IF (mtlr_kind) THEN
+               dft_control%mtlr%vhxc(ispin) = dft_control%mtlr%vhxc(ispin)/REAL(n, dp)
+               CALL para_env%sum(dft_control%mtlr%vhxc(ispin))
+               CALL para_env%sum(dft_control%mtlr%trq(ispin))
             END IF
 
             DEALLOCATE (shell_sgf, q_matrix)
@@ -994,9 +988,6 @@ CONTAINS
       CALL get_qs_env(qs_env, kpoints=kpoints, atomic_kind_set=kinds_set, qs_kind_set=qs_kinds, &
                       particle_set=particles, dft_control=dft_control)
       tensorial = dft_control%plus_u_method_id == plus_u_tensorial
-      IF (dft_control%mtlr_dft_with_perturbation) THEN
-         CPABORT("MTLR with projected DFT+U and k-points is not implemented")
-      END IF
       DO ik = 1, SIZE(kpoints%kp_sym)
          IF (kpoints%kp_sym(ik)%kpoint_sym%apply_symmetry) THEN
             CPABORT("Projected DFT+U requires a full k-point grid or time-reversal-only reduction")
@@ -1021,11 +1012,6 @@ CONTAINS
          IF (.NOT. active) CYCLE
          IF (ASSOCIATED(orbitals)) THEN
             CPABORT("Projected DFT+U with k-points does not support ENFORCE_OCCUPATION")
-         END IF
-         IF (tensorial) THEN
-            IF (qs_kinds(ikind)%dft_plus_u%do_mtlr .OR. qs_kinds(ikind)%dft_plus_u%u_j_loop) THEN
-               CPABORT("Self-consistent U/J with tensorial DFT+U and k-points is not implemented")
-            END IF
          END IF
          IF (u == 0.0_dp .AND. j == 0.0_dp) CYCLE
          CALL get_atomic_kind(kinds_set(ikind), atom_list=atoms)
@@ -3193,7 +3179,7 @@ CONTAINS
                                                             found, mtlr_kind, print_occ, smear, &
                                                             target_atom
       REAL(KIND=dp) :: atom_energy, eps_scf, eps_u_ramping, error, fspin, hund_j, &
-                       shift, u_minus_j, u_minus_j_target, u_ramping, weight
+                       u_minus_j, u_minus_j_target, u_ramping, weight
       REAL(KIND=dp), ALLOCATABLE :: diagonal(:), force_kernel(:, :), metric(:, :), metric_force_kernel(:, :), &
                                     metric_inv(:, :), q(:, :), q_opp(:, :), v(:, :), vhxc(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ao_coef
@@ -3224,7 +3210,7 @@ CONTAINS
       fspin = MERGE(1.0_dp, 0.5_dp, nspin == 2)
       print_occ = should_output .AND. (print_level > low_print_level)
       calculate_forces = PRESENT(matrix_w)
-      IF (dft_control%mtlr_dft_with_perturbation) THEN
+      IF (dft_control%mtlr%ikind > 0) THEN
          IF (.NOT. ASSOCIATED(matrix_vhxc)) THEN
             CPABORT("MTLR requires the projected Hxc matrix for every spin channel.")
          END IF
@@ -3250,11 +3236,10 @@ CONTAINS
          IF (PRESENT(matrix_h)) build_h = ASSOCIATED(matrix_h(ispin, 1)%matrix)
          IF (build_h) CALL dbcsr_set(sm_v, 0.0_dp)
          IF (calculate_forces) CALL dbcsr_set(force_v, 0.0_dp)
-         IF (dft_control%mtlr_dft_with_perturbation) THEN
+         IF (dft_control%mtlr%ikind > 0) THEN
             IF (.NOT. ASSOCIATED(matrix_vhxc(ispin)%matrix)) THEN
                CPABORT("MTLR projected Hxc matrix is not initialized.")
             END IF
-            shift = MERGE(0.9_dp, 1.1_dp, ispin == 1)*dft_control%perturbation_strength
          END IF
 
          DO ikind = 1, SIZE(qs_kind_set)
@@ -3277,7 +3262,8 @@ CONTAINS
                      "U(eff) = ", u_minus_j*evolt, " eV"
                END IF
             END IF
-            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp) CYCLE
+            mtlr_kind = dft_control%mtlr%ikind == ikind
+            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp .AND. .NOT. mtlr_kind) CYCLE
             IF (.NOT. ASSOCIATED(ao_coef)) CPABORT("Tensorial DFT+U requires associated ao_coef")
 
             ! Each radial shell contributes ao_coef(irad) to the same 2*l+1 projectors.
@@ -3297,16 +3283,15 @@ CONTAINS
                   ": "//TRIM(atomic_kind_name), "Atom   Shell  ", (ADJUSTR(sgf_symbol(0, lu, m)), m=-lu, lu), " Trace"
             END IF
 
-            mtlr_kind = dft_control%mtlr_dft_with_perturbation .AND. dft_control%mtlr_ikind == ikind
             IF (mtlr_kind) THEN
-               dft_control%vhxc(ispin) = 0.0_dp
-               dft_control%trq(ispin) = 0.0_dp
+               dft_control%mtlr%vhxc(ispin) = 0.0_dp
+               dft_control%mtlr%trq(ispin) = 0.0_dp
                ALLOCATE (vhxc(n, n))
             END IF
 
             DO jatom = 1, SIZE(atom_list)
                iatom = atom_list(jatom)
-               target_atom = mtlr_kind .AND. qs_kind_set(ikind)%dft_plus_u%lr_atom == iatom
+               target_atom = dft_control%mtlr%atom == iatom
                CALL dbcsr_get_block_p(sps(ispin), iatom, iatom, q_block, found)
                CALL dbcsr_get_block_p(sps(opp_spin), iatom, iatom, q_opp_block, found)
                CALL dbcsr_get_block_p(sm_s, iatom, iatom, s_block, found)
@@ -3337,8 +3322,8 @@ CONTAINS
                   q_opp(:, :) = MATMUL(q_opp, metric_inv)
 
                   IF (ASSOCIATED(vhxc_block)) THEN
-                     dft_control%vhxc(ispin) = SUM(vhxc*TRANSPOSE(metric_inv))
-                     dft_control%trq(ispin) = SUM([(q(i, i), i=1, n)])
+                     dft_control%mtlr%vhxc(ispin) = SUM(vhxc*TRANSPOSE(metric_inv))
+                     dft_control%mtlr%trq(ispin) = SUM([(q(i, i), i=1, n)])
                   END IF
 
                   ! Forces and stress use the variational occupations, before enforcement or the
@@ -3398,7 +3383,7 @@ CONTAINS
                   IF (build_h) THEN
                      IF (target_atom) THEN
                         DO i = 1, n
-                           v(i, i) = v(i, i) + shift
+                           v(i, i) = v(i, i) + dft_control%mtlr%shift(ispin)
                         END DO
                      END IF
                      ! q = D * metric_inv gives dE/dD = (dE/dq) * transpose(metric_inv).
@@ -3441,9 +3426,9 @@ CONTAINS
             END DO
 
             IF (mtlr_kind) THEN
-               dft_control%vhxc(ispin) = dft_control%vhxc(ispin)/REAL(n, dp)
-               CALL para_env%sum(dft_control%vhxc(ispin))
-               CALL para_env%sum(dft_control%trq(ispin))
+               dft_control%mtlr%vhxc(ispin) = dft_control%mtlr%vhxc(ispin)/REAL(n, dp)
+               CALL para_env%sum(dft_control%mtlr%vhxc(ispin))
+               CALL para_env%sum(dft_control%mtlr%trq(ispin))
                DEALLOCATE (vhxc)
             END IF
             DEALLOCATE (shell_first, metric, metric_inv, q, q_opp)

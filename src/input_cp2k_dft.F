@@ -229,41 +229,6 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, &
-                          name="EPS_U_J_LOOP", &
-                          description="Convergence threshold for the self-consistent update of U and J parameters "// &
-                          "in the minimum tracking linear response calculation.", &
-                          repeats=.FALSE., &
-                          n_var=1, &
-                          unit_str="hartree", &
-                          default_r_val=1.0E-2_dp, &
-                          usage="EPS_U_J_LOOP [eV] 0.01")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="MTLR_REFERENCE_SCF", &
-                          description="Controls the unperturbed reference SCF for minimum tracking linear "// &
-                          "response. With SCF_GUESS ATOMIC, the default is OFF. If enabled, an unperturbed "// &
-                          "reference SCF is first converged and its orbitals initialize every perturbation. "// &
-                          "With SCF_GUESS RESTART, a reference SCF is required and uses the standard "// &
-                          "restart initial guess.", &
-                          repeats=.FALSE., &
-                          type_of_var=logical_t, &
-                          lone_keyword_l_val=.TRUE., &
-                          usage="MTLR_REFERENCE_SCF ON")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="MAX_MTLR_LOOP", &
-                          description="Max number of iterations for calculated self-consistent linear response U and J.", &
-                          repeats=.FALSE., &
-                          default_i_val=10, &
-                          usage="MAX_MTLR_LOOP 10")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
                           name="RELAX_MULTIPLICITY", &
                           variants=["RELAX_MULTIP"], &
                           description="Tolerance in Hartrees. Do not enforce the occupation "// &
@@ -387,6 +352,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       NULLIFY (subsection)
+      CALL create_mtlr_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
       CALL create_scf_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
@@ -541,6 +510,64 @@ CONTAINS
       CALL section_release(subsection)
 
    END SUBROUTINE create_dft_section
+
+! **************************************************************************************************
+!> \brief Minimum-tracking linear response for Hubbard U and Hund's J.
+!> \param section ...
+! **************************************************************************************************
+   SUBROUTINE create_mtlr_section(section)
+      TYPE(section_type), POINTER :: section
+
+      TYPE(keyword_type), POINTER :: keyword
+      TYPE(section_type), POINTER :: target
+
+      NULLIFY (keyword, target)
+      CALL section_create(section, __LOCATION__, name="MTLR", &
+                          description="Calculate self-consistent Hubbard U and Hund's J with RUN_TYPE MTLR. "// &
+                          "Use UKS and PLUS_U_METHOD LOWDIN or TENSORIAL. All target KINDs are updated together.", &
+                          n_keywords=3, n_subsections=1, repeats=.FALSE.)
+
+      CALL keyword_create(keyword, __LOCATION__, name="MAX_ITER", &
+                          description="Maximum number of U/J iterations.", default_i_val=10, usage="MAX_ITER 10")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="EPS_U_J", &
+                          description="Converge when the changes in both U and J are below this threshold for every target.", &
+                          unit_str="eV", default_r_val=0.1_dp/evolt, usage="EPS_U_J [eV] 0.01")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="REFERENCE_SCF", &
+                          description="Converge an unperturbed reference at each U/J iteration and use its orbitals "// &
+                          "for every perturbation. Required with SCF_GUESS RESTART.", &
+                          default_l_val=.TRUE., lone_keyword_l_val=.TRUE., usage="REFERENCE_SCF ON")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL section_create(target, __LOCATION__, name="TARGET", &
+                          description="Perturb each listed atom separately. Repeat this section to specify "// &
+                          "different perturbation strengths for different targets.", &
+                          n_keywords=2, n_subsections=0, repeats=.TRUE.)
+      CALL keyword_create(keyword, __LOCATION__, name="ATOM", &
+                          description="Global atom indices in the full structure, starting at 1. Select at most one "// &
+                          "representative per KIND with active DFT_PLUS_U. Its U and J apply to the entire KIND.", &
+                          type_of_var=integer_t, n_var=-1, usage="ATOM 9 13")
+      CALL section_add_keyword(target, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="PERTURBATION_STRENGTH", &
+                          description="List of 3 to 9 local perturbations. Each value requires a separate SCF per atom.", &
+                          repeats=.FALSE., n_var=-1, type_of_var=real_t, unit_str="hartree", &
+                          default_r_vals=[-0.2_dp, -0.1_dp, 0.0_dp, 0.1_dp, 0.2_dp]* &
+                          cp_unit_to_cp2k(value=1.0_dp, unit_str="eV"), &
+                          usage="PERTURBATION_STRENGTH [eV] -0.20 -0.10 0.00 0.10 0.20")
+      CALL section_add_keyword(target, keyword)
+      CALL keyword_release(keyword)
+
+      CALL section_add_subsection(section, target)
+      CALL section_release(target)
+   END SUBROUTINE create_mtlr_section
 
 ! **************************************************************************************************
 !> \brief Hairy Probe DFT Model

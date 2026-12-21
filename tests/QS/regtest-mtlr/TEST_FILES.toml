@@ -23,8 +23,16 @@
   {matcher = "TextPresent", text = " MTLR| Perturbation initial guess:                               REFERENCE MOs"},
   {matcher = "TextPresent", text = "WFN_RESTART| Restart file"}
 ]
-"H2O_mtlr-lowdin-atomic.inp"                = [{matcher = "MTLR_U_MINUS_J", tol = 1e-2, ref = 1.4939}]
+"H2O_mtlr-lowdin-atomic.inp"                = [
+  {matcher = "MTLR_U_MINUS_J", tol = 1e-2, ref = 1.4939},
+  {matcher = "TextPresent", text = " MTLR| Perturbation initial guess:                                      ATOMIC"}
+]
 "H2O_mtlr-lowdin-reference.inp"             = [
   {matcher = "MTLR_U_MINUS_J", tol = 1e-2, ref = 1.4958},
   {matcher = "TextPresent", text = " MTLR| Perturbation initial guess:                               REFERENCE MOs"}
+]
+"H2O_mtlr-targets.inp"                      = [
+  {matcher = "MTLR_U_MINUS_J", tol = 1e-2, ref = -0.39051},
+  {matcher = "TextPresent", text = "MTLR| Final parameters for KIND 1:"},
+  {matcher = "TextPresent", text = "MTLR| Final parameters for KIND 2:"}
 ]
