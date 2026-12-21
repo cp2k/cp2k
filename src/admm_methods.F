@@ -3328,9 +3328,9 @@ CONTAINS
          ! The charge metric can couple distant centers. Retain the full projection derivatives.
          IF (ALLOCATED(w_aux)) THEN
             CALL cp_fm_get_submatrix(admm_env%work_aux_orb, work(:, :nao_orb))
-            w_mixed = w_mixed - work(:, :nao_orb)
+            w_mixed(:, :) = w_mixed - work(:, :nao_orb)
             CALL cp_fm_get_submatrix(admm_env%work_aux_aux, work(:, :nao_aux_fit))
-            w_aux = w_aux - work(:, :nao_aux_fit)
+            w_aux(:, :) = w_aux - work(:, :nao_aux_fit)
          END IF
          CALL copy_fm_to_dbcsr(admm_env%work_aux_orb, matrix_w_q(ispin), keep_sparsity=.TRUE.)
 
