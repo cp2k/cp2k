@@ -62,4 +62,10 @@
   {matcher = "M011", tol = 1e-6, ref = -0.939275019919046},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0990075375}
 ]
+# Test with cc-PVDZ basis set
+"H2_forces_stress-cc-pvdz.inp"                             = [
+  {matcher = "M011", tol = 1e-8, ref = -1.196641851654080},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -7.52420643E-03},
+  {matcher = "M031", tol = 1e-5, ref = 8.59410687071E+03}
+]
 #EOF

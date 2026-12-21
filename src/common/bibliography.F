@@ -42,7 +42,7 @@ MODULE bibliography
                             Seifert1996, Elstner1998, Zhechkov2005, Henkelman1999, Henkelman2014, Xiao2014, &
                             Frigo2005, McGrath2005, Nose1984a, Nose1984b, Brelaz1979, Bussi2007, &
                             Genovese2006, Genovese2007, Evans1983, Minary2003, Byrd1995, &
-                            VandeVondele2007, Ortiz1994, Becke1988, Perdew1996, Zhang1998, &
+                            VandeVondele2007, Ye2022, Ortiz1994, Becke1988, Perdew1996, Zhang1998, &
                             Perdew2008, Lee1988, Heyd2006, Vydrov2006, Heyd2003, Heyd2004, &
                             Vosko1980, Aguado2003, Essmann1995, Ewald1921, Darden1993, &
                             Bazant1996, Bazant1997, Goedecker2002, Lenosky2000, Siepmann1995, &
@@ -687,6 +687,12 @@ CONTAINS
                          "in gas and condensed phases", &
                          source="J. Chem. Phys.", volume="127", pages="114105", &
                          year=2007, doi="10.1063/1.2770708")
+
+      CALL add_reference(key=Ye2022, &
+                         authors=s2a("H.-Z. Ye", "T. C. Berkelbach"), &
+                         title="Correlation-Consistent Gaussian Basis Sets for Solids Made Simple", &
+                         source="J. Chem. Theory Comput.", volume="18", pages="1595-1606", &
+                         year=2022, doi="10.1021/acs.jctc.1c01245")
 
       CALL add_reference(key=Ortiz1994, &
                          authors=s2a("G. Ortiz", "P. Ballone"), &

@@ -177,12 +177,11 @@ pseudopotential, while plane-wave RPA calculations give 5.414 Å to 5.438 Å (se
 below). The SCF is a PBE calculation also with the GTH-HF pseudopotential.
 
 As basis sets, we recommend the correlation-consistent basis sets cc-pVXZ for solids of Ye and
-Berkelbach ([Ye and Berkelbach 2022](https://doi.org/10.1021/acs.jctc.1c01245)), which are optimized
-for the GTH-HF pseudopotentials (basis set names `cc-pVTZ-GTH-HF-q4`, `cc-pVQZ-GTH-HF-q4`, ... with
-the number of valence electrons after `q`). The RPA correlation energy converges slowly with the
-basis-set size: for Si, the RPA lattice constant decreases by 0.017 Å from cc-pVTZ to cc-pVQZ. All
-calculations of the benchmark below use cc-pVQZ. The basis set and pseudopotential files are part of
-the benchmark repository.
+Berkelbach ([Ye and Berkelbach 2022](#Ye2022)), which are optimized for the GTH-HF pseudopotentials
+(basis set names `cc-pVTZ-GTH-HF-q4`, `cc-pVQZ-GTH-HF-q4`, ... with the number of valence electrons
+after `q`). The RPA correlation energy converges slowly with the basis-set size: for Si, the RPA
+lattice constant decreases by 0.017 Å from cc-pVTZ to cc-pVQZ. All calculations of the benchmark
+below use cc-pVQZ. The basis set and pseudopotential files are part of the benchmark repository.
 
 ## Preliminary benchmark: lattice constants and bulk moduli
 

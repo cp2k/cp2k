@@ -1,0 +1,83 @@
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT H2_forces_stress-cc-pvdz
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_ccGTH
+    POTENTIAL_FILE_NAME POTENTIAL
+    &KPOINTS
+      SCHEME MONKHORST-PACK 3 3 3
+    &END KPOINTS
+    &MGRID
+      CUTOFF 300
+      REL_CUTOFF 50
+    &END MGRID
+    &POISSON
+      PERIODIC XYZ
+      POISSON_SOLVER PERIODIC
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-12
+      METHOD GPW
+    &END QS
+    &SCF
+      ADDED_MOS -1
+      EPS_SCF 1.0E-6
+      MAX_SCF 60
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.4
+        METHOD BROYDEN_MIXING
+        NBROYDEN 8
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &WF_CORRELATION
+        &RI_RS_RPA
+          EPS_FILTER 1.0E-8
+          NUM_TIME_FREQ_POINTS 6
+          &RI_RS
+            TIKHONOV 1.0E-6
+            &AUTO_RI
+              RI_AO_RATIO 3
+            &END AUTO_RI
+            &GRID_OPTIMIZATION
+              RS_AO_RATIO 18
+            &END GRID_OPTIMIZATION
+          &END RI_RS
+        &END RI_RS_RPA
+      &END WF_CORRELATION
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 3.0 3.0 3.0
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      H 3.63 4.0 4.0
+      H 4.37 4.0 4.0
+    &END COORD
+    &KIND H
+      BASIS_SET cc-PVDZ-GTH-HF
+      POTENTIAL GTH-HF
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
