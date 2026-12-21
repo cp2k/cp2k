@@ -74,7 +74,7 @@ CONTAINS
       CALL get_ks_env(ks_env, qs_kind_set=kinds)
       CPASSERT(ASSOCIATED(kinds))
       ALLOCATE (augmentation%kinds(SIZE(kinds)))
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ikind = frame%center_kinds(center)
          IF (augmentation%kinds(ikind)%nproj /= 0) CYCLE
          CALL uspp_augmentation_init(kinds(ikind)%sgp_potential%upf_data, &
@@ -124,7 +124,7 @@ CONTAINS
       CPASSERT(hermiticity <= tolerance)
       ALLOCATE (displacements(3, SIZE(density)), g(3, SIZE(density)))
       g = 0.0_dp
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -176,7 +176,7 @@ CONTAINS
       END IF
       projector_operator = CMPLX(0.0_dp, 0.0_dp, dp)
       ALLOCATE (displacements(3, SIZE(vdensity)))
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -338,7 +338,7 @@ CONTAINS
       CALL derivative_g%create(density%pw_grid)
       CALL work_r%create(density%pw_grid)
       charge_g%array = CMPLX(0.0_dp, 0.0_dp, dp)
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -402,7 +402,7 @@ CONTAINS
          IF (vdensity%pw_grid%have_g0) multiplicity(1) = 1.0_dp
       END IF
       projector_operator = CMPLX(0.0_dp, 0.0_dp, dp)
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -485,7 +485,7 @@ CONTAINS
          IF (vdensity%pw_grid%have_g0) multiplicity(1) = 1.0_dp
       END IF
       response = CMPLX(0.0_dp, 0.0_dp, dp)
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -639,7 +639,7 @@ CONTAINS
       CPASSERT(SIZE(vdensity_response) == SIZE(vdensity))
       CPASSERT(ALL(SHAPE(vgradient_response) == SHAPE(vgradient)))
       response = CMPLX(0.0_dp, 0.0_dp, dp)
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -747,7 +747,7 @@ CONTAINS
       density = 0.0_dp
       lower = MINVAL(points, DIM=2)
       upper = MAXVAL(points, DIM=2)
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ikind = frame%center_kinds(center)
          CPASSERT(ikind >= 1 .AND. ikind <= SIZE(kinetic))
          IF (kinetic(ikind)%delta%nproj == 0) CYCLE
@@ -837,7 +837,7 @@ CONTAINS
       ao_operator = CMPLX(0.0_dp, 0.0_dp, dp)
       lower = MINVAL(points, DIM=2)
       upper = MAXVAL(points, DIM=2)
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ikind = frame%center_kinds(center)
          CPASSERT(ikind >= 1 .AND. ikind <= SIZE(kinetic))
          IF (kinetic(ikind)%delta%nproj == 0) CYCLE

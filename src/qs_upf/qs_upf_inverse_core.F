@@ -77,7 +77,7 @@ CONTAINS
       END IF
       DO atom = 1, SIZE(atoms)
          kind = atoms(atom)%atomic_kind%kind_number
-         IF (kinds(kind)%ghost) CYCLE
+         IF (kinds(kind)%ghost .OR. .NOT. ASSOCIATED(kinds(kind)%sgp_potential)) CYCLE
          CALL upf_core_fourier(kinds(kind)%sgp_potential%upf_data, core_g%pw_grid%g, atoms(atom)%r, &
                                core_g%pw_grid%vol, values)
          core_g%array = core_g%array + values/REAL(control%nspins, dp)
