@@ -35,7 +35,10 @@ MODULE gw_ri_rs_kp_utils
                                               ri_metric_head_zero,&
                                               singular_head_cell_coefficients
    USE gw_ri_rs_kp_sigma_x_steep_terms, ONLY: add_sigma_x_of_steep_functions,&
-                                              coulomb_of_ri_functions_and_compensation_gaussians
+                                              compensation_potential_adjoint,&
+                                              coulomb_of_ri_functions_and_compensation_gaussians,&
+                                              coulomb_potential_at_grid_points,&
+                                              exchange_grid_blocks_and_columns
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               sigma_projection_type
    USE input_constants,                 ONLY: G0W0,&
@@ -88,6 +91,7 @@ MODULE gw_ri_rs_kp_utils
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_utils'
 
    PUBLIC :: compute_Sigma_x, &
+             exchange_of_steep_functions_for_forces, &
              prepare_band_orbitals_of_sigma_c, &
              compute_chi, &
              compute_W0, &
@@ -149,6 +153,11 @@ CONTAINS
          CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
                                      bs_env%cfm_mo_coeff_kp_valence(1:bs_env%nkp_scf_desymm, :), &
                                      gwkp_env%psi_lm_k, bs_env%valence_aos)
+         IF (gwkp_env%rpa_derivative) THEN
+            CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
+                                        bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
+                                        gwkp_env%psi_valence_rows_lm_k, bs_env%valence_aos)
+         END IF
       ELSE
          CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
                                      bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
@@ -1495,125 +1504,84 @@ CONTAINS
    END SUBROUTINE compute_Sigma_x_from_V
 
 ! **************************************************************************************************
-!> \brief Coulomb potential at the RI-RS grid points of functions f from the fit coefficients
-!>        a(q) = M(q)⁻¹ (φ|v|f)(q) of their potential,
-!>
-!>           W_lf(q) = Σ_P Z_lP(q) a_Pf(q).
-!>
-!>        The functions are real in real space, W_f(-q) = W_f(q)*. W is computed for the q of this
-!>        rank and all grid points and sent (all-to-all) to the ranks that own blocks of grid points:
-!>        every rank receives W of its grid points for all q.
+!> \brief RPA forces with core functions: the exchange energy E_steep of all pair densities with a
+!>        steep (core) function, E_steep = s/(2N_k) Σ_σ Σ_k Σ_(n occupied) Σˣ_nn(k) with Σˣ of
+!>        add_sigma_x_of_steep_functions, and its derivatives at fixed orbitals: Σˣ_pq(k) in the
+!>        orbital basis is added to the one-body operator of the unrelaxed density matrix,
+!>        dE_steep/dϕ_μ(k, r_l) to Ξ, dE_steep/dZ to R, dE_steep/dM to Γ, and the explicit
+!>        position and strain derivatives to dE_dR and the virial.
 !> \param bs_env ...
-!> \param potential_fit a_Pf(q) of the stored q points, indexed (P, function, local q)
-!> \param first_own_point first grid point of this rank
-!> \param potential_own W_lf(q) of the grid points first_own_point, ... of this rank
+!> \param qs_env ...
+!> \param gwkp_env compensation_potential_fit (released here), gamma_metric
+!> \param one_body_mo ⟨ψ_pk|O|ψ_qk⟩, indexed (p, q, local k, spin); Σˣ_pq(k) is added
+!> \param xi Ξ_lμ(k) of compute_rpa_theta, allocated here
+!> \param chi_z_adjoint R_lP(q) of compute_chi_z_adjoint, allocated here
+!> \param dE_dR dE_steep/dR_A
+!> \param virial -dE_steep/dε
+!> \param e_exx_steep E_steep
 ! **************************************************************************************************
-   SUBROUTINE coulomb_potential_at_grid_points(bs_env, potential_fit, first_own_point, potential_own)
+   SUBROUTINE exchange_of_steep_functions_for_forces(bs_env, qs_env, gwkp_env, one_body_mo, xi, &
+                                                     chi_z_adjoint, dE_dR, virial, e_exx_steep)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      COMPLEX(KIND=dp), INTENT(IN)                       :: potential_fit(:, :, :)
-      INTEGER, INTENT(OUT)                               :: first_own_point
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: potential_own(:, :, :)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: one_body_mo(:, :, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: xi(:, :, :, :), chi_z_adjoint(:, :, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: dE_dR(:, :), virial(3, 3), e_exx_steep
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'coulomb_potential_at_grid_points'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'exchange_of_steep_functions_for_forces'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: potential(:, :, :), received(:), sent(:)
-      INTEGER                                            :: handle, i_f, i_own, i_q, i_rank, i_z, &
-                                                            n_f, n_grid, n_own_points, n_q, &
-                                                            n_rank, n_rows, packed
-      INTEGER, ALLOCATABLE :: claims_of_q(:), first_point(:), own_q(:), owner_of_q(:), &
-         recv_counts(:), recv_displs(:), send_counts(:), send_displs(:)
+      COMPLEX(KIND=dp), ALLOCATABLE :: potential_adjoint(:, :, :), &
+         potential_of_compensation(:, :, :), xi_own(:, :, :, :)
+      INTEGER                                            :: first_own_point, handle, i_kp, ispin, nkp
+      INTEGER, ALLOCATABLE                               :: owner_of_k(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: sigma_x_bands(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
 
       env => bs_env%para_env
-      n_rank = env%num_pe
-      n_grid = bs_env%ri_rs%n_grid_points
-      n_f = SIZE(potential_fit, 2)
-      n_q = bs_env%nkp_scf_desymm
-      ! blocks of grid points of the ranks, and the rank that computes W(q) (stored q and -q)
-      ALLOCATE (first_point(n_rank + 1), owner_of_q(n_q), claims_of_q(n_q))
-      first_point(:) = [(1 + INT(INT(n_grid, int_8)*i_rank/n_rank), i_rank=0, n_rank)]
-      owner_of_q = 0
-      claims_of_q = 0
-      DO i_q = 1, n_q
-         IF (bs_env%ri_rs_kp%local_index_of_q(i_q) == 0 .OR. MODULO(i_q, n_rank) /= env%mepos) CYCLE
-         owner_of_q([i_q, bs_env%ri_rs_kp%index_of_minus_q(i_q)]) = env%mepos
-         claims_of_q(i_q) = 1
-         IF (bs_env%ri_rs_kp%index_of_minus_q(i_q) /= i_q) THEN
-            claims_of_q(bs_env%ri_rs_kp%index_of_minus_q(i_q)) = 1
-         END IF
+      nkp = bs_env%nkp_scf_desymm
+      CALL coulomb_potential_at_grid_points(bs_env, gwkp_env%compensation_potential_fit, &
+                                            first_own_point, potential_of_compensation)
+      ALLOCATE (sigma_x_bands(bs_env%n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin), SOURCE=0.0_dp)
+      ALLOCATE (xi_own(SIZE(potential_of_compensation, 1), SIZE(bs_env%valence_aos), nkp, bs_env%n_spin), &
+                SOURCE=z_zero)
+      ALLOCATE (potential_adjoint, MOLD=potential_of_compensation)
+      potential_adjoint(:, :, :) = z_zero
+      dE_dR(:, :) = 0.0_dp
+      virial(:, :) = 0.0_dp
+      CALL add_sigma_x_of_steep_functions(bs_env, potential_of_compensation, first_own_point, &
+                                          sigma_x_bands, one_body_mo, virial, dE_dR, &
+                                          xi_own, potential_adjoint)
+      e_exx_steep = 0.0_dp
+      DO ispin = 1, bs_env%n_spin
+         e_exx_steep = e_exx_steep + SUM(sigma_x_bands(1:bs_env%n_occ(ispin), 1:nkp, ispin))
       END DO
-      CALL env%sum(owner_of_q)
-      CALL env%sum(claims_of_q)
-      CPASSERT(ALL(claims_of_q == 1))
-      ALLOCATE (own_q(COUNT(owner_of_q == env%mepos)))
-      own_q(:) = PACK([(i_q, i_q=1, n_q)], owner_of_q == env%mepos)
+      e_exx_steep = 0.5_dp*bs_env%spin_degeneracy*e_exx_steep/REAL(nkp, dp)
 
-      ! W(q) of the own q for all grid points
-      ALLOCATE (potential(n_grid, n_f, SIZE(own_q)))
-      DO i_own = 1, SIZE(own_q)
-         i_q = own_q(i_own)
-         i_z = bs_env%ri_rs_kp%local_index_of_q(i_q)
-         IF (i_z == 0 .OR. MODULO(i_q, n_rank) /= env%mepos) CYCLE
-         potential(:, :, i_own) = MATMUL(bs_env%ri_rs_kp%Z_lP_q(:, :, i_z), potential_fit(:, :, i_z))
+      ! Ξ to the owners of k, as in compute_rpa_theta
+      ALLOCATE (owner_of_k(nkp))
+      owner_of_k(:) = [(MODULO(i_kp - 1, env%num_pe), i_kp=1, nkp)]
+      ALLOCATE (xi(bs_env%ri_rs%n_grid_points, SIZE(bs_env%valence_aos), COUNT(owner_of_k == env%mepos), &
+                   bs_env%n_spin))
+      DO ispin = 1, bs_env%n_spin
+         CALL exchange_grid_blocks_and_columns(env, owner_of_k, xi(:, :, :, ispin), xi_own(:, :, :, ispin), &
+                                               to_blocks=.FALSE.)
       END DO
-      DO i_own = 1, SIZE(own_q)
-         i_q = own_q(i_own)
-         IF (bs_env%ri_rs_kp%local_index_of_q(i_q) == 0 .OR. MODULO(i_q, n_rank) /= env%mepos .OR. &
-             bs_env%ri_rs_kp%index_of_minus_q(i_q) == i_q) THEN
-            CYCLE
-         END IF
-         potential(:, :, FINDLOC(own_q, bs_env%ri_rs_kp%index_of_minus_q(i_q), &
-                                 1)) = CONJG(potential(:, :, i_own))
-      END DO
-
-      ! all-to-all: per destination rank its grid points, for the own q (ascending) and all
-      ! functions
-      ALLOCATE (send_counts(0:n_rank - 1), send_displs(0:n_rank - 1), recv_counts(0:n_rank - 1), &
-                recv_displs(0:n_rank - 1))
-      n_own_points = first_point(env%mepos + 2) - first_point(env%mepos + 1)
-      DO i_rank = 0, n_rank - 1
-         send_counts(i_rank) = (first_point(i_rank + 2) - first_point(i_rank + 1))*n_f*SIZE(own_q)
-         recv_counts(i_rank) = n_own_points*n_f*COUNT(owner_of_q == i_rank)
-      END DO
-      send_displs(0) = 0
-      recv_displs(0) = 0
-      DO i_rank = 1, n_rank - 1
-         send_displs(i_rank) = send_displs(i_rank - 1) + send_counts(i_rank - 1)
-         recv_displs(i_rank) = recv_displs(i_rank - 1) + recv_counts(i_rank - 1)
-      END DO
-      ALLOCATE (sent(SUM(send_counts)), received(SUM(recv_counts)))
-      packed = 0
-      DO i_rank = 0, n_rank - 1
-         n_rows = first_point(i_rank + 2) - first_point(i_rank + 1)
-         DO i_own = 1, SIZE(own_q)
-            DO i_f = 1, n_f
-               sent(packed + 1:packed + n_rows) &
-                  = potential(first_point(i_rank + 1):first_point(i_rank + 2) - 1, i_f, i_own)
-               packed = packed + n_rows
-            END DO
-         END DO
-      END DO
-      DEALLOCATE (potential)
-      CALL env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
-
-      first_own_point = first_point(env%mepos + 1)
-      ALLOCATE (potential_own(n_own_points, n_f, n_q))
-      packed = 0
-      DO i_rank = 0, n_rank - 1
-      DO i_q = 1, n_q
-         IF (owner_of_q(i_q) /= i_rank) CYCLE
-         DO i_f = 1, n_f
-            potential_own(:, i_f, i_q) = received(packed + 1:packed + n_own_points)
-            packed = packed + n_own_points
-         END DO
-      END DO
-      END DO
+      DEALLOCATE (xi_own)
+      ALLOCATE (chi_z_adjoint(bs_env%ri_rs%n_grid_points, bs_env%n_RI, SIZE(bs_env%ri_rs_kp%Z_lP_q, 3)), &
+                SOURCE=z_zero)
+      CALL compensation_potential_adjoint(bs_env, qs_env, gwkp_env%compensation_potential_fit, &
+                                          potential_adjoint, chi_z_adjoint, gwkp_env%gamma_metric, &
+                                          dE_dR, virial)
+      DEALLOCATE (gwkp_env%compensation_potential_fit)
+      CALL env%sum(dE_dR)
+      CALL env%sum(virial)
 
       CALL timestop(handle)
 
-   END SUBROUTINE coulomb_potential_at_grid_points
+   END SUBROUTINE exchange_of_steep_functions_for_forces
 
 ! **************************************************************************************************
 !> \brief (s/N_k) Σ_σ Σ_nk f_nk², the prefactor of the 1/q² term of the E^EXX integrand (from the
@@ -2926,9 +2894,12 @@ CONTAINS
                                                             partial_product(:, :), &
                                                             screened_coulomb(:, :), u_vector(:)
       INTEGER                                            :: i, i_RI, ikp_local, j, n_RI
+      LOGICAL                                            :: neutralised
       REAL(KIND=dp)                                      :: q_multiplicity, weight
       REAL(KIND=dp), ALLOCATABLE                         :: f_lambda(:)
 
+      ! with core functions, compute_W0 does not neutralise χ
+      neutralised = .NOT. ALLOCATED(bs_env%valence_aos)
       n_RI = bs_env%n_RI
       ikp_local = bs_env%ri_rs_kp%local_index_of_q(ikp)
       q_multiplicity = MERGE(1.0_dp, 2.0_dp, bs_env%ri_rs_kp%index_of_minus_q(ikp) == ikp)
@@ -2938,7 +2909,7 @@ CONTAINS
                 f_lambda(n_RI), a_q(n_RI), c_q(n_RI), M_u(n_RI), M_A_e(n_RI))
       CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_w), 1, &
                                        n_RI, chi)
-      IF (ikp == bs_env%ri_rs_kp%iq_zero) THEN
+      IF (ikp == bs_env%ri_rs_kp%iq_zero .AND. neutralised) THEN
          IF (.NOT. ALLOCATED(gwkp_env%chi_zero)) THEN
             ALLOCATE (gwkp_env%chi_zero(n_RI, n_RI, bs_env%num_time_freq_points))
          END IF
@@ -2946,7 +2917,7 @@ CONTAINS
       END IF
       ASSOCIATE (e => gwkp_env%leak_e(:, ikp_local), X => gwkp_env%leak_x(:, j_w, ikp_local), &
                  a => gwkp_env%leak_x_coefficients(:, j_w))
-         CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_w), e, X, chi)
+         IF (neutralised) CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_w), e, X, chi)
          chi(:, :) = 0.5_dp*(chi + CONJG(TRANSPOSE(chi)))
          ASSOCIATE (U => bs_env%ri_rs_kp%metric_vectors(:, :, ikp_local), &
                     V => bs_env%ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, ikp_local))
@@ -2973,32 +2944,35 @@ CONTAINS
                        z_one, &
                        gwkp_env%gamma_K(:, :, ikp_local), n_RI)
          END ASSOCIATE
-         A_e(:) = MATMUL(A_j, e)
-         ! u = A (L0 e - X) of the header
-         u_vector(:) = MATMUL(A_j, gwkp_env%leak_l0(j_w)*e - X)
-         c_q(:) = gwkp_env%leak_bloch_phases(:, ikp_local)*gwkp_env%leak_charge_direction
-         a_q(:) = gwkp_env%leak_bloch_phases(:, ikp_local)*a
-         CALL zgerc(n_RI, n_RI, z_one, c_q, 1, u_vector, 1, &
-                    gwkp_env%gamma_metric(:, :, ikp_local), n_RI)
-         CALL zgerc(n_RI, n_RI, z_one, u_vector, 1, c_q, 1, &
-                    gwkp_env%gamma_metric(:, :, ikp_local), n_RI)
-         CALL zgerc(n_RI, n_RI, -z_one, a_q, 1, A_e, 1, gwkp_env%gamma_metric(:, :, ikp_local), &
-                    n_RI)
-         CALL zgerc(n_RI, n_RI, -z_one, A_e, 1, a_q, 1, gwkp_env%gamma_metric(:, :, ikp_local), &
-                    n_RI)
-         ASSOCIATE (vectors => bs_env%ri_rs_kp%metric_vectors(:, :, ikp_local), &
-                    lambda => bs_env%ri_rs_kp%metric_eigenvalues(:, ikp_local))
-            M_u(:) = MATMUL(vectors, lambda*MATMUL(CONJG(TRANSPOSE(vectors)), u_vector))
-            M_A_e(:) = MATMUL(vectors, lambda*MATMUL(CONJG(TRANSPOSE(vectors)), A_e))
-         END ASSOCIATE
-         DO i_RI = 1, n_RI
-            ASSOCIATE (gradient => &
-                       gwkp_env%leak_bloch_phase_gradient(:, gwkp_env%ri_function_atom(i_RI)))
-               gradient(:) = gradient + &
-                             q_multiplicity*twopi*bs_env%kpoints_chi_eps_W%xkp(1:3, ikp)*2.0_dp* &
-                             AIMAG(CONJG(c_q(i_RI))*M_u(i_RI) - CONJG(a_q(i_RI))*M_A_e(i_RI))
+         ! dE_c/dM through the neutralisation vectors e(q), X(q) and their Bloch phases
+         IF (neutralised) THEN
+            A_e(:) = MATMUL(A_j, e)
+            ! u = A (L0 e - X) of the header
+            u_vector(:) = MATMUL(A_j, gwkp_env%leak_l0(j_w)*e - X)
+            c_q(:) = gwkp_env%leak_bloch_phases(:, ikp_local)*gwkp_env%leak_charge_direction
+            a_q(:) = gwkp_env%leak_bloch_phases(:, ikp_local)*a
+            CALL zgerc(n_RI, n_RI, z_one, c_q, 1, u_vector, 1, &
+                       gwkp_env%gamma_metric(:, :, ikp_local), n_RI)
+            CALL zgerc(n_RI, n_RI, z_one, u_vector, 1, c_q, 1, &
+                       gwkp_env%gamma_metric(:, :, ikp_local), n_RI)
+            CALL zgerc(n_RI, n_RI, -z_one, a_q, 1, A_e, 1, gwkp_env%gamma_metric(:, :, ikp_local), &
+                       n_RI)
+            CALL zgerc(n_RI, n_RI, -z_one, A_e, 1, a_q, 1, gwkp_env%gamma_metric(:, :, ikp_local), &
+                       n_RI)
+            ASSOCIATE (vectors => bs_env%ri_rs_kp%metric_vectors(:, :, ikp_local), &
+                       lambda => bs_env%ri_rs_kp%metric_eigenvalues(:, ikp_local))
+               M_u(:) = MATMUL(vectors, lambda*MATMUL(CONJG(TRANSPOSE(vectors)), u_vector))
+               M_A_e(:) = MATMUL(vectors, lambda*MATMUL(CONJG(TRANSPOSE(vectors)), A_e))
             END ASSOCIATE
-         END DO
+            DO i_RI = 1, n_RI
+               ASSOCIATE (gradient => &
+                          gwkp_env%leak_bloch_phase_gradient(:, gwkp_env%ri_function_atom(i_RI)))
+                  gradient(:) = gradient + &
+                                q_multiplicity*twopi*bs_env%kpoints_chi_eps_W%xkp(1:3, ikp)*2.0_dp* &
+                                AIMAG(CONJG(c_q(i_RI))*M_u(i_RI) - CONJG(a_q(i_RI))*M_A_e(i_RI))
+               END ASSOCIATE
+            END DO
+         END IF
       END ASSOCIATE
       DEALLOCATE (chi, screened_coulomb, partial_product, u_vector, A_e, f_lambda, a_q, c_q, M_u, &
                   M_A_e)

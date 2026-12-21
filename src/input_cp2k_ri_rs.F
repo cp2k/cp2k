@@ -88,8 +88,8 @@ CONTAINS
                           "momenta or one value per angular momentum l = 0, 1, 2, "// &
                           "...; the last value holds for all higher l. A "// &
                           "contracted function with exponents on both sides stops "// &
-                          "the calculation. For forces and stress of RI_RS_RPA, set a value above "// &
-                          "the largest AO exponent, so that every function is a valence function.", &
+                          "the calculation. A value above the largest AO exponent keeps every "// &
+                          "function on the RI-RS grid.", &
                           usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
                           n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
       CALL section_add_keyword(section, keyword)

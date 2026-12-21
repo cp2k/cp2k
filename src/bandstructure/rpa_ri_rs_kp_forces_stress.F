@@ -29,7 +29,8 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               dbcsr_fm_copy_plan_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               rpa_forces_stress_type
-   USE gw_ri_rs_kp_utils,               ONLY: sum_of_squared_occupations
+   USE gw_ri_rs_kp_utils,               ONLY: exchange_of_steep_functions_for_forces,&
+                                              sum_of_squared_occupations
    USE input_constants,                 ONLY: do_method_gapw
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -116,7 +117,9 @@ CONTAINS
 
       INTEGER                                            :: handle
       LOGICAL                                            :: z_vector_converged
-      REAL(KIND=dp)                                      :: singular_weight
+      REAL(KIND=dp)                                      :: e_exx_steep, singular_weight, &
+                                                            virial_steep(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_steep(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted, relaxed, unrelaxed, &
                                                             unrelaxed_energy_weighted
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -147,12 +150,26 @@ CONTAINS
       ! 2. Forces and stress of -E^xc[n] at the fixed SCF density matrix; -E^xc[n] enters the
       !    unrelaxed density matrix as the one-body operator -⟨ψ^σ_pk|v^xc_σ|ψ^σ_qk⟩
       !
-      CALL forces_stress_and_operator_of_minus_xc_energy(qs_env, bs_env, fs%minus_xc_mo)
+      CALL forces_stress_and_operator_of_minus_xc_energy(qs_env, bs_env, fs%one_body_mo)
+
+      ! 2b. Core functions: E^EXX of the pair densities with a steep function (atom-centred grids
+      !     and compensation Gaussians) enters the unrelaxed density matrix as the operator
+      !     Σˣ_pq(k) of these terms, Ξ, dE/dZ and dE/dM; their explicit forces and stress
+      !
+      e_exx_steep = 0.0_dp
+      virial_steep(:, :) = 0.0_dp
+      ALLOCATE (dE_dR_steep(3, bs_env%n_atom), SOURCE=0.0_dp)
+      IF (ALLOCATED(bs_env%valence_aos)) THEN
+         CALL exchange_of_steep_functions_for_forces(bs_env, qs_env, gwkp_env, fs%one_body_mo, fs%xi, &
+                                                     fs%chi_z_adjoint, dE_dR_steep, virial_steep, &
+                                                     e_exx_steep)
+      END IF
 
       ! 3. Unrelaxed density matrices Θ^σ_pq(k), Θ̃^σ_pq(k) (Eq. 49) and the adjoint Ξ of the
       !    AO values on the grid
       !
-      CALL compute_rpa_theta(bs_env, gwkp_env, fs%minus_xc_mo, fs%theta, fs%theta_energy, fs%xi)
+      CALL compute_rpa_theta(bs_env, gwkp_env, fs%one_body_mo, fs%theta, fs%theta_energy, fs%xi, &
+                             fs%projection_overlap)
 
       ! 4. Forces and stress of E_c^RPA + E^EXX at fixed orbitals (Eq. 56) from the AO
       !    values ϕ_μ(r_l) on the grid; the strain derivative moves the grid points with their atoms
@@ -162,6 +179,7 @@ CONTAINS
       ! 5. Derivative dE_c/dZ_lP(q) of E_c^RPA with respect to the fit coefficients Z_lP(q)
       !
       CALL compute_chi_z_adjoint(bs_env, gwkp_env, fs%chi_z_adjoint)
+      gwkp_env%e_exx_from_exchange_adjoint = gwkp_env%e_exx_from_exchange_adjoint + e_exx_steep
 
       ! 6. Derivatives Γ^M_PQ(q) = dE/dM_PQ(q), Γ^V_PQ(q) = dE/dV_PQ(q) with respect to the RI
       !    metric and the Coulomb matrix, and the forces and stress from ∂M_PQ(q), ∂V_PQ(q)
@@ -176,10 +194,12 @@ CONTAINS
       CALL forces_stress_from_fit_coefficients(bs_env%ri_rs_kp, bs_env%ri_rs_kp%Z_lP_q, fs%chi_z_adjoint, &
                                                bs_env%ri_rs_kp%Z_lP_zero, &
                                                gwkp_env%chi_z_adjoint_zero, fs%dE_dR, fs%virial)
-      CALL exchange_singular_correction_virial( &
-         bs_env%hmat, bs_env%periodic, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &
-         singular_weight, fs%virial)
-      CALL add_forces_and_stress_to_qs_env(qs_env, bs_env, fs%dE_dR, fs%virial)
+      IF (.NOT. ALLOCATED(bs_env%valence_aos)) THEN
+         CALL exchange_singular_correction_virial( &
+            bs_env%hmat, bs_env%periodic, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &
+            singular_weight, fs%virial)
+      END IF
+      CALL add_forces_and_stress_to_qs_env(qs_env, bs_env, fs%dE_dR + dE_dR_steep, fs%virial + virial_steep)
 
       ! 8. Unrelaxed density matrices in the basis of the SCF orbitals ψ_pk of the k points of the
       !    SCF (coefficients C^SCF_μp(k), ADDED_MOS -1), as kpoint_z_vector_solver needs them
@@ -193,7 +213,7 @@ CONTAINS
                                    fs%mo_coeff)
       CALL unrelaxed_density_matrices_in_scf_orbitals(qs_env, bs_env, kpoints, fs%mo_coeff, &
                                                       fs%theta, fs%theta_energy, unrelaxed, &
-                                                      unrelaxed_energy_weighted)
+                                                      unrelaxed_energy_weighted, fs%projection_overlap)
       DEALLOCATE (fs)
       !    With smearing, E_c^RPA, E^EXX and E^xc depend on ε_p(k) - μ, and μ depends on all ε_p(k)
       !    through the fixed number of electrons. The energies do not change when all ε_p(k) and μ
@@ -359,10 +379,13 @@ CONTAINS
 !> \param theta_energy Θ̃_pq(k), same layout
 !> \param unrelaxed P⁰_pq(k), indexed (k point of the k-point group, spin), created here
 !> \param unrelaxed_energy_weighted W⁰_pq(k), same indices, created here
+!> \param projection_overlap core functions: Ω(k) + Ω(k)ᴴ with dE_c = Σ_k Tr[dS (Ω + Ωᴴ)] (AO basis,
+!>        layout of theta), added to W⁰ as -(N_k/s) S (Ω + Ωᴴ) S
 ! **************************************************************************************************
    SUBROUTINE unrelaxed_density_matrices_in_scf_orbitals(qs_env, bs_env, kpoints, coefficients, &
                                                          theta, theta_energy, unrelaxed, &
-                                                         unrelaxed_energy_weighted)
+                                                         unrelaxed_energy_weighted, &
+                                                         projection_overlap)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -371,11 +394,12 @@ CONTAINS
                                                             theta_energy(:, :, :, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: unrelaxed, unrelaxed_energy_weighted
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: projection_overlap(:, :, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'unrelaxed_density_matrices_in_scf_orbitals'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: ao_matrices(:, :, :), overlap(:, :), &
-                                                            s_times_c(:, :)
+                                                            s_omega_s(:, :), s_times_c(:, :)
       INTEGER                                            :: handle, ikp_local, ikp_mesh, ikp_scf, &
                                                             ispin, jkp_mesh, n_ao, nkp_scf, owner
       INTEGER, DIMENSION(2)                              :: kp_range
@@ -392,7 +416,7 @@ CONTAINS
       CALL orbital_basis_matrices_create(qs_env, kpoints, unrelaxed_energy_weighted)
       scale = REAL(bs_env%nkp_scf_desymm, dp)/bs_env%spin_degeneracy
       ALLOCATE (ao_matrices(n_ao, n_ao, 2), overlap(n_ao, n_ao), &
-                s_times_c(n_ao, n_ao))
+                s_omega_s(n_ao, n_ao), s_times_c(n_ao, n_ao))
       DO ikp_scf = 1, nkp_scf
          ! k point of the mesh of bs_env that equals the SCF k point
          ikp_mesh = 0
@@ -427,6 +451,11 @@ CONTAINS
                CALL similarity_transform(s_times_c, .FALSE., &
                                          theta_energy(:, :, ikp_local, ispin), &
                                          ao_matrices(:, :, 2))
+               IF (ALLOCATED(projection_overlap)) THEN
+                  CALL similarity_transform(overlap, .FALSE., projection_overlap(:, :, ikp_local, ispin), &
+                                            s_omega_s)
+                  ao_matrices(:, :, 2) = ao_matrices(:, :, 2) - s_omega_s
+               END IF
                ao_matrices(:, :, :) = scale*ao_matrices
             END IF
             CALL bs_env%para_env%bcast(ao_matrices, owner)
@@ -451,7 +480,8 @@ CONTAINS
             END ASSOCIATE
          END DO
       END DO
-      DEALLOCATE (ao_matrices, overlap, s_times_c, theta, theta_energy)
+      DEALLOCATE (ao_matrices, overlap, s_omega_s, s_times_c, theta, theta_energy)
+      IF (ALLOCATED(projection_overlap)) DEALLOCATE (projection_overlap)
 
       CALL timestop(handle)
 

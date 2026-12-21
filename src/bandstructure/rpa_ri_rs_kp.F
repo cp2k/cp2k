@@ -173,11 +173,6 @@ CONTAINS
               bs_env%nkp_grid_chi_eps_W_orig < 4)) THEN
          CPABORT("RI_RS_RPA: E^EXX needs >= 4 k-points per direction on even meshes")
       END IF
-      IF (calc_forces .AND. ALLOCATED(bs_env%valence_aos)) THEN
-         CALL cp_abort(__LOCATION__, "RI_RS_RPA: forces and stress with FROZEN_CORE_BELOW_VBM "// &
-                       "need SEPARATE_CORE_VALENCE_BASIS above the largest AO exponent")
-      END IF
-
       gwkp_env => bs_env%gwkp_env
       gwkp_env%rpa_derivative = calc_forces
 
@@ -198,11 +193,13 @@ CONTAINS
          ! singularity is added
          CALL add_rpa_ri_rs_forces_and_stress(qs_env, bs_env, gwkp_env)
          e_exx = gwkp_env%e_exx_from_exchange_adjoint
-         singular_weight = sum_of_squared_occupations(bs_env)
-         IF (ALLOCATED(gwkp_env%fitted_grid_charges)) singular_weight = gwkp_env%exchange_singular_weight
-         CALL add_exchange_energy_singular_correction(bs_env%hmat, bs_env%periodic, &
-                                                      bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
-                                                      singular_weight, bs_env%unit_nr, e_exx)
+         IF (.NOT. ALLOCATED(bs_env%valence_aos)) THEN
+            singular_weight = sum_of_squared_occupations(bs_env)
+            IF (ALLOCATED(gwkp_env%fitted_grid_charges)) singular_weight = gwkp_env%exchange_singular_weight
+            CALL add_exchange_energy_singular_correction(bs_env%hmat, bs_env%periodic, &
+                                                         bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
+                                                         singular_weight, bs_env%unit_nr, e_exx)
+         END IF
       ELSE
          ! f_nk of all bands, the frozen core bands included, k of this rank
          ALLOCATE (occupations(bs_env%n_ao, (nkp - 1)/bs_env%para_env%num_pe + 1, bs_env%n_spin))

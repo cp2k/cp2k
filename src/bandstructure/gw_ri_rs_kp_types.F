@@ -54,6 +54,9 @@ MODULE gw_ri_rs_kp_types
    TYPE :: gwkp_type
       REAL(KIND=dp), ALLOCATABLE                 :: eigenvalues_G(:, :, :)
       COMPLEX(dp), ALLOCATABLE                  :: psi_lm_k(:, :, :, :)
+      ! Core functions with forces: ψ_nk(r_l) from the valence rows of the SCF coefficients, for E^EXX
+      ! (psi_lm_k holds the orbitals projected onto the valence basis, for χ)
+      COMPLEX(dp), ALLOCATABLE                  :: psi_valence_rows_lm_k(:, :, :, :)
       REAL(dp), ALLOCATABLE                     :: sigma_c_bands(:, :, :, :, :), sigma_x_bands(:, :, :)
       ! Band Bloch orbitals on the RI-RS grid, only of the band k points owned in the Σ ranks, MOD(k-1,P).
       COMPLEX(dp), ALLOCATABLE                  :: band_orbitals(:, :, :, :)
@@ -145,11 +148,14 @@ MODULE gw_ri_rs_kp_types
       ! dE/dR_A and strain derivative of E = E^EXX + E_c^RPA - E^xc
       REAL(dp), ALLOCATABLE                     :: dE_dR(:, :)
       REAL(dp)                                  :: virial(3, 3) = 0.0_dp
-      ! -⟨ψ_pk|v^xc|ψ_qk⟩, unrelaxed density matrices Θ_pq(k), Θ̃_pq(k), dE/dϕ_μ(r_l) and the
-      ! orbital coefficients C_μn(k), all for the k points of this rank and every spin
-      COMPLEX(dp), ALLOCATABLE                  :: minus_xc_mo(:, :, :, :), theta(:, :, :, :), &
+      ! one-body operator ⟨ψ_pk|O|ψ_qk⟩ (-v^xc, Σˣ of the steep functions), unrelaxed density
+      ! matrices Θ_pq(k), Θ̃_pq(k), dE/dϕ_μ(r_l) and the orbital coefficients C_μn(k), all for
+      ! the k points of this rank and every spin
+      COMPLEX(dp), ALLOCATABLE                  :: one_body_mo(:, :, :, :), theta(:, :, :, :), &
                                                    theta_energy(:, :, :, :), xi(:, :, :, :), &
                                                    mo_coeff(:, :, :, :)
+      ! core functions: Ω + Ωᴴ of the projection onto the valence basis, dE_c = Re Tr[dS (Ω + Ωᴴ)]
+      COMPLEX(dp), ALLOCATABLE                  :: projection_overlap(:, :, :, :)
       ! dE_c/dZ_lP(q), dE/dM_PQ(q), dE/dV_PQ(q) for the q points of this rank
       COMPLEX(dp), ALLOCATABLE                  :: chi_z_adjoint(:, :, :), gamma_M(:, :, :), &
                                                    gamma_V(:, :, :)
