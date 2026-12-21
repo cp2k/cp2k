@@ -114,7 +114,6 @@ MODULE force_env_methods
                                               kpoint_sym_type,&
                                               kpoint_type,&
                                               set_kpoint_info
-   USE machine,                         ONLY: m_memory
    USE mathlib,                         ONLY: abnormal_value
    USE message_passing,                 ONLY: mp_para_env_type
    USE metadynamics_types,              ONLY: meta_env_type
@@ -357,9 +356,6 @@ CONTAINS
             END IF
          END IF
       END IF
-
-      !sample peak memory
-      CALL m_memory()
 
       ! Some additional tasks..
       include_fixed_fe = .FALSE.

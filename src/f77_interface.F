@@ -100,8 +100,7 @@ MODULE f77_interface
                                               cp_libint_static_init
    USE machine,                         ONLY: default_output_unit,&
                                               m_chdir,&
-                                              m_getcwd,&
-                                              m_memory
+                                              m_getcwd
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_comm_world,&
                                               mp_para_env_release,&
@@ -319,9 +318,6 @@ CONTAINS
          ierr = cp_failure_level
       END IF
 
-      !sample peak memory
-      CALL m_memory()
-
    END SUBROUTINE init_cp2k
 
 ! **************************************************************************************************
@@ -361,10 +357,6 @@ CONTAINS
 
       INTEGER                                            :: ienv
       TYPE(cp_gauxc_status_type)                         :: gauxc_status
-
-!sample peak memory
-
-      CALL m_memory()
 
       IF (.NOT. module_initialized) THEN
          ierr = cp_failure_level

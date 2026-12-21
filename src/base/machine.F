@@ -80,7 +80,7 @@ MODULE machine
 
    PUBLIC :: m_walltime, m_timestamp, m_hostnm, m_flush, &
              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
-             m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_energy, &
+             m_chdir, m_mov, m_unlink, m_memory, m_memory_max, m_memory_details, m_energy, &
              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
              m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues
 
@@ -107,13 +107,29 @@ MODULE machine
          IMPORT :: C_INT
          INTEGER(C_INT) :: m_omp_trace_issues
       END FUNCTION m_omp_trace_issues
+
+      ! **********************************************************************************************
+      !> \brief Returns the current resident memory [bytes] of the process, or zero if unavailable.
+      !> \return Current resident memory in bytes.
+      ! **********************************************************************************************
+      FUNCTION m_memory_current_c() BIND(C, name="m_memory_current_c")
+         IMPORT :: C_INT64_T
+         INTEGER(C_INT64_T) :: m_memory_current_c
+      END FUNCTION m_memory_current_c
+
+      ! **********************************************************************************************
+      !> \brief Returns the peak resident set size [bytes] of the process, or zero if unavailable.
+      !> \return Peak resident set size in bytes.
+      ! **********************************************************************************************
+      FUNCTION m_memory_max() BIND(C, name="m_memory_max_c")
+         IMPORT :: C_INT64_T
+         INTEGER(C_INT64_T) :: m_memory_max
+      END FUNCTION m_memory_max
    END INTERFACE
 
    ! Flushing is enabled by default because without it crash reports can get lost.
    ! For performance reasons it can be disabled via the input in &GLOBAL.
    LOGICAL, SAVE, PUBLIC :: flush_should_flush = .TRUE.
-
-   INTEGER(KIND=int_8), SAVE, PUBLIC :: m_memory_max = 0
 
 CONTAINS
 
@@ -438,62 +454,14 @@ CONTAINS
    END FUNCTION m_procrun
 
 ! **************************************************************************************************
-!> \brief Returns the total amount of memory [bytes] in use, if known, zero otherwise
+!> \brief Returns the current resident memory [bytes] in use, if known, zero otherwise
 !> \param mem ...
 ! **************************************************************************************************
    SUBROUTINE m_memory(mem)
 
-      INTEGER(KIND=int_8), OPTIONAL, INTENT(OUT)         :: mem
-      INTEGER(KIND=int_8)                                :: mem_local
+      INTEGER(KIND=int_8), INTENT(OUT)                   :: mem
 
-      ! __NO_STATM_ACCESS can be used to disable the stuff, if getpagesize
-      ! lead to linking errors or /proc/self/statm can not be opened
-      !
-#if defined(__NO_STATM_ACCESS)
-      mem_local = 0
-#else
-      INTEGER(KIND=int_8)                      :: m1, m2, m3
-      CHARACTER(LEN=80) :: DATA
-      INTEGER :: iostat, i, unit_nr
-
-      ! the size of a page, might not be available everywhere
-      INTERFACE
-         FUNCTION getpagesize() BIND(C, name="getpagesize") RESULT(RES)
-            IMPORT
-            INTEGER(C_INT) :: RES
-         END FUNCTION getpagesize
-      END INTERFACE
-
-      ! reading from statm
-      !
-      mem_local = -1
-      DATA = ""
-      OPEN (NEWUNIT=unit_nr, FILE="/proc/self/statm", ACTION="READ", STATUS="OLD", ACCESS="STREAM")
-      DO I = 1, 80
-         READ (unit_nr, END=999) DATA(I:I)
-      END DO
-999   CLOSE (unit_nr)
-      DATA(I:80) = ""
-      ! m1 = total
-      ! m2 = resident
-      ! m3 = shared
-      READ (DATA, *, IOSTAT=iostat) m1, m2, m3
-      IF (iostat /= 0) THEN
-         mem_local = 0
-      ELSE
-         mem_local = m2
-#if defined(__STATM_TOTAL)
-         mem_local = m1
-#endif
-#if defined(__STATM_RESIDENT)
-         mem_local = m2
-#endif
-         mem_local = mem_local*getpagesize()
-      END IF
-#endif
-
-      m_memory_max = MAX(mem_local, m_memory_max)
-      IF (PRESENT(mem)) mem = mem_local
+      mem = m_memory_current_c()
 
    END SUBROUTINE m_memory
 
@@ -513,13 +481,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE m_memory_details(MemTotal, MemFree, Buffers, Cached, Slab, SReclaimable, MemLikelyFree)
 
-      INTEGER(KIND=int_8), OPTIONAL :: MemTotal, MemFree, Buffers, Cached, Slab, SReclaimable, MemLikelyFree
+      INTEGER(KIND=int_8), OPTIONAL                      :: MemTotal, MemFree, Buffers, Cached, &
+                                                            Slab, SReclaimable, MemLikelyFree
 
-      INTEGER, PARAMETER :: Nbuffer = 10000
-      CHARACTER(LEN=Nbuffer) :: meminfo
+      INTEGER, PARAMETER                                 :: Nbuffer = 10000
+      CHARACTER(LEN=Nbuffer)                             :: meminfo
 
-      INTEGER :: i, unit_nr
-      INTEGER(KIND=C_INT64_T) :: c_free, c_likely_free, c_total
+      INTEGER                                            :: i, unit_nr
+      INTEGER(KIND=C_INT64_T)                            :: c_free, c_likely_free, c_total
 
       INTERFACE
          SUBROUTINE m_memory_details_c(total, free, likely_free) BIND(C, name="m_memory_details_c")

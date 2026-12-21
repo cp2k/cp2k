@@ -53,7 +53,7 @@ add_compile_options(
 if(APPLE)
   add_definitions(-D__MACOSX)
 endif()
-if(APPLE OR BSD)
+if(BSD)
   add_definitions(-D__NO_STATM_ACCESS)
 endif()
 
