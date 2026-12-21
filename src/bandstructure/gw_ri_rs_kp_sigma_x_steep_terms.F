@@ -78,6 +78,12 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: K2_max_per_exponent_two_gaussians = 76.0_dp
    ! K sums over one compensation Gaussian end at K² = 148 α: exp(-K²/4α) < 1E-16
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: K2_max_per_exponent_one_gaussian = 148.0_dp
+   ! grid point on the face between two images: offset ±1/2 (fractional BvK coordinates) up to round-off
+   REAL(KIND=dp), PARAMETER, PRIVATE                    :: image_face_tolerance = 64.0_dp*EPSILON(1.0_dp)
+   ! step (bohr⁻¹) of the central difference of the solid harmonics, exact for any step (degree <= 2)
+   REAL(KIND=dp), PARAMETER, PRIVATE                    :: solid_harmonics_step = 1.0_dp
+   ! 2 N_i s_i (mesh size N_i, shift s_i) of a Monkhorst-Pack mesh is an integer up to this
+   REAL(KIND=dp), PARAMETER, PRIVATE                    :: mesh_shift_tolerance = 1.0E-6_dp
 
 CONTAINS
 
@@ -1145,7 +1151,7 @@ CONTAINS
                   image_shift(:) = NINT(image_offset)
                   IF (MODULO(SUM(image_shift*shift_parity), 2) == 1) image_sign(row, i_atom, i_cell) = -1.0_dp
                   IF (ANY(shift_parity == 1 .AND. &
-                          ABS(ABS(image_offset - image_shift) - 0.5_dp) < 64.0_dp*EPSILON(1.0_dp))) THEN
+                          ABS(ABS(image_offset - image_shift) - 0.5_dp) < image_face_tolerance)) THEN
                      image_sign(row, i_atom, i_cell) = 0.0_dp
                   END IF
                END DO
@@ -2888,9 +2894,9 @@ CONTAINS
       gaussian = EXP(-SUM(K_vector**2)/(4.0_dp*exponent))
       DO j = 1, 3
          step(:) = 0.0_dp
-         step(j) = 1.0_dp
-         gradient(:, j) = 0.5_dp*gaussian*(solid_harmonics_of_compensation(K_vector + step) - &
-                                           solid_harmonics_of_compensation(K_vector - step)) - &
+         step(j) = solid_harmonics_step
+         gradient(:, j) = gaussian*(solid_harmonics_of_compensation(K_vector + step) - &
+                                    solid_harmonics_of_compensation(K_vector - step))/(2.0_dp*solid_harmonics_step) - &
                           K_vector(j)/(2.0_dp*exponent)*solid_harmonics_of_compensation(K_vector)*gaussian
       END DO
 
@@ -2968,7 +2974,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: twice_shift(3)
 
       twice_shift(:) = 2.0_dp*REAL(bs_env%kpoints_scf_desymm%nkp_grid, dp)*bs_env%kpoints_chi_eps_W%xkp(:, 1)
-      IF (ANY(ABS(twice_shift - ANINT(twice_shift)) > 1.0E-6_dp)) THEN
+      IF (ANY(ABS(twice_shift - ANINT(twice_shift)) > mesh_shift_tolerance)) THEN
          CALL cp_abort(__LOCATION__, &
                        "Core functions (SEPARATE_CORE_VALENCE_BASIS) need a Monkhorst-Pack k mesh")
       END IF
