@@ -87,6 +87,9 @@ MODULE kpoint_lattice_fft
       INTEGER :: nfft(3) = 0
       INTEGER, ALLOCATABLE :: k_slot(:), cell_slot(:), k_partner(:)
       INTEGER, ALLOCATABLE, PRIVATE :: cells(:, :)
+      ! Input indices of k and -k (zero if absent), followed by the FFT slot of -k.
+      INTEGER, ALLOCATABLE, PRIVATE :: real_pairs(:, :)
+      INTEGER, PRIVATE :: npair = 0, nfilled = 0
       REAL(KIND=dp), ALLOCATABLE, PRIVATE :: xkp(:, :), weight(:)
       COMPLEX(KIND=dp), ALLOCATABLE, PRIVATE :: cell_phase(:)
       TYPE(lattice_fft_buffers_type), POINTER, PRIVATE :: buffers => NULL()
@@ -691,8 +694,9 @@ CONTAINS
       TYPE(k_grid_to_cell_work_type), INTENT(IN), &
          OPTIONAL                                        :: reuse
 
-      INTEGER                                            :: half_shift(3), icell, ik, ncell, nkp, &
-                                                            partner_index(3), partner_slot
+      INTEGER                                            :: half_shift(3), icell, ik, ipartner, &
+                                                            ncell, nkp, partner_index(3), &
+                                                            partner_slot
       INTEGER, ALLOCATABLE                               :: grid_index(:, :), slot_to_k(:)
       REAL(KIND=dp), DIMENSION(3)                        :: k_offset
 
@@ -725,11 +729,15 @@ CONTAINS
       work%uniform_weights = ALL(work%weight == work%weight(1))
 
       ! Real output depends only on S(k)=[w(k)A(k)+conjg(w(-k)A(-k))]/2.
-      ! A complete inversion-closed mesh permits two such fields in one complex FFT.
+      ! On an inversion-closed parent mesh, missing samples have zero weight.
+      ! Keep the public k-to-k permutation exclusive to complete meshes.
       half_shift = NINT(2.0_dp*k_offset*REAL(nkp_grid, dp))
-      IF (ALL(work%nfft == nkp_grid([3, 2, 1])) .AND. nkp == PRODUCT(nkp_grid) .AND. &
+      IF (ALL(work%nfft == nkp_grid([3, 2, 1])) .AND. &
           ALL(ABS(2.0_dp*k_offset*REAL(nkp_grid, dp) - REAL(half_shift, dp)) <= 64.0_dp*EPSILON(1.0_dp))) THEN
-         ALLOCATE (work%k_partner(nkp), slot_to_k(nkp))
+         ALLOCATE (slot_to_k(PRODUCT(work%nfft)), SOURCE=0)
+         IF (nkp == SIZE(slot_to_k)) ALLOCATE (work%k_partner(nkp))
+         ALLOCATE (work%real_pairs(3, nkp))
+         work%nfilled = nkp
          DO ik = 1, nkp
             slot_to_k(work%k_slot(ik)) = ik
          END DO
@@ -737,7 +745,13 @@ CONTAINS
             partner_index = 1 + MODULO(1 - grid_index(:, ik) - half_shift([3, 2, 1]), nkp_grid([3, 2, 1]))
             partner_slot = partner_index(1) + work%nfft(1)* &
                            (partner_index(2) - 1 + work%nfft(2)*(partner_index(3) - 1))
-            work%k_partner(ik) = slot_to_k(partner_slot)
+            ipartner = slot_to_k(partner_slot)
+            IF (ALLOCATED(work%k_partner)) work%k_partner(ik) = ipartner
+            ! One job writes both slots, even when only one input is present.
+            IF (ipartner > 0 .AND. ipartner < ik) CYCLE
+            work%npair = work%npair + 1
+            work%real_pairs(:, work%npair) = [ik, ipartner, partner_slot]
+            IF (ipartner == 0) work%nfilled = work%nfilled + 1
          END DO
       END IF
 
@@ -772,7 +786,7 @@ CONTAINS
       ngrid = PRODUCT(INT(work%nfft, int_8))
       CPASSERT(ngrid > 0 .AND. ngrid <= HUGE(0))
       width = INT(MIN(nvalues, MAX(1_int_8, budget/(fft_panel_element_bytes*ngrid)), INT(HUGE(0), int_8)/ngrid))
-      IF (real_output .AND. ALLOCATED(work%k_partner) .AND. width > 1) width = 2*(width/2)
+      IF (real_output .AND. ALLOCATED(work%real_pairs) .AND. width > 1) width = 2*(width/2)
    END FUNCTION k_grid_to_cell_panel_width
 
 ! **************************************************************************************************
@@ -843,7 +857,7 @@ CONTAINS
             CALL timestop(handle)
             RETURN
          END IF
-         pack_real = real_output .AND. ALLOCATED(work%k_partner) .AND. width > 1
+         pack_real = real_output .AND. ALLOCATED(work%real_pairs) .AND. width > 1
          fft_width = width
          IF (pack_real) fft_width = width/2
          CPASSERT(ngrid*width <= HUGE(0))
@@ -920,8 +934,8 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: field_a, field_b, phase, spectrum
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :), output(:, :)
-      INTEGER                                            :: fft_count, i, icell, ik, ipartner, &
-                                                            matrix_column, matrix_row, &
+      INTEGER                                            :: fft_count, i, icell, ik, ipartner, job, &
+                                                            matrix_column, matrix_row, njob, &
                                                             partner_slot, slot
       INTEGER(KIND=int_8)                                :: matrix_index, ngrid
       REAL(KIND=dp)                                      :: started
@@ -931,21 +945,22 @@ CONTAINS
       IF (pack_real) fft_count = (nbatch + 1)/2
       input(1:fft_count, 1:INT(ngrid)) => buffer
       IF (PRESENT(profile)) started = m_walltime()
-      ! Missing k points and FFT padding must be zero-filled.
-      IF (SIZE(values_k, 3, KIND=int_8) /= ngrid) input = z_zero
+      njob = MERGE(work%npair, SIZE(values_k, 3), pack_real)
+      ! A reduced k list can still cover the entire grid after pairing.
+      IF (MERGE(work%nfilled, SIZE(values_k, 3), pack_real) /= INT(ngrid)) input = z_zero
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP IF(.NOT. omp_in_parallel() .AND. INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
-!$OMP SHARED(input, work, values_k, first, nbatch, fft_count, pack_real) &
+!$OMP SHARED(input, work, values_k, first, nbatch, fft_count, pack_real, njob) &
 !$OMP PRIVATE(ik, slot, i, matrix_index, matrix_row, ipartner, partner_slot, field_a, field_b)
-      DO ik = 1, SIZE(values_k, 3)
+      DO job = 1, njob
+         ik = job
+         IF (pack_real) ik = work%real_pairs(1, job)
          slot = work%k_slot(ik)
          IF (pack_real) THEN
-            ipartner = work%k_partner(ik)
-            IF (ipartner < ik) CYCLE
-            partner_slot = work%k_slot(ipartner)
-            ! Visit each +/-k pair once, so every original input is read once.
-            ! Keep the factor 1/2 in extraction, alongside the common Bloch phase.
-            IF (SIZE(values_k, 2) == 1 .AND. work%uniform_weights) THEN
+            ipartner = work%real_pairs(2, job)
+            partner_slot = work%real_pairs(3, job)
+            ! The factor 1/2 and any common weight are applied at extraction.
+            IF (SIZE(values_k, 2) == 1 .AND. work%uniform_weights .AND. ipartner /= 0) THEN
                !$OMP SIMD PRIVATE(matrix_row, field_a, field_b)
                DO i = 1, fft_count
                   matrix_row = INT(first) + 2*i - 2
@@ -953,7 +968,7 @@ CONTAINS
                   field_b = z_zero
                   IF (2*i <= nbatch) field_b = values_k(matrix_row + 1, 1, ik) + CONJG(values_k(matrix_row + 1, 1, ipartner))
                   input(i, slot) = field_a + gaussi*field_b
-                  IF (ipartner /= ik) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
+                  IF (partner_slot /= slot) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
                END DO
             ELSE
                DO i = 1, fft_count
@@ -965,7 +980,7 @@ CONTAINS
                                CONJG(k_value(work, values_k, matrix_index + 1, ipartner))
                   END IF
                   input(i, slot) = field_a + gaussi*field_b
-                  IF (ipartner /= ik) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
+                  IF (partner_slot /= slot) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
                END DO
             END IF
          ELSE IF (SIZE(values_k, 2) == 1) THEN
@@ -1039,7 +1054,7 @@ CONTAINS
 !> \param work prepared inverse transform
 !> \param values_k matrices at the supplied k points
 !> \param index zero-based index in the matrix
-!> \param k k-point index
+!> \param k k-point index, zero for a missing inversion partner
 !> \return matrix element including any nonuniform weight
 ! **************************************************************************************************
    PURE FUNCTION k_value(work, values_k, index, k) RESULT(value)
@@ -1051,6 +1066,10 @@ CONTAINS
 
       INTEGER                                            :: col, row
 
+      IF (k == 0) THEN
+         value = z_zero
+         RETURN
+      END IF
       IF (SIZE(values_k, 2) == 1) THEN
          value = values_k(INT(index) + 1, 1, k)
       ELSE
