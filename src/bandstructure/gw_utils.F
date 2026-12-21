@@ -34,19 +34,18 @@ MODULE gw_utils
                                               cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
                                               cp_cfm_solve
-   USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
-                                              cp_cfm_create,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
                                               cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+                                              dbcsr_copy,&
+                                              dbcsr_create,&
                                               dbcsr_p_type,&
-                                              dbcsr_set,&
                                               dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file,&
@@ -101,8 +100,10 @@ MODULE gw_utils
                                               dp,&
                                               int_8
    USE kpoint_k_r_trafo_simple,         ONLY: rs_to_kp
+   USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
+                                              rskp_transform_evaluate,&
+                                              rskp_transform_release
    USE kpoint_types,                    ONLY: kpoint_create,&
-                                              kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
@@ -133,8 +134,8 @@ MODULE gw_utils
                                               post_scf_bandstructure_type,&
                                               stabilize_exp
    USE post_scf_bandstructure_utils,    ONLY: compute_xkp,&
-                                              create_operator_kpoints,&
                                               gw_flavour_label,&
+                                              prepare_bandstructure_transform,&
                                               states_below_chemical_potential
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -144,12 +145,6 @@ MODULE gw_utils
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE qs_kpoint_operators,             ONLY: kpoint_operator_context_create,&
-                                              kpoint_operator_context_release,&
-                                              kpoint_operator_context_type,&
-                                              kpoint_operator_get,&
-                                              kpoint_operator_prepare,&
-                                              kpoint_slot_ks
    USE qs_ks_methods,                   ONLY: qs_ks_build_kohn_sham_matrix
    USE qs_rho_methods,                  ONLY: qs_rho_update_rho
    USE qs_rho_types,                    ONLY: qs_rho_type
@@ -293,13 +288,9 @@ CONTAINS
 
          CALL allocate_matrices_kp_tensor(qs_env, bs_env)
 
-         CALL trafo_V_xc_R_to_kp(qs_env, bs_env)
-
          CALL heuristic_RI_regularization(qs_env, bs_env)
 
       CASE (ri_rs_kp)
-
-         CALL trafo_V_xc_R_to_kp(qs_env, bs_env)
 
          ! all-electron GW: C̃(k) of χ, W and Σᶜ, before the minimax grids, since bands without
          ! weight in the valence basis are left out of G
@@ -2382,7 +2373,7 @@ CONTAINS
    END SUBROUTINE compute_Minv_Gamma
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Obtain the XC operator from KS builds with and without exchange and correlation.
 !> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -2400,9 +2391,10 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hf_fraction
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_ks_without_v_xc
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_v_xc
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
+      TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(section_vals_type), POINTER                   :: hf_section, input, xc_fun_admm_aux, &
                                                             xc_fun_admm_primary, xc_section
@@ -2412,7 +2404,7 @@ CONTAINS
       CALL get_qs_env(qs_env, input=input, energy=energy, dft_control=dft_control, x_data=x_data, &
                       admm_env=admm_env)
 
-      ! previously, dft_control%nimages set to # neighbor cells, revert for Γ-only KS matrix
+      ! Both KS builds use the SCF images, independently of the GW integration grid.
       nimages = dft_control%nimages
       dft_control%nimages = bs_env%nimages_scf
 
@@ -2489,16 +2481,13 @@ CONTAINS
          CALL build_periodic_ks_with_gapw_density(qs_env)
          CALL get_qs_env(qs_env=qs_env, matrix_ks_kp=matrix_ks_kp)
 
-         ALLOCATE (bs_env%fm_V_xc_R(dft_control%nimages, bs_env%n_spin))
-         DO ispin = 1, bs_env%n_spin
-            DO img = 1, dft_control%nimages
-               ! safe fm_V_xc_R in fm_matrix because saving in dbcsr matrix caused trouble...
-               CALL copy_dbcsr_to_fm(matrix_ks_kp(ispin, img)%matrix, bs_env%fm_work_mo(1))
-               CALL cp_fm_create(bs_env%fm_V_xc_R(img, ispin), bs_env%fm_work_mo(1)%matrix_struct, &
-                                 set_zero=.TRUE.)
-               ! store h_ks(v_xc = 0) in fm_V_xc_R
-               CALL cp_fm_scale_and_add(alpha=1.0_dp, matrix_a=bs_env%fm_V_xc_R(img, ispin), &
-                                        beta=1.0_dp, matrix_b=bs_env%fm_work_mo(1))
+         ! Keep H(no XC) on the SCF distribution until the full KS matrix has been rebuilt.
+         NULLIFY (matrix_v_xc)
+         CALL dbcsr_allocate_matrix_set(matrix_v_xc, bs_env%n_spin, bs_env%nimages_scf)
+         DO img = 1, bs_env%nimages_scf
+            DO ispin = 1, bs_env%n_spin
+               ALLOCATE (matrix_v_xc(ispin, img)%matrix)
+               CALL dbcsr_copy(matrix_v_xc(ispin, img)%matrix, matrix_ks_kp(ispin, img)%matrix)
             END DO
          END DO
 
@@ -2508,9 +2497,6 @@ CONTAINS
       energy%total = energy_total
       energy%exc = energy_exc
       energy%ex = energy_ex
-
-      ! set back nimages
-      dft_control%nimages = nimages
 
       ! set the DFT functional and HF fraction back
       CALL section_vals_val_set(xc_section, "XC_FUNCTIONAL%_SECTION_PARAMETERS_", &
@@ -2530,16 +2516,18 @@ CONTAINS
          ! calculate KS-matrix again with XC
          IF (hf_present) CALL restart_kp_hfx_from_full_density(x_data)
          CALL build_periodic_ks_with_gapw_density(qs_env)
-         DO ispin = 1, bs_env%n_spin
-            DO img = 1, dft_control%nimages
-               ! store h_ks in fm_work_mo
-               CALL copy_dbcsr_to_fm(matrix_ks_kp(ispin, img)%matrix, bs_env%fm_work_mo(1))
-               ! v_xc = h_ks - h_ks(v_xc = 0)
-               CALL cp_fm_scale_and_add(alpha=-1.0_dp, matrix_a=bs_env%fm_V_xc_R(img, ispin), &
-                                        beta=1.0_dp, matrix_b=bs_env%fm_work_mo(1))
+         CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks_kp, kpoints=kpoints_scf)
+
+         ! V_xc(R) = H(R) - H(no XC, R). Leave the full KS matrix in the SCF environment.
+         DO img = 1, bs_env%nimages_scf
+            DO ispin = 1, bs_env%n_spin
+               CALL dbcsr_add(matrix_v_xc(ispin, img)%matrix, matrix_ks_kp(ispin, img)%matrix, -1.0_dp, 1.0_dp)
             END DO
          END DO
+         CALL trafo_V_xc_R_to_kp(bs_env, kpoints_scf, matrix_v_xc)
+         CALL dbcsr_deallocate_matrix_set(matrix_v_xc)
       END IF
+      dft_control%nimages = nimages
 
       CALL timestop(handle)
 
@@ -3733,62 +3721,34 @@ CONTAINS
    END SUBROUTINE allocate_matrices_kp_tensor
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param qs_env ...
-!> \param bs_env ...
+!> \brief Transform the XC potential and project it onto the scalar orbitals at each k point.
+!> \param bs_env target orbitals and diagonal XC matrix elements
+!> \param kpoints_scf SCF image mapping
+!> \param matrix_v_xc real-space XC potential
 ! **************************************************************************************************
-   SUBROUTINE trafo_V_xc_R_to_kp(qs_env, bs_env)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
+   SUBROUTINE trafo_V_xc_R_to_kp(bs_env, kpoints_scf, matrix_v_xc)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(kpoint_type), POINTER                         :: kpoints_scf
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_v_xc
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'trafo_V_xc_R_to_kp'
 
-      INTEGER                                            :: handle, ikp, img, ispin, n_ao
-      TYPE(cp_cfm_type)                                  :: cfm_kp_group
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks
-      TYPE(kpoint_operator_context_type)                 :: operators
-      TYPE(kpoint_type), POINTER                         :: kpoints_bs
-      TYPE(mp_para_env_type), POINTER                    :: para_env
+      INTEGER                                            :: handle, ikp, ispin
+      TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
 
-      n_ao = bs_env%n_ao
+      CALL prepare_bandstructure_transform(transform, matrix_v_xc, kpoints_scf, bs_env)
 
-      CALL get_qs_env(qs_env, para_env=para_env, matrix_ks_kp=matrix_ks)
-
-      DO img = 1, bs_env%nimages_scf
-         DO ispin = 1, bs_env%n_spin
-            ! JW kind of hack because the format of matrix_ks remains dubious...
-            CALL dbcsr_set(matrix_ks(ispin, img)%matrix, 0.0_dp)
-            CALL copy_fm_to_dbcsr(bs_env%fm_V_xc_R(img, ispin), matrix_ks(ispin, img)%matrix)
-         END DO
-      END DO
-
-      CALL create_operator_kpoints(qs_env, bs_env, kpoints_bs, cfm_kp_group)
-      CALL kpoint_operator_context_create(operators, kpoints_bs, bs_env%fm_work_mo(1), bs_env%n_spin)
-      CALL kpoint_operator_prepare(operators, matrix_ks, kpoint_slot_ks)
-
-      ALLOCATE (bs_env%v_xc_n(n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin))
-
+      ALLOCATE (bs_env%v_xc_n(bs_env%n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin))
       DO ispin = 1, bs_env%n_spin
          DO ikp = 1, bs_env%nkp_bs_and_DOS
-
-            ! v^xc^R -> v^xc(k)  (matrix_ks stores v^xc^R, see SUBROUTINE compute_V_xc)
-            CALL kpoint_operator_get(operators, ikp, ispin, matrix_ks, cmat=cfm_kp_group, &
-                                     matrix_row=ispin, slot=kpoint_slot_ks)
-            CALL cp_cfm_copy_general(cfm_kp_group, bs_env%cfm_work_mo, para_env)
+            CALL rskp_transform_evaluate(transform, ispin, ikp, bs_env%kpoints_DOS%xkp, cfm=bs_env%cfm_work_mo)
             CALL contract_ABA_diag(bs_env%cfm_mo_coeff_kp(ikp, ispin), bs_env%cfm_work_mo, &
                                    bs_env%v_xc_n(:, ikp, ispin), bs_env%cfm_work_mo_2)
          END DO
-
       END DO
-
-      CALL kpoint_operator_context_release(operators)
-      CALL cp_cfm_release(cfm_kp_group)
-      CALL kpoint_release(kpoints_bs)
-
-      ! just rebuild the overwritten KS matrix again
-      CALL build_periodic_ks_with_gapw_density(qs_env)
+      CALL rskp_transform_release(transform)
 
       CALL timestop(handle)
 

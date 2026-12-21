@@ -49,8 +49,6 @@ MODULE post_scf_bandstructure_utils
                                               open_file
    USE cp_fm_diag,                      ONLY: cp_fm_geeig_canon,&
                                               set_removed_eigval_to
-   USE cp_fm_pool_types,                ONLY: cp_fm_pool_type,&
-                                              fm_pool_get_el_struct
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -76,16 +74,15 @@ MODULE post_scf_bandstructure_utils
                                               dp,&
                                               max_line_length
    USE kpoint_k_r_trafo_simple,         ONLY: fm_gamma_to_kp
-   USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
-                                              kpoint_init_cell_index,&
-                                              kpoint_initialize_mos
+   USE kpoint_methods,                  ONLY: kpoint_init_cell_index
    USE kpoint_transform,                ONLY: rskp_backend_gemm,&
+                                              rskp_prepared_transform_type,&
                                               rskp_transform_evaluate,&
-                                              rskp_transform_prepare
+                                              rskp_transform_prepare,&
+                                              rskp_transform_release
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
-                                              kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: gaussi,&
@@ -109,19 +106,10 @@ MODULE post_scf_bandstructure_utils
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
-   USE qs_band_structure,               ONLY: calculate_kpoints_for_bs
    USE qs_collocate_density,            ONLY: calculate_rho_elec
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE qs_kpoint_operators,             ONLY: kpoint_operator_context_create,&
-                                              kpoint_operator_context_release,&
-                                              kpoint_operator_context_type,&
-                                              kpoint_operator_get,&
-                                              kpoint_operator_prepare,&
-                                              kpoint_slot_ks,&
-                                              kpoint_slot_s
    USE qs_ks_types,                     ONLY: qs_ks_env_type
-   USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
@@ -147,7 +135,7 @@ MODULE post_scf_bandstructure_utils
    PUBLIC :: create_and_init_bs_env, &
              eval_bandstructure_properties, cfm_ikp_from_fm_Gamma, &
              compute_xkp, &
-             create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
+             prepare_bandstructure_transform, soc, get_VBM_CBM_bandgaps, &
              get_all_VBM_CBM_bandgaps, gw_flavour_label, write_band_edges, &
              orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
              greens_function_half_exponent
@@ -780,15 +768,16 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: eigenval_local(:, :)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_local
       TYPE(cp_cfm_diag_workspace_type)                   :: solver
-      TYPE(cp_cfm_type)                                  :: cfm_kp_group, cfm_ks, cfm_none, cfm_s, &
-                                                            cfm_s_local, cfm_s_work, cfm_u_work
+      TYPE(cp_cfm_type)                                  :: cfm_none, cfm_s_local, cfm_s_work, &
+                                                            cfm_u_work
       TYPE(cp_cfm_type), ALLOCATABLE                     :: cfm_ks_local(:), cfm_mos_local(:)
       TYPE(cp_fm_struct_type), POINTER                   :: struct_local
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
+      TYPE(dbcsr_p_type), POINTER                        :: operators(:, :)
       TYPE(kpoint_env_type), POINTER                     :: hubbard_kp
-      TYPE(kpoint_operator_context_type)                 :: operators
-      TYPE(kpoint_type), POINTER                         :: kpoints_bs, kpoints_scf
+      TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_local
+      TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
 
@@ -803,13 +792,14 @@ CONTAINS
          IF (ANY(kpoints_scf%hubbard_v /= 0.0_dp)) ALLOCATE (hubbard_kp)
       END IF
 
-      CALL create_operator_kpoints(qs_env, bs_env, kpoints_bs, cfm_kp_group)
-      CALL kpoint_operator_context_create(operators, kpoints_bs, bs_env%fm_work_mo(1), bs_env%n_spin)
-      CALL kpoint_operator_prepare(operators, matrix_s, kpoint_slot_s, matrix_row=1)
-      CALL kpoint_operator_prepare(operators, matrix_ks, kpoint_slot_ks)
-
-      CALL cp_cfm_create(cfm_ks, bs_env%cfm_work_mo%matrix_struct)
-      CALL cp_cfm_create(cfm_s, bs_env%cfm_work_mo%matrix_struct)
+      ! S and the spin channels of H share one AO route. Only the matrix pointers are copied.
+      CPASSERT(SIZE(matrix_ks, 1) == bs_env%n_spin)
+      CPASSERT(SIZE(matrix_ks, 2) == SIZE(matrix_s, 2))
+      ALLOCATE (operators(1 + bs_env%n_spin, SIZE(matrix_s, 2)))
+      operators(1, :) = matrix_s(1, :)
+      operators(2:, :) = matrix_ks(:, :)
+      CALL prepare_bandstructure_transform(transform, operators, kpoints_scf, bs_env)
+      DEALLOCATE (operators)
 
       ! nkp_bs_and_DOS contains desymmetrized k-point mesh from SCF and k-points from GW bandstructure
       nkp_bs_and_DOS = bs_env%nkp_bs_and_DOS
@@ -850,23 +840,19 @@ CONTAINS
          DO ikp = ikp_first, ikp_last
 
             ! S(k) and its Lowdin projectors are shared by both spin channels.
-            CALL kpoint_operator_get(operators, ikp, 1, matrix_s, cmat=cfm_kp_group, matrix_row=1, slot=kpoint_slot_s)
-            CALL cp_cfm_copy_general(cfm_kp_group, cfm_s, para_env)
-            CALL cp_cfm_to_cfm(cfm_s, bs_env%cfm_s_kp(ikp))
-            CALL copy_to_k_owner(cfm_s, cfm_s_local, ikp == my_ikp, para_env)
+            CALL rskp_transform_evaluate(transform, 1, ikp, bs_env%kpoints_DOS%xkp, cfm=bs_env%cfm_s_kp(ikp))
+            CALL copy_to_k_owner(bs_env%cfm_s_kp(ikp), cfm_s_local, ikp == my_ikp, para_env)
             IF (ASSOCIATED(hubbard_kp)) THEN
-               CALL plus_u_kp_prepare(hubbard_kp, kpoints_scf, .FALSE., cfm_s)
+               CALL plus_u_kp_prepare(hubbard_kp, kpoints_scf, .FALSE., bs_env%cfm_s_kp(ikp))
             END IF
             DO ispin = 1, bs_env%n_spin
-               ! h^KS^R -> h^KS(k)
-               CALL kpoint_operator_get(operators, ikp, ispin, matrix_ks, cmat=cfm_kp_group, &
-                                        matrix_row=ispin, slot=kpoint_slot_ks)
-               CALL cp_cfm_copy_general(cfm_kp_group, cfm_ks, para_env)
-               IF (ASSOCIATED(hubbard_kp)) THEN
-                  CALL plus_u_kp_apply(hubbard_kp, kpoints_scf%hubbard_v(:, ispin), cmat=cfm_ks)
-               END IF
-               CALL cp_cfm_to_cfm(cfm_ks, bs_env%cfm_ks_kp(ikp, ispin))
-               CALL copy_to_k_owner(cfm_ks, cfm_ks_local(ispin), ikp == my_ikp, para_env)
+               ASSOCIATE (h => bs_env%cfm_ks_kp(ikp, ispin))
+                  CALL rskp_transform_evaluate(transform, 1 + ispin, ikp, bs_env%kpoints_DOS%xkp, cfm=h)
+                  IF (ASSOCIATED(hubbard_kp)) THEN
+                     CALL plus_u_kp_apply(hubbard_kp, kpoints_scf%hubbard_v(:, ispin), cmat=h)
+                  END IF
+                  CALL copy_to_k_owner(h, cfm_ks_local(ispin), ikp == my_ikp, para_env)
+               END ASSOCIATE
             END DO
          END DO
 
@@ -919,11 +905,7 @@ CONTAINS
 
       CALL get_VBM_CBM_bandgaps(bs_env%band_edges_scf, bs_env%eigenval_scf, bs_env)
 
-      CALL kpoint_operator_context_release(operators)
-      CALL cp_cfm_release(cfm_kp_group)
-      CALL kpoint_release(kpoints_bs)
-      CALL cp_cfm_release(cfm_ks)
-      CALL cp_cfm_release(cfm_s)
+      CALL rskp_transform_release(transform)
       IF (ASSOCIATED(hubbard_kp)) THEN
          CALL cp_cfm_release(hubbard_kp%hubbard_cb)
          CALL cp_cfm_release(hubbard_kp%hubbard_cwork)
@@ -957,40 +939,30 @@ CONTAINS
    END SUBROUTINE copy_to_k_owner
 
 ! **************************************************************************************************
-!> \brief Set up the bandstructure and DOS k-points as one k-point group spanning all ranks, as
-!>        calculate_kp_orbitals does, so that the k-point operators evaluate H(k) and S(k) there
-!> \param qs_env ...
-!> \param bs_env ...
-!> \param kpoints k-points of bs_env%kpoints_DOS, to be released by the caller
-!> \param cfm_kp_group work matrix on the layout of the k-point group
+!> \brief Capture real-space operators on the post-SCF AO layout for both mesh and band-path k points.
+!> \param transform prepared operator rows in the order of matrices
+!> \param matrices real-space matrices indexed by operator and SCF image
+!> \param kpoints_scf SCF neighbour list and mapping of cells to images
+!> \param bs_env target k points and distributed AO layout
+!> \param mirror_sign transpose parity of the real-space coefficients (default +1)
 ! **************************************************************************************************
-   SUBROUTINE create_operator_kpoints(qs_env, bs_env, kpoints, cfm_kp_group)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
+   SUBROUTINE prepare_bandstructure_transform(transform, matrices, kpoints_scf, bs_env, mirror_sign)
+      TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: transform
+      TYPE(dbcsr_p_type), POINTER                        :: matrices(:, :)
+      TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(cp_cfm_type), INTENT(OUT)                     :: cfm_kp_group
+      INTEGER, INTENT(IN), OPTIONAL                      :: mirror_sign
 
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_kp
+      INTEGER                                            :: i
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
 
-      CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, mos=mos, &
-                      sab_kp=sab_kp, dft_control=dft_control)
-
-      NULLIFY (kpoints)
-      CALL calculate_kpoints_for_bs(kpoints, "GENERAL", group_size_ext=0, kpgeneral=bs_env%kpoints_DOS%xkp)
-      CALL kpoint_env_initialize(kpoints, para_env, blacs_env)
-      CALL kpoint_initialize_mos(kpoints, mos)
-      CALL kpoint_init_cell_index(kpoints, sab_kp, para_env, dft_control%nimages)
-
-      CALL mpools_get(kpoints%mpools, ao_ao_fm_pool=ao_ao_fm_pool)
-      CALL cp_cfm_create(cfm_kp_group, fm_pool_get_el_struct(ao_ao_fm_pool))
-
-   END SUBROUTINE create_operator_kpoints
+      ! The band path can contain off-mesh points even when the SCF used an FFT.
+      CPASSERT(SIZE(matrices, 2) == bs_env%nimages_scf)
+      layout => bs_env%cfm_work_mo%matrix_struct
+      CALL rskp_transform_prepare(transform, matrices, [(i, i=1, SIZE(matrices, 1))], kpoints_scf%sab_nl, &
+                                  kpoints_scf%cell_to_index, layout, layout%para_env, backend=rskp_backend_gemm, &
+                                  xkp=bs_env%kpoints_DOS%xkp, nkp_grid=bs_env%kpoints_DOS%nkp_grid, mirror_sign=mirror_sign)
+   END SUBROUTINE prepare_bandstructure_transform
 
 ! **************************************************************************************************
 !> \brief ...
@@ -3325,7 +3297,6 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'soc'
 
       INTEGER                                            :: axis, handle
-      TYPE(cp_fm_struct_type), POINTER                   :: layout
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V_SOC_xyz
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
 
@@ -3334,22 +3305,18 @@ CONTAINS
       ! V^SOC_µν^(α),R = ħ/2 < ϕ_µ cell O | sum_ℓ ΔV_ℓ^SO(r,r') L^(α) | ϕ_ν cell R>, α = x,y,z
       ! see Hartwigsen, Goedecker, Hutter, Eq.(18), (19) (doi.org/10.1103/PhysRevB.58.3641)
       CALL V_SOC_xyz_from_pseudopotential(qs_env, mat_V_SOC_xyz)
-      layout => bs_env%cfm_work_mo%matrix_struct
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
             ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
          ALLOCATE (bs_env%fm_soc_Gamma(3))
          DO axis = 1, 3
-            CALL cp_fm_create(bs_env%fm_soc_Gamma(axis), layout)
+            CALL cp_fm_create(bs_env%fm_soc_Gamma(axis), bs_env%cfm_work_mo%matrix_struct)
             CALL copy_dbcsr_to_fm(mat_V_SOC_xyz(axis, 1)%matrix, bs_env%fm_soc_Gamma(axis))
          END DO
       CASE (tensor_kp, ri_rs_kp)
-         ! The band path may include off-mesh points. Mirror the real antisymmetric coefficients.
          CALL get_qs_env(qs_env, kpoints=kpoints_scf)
          ALLOCATE (bs_env%soc_transform)
-         CALL rskp_transform_prepare(bs_env%soc_transform, mat_V_SOC_xyz, [1, 2, 3], kpoints_scf%sab_nl, &
-                                     kpoints_scf%cell_to_index, layout, layout%para_env, backend=rskp_backend_gemm, &
-                                     xkp=bs_env%kpoints_DOS%xkp, nkp_grid=bs_env%kpoints_DOS%nkp_grid, mirror_sign=-1)
+         CALL prepare_bandstructure_transform(bs_env%soc_transform, mat_V_SOC_xyz, kpoints_scf, bs_env, mirror_sign=-1)
       CASE DEFAULT
          CPABORT("Unknown SOC representation")
       END SELECT
