@@ -162,7 +162,7 @@ spack:
     # CP2K
     - "dbcsr@git.8e8c7d469419a587bd4e597c4118557632991d8e=develop"
     - "deepmdkit@3.2.0"
-#   - "dftd4@4.2.0"
+#   - "dftd4@4.3.1"
     - "fftw@3.3.11"
     - "gauxc@dev20260923"
     - "greenx@2.2"

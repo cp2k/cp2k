@@ -251,7 +251,7 @@ spack:
 #   - "cusolvermp@0.7.2.888"
     - "dbcsr@git.8e8c7d469419a587bd4e597c4118557632991d8e=develop"
     - "deepmdkit@3.2.0"
-#   - "dftd4@4.2.0"
+#   - "dftd4@4.3.1"
     - "dla-future@0.10.0"
     - "dla-future-fortran@0.5.0"
     - "elpa@2026.02.002"
