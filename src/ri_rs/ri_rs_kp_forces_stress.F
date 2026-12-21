@@ -139,6 +139,8 @@ MODULE ri_rs_kp_forces_stress
              forces_stress_from_metric_and_coulomb, &
              metric_and_coulomb_adjoints
 
+   INTEGER, PARAMETER :: message_elements = INT(message_chunk_GB*bytes_per_GB/8.0_dp)
+
 CONTAINS
 
 ! **************************************************************************************************
@@ -395,21 +397,22 @@ CONTAINS
       CPASSERT(ALLOCATED(ri_rs_kp%metric_lattice_cells))
       ALLOCATE (dE_dR_local(3, ri_rs_kp%ri_rs%n_atom), SOURCE=0.0_dp)
       virial_local(:, :) = 0.0_dp
-      ! Bound the n_RI**2 x n_batch lattice and the n_batch**2 unit images used for the phases.
-      ! The reduce-scatter also needs a default-integer element count.
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
       n_metric_cells = SIZE(ri_rs_kp%metric_lattice_cells, 2)
       n_ri = SIZE(gamma_M, 1)
       batch_elements = lattice_batch_share*available_GB*1.0E9_dp/8.0_dp
-      ! A single rank reuses the lattice via MOVE_ALLOC. Limit the replicated
-      ! reduce-scatter buffer to the message budget, with at least one cell per batch.
-      IF (ri_rs_kp%ri_rs%para_env%num_pe > 1) THEN
-         batch_elements = MIN(batch_elements, message_chunk_GB*bytes_per_GB/8.0_dp)
-      END IF
-      n_batch = MAX(1, INT(MIN(REAL(n_metric_cells, dp), SQRT(batch_elements), &
-                               MIN(batch_elements, REAL(HUGE(0), dp))/REAL(n_ri, dp)**2)))
+      ! Each rank keeps at most ceil(n_batch/num_pe) cells. The phase construction
+      ! still needs n_batch**2 unit images, and one RI column must fit the message.
+      ASSOCIATE (num_pe => ri_rs_kp%ri_rs%para_env%num_pe)
+         n_batch = MAX(1, INT(MIN(REAL(n_metric_cells, dp), SQRT(MIN(batch_elements, REAL(HUGE(0), dp))), &
+                                  num_pe*MAX(1.0_dp, AINT(batch_elements/REAL(n_ri, dp)**2)))))
+         IF (num_pe > 1) THEN
+            CPASSERT(n_ri <= message_elements)
+            n_batch = MIN(n_batch, message_elements/n_ri)
+         END IF
+      END ASSOCIATE
       DO batch_start = 1, n_metric_cells, n_batch
-         batch_end = MIN(batch_start + n_batch - 1, n_metric_cells)
+         batch_end = batch_start + MIN(n_batch - 1, n_metric_cells - batch_start)
          CALL q_to_lattice_adjoint(ri_rs_kp, gamma_M, owned_q, q_weights, &
                                    ri_rs_kp%metric_lattice_cells(:, batch_start:batch_end), &
                                    gamma_lattice, first_cell)
@@ -684,18 +687,34 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: first_cell
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: phases(:, :)
-      INTEGER                                            :: first_col, high, i_q, i_rank, last_cell, &
-                                                            last_col, low, n_cell, n_cols, n_pack, &
-                                                            n_phase, n_rows
+      INTEGER                                            :: first_col, i_q, i_rank, last_col, ld, &
+                                                            low, n_cell, n_cols, n_local, n_pack, &
+                                                            n_phase, n_rows, num_pe
       INTEGER, ALLOCATABLE                               :: counts(:)
       REAL(dp), ALLOCATABLE                              :: packed(:, :, :), weights(:, :)
-      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: lattice_all(:, :, :)
-      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: lattice_cells(:, :), received(:)
+      REAL(dp), ALLOCATABLE, TARGET                      :: buffer(:, :), received(:)
+      REAL(dp), CONTIGUOUS, POINTER                      :: local(:, :, :), output(:, :)
 
       n_cell = SIZE(cells, 2)
       n_rows = SIZE(values_q, 1)
+      num_pe = ri_rs_kp%ri_rs%para_env%num_pe
+      CALL rows_of_rank(n_cell, ri_rs_kp%ri_rs%para_env%mepos, num_pe, first_cell, n_rows=n_local)
+      ALLOCATE (lattice(n_rows, SIZE(values_q, 2), n_local))
+
+      CPASSERT(SIZE(owned_q, KIND=int_8) <= INT(HUGE(0), int_8)/2)
       n_phase = 2*SIZE(owned_q)
-      ALLOCATE (lattice_all(n_rows, SIZE(values_q, 2), n_cell))
+      ! All ranks must scatter the same columns, including ranks without q points.
+      n_cols = MIN(SIZE(values_q, 2), MAX(1, 1048576/MAX(1, n_phase)/n_rows))
+      IF (num_pe > 1) THEN
+         CALL ri_rs_kp%ri_rs%para_env%min(n_cols)
+         n_cols = MIN(n_cols, message_elements/n_cell/n_rows)
+         ALLOCATE (buffer(n_rows*n_cols, n_cell), received(n_rows*n_cols*n_local), counts(num_pe))
+         DO i_rank = 0, num_pe - 1
+            CALL rows_of_rank(n_cell, i_rank, num_pe, low, n_rows=counts(i_rank + 1))
+         END DO
+      ELSE
+         CPASSERT(SIZE(values_q, 2) <= HUGE(0)/n_rows)
+      END IF
       IF (n_phase > 0) THEN
          CALL cell_phases_of_q(ri_rs_kp, owned_q, cells, phases)
          ! Re[conjg(Γ) p] = Re[Γ] Re[p] + Im[Γ] Im[p]. Pack a few RI columns at a
@@ -706,41 +725,42 @@ CONTAINS
             weights(2*i_q, :) = q_weights(i_q)*AIMAG(phases(:, i_q))
          END DO
          DEALLOCATE (phases)
-         ! At most 8 MiB of packing space, unless a single column is larger.
-         n_cols = MIN(SIZE(values_q, 2), MAX(1, 1048576/n_phase/n_rows))
          ALLOCATE (packed(n_rows, n_cols, n_phase))
-         DO first_col = 1, SIZE(values_q, 2), n_cols
-            n_pack = MIN(n_cols, SIZE(values_q, 2) - first_col + 1)
-            last_col = first_col + n_pack - 1
+      END IF
+
+      DO first_col = 1, SIZE(values_q, 2), n_cols
+         n_pack = MIN(n_cols, SIZE(values_q, 2) - first_col + 1)
+         last_col = first_col + (n_pack - 1)
+         IF (num_pe > 1) THEN
+            ! Keep cells consecutive even in the final, shorter column block.
+            ld = n_rows*n_pack
+            output(1:ld, 1:n_cell) => buffer
+         ELSE
+            ld = n_rows*SIZE(values_q, 2)
+         END IF
+         IF (n_phase > 0) THEN
             DO i_q = 1, SIZE(owned_q)
                packed(:, :n_pack, 2*i_q - 1) = REAL(values_q(:, first_col:last_col, i_q), dp)
                packed(:, :n_pack, 2*i_q) = AIMAG(values_q(:, first_col:last_col, i_q))
             END DO
-            CALL dgemm('N', 'N', n_rows*n_pack, n_cell, n_phase, 1.0_dp, &
-                       packed, n_rows*n_cols, weights, n_phase, 0.0_dp, lattice_all(1, first_col, 1), &
-                       n_rows*SIZE(values_q, 2))
-         END DO
-         DEALLOCATE (packed, weights)
-      ELSE
-         lattice_all(:, :, :) = 0.0_dp
-      END IF
-      IF (ri_rs_kp%ri_rs%para_env%num_pe == 1) THEN
-         first_cell = 1
-         CALL MOVE_ALLOC(lattice_all, lattice)
-         RETURN
-      END IF
-      ALLOCATE (counts(ri_rs_kp%ri_rs%para_env%num_pe))
-      DO i_rank = 0, ri_rs_kp%ri_rs%para_env%num_pe - 1
-         CALL rows_of_rank(n_cell, i_rank, ri_rs_kp%ri_rs%para_env%num_pe, low, high)
-         counts(i_rank + 1) = n_rows*SIZE(values_q, 2)*MAX(0, high - low + 1)
+            IF (num_pe > 1) THEN
+               CALL dgemm('N', 'N', ld, n_cell, n_phase, 1.0_dp, packed, n_rows*n_cols, &
+                          weights, n_phase, 0.0_dp, output, ld)
+            ELSE
+               CALL dgemm('N', 'N', n_rows*n_pack, n_cell, n_phase, 1.0_dp, packed, n_rows*n_cols, &
+                          weights, n_phase, 0.0_dp, lattice(1, first_col, 1), ld)
+            END IF
+         ELSE IF (num_pe > 1) THEN
+            output = 0.0_dp
+         ELSE
+            lattice(:, first_col:last_col, :) = 0.0_dp
+         END IF
+         IF (num_pe > 1) THEN
+            CALL ri_rs_kp%ri_rs%para_env%sum_scatter(output, received(:ld*n_local), counts*ld)
+            local(1:n_rows, 1:n_pack, 1:n_local) => received
+            lattice(:, first_col:last_col, :) = local
+         END IF
       END DO
-      CALL rows_of_rank(n_cell, ri_rs_kp%ri_rs%para_env%mepos, ri_rs_kp%ri_rs%para_env%num_pe, &
-                        first_cell, last_cell)
-      ! Receive directly into the local cells, including ranks with an empty range.
-      ALLOCATE (lattice(n_rows, SIZE(values_q, 2), MAX(0, last_cell - first_cell + 1)))
-      lattice_cells(1:SIZE(lattice_all), 1:1) => lattice_all
-      received(1:SIZE(lattice)) => lattice
-      CALL ri_rs_kp%ri_rs%para_env%sum_scatter(lattice_cells, received, counts)
 
    END SUBROUTINE q_to_lattice_adjoint
 
