@@ -381,8 +381,8 @@ CONTAINS
       workspace_bytes(1) = workspace_bytes(1) + &
                            real_bytes*max_batch_rows*(REAL(max_ao, dp)**2 + 3*max_ao + SIZE(U_atom, 2)) + &
                            integer_bytes*(3*max_ao**2 + 3*max_shells**2 + 6*max_batch_rows + 3) + &
-                           REAL(mask_bits/8, dp)*n_mask_words*(max_batch_rows + 1)
-      workspace_bytes(2) = 2*real_bytes*max_shells + 5*integer_bytes
+                           REAL(mask_bits/8, dp)*n_mask_words*(2*max_batch_rows + 1)
+      workspace_bytes(2) = 2*real_bytes*max_shells + 5*integer_bytes + REAL(mask_bits/8, dp)*n_mask_words
       IF (n_projections > 0) THEN
          workspace_bytes(1) = workspace_bytes(1) + real_bytes*SIZE(U_atom, 1)*SIZE(U_atom, 2)*(n_projections + 1)
       END IF
@@ -2705,6 +2705,7 @@ CONTAINS
                 batch%row_order(n_rows), batch%last_pair(n_rows), batch%pair_order(n_pairs), &
                 batch%product_end(0:n_pairs), batch%counts(0:n_pairs), &
                 batch%norm_1(n_rows, n_shells), batch%norm_2(n_rows, n_shells), &
+                batch%row_mask(n_words, n_rows), batch%batch_row_mask(n_words, max_batch_rows), &
                 batch%mu(n_ao**2), batch%nu(n_ao**2), batch%product_index(n_ao**2), &
                 batch%ao_1(max_batch_rows*n_ao), batch%ao_2(max_batch_rows*n_ao), &
                 batch%rotated(max_batch_rows*n_ao), batch%values(n_P, max_batch_rows))
@@ -2746,15 +2747,16 @@ CONTAINS
          END DO
       END DO
 
+      batch%row_mask(:, :n) = 0_int_8
       IF (n > min_chunk_rows) THEN
          CALL order_shell_pairs(batch%norm_1(:n, :SIZE(range_1, 2)), batch%norm_2(:n, :SIZE(range_2, 2)), &
                                 range_1, range_2, bound, threshold, batch%counts, batch%pair_order, batch%product_end, &
-                                batch%last_pair, batch%row_order, n_active)
+                                batch%last_pair, batch%row_order, n_active, batch%row_mask)
          RETURN
       END IF
 
-      ! A short segment always forms one chunk. Every active row contracts the
-      ! union of the shell pairs needed anywhere in this segment, in any order.
+      ! A short segment always forms one chunk. The DGEMM of its active rows holds the union of the shell
+      ! pairs needed anywhere in this segment; every row contributes only the pairs of its own row mask.
       batch%mask(:) = 0_int_8
       batch%row_order(:n) = 0
       pair = 0
@@ -2762,16 +2764,15 @@ CONTAINS
          DO i = 1, SIZE(range_1, 2)
             pair = pair + 1
             needed = .FALSE.
+            word = (pair - 1)/mask_bits + 1
             DO row = 1, n
                IF (batch%norm_1(row, i)*batch%norm_2(row, j)*bound(pair) > threshold) THEN
                   batch%row_order(row) = 1
+                  batch%row_mask(word, row) = IBSET(batch%row_mask(word, row), MOD(pair - 1, mask_bits))
                   needed = .TRUE.
                END IF
             END DO
-            IF (needed) THEN
-               word = (pair - 1)/mask_bits + 1
-               batch%mask(word) = IBSET(batch%mask(word), MOD(pair - 1, mask_bits))
-            END IF
+            IF (needed) batch%mask(word) = IBSET(batch%mask(word), MOD(pair - 1, mask_bits))
          END DO
       END DO
       n_active = 0
@@ -2853,6 +2854,7 @@ CONTAINS
             batch%ao_1((i - 1)*max_batch_rows + offset + row) = image_1%primary(rows_1(rows(row)), i)
          END DO
       END DO
+      batch%batch_row_mask(:, offset + 1:batch%n_rows) = batch%row_mask(:, rows)
       DO i = 1, SIZE(image_2%primary, 2)
          DO row = 1, SIZE(rows)
             batch%ao_2((i - 1)*max_batch_rows + offset + row) = image_2%primary(rows_2(rows(row)), i)
@@ -2893,10 +2895,8 @@ CONTAINS
       REAL(dp), INTENT(INOUT)                            :: accumulator(:, first_row:)
       INTEGER, INTENT(IN)                                :: gamma_lock
 
-      INTEGER                                            :: chunk, group, &
-                                                            group_rows(max_batch_rows), i, j, k, &
-                                                            l, mu, n, n_1, n_2, n_group, n_P, nu, &
-                                                            offset, pair, row, slot, start
+      INTEGER :: chunk, group, group_rows(max_batch_rows), i, i_product, j, k, l, mu, n, n_1, n_2, &
+         n_group, n_P, n_pair_products, nu, offset, pair, row, slot, start
       REAL(dp)                                           :: slot_sign
       REAL(dp), CONTIGUOUS, POINTER                      :: left(:, :), right(:, :)
 
@@ -2963,8 +2963,6 @@ CONTAINS
                   offset = offset + n_1
                END DO
             END DO
-            CALL dgemm('T', 'N', n_P, n_group, k, 1.0_dp, integrals, k, batch%products, k, &
-                       0.0_dp, batch%values(1, start), SIZE(batch%values, 1))
          ELSE
             DO j = 1, n_P
                DO i = 1, k
@@ -2977,6 +2975,33 @@ CONTAINS
                   batch%products((l - 1)*k + i) = fac*left(row, batch%mu(i))*right(row, batch%nu(i))
                END DO
             END DO
+         END IF
+         ! A shell pair enters a row only if it passes the screening at that row itself, so the result of a row
+         ! does not depend on which other rows share its DGEMM.
+         i_product = 0
+         DO j = 1, SIZE(range_2, 2)
+            DO i = 1, SIZE(range_1, 2)
+               pair = i - 1 + (j - 1)*SIZE(range_1, 2)
+               IF (.NOT. BTEST(batch%group_mask(pair/mask_bits + 1, group), MOD(pair, mask_bits))) CYCLE
+               n_pair_products = (range_1(2, i) - range_1(1, i) + 1)*(range_2(2, j) - range_2(1, j) + 1)
+               DO l = 1, n_group
+                  IF (BTEST(batch%batch_row_mask(pair/mask_bits + 1, group_rows(l)), MOD(pair, mask_bits))) CYCLE
+                  IF (k == n_1*n_2) THEN
+                     DO nu = range_2(1, j), range_2(2, j)
+                        batch%products((l - 1)*k + (nu - 1)*n_1 + range_1(1, i): &
+                                       (l - 1)*k + (nu - 1)*n_1 + range_1(2, i)) = 0.0_dp
+                     END DO
+                  ELSE
+                     batch%products((l - 1)*k + i_product + 1:(l - 1)*k + i_product + n_pair_products) = 0.0_dp
+                  END IF
+               END DO
+               i_product = i_product + n_pair_products
+            END DO
+         END DO
+         IF (k == n_1*n_2) THEN
+            CALL dgemm('T', 'N', n_P, n_group, k, 1.0_dp, integrals, k, batch%products, k, &
+                       0.0_dp, batch%values(1, start), SIZE(batch%values, 1))
+         ELSE
             CALL dgemm('T', 'N', n_P, n_group, k, 1.0_dp, batch%packed, k, batch%products, k, &
                        0.0_dp, batch%values(1, start), SIZE(batch%values, 1))
          END IF
@@ -3093,9 +3118,10 @@ CONTAINS
 !> \param last_pair Position of the last shell pair needed by each row, zero for inactive rows.
 !> \param row_order Rows ordered by decreasing last pair.
 !> \param n_active Number of active rows.
+!> \param row_mask For every row, the shell pairs that pass the screening at that row, one bit per pair.
 ! **************************************************************************************************
    SUBROUTINE order_shell_pairs(norm_1, norm_2, range_1, range_2, bound, threshold, counts, pair_order, &
-                                product_end, last_pair, row_order, n_active)
+                                product_end, last_pair, row_order, n_active, row_mask)
       REAL(dp), INTENT(IN)                               :: norm_1(:, :), norm_2(:, :)
       INTEGER, INTENT(IN)                                :: range_1(:, :), range_2(:, :)
       REAL(dp), INTENT(IN)                               :: bound(:), threshold
@@ -3103,8 +3129,10 @@ CONTAINS
                                                             product_end(0:), last_pair(:), &
                                                             row_order(:)
       INTEGER, INTENT(OUT)                               :: n_active
+      INTEGER(int_8), INTENT(INOUT), OPTIONAL            :: row_mask(:, :)
 
-      INTEGER                                            :: i, j, n_pairs, n_rows, pair, pos, row
+      INTEGER                                            :: i, j, n_pairs, n_rows, pair, pos, row, &
+                                                            word
 
       n_rows = SIZE(norm_1, 1)
       n_pairs = SIZE(norm_1, 2)*SIZE(norm_2, 2)
@@ -3121,7 +3149,13 @@ CONTAINS
          pair = pair_order(pos)
          i = MOD(pair - 1, SIZE(norm_1, 2)) + 1
          j = (pair - 1)/SIZE(norm_1, 2) + 1
-         WHERE (norm_1(:, i)*norm_2(:, j)*bound(pair) > threshold) last_pair(:n_rows) = pos
+         word = (pair - 1)/mask_bits + 1
+         DO row = 1, n_rows
+            IF (norm_1(row, i)*norm_2(row, j)*bound(pair) > threshold) THEN
+               last_pair(row) = pos
+               IF (PRESENT(row_mask)) row_mask(word, row) = IBSET(row_mask(word, row), MOD(pair - 1, mask_bits))
+            END IF
+         END DO
          product_end(pos) = product_end(pos - 1) + (range_1(2, i) - range_1(1, i) + 1)*(range_2(2, j) - range_2(1, j) + 1)
       END DO
 
