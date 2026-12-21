@@ -260,14 +260,14 @@ CONTAINS
       ALLOCATE (w(npr, SIZE(slice, 1)), work(npr, SIZE(slice, 1)), qaux(npr, npr, naux), SOURCE=0.0_dp)
       ALLOCATE (factor(npr, npr), angular(SIZE(ylm, 2), naux))
       IF (derivatives) ALLOCATE (daux(nang, naux), dq(npr, npr, naux), dag(SIZE(ylm, 2), naux))
-      w = REAL(frame%coefficients(lo:hi, :), dp)
+      w(:, :) = REAL(frame%coefficients(lo:hi, :), dp)
       IF (derivatives) THEN
          DO a = 1, naux
             dq(:, :, a) = MATMUL(w, MATMUL(slice(:, :, a), TRANSPOSE(w)))
          END DO
       END IF
       ASSOCIATE (directions => lebedev_grid(rule)%r, pot => kind%sgp_potential%upf_data)
-         wa = fourpi*lebedev_grid(rule)%w
+         wa(:) = fourpi*lebedev_grid(rule)%w
          DO l = 0, aug%lmax
             DO m = -l, l
                lm = l*l + l + m + 1
@@ -275,16 +275,17 @@ CONTAINS
                ylm(:, lm) = ylm(:, lm)*wa
             END DO
          END DO
-         wr = upf_radial_weights(pot)*pot%r**2
+         ALLOCATE (wr(SIZE(pot%r)))
+         wr(:) = upf_radial_weights(pot)*pot%r**2
          DO ir = 1, SIZE(pot%r)
             IF (ir > nq .AND. pot%r(ir) >= delta_radius) EXIT
-            points = SPREAD(frame%positions(:, atom), 2, nang) + pot%r(ir)*directions
+            points(:, :) = SPREAD(frame%positions(:, atom), 2, nang) + pot%r(ir)*directions
             CALL gaussian_basis_fields_periodic(basis, points, frame%positions(:, site), frame%cell, images(:, :nimg), &
                                                 frame%reduced_k, values, cutoff_squared=4.0_dp*basis%kind_radius**2)
-            aux = REAL(values(:, first:first + naux - 1), dp)
+            aux(:, :) = REAL(values(:, first:first + naux - 1), dp)
             IF (derivatives) daux = 0.0_dp
             IF (ir <= nq) THEN
-               angular = MATMUL(TRANSPOSE(ylm), aux)
+               angular(:, :) = MATMUL(TRANSPOSE(ylm), aux)
                IF (derivatives) dag = 0.0_dp
                DO l = 0, aug%lmax
                   DO lm = l*l + 1, (l + 1)**2
@@ -303,10 +304,10 @@ CONTAINS
                      END DO
                   END DO
                END DO
-               IF (derivatives) daux = MATMUL(ylm, dag)
+               IF (derivatives) daux(:, :) = MATMUL(ylm, dag)
             END IF
             IF (pot%r(ir) < delta_radius) THEN
-               weights = 0.5_dp*wr(ir)*wa
+               weights(:) = 0.5_dp*wr(ir)*wa
                CALL reconstruction_terms(frame, center, points, weights, aux, slice, daux, gradient)
             END IF
             IF (derivatives) THEN
@@ -316,7 +317,7 @@ CONTAINS
          END DO
       END ASSOCIATE
       DO a = 1, naux
-         work = MATMUL(qaux(:, :, a), w)
+         work(:, :) = MATMUL(qaux(:, :, a), w)
          IF (derivatives) THEN
             gradient%coefficients(lo:hi, :) = gradient%coefficients(lo:hi, :) + &
                                               MATMUL(work, slice(:, :, a) + TRANSPOSE(slice(:, :, a)))
@@ -381,26 +382,27 @@ CONTAINS
       ALLOCATE (single(np, hi - lo + 1))
       CALL upf_radial_fields_periodic(frame%delta_cache(ik), points, frame%positions(:, origin), frame%cell, &
                                       RESHAPE([0, 0, 0], [3, 1]), frame%reduced_k, single)
-      w = REAL(frame%coefficients, dp)
-      total = 2.0_dp*REAL(g, dp) - MATMUL(REAL(delta, dp), w)
-      diff = -MATMUL(REAL(single, dp), w(lo:hi, :))
+      ALLOCATE (w(SIZE(frame%coefficients, 1), nao))
+      w(:, :) = REAL(frame%coefficients, dp)
+      total(:, :) = 2.0_dp*REAL(g, dp) - MATMUL(REAL(delta, dp), w)
+      diff(:, :) = -MATMUL(REAL(single, dp), w(lo:hi, :))
       IF (PRESENT(gradient)) ALLOCATE (dt(np, nao), dd(np, nao), sym(nao, nao), tmp(np, nao), SOURCE=0.0_dp)
       DO a = 1, SIZE(aux, 2)
-         weighted = SPREAD(weights*aux(:, a), 2, nao)
+         weighted(:, :) = SPREAD(weights*aux(:, a), 2, nao)
          IF (PRESENT(gradient)) THEN
-            sym = slice(:, :, a) + TRANSPOSE(slice(:, :, a))
-            tmp = MATMUL(diff, sym)
-            dt = dt + weighted*tmp
-            dd = dd + weighted*MATMUL(total, sym)
+            sym(:, :) = slice(:, :, a) + TRANSPOSE(slice(:, :, a))
+            tmp(:, :) = MATMUL(diff, sym)
+            dt(:, :) = dt + weighted*tmp
+            dd(:, :) = dd + weighted*MATMUL(total, sym)
             daux(:, a) = daux(:, a) + weights*SUM(tmp*total, DIM=2)
          ELSE
-            prod = MATMUL(TRANSPOSE(diff), weighted*total)
+            prod(:, :) = MATMUL(TRANSPOSE(diff), weighted*total)
             slice(:, :, a) = slice(:, :, a) + prod + TRANSPOSE(prod)
          END IF
       END DO
       IF (.NOT. PRESENT(gradient)) RETURN
       ! The home difference functions move rigidly with their integration center.
-      gradient%coefficients = gradient%coefficients - MATMUL(TRANSPOSE(REAL(delta, dp)), dt)
+      gradient%coefficients(:, :) = gradient%coefficients - MATMUL(TRANSPOSE(REAL(delta, dp)), dt)
       gradient%coefficients(lo:hi, :) = gradient%coefficients(lo:hi, :) - MATMUL(TRANSPOSE(REAL(single, dp)), dd)
       DO atom = 1, SIZE(frame%bases)
          lo = frame%ao_first(atom)
@@ -408,7 +410,8 @@ CONTAINS
          CALL field_gradient(frame, origin, atom, points, frame%images, 2.0_dp*dt(:, lo:hi), gradient, &
                              basis=frame%bases(atom)%gto_basis_set)
       END DO
-      dw = -MATMUL(dt, TRANSPOSE(w))
+      ALLOCATE (dw(np, SIZE(w, 1)))
+      dw(:, :) = -MATMUL(dt, TRANSPOSE(w))
       DO other = 1, SIZE(frame%center_atoms)
          atom = frame%center_atoms(other)
          ik = frame%center_kinds(other)
