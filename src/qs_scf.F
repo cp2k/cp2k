@@ -51,17 +51,14 @@ MODULE qs_scf
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_p_type,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_get_info, &
         dbcsr_init_p, dbcsr_p_type, dbcsr_release_p, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
-                                              copy_fm_to_dbcsr_bc,&
                                               cp_dbcsr_m_by_n_from_row_template,&
                                               dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file
@@ -71,7 +68,6 @@ MODULE qs_scf
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_init_random,&
-                                              cp_fm_p_type,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -115,6 +111,7 @@ MODULE qs_scf
                                               kpoint_initialize_mos
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_env_type,&
+                                              kpoint_ot_operator_type,&
                                               kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
@@ -1747,14 +1744,7 @@ CONTAINS
                ! the MO energy labels before constructing H-dependent OT preconditioners.
                IF (fixed_density_prepared) CALL qs_kpoint_state_canonicalize_fixed(kpoints)
 
-               CALL allocate_qs_ot_kpoint_state(qs_env=qs_env, &
-                                                scf_env=scf_env, &
-                                                dft_control=dft_control, &
-                                                kpoints=kpoints, &
-                                                matrix_ks_kp=matrix_ks_kp, &
-                                                matrix_s_kp=matrix_s_kp, &
-                                                matrix_t_kp=matrix_t_kp, &
-                                                nspin_ot=nspin_ot)
+               CALL allocate_qs_ot_kpoint_state(qs_env, scf_env, dft_control, kpoints, nspin_ot)
             END IF
 
             CALL timestop(handle)
@@ -2080,18 +2070,13 @@ CONTAINS
 !> \param scf_env ...
 !> \param dft_control ...
 !> \param kpoints ...
-!> \param matrix_ks_kp ...
-!> \param matrix_s_kp ...
-!> \param matrix_t_kp ...
 !> \param nspin_ot ...
 ! **************************************************************************************************
-   SUBROUTINE allocate_qs_ot_kpoint_state(qs_env, scf_env, dft_control, &
-                                          kpoints, matrix_ks_kp, matrix_s_kp, matrix_t_kp, nspin_ot)
+   SUBROUTINE allocate_qs_ot_kpoint_state(qs_env, scf_env, dft_control, kpoints, nspin_ot)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, matrix_t_kp
       INTEGER, INTENT(IN)                                :: nspin_ot
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_qs_ot_kpoint_state'
@@ -2101,12 +2086,8 @@ CONTAINS
       LOGICAL                                            :: do_smear, local_init, optimize_virtuals, &
                                                             use_real_wfn
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(cp_cfm_p_type), ALLOCATABLE                   :: local_c(:)
-      TYPE(cp_cfm_type)                                  :: overlap
-      TYPE(cp_fm_p_type), ALLOCATABLE                    :: local_s(:, :)
+      TYPE(cp_cfm_p_type), ALLOCATABLE                   :: local_c(:), local_s(:)
       TYPE(cp_fm_struct_type), POINTER                   :: active_mo_struct
-      TYPE(cp_fm_type)                                   :: active_mo_coeff, active_mo_coeff_im, &
-                                                            mo_coeff, mo_coeff_im
       TYPE(dbcsr_type), POINTER                          :: matrix_sk_im, matrix_sk_re
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mo_set_type), POINTER                         :: mo_set
@@ -2120,9 +2101,6 @@ CONTAINS
       CPASSERT(ASSOCIATED(scf_env%qs_ot_env))
       CPASSERT(ASSOCIATED(kpoints))
       CPASSERT(ASSOCIATED(kpoints%kp_env))
-      CPASSERT(ASSOCIATED(matrix_ks_kp))
-      CPASSERT(ASSOCIATED(matrix_s_kp))
-      CPASSERT(ASSOCIATED(matrix_s_kp(1, 1)%matrix))
       CPASSERT(.NOT. dft_control%restricted .OR. nspin_ot == 1)
 
       CALL get_kpoint_info(kpoints, use_real_wfn=use_real_wfn)
@@ -2134,19 +2112,16 @@ CONTAINS
 
       local_init = kpoints%para_env_kp%num_pe == 1
       first_channel = qs_ot_channel_index(1, kpoints%kp_range(1), nspin_ot)
-      IF (local_init) ALLOCATE (local_s(2, SIZE(kpoints%kp_env)*nspin_ot), local_c(SIZE(kpoints%kp_env)*nspin_ot))
+      IF (local_init) ALLOCATE (local_s(SIZE(kpoints%kp_env)*nspin_ot), local_c(SIZE(kpoints%kp_env)*nspin_ot))
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(ikpoint_local)
          CPASSERT(ASSOCIATED(kp%mos))
-         CPASSERT(ASSOCIATED(kp%ot_smat))
+         CPASSERT(ASSOCIATED(kp%ot_smat%cfm%matrix_struct))
          CPASSERT(nspin_ot <= SIZE(kp%mos))
          ikpoint = kp%nkpoint
          CPASSERT(ikpoint >= 1)
-         CPASSERT(SIZE(kp%ot_smat) >= 2)
-         CALL kpoint_operator_get_local(matrix_s_kp, kpoints, kp, 1, &
-                                        kp%ot_smat(1), kp%ot_smat(2), &
-                                        matrix_sk_re, matrix_sk_im)
+         CALL kpoint_operator_get_local(kp%ot_smat, matrix_sk_re, matrix_sk_im)
          DO ispin = 1, nspin_ot
             ot_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot)
             CPASSERT(.NOT. scf_env%qs_ot_env(ot_channel)%state_allocated)
@@ -2168,11 +2143,8 @@ CONTAINS
             END IF
 
             IF (.NOT. do_smear .AND. nactive > nocc) THEN
-               CALL cp_cfm_create(overlap, kp%ot_smat(1)%matrix_struct)
-               CALL cp_fm_to_cfm(kp%ot_smat(1), kp%ot_smat(2), overlap)
-               CALL complete_mo_basis(mo_set%cmo_coeff, nocc, nactive, overlap)
+               CALL complete_mo_basis(mo_set%cmo_coeff, nocc, nactive, kp%ot_smat%cfm)
                IF (dft_control%restricted) CALL cp_cfm_to_cfm(mo_set%cmo_coeff, kp%mos(2)%cmo_coeff)
-               CALL cp_cfm_release(overlap)
             END IF
 
             CALL cp_fm_struct_create(active_mo_struct, template_fmstruct=mo_set%cmo_coeff%matrix_struct, &
@@ -2190,34 +2162,20 @@ CONTAINS
             CALL qs_ot_allocate_complex_state(scf_env%qs_ot_env(ot_channel), matrix_sk_re)
             IF (local_init) THEN
                local_channel = ot_channel - first_channel + 1
-               local_s(1, local_channel)%matrix => kp%ot_smat(1)
-               local_s(2, local_channel)%matrix => kp%ot_smat(2)
+               local_s(local_channel)%matrix => kp%ot_smat%cfm
                local_c(local_channel)%matrix => mo_set%cmo_coeff
             ELSE
-               CALL cp_fm_create(mo_coeff, mo_set%cmo_coeff%matrix_struct)
-               CALL cp_fm_create(mo_coeff_im, mo_set%cmo_coeff%matrix_struct)
-               CALL cp_cfm_to_fm(mo_set%cmo_coeff, mo_coeff, mo_coeff_im)
-               CALL cp_fm_create(active_mo_coeff, active_mo_struct)
-               CALL cp_fm_to_fm(mo_coeff, active_mo_coeff, nactive)
                CALL dbcsr_set(scf_env%qs_ot_env(ot_channel)%matrix_c0, 0.0_dp)
-               CALL copy_fm_to_dbcsr(active_mo_coeff, scf_env%qs_ot_env(ot_channel)%matrix_c0)
-
-               CALL cp_fm_create(active_mo_coeff_im, active_mo_struct)
-               CALL cp_fm_to_fm(mo_coeff_im, active_mo_coeff_im, nactive)
                CALL dbcsr_set(scf_env%qs_ot_env(ot_channel)%matrix_c0_im, 0.0_dp)
                CALL dbcsr_set(scf_env%qs_ot_env(ot_channel)%matrix_sc0_im, 0.0_dp)
-               CALL copy_fm_to_dbcsr(active_mo_coeff_im, scf_env%qs_ot_env(ot_channel)%matrix_c0_im)
+               CALL copy_cfm_to_dbcsr(mo_set%cmo_coeff, scf_env%qs_ot_env(ot_channel)%matrix_c0, &
+                                      scf_env%qs_ot_env(ot_channel)%matrix_c0_im, ncol=nactive)
                CALL qs_ot_complex_multiply('N', 'N', matrix_sk_re, matrix_sk_im, &
                                            scf_env%qs_ot_env(ot_channel)%matrix_c0, &
                                            scf_env%qs_ot_env(ot_channel)%matrix_c0_im, &
                                            scf_env%qs_ot_env(ot_channel)%matrix_sc0, &
                                            scf_env%qs_ot_env(ot_channel)%matrix_sc0_im, &
                                            scf_env%qs_ot_env(ot_channel)%matrix_x)
-
-               CALL cp_fm_release(active_mo_coeff)
-               CALL cp_fm_release(active_mo_coeff_im)
-               CALL cp_fm_release(mo_coeff)
-               CALL cp_fm_release(mo_coeff_im)
             END IF
 
             CALL qs_ot_init(scf_env%qs_ot_env(ot_channel))
@@ -2283,8 +2241,7 @@ CONTAINS
                                        require_local_state=.TRUE., &
                                        require_complex_state=.TRUE.)
 
-      CALL prepare_qs_ot_kpoint_preconditioners(scf_env, kpoints, matrix_ks_kp, &
-                                                matrix_s_kp, matrix_t_kp, nspin_ot)
+      CALL prepare_qs_ot_kpoint_preconditioners(scf_env, kpoints, nspin_ot)
 
       CALL timestop(handle)
 
@@ -2294,15 +2251,11 @@ CONTAINS
 !> \brief prepare and attach orbital preconditioners for complex k-point OT channels
 !> \param scf_env ...
 !> \param kpoints ...
-!> \param matrix_ks ...
-!> \param matrix_s ...
-!> \param matrix_t ...
 !> \param nspin_ot ...
 ! **************************************************************************************************
-   SUBROUTINE prepare_qs_ot_kpoint_preconditioners(scf_env, kpoints, matrix_ks, matrix_s, matrix_t, nspin_ot)
+   SUBROUTINE prepare_qs_ot_kpoint_preconditioners(scf_env, kpoints, nspin_ot)
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s, matrix_t
       INTEGER, INTENT(IN)                                :: nspin_ot
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_qs_ot_kpoint_preconditioners'
@@ -2312,7 +2265,7 @@ CONTAINS
       LOGICAL                                            :: handled
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: occupation_signature
       REAL(KIND=dp), DIMENSION(:), POINTER               :: occupation_numbers
-      TYPE(cp_fm_p_type), ALLOCATABLE                    :: local_h(:, :), local_s(:, :)
+      TYPE(cp_cfm_p_type), ALLOCATABLE                   :: local_h(:), local_s(:)
       TYPE(dbcsr_p_type), ALLOCATABLE                    :: local_c(:, :)
       TYPE(dbcsr_type), POINTER                          :: matrix_h_im, matrix_h_re, matrix_s_im, &
                                                             matrix_s_re, matrix_t_im, matrix_t_re
@@ -2324,8 +2277,6 @@ CONTAINS
                occupation_numbers)
       CPASSERT(ASSOCIATED(scf_env%qs_ot_env))
       CPASSERT(ASSOCIATED(kpoints))
-      CPASSERT(ASSOCIATED(matrix_ks))
-      CPASSERT(ASSOCIATED(matrix_s))
 
       prec_type = scf_env%qs_ot_env(1)%settings%preconditioner_type
       IF (prec_type == ot_precond_none) THEN
@@ -2367,19 +2318,17 @@ CONTAINS
       IF (prec_type == ot_precond_full_all .AND. .NOT. ALLOCATED(kpoints%hubbard_v)) THEN
          first_channel = qs_ot_channel_index(1, kpoints%kp_range(1), nspin_ot)
          nlocal = SIZE(kpoints%kp_env)*nspin_ot
-         ALLOCATE (local_c(2, nlocal), local_h(2, nlocal), local_s(2, nlocal))
+         ALLOCATE (local_c(2, nlocal), local_h(nlocal), local_s(nlocal))
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
             kp => kpoints%kp_env(local_kpoint)
             DO ispin = 1, nspin_ot
                ot_channel = qs_ot_channel_index(ispin, kp%nkpoint, nspin_ot)
                local_channel = ot_channel - first_channel + 1
-               ks_spin = MIN(ispin, SIZE(kp%ot_hmat, 2))
+               ks_spin = MIN(ispin, SIZE(kp%ot_hmat))
                local_c(1, local_channel)%matrix => scf_env%qs_ot_env(ot_channel)%matrix_c0
                local_c(2, local_channel)%matrix => scf_env%qs_ot_env(ot_channel)%matrix_c0_im
-               local_h(1, local_channel)%matrix => kp%ot_hmat(1, ks_spin)
-               local_h(2, local_channel)%matrix => kp%ot_hmat(2, ks_spin)
-               local_s(1, local_channel)%matrix => kp%ot_smat(1)
-               local_s(2, local_channel)%matrix => kp%ot_smat(2)
+               local_h(local_channel)%matrix => kp%ot_hmat(ks_spin)%cfm
+               local_s(local_channel)%matrix => kp%ot_smat%cfm
             END DO
          END DO
          CALL make_preconditioner_complex_full_all_batch( &
@@ -2397,20 +2346,12 @@ CONTAINS
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(local_kpoint)
-         CPASSERT(ASSOCIATED(kp%ot_hmat))
-         CPASSERT(ASSOCIATED(kp%ot_smat))
-         CPASSERT(SIZE(kp%ot_smat) >= 2)
+         CPASSERT(ALLOCATED(kp%ot_hmat))
+         CPASSERT(ASSOCIATED(kp%ot_smat%cfm%matrix_struct))
          ikpoint = kp%nkpoint
-         CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
-                                        kp%ot_smat(1), kp%ot_smat(2), &
-                                        matrix_s_re, matrix_s_im)
+         CALL kpoint_operator_get_local(kp%ot_smat, matrix_s_re, matrix_s_im)
          IF (prec_type == ot_precond_full_kinetic) THEN
-            CPASSERT(ASSOCIATED(matrix_t))
-            CPASSERT(ASSOCIATED(kp%ot_tmat))
-            CPASSERT(SIZE(kp%ot_tmat) >= 2)
-            CALL kpoint_operator_get_local(matrix_t, kpoints, kp, 1, &
-                                           kp%ot_tmat(1), kp%ot_tmat(2), &
-                                           matrix_t_re, matrix_t_im)
+            CALL kpoint_operator_get_local(kp%ot_tmat, matrix_t_re, matrix_t_im)
          END IF
          DO ispin = 1, nspin_ot
             ot_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot)
@@ -2438,33 +2379,20 @@ CONTAINS
                 prec_type == ot_precond_full_all_covariant .OR. &
                 prec_type == ot_precond_full_single .OR. &
                 prec_type == ot_precond_full_single_inverse) THEN
-               ks_spin = MIN(ispin, SIZE(kp%ot_hmat, 2))
-               CPASSERT(SIZE(kp%ot_hmat, 1) >= 2)
+               ks_spin = MIN(ispin, SIZE(kp%ot_hmat))
                IF (ALLOCATED(kpoints%hubbard_v)) THEN
                   BLOCK
-                     TYPE(cp_cfm_type) :: h
-                     TYPE(cp_fm_type) :: h_re, h_im
+                     TYPE(kpoint_ot_operator_type) :: h
 
-                     ! The physical +U operator need not share the real-space sparsity pattern.
-                     ! This full construction is only needed when preparing the preconditioner.
-                     CALL cp_cfm_create(h, kp%ot_hmat(1, ks_spin)%matrix_struct)
-                     CALL cp_fm_to_cfm(kp%ot_hmat(1, ks_spin), kp%ot_hmat(2, ks_spin), h)
-                     CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ks_spin), cmat=h)
-                     CALL cp_fm_create(h_re, h%matrix_struct)
-                     CALL cp_fm_create(h_im, h%matrix_struct)
-                     CALL cp_cfm_to_fm(h, h_re, h_im)
-                     CALL dbcsr_init_p(matrix_h_re)
-                     CALL dbcsr_init_p(matrix_h_im)
-                     CALL copy_fm_to_dbcsr_bc(h_re, matrix_h_re)
-                     CALL copy_fm_to_dbcsr_bc(h_im, matrix_h_im)
-                     CALL cp_fm_release(h_re)
-                     CALL cp_fm_release(h_im)
-                     CALL cp_cfm_release(h)
+                     ! Keep the cached KS operator unchanged when adding the Hubbard potential.
+                     CALL cp_cfm_create(h%cfm, kp%ot_hmat(ks_spin)%cfm%matrix_struct)
+                     CALL cp_cfm_to_cfm(kp%ot_hmat(ks_spin)%cfm, h%cfm)
+                     CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ks_spin), cmat=h%cfm)
+                     CALL kpoint_operator_get_local(h, matrix_h_re, matrix_h_im)
+                     CALL cp_cfm_release(h%cfm)
                   END BLOCK
                ELSE
-                  CALL kpoint_operator_get_local(matrix_ks, kpoints, kp, ks_spin, &
-                                                 kp%ot_hmat(1, ks_spin), kp%ot_hmat(2, ks_spin), &
-                                                 matrix_h_re, matrix_h_im)
+                  CALL kpoint_operator_get_local(kp%ot_hmat(ks_spin), matrix_h_re, matrix_h_im)
                END IF
             END IF
             SELECT CASE (prec_type)

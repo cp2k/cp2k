@@ -19,6 +19,7 @@ MODULE preconditioner
                                               cp_cfm_heevd_local,&
                                               cp_cfm_local_workspace_prepare
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_p_type,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
                                               cp_cfm_type,&
@@ -45,7 +46,6 @@ MODULE preconditioner
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
-                                              cp_fm_p_type,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -124,7 +124,7 @@ MODULE preconditioner
 
    TYPE full_all_work_type
       INTEGER                                            :: info = 0
-      TYPE(cp_cfm_type)                                  :: c, h, s, a, b
+      TYPE(cp_cfm_type)                                  :: c, a, b
       TYPE(cp_cfm_diag_workspace_type)                   :: solver
    END TYPE full_all_work_type
 
@@ -996,8 +996,8 @@ CONTAINS
 !>        Only the independent eigensolves run inside OpenMP.
 !> \param preconditioners local channel preconditioners
 !> \param matrix_c real/imaginary DBCSR reference orbitals
-!> \param matrix_h cached real/imaginary Hamiltonians
-!> \param matrix_s cached real/imaginary overlaps
+!> \param matrix_h cached complex Hamiltonians
+!> \param matrix_s cached complex overlaps
 !> \param energy_gap denominator floor
 !> \param solver_type inverse application selected in the OT input
 !> \param handled false when the existing distributed or explicitly selected solver is required
@@ -1006,7 +1006,7 @@ CONTAINS
                                                          energy_gap, solver_type, handled)
       TYPE(preconditioner_p_type), INTENT(IN)            :: preconditioners(:)
       TYPE(dbcsr_p_type), INTENT(IN)                     :: matrix_c(:, :)
-      TYPE(cp_fm_p_type), INTENT(IN)                     :: matrix_h(:, :), matrix_s(:, :)
+      TYPE(cp_cfm_p_type), INTENT(IN)                    :: matrix_h(:), matrix_s(:)
       REAL(dp), INTENT(IN)                               :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
       LOGICAL, INTENT(OUT)                               :: handled
@@ -1035,16 +1035,10 @@ CONTAINS
             i = first + j - 1
             p => preconditioners(i)%preconditioner
             CALL dbcsr_pair_to_cfm(matrix_c(1, i)%matrix, matrix_c(2, i)%matrix, p, 'FULL_ALL C', work(j)%c)
-            CALL cp_cfm_create(work(j)%h, matrix_h(1, i)%matrix%matrix_struct, name='FULL_ALL H')
-            CALL cp_cfm_create(work(j)%s, matrix_s(1, i)%matrix%matrix_struct, name='FULL_ALL S')
-            CALL cp_fm_to_cfm(matrix_h(1, i)%matrix, matrix_h(2, i)%matrix, work(j)%h)
-            CALL cp_fm_to_cfm(matrix_s(1, i)%matrix, matrix_s(2, i)%matrix, work(j)%s)
-            CALL prepare_complex_full_all(p, work(j)%c, work(j)%h, work(j)%s, work(j)%a, work(j)%b, &
-                                          energy_gap=energy_gap)
+            CALL prepare_complex_full_all(p, work(j)%c, matrix_h(i)%matrix, matrix_s(i)%matrix, &
+                                          work(j)%a, work(j)%b, energy_gap=energy_gap)
             n = SIZE(p%full_evals)
             CALL cp_cfm_local_workspace_prepare(work(j)%solver, n, work(j)%a%local_data)
-            CALL cp_cfm_release(work(j)%s)
-            CALL cp_cfm_release(work(j)%h)
          END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) SHARED(work,nbatch)
          DO j = 1, nbatch

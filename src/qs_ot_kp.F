@@ -31,7 +31,6 @@ MODULE qs_ot_kp
    USE cp_fm_diag,                      ONLY: FM_DIAG_TYPE_DLAF,&
                                               diag_lib_explicit,&
                                               diag_type
-   USE cp_fm_types,                     ONLY: cp_fm_p_type
    USE kinds,                           ONLY: dp
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               LOCAL_GEMM_PU_HOST,&
@@ -81,10 +80,6 @@ MODULE qs_ot_kp
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_kp'
 
-   INTERFACE qs_ot_complex_multiply_local
-      MODULE PROCEDURE qs_ot_complex_multiply_pair_local, qs_ot_complex_multiply_parts_local
-   END INTERFACE
-
    ! Private rotation spectrum and scratch, reused across response evaluations.
    TYPE qs_ot_rotation_work_type
       INTEGER                                            :: info = 0
@@ -100,7 +95,7 @@ MODULE qs_ot_kp
       TYPE(local_gemm_ctxt_type)                         :: gemm_ctx = local_gemm_ctxt_type()
       TYPE(cp_cfm_diag_workspace_type)                   :: solver = cp_cfm_diag_workspace_type()
       TYPE(qs_ot_rotation_work_type)                     :: rotation = qs_ot_rotation_work_type()
-      COMPLEX(dp), ALLOCATABLE                           :: vectors(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: vectors(:, :), zx(:, :), zsx(:, :)
       REAL(dp), ALLOCATABLE                              :: values(:)
       REAL(dp), ALLOCATABLE                              :: cosp(:, :, :), rot(:, :, :), rot_g(:, :, :)
       REAL(dp), ALLOCATABLE :: hc(:, :, :), x(:, :, :), sx(:, :, :), c0(:, :, :), out(:, :, :), &
@@ -2230,14 +2225,13 @@ CONTAINS
 !> \brief Rebuild single-rank STRICT/IRAC orbitals in bounded batches using cached overlaps.
 !>        DBCSR packing and writeback are outside OpenMP; workers only use dense data and private scratch.
 !> \param qs_ot_env local OT channels
-!> \param matrix_s pointers to cached real/imaginary overlaps, indexed by component and channel
+!> \param matrix_s pointers to cached complex overlaps by channel
 !> \param matrix_c pointers to physical orbitals; only their active columns are updated
 !> \param initialize build C0/SC0 from physical orbitals without modifying the physical state
 ! **************************************************************************************************
    SUBROUTINE qs_ot_get_orbitals_local_batch(qs_ot_env, matrix_s, matrix_c, initialize)
       TYPE(qs_ot_type), INTENT(INOUT)                    :: qs_ot_env(:)
-      TYPE(cp_fm_p_type), INTENT(IN)                     :: matrix_s(:, :)
-      TYPE(cp_cfm_p_type), INTENT(IN)                    :: matrix_c(:)
+      TYPE(cp_cfm_p_type), INTENT(IN)                    :: matrix_s(:), matrix_c(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: initialize
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_local_batch'
@@ -2267,6 +2261,7 @@ CONTAINS
             i = first + j - 1
             CALL dbcsr_get_info(qs_ot_env(i)%matrix_x, nfullrows_total=n, nfullcols_total=k)
             CALL qs_ot_allocate_local_work(work(j), n, k)
+            IF (.NOT. ALLOCATED(work(j)%zx)) ALLOCATE (work(j)%zx(n, k), work(j)%zsx(n, k))
             work(j)%do_rotation = qs_ot_env(i)%settings%do_rotation .AND. .NOT. initial
             IF (.NOT. initial .OR. ref) CALL qs_ot_prepare_local_spectrum(work(j))
             IF (work(j)%do_rotation) THEN
@@ -2290,8 +2285,7 @@ CONTAINS
                CALL qs_ot_generate_rotation_local(work(j))
                IF (work(j)%info /= 0) CYCLE
             END IF
-            CALL qs_ot_orbitals_local(work(j), matrix_s(1, i)%matrix%local_data, &
-                                      matrix_s(2, i)%matrix%local_data, ref, update, initial)
+            CALL qs_ot_orbitals_local(work(j), matrix_s(i)%matrix%local_data, ref, update, initial)
             IF (work(j)%info /= 0) CYCLE
             IF (initial) CYCLE
             IF (work(j)%do_rotation) THEN
@@ -2343,22 +2337,24 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Evaluate S*X and reconstruct physical STRICT or IRAC orbitals.
 !> \param w private storage and status; buf3 retains P and buf4 retains cos(sqrt(P)) for writeback
-!> \param overlap_re cached real overlap, including any leading-dimension padding
-!> \param overlap_im cached imaginary overlap
+!> \param overlap cached complex overlap, including any leading-dimension padding
 !> \param ref select IRAC instead of STRICT
 !> \param update accept the IRAC coordinate at the existing minimizer update point
 !> \param initialize retain SC0 and use the analytic zero-coordinate STRICT state
 ! **************************************************************************************************
-   SUBROUTINE qs_ot_orbitals_local(w, overlap_re, overlap_im, ref, update, initialize)
+   SUBROUTINE qs_ot_orbitals_local(w, overlap, ref, update, initialize)
       TYPE(qs_ot_local_work_type), INTENT(INOUT)         :: w
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: overlap_re(:, :), overlap_im(:, :)
+      COMPLEX(dp), CONTIGUOUS, INTENT(IN)                :: overlap(:, :)
       LOGICAL, INTENT(IN)                                :: ref, update
       LOGICAL, INTENT(IN), OPTIONAL                      :: initialize
 
       INTEGER                                            :: i
 
-      CALL qs_ot_complex_multiply_local('N', 'N', overlap_re, overlap_im, w%x(:, :, 1), w%x(:, :, 2), &
-                                        w%sx(:, :, 1), w%sx(:, :, 2), w%tmp, w%gemm_ctx)
+      w%zx(:, :) = CMPLX(w%x(:, :, 1), w%x(:, :, 2), KIND=dp)
+      CALL w%gemm_ctx%gemm('N', 'N', w%n, w%k, w%n, (1.0_dp, 0.0_dp), overlap, SIZE(overlap, 1), &
+                           w%zx, w%n, (0.0_dp, 0.0_dp), w%zsx, w%n)
+      w%sx(:, :, 1) = REAL(w%zsx, dp)
+      w%sx(:, :, 2) = AIMAG(w%zsx)
       IF (PRESENT(initialize)) THEN
          IF (initialize) THEN
             ! Keep the incoming SC0, as in the distributed initializer. IRAC may
@@ -2371,8 +2367,13 @@ CONTAINS
             END IF
          END IF
       END IF
-      CALL qs_ot_complex_multiply_local('C', 'N', w%x, w%sx, w%buf3, w%buf2(:, :, 1), w%gemm_ctx)
-      w%vectors(:, :) = CMPLX(w%buf3(:, :, 1), w%buf3(:, :, 2), KIND=dp)
+      CALL w%gemm_ctx%gemm('C', 'N', w%k, w%k, w%n, (1.0_dp, 0.0_dp), w%zx, w%n, &
+                           w%zsx, w%n, (0.0_dp, 0.0_dp), w%vectors, w%k)
+      ! STRICT also stores X^H S X in the OT state. The eigensolver overwrites its input.
+      IF (.NOT. ref) THEN
+         w%buf3(:, :, 1) = REAL(w%vectors, KIND=dp)
+         w%buf3(:, :, 2) = AIMAG(w%vectors)
+      END IF
       CALL cp_cfm_heevd_local(w%vectors, info=w%info, ws=w%solver)
       IF (w%info /= 0) RETURN
       w%r(:, :, 1) = REAL(w%vectors, KIND=dp)
@@ -2391,8 +2392,12 @@ CONTAINS
             DO i = 1, w%k
                w%sinp(i, i, 1) = 1.0_dp
             END DO
-            CALL qs_ot_complex_multiply_local('N', 'N', overlap_re, overlap_im, w%x(:, :, 1), w%x(:, :, 2), &
-                                              w%sx(:, :, 1), w%sx(:, :, 2), w%tmp, w%gemm_ctx)
+            ! Use the retracted X for SX, keeping the initial SC0 in buf_nk.
+            w%zx(:, :) = CMPLX(w%x(:, :, 1), w%x(:, :, 2), KIND=dp)
+            CALL w%gemm_ctx%gemm('N', 'N', w%n, w%k, w%n, (1.0_dp, 0.0_dp), overlap, SIZE(overlap, 1), &
+                                 w%zx, w%n, (0.0_dp, 0.0_dp), w%zsx, w%n)
+            w%sx(:, :, 1) = REAL(w%zsx, dp)
+            w%sx(:, :, 2) = AIMAG(w%zsx)
          END IF
          RETURN
       END IF
@@ -2440,6 +2445,7 @@ CONTAINS
 
       IF (ALLOCATED(w%x)) THEN
          IF (n == w%n .AND. k == w%k) RETURN
+         IF (ALLOCATED(w%zx)) DEALLOCATE (w%zx, w%zsx)
          DEALLOCATE (w%x, w%sx, w%c0, w%out, w%r, w%sinp, w%buf1, w%buf2, w%buf3, w%buf4, &
                      w%buf_nk, w%sinp_b, w%cosp_b, w%tmp)
       END IF
@@ -2814,35 +2820,10 @@ CONTAINS
 !> \param tmp real workspace, at least as large as one component of C
 !> \param gemm_ctx caller-owned GEMM context
 ! **************************************************************************************************
-   SUBROUTINE qs_ot_complex_multiply_pair_local(op_a, op_b, a, b, c, tmp, gemm_ctx)
+   SUBROUTINE qs_ot_complex_multiply_local(op_a, op_b, a, b, c, tmp, gemm_ctx)
       CHARACTER(LEN=1), INTENT(IN)                       :: op_a, op_b
       REAL(dp), CONTIGUOUS, INTENT(IN)                   :: a(:, :, :), b(:, :, :)
       REAL(dp), CONTIGUOUS, INTENT(INOUT)                :: c(:, :, :), tmp(:, :)
-      TYPE(local_gemm_ctxt_type)                         :: gemm_ctx
-
-      CALL qs_ot_complex_multiply_parts_local(op_a, op_b, a(:, :, 1), a(:, :, 2), &
-                                              b(:, :, 1), b(:, :, 2), c(:, :, 1), c(:, :, 2), tmp, gemm_ctx)
-   END SUBROUTINE qs_ot_complex_multiply_pair_local
-
-! **************************************************************************************************
-!> \brief Multiply separate real/imaginary arrays, including cached overlap matrices.
-!> \param op_a N or C
-!> \param op_b N or C
-!> \param a_re real left operand
-!> \param a_im imaginary left operand
-!> \param b_re real right operand
-!> \param b_im imaginary right operand
-!> \param c_re real result
-!> \param c_im imaginary result
-!> \param tmp real workspace
-!> \param gemm_ctx caller-owned GEMM context
-! **************************************************************************************************
-   SUBROUTINE qs_ot_complex_multiply_parts_local(op_a, op_b, a_re, a_im, b_re, b_im, &
-                                                 c_re, c_im, tmp, gemm_ctx)
-      CHARACTER(LEN=1), INTENT(IN)                       :: op_a, op_b
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: a_re(:, :), a_im(:, :), b_re(:, :), &
-                                                            b_im(:, :)
-      REAL(dp), CONTIGUOUS, INTENT(INOUT)                :: c_re(:, :), c_im(:, :), tmp(:, :)
       TYPE(local_gemm_ctxt_type)                         :: gemm_ctx
 
       CHARACTER(LEN=1)                                   :: trans_a, trans_b
@@ -2855,20 +2836,20 @@ CONTAINS
       trans_b = MERGE('N', 'T', op_b == 'N')
       sign_a = MERGE(1.0_dp, -1.0_dp, op_a == 'N')
       sign_b = MERGE(1.0_dp, -1.0_dp, op_b == 'N')
-      m = SIZE(c_re, 1)
-      n = SIZE(c_re, 2)
-      k = MERGE(SIZE(a_re, 2), SIZE(a_re, 1), op_a == 'N')
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, 1.0_dp, a_re, SIZE(a_re, 1), &
-                         b_re, SIZE(b_re, 1), 0.0_dp, c_re, SIZE(c_re, 1))
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, 1.0_dp, a_im, SIZE(a_im, 1), &
-                         b_im, SIZE(b_im, 1), 0.0_dp, tmp, SIZE(tmp, 1))
-      c_re(:, :) = c_re(:, :) - sign_a*sign_b*tmp(1:m, 1:n)
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, sign_b, a_re, SIZE(a_re, 1), &
-                         b_im, SIZE(b_im, 1), 0.0_dp, c_im, SIZE(c_im, 1))
-      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, sign_a, a_im, SIZE(a_im, 1), &
-                         b_re, SIZE(b_re, 1), 0.0_dp, tmp, SIZE(tmp, 1))
-      c_im(:, :) = c_im(:, :) + tmp(1:m, 1:n)
-   END SUBROUTINE qs_ot_complex_multiply_parts_local
+      m = SIZE(c, 1)
+      n = SIZE(c, 2)
+      k = MERGE(SIZE(a, 2), SIZE(a, 1), op_a == 'N')
+      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, 1.0_dp, a(:, :, 1), SIZE(a, 1), &
+                         b(:, :, 1), SIZE(b, 1), 0.0_dp, c(:, :, 1), SIZE(c, 1))
+      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, 1.0_dp, a(:, :, 2), SIZE(a, 1), &
+                         b(:, :, 2), SIZE(b, 1), 0.0_dp, tmp, SIZE(tmp, 1))
+      c(:, :, 1) = c(:, :, 1) - sign_a*sign_b*tmp(1:m, 1:n)
+      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, sign_b, a(:, :, 1), SIZE(a, 1), &
+                         b(:, :, 2), SIZE(b, 1), 0.0_dp, c(:, :, 2), SIZE(c, 1))
+      CALL gemm_ctx%gemm(trans_a, trans_b, m, n, k, sign_a, a(:, :, 2), SIZE(a, 1), &
+                         b(:, :, 1), SIZE(b, 1), 0.0_dp, tmp, SIZE(tmp, 1))
+      c(:, :, 2) = c(:, :, 2) + tmp(1:m, 1:n)
+   END SUBROUTINE qs_ot_complex_multiply_local
 
 ! **************************************************************************************************
 !> \brief Contract one STRICT term in the local eigenvector basis.

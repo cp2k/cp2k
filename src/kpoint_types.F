@@ -87,6 +87,12 @@ MODULE kpoint_types
       REAL(dp), ALLOCATABLE :: coef(:), inverse(:, :)
    END TYPE tensorial_shell_type
 
+   ! An OT operator owns only the representation used by the wavefunctions.
+   TYPE, PUBLIC :: kpoint_ot_operator_type
+      TYPE(cp_fm_type) :: fm
+      TYPE(cp_cfm_type) :: cfm
+   END TYPE kpoint_ot_operator_type
+
 ! **************************************************************************************************
 !> \brief Keeps information about a specific k-point
 !> \param nkpoint   the kpoint index
@@ -106,9 +112,9 @@ MODULE kpoint_types
 !> \param amat      real ADMM basis projection matrix
 !> \param csmat     complex ADMM auxiliary overlap matrix
 !> \param camat     complex ADMM basis projection matrix
-!> \param ot_hmat   channel-local Kohn-Sham matrix for k-point OT (r/i,spin)
-!> \param ot_smat   channel-local overlap matrix for k-point OT (r/i)
-!> \param ot_tmat   channel-local kinetic-energy matrix for k-point OT (r/i)
+!> \param ot_hmat   channel-local Kohn-Sham matrix for k-point OT by spin
+!> \param ot_smat   channel-local overlap matrix for k-point OT
+!> \param ot_tmat   channel-local kinetic-energy matrix for k-point OT
 !> \param shalf     S(K)^(1/2) DFT+U Lowdin method (real wfn)
 !> \param cshalf    S(K)^(1/2) DFT+U Lowdin method (complex wfn)
 !> \author JGH
@@ -128,9 +134,8 @@ MODULE kpoint_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: cpmat => NULL(), cwmat => NULL()
       TYPE(cp_fm_type)                                  :: smat, amat
       TYPE(cp_cfm_type)                                 :: csmat, camat
-      TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: ot_hmat => NULL()
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ot_smat => NULL()
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ot_tmat => NULL()
+      TYPE(kpoint_ot_operator_type), ALLOCATABLE :: ot_hmat(:)
+      TYPE(kpoint_ot_operator_type) :: ot_smat, ot_tmat
       TYPE(cp_fm_type)                                  :: shalf
       TYPE(cp_cfm_type)                                 :: cshalf
       ! Bloch projectors B and workspace for P B or B V.
@@ -1237,9 +1242,17 @@ CONTAINS
          CALL cp_fm_release(kp_env%amat)
          CALL cp_cfm_release(kp_env%csmat)
          CALL cp_cfm_release(kp_env%camat)
-         CALL cp_fm_release(kp_env%ot_hmat)
-         CALL cp_fm_release(kp_env%ot_smat)
-         CALL cp_fm_release(kp_env%ot_tmat)
+         IF (ALLOCATED(kp_env%ot_hmat)) THEN
+            DO is = 1, SIZE(kp_env%ot_hmat)
+               CALL cp_fm_release(kp_env%ot_hmat(is)%fm)
+               CALL cp_cfm_release(kp_env%ot_hmat(is)%cfm)
+            END DO
+            DEALLOCATE (kp_env%ot_hmat)
+         END IF
+         CALL cp_fm_release(kp_env%ot_smat%fm)
+         CALL cp_cfm_release(kp_env%ot_smat%cfm)
+         CALL cp_fm_release(kp_env%ot_tmat%fm)
+         CALL cp_cfm_release(kp_env%ot_tmat%cfm)
 
          CALL cp_fm_release(kp_env%shalf)
          CALL cp_cfm_release(kp_env%cshalf)

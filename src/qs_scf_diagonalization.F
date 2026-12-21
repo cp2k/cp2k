@@ -2198,42 +2198,12 @@ CONTAINS
       scf_env%iter_delta = 0.0_dp
       DO ikp = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(ikp)
-         CPASSERT(ASSOCIATED(kp%ot_hmat) .AND. ASSOCIATED(kp%ot_smat))
-         IF (SIZE(kp%ot_smat) >= 2) THEN
-            CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
-                                           kp%ot_smat(1), kp%ot_smat(2), &
-                                           matrix_s_re, matrix_s_im)
-         ELSE
-            CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
-                                           kp%ot_smat(1), kp%ot_smat(1), &
-                                           matrix_s_re, matrix_s_im)
-            CALL dbcsr_set(matrix_s_im, 0.0_dp)
-         END IF
-         IF (store_kinetic) THEN
-            CPASSERT(ASSOCIATED(kp%ot_tmat))
-            IF (SIZE(kp%ot_tmat) >= 2) THEN
-               CALL kpoint_operator_get_local(matrix_t, kpoints, kp, 1, &
-                                              kp%ot_tmat(1), kp%ot_tmat(2), &
-                                              matrix_t_re, matrix_t_im)
-            ELSE
-               CALL kpoint_operator_get_local(matrix_t, kpoints, kp, 1, &
-                                              kp%ot_tmat(1), kp%ot_tmat(1), &
-                                              matrix_t_re, matrix_t_im)
-               CALL dbcsr_set(matrix_t_im, 0.0_dp)
-            END IF
-         END IF
+         CPASSERT(ALLOCATED(kp%ot_hmat))
+         CALL kpoint_operator_get_local(kp%ot_smat, matrix_s_re, matrix_s_im)
+         IF (store_kinetic) CALL kpoint_operator_get_local(kp%ot_tmat, matrix_t_re, matrix_t_im)
          DO ispin = 1, nspin
-            ks_spin = MIN(ispin, SIZE(kp%ot_hmat, 2))
-            IF (SIZE(kp%ot_hmat, 1) >= 2) THEN
-               CALL kpoint_operator_get_local(matrix_ks, kpoints, kp, ks_spin, &
-                                              kp%ot_hmat(1, ks_spin), kp%ot_hmat(2, ks_spin), &
-                                              matrix_h_re, matrix_h_im)
-            ELSE
-               CALL kpoint_operator_get_local(matrix_ks, kpoints, kp, ks_spin, &
-                                              kp%ot_hmat(1, ks_spin), kp%ot_hmat(1, ks_spin), &
-                                              matrix_h_re, matrix_h_im)
-               CALL dbcsr_set(matrix_h_im, 0.0_dp)
-            END IF
+            ks_spin = MIN(ispin, SIZE(kp%ot_hmat))
+            CALL kpoint_operator_get_local(kp%ot_hmat(ks_spin), matrix_h_re, matrix_h_im)
             CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
             IF (use_real_wfn) THEN
                CALL get_mo_set(kp%mos(ispin), mo_coeff=coeff_re)
