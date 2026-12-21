@@ -118,7 +118,8 @@ MODULE hfx_ri_kp
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_image_operator,&
                                               qs_upf_inverse_kpoints_images
    USE qs_upf_inverse_lattice,          ONLY: qs_upf_inverse_lattice_adjoint
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type,&
+   USE qs_upf_inverse_types,            ONLY: qs_upf_exchange_ao,&
+                                              qs_upf_inverse_scf_type,&
                                               qs_upf_inverse_type
    USE uspp_augmentation,               ONLY: uspp_augmentation_type
    USE virial_types,                    ONLY: virial_type
@@ -532,7 +533,9 @@ CONTAINS
          CPASSERT(ASSOCIATED(inverse%bloch%kpoints))
          CALL get_kpoint_info(kpoints, index_to_cell=image_cells)
          IF (.NOT. ALLOCATED(inverse%exchange_k)) THEN
-            ALLOCATE (inverse%exchange_k(inverse%bloch%nao, inverse%bloch%nao, SIZE(inverse%bloch%weights), nspins))
+            ASSOCIATE (ao => qs_upf_exchange_ao(inverse%bloch))
+               ALLOCATE (inverse%exchange_k(SIZE(ao%soft, 2), SIZE(ao%soft, 2), SIZE(inverse%bloch%weights), nspins))
+            END ASSOCIATE
             inverse%exchange_k = CMPLX(0.0_dp, 0.0_dp, dp)
          END IF
       END IF
@@ -1755,7 +1758,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, kpoints=kpoints, qs_kind_set=kinds, particle_set=atoms, &
                       atomic_kind_set=atomic_kinds, para_env=para_env)
-      frame => inverse%bloch%frames(1)%ao
+      frame => qs_upf_exchange_ao(inverse%bloch)
       augmentation => inverse%bloch%augmentation%kinds
       CALL get_kpoint_info(kpoints, index_to_cell=cells)
       CPASSERT(SIZE(covectors) == ri_data%nimg .AND. ri_data%nimg <= SIZE(cells, 2))

@@ -122,7 +122,8 @@ MODULE hfx_ri
    USE qs_upf_inverse_lattice,          ONLY: qs_upf_inverse_lattice_prepare
    USE qs_upf_inverse_ri,               ONLY: qs_upf_inverse_ri_forces,&
                                               qs_upf_inverse_ri_integrals
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type,&
+   USE qs_upf_inverse_types,            ONLY: qs_upf_exchange_ao,&
+                                              qs_upf_inverse_scf_type,&
                                               qs_upf_inverse_type
    USE string_utilities,                ONLY: uppercase
    USE uspp_augmentation,               ONLY: uspp_augmentation_type
@@ -855,7 +856,7 @@ CONTAINS
       CALL get_qs_env(qs_env, dft_control=control, kpoints=kpoints)
       CPASSERT(ASSOCIATED(kpoints))
       CPASSERT(SIZE(inverse%bloch%frames) > 0)
-      frame => inverse%bloch%frames(1)%ao
+      frame => qs_upf_exchange_ao(inverse%bloch)
       augmentation => inverse%bloch%augmentation%kinds
       CPASSERT(ri_data%flavor == ri_pmat)
       CALL get_kpoint_info(kpoints, index_to_cell=cells)

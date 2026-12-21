@@ -692,6 +692,7 @@ CONTAINS
                ! the orbital overlap and RI neighbor lists have different support.
                upf_reach = 0.0_dp
                ALLOCATE (upf_orb_radius, SOURCE=orb_radius)
+               IF (dft_control%do_admm) upf_orb_radius(:) = MAX(upf_orb_radius, aux_fit_radius)
                upf_ri_reach = 0.0_dp
                DO ikind = 1, nkind
                   IF (qs_kind_set(ikind)%ghost) CYCLE
@@ -709,7 +710,8 @@ CONTAINS
                         END ASSOCIATE
                      END IF
                   END IF
-                  CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis_set, basis_type="ORB")
+                  CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis_set, &
+                                   basis_type=MERGE('AUX_FIT', 'ORB    ', dft_control%do_admm))
                   IF (ASSOCIATED(orb_basis_set)) THEN
                      ! Evaluate the same radii as RI-HFX on a copy, preserving
                      ! the native orbital and auxiliary screening arrays.

@@ -107,7 +107,13 @@ MODULE qs_upf_inverse_types
       INTEGER :: nao = 0
    END TYPE qs_upf_inverse_gaussian_type
 
+   TYPE qs_upf_admm_kpoint_type
+      TYPE(qs_upf_inverse_grid_type) :: auxiliary
+      COMPLEX(dp), ALLOCATABLE :: factor(:, :), projection(:, :)
+   END TYPE qs_upf_admm_kpoint_type
+
    TYPE qs_upf_inverse_kpoints_type
+      TYPE(qs_upf_admm_kpoint_type), ALLOCATABLE :: admm(:)
       ! The live initialized group environment is borrowed; all fields below are owned.
       TYPE(kpoint_type), POINTER :: kpoints => NULL()
       TYPE(kpoint_star_type) :: star
@@ -167,10 +173,25 @@ MODULE qs_upf_inverse_types
 
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_grid_type, qs_upf_inverse_augmentation_type
    PUBLIC :: qs_upf_inverse_lattice_type
+   PUBLIC :: qs_upf_exchange_ao
    PUBLIC :: qs_upf_inverse_kpoints_type, qs_upf_inverse_scf_type, qs_upf_inverse_scf_release
    PUBLIC :: qs_upf_inverse_gaussian_type, qs_upf_inverse_gaussian_release
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief First Bloch frame supplies the geometry and Gaussian basis for lattice exchange.
+!> \param bloch Full orbital mesh with optional auxiliary projections.
+!> \return Columns for the exchange integrals and their derivatives.
+! **************************************************************************************************
+   FUNCTION qs_upf_exchange_ao(bloch) RESULT(ao)
+      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN), &
+         TARGET                                          :: bloch
+      TYPE(qs_upf_inverse_type), POINTER                 :: ao
+
+      ao => bloch%frames(1)%ao
+      IF (ALLOCATED(bloch%admm)) ao => bloch%admm(1)%auxiliary%ao
+   END FUNCTION qs_upf_exchange_ao
 
 ! **************************************************************************************************
 !> \brief Release the owned metric and fields before their borrowed KS basis owner is destroyed.
