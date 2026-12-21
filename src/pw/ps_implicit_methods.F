@@ -27,7 +27,8 @@ MODULE ps_implicit_methods
    USE dielectric_types,                ONLY: dielectric_type
    USE dirichlet_bc_methods,            ONLY: dirichlet_boundary_region_setup
    USE dirichlet_bc_types,              ONLY: dbc_tile_release
-   USE kahan_sum,                       ONLY: accurate_sum
+   USE kahan_sum,                       ONLY: accurate_dot_product,&
+                                              accurate_sum
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE mathconstants,                   ONLY: fourpi,&
@@ -1846,7 +1847,7 @@ CONTAINS
 ! E_H = \frac{1}{2} * \int \rho * v dr + \frac{1}{8 \pi} * \int Btxlambda * v dr
 ! the sign of the second term depends on the sign chosen for the Lagrange multiplier
 ! term in the variational form
-      ehartree_rho = accurate_sum(density%array*v%array)
+      ehartree_rho = accurate_dot_product(density%array, v%array)
       ehartree_rho_cstr = accurate_sum(dielectric%eps%array*Btxlambda*v%array/fourpi)
       ehartree_rho = 0.5_dp*ehartree_rho*dvol
       ehartree_rho_cstr = 0.5_dp*ehartree_rho_cstr*dvol
@@ -1895,7 +1896,7 @@ CONTAINS
 ! evaluate \Delta^-1(res) = \Delta^-1 (g - \Delta(v_new) - P(v_new) + Bt \lambda)
       CALL apply_inv_laplace_operator_fft(pw_pool, green, res_new, QAinvxres_new)
 ! (normalized) preconditioned residual norm error :
-      pres_error = accurate_sum(QAinvxres_new%array(:, :, :)**2)
+      pres_error = accurate_dot_product(QAinvxres_new%array, QAinvxres_new%array)
       CALL pw_pool%pw_grid%para%group%sum(pres_error)
       pres_error = SQRT(pres_error)/vol
 
@@ -1946,7 +1947,7 @@ CONTAINS
 ! evaluate \Delta^-1(res) = \Delta^-1 (g - \Delta(v_new) - P(v_new) + Bt \lambda)
       CALL apply_inv_laplace_operator_dct(pw_pool, green, res_new, QAinvxres_new)
 ! (normalized) preconditioned residual norm error :
-      pres_error = accurate_sum(QAinvxres_new%array(:, :, :)**2)
+      pres_error = accurate_dot_product(QAinvxres_new%array, QAinvxres_new%array)
       CALL pw_pool%pw_grid%para%group%sum(pres_error)
       pres_error = SQRT(pres_error)/vol
 
