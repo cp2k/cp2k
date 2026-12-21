@@ -61,6 +61,7 @@ MODULE qs_scf
                                               copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               cp_dbcsr_m_by_n_from_row_template,&
+                                              create_dbcsr_from_fm_struct,&
                                               dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file
    USE cp_fm_pool_types,                ONLY: cp_fm_pool_p_type
@@ -2112,7 +2113,13 @@ CONTAINS
 
       local_init = kpoints%para_env_kp%num_pe == 1
       first_channel = qs_ot_channel_index(1, kpoints%kp_range(1), nspin_ot)
-      IF (local_init) ALLOCATE (local_s(SIZE(kpoints%kp_env)*nspin_ot), local_c(SIZE(kpoints%kp_env)*nspin_ot))
+      IF (local_init) THEN
+         ALLOCATE (local_s(SIZE(kpoints%kp_env)*nspin_ot), local_c(SIZE(kpoints%kp_env)*nspin_ot))
+         ! All cached S(k) share the AO layout. The local kernels read their values
+         ! directly from the cache, so OT allocation needs only one empty template.
+         CALL dbcsr_init_p(matrix_sk_re)
+         CALL create_dbcsr_from_fm_struct(kpoints%kp_env(1)%ot_smat%cfm%matrix_struct, matrix_sk_re)
+      END IF
 
       DO ikpoint_local = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(ikpoint_local)
@@ -2121,7 +2128,7 @@ CONTAINS
          CPASSERT(nspin_ot <= SIZE(kp%mos))
          ikpoint = kp%nkpoint
          CPASSERT(ikpoint >= 1)
-         CALL kpoint_operator_get_local(kp%ot_smat, matrix_sk_re, matrix_sk_im)
+         IF (.NOT. local_init) CALL kpoint_operator_get_local(kp%ot_smat, matrix_sk_re, matrix_sk_im)
          DO ispin = 1, nspin_ot
             ot_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot)
             CPASSERT(.NOT. scf_env%qs_ot_env(ot_channel)%state_allocated)
@@ -2223,11 +2230,14 @@ CONTAINS
             CPASSERT(scf_env%qs_ot_env(ot_channel)%has_complex_kpoint_state)
             CALL cp_fm_struct_release(active_mo_struct)
          END DO
-         CALL dbcsr_release_p(matrix_sk_re)
-         CALL dbcsr_release_p(matrix_sk_im)
+         IF (.NOT. local_init) THEN
+            CALL dbcsr_release_p(matrix_sk_re)
+            CALL dbcsr_release_p(matrix_sk_im)
+         END IF
       END DO
 
       IF (local_init) THEN
+         CALL dbcsr_release_p(matrix_sk_re)
          CALL qs_ot_get_orbitals_local_batch( &
             scf_env%qs_ot_env(first_channel:first_channel + SIZE(local_c) - 1), &
             local_s, local_c, initialize=.TRUE.)

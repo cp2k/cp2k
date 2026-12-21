@@ -77,7 +77,7 @@ MODULE cp_dbcsr_operations
       REAL(KIND=dp), ALLOCATABLE :: send_values(:), recv_values(:)
    END TYPE dbcsr_fm_copy_plan_type
 
-   PUBLIC :: copy_cfm_to_dbcsr, copy_dbcsr_to_cfm
+   PUBLIC :: copy_cfm_to_dbcsr, copy_dbcsr_to_cfm, create_dbcsr_from_fm_struct
    PUBLIC :: copy_dbcsr_to_local, copy_local_to_dbcsr
    PUBLIC :: dbcsr_multiply_local, dbcsr_sum_many
 
@@ -314,6 +314,48 @@ CONTAINS
    END SUBROUTINE copy_dbcsr_to_cfm
 
 ! **************************************************************************************************
+!> \brief Create an empty block-cyclic DBCSR matrix with the distribution of a full matrix.
+!> \param fm_struct BLACS layout
+!> \param bc_mat matrix to initialize
+!> \param ncol restrict the layout to the leading columns
+! **************************************************************************************************
+   SUBROUTINE create_dbcsr_from_fm_struct(fm_struct, bc_mat, ncol)
+      TYPE(cp_fm_struct_type), INTENT(IN)                :: fm_struct
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: bc_mat
+      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+
+      INTEGER                                            :: ncol_block, ncol_global, nrow_block, nrow_global
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
+      TYPE(dbcsr_distribution_type)                      :: bc_dist
+
+      ! Create a block-cyclic distribution compatible with the FM matrix.
+      nrow_block = fm_struct%nrow_block
+      ncol_block = fm_struct%ncol_block
+      nrow_global = fm_struct%nrow_global
+      ncol_global = fm_struct%ncol_global
+      IF (PRESENT(ncol)) THEN
+         CPASSERT(ncol >= 0 .AND. ncol <= ncol_global)
+         ncol_global = ncol
+      END IF
+      ASSOCIATE (context => fm_struct%context)
+         CPASSERT(ALL(context%cart_comm%mepos_cart == context%mepos))
+         NULLIFY (col_blk_size, row_blk_size)
+         CALL dbcsr_create_dist_block_cyclic(bc_dist, &
+                                             nrows=nrow_global, ncolumns=ncol_global, & ! Actual full matrix size
+                                             nrow_block=nrow_block, ncol_block=ncol_block, & ! BLACS parameters
+                                             group_handle=context%cart_comm%get_handle(), &
+                                             nprows=context%num_pe(1), &
+                                             npcols=context%num_pe(2), &
+                                             row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size) ! block-cyclic row/col sizes
+      END ASSOCIATE
+
+      ! Create the block-cyclic DBCSR matrix
+      CALL dbcsr_create(bc_mat, "Block-cyclic ", bc_dist, &
+                        dbcsr_type_no_symmetry, row_blk_size, col_blk_size, reuse_arrays=.TRUE.)
+      CALL dbcsr_distribution_release(bc_dist)
+   END SUBROUTINE create_dbcsr_from_fm_struct
+
+! **************************************************************************************************
 !> \brief   Copy a BLACS matrix to a dbcsr matrix.
 !>
 !>          real_matrix=beta*real_matrix+alpha*fm
@@ -387,42 +429,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_fm_to_dbcsr_bc'
 
-      INTEGER                                            :: col, handle, ncol_block, ncol_global, &
-                                                            nrow_block, nrow_global, row
+      INTEGER                                            :: col, handle, row
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, first_row, last_col, last_row
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dbcsr_block, fm_block
-      TYPE(dbcsr_distribution_type)                      :: bc_dist
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
-
-      ! Create a block-cyclic distribution compatible with the FM matrix.
-      nrow_block = fm%matrix_struct%nrow_block
-      ncol_block = fm%matrix_struct%ncol_block
-      nrow_global = fm%matrix_struct%nrow_global
-      ncol_global = fm%matrix_struct%ncol_global
-      IF (PRESENT(ncol)) THEN
-         CPASSERT(ncol >= 0 .AND. ncol <= ncol_global)
-         ncol_global = ncol
-      END IF
-      ASSOCIATE (context => fm%matrix_struct%context)
-         CPASSERT(ALL(context%cart_comm%mepos_cart == context%mepos))
-         NULLIFY (col_blk_size, row_blk_size)
-         CALL dbcsr_create_dist_block_cyclic(bc_dist, &
-                                             nrows=nrow_global, ncolumns=ncol_global, & ! Actual full matrix size
-                                             nrow_block=nrow_block, ncol_block=ncol_block, & ! BLACS parameters
-                                             group_handle=context%cart_comm%get_handle(), &
-                                             nprows=context%num_pe(1), &
-                                             npcols=context%num_pe(2), &
-                                             row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size) ! block-cyclic row/col sizes
-      END ASSOCIATE
-
-      ! Create the block-cyclic DBCSR matrix
-      CALL dbcsr_create(bc_mat, "Block-cyclic ", bc_dist, &
-                        dbcsr_type_no_symmetry, row_blk_size, col_blk_size, reuse_arrays=.TRUE.)
-      CALL dbcsr_distribution_release(bc_dist)
-
+      CALL create_dbcsr_from_fm_struct(fm%matrix_struct, bc_mat, ncol)
       ! allocate all blocks
       CALL dbcsr_reserve_all_blocks(bc_mat)
 
