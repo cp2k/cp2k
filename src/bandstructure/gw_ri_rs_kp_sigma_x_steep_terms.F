@@ -72,6 +72,12 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    INTEGER, PARAMETER, PRIVATE                          :: l_one_centre = 6, n_radial_one_centre = 250
    ! exponent of the compensation Gaussians (bohr⁻²)
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: compensation_exponent = 4.0_dp
+   ! K = q + G with |K| below this (bohr⁻¹) is the q = 0, G = 0 term, left out of the K sums
+   REAL(KIND=dp), PARAMETER, PRIVATE                    :: K_zero_threshold = 1.0E-10_dp
+   ! K sums over two compensation Gaussians end at K² = 76 α: exp(-K²/2α) < 1E-16
+   REAL(KIND=dp), PARAMETER, PRIVATE                    :: K2_max_per_exponent_two_gaussians = 76.0_dp
+   ! K sums over one compensation Gaussian end at K² = 148 α: exp(-K²/4α) < 1E-16
+   REAL(KIND=dp), PARAMETER, PRIVATE                    :: K2_max_per_exponent_one_gaussian = 148.0_dp
 
 CONTAINS
 
@@ -2472,13 +2478,12 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: K_vectors(:, :)
 
       n_comp = n_lm_compensation*bs_env%n_atom
-      ! exp(-K²/2α) < 1E-16 for K² > 76 α
-      CALL reciprocal_vectors_q_plus_G(bs_env, q_frac, SQRT(76.0_dp*exponent), K_vectors)
+      CALL reciprocal_vectors_q_plus_G(bs_env, q_frac, SQRT(K2_max_per_exponent_two_gaussians*exponent), K_vectors)
       ALLOCATE (g_tilde(n_comp))
       coulomb(:, :) = z_zero
       DO i_G = 1, SIZE(K_vectors, 2)
          K = NORM2(K_vectors(:, i_G))
-         IF (K < 1.0E-10_dp) CYCLE
+         IF (K < K_zero_threshold) CYCLE
          g_tilde(:) = compensation_gaussians_of_atoms_fourier(K_vectors(:, i_G), atom_positions, exponent)
          CALL zgerc(n_comp, n_comp, CMPLX(fourpi/(bs_env%ri_rs%cell%deth*K**2), 0.0_dp, KIND=dp), &
                     g_tilde, 1, g_tilde, 1, coulomb, n_comp)
@@ -2523,10 +2528,10 @@ CONTAINS
       DO cls = 1, SIZE(coulomb_adjoint, 3)
          IF (MODULO(cls, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
          CALL reciprocal_vectors_q_plus_G(bs_env, REAL(cell_of_class(cls, mesh), dp)/REAL(mesh, dp), &
-                                          SQRT(76.0_dp*compensation_exponent), K_vectors)
+                                          SQRT(K2_max_per_exponent_two_gaussians*compensation_exponent), K_vectors)
          DO i_G = 1, SIZE(K_vectors, 2)
             K = NORM2(K_vectors(:, i_G))
-            IF (K < 1.0E-10_dp) CYCLE
+            IF (K < K_zero_threshold) CYCLE
             kappa = fourpi/(bs_env%ri_rs%cell%deth*K**2)
             g_tilde(:) = compensation_gaussians_of_atoms_fourier(K_vectors(:, i_G), atom_positions, &
                                                                  compensation_exponent)
@@ -2615,9 +2620,8 @@ CONTAINS
       DO i_q = 1, bs_env%ri_rs_kp%nkp
          i_z = bs_env%ri_rs_kp%local_index_of_q(i_q)
          IF (i_z == 0 .OR. MODULO(i_q, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
-         ! exp(-K²/4α) < 1E-16 for K² > 148 α
          CALL reciprocal_vectors_q_plus_G(bs_env, bs_env%ri_rs_kp%qpoints%xkp(:, i_q), &
-                                          SQRT(148.0_dp*compensation_exponent), K_vectors)
+                                          SQRT(K2_max_per_exponent_one_gaussian*compensation_exponent), K_vectors)
          DO first_K = 1, SIZE(K_vectors, 2), K_per_block
             n_block = MIN(K_per_block, SIZE(K_vectors, 2) - first_K + 1)
             ! ri_fourier = φ̃_P(K)* of the real φ_P
@@ -2631,13 +2635,13 @@ CONTAINS
             DO i_K = 1, n_block
                K_vector(:) = K_vectors(:, first_K + i_K - 1)
                K = NORM2(K_vector)
-               IF (K < 1.0E-10_dp) THEN
+               IF (K < K_zero_threshold) THEN
                   kernel_times_g_tilde(:, i_K) = z_zero
                ELSE
                   kernel_times_g_tilde(:, i_K) = fourpi/(bs_env%ri_rs%cell%deth*K**2)* &
                                             compensation_gaussians_of_atoms_fourier(K_vector, atom_positions, compensation_exponent)
                END IF
-               IF (.NOT. PRESENT(adjoint) .OR. K < 1.0E-10_dp) CYCLE
+               IF (.NOT. PRESENT(adjoint) .OR. K < K_zero_threshold) CYCLE
                ! Y g̃ κ and Yᵀ φ̃*
                y_g(:) = MATMUL(adjoint(:, :, i_z), kernel_times_g_tilde(:, i_K))
                y_f(:) = MATMUL(TRANSPOSE(adjoint(:, :, i_z)), ri_fourier(:, i_K))
