@@ -37,8 +37,7 @@ MODULE qs_ot_kp
                                               LOCAL_GEMM_PU_HOST,&
                                               local_gemm_ctxt_type
    USE mathlib,                         ONLY: diag_complex,&
-                                              diamat_all,&
-                                              gemm_square
+                                              diamat_all
    USE preconditioner,                  ONLY: apply_preconditioner,&
                                               apply_preconditioner_complex_batch
    USE preconditioner_types,            ONLY: preconditioner_p_type
@@ -578,7 +577,7 @@ CONTAINS
 !> \param overlap_start_current cross overlap O
 !> \param occupation_start occupations at the accepted start
 !> \param occupation_current occupations at the accepted endpoint
-!> \param hamiltonian_step_start C0^H*(H1-H0)*C0
+!> \param hamiltonian_step_start real diagonal of C0^H*(H1-H0)*C0
 !> \param hamiltonian_step_current C1^H*(H1-H0)*C1
 !> \param density_modes current-orbital density tangents
 !> \param kpoint_weight irreducible K-point weight
@@ -595,8 +594,8 @@ CONTAINS
 
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: overlap_start_current
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: occupation_start, occupation_current
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: hamiltonian_step_start, &
-                                                            hamiltonian_step_current
+      REAL(KIND=dp), INTENT(IN)                          :: hamiltonian_step_start(:)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: hamiltonian_step_current(:, :)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), INTENT(IN)   :: density_modes
       REAL(KIND=dp), INTENT(IN)                          :: kpoint_weight
       REAL(KIND=dp), INTENT(OUT)                         :: density_norm_sq, response_work
@@ -606,13 +605,14 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: cross_mode
       INTEGER                                            :: i, j, mode, n, nmode
       REAL(KIND=dp)                                      :: cross_density, density_scale
+      TYPE(local_gemm_ctxt_type)                         :: gemm_ctx
 
       n = SIZE(occupation_start)
       nmode = SIZE(density_modes, 3)
       CPASSERT(n > 0)
       CPASSERT(SIZE(occupation_current) == n)
       CPASSERT(ALL(SHAPE(overlap_start_current) == [n, n]))
-      CPASSERT(ALL(SHAPE(hamiltonian_step_start) == [n, n]))
+      CPASSERT(SIZE(hamiltonian_step_start) == n)
       CPASSERT(ALL(SHAPE(hamiltonian_step_current) == [n, n]))
       CPASSERT(SIZE(density_modes, 1) == n .AND. SIZE(density_modes, 2) == n)
       CPASSERT(SIZE(density_overlap) == nmode .AND. SIZE(response_overlap) == nmode)
@@ -638,25 +638,29 @@ CONTAINS
       DO i = 1, n
          response_work = response_work + kpoint_weight* &
                          (occupation_current(i)*REAL(hamiltonian_step_current(i, i), KIND=dp) - &
-                          occupation_start(i)*REAL(hamiltonian_step_start(i, i), KIND=dp))
+                          occupation_start(i)*hamiltonian_step_start(i))
       END DO
 
+      ! Only the diagonal of O D O^H is needed. Form O D and contract its rows with O.
+      ! Keep the explicit GEMM. GCC 15 with -march=znver3 miscompiled the original
+      ! complex array expression for the triple product.
       ALLOCATE (cross_mode(n, n))
+      CALL gemm_ctx%create(LOCAL_GEMM_PU_HOST, timing=.FALSE.)
       DO mode = 1, nmode
-         ! GCC 15 miscompiles the equivalent complex array expressions with -march=znver3.
-         CALL gemm_square(overlap_start_current, "N", density_modes(:, :, mode), "N", &
-                          overlap_start_current, "C", cross_mode)
+         CALL gemm_ctx%gemm('N', 'N', n, n, n, (1.0_dp, 0.0_dp), overlap_start_current, n, &
+                            density_modes(:, :, mode), n, (0.0_dp, 0.0_dp), cross_mode, n)
          DO i = 1, n
             density_overlap(mode) = density_overlap(mode) + &
-                                    occupation_current(i)* &
-                                    REAL(density_modes(i, i, mode), KIND=dp) - &
-                                    occupation_start(i)*REAL(cross_mode(i, i), KIND=dp)
+                                    occupation_current(i)*REAL(density_modes(i, i, mode), KIND=dp) - &
+                                    occupation_start(i)*REAL(DOT_PRODUCT(overlap_start_current(i, :), &
+                                                                         cross_mode(i, :)), KIND=dp)
          END DO
          response_overlap(mode) = &
             SUM(REAL(hamiltonian_step_current, KIND=dp)* &
                 REAL(density_modes(:, :, mode), KIND=dp) + &
                 AIMAG(hamiltonian_step_current)*AIMAG(density_modes(:, :, mode)))
       END DO
+      CALL gemm_ctx%destroy()
       DEALLOCATE (cross_mode)
 
       density_scale = kpoint_weight* &

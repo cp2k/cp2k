@@ -18,6 +18,8 @@ MODULE qs_ot_types
                                               cite_reference
    USE cp_blacs_env,                    ONLY: cp_blacs_env_release,&
                                               cp_blacs_env_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_release,&
+                                              cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_get_info,&
                                               dbcsr_init_p,&
@@ -33,8 +35,6 @@ MODULE qs_ot_types
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_get,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_release,&
-                                              cp_fm_type
    USE input_constants,                 ONLY: &
         cholesky_reduce, ls_2pnt, ls_3pnt, ls_adapt, ls_gold, ls_none, ot_algo_irac, &
         ot_algo_taylor_or_diag, ot_chol_irac, ot_lattice_fft_auto, ot_lattice_fft_off, &
@@ -129,12 +129,8 @@ MODULE qs_ot_types
 !> \brief bounded physical endpoint history for one spin density at one K point
 ! **************************************************************************************************
    TYPE qs_ot_physical_secant_type
-      TYPE(cp_fm_type), POINTER :: c0 => NULL(), c0_im => NULL()
-      TYPE(cp_fm_type), POINTER :: h0 => NULL(), h0_im => NULL()
-      TYPE(cp_fm_type), POINTER :: c_previous => NULL(), c_previous_im => NULL()
-      TYPE(cp_fm_type), POINTER :: y_previous => NULL(), y_previous_im => NULL()
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: occupation0, occupation_previous
-      LOGICAL :: reference_valid = .FALSE., secant_valid = .FALSE.
+      TYPE(cp_cfm_type) :: c, h
+      REAL(KIND=dp), ALLOCATABLE :: occupation(:)
    END TYPE qs_ot_physical_secant_type
 
 ! **************************************************************************************************
@@ -869,18 +865,6 @@ CONTAINS
       NULLIFY (qs_ot_env%matrix_mermin_g0_im)
       NULLIFY (qs_ot_env%matrix_ref_inv_sqrt)
       NULLIFY (qs_ot_env%matrix_ref_inv_sqrt_im)
-      DO i = 1, SIZE(qs_ot_env%mermin_physical)
-         NULLIFY (qs_ot_env%mermin_physical(i)%c0)
-         NULLIFY (qs_ot_env%mermin_physical(i)%c0_im)
-         NULLIFY (qs_ot_env%mermin_physical(i)%h0)
-         NULLIFY (qs_ot_env%mermin_physical(i)%h0_im)
-         NULLIFY (qs_ot_env%mermin_physical(i)%c_previous)
-         NULLIFY (qs_ot_env%mermin_physical(i)%c_previous_im)
-         NULLIFY (qs_ot_env%mermin_physical(i)%y_previous)
-         NULLIFY (qs_ot_env%mermin_physical(i)%y_previous_im)
-         qs_ot_env%mermin_physical(i)%reference_valid = .FALSE.
-         qs_ot_env%mermin_physical(i)%secant_valid = .FALSE.
-      END DO
       qs_ot_env%mermin_gradient_ref_valid = .FALSE.
       NULLIFY (qs_ot_env%matrix_gx_old)
       NULLIFY (qs_ot_env%matrix_gx_old_im)
@@ -1462,46 +1446,11 @@ CONTAINS
       IF (ASSOCIATED(qs_ot_env%matrix_ref_inv_sqrt)) CALL dbcsr_release_p(qs_ot_env%matrix_ref_inv_sqrt)
       IF (ASSOCIATED(qs_ot_env%matrix_ref_inv_sqrt_im)) CALL dbcsr_release_p(qs_ot_env%matrix_ref_inv_sqrt_im)
       DO physical_spin = 1, SIZE(qs_ot_env%mermin_physical)
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%c0)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%c0)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%c0)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%c0_im)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%c0_im)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%c0_im)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%h0)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%h0)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%h0)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%h0_im)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%h0_im)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%h0_im)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%c_previous)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%c_previous)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%c_previous)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%c_previous_im)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%c_previous_im)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%c_previous_im)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%y_previous)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%y_previous)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%y_previous)
-         END IF
-         IF (ASSOCIATED(qs_ot_env%mermin_physical(physical_spin)%y_previous_im)) THEN
-            CALL cp_fm_release(qs_ot_env%mermin_physical(physical_spin)%y_previous_im)
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%y_previous_im)
-         END IF
-         IF (ALLOCATED(qs_ot_env%mermin_physical(physical_spin)%occupation0)) THEN
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%occupation0)
-         END IF
-         IF (ALLOCATED(qs_ot_env%mermin_physical(physical_spin)%occupation_previous)) THEN
-            DEALLOCATE (qs_ot_env%mermin_physical(physical_spin)%occupation_previous)
-         END IF
-         qs_ot_env%mermin_physical(physical_spin)%reference_valid = .FALSE.
-         qs_ot_env%mermin_physical(physical_spin)%secant_valid = .FALSE.
+         ASSOCIATE (history => qs_ot_env%mermin_physical(physical_spin))
+            CALL cp_cfm_release(history%c)
+            CALL cp_cfm_release(history%h)
+            IF (ALLOCATED(history%occupation)) DEALLOCATE (history%occupation)
+         END ASSOCIATE
       END DO
       IF (ALLOCATED(qs_ot_env%ener_mermin_g0)) DEALLOCATE (qs_ot_env%ener_mermin_g0)
       qs_ot_env%mermin_gradient_ref_valid = .FALSE.
