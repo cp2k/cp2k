@@ -298,6 +298,7 @@ case "$(uname -m)" in
 esac
 CRAY="no"
 CUDA_SM_CODE=0
+FAIL_ON_WARNINGS="no"
 GCC_VERSION="auto"
 GPU_MODEL="none"
 GROMACS_VERSION=""
@@ -485,7 +486,7 @@ while [[ $# -gt 0 ]]; do
             # Enable or disable all features
             CMAKE_FEATURE_FLAG_ALL="-DCP2K_USE_EVERYTHING=${ON_OFF}"
             for package in adios2 cosma deepmdkit dla-future dla-future-fortran elpa \
-              gauxc greenx hdf5 libfabric libfci libint2 libvdwxc libsmeagol libvori \
+              gauxc greenx hdf5 libfabric libfci libint libvdwxc libsmeagol libvori \
               libxc libxs libxsmm mimic-mcl openpmd-api pace pexsi plumed py-torch sirius \
               spfft spglib spla tblite trexio; do
               SED_PATTERN_LIST+=" -e '/\s*-\s+\"${package}@/ ${SUBST}"
@@ -614,6 +615,10 @@ while [[ $# -gt 0 ]]; do
         exit 1
       fi
       shift 2
+      ;;
+    -fow | --fail_on_warnings)
+      FAIL_ON_WARNINGS="yes"
+      shift 1
       ;;
     -gm | -gpu | --gpu_model)
       if (($# > 1)); then
@@ -1016,7 +1021,7 @@ fi
 CMAKE_FEATURE_FLAGS="$(unique_cmake_flags "${CMAKE_FEATURE_FLAGS}")"
 
 export ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_SHARED_LIBS CHECK_CONVENTIONS CMAKE_FEATURE_FLAGS \
-  CMAKE_FEATURE_FLAGS_GPU CP2K_BUILD_TYPE CP2K_REVISION CRAY CUDA_SM_CODE DEPS_BUILD_TYPE Fortran_COMPILER_LAUNCHER \
+  CMAKE_FEATURE_FLAGS_GPU CP2K_BUILD_TYPE CP2K_REVISION CRAY CUDA_SM_CODE DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER \
   GCC_VERSION GPU_MODEL GROMACS_VERSION IN_CONTAINER INSTALL_MESSAGE MPI_MODE NUM_PACKAGES NUM_PROCS \
   REBUILD_CP2K RUN_BENCHMARK RUN_TEST TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
   VERBOSE_FLAG VERBOSE_MAKEFILE VERBOSE_SPACK
@@ -1038,6 +1043,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-cv | --cp2k_version (pdbg | psmp | sdbg | ssmp | ssmp-static)]"
   echo "                    [-df | --disable | --disable_feature (all | FEATURE | PACKAGE | none)]"
   echo "                    [-ef | --enable | --enable_feature (all | FEATURE | PACKAGE | none)]"
+  echo "                    [-fow | --fail_on_warnings]"
   echo "                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 | none)]"
   echo "                    [-gromacs GROMACS_VERSION]"
   echo "                    [-gv | --gcc_version (10 | 11 | 12 | 13 | 14 | 15 | 16)]"
@@ -1074,6 +1080,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " -cray                 : Use Cray specific spack configuration"
   echo " --disable_feature     : Disable feature or package"
   echo " --enable_feature      : Enable feature or package (default: all)"
+  echo " --fail_on_warnings    : Fail if the CMake configuration step of CP2K issues any warning"
   echo " --gcc_version         : Use the specified GCC version (default: automatically decided by spack)"
   echo "                         On macOS, only the default GCC (16 or later) of the host is supported"
   echo " --gpu_model           : Select GPU model (default: none)"
@@ -1144,6 +1151,7 @@ echo "CP2K_REVISION       = ${CP2K_REVISION}"
 echo "CP2K_VERSION        = ${CP2K_VERSION}"
 echo "CRAY                = ${CRAY}"
 echo "DEPS_BUILD_TYPE     = ${DEPS_BUILD_TYPE}"
+echo "FAIL_ON_WARNINGS    = ${FAIL_ON_WARNINGS}"
 echo "GCC_VERSION         = ${GCC_VERSION}"
 if [[ -n ${GROMACS_VERSION} ]]; then
   echo "GROMACS_VERSION     = ${GROMACS_VERSION}"
@@ -1392,7 +1400,7 @@ export IMAGE_TAG=${IMAGE_TAG:-<IMAGE ID>}
 OPTIONS_CONFIG="ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_PATH BUILD_SHARED_LIBS
   CHECK_CONVENTIONS CMAKE_BUILD_PATH CMAKE_CUDA_FLAGS CMAKE_FEATURE_FLAGS CMAKE_FEATURE_FLAGS_GPU CMAKE_PRESET
   CONFIG_PATH CP2K_BUILD_TYPE CP2K_CONFIG_FILE CP2K_ENV CP2K_REVISION CP2K_ROOT CP2K_VERSION CRAY CUDA_HOME
-  CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
+  CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
   IMAGE_TAG IN_CONTAINER INSTALL_MESSAGE INSTALL_PREFIX MPI_MODE NUM_PACKAGES NUM_PROCS NVCC_VERSION
   REBUILD_CP2K RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
   SPACK_ROOT SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
