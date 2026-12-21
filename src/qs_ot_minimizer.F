@@ -43,6 +43,7 @@ MODULE qs_ot_minimizer
    USE qs_ot_kp,                        ONLY: qs_ot_get_derivative_complex,&
                                               qs_ot_get_derivative_local_batch,&
                                               qs_ot_get_derivative_ref_complex,&
+                                              qs_ot_local_gradient_type,&
                                               qs_ot_prepare_complex_tangent_metric,&
                                               qs_ot_prepare_complex_tangent_metric_batch,&
                                               qs_ot_project_gradient
@@ -69,8 +70,7 @@ MODULE qs_ot_minimizer
               ot_mermin_response_shadow_followup, &
               ot_mermin_secant_curvature, &
               ot_mini, &
-              ot_mini_prepare, &
-              ot_mini_prepare_gradient
+              ot_mini_prepare
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_minimizer'
    ! Energy interpolation cannot bound a zero-occupation component of the direction.
@@ -240,12 +240,13 @@ CONTAINS
 !> \param matrix_hc_physical_im imaginary component of matrix_hc_physical
 !> \param para_env_inter_kp communicator between distributed k-point groups
 !> \param gradient_only return after evaluating the current OT gradient
-!> \param gradient_prepared reuse a gradient evaluated by ot_mini_prepare_gradient
+!> \param gradient_prepared reuse a gradient evaluated by a gradient-only call
+!> \param local_hc dense products and column weights for single-rank k-point SCF
 !> \param restart_history restart already performed by ot_mini_prepare; absent prepares here
 ! **************************************************************************************************
    SUBROUTINE ot_mini(qs_ot_env, matrix_hc, matrix_hc_im, &
                       matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &
-                      gradient_only, gradient_prepared, restart_history)
+                      gradient_only, gradient_prepared, restart_history, local_hc)
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hc
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
@@ -255,6 +256,8 @@ CONTAINS
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
       LOGICAL, INTENT(IN), OPTIONAL                      :: gradient_only, gradient_prepared, &
                                                             restart_history
+      TYPE(qs_ot_local_gradient_type), INTENT(IN), &
+         OPTIONAL                                        :: local_hc(:)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_mini'
 
@@ -282,8 +285,8 @@ CONTAINS
       END IF
       IF (restart) reuse_gradient = .FALSE.
 
-      IF (qs_ot_env(1)%optimize_virtuals .AND. .NOT. reuse_gradient) THEN
-         CPASSERT(PRESENT(matrix_hc_physical) .OR. qs_ot_env(1)%energy_only)
+      IF (qs_ot_env(1)%optimize_virtuals .AND. .NOT. reuse_gradient .AND. .NOT. qs_ot_env(1)%energy_only) THEN
+         CPASSERT(PRESENT(local_hc) .OR. PRESENT(matrix_hc_physical))
       END IF
       npasses = 1
       IF (PRESENT(matrix_hc_physical)) THEN
@@ -299,13 +302,14 @@ CONTAINS
          qs_ot_env(1)%gradient = 0.0_dp
          local_gradient = .FALSE.
          IF (do_ks .AND. qs_ot_env(1)%has_complex_kpoint_state) THEN
-            IF (.NOT. PRESENT(matrix_hc_im)) THEN
-               CPABORT("Complex k-point OT derivative requires imaginary H(k)*C(k).")
-            END IF
             local_gradient = qs_ot_env(1)%para_env%num_pe == 1
             IF (local_gradient) THEN
-               CALL qs_ot_get_derivative_local_batch(qs_ot_env, matrix_hc, matrix_hc_im, &
-                                                     matrix_hc_physical, matrix_hc_physical_im)
+               IF (PRESENT(local_hc)) THEN
+                  CALL qs_ot_get_derivative_local_batch(qs_ot_env, local_hc)
+               ELSE
+                  CPASSERT(ASSOCIATED(matrix_hc) .AND. PRESENT(matrix_hc_im))
+                  CALL qs_ot_get_derivative_local_batch(qs_ot_env, matrix_hc=matrix_hc, matrix_hc_im=matrix_hc_im)
+               END IF
             END IF
          END IF
          DO ispin = 1, nspin
@@ -441,35 +445,6 @@ CONTAINS
          END DO
       END IF
    END SUBROUTINE ot_mini_prepare
-
-! **************************************************************************************************
-!> \brief Evaluate the current OT derivative without advancing the minimizer.
-!> \param qs_ot_env OT channel environments
-!> \param matrix_hc real H*C products
-!> \param matrix_hc_im imaginary H*C products
-!> \param matrix_hc_physical occupation-weighted real H*C products
-!> \param matrix_hc_physical_im occupation-weighted imaginary H*C products
-!> \param para_env_inter_kp communicator between distributed K-point groups
-!> \param restart_history restart already performed by ot_mini_prepare; absent prepares here
-! **************************************************************************************************
-   SUBROUTINE ot_mini_prepare_gradient(qs_ot_env, matrix_hc, matrix_hc_im, &
-                                       matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &
-                                       restart_history)
-      TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hc
-      TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
-         POINTER                                         :: matrix_hc_im
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN), &
-         OPTIONAL                                        :: matrix_hc_physical, matrix_hc_physical_im
-      TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
-      LOGICAL, INTENT(IN), OPTIONAL                      :: restart_history
-
-      CALL ot_mini(qs_ot_env, matrix_hc, matrix_hc_im=matrix_hc_im, &
-                   matrix_hc_physical=matrix_hc_physical, &
-                   matrix_hc_physical_im=matrix_hc_physical_im, &
-                   para_env_inter_kp=para_env_inter_kp, gradient_only=.TRUE., restart_history=restart_history)
-
-   END SUBROUTINE ot_mini_prepare_gradient
 
 ! **************************************************************************************************
 !> \brief Normalize fixed-occupation search blocks by their k-point weight.

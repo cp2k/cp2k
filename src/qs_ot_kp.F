@@ -88,6 +88,14 @@ MODULE qs_ot_kp
                                                             inner(:, :)
    END TYPE qs_ot_rotation_work_type
 
+   ! A single-rank SCF channel borrows H*C until the gradient has been evaluated.
+   ! The last column of scale gives the physical gradient. An optional first
+   ! column supplies the unweighted search direction.
+   TYPE, PUBLIC :: qs_ot_local_gradient_type
+      COMPLEX(dp), CONTIGUOUS, POINTER :: hc(:, :) => NULL()
+      REAL(dp), ALLOCATABLE :: scale(:, :)
+   END TYPE qs_ot_local_gradient_type
+
    ! Transient per-worker storage.
    TYPE qs_ot_local_work_type
       INTEGER                                            :: n = 0, k = 0, info = 0
@@ -2457,33 +2465,33 @@ CONTAINS
 !> \brief Evaluate independent, single-rank STRICT/IRAC gradients in bounded OpenMP batches.
 !>        DBCSR packing, filtering and metric preparation stay outside the worker region.
 !> \param qs_ot_env local OT channels
-!> \param matrix_hc real orbital gradients
-!> \param matrix_hc_im imaginary orbital gradients
-!> \param matrix_hc_physical optional physical gradients for occupation preconditioning
-!> \param matrix_hc_physical_im imaginary physical gradients
+!> \param local_hc dense SCF products and column weights
+!> \param matrix_hc real part of the scaled product for the OT eigensolver
+!> \param matrix_hc_im imaginary part of the scaled product for the OT eigensolver
 ! **************************************************************************************************
-   SUBROUTINE qs_ot_get_derivative_local_batch(qs_ot_env, matrix_hc, matrix_hc_im, &
-                                               matrix_hc_physical, matrix_hc_physical_im)
+   SUBROUTINE qs_ot_get_derivative_local_batch(qs_ot_env, local_hc, matrix_hc, matrix_hc_im)
       TYPE(qs_ot_type), INTENT(INOUT)                    :: qs_ot_env(:)
-      TYPE(dbcsr_p_type), INTENT(IN)                     :: matrix_hc(:), matrix_hc_im(:)
-      TYPE(dbcsr_p_type), INTENT(IN), OPTIONAL           :: matrix_hc_physical(:), &
-                                                            matrix_hc_physical_im(:)
+      TYPE(qs_ot_local_gradient_type), INTENT(IN), &
+         OPTIONAL                                        :: local_hc(:)
+      TYPE(dbcsr_p_type), INTENT(IN), OPTIONAL           :: matrix_hc(:), matrix_hc_im(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_local_batch'
 
-      INTEGER                                            :: first, handle, i, j, nbatch, nchannels, &
-                                                            npasses, nworkers, pass
+      INTEGER                                            :: col, first, handle, i, j, nbatch, &
+                                                            nchannels, npasses, nworkers, pass
       LOGICAL                                            :: ref
       TYPE(qs_ot_local_work_type), ALLOCATABLE           :: work(:)
 
       CPASSERT(qs_ot_local_channels(qs_ot_env))
       ref = qs_ot_env(1)%settings%ot_algorithm == 'REF'
-      npasses = 1
-      IF (PRESENT(matrix_hc_physical)) THEN
-         CPASSERT(PRESENT(matrix_hc_physical_im))
-         npasses = 2
-      END IF
       nchannels = SIZE(qs_ot_env)
+      IF (PRESENT(local_hc)) THEN
+         CPASSERT(SIZE(local_hc) == nchannels)
+         npasses = SIZE(local_hc(1)%scale, 2)
+      ELSE
+         CPASSERT(PRESENT(matrix_hc) .AND. PRESENT(matrix_hc_im))
+         npasses = 1
+      END IF
 
       CALL timeset(routineN, handle)
       nworkers = 1
@@ -2497,19 +2505,25 @@ CONTAINS
          DO j = 1, nbatch
             i = first + j - 1
             IF (.NOT. ref) CALL qs_ot_prepare_complex_tangent_metric(qs_ot_env(i))
-            CALL qs_ot_load_local_work(work(j), qs_ot_env(i), matrix_hc(i)%matrix, matrix_hc_im(i)%matrix)
+            CALL qs_ot_load_local_work(work(j), qs_ot_env(i))
+            IF (PRESENT(local_hc)) THEN
+               CPASSERT(ALL(SHAPE(local_hc(i)%scale) == [work(j)%k, npasses]))
+            ELSE
+               CALL copy_dbcsr_to_local(matrix_hc(i)%matrix, matrix_hc_im(i)%matrix, work(j)%hc)
+            END IF
             work(j)%filtered = ref .AND. qs_ot_env(i)%settings%eps_irac_filter_matrix > 0.0_dp
          END DO
          DO pass = 1, npasses
-            IF (pass == 2) THEN
-               DO j = 1, nbatch
-                  i = first + j - 1
-                  CALL copy_dbcsr_to_local(matrix_hc_physical(i)%matrix, matrix_hc_physical_im(i)%matrix, work(j)%hc)
-               END DO
-            END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) &
-!$OMP SHARED(work,nbatch,ref,pass,npasses)
+!$OMP SHARED(work,nbatch,ref,pass,npasses,local_hc,first) PRIVATE(i,col)
             DO j = 1, nbatch
+               IF (PRESENT(local_hc)) THEN
+                  ! Rotations overwrite the worker's H*C, so each pass starts from the same product.
+                  i = first + j - 1
+                  DO col = 1, work(j)%k
+                     work(j)%hc(:, col) = local_hc(i)%hc(1:work(j)%n, col)*local_hc(i)%scale(col, pass)
+                  END DO
+               END IF
                IF (ref) THEN
                   CALL qs_ot_complex_multiply_local('N', 'N', work(j)%x, work(j)%sinp, work(j)%c0, work(j)%gemm_ctx)
                END IF
@@ -2676,13 +2690,10 @@ CONTAINS
 !> \brief Reuse one worker's scratch and pack the local kernel inputs.
 !> \param w worker storage
 !> \param qs_ot_env channel with an already prepared tangent metric
-!> \param matrix_hc real orbital gradient
-!> \param matrix_hc_im imaginary orbital gradient
 ! **************************************************************************************************
-   SUBROUTINE qs_ot_load_local_work(w, qs_ot_env, matrix_hc, matrix_hc_im)
+   SUBROUTINE qs_ot_load_local_work(w, qs_ot_env)
       TYPE(qs_ot_local_work_type), INTENT(INOUT)         :: w
       TYPE(qs_ot_type), INTENT(IN)                       :: qs_ot_env
-      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_hc, matrix_hc_im
 
       INTEGER                                            :: k, n, o
 
@@ -2692,7 +2703,6 @@ CONTAINS
          IF (SIZE(w%hc, 1) /= n .OR. SIZE(w%hc, 2) /= k) DEALLOCATE (w%hc)
       END IF
       IF (.NOT. ALLOCATED(w%hc)) ALLOCATE (w%hc(n, k))
-      CALL copy_dbcsr_to_local(matrix_hc, matrix_hc_im, w%hc)
       CALL copy_dbcsr_to_local(qs_ot_env%matrix_x, qs_ot_env%matrix_x_im, w%x)
       CALL copy_dbcsr_to_local(qs_ot_env%matrix_sx, qs_ot_env%matrix_sx_im, w%sx)
       w%do_rotation = qs_ot_env%settings%do_rotation
