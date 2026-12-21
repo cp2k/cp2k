@@ -253,7 +253,8 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
   # Activate ROCm (HIP) in the spack configuration file if requested. The ROCm packages are
   # taken from the ROCm installation (ROCM_PATH) as external packages, since building ROCm with
   # Spack would take hours. The CP2K dependencies with AMD GPU support are built with +rocm
-  # and all packages get the AMD GPU target (amdgpu_target) of the selected GPU model.
+  # and all packages get the AMD GPU target (amdgpu_target) of the selected GPU model, if
+  # their recipe provides it (COSMA and SpLA have only a rocm variant).
   if [[ -n "${AMDGPU_TARGET:-}" ]]; then
     ROCM_EXTERNALS=""
     for package in comgr hip hipblas hipblas-common hipcub hipfft hipify-clang hiprand hipsolver \
@@ -271,7 +272,8 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     sed -E \
       -e "/^  packages:\$/a\\${ROCM_EXTERNALS:2}" \
       -e "0,/\"~rocm\"/s//\"~rocm\"\\n        - \"amdgpu_target=${AMDGPU_TARGET}\"/" \
-      -e "/^\s*-\s+\"(cosma|dbcsr|dla-future|elpa|sirius|spfft|spla)@/ s/\"\$/ +rocm amdgpu_target=${AMDGPU_TARGET}\"/" \
+      -e "/^\s*-\s+\"(dbcsr|dla-future|elpa|sirius|spfft)@/ s/\"\$/ +rocm amdgpu_target=${AMDGPU_TARGET}\"/" \
+      -e "/^\s*-\s+\"(cosma|spla)@/ s/\"\$/ +rocm\"/" \
       -i "${CP2K_CONFIG_FILE}"
     echo -e "\nThe CP2K dependencies will be built with ROCm ${ROCM_VERSION} support (amdgpu_target=${AMDGPU_TARGET})"
   fi
