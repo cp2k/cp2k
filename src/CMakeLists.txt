@@ -180,26 +180,31 @@ set(CP2K_GPU_DFLAGS
 # ##############################################################################
 
 add_fypp_sources(CP2K_SRCS ${CP2K_SRCS_F})
-add_fypp_sources(CP2K_PROGS_F_FYPP ${CP2K_PROGS_F})
+# Executable targets compile original program paths directly; exclude them from
+# plain-source skipping and its guard so they stay consistent with
+# add_executable.
+add_fypp_sources(CP2K_PROGS_F_FYPP ALWAYS_FYPP ${CP2K_PROGS_F})
 
 # Intel oneAPI workarounds for known compiler optimization bugs
 if(CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
   set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/hfxbase/hfx_contraction_methods.F
     ${CMAKE_CURRENT_BINARY_DIR}/hfxbase/hfx_contraction_methods.F
+    ${CMAKE_CURRENT_SOURCE_DIR}/hfxbase/hfx_contract_block.F
     ${CMAKE_CURRENT_BINARY_DIR}/hfxbase/hfx_contract_block.F
     PROPERTIES COMPILE_FLAGS "${COMPILE_FLAGS} -O1")
   if(CMAKE_Fortran_COMPILER_ID STREQUAL "Intel")
     set_source_files_properties(
+      ${CMAKE_CURRENT_SOURCE_DIR}/aobasis/paw_basis_types.F
       ${CMAKE_CURRENT_BINARY_DIR}/aobasis/paw_basis_types.F
+      ${CMAKE_CURRENT_SOURCE_DIR}/mp2_optimize_ri_basis.F
       ${CMAKE_CURRENT_BINARY_DIR}/mp2_optimize_ri_basis.F
       PROPERTIES COMPILE_FLAGS "${COMPILE_FLAGS} -O1")
   endif()
 endif()
 
-# set the __SHORT_FILE__ per file for CP2K sources
-foreach(cp2k_src ${CP2K_SRCS} ${CP2K_PROGS_F_FYPP})
-  # add_fypp_sources returns a path in the current binary dir
-  file(RELATIVE_PATH short_file "${CMAKE_BINARY_DIR}/src" "${cp2k_src}")
+# set the __SHORT_FILE__ per file for CP2K library sources
+foreach(cp2k_src short_file IN ZIP_LISTS CP2K_SRCS CP2K_SRCS_F)
   set_source_files_properties(
     ${cp2k_src} PROPERTIES COMPILE_DEFINITIONS __SHORT_FILE__="${short_file}")
 endforeach()
@@ -215,6 +220,7 @@ else()
   add_library(cp2k STATIC
               "${CP2K_SRCS};${CP2K_SRCS_C};${CP2K_SRCS_GPU};${CP2K_SRCS_CPP}")
 endif()
+add_dependencies(cp2k cp2k_check_plain_fypp)
 
 # Current CUB and rocPRIM require C++17. Keep other kernels unchanged.
 if(CP2K_ENABLE_ECP_GPU)
@@ -335,8 +341,10 @@ add_custom_target(
   BYPRODUCTS ${CP2K_BUILD_INFO_FILE}
   COMMENT "Updating CP2K build timestamp and git revision"
   VERBATIM)
-set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/cp2k_info.F
-                            PROPERTIES OBJECT_DEPENDS "${CP2K_BUILD_INFO_FILE}")
+set_source_files_properties(
+  ${CMAKE_CURRENT_SOURCE_DIR}/cp2k_info.F
+  ${CMAKE_CURRENT_BINARY_DIR}/cp2k_info.F PROPERTIES OBJECT_DEPENDS
+                                                     "${CP2K_BUILD_INFO_FILE}")
 
 # The data folder is installed to a destination relative to the installation
 # prefix by default, whereas the CP2K binaries need its absolute path
