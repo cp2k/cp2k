@@ -13,7 +13,6 @@
 !> \author Joost VandeVondele (06.2002)
 ! **************************************************************************************************
 MODULE qs_ot
-   USE arnoldi_api,                     ONLY: arnoldi_extremal
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_type, dbcsr_filter, &
         dbcsr_finalize, dbcsr_get_block_p, dbcsr_get_info, dbcsr_init_p, &
@@ -819,9 +818,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_get_p'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
-      INTEGER                                            :: handle, k, max_iter, n
-      LOGICAL                                            :: converged
-      REAL(KIND=dp)                                      :: max_ev, min_ev, threshold
+      INTEGER                                            :: handle, k, n
 
       CALL timeset(routineN, handle)
 
@@ -832,12 +829,8 @@ CONTAINS
                           qs_ot_env%matrix_p)
 
       ! get an upper bound for the largest eigenvalue
-      ! try using lancos first and fall back to gershgorin norm if it fails
-      max_iter = 30; threshold = 1.0E-03_dp
-      CALL arnoldi_extremal(qs_ot_env%matrix_p, max_ev, min_ev, converged, threshold, max_iter)
-      qs_ot_env%largest_eval_upper_bound = MAX(max_ev, ABS(min_ev))
-
-      IF (.NOT. converged) qs_ot_env%largest_eval_upper_bound = dbcsr_gershgorin_norm(qs_ot_env%matrix_p)
+      qs_ot_env%largest_eval_upper_bound = MIN(dbcsr_frobenius_norm(qs_ot_env%matrix_p), &
+                                               dbcsr_gershgorin_norm(qs_ot_env%matrix_p))
       CALL decide_strategy(qs_ot_env)
       IF (qs_ot_env%do_taylor) THEN
          CALL qs_ot_p2m_taylor(qs_ot_env)

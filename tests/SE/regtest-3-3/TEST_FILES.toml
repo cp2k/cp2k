@@ -1,5 +1,5 @@
 # MD with wavefunction extrapolation methods
-"wfn_ex1.inp" = [{matcher = "M003", tol = 5e-14, ref = -636.12635377881054}]
+"wfn_ex1.inp" = [{matcher = "M003", tol = 5e-14, ref = -636.1263537786638}]
 "wfn_ex2.inp" = [{matcher = "M003", tol = 3e-14, ref = -636.12635360967624}]
 "wfn_ex3.inp" = [{matcher = "M003", tol = 3e-14, ref = -636.12635356503336}]
 "wfn_ex4.inp" = [{matcher = "M003", tol = 3e-14, ref = -636.12635359100534}]
