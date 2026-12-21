@@ -1238,6 +1238,74 @@ class   = 'GenericMatcher'
 pattern = 'HOMO-LUMO gap in evGW0 iteration  3 (eV)'
 column  = 8
 
+# evGW0 with PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat, energies in G after the second cycle:
+# lowest of all virtual MOs (also those that keep their SCF energy) - highest of all occupied MOs
+[E_evGW0_peak_weighted_gap]
+class   = 'GenericMatcher'
+pattern = 'Gap_eV cycle     2:'
+column  = 5
+
+# evGW0 with PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat: peak-weighted energy of MO 1 after the second cycle
+[E_evGW0_peak_weighted_mo_1]
+class   = 'GenericMatcher'
+pattern = '^    2      1 occ'
+regex   = true
+column  = 6
+
+# PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat, energies of the first cycle (the one-shot energies):
+# lowest of all virtual MOs - highest of all occupied MOs
+[E_peak_weighted_gap_cycle_1]
+class   = 'GenericMatcher'
+pattern = 'Gap_eV cycle     1:'
+column  = 5
+
+# evGW0 with PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat: the cycle in which the largest absolute update
+# of a corrected MO was smaller than EPS_ITER; only a converged run writes this line
+[N_evGW0_peak_weighted_converged_cycle]
+class   = 'GenericMatcher'
+pattern = 'Converged in cycle'
+column  = 5
+
+# evGW0 with PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat: largest absolute update of a corrected MO in the
+# last cycle, the number that is compared with EPS_ITER
+[E_evGW0_peak_weighted_last_update]
+class   = 'GenericMatcher'
+pattern = 'Largest_update_eV cycle'
+column  = 5
+
+# evGW0 with PEAK_WEIGHTED_GW, main output: number of cycles of a run that reached SC_GW0_ITER without convergence;
+# only such a run prints this line
+[N_evGW0_peak_weighted_not_converged]
+class   = 'GenericMatcher'
+pattern = 'Peak-weighted evGW0 NOT converged after'
+column  = 6
+
+# PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat: EPS_ITER of the run in eV
+[E_peak_weighted_eps_iter]
+class   = 'GenericMatcher'
+pattern = 'EPS_ITER_eV:'
+column  = 3
+
+# PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat, energies after the last cycle:
+# lowest of all virtual MOs (also those that keep their SCF energy) - highest of all occupied MOs
+[E_peak_weighted_gap_last_cycle]
+class   = 'GenericMatcher'
+pattern = 'Gap_eV cycle'
+column  = 5
+
+# PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat: index of the virtual MO of the gap after the last cycle
+[N_peak_weighted_gap_last_cycle_virtual_mo]
+class   = 'GenericMatcher'
+pattern = 'Gap_eV cycle'
+column  = 8
+
+# PEAK_WEIGHTED_GW, file GW_peak_weighted_energies.dat: peak-weighted energy of MO 2 after the last cycle
+[E_peak_weighted_mo_2_last_cycle]
+class   = 'GenericMatcher'
+pattern = '^ +\d+ +2 occ'
+regex   = true
+column  = 6
+
 # evGW HOMO-LUMO gap of molecule
 [E_evGW_gap]
 class   = 'GenericMatcher'
