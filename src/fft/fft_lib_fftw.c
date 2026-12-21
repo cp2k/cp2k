@@ -1039,6 +1039,21 @@ void fft_fftw_finalize_lib(const char *wisdom_file, const cp_mpi_comm_t comm) {
 bool fft_fftw_lib_has_guru_interface() { return has_guru_interface; }
 
 /*******************************************************************************
+ * \brief Whether the FFTW library can export and import wisdom. The FFTW
+ *        interface of MKL has these functions, but they export nothing.
+ ******************************************************************************/
+bool fft_fftw_lib_has_wisdom() {
+#if defined(__FFTW3)
+  char *const wisdom = fftw_export_wisdom_to_string();
+  const bool has_wisdom = (wisdom != NULL);
+  free(wisdom);
+  return has_wisdom;
+#else
+  return false;
+#endif
+}
+
+/*******************************************************************************
  * \brief Allocate buffer of type double.
  * \param length Number of elements.
  * \param buffer Buffer pointer.
