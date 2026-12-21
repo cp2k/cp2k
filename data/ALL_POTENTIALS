@@ -157,7 +157,131 @@ Kr ALLELECTRON ALL
     8   18   10
      0.50000000    0
 #
+Rb ALLELECTRON ALL
+    9   18   10
+     0.50000000    0
+#
+Sr ALLELECTRON ALL
+   10   18   10
+     0.50000000    0
+#
+Y  ALLELECTRON ALL
+   10   18   11
+     0.50000000    0
+#
+Zr ALLELECTRON ALL
+   10   18   12
+     0.50000000    0
+#
+Nb ALLELECTRON ALL
+    9   18   14
+     0.50000000    0
+#
+Mo ALLELECTRON ALL
+    9   18   15
+     0.50000000    0
+#
+Tc ALLELECTRON ALL
+   10   18   15
+     0.50000000    0
+#
+Ru ALLELECTRON ALL
+    9   18   17
+     0.50000000    0
+#
+Rh ALLELECTRON ALL
+    9   18   18
+     0.50000000    0
+#
+Pd ALLELECTRON ALL
+    8   18   20
+     0.50000000    0
+#
+Ag ALLELECTRON ALL
+    9   18   20
+     0.50000000    0
+#
+Cd ALLELECTRON ALL
+   10   18   20
+     0.50000000    0
+#
+In ALLELECTRON ALL
+   10   19   20
+     0.50000000    0
+#
+Sn ALLELECTRON ALL
+   10   20   20
+     0.50000000    0
+#
+Sb ALLELECTRON ALL
+   10   21   20
+     0.50000000    0
+#
+Te ALLELECTRON ALL
+   10   22   20
+     0.50000000    0
+#
 I  ALLELECTRON ALL
    10   23   20
+     0.50000000    0
+#
+Xe ALLELECTRON ALL
+   10   24   20
+     0.50000000    0
+#
+Cs ALLELECTRON ALL
+   11   24   20
+     0.50000000    0
+#
+Ba ALLELECTRON ALL
+   12   24   20
+     0.50000000    0
+#
+Hf ALLELECTRON ALL
+   12   24   22   14
+     0.50000000    0
+#
+Ta ALLELECTRON ALL
+   12   24   23   14
+     0.50000000    0
+#
+W  ALLELECTRON ALL
+   12   24   24   14
+     0.50000000    0
+#
+Re ALLELECTRON ALL
+   12   24   25   14
+     0.50000000    0
+#
+Os ALLELECTRON ALL
+   12   24   26   14
+     0.50000000    0
+#
+Ir ALLELECTRON ALL
+   12   24   27   14
+     0.50000000    0
+#
+Pt ALLELECTRON ALL
+   11   24   29   14
+     0.50000000    0
+#
+Au ALLELECTRON ALL
+   11   24   30   14
+     0.50000000    0
+#
+Hg ALLELECTRON ALL
+   12   24   30   14
+     0.50000000    0
+#
+Tl ALLELECTRON ALL
+   12   25   30   14
+     0.50000000    0
+#
+Pb ALLELECTRON ALL
+   12   26   30   14
+     0.50000000    0
+#
+Bi ALLELECTRON ALL
+   12   27   30   14
      0.50000000    0
 #

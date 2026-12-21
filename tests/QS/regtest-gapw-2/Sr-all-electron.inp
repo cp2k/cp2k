@@ -1,0 +1,52 @@
+# Sr atom in a cubic cell of 5 Angstrom, all-electron GAPW with the all-electron entry of Sr in POTENTIAL (PBE, non-relativistic)
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT Sr-all-electron
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_ALL_ELECTRON_Sr
+    POTENTIAL_FILE_NAME POTENTIAL
+    &MGRID
+      CUTOFF 100
+      REL_CUTOFF 30
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-8
+      METHOD GAPW
+    &END QS
+    &SCF
+      CHOLESKY OFF
+      EPS_EIGVAL 1.0E-7
+      EPS_SCF 1.0E-5
+      MAX_SCF 50
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.2
+        BETA 0.5
+        GMIX_P T
+        METHOD BROYDEN_MIXING
+        NBROYDEN 8
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 5.0 5.0 5.0
+    &END CELL
+    &COORD
+      Sr 0.0 0.0 0.0
+    &END COORD
+    &KIND Sr
+      BASIS_SET aug-SZV-MOLOPT-ae-tier-1-CV20
+      POTENTIAL ALL
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
