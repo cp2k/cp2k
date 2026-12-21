@@ -33,14 +33,17 @@ MODULE qs_dispersion_nonloc
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
-                                              dp
+                                              dp,&
+                                              int_8
    USE mathconstants,                   ONLY: pi,&
                                               rootpi
    USE message_passing,                 ONLY: mp_para_env_type
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
-   USE pw_grid_types,                   ONLY: HALFSPACE,&
+   USE pw_grid_types,                   ONLY: FULLSPACE,&
+                                              HALFSPACE,&
                                               pw_grid_type
+   USE pw_grids,                        ONLY: pw_grid_compare
    USE pw_methods,                      ONLY: pw_axpy,&
                                               pw_copy,&
                                               pw_derive,&
@@ -555,46 +558,87 @@ CONTAINS
    END SUBROUTINE qs_fxc_nlvdw_fdiff
 
 ! **************************************************************************************************
+!> \brief Check whether R -> G -> R between pw_pool and xc_pw_pool is an identity in exact arithmetic
+!> \param pw_pool ...
+!> \param xc_pw_pool ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION is_same_lossless_grid(pw_pool, xc_pw_pool) RESULT(res)
+      TYPE(pw_pool_type), INTENT(IN)                     :: pw_pool, xc_pw_pool
+      LOGICAL                                            :: res
+
+      ASSOCIATE (grid => pw_pool%pw_grid)
+         res = pw_grid_compare(grid, xc_pw_pool%pw_grid) .AND. .NOT. grid%spherical .AND. &
+               ((grid%grid_span == FULLSPACE .AND. grid%ngpts_cut == grid%ngpts) .OR. &
+                (grid%grid_span == HALFSPACE .AND. &
+                 ALL(grid%bounds(2, :) == -grid%bounds(1, :)) .AND. &
+                 2_int_8*grid%ngpts_cut - 1_int_8 == grid%ngpts))
+      END ASSOCIATE
+   END FUNCTION is_same_lossless_grid
+
+! **************************************************************************************************
 !> \brief Transform the input density to a 1d grid used by the nl-vdW routines
 !> \param rho_r ...
 !> \param rho ...
 !> \param drho ...
 !> \param pw_pool ...
 !> \param xc_pw_pool ...
+!> \param rho_g optional reciprocal-space spin density matching rho_r on xc_pw_pool
 ! **************************************************************************************************
-   SUBROUTINE prepare_nlvdw_density(rho_r, rho, drho, pw_pool, xc_pw_pool)
+   SUBROUTINE prepare_nlvdw_density(rho_r, rho, drho, pw_pool, xc_pw_pool, rho_g)
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       REAL(KIND=dp), DIMENSION(:)                        :: rho
       REAL(KIND=dp), DIMENSION(:, :)                     :: drho
       TYPE(pw_pool_type), POINTER                        :: pw_pool, xc_pw_pool
+      TYPE(pw_c1d_gs_type), DIMENSION(:), OPTIONAL, &
+         POINTER                                         :: rho_g
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_nlvdw_density'
 
       INTEGER                                            :: handle, i, idir, ispin, np, nspins, p, &
                                                             q, r, s
       INTEGER, DIMENSION(3)                              :: hi, lo, n
-      TYPE(pw_c1d_gs_type)                               :: rho_g, rho_tot_g, tmp_g
+      LOGICAL                                            :: have_rho_g, skip_r_roundtrip
+      TYPE(pw_c1d_gs_type)                               :: rho_g_tmp, rho_tot_g, tmp_g
       TYPE(pw_r3d_rs_type)                               :: tmp_r
 
       CALL timeset(routineN, handle)
 
       nspins = SIZE(rho_r)
+      have_rho_g = .FALSE.
+      IF (PRESENT(rho_g)) have_rho_g = ASSOCIATED(rho_g)
+      skip_r_roundtrip = is_same_lossless_grid(pw_pool, xc_pw_pool)
 
       CALL pw_pool%create_pw(tmp_g)
       CALL pw_pool%create_pw(tmp_r)
+      CALL pw_pool%create_pw(rho_tot_g)
 
       ! Sum the spin densities on the vdW grid
       ! before transforming or differentiating.
-      CALL xc_pw_pool%create_pw(rho_g)
-      CALL pw_pool%create_pw(rho_tot_g)
-      CALL pw_zero(rho_tot_g)
-      DO ispin = 1, nspins
-         CALL pw_transfer(rho_r(ispin), rho_g)
-         CALL pw_copy(rho_g, tmp_g)
-         CALL pw_axpy(tmp_g, rho_tot_g, 1._dp)
-      END DO
-      CALL pw_transfer(rho_tot_g, tmp_r)
-      CALL xc_pw_pool%give_back_pw(rho_g)
+      IF (skip_r_roundtrip) THEN
+         CALL pw_copy(rho_r(1), tmp_r)
+         DO ispin = 2, nspins
+            CALL pw_axpy(rho_r(ispin), tmp_r, 1._dp)
+         END DO
+         IF (have_rho_g) THEN
+            CALL pw_copy(rho_g(1), rho_tot_g)
+            DO ispin = 2, nspins
+               CALL pw_axpy(rho_g(ispin), rho_tot_g, 1._dp)
+            END DO
+         ELSE
+            CALL pw_transfer(tmp_r, rho_tot_g)
+         END IF
+      ELSE
+         CALL xc_pw_pool%create_pw(rho_g_tmp)
+         CALL pw_zero(rho_tot_g)
+         DO ispin = 1, nspins
+            CALL pw_transfer(rho_r(ispin), rho_g_tmp)
+            CALL pw_copy(rho_g_tmp, tmp_g)
+            CALL pw_axpy(tmp_g, rho_tot_g, 1._dp)
+         END DO
+         CALL pw_transfer(rho_tot_g, tmp_r)
+         CALL xc_pw_pool%give_back_pw(rho_g_tmp)
+      END IF
 
       np = SIZE(tmp_r%array)
       CPASSERT(np == SIZE(rho))
@@ -723,6 +767,14 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       nspins = SIZE(vxc_rho)
+
+      IF (is_same_lossless_grid(pw_pool, xc_pw_pool)) THEN
+         DO ispin = 1, nspins
+            CALL pw_axpy(vxc_r, vxc_rho(ispin), 1._dp)
+         END DO
+         CALL timestop(handle)
+         RETURN
+      END IF
 
       CALL pw_pool%create_pw(tmp_g)
       CALL pw_transfer(vxc_r, tmp_g)
