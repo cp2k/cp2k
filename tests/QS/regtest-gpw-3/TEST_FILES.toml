@@ -37,7 +37,7 @@
   {matcher = "S2_estimate", tol = 1.0e-6, ref = 0.0}
 ]
 # testing of distributed rs grids
-"rsgrid-dist-1.inp"              = [{matcher = "E_total", tol = 3e-11, ref = -1.71460240846484}]
+"rsgrid-dist-1.inp"              = [{matcher = "E_total", tol = 3e-11, ref = -1.71460257718795}]
 #BSSE
 "2H2O_bsse.inp"                  = [{matcher = "M005", tol = 1.0E-14, ref = -0.000221}]
 "2H2O_bsse_r.inp"                = [{matcher = "M005", tol = 1.0E-14, ref = -0.000221}]

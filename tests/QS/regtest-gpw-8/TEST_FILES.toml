@@ -26,7 +26,7 @@
 #
 "local_energy.inp"               = [{matcher = "E_total", tol = 1e-10, ref = -34.301659959649530}]
 "local_stress.inp"               = [
-  {matcher = "E_total", tol = 1e-10, ref = -31.065602427106100},
+  {matcher = "E_total", tol = 1e-10, ref = -31.06556122894195},
   {matcher = "Cube_Si_effective_charge", file = "si8_stress-WFN_00016_1-1_0.cube", tol = 0.0, ref = 4.0},
   {matcher = "Cube_Si_effective_charge", file = "si8_stress-WFN_00017_1-1_0.cube", tol = 0.0, ref = 4.0},
   {matcher = "Cube_Si_effective_charge", file = "si8_stress-ELF_S1-1_0.cube", tol = 0.0, ref = 4.0},

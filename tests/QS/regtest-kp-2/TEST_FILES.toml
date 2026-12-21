@@ -22,4 +22,5 @@
 "ccn4.inp"          = [{matcher = "M069", tol = 1.0E-04, ref = 3.7586}]
 "cc2_lri.inp"       = [{matcher = "E_total", tol = 8.0E-10, ref = -55.63725190467995}]
 "cc2_lri_kpsym.inp" = [{matcher = "E_total", tol = 8.0E-10, ref = -55.63725190467995}]
+"GaAs_eps_ppnl.inp" = [{matcher = "E_total", tol = 1.0E-09, ref = -80.926895443305128}]
 #EOF
