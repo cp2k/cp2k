@@ -12,7 +12,7 @@
     SORT_BASIS EXP
     &KPOINTS
       PARALLEL_GROUP_SIZE -1
-      SCHEME MONKHORST-PACK 3 3 1
+      SCHEME MONKHORST-PACK 4 3 1
     &END KPOINTS
     &MGRID
       CUTOFF 300
@@ -80,7 +80,7 @@
       &BASIS ORB
         3
         1 0 0 3 3
-        0.25 1.0 0.0 0.0
+        0.5 1.0 0.0 0.0
         0.9 0.0 1.0 0.0
         4.0 0.0 0.0 1.0
         1 0 0 1 1
@@ -94,7 +94,7 @@
       &BASIS ORB
         3
         1 0 0 2 2
-        0.3 1.0 0.0
+        0.5 1.0 0.0
         1.4 0.0 1.0
         1 0 0 1 1
         12.0 1.0

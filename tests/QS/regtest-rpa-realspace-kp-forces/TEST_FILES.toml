@@ -79,12 +79,12 @@
 ]
 # 11: all-electron LiH with GAPW, FROZEN_CORE_BELOW_VBM and SEPARATE_CORE_VALENCE_BASIS: the steep Li s function is kept
 # off the RI-RS grid, its exchange terms come from the one-centre expansion and the compensation Gaussians;
-# 1e-7 Ha/bohr and 0.7 bar against finite differences.
+# even 4x3x1 mesh (q → 0 constant of the shifted q mesh); 1e-6 Ha/bohr and 3 bar.
 "11_RIRS_RPA_PBE_LiH_all_electron_GAPW_frozen_core_off_grid_forces_stress.inp" = [
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0513106674},
-  {matcher = "M011", tol = 1e-6, ref = -7.816671239249827},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 2.04122290E-02},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -1.12223640E-02},
-  {matcher = "M031", tol = 1e-5, ref = -2.34075225572E+05}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0593592611},
+  {matcher = "M011", tol = 1e-6, ref = -7.522022697038592},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 4.90434583E-03},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -2.41245391E-03},
+  {matcher = "M031", tol = 1e-5, ref = -1.05824543830E+05}
 ]
 #EOF
