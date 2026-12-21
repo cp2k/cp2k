@@ -51,7 +51,8 @@ MODULE qs_scf
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_p_type,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_cfm
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_get_info, &
@@ -111,7 +112,6 @@ MODULE qs_scf
                                               kpoint_initialize_mos
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_env_type,&
-                                              kpoint_ot_operator_type,&
                                               kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
@@ -2266,15 +2266,14 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: occupation_signature
       REAL(KIND=dp), DIMENSION(:), POINTER               :: occupation_numbers
       TYPE(cp_cfm_p_type), ALLOCATABLE                   :: local_h(:), local_s(:)
+      TYPE(cp_cfm_type), POINTER                         :: matrix_h
+      TYPE(cp_cfm_type), TARGET                          :: h_work
       TYPE(dbcsr_p_type), ALLOCATABLE                    :: local_c(:, :)
-      TYPE(dbcsr_type), POINTER                          :: matrix_h_im, matrix_h_re, matrix_s_im, &
-                                                            matrix_s_re, matrix_t_im, matrix_t_re
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (kp, matrix_h_im, matrix_h_re, matrix_s_im, matrix_s_re, matrix_t_im, matrix_t_re, &
-               occupation_numbers)
+      NULLIFY (kp, matrix_h, occupation_numbers)
       CPASSERT(ASSOCIATED(scf_env%qs_ot_env))
       CPASSERT(ASSOCIATED(kpoints))
 
@@ -2349,10 +2348,6 @@ CONTAINS
          CPASSERT(ALLOCATED(kp%ot_hmat))
          CPASSERT(ASSOCIATED(kp%ot_smat%cfm%matrix_struct))
          ikpoint = kp%nkpoint
-         CALL kpoint_operator_get_local(kp%ot_smat, matrix_s_re, matrix_s_im)
-         IF (prec_type == ot_precond_full_kinetic) THEN
-            CALL kpoint_operator_get_local(kp%ot_tmat, matrix_t_re, matrix_t_im)
-         END IF
          DO ispin = 1, nspin_ot
             ot_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot)
             IF (ispin > 1 .AND. &
@@ -2374,26 +2369,16 @@ CONTAINS
                                              scf_env%ot_preconditioner(ot_channel)%preconditioner)
                CYCLE
             END IF
-            IF (prec_type == ot_precond_fermi_low_rank .OR. &
-                prec_type == ot_precond_full_all .OR. &
-                prec_type == ot_precond_full_all_covariant .OR. &
-                prec_type == ot_precond_full_single .OR. &
-                prec_type == ot_precond_full_single_inverse) THEN
-               ks_spin = MIN(ispin, SIZE(kp%ot_hmat))
-               IF (ALLOCATED(kpoints%hubbard_v)) THEN
-                  BLOCK
-                     TYPE(kpoint_ot_operator_type) :: h
-
-                     ! Keep the cached KS operator unchanged when adding the Hubbard potential.
-                     CALL cp_cfm_create(h%cfm, kp%ot_hmat(ks_spin)%cfm%matrix_struct)
-                     CALL cp_cfm_to_cfm(kp%ot_hmat(ks_spin)%cfm, h%cfm)
-                     CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ks_spin), cmat=h%cfm)
-                     CALL kpoint_operator_get_local(h, matrix_h_re, matrix_h_im)
-                     CALL cp_cfm_release(h%cfm)
-                  END BLOCK
-               ELSE
-                  CALL kpoint_operator_get_local(kp%ot_hmat(ks_spin), matrix_h_re, matrix_h_im)
-               END IF
+            ks_spin = MIN(ispin, SIZE(kp%ot_hmat))
+            matrix_h => kp%ot_hmat(ks_spin)%cfm
+            IF (ALLOCATED(kpoints%hubbard_v) .AND. prec_type /= ot_precond_full_kinetic .AND. &
+                prec_type /= ot_precond_s_inverse) THEN
+               ! The physical +U operator need not share the real-space sparsity pattern.
+               ! Add it to a dense copy so the cached KS operator stays unchanged.
+               CALL cp_cfm_create(h_work, matrix_h%matrix_struct)
+               CALL cp_cfm_to_cfm(matrix_h, h_work)
+               CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ks_spin), cmat=h_work)
+               matrix_h => h_work
             END IF
             SELECT CASE (prec_type)
             CASE (ot_precond_fermi_low_rank)
@@ -2401,7 +2386,7 @@ CONTAINS
                   scf_env%ot_preconditioner(ot_channel)%preconditioner, &
                   scf_env%qs_ot_env(ot_channel)%matrix_c0, &
                   scf_env%qs_ot_env(ot_channel)%matrix_c0_im, &
-                  matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, &
+                  matrix_h, kp%ot_smat%cfm, &
                   scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                   scf_env%qs_ot_env(ot_channel)%settings%fermi_low_rank_max_rank, &
                   scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
@@ -2410,13 +2395,13 @@ CONTAINS
                   scf_env%ot_preconditioner(ot_channel)%preconditioner, &
                   scf_env%qs_ot_env(ot_channel)%matrix_c0, &
                   scf_env%qs_ot_env(ot_channel)%matrix_c0_im, &
-                  matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, &
+                  matrix_h, kp%ot_smat%cfm, &
                   scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                   scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
             CASE (ot_precond_full_single)
                CALL make_preconditioner_complex_full_single( &
                   scf_env%ot_preconditioner(ot_channel)%preconditioner, &
-                  matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, &
+                  matrix_h, kp%ot_smat%cfm, &
                   kp%mos(ispin), &
                   scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                   scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
@@ -2436,7 +2421,7 @@ CONTAINS
                      scf_env%ot_preconditioner(ot_channel)%preconditioner, &
                      scf_env%qs_ot_env(ot_channel)%matrix_c0, &
                      scf_env%qs_ot_env(ot_channel)%matrix_c0_im, &
-                     matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, &
+                     matrix_h, kp%ot_smat%cfm, &
                      scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                      scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type, &
                      occupation_signature)
@@ -2446,7 +2431,7 @@ CONTAINS
                      scf_env%ot_preconditioner(ot_channel)%preconditioner, &
                      scf_env%qs_ot_env(ot_channel)%matrix_c0, &
                      scf_env%qs_ot_env(ot_channel)%matrix_c0_im, &
-                     matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, &
+                     matrix_h, kp%ot_smat%cfm, &
                      scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                      scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
                END IF
@@ -2455,32 +2440,26 @@ CONTAINS
                   scf_env%ot_preconditioner(ot_channel)%preconditioner, &
                   scf_env%qs_ot_env(ot_channel)%matrix_c0, &
                   scf_env%qs_ot_env(ot_channel)%matrix_c0_im, &
-                  matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, &
+                  matrix_h, kp%ot_smat%cfm, &
                   scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                   scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
             CASE (ot_precond_full_kinetic)
                CALL make_preconditioner_complex_full_kinetic( &
                   scf_env%ot_preconditioner(ot_channel)%preconditioner, &
-                  matrix_t_re, matrix_t_im, matrix_s_re, matrix_s_im, &
+                  kp%ot_tmat%cfm, kp%ot_smat%cfm, &
                   scf_env%qs_ot_env(ot_channel)%settings%energy_gap, &
                   scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
             CASE (ot_precond_s_inverse)
                CALL make_preconditioner_complex_full_s_inverse( &
                   scf_env%ot_preconditioner(ot_channel)%preconditioner, &
-                  matrix_s_re, matrix_s_im, &
+                  kp%ot_smat%cfm, &
                   scf_env%qs_ot_env(ot_channel)%settings%precond_solver_type)
             END SELECT
             CALL qs_ot_new_preconditioner(scf_env%qs_ot_env(ot_channel), &
                                           scf_env%ot_preconditioner(ot_channel)%preconditioner)
-            IF (ASSOCIATED(matrix_h_re)) CALL dbcsr_release_p(matrix_h_re)
-            IF (ASSOCIATED(matrix_h_im)) CALL dbcsr_release_p(matrix_h_im)
+            IF (ASSOCIATED(matrix_h, h_work)) CALL cp_cfm_release(h_work)
          END DO
-         CALL dbcsr_release_p(matrix_s_re)
-         CALL dbcsr_release_p(matrix_s_im)
-         IF (ASSOCIATED(matrix_t_re)) CALL dbcsr_release_p(matrix_t_re)
-         IF (ASSOCIATED(matrix_t_im)) CALL dbcsr_release_p(matrix_t_im)
       END DO
-
       CALL timestop(handle)
 
    END SUBROUTINE prepare_qs_ot_kpoint_preconditioners

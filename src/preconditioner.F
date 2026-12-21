@@ -22,8 +22,7 @@ MODULE preconditioner
                                               cp_cfm_p_type,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
                                               dbcsr_get_matrix_type,&
@@ -119,8 +118,7 @@ MODULE preconditioner
              make_preconditioner_complex_full_kinetic, &
              make_preconditioner_complex_full_s_inverse, &
              make_preconditioner_complex_full_single, &
-             make_preconditioner_complex_full_single_inverse, restart_preconditioner, &
-             dbcsr_pair_to_cfm
+             make_preconditioner_complex_full_single_inverse, restart_preconditioner
    PUBLIC :: apply_preconditioner, prepare_preconditioner, apply_preconditioner_complex_batch
 
    TYPE full_all_work_type
@@ -940,53 +938,38 @@ CONTAINS
 !> \param preconditioner_env preconditioner storage
 !> \param matrix_c_re real part of the active OT reference orbitals
 !> \param matrix_c_im imaginary part of the active OT reference orbitals
-!> \param matrix_h_re real part of H(k)
-!> \param matrix_h_im imaginary part of H(k)
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_h H(k)
+!> \param matrix_s S(k)
 !> \param energy_gap denominator floor
 !> \param solver_type inverse application selected in the OT input
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_full_all(preconditioner_env, &
                                                    matrix_c_re, matrix_c_im, &
-                                                   matrix_h_re, matrix_h_im, &
-                                                   matrix_s_re, matrix_s_im, &
+                                                   matrix_h, matrix_s, &
                                                    energy_gap, solver_type)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im, matrix_h_re, &
-                                                            matrix_h_im, matrix_s_re, matrix_s_im
+      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'make_preconditioner_complex_full_all'
 
       INTEGER                                            :: handle
-      TYPE(cp_cfm_type)                                  :: matrix_c, matrix_h, matrix_s
+      TYPE(cp_cfm_type)                                  :: matrix_c
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(ASSOCIATED(matrix_c_re))
-      CPASSERT(ASSOCIATED(matrix_c_im))
-      CPASSERT(ASSOCIATED(matrix_h_re))
-      CPASSERT(ASSOCIATED(matrix_h_im))
-      CPASSERT(ASSOCIATED(matrix_s_re))
-      CPASSERT(ASSOCIATED(matrix_s_im))
       IF (solver_type /= ot_precond_solver_default) THEN
          CPABORT('Complex FULL_ALL supports only PRECOND_SOLVER DEFAULT')
       END IF
       CALL dbcsr_pair_to_cfm(matrix_c_re, matrix_c_im, preconditioner_env, &
                              'complex FULL_ALL C', matrix_c)
-      CALL dbcsr_pair_to_cfm(matrix_h_re, matrix_h_im, preconditioner_env, &
-                             'complex FULL_ALL H', matrix_h)
-      CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, preconditioner_env, &
-                             'complex FULL_ALL S', matrix_s)
       CALL make_complex_full_all(preconditioner_env, matrix_c, matrix_h, matrix_s, &
                                  energy_gap=energy_gap)
 
       CALL cp_cfm_release(matrix_c)
-      CALL cp_cfm_release(matrix_s)
-      CALL cp_cfm_release(matrix_h)
 
       CALL timestop(handle)
 
@@ -1068,35 +1051,26 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Construct a complex FULL_SINGLE preconditioner from H(k) and S(k).
 !> \param preconditioner_env preconditioner storage
-!> \param matrix_h_re real part of H(k)
-!> \param matrix_h_im imaginary part of H(k)
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_h H(k)
+!> \param matrix_s S(k)
 !> \param mo_set orbital energy labels defining the occupied edge
 !> \param energy_gap denominator floor
 !> \param solver_type requested inverse solver
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_full_single(preconditioner_env, &
-                                                      matrix_h_re, matrix_h_im, &
-                                                      matrix_s_re, matrix_s_im, &
+                                                      matrix_h, matrix_s, &
                                                       mo_set, energy_gap, solver_type)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_h_re, matrix_h_im, matrix_s_re, &
-                                                            matrix_s_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h, matrix_s
       TYPE(mo_set_type), INTENT(IN)                      :: mo_set
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
 
       INTEGER                                            :: homo
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(cp_cfm_type)                                  :: matrix_h, matrix_s
 
       NULLIFY (eigenvalues)
-      CPASSERT(ASSOCIATED(matrix_h_re))
-      CPASSERT(ASSOCIATED(matrix_h_im))
-      CPASSERT(ASSOCIATED(matrix_s_re))
-      CPASSERT(ASSOCIATED(matrix_s_im))
       IF (solver_type /= ot_precond_solver_default) THEN
          CPABORT('Complex FULL_SINGLE supports only PRECOND_SOLVER DEFAULT')
       END IF
@@ -1104,14 +1078,8 @@ CONTAINS
       CPASSERT(ASSOCIATED(eigenvalues))
       CPASSERT(homo > 0 .AND. homo <= SIZE(eigenvalues))
 
-      CALL dbcsr_pair_to_cfm(matrix_h_re, matrix_h_im, preconditioner_env, &
-                             'complex FULL_SINGLE H', matrix_h)
-      CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, preconditioner_env, &
-                             'complex FULL_SINGLE S', matrix_s)
       CALL make_complex_full_single(preconditioner_env, matrix_h, matrix_s, &
                                     eigenvalues(homo), energy_gap)
-      CALL cp_cfm_release(matrix_s)
-      CALL cp_cfm_release(matrix_h)
 
    END SUBROUTINE make_preconditioner_complex_full_single
 
@@ -1120,25 +1088,22 @@ CONTAINS
 !> \param preconditioner_env preconditioner storage
 !> \param matrix_c_re real part of the active OT reference orbitals
 !> \param matrix_c_im imaginary part of the active OT reference orbitals
-!> \param matrix_h_re real part of H(k)
-!> \param matrix_h_im imaginary part of H(k)
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_h H(k)
+!> \param matrix_s S(k)
 !> \param energy_gap denominator floor
 !> \param max_rank maximum complementary rank, or -1 for the full complement
 !> \param solver_type inverse application selected in the OT input
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_fermi_low_rank( &
-      preconditioner_env, matrix_c_re, matrix_c_im, matrix_h_re, matrix_h_im, &
-      matrix_s_re, matrix_s_im, energy_gap, max_rank, solver_type)
+      preconditioner_env, matrix_c_re, matrix_c_im, matrix_h, matrix_s, energy_gap, max_rank, solver_type)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im, matrix_h_re, &
-                                                            matrix_h_im, matrix_s_re, matrix_s_im
+      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: max_rank, solver_type
 
-      TYPE(cp_cfm_type)                                  :: matrix_c, matrix_h, matrix_s
+      TYPE(cp_cfm_type)                                  :: matrix_c
 
       IF (solver_type /= ot_precond_solver_default) THEN
          CPABORT('Complex FERMI_LOW_RANK supports only PRECOND_SOLVER DEFAULT')
@@ -1146,17 +1111,11 @@ CONTAINS
 
       CALL dbcsr_pair_to_cfm(matrix_c_re, matrix_c_im, preconditioner_env, &
                              'complex FERMI_LOW_RANK C', matrix_c)
-      CALL dbcsr_pair_to_cfm(matrix_h_re, matrix_h_im, preconditioner_env, &
-                             'complex FERMI_LOW_RANK H', matrix_h)
-      CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, preconditioner_env, &
-                             'complex FERMI_LOW_RANK S', matrix_s)
       CALL make_complex_fermi_low_rank( &
          preconditioner_env, matrix_c, matrix_h, matrix_s, energy_gap, &
          max_rank, MAX(fermi_low_rank_min_window, fermi_low_rank_gap_factor*energy_gap), &
          fermi_low_rank_degeneracy_tolerance)
 
-      CALL cp_cfm_release(matrix_s)
-      CALL cp_cfm_release(matrix_h)
       CALL cp_cfm_release(matrix_c)
 
    END SUBROUTINE make_preconditioner_complex_fermi_low_rank
@@ -1166,42 +1125,33 @@ CONTAINS
 !> \param preconditioner_env preconditioner storage
 !> \param matrix_c_re real part of the active OT reference orbitals
 !> \param matrix_c_im imaginary part of the active OT reference orbitals
-!> \param matrix_h_re real part of H(k)
-!> \param matrix_h_im imaginary part of H(k)
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_h H(k)
+!> \param matrix_s S(k)
 !> \param energy_gap denominator floor
 !> \param solver_type inverse application selected in the OT input
 !> \param occupation_signature occupations that define the admissible private gauge
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_full_all_covariant( &
-      preconditioner_env, matrix_c_re, matrix_c_im, matrix_h_re, matrix_h_im, &
-      matrix_s_re, matrix_s_im, energy_gap, solver_type, occupation_signature)
+      preconditioner_env, matrix_c_re, matrix_c_im, matrix_h, matrix_s, energy_gap, solver_type, occupation_signature)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im, matrix_h_re, &
-                                                            matrix_h_im, matrix_s_re, matrix_s_im
+      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: occupation_signature
 
-      TYPE(cp_cfm_type)                                  :: matrix_c, matrix_h, matrix_s
+      TYPE(cp_cfm_type)                                  :: matrix_c
 
       IF (solver_type /= ot_precond_solver_default) THEN
          CPABORT('Complex FULL_ALL_COVARIANT supports only PRECOND_SOLVER DEFAULT')
       END IF
       CALL dbcsr_pair_to_cfm(matrix_c_re, matrix_c_im, preconditioner_env, &
                              'complex FULL_ALL_COVARIANT C', matrix_c)
-      CALL dbcsr_pair_to_cfm(matrix_h_re, matrix_h_im, preconditioner_env, &
-                             'complex FULL_ALL_COVARIANT H', matrix_h)
-      CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, preconditioner_env, &
-                             'complex FULL_ALL_COVARIANT S', matrix_s)
       CALL make_complex_full_all_covariant(preconditioner_env, matrix_c, matrix_h, matrix_s, &
                                            energy_gap, occupation_signature)
 
-      CALL cp_cfm_release(matrix_s)
-      CALL cp_cfm_release(matrix_h)
       CALL cp_cfm_release(matrix_c)
 
    END SUBROUTINE make_preconditioner_complex_full_all_covariant
@@ -1211,152 +1161,82 @@ CONTAINS
 !> \param preconditioner_env preconditioner storage
 !> \param matrix_c_re real part of the occupied reference orbitals
 !> \param matrix_c_im imaginary part of the occupied reference orbitals
-!> \param matrix_h_re real part of H(k)
-!> \param matrix_h_im imaginary part of H(k)
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_h H(k)
+!> \param matrix_s S(k)
 !> \param energy_gap lower spectral bound
 !> \param solver_type requested inverse solver
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_full_single_inverse(preconditioner_env, &
                                                               matrix_c_re, matrix_c_im, &
-                                                              matrix_h_re, matrix_h_im, &
-                                                              matrix_s_re, matrix_s_im, &
+                                                              matrix_h, matrix_s, &
                                                               energy_gap, solver_type)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im, matrix_h_re, &
-                                                            matrix_h_im, matrix_s_re, matrix_s_im
+      TYPE(dbcsr_type), POINTER                          :: matrix_c_re, matrix_c_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
 
-      INTEGER                                            :: k, n
-      TYPE(cp_cfm_type)                                  :: matrix_c, matrix_h, matrix_s
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_mo, fm_struct_square
-      TYPE(cp_fm_type)                                   :: matrix_c_im_fm, matrix_c_re_fm, &
-                                                            matrix_h_im_fm, matrix_h_re_fm, &
-                                                            matrix_s_im_fm, matrix_s_re_fm
+      TYPE(cp_cfm_type)                                  :: matrix_c
 
-      NULLIFY (fm_struct_mo, fm_struct_square)
-      CPASSERT(ASSOCIATED(matrix_c_re))
-      CPASSERT(ASSOCIATED(matrix_c_im))
-      CPASSERT(ASSOCIATED(matrix_h_re))
-      CPASSERT(ASSOCIATED(matrix_h_im))
-      CPASSERT(ASSOCIATED(matrix_s_re))
-      CPASSERT(ASSOCIATED(matrix_s_im))
       IF (solver_type /= ot_precond_solver_default .AND. &
           solver_type /= ot_precond_solver_inv_chol) THEN
          CPABORT("Complex FULL_SINGLE_INVERSE supports only PRECOND_SOLVER DEFAULT/INVERSE_CHOLESKY")
       END IF
-      CALL dbcsr_get_info(matrix_c_re, nfullrows_total=n, nfullcols_total=k)
-      CPASSERT(n > 0 .AND. k > 0 .AND. k <= n)
-
-      CALL cp_fm_struct_create(fm_struct_mo, nrow_global=n, ncol_global=k, &
-                               context=preconditioner_env%ctxt, &
-                               para_env=preconditioner_env%para_env)
-      CALL cp_fm_struct_create(fm_struct_square, nrow_global=n, ncol_global=n, &
-                               context=preconditioner_env%ctxt, &
-                               para_env=preconditioner_env%para_env)
-      CALL cp_fm_create(matrix_c_re_fm, fm_struct_mo, name='complex preconditioner C real')
-      CALL cp_fm_create(matrix_c_im_fm, fm_struct_mo, name='complex preconditioner C imaginary')
-      CALL cp_fm_create(matrix_h_re_fm, fm_struct_square, name='complex preconditioner H real')
-      CALL cp_fm_create(matrix_h_im_fm, fm_struct_square, name='complex preconditioner H imaginary')
-      CALL cp_fm_create(matrix_s_re_fm, fm_struct_square, name='complex preconditioner S real')
-      CALL cp_fm_create(matrix_s_im_fm, fm_struct_square, name='complex preconditioner S imaginary')
-      CALL cp_fm_struct_release(fm_struct_mo)
-      CALL cp_fm_struct_release(fm_struct_square)
-      CALL copy_dbcsr_to_fm(matrix_c_re, matrix_c_re_fm)
-      CALL copy_dbcsr_to_fm(matrix_c_im, matrix_c_im_fm)
-      CALL copy_dbcsr_to_fm(matrix_h_re, matrix_h_re_fm)
-      CALL copy_dbcsr_to_fm(matrix_h_im, matrix_h_im_fm)
-      CALL copy_dbcsr_to_fm(matrix_s_re, matrix_s_re_fm)
-      CALL copy_dbcsr_to_fm(matrix_s_im, matrix_s_im_fm)
-
-      CALL cp_cfm_create(matrix_c, matrix_c_re_fm%matrix_struct, name='complex preconditioner C')
-      CALL cp_cfm_create(matrix_h, matrix_h_re_fm%matrix_struct, name='complex preconditioner H')
-      CALL cp_cfm_create(matrix_s, matrix_s_re_fm%matrix_struct, name='complex preconditioner S')
-      CALL cp_fm_to_cfm(matrix_c_re_fm, matrix_c_im_fm, matrix_c)
-      CALL cp_fm_to_cfm(matrix_h_re_fm, matrix_h_im_fm, matrix_h)
-      CALL cp_fm_to_cfm(matrix_s_re_fm, matrix_s_im_fm, matrix_s)
+      CALL dbcsr_pair_to_cfm(matrix_c_re, matrix_c_im, preconditioner_env, 'complex preconditioner C', matrix_c)
       CALL make_complex_full_single_inverse(preconditioner_env, matrix_c, matrix_h, matrix_s, &
                                             energy_gap)
       preconditioner_env%solver = solver_type
 
-      CALL cp_cfm_release(matrix_s)
-      CALL cp_cfm_release(matrix_h)
       CALL cp_cfm_release(matrix_c)
-      CALL cp_fm_release(matrix_s_im_fm)
-      CALL cp_fm_release(matrix_s_re_fm)
-      CALL cp_fm_release(matrix_h_im_fm)
-      CALL cp_fm_release(matrix_h_re_fm)
-      CALL cp_fm_release(matrix_c_im_fm)
-      CALL cp_fm_release(matrix_c_re_fm)
 
    END SUBROUTINE make_preconditioner_complex_full_single_inverse
 
 ! **************************************************************************************************
 !> \brief Construct a complex FULL_S_INVERSE preconditioner.
 !> \param preconditioner_env preconditioner storage
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_s S(k)
 !> \param solver_type requested inverse solver
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_full_s_inverse(preconditioner_env, &
-                                                         matrix_s_re, matrix_s_im, solver_type)
+                                                         matrix_s, solver_type)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_s_re, matrix_s_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_s
       INTEGER, INTENT(IN)                                :: solver_type
-
-      TYPE(cp_cfm_type)                                  :: matrix_s
 
       IF (solver_type /= ot_precond_solver_default .AND. &
           solver_type /= ot_precond_solver_inv_chol) THEN
          CPABORT("Complex FULL_S_INVERSE supports only PRECOND_SOLVER DEFAULT/INVERSE_CHOLESKY")
       END IF
-      CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, preconditioner_env, &
-                             'complex preconditioner S', matrix_s)
       CALL make_complex_full_s_inverse(preconditioner_env, matrix_s)
       preconditioner_env%solver = solver_type
-      CALL cp_cfm_release(matrix_s)
 
    END SUBROUTINE make_preconditioner_complex_full_s_inverse
 
 ! **************************************************************************************************
 !> \brief Construct a complex FULL_KINETIC preconditioner.
 !> \param preconditioner_env preconditioner storage
-!> \param matrix_t_re real part of T(k)
-!> \param matrix_t_im imaginary part of T(k)
-!> \param matrix_s_re real part of S(k)
-!> \param matrix_s_im imaginary part of S(k)
+!> \param matrix_t T(k)
+!> \param matrix_s S(k)
 !> \param energy_gap non-negative overlap shift
 !> \param solver_type requested inverse solver
 ! **************************************************************************************************
    SUBROUTINE make_preconditioner_complex_full_kinetic(preconditioner_env, &
-                                                       matrix_t_re, matrix_t_im, &
-                                                       matrix_s_re, matrix_s_im, &
+                                                       matrix_t, matrix_s, &
                                                        energy_gap, solver_type)
 
       TYPE(preconditioner_type)                          :: preconditioner_env
-      TYPE(dbcsr_type), POINTER                          :: matrix_t_re, matrix_t_im, matrix_s_re, &
-                                                            matrix_s_im
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_t, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
-
-      TYPE(cp_cfm_type)                                  :: matrix_s, matrix_t
 
       IF (solver_type /= ot_precond_solver_default .AND. &
           solver_type /= ot_precond_solver_inv_chol) THEN
          CPABORT("Complex FULL_KINETIC supports only PRECOND_SOLVER DEFAULT/INVERSE_CHOLESKY")
       END IF
-      CALL dbcsr_pair_to_cfm(matrix_t_re, matrix_t_im, preconditioner_env, &
-                             'complex preconditioner T', matrix_t)
-      CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, preconditioner_env, &
-                             'complex preconditioner S', matrix_s)
       CALL make_complex_full_kinetic(preconditioner_env, matrix_t, matrix_s, energy_gap)
       preconditioner_env%solver = solver_type
-      CALL cp_cfm_release(matrix_s)
-      CALL cp_cfm_release(matrix_t)
 
    END SUBROUTINE make_preconditioner_complex_full_kinetic
 
