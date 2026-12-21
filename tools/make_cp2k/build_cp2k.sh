@@ -344,6 +344,13 @@ else
       echo "       or even start the whole CP2K installation from scratch with the \"-bd\" flag"
       exit "${EXIT_CODE}"
     fi
+    # The configuration stamp is not written, thus a re-run checks the warnings again
+    if [[ "${FAIL_ON_WARNINGS:-no}" == "yes" ]] && grep -A5 'CMake Warning' "${CMAKE_BUILD_PATH}/cmake.log"; then
+      echo -e "\nERROR: The CMake configuration step issued warnings"
+      echo -e "\nSummary: Found CMake warnings"
+      echo -e "Status: FAILED\n"
+      exit 1
+    fi
     # It is almost impossible to avoid that shared libraries are pulled in
     # when the CP2K dependencies are built and thus just change all shared
     # to static libraries hoping that these are also available

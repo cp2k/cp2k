@@ -258,6 +258,7 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-cv | --cp2k_version (pdbg | psmp | sdbg | ssmp | ssmp-static)]
                     [-df | --disable | --disable_feature (all | FEATURE | PACKAGE | none)]
                     [-ef | --enable | --enable_feature (all | FEATURE | PACKAGE | none)]
+                    [-fow | --fail_on_warnings]
                     [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 | none)]
                     [-gromacs GROMACS_VERSION]
                     [-gv | --gcc_version (10 | 11 | 12 | 13 | 14 | 15 | 16)]
@@ -294,6 +295,7 @@ Flags:
  -cray                 : Use Cray specific spack configuration
  --disable_feature     : Disable feature or package
  --enable_feature      : Enable feature or package (default: all)
+ --fail_on_warnings    : Fail if the CMake configuration step of CP2K issues any warning
  --gcc_version         : Use the specified GCC version (default: automatically decided by spack)
                          On macOS, only the default GCC (16 or later) of the host is supported
  --gpu_model           : Select GPU model (default: none)
