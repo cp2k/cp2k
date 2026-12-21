@@ -132,11 +132,15 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: ch_ao(:), ch_comp(:), ch_hard(:), &
                                                             hard_aos(:)
       LOGICAL, ALLOCATABLE                               :: is_steep(:)
-      REAL(KIND=dp)                                      :: madelung, madelung_strain(3, 3)
+      REAL(KIND=dp)                                      :: charge_adjoint, madelung, &
+                                                            madelung_shifted, &
+                                                            madelung_shifted_strain(3, 3), &
+                                                            madelung_strain(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: sigma_parts(:, :, :)
       TYPE(cp_3d_c_p_type), ALLOCATABLE                  :: one_centre_adjoint(:)
       TYPE(mp_para_env_type), POINTER                    :: env
       REAL(KIND=dp) :: atom_positions(3, bs_env%n_atom)
+      COMPLEX(KIND=dp) :: charges(n_lm_compensation*bs_env%n_atom)
 
       CALL timeset(routineN, handle)
 
@@ -155,7 +159,10 @@ CONTAINS
       DO i_atom = 1, n_atom
          atom_positions(:, i_atom) = pbc(bs_env%ri_rs%particle_set(i_atom)%r, bs_env%ri_rs%cell)
       END DO
-      CALL madelung_constant_of_bvk_supercell(bs_env, madelung, madelung_strain)
+      ! v_M of the Γ-centred q = k - k' and of the q mesh of the RI-RS terms (shifted for even N)
+      CALL madelung_constant_of_bvk_supercell(bs_env, [0, 0, 0], madelung, madelung_strain)
+      CALL madelung_constant_of_bvk_supercell(bs_env, shift_parity_of_q_mesh(bs_env), madelung_shifted, &
+                                              madelung_shifted_strain)
 
       ! pairs (compensation Gaussian c of atom a, steep function h of atom a), ordered by c
       ALLOCATE (is_steep(n_ao), SOURCE=.TRUE.)
@@ -209,6 +216,11 @@ CONTAINS
                                           compensation_exponent, coulomb_mesh(:, :, c))
       END DO
       CALL env%sum(coulomb_mesh)
+      ! the q → 0 head takes v_M of the shifted mesh; the charges of ĝ at q = 0 (class 1) need N_k (v_M - v_M^shifted)
+      charges(:) = compensation_gaussians_of_atoms_fourier([0.0_dp, 0.0_dp, 0.0_dp], atom_positions, &
+                                                           compensation_exponent)
+      CALL zgerc(n_comp, n_comp, CMPLX(REAL(n_kp_scf, dp)*(madelung - madelung_shifted), 0.0_dp, KIND=dp), &
+                 charges, 1, charges, 1, coulomb_mesh(:, :, 1), n_comp)
       IF (PRESENT(dE_dR)) ALLOCATE (coulomb_adjoint(n_comp, n_comp, n_kp_scf), SOURCE=z_zero)
 
       i_gamma = gamma_index_of_kpoints_DOS(bs_env)
@@ -243,7 +255,7 @@ CONTAINS
          CALL env%sum(multipole_occ)
          IF (PRESENT(dE_dR)) CALL env%sum(multipole_all_occ)
          ! the adjoints are allocated only for forces (absent otherwise)
-         CALL compensation_compensation_exchange(bs_env, atom_positions, madelung, &
+         CALL compensation_compensation_exchange(bs_env, atom_positions, madelung_shifted, &
                                                  own_coeff(:, :, :, ispin), coeff_occ, &
                                                  multipole_occ, multipole_own, hard_aos, ch_ao, &
                                                  ch_comp, ch_hard, coulomb_mesh, &
@@ -271,7 +283,7 @@ CONTAINS
          END IF
          ! E_head = -(s/2) v_M n_occ of this spin, once over the ranks
          IF (PRESENT(virial) .AND. env%mepos == 0) THEN
-            virial(:, :) = virial + 0.5_dp*bs_env%spin_degeneracy*REAL(n_occ, dp)*madelung_strain
+            virial(:, :) = virial + 0.5_dp*bs_env%spin_degeneracy*REAL(n_occ, dp)*madelung_shifted_strain
          END IF
          sigma_x_bands(:, :, ispin) = sigma_x_bands(:, :, ispin) + SUM(sigma_parts, DIM=3)
 
@@ -294,6 +306,11 @@ CONTAINS
          CALL env%sum(coulomb_adjoint)
          CALL forces_of_compensation_coulomb_matrices(bs_env, atom_positions, coulomb_adjoint, dE_dR, &
                                                       virial)
+         ! strain derivative of the q = 0 charge term N_k (v_M - v_M^shifted) Q_a* Q_b
+         IF (env%mepos == 0) THEN
+            charge_adjoint = REAL(DOT_PRODUCT(charges, MATMUL(coulomb_adjoint(:, :, 1), charges)), dp)
+            virial(:, :) = virial - REAL(n_kp_scf, dp)*charge_adjoint*(madelung_strain - madelung_shifted_strain)
+         END IF
       END IF
 
       CALL timestop(handle)
@@ -460,17 +477,19 @@ CONTAINS
                END IF
             END DO
             !$OMP END PARALLEL DO
-            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-            !$OMP SHARED(cols_per_thread, density_matrix_stacked, g_split, n_c, n_k, n_kp_scf) &
-            !$OMP SHARED(n_occ) &
-            !$OMP PRIVATE(n_cols)
-            DO first_col = 1, 2*n_c, cols_per_thread
-               n_cols = MIN(cols_per_thread, 2*n_c - first_col + 1)
-               CALL dgemm('N', 'T', 2*n_c, n_cols, 2*n_occ*n_k, 1.0_dp/REAL(n_kp_scf, dp), &
-                          g_split, 2*n_c, g_split(first_col:, 1), 2*n_c, 1.0_dp, &
-                          density_matrix_stacked(:, first_col), 2*n_c)
-            END DO
-            !$OMP END PARALLEL DO
+            IF (n_k > 0) THEN
+               !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+               !$OMP SHARED(cols_per_thread, density_matrix_stacked, g_split, n_c, n_k, n_kp_scf) &
+               !$OMP SHARED(n_occ) &
+               !$OMP PRIVATE(n_cols)
+               DO first_col = 1, 2*n_c, cols_per_thread
+                  n_cols = MIN(cols_per_thread, 2*n_c - first_col + 1)
+                  CALL dgemm('N', 'T', 2*n_c, n_cols, 2*n_occ*n_k, 1.0_dp/REAL(n_kp_scf, dp), &
+                             g_split, 2*n_c, g_split(first_col:, 1), 2*n_c, 1.0_dp, &
+                             density_matrix_stacked(:, first_col), 2*n_c)
+               END DO
+               !$OMP END PARALLEL DO
+            END IF
             DEALLOCATE (f_k, g_split)
          END DO
          CALL env%sum(density_matrix_stacked)
@@ -671,9 +690,9 @@ CONTAINS
          cells(:, :) = bs_env%index_to_cell_3c(:, cell_3c)
          adjoint_k(1:n_ch_atom, :, :) = multipole_adjoint(atom_ch, :, :)
          adjoint_k(n_ch_atom + 1:, :, :) = z_zero
-         IF (ASSOCIATED(one_centre_adjoint(i_atom)%array)) then
-           adjoint_k(n_ch_atom + 1:, :, :) = one_centre_adjoint(i_atom)%array
-         end if
+         IF (ASSOCIATED(one_centre_adjoint(i_atom)%array)) THEN
+            adjoint_k(n_ch_atom + 1:, :, :) = one_centre_adjoint(i_atom)%array
+         END IF
          CALL cell_sums_of_distributed_kpoints(env, own_k_frac, adjoint_k, cells, adjoint_R)
 
          ALLOCATE (grid_points(3, n_points), phi(n_points, n_ao), dphi(3, n_points, n_ao), &
@@ -732,7 +751,7 @@ CONTAINS
 !>        n_h + n_ch different rows of A (the first kind does not depend on c).
 !> \param bs_env ...
 !> \param atom_positions ...
-!> \param madelung Madelung constant of the Born-von Kármán supercell
+!> \param madelung v_M of the Born-von Kármán supercell for the q mesh of the RI-RS terms
 !> \param own_coeff C(k) of the k of this rank
 !> \param coeff_occ C_occ(k') of the k' of the mesh
 !> \param multipole_occ Σ_(λ valence) Q^c_hλ C_λm(k') of all k'
@@ -1028,7 +1047,7 @@ CONTAINS
       END DO
       ! A mesh shifted by half a spacing (even Monkhorst-Pack) makes W_lc(R) e^{ik·R} t(R) change
       ! sign under R → R + N_i a_i: each grid point takes the image nearest to it, R_a + R + N m.
-      shift_parity(:) = MODULO(NINT(2.0_dp*REAL(mesh, dp)*bs_env%kpoints_chi_eps_W%xkp(:, 1)), 2)
+      shift_parity(:) = shift_parity_of_q_mesh(bs_env)
       ALLOCATE (atom_frac(3, SIZE(atom_positions, 2)))
       atom_frac(:, :) = MATMUL(bs_env%ri_rs%cell%h_inv, atom_positions)
       ALLOCATE (bloch_phase(n_kp_scf, n_cells_bvk), phase_forward(n_kp_scf, n_cells_bvk), &
@@ -1659,10 +1678,10 @@ CONTAINS
          n_k_block = MIN(k_per_thread, n_k - first_k + 1)
          CALL dgemm('N', 'N', n_elements, n_k_block, n_cells, 1.0_dp, f_cells, n_elements, &
                     cos_phase(:, first_k), &
-                    n_cells, 0.0_dp, f_re(:, first_k), n_elements)
+                    MAX(1, n_cells), 0.0_dp, f_re(:, first_k), n_elements)
          CALL dgemm('N', 'N', n_elements, n_k_block, n_cells, 1.0_dp, f_cells, n_elements, &
                     sin_phase(:, first_k), &
-                    n_cells, 0.0_dp, f_im(:, first_k), n_elements)
+                    MAX(1, n_cells), 0.0_dp, f_im(:, first_k), n_elements)
       END DO
       !$OMP END PARALLEL DO
       ALLOCATE (f_k(SIZE(f_cells, 1), SIZE(f_cells, 2), n_k))
@@ -2759,24 +2778,28 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Madelung constant v_M of the Born-von Kármán supercell (N_1 a_1, N_2 a_2, N_3 a_3) of the
-!>        k mesh: minus the Ewald potential of a point charge in a neutralising background at its
-!>        own position. The q → 0 limit of the exchange of a pair density with charge c is -v_M
-!>        |c|².
+!>        k mesh: minus the Ewald potential at its own position of a point charge whose images
+!>        at L carry the phase e^{ik₀·L} = (-1)^(t·p), k₀ = half a reciprocal BvK vector in the
+!>        directions with p_i = 1 (shifted q mesh), with a neutralising background for p = 0. The
+!>        q → 0 limit of the exchange of a pair density with charge c on that q mesh is -v_M |c|².
 !>        The strain derivative dv_M/dε_ij (L → (1 + ε) L, V → (1 + Tr ε) V) is derived here from
-!>        the Ewald sums; its trace is -v_M.
+!>        the Ewald sums.
 !> \param bs_env ...
+!> \param shift_parity p
 !> \param madelung v_M
 !> \param madelung_strain dv_M/dε_ij
 ! **************************************************************************************************
-   SUBROUTINE madelung_constant_of_bvk_supercell(bs_env, madelung, madelung_strain)
+   SUBROUTINE madelung_constant_of_bvk_supercell(bs_env, shift_parity, madelung, madelung_strain)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: shift_parity(3)
       REAL(KIND=dp), INTENT(OUT)                         :: madelung, madelung_strain(3, 3)
 
       REAL(KIND=dp), PARAMETER                           :: eta = 0.05_dp
 
       INTEGER                                            :: i, n_max(3), t1, t2, t3
       REAL(KIND=dp)                                      :: decay, G(3), G2, L(3), L_norm, &
-                                                            lattice(3, 3), recip(3, 3), volume
+                                                            lattice(3, 3), phase, recip(3, 3), &
+                                                            volume
 
       DO i = 1, 3
          lattice(:, i) = bs_env%ri_rs%cell%hmat(:, i)*REAL(bs_env%kpoints_scf_desymm%nkp_grid(i), &
@@ -2784,11 +2807,14 @@ CONTAINS
       END DO
       volume = ABS(bs_env%ri_rs%cell%deth)*REAL(PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid), dp)
       recip(:, :) = twopi*TRANSPOSE(inv_3x3(lattice))
-      madelung = 2.0_dp*SQRT(eta/pi) + pi/(eta*volume)
+      madelung = 2.0_dp*SQRT(eta/pi)
       madelung_strain(:, :) = 0.0_dp
-      DO i = 1, 3
-         madelung_strain(i, i) = -pi/(eta*volume)
-      END DO
+      IF (ALL(shift_parity == 0)) THEN
+         madelung = madelung + pi/(eta*volume)
+         DO i = 1, 3
+            madelung_strain(i, i) = -pi/(eta*volume)
+         END DO
+      END IF
       ! erfc(√η L)/L < 1E-16 for L > 6.3/√η; exp(-G²/4η) < 1E-16 for G > 2√(37η)
       n_max(:) = CEILING(6.3_dp/SQRT(eta)*NORM2(inv_3x3(lattice), DIM=2)) + 1
       DO t1 = -n_max(1), n_max(1)
@@ -2797,10 +2823,11 @@ CONTAINS
                IF (ALL([t1, t2, t3] == 0)) CYCLE
                L(:) = MATMUL(lattice, REAL([t1, t2, t3], dp))
                L_norm = NORM2(L)
-               madelung = madelung - ERFC(SQRT(eta)*L_norm)/L_norm
+               phase = REAL(1 - 2*MODULO(SUM([t1, t2, t3]*shift_parity), 2), dp)
+               madelung = madelung - phase*ERFC(SQRT(eta)*L_norm)/L_norm
                ! -d/dL [erfc(√η L)/L] L_i L_j/L = [2 √(η/π) e^{-ηL²} + erfc(√η L)/L] L_i L_j/L²
-               madelung_strain(:, :) = madelung_strain + (2.0_dp*SQRT(eta/pi)*EXP(-eta*L_norm**2) &
-                                                          + ERFC(SQRT(eta)*L_norm)/L_norm) &
+               madelung_strain(:, :) = madelung_strain + phase*(2.0_dp*SQRT(eta/pi)*EXP(-eta*L_norm**2) &
+                                                                + ERFC(SQRT(eta)*L_norm)/L_norm) &
                                        *SPREAD(L, 2, 3)*SPREAD(L, 1, 3)/L_norm**2
             END DO
          END DO
@@ -2809,8 +2836,8 @@ CONTAINS
       DO t1 = -n_max(1), n_max(1)
          DO t2 = -n_max(2), n_max(2)
             DO t3 = -n_max(3), n_max(3)
-               IF (ALL([t1, t2, t3] == 0)) CYCLE
-               G(:) = MATMUL(recip, REAL([t1, t2, t3], dp))
+               IF (ALL([t1, t2, t3] == 0) .AND. ALL(shift_parity == 0)) CYCLE
+               G(:) = MATMUL(recip, REAL([t1, t2, t3], dp) + 0.5_dp*REAL(shift_parity, dp))
                G2 = SUM(G**2)
                decay = fourpi/volume*EXP(-G2/(4.0_dp*eta))/G2
                madelung = madelung - decay
@@ -2923,6 +2950,27 @@ CONTAINS
       cell_index(2) = MODULO((cls - 1)/mesh(1), mesh(2))
       cell_index(3) = (cls - 1)/(mesh(1)*mesh(2))
    END FUNCTION cell_of_class
+
+! **************************************************************************************************
+!> \brief p_i = 1 in the directions in which the q mesh of the RI-RS terms is shifted by half a
+!>        spacing (even Monkhorst-Pack), p_i = 0 where it contains Γ.
+!> \param bs_env ...
+!> \return p
+! **************************************************************************************************
+   FUNCTION shift_parity_of_q_mesh(bs_env) RESULT(p)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER                                            :: p(3)
+
+      REAL(KIND=dp)                                      :: twice_shift(3)
+
+      twice_shift(:) = 2.0_dp*REAL(bs_env%kpoints_scf_desymm%nkp_grid, dp)*bs_env%kpoints_chi_eps_W%xkp(:, 1)
+      IF (ANY(ABS(twice_shift - ANINT(twice_shift)) > 1.0E-6_dp)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Core functions (SEPARATE_CORE_VALENCE_BASIS) need a Monkhorst-Pack k mesh")
+      END IF
+      p(:) = MODULO(NINT(twice_shift), 2)
+
+   END FUNCTION shift_parity_of_q_mesh
 
 ! **************************************************************************************************
 !> \brief Class of cell R modulo the k mesh.
