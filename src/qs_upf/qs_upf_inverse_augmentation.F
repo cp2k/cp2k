@@ -476,7 +476,8 @@ CONTAINS
       gradient_moves = active(1:3) .AND. ANY(strain /= 0.0_dp, DIM=1)
       need_response = ANY(active_response) .OR. ANY(gradient_moves)
       IF (ANY(gradient_moves)) THEN
-         g_response = -MATMUL(TRANSPOSE(strain), vdensity%pw_grid%g)
+         ALLOCATE (g_response(3, SIZE(vdensity%pw_grid%g, 2)))
+         g_response(:, :) = -MATMUL(TRANSPOSE(strain), vdensity%pw_grid%g)
          CALL derivative_g%create(vdensity%pw_grid)
          CALL work_r%create(vdensity%pw_grid)
          DO axis = 1, 3
