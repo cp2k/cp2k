@@ -193,6 +193,10 @@ MODULE ri_rs_types
    TYPE three_centre_workspace_type
       TYPE(coulomb_integral_context_type)                :: integrals = coulomb_integral_context_type()
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cpp_buffer, ccp_buffer
+      ! images r_j, r_k of the AO atoms j, k near the RI atom i (distances d_ij, d_ik) and the image
+      ! pairs img_rj, img_rk with img_dist = (|r_k − r_j|, |r_j − r_i|, |r_k − r_i|)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_ij, d_ik
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: img_dist, img_rj, img_rk, r_j, r_k
    END TYPE three_centre_workspace_type
 
    ! AO values on the grid points of one atom that are active in the Cholesky selection

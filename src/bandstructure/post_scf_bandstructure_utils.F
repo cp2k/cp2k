@@ -138,7 +138,7 @@ MODULE post_scf_bandstructure_utils
              prepare_bandstructure_transform, soc, get_VBM_CBM_bandgaps, &
              get_all_VBM_CBM_bandgaps, gw_flavour_label, write_band_edges, &
              orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
-             greens_function_half_exponent
+             greens_function_half_exponent, G_occ_vir_column_factors
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
 
@@ -3979,5 +3979,49 @@ CONTAINS
       END IF
 
    END FUNCTION greens_function_half_exponent
+
+! **************************************************************************************************
+!> \brief Column factors f_n of the real Γ-point occupied or virtual propagator,
+!>        G^occ/vir_µν(i|τ|) = Σ_{n = first_mo}^{last_mo} C_µn f_n² C_νn,  f_n = e^{−|τ (ϵ_n − ϵ_F)|/2},
+!>        occupied: n = 1 .. min(n_occ, n_mo), virtual: n = n_occ + 1 .. n_mo, n_mo = min(n_ao, n_mo_retained).
+!> \param bs_env Γ-point eigenvalues, Fermi level, occupation and retained MOs
+!> \param tau imaginary time
+!> \param ispin spin channel
+!> \param occ occupied (.TRUE.) or virtual (.FALSE.) sector
+!> \param first_mo first MO of the sector
+!> \param column_factors f_n, n = first_mo .. last_mo; allocated here
+! **************************************************************************************************
+   SUBROUTINE G_occ_vir_column_factors(bs_env, tau, ispin, occ, first_mo, column_factors)
+      TYPE(post_scf_bandstructure_type), INTENT(IN)      :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: tau
+      INTEGER, INTENT(IN)                                :: ispin
+      LOGICAL, INTENT(IN)                                :: occ
+      INTEGER, INTENT(OUT)                               :: first_mo
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: column_factors
+
+      INTEGER                                            :: homo, i_mo, last_mo
+      REAL(KIND=dp)                                      :: tau_E
+
+      homo = bs_env%n_occ(ispin)
+      first_mo = 1
+      ! Canonical orthogonalization removes the modes above n_mo_retained.
+      last_mo = MIN(bs_env%n_ao, bs_env%n_mo_retained)
+      IF (occ) THEN
+         last_mo = MIN(last_mo, homo)
+      ELSE
+         first_mo = homo + 1
+      END IF
+      ALLOCATE (column_factors(first_mo:last_mo))
+      DO i_mo = first_mo, last_mo
+         tau_E = ABS(tau*0.5_dp*(bs_env%eigenval_scf_Gamma(i_mo, ispin) - bs_env%e_fermi(ispin)))
+         IF (tau_E < stabilize_exp) THEN
+            column_factors(i_mo) = EXP(-tau_E)
+         ELSE
+            column_factors(i_mo) = 0.0_dp
+         END IF
+      END DO
+
+   END SUBROUTINE G_occ_vir_column_factors
 
 END MODULE post_scf_bandstructure_utils

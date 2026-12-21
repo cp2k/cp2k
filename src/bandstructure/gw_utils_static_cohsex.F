@@ -41,8 +41,10 @@ MODULE gw_utils_static_cohsex
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_ao_head_sigma
    USE gw_utils_compute_V_and_W,        ONLY: fm_read,&
-                                              fm_write
+                                              fm_write,&
+                                              restart_matrix_name
    USE input_constants,                 ONLY: cohsex_qp_update
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -87,11 +89,33 @@ MODULE gw_utils_static_cohsex
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_static_cohsex'
 
    PUBLIC :: cite_static_cohsex, &
+             add_ao_head_to_static_Sigma_c, &
              read_Sigma_c_freq_zero, &
              write_Sigma_c_freq_zero, &
              static_cohsex_QP_energies
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief GPW slab: head of the 2D Γ-point correction in the AO basis added to the static Σ^c,
+!>          Σ^c_λσ(0) += ½ Σ_n K^(n)(A(λ), A(σ)) [E^n (G^vir − G^occ) E^n]_λσ ;
+!>        returns at once without bs_env%q0_corr%ao_head.
+!> \param bs_env band-structure environment
+!> \param fm_Sigma_c_Gamma Σ^c_λσ(iω=0,k=0) per spin, updated in place
+! **************************************************************************************************
+   SUBROUTINE add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_Sigma_c_Gamma
+
+      INTEGER                                            :: ispin
+
+      IF (.NOT. bs_env%q0_corr%ao_head) RETURN
+      DO ispin = 1, bs_env%n_spin
+         CALL q0_corr_ao_head_sigma(bs_env, 1, 0.0_dp, ispin, fm_Sigma_c_Gamma(ispin), &
+                                    fm_Sigma_c_Gamma(ispin), 0.5_dp)
+      END DO
+
+   END SUBROUTINE add_ao_head_to_static_Sigma_c
 
 ! **************************************************************************************************
 !> \brief Read the static COHSEX restart file Σ^c_λσ(iω=0,k=0), one per spin
@@ -113,7 +137,8 @@ CONTAINS
       DO ispin = 1, bs_env%n_spin
          t1 = m_walltime()
          CALL cp_fm_create(fm_Sigma_c_Gamma(ispin), bs_env%fm_s_Gamma%matrix_struct)
-         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, Sigma_c_freq_zero_name, ispin)
+         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, restart_matrix_name(bs_env, Sigma_c_freq_zero_name), &
+                      ispin)
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,T55,A,F10.1,A)') &
                'Read Σ^c(k=0) from file,', ' Execution time', m_walltime() - t1, ' s'
@@ -140,7 +165,8 @@ CONTAINS
       INTEGER                                            :: ispin
 
       DO ispin = 1, bs_env%n_spin
-         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, Sigma_c_freq_zero_name, qs_env)
+         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, restart_matrix_name(bs_env, Sigma_c_freq_zero_name), &
+                       qs_env)
       END DO
 
    END SUBROUTINE write_Sigma_c_freq_zero

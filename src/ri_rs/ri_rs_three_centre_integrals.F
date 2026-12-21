@@ -38,6 +38,7 @@ MODULE ri_rs_three_centre_integrals
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE r12_fundamentals,                ONLY: r12_fundamentals_init
+   USE ri_rs_ao_on_grid,                ONLY: lattice_images_in_range
    USE ri_rs_types,                     ONLY: three_centre_context_type,&
                                               three_centre_workspace_type
 #include "../base/base_uses.f90"
@@ -261,6 +262,9 @@ CONTAINS
 
       CALL coulomb_integral_cleanup(ws%integrals)
       DEALLOCATE (ws%cpp_buffer, ws%ccp_buffer)
+      IF (ALLOCATED(ws%r_j)) DEALLOCATE (ws%r_j, ws%d_ij)
+      IF (ALLOCATED(ws%r_k)) DEALLOCATE (ws%r_k, ws%d_ik)
+      IF (ALLOCATED(ws%img_rj)) DEALLOCATE (ws%img_rj, ws%img_rk, ws%img_dist)
 
    END SUBROUTINE three_centre_workspace_release
 
@@ -354,76 +358,122 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Image-summed 3c integral block for one atom triple, accumulated into int_3c,
 !>          (μ ν|P) = Σ_{R,S} (μ(atom_j, R) ν(atom_k, S) | P(atom_i, 0)),
-!>        R and S in [-image_extent, image_extent]. Screening and thread safety as in
-!>        three_centre_integrals_of_atom_triple.
+!>        over all R, S of the periodic axes that pass the kind-radius triangle screen.
 !> \param int_3c accumulated target (atom_j sgf, atom_k sgf, atom_i RI sgf)
 !> \param ctx shared context from three_centre_context_create
 !> \param ws per-thread workspace from three_centre_workspace_create
 !> \param atom_j ...
 !> \param atom_k ...
 !> \param atom_i ...
-!> \param image_extent largest image cell index of the AO atoms per direction
 !> \param any_kept .TRUE. if an image triple passed the kind-radius screen
 ! **************************************************************************************************
    SUBROUTINE three_centre_integrals_of_atom_triple_images(int_3c, ctx, ws, atom_j, atom_k, &
-                                                           atom_i, image_extent, any_kept)
+                                                           atom_i, any_kept)
 
       REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
-      INTEGER, DIMENSION(3), INTENT(IN)                  :: image_extent
       LOGICAL, INTENT(OUT)                               :: any_kept
 
-      INTEGER                                            :: ix_R, ix_S, iy_R, iy_S, iz_R, iz_S, n_img
-      REAL(KIND=dp)                                      :: dij, dik, djk, kind_radius_i, &
-                                                            kind_radius_j, kind_radius_k
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: img_dist, img_rj, img_rk
-      REAL(KIND=dp), DIMENSION(3)                        :: ri, rj, rj0, rk, rk0
+      INTEGER                                            :: i_R, i_S, n_img, n_R, n_S
+      REAL(KIND=dp)                                      :: djk, kind_radius_i, kind_radius_j, &
+                                                            kind_radius_k, radius_jk
+      REAL(KIND=dp), DIMENSION(3)                        :: ri
 
+      IF (ctx%op_ij == do_potential_coulomb) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Image sums of three-centre integrals need an operator of finite range")
+      END IF
       kind_radius_i = ctx%basis_i(ctx%kind_of(atom_i))%gto_basis_set%kind_radius
       kind_radius_j = ctx%basis_j(ctx%kind_of(atom_j))%gto_basis_set%kind_radius
       kind_radius_k = ctx%basis_k(ctx%kind_of(atom_k))%gto_basis_set%kind_radius
 
-      ! Image triples that pass the kind-radius triangle screen, in the loop order R, S.
+      ! The R with |R_j + R − R_i| ≤ r_j + r_i + dr_ij and the S with |R_k + S − R_i| ≤ r_k + r_i + dr_ik
       ri = pbc(ctx%particle_set(atom_i)%r(1:3), ctx%cell)
-      rj0 = pbc(ctx%particle_set(atom_j)%r(1:3), ctx%cell)
-      rk0 = pbc(ctx%particle_set(atom_k)%r(1:3), ctx%cell)
-      n_img = PRODUCT(2*image_extent + 1)**2
-      ALLOCATE (img_rj(3, n_img), img_rk(3, n_img), img_dist(3, n_img))
+      CALL collect_atom_images(ctx, pbc(ctx%particle_set(atom_j)%r(1:3), ctx%cell), ri, &
+                               kind_radius_j + kind_radius_i + ctx%dr_ij, ws%r_j, ws%d_ij, n_R)
+      CALL collect_atom_images(ctx, pbc(ctx%particle_set(atom_k)%r(1:3), ctx%cell), ri, &
+                               kind_radius_k + kind_radius_i + ctx%dr_ik, ws%r_k, ws%d_ik, n_S)
+
+      ! Pair arrays with room for all n_R n_S pairs
+      IF (ALLOCATED(ws%img_dist)) THEN
+         IF (SIZE(ws%img_dist, 2) < n_R*n_S) DEALLOCATE (ws%img_rj, ws%img_rk, ws%img_dist)
+      END IF
+      IF (.NOT. ALLOCATED(ws%img_dist)) THEN
+         ALLOCATE (ws%img_rj(3, n_R*n_S), ws%img_rk(3, n_R*n_S), ws%img_dist(3, n_R*n_S))
+      END IF
+
+      ! The pairs (R, S) that also pass |R_k + S − R_j − R| ≤ r_j + r_k + dr_jk, R outer, S inner
+      radius_jk = kind_radius_j + kind_radius_k + ctx%dr_jk
       n_img = 0
-      DO ix_R = -image_extent(1), image_extent(1)
-      DO iy_R = -image_extent(2), image_extent(2)
-      DO iz_R = -image_extent(3), image_extent(3)
-         rj = rj0 + MATMUL(ctx%hmat, REAL([ix_R, iy_R, iz_R], dp))
-         dij = NORM2(rj - ri)
-         IF (kind_radius_j + kind_radius_i + ctx%dr_ij < dij) CYCLE
-         DO ix_S = -image_extent(1), image_extent(1)
-         DO iy_S = -image_extent(2), image_extent(2)
-         DO iz_S = -image_extent(3), image_extent(3)
-            rk = rk0 + MATMUL(ctx%hmat, REAL([ix_S, iy_S, iz_S], dp))
-            djk = NORM2(rk - rj)
-            dik = NORM2(rk - ri)
-            IF (kind_radius_j + kind_radius_k + ctx%dr_jk < djk .OR. &
-                kind_radius_k + kind_radius_i + ctx%dr_ik < dik) CYCLE
+      DO i_R = 1, n_R
+         DO i_S = 1, n_S
+            djk = NORM2(ws%r_k(:, i_S) - ws%r_j(:, i_R))
+            IF (radius_jk < djk) CYCLE
             n_img = n_img + 1
-            img_rj(:, n_img) = rj
-            img_rk(:, n_img) = rk
-            img_dist(:, n_img) = [djk, dij, dik]
+            ws%img_rj(:, n_img) = ws%r_j(:, i_R)
+            ws%img_rk(:, n_img) = ws%r_k(:, i_S)
+            ws%img_dist(:, n_img) = [djk, ws%d_ij(i_R), ws%d_ik(i_S)]
          END DO
-         END DO
-         END DO
-      END DO
-      END DO
       END DO
       any_kept = n_img > 0
+      IF (.NOT. any_kept) RETURN
 
-      CALL build_3c_set_triples(int_3c, ctx, ws, atom_j, atom_k, atom_i, ri, img_rj, img_rk, &
-                                img_dist, n_img, .TRUE., 0, 0, 0)
-
-      DEALLOCATE (img_rj, img_rk, img_dist)
+      CALL build_3c_set_triples(int_3c, ctx, ws, atom_j, atom_k, atom_i, ri, ws%img_rj(:, 1:n_img), &
+                                ws%img_rk(:, 1:n_img), ws%img_dist(:, 1:n_img), n_img, .TRUE., 0, 0, 0)
 
    END SUBROUTINE three_centre_integrals_of_atom_triple_images
+
+! **************************************************************************************************
+!> \brief Lattice images r_0 + h n of an atom within a radius of the RI atom, n in x-y-z loop order
+!>        over the periodic axes:  |r_0 + h n − r_i| ≤ radius.
+!> \param ctx shared context (cell)
+!> \param r0 position of the atom in the cell
+!> \param ri position of the RI atom
+!> \param radius screening radius
+!> \param r_img positions of the images, grown when needed
+!> \param d_img distances |r_img − r_i|, grown when needed
+!> \param n_img number of images
+! **************************************************************************************************
+   SUBROUTINE collect_atom_images(ctx, r0, ri, radius, r_img, d_img, n_img)
+
+      TYPE(three_centre_context_type), INTENT(IN)        :: ctx
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: r0, ri
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: r_img
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(INOUT)                                   :: d_img
+      INTEGER, INTENT(OUT)                               :: n_img
+
+      INTEGER                                            :: ix, iy, iz, n_box
+      INTEGER, DIMENSION(3)                              :: n_hi, n_lo
+      REAL(KIND=dp)                                      :: d
+      REAL(KIND=dp), DIMENSION(3)                        :: r
+
+      CALL lattice_images_in_range(ctx%cell, r0 - ri, radius, n_lo, n_hi)
+      n_box = PRODUCT(n_hi - n_lo + 1)
+      IF (ALLOCATED(r_img)) THEN
+         IF (SIZE(r_img, 2) < n_box) DEALLOCATE (r_img, d_img)
+      END IF
+      IF (.NOT. ALLOCATED(r_img)) ALLOCATE (r_img(3, n_box), d_img(n_box))
+
+      n_img = 0
+      DO ix = n_lo(1), n_hi(1)
+      DO iy = n_lo(2), n_hi(2)
+      DO iz = n_lo(3), n_hi(3)
+         r = r0 + MATMUL(ctx%hmat, REAL([ix, iy, iz], dp))
+         d = NORM2(r - ri)
+         IF (radius < d) CYCLE
+         n_img = n_img + 1
+         r_img(:, n_img) = r
+         d_img(n_img) = d
+      END DO
+      END DO
+      END DO
+
+   END SUBROUTINE collect_atom_images
 
 ! **************************************************************************************************
 !> \brief Set-triple loop shared by the 3c block builders: for every (iset, jset, kset)

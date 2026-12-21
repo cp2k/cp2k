@@ -19,6 +19,7 @@
 !>          Σ^x_λσ    = −Σ_ll' ϕ_λ(r_l) [(ϕ D ϕᵀ)_ll' ∘ (Z V^tr Zᵀ)_ll'] ϕ_σ(r_l')
 !>          Σ^c_λσ(0) = ½ Σ_ll' ϕ_λ(r_l) [(ϕ (G^vir − G^occ) ϕᵀ)_ll' ∘ (Z W_f(0) Zᵀ)_ll'] ϕ_σ(r_l')
 !>          3D:  Σ^c_λσ(0) += Σ_n (S C)_λn ΔΣ^c_n(0) (S C)_σn,  ΔΣ^c_n(0) = ½ Σ_m sgn(ϵ_m − ϵ_F) Ŵ_nm(0)
+!>          2D (GPW):  Σ^c_λσ(0) += ½ Σ_n K^(n)(A(λ),A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
 !>          H^QP_mn(k) = ϵ_n δ_mn + Σ^x_mn − v^xc_mn + α_mn Σ^c_mn   (occ-vir blocks zero)
 !>
 !>        G^occ/vir = Σ_n^occ/vir C_n e^(−|(ϵ_n − ϵ_F) τ|) C_nᵀ; the same physics and output as the
@@ -43,7 +44,8 @@ MODULE gw_ri_rs_Gamma_static_cohsex
    USE gw_utils_compute_V_and_W,        ONLY: compute_W_MIC_freq_zero_Gamma,&
                                               compute_W_freq_zero,&
                                               delete_unnecessary_files
-   USE gw_utils_static_cohsex,          ONLY: cite_static_cohsex,&
+   USE gw_utils_static_cohsex,          ONLY: add_ao_head_to_static_Sigma_c,&
+                                              cite_static_cohsex,&
                                               read_Sigma_c_freq_zero,&
                                               static_cohsex_QP_energies,&
                                               write_Sigma_c_freq_zero
@@ -117,8 +119,7 @@ CONTAINS
          CPASSERT(bs_env%q0_corr%static)
 
          ! ===========================================================================
-         ! 4. W_f(0) = A (ε⁻¹(0) − 1) Aᵀ + M⁺_c ΔW(0) M⁺_c (1D, 2D) or (1/ε_0(0) − 1) M⁺ K M⁺ (3D);
-         !    χ(iτ) is released
+         ! 4. W_f(0) = A (ε⁻¹(0) − 1) Aᵀ + M⁺_c ΔW(0) M⁺_c (1D, 2D GAPW) or (1/ε_0(0) − 1) M⁺ K M⁺ (3D); χ(iτ) is released
          ! ===========================================================================
          CALL compute_W_MIC_freq_zero_Gamma(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, &
                                             fm_W_MIC_freq_zero)
@@ -140,11 +141,16 @@ CONTAINS
             DEALLOCATE (dSigma_static)
          END IF
 
+         ! ===========================================================================
+         ! 7. GPW slab: Σ^c_λσ(0) += ½ Σ_n K^(n)(A(λ), A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
+         ! ===========================================================================
+         CALL add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
+
          CALL write_Sigma_c_freq_zero(bs_env, qs_env, fm_Sigma_c_Gamma)
 
       END IF
 
-      ! 7., 8. Σ^x and H^QP at the band/DOS k-points
+      ! 8., 9. Σ^x and H^QP at the band/DOS k-points
       CALL ri_rs_Sigma_x_and_QP_energies(qs_env, bs_env, fm_Sigma_c_Gamma)
 
       ! recreate the AO and RI work matrices released at the start

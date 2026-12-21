@@ -16,11 +16,12 @@
 !>          Π_PQ  = δ_PQ − c_P c_Q / Σ_S |c_S|²                      neutral projector
 !>          V_b   = Π V(0) Π                                          neutral body
 !>          M⁺    = Σ_i u_i u_iᵀ λ_i/(λ_i² + μ²),   μ = ε Tr(M)/n     smooth inverse of the RI metric
-!>          M⁺_c  = the same with ε_c = max(ε, 1.0E-4) (compute_Minv_Gamma)
+!>          M⁺_c  = the same sum over λ_i ≥ x_c λ_max,   x_c = 1.0E-4     (compute_Minv_Gamma)
 !>
-!>        V(0) is the Ewald sum without its G = 0 term, (u_i, m_i) the eigenpairs of the RI metric,
+!>        V(0) is the Ewald sum without its G = 0 term, (u_i, λ_i) the eigenpairs of the RI metric,
 !>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode φ_0 = 1/√A,
-!>        v(q) = 2π/q; ΔW is added to the folded W, M⁺ W M⁺.
+!>        v(q) = 2π/q; GPW: head and zone remainder enter Σ^c, ΔΣ^c_λσ = ±Σ_n K^(n)(A(λ), A(σ)) [E^n G E^n]_λσ,
+!>        E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, κ = sqrt(π/A), n = 0, 1, 2; GAPW: ΔW is added to the folded W, M⁺ W M⁺.
 !>        3D: φ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
 !>        Σ^c in the orbital basis. 1D (wire of repeat L along one Cartesian axis): Π as in 2D,
 !>        v(q) = E_1(q²/4β) = −2 ln(qL) + C_eff + O(q²) with the profile p of the electron-hole
@@ -404,8 +405,11 @@ CONTAINS
       ALLOCATE (Y_head_vel(3, 3, n_w))
       Y_head_vel(:, :, :) = qc%S_head(:, :, :)
 
-      ALLOCATE (qc%T_RI(n_RI, 3, n_w))
-      qc%T_RI(:, :, :) = 0.0_dp
+      ! wing vector T_Pα: not with the AO head (no wings)
+      IF (.NOT. qc%ao_head) THEN
+         ALLOCATE (qc%T_RI(n_RI, 3, n_w))
+         qc%T_RI(:, :, :) = 0.0_dp
+      END IF
       CALL cp_fm_create(fm_chi, bs_env%fm_struct_RI_RI)
 
       ! Charge-leak diagnostic: v0 = M⁺_c(Γ) ĉ (χ_cc = v0ᵀ χ_PQ(iω_1) v0 in q0_corr_response_fm,
@@ -749,8 +753,7 @@ CONTAINS
       IF (delta*evolt > warn_ev) THEN
          WRITE (message, '(A,F7.3,A)') 'RI charge leak of the occupied-virtual pair densities: '// &
             'the estimated long-wavelength part of the static gap error at this cell size is ', &
-            -delta*evolt, ' eV. The total error can be several times larger and grows with the '// &
-            'cell size. Use a larger RI basis or a longer-range RI metric.'
+            -delta*evolt, ' eV. A larger RI basis set may be needed.'
          CALL cp_warn(__LOCATION__, TRIM(message))
       END IF
 
@@ -764,7 +767,8 @@ CONTAINS
 !>
 !>          π̃(iω) = L [V(0) p − G_extern (y − B⁻¹ y)],  C_eff = pᵀ π̃,  π̂ = π̃ − C_eff c .
 !> \param bs_env band-structure environment; uses qc%fm_F_density, qc%fm_G_extern (wire: also
-!>        qc%fm_V_zero, qc%profile), adds to qc%S_head and fills qc%T_RI (wire: qc%pi_hat, qc%C_eff)
+!>        qc%fm_V_zero, qc%profile), adds to qc%S_head and fills qc%T_RI, not with qc%ao_head
+!>        (wire: qc%pi_hat, qc%C_eff)
 !> \param fm_chi work matrix in the RI x RI layout
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ)
 !> \param leak_v0 v0 = M⁺_c(Γ) ĉ, replicated (charge-leak diagnostic)
@@ -846,7 +850,9 @@ CONTAINS
          END DO
 
          ! T_Pα(iω) = [G_extern x]_Pα, the wing vector in the RI projection representation.
-         CALL q0_corr_fm_times_rep('N', qc%fm_G_extern, x_rep(:, 1:3), qc%T_RI(:, :, i_w))
+         IF (.NOT. qc%ao_head) THEN
+            CALL q0_corr_fm_times_rep('N', qc%fm_G_extern, x_rep(:, 1:3), qc%T_RI(:, :, i_w))
+         END IF
 
          IF (qc%geometry == q0_corr_wire) THEN
             ! π̃ = L [V(0) p − G_extern (y − B⁻¹ y)] = L W_0 p
