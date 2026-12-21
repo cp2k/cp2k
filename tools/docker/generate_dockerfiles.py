@@ -59,10 +59,6 @@ def main() -> None:
             f.write(install_deps_toolchain_mkl(mpi_mode=mpi_mode))
             f.write(regtest("toolchain_mkl", version))
 
-    with OutputFile(f"Dockerfile.test_minimal", args.check) as f:
-        f.write(install_deps_ubuntu())
-        f.write(regtest("minimal", "sdbg"))
-
     # Spack/CMake based testers
 
     testopts = f"--keepalive"
@@ -199,6 +195,13 @@ def main() -> None:
 
     with OutputFile(f"Dockerfile.test_spack_sdbg", args.check) as f:
         f.write(install_cp2k_spack(version="sdbg", mpi_mode="no", testopts=""))
+
+    with OutputFile(f"Dockerfile.test_spack_minimal", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="sdbg", mpi_mode="no", feature_flags="-df all", testopts=""
+            )
+        )
 
     with OutputFile(f"Dockerfile.test_spack_ssmp", args.check) as f:
         f.write(
@@ -725,8 +728,6 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
             ],
             "",
         )
-    if profile == "minimal" and version == "sdbg":
-        return gnu, debug, ""
     raise ValueError(f"Unknown combination of profile {profile} and version {version}")
 
 
