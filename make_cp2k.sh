@@ -297,6 +297,7 @@ case "$(uname -m)" in
     ;;
 esac
 CRAY="no"
+AMDGPU_TARGET=""
 CUDA_SM_CODE=0
 FAIL_ON_WARNINGS="no"
 GCC_VERSION="auto"
@@ -652,16 +653,37 @@ while [[ $# -gt 0 ]]; do
           60 | 70 | 75 | 80 | 86 | 87 | 89 | 90 | 100 | 120 | 121)
             CUDA_SM_CODE=${2}
             ;;
+          MI50 | MI100 | MI250 | MI300)
+            # AMD GPUs are supported via HIP (ROCm), CP2K expects the model names like Mi300
+            GPU_MODEL="Mi${2:2}"
+            case "${GPU_MODEL}" in
+              Mi50)
+                AMDGPU_TARGET="gfx906"
+                ;;
+              Mi100)
+                AMDGPU_TARGET="gfx908"
+                ;;
+              Mi250)
+                AMDGPU_TARGET="gfx90a"
+                ;;
+              Mi300)
+                AMDGPU_TARGET="gfx942"
+                ;;
+            esac
+            ;;
+          GFX906 | GFX908 | GFX90A | GFX942 | GFX950)
+            AMDGPU_TARGET="${2,,}"
+            ;;
           NONE)
             GPU_MODEL="${2,,}"
             ;;
           *)
-            echo -e "\nERROR: Unknown GPU model \"${2}\" specified (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200 or none)\n"
+            echo -e "\nERROR: Unknown GPU model \"${2}\" specified (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200, <AMD GPU target>, Mi50, Mi100, Mi250, Mi300 or none)\n"
             exit 1
             ;;
         esac
       else
-        echo -e "\nERROR: No argument found for flag \"${1}\" (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200 or none)\n"
+        echo -e "\nERROR: No argument found for flag \"${1}\" (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200, <AMD GPU target>, Mi50, Mi100, Mi250, Mi300 or none)\n"
         exit 1
       fi
       shift 2
@@ -1044,7 +1066,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-df | --disable | --disable_feature (all | FEATURE | PACKAGE | none)]"
   echo "                    [-ef | --enable | --enable_feature (all | FEATURE | PACKAGE | none)]"
   echo "                    [-fow | --fail_on_warnings]"
-  echo "                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 | none)]"
+  echo "                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 |"
+  echo "                                                <AMD GPU target> | Mi50 | Mi100 | Mi250 | Mi300 | none)]"
   echo "                    [-gromacs GROMACS_VERSION]"
   echo "                    [-gv | --gcc_version (10 | 11 | 12 | 13 | 14 | 15 | 16)]"
   echo "                    [-h | --help]"
@@ -1083,7 +1106,8 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --fail_on_warnings    : Fail if the CMake configuration step of CP2K issues any warning"
   echo " --gcc_version         : Use the specified GCC version (default: automatically decided by spack)"
   echo "                         On macOS, only the default GCC (16 or later) of the host is supported"
-  echo " --gpu_model           : Select GPU model (default: none)"
+  echo " --gpu_model           : Select GPU model (default: none), i.e. an NVIDIA GPU (CUDA) or an AMD GPU (HIP/ROCm)"
+  echo "                         AMD GPUs require a ROCm installation in ROCM_PATH (default: /opt/rocm)"
   echo " -gromacs              : Build GROMACS with CP2K support"
   echo " --help                : Print this help information"
   echo " --install_path        : Define the CP2K installation path (default: ./install)"
@@ -1158,6 +1182,8 @@ if [[ -n ${GROMACS_VERSION} ]]; then
 fi
 if ((CUDA_SM_CODE > 0)); then
   echo "GPU                 = ${GPU_MODEL} (CUDA SM code: ${CUDA_SM_CODE})"
+elif [[ -n "${AMDGPU_TARGET}" ]]; then
+  echo "GPU                 = ${GPU_MODEL} (AMD GPU target: ${AMDGPU_TARGET})"
 else
   echo "GPU                 = ${GPU_MODEL}"
 fi
@@ -1361,15 +1387,46 @@ if ((CUDA_SM_CODE > 0)); then
   [[ -n "${CUDA_VERSION:-}" ]] && echo -e "\nCUDA_VERSION        = ${CUDA_VERSION} (nvcc compiler)"
   [[ -n "${CUDA_HOME:-}" ]] && echo -e "\nCUDA_HOME           = ${CUDA_HOME}"
   echo ""
+elif [[ -n "${AMDGPU_TARGET}" ]]; then
+  # Perform AMD GPU (HIP) related settings. The ROCm installation (e.g. of a ROCm container
+  # image) is employed by Spack as external packages, since ROCm is not built by Spack.
+  if [[ "${IS_DARWIN}" == "yes" ]]; then
+    echo -e "\nERROR: AMD GPUs (HIP) are not supported on macOS\n"
+    exit 1
+  fi
+  ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
+  if [[ ! -x "${ROCM_PATH}/bin/hipconfig" ]] || [[ ! -f "${ROCM_PATH}/.info/version" ]]; then
+    echo -e "\nERROR: No ROCm installation found in ROCM_PATH=${ROCM_PATH} (set ROCM_PATH accordingly)\n"
+    exit 1
+  fi
+  # The version file contains e.g. 10.2.0-123
+  ROCM_VERSION="$(cut -d- -f1 "${ROCM_PATH}/.info/version")"
+  if command -v rocminfo &> /dev/null || [[ -x "${ROCM_PATH}/bin/rocminfo" ]]; then
+    echo -e "AMD GPUs found by rocminfo: $(PATH="${PATH}:${ROCM_PATH}/bin" rocminfo 2> /dev/null |
+      awk '/^\s*Name:\s+gfx/ {print $2}' | sort -u | tr '\n' ' ')"
+  fi
+  CMAKE_CUDA_FLAGS="-DCP2K_USE_ACCEL=HIP"
+  CMAKE_CUDA_FLAGS+=" -DCP2K_WITH_GPU=${GPU_MODEL}"
+  CMAKE_CUDA_FLAGS+=" -DCMAKE_HIP_ARCHITECTURES=${AMDGPU_TARGET}"
+  CMAKE_CUDA_FLAGS+=" -DCMAKE_HIP_COMPILER=${ROCM_PATH}/llvm/bin/clang++"
+  CMAKE_CUDA_FLAGS+=" -DCMAKE_PREFIX_PATH=${ROCM_PATH}"
+  CMAKE_CUDA_FLAGS+=" ${CMAKE_FEATURE_FLAGS_GPU}"
+  CMAKE_CUDA_FLAGS="$(unique_cmake_flags "${CMAKE_CUDA_FLAGS}")"
+  echo -e "\nCMAKE_CUDA_FLAGS    = ${CMAKE_CUDA_FLAGS}"
+  echo -e "\nROCM_VERSION        = ${ROCM_VERSION} (ROCM_PATH=${ROCM_PATH})"
+  echo ""
 else
   CMAKE_CUDA_FLAGS="-DCP2K_USE_ACCEL=OFF"
+fi
+if ((CUDA_SM_CODE == 0)); then
   # CUDA is required for LibGint
   CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_LIBGINT=OFF"
   CMAKE_FEATURE_FLAGS="$(unique_cmake_flags "${CMAKE_FEATURE_FLAGS}")"
   echo -e "\nINFO: LibGint requires CUDA support which is not enabled"
   echo -e "      The CMAKE_FEATURE_FLAGS have been updated to disable LibGint\n"
 fi
-export CMAKE_CUDA_FLAGS
+# CMAKE_CUDA_FLAGS holds the CMake flags for the GPU acceleration (CUDA, HIP, or none)
+export AMDGPU_TARGET CMAKE_CUDA_FLAGS ROCM_PATH ROCM_VERSION
 
 # Cut extension from the CP2K version (e.g. ssmp-static -> ssmp)
 export VERSION=${CP2K_VERSION%%-*}
@@ -1397,12 +1454,12 @@ export CONFIG_PATH="${INSTALL_PREFIX}/config"
 export IMAGE_TAG=${IMAGE_TAG:-<IMAGE ID>}
 
 # Variables written to the configuration file options.conf (unset variables are skipped)
-OPTIONS_CONFIG="ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_PATH BUILD_SHARED_LIBS
+OPTIONS_CONFIG="AMDGPU_TARGET ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_PATH BUILD_SHARED_LIBS
   CHECK_CONVENTIONS CMAKE_BUILD_PATH CMAKE_CUDA_FLAGS CMAKE_FEATURE_FLAGS CMAKE_FEATURE_FLAGS_GPU CMAKE_PRESET
   CONFIG_PATH CP2K_BUILD_TYPE CP2K_CONFIG_FILE CP2K_ENV CP2K_REVISION CP2K_ROOT CP2K_VERSION CRAY CUDA_HOME
   CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
   IMAGE_TAG IN_CONTAINER INSTALL_MESSAGE INSTALL_PREFIX MPI_MODE NUM_PACKAGES NUM_PROCS NVCC_VERSION
-  REBUILD_CP2K RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
+  REBUILD_CP2K ROCM_PATH ROCM_VERSION RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
   SPACK_ROOT SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
   TESTOPTS USE_CACHE USE_CUSOLVER_MP USE_EXTERNALS USE_MPI USE_OPENCL VERBOSE VERBOSE_FLAG VERBOSE_MAKEFILE
   VERBOSE_SPACK VERSION"
