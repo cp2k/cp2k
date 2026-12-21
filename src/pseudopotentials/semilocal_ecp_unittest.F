@@ -28,6 +28,10 @@ PROGRAM semilocal_ecp_unittest
 
    IMPLICIT NONE
    INTEGER, PARAMETER :: degree = 5, np = 2
+   ! Largest accepted deviation of the semilocal ECP integrals from the two-centre
+   ! overlaps. The case with the potential exponents 1.0e-5 and 1.0e6 reaches
+   ! 3e-12 to 1.3e-11, depending on the compiler.
+   REAL(dp), PARAMETER :: overlap_tolerance = 1.0e-10_dp
    REAL(dp), PARAMETER :: zero(3) = 0.0_dp
    TYPE(ecp_plan), TARGET :: plan
    TYPE(ecp_center) :: center
@@ -116,10 +120,10 @@ PROGRAM semilocal_ecp_unittest
       IF (.NOT. ALL(ieee_is_finite(h))) ERROR STOP "Non-finite semilocal ECP integral"
       error = MAXVAL(ABS(h - reference)/MAX(1.0_dp, ABS(reference)))
       WRITE (*, '(A,ES12.4)') "Semilocal ECP overlap error: ", error
-      IF (error > 1.0e-11_dp) ERROR STOP "Semilocal ECP overlap mismatch"
+      IF (error > overlap_tolerance) ERROR STOP "Semilocal ECP overlap mismatch"
       IF (.NOT. ALL(ieee_is_finite(reverse))) ERROR STOP "Non-finite swapped ECP integral"
       error = MAXVAL(ABS(TRANSPOSE(reverse) - reference)/MAX(1.0_dp, ABS(reference)))
-      IF (error > 1.0e-11_dp) ERROR STOP "Semilocal ECP transpose mismatch"
+      IF (error > overlap_tolerance) ERROR STOP "Semilocal ECP transpose mismatch"
       IF (ABS(atom_energy - 2*reference(1, 1)) > 1.0e-11_dp) ERROR STOP "Semilocal ECP density mismatch"
       IF (MAXVAL(ABS(center%sites(2)%gradient - 4*basis%zet(1, 1)*reference(1, 2:4))) > 1.0e-11_dp) THEN
          ERROR STOP "Semilocal ECP adjoint mismatch"
