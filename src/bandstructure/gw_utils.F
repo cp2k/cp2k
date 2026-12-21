@@ -303,6 +303,7 @@ CONTAINS
       ! settings of the RI-RS grid and Z_lP build of the Γ-only and molecular GW and of RT-BSE
       CALL set_ri_rs_gamma_build_settings(qs_env, bs_env)
 
+      IF (bs_env%frozen_core_below_vbm > 0.0_dp) CALL count_frozen_core_bands(bs_env)
       IF (bs_env%temperature == 0.0_dp) THEN
          CALL setup_time_and_frequency_minimax_grid(qs_env, bs_env)
       ELSE
@@ -343,6 +344,29 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE create_and_init_bs_env_for_gw
+
+! **************************************************************************************************
+!> \brief Number of frozen core bands of FROZEN_CORE_BELOW_VBM: the bands whose highest ε_nk lies
+!>        more than the keyword below the valence band maximum (the Fermi level with SCF%SMEAR)
+!> \param bs_env eigenvalues and Fermi level; n_frozen_core_bands is set
+! **************************************************************************************************
+   SUBROUTINE count_frozen_core_bands(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      INTEGER                                            :: ispin, n_core
+      REAL(KIND=dp)                                      :: vbm
+
+      DO ispin = 1, bs_env%n_spin
+         vbm = bs_env%e_fermi(ispin)
+         IF (bs_env%temperature == 0.0_dp) vbm = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), :, ispin))
+         n_core = COUNT(vbm - MAXVAL(bs_env%eigenval_scf(:, :, ispin), DIM=2) > bs_env%frozen_core_below_vbm)
+         IF (ispin == 2 .AND. n_core /= bs_env%n_frozen_core_bands) THEN
+            CPABORT("Different numbers of frozen core bands for the two spins.")
+         END IF
+         bs_env%n_frozen_core_bands = n_core
+      END DO
+
+   END SUBROUTINE count_frozen_core_bands
 
 ! **************************************************************************************************
 !> \brief Points bs_env%ri_rs%atomic_kind_set, %cell and %particle_set to those of qs_env.
@@ -454,8 +478,8 @@ CONTAINS
       CALL section_vals_val_get(gw_sec, "ANALYTIC_CONTINUATION", i_val=bs_env%ac_method)
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
-      CALL section_vals_val_get(gw_sec, "FROZEN_CORE_BELOW_VBM", r_val=bs_env%frozen_core_below_vbm)
-      CALL section_vals_val_get(gw_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l)
+      CALL section_vals_val_get(chi_sec, "FROZEN_CORE_BELOW_VBM", r_val=bs_env%frozen_core_below_vbm)
+      CALL section_vals_val_get(chi_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l)
       ! one value per l = 0, 1, ...; the last value holds for all higher l
       n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
       bs_env%core_valence_exponent_threshold(0:n_l - 1) = threshold_per_l(1:n_l)
@@ -689,8 +713,8 @@ CONTAINS
       END IF
 
       IF (bs_env%frozen_core_below_vbm > 0.0_dp .AND. &
-          (bs_env%gw_implementation /= ri_rs_kp .OR. PRESENT(rpa_sec))) THEN
-         CPABORT("GW%FROZEN_CORE_BELOW_VBM is available only for RI-RS GW with k-points")
+          (bs_env%gw_implementation /= ri_rs_kp .OR. ANY(bs_env%periodic /= 1))) THEN
+         CPABORT("FROZEN_CORE_BELOW_VBM needs RI-RS GW or RPA with k-points in 3D")
       END IF
 
       CALL resolve_memory_per_proc(bs_env)
@@ -979,8 +1003,8 @@ CONTAINS
 !>        function (all its exponents at most this value); the calculation stops for a contracted
 !>        function with exponents on both sides. The valence basis sets go to
 !>        bs_env%basis_set_AO_valence (RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ), the indices μ
-!>        of
-!>        the valence functions in the full basis to bs_env%valence_aos.
+!>        of the valence functions in the full basis to bs_env%valence_aos, which is allocated only
+!>        if the basis has core functions.
 !> \param bs_env ...
 !> \param particle_set ...
 ! **************************************************************************************************
@@ -1045,8 +1069,10 @@ CONTAINS
          END IF
          DEALLOCATE (is_valence_set, is_valence_sgf)
       END DO
-      ALLOCATE (bs_env%valence_aos(COUNT(ao_is_valence)))
-      bs_env%valence_aos(:) = PACK([(i_ao, i_ao=1, bs_env%n_ao)], ao_is_valence)
+      IF (.NOT. ALL(ao_is_valence)) THEN
+         ALLOCATE (bs_env%valence_aos(COUNT(ao_is_valence)))
+         bs_env%valence_aos(:) = PACK([(i_ao, i_ao=1, bs_env%n_ao)], ao_is_valence)
+      END IF
 
    END SUBROUTINE split_core_and_valence_basis_sets
 
@@ -3989,7 +4015,9 @@ CONTAINS
 
       n_kp = bs_env%nkp_scf_desymm
       n_top = MIN(bs_env%n_mo_retained, bs_env%n_ao)
-      energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - MINVAL(bs_env%eigenval_scf(1, 1:n_kp, :))
+      ! the frozen core bands are not in G
+      energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - &
+                    MINVAL(bs_env%eigenval_scf(bs_env%n_frozen_core_bands + 1, 1:n_kp, :))
       ! the poles of Σ^c at ε_n ± Ω_s lie up to twice the span from μ
       largest_energy = energy_span
       IF (bs_env%do_gw) largest_energy = 2.0_dp*energy_span
@@ -4123,13 +4151,6 @@ CONTAINS
             ALLOCATE (energy_below_vbm(homo))
             energy_below_vbm(:) = MAXVAL(bs_env%eigenval_scf(homo, :, ispin)) - &
                                   MAXVAL(bs_env%eigenval_scf(1:homo, :, ispin), DIM=2)
-            IF (bs_env%frozen_core_below_vbm > 0.0_dp) THEN
-               IF (ispin == 2 .AND. COUNT(energy_below_vbm > bs_env%frozen_core_below_vbm) /= &
-                   bs_env%n_frozen_core_bands) THEN
-                  CPABORT("Different numbers of frozen core bands for the two spins.")
-               END IF
-               bs_env%n_frozen_core_bands = COUNT(energy_below_vbm > bs_env%frozen_core_below_vbm)
-            END IF
             n_deep_bands = COUNT(energy_below_vbm > ri_rs_grid_needs_frozen_core_below_vbm)
             DEALLOCATE (energy_below_vbm)
             IF (bs_env%do_gw .AND. n_deep_bands > bs_env%n_frozen_core_bands) THEN

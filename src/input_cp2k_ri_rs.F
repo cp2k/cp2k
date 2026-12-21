@@ -39,6 +39,7 @@ MODULE input_cp2k_ri_rs
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ri_rs'
 
    PUBLIC :: add_eps_filter_keyword, &
+             add_frozen_core_keywords, &
              add_minimax_keywords, &
              add_restart_file_name_keyword, &
              add_ri_keywords, &
@@ -46,6 +47,55 @@ MODULE input_cp2k_ri_rs
              create_ri_rs_section
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Adds the keywords of the frozen core of all-electron calculations
+!> \param section GW or RI_RS_RPA input section
+! **************************************************************************************************
+   SUBROUTINE add_frozen_core_keywords(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="FROZEN_CORE_BELOW_VBM", &
+                          description="Energy that defines the core bands in all-electron "// &
+                          "RI-RS GW and RPA with k-points: every occupied band more than "// &
+                          "this energy below the valence band maximum (the Fermi level with "// &
+                          "SCF%SMEAR) at every k-point is a core band. Core bands are left out "// &
+                          "of the polarizability and the correlation self-energy and enter "// &
+                          "only the exchange self-energy and the exact-exchange energy. The AO "// &
+                          "basis is split into core and valence functions "// &
+                          "(SEPARATE_CORE_VALENCE_BASIS); the core functions never enter the "// &
+                          "RI-RS grid, and the exchange terms with a core function are "// &
+                          "computed with compensation Gaussians and atom-centred grids. Without "// &
+                          "core functions every AO function stays on the RI-RS grid. The default "// &
+                          "-1 switches the frozen core off.", &
+                          usage="FROZEN_CORE_BELOW_VBM [eV] 300", &
+                          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
+                          type_of_var=real_t, unit_str="eV")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
+                          description="Gaussian exponent in bohr^-2 that splits the AO basis "// &
+                          "into core functions (all exponents of a contracted "// &
+                          "function above this value) and valence functions (all "// &
+                          "exponents at or below it). All-electron GW and RPA with "// &
+                          "FROZEN_CORE_BELOW_VBM need this split, because the "// &
+                          "real-space grid of RI-RS can only represent the "// &
+                          "valence functions. Give one value for all angular "// &
+                          "momenta or one value per angular momentum l = 0, 1, 2, "// &
+                          "...; the last value holds for all higher l. A "// &
+                          "contracted function with exponents on both sides stops "// &
+                          "the calculation. A value above the largest AO exponent keeps every "// &
+                          "function on the RI-RS grid.", &
+                          usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
+                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE add_frozen_core_keywords
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the minimax imaginary-time and imaginary-frequency grids
@@ -508,7 +558,7 @@ CONTAINS
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
                           "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
-                          n_keywords=8, n_subsections=1, repeats=.FALSE.)
+                          n_keywords=10, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
@@ -522,6 +572,8 @@ CONTAINS
       CALL add_minimax_keywords(section)
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
+
+      CALL add_frozen_core_keywords(section)
 
       CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
 

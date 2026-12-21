@@ -62,7 +62,7 @@ MODULE kpoint_coulomb_2c
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_coulomb_2c'
 
    PUBLIC :: build_2c_coulomb_matrix_kp, build_2c_coulomb_matrix_kp_dense, &
-             add_ewald_reciprocal, ewald_reciprocal_forces_stress
+             add_ewald_reciprocal, basis_fourier_transforms, ewald_reciprocal_forces_stress
 
    INTERFACE add_ewald_reciprocal
       MODULE PROCEDURE add_ewald_dense, add_ewald_reciprocal_fm
@@ -1169,6 +1169,72 @@ CONTAINS
 
       CALL sum_ewald_reciprocal(qs_env, basis_type, omega, gamma_q, fm_V=fm_V)
    END SUBROUTINE add_ewald_reciprocal_fm
+
+! **************************************************************************************************
+!> \brief Fourier transforms f_μ(K) = ∫ exp(i K·r) ϕ_μ(r - R_A) dr of the basis functions of all
+!>        atoms at the wave vectors K, contracted atom by atom with Uᵀ if contraction is present.
+!> \param qs_env particles, kinds and cell
+!> \param basis_type basis of the functions μ
+!> \param K_vectors K, indexed (Cartesian direction, K)
+!> \param values f_μ(K), indexed (μ, K)
+!> \param contraction atom-local reference-to-optimized basis transformations
+!> \param gradient_K df_μ(K)/dK at fixed phase exp(i K·R_A), indexed (μ, Cartesian direction, K)
+! **************************************************************************************************
+   SUBROUTINE basis_fourier_transforms(qs_env, basis_type, K_vectors, values, contraction, gradient_K)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
+      REAL(KIND=dp), INTENT(IN)                          :: K_vectors(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: values(:, :)
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
+         OPTIONAL                                        :: gradient_K(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: gradient_opt(:, :), gradient_ref(:, :), &
+                                                            moments(:, :), primitive(:, :), &
+                                                            values_ref(:, :)
+      INTEGER                                            :: i_K, lmax, max_prim, n_atom, n_bf, n_K, &
+                                                            n_opt
+      INTEGER, ALLOCATABLE                               :: bf_end(:), bf_start(:)
+      TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
+      TYPE(fourier_kind_type), ALLOCATABLE               :: kinds(:)
+
+      CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim)
+      n_K = SIZE(K_vectors, 2)
+      ALLOCATE (values_ref(n_bf, n_K))
+      ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
+      IF (PRESENT(gradient_K)) THEN
+         ! columns (Cartesian direction, K), so that the contraction acts on one block of wave vectors
+         ALLOCATE (gradient_ref(n_bf, 3*n_K))
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(K_vectors, kinds, values_ref, gradient_ref, n_K) &
+!$OMP    PRIVATE(i_K, moments, primitive)
+         DO i_K = 1, n_K
+            CALL gaussian_basis_fourier(K_vectors(:, i_K), kinds, moments, primitive, values_ref(:, i_K), &
+                                        gradient_ref(:, 3*i_K - 2:3*i_K))
+         END DO
+!$OMP END PARALLEL DO
+      ELSE
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(K_vectors, kinds, values_ref, n_K) &
+!$OMP    PRIVATE(i_K, moments, primitive)
+         DO i_K = 1, n_K
+            CALL gaussian_basis_fourier(K_vectors(:, i_K), kinds, moments, primitive, values_ref(:, i_K))
+         END DO
+!$OMP END PARALLEL DO
+      END IF
+      IF (PRESENT(contraction)) THEN
+         CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
+         ALLOCATE (values(n_opt, n_K))
+         CALL transform_panel(transforms, n_K, values_ref, values, expand=.FALSE.)
+         IF (PRESENT(gradient_K)) THEN
+            ALLOCATE (gradient_opt(n_opt, 3*n_K))
+            CALL transform_panel(transforms, 3*n_K, gradient_ref, gradient_opt, expand=.FALSE.)
+            ALLOCATE (gradient_K(n_opt, 3, n_K), SOURCE=RESHAPE(gradient_opt, [n_opt, 3, n_K]))
+         END IF
+      ELSE
+         CALL MOVE_ALLOC(values_ref, values)
+         IF (PRESENT(gradient_K)) ALLOCATE (gradient_K(n_bf, 3, n_K), SOURCE=RESHAPE(gradient_ref, [n_bf, 3, n_K]))
+      END IF
+   END SUBROUTINE basis_fourier_transforms
 
 ! **************************************************************************************************
 !> \brief Reciprocal Coulomb sum in one, two or three periodic directions. Split each Fourier

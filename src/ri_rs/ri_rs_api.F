@@ -38,7 +38,8 @@ MODULE ri_rs_api
                                                    forces_stress_from_fit_coefficients,&
                                                    forces_stress_from_metric_and_coulomb,&
                                                    metric_and_coulomb_adjoints
-   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: charges_of_ri_functions,&
+   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions,&
+                                                   charges_of_ri_functions,&
                                                    compute_K_q_from_metric_and_coulomb,&
                                                    compute_metric_inverse_at_q_zero,&
                                                    coulomb_matrix_from_K_q,&
@@ -117,7 +118,7 @@ MODULE ri_rs_api
              mo_coefficients_of_rank
 
    ! RI metric M(q), Coulomb matrix V(q), K(q) = M(q)⁻¹ V(q)^½ and charge neutralisation
-   PUBLIC :: charges_of_ri_functions, compute_K_q_from_metric_and_coulomb, &
+   PUBLIC :: atom_contractions, charges_of_ri_functions, compute_K_q_from_metric_and_coulomb, &
              compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, &
              neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
 
