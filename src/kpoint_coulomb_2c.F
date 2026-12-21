@@ -85,6 +85,9 @@ MODULE kpoint_coulomb_2c
    END TYPE fourier_kind_type
 
    INTEGER, PARAMETER :: ewald_batch_size = 128
+   ! Batch sizes of the 1D and 2D sums (dense and distributed Γ(q)); the slab quadrature has
+   ! ewald_batch_dense radial nodes
+   INTEGER, PARAMETER :: ewald_batch_dense = 192, ewald_batch_fm = 64
 
    ! Conservative Gaussian-tail cutoff heuristics of the reciprocal Ewald sum.
    REAL(KIND=dp), PARAMETER :: ewald_tail_exponent = 50.0_dp, ewald_lmax_margin = 4.0_dp
@@ -1205,8 +1208,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
       LOGICAL :: distributed, parallel_terms
-      REAL(KIND=dp) :: a(3, 3), b(3, 3), normal(3), tangent(3), origin(3), low(3), high(3), &
-                       angle, coord(3), cutoff, measure, span
+      REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, measure
       REAL(KIND=dp), ALLOCATABLE :: directions(:, :), nodes(:), weights(:)
       TYPE(cell_type), POINTER :: cell
       TYPE(particle_type), POINTER :: particles(:)
@@ -1245,55 +1247,16 @@ CONTAINS
       END IF
       CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_needed)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*REAL(lmax, dp))
-      batch_size = MERGE(64, 192, distributed)
+      batch_size = MERGE(ewald_batch_fm, ewald_batch_dense, distributed)
       IF (ndim == 3) THEN
          batch_size = ewald_batch_size
          nrad = 0
          nangle = 0
-      ELSE IF (ndim == 2) THEN
-         normal = vector_product(a(:, 1), a(:, 2))
-         measure = NORM2(normal)
-         CPASSERT(measure > 0.0_dp)
-         normal = normal/measure
-         b(:, 1) = twopi*vector_product(a(:, 2), normal)/measure
-         b(:, 2) = twopi*vector_product(normal, a(:, 1))/measure
-         nrad = batch_size
-         nangle = 1
-         ALLOCATE (directions(3, 1))
-         directions(:, 1) = normal
       ELSE
-         measure = NORM2(a(:, 1))
-         CPASSERT(measure > 0.0_dp)
-         normal = a(:, 1)/measure
-         b(:, 1) = twopi*normal/measure
-         tangent = 0.0_dp
-         tangent(MINLOC(ABS(normal), DIM=1)) = 1.0_dp
-         tangent = vector_product(normal, tangent)
-         tangent = tangent/NORM2(tangent)
-         ! On a transverse ring the phase oscillates by up to k times the transverse diameter.
-         origin = particles(1)%r
-         low = 0.0_dp
-         high = 0.0_dp
-         DO i = 1, SIZE(particles)
-            coord = particles(i)%r - origin
-            coord = coord - DOT_PRODUCT(coord, normal)*normal
-            low = MIN(low, coord)
-            high = MAX(high, coord)
-         END DO
-         span = NORM2(high - low)
-         nangle = MAX(16, CEILING(cutoff*span) + lmax + 16)
-         nrad = MAX(96, CEILING(cutoff*span) + 2*lmax + 32)
-         ALLOCATE (directions(3, nangle))
-         DO i = 1, nangle
-            angle = pi*REAL(i - 1, dp)/REAL(nangle, dp)
-            directions(:, i) = COS(angle)*tangent + SIN(angle)*vector_product(normal, tangent)
-         END DO
-      END IF
-      IF (ndim < 3) THEN
-         ALLOCATE (nodes(nrad), weights(nrad))
-         CALL gauss_legendre(nrad, nodes, weights)
-         nodes(:) = 0.5_dp*(nodes + 1.0_dp)
-         weights(:) = 0.5_dp*weights
+         CALL low_dimensional_ewald_quadrature(ndim, a, particles, cutoff, lmax, batch_size, b, &
+                                               measure, directions, nodes, weights)
+         nrad = SIZE(nodes)
+         nangle = SIZE(directions, 2)
       END IF
 
       ! A dense 3D batch may contain just one local q point. Parallelize its G vectors
@@ -1321,12 +1284,12 @@ CONTAINS
 
          COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), moments(:, :), &
                                                                plus(:), primitive(:, :)
-         INTEGER                                            :: count_nodes, first, g(3), ia, ir, ix, &
-                                                               iy, j, n(3), nt, slot
-         REAL(KIND=dp)                                      :: factors(ewald_batch_size), head, k, &
-                                                               p(3), p2, pnorm, q(3), scale, sym, &
-                                                               t, umax, w, &
+         INTEGER                                            :: count_nodes, first, g(3), ix, iy, j, &
+                                                               n(3), nt, slot
+         REAL(KIND=dp)                                      :: factors(ewald_batch_size), head, &
+                                                               p(3), pnorm, q(3), sym, w, &
                                                                waves(3, ewald_batch_size)
+         REAL(KIND=dp), ALLOCATABLE                         :: node_weights(:), offsets(:, :)
          TYPE(column_pairs)                                 :: pairs
 
          IF (ANY(ABS(local_q(:, iq)) > 0.0_dp .AND. cell%perd == 0)) THEN
@@ -1362,7 +1325,7 @@ CONTAINS
             RETURN
          END IF
 
-         ALLOCATE (f0(nb), minus(nb))
+         ALLOCATE (f0(nb), minus(nb), offsets(3, nangle*nrad), node_weights(nangle*nrad))
          n = CEILING(cutoff*NORM2(a, DIM=1)/twopi + ABS(q))
          DO iy = -n(2), n(2)
             DO ix = -n(1), n(1)
@@ -1373,29 +1336,9 @@ CONTAINS
                IF (pnorm > cutoff) CYCLE
                sym = 1.0_dp
                IF (distributed .AND. pnorm > 0.0_dp) sym = 2.0_dp
-               p2 = pnorm**2
-               IF (ndim == 2) THEN
-                  IF (pnorm <= 0.0_dp) THEN
-                     head = -2.0_dp*SQRT(pi)/(measure*omega)
-                  ELSE
-                     head = twopi*ERFC(pnorm/(2.0_dp*omega))/(measure*pnorm)
-                  END IF
-               ELSE
-                  ! Subtract -2 log(2 |sin(q L/2)|)/L in the charged channel only.
-                  IF (pnorm <= 0.0_dp) THEN
-                     head = (2.0_dp*LOG(2.0_dp*omega*measure) - euler)/measure
-                  ELSE
-                     head = expint(1, p2/(4.0_dp*omega**2))/measure
-                  END IF
-               END IF
+               CALL low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, weights, &
+                                                directions, head, offsets, node_weights)
                CALL gaussian_basis_fourier(p, kinds, moments, primitive, f0)
-               scale = 1.0_dp
-               umax = 0.0_dp
-               IF (ndim == 1) THEN
-                  ! k = scale sinh(u) resolves the radial denominator near the origin.
-                  scale = MAX(pnorm, cutoff/(64.0_dp*REAL(nrad, dp)))
-                  umax = ASINH(cutoff/scale)
-               END IF
                DO first = 1, nangle*nrad, batch_size
                   count_nodes = MIN(batch_size, nangle*nrad - first + 1)
                   nt = 4*count_nodes
@@ -1404,23 +1347,12 @@ CONTAINS
                      CALL add_term(pairs, nt, sym*head, f0, f0)
                   END IF
 !$OMP PARALLEL DO IF(distributed) DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP    SHARED(count_nodes, first, nrad, nodes, weights, directions, p, p2, ndim, measure, omega, &
-!$OMP           cutoff, sym, scale, umax, nangle, kinds, f0, pairs) &
-!$OMP    PRIVATE(ir, ia, j, k, w, t, slot, plus, minus, moments, primitive)
+!$OMP    SHARED(count_nodes, first, offsets, node_weights, p, sym, kinds, f0, pairs) &
+!$OMP    PRIVATE(j, w, slot, plus, minus, moments, primitive)
                   DO j = 1, count_nodes
-                     ir = MODULO(first + j - 2, nrad) + 1
-                     ia = (first + j - 2)/nrad + 1
-                     IF (ndim == 2) THEN
-                        k = cutoff*nodes(ir)
-                        w = 2.0_dp*sym*cutoff*weights(ir)/(measure*(p2 + k*k))
-                     ELSE
-                        t = umax*nodes(ir)
-                        k = scale*SINH(t)
-                        w = sym*weights(ir)*umax*scale*COSH(t)*k/((p2 + k*k)*measure*REAL(nangle, dp))
-                     END IF
-                     w = w*EXP(-(p2 + k*k)/(4.0_dp*omega**2))
-                     CALL gaussian_basis_fourier(p + k*directions(:, ia), kinds, moments, primitive, plus)
-                     CALL gaussian_basis_fourier(p - k*directions(:, ia), kinds, moments, primitive, minus)
+                     w = sym*node_weights(first + j - 1)
+                     CALL gaussian_basis_fourier(p + offsets(:, first + j - 1), kinds, moments, primitive, plus)
+                     CALL gaussian_basis_fourier(p - offsets(:, first + j - 1), kinds, moments, primitive, minus)
                      ! Expand the paired residual about f0 before forming outer products.
                      plus(:) = plus - f0
                      minus(:) = minus - f0
@@ -1503,6 +1435,169 @@ CONTAINS
    END SUBROUTINE sum_ewald_reciprocal
 
 ! **************************************************************************************************
+!> \brief Reciprocal vectors and quadrature of the free directions for the reciprocal Coulomb sum
+!>        of a slab or wire (sum_ewald_reciprocal, ewald_reciprocal_forces_stress).
+!> \param ndim number of periodic directions, 1 or 2
+!> \param a periodic lattice vectors in the first ndim columns
+!> \param particles atoms; the wire quadrature depends on the transverse size of the system
+!> \param cutoff radius of the sum over p + k
+!> \param lmax largest angular momentum of the basis
+!> \param slab_nodes number of radial nodes of the slab
+!> \param b reciprocal vectors of the periodic directions in the first ndim columns
+!> \param measure area A of the slab, length L of the wire
+!> \param directions unit vectors of the free directions: the normal of the slab, or directions
+!>        perpendicular to the wire, indexed (Cartesian, direction)
+!> \param nodes Gauss-Legendre nodes on [0, 1]
+!> \param weights Gauss-Legendre weights on [0, 1]
+! **************************************************************************************************
+   SUBROUTINE low_dimensional_ewald_quadrature(ndim, a, particles, cutoff, lmax, slab_nodes, b, &
+                                               measure, directions, nodes, weights)
+      INTEGER, INTENT(IN)                                :: ndim
+      REAL(KIND=dp), INTENT(IN)                          :: a(3, 3)
+      TYPE(particle_type), INTENT(IN)                    :: particles(:)
+      REAL(KIND=dp), INTENT(IN)                          :: cutoff
+      INTEGER, INTENT(IN)                                :: lmax, slab_nodes
+      REAL(KIND=dp), INTENT(OUT)                         :: b(3, 3), measure
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: directions(:, :), nodes(:), weights(:)
+
+      INTEGER                                            :: i, nangle, nrad
+      REAL(KIND=dp)                                      :: angle, coord(3), high(3), low(3), &
+                                                            normal(3), origin(3), span, tangent(3)
+
+      b = 0.0_dp
+      IF (ndim == 2) THEN
+         normal = vector_product(a(:, 1), a(:, 2))
+         measure = NORM2(normal)
+         CPASSERT(measure > 0.0_dp)
+         normal = normal/measure
+         b(:, 1) = twopi*vector_product(a(:, 2), normal)/measure
+         b(:, 2) = twopi*vector_product(normal, a(:, 1))/measure
+         nrad = slab_nodes
+         ALLOCATE (directions(3, 1))
+         directions(:, 1) = normal
+      ELSE
+         CPASSERT(ndim == 1)
+         measure = NORM2(a(:, 1))
+         CPASSERT(measure > 0.0_dp)
+         normal = a(:, 1)/measure
+         b(:, 1) = twopi*normal/measure
+         tangent = 0.0_dp
+         tangent(MINLOC(ABS(normal), DIM=1)) = 1.0_dp
+         tangent = vector_product(normal, tangent)
+         tangent = tangent/NORM2(tangent)
+         ! On a transverse ring the phase oscillates by up to k times the transverse diameter.
+         origin = particles(1)%r
+         low = 0.0_dp
+         high = 0.0_dp
+         DO i = 1, SIZE(particles)
+            coord = particles(i)%r - origin
+            coord = coord - DOT_PRODUCT(coord, normal)*normal
+            low = MIN(low, coord)
+            high = MAX(high, coord)
+         END DO
+         span = NORM2(high - low)
+         nangle = MAX(16, CEILING(cutoff*span) + lmax + 16)
+         nrad = MAX(96, CEILING(cutoff*span) + 2*lmax + 32)
+         ALLOCATE (directions(3, nangle))
+         DO i = 1, nangle
+            angle = pi*REAL(i - 1, dp)/REAL(nangle, dp)
+            directions(:, i) = COS(angle)*tangent + SIN(angle)*vector_product(normal, tangent)
+         END DO
+      END IF
+      ALLOCATE (nodes(nrad), weights(nrad))
+      CALL gauss_legendre(nrad, nodes, weights)
+      nodes(:) = 0.5_dp*(nodes + 1.0_dp)
+      weights(:) = 0.5_dp*weights
+
+   END SUBROUTINE low_dimensional_ewald_quadrature
+
+! **************************************************************************************************
+!> \brief Terms of one in-plane (slab) or axial (wire) vector p = q + G of the reciprocal Coulomb
+!>        sum of a slab or wire:
+!>
+!>          head f(p) f(p)ᴴ + Σ_i w_i [f(p + κ_i) f(p + κ_i)ᴴ + f(p - κ_i) f(p - κ_i)ᴴ - 2 f(p) f(p)ᴴ]
+!>
+!>        with the Fourier transforms f of the basis functions and the vectors κ_i of the
+!>        quadrature of the free directions (low_dimensional_ewald_quadrature).
+!> \param ndim number of periodic directions, 1 or 2
+!> \param p q + G
+!> \param measure area A of the slab, length L of the wire
+!> \param omega Ewald parameter
+!> \param cutoff radius of the sum over p + κ
+!> \param nodes Gauss-Legendre nodes on [0, 1]
+!> \param weights Gauss-Legendre weights on [0, 1]
+!> \param directions unit vectors of the free directions
+!> \param head coefficient of f(p) f(p)ᴴ
+!> \param offsets κ_i, indexed (Cartesian, i); i runs over the nodes of each direction in turn
+!> \param node_weights w_i
+!> \param head_derivatives d head/d|p|² and d head/d ln A (slab) or d head/d ln L (wire)
+!> \param node_weight_derivatives d w_i/d|p|²; the w_i are proportional to 1/A or 1/L
+! **************************************************************************************************
+   SUBROUTINE low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, weights, &
+                                          directions, head, offsets, node_weights, head_derivatives, &
+                                          node_weight_derivatives)
+      INTEGER, INTENT(IN)                                :: ndim
+      REAL(KIND=dp), INTENT(IN)                          :: p(3), measure, omega, cutoff, nodes(:), &
+                                                            weights(:), directions(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: head, offsets(:, :), node_weights(:)
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: head_derivatives(2), &
+                                                            node_weight_derivatives(:)
+
+      INTEGER                                            :: ia, ir, nangle, nrad
+      REAL(KIND=dp)                                      :: k, p2, pnorm, scale, t, umax, w
+
+      nrad = SIZE(nodes)
+      nangle = SIZE(directions, 2)
+      pnorm = NORM2(p)
+      p2 = pnorm**2
+      IF (PRESENT(head_derivatives)) head_derivatives(:) = 0.0_dp
+      IF (ndim == 2) THEN
+         IF (pnorm <= 0.0_dp) THEN
+            head = -2.0_dp*SQRT(pi)/(measure*omega)
+         ELSE
+            head = twopi*ERFC(pnorm/(2.0_dp*omega))/(measure*pnorm)
+            IF (PRESENT(head_derivatives)) head_derivatives(1) = -0.5_dp*head/p2 - &
+                                                                 SQRT(pi)*EXP(-p2/(4.0_dp*omega**2))/(measure*omega*p2)
+         END IF
+      ELSE
+         ! Subtract -2 log(2 |sin(q L/2)|)/L in the charged channel only.
+         IF (pnorm <= 0.0_dp) THEN
+            head = (2.0_dp*LOG(2.0_dp*omega*measure) - euler)/measure
+            IF (PRESENT(head_derivatives)) head_derivatives(2) = 2.0_dp/measure
+         ELSE
+            head = expint(1, p2/(4.0_dp*omega**2))/measure
+            IF (PRESENT(head_derivatives)) head_derivatives(1) = -EXP(-p2/(4.0_dp*omega**2))/(measure*p2)
+         END IF
+      END IF
+      IF (PRESENT(head_derivatives)) head_derivatives(2) = head_derivatives(2) - head
+      scale = 1.0_dp
+      umax = 0.0_dp
+      IF (ndim == 1) THEN
+         ! k = scale sinh(u) resolves the radial denominator near the origin.
+         scale = MAX(pnorm, cutoff/(64.0_dp*REAL(nrad, dp)))
+         umax = ASINH(cutoff/scale)
+      END IF
+      DO ia = 1, nangle
+         DO ir = 1, nrad
+            IF (ndim == 2) THEN
+               k = cutoff*nodes(ir)
+               w = 2.0_dp*cutoff*weights(ir)/(measure*(p2 + k*k))
+            ELSE
+               t = umax*nodes(ir)
+               k = scale*SINH(t)
+               w = weights(ir)*umax*scale*COSH(t)*k/((p2 + k*k)*measure*REAL(nangle, dp))
+            END IF
+            node_weights((ia - 1)*nrad + ir) = w*EXP(-(p2 + k*k)/(4.0_dp*omega**2))
+            offsets(:, (ia - 1)*nrad + ir) = k*directions(:, ia)
+            ! the change of the wire nodes with |p| only moves points of the same integral
+            IF (PRESENT(node_weight_derivatives)) node_weight_derivatives((ia - 1)*nrad + ir) = &
+               -node_weights((ia - 1)*nrad + ir)*(0.25_dp/omega**2 + 1.0_dp/(p2 + k*k))
+         END DO
+      END DO
+
+   END SUBROUTINE low_dimensional_ewald_terms
+
+! **************************************************************************************************
 !> \brief Collect the next panel of p = q + G in the 3D Ewald sphere, in the same order for
 !>        the Coulomb matrix and its derivatives. An empty panel marks the end of the sum.
 !> \param cell periodic cell
@@ -1520,7 +1615,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: q(3), omega, cutoff
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       INTEGER, INTENT(INOUT)                             :: g(3)
-      REAL(KIND=dp), INTENT(OUT)                         :: waves(3, ewald_batch_size), factors(ewald_batch_size)
+      REAL(KIND=dp), INTENT(OUT)                         :: waves(3, ewald_batch_size), &
+                                                            factors(ewald_batch_size)
       INTEGER, INTENT(OUT)                               :: nt
 
       INTEGER                                            :: idim, n(3)
@@ -1785,13 +1881,14 @@ CONTAINS
 !>
 !>          E = Σ_q w_q Tr[Γ(q) V_rec(q)]
 !>
-!>        for the reciprocal Ewald part V_rec(q) of add_ewald_reciprocal (3D):
+!>        for the reciprocal Ewald part V_rec(q) of add_ewald_reciprocal. In every periodicity
+!>        V_rec(q) is a sum of terms c(p) f(p) f(p)^H, with the Fourier transform
+!>        f_P(p) = ∫ exp(i p·r) φ_P(r - R_P) dr of basis function P on the atom at R_P
+!>        (gaussian_basis_fourier):
 !>
-!>          V_rec(q) = Σ_p c(p) f(p) f(p)^H,   c(p) = 4π exp(-p²/(4ω²)) / (Ω p²),
-!>          f_P(p) = ∫ exp(i p·r) φ_P(r - R_P) dr,   p = q + G,
+!>          3D:  p = q + G,  c(p) = 4π exp(-p²/(4ω²)) / (Ω p²), Ω the cell volume;
+!>          slab, wire: the terms of low_dimensional_ewald_terms, p = q + G ± κ_i.
 !>
-!>        Ω the cell volume, f_P the Fourier transform of basis function P on the atom at R_P
-!>        (gaussian_basis_fourier), G the reciprocal lattice vectors.
 !>        With df_P/dR_A = i p f_P for P on atom A, the derivative is
 !>
 !>          dE/dR_A = -2 Σ_q w_q Σ_p c(p) p Im Σ_(P on A) (Γ f)_P* f_P.
@@ -1807,8 +1904,9 @@ CONTAINS
 !>        skipped
 !> \param weights w_q of the k points owned_k
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), this rank's contribution is added
-!> \param virial adds -dE/dε (CP2K convention of pv_virial): with p -> (1 - εᵀ) p at fixed p·R
-!>        and the volume factor, -dE/dε_ij = δ_ij E + Σ p_i dE_p/dp_j
+!> \param virial adds -dE/dε (CP2K convention of pv_virial) for the periodic directions i, j:
+!>        with p -> (1 - εᵀ) p at fixed p·R and c(p) ∝ 1/Ω (1/A, 1/L),
+!>        -dE/dε_ij = -δ_ij Σ_p dc/d ln Ω f^H Γ f + Σ_p p_i dE_p/dp_j
 !> \param without_q_plus_G_zero leave out the term of q + G = 0, as in add_ewald_reciprocal
 !> \param contraction Atom-local reference-to-optimized basis transformations
 ! **************************************************************************************************
@@ -1828,32 +1926,49 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
-         gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
-      INTEGER                                            :: g(3), handle, iatom, idim, ikp, &
-                                                            ikp_local, j, lmax, max_prim, n_atom, &
-                                                            n_batch, n_bf, n_opt
+      INTEGER                                            :: axis(3), first, g(3), handle, ikp, &
+                                                            ikp_local, ix, iy, j, lmax, max_prim, &
+                                                            n(3), n_atom, n_batch, n_bf, n_nodes, &
+                                                            n_opt, ndim
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
-      REAL(KIND=dp) :: cutoff, energy_p, factors(ewald_batch_size), p(3), p2, prefactor, &
-         virial_sum(3, 3), waves(3, ewald_batch_size), dE_dR_sum(3, SIZE(dE_dR, 2))
+      LOGICAL                                            :: strained(3)
+      REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, factor_derivatives(2, ewald_batch_size), &
+         factors(ewald_batch_size), head, head_derivatives(2), measure, p(3), p2, q(3), &
+         virial_sum(3, 3), waves(3, ewald_batch_size)
+      REAL(KIND=dp), ALLOCATABLE :: directions(:, :), node_weight_derivatives(:), node_weights(:), &
+         nodes(:), offsets(:, :), term_derivatives(:, :), term_factors(:), term_waves(:, :), &
+         weights_radial(:)
+      REAL(KIND=dp)                                      :: dE_dR_sum(3, SIZE(dE_dR, 2))
       TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(fourier_kind_type), ALLOCATABLE               :: kinds(:)
+      TYPE(particle_type), POINTER                       :: particles(:)
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, cell=cell)
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles)
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
-      CPASSERT(COUNT(cell%perd /= 0) == 3)
+      ndim = COUNT(cell%perd /= 0)
+      strained(:) = cell%perd /= 0
       CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*lmax)
-      ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
-      ALLOCATE (fourier_basis(n_bf, ewald_batch_size), fourier_p(n_bf, 3, ewald_batch_size), &
-                gamma_f(n_bf, ewald_batch_size))
+      n_opt = n_bf
       IF (PRESENT(contraction)) THEN
          CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
-         CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. SIZE(gamma_k, 2) == n_opt)
-         ALLOCATE (f_opt(n_opt, ewald_batch_size), gamma_f_opt(n_opt, ewald_batch_size))
+      END IF
+      CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. SIZE(gamma_k, 2) == n_opt)
+      IF (ndim < 3) THEN
+         ! as in add_ewald_reciprocal, the slab and wire sums keep q + G = 0
+         CPASSERT(.NOT. PRESENT(without_q_plus_G_zero))
+         axis(1:ndim) = PACK([1, 2, 3], cell%perd /= 0)
+         a = 0.0_dp
+         a(:, 1:ndim) = cell%hmat(:, axis(1:ndim))
+         CALL low_dimensional_ewald_quadrature(ndim, a, particles, cutoff, lmax, ewald_batch_dense, &
+                                               b, measure, directions, nodes, weights_radial)
+         n_nodes = SIZE(nodes)*SIZE(directions, 2)
+         ALLOCATE (offsets(3, n_nodes), node_weights(n_nodes), node_weight_derivatives(n_nodes), &
+                   term_waves(3, 2*n_nodes + 1), term_factors(2*n_nodes + 1), &
+                   term_derivatives(2, 2*n_nodes + 1))
       END IF
       dE_dR_sum(:, :) = 0.0_dp
       virial_sum(:, :) = 0.0_dp
@@ -1862,62 +1977,162 @@ CONTAINS
          ikp = owned_k(ikp_local)
          IF (ikp > kpoints%nkp) CYCLE
          IF (weights(ikp_local) == 0.0_dp) CYCLE
-         g = 0
-         DO
-            CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
-                                  g, waves, factors, n_batch)
-            IF (n_batch == 0) EXIT
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-!$OMP    SHARED(n_batch, waves, kinds, fourier_basis, fourier_p) PRIVATE(j, moments, primitive)
-            DO j = 1, n_batch
-               CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, fourier_basis(:, j), &
-                                           gradient_p=fourier_p(:, :, j))
+         IF (ndim == 3) THEN
+            g = 0
+            DO
+               CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
+                                     g, waves, factors, n_batch)
+               IF (n_batch == 0) EXIT
+               ! c(p) = 4π exp(-p²/(4ω²))/(Ω p²)
+               DO j = 1, n_batch
+                  p2 = DOT_PRODUCT(waves(:, j), waves(:, j))
+                  factor_derivatives(1, j) = 0.0_dp
+                  IF (p2 > 0.0_dp) factor_derivatives(1, j) = -factors(j)*(0.25_dp/omega**2 + 1.0_dp/p2)
+                  factor_derivatives(2, j) = -factors(j)
+               END DO
+               CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), weights(ikp_local), &
+                                                  waves(:, 1:n_batch), factors(1:n_batch), &
+                                                  kinds, transforms, bf_start, bf_end, max_prim, &
+                                                  lmax, dE_dR_sum, strained, &
+                                                  factor_derivatives(:, 1:n_batch), virial_sum)
             END DO
-!$OMP END PARALLEL DO
-            IF (ALLOCATED(transforms)) THEN
-               CALL transform_panel(transforms, n_batch, fourier_basis, f_opt, expand=.FALSE.)
-               CALL zgemm('N', 'N', n_opt, n_batch, n_opt, z_one, gamma_k(:, :, ikp_local), n_opt, &
-                          f_opt, n_opt, z_zero, gamma_f_opt, n_opt)
-               CALL transform_panel(transforms, n_batch, gamma_f_opt, gamma_f, expand=.TRUE.)
-            ELSE
-               CALL zgemm('N', 'N', n_bf, n_batch, n_bf, z_one, gamma_k(:, :, ikp_local), n_bf, &
-                          fourier_basis, n_bf, z_zero, gamma_f, n_bf)
-            END IF
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+:virial_sum, dE_dR_sum) &
-!$OMP    SHARED(n_batch, waves, factors, weights, ikp_local, omega, fourier_basis, &
-!$OMP           fourier_p, gamma_f, n_atom, bf_start, bf_end) &
-!$OMP    PRIVATE(j, p, p2, prefactor, energy_p, idim, iatom)
-            DO j = 1, n_batch
-               p = waves(:, j)
-               p2 = DOT_PRODUCT(p, p)
-               prefactor = weights(ikp_local)*factors(j)
-               energy_p = prefactor*REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
-               DO idim = 1, 3
-                  virial_sum(idim, idim) = virial_sum(idim, idim) + energy_p
-               END DO
-               ! At p = 0 only the volume factor contributes to the strain derivative.
-               IF (p2 <= 0.0_dp) CYCLE
-               DO idim = 1, 3
-                  ! d(c f^H Γ f)/dp_j = dc/dp_j f^H Γ f + 2 c Re[(Γ f)^H df/dp_j]
-                  virial_sum(:, idim) = virial_sum(:, idim) + p(:)*( &
-                                        -energy_p*p(idim)*(0.5_dp/omega**2 + 2.0_dp/p2) + &
-                                        2.0_dp*prefactor*REAL(DOT_PRODUCT(gamma_f(:, j), fourier_p(:, idim, j)), dp))
-               END DO
-               DO iatom = 1, n_atom
-                  dE_dR_sum(:, iatom) = dE_dR_sum(:, iatom) - 2.0_dp*prefactor*p* &
-                                        AIMAG(DOT_PRODUCT(gamma_f(bf_start(iatom):bf_end(iatom), j), &
-                                                          fourier_basis(bf_start(iatom):bf_end(iatom), j)))
+         ELSE
+            q = 0.0_dp
+            q(1:ndim) = kpoints%xkp(axis(1:ndim), ikp)
+            n = CEILING(cutoff*NORM2(a, DIM=1)/twopi + ABS(q))
+            DO iy = -n(2), n(2)
+               DO ix = -n(1), n(1)
+                  p = b(:, 1)*(q(1) + REAL(ix, dp)) + b(:, 2)*(q(2) + REAL(iy, dp))
+                  IF (NORM2(p) > cutoff) CYCLE
+                  CALL low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, &
+                                                   weights_radial, directions, head, offsets, &
+                                                   node_weights, head_derivatives, node_weight_derivatives)
+                  term_waves(:, 1) = p
+                  term_factors(1) = head - 2.0_dp*SUM(node_weights)
+                  term_derivatives(1, 1) = head_derivatives(1) - 2.0_dp*SUM(node_weight_derivatives)
+                  term_derivatives(2, 1) = head_derivatives(2) + 2.0_dp*SUM(node_weights)
+                  term_waves(:, 2:n_nodes + 1) = SPREAD(p, 2, n_nodes) + offsets
+                  term_waves(:, n_nodes + 2:) = SPREAD(p, 2, n_nodes) - offsets
+                  term_factors(2:n_nodes + 1) = node_weights
+                  term_factors(n_nodes + 2:) = node_weights
+                  term_derivatives(1, 2:n_nodes + 1) = node_weight_derivatives
+                  term_derivatives(1, n_nodes + 2:) = node_weight_derivatives
+                  term_derivatives(2, 2:n_nodes + 1) = -node_weights
+                  term_derivatives(2, n_nodes + 2:) = -node_weights
+                  DO first = 1, 2*n_nodes + 1, ewald_batch_size
+                     n_batch = MIN(ewald_batch_size, 2*n_nodes + 2 - first)
+                     CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), weights(ikp_local), &
+                                                        term_waves(:, first:first + n_batch - 1), &
+                                                        term_factors(first:first + n_batch - 1), &
+                                                        kinds, transforms, bf_start, bf_end, &
+                                                        max_prim, lmax, dE_dR_sum, strained, &
+                                                        term_derivatives(:, first:first + n_batch - 1), &
+                                                        virial_sum)
+                  END DO
                END DO
             END DO
-!$OMP END PARALLEL DO
-         END DO
+         END IF
       END DO
       dE_dR(:, :) = dE_dR + dE_dR_sum
       IF (PRESENT(virial)) virial(:, :) = virial + virial_sum
-      DEALLOCATE (fourier_basis, gamma_f, fourier_p)
 
       CALL timestop(handle)
 
    END SUBROUTINE ewald_reciprocal_forces_stress
+
+! **************************************************************************************************
+!> \brief Forces and strain derivative of one batch of terms c(p) f(p) f(p)^H of the reciprocal
+!>        Ewald sum (ewald_reciprocal_forces_stress).
+!> \param gamma Hermitian Γ(q), in the contracted basis when transforms is allocated
+!> \param weight w_q
+!> \param waves wave vectors p of the batch, indexed (Cartesian, term)
+!> \param factors c(p)
+!> \param kinds atom blocks grouped by basis (init_fourier_kinds)
+!> \param transforms atom-local contraction, unallocated without one
+!> \param bf_start first basis function of each atom
+!> \param bf_end last basis function of each atom
+!> \param max_prim largest number of Cartesian primitives of a set
+!> \param lmax largest angular momentum of the basis
+!> \param dE_dR_sum dE/dR_A, indexed (Cartesian direction, atom), added to
+!> \param strained periodic directions, the components ij of virial_sum with both strained
+!> \param factor_derivatives dc/d|p_per|² and dc/d ln Ω of each term, with the component p_per of
+!>        p along the periodic directions and the volume Ω (area A, length L)
+!> \param virial_sum -dE/dε, added to
+! **************************************************************************************************
+   SUBROUTINE add_ewald_batch_forces_stress(gamma, weight, waves, factors, kinds, transforms, &
+                                            bf_start, bf_end, max_prim, lmax, dE_dR_sum, strained, &
+                                            factor_derivatives, virial_sum)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: gamma(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: weight, waves(:, :), factors(:)
+      TYPE(fourier_kind_type), INTENT(IN)                :: kinds(:)
+      TYPE(atom_transform), ALLOCATABLE, INTENT(IN)      :: transforms(:)
+      INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:), max_prim, lmax
+      REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR_sum(:, :)
+      LOGICAL, INTENT(IN)                                :: strained(3)
+      REAL(KIND=dp), INTENT(IN)                          :: factor_derivatives(:, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: virial_sum(3, 3)
+
+      COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
+         gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
+      INTEGER                                            :: iatom, idim, j, n_batch, n_bf, n_opt
+      REAL(KIND=dp) :: batch_virial(3, 3), energy_p, p(3), p_per(3), prefactor, &
+         batch_dE_dR(3, SIZE(dE_dR_sum, 2))
+
+      n_batch = SIZE(waves, 2)
+      n_bf = bf_end(SIZE(bf_end))
+      n_opt = SIZE(gamma, 1)
+      ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
+      ALLOCATE (fourier_basis(n_bf, n_batch), fourier_p(n_bf, 3, n_batch), gamma_f(n_bf, n_batch))
+      batch_dE_dR(:, :) = 0.0_dp
+      batch_virial(:, :) = 0.0_dp
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
+!$OMP    SHARED(n_batch, waves, kinds, fourier_basis, fourier_p) PRIVATE(j, moments, primitive)
+      DO j = 1, n_batch
+         CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, fourier_basis(:, j), &
+                                     gradient_p=fourier_p(:, :, j))
+      END DO
+!$OMP END PARALLEL DO
+      IF (ALLOCATED(transforms)) THEN
+         ALLOCATE (f_opt(n_opt, n_batch), gamma_f_opt(n_opt, n_batch))
+         CALL transform_panel(transforms, n_batch, fourier_basis, f_opt, expand=.FALSE.)
+         CALL zgemm('N', 'N', n_opt, n_batch, n_opt, z_one, gamma, n_opt, f_opt, n_opt, z_zero, &
+                    gamma_f_opt, n_opt)
+         CALL transform_panel(transforms, n_batch, gamma_f_opt, gamma_f, expand=.TRUE.)
+      ELSE
+         CALL zgemm('N', 'N', n_bf, n_batch, n_bf, z_one, gamma, n_bf, fourier_basis, n_bf, z_zero, &
+                    gamma_f, n_bf)
+      END IF
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+:batch_virial, batch_dE_dR) &
+!$OMP    SHARED(n_batch, waves, factors, factor_derivatives, weight, fourier_basis, fourier_p, &
+!$OMP           gamma_f, bf_start, bf_end, strained) &
+!$OMP    PRIVATE(j, p, p_per, prefactor, energy_p, idim, iatom)
+      DO j = 1, n_batch
+         p = waves(:, j)
+         p_per(:) = MERGE(p, 0.0_dp, strained)
+         prefactor = weight*factors(j)
+         energy_p = weight*REAL(DOT_PRODUCT(fourier_basis(:, j), gamma_f(:, j)), dp)
+         DO idim = 1, 3
+            IF (strained(idim)) batch_virial(idim, idim) = batch_virial(idim, idim) - &
+                                                           factor_derivatives(2, j)*energy_p
+         END DO
+         DO idim = 1, 3
+            IF (.NOT. strained(idim)) CYCLE
+            ! d(c f^H Γ f)/dp_j = 2 p_j dc/d|p_per|² f^H Γ f + 2 c Re[(Γ f)^H df/dp_j]
+            batch_virial(:, idim) = batch_virial(:, idim) + p_per(:)*( &
+                                    2.0_dp*p(idim)*factor_derivatives(1, j)*energy_p + &
+                                    2.0_dp*prefactor*REAL(DOT_PRODUCT(gamma_f(:, j), fourier_p(:, idim, j)), dp))
+         END DO
+         IF (DOT_PRODUCT(p, p) <= 0.0_dp) CYCLE
+         DO iatom = 1, SIZE(bf_start)
+            batch_dE_dR(:, iatom) = batch_dE_dR(:, iatom) - 2.0_dp*prefactor*p* &
+                                    AIMAG(DOT_PRODUCT(gamma_f(bf_start(iatom):bf_end(iatom), j), &
+                                                      fourier_basis(bf_start(iatom):bf_end(iatom), j)))
+         END DO
+      END DO
+!$OMP END PARALLEL DO
+      dE_dR_sum(:, :) = dE_dR_sum + batch_dE_dR
+      virial_sum(:, :) = virial_sum + batch_virial
+
+   END SUBROUTINE add_ewald_batch_forces_stress
 
 END MODULE kpoint_coulomb_2c

@@ -992,8 +992,8 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: charge_coefficients(:), charge_hat(:), &
                                                             M_zero_inv(:, :), X0(:, :), &
                                                             x_coefficients(:, :)
-      INTEGER                                            :: handle
-      LOGICAL                                            :: slab_without_frozen_core
+      INTEGER                                            :: handle, iq_local, iq_zero
+      LOGICAL :: low_dimensional_without_frozen_core, slab_without_frozen_core
       REAL(KIND=dp)                                      :: area, charge_norm
 
       CALL timeset(routineN, handle)
@@ -1007,16 +1007,37 @@ CONTAINS
       ! Γ-point model must carry the same charges. In 3D the exact charges are kept: there M(0)⁻¹ c
       ! of a dense crystal can be dominated by near-null directions of M(0) (H₂ crystal of the
       ! regtests), and the band edges then alternate between even and odd k meshes. All-electron GW
-      ! with frozen core bands keeps the exact charges and its own treatment of q = 0.
+      ! with frozen core bands keeps the exact charges and its own treatment of q = 0. The fitted
+      ! charges also weight the q -> 0 singularity of E^EXX of a slab or wire (RPA).
       slab_without_frozen_core = ALL(bs_env%periodic == [1, 1, 0]) .AND. &
                                  bs_env%n_frozen_core_bands == 0
+      low_dimensional_without_frozen_core = ANY(bs_env%periodic == 0) .AND. &
+                                            bs_env%n_frozen_core_bands == 0
+      IF (low_dimensional_without_frozen_core) THEN
+         ! When q = 0 is a mesh point, Z(0) of the mesh, whose derivative the RPA forces take.
+         ! Z(0) of the separate Γ-point fit gives the same charges of all orbital products but
+         ! differs in grid directions orthogonal to them, which enter the derivative of ψ(r_l).
+         iq_zero = bs_env%ri_rs_kp%iq_zero
+         IF (iq_zero == 0) THEN
+            ALLOCATE (gwkp_env%fitted_grid_charges, &
+                      SOURCE=MATMUL(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), charge_coefficients)*charge_norm)
+         ELSE
+            ALLOCATE (gwkp_env%fitted_grid_charges(bs_env%ri_rs%n_grid_points), SOURCE=z_zero)
+            IF (MODULO(iq_zero, bs_env%para_env%num_pe) == bs_env%para_env%mepos) THEN
+               iq_local = bs_env%ri_rs_kp%local_index_of_q(iq_zero)
+               gwkp_env%fitted_grid_charges(:) = MATMUL(bs_env%ri_rs_kp%Z_lP_q(:, :, iq_local), &
+                                                        charge_coefficients)*charge_norm
+            END IF
+            CALL bs_env%para_env%sum(gwkp_env%fitted_grid_charges)
+         END IF
+         gwkp_env%fitted_charge_norm = charge_norm
+      END IF
       IF (bs_env%do_gw) THEN
          ALLOCATE (gwkp_env%gamma_model_charges(bs_env%ri_rs%n_grid_points))
          IF (slab_without_frozen_core) THEN
             area = NORM2(vector_product(bs_env%hmat(:, 1), bs_env%hmat(:, 2)))
-            gwkp_env%gamma_model_charges(:) = &
-               MATMUL(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), charge_coefficients)* &
-               (charge_norm*ri_metric_head_zero(bs_env%ri_metric)/SQRT(area))
+            gwkp_env%gamma_model_charges(:) = gwkp_env%fitted_grid_charges* &
+                                              (ri_metric_head_zero(bs_env%ri_metric)/SQRT(area))
          ELSE
             gwkp_env%gamma_model_charges(:) = bs_env%ri_rs_kp%Z_lP_zero(:, 1, 1)
          END IF
@@ -1036,19 +1057,17 @@ CONTAINS
       DEALLOCATE (X0, M_zero_inv)
       gwkp_env%full_slab_coulomb_at_q_zero = bs_env%do_gw .AND. slab_without_frozen_core .AND. &
                                              bs_env%ri_rs_kp%iq_zero > 0
-      ! unallocated on the other ranks, coulomb_zero counts as absent
-      IF (gwkp_env%full_slab_coulomb_at_q_zero) THEN
-         ASSOCIATE (para_env => bs_env%ri_rs_kp%ri_rs%para_env)
-            IF (MODULO(bs_env%ri_rs_kp%iq_zero, para_env%num_pe) == para_env%mepos) THEN
-               ALLOCATE (gwkp_env%coulomb_zero(bs_env%n_RI, bs_env%n_RI))
-            END IF
-         END ASSOCIATE
-      END IF
+      ! Slab (Σˣ) or slab and wire (E^EXX of RPA) on a Γ-centred mesh: V(0) in full. RPA makes K(0)
+      ! positive with μ ĉ ĉᴴ, which ε(0,iω) does not see.
       CALL compute_K_q_from_metric_and_coulomb(bs_env%ri_rs_kp, qs_env, charge_hat, &
                                                x_coefficients, gwkp_env%leak_e, &
                                                gwkp_env%leak_x, gwkp_env%leak_bloch_phases, &
                                                gwkp_env%ri_function_atom, &
-                                               coulomb_zero=gwkp_env%coulomb_zero)
+                                               full_coulomb_zero=MERGE(slab_without_frozen_core, &
+                                                                       low_dimensional_without_frozen_core, &
+                                                                       bs_env%do_gw), &
+                                               positive_coulomb_zero=low_dimensional_without_frozen_core .AND. &
+                                               .NOT. bs_env%do_gw)
       DEALLOCATE (charge_coefficients, charge_hat, x_coefficients)
       IF (gwkp_env%rpa_derivative) THEN
          ALLOCATE (gwkp_env%leak_bloch_phase_gradient(3, bs_env%n_atom), SOURCE=0.0_dp)
@@ -1358,8 +1377,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE :: compensation_at_grid(:, :, :), G_grid_k(:, :, :), &
          head_cell_coefficient(:), potential_of_compensation(:, :, :)
       INTEGER                                            :: first_own_point, handle, i_batch, ispin, &
-                                                            n_cells, n_grid, n_ll_batches, &
-                                                            slot_zero
+                                                            n_cells, n_grid, n_ll_batches
       LOGICAL                                            :: frozen_core
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: head_metric_zero
@@ -1382,15 +1400,9 @@ CONTAINS
                                            gwkp_env%full_slab_coulomb_at_q_zero, head_cell_coefficient)
       head_metric_zero = ri_metric_head_zero(bs_env%ri_metric)
       head_cell_coefficient = (MERGE(twopi, fourpi, ALL(bs_env%periodic == [1, 1, 0]))/head_metric_zero**2)*head_cell_coefficient
-      CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp%K_q, coulomb_q)
+      CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp, coulomb_q)
       DEALLOCATE (bs_env%ri_rs_kp%K_q)
-      IF (ALLOCATED(gwkp_env%coulomb_zero)) THEN
-         slot_zero = bs_env%ri_rs_kp%local_index_of_q(bs_env%ri_rs_kp%iq_zero)
-         coulomb_q(slot_zero)%values(:, :, 1) = 0.0_dp
-         CALL add_hermitian_columns_to_real(gwkp_env%coulomb_zero, 1, bs_env%n_RI, &
-                                            coulomb_q(slot_zero)%values(:, :, 1))
-         DEALLOCATE (gwkp_env%coulomb_zero)
-      END IF
+      IF (ALLOCATED(bs_env%ri_rs_kp%coulomb_zero_vector)) DEALLOCATE (bs_env%ri_rs_kp%coulomb_zero_vector)
       ALLOCATE (cell_active(n_cells), SOURCE=.TRUE.)
       ! Same (r_l, r_l') distribution as Σc with q owners MOD(q,P), one batch of grid columns at a
       ! time.

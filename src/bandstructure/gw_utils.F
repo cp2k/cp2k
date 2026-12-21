@@ -570,10 +570,11 @@ CONTAINS
       END IF
       IF (bs_env%gw_implementation == ri_rs_kp .OR. &
           bs_env%gw_implementation == ri_rs_Gamma) THEN
-         ! full-k: slabs in the xy plane and bulk; Γ-only: any periodic cell (wires, slabs, bulk)
+         ! full-k GW: slabs in the xy plane and bulk; full-k RPA also wires; Γ-only: any periodic cell
          IF (bs_env%gw_implementation == ri_rs_kp .AND. &
-             .NOT. (ALL(bs_env%periodic == [1, 1, 0]) .OR. ALL(bs_env%periodic == 1))) THEN
-            CPABORT("Full-k RI-RS GW requires PERIODIC XY or XYZ")
+             .NOT. (ALL(bs_env%periodic == [1, 1, 0]) .OR. ALL(bs_env%periodic == 1) .OR. &
+                    (COUNT(bs_env%periodic == 1) == 1 .AND. .NOT. bs_env%do_gw))) THEN
+            CPABORT("Full-k RI-RS: GW needs PERIODIC XY or XYZ, RPA also wires")
          END IF
       END IF
       ! Γ-point W of a slab (periodic axes i_par, normal i_normal): the periodic cell vectors lie

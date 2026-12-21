@@ -68,10 +68,20 @@ MODULE gw_ri_rs_kp_types
       ! in 3D the exact charges Z_l0(0)
       COMPLEX(dp), ALLOCATABLE                  :: gamma_model_charges(:)
       ! Slab on a Γ-centred mesh without frozen core bands: Σˣ uses V(q = 0) in full instead of the
-      ! average over the neighbours of the Γ-point, M(0)⁻¹ V(0) M(0)⁻¹ on the rank that owns q = 0;
-      ! K(0) K(0)ᴴ drops the negative eigenvalue of the slab V(0)
+      ! average over the neighbours of the Γ-point
       LOGICAL                                   :: full_slab_coulomb_at_q_zero = .FALSE.
-      COMPLEX(dp), ALLOCATABLE                  :: coulomb_zero(:, :)
+      ! Slab and wire: charges q_l = Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid
+      ! points, the weight of the q -> 0 singularity of V_ll'(q)
+      COMPLEX(dp), ALLOCATABLE                  :: fitted_grid_charges(:)
+      ! |c|, the norm of the charges c_P of the RI functions
+      REAL(dp)                                  :: fitted_charge_norm = 0.0_dp
+      ! RPA forces of a slab or wire: E^EXX contains Λ W with the weight W of the 1/|q| or ln|q| term
+      ! (add_exchange_singular_weight) and Λ = c [⟨F⟩_BZ - S/N_q]; Λ ∂W/∂q_l and
+      ! N_k |c| M(0)⁻¹ c/|c| for the derivative through Z(0)
+      REAL(dp)                                  :: exchange_singular_weight = 0.0_dp, &
+                                                   exchange_singular_prefactor = 0.0_dp
+      COMPLEX(dp), ALLOCATABLE                  :: exchange_singular_charge_adjoint(:), &
+                                                   exchange_singular_ri_adjoint(:)
       ! RPA forces and stress: W_PQ_tau then holds dE_c/dχ_PQ(q,iτ) instead of Wᶜ
       LOGICAL                                   :: rpa_derivative = .FALSE.
       ! v0 = M(0)⁻¹ c/|c| (unit charge)

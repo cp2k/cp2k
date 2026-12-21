@@ -29,9 +29,10 @@ MODULE ri_rs_api
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: &
         accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
-        add_exchange_singular_correction_orbital_energy_derivative, compute_exchange_energy_ri_rs, &
-        coulomb_interaction_of_ll, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+        add_exchange_singular_correction_orbital_energy_derivative, add_exchange_singular_weight, &
+        compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
+        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+        exchange_singular_correction_virial, exchange_singular_mesh_sum, &
         finish_exchange_derivatives, ll_fft_and_coulomb_matrices
    USE ri_rs_kp_forces_stress,               ONLY: forces_stress_from_ao_values,&
                                                    forces_stress_from_fit_coefficients,&
@@ -134,9 +135,10 @@ MODULE ri_rs_api
    ! exact-exchange energy and its derivatives
    PUBLIC :: accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
-             compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
-             ll_fft_and_coulomb_matrices, exchange_energy_and_derivative_from_Phi_PQ, &
-             exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+             add_exchange_singular_weight, compute_exchange_energy_ri_rs, &
+             coulomb_interaction_of_ll, ll_fft_and_coulomb_matrices, &
+             exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+             exchange_singular_correction_virial, exchange_singular_mesh_sum, &
              finish_exchange_derivatives
 
    ! forces and stress from the derivatives of an energy

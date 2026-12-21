@@ -38,13 +38,15 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
         G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
         X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
         accumulate_exchange_phi_z, add_exchange_singular_correction_orbital_energy_derivative, &
-        add_hermitian_columns_to_real, add_ll_matrices_times_vectors, budget_after_reserve, &
-        columns_per_mpi_batch, complex_bytes, coulomb_interaction_of_ll, coulomb_matrix_from_K_q, &
+        add_exchange_singular_weight, add_hermitian_columns_to_real, &
+        add_ll_matrices_times_vectors, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
+        coulomb_interaction_of_ll, coulomb_matrix_from_K_q, &
         exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-        finish_exchange_derivatives, hermitian_columns_from_real, library_bytes, ll_batch_cols, &
-        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, mo_coefficients_of_rank, &
-        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
-        regularized_metric_inverse_adjoint, ri_matrix_of_q_type, similarity_transform
+        exchange_singular_mesh_sum, finish_exchange_derivatives, hermitian_columns_from_real, &
+        library_bytes, ll_batch_cols, mesh_points_in_exchange_order, metric_and_coulomb_adjoints, &
+        mo_coefficients_of_rank, project_ri_matrix_to_X_ll, real_bytes, &
+        regularized_inverse_eigenvalues, regularized_metric_inverse_adjoint, ri_matrix_of_q_type, &
+        similarity_transform
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -55,6 +57,7 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    PUBLIC :: chi_adjoint_to_time, &
              compute_chi_z_adjoint, &
              compute_rpa_theta, &
+             exchange_singular_weight_and_charge_derivative, &
              metric_coulomb_adjoint
 
 CONTAINS
@@ -223,7 +226,7 @@ CONTAINS
       ! E^EXX = Σ_R Σ_ll' V_ll'(R) Φ_l'l(R) with Φ = -(s/2) D², D = G^occ(iτ = 0), and V the grid
       ! transform of Z K Zᴴ, K = M⁻¹ V M⁻¹: dE^EXX/dD = -s V D, the term of Θ and Ξ with A -> -K
       ! and G^occ at τ = 0 (exchange_operator_times_orbitals).
-      CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp%K_q, coulomb_q)
+      CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp, coulomb_q)
 
       CALL start_time_loop_progress(bs_env, 'Θ(iτ)', 'k points of G and S', 1, n_rank, &
                                     INT(n_ll_batches*bs_env%n_spin, int_8)* &
@@ -299,6 +302,15 @@ CONTAINS
                                                   gwkp_env%psi_lm_k(:, :, :, ispin), J_psi)
             CALL band_weights_of_greens_function(bs_env, para_env, ispin, 0.0_dp, .TRUE., &
                                                  band_weights, band_weight_derivatives)
+            ! Slab or wire: Λ ∂W/∂ψ_n*(k,r_l) = (s/N_k) f_nk Λ X_ln(k) of the weight W of the
+            ! 1/|q| or ln|q| term of E^EXX, an exchange term with V_ll'(R) = -2Λ q_l q_l'*
+            IF (ALLOCATED(gwkp_env%fitted_grid_charges) .AND. i_batch == 1) THEN
+               CALL add_exchange_singular_weight(gwkp_env%psi_lm_k(:, :, 1:nkp_local, ispin), &
+                                                 band_weights(:, 1:nkp_local), &
+                                                 gwkp_env%fitted_grid_charges, &
+                                                 gwkp_env%exchange_singular_prefactor, &
+                                                 orbital_derivative=J_psi(:, :, 1:nkp_local))
+            END IF
             ! the one-body operator belongs to no (r_l, r_l'), it is added once
             IF (i_batch == 1) THEN
                CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, band_weights, &
@@ -321,7 +333,8 @@ CONTAINS
       END IF
       ! finite temperature: the correction of the 1/q² singularity of E^EXX depends on ε_nk
       ! through d(f_nk²)/dε_nk = 2 f_nk f'_nk, f' = -f (1 - f)/k_BT
-      IF (bs_env%temperature > 0.0_dp) THEN
+      ! (slab and wire: in the orbital term of W above)
+      IF (bs_env%temperature > 0.0_dp .AND. .NOT. ALLOCATED(gwkp_env%fitted_grid_charges)) THEN
          ALLOCATE (squared_occupation_derivatives(n_ao, nkp, bs_env%n_spin))
          DO ispin = 1, bs_env%n_spin
             ASSOCIATE (energies => bs_env%eigenval_scf(:, 1:nkp, ispin) - bs_env%e_fermi(ispin))
@@ -331,7 +344,7 @@ CONTAINS
             END ASSOCIATE
          END DO
          CALL add_exchange_singular_correction_orbital_energy_derivative( &
-            bs_env%hmat, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), para_env, &
+            bs_env%hmat, bs_env%periodic, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), para_env, &
             bs_env%spin_degeneracy, bs_env%eigenval_scf(:, 1:nkp, :), &
             squared_occupation_derivatives, theta, theta_energy)
          DEALLOCATE (squared_occupation_derivatives)
@@ -554,7 +567,7 @@ CONTAINS
       ALLOCATE (greens_function_norms(n_cells, 2), cell_active(n_cells))
       ! E^EXX = (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)], Φ_PQ = Zᴴ Φ Z with Φ_ll'(R) = -(s/2) D_ll'(R)²,
       ! D = G^occ(iτ = 0): R += Φ Z K, and dE^EXX/dK = Φ_PQ/N_k is added to gamma_K
-      CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp%K_q, coulomb_interaction_q)
+      CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp, coulomb_interaction_q)
 
       CALL start_time_loop_progress(bs_env, 'dE_c/dZ_lP(q)', 'k points of G and q points of χ', 1, &
                                     para_env%num_pe, &
@@ -642,6 +655,22 @@ CONTAINS
                        chi_z_adjoint(:, :, bs_env%ri_rs_kp%local_index_of_q(iq_zero)), n_grid)
          END IF
          DEALLOCATE (gwkp_env%density_f_one_minus_f, gwkp_env%dE_c_d_fitted_density)
+      END IF
+      ! Slab or wire: R(0) = N_k |c| a* v0ᴴ of Λ W (chi_adjoint_to_time), on the ranks that hold it
+      IF (ALLOCATED(gwkp_env%exchange_singular_ri_adjoint)) THEN
+         iq_zero = bs_env%ri_rs_kp%iq_zero
+         IF (iq_zero == 0) THEN
+            CALL zgerc(n_grid, n_RI, z_one, CONJG(gwkp_env%exchange_singular_charge_adjoint), 1, &
+                       gwkp_env%exchange_singular_ri_adjoint, 1, gwkp_env%chi_z_adjoint_zero, n_grid)
+         ELSE
+            CALL zgerc(n_grid, n_RI, z_one, CONJG(gwkp_env%exchange_singular_charge_adjoint), 1, &
+                       gwkp_env%exchange_singular_ri_adjoint, 1, &
+                       chi_z_adjoint(:, :, bs_env%ri_rs_kp%local_index_of_q(iq_zero)), n_grid)
+         END IF
+         DEALLOCATE (gwkp_env%exchange_singular_ri_adjoint)
+      END IF
+      IF (ALLOCATED(gwkp_env%exchange_singular_charge_adjoint)) THEN
+         DEALLOCATE (gwkp_env%exchange_singular_charge_adjoint)
       END IF
 
       CALL timestop(handle)
@@ -838,6 +867,55 @@ CONTAINS
    END SUBROUTINE metric_coulomb_adjoint
 
 ! **************************************************************************************************
+!> \brief Slab or wire: E^EXX contains Λ W with the weight W of its 1/|q| or ln|q| term
+!>        (add_exchange_singular_weight) and
+!>
+!>          Λ = c [⟨F⟩_BZ - S/N_q]
+!>
+!>        with c, ⟨F⟩_BZ, S of exchange_singular_mesh_sum. Stores W, Λ and Λ ∂W/∂q_l.
+!> \param bs_env k mesh, cell, spin degeneracy, occupations
+!> \param gwkp_env ψ_nk(r_l) and the fitted charges q_l
+! **************************************************************************************************
+   SUBROUTINE exchange_singular_weight_and_charge_derivative(bs_env, gwkp_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
+
+      INTEGER                                            :: ispin, nkp, nkp_local
+      INTEGER, ALLOCATABLE                               :: k_counts(:), k_order(:)
+      LOGICAL                                            :: gamma_on_mesh
+      LOGICAL, ALLOCATABLE                               :: all_k(:)
+      REAL(KIND=dp)                                      :: alpha, bz_average, coupling, mesh_sum
+      REAL(KIND=dp), ALLOCATABLE                         :: occupations(:, :)
+
+      nkp = bs_env%nkp_scf_desymm
+      ALLOCATE (all_k(nkp), SOURCE=.TRUE.)
+      CALL mesh_points_in_exchange_order(all_k, bs_env%para_env%num_pe, 1, k_order, k_counts)
+      nkp_local = k_counts(bs_env%para_env%mepos)
+      ALLOCATE (occupations(bs_env%n_ao, nkp_local))
+      ALLOCATE (gwkp_env%exchange_singular_charge_adjoint(bs_env%ri_rs%n_grid_points), SOURCE=z_zero)
+      gwkp_env%exchange_singular_weight = 0.0_dp
+      DO ispin = 1, bs_env%n_spin
+         CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &
+                                              occupations)
+         CALL add_exchange_singular_weight(gwkp_env%psi_lm_k(:, :, 1:nkp_local, ispin), occupations, &
+                                           gwkp_env%fitted_grid_charges, &
+                                           bs_env%spin_degeneracy/REAL(nkp, dp), &
+                                           gwkp_env%exchange_singular_weight, &
+                                           gwkp_env%exchange_singular_charge_adjoint)
+      END DO
+      CALL bs_env%para_env%sum(gwkp_env%exchange_singular_weight)
+      CALL bs_env%para_env%sum(gwkp_env%exchange_singular_charge_adjoint)
+      CALL exchange_singular_mesh_sum(bs_env%hmat, bs_env%periodic, &
+                                      bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), coupling, &
+                                      bz_average, alpha, mesh_sum, gamma_on_mesh)
+      gwkp_env%exchange_singular_prefactor = coupling*(bz_average - mesh_sum/REAL(nkp, dp))
+      gwkp_env%exchange_singular_charge_adjoint(:) = gwkp_env%exchange_singular_prefactor* &
+                                                     gwkp_env%exchange_singular_charge_adjoint
+      DEALLOCATE (all_k, k_order, k_counts, occupations)
+
+   END SUBROUTINE exchange_singular_weight_and_charge_derivative
+
+! **************************************************************************************************
 !> \brief Turn A(q,iω_j) = dE_c/dχ'(q,iω_j) of the solved q into dE_c/dχ(q,iτ_t).
 !> χ' is the neutralised χ of compute_W0, χ'(q) = χ(q) + L0 e(q)e(q)ᴴ - e(q)X(q)ᴴ - X(q)e(q)ᴴ with
 !> L0 = v0ᴴ χ(0) v0 and X(q) = M(q) D(q) M(0)⁻¹ χ(0) v0, so that χ(0) receives in addition
@@ -868,7 +946,7 @@ CONTAINS
          y_prime(:, :)
       INTEGER                                            :: handle, ikp, ikp_local, iq_zero, j_w, &
                                                             n_RI, n_w, nkp, num_pe
-      REAL(KIND=dp)                                      :: multiplicity
+      REAL(KIND=dp)                                      :: multiplicity, scale
       REAL(KIND=dp), ALLOCATABLE                         :: beta(:), cosine_weight_sum(:)
 
       CALL timeset(routineN, handle)
@@ -957,6 +1035,17 @@ CONTAINS
             chi_y(:) = MATMUL(CONJG(TRANSPOSE(U)), chi_y)
             CALL zgerc(n_RI, n_RI, -z_one, c, 1, chi_y, 1, adjoint_inverse, n_RI)
             CALL zgerc(n_RI, n_RI, -z_one, chi_y, 1, c, 1, adjoint_inverse, n_RI)
+            IF (ALLOCATED(gwkp_env%exchange_singular_charge_adjoint)) THEN
+               ! Slab or wire: E^EXX ∋ Λ W(q) with q = Z(0) M(0)⁻¹ c, dE = 2 Re Σ_l a_l dq_l,
+               ! a = Λ ∂W/∂q: G += N_k |c| (ĉ wᴴ + w ĉᴴ) with w = Z(0)ᴴ a*, and the derivative
+               ! through Z(0), R(0) = N_k |c| a* v0ᴴ, in compute_chi_z_adjoint
+               chi_y(:) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(CONJG(TRANSPOSE(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1))), &
+                                                             CONJG(gwkp_env%exchange_singular_charge_adjoint)))
+               scale = REAL(nkp, dp)*gwkp_env%fitted_charge_norm
+               CALL zgerc(n_RI, n_RI, CMPLX(scale, 0.0_dp, dp), c, 1, chi_y, 1, adjoint_inverse, n_RI)
+               CALL zgerc(n_RI, n_RI, CMPLX(scale, 0.0_dp, dp), chi_y, 1, c, 1, adjoint_inverse, n_RI)
+               ALLOCATE (gwkp_env%exchange_singular_ri_adjoint, SOURCE=scale*gwkp_env%leak_charge_coefficients)
+            END IF
             CALL regularized_metric_inverse_adjoint(lambda, bs_env%regularization_RI, &
                                                     adjoint_inverse, adjoint_metric)
             adjoint_inverse(:, :) = adjoint_metric
