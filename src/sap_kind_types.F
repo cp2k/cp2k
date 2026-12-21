@@ -63,6 +63,9 @@ MODULE sap_kind_types
          INTEGER                                    :: aatom = -1
          INTEGER                                    :: nclist = -1
          TYPE(clist${type_suffix}$_type), DIMENSION(:), POINTER    :: clist => NULL()
+         #:if not type_suffix
+            INTEGER, ALLOCATABLE                    :: image_head(:), image_next(:)
+         #:endif
       END TYPE alist${type_suffix}$_type
 
       TYPE sap_int${type_suffix}$_type
