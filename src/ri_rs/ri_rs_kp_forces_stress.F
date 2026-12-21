@@ -61,6 +61,7 @@ MODULE ri_rs_kp_forces_stress
    USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                       ONLY: analytic_pair_type,&
                                                    d_lP_quadrature_grid_type,&
+                                                   pair_slot_type,&
                                                    radial_interpolation_type,&
                                                    ri_rs_kp_type,&
                                                    space_group_type
@@ -100,7 +101,7 @@ MODULE ri_rs_kp_forces_stress
       INTEGER :: nu_lower(3) = 0, d_lower(3) = 0, n_shifts_nu = 0
       INTEGER, ALLOCATABLE :: cells_active(:, :), nu_lookup(:, :, :), d_lookup(:, :, :)
       REAL(dp), ALLOCATABLE :: translation(:, :)
-      TYPE(analytic_pair_type), ALLOCATABLE :: pairs(:)
+      TYPE(pair_slot_type), ALLOCATABLE :: pairs(:)
       ! Packed rows and AO offsets per atom image, with the largest value or gradient per row.
       INTEGER, ALLOCATABLE :: row_start(:, :), rows_of(:), value_start(:, :)
       REAL(dp), ALLOCATABLE :: values(:), gradients(:, :), row_max(:)
@@ -400,6 +401,11 @@ CONTAINS
       n_metric_cells = SIZE(ri_rs_kp%metric_lattice_cells, 2)
       n_ri = SIZE(gamma_M, 1)
       batch_elements = lattice_batch_share*available_GB*1.0E9_dp/8.0_dp
+      ! A single rank reuses the lattice via MOVE_ALLOC. Limit the replicated
+      ! reduce-scatter buffer to the message budget, with at least one cell per batch.
+      IF (ri_rs_kp%ri_rs%para_env%num_pe > 1) THEN
+         batch_elements = MIN(batch_elements, message_chunk_GB*bytes_per_GB/8.0_dp)
+      END IF
       n_batch = MAX(1, INT(MIN(REAL(n_metric_cells, dp), SQRT(batch_elements), &
                                MIN(batch_elements, REAL(HUGE(0), dp))/REAL(n_ri, dp)**2)))
       DO batch_start = 1, n_metric_cells, n_batch
@@ -996,7 +1002,7 @@ CONTAINS
       INTEGER :: a, active_lower(3), b, block(9), handle, i, i_pair, i_unique_block, j, l, &
          max_ao_per_atom, max_ri_per_atom, n_active_cells, n_ao, n_grid, n_owned_unique_blocks, &
          n_pairs, n_ranks_per_rank_group, n_rows, n_segments, next_progress, rank_in_rank_group, &
-         row, rows_per_chunk, thread, value_offset
+         row, rows_per_chunk, shift(3), thread, value_offset
       INTEGER(KIND=int_8)                                :: n_done, n_done_now, n_rows_orbit
       INTEGER(KIND=int_8), ALLOCATABLE                   :: owned_unique_block_indices(:)
       INTEGER(KIND=int_8), POINTER                       :: unique_block_indices(:)
@@ -1065,7 +1071,7 @@ CONTAINS
       !$OMP PARALLEL DEFAULT(NONE) SHARED(ri_rs_kp, grid, active_lookup, active_lower, &
       !$OMP shifts_nu, n_active_cells, n_grid, n_pairs) PRIVATE(A, b, i, i_pair, j, n_rows, n_segments, &
       !$OMP        position_a, position_b, segment_image, segment_n_rows, segment_center, &
-      !$OMP        segment_radius, segment_amax, center, l, row)
+      !$OMP        segment_radius, segment_amax, center, l, row, shift)
       ALLOCATE (position_a(n_grid), position_b(n_grid), segment_image(2, n_active_cells), &
                 segment_n_rows(n_active_cells), segment_center(3, n_active_cells), &
                 segment_radius(n_active_cells), segment_amax(n_active_cells))
@@ -1073,12 +1079,10 @@ CONTAINS
       DO i_pair = 1, n_pairs
          a = (i_pair - 1)/(ri_rs_kp%ri_rs%n_atom*grid%n_shifts_nu) + 1
          b = MODULO((i_pair - 1)/grid%n_shifts_nu, ri_rs_kp%ri_rs%n_atom) + 1
-         grid%pairs(i_pair)%atom_a = a
-         grid%pairs(i_pair)%atom_b = b
-         grid%pairs(i_pair)%cell = shifts_nu(:, MODULO(i_pair - 1, grid%n_shifts_nu) + 1)
+         shift = shifts_nu(:, MODULO(i_pair - 1, grid%n_shifts_nu) + 1)
          n_segments = 0
          DO i = 1, n_active_cells
-            j = cell_lookup(active_lookup, active_lower, grid%cells_active(:, i) + grid%pairs(i_pair)%cell)
+            j = cell_lookup(active_lookup, active_lower, grid%cells_active(:, i) + shift)
             IF (j == 0) CYCLE
             CALL intersect_sorted(grid%rows_of(grid%row_start(a, i):next_row_start(grid%row_start, a, i) - 1), &
                                   grid%rows_of(grid%row_start(b, j):next_row_start(grid%row_start, b, j) - 1), &
@@ -1105,16 +1109,16 @@ CONTAINS
             END DO
             segment_center(:, n_segments) = center - grid%translation(:, i)
          END DO
-         grid%pairs(i_pair)%n_seg = n_segments
          IF (n_segments == 0) CYCLE
-         ALLOCATE (grid%pairs(i_pair)%seg_image(2, n_segments), &
-                   grid%pairs(i_pair)%seg_center(3, n_segments), grid%pairs(i_pair)%seg_radius(n_segments), &
-                   grid%pairs(i_pair)%seg_n_rows(n_segments), grid%pairs(i_pair)%seg_amax(n_segments))
-         grid%pairs(i_pair)%seg_image(:, :) = segment_image(:, 1:n_segments)
-         grid%pairs(i_pair)%seg_n_rows(:) = segment_n_rows(1:n_segments)
-         grid%pairs(i_pair)%seg_center(:, :) = segment_center(:, 1:n_segments)
-         grid%pairs(i_pair)%seg_radius(:) = segment_radius(1:n_segments)
-         grid%pairs(i_pair)%seg_amax(:) = segment_amax(1:n_segments)
+         ALLOCATE (grid%pairs(i_pair)%pair)
+         grid%pairs(i_pair)%pair%atom_a = a
+         grid%pairs(i_pair)%pair%atom_b = b
+         grid%pairs(i_pair)%pair%n_seg = n_segments
+         ALLOCATE (grid%pairs(i_pair)%pair%seg_image, SOURCE=segment_image(:, 1:n_segments))
+         ALLOCATE (grid%pairs(i_pair)%pair%seg_n_rows, SOURCE=segment_n_rows(1:n_segments))
+         ALLOCATE (grid%pairs(i_pair)%pair%seg_center, SOURCE=segment_center(:, 1:n_segments))
+         ALLOCATE (grid%pairs(i_pair)%pair%seg_radius, SOURCE=segment_radius(1:n_segments))
+         ALLOCATE (grid%pairs(i_pair)%pair%seg_amax, SOURCE=segment_amax(1:n_segments))
       END DO
       !$OMP END DO
       DEALLOCATE (position_a, position_b, segment_image, segment_n_rows, segment_center, &
@@ -1172,6 +1176,12 @@ CONTAINS
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
       CALL build_grid_cache(ri_rs_kp, space_group, thread_buffers_GB, grid)
+      ! A full AO frame cache makes the packed input values and gradients redundant.
+      ! Drop them before allocating the per-thread integral workspaces.  Partial caches
+      ! retain the packed arrays because uncached operations still transform rows lazily.
+      IF (ALL([(ALLOCATED(grid%frame(i)%ao), i=1, space_group%n_op)])) THEN
+         DEALLOCATE (grid%values, grid%gradients)
+      END IF
       CALL unique_integral_blocks_of_rank_group(ri_rs_kp, space_group, n_ranks_per_rank_group, &
                                                 unique_block_indices, flops, owned_unique_block_indices, &
                                                 positions_in_rank_group, largest_first)
@@ -1687,11 +1697,12 @@ CONTAINS
       i_shift_nu = cell_lookup(grid%nu_lookup, grid%nu_lower, block(3:5))
       IF (i_shift_nu == 0) RETURN
       i_pair = ((block(1) - 1)*ri_rs_kp%ri_rs%n_atom + block(2) - 1)*grid%n_shifts_nu + i_shift_nu
-      CALL block_rows_within_cutoff(ri_rs_kp, grid%pairs(i_pair), c, block(7:9), grid, block_max, threshold, &
+      IF (.NOT. ALLOCATED(grid%pairs(i_pair)%pair)) RETURN
+      CALL block_rows_within_cutoff(ri_rs_kp, grid%pairs(i_pair)%pair, c, block(7:9), grid, block_max, threshold, &
                                     selected_rows, n_selected_rows)
       IF (n_selected_rows == 0) RETURN
 
-      CALL add_forces_stress_of_block_ao_values(ri_rs_kp, i_operation, grid%pairs(i_pair), c, block_sets, &
+      CALL add_forces_stress_of_block_ao_values(ri_rs_kp, i_operation, grid%pairs(i_pair)%pair, c, block_sets, &
                                                 unique_integrals, pair_bound, selected_rows, n_selected_rows, &
                                                 grid, grid%col_offset(c) + first_column - 1, threshold, prefactor, &
                                                 dE_dR, virial, pair_weight(1:SIZE(unique_integrals)))
@@ -1707,14 +1718,14 @@ CONTAINS
                                      ri_rs_kp%ri_rs%cell%h_inv))
       term_a(:) = MATMUL(term(1:3), rotation)
       term_b(:) = MATMUL(term(4:6), rotation)
-      a = grid%pairs(i_pair)%atom_a
-      b = grid%pairs(i_pair)%atom_b
+      a = block(1)
+      b = block(2)
       dE_dR(:, a) = dE_dR(:, a) + term_a
       dE_dR(:, b) = dE_dR(:, b) + term_b
       dE_dR(:, c) = dE_dR(:, c) - term_a - term_b
       CALL add_virial(virial, term_a, &
                       image_position(ri_rs_kp, a, [0, 0, 0]) - image_position(ri_rs_kp, c, block(7:9)))
-      CALL add_virial(virial, term_b, image_position(ri_rs_kp, b, grid%pairs(i_pair)%cell) - &
+      CALL add_virial(virial, term_b, image_position(ri_rs_kp, b, block(3:5)) - &
                       image_position(ri_rs_kp, c, block(7:9)))
 
    END SUBROUTINE add_forces_stress_of_orbit_block
@@ -2703,10 +2714,11 @@ CONTAINS
          IF (i_shift_nu == 0) CYCLE
          i_pair = ((orbit_block(1, i_orbit_block) - 1)*ri_rs_kp%ri_rs%n_atom + &
                    orbit_block(2, i_orbit_block) - 1)*grid%n_shifts_nu + i_shift_nu
+         IF (.NOT. ALLOCATED(grid%pairs(i_pair)%pair)) CYCLE
          c = orbit_block(6, i_orbit_block)
          rc = grid%cutoffs(c)
          center(:) = image_position(ri_rs_kp, c, orbit_block(7:9, i_orbit_block))
-         ASSOCIATE (pair => grid%pairs(i_pair))
+         ASSOCIATE (pair => grid%pairs(i_pair)%pair)
             DO i_segment = 1, pair%n_seg
                distance = NORM2(center - pair%seg_center(:, i_segment))
                r = pair%seg_radius(i_segment)

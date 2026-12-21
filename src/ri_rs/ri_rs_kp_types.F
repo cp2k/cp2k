@@ -34,8 +34,8 @@ MODULE ri_rs_kp_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_types'
 
-   PUBLIC :: analytic_pair_type, ao_image_type, quadrature_block_values_type, X_ll_fft_batch_type, &
-             X_ll_fft_type, ll_segment_type, grid_blocks_type, &
+   PUBLIC :: analytic_pair_type, pair_slot_type, ao_image_type, quadrature_block_values_type, &
+             X_ll_fft_batch_type, X_ll_fft_type, ll_segment_type, grid_blocks_type, &
              radial_interpolation_type, ri_matrix_of_q_type, ri_rs_kp_type, space_group_type, &
              d_lP_quadrature_grid_type, ri_rs_kp_release, ri_rs_translation_map_type, &
              X_ll_fft_release
@@ -193,6 +193,11 @@ MODULE ri_rs_kp_types
       REAL(dp), ALLOCATABLE             :: amax_a(:, :), amax_b(:, :), pair_envelope(:, :), seg_amax(:), &
                                            seg_center(:, :), seg_radius(:), seg_weight(:)
    END TYPE analytic_pair_type
+
+   ! Most atom pairs at a given lattice shift have no shared grid rows.
+   TYPE pair_slot_type
+      TYPE(analytic_pair_type), ALLOCATABLE :: pair
+   END TYPE pair_slot_type
 
    ! Space group of the crystal for the analytic d_lP. Operation g maps atom a to atom
    ! atom_map(a, g) in cell atom_cell(:, a, g), lattice vectors with the integer matrix
