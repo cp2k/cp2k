@@ -115,8 +115,8 @@ CONTAINS
       n_active_max = MAX(1, MAXVAL(COUNT(band_weights /= 0.0_dp, DIM=1)))
       ALLOCATE (scaled_orbitals(n_grid, n_active_max, n_chunk), active_columns(0:2, n_chunk))
       active_columns(0, :) = 0
-      ALLOCATE (sent(MAX(1, n_ll*k_batch)), k_jobs(k_batch), &
-                recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
+      IF (n_rank > 1) ALLOCATE (sent(MAX(1, n_ll*k_batch)))
+      ALLOCATE (k_jobs(k_batch), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
       IF (fft_profile_enabled) seconds(1) = m_walltime() - total_started
       DO i_first = 1, n_k, n_rank*k_batch
          n_round = MIN(n_rank*k_batch, n_k - i_first + 1)
@@ -128,7 +128,7 @@ CONTAINS
             ! independently so one owned k point can occupy the whole team.
             !$OMP PARALLEL DEFAULT(NONE) IF(n_owned > 0) &
             !$OMP SHARED(band_weights, k_jobs, n_bands, n_chunk, n_grid, n_owned, n_rank) &
-            !$OMP SHARED(active_columns, orbitals, scaled_orbitals, sent, plan) &
+            !$OMP SHARED(active_columns, orbitals, scaled_orbitals, sent, plan, G_ll_k) &
             !$OMP PRIVATE(chunk_first, G_ll, i_band, i_batch, i_col, i_job, i_k_local, n_active) &
             !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs) &
             !$OMP REDUCTION(+:active_bands, possible_bands)
@@ -177,7 +177,12 @@ CONTAINS
                         beta = 1.0_dp
                      END DO
                      IF (active_columns(2, i_job) == 0) G_ll(:, :) = z_zero
-                     CALL pack_ll_columns(plan, i_col, n_cols, G_ll, n_owned, i_batch, sent)
+                     IF (n_rank == 1) THEN
+                        ! With one rank the FFT input is in native k order, including gaps for -k.
+                        CALL pack_ll_columns(plan, i_col, n_cols, G_ll, 1, 1, G_ll_k(:, 1, k_jobs(i_batch)))
+                     ELSE
+                        CALL pack_ll_columns(plan, i_col, n_cols, G_ll, n_owned, i_batch, sent)
+                     END IF
                   END DO
                END DO
                !$OMP END DO
@@ -186,8 +191,8 @@ CONTAINS
             !$OMP END PARALLEL
             IF (fft_profile_enabled) seconds(2) = seconds(2) + m_walltime() - started
             IF (fft_profile_enabled) started = m_walltime()
-            CALL send_receive_ll_batch(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
-                                       n_owned, sent, recv_counts, recv_displs, G_ll_k)
+            IF (n_rank > 1) CALL send_receive_ll_batch(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
+                                                       n_owned, sent, recv_counts, recv_displs, G_ll_k)
             IF (fft_profile_enabled) seconds(3) = seconds(3) + m_walltime() - started
          END IF
          IF (PRESENT(k_points_total)) THEN
@@ -217,7 +222,6 @@ CONTAINS
             plan%n_G_ll_from_conjugate
          WRITE (unit_nr, '(T2,A,4F12.6)') 'G_LL_PROFILE| setup/build/transfer/total: ', seconds
       END IF
-      DEALLOCATE (scaled_orbitals, active_columns, sent, k_jobs, recv_counts, recv_displs)
 
       CALL timestop(handle)
 

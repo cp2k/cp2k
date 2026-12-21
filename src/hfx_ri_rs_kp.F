@@ -1243,10 +1243,10 @@ CONTAINS
             ALLOCATE (D_k(batch%plan%n_ll, 1, nk))
             CALL compute_G_ll_k_from_MOs(batch%plan, env, orbitals, weights, D_k)
             IF (i == SIZE(ri_rs_hfx%ll)) DEALLOCATE (orbitals, weights)
-            CALL X_ll_k_to_cells(D_k, batch%plan, multiply_R=batch%V_R, product_scale=-1.0_dp)
             native_to_input(batch%plan%input_to_native) = [(ik, ik=1, nk)]
-            CALL X_ll_fft_execute(batch%plan, D_k(:, :, :SIZE(order)), active, &
-                                  'E^EXX: product V D of the exchange operator', output_indices=native_to_input(order))
+            CALL X_ll_fft_execute(batch%plan, D_k, active, &
+                                  'E^EXX: product V D of the exchange operator', &
+                                  output_indices=native_to_input(order), multiply_R=batch%V_R)
             CALL add_ll_matrices_times_vectors(D_k(:, :, :SIZE(order)), env, batch%plan, counts, &
                                                ri_rs_hfx%ao_on_grid, exchange, width, project=.TRUE., local_indices=local_k)
             DEALLOCATE (D_k)
@@ -1328,7 +1328,7 @@ CONTAINS
       nkp_local = SIZE(P_k, 3)
       ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
       layout => cp_cfm_local_diag_layout(ri_rs_hfx%ao_local)
-      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) SCHEDULE(STATIC) &
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) SCHEDULE(STATIC, 1) &
       !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues, layout, needed)
       DO ik = 1, nkp_local
          IF (PRESENT(needed)) THEN
@@ -1347,7 +1347,7 @@ CONTAINS
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       CALL ri_rs_hfx%ri_rs_kp%gemm%prepare(n_threads)
-      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC) PRIVATE(i, n, t) &
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC, 1) PRIVATE(i, n, t) &
       !$OMP SHARED(nkp_local, n_ao, n_grid, eigenvalues, weights, vectors, ri_rs_hfx, orbitals)
       DO ik = 1, nkp_local
          ! Compact both signs in eigenvalue order. No column is overwritten before it is read.
