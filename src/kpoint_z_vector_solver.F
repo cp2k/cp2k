@@ -64,9 +64,9 @@
 ! **************************************************************************************************
 MODULE kpoint_z_vector_solver
    USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add,&
-                                              cp_cfm_trace,&
-                                              cp_cfm_transpose
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_hermitian_part,&
+                                              cp_cfm_scale_and_add,&
+                                              cp_cfm_trace
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
@@ -651,8 +651,7 @@ CONTAINS
       CALL cp_cfm_create(adjoint, density_matrix_k(1, 1)%matrix_struct)
       DO ispin = 1, dft_control%nspins
          DO ikp_local = 1, SIZE(matrix_mo, 1)
-            CALL cp_cfm_transpose(density_matrix_k(ikp_local, ispin), 'C', adjoint)
-            CALL cp_cfm_scale_and_add((0.5_dp, 0.0_dp), density_matrix_k(ikp_local, ispin), (0.5_dp, 0.0_dp), adjoint)
+            CALL cp_cfm_hermitian_part(density_matrix_k(ikp_local, ispin), adjoint)
          END DO
       END DO
       CALL cp_cfm_release(adjoint)
