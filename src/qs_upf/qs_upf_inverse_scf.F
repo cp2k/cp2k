@@ -43,6 +43,7 @@ MODULE qs_upf_inverse_scf
    USE mathlib,                         ONLY: invmat
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
+   USE paw_types,                       ONLY: paw_potential_type
    USE paw_xc,                          ONLY: paw_xc_kinetic_init
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
@@ -92,7 +93,8 @@ MODULE qs_upf_inverse_scf
                                               qs_upf_inverse_kpoints_metric,&
                                               qs_upf_inverse_kpoints_prepare,&
                                               qs_upf_inverse_kpoints_release_operators
-   USE qs_upf_inverse_paw,              ONLY: qs_upf_inverse_paw_evaluate,&
+   USE qs_upf_inverse_paw,              ONLY: qs_upf_inverse_paw_core_prepare,&
+                                              qs_upf_inverse_paw_evaluate,&
                                               qs_upf_inverse_paw_init,&
                                               qs_upf_inverse_paw_response
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_augmentation_type,&
@@ -322,17 +324,24 @@ CONTAINS
 !> \param ks_env Current inverse state and native density.
 !> \param xc_section Activated native XC section, including its density and gradient cutoffs.
 !> \param energies PAW Hartree, XC and frozen-core constant, each counted once per atom.
+!> \param exchange Native exchange interactions, if active.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, energies)
+   SUBROUTINE qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, energies, exchange)
+      USE hfx_types, ONLY: hfx_type
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(section_vals_type), POINTER                   :: xc_section
       REAL(dp), INTENT(OUT)                              :: energies(3)
+      TYPE(hfx_type), INTENT(IN), OPTIONAL               :: exchange(:, :)
 
       COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :)
-      INTEGER                                            :: nao, nk, ns, spin
+      INTEGER                                            :: ikind, nao, nk, ns, spin
       REAL(dp)                                           :: density_cutoff, gradient_cutoff
+      REAL(dp), ALLOCATABLE                              :: core_energy(:)
       TYPE(dbcsr_p_type), POINTER                        :: density(:, :)
       TYPE(dft_control_type), POINTER                    :: control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(paw_potential_type), ALLOCATABLE              :: core_potential(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
       TYPE(section_vals_type), POINTER                   :: functional
@@ -370,10 +379,24 @@ CONTAINS
             CALL qs_upf_inverse_matrix_gather(state%frame%ao, density(spin, 1)%matrix, gamma)
             state%paw_density(:, :, 1, spin) = gamma
          END DO
+         IF (PRESENT(exchange)) THEN
+            CALL get_ks_env(ks_env, qs_kind_set=kinds, para_env=para_env)
+            ALLOCATE (core_energy(SIZE(kinds)), SOURCE=0.0_dp)
+            ALLOCATE (core_potential(SIZE(kinds)))
+            DO ikind = 1, SIZE(kinds)
+               IF (.NOT. state%paw(ikind)%active) CYCLE
+               ASSOCIATE (source => kinds(ikind)%sgp_potential)
+                  ALLOCATE (core_potential(ikind)%matrix(source%upf_projectors%nproj, source%upf_projectors%nproj, 1))
+                  CALL qs_upf_inverse_paw_core_prepare(source, state%paw(ikind), exchange, ns, core_energy(ikind), &
+                                                       core_potential(ikind)%matrix(:, :, 1), para_env)
+               END ASSOCIATE
+            END DO
+         END IF
          CALL qs_upf_inverse_paw_evaluate(state%paw, [state%frame], state%paw_density, [1.0_dp], &
                                           functional, density_cutoff, gradient_cutoff, energies, &
                                           state%paw_operator, state%paw_potential, &
-                                          semilocal_xc=.NOT. xc_section_uses_native_skala_grid(xc_section))
+                                          semilocal_xc=.NOT. xc_section_uses_native_skala_grid(xc_section), &
+                                          core_energy=core_energy, core_potential=core_potential)
       END IF
       state%paw_density_evaluation = state%density_evaluations
    END SUBROUTINE qs_upf_inverse_scf_paw_evaluate

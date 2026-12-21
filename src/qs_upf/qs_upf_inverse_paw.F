@@ -10,13 +10,24 @@
 !>        Fixed kinetic and ionic terms remain in the original PP_DIJ.
 ! **************************************************************************************************
 MODULE qs_upf_inverse_paw
+   USE external_potential_types,        ONLY: sgp_potential_type
+   USE hfx_types,                       ONLY: hfx_type
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
+   USE input_constants,                 ONLY: do_potential_coulomb,&
+                                              do_potential_long,&
+                                              do_potential_mix_cl,&
+                                              do_potential_mix_cl_trunc,&
+                                              do_potential_short,&
+                                              do_potential_truncated
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: invmat
+   USE message_passing,                 ONLY: mp_comm_type
    USE paw_dataset,                     ONLY: qs_upf_inverse_paw_init => paw_kind_init
+   USE paw_exchange,                    ONLY: paw_core_exchange_prepare
    USE paw_onecenter,                   ONLY: paw_onecenter_hartree
-   USE paw_types,                       ONLY: paw_kind_type,&
+   USE paw_types,                       ONLY: paw_core_exchange_type,&
+                                              paw_kind_type,&
                                               paw_potential_type
    USE paw_xc,                          ONLY: paw_xc_evaluate
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_response
@@ -27,8 +38,99 @@ MODULE qs_upf_inverse_paw
    PRIVATE
 
    PUBLIC :: qs_upf_inverse_paw_init, qs_upf_inverse_paw_evaluate, qs_upf_inverse_paw_response
+   PUBLIC :: qs_upf_inverse_paw_core_prepare
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Closed-core exchange with the same physical interactions as the native valence exchange.
+!>        Sum each HF contribution once, independently of its thread replicas. The valence-valence
+!>        exchange is already evaluated through the reconstructed RI transitions.
+!> \param source Original scalar PAW dataset and its fixed-range core-exchange integrals.
+!> \param kind Geometry state retaining interactions with a potentially cell-dependent cutoff.
+!> \param exchange Native HF contributions and thread replicas, with parameters in atomic units.
+!> \param nspins Number of physical valence spins, used for the native RI activity threshold.
+!> \param energy Frozen core-core exchange constant, summed over the selected HF contributions.
+!> \param potential Spin-independent core-valence projector operator, without an extra factor 1/2.
+!> \param comm Communicator sharing the PAW kinds and their original-data caches.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_paw_core_prepare(source, kind, exchange, nspins, energy, potential, comm)
+      TYPE(sgp_potential_type), INTENT(IN)               :: source
+      TYPE(paw_kind_type), INTENT(INOUT), TARGET         :: kind
+      TYPE(hfx_type), INTENT(IN)                         :: exchange(:, :)
+      INTEGER, INTENT(IN)                                :: nspins
+      REAL(dp), INTENT(OUT)                              :: energy, potential(:, :)
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm
+
+      INTEGER                                            :: cache, contribution, interaction(2), term
+      REAL(dp)                                           :: coefficient(2), fraction
+      TYPE(paw_core_exchange_type), POINTER              :: core
+
+      CPASSERT(source%upf_data%is_paw .AND. kind%active)
+      CPASSERT(nspins == 1 .OR. nspins == 2)
+      CPASSERT(SIZE(exchange, 2) > 0)
+      CPASSERT(ALL(SHAPE(potential) == source%upf_projectors%nproj))
+      energy = 0.0_dp
+      potential = 0.0_dp
+      DO contribution = 1, SIZE(exchange, 1)
+         ASSOCIATE (hf => exchange(contribution, 1))
+            fraction = hf%general_parameter%fraction
+            CPASSERT(ieee_is_finite(fraction))
+            ! Match the spin prefactor used by hfx_ri_update_ks and its Fock contraction.
+            IF (.NOT. MERGE(0.5_dp*fraction, fraction, nspins == 1) > EPSILON(0.0_dp)) CYCLE
+            coefficient = 0.0_dp
+            interaction = 0
+            SELECT CASE (hf%potential_parameter%potential_type)
+            CASE (do_potential_coulomb)
+               coefficient(1) = fraction
+            CASE (do_potential_short)
+               coefficient(1) = fraction
+               interaction(1) = 1
+            CASE (do_potential_long)
+               coefficient = [fraction, -fraction]
+               interaction = [0, 1]
+            CASE (do_potential_mix_cl)
+               coefficient = fraction*[hf%potential_parameter%scale_coulomb + &
+                                       hf%potential_parameter%scale_longrange, &
+                                       -hf%potential_parameter%scale_longrange]
+               interaction = [0, 1]
+            CASE (do_potential_truncated)
+               coefficient(1) = fraction
+               interaction(1) = 2
+            CASE (do_potential_mix_cl_trunc)
+               coefficient = fraction*[hf%potential_parameter%scale_coulomb + &
+                                       hf%potential_parameter%scale_longrange, &
+                                       -hf%potential_parameter%scale_longrange]
+               interaction = [2, 1]
+            CASE DEFAULT
+               CPABORT("Inverse PAW core exchange for this interaction is not implemented yet")
+            END SELECT
+            CPASSERT(ALL(ieee_is_finite(coefficient)))
+            DO term = 1, 2
+               IF (coefficient(term) == 0.0_dp) CYCLE
+               SELECT CASE (interaction(term))
+               CASE (0)
+                  CALL paw_core_exchange_prepare(source%upf_data, source%upf_projectors, &
+                                                 kind%interactions, cache)
+                  core => kind%interactions(cache)
+               CASE (1)
+                  CALL paw_core_exchange_prepare(source%upf_data, source%upf_projectors, &
+                                                 kind%interactions, cache, &
+                                                 omega=hf%potential_parameter%omega, comm=comm)
+                  core => kind%interactions(cache)
+               CASE (2)
+                  CALL paw_core_exchange_prepare(source%upf_data, source%upf_projectors, &
+                                                 kind%interactions, cache_index=cache, &
+                                                 cutoff_radius=hf%potential_parameter%cutoff_radius)
+                  core => kind%interactions(cache)
+               END SELECT
+               IF (.NOT. core%available) CPABORT(TRIM(core%reason))
+               energy = energy + coefficient(term)*core%energy
+               potential = potential + coefficient(term)*core%matrix
+            END DO
+         END ASSOCIATE
+      END DO
+   END SUBROUTINE qs_upf_inverse_paw_core_prepare
 
 ! **************************************************************************************************
 !> \brief Evaluate PAW Hartree, XC and core energy and their Gaussian Hamiltonian derivative.
@@ -43,9 +145,11 @@ CONTAINS
 !> \param hamiltonian Unweighted Gaussian Hamiltonian correction for each global k point and spin.
 !> \param potential Owned per-center projector potentials for the corresponding geometry response.
 !> \param semilocal_xc Include PAW XC here unless the reconstructed fields enter a nonlocal model.
+!> \param core_energy Per-kind core-core exchange constants.
+!> \param core_potential Per-kind core-valence exchange operators.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_paw_evaluate(kinds, frames, density, kweights, functional, density_cutoff, &
-                                          gradient_cutoff, energies, hamiltonian, potential, semilocal_xc)
+                                       gradient_cutoff, energies, hamiltonian, potential, semilocal_xc, core_energy, core_potential)
       TYPE(paw_kind_type), INTENT(IN)                    :: kinds(:)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frames(:)
       COMPLEX(dp), INTENT(IN)                            :: density(:, :, :, :)
@@ -56,6 +160,8 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: hamiltonian(:, :, :, :)
       TYPE(paw_potential_type), ALLOCATABLE, INTENT(OUT) :: potential(:)
       LOGICAL, INTENT(IN)                                :: semilocal_xc
+      REAL(dp), INTENT(IN), OPTIONAL                     :: core_energy(:)
+      TYPE(paw_potential_type), INTENT(IN), OPTIONAL     :: core_potential(:)
 
       COMPLEX(dp), ALLOCATABLE                           :: projected(:, :)
       INTEGER                                            :: center, first, ik, ikind, last, n, nao, &
@@ -63,6 +169,12 @@ CONTAINS
       REAL(dp)                                           :: eh, ex, hermitian_error, hermitian_limit
       REAL(dp), ALLOCATABLE                              :: dm(:, :, :), vh(:, :), vxc(:, :, :)
 
+      CPASSERT(PRESENT(core_energy) .EQV. PRESENT(core_potential))
+      IF (PRESENT(core_energy)) THEN
+         CPASSERT(SIZE(core_energy) == SIZE(kinds))
+         CPASSERT(SIZE(core_potential) == SIZE(kinds))
+         CPASSERT(ALL(ieee_is_finite(core_energy)))
+      END IF
       nk = SIZE(frames)
       CPASSERT(nk > 0 .AND. SIZE(kweights) == nk)
       nao = SIZE(frames(1)%ao%coefficients, 2)
@@ -122,6 +234,15 @@ CONTAINS
             IF (semilocal_xc) THEN
                CALL paw_xc_evaluate(kinds(ikind)%xcgrid, kinds(ikind)%onecenter, functional, dm, &
                                     density_cutoff, gradient_cutoff, ex, vxc)
+            END IF
+            IF (PRESENT(core_energy)) THEN
+               CPASSERT(ALLOCATED(core_potential(ikind)%matrix))
+               CPASSERT(ALL(SHAPE(core_potential(ikind)%matrix) == [n, n, 1]))
+               CPASSERT(ALL(ieee_is_finite(core_potential(ikind)%matrix)))
+               ex = ex + core_energy(ikind) + SUM(SUM(dm, DIM=3)*core_potential(ikind)%matrix(:, :, 1))
+               DO spin = 1, ns
+                  vxc(:, :, spin) = vxc(:, :, spin) + core_potential(ikind)%matrix(:, :, 1)
+               END DO
             END IF
             energies = energies + [eh, ex, kinds(ikind)%core_energy]
             DO spin = 1, ns

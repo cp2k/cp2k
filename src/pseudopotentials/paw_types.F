@@ -28,6 +28,13 @@ MODULE paw_types
       REAL(dp), ALLOCATABLE :: kinetic_radial(:, :, :, :), core_tau(:, :)
    END TYPE paw_xc_type
 
+   TYPE, PUBLIC :: paw_core_exchange_type
+      LOGICAL :: initialized = .FALSE., available = .FALSE.
+      CHARACTER(LEN=256) :: reason = 'PAW core exchange has not been initialized'
+      REAL(dp) :: cutoff_radius = -1.0_dp, omega = -1.0_dp, energy = 0.0_dp
+      REAL(dp), ALLOCATABLE :: matrix(:, :)
+   END TYPE paw_core_exchange_type
+
    TYPE paw_potential_type
       REAL(dp), ALLOCATABLE :: matrix(:, :, :)
    END TYPE paw_potential_type
@@ -35,6 +42,7 @@ MODULE paw_types
    TYPE paw_kind_type
       LOGICAL :: active = .FALSE.
       REAL(dp) :: core_energy = 0.0_dp
+      TYPE(paw_core_exchange_type), ALLOCATABLE :: interactions(:)
       TYPE(paw_onecenter_type) :: onecenter
       TYPE(paw_xc_type) :: xcgrid
    END TYPE paw_kind_type

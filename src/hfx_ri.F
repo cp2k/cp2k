@@ -96,7 +96,8 @@ MODULE hfx_ri
    USE qs_integral_utils,               ONLY: basis_set_list_setup
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: qs_kind_type
-   USE qs_ks_types,                     ONLY: qs_ks_env_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
    USE qs_mo_types,                     ONLY: has_uniform_occupation,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
@@ -114,6 +115,9 @@ MODULE hfx_ri
                                               distribution_3d_type,&
                                               neighbor_list_3c_type,&
                                               split_block_sizes
+   USE qs_upf_inverse_ri,               ONLY: qs_upf_inverse_ri_forces,&
+                                              qs_upf_inverse_ri_integrals
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE string_utilities,                ONLY: uppercase
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
@@ -487,6 +491,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
 
       CALL timeset(routineN, handle)
       NULLIFY (col_bsize, row_bsize, dist_2d, nl_2c_pot, nl_2c_RI, &
@@ -575,6 +580,11 @@ CONTAINS
             ! desymmetrize
             CALL dbt_copy(t_3c_int(1, 1), t_3c_tmp)
             CALL dbt_copy(t_3c_tmp, t_3c_int(1, 1), order=[1, 3, 2], summation=.TRUE., move_data=.TRUE.)
+
+            CALL get_ks_env(ks_env, upf_inverse=inverse)
+            IF (ASSOCIATED(inverse)) THEN
+               CALL qs_upf_inverse_ri_integrals(inverse, qs_kind_set, basis_set_RI, particle_set, t_3c_int(1, 1))
+            END IF
 
             ! For RI-RHO filter_eps_storage is reserved for screening tensor contracted with RI-metric
             ! with RI metric but not to bare integral tensor
@@ -2531,7 +2541,8 @@ CONTAINS
       INTEGER, DIMENSION(2, 1)                           :: ibounds, jbounds, kbounds
       INTEGER, DIMENSION(2, 2)                           :: ijbounds
       INTEGER, DIMENSION(2, 3)                           :: bounds_cpy
-      LOGICAL                                            :: do_resp, resp_only_prv, use_virial_prv
+      LOGICAL                                            :: do_resp, inverse_exchange, &
+                                                            resp_only_prv, use_virial_prv
       REAL(dp)                                           :: pref, spin_fac, t1, t2
       REAL(dp), DIMENSION(3, 3)                          :: work_virial
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -2541,7 +2552,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: dbcsr_tmp, virial_trace
       TYPE(dbt_type) :: rho_ao_1, rho_ao_2, t_2c_RI, t_2c_RI_tmp, t_2c_tmp, t_2c_virial, t_3c_1, &
          t_3c_2, t_3c_3, t_3c_4, t_3c_5, t_3c_ao_ri_ao, t_3c_help_1, t_3c_help_2, t_3c_int, &
-         t_3c_int_2, t_3c_ri_ao_ao, t_3c_sparse, t_3c_virial, t_R, t_SVS
+         t_3c_int_2, t_3c_inverse_covector, t_3c_ri_ao_ao, t_3c_sparse, t_3c_virial, t_R, t_SVS
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: t_2c_der_metric, t_2c_der_RI, &
                                                             t_3c_der_AO, t_3c_der_RI
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -2557,6 +2568,8 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+      TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
       TYPE(virial_type), POINTER                         :: virial
 
       !The idea is the following: we need to compute the gradients
@@ -2590,7 +2603,7 @@ CONTAINS
       CALL get_qs_env(qs_env, natom=natom, particle_set=particle_set, nkind=nkind, &
                       atomic_kind_set=atomic_kind_set, virial=virial, &
                       cell=cell, force=force, para_env=para_env, dft_control=dft_control, &
-                      qs_kind_set=qs_kind_set, dbcsr_dist=dbcsr_dist)
+                      qs_kind_set=qs_kind_set, dbcsr_dist=dbcsr_dist, ks_env=ks_env)
 
       CALL create_3c_tensor(t_3c_ao_ri_ao, dist1, dist2, dist3, ri_data%pgrid_1, &
                             ri_data%bsizes_AO_split, ri_data%bsizes_RI_split, ri_data%bsizes_AO_split, &
@@ -2602,6 +2615,12 @@ CONTAINS
                             [1], [2, 3], name="(RI | AO AO)")
       DEALLOCATE (dist1, dist2, dist3)
 
+      CALL get_ks_env(ks_env, upf_inverse=inverse)
+      inverse_exchange = ASSOCIATED(inverse)
+      IF (inverse_exchange) THEN
+         IF (do_resp .OR. resp_only_prv) CPABORT("USPP and PAW RI response forces are not implemented yet")
+         CALL dbt_create(t_3c_ri_ao_ao, t_3c_inverse_covector)
+      END IF
       ALLOCATE (basis_set_RI(nkind), basis_set_AO(nkind))
       CALL basis_set_list_setup(basis_set_RI, ri_data%ri_basis_type, qs_kind_set)
       CALL get_particle_set(particle_set, qs_kind_set, basis=basis_set_RI)
@@ -2823,6 +2842,9 @@ CONTAINS
                CALL dbt_copy(t_3c_int, t_3c_int_2, order=[2, 1, 3], bounds=bounds_cpy)
                CALL dbt_copy(t_3c_1, t_3c_3, order=[2, 1, 3], move_data=.TRUE.)
 
+               ijbounds(:, 1) = ibounds(:, 1)
+               ijbounds(:, 2) = jbounds(:, 1)
+
                DO k_mem = 1, n_mem_RI
                   kbounds(:, 1) = [batch_start_RI(k_mem), batch_end_RI(k_mem)]
 
@@ -2837,14 +2859,14 @@ CONTAINS
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2, 3], &
                                     map_1=[1], map_2=[2, 3], filter_eps=ri_data%filter_eps, &
-                                    retain_sparsity=.TRUE., unit_nr=unit_nr_dbcsr, flop=nflop)
+                                    bounds_2=kbounds, bounds_3=ijbounds, &
+                                    retain_sparsity=.NOT. inverse_exchange, unit_nr=unit_nr_dbcsr, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
+                  ! Augmentation may reach blocks outside the Gaussian derivative sparsity pattern.
+                  IF (inverse_exchange) CALL dbt_copy(t_3c_4, t_3c_inverse_covector, summation=.TRUE.)
                   CALL dbt_batched_contract_finalize(t_SVS)
 
                   CALL dbt_copy(t_3c_4, t_3c_5, summation=.TRUE., move_data=.TRUE.)
-
-                  ijbounds(:, 1) = ibounds(:, 1)
-                  ijbounds(:, 2) = jbounds(:, 1)
 
                   !Contract R_PS = (acP) M_acS
                   CALL dbt_batched_contract_init(t_R)
@@ -2986,6 +3008,13 @@ CONTAINS
             END DO
          END IF
       END DO !i_spin
+
+      IF (inverse_exchange) THEN
+         CALL dbt_scale(t_3c_inverse_covector, -hf_fraction*spin_fac)
+         CALL qs_upf_inverse_ri_forces(inverse, qs_kind_set, basis_set_RI, particle_set, &
+                                       t_3c_inverse_covector, force, atom_of_kind, use_virial_prv, virial)
+         CALL dbt_destroy(t_3c_inverse_covector)
+      END IF
 
       CALL dbt_batched_contract_finalize(t_3c_int)
       CALL dbt_batched_contract_finalize(t_3c_int_2)

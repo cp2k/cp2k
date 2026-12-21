@@ -21,7 +21,7 @@ MODULE paw_core_kinetic
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: paw_core_tau
+   PUBLIC :: paw_core_tau, paw_core_kinetic_build_ae
 
 CONTAINS
 
@@ -77,12 +77,14 @@ CONTAINS
 !> \param tau_ae Kinetic density on the radial mesh. The zero-radius sample has zero weight.
 !> \param available Whether a unique set of occupied shells was found.
 !> \param failure_reason Description of missing or inconsistent data.
+!> \param occupations Occupations of the original closed shells in file order.
 ! **************************************************************************************************
-   SUBROUTINE paw_core_kinetic_build_ae(pot, tau_ae, available, failure_reason)
+   SUBROUTINE paw_core_kinetic_build_ae(pot, tau_ae, available, failure_reason, occupations)
       TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: tau_ae(:)
       LOGICAL, INTENT(OUT)                               :: available
       CHARACTER(LEN=*), INTENT(OUT)                      :: failure_reason
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: occupations(:)
 
       ! Original SSSP tables have maxima 1.45e-5 (norm), 3.45e-5 (charge),
       ! 1.34e-7 (q maximum) and 7.96e-8 (q radial L1). These are independent
@@ -128,6 +130,7 @@ CONTAINS
          failure_reason = 'Nonzero AE core in a core-free PAW dataset'
          IF (ANY(pot%paw%rho_core /= 0.0_dp)) RETURN
          ALLOCATE (tau_ae(nr), SOURCE=0.0_dp)
+         IF (PRESENT(occupations)) ALLOCATE (occupations(0))
          available = .TRUE.
          failure_reason = ''
          RETURN
@@ -226,6 +229,7 @@ CONTAINS
          DEALLOCATE (tau_ae)
          RETURN
       END IF
+      IF (PRESENT(occupations)) CALL MOVE_ALLOC(chosen, occupations)
       available = .TRUE.
       failure_reason = ''
 
