@@ -48,7 +48,7 @@
       &END DIAGONALIZATION
       &MIXING
         ALPHA 0.4
-        METHOD DIRECT_P_MIXING
+        METHOD BROYDEN_MIXING
       &END MIXING
       @ENDIF
     &END SCF
