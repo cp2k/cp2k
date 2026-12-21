@@ -409,10 +409,9 @@ def regtest(profile: str, version: str, testopts: str = "") -> str:
         + rf"""
 # Run regression tests.
 # The TESTOPTS are passed in addition to the test options of the run_tests script.
-# COSMA_DIM_THRESHOLD=0 improves the code coverage of COSMA.
 ARG TESTOPTS=""
 COPY ./tests ./tests
-RUN COSMA_DIM_THRESHOLD=0 /opt/cp2k/install/bin/launch run_tests ${{TESTOPTS}} 2>&1 | tee report.log; \
+RUN /opt/cp2k/install/bin/launch run_tests ${{TESTOPTS}} 2>&1 | tee report.log; \
     grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log; \
     rm -rf /opt/cp2k/install/regtesting
 """
