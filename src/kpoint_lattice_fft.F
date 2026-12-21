@@ -28,6 +28,8 @@ MODULE kpoint_lattice_fft
    USE mathconstants,                   ONLY: gaussi,&
                                               twopi,&
                                               z_zero
+
+!$ USE omp_lib, ONLY: omp_in_parallel
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -41,7 +43,7 @@ MODULE kpoint_lattice_fft
    PUBLIC :: k_grid_to_cell_fft, k_grid_to_cell_prepare, k_grid_to_cell_execute, &
              k_grid_to_cell_release
    PUBLIC :: k_grid_to_cell_work_type, lattice_fft_shape, regular_kpoint_grid
-   PUBLIC :: k_grid_to_cell_panel_width
+   PUBLIC :: k_grid_to_cell_panel_width, k_grid_to_cell_pair_major_batch
    PUBLIC :: lattice_fft_profile_type, lattice_fft_execute_pair_major, lattice_fft_prepare_geometry
 
    ! Optional local FFT diagnostics; enable explicitly for profiling builds.
@@ -301,27 +303,32 @@ CONTAINS
 !>        Report the complete 3D transform under the first FFT stage in the profile.
 !> \param dir ...
 !> \param n ...
-!> \param nbatch ...
-!> \param buffer ...
-!> \param scratch ...
+!> \param nbatch physical fields in the panel before packing
+!> \param fft_count complex transforms in the panel
+!> \param buffer input, may be overwritten
+!> \param scratch FFT result in the same pair-major layout
 !> \param profile ...
 ! **************************************************************************************************
-   SUBROUTINE lattice_fft_execute_pair_major(dir, n, nbatch, buffer, scratch, profile)
+   SUBROUTINE lattice_fft_execute_pair_major(dir, n, nbatch, fft_count, buffer, scratch, profile)
       LOGICAL, INTENT(IN)                                :: dir
-      INTEGER, INTENT(IN)                                :: n(3), nbatch
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: buffer(:), scratch(:)
+      INTEGER, INTENT(IN)                                :: n(3), nbatch, fft_count
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: buffer(:), scratch(:)
       TYPE(lattice_fft_profile_type), INTENT(INOUT), &
          OPTIONAL                                        :: profile
 
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: swap(:)
       REAL(KIND=dp)                                      :: started
 
-      IF (PRESENT(profile)) started = m_walltime()
-      CALL fft_3d_local(dir, n, nbatch, .TRUE., .TRUE., buffer, scratch)
+      IF (PRESENT(profile)) THEN
+         profile%pair_major = .TRUE.
+         profile%batches = profile%batches + 1_int_8
+         profile%elements = profile%elements + INT(nbatch, int_8)
+         profile%transforms = profile%transforms + INT(fft_count, int_8)
+         profile%tile_min = MIN(profile%tile_min, nbatch)
+         profile%tile_max = MAX(profile%tile_max, nbatch)
+         started = m_walltime()
+      END IF
+      CALL fft_3d_local(dir, n, fft_count, .TRUE., .TRUE., buffer, scratch)
       IF (PRESENT(profile)) profile%seconds(5) = profile%seconds(5) + m_walltime() - started
-      swap => buffer
-      buffer => scratch
-      scratch => swap
    END SUBROUTINE lattice_fft_execute_pair_major
 
 ! **************************************************************************************************
@@ -447,20 +454,11 @@ CONTAINS
                started = m_walltime()
             END IF
             CALL reserve_fft_buffers(plan%buffers, needed, budget)
-            IF (PRESENT(profile)) THEN
-               profile%pair_major = .TRUE.
-               profile%seconds(3) = profile%seconds(3) + m_walltime() - started
-            END IF
+            IF (PRESENT(profile)) profile%seconds(3) = profile%seconds(3) + m_walltime() - started
             ! Flatten both matrix dimensions so each FFT batch spans whole columns.
             DO first = 1_int_8, nvalues, INT(width, int_8)
                nbatch = INT(MIN(INT(width, int_8), nvalues - first + 1_int_8))
-               IF (PRESENT(profile)) THEN
-                  profile%batches = profile%batches + 1_int_8
-                  profile%elements = profile%elements + INT(nbatch, int_8)
-                  profile%tile_min = MIN(profile%tile_min, nbatch)
-                  profile%tile_max = MAX(profile%tile_max, nbatch)
-                  started = m_walltime()
-               END IF
+               IF (PRESENT(profile)) started = m_walltime()
                input(1:nbatch, 1:INT(ngrid)) => plan%buffers%input(1:INT(ngrid)*nbatch)
                input = z_zero
                ! Read adjacent AO elements together while retaining each element's image order.
@@ -494,9 +492,10 @@ CONTAINS
                END DO
 !$OMP END PARALLEL DO
                IF (PRESENT(profile)) profile%seconds(4) = profile%seconds(4) + m_walltime() - started
-               CALL lattice_fft_execute_pair_major(BWFFT, plan%nfft, nbatch, plan%buffers%input, plan%buffers%output, profile)
+               CALL lattice_fft_execute_pair_major(BWFFT, plan%nfft, nbatch, nbatch, &
+                                                   plan%buffers%input, plan%buffers%output, profile)
                IF (PRESENT(profile)) started = m_walltime()
-               output(1:nbatch, 1:INT(ngrid)) => plan%buffers%input(1:INT(ngrid)*nbatch)
+               output(1:nbatch, 1:INT(ngrid)) => plan%buffers%output(1:INT(ngrid)*nbatch)
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP IF(INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
 !$OMP SHARED(output, plan, values_k, selected_kpoints, first, nbatch, add) &
@@ -806,8 +805,8 @@ CONTAINS
       CLASS(lattice_fft_real_sink_type), INTENT(INOUT), &
          OPTIONAL                                        :: real_sink
 
-      INTEGER                                            :: fft_count, fft_width, handle, n_output, &
-                                                            nbatch, output_shape(3), width
+      INTEGER                                            :: fft_width, handle, n_output, nbatch, &
+                                                            output_shape(3), width
       INTEGER(KIND=int_8)                                :: budget, first, ngrid, nvalues
       LOGICAL                                            :: pack_real, real_output
       REAL(KIND=dp)                                      :: started
@@ -848,7 +847,6 @@ CONTAINS
          fft_width = width
          IF (pack_real) fft_width = width/2
          CPASSERT(ngrid*width <= HUGE(0))
-         IF (PRESENT(profile)) profile%pair_major = .TRUE.
          IF (PRESENT(profile)) THEN
             profile%two_real = pack_real
             profile%nfft = work%nfft
@@ -859,18 +857,8 @@ CONTAINS
          ! Flatten both matrix dimensions so each FFT batch spans whole columns.
          DO first = 1_int_8, nvalues, INT(width, int_8)
             nbatch = INT(MIN(INT(width, int_8), nvalues - first + 1_int_8))
-            fft_count = nbatch
-            IF (pack_real) fft_count = (nbatch + 1)/2
-            IF (PRESENT(profile)) THEN
-               profile%batches = profile%batches + 1_int_8
-               profile%elements = profile%elements + INT(nbatch, int_8)
-               profile%transforms = profile%transforms + INT(fft_count, int_8)
-               profile%tile_min = MIN(profile%tile_min, nbatch)
-               profile%tile_max = MAX(profile%tile_max, nbatch)
-               started = m_walltime()
-            END IF
             CALL k_grid_to_cell_pair_major_batch(work, values_k, first, nbatch, values_rs, values_real, &
-                                                 profile, pack_real, real_sink)
+                                                 profile, pack_real, real_sink, work%buffers%input, work%buffers%output)
          END DO
       END IF
       IF (.NOT. work%regular) THEN
@@ -910,10 +898,12 @@ CONTAINS
 !> \param profile ...
 !> \param pack_real pack two independently symmetrized real-output transforms
 !> \param real_sink real-output consumer
+!> \param buffer FFT input workspace
+!> \param scratch FFT output workspace
 ! **************************************************************************************************
    SUBROUTINE k_grid_to_cell_pair_major_batch(work, values_k, first, nbatch, values_rs, values_real, profile, &
-                                              pack_real, real_sink)
-      TYPE(k_grid_to_cell_work_type), INTENT(INOUT)      :: work
+                                              pack_real, real_sink, buffer, scratch)
+      TYPE(k_grid_to_cell_work_type), INTENT(IN)         :: work
       COMPLEX(KIND=dp), INTENT(IN)                       :: values_k(:, :, :)
       INTEGER(KIND=int_8), INTENT(IN)                    :: first
       INTEGER, INTENT(IN)                                :: nbatch
@@ -924,28 +914,29 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: pack_real
       CLASS(lattice_fft_real_sink_type), INTENT(INOUT), &
          OPTIONAL                                        :: real_sink
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), POINTER  :: buffer(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
+         TARGET                                          :: scratch(:)
 
       COMPLEX(KIND=dp)                                   :: field_a, field_b, phase, spectrum
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :), output(:, :)
       INTEGER                                            :: fft_count, i, icell, ik, ipartner, &
                                                             matrix_column, matrix_row, &
-                                                            other_column, other_row, partner_slot, &
-                                                            slot
+                                                            partner_slot, slot
       INTEGER(KIND=int_8)                                :: matrix_index, ngrid
       REAL(KIND=dp)                                      :: started
 
       ngrid = PRODUCT(INT(work%nfft, int_8))
       fft_count = nbatch
       IF (pack_real) fft_count = (nbatch + 1)/2
-      input(1:fft_count, 1:INT(ngrid)) => work%buffers%input(1:fft_count*INT(ngrid))
+      input(1:fft_count, 1:INT(ngrid)) => buffer
       IF (PRESENT(profile)) started = m_walltime()
       ! Missing k points and FFT padding must be zero-filled.
       IF (SIZE(values_k, 3, KIND=int_8) /= ngrid) input = z_zero
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP IF(INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
+!$OMP IF(.NOT. omp_in_parallel() .AND. INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
 !$OMP SHARED(input, work, values_k, first, nbatch, fft_count, pack_real) &
-!$OMP PRIVATE(ik, slot, i, matrix_index, matrix_row, matrix_column, ipartner, partner_slot) &
-!$OMP PRIVATE(other_row, other_column, field_a, field_b)
+!$OMP PRIVATE(ik, slot, i, matrix_index, matrix_row, ipartner, partner_slot, field_a, field_b)
       DO ik = 1, SIZE(values_k, 3)
          slot = work%k_slot(ik)
          IF (pack_real) THEN
@@ -954,52 +945,24 @@ CONTAINS
             partner_slot = work%k_slot(ipartner)
             ! Visit each +/-k pair once, so every original input is read once.
             ! Keep the factor 1/2 in extraction, alongside the common Bloch phase.
-            IF (SIZE(values_k, 2) == 1) THEN
+            IF (SIZE(values_k, 2) == 1 .AND. work%uniform_weights) THEN
                !$OMP SIMD PRIVATE(matrix_row, field_a, field_b)
                DO i = 1, fft_count
                   matrix_row = INT(first) + 2*i - 2
-                  IF (work%uniform_weights) THEN
-                     field_a = values_k(matrix_row, 1, ik) + CONJG(values_k(matrix_row, 1, ipartner))
-                  ELSE
-                     field_a = work%weight(ik)*values_k(matrix_row, 1, ik) + &
-                               CONJG(work%weight(ipartner)*values_k(matrix_row, 1, ipartner))
-                  END IF
+                  field_a = values_k(matrix_row, 1, ik) + CONJG(values_k(matrix_row, 1, ipartner))
                   field_b = z_zero
-                  IF (2*i <= nbatch) THEN
-                     IF (work%uniform_weights) THEN
-                        field_b = values_k(matrix_row + 1, 1, ik) + CONJG(values_k(matrix_row + 1, 1, ipartner))
-                     ELSE
-                        field_b = work%weight(ik)*values_k(matrix_row + 1, 1, ik) + &
-                                  CONJG(work%weight(ipartner)*values_k(matrix_row + 1, 1, ipartner))
-                     END IF
-                  END IF
+                  IF (2*i <= nbatch) field_b = values_k(matrix_row + 1, 1, ik) + CONJG(values_k(matrix_row + 1, 1, ipartner))
                   input(i, slot) = field_a + gaussi*field_b
                   IF (ipartner /= ik) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
                END DO
             ELSE
                DO i = 1, fft_count
                   matrix_index = first + INT(2*i - 3, int_8)
-                  matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
-                  matrix_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
-                  IF (work%uniform_weights) THEN
-                     field_a = values_k(matrix_row, matrix_column, ik) + &
-                               CONJG(values_k(matrix_row, matrix_column, ipartner))
-                  ELSE
-                     field_a = work%weight(ik)*values_k(matrix_row, matrix_column, ik) + &
-                               CONJG(work%weight(ipartner)*values_k(matrix_row, matrix_column, ipartner))
-                  END IF
+                  field_a = k_value(work, values_k, matrix_index, ik) + CONJG(k_value(work, values_k, matrix_index, ipartner))
                   field_b = z_zero
                   IF (2*i <= nbatch) THEN
-                     matrix_index = matrix_index + 1_int_8
-                     other_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
-                     other_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
-                     IF (work%uniform_weights) THEN
-                        field_b = values_k(other_row, other_column, ik) + &
-                                  CONJG(values_k(other_row, other_column, ipartner))
-                     ELSE
-                        field_b = work%weight(ik)*values_k(other_row, other_column, ik) + &
-                                  CONJG(work%weight(ipartner)*values_k(other_row, other_column, ipartner))
-                     END IF
+                     field_b = k_value(work, values_k, matrix_index + 1, ik) + &
+                               CONJG(k_value(work, values_k, matrix_index + 1, ipartner))
                   END IF
                   input(i, slot) = field_a + gaussi*field_b
                   IF (ipartner /= ik) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
@@ -1013,21 +976,14 @@ CONTAINS
             END IF
          ELSE
             DO i = 1, nbatch
-               matrix_index = first + INT(i - 2, int_8)
-               matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
-               matrix_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
-               IF (work%uniform_weights) THEN
-                  input(i, slot) = values_k(matrix_row, matrix_column, ik)
-               ELSE
-                  input(i, slot) = work%weight(ik)*values_k(matrix_row, matrix_column, ik)
-               END IF
+               input(i, slot) = k_value(work, values_k, first + INT(i - 2, int_8), ik)
             END DO
          END IF
       END DO
 !$OMP END PARALLEL DO
       IF (PRESENT(profile)) profile%seconds(4) = profile%seconds(4) + m_walltime() - started
-      CALL lattice_fft_execute_pair_major(FWFFT, work%nfft, fft_count, work%buffers%input, work%buffers%output, profile)
-      output(1:fft_count, 1:INT(ngrid)) => work%buffers%input(1:fft_count*INT(ngrid))
+      CALL lattice_fft_execute_pair_major(FWFFT, work%nfft, nbatch, fft_count, buffer, scratch, profile)
+      output(1:fft_count, 1:INT(ngrid)) => scratch
       IF (PRESENT(profile)) started = m_walltime()
       IF (PRESENT(real_sink)) THEN
          real_sink%two_real = pack_real
@@ -1041,9 +997,10 @@ CONTAINS
 !$OMP PRIVATE(icell, slot, i, matrix_index, matrix_row, matrix_column, phase, spectrum)
       DO icell = 1, SIZE(work%cells, 2)
          slot = work%cell_slot(icell)
-         IF (pack_real) THEN
-            phase = 0.5_dp*work%cell_phase(icell)
-            IF (SIZE(values_k, 2) == 1) THEN
+         phase = work%cell_phase(icell)
+         IF (pack_real) phase = 0.5_dp*phase
+         IF (SIZE(values_k, 2) == 1) THEN
+            IF (pack_real) THEN
                !$OMP SIMD PRIVATE(matrix_row, spectrum)
                DO i = 1, fft_count
                   matrix_row = INT(first) + 2*i - 2
@@ -1051,35 +1008,24 @@ CONTAINS
                   values_real(matrix_row, 1, icell) = REAL(spectrum, dp)
                   IF (2*i <= nbatch) values_real(matrix_row + 1, 1, icell) = AIMAG(spectrum)
                END DO
+            ELSE IF (PRESENT(values_rs)) THEN
+               values_rs(INT(first):INT(first) + nbatch - 1, 1, icell) = phase*output(:, slot)
             ELSE
-               DO i = 1, nbatch
-                  matrix_index = first + INT(i - 2, int_8)
-                  matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
-                  matrix_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
-                  spectrum = phase*output((i + 1)/2, slot)
-                  values_real(matrix_row, matrix_column, icell) = &
-                     MERGE(REAL(spectrum, dp), AIMAG(spectrum), MODULO(i, 2) == 1)
-               END DO
-            END IF
-            CYCLE
-         END IF
-         IF (SIZE(values_k, 2) == 1) THEN
-            IF (PRESENT(values_rs)) THEN
-               values_rs(INT(first):INT(first) + nbatch - 1, 1, icell) = &
-                  work%cell_phase(icell)*output(:, slot)
-            ELSE
-               values_real(INT(first):INT(first) + nbatch - 1, 1, icell) = &
-                  REAL(work%cell_phase(icell)*output(:, slot), dp)
+               values_real(INT(first):INT(first) + nbatch - 1, 1, icell) = REAL(phase*output(:, slot), dp)
             END IF
          ELSE
             DO i = 1, nbatch
                matrix_index = first + INT(i - 2, int_8)
-               matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
-               matrix_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
-               IF (PRESENT(values_rs)) THEN
-                  values_rs(matrix_row, matrix_column, icell) = work%cell_phase(icell)*output(i, slot)
+               matrix_row = INT(MODULO(matrix_index, SIZE(values_k, 1, KIND=int_8))) + 1
+               matrix_column = INT(matrix_index/SIZE(values_k, 1, KIND=int_8)) + 1
+               IF (pack_real) THEN
+                  spectrum = phase*output((i + 1)/2, slot)
+                  values_real(matrix_row, matrix_column, icell) = &
+                     MERGE(REAL(spectrum, dp), AIMAG(spectrum), MODULO(i, 2) == 1)
+               ELSE IF (PRESENT(values_rs)) THEN
+                  values_rs(matrix_row, matrix_column, icell) = phase*output(i, slot)
                ELSE
-                  values_real(matrix_row, matrix_column, icell) = REAL(work%cell_phase(icell)*output(i, slot), dp)
+                  values_real(matrix_row, matrix_column, icell) = REAL(phase*output(i, slot), dp)
                END IF
             END DO
          END IF
@@ -1087,6 +1033,33 @@ CONTAINS
 !$OMP END PARALLEL DO
       IF (PRESENT(profile)) profile%seconds(8) = profile%seconds(8) + m_walltime() - started
    END SUBROUTINE k_grid_to_cell_pair_major_batch
+
+! **************************************************************************************************
+!> \brief Read a flattened matrix element. Uniform weights are applied at extraction.
+!> \param work prepared inverse transform
+!> \param values_k matrices at the supplied k points
+!> \param index zero-based index in the matrix
+!> \param k k-point index
+!> \return matrix element including any nonuniform weight
+! **************************************************************************************************
+   PURE FUNCTION k_value(work, values_k, index, k) RESULT(value)
+      TYPE(k_grid_to_cell_work_type), INTENT(IN)         :: work
+      COMPLEX(KIND=dp), INTENT(IN)                       :: values_k(:, :, :)
+      INTEGER(KIND=int_8), INTENT(IN)                    :: index
+      INTEGER, INTENT(IN)                                :: k
+      COMPLEX(KIND=dp)                                   :: value
+
+      INTEGER                                            :: col, row
+
+      IF (SIZE(values_k, 2) == 1) THEN
+         value = values_k(INT(index) + 1, 1, k)
+      ELSE
+         row = INT(MODULO(index, SIZE(values_k, 1, KIND=int_8))) + 1
+         col = INT(index/SIZE(values_k, 1, KIND=int_8)) + 1
+         value = values_k(row, col, k)
+      END IF
+      IF (.NOT. work%uniform_weights) value = work%weight(k)*value
+   END FUNCTION k_value
 
 ! **************************************************************************************************
 !> \brief Release inverse lattice plans before their buffers and shared geometry.
