@@ -1395,10 +1395,13 @@ elif [[ -n "${AMDGPU_TARGET}" ]]; then
     exit 1
   fi
   ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
-  if [[ ! -x "${ROCM_PATH}/bin/hipconfig" ]] || [[ ! -f "${ROCM_PATH}/.info/version" ]]; then
-    echo -e "\nERROR: No ROCm installation found in ROCM_PATH=${ROCM_PATH} (set ROCM_PATH accordingly)\n"
-    exit 1
-  fi
+  for file in bin/hipconfig .info/version; do
+    if [[ ! -e "${ROCM_PATH}/${file}" ]]; then
+      echo -e "\nERROR: No ROCm installation found in ROCM_PATH=${ROCM_PATH} (${file} is missing)"
+      echo -e "       Set ROCM_PATH to the folder of a ROCm (development) installation\n"
+      exit 1
+    fi
+  done
   # The version file contains e.g. 10.2.0-123
   ROCM_VERSION="$(cut -d- -f1 "${ROCM_PATH}/.info/version")"
   if command -v rocminfo &> /dev/null || [[ -x "${ROCM_PATH}/bin/rocminfo" ]]; then

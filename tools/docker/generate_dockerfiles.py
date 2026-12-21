@@ -272,7 +272,8 @@ def main() -> None:
             install_cp2k_spack(
                 version="psmp",
                 mpi_mode="mpich",
-                base_image="rocm/dev-ubuntu-26.04:10.2.0-full",
+                base_image="rocm/dev-ubuntu-24.04:7.2.3-complete",
+                gcc_version=13,
                 gpu_model="Mi300",
                 image_tag=f.image_tag,
                 test_type="build",
@@ -1439,9 +1440,6 @@ ENV CUDA_CACHE_DISABLE 1
         sys.exit(f"\nERROR: Unknown stage {stage} specified\n")
     if "ubuntu:26." in base_image:
         output += GNU_TEE
-    elif "ubuntu-26." in base_image:
-        # Derived images (e.g. of ROCm) do not necessarily provide gnutee
-        output += "RUN if [ -x /usr/bin/gnutee ]; then ln -s /usr/bin/gnutee /usr/local/bin/tee; fi\n"
     return output
 
 
