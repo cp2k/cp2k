@@ -3117,18 +3117,18 @@ CONTAINS
                                                             i_spin, n, n_active, n_hi, n_leaf, &
                                                             n_level0, n_lo, n_new, n_spin, &
                                                             n_split, pass
-      INTEGER, ALLOCATABLE                               :: active_level(:), child_level(:), &
-                                                            child_parent(:), leaf_level(:), &
-                                                            leaf_parent(:)
+      INTEGER, ALLOCATABLE :: active_level(:), child_level(:), child_parent(:), grown_level(:), &
+         grown_parent(:), leaf_level(:), leaf_parent(:)
       INTEGER, DIMENSION(3)                              :: corner, mesh
       LOGICAL                                            :: converged, too_many_k_points
-      LOGICAL, ALLOCATABLE                               :: leaf_active(:), split(:)
+      LOGICAL, ALLOCATABLE                               :: grown_active(:), leaf_active(:), split(:)
       REAL(KIND=dp) :: b_cart(3, 3), band_reach, drude(3, 3), e_window, electron_count, &
          free_carriers, gw_mesh_electrons, h_inv(3, 3), half_diagonal, kT, plasma_frequency, &
          unresolved_weight
       REAL(KIND=dp), ALLOCATABLE :: active_weight(:), active_x(:, :), child_eps(:, :, :), &
-         child_vel(:, :, :, :), child_vnorm(:, :, :), child_x(:, :), eps(:, :, :), leaf_weight(:), &
-         leaf_x(:, :), mu(:), mu_scf(:), vel(:, :, :, :), vnorm(:, :, :)
+         child_vel(:, :, :, :), child_vnorm(:, :, :), child_x(:, :), eps(:, :, :), &
+         grown_eps(:, :, :), grown_vel(:, :, :, :), grown_vnorm(:, :, :), grown_x(:, :), &
+         leaf_weight(:), leaf_x(:, :), mu(:), mu_scf(:), vel(:, :, :, :), vnorm(:, :, :)
 
       CALL timeset(routineN, handle)
 
@@ -3225,13 +3225,35 @@ CONTAINS
                                                           cell_cartesian, n_ao, child_x, n_lo, n_hi, &
                                                           mu_scf, band_reach, child_eps, child_vel, &
                                                           child_vnorm)
-            leaf_x = RESHAPE([leaf_x, child_x], [3, n_leaf + n_new])
-            eps = RESHAPE([eps, child_eps], [n_hi - n_lo + 1, n_spin, n_leaf + n_new])
-            vel = RESHAPE([vel, child_vel], [3, n_hi - n_lo + 1, n_spin, n_leaf + n_new])
-            vnorm = RESHAPE([vnorm, child_vnorm], [n_hi - n_lo + 1, n_spin, n_leaf + n_new])
-            leaf_level = [leaf_level, child_level]
-            leaf_parent = [leaf_parent, child_parent]
-            leaf_active = [leaf_active, SPREAD(.TRUE., 1, n_new)]
+            ! append the children to the cubes
+            ALLOCATE (grown_x(3, n_leaf + n_new))
+            grown_x(:, 1:n_leaf) = leaf_x(:, :)
+            grown_x(:, n_leaf + 1:) = child_x(:, :)
+            CALL MOVE_ALLOC(grown_x, leaf_x)
+            ALLOCATE (grown_eps(n_hi - n_lo + 1, n_spin, n_leaf + n_new))
+            grown_eps(:, :, 1:n_leaf) = eps(:, :, :)
+            grown_eps(:, :, n_leaf + 1:) = child_eps(:, :, :)
+            CALL MOVE_ALLOC(grown_eps, eps)
+            ALLOCATE (grown_vnorm(n_hi - n_lo + 1, n_spin, n_leaf + n_new))
+            grown_vnorm(:, :, 1:n_leaf) = vnorm(:, :, :)
+            grown_vnorm(:, :, n_leaf + 1:) = child_vnorm(:, :, :)
+            CALL MOVE_ALLOC(grown_vnorm, vnorm)
+            ALLOCATE (grown_vel(3, n_hi - n_lo + 1, n_spin, n_leaf + n_new))
+            grown_vel(:, :, :, 1:n_leaf) = vel(:, :, :, :)
+            grown_vel(:, :, :, n_leaf + 1:) = child_vel(:, :, :, :)
+            CALL MOVE_ALLOC(grown_vel, vel)
+            ALLOCATE (grown_level(n_leaf + n_new))
+            grown_level(1:n_leaf) = leaf_level(:)
+            grown_level(n_leaf + 1:) = child_level(:)
+            CALL MOVE_ALLOC(grown_level, leaf_level)
+            ALLOCATE (grown_parent(n_leaf + n_new))
+            grown_parent(1:n_leaf) = leaf_parent(:)
+            grown_parent(n_leaf + 1:) = child_parent(:)
+            CALL MOVE_ALLOC(grown_parent, leaf_parent)
+            ALLOCATE (grown_active(n_leaf + n_new))
+            grown_active(1:n_leaf) = leaf_active(:)
+            grown_active(n_leaf + 1:) = .TRUE.
+            CALL MOVE_ALLOC(grown_active, leaf_active)
             n_leaf = n_leaf + n_new
             n_split = n_split + n_new
             DEALLOCATE (child_x, child_level, child_parent, child_eps, child_vel, child_vnorm)
@@ -3242,7 +3264,9 @@ CONTAINS
                FLUSH (bs_env%unit_nr)
             END IF
          END DO
-         leaf_weight = 1.0_dp/(REAL(n_level0, dp)*8.0_dp**leaf_level)
+         IF (ALLOCATED(leaf_weight)) DEALLOCATE (leaf_weight)
+         ALLOCATE (leaf_weight(n_leaf))
+         leaf_weight(:) = 1.0_dp/(REAL(n_level0, dp)*8.0_dp**leaf_level(:))
          CALL fermi_window_chemical_potential(bs_env%para_env, leaf_active, leaf_level, leaf_weight, eps, &
                                               vel, mesh, b_cart, n_lo - 1, kT, electron_count, e_window, mu)
          IF (too_many_k_points) EXIT
@@ -3266,9 +3290,10 @@ CONTAINS
       END IF
 
       n_active = COUNT(leaf_active)
-      active_x = RESHAPE(PACK(leaf_x, SPREAD(leaf_active, 1, 3)), [3, n_active])
-      active_weight = PACK(leaf_weight, leaf_active)
-      active_level = PACK(leaf_level, leaf_active)
+      ALLOCATE (active_x(3, n_active), active_weight(n_active), active_level(n_active))
+      active_x(:, :) = RESHAPE(PACK(leaf_x, SPREAD(leaf_active, 1, 3)), [3, n_active])
+      active_weight(:) = PACK(leaf_weight, leaf_active)
+      active_level(:) = PACK(leaf_level, leaf_active)
       CALL fermi_window_head_of_k_points(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
                                          n_ao, active_x, active_weight, active_level, mesh, b_cart, n_lo, &
                                          n_hi, mu, volume, window_head, free_carriers, drude)
@@ -3572,16 +3597,16 @@ CONTAINS
       INTEGER                                            :: handle, i_leaf, i_mine, i_spin, i_sub, &
                                                             iter, n_mine, n_sub
       LOGICAL                                            :: converged
-      REAL(KIND=dp)                                      :: count_below, counts(2), mu_high, mu_low, &
-                                                            mu_new, mu_step, room
+      REAL(KIND=dp) :: count_below, counts(2), mu_high, mu_low, mu_new, mu_step, &
+         offsets(3, sub_cube_points_per_edge**3), room
       REAL(KIND=dp), ALLOCATABLE                         :: eps_sub(:, :, :, :), occupation(:, :), &
-                                                            offsets(:, :), sub_weight(:)
+                                                            sub_weight(:)
 
       CALL timeset(routineN, handle)
 
       n_sub = sub_cube_points_per_edge**3
       n_mine = COUNT(leaf_active(para_env%mepos + 1::para_env%num_pe))
-      ALLOCATE (eps_sub(SIZE(eps, 1), n_sub, n_mine, SIZE(mu)), sub_weight(n_mine))
+      ALLOCATE (eps_sub(SIZE(eps, 1), n_sub, n_mine, SIZE(mu)), sub_weight(n_mine), occupation(SIZE(eps, 1), n_sub))
       ! energies of the window bands at the sub-cubes of the cubes of this rank
       count_below = 0.0_dp
       DO i_spin = 1, SIZE(mu)
@@ -3589,7 +3614,7 @@ CONTAINS
          DO i_leaf = para_env%mepos + 1, SIZE(leaf_active), para_env%num_pe
             IF (.NOT. leaf_active(i_leaf)) CYCLE
             i_mine = i_mine + 1
-            offsets = sub_cube_offsets(b_cart, mesh, leaf_level(i_leaf))
+            offsets(:, :) = sub_cube_offsets(b_cart, mesh, leaf_level(i_leaf))
             DO i_sub = 1, n_sub
                eps_sub(:, i_sub, i_mine, i_spin) = eps(:, i_spin, i_leaf) + &
                                                    MATMUL(offsets(:, i_sub), vel(:, :, i_spin, i_leaf))
@@ -3607,7 +3632,7 @@ CONTAINS
          counts(:) = 0.0_dp
          DO i_spin = 1, SIZE(mu)
             DO i_mine = 1, n_mine
-               occupation = orbital_occupation(eps_sub(:, :, i_mine, i_spin) - mu_new, kT)
+               occupation(:, :) = orbital_occupation(eps_sub(:, :, i_mine, i_spin) - mu_new, kT)
                counts(1) = counts(1) + sub_weight(i_mine)*SUM(occupation)
                counts(2) = counts(2) + sub_weight(i_mine)*SUM(occupation*(1.0_dp - occupation))/kT
             END DO
@@ -3638,9 +3663,7 @@ CONTAINS
          CPABORT("μ of the Fermi-window k mesh is far from the μ of the SCF.")
       END IF
       mu(:) = mu_new
-      DEALLOCATE (eps_sub, sub_weight)
-      IF (ALLOCATED(occupation)) DEALLOCATE (occupation)
-      IF (ALLOCATED(offsets)) DEALLOCATE (offsets)
+      DEALLOCATE (eps_sub, occupation, sub_weight)
 
       CALL timestop(handle)
 
@@ -3729,10 +3752,13 @@ CONTAINS
                                                             m, n, n_b, n_batch, n_first, n_mo, &
                                                             n_of_rank, n_sub, n_w
       INTEGER, ALLOCATABLE                               :: n_mo_k(:)
-      REAL(KIND=dp) :: delta, divided_difference, f_mid, g_mid, intraband, kT, overlap_kernel, &
-         pair(3, 3), static_kernel, w_k, window_weight
-      REAL(KIND=dp), ALLOCATABLE :: d_occupation(:, :), eigenvalue_k(:, :, :), eigenvalues(:, :), &
-         eps_window(:, :), frequency(:), kernel(:), occupation(:, :), offsets(:, :)
+      REAL(KIND=dp) :: delta, divided_difference, f_mid, g_mid, intraband, kT, &
+         offsets(3, sub_cube_points_per_edge**3), overlap_kernel, pair(3, 3), static_kernel, w_k, &
+         window_weight
+      REAL(KIND=dp), ALLOCATABLE                         :: d_occupation(:, :), &
+                                                            eigenvalue_k(:, :, :), &
+                                                            eps_window(:, :), frequency(:), &
+                                                            kernel(:), occupation(:, :)
 
       CALL timeset(routineN, handle)
 
@@ -3745,8 +3771,9 @@ CONTAINS
       drude(:, :) = 0.0_dp
       n_sub = sub_cube_points_per_edge**3
       n_w = bs_env%num_time_freq_points
-      frequency = bs_env%time_frequency_grid%frequency(1:n_w)
-      ALLOCATE (occupation(n_b, n_sub), d_occupation(n_b, n_sub), eps_window(n_b, n_sub), kernel(n_w))
+      ALLOCATE (occupation(n_b, n_sub), d_occupation(n_b, n_sub), eps_window(n_b, n_sub), kernel(n_w), &
+                frequency(n_w))
+      frequency(:) = bs_env%time_frequency_grid%frequency(1:n_w)
       DO first = 1, SIZE(xk, 2), k_points_per_batch(bs_env, n_ao)
          n_batch = MIN(k_points_per_batch(bs_env, n_ao), SIZE(xk, 2) - first + 1)
          CALL eigenvectors_and_k_derivatives_of_batch(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
@@ -3755,20 +3782,19 @@ CONTAINS
                                                       eigenvalue_k, n_mo_k)
          DO i_local = 1, n_of_rank
             n_mo = n_mo_k(i_local)
-            eigenvalues = eigenvalue_k(:, :, i_local)
             i_point = first + first_of_rank + i_local - 2
-            offsets = sub_cube_offsets(b_cart, mesh, k_level(i_point))
-            w_k = bs_env%spin_degeneracy*k_weight(i_point)/(volume*REAL(SIZE(offsets, 2), dp))
+            offsets(:, :) = sub_cube_offsets(b_cart, mesh, k_level(i_point))
+            w_k = bs_env%spin_degeneracy*k_weight(i_point)/(volume*REAL(n_sub, dp))
             IF (ALLOCATED(u)) DEALLOCATE (u)
             ALLOCATE (u(3, n_mo - n_first + 1, n_b))
             DO i_spin = 1, bs_env%n_spin
                ! u(:, m, n) = U_nm with the bra m from n_first and the ket n from n_lo
                CALL band_velocity_matrix(operators_k(:, :, :, i_local), coeff(:, :, i_spin, i_local), &
-                                         eigenvalues(:, i_spin), i_spin, n_first, n_mo, n_lo, n_hi, u)
+                                         eigenvalue_k(:, i_spin, i_local), i_spin, n_first, n_mo, n_lo, n_hi, u)
                ! energies and occupations of the window bands at the sub-cubes
                DO i_sub = 1, n_sub
                   DO n = 1, n_b
-                     eps_window(n, i_sub) = eigenvalues(n_lo + n - 1, i_spin) + &
+                     eps_window(n, i_sub) = eigenvalue_k(n_lo + n - 1, i_spin, i_local) + &
                                             DOT_PRODUCT(REAL(u(:, n_lo + n - n_first, n), dp), offsets(:, i_sub))
                   END DO
                END DO
@@ -3840,7 +3866,7 @@ CONTAINS
                   IF (ALL(d_occupation(n, :) == 0.0_dp)) CYCLE
                   DO m = n_first, n_mo
                      IF (m >= n_lo .AND. m <= n_hi) CYCLE
-                     overlap_kernel = SUM(d_occupation(n, :)/(eigenvalues(m, i_spin) - eps_window(n, :))**2)
+                     overlap_kernel = SUM(d_occupation(n, :)/(eigenvalue_k(m, i_spin, i_local) - eps_window(n, :))**2)
                      DO b = 1, 3
                         DO a = 1, 3
                            pair(a, b) = REAL(CONJG(u(a, m - n_first + 1, n))*u(b, m - n_first + 1, n), dp)
@@ -3857,8 +3883,6 @@ CONTAINS
       CALL bs_env%para_env%sum(drude)
       DEALLOCATE (coeff, d_occupation, eigenvalue_k, eps_window, frequency, kernel, n_mo_k, occupation, &
                   operators_k)
-      IF (ALLOCATED(eigenvalues)) DEALLOCATE (eigenvalues)
-      IF (ALLOCATED(offsets)) DEALLOCATE (offsets)
       IF (ALLOCATED(u)) DEALLOCATE (u)
 
       CALL timestop(handle)
