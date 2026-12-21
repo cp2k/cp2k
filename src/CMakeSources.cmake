@@ -58,6 +58,7 @@ list(
   pseudopotentials/upf_types.F
   pseudopotentials/paw_core_kinetic.F
   pseudopotentials/paw_dataset.F
+  pseudopotentials/paw_exchange.F
   pseudopotentials/paw_onecenter.F
   pseudopotentials/paw_types.F
   pseudopotentials/paw_xc.F
@@ -77,6 +78,7 @@ list(
   qs_upf/qs_upf_inverse_gth.F
   qs_upf/qs_upf_inverse_kpoints.F
   qs_upf/qs_upf_inverse_paw.F
+  qs_upf/qs_upf_inverse_ri.F
   qs_upf/qs_upf_inverse_scf.F
   qs_upf/qs_upf_inverse_scf_xc.F
   qs_upf/qs_upf_inverse_types.F

@@ -62,10 +62,13 @@ MODULE qs_ks_methods
    USE hfx_admm_utils,                  ONLY: hfx_admm_init,&
                                               hfx_ks_matrix,&
                                               hfx_ks_matrix_kp
-   USE input_constants,                 ONLY: do_ppl_grid,&
+   USE hfx_types,                       ONLY: hfx_type
+   USE input_constants,                 ONLY: do_potential_id,&
+                                              do_ppl_grid,&
                                               outer_scf_becke_constraint,&
                                               outer_scf_hirshfeld_constraint,&
                                               smeagol_runtype_emtransport
+   USE input_cp2k_hfx,                  ONLY: ri_pmat
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -222,8 +225,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ks_build_kohn_sham_matrix'
 
       CHARACTER(LEN=default_string_length)               :: name
-      INTEGER :: ace_rebuild_frequency, atom_a, gapw_representation, handle, iatom, ikind, img, &
-         ispin, natom, nimages, nspins, output_unit
+      INTEGER :: ace_rebuild_frequency, atom_a, contribution, gapw_representation, handle, iatom, &
+         ikind, img, ispin, natom, nimages, nspins, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       LOGICAL :: ace_active, do_adiabatic_rescaling, do_ddapc, do_hfx, do_kpoints, do_ppl, gapw, &
          gapw_all_all_electron, gapw_all_pseudopotentials, gapw_mixed_core_representations, &
@@ -257,6 +260,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(ecoul_1center_type), DIMENSION(:), POINTER    :: ecoul_1c
       TYPE(harris_type), POINTER                         :: harris_env
+      TYPE(hfx_type), POINTER                            :: exchange(:, :)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(lri_density_type), POINTER                    :: lri_density
@@ -1093,7 +1097,27 @@ CONTAINS
          CALL harris_set_potentials(harris_env, v_hartree_rspace, v_rspace_new)
       END IF
 
-      CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies)
+      hfx_sections => section_vals_get_subs_vals(xc_section, "HF")
+      CALL section_vals_get(hfx_sections, explicit=do_hfx)
+      IF (do_hfx .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+         IF (do_kpoints) CPABORT("USPP and PAW exchange with k-points is not implemented yet")
+         CALL get_qs_env(qs_env, x_data=exchange)
+         CPASSERT(ASSOCIATED(exchange))
+         DO contribution = 1, SIZE(exchange, 1)
+            IF (.NOT. exchange(contribution, 1)%do_hfx_ri) CPABORT("USPP and PAW exchange requires RI")
+            ASSOCIATE (ri => exchange(contribution, 1)%ri_data)
+               IF (ri%input_flavor /= ri_pmat .OR. ri%orb_basis_type /= 'ORB') THEN
+                  CPABORT("USPP and PAW exchange requires RI-RHO in the orbital basis")
+               END IF
+               IF (ri%ri_metric%potential_type /= do_potential_id) THEN
+                  CPABORT("USPP and PAW exchange requires RI_METRIC IDENTITY")
+               END IF
+            END ASSOCIATE
+         END DO
+         CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies, exchange)
+      ELSE
+         CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies)
+      END IF
       energy%paw_hartree = paw_energies(1)
       energy%paw_xc = paw_energies(2)
       energy%paw_core = paw_energies(3)
@@ -1105,12 +1129,6 @@ CONTAINS
       END IF
 
       ! *** Add Hartree-Fock contribution if required ***
-      hfx_sections => section_vals_get_subs_vals(xc_section, "HF")
-      CALL section_vals_get(hfx_sections, explicit=do_hfx)
-      IF (do_hfx .AND. qs_upf_inverse_scf_active(ks_env)) THEN
-         CPABORT("Inverse USPP exact exchange is not implemented")
-      END IF
-
       ace_active = .FALSE.
       ace_rebuild_frequency = 1
 
@@ -1123,6 +1141,9 @@ CONTAINS
       END IF
 
       IF (do_hfx) THEN
+         IF (ace_active .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+            CPABORT("ACE for USPP and PAW is not implemented yet")
+         END IF
          IF (do_kpoints) THEN
             IF (ace_active) THEN
                CPABORT("ACE-HFX for k-points is not implemented yet")

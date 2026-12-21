@@ -24,7 +24,7 @@ MODULE paw_onecenter
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'paw_onecenter'
 
-   PUBLIC :: paw_onecenter_type, paw_onecenter_init, paw_onecenter_hartree
+   PUBLIC :: paw_onecenter_type, paw_onecenter_init, paw_onecenter_hartree, paw_radial_coulomb
 
 CONTAINS
 
