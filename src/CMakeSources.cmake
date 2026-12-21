@@ -255,6 +255,7 @@ list(
   group_dist_types.F
   grrm_utils.F
   gapw_1c_basis_set.F
+  gw_peak_weighted.F
   hairy_probes.F
   hartree_local_methods.F
   hartree_local_types.F

@@ -21,6 +21,7 @@ MODULE rpa_main
    USE bse_main,                        ONLY: bse_solve,&
                                               prepare_bse_env_from_ri_rpa_gw
    USE bse_types,                       ONLY: bse_env_release
+   USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
@@ -58,6 +59,7 @@ MODULE rpa_main
                                               rpa_exchange_none,&
                                               rpa_exchange_sosex,&
                                               sigma_none,&
+                                              soc_none,&
                                               wfc_mm_style_gemm
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
@@ -1118,8 +1120,9 @@ CONTAINS
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, prim_blk_sizes, &
                                                             RI_blk_sizes
       LOGICAL :: do_apply_ic_corr_to_gw, do_exact_rpa, do_gw_im_time, do_ic_model, &
-         do_kpoints_cubic_RPA, do_periodic, do_print, do_ri_Sigma_x, do_static_cohsex, exit_ev_gw, &
-         first_cycle, first_cycle_periodic_correction, my_open_shell, print_ic_values
+         do_kpoints_cubic_RPA, do_peak_weighted, do_periodic, do_print, do_ri_Sigma_x, &
+         do_static_cohsex, exit_ev_gw, first_cycle, first_cycle_periodic_correction, &
+         my_open_shell, print_ic_values
       LOGICAL, ALLOCATABLE, DIMENSION(:, :, :, :, :)     :: has_mat_P_blocks
       REAL(KIND=dp) :: alpha, dbcsr_time, e_exchange, e_exchange_corr, eps_filter, &
          eps_filter_im_time, ext_scaling, fermi_level_offset, fermi_level_offset_input, &
@@ -1130,6 +1133,7 @@ CONTAINS
                                                             static_cohsex_eigenval_dg, vec_W_gw
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Eigenval_last, Eigenval_scf, &
                                                             static_cohsex_u, vec_Sigma_x_gw
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_cfm_type)                                  :: cfm_mat_Q, cfm_mat_RI_global_work
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_mat_L_kpoints, &
                                                             cfm_mat_Minv_L_kpoints, cfm_mo_coeff
@@ -1175,6 +1179,7 @@ CONTAINS
       do_kpoints_cubic_RPA = mp2_env%ri_rpa_im_time%do_im_time_kpoints
       do_static_cohsex = my_do_gw .AND. mp2_env%ri_g0w0%do_static_cohsex
       do_exact_rpa = my_do_gw .AND. mp2_env%ri_g0w0%exact_rpa_diag%enabled
+      do_peak_weighted = my_do_gw .AND. mp2_env%ri_g0w0%peak_weighted%enabled
 
       ! For SOS-MP2 only gemm is implemented
       mm_style = wfc_mm_style_gemm
@@ -1189,7 +1194,8 @@ CONTAINS
          IF ((.NOT. do_im_time)) THEN
             IF (iter_sc_GW0 /= 1 .AND. iter_evGW /= 1) CPABORT("Mixed scGW0/evGW not implemented.")
             ! in case of scGW0 with the N^4 algorithm, we use the evGW code but use the DFT eigenvalues for W
-            IF (iter_sc_GW0 /= 1) iter_evGW = iter_sc_GW0
+            ! (peak-weighted evGW0 keeps the RPA modes of EXACT_RPA_DIAG as W0 and cycles in compute_QP_energies)
+            IF (iter_sc_GW0 /= 1 .AND. .NOT. (do_exact_rpa .AND. do_peak_weighted)) iter_evGW = iter_sc_GW0
          END IF
          IF (do_static_cohsex) THEN
             IF (do_im_time) CPABORT("COHSEX is only implemented in the O(N^4) GW code.")
@@ -1333,9 +1339,29 @@ CONTAINS
             CPABORT("EXACT_RPA_DIAG with BSE requires Clenshaw-Curtis quadrature for static screening")
          END IF
          IF (do_im_time .OR. do_periodic .OR. nspins /= 1 .OR. num_integ_group /= 1 .OR. &
-             iter_evGW /= 1 .OR. iter_sc_GW0 /= 1 .OR. do_static_cohsex) THEN
-            CPABORT("EXACT_RPA_DIAG requires closed-shell molecular one-shot conventional GW")
+             iter_evGW /= 1 .OR. (iter_sc_GW0 /= 1 .AND. .NOT. do_peak_weighted) .OR. do_static_cohsex) THEN
+            CALL cp_abort(__LOCATION__, "EXACT_RPA_DIAG requires closed-shell molecular conventional GW: "// &
+                          "one-shot, or evGW0 together with PEAK_WEIGHTED_GW")
          END IF
+         IF (do_peak_weighted) THEN
+            ! here iter_evGW == 1: the quadrature loop below runs once. iter_sc_GW0 == 1 is one-shot
+            ! peak-weighted G0W0; for iter_sc_GW0 > 1 the evGW0 cycles reuse the RPA modes
+            IF (do_ic_model .OR. do_apply_ic_corr_to_gw) THEN
+               CPABORT("PEAK_WEIGHTED_GW with image charge corrections is not implemented")
+            END IF
+            IF (mp2_env%ri_g0w0%soc_type /= soc_none) THEN
+               CPABORT("PEAK_WEIGHTED_GW with SOC is not implemented")
+            END IF
+            ! do_periodic is only the flag of PERIODIC_CORRECTION: check the cell itself
+            NULLIFY (cell)
+            CALL get_qs_env(qs_env, cell=cell)
+            IF (ANY(cell%perd /= 0)) THEN
+               CALL cp_abort(__LOCATION__, "PEAK_WEIGHTED_GW is implemented for molecules in non-periodic "// &
+                             "cells only (CELL/PERIODIC NONE)")
+            END IF
+         END IF
+      ELSE IF (do_peak_weighted) THEN
+         CPABORT("PEAK_WEIGHTED_GW requires EXACT_RPA_DIAG")
       END IF
 
       IF (calc_forces .AND. .NOT. do_im_time) CALL rpa_grad_create(rpa_grad, fm_mat_Q(1), &
@@ -1874,6 +1900,25 @@ CONTAINS
                                              fm_mat_Q_static_bse_gemm, Eigenval, Eigenval_scf, &
                                              homo, virtual, dimen_RI, dimen_RI_red, mp2_env%ri_g0w0%corr_mos_occ, &
                                              bse_lev_virt, qs_env, unit_nr)
+         IF (do_peak_weighted) THEN
+            ! The BSE window is chosen on the SCF energies and has to lie within the GW-corrected MOs
+            ! (truncate_BSE_matrices stops otherwise). The peak-weighted energies enter by MO index.
+            IF (unit_nr > 0) THEN
+               IF (iter_sc_GW0 == 1) THEN
+                  WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
+                     'Orbital energies: one-shot peak-weighted spectral means, by SCF MO index'
+               ELSE
+                  WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
+                     'Orbital energies: peak-weighted evGW0 spectral means, by SCF MO index'
+               END IF
+               WRITE (unit_nr, '(T2,A4,T7,A,T71,I10)') 'BSE|', &
+                  'Active virtual MOs that still have their SCF energy', &
+                  MAX(0, mp2_env%bse%virt_red(1) - gw_corr_lev_virt(1))
+               WRITE (unit_nr, '(T2,A4)') 'BSE|'
+            END IF
+            CALL cp_warn(__LOCATION__, &
+                         "BSE with peak-weighted orbital energies has not been validated.")
+         END IF
          CALL cp_fm_release(fm_mat_Q_static_bse_gemm)
          IF (ALLOCATED(mo_coeff_bse)) THEN
             CALL bse_solve(mp2_env%bse, mo_coeff_bse, unit_nr)

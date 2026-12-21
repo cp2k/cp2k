@@ -202,8 +202,17 @@ MODULE mp2_types
       REAL(KIND=dp)                                      :: broadening_eta = 0.0_dp
    END TYPE exact_rpa_diag_type
 
+   TYPE peak_weighted_gw_type
+      LOGICAL                                            :: enabled = .FALSE., &
+                                                            print_energies = .FALSE.
+      REAL(KIND=dp)                                      :: exponent = 0.0_dp, &
+                                                            energy_step = 0.0_dp, &
+                                                            energy_window = 0.0_dp
+   END TYPE peak_weighted_gw_type
+
    TYPE ri_g0w0_type
       TYPE(exact_rpa_diag_type)                          :: exact_rpa_diag
+      TYPE(peak_weighted_gw_type)                        :: peak_weighted
       INTEGER                                            :: corr_mos_occ = 0, &
                                                             corr_mos_virt = 0, &
                                                             corr_mos_occ_beta = 0, &

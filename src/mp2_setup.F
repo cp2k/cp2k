@@ -164,6 +164,23 @@ CONTAINS
                                 l_val=mp2_env%ri_g0w0%exact_rpa_diag%enabled)
       CALL section_vals_val_get(mp2_section, "RI_RPA%GW%EXACT_RPA_DIAG%BROADENING_ETA", &
                                 r_val=mp2_env%ri_g0w0%exact_rpa_diag%broadening_eta)
+      CALL section_vals_val_get(mp2_section, "RI_RPA%GW%PEAK_WEIGHTED_GW%_SECTION_PARAMETERS_", &
+                                l_val=mp2_env%ri_g0w0%peak_weighted%enabled)
+      CALL section_vals_val_get(mp2_section, "RI_RPA%GW%PEAK_WEIGHTED_GW%EXPONENT", &
+                                r_val=mp2_env%ri_g0w0%peak_weighted%exponent)
+      CALL section_vals_val_get(mp2_section, "RI_RPA%GW%PEAK_WEIGHTED_GW%ENERGY_STEP", &
+                                r_val=mp2_env%ri_g0w0%peak_weighted%energy_step)
+      CALL section_vals_val_get(mp2_section, "RI_RPA%GW%PEAK_WEIGHTED_GW%ENERGY_WINDOW", &
+                                r_val=mp2_env%ri_g0w0%peak_weighted%energy_window)
+      CALL section_vals_val_get(mp2_section, "RI_RPA%GW%PEAK_WEIGHTED_GW%PRINT_ENERGIES", &
+                                l_val=mp2_env%ri_g0w0%peak_weighted%print_energies)
+      ! Peak-weighted GW runs iter_sc_GW0 cycles, the value after the setting of SELF_CONSISTENCY EVGW0
+      ! above. Stop here, before the SCF, if not even one cycle is requested.
+      IF (mp2_env%ri_rpa%do_ri_g0w0 .AND. mp2_env%ri_g0w0%peak_weighted%enabled .AND. &
+          mp2_env%ri_g0w0%iter_sc_GW0 < 1) THEN
+         CALL cp_abort(__LOCATION__, "PEAK_WEIGHTED_GW requires SC_GW0_ITER of at least 1 "// &
+                       "(SC_GW0_ITER 1 is the one-shot calculation)")
+      END IF
       CALL section_vals_val_get(mp2_section, "RI_RPA%GW%PRINT_SELF_ENERGY", &
                                 l_val=mp2_env%ri_g0w0%print_self_energy)
       CALL section_vals_val_get(mp2_section, "RI_RPA%GW%RI_SIGMA_X", &
