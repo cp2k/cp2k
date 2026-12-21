@@ -61,6 +61,7 @@ MODULE ri_rs_kp_forces_stress
    USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                       ONLY: analytic_pair_type,&
                                                    d_lP_quadrature_grid_type,&
+                                                   pair_slot_type,&
                                                    radial_interpolation_type,&
                                                    ri_rs_kp_type,&
                                                    space_group_type
@@ -93,11 +94,6 @@ MODULE ri_rs_kp_forces_stress
    TYPE :: ao_frame_type
       REAL(dp), ALLOCATABLE :: adj(:, :, :), ao(:, :), norms(:, :)
    END TYPE ao_frame_type
-
-   ! Most atom pairs at a given lattice shift have no shared grid rows.
-   TYPE :: pair_slot_type
-      TYPE(analytic_pair_type), ALLOCATABLE :: pair
-   END TYPE pair_slot_type
 
    ! Read-only during the orbit sum. All arrays belong to one analytic derivative evaluation.
    TYPE :: derivative_grid_type
@@ -405,11 +401,10 @@ CONTAINS
       n_metric_cells = SIZE(ri_rs_kp%metric_lattice_cells, 2)
       n_ri = SIZE(gamma_M, 1)
       batch_elements = lattice_batch_share*available_GB*1.0E9_dp/8.0_dp
-      ! A single rank reuses the lattice via MOVE_ALLOC. Only bound the replicated
-      ! reduce-scatter buffer, allowing one cell per rank to keep the work distributed.
+      ! A single rank reuses the lattice via MOVE_ALLOC. Limit the replicated
+      ! reduce-scatter buffer to the message budget, with at least one cell per batch.
       IF (ri_rs_kp%ri_rs%para_env%num_pe > 1) THEN
-         batch_elements = MIN(batch_elements, MAX(message_chunk_GB*bytes_per_GB/8.0_dp, &
-                                                  REAL(n_ri, dp)**2*ri_rs_kp%ri_rs%para_env%num_pe))
+         batch_elements = MIN(batch_elements, message_chunk_GB*bytes_per_GB/8.0_dp)
       END IF
       n_batch = MAX(1, INT(MIN(REAL(n_metric_cells, dp), SQRT(batch_elements), &
                                MIN(batch_elements, REAL(HUGE(0), dp))/REAL(n_ri, dp)**2)))
@@ -1118,7 +1113,6 @@ CONTAINS
          ALLOCATE (grid%pairs(i_pair)%pair)
          grid%pairs(i_pair)%pair%atom_a = a
          grid%pairs(i_pair)%pair%atom_b = b
-         grid%pairs(i_pair)%pair%cell = shift
          grid%pairs(i_pair)%pair%n_seg = n_segments
          ALLOCATE (grid%pairs(i_pair)%pair%seg_image, SOURCE=segment_image(:, 1:n_segments))
          ALLOCATE (grid%pairs(i_pair)%pair%seg_n_rows, SOURCE=segment_n_rows(1:n_segments))
