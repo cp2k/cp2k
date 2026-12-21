@@ -116,11 +116,14 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gw_calc_ri_rs_kp'
 
       INTEGER                                            :: handle
+      REAL(dp)                                           :: e_fermi_scf(2)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
       CALL timeset(routineN, handle)
 
       gwkp_env => bs_env%gwkp_env
+      ! G₀W₀ may change μ (Γ-point correction of metals, evGW₀); later stages use μ of the SCF
+      e_fermi_scf = bs_env%e_fermi
 
       ! Sample AO/Bloch orbitals and fit the auxiliary functions: Eqs. (1)-(2).
       CALL prepare_ri_rs(bs_env, gwkp_env)
@@ -137,6 +140,7 @@ CONTAINS
 
       ! Σᶜ_ll′(R,iτ), band projection, and quasiparticle equation: Eqs. (11)-(13).
       CALL compute_Sigma_c_and_QP(bs_env, gwkp_env)
+      bs_env%e_fermi = e_fermi_scf
 
       CALL release_gw_work(bs_env)
       NULLIFY (gwkp_env)
@@ -160,14 +164,13 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_and_QP'
 
       INTEGER                                            :: handle, i_iter, ispin, n_mo, nkp
-      REAL(dp)                                           :: cbm, e_fermi_scf(2), max_delta, vbm
+      REAL(dp)                                           :: cbm, max_delta, vbm
       REAL(dp), ALLOCATABLE                              :: eigenvalues_G_next(:, :, :)
 
       CALL timeset(routineN, handle)
 
       nkp = bs_env%nkp_scf_desymm
       n_mo = bs_env%n_mo_retained
-      e_fermi_scf = bs_env%e_fermi
       IF (bs_env%gw_flavour == evGW0) ALLOCATE (eigenvalues_G_next(n_mo, nkp, bs_env%n_spin))
 
       ! G₀W₀ takes one cycle. evGW₀ updates G on the SCF mesh while W₀ stays fixed.
@@ -202,8 +205,6 @@ CONTAINS
 
       CALL get_all_VBM_CBM_bandgaps(bs_env)
       IF (bs_env%gw_flavour == evGW0) bs_env%eigenval_evGW0(:, :, :) = bs_env%eigenval_GW
-      ! G used an updated energy origin; subsequent post-SCF stages retain the SCF reference.
-      bs_env%e_fermi = e_fermi_scf
 
       CALL timestop(handle)
 

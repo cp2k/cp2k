@@ -48,9 +48,9 @@
 # Metal at the electronic temperature of SMEAR: Matsubara frequencies, Padé continuation, metallic head of W;
 # no band gap is printed for a metal, but the lowest G0W0 energy of the band that crosses the chemical potential
 "18_RIRS_G0W0_PBE_H_finite_temperature.inp"           = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.672},
-  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 3.730777},
-  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 2.326235}
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.716},
+  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 5.68815},
+  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 3.355175}
 ]
 # Test 11 with Fermi-Dirac SMEAR (300 K): the SCF band gap of 18.8 eV is above 0.5 eV, so G0W0 runs at zero electronic
 # temperature and gives the values of test 11
@@ -58,11 +58,11 @@
   {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.380},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.387}
 ]
-# Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 1000 K on an odd k-point mesh
+# Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 3000 K on an odd k-point mesh
 "20_RIRS_G0W0_PBE_H_finite_temperature_UKS.inp"       = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.045},
-  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 7.765269},
-  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 4.760164}
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 1.995},
+  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 5.696285},
+  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 3.358208}
 ]
 # 2D metal (the H of test 18 on a triangular lattice, PERIODIC XY) at 3000 K: static screening κ/q of the free carriers in 2D
 "21_RIRS_G0W0_PBE_2D_H_finite_temperature.inp"        = [

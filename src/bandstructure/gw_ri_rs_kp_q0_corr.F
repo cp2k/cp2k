@@ -105,6 +105,9 @@ MODULE gw_ri_rs_kp_q0_corr
              q_mesh_and_gamma_shell_average, singular_head_cell_coefficients, ri_metric_head_zero
 
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
+   ! points per edge of the sub-cubes of a cube of the adaptive k mesh of the Fermi window, at which
+   ! the bands are extrapolated linearly from the centre of the cube with their velocities
+   INTEGER, PARAMETER :: sub_cube_points_per_edge = 4
    ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
    ! differ by less than eps_equal_image_length times the shortest length (at least 1 bohr⁻¹ or
    ! 1 bohr), which also finds equal images in cells given with six or seven digits (0.866025).
@@ -210,8 +213,7 @@ CONTAINS
          intraband_head(:, :, :), metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), &
          pi_cartesian(:, :), response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
          time_head_gw_k_mesh(:, :, :), time_response(:, :, :), V_sqrt_zero(:, :)
-      INTEGER                                            :: first_row, handle, i, ikp, ispin, j_w, &
-                                                            n_grid, t
+      INTEGER                                            :: first_row, handle, i, j_w, n_grid, t
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :)
       INTEGER, DIMENSION(2)                              :: first_empty, last_occupied
       LOGICAL                                            :: is_slab
@@ -219,7 +221,7 @@ CONTAINS
                                                             thomas_fermi_k2, volume
       REAL(KIND=dp), ALLOCATABLE                         :: free_carrier_screening(:), q_mesh(:, :), &
                                                             response_tensor(:, :, :), &
-                                                            shell_weights(:), xi(:)
+                                                            shell_weights(:)
       TYPE(cp_fm_type), ALLOCATABLE                      :: fm_metric(:)
 
       CALL timeset(routineN, handle)
@@ -259,12 +261,6 @@ CONTAINS
       ! In 3D the two matrices of the Γ-point correction are equal, F_external = F_density.
       IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
-      ! Bands 1, ..., last_occupied enter G(-iτ), bands first_empty, ..., n_mo G(+iτ); at T = 0
-      ! n_occ and n_occ + 1.
-      DO ispin = 1, bs_env%n_spin
-         CALL occupied_and_empty_band_range(bs_env, gwkp_env%eigenvalues_G(:, :, ispin), ispin, &
-                                            last_occupied(ispin), first_empty(ispin))
-      END DO
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
       IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence)) THEN
@@ -274,33 +270,13 @@ CONTAINS
                                           bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
                                           gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
                                           first_empty(1:bs_env%n_spin), volume, dipole, &
-                                          intraband_head, dense_head)
+                                          intraband_head, thomas_fermi_k2, dense_head)
       ELSE
          CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
                                           bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
                                           gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
                                           first_empty(1:bs_env%n_spin), volume, dipole, &
-                                          intraband_head)
-      END IF
-      ! Static screening of the free carriers at the electronic temperature (Thomas-Fermi, Debye),
-      !
-      !   3D: ε_00(q, ω = 0) = ... + k²/q²,  k² = 4π s/V Σ_k w_k Σ_n (-∂f_nk/∂ε)
-      !   2D: ε_00(q, ω = 0) = ... + κ/q,    κ  = 2π s/A Σ_k w_k Σ_n (-∂f_nk/∂ε)
-      !
-      thomas_fermi_k2 = 0.0_dp
-      IF (bs_env%temperature > 0.0_dp) THEN
-         ALLOCATE (xi(bs_env%n_ao))
-         DO ispin = 1, bs_env%n_spin
-            DO ikp = 1, bs_env%nkp_scf_desymm
-               xi(:) = gwkp_env%eigenvalues_G(:, ikp, ispin) - bs_env%e_fermi(ispin)
-               thomas_fermi_k2 = thomas_fermi_k2 + &
-                                 bs_env%kpoints_scf_desymm%wkp(ikp)/bs_env%temperature* &
-                                 SUM(orbital_occupation(xi, bs_env%temperature)* &
-                                     orbital_occupation(-xi, bs_env%temperature))
-            END DO
-         END DO
-         thomas_fermi_k2 = fourpi*bs_env%spin_degeneracy*thomas_fermi_k2/volume
-         DEALLOCATE (xi)
+                                          intraband_head, thomas_fermi_k2)
       END IF
       ! k² in 3D, κ = k²/2 in 2D (volume is the area of a slab), at ω = 0 only
       ALLOCATE (free_carrier_screening(bs_env%num_time_freq_points), SOURCE=0.0_dp)
@@ -309,14 +285,6 @@ CONTAINS
       IF (bs_env%unit_nr > 0 .AND. bs_env%temperature > 0.0_dp .AND. is_slab) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
             'Γ-point correction: 2D Thomas-Fermi wave vector (1/Å)', 0.5_dp*thomas_fermi_k2/angstrom
-      ELSE IF (bs_env%unit_nr > 0 .AND. bs_env%temperature > 0.0_dp) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
-            'Γ-point correction: Thomas-Fermi wave vector (1/Å)', SQRT(thomas_fermi_k2)/angstrom
-         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') 'Γ-point correction: plasma frequency (eV)', &
-            SQRT(fourpi*REAL(intraband_head(1, 1, bs_env%num_time_freq_points) + &
-                             intraband_head(2, 2, bs_env%num_time_freq_points) + &
-                             intraband_head(3, 3, bs_env%num_time_freq_points), dp)/3.0_dp)* &
-            bs_env%time_frequency_grid%frequency(bs_env%num_time_freq_points)*evolt
       END IF
 
       ALLOCATE (eps_P_cartesian(bs_env%n_RI, 3), pi_cartesian(3, 3), &
@@ -345,8 +313,8 @@ CONTAINS
          CALL gamma_ao_time_response(bs_env, time_response(:, :n_grid, :), time_response(:, n_grid + 1:, :), &
                                      time_head, metric_rows, first_row, j_w, &
                                      eps_P_cartesian, pi_cartesian, response_cartesian)
-         ! pairs (n,m) with |ε_m - ε_n| ≤ k_BT, including the intraband Drude term, summed
-         ! analytically in frequency for ω_j > 0
+         ! pairs of the Fermi window (3D) or with |ε_m - ε_n| ≤ k_BT (slab), including the intraband
+         ! Drude term, summed analytically in frequency
          pi_cartesian(:, :) = pi_cartesian + intraband_head(:, :, j_w)
          CALL zgemm('C', 'N', 3, 3, bs_env%n_RI, CMPLX(fourpi, 0.0_dp, dp), &
                     eps_P_cartesian, bs_env%n_RI, response_cartesian, bs_env%n_RI, &
@@ -1657,6 +1625,7 @@ CONTAINS
 !> Gocc_ll'=sum_i [ψ_li exp(-2h_i)] conjg(ψ_l'i) over the bands i of G(-iτ), and analogously for
 !> Gvir, exp(-2h_i) = f_i exp(τ(ε_i-μ)) and (1-f_a) exp(-τ(ε_a-μ)) (greens_function_half_exponent).
 !> The wing uses both fully weighted orbital values: conjg(ψ_li) ψ_la d_ia exp(-2h_i-2h_a).
+!> In the head a pair carries the weight 1 - w(ε_a - ε_i) of fermi_window_weight.
 !> Global orbitals remain unweighted, avoiding a replicated time-weighted orbital array.
 !> \param bs_env ...
 !> \param orbitals all bands at the RI-RS grid points
@@ -1682,7 +1651,8 @@ CONTAINS
                                                             scaled(:, :)
       INTEGER                                            :: a, c, d, first, i, last, ng, nr, nv, t
       REAL(KIND=dp)                                      :: head_weight, tau, weight
-      REAL(KIND=dp), ALLOCATABLE                         :: occ_weight(:), vir_weight(:), xi(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: occ_weight(:), outside_window(:, :), &
+                                                            vir_weight(:), xi(:)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
       gwkp_env => bs_env%gwkp_env
@@ -1696,6 +1666,13 @@ CONTAINS
       ALLOCATE (xi(bs_env%n_mo_retained), occ_weight(no), vir_weight(nv), scaled(nr, no + nv))
       xi(:) = gwkp_env%eigenvalues_G(1:bs_env%n_mo_retained, k, spin) - bs_env%e_fermi(spin)
       ALLOCATE (go(nr, ng), gv(nr, ng), block(nr, no))
+      ! the pairs of the Fermi window are in the head of the adaptive k mesh with the weight w
+      ALLOCATE (outside_window(no, nv))
+      DO a = 1, nv
+         DO i = 1, no
+            outside_window(i, a) = 1.0_dp - fermi_window_weight(bs_env, xi(first_empty + a - 1) - xi(i))
+         END DO
+      END DO
       DO t = 1, bs_env%num_time_freq_points
          tau = bs_env%time_frequency_grid%imaginary_time(t)
          occ_weight(:) = EXP(-greens_function_half_exponent(bs_env, xi(1:no), tau))
@@ -1724,7 +1701,7 @@ CONTAINS
          IF (bs_env%para_env%mepos == owner) THEN
             DO a = 1, nv
                DO i = 1, no
-                  head_weight = weight*(occ_weight(i)*vir_weight(a))**2
+                  head_weight = weight*(occ_weight(i)*vir_weight(a))**2*outside_window(i, a)
                   DO d = 1, 3
                      DO c = 1, 3
                         head_tau(c, d, t) = head_tau(c, d, t) + &
@@ -1735,7 +1712,7 @@ CONTAINS
             END DO
          END IF
       END DO
-      DEALLOCATE (occ_weight, vir_weight, scaled, go, gv, block, xi)
+      DEALLOCATE (occ_weight, vir_weight, scaled, go, gv, block, xi, outside_window)
    END SUBROUTINE accumulate_k_time_rows
 
 ! **************************************************************************************************
@@ -2154,8 +2131,11 @@ CONTAINS
 !> therefore includes the nonlocal contribution without a separate commutator.
 !> At the electronic temperature, the pairs (n,m) with |ε_m - ε_n| ≤ k_BT, including n = m, are not
 !> transformed from imaginary time: their dipoles p/(ε_m - ε_n) are large or undefined, while their
-!> contribution to the head is finite. Their head is summed analytically at the frequencies
-!> ω_j > 0,
+!> contribution to the head is finite. In 3D the head of the pairs near the Fermi level and the
+!> Thomas-Fermi term are summed on an adaptive k mesh (fermi_window_head_on_adaptive_k_mesh), and
+!> its μ replaces μ of the SCF in bs_env%e_fermi for all of G₀W₀ and the band ranges. For
+!> slabs the head of the pairs with |ε_m - ε_n| ≤ k_BT is summed analytically at the frequencies
+!> ω_j > 0 on the GW k mesh,
 !>
 !>   s w_k/V Σ_nm P^a*_nm P^b_nm (f_n - f_m)/((ε_m-ε_n)((ε_m-ε_n)² + ω_j²)),
 !>
@@ -2175,28 +2155,30 @@ CONTAINS
 !> \param kpoints ...
 !> \param mo_coeff ...
 !> \param eigenvalues ...
-!> \param last_occupied last band of G(-iτ) per spin
-!> \param first_empty first band of G(+iτ) per spin
+!> \param last_occupied last band of G(-iτ) per spin, with μ of the adaptive k mesh in 3D at T > 0
+!> \param first_empty first band of G(+iτ) per spin, with μ of the adaptive k mesh in 3D at T > 0
 !> \param volume V of the cell, area of a slab
 !> \param dipole ...
-!> \param intraband_head head of the pairs with |ε_m - ε_n| ≤ k_BT at the frequencies ω_j > 0,
-!>        zero at T = 0
-!> \param dense_head head P_cd(τ) of χ(q → 0) from a dense k mesh (3D only, all-electron GW)
+!> \param intraband_head head of the pairs of the Fermi window (3D) or of the pairs with
+!>        |ε_m - ε_n| ≤ k_BT (slab) at the frequencies ω_j, zero at T = 0
+!> \param thomas_fermi_k2 k² = 4π s/V Σ_k w_k Σ_n (-∂f_nk/∂ε) of the free carriers, zero at T = 0
+!> \param dense_head head P_cd(τ) of χ(q → 0) from a dense k mesh (3D at T = 0 only, all-electron GW)
 ! **************************************************************************************************
    SUBROUTINE gw_gamma_transition_moments(bs_env, gwkp_env, kpoints, mo_coeff, eigenvalues, &
                                           last_occupied, first_empty, volume, dipole, &
-                                          intraband_head, dense_head)
+                                          intraband_head, thomas_fermi_k2, dense_head)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: mo_coeff
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenvalues
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: last_occupied, first_empty
+      INTEGER, DIMENSION(:), INTENT(OUT)                 :: last_occupied, first_empty
       REAL(KIND=dp), INTENT(IN)                          :: volume
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :, :, :), INTENT(OUT)           :: dipole
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :), INTENT(OUT)                 :: intraband_head
+      REAL(KIND=dp), INTENT(OUT)                         :: thomas_fermi_k2
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :), INTENT(OUT), OPTIONAL       :: dense_head
 
@@ -2216,9 +2198,9 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: periodic
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: valid_layout
-      REAL(KIND=dp) :: analytic_pair_energy, energy_a, energy_diff, energy_i, hmat(3, 3), &
-         k_weight, mu, occupation_a, occupation_i, omega, pair_weight
+      LOGICAL :: fermi_window_on_adaptive_k_mesh, valid_layout
+      REAL(KIND=dp) :: analytic_pair_energy, chemical_potential(2), energy_a, energy_diff, &
+         energy_i, hmat(3, 3), k_weight, mu, occupation_a, occupation_i, omega, pair_weight
       REAL(KIND=dp), ALLOCATABLE :: cell_cartesian(:, :), d_cols(:, :, :, :), h_cols(:, :, :, :), &
          phase_angle(:, :), phase_cos(:, :), phase_sin(:, :), s_cols(:, :, :, :), weight_im(:, :), &
          weight_re(:, :)
@@ -2248,12 +2230,11 @@ CONTAINS
          CPASSERT(valid_layout)
          nmo_spin(i_spin) = n_mo_matrix
       END DO
-      valid_layout = ALL(last_occupied >= 0 .AND. last_occupied <= nmo_spin .AND. first_empty >= 1)
-      CPASSERT(valid_layout)
       ! pairs closer than analytic_pair_energy are summed analytically in frequency (finite T) or
       ! are degenerate and have no dipole (T = 0)
       analytic_pair_energy = MERGE(bs_env%temperature, eps_degenerate, &
                                    bs_env%temperature > 0.0_dp)
+      fermi_window_on_adaptive_k_mesh = bs_env%temperature > 0.0_dp .AND. ALL(periodic == 1)
       ALLOCATE (intraband_head(3, 3, bs_env%num_time_freq_points), SOURCE=z_zero)
 
       ! Each rank receives all rows and images of its AO columns; no rank holds all images.
@@ -2274,6 +2255,24 @@ CONTAINS
       cell_cartesian(:, :) = MATMUL(hmat, REAL(index_to_cell, dp))
       ALLOCATE (phase_angle(n_img, n_k))
       phase_angle(:, :) = twopi*MATMUL(TRANSPOSE(REAL(index_to_cell, dp)), kpoints%xkp(:, 1:n_k))
+
+      ! 3D at T > 0: head of the pairs of the Fermi window, k_TF and μ on the adaptive k mesh. μ is
+      ! used in all of G₀W₀ from here on: in a metal, μ of the SCF scatters with the k mesh
+      ! (gw_calc_ri_rs_kp restores μ of the SCF after G₀W₀).
+      thomas_fermi_k2 = 0.0_dp
+      IF (fermi_window_on_adaptive_k_mesh) THEN
+         CALL fermi_window_head_on_adaptive_k_mesh(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                   cell_cartesian, n_ao, kpoints, eigenvalues, volume, &
+                                                   intraband_head, thomas_fermi_k2, &
+                                                   chemical_potential(1:n_spin))
+         bs_env%e_fermi(1:n_spin) = chemical_potential(1:n_spin)
+      END IF
+      ! Bands 1, ..., last_occupied enter G(-iτ), bands first_empty, ..., n_mo G(+iτ); at T = 0
+      ! n_occ and n_occ + 1.
+      DO i_spin = 1, n_spin
+         CALL occupied_and_empty_band_range(bs_env, eigenvalues(:, :, i_spin), i_spin, &
+                                            last_occupied(i_spin), first_empty(i_spin))
+      END DO
 
       n_k_local = (n_k + para_env%num_pe - 1 - para_env%mepos)/para_env%num_pe
       ALLOCATE (dipole(n_spin, n_k_local, 3, MAXVAL(last_occupied), &
@@ -2348,15 +2347,15 @@ CONTAINS
             ALLOCATE (analytic_pair_velocity(3, n_analytic), SOURCE=z_zero)
             DO i_dir = 1, 3
                IF (periodic(i_dir) == 0) CYCLE
-               CALL project_virtual_occupied(operators_k(:, :, 3*(1 + i_spin) + i_dir), &
-                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, &
-                                             first_empty(i_spin), projected_h)
-               CALL project_virtual_occupied(operators_k(:, :, i_dir), &
-                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, &
-                                             first_empty(i_spin), projected_s)
-               CALL project_virtual_occupied(operators_k(:, :, 3 + i_dir), &
-                                             coeff_owned(:, 1:n_mo, i_k_local, i_spin), nocc, &
-                                             first_empty(i_spin), projected_d)
+               CALL project_operator_on_bands(operators_k(:, :, 3*(1 + i_spin) + i_dir), &
+                                              coeff_owned(:, first_empty(i_spin):n_mo, i_k_local, i_spin), &
+                                              coeff_owned(:, 1:nocc, i_k_local, i_spin), projected_h)
+               CALL project_operator_on_bands(operators_k(:, :, i_dir), &
+                                              coeff_owned(:, first_empty(i_spin):n_mo, i_k_local, i_spin), &
+                                              coeff_owned(:, 1:nocc, i_k_local, i_spin), projected_s)
+               CALL project_operator_on_bands(operators_k(:, :, 3 + i_dir), &
+                                              coeff_owned(:, first_empty(i_spin):n_mo, i_k_local, i_spin), &
+                                              coeff_owned(:, 1:nocc, i_k_local, i_spin), projected_d)
                i_pair = 0
                DO i_mo_i = 1, nocc
                   DO i_mo_a = 1, n_virt
@@ -2373,7 +2372,7 @@ CONTAINS
                   END DO
                END DO
             END DO
-            IF (bs_env%temperature > 0.0_dp) THEN
+            IF (bs_env%temperature > 0.0_dp .AND. .NOT. fermi_window_on_adaptive_k_mesh) THEN
                mu = bs_env%e_fermi(i_spin)
                k_weight = bs_env%spin_degeneracy*kpoints%wkp(i_k)/volume
                i_pair = 0
@@ -2410,8 +2409,26 @@ CONTAINS
             DEALLOCATE (projected_h, projected_s, projected_d, analytic_pair_velocity)
          END DO
       END DO
-      CALL para_env%sum(intraband_head)
-      IF (PRESENT(dense_head) .AND. ALL(periodic == 1)) THEN
+      ! Static screening of the free carriers at the electronic temperature (Thomas-Fermi, Debye),
+      !
+      !   3D: ε_00(q, ω = 0) = ... + k²/q²,  k² = 4π s/V Σ_k w_k Σ_n (-∂f_nk/∂ε)
+      !   2D: ε_00(q, ω = 0) = ... + κ/q,    κ  = 2π s/A Σ_k w_k Σ_n (-∂f_nk/∂ε)
+      !
+      ! In 3D at T > 0 k² comes from the adaptive k mesh above.
+      IF (.NOT. fermi_window_on_adaptive_k_mesh .AND. bs_env%temperature > 0.0_dp) THEN
+         CALL para_env%sum(intraband_head)
+         DO i_spin = 1, n_spin
+            DO i_k = 1, n_k
+               thomas_fermi_k2 = thomas_fermi_k2 + kpoints%wkp(i_k)/bs_env%temperature* &
+                                 SUM(orbital_occupation(eigenvalues(:, i_k, i_spin) - bs_env%e_fermi(i_spin), &
+                                                        bs_env%temperature)* &
+                                     orbital_occupation(bs_env%e_fermi(i_spin) - eigenvalues(:, i_k, i_spin), &
+                                                        bs_env%temperature))
+            END DO
+         END DO
+         thomas_fermi_k2 = fourpi*bs_env%spin_degeneracy*thomas_fermi_k2/volume
+      END IF
+      IF (PRESENT(dense_head) .AND. ALL(periodic == 1) .AND. bs_env%temperature == 0.0_dp) THEN
          CALL dense_k_mesh_chi_head(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
                                     n_ao, dense_head)
       END IF
@@ -2773,17 +2790,13 @@ CONTAINS
       INTEGER, PARAMETER                                 :: n_mesh = 24
       REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: bloch(:, :, :, :), coeff(:, :), g(:, :, :), h_orth(:, :), &
-         operators_k(:, :, :), projected_d(:, :), projected_h(:, :), projected_s(:, :), &
-         recv_buffer(:), u_orth(:, :), x_orth(:, :)
-      INTEGER :: c, d, first_col, first_k, first_rank_col, handle, i, i_dir, i_h, i_k, i_rank, &
-         i_s, i_spin, ib, j, j_k, k_k, n_batch, n_col, n_frozen, n_img, n_k, n_kept, n_mat, n_mo, &
-         n_rank_col, n_spin, n_time, n_virt, nocc, t
-      INTEGER, ALLOCATABLE                               :: recv_counts(:), recv_displs(:), &
-                                                            send_counts(:), send_displs(:)
-      REAL(KIND=dp)                                      :: energy_diff, f_k, time_weight, xk(3)
-      REAL(KIND=dp), ALLOCATABLE :: e_orth(:), eigenvalues(:), phase_angle(:), phase_cos(:, :), &
-         phase_sin(:, :), s_values(:), weight_im(:, :), weight_re(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE :: coeff(:, :, :, :), g(:, :, :), operators_k(:, :, :, :), &
+         projected_d(:, :), projected_h(:, :), projected_s(:, :)
+      INTEGER :: c, d, first_k, first_of_rank, handle, i, i_dir, i_k, i_local, i_spin, ib, j, &
+         n_batch, n_frozen, n_k, n_of_rank, n_spin, n_time, n_virt, nocc, t
+      INTEGER, ALLOCATABLE                               :: n_mo(:)
+      REAL(KIND=dp)                                      :: energy_diff, f_k, time_weight
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :, :), xk(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
 ! number of k points per direction of the mesh of the head
@@ -2794,7 +2807,6 @@ CONTAINS
       n_spin = bs_env%n_spin
       n_time = bs_env%num_time_freq_points
       n_frozen = bs_env%n_frozen_core_bands
-      n_img = SIZE(index_to_cell, 2)
       n_k = n_mesh**3
       f_k = bs_env%spin_degeneracy/REAL(n_k, dp)
       IF (bs_env%unit_nr > 0) THEN
@@ -2803,113 +2815,43 @@ CONTAINS
             ' x', n_mesh
       END IF
 
-      CALL rows_of_rank(n_ao, para_env%mepos, para_env%num_pe, first_col, n_rows=n_col)
-      ! matrices per k: ∂S/∂k_α, d_α, ∂H/∂k_α per spin, then S and H per spin
-      i_s = 3*(2 + n_spin) + 1
-      n_mat = i_s + n_spin
       ALLOCATE (head_tau(3, 3, n_time), SOURCE=z_zero)
-      ALLOCATE (bloch(n_ao, n_col, n_mat, para_env%num_pe), operators_k(n_ao, n_ao, n_mat), &
-                phase_angle(n_img), phase_cos(n_img, para_env%num_pe), phase_sin(n_img, &
-                                                                                 para_env%num_pe), &
-                weight_re(n_img, para_env%num_pe), weight_im(n_img, para_env%num_pe), &
-                recv_buffer(n_ao*n_ao*n_mat), &
-                send_counts(0:para_env%num_pe - 1), send_displs(0:para_env%num_pe - 1), &
-                recv_counts(0:para_env%num_pe - 1), recv_displs(0:para_env%num_pe - 1))
-      ALLOCATE (u_orth(n_ao, n_ao), s_values(n_ao), e_orth(n_ao), eigenvalues(n_ao))
-      DO first_k = 1, n_k, para_env%num_pe
-         n_batch = MIN(para_env%num_pe, n_k - first_k + 1)
+      ALLOCATE (xk(3, k_points_per_batch(bs_env, n_ao)))
+      DO first_k = 1, n_k, SIZE(xk, 2)
+         n_batch = MIN(SIZE(xk, 2), n_k - first_k + 1)
          DO ib = 1, n_batch
             i_k = first_k + ib - 2
-            k_k = MODULO(i_k, n_mesh)
-            j_k = MODULO(i_k/n_mesh, n_mesh)
-            i = i_k/(n_mesh*n_mesh)
-            xk(:) = REAL([i, j_k, k_k], dp)/REAL(n_mesh, dp)
-            phase_angle(:) = twopi*MATMUL(xk, REAL(index_to_cell, dp))
-            phase_cos(:, ib) = COS(phase_angle)
-            phase_sin(:, ib) = SIN(phase_angle)
+            xk(:, ib) = REAL([i_k/(n_mesh*n_mesh), MODULO(i_k/n_mesh, n_mesh), &
+                              MODULO(i_k, n_mesh)], dp)/REAL(n_mesh, dp)
          END DO
-         bloch(:, :, :, 1:n_batch) = z_zero
-         CALL bloch_sum_columns(s_cols(:, :, :, 1), phase_cos, phase_sin, n_batch, bloch(:, :, &
-                                                                                         i_s, :))
-         DO i_spin = 1, n_spin
-            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), phase_cos, phase_sin, n_batch, &
-                                   bloch(:, :, i_s + i_spin, :))
-         END DO
-         DO i_dir = 1, 3
-            ! ∂X(k)/∂k_α = Σ_R i R_α e^{ikR} X(R)
-            DO ib = 1, n_batch
-               weight_re(:, ib) = -cell_cartesian(i_dir, :)*phase_sin(:, ib)
-               weight_im(:, ib) = cell_cartesian(i_dir, :)*phase_cos(:, ib)
-            END DO
-            CALL bloch_sum_columns(s_cols(:, :, :, 1), weight_re, weight_im, n_batch, &
-                                   bloch(:, :, i_dir, :))
-            CALL bloch_sum_columns(d_cols(:, :, :, i_dir), phase_cos, phase_sin, n_batch, &
-                                   bloch(:, :, 3 + i_dir, :))
-            DO i_spin = 1, n_spin
-               CALL bloch_sum_columns(h_cols(:, :, :, i_spin), weight_re, weight_im, n_batch, &
-                                      bloch(:, :, 3*(1 + i_spin) + i_dir, :))
-            END DO
-         END DO
-         DO i_rank = 0, para_env%num_pe - 1
-            send_displs(i_rank) = n_ao*n_col*n_mat*i_rank
-            send_counts(i_rank) = MERGE(n_ao*n_col*n_mat, 0, i_rank < n_batch)
-            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
-            recv_displs(i_rank) = n_ao*(first_rank_col - 1)*n_mat
-            recv_counts(i_rank) = MERGE(n_ao*n_rank_col*n_mat, 0, para_env%mepos < n_batch)
-         END DO
-         CALL para_env%alltoall(RESHAPE(bloch, [SIZE(bloch)]), send_counts, send_displs, &
-                                recv_buffer, recv_counts, recv_displs)
-         IF (para_env%mepos >= n_batch) CYCLE
-         DO i_rank = 0, para_env%num_pe - 1
-            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
-            operators_k(:, first_rank_col:first_rank_col + n_rank_col - 1, :) = &
-               RESHAPE(recv_buffer(recv_displs(i_rank) + 1:recv_displs(i_rank) &
-                                   + recv_counts(i_rank)), &
-                       [n_ao, n_rank_col, n_mat])
-         END DO
-         ! canonical orthogonalization X = U s^-1/2 over the overlap eigenvalues above EPS_EIGVAL
-         ! of the SCF, the same cut as for the orbitals of the GW k mesh
-         CALL diag_complex(0.5_dp*(operators_k(:, :, i_s) + CONJG(TRANSPOSE(operators_k(:, :, &
-                                                                                        i_s)))), &
-                           u_orth, s_values)
-         n_kept = COUNT(s_values > bs_env%eps_eigval_mat_s)
-         ALLOCATE (x_orth(n_ao, n_kept), h_orth(n_kept, n_kept), coeff(n_ao, n_kept))
-         j = 0
-         DO i = 1, n_ao
-            IF (s_values(i) <= bs_env%eps_eigval_mat_s) CYCLE
-            j = j + 1
-            x_orth(:, j) = u_orth(:, i)/SQRT(s_values(i))
-         END DO
+         CALL eigenvectors_and_k_derivatives_of_batch(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                      cell_cartesian, n_ao, xk(:, 1:n_batch), first_of_rank, &
+                                                      n_of_rank, operators_k, coeff, eigenvalues, n_mo)
+         DO i_local = 1, n_of_rank
          DO i_spin = 1, n_spin
             nocc = bs_env%n_occ(i_spin)
-            n_mo = MIN(bs_env%n_mo_retained, n_kept)
-            n_virt = n_mo - nocc
+            n_virt = n_mo(i_local) - nocc
             IF (nocc <= n_frozen .OR. n_virt <= 0) CYCLE
-            i_h = i_s + i_spin
-            h_orth(:, :) = MATMUL(CONJG(TRANSPOSE(x_orth)), MATMUL(operators_k(:, :, i_h), x_orth))
-            h_orth(:, :) = 0.5_dp*(h_orth + CONJG(TRANSPOSE(h_orth)))
-            CALL diag_complex(h_orth, u_orth(1:n_kept, 1:n_kept), e_orth(1:n_kept))
-            coeff(:, :) = MATMUL(x_orth, u_orth(1:n_kept, 1:n_kept))
-            eigenvalues(1:n_kept) = e_orth(1:n_kept)
             ALLOCATE (projected_h(n_virt, nocc), projected_s(n_virt, nocc), projected_d(n_virt, &
                                                                                         nocc), &
                       g(nocc, n_virt, 3), SOURCE=z_zero)
             DO i_dir = 1, 3
-               CALL project_virtual_occupied(operators_k(:, :, 3*(1 + i_spin) + i_dir), &
-                                             coeff(:, 1:n_mo), nocc, nocc + 1, projected_h)
-               CALL project_virtual_occupied(operators_k(:, :, i_dir), coeff(:, 1:n_mo), nocc, &
-                                             nocc + 1, &
-                                             projected_s)
-               CALL project_virtual_occupied(operators_k(:, :, 3 + i_dir), coeff(:, 1:n_mo), nocc, &
-                                             nocc + 1, &
-                                             projected_d)
+               CALL project_operator_on_bands(operators_k(:, :, 3*(1 + i_spin) + i_dir, i_local), &
+                                              coeff(:, nocc + 1:n_mo(i_local), i_spin, i_local), &
+                                              coeff(:, 1:nocc, i_spin, i_local), projected_h)
+               CALL project_operator_on_bands(operators_k(:, :, i_dir, i_local), &
+                                              coeff(:, nocc + 1:n_mo(i_local), i_spin, i_local), &
+                                              coeff(:, 1:nocc, i_spin, i_local), projected_s)
+               CALL project_operator_on_bands(operators_k(:, :, 3 + i_dir, i_local), &
+                                              coeff(:, nocc + 1:n_mo(i_local), i_spin, i_local), &
+                                              coeff(:, 1:nocc, i_spin, i_local), projected_d)
                DO i = n_frozen + 1, nocc
                   DO j = 1, n_virt
-                     energy_diff = eigenvalues(nocc + j) - eigenvalues(i)
+                     energy_diff = eigenvalues(nocc + j, i_spin, i_local) - eigenvalues(i, i_spin, i_local)
                      IF (ABS(energy_diff) <= eps_degenerate) CYCLE
                      g(i, j, i_dir) &
                         = -gaussi*((-gaussi*projected_h(j, i) &
-                                    + gaussi*eigenvalues(nocc + j)*projected_s(j, i))/energy_diff &
+                                    + gaussi*eigenvalues(nocc + j, i_spin, i_local)*projected_s(j, i))/energy_diff &
                                    + projected_d(j, i))/SQRT(bs_env%ri_rs%cell%deth)
                   END DO
                END DO
@@ -2917,7 +2859,7 @@ CONTAINS
             DO t = 1, n_time
                DO j = 1, n_virt
                   DO i = n_frozen + 1, nocc
-                     energy_diff = eigenvalues(nocc + j) - eigenvalues(i)
+                     energy_diff = eigenvalues(nocc + j, i_spin, i_local) - eigenvalues(i, i_spin, i_local)
                      time_weight = f_k*EXP(-energy_diff* &
                                            bs_env%time_frequency_grid%imaginary_time(t))
                      DO d = 1, 3
@@ -2931,17 +2873,1088 @@ CONTAINS
             END DO
             DEALLOCATE (projected_h, projected_s, projected_d, g)
          END DO
-         DEALLOCATE (x_orth, h_orth, coeff)
+         END DO
       END DO
       CALL para_env%sum(head_tau)
-      DEALLOCATE (bloch, operators_k, phase_angle, phase_cos, phase_sin, weight_re, weight_im, &
-                  recv_buffer, &
-                  send_counts, send_displs, recv_counts, recv_displs, u_orth, s_values, e_orth, &
-                  eigenvalues)
+      DEALLOCATE (xk, operators_k, coeff, eigenvalues, n_mo)
 
       CALL timestop(handle)
 
    END SUBROUTINE dense_k_mesh_chi_head
+
+! **************************************************************************************************
+!> \brief Eigenvectors of H(k) and the k derivatives of the AO matrices for a batch of k points:
+!>        rank r gets the k points r m + 1, ..., r m + m of the batch, m = ceiling(n_batch/P).
+!>        H(k), S(k), ∂H/∂k_α, ∂S/∂k_α and the position-operator moments d_α(k) are exact Bloch
+!>        sums of the AO images, ∂X(k)/∂k_α = Σ_R i R_α e^{ikR} X(R), with one GEMM per matrix for
+!>        the whole batch. The basis is orthogonalized canonically, X = U s^-1/2 over the overlap
+!>        eigenvalues above EPS_EIGVAL of the SCF, the same cut as for the orbitals of the GW k mesh.
+!> \param bs_env ...
+!> \param s_cols S(R), owned AO columns
+!> \param h_cols H(R) per spin, owned AO columns
+!> \param d_cols position-operator images per direction, owned AO columns
+!> \param index_to_cell ...
+!> \param cell_cartesian ...
+!> \param n_ao ...
+!> \param xk k points of the batch in reduced coordinates, at most k_points_per_batch
+!> \param first_of_rank index in the batch of the first k point of this rank
+!> \param n_of_rank number of k points of this rank
+!> \param operators_k ∂S/∂k_α (1:3), d_α (4:6), ∂H/∂k_α of spin s (3(1+s)+α), S and H per spin
+!>        (3(2+n_spin)+1 and following) at the k points of this rank
+!> \param coeff eigenvectors of spin s in the columns 1, ..., n_mo of coeff(:, :, s, k)
+!> \param eigenvalues ...
+!> \param n_mo number of bands per k point
+! **************************************************************************************************
+   SUBROUTINE eigenvectors_and_k_derivatives_of_batch(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                      cell_cartesian, n_ao, xk, first_of_rank, n_of_rank, &
+                                                      operators_k, coeff, eigenvalues, n_mo)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+                                                            d_cols(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: cell_cartesian(:, :)
+      INTEGER, INTENT(IN)                                :: n_ao
+      REAL(KIND=dp), INTENT(IN)                          :: xk(:, :)
+      INTEGER, INTENT(OUT)                               :: first_of_rank, n_of_rank
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: operators_k(:, :, :, :), &
+                                                            coeff(:, :, :, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: eigenvalues(:, :, :)
+      INTEGER, ALLOCATABLE, INTENT(INOUT)                :: n_mo(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'eigenvectors_and_k_derivatives_of_batch'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: bloch(:, :, :, :), h_orth(:, :), &
+                                                            h_x_orth(:, :), recv_buffer(:), &
+                                                            u_orth(:, :), x_orth(:, :)
+      INTEGER :: first_col, first_rank_col, handle, i, i_dir, i_img, i_k, i_rank, i_s, i_spin, ib, &
+         j, k_per_rank, n_batch, n_col, n_img, n_kept, n_mat, n_rank_col, n_spin
+      INTEGER, ALLOCATABLE                               :: recv_counts(:), recv_displs(:), &
+                                                            send_counts(:), send_displs(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: phase_cos(:, :), phase_sin(:, :), &
+                                                            s_values(:), weight_im(:, :), &
+                                                            weight_re(:, :)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+
+      para_env => bs_env%para_env
+      n_spin = bs_env%n_spin
+      n_img = SIZE(index_to_cell, 2)
+      n_batch = SIZE(xk, 2)
+      i_s = 3*(2 + n_spin) + 1
+      n_mat = i_s + n_spin
+      k_per_rank = (n_batch + para_env%num_pe - 1)/para_env%num_pe
+      CPASSERT(n_batch <= k_points_per_batch(bs_env, n_ao))
+      IF (.NOT. ALLOCATED(operators_k)) THEN
+         i = k_points_per_batch(bs_env, n_ao)/para_env%num_pe
+         ALLOCATE (operators_k(n_ao, n_ao, n_mat, i), coeff(n_ao, n_ao, n_spin, i), &
+                   eigenvalues(n_ao, n_spin, i), n_mo(i))
+      END IF
+      first_of_rank = para_env%mepos*k_per_rank + 1
+      n_of_rank = MAX(0, MIN(k_per_rank, n_batch - first_of_rank + 1))
+      CALL rows_of_rank(n_ao, para_env%mepos, para_env%num_pe, first_col, n_rows=n_col)
+      ALLOCATE (bloch(n_ao, n_col, n_mat, n_batch), phase_cos(n_img, n_batch), phase_sin(n_img, n_batch), &
+                weight_re(n_img, n_batch), weight_im(n_img, n_batch), &
+                recv_buffer(n_ao*n_ao*n_mat*MAX(1, n_of_rank)), &
+                send_counts(0:para_env%num_pe - 1), send_displs(0:para_env%num_pe - 1), &
+                recv_counts(0:para_env%num_pe - 1), recv_displs(0:para_env%num_pe - 1))
+      DO ib = 1, n_batch
+         DO i_img = 1, n_img
+            phase_cos(i_img, ib) = COS(twopi*DOT_PRODUCT(xk(:, ib), REAL(index_to_cell(:, i_img), dp)))
+            phase_sin(i_img, ib) = SIN(twopi*DOT_PRODUCT(xk(:, ib), REAL(index_to_cell(:, i_img), dp)))
+         END DO
+      END DO
+      bloch(:, :, :, :) = z_zero
+      CALL bloch_sum_columns(s_cols(:, :, :, 1), phase_cos, phase_sin, n_batch, bloch(:, :, i_s, :))
+      DO i_spin = 1, n_spin
+         CALL bloch_sum_columns(h_cols(:, :, :, i_spin), phase_cos, phase_sin, n_batch, &
+                                bloch(:, :, i_s + i_spin, :))
+      END DO
+      DO i_dir = 1, 3
+         DO ib = 1, n_batch
+            weight_re(:, ib) = -cell_cartesian(i_dir, :)*phase_sin(:, ib)
+            weight_im(:, ib) = cell_cartesian(i_dir, :)*phase_cos(:, ib)
+         END DO
+         CALL bloch_sum_columns(s_cols(:, :, :, 1), weight_re, weight_im, n_batch, bloch(:, :, i_dir, :))
+         CALL bloch_sum_columns(d_cols(:, :, :, i_dir), phase_cos, phase_sin, n_batch, &
+                                bloch(:, :, 3 + i_dir, :))
+         DO i_spin = 1, n_spin
+            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), weight_re, weight_im, n_batch, &
+                                   bloch(:, :, 3*(1 + i_spin) + i_dir, :))
+         END DO
+      END DO
+      ! transpose the column slices to the owner of each k point
+      j = 0
+      DO i_rank = 0, para_env%num_pe - 1
+         i = MAX(0, MIN(k_per_rank, n_batch - i_rank*k_per_rank))
+         send_displs(i_rank) = n_ao*n_col*n_mat*MIN(i_rank*k_per_rank, n_batch)
+         send_counts(i_rank) = n_ao*n_col*n_mat*i
+         CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
+         recv_displs(i_rank) = j
+         recv_counts(i_rank) = n_ao*n_rank_col*n_mat*n_of_rank
+         j = j + recv_counts(i_rank)
+      END DO
+      CALL para_env%alltoall(RESHAPE(bloch, [SIZE(bloch)]), send_counts, send_displs, &
+                             recv_buffer, recv_counts, recv_displs)
+      DEALLOCATE (bloch)
+      IF (n_of_rank > 0) THEN
+         DO i_rank = 0, para_env%num_pe - 1
+            CALL rows_of_rank(n_ao, i_rank, para_env%num_pe, first_rank_col, n_rows=n_rank_col)
+            operators_k(:, first_rank_col:first_rank_col + n_rank_col - 1, :, 1:n_of_rank) = &
+               RESHAPE(recv_buffer(recv_displs(i_rank) + 1:recv_displs(i_rank) + recv_counts(i_rank)), &
+                       [n_ao, n_rank_col, n_mat, n_of_rank])
+         END DO
+         ALLOCATE (u_orth(n_ao, n_ao), s_values(n_ao))
+         DO i_k = 1, n_of_rank
+            CALL diag_complex(0.5_dp*(operators_k(:, :, i_s, i_k) + &
+                                      CONJG(TRANSPOSE(operators_k(:, :, i_s, i_k)))), u_orth, s_values)
+            n_kept = COUNT(s_values > bs_env%eps_eigval_mat_s)
+            n_mo(i_k) = MIN(bs_env%n_mo_retained, n_kept)
+            ALLOCATE (x_orth(n_ao, n_kept), h_x_orth(n_ao, n_kept), h_orth(n_kept, n_kept))
+            j = 0
+            DO i = 1, n_ao
+               IF (s_values(i) <= bs_env%eps_eigval_mat_s) CYCLE
+               j = j + 1
+               x_orth(:, j) = u_orth(:, i)/SQRT(s_values(i))
+            END DO
+            DO i_spin = 1, n_spin
+               h_x_orth(:, :) = MATMUL(operators_k(:, :, i_s + i_spin, i_k), x_orth)
+               h_orth(:, :) = MATMUL(CONJG(TRANSPOSE(x_orth)), h_x_orth)
+               h_orth(:, :) = 0.5_dp*(h_orth + CONJG(TRANSPOSE(h_orth)))
+               CALL diag_complex(h_orth, u_orth(1:n_kept, 1:n_kept), eigenvalues(1:n_kept, i_spin, i_k))
+               coeff(:, 1:n_kept, i_spin, i_k) = MATMUL(x_orth, u_orth(1:n_kept, 1:n_kept))
+            END DO
+            DEALLOCATE (x_orth, h_x_orth, h_orth)
+         END DO
+         DEALLOCATE (u_orth, s_values)
+      END IF
+      DEALLOCATE (phase_cos, phase_sin, weight_re, weight_im, recv_buffer, send_counts, &
+                  send_displs, recv_counts, recv_displs)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE eigenvectors_and_k_derivatives_of_batch
+
+! **************************************************************************************************
+!> \brief Number of k points of a batch of eigenvectors_and_k_derivatives_of_batch: up to 32 per
+!>        rank, such that the AO matrices of the k points of a rank take at most about 200 MB.
+!> \param bs_env ...
+!> \param n_ao ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION k_points_per_batch(bs_env, n_ao) RESULT(n_batch)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: n_ao
+      INTEGER                                            :: n_batch
+
+      n_batch = bs_env%para_env%num_pe* &
+                MAX(1, MIN(32, INT(2.0E8_dp/(complex_bytes*REAL(n_ao, dp)**2*(3*(2 + bs_env%n_spin) + &
+                                                                              1 + bs_env%n_spin)))))
+
+   END FUNCTION k_points_per_batch
+
+! **************************************************************************************************
+!> \brief Head of χ(q → 0) of the pairs of bands near the Fermi level at the electronic temperature
+!>        (3D) and the Thomas-Fermi wave vector. On the k mesh of GW the Fermi surface of a
+!>        semimetal or a metal is hit by a few k points only, and the free-carrier screening jumps
+!>        with the k mesh. H(k), S(k) and their k derivatives are exact Bloch sums of the AO images,
+!>        so the pairs (n,m) with |ε_m - ε_n| < 2 E_w (fermi_window_energy) are summed here on an
+!>        adaptive k mesh: cubes of a uniform mesh of spacing 0.1 bohr⁻¹ are split into 8 cubes where
+!>        a band near μ or the energy difference of a pair across μ changes by more than k_BT/2 or
+!>        half the difference within the cube (adaptive_k_cells_to_split). Within a cube the
+!>        energies are extrapolated linearly with the band velocities to 4 x 4 x 4 sub-cubes
+!>        (sub_cube_offsets), so a band near μ splits its cube only where the part of its change
+!>        that is not linear, or the coupling to a band within k_BT, exceeds k_BT/2. μ, one for
+!>        both spins, gives the number of electrons on the adaptive mesh and is used in all of G₀W₀.
+!>        With Δ = ε_m - ε_n, U_nm = P_nm + i Δ D_nm,
+!>        P^a_nm = <m|∂H/∂k_a - ε_m ∂S/∂k_a|n>, D^a_nm = <m|d_a|n> and the window weight w(Δ)
+!>        (fermi_window_weight), derived here from the Adler-Wiser head to order q²:
+!>
+!>          ω > 0:  Π_ab = s/V Σ_k Σ_nm w(Δ) U^a*_nm U^b_nm (f_n - f_m)/(Δ (Δ² + ω²)),
+!>                  with the Drude limit (-∂f/∂ε) v_a v_b/ω² for n = m,
+!>          ω = 0:  Π_ab = s/V Σ_k Σ_{n≠m} U^a*_nm U^b_nm/Δ² [w(Δ) (f_n - f_m)/Δ + ∂f_n/∂ε].
+!>
+!>        The second term at ω = 0 is the reduction of the overlap |<n,k+q|n,k>|² by all other bands
+!>        m, it carries no window weight. For nearly degenerate bands both terms together give
+!>        f'''(ε̄)/6 + f⁽⁵⁾(ε̄) Δ²/240 per pair, ε̄ = (ε_n + ε_m)/2. The pairs outside the window are in
+!>        the head of the GW k mesh with the weight 1 - w(Δ) (accumulate_k_time_rows), the wings
+!>        are the ones of the GW k mesh. The intraband term beyond the Drude limit is left out.
+!> \param bs_env ...
+!> \param s_cols S(R), owned AO columns
+!> \param h_cols H(R) per spin, owned AO columns
+!> \param d_cols position-operator images per direction, owned AO columns
+!> \param index_to_cell ...
+!> \param cell_cartesian ...
+!> \param n_ao ...
+!> \param kpoints k mesh of GW
+!> \param eigenvalues ε_nk of the k mesh of GW
+!> \param volume ...
+!> \param window_head Π_ab at the frequencies ω_j
+!> \param thomas_fermi_k2 k² = 4π s/V Σ_k Σ_n (-∂f_nk/∂ε) on the adaptive k mesh
+!> \param chemical_potential μ per spin on the adaptive k mesh
+! **************************************************************************************************
+   SUBROUTINE fermi_window_head_on_adaptive_k_mesh(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                   cell_cartesian, n_ao, kpoints, eigenvalues, volume, &
+                                                   window_head, thomas_fermi_k2, chemical_potential)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+                                                            d_cols(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: cell_cartesian(:, :)
+      INTEGER, INTENT(IN)                                :: n_ao
+      TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:, :, :), volume
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: window_head(:, :, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: thomas_fermi_k2, chemical_potential(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fermi_window_head_on_adaptive_k_mesh'
+      INTEGER, PARAMETER                                 :: max_k_points = 2000000, max_passes = 4
+      REAL(KIND=dp), PARAMETER                           :: band_margin_ev = 1.0_dp, &
+                                                            mesh_spacing = 0.1_dp, &
+                                                            occupation_reach = 10.0_dp
+
+      INTEGER                                            :: handle, i_child, i_k, i_leaf, i_new, &
+                                                            i_spin, n, n_active, n_hi, n_leaf, &
+                                                            n_level0, n_lo, n_new, n_spin, &
+                                                            n_split, pass
+      INTEGER, ALLOCATABLE                               :: active_level(:), child_level(:), &
+                                                            child_parent(:), leaf_level(:), &
+                                                            leaf_parent(:)
+      INTEGER, DIMENSION(3)                              :: corner, mesh
+      LOGICAL                                            :: converged, too_many_k_points
+      LOGICAL, ALLOCATABLE                               :: leaf_active(:), split(:)
+      REAL(KIND=dp) :: b_cart(3, 3), band_reach, drude(3, 3), e_window, electron_count, &
+         free_carriers, gw_mesh_electrons, h_inv(3, 3), half_diagonal, kT, plasma_frequency, &
+         unresolved_weight
+      REAL(KIND=dp), ALLOCATABLE :: active_weight(:), active_x(:, :), child_eps(:, :, :), &
+         child_vel(:, :, :, :), child_vnorm(:, :, :), child_x(:, :), eps(:, :, :), leaf_weight(:), &
+         leaf_x(:, :), mu(:), mu_scf(:), vel(:, :, :, :), vnorm(:, :, :)
+
+      CALL timeset(routineN, handle)
+
+      n_spin = bs_env%n_spin
+      kT = bs_env%temperature
+      e_window = fermi_window_energy(kT)
+      ! bands that may pair with a band within the window are at most 2 E_w + 10 k_BT from μ on the
+      ! adaptive mesh; on the GW k mesh they are taken up to 1 eV further away
+      band_reach = 2.0_dp*e_window + occupation_reach*kT
+
+      ! bands n_lo, ..., n_hi come within band_reach + 1 eV of μ; the bands below are occupied
+      ALLOCATE (mu(n_spin), mu_scf(n_spin))
+      electron_count = REAL(SUM(bs_env%n_electron(1:n_spin)), dp)/bs_env%spin_degeneracy
+      n_lo = bs_env%n_mo_retained + 1
+      n_hi = 0
+      DO i_spin = 1, n_spin
+         mu_scf(i_spin) = bs_env%e_fermi(i_spin)
+         DO n = bs_env%n_frozen_core_bands + 1, bs_env%n_mo_retained
+            IF (MAXVAL(eigenvalues(n, 1:kpoints%nkp, i_spin)) > &
+                mu_scf(i_spin) - band_reach - band_margin_ev/evolt .AND. &
+                MINVAL(eigenvalues(n, 1:kpoints%nkp, i_spin)) < &
+                mu_scf(i_spin) + band_reach + band_margin_ev/evolt) THEN
+               n_lo = MIN(n_lo, n)
+               n_hi = MAX(n_hi, n)
+            END IF
+         END DO
+      END DO
+      CPASSERT(n_lo <= n_hi)
+      mu(:) = mu_scf
+
+      ! level 0: midpoints of the cubes of a uniform mesh, b_i in the columns of b_cart
+      CALL get_cell(cell=bs_env%ri_rs%cell, h_inv=h_inv)
+      b_cart(:, :) = twopi*TRANSPOSE(h_inv)
+      DO n = 1, 3
+         mesh(n) = MAX(2, CEILING(NORM2(b_cart(:, n))/mesh_spacing))
+      END DO
+      ! the four diagonals of a cube: (1,1,1), (-1,1,1), (1,-1,1), (1,1,-1)
+      half_diagonal = 0.0_dp
+      DO i_child = 0, 3
+         corner(:) = 1
+         corner(MAX(i_child, 1)) = MERGE(-1, 1, i_child > 0)
+         half_diagonal = MAX(half_diagonal, NORM2(MATMUL(b_cart, REAL(corner, dp)/REAL(2*mesh, dp))))
+      END DO
+      n_level0 = PRODUCT(mesh)
+      n_leaf = n_level0
+      ALLOCATE (leaf_x(3, n_leaf), leaf_level(n_leaf), leaf_parent(n_leaf), leaf_active(n_leaf))
+      leaf_level(:) = 0
+      leaf_parent(:) = 0
+      leaf_active(:) = .TRUE.
+      DO i_leaf = 1, n_leaf
+         leaf_x(:, i_leaf) = (REAL([(i_leaf - 1)/(mesh(2)*mesh(3)), MODULO((i_leaf - 1)/mesh(3), mesh(2)), &
+                                    MODULO(i_leaf - 1, mesh(3))], dp) + 0.5_dp)/REAL(mesh, dp) - 0.5_dp
+      END DO
+      CALL band_energies_and_velocities_at_k_points(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                    cell_cartesian, n_ao, leaf_x, n_lo, n_hi, mu_scf, &
+                                                    band_reach, eps, vel, vnorm)
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T68,I3,A,I3,A,I3)') &
+            'Γ-point correction: k mesh of the Fermi window, level 0:', mesh(1), ' x', mesh(2), &
+            ' x', mesh(3)
+         FLUSH (bs_env%unit_nr)
+      END IF
+
+      ! split the cubes at μ until no cube is split, then update μ and repeat
+      converged = .FALSE.
+      too_many_k_points = .FALSE.
+      DO pass = 1, max_passes
+         n_split = 0
+         DO
+            CALL adaptive_k_cells_to_split(leaf_x, leaf_level, leaf_parent, leaf_active, eps, vel, &
+                                           vnorm, mesh, b_cart, half_diagonal, kT, e_window, &
+                                           occupation_reach, mu, split, unresolved_weight)
+            n_new = 8*COUNT(split)
+            IF (n_new == 0) EXIT
+            IF (n_leaf + n_new > max_k_points) THEN
+               too_many_k_points = .TRUE.
+               EXIT
+            END IF
+            ALLOCATE (child_x(3, n_new), child_level(n_new), child_parent(n_new))
+            i_new = 0
+            DO i_leaf = 1, n_leaf
+               IF (.NOT. split(i_leaf)) CYCLE
+               leaf_active(i_leaf) = .FALSE.
+               DO i_child = 0, 7
+                  i_new = i_new + 1
+                  corner(:) = 2*[i_child/4, MODULO(i_child/2, 2), MODULO(i_child, 2)] - 1
+                  child_x(:, i_new) = leaf_x(:, i_leaf) + REAL(corner, dp)/ &
+                                      (4.0_dp*REAL(mesh, dp)*2.0_dp**leaf_level(i_leaf))
+                  child_level(i_new) = leaf_level(i_leaf) + 1
+                  child_parent(i_new) = i_leaf
+               END DO
+            END DO
+            CALL band_energies_and_velocities_at_k_points(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                          cell_cartesian, n_ao, child_x, n_lo, n_hi, &
+                                                          mu_scf, band_reach, child_eps, child_vel, &
+                                                          child_vnorm)
+            leaf_x = RESHAPE([leaf_x, child_x], [3, n_leaf + n_new])
+            eps = RESHAPE([eps, child_eps], [n_hi - n_lo + 1, n_spin, n_leaf + n_new])
+            vel = RESHAPE([vel, child_vel], [3, n_hi - n_lo + 1, n_spin, n_leaf + n_new])
+            vnorm = RESHAPE([vnorm, child_vnorm], [n_hi - n_lo + 1, n_spin, n_leaf + n_new])
+            leaf_level = [leaf_level, child_level]
+            leaf_parent = [leaf_parent, child_parent]
+            leaf_active = [leaf_active, SPREAD(.TRUE., 1, n_new)]
+            n_leaf = n_leaf + n_new
+            n_split = n_split + n_new
+            DEALLOCATE (child_x, child_level, child_parent, child_eps, child_vel, child_vnorm)
+            IF (bs_env%unit_nr > 0) THEN
+               WRITE (bs_env%unit_nr, '(T2,A,I3,T71,I10)') &
+                  'Γ-point correction: Fermi-window k points up to level', MAXVAL(leaf_level), &
+                  COUNT(leaf_active)
+               FLUSH (bs_env%unit_nr)
+            END IF
+         END DO
+         leaf_weight = 1.0_dp/(REAL(n_level0, dp)*8.0_dp**leaf_level)
+         CALL fermi_window_chemical_potential(bs_env%para_env, leaf_active, leaf_level, leaf_weight, eps, &
+                                              vel, mesh, b_cart, n_lo - 1, kT, electron_count, e_window, mu)
+         IF (too_many_k_points) EXIT
+         IF (n_split == 0 .AND. pass > 1) THEN
+            converged = .TRUE.
+            EXIT
+         END IF
+      END DO
+      IF (too_many_k_points) THEN
+         CALL cp_warn(__LOCATION__, "The adaptive k mesh of the Fermi window reached "// &
+                      TRIM(cp_to_string(max_k_points))//" k points; the head of the Γ-point "// &
+                      "correction of W is not converged in the k mesh.")
+      ELSE IF (.NOT. converged) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "The adaptive k mesh of the Fermi window still changed in the last update of μ.")
+      END IF
+      IF (unresolved_weight > 0.0_dp) THEN
+         CALL cp_warn(__LOCATION__, "A fraction of "//TRIM(cp_to_string(unresolved_weight))// &
+                      " of the Brillouin zone is not resolved at the finest level of the adaptive "// &
+                      "k mesh of the Fermi window.")
+      END IF
+
+      n_active = COUNT(leaf_active)
+      active_x = RESHAPE(PACK(leaf_x, SPREAD(leaf_active, 1, 3)), [3, n_active])
+      active_weight = PACK(leaf_weight, leaf_active)
+      active_level = PACK(leaf_level, leaf_active)
+      CALL fermi_window_head_of_k_points(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                         n_ao, active_x, active_weight, active_level, mesh, b_cart, n_lo, &
+                                         n_hi, mu, volume, window_head, free_carriers, drude)
+      thomas_fermi_k2 = fourpi*free_carriers
+      plasma_frequency = SQRT(fourpi*(drude(1, 1) + drude(2, 2) + drude(3, 3))/3.0_dp)
+      ! electrons on the GW k mesh at μ, a measure of its k sampling error of the Fermi surface
+      gw_mesh_electrons = 0.0_dp
+      DO i_spin = 1, n_spin
+         DO i_k = 1, kpoints%nkp
+            gw_mesh_electrons = gw_mesh_electrons + kpoints%wkp(i_k)* &
+                                SUM(orbital_occupation(eigenvalues(1:bs_env%n_mo_retained, i_k, i_spin) &
+                                                       - mu(i_spin), kT))
+         END DO
+      END DO
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T61,I20)') &
+            'Γ-point correction: k points of the Fermi window', n_active
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.3)') &
+            'Γ-point correction: μ shift, Fermi window - SCF (meV)', 1000.0_dp*(mu(1) - mu_scf(1))*evolt
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
+            'Γ-point correction: electrons on the GW k mesh minus N', &
+            bs_env%spin_degeneracy*(gw_mesh_electrons - electron_count)
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') &
+            'Γ-point correction: Thomas-Fermi wave vector (1/Å)', SQRT(thomas_fermi_k2)/angstrom
+         WRITE (bs_env%unit_nr, '(T2,A,T61,F20.6)') 'Γ-point correction: plasma frequency (eV)', &
+            plasma_frequency*evolt
+      END IF
+      chemical_potential(:) = mu
+      DEALLOCATE (active_level, active_weight, active_x, eps, leaf_active, leaf_level, leaf_parent, leaf_weight, &
+                  leaf_x, mu, mu_scf, split, vel, vnorm)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE fermi_window_head_on_adaptive_k_mesh
+
+! **************************************************************************************************
+!> \brief Energies ε_n, band velocities v_n = Re U_nn and the norms of the velocity couplings to
+!>        the other bands within k_BT, |U_n| = (Σ_{m≠n: |ε_m-ε_n| < k_BT} Σ_a |U^a_mn|²)^1/2, of the
+!>        bands n_lo, ..., n_hi at a list of k points; the coupling is the change of a band within a
+!>        cube that the linear extrapolation with v_n misses where bands cross.
+!> \param bs_env ...
+!> \param s_cols ...
+!> \param h_cols ...
+!> \param d_cols ...
+!> \param index_to_cell ...
+!> \param cell_cartesian ...
+!> \param n_ao ...
+!> \param xk k points in reduced coordinates
+!> \param n_lo ...
+!> \param n_hi ...
+!> \param mu ...
+!> \param band_reach the bands below n_lo and above n_hi must be further from μ
+!> \param eps ...
+!> \param vel ...
+!> \param vnorm ...
+! **************************************************************************************************
+   SUBROUTINE band_energies_and_velocities_at_k_points(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                       cell_cartesian, n_ao, xk, n_lo, n_hi, mu, &
+                                                       band_reach, eps, vel, vnorm)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+                                                            d_cols(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: cell_cartesian(:, :)
+      INTEGER, INTENT(IN)                                :: n_ao
+      REAL(KIND=dp), INTENT(IN)                          :: xk(:, :)
+      INTEGER, INTENT(IN)                                :: n_lo, n_hi
+      REAL(KIND=dp), INTENT(IN)                          :: mu(:), band_reach
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: eps(:, :, :), vel(:, :, :, :), &
+                                                            vnorm(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'band_energies_and_velocities_at_k_points'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coeff(:, :, :, :), &
+                                                            operators_k(:, :, :, :), u(:, :, :)
+      INTEGER                                            :: first, first_of_rank, handle, i_local, &
+                                                            i_point, i_spin, m, n, n_b, n_batch, &
+                                                            n_of_rank, n_points
+      INTEGER, ALLOCATABLE                               :: n_mo(:)
+      LOGICAL                                            :: bands_outside_too_close
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :, :)
+
+      CALL timeset(routineN, handle)
+
+      n_points = SIZE(xk, 2)
+      n_b = n_hi - n_lo + 1
+      ALLOCATE (eps(n_b, bs_env%n_spin, n_points), vel(3, n_b, bs_env%n_spin, n_points), &
+                vnorm(n_b, bs_env%n_spin, n_points), SOURCE=0.0_dp)
+      ALLOCATE (u(3, n_b, n_b))
+      DO first = 1, n_points, k_points_per_batch(bs_env, n_ao)
+         n_batch = MIN(k_points_per_batch(bs_env, n_ao), n_points - first + 1)
+         CALL eigenvectors_and_k_derivatives_of_batch(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                      cell_cartesian, n_ao, xk(:, first:first + n_batch - 1), &
+                                                      first_of_rank, n_of_rank, operators_k, coeff, &
+                                                      eigenvalues, n_mo)
+         DO i_local = 1, n_of_rank
+            IF (n_hi >= n_mo(i_local)) CPABORT("Too few bands for the Fermi window.")
+            i_point = first + first_of_rank + i_local - 2
+            DO i_spin = 1, bs_env%n_spin
+               bands_outside_too_close = eigenvalues(n_hi + 1, i_spin, i_local) < mu(i_spin) + band_reach
+               IF (n_lo > 1) bands_outside_too_close = bands_outside_too_close .OR. &
+                                                       eigenvalues(n_lo - 1, i_spin, i_local) > mu(i_spin) - band_reach
+               IF (bands_outside_too_close) THEN
+                  CPABORT("A band outside the Fermi window comes close to μ.")
+               END IF
+               eps(:, i_spin, i_point) = eigenvalues(n_lo:n_hi, i_spin, i_local)
+               CALL band_velocity_matrix(operators_k(:, :, :, i_local), coeff(:, :, i_spin, i_local), &
+                                         eigenvalues(:, i_spin, i_local), i_spin, n_lo, n_hi, n_lo, n_hi, u)
+               DO n = 1, n_b
+                  vel(:, n, i_spin, i_point) = REAL(u(:, n, n), dp)
+                  DO m = 1, n_b
+                     IF (m /= n .AND. ABS(eps(m, i_spin, i_point) - eps(n, i_spin, i_point)) < bs_env%temperature) THEN
+                        vnorm(n, i_spin, i_point) = vnorm(n, i_spin, i_point) + SUM(ABS(u(:, m, n))**2)
+                     END IF
+                  END DO
+               END DO
+            END DO
+         END DO
+      END DO
+      vnorm(:, :, :) = SQRT(vnorm)
+      CALL bs_env%para_env%sum(eps)
+      CALL bs_env%para_env%sum(vel)
+      CALL bs_env%para_env%sum(vnorm)
+      DEALLOCATE (coeff, eigenvalues, n_mo, operators_k, u)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE band_energies_and_velocities_at_k_points
+
+! **************************************************************************************************
+!> \brief Cubes of the adaptive k mesh of the Fermi window to be split into 8. r is the half diagonal
+!>        of the cube. Within the cube the energies are extrapolated linearly with the velocities v_n
+!>        to the sub-cubes (sub_cube_offsets); the energy of band n deviates from that by up to
+!>        δ_n = |v_n| r/4 + |U_n| r + c_n, with the change within a sub-cube, the coupling |U_n| to
+!>        bands within k_BT (band crossings) and the part c_n that is not linear in k: at level 0 the
+!>        largest |ε_n(k') - ε_n(k) - v_n·(k' - k)| over the six neighbouring cubes k', which also finds
+!>        band extrema between the midpoints, at higher levels 2 |ε_n(k_p) - ε_n(k) - v_n·(k_p - k)|
+!>        with the midpoint k_p of the parent cube. The energy difference of a pair deviates by δ_nm
+!>        = |v_n - v_m| r/4 + (|U_n| + |U_m|) r + c_n + c_m. A cube is split when
+!>        (a) a band with x = max(0, |ε_n - μ| - δ_n)/k_BT < 10 has δ_n > exp(x/2) k_BT/2, or
+!>        (b) a pair with ε_m - ε_n < 2 E_w + δ_nm and a band with |ε - μ| < 10 k_BT + δ has
+!>            δ_nm > max(ε_m - ε_n, k_BT)/2.
+!> \param leaf_x ...
+!> \param leaf_level ...
+!> \param leaf_parent ...
+!> \param leaf_active ...
+!> \param eps ...
+!> \param vel ...
+!> \param vnorm ...
+!> \param mesh ...
+!> \param b_cart ...
+!> \param half_diagonal_level0 ...
+!> \param kT ...
+!> \param e_window ...
+!> \param occupation_reach ...
+!> \param mu ...
+!> \param split ...
+!> \param unresolved_weight weight of the cubes at the finest level that would be split
+! **************************************************************************************************
+   SUBROUTINE adaptive_k_cells_to_split(leaf_x, leaf_level, leaf_parent, leaf_active, eps, vel, vnorm, &
+                                        mesh, b_cart, half_diagonal_level0, kT, e_window, &
+                                        occupation_reach, mu, split, unresolved_weight)
+      REAL(KIND=dp), INTENT(IN)                          :: leaf_x(:, :)
+      INTEGER, INTENT(IN)                                :: leaf_level(:), leaf_parent(:)
+      LOGICAL, INTENT(IN)                                :: leaf_active(:)
+      REAL(KIND=dp), INTENT(IN)                          :: eps(:, :, :), vel(:, :, :, :), &
+                                                            vnorm(:, :, :)
+      INTEGER, INTENT(IN)                                :: mesh(3)
+      REAL(KIND=dp), INTENT(IN)                          :: b_cart(3, 3), half_diagonal_level0, kT, &
+                                                            e_window, occupation_reach, mu(:)
+      LOGICAL, ALLOCATABLE, INTENT(INOUT)                :: split(:)
+      REAL(KIND=dp), INTENT(OUT)                         :: unresolved_weight
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'adaptive_k_cells_to_split'
+      INTEGER, PARAMETER                                 :: max_level = 8
+
+      INTEGER                                            :: handle, i_leaf, i_nb, i_spin, idx(3), m, &
+                                                            n, n_b, neighbour(6)
+      LOGICAL                                            :: refine
+      REAL(KIND=dp)                                      :: delta, dk(3), pair_spread, r, x
+      REAL(KIND=dp), ALLOCATABLE                         :: curvature(:), energy_spread(:)
+
+      CALL timeset(routineN, handle)
+
+      n_b = SIZE(eps, 1)
+      IF (ALLOCATED(split)) DEALLOCATE (split)
+      ALLOCATE (split(SIZE(leaf_level)), SOURCE=.FALSE.)
+      ALLOCATE (curvature(n_b), energy_spread(n_b))
+      unresolved_weight = 0.0_dp
+      DO i_leaf = 1, SIZE(leaf_level)
+         IF (.NOT. leaf_active(i_leaf)) CYCLE
+         r = half_diagonal_level0/2.0_dp**leaf_level(i_leaf)
+         IF (leaf_level(i_leaf) == 0) THEN
+            idx(:) = [(i_leaf - 1)/(mesh(2)*mesh(3)), MODULO((i_leaf - 1)/mesh(3), mesh(2)), &
+                      MODULO(i_leaf - 1, mesh(3))]
+            DO i_nb = 1, 6
+               n = (i_nb + 1)/2
+               idx(n) = MODULO(idx(n) + MERGE(1, -1, MODULO(i_nb, 2) == 1), mesh(n))
+               neighbour(i_nb) = 1 + idx(3) + mesh(3)*(idx(2) + mesh(2)*idx(1))
+               idx(n) = MODULO(idx(n) - MERGE(1, -1, MODULO(i_nb, 2) == 1), mesh(n))
+            END DO
+         ELSE
+            dk(:) = MATMUL(b_cart, leaf_x(:, leaf_parent(i_leaf)) - leaf_x(:, i_leaf))
+         END IF
+         refine = .FALSE.
+         DO i_spin = 1, SIZE(eps, 2)
+            ! curvature: the part of the change of a band within the cube that is not linear in k,
+            ! from the neighbours (level 0) or from the centre of the parent cube
+            curvature(:) = 0.0_dp
+            IF (leaf_level(i_leaf) == 0) THEN
+               DO i_nb = 1, 6
+                  n = (i_nb + 1)/2
+                  dk(:) = MERGE(1.0_dp, -1.0_dp, MODULO(i_nb, 2) == 1)*b_cart(:, n)/REAL(mesh(n), dp)
+                  DO m = 1, n_b
+                     curvature(m) = MAX(curvature(m), ABS(eps(m, i_spin, neighbour(i_nb)) - eps(m, i_spin, i_leaf) - &
+                                                          DOT_PRODUCT(vel(:, m, i_spin, i_leaf), dk)))
+                  END DO
+               END DO
+            ELSE
+               DO n = 1, n_b
+                  curvature(n) = 2.0_dp*ABS(eps(n, i_spin, leaf_parent(i_leaf)) - eps(n, i_spin, i_leaf) - &
+                                            DOT_PRODUCT(vel(:, n, i_spin, i_leaf), dk))
+               END DO
+            END IF
+            ! change of a band within a sub-cube of the linear extrapolation
+            DO n = 1, n_b
+               energy_spread(n) = NORM2(vel(:, n, i_spin, i_leaf))*r/REAL(sub_cube_points_per_edge, dp) + &
+                                  vnorm(n, i_spin, i_leaf)*r + curvature(n)
+            END DO
+            ! (a) bands near μ; f and ∂f/∂ε fall off as exp(-x) at x = |ε - μ|/k_BT outside the cube,
+            ! so the change allowed within the cube grows as exp(x/2) for the same weighted error
+            DO n = 1, n_b
+               x = MAX(0.0_dp, ABS(eps(n, i_spin, i_leaf) - mu(i_spin)) - energy_spread(n))/kT
+               refine = refine .OR. (x < occupation_reach .AND. energy_spread(n) > 0.5_dp*kT*EXP(0.5_dp*x))
+            END DO
+            ! (b) pairs within the window whose occupations can differ
+            DO n = 1, n_b - 1
+               DO m = n + 1, n_b
+                  IF (refine) EXIT
+                  delta = eps(m, i_spin, i_leaf) - eps(n, i_spin, i_leaf)
+                  pair_spread = NORM2(vel(:, m, i_spin, i_leaf) - vel(:, n, i_spin, i_leaf))*r/ &
+                                REAL(sub_cube_points_per_edge, dp) + &
+                                (vnorm(n, i_spin, i_leaf) + vnorm(m, i_spin, i_leaf))*r + curvature(n) + curvature(m)
+                  IF (delta > 2.0_dp*e_window + pair_spread) CYCLE
+                  ! only pairs with a band whose occupation changes within the cube; for the
+                  ! others the sum is smooth and the level-0 mesh is as dense as the k mesh of GW
+                  IF (ABS(eps(n, i_spin, i_leaf) - mu(i_spin)) > occupation_reach*kT + energy_spread(n) .AND. &
+                      ABS(eps(m, i_spin, i_leaf) - mu(i_spin)) > occupation_reach*kT + energy_spread(m)) CYCLE
+                  refine = pair_spread > 0.5_dp*MAX(delta, kT)
+               END DO
+            END DO
+         END DO
+         IF (refine .AND. leaf_level(i_leaf) == max_level) THEN
+            unresolved_weight = unresolved_weight + 1.0_dp/(REAL(PRODUCT(mesh), dp)*8.0_dp**max_level)
+         ELSE
+            split(i_leaf) = refine
+         END IF
+      END DO
+      DEALLOCATE (curvature, energy_spread)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE adaptive_k_cells_to_split
+
+! **************************************************************************************************
+!> \brief Chemical potential μ, one for both spins as in the SCF, with the electron count on the
+!>        adaptive k mesh of the Fermi window, by Newton steps kept inside a bisection bracket of ± E_w
+!>        around the previous μ; the bands below the window are occupied. The occupations are averaged over
+!>        the sub-cubes of each cube with the energies extrapolated linearly with the band velocities.
+!>        The cubes are distributed over the MPI ranks; Smearkp of smearing_utils needs all k points
+!>        and bands on every rank, which does not fit up to 2e6 k points with 64 sub-cubes each.
+!> \param para_env ...
+!> \param leaf_active ...
+!> \param leaf_level ...
+!> \param leaf_weight ...
+!> \param eps ...
+!> \param vel band velocities
+!> \param mesh level-0 mesh
+!> \param b_cart reciprocal lattice vectors in the columns
+!> \param n_below number of bands below the window
+!> \param kT ...
+!> \param electron_count number of electrons divided by the spin degeneracy
+!> \param bracket ...
+!> \param mu μ, the same for each spin
+! **************************************************************************************************
+   SUBROUTINE fermi_window_chemical_potential(para_env, leaf_active, leaf_level, leaf_weight, eps, vel, &
+                                              mesh, b_cart, n_below, kT, electron_count, bracket, mu)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      LOGICAL, INTENT(IN)                                :: leaf_active(:)
+      INTEGER, INTENT(IN)                                :: leaf_level(:)
+      REAL(KIND=dp), INTENT(IN)                          :: leaf_weight(:), eps(:, :, :), &
+                                                            vel(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: mesh(3)
+      REAL(KIND=dp), INTENT(IN)                          :: b_cart(3, 3)
+      INTEGER, INTENT(IN)                                :: n_below
+      REAL(KIND=dp), INTENT(IN)                          :: kT, electron_count, bracket
+      REAL(KIND=dp), INTENT(INOUT)                       :: mu(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fermi_window_chemical_potential'
+
+      INTEGER                                            :: handle, i_leaf, i_mine, i_spin, i_sub, &
+                                                            iter, n_mine, n_sub
+      LOGICAL                                            :: converged
+      REAL(KIND=dp)                                      :: count_below, counts(2), mu_high, mu_low, &
+                                                            mu_new, mu_step, room
+      REAL(KIND=dp), ALLOCATABLE                         :: eps_sub(:, :, :, :), occupation(:, :), &
+                                                            offsets(:, :), sub_weight(:)
+
+      CALL timeset(routineN, handle)
+
+      n_sub = sub_cube_points_per_edge**3
+      n_mine = COUNT(leaf_active(para_env%mepos + 1::para_env%num_pe))
+      ALLOCATE (eps_sub(SIZE(eps, 1), n_sub, n_mine, SIZE(mu)), sub_weight(n_mine))
+      ! energies of the window bands at the sub-cubes of the cubes of this rank
+      count_below = 0.0_dp
+      DO i_spin = 1, SIZE(mu)
+         i_mine = 0
+         DO i_leaf = para_env%mepos + 1, SIZE(leaf_active), para_env%num_pe
+            IF (.NOT. leaf_active(i_leaf)) CYCLE
+            i_mine = i_mine + 1
+            offsets = sub_cube_offsets(b_cart, mesh, leaf_level(i_leaf))
+            DO i_sub = 1, n_sub
+               eps_sub(:, i_sub, i_mine, i_spin) = eps(:, i_spin, i_leaf) + &
+                                                   MATMUL(offsets(:, i_sub), vel(:, :, i_spin, i_leaf))
+            END DO
+            sub_weight(i_mine) = leaf_weight(i_leaf)/REAL(n_sub, dp)
+            count_below = count_below + leaf_weight(i_leaf)*n_below
+         END DO
+      END DO
+      CALL para_env%sum(count_below)
+      mu_low = mu(1) - bracket
+      mu_high = mu(1) + bracket
+      mu_new = mu(1)
+      DO iter = 1, 100
+         ! electron count and its derivative with respect to μ
+         counts(:) = 0.0_dp
+         DO i_spin = 1, SIZE(mu)
+            DO i_mine = 1, n_mine
+               occupation = orbital_occupation(eps_sub(:, :, i_mine, i_spin) - mu_new, kT)
+               counts(1) = counts(1) + sub_weight(i_mine)*SUM(occupation)
+               counts(2) = counts(2) + sub_weight(i_mine)*SUM(occupation*(1.0_dp - occupation))/kT
+            END DO
+         END DO
+         CALL para_env%sum(counts)
+         counts(1) = counts(1) + count_below
+         ! Newton step if it stays inside the bracket, bisection otherwise
+         IF (counts(1) < electron_count) THEN
+            mu_low = mu_new
+            room = mu_high - mu_new
+         ELSE
+            mu_high = mu_new
+            room = mu_new - mu_low
+         END IF
+         IF (ABS(electron_count - counts(1)) < counts(2)*room) THEN
+            mu_step = (electron_count - counts(1))/counts(2)
+         ELSE
+            mu_step = 0.5_dp*(mu_low + mu_high) - mu_new
+         END IF
+         converged = ABS(mu_step) < 1.0E-8_dp*kT
+         mu_new = mu_new + mu_step
+         IF (converged) EXIT
+      END DO
+      IF (.NOT. converged) THEN
+         CPABORT("μ of the Fermi-window k mesh did not converge.")
+      END IF
+      IF (ABS(mu_new - mu(1)) > 0.99_dp*bracket) THEN
+         CPABORT("μ of the Fermi-window k mesh is far from the μ of the SCF.")
+      END IF
+      mu(:) = mu_new
+      DEALLOCATE (eps_sub, sub_weight)
+      IF (ALLOCATED(occupation)) DEALLOCATE (occupation)
+      IF (ALLOCATED(offsets)) DEALLOCATE (offsets)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE fermi_window_chemical_potential
+
+! **************************************************************************************************
+!> \brief Cartesian offsets of the centres of the sub-cubes of a cube of the adaptive k mesh of the
+!>        Fermi window from the centre of the cube, sub_cube_points_per_edge per edge.
+!> \param b_cart reciprocal lattice vectors in the columns
+!> \param mesh level-0 mesh
+!> \param level level of the cube
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION sub_cube_offsets(b_cart, mesh, level) RESULT(offsets)
+      REAL(KIND=dp), INTENT(IN)                          :: b_cart(3, 3)
+      INTEGER, INTENT(IN)                                :: mesh(3), level
+      REAL(KIND=dp) :: offsets(3, sub_cube_points_per_edge**3)
+
+      INTEGER                                            :: i, i_sub, j, l
+      REAL(KIND=dp) :: edge(3), position(sub_cube_points_per_edge)
+
+      edge(:) = 1.0_dp/(REAL(mesh, dp)*2.0_dp**level)
+      position(:) = (REAL([(i, i=1, sub_cube_points_per_edge)], dp) - 0.5_dp)/ &
+                    REAL(sub_cube_points_per_edge, dp) - 0.5_dp
+      i_sub = 0
+      DO i = 1, sub_cube_points_per_edge
+         DO j = 1, sub_cube_points_per_edge
+            DO l = 1, sub_cube_points_per_edge
+               i_sub = i_sub + 1
+               offsets(:, i_sub) = MATMUL(b_cart, [position(i), position(j), position(l)]*edge)
+            END DO
+         END DO
+      END DO
+
+   END FUNCTION sub_cube_offsets
+
+! **************************************************************************************************
+!> \brief Sums of the head of the Fermi window, of the Thomas-Fermi term and of the Drude term over
+!>        the k points of the adaptive mesh, see fermi_window_head_on_adaptive_k_mesh.
+!> \param bs_env ...
+!> \param s_cols ...
+!> \param h_cols ...
+!> \param d_cols ...
+!> \param index_to_cell ...
+!> \param cell_cartesian ...
+!> \param n_ao ...
+!> \param xk k points in reduced coordinates, centres of the cubes of the adaptive mesh
+!> \param k_weight ...
+!> \param k_level level of the cube of each k point; the energies of the window bands are
+!>        extrapolated linearly with their velocities to the sub-cubes (sub_cube_offsets), the
+!>        matrix elements U_nm are the ones of the centre
+!> \param mesh level-0 mesh
+!> \param b_cart reciprocal lattice vectors in the columns
+!> \param n_lo ...
+!> \param n_hi ...
+!> \param mu ...
+!> \param volume ...
+!> \param window_head Π_ab at the frequencies ω_j
+!> \param free_carriers s/V Σ_k Σ_n (-∂f_nk/∂ε)
+!> \param drude s/V Σ_k Σ_n (-∂f_nk/∂ε) v_a v_b
+! **************************************************************************************************
+   SUBROUTINE fermi_window_head_of_k_points(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                            n_ao, xk, k_weight, k_level, mesh, b_cart, n_lo, n_hi, mu, &
+                                            volume, window_head, free_carriers, drude)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+                                                            d_cols(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: cell_cartesian(:, :)
+      INTEGER, INTENT(IN)                                :: n_ao
+      REAL(KIND=dp), INTENT(IN)                          :: xk(:, :), k_weight(:)
+      INTEGER, INTENT(IN)                                :: k_level(:), mesh(3)
+      REAL(KIND=dp), INTENT(IN)                          :: b_cart(3, 3)
+      INTEGER, INTENT(IN)                                :: n_lo, n_hi
+      REAL(KIND=dp), INTENT(IN)                          :: mu(:), volume
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: window_head(:, :, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: free_carriers, drude(3, 3)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fermi_window_head_of_k_points'
+      REAL(KIND=dp), PARAMETER                           :: series_below = 1.0E-2_dp
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coeff(:, :, :, :), &
+                                                            operators_k(:, :, :, :), u(:, :, :)
+      INTEGER                                            :: a, b, first, first_of_rank, handle, &
+                                                            i_local, i_point, i_spin, i_sub, j_w, &
+                                                            m, n, n_b, n_batch, n_first, n_mo, &
+                                                            n_of_rank, n_sub, n_w
+      INTEGER, ALLOCATABLE                               :: n_mo_k(:)
+      REAL(KIND=dp) :: delta, divided_difference, f_mid, g_mid, intraband, kT, overlap_kernel, &
+         pair(3, 3), static_kernel, w_k, window_weight
+      REAL(KIND=dp), ALLOCATABLE :: d_occupation(:, :), eigenvalue_k(:, :, :), eigenvalues(:, :), &
+         eps_window(:, :), frequency(:), kernel(:), occupation(:, :), offsets(:, :)
+
+      CALL timeset(routineN, handle)
+
+      kT = bs_env%temperature
+      n_b = n_hi - n_lo + 1
+      ! the frozen core bands are left out of the response, as in χ(iτ)
+      n_first = bs_env%n_frozen_core_bands + 1
+      window_head(:, :, :) = z_zero
+      free_carriers = 0.0_dp
+      drude(:, :) = 0.0_dp
+      n_sub = sub_cube_points_per_edge**3
+      n_w = bs_env%num_time_freq_points
+      frequency = bs_env%time_frequency_grid%frequency(1:n_w)
+      ALLOCATE (occupation(n_b, n_sub), d_occupation(n_b, n_sub), eps_window(n_b, n_sub), kernel(n_w))
+      DO first = 1, SIZE(xk, 2), k_points_per_batch(bs_env, n_ao)
+         n_batch = MIN(k_points_per_batch(bs_env, n_ao), SIZE(xk, 2) - first + 1)
+         CALL eigenvectors_and_k_derivatives_of_batch(bs_env, s_cols, h_cols, d_cols, index_to_cell, &
+                                                      cell_cartesian, n_ao, xk(:, first:first + n_batch - 1), &
+                                                      first_of_rank, n_of_rank, operators_k, coeff, &
+                                                      eigenvalue_k, n_mo_k)
+         DO i_local = 1, n_of_rank
+            n_mo = n_mo_k(i_local)
+            eigenvalues = eigenvalue_k(:, :, i_local)
+            i_point = first + first_of_rank + i_local - 2
+            offsets = sub_cube_offsets(b_cart, mesh, k_level(i_point))
+            w_k = bs_env%spin_degeneracy*k_weight(i_point)/(volume*REAL(SIZE(offsets, 2), dp))
+            IF (ALLOCATED(u)) DEALLOCATE (u)
+            ALLOCATE (u(3, n_mo - n_first + 1, n_b))
+            DO i_spin = 1, bs_env%n_spin
+               ! u(:, m, n) = U_nm with the bra m from n_first and the ket n from n_lo
+               CALL band_velocity_matrix(operators_k(:, :, :, i_local), coeff(:, :, i_spin, i_local), &
+                                         eigenvalues(:, i_spin), i_spin, n_first, n_mo, n_lo, n_hi, u)
+               ! energies and occupations of the window bands at the sub-cubes
+               DO i_sub = 1, n_sub
+                  DO n = 1, n_b
+                     eps_window(n, i_sub) = eigenvalues(n_lo + n - 1, i_spin) + &
+                                            DOT_PRODUCT(REAL(u(:, n_lo + n - n_first, n), dp), offsets(:, i_sub))
+                  END DO
+               END DO
+               occupation(:, :) = orbital_occupation(eps_window - mu(i_spin), kT)
+               d_occupation(:, :) = -occupation*(1.0_dp - occupation)/kT
+               ! intraband: Thomas-Fermi and Drude
+               DO n = 1, n_b
+                  intraband = SUM(d_occupation(n, :))
+                  IF (intraband == 0.0_dp) CYCLE
+                  DO b = 1, 3
+                     DO a = 1, 3
+                        pair(a, b) = REAL(u(a, n_lo + n - n_first, n), dp)*REAL(u(b, n_lo + n - n_first, n), dp)
+                     END DO
+                  END DO
+                  free_carriers = free_carriers - w_k*intraband
+                  drude(:, :) = drude - w_k*intraband*pair
+                  DO j_w = 1, n_w
+                     IF (frequency(j_w) > 0.0_dp) window_head(:, :, j_w) = window_head(:, :, j_w) - &
+                                                                           w_k*intraband*pair/frequency(j_w)**2
+                  END DO
+               END DO
+               ! pairs of bands n < m of the window, both orders; pairs that are occupied or empty at
+               ! all sub-cubes do not contribute
+               DO n = 1, n_b - 1
+                  DO m = n + 1, n_b
+                     IF (ALL(occupation(n, :) == occupation(m, :) .AND. d_occupation(n, :) == 0.0_dp .AND. &
+                             d_occupation(m, :) == 0.0_dp)) CYCLE
+                     kernel(:) = 0.0_dp
+                     DO i_sub = 1, n_sub
+                        delta = eps_window(m, i_sub) - eps_window(n, i_sub)
+                        window_weight = fermi_window_weight(bs_env, delta)
+                        IF (ABS(delta) < series_below*kT) THEN
+                           f_mid = orbital_occupation(0.5_dp*(eps_window(m, i_sub) + eps_window(n, i_sub)) - &
+                                                      mu(i_spin), kT)
+                           g_mid = f_mid*(1.0_dp - f_mid)
+                           ! f'''/6 + f⁽⁵⁾ Δ²/240 with f''' = g(6g-1)/k_BT³, f⁽⁵⁾ = g(-120g²+30g-1)/k_BT⁵
+                           static_kernel = g_mid*(6.0_dp*g_mid - 1.0_dp)/(6.0_dp*kT**3) + &
+                                           g_mid*(-120.0_dp*g_mid**2 + 30.0_dp*g_mid - 1.0_dp)*delta**2/(240.0_dp*kT**5)
+                           divided_difference = g_mid/kT
+                        ELSE
+                           static_kernel = 2.0_dp*window_weight*(occupation(n, i_sub) - occupation(m, i_sub))/delta**3 + &
+                                           (d_occupation(n, i_sub) + d_occupation(m, i_sub))/delta**2
+                           divided_difference = (occupation(n, i_sub) - occupation(m, i_sub))/delta
+                        END IF
+                        DO j_w = 1, n_w
+                           IF (frequency(j_w) > 0.0_dp) THEN
+                              kernel(j_w) = kernel(j_w) + 2.0_dp*window_weight*divided_difference/ &
+                                            (delta**2 + frequency(j_w)**2)
+                           ELSE
+                              kernel(j_w) = kernel(j_w) + static_kernel
+                           END IF
+                        END DO
+                     END DO
+                     DO b = 1, 3
+                        DO a = 1, 3
+                           pair(a, b) = 0.5_dp*REAL(CONJG(u(a, n_lo + m - n_first, n))*u(b, n_lo + m - n_first, n) + &
+                                                    CONJG(u(a, n_lo + n - n_first, m))*u(b, n_lo + n - n_first, m), dp)
+                        END DO
+                     END DO
+                     DO j_w = 1, n_w
+                        window_head(:, :, j_w) = window_head(:, :, j_w) + w_k*kernel(j_w)*pair
+                     END DO
+                  END DO
+               END DO
+               ! ω = 0: reduction of the overlap of the window bands by the bands outside the window
+               IF (ALL(frequency > 0.0_dp)) CYCLE
+               j_w = MINLOC(frequency, 1)
+               DO n = 1, n_b
+                  IF (ALL(d_occupation(n, :) == 0.0_dp)) CYCLE
+                  DO m = n_first, n_mo
+                     IF (m >= n_lo .AND. m <= n_hi) CYCLE
+                     overlap_kernel = SUM(d_occupation(n, :)/(eigenvalues(m, i_spin) - eps_window(n, :))**2)
+                     DO b = 1, 3
+                        DO a = 1, 3
+                           pair(a, b) = REAL(CONJG(u(a, m - n_first + 1, n))*u(b, m - n_first + 1, n), dp)
+                        END DO
+                     END DO
+                     window_head(:, :, j_w) = window_head(:, :, j_w) + w_k*overlap_kernel*pair
+                  END DO
+               END DO
+            END DO
+         END DO
+      END DO
+      CALL bs_env%para_env%sum(window_head)
+      CALL bs_env%para_env%sum(free_carriers)
+      CALL bs_env%para_env%sum(drude)
+      DEALLOCATE (coeff, d_occupation, eigenvalue_k, eps_window, frequency, kernel, n_mo_k, occupation, &
+                  operators_k)
+      IF (ALLOCATED(eigenvalues)) DEALLOCATE (eigenvalues)
+      IF (ALLOCATED(offsets)) DEALLOCATE (offsets)
+      IF (ALLOCATED(u)) DEALLOCATE (u)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE fermi_window_head_of_k_points
+
+! **************************************************************************************************
+!> \brief U^a_nm = <m|∂H/∂k_a - ε_m ∂S/∂k_a|n> + i (ε_m - ε_n) <m|d_a|n> of the bra bands
+!>        first_bra, ..., last_bra and the ket bands first_ket, ..., last_ket; d_nm = -i U_nm/(ε_m - ε_n)
+!>        is the dipole of gw_gamma_transition_moments.
+!> \param operators_k AO matrices of eigenvectors_and_k_derivatives_of_batch
+!> \param coeff eigenvectors
+!> \param eigenvalues ...
+!> \param i_spin ...
+!> \param first_bra ...
+!> \param last_bra ...
+!> \param first_ket ...
+!> \param last_ket ...
+!> \param u U^a_nm in u(a, m - first_bra + 1, n - first_ket + 1)
+! **************************************************************************************************
+   SUBROUTINE band_velocity_matrix(operators_k, coeff, eigenvalues, i_spin, first_bra, last_bra, &
+                                   first_ket, last_ket, u)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: operators_k(:, :, :), coeff(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:)
+      INTEGER, INTENT(IN)                                :: i_spin, first_bra, last_bra, first_ket, &
+                                                            last_ket
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: u(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: projected(:, :, :)
+      INTEGER                                            :: a, i_op, m, n, n_bra, n_ket
+      INTEGER, DIMENSION(3)                              :: operator_index
+
+      n_bra = last_bra - first_bra + 1
+      n_ket = last_ket - first_ket + 1
+      ALLOCATE (projected(n_bra, n_ket, 3))
+      DO a = 1, 3
+         ! ∂H/∂k_a, ∂S/∂k_a, d_a
+         operator_index(:) = [3*(1 + i_spin) + a, a, 3 + a]
+         DO i_op = 1, 3
+            CALL project_operator_on_bands(operators_k(:, :, operator_index(i_op)), &
+                                           coeff(:, first_bra:last_bra), coeff(:, first_ket:last_ket), &
+                                           projected(:, :, i_op))
+         END DO
+         DO n = 1, n_ket
+            DO m = 1, n_bra
+               u(a, m, n) = projected(m, n, 1) - eigenvalues(first_bra + m - 1)*projected(m, n, 2) + &
+                            gaussi*(eigenvalues(first_bra + m - 1) - eigenvalues(first_ket + n - 1))* &
+                            projected(m, n, 3)
+            END DO
+         END DO
+      END DO
+      DEALLOCATE (projected)
+
+   END SUBROUTINE band_velocity_matrix
+
+! **************************************************************************************************
+!> \brief Energy E_w of the Fermi window of the Γ-point correction at the electronic temperature:
+!>        pairs of bands with |ε_m - ε_n| ≤ E_w are summed on the adaptive k mesh
+!> \param temperature k_BT
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION fermi_window_energy(temperature) RESULT(e_window)
+      REAL(KIND=dp), INTENT(IN)                          :: temperature
+      REAL(KIND=dp)                                      :: e_window
+
+      e_window = MAX(15.0_dp*temperature, 0.5_dp/evolt)
+
+   END FUNCTION fermi_window_energy
+
+! **************************************************************************************************
+!> \brief Weight w(Δ) of a pair of bands with the energy difference Δ in the head of the adaptive
+!>        k mesh of the Fermi window: 1 for |Δ| ≤ E_w, cos²(π (|Δ| - E_w)/(2 E_w)) up to 2 E_w, 0
+!>        above. Zero at T = 0 and for slabs, where the head comes from the GW k mesh alone.
+!> \param bs_env ...
+!> \param energy_diff Δ
+!> \return ...
+! **************************************************************************************************
+   FUNCTION fermi_window_weight(bs_env, energy_diff) RESULT(weight)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: energy_diff
+      REAL(KIND=dp)                                      :: weight
+
+      REAL(KIND=dp)                                      :: e_window
+
+      e_window = fermi_window_energy(bs_env%temperature)
+      IF (bs_env%temperature == 0.0_dp .OR. .NOT. ALL(bs_env%periodic == 1)) THEN
+         weight = 0.0_dp
+      ELSE IF (ABS(energy_diff) <= e_window) THEN
+         weight = 1.0_dp
+      ELSE IF (ABS(energy_diff) < 2.0_dp*e_window) THEN
+         weight = COS(0.5_dp*pi*(ABS(energy_diff) - e_window)/e_window)**2
+      ELSE
+         weight = 0.0_dp
+      END IF
+
+   END FUNCTION fermi_window_weight
 
 ! **************************************************************************************************
 !> \brief Bloch sums of AO-image column slices for a batch of k points with one GEMM each,
@@ -2974,32 +3987,30 @@ CONTAINS
    END SUBROUTINE bloch_sum_columns
 
 ! **************************************************************************************************
-!> \brief Project an AO operator between virtual and occupied MOs, C_virt^H X C_occ, with the
-!>        occupied bands 1, ..., nocc and the virtual bands first_virtual, ..., n_mo (they overlap
-!>        at finite T).
+!> \brief Project an AO operator between two sets of MOs, C_bra^H X C_ket.
 !> \param operator_ao ...
-!> \param coeff MO coefficients in ascending order of energy
-!> \param nocc ...
-!> \param first_virtual ...
+!> \param coeff_bra MO coefficients of the bra bands
+!> \param coeff_ket MO coefficients of the ket bands
 !> \param projected ...
 ! **************************************************************************************************
-   SUBROUTINE project_virtual_occupied(operator_ao, coeff, nocc, first_virtual, projected)
-      COMPLEX(dp), INTENT(IN)                            :: operator_ao(:, :), coeff(:, :)
-      INTEGER, INTENT(IN)                                :: nocc, first_virtual
+   SUBROUTINE project_operator_on_bands(operator_ao, coeff_bra, coeff_ket, projected)
+      COMPLEX(dp), INTENT(IN)                            :: operator_ao(:, :), coeff_bra(:, :), &
+                                                            coeff_ket(:, :)
       COMPLEX(dp), INTENT(OUT)                           :: projected(:, :)
 
       COMPLEX(dp), ALLOCATABLE                           :: work(:, :)
-      INTEGER                                            :: n_ao, n_virt
+      INTEGER                                            :: n_ao, n_bra, n_ket
 
       n_ao = SIZE(operator_ao, 1)
-      n_virt = SIZE(coeff, 2) - first_virtual + 1
-      ALLOCATE (work(n_ao, nocc))
-      CALL zgemm('N', 'N', n_ao, nocc, n_ao, z_one, operator_ao, n_ao, coeff, SIZE(coeff, 1), &
+      n_bra = SIZE(coeff_bra, 2)
+      n_ket = SIZE(coeff_ket, 2)
+      ALLOCATE (work(n_ao, n_ket))
+      CALL zgemm('N', 'N', n_ao, n_ket, n_ao, z_one, operator_ao, n_ao, coeff_ket, n_ao, &
                  z_zero, work, n_ao)
-      CALL zgemm('C', 'N', n_virt, nocc, n_ao, z_one, coeff(:, first_virtual:), SIZE(coeff, 1), &
-                 work, n_ao, z_zero, projected, n_virt)
+      CALL zgemm('C', 'N', n_bra, n_ket, n_ao, z_one, coeff_bra, n_ao, work, n_ao, z_zero, &
+                 projected, n_bra)
       DEALLOCATE (work)
-   END SUBROUTINE project_virtual_occupied
+   END SUBROUTINE project_operator_on_bands
 
 ! **************************************************************************************************
 !> \brief Collect SCF and position-operator image cells, including mirrored images.
