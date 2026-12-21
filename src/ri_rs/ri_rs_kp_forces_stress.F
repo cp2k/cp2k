@@ -405,10 +405,12 @@ CONTAINS
       n_metric_cells = SIZE(ri_rs_kp%metric_lattice_cells, 2)
       n_ri = SIZE(gamma_M, 1)
       batch_elements = lattice_batch_share*available_GB*1.0E9_dp/8.0_dp
-      ! The node estimate can exceed the job limit. Bound the replicated reduce-scatter
-      ! buffer by the message budget, allowing one cell per rank to keep the work distributed.
-      batch_elements = MIN(batch_elements, MAX(message_chunk_GB*bytes_per_GB/8.0_dp, &
-                                               REAL(n_ri, dp)**2*ri_rs_kp%ri_rs%para_env%num_pe))
+      ! A single rank reuses the lattice via MOVE_ALLOC. Only bound the replicated
+      ! reduce-scatter buffer, allowing one cell per rank to keep the work distributed.
+      IF (ri_rs_kp%ri_rs%para_env%num_pe > 1) THEN
+         batch_elements = MIN(batch_elements, MAX(message_chunk_GB*bytes_per_GB/8.0_dp, &
+                                                  REAL(n_ri, dp)**2*ri_rs_kp%ri_rs%para_env%num_pe))
+      END IF
       n_batch = MAX(1, INT(MIN(REAL(n_metric_cells, dp), SQRT(batch_elements), &
                                MIN(batch_elements, REAL(HUGE(0), dp))/REAL(n_ri, dp)**2)))
       DO batch_start = 1, n_metric_cells, n_batch
