@@ -498,6 +498,32 @@ static void copy_hegvd_input(cuDoubleComplex *dst, size_t dst_ld,
 }
 #endif
 
+#if defined(__CUSOLVERMP)
+/*******************************************************************************
+ * \brief Reserve scratch space collectively before entering the next Mp call.
+ * Free memory is a snapshot. Check the actual allocations on every rank too.
+ ******************************************************************************/
+static int reserve_workspace(int comm, void **device, size_t bytes, void **host,
+                             size_t host_bytes) {
+  size_t available, total;
+  CUDA_CHECK(cudaMemGetInfo(&available, &total));
+  int ok = available >= bytes;
+  if (ok) {
+    cudaError_t allocation = cudaMalloc(device, bytes);
+    if (allocation == cudaSuccess && host)
+      allocation = cudaMallocHost(host, host_bytes);
+    if (allocation == cudaErrorMemoryAllocation) {
+      (void)cudaGetLastError();
+      ok = 0;
+    } else {
+      CUDA_CHECK(allocation);
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, MPI_Comm_f2c(comm));
+  return ok;
+}
+#endif
+
 /*******************************************************************************
  * \brief Solve a standard or type-1 generalized FP64 eigenproblem. Matrices
  * share a block distribution; output on the host may have a different stride.
@@ -507,7 +533,8 @@ static void copy_hegvd_input(cuDoubleComplex *dst, size_t dst_ld,
 void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
                           int nprow, int npcol, int myprow, int mypcol,
                           const void *a, const void *b, int ldb, void *z,
-                          int ldz, double *w, int nev, int is_complex) {
+                          int ldz, double *w, int nev, int is_complex,
+                          int *retry) {
   const int n = desc[2], mb = desc[4], nb = desc[5];
   const int generalized = ldb >= 0;
   const int local = cp_fm_cusolver_uses_dense(n, nprow, npcol);
@@ -546,8 +573,17 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
   const int nmats = 1 + !local + generalized;
   cp_assert(pitch <= (SIZE_MAX - wbytes - sizeof(int)) / nmats);
   unsigned char *storage = NULL;
-  CUDA_CHECK(
-      cudaMalloc((void **)&storage, nmats * pitch + wbytes + sizeof(int)));
+  const size_t storage_bytes = nmats * pitch + wbytes + sizeof(int);
+  void *dwork = NULL, *hwork = NULL;
+#if defined(__CUSOLVERMP)
+  if (*retry) {
+    cp_assert(!local && !generalized && !is_complex);
+    if (!reserve_workspace(fortran_comm, (void **)&storage, storage_bytes, NULL,
+                           0))
+      goto cleanup;
+  } else
+#endif
+    CUDA_CHECK(cudaMalloc((void **)&storage, storage_bytes));
   void *a_dev = storage, *z_dev = local ? storage : storage + pitch;
   void *b_dev = generalized ? storage + (nmats - 1) * pitch : NULL;
   double *w_dev = (double *)(storage + nmats * pitch);
@@ -575,7 +611,6 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
 
   // Older cuSOLVERMp versions need valid matrix pointers for the standard
   // query.
-  void *dwork = NULL, *hwork = NULL;
   int found = nev;
   if (local) {
     solve_local(ctx->dense, n, lda, nev, a_dev, b_dev, w_dev, info_dev, dtype,
@@ -593,8 +628,16 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
           ctx->handle, "V", CUBLAS_FILL_MODE_UPPER, n, a_dev, 1, 1, layout,
           w_dev, z_dev, 1, 1, layout, dtype, &dsize, &hsize));
     }
-    CUDA_CHECK(cudaMalloc(&dwork, dsize ? dsize : 1));
-    CUDA_CHECK(cudaMallocHost(&hwork, hsize ? hsize : 1));
+    if (*retry) {
+      if (!reserve_workspace(fortran_comm, &dwork, dsize ? dsize : 1, &hwork,
+                             hsize ? hsize : 1)) {
+        CUDA_CHECK(cudaStreamSynchronize(ctx->stream));
+        goto cleanup;
+      }
+    } else {
+      CUDA_CHECK(cudaMalloc(&dwork, dsize ? dsize : 1));
+      CUDA_CHECK(cudaMallocHost(&hwork, hsize ? hsize : 1));
+    }
 
     if (generalized) {
       CUSOLVER_CHECK(cusolverMpSygvd(
@@ -636,10 +679,16 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
     abort();
   }
 
+  *retry = 0;
+#if defined(__CUSOLVERMP)
+cleanup:
+#endif
   if (hwork)
     CUDA_CHECK(cudaFreeHost(hwork));
-  CUDA_CHECK(cudaFree(dwork));
-  CUDA_CHECK(cudaFree(storage));
+  if (dwork)
+    CUDA_CHECK(cudaFree(dwork));
+  if (storage)
+    CUDA_CHECK(cudaFree(storage));
 #if defined(__CUSOLVERMP)
   if (layout)
     CUSOLVER_CHECK(cusolverMpDestroyMatrixDesc(layout));

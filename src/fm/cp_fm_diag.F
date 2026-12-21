@@ -434,26 +434,42 @@ CONTAINS
 !> \param eigenvectors ...
 !> \param eigenvalues ...
 !> \param info ...
+!> \param scalapack_fallback keep the ScaLAPACK solve unless cuSOLVERMp can reserve its workspace
 !> \par     info If present returns error code and prevents program stops.
 !>               Works currently only for cp_fm_syevd with ScaLAPACK.
 !>               Other solvers will end the program regardless of PRESENT(info).
 !> \par History
 !>      - Do not use ELPA for small matrices and use instead ScaLAPACK as fallback (10.05.2021, MK)
 ! **************************************************************************************************
-   SUBROUTINE choose_eigv_solver(matrix, eigenvectors, eigenvalues, info)
+   SUBROUTINE choose_eigv_solver(matrix, eigenvectors, eigenvalues, info, scalapack_fallback)
 
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       INTEGER, INTENT(OUT), OPTIONAL                     :: info
+      LOGICAL, INTENT(IN), OPTIONAL                      :: scalapack_fallback
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'choose_eigv_solver'
+
+      LOGICAL                                            :: fallback
 
       ! Sample peak memory
       CALL m_memory()
 
       IF (PRESENT(info)) info = 0 ! Default for solvers that do not return an info.
 
-      IF (diag_type == FM_DIAG_TYPE_SCALAPACK) THEN
+      fallback = .FALSE.
+      IF (PRESENT(scalapack_fallback)) fallback = scalapack_fallback
+      IF (fallback) THEN
+         IF (cusolver_selected(matrix%matrix_struct, eigenvectors%matrix_struct)) THEN
+            IF (.NOT. cp_fm_cusolver_uses_dense(matrix%matrix_struct)) THEN
+               CALL cp_fm_diag_cusolver(matrix, eigenvectors, eigenvalues, fallback)
+            END IF
+         END IF
+         IF (fallback) THEN
+            CALL cp_fm_syevd(matrix, eigenvectors, eigenvalues, info)
+            RETURN
+         END IF
+      ELSE IF (diag_type == FM_DIAG_TYPE_SCALAPACK) THEN
          CALL cp_fm_syevd(matrix, eigenvectors, eigenvalues, info)
 
       ELSE IF (diag_type == FM_DIAG_TYPE_ELPA) THEN
