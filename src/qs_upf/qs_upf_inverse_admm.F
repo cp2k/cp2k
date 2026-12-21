@@ -62,7 +62,7 @@ CONTAINS
                DO axis = 1, 3
                   strain = 0.0_dp
                   strain(axis, column) = 1.0_dp
-                  dr = MATMUL(strain, orb%positions)
+                  dr(:, :) = MATMUL(strain, orb%positions)
                   response = projection_response(aux, orb, w_aux, w_mixed, dr, strain)
                   IF (para_env%is_source()) THEN
                      virial%pv_virial(axis, column) = virial%pv_virial(axis, column) - response
@@ -100,7 +100,8 @@ CONTAINS
       dk = 0.0_dp
       dc = MATMUL(strain, orb%cell)
       dv = strain(1, 1) + strain(2, 2) + strain(3, 3)
-      dx = MATMUL(strain, orb%points)
+      ALLOCATE (dx, MOLD=orb%points)
+      dx(:, :) = MATMUL(strain, orb%points)
       ! The positive and negative patch contributions move with the same atom.
       DO p = 1, orb%patch_points
          atom = orb%center_atoms(orb%patch_center(p))
@@ -120,8 +121,8 @@ CONTAINS
       CALL upf_inverse_pair_response(aux%soft, aux%soft, weights, dsa, dsa, dv*weights, ds, orb%point_comm)
       CALL upf_inverse_pair_response(aux%soft, orb%soft, weights, dsa, dsb, dv*weights, dq, orb%point_comm)
       ASSOCIATE (a => aux%coefficients, b => orb%coefficients, q => orb%radial_q)
-         ds = ds + MATMUL(CONJG(TRANSPOSE(da)), MATMUL(q, a)) + MATMUL(CONJG(TRANSPOSE(a)), MATMUL(q, da))
-         dq = dq + MATMUL(CONJG(TRANSPOSE(da)), MATMUL(q, b)) + MATMUL(CONJG(TRANSPOSE(a)), MATMUL(q, db))
+         ds(:, :) = ds + MATMUL(CONJG(TRANSPOSE(da)), MATMUL(q, a)) + MATMUL(CONJG(TRANSPOSE(a)), MATMUL(q, da))
+         dq(:, :) = dq + MATMUL(CONJG(TRANSPOSE(da)), MATMUL(q, b)) + MATMUL(CONJG(TRANSPOSE(a)), MATMUL(q, db))
       END ASSOCIATE
       response = SUM(w_aux*REAL(ds, dp)) + SUM(w_mixed*REAL(dq, dp))
    END FUNCTION projection_response
