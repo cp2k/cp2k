@@ -2739,9 +2739,9 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nkp_grid(3)
       LOGICAL, INTENT(IN)                                :: use_fft
 
-      INTEGER                                            :: a, b, image, ispin, m, orientation, &
-                                                            shift(3), slot
-      LOGICAL                                            :: trans
+      INTEGER                                            :: a, b, ikp, image, ispin, k, m, &
+                                                            orientation, shift(3), slot
+      LOGICAL                                            :: contributes, trans
       REAL(KIND=dp), POINTER                             :: left_rot(:, :), right_rot(:, :), &
                                                             source_block(:, :), target_block(:, :)
 
@@ -2751,6 +2751,19 @@ CONTAINS
             IF (available(orientation, slot) == 0) CYCLE
             CALL kp_density_source_block(groups(slot), jobs(1:2, 1), symmetric, orientation, a, b, trans)
             CPASSERT(a > 0)
+            ! A globally present DBCSR block contributes locally only if the same
+            ! k-point and spin own both FM rows of a and FM columns of b.
+            contributes = .FALSE.
+            check_local: DO ispin = 1, SIZE(source, 2)
+               DO k = 1, SIZE(groups(slot)%ikp)
+                  ikp = groups(slot)%ikp(k)
+                  contributes = tiles(1, a, ikp, ispin) <= tiles(2, a, ikp, ispin) .AND. &
+                                tiles(3, b, ikp, ispin) <= tiles(4, b, ikp, ispin)
+                  IF (contributes) EXIT check_local
+               END DO
+            END DO check_local
+            IF (.NOT. contributes) CYCLE
+
             shift(:) = 0
             IF (.NOT. groups(slot)%op%identity) THEN
                shift(:) = groups(slot)%op%cell_shift(:, b) - groups(slot)%op%cell_shift(:, a)
