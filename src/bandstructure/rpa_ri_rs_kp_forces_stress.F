@@ -43,7 +43,6 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               forces_from_relaxed_density_matrix_kp,&
                                               keep_electron_number_fixed,&
                                               orbital_basis_matrices_create,&
-                                              orbital_basis_matrices_release,&
                                               relaxed_density_matrix_kp_from_z_vector,&
                                               scf_electronic_temperature
    USE mathconstants,                   ONLY: z_one,&
@@ -221,13 +220,13 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "RI_RS_RPA forces and stress: the Z-vector equation did not converge")
       END IF
-      CALL orbital_basis_matrices_release(unrelaxed)
-      CALL orbital_basis_matrices_release(unrelaxed_energy_weighted)
+      CALL cp_cfm_release(unrelaxed)
+      CALL cp_cfm_release(unrelaxed_energy_weighted)
       CALL forces_from_relaxed_density_matrix_kp(qs_env, kpoints, kernel_env, relaxed, &
                                                  energy_weighted)
       CALL kpp1_release(kernel_env)
-      CALL orbital_basis_matrices_release(relaxed)
-      CALL orbital_basis_matrices_release(energy_weighted)
+      CALL cp_cfm_release(relaxed)
+      CALL cp_cfm_release(energy_weighted)
 
       ! 10. Energy-weighted density matrix W_μν(R) of the SCF, for the forces of E^DFT in qs_forces
       !

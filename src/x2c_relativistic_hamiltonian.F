@@ -2152,12 +2152,12 @@ CONTAINS
                                                             prim_size
       REAL(KIND=dp)                                      :: t1
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_cfm_type), DIMENSION(3)                    :: spin_orbit_k, w_so_k
-      TYPE(cp_cfm_type), DIMENSION(4)                    :: adjoint_k
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: response_kp(:, :)
+      TYPE(cp_cfm_type), DIMENSION(3)                    :: w_so_k
       TYPE(cp_cfm_type), DIMENSION(5)                    :: operator_k
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct, fm_struct_all
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: adjoint_kp, spin_orbit_kp
       TYPE(cp_fm_type), DIMENSION(2)                     :: fmwork
+      TYPE(dbcsr_p_type), POINTER                        :: response_rs(:, :)
       TYPE(dbcsr_type), POINTER                          :: tempmat
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -2186,14 +2186,8 @@ CONTAINS
       nmatrix = 4
       IF (PRESENT(adjoint_rs)) THEN
          nmatrix = 5
-         ALLOCATE (adjoint_kp(kplocal, 2, 4))
-         DO imatrix = 1, 4
-            CALL cp_cfm_create(adjoint_k(imatrix), fm_struct)
-            DO ikp = 1, kplocal
-               CALL cp_fm_create(adjoint_kp(ikp, 1, imatrix), fm_struct)
-               CALL cp_fm_create(adjoint_kp(ikp, 2, imatrix), fm_struct)
-            END DO
-         END DO
+         response_rs => adjoint_rs
+         ALLOCATE (response_kp(kplocal, 4))
       END IF
       CALL rskp_transform_prepare(transform, primitive_rs, operator_rows(1:nmatrix), sab_x2c, &
                                   x2c_kpoints%cell_to_index, fm_struct, para_env, &
@@ -2213,19 +2207,18 @@ CONTAINS
                                      rskp_backend_gemm, &
                                      x2c_kpoints%xkp, x2c_kpoints%nkp_grid, x2c_kpoints%kp_dist, &
                                      mirror_sign=-1)
-         ALLOCATE (spin_orbit_kp(kplocal, 2, 3))
+         response_rs => spin_orbit_rs
+         ALLOCATE (response_kp(kplocal, 3))
          DO alpha = 1, 3
             CALL cp_cfm_create(w_so_k(alpha), fm_struct)
-            CALL cp_cfm_create(spin_orbit_k(alpha), fm_struct)
-            DO ikp = 1, kplocal
-               CALL cp_fm_create(spin_orbit_kp(ikp, 1, alpha), fm_struct)
-               CALL cp_fm_create(spin_orbit_kp(ikp, 2, alpha), fm_struct)
-            END DO
          END DO
       END IF
 
-      IF (PRESENT(adjoint_rs) .OR. PRESENT(spin_orbit_rs)) THEN
+      IF (ALLOCATED(response_kp)) THEN
          DO ikp = 1, kplocal
+            DO imatrix = 1, SIZE(response_kp, 2)
+               CALL cp_cfm_create(response_kp(ikp, imatrix), fm_struct)
+            END DO
             kp => x2c_kpoints%kp_env(ikp)
             t1 = m_walltime()
             ik = x2c_kpoints%kp_range(1) + ikp - 1
@@ -2235,22 +2228,14 @@ CONTAINS
             END DO
             IF (PRESENT(adjoint_rs)) THEN
                CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                        kp%cpmat(1), operator_k(5), adjoint_k)
-               DO imatrix = 1, 4
-                  CALL cp_cfm_to_fm(adjoint_k(imatrix), adjoint_kp(ikp, 1, imatrix), &
-                                    adjoint_kp(ikp, 2, imatrix))
-               END DO
-            ELSE IF (PRESENT(spin_orbit_rs)) THEN
+                                        kp%cpmat(1), operator_k(5), response_kp(ikp, :))
+            ELSE
                DO alpha = 1, 3
                   CALL rskp_transform_evaluate(transform_so, alpha, ik, x2c_kpoints%xkp, &
                                                cfm=w_so_k(alpha))
                END DO
                CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                        kp%cpmat(1), w_so=w_so_k, spin_orbit=spin_orbit_k)
-               DO alpha = 1, 3
-                  CALL cp_cfm_to_fm(spin_orbit_k(alpha), spin_orbit_kp(ikp, 1, alpha), &
-                                    spin_orbit_kp(ikp, 2, alpha))
-               END DO
+                                        kp%cpmat(1), w_so=w_so_k, spin_orbit=response_kp(ikp, :))
             END IF
             IF (unit_nr > 0) WRITE (unit_nr, '(T3,A,T41,I8,A,I8,T64,A,F9.1)') &
                "X2C| Decoupling at k-point", ik, " of", x2c_kpoints%nkp, "Time [s]", m_walltime() - t1
@@ -2285,7 +2270,6 @@ CONTAINS
          CALL rskp_transform_release(transform_so)
          DO alpha = 1, 3
             CALL cp_cfm_release(w_so_k(alpha))
-            CALL cp_cfm_release(spin_orbit_k(alpha))
          END DO
       END IF
 
@@ -2303,30 +2287,14 @@ CONTAINS
       tempmat => correction_rs(1, 1)%matrix
       CALL kpoint_density_transform(x2c_kpoints, correction_rs, .FALSE., tempmat, correction_nl, &
                                     fmwork)
-      IF (PRESENT(adjoint_rs)) THEN
-         DO imatrix = 1, 4
-            CALL kpoint_density_transform(x2c_kpoints, adjoint_rs(imatrix:imatrix, :), .FALSE., &
-                                          tempmat, sab_x2c, fmwork, &
-                                          pmat_ext=adjoint_kp(:, :, imatrix:imatrix))
-            CALL cp_cfm_release(adjoint_k(imatrix))
+      IF (ALLOCATED(response_kp)) THEN
+         DO imatrix = 1, SIZE(response_kp, 2)
+            CALL kpoint_density_transform(x2c_kpoints, response_rs(imatrix:imatrix, :), .FALSE., &
+                                          tempmat, sab_x2c, fmwork, cpmat_ext=response_kp(:, imatrix:imatrix))
             DO ikp = 1, kplocal
-               CALL cp_fm_release(adjoint_kp(ikp, 1, imatrix))
-               CALL cp_fm_release(adjoint_kp(ikp, 2, imatrix))
+               CALL cp_cfm_release(response_kp(ikp, imatrix))
             END DO
          END DO
-         DEALLOCATE (adjoint_kp)
-      END IF
-      IF (PRESENT(spin_orbit_rs)) THEN
-         DO alpha = 1, 3
-            CALL kpoint_density_transform(x2c_kpoints, spin_orbit_rs(alpha:alpha, :), .FALSE., &
-                                          tempmat, sab_x2c, fmwork, &
-                                          pmat_ext=spin_orbit_kp(:, :, alpha:alpha))
-            DO ikp = 1, kplocal
-               CALL cp_fm_release(spin_orbit_kp(ikp, 1, alpha))
-               CALL cp_fm_release(spin_orbit_kp(ikp, 2, alpha))
-            END DO
-         END DO
-         DEALLOCATE (spin_orbit_kp)
       END IF
       CALL cp_fm_release(fmwork(1))
       CALL cp_fm_release(fmwork(2))
@@ -2704,11 +2672,11 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: correction
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: density
-      TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT), &
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL                                        :: adjoint
       TYPE(cp_cfm_type), DIMENSION(3), INTENT(IN), &
          OPTIONAL                                        :: w_so
-      TYPE(cp_cfm_type), DIMENSION(3), INTENT(INOUT), &
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL                                        :: spin_orbit
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_at_k'
@@ -2873,11 +2841,11 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: correction
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: density
-      TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT), &
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL                                        :: adjoint
       TYPE(cp_cfm_type), DIMENSION(3), INTENT(IN), &
          OPTIONAL                                        :: w_so
-      TYPE(cp_cfm_type), DIMENSION(3), INTENT(INOUT), &
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL                                        :: spin_orbit
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'modified_dirac_equation_at_k'
@@ -3004,7 +2972,7 @@ CONTAINS
    SUBROUTINE x2c_adjoint_at_k(s, t, v, w, density, eigenvectors, energies, adjoint)
       TYPE(cp_cfm_type), INTENT(IN)                      :: s, t, v, w, density, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: energies
-      TYPE(cp_cfm_type), DIMENSION(4), INTENT(INOUT)     :: adjoint
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: adjoint
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'x2c_adjoint_at_k'
 

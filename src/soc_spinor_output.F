@@ -41,8 +41,6 @@ MODULE soc_spinor_output
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_release,&
-                                              cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type
@@ -61,8 +59,7 @@ MODULE soc_spinor_output
                                               kpoint_type
    USE kpoint_z_vector_solver,          ONLY: bloch_matrices_from_orbital_basis,&
                                               density_matrix_rs_from_bloch_matrices,&
-                                              orbital_basis_matrices_create,&
-                                              orbital_basis_matrices_release
+                                              orbital_basis_matrices_create
    USE mathconstants,                   ONLY: gaussi,&
                                               z_zero
    USE parallel_gemm_api,               ONLY: parallel_gemm
@@ -323,9 +320,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, down_down, &
                                                             down_up, up_down, up_up
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: bloch_matrices(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: density_matrix
       TYPE(cp_fm_struct_type), POINTER                   :: ao_square_struct
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: bloch_matrices
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: density_matrix_images
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs
@@ -402,9 +399,9 @@ CONTAINS
             END ASSOCIATE
          END IF
          CALL bloch_matrices_from_orbital_basis(kpoints, density_matrix, bloch_matrices)
-         CALL orbital_basis_matrices_release(density_matrix)
+         CALL cp_cfm_release(density_matrix)
          CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, bloch_matrices, density_matrix_rs)
-         CALL cp_fm_release(bloch_matrices)
+         CALL cp_cfm_release(bloch_matrices)
          density_matrix_images => density_matrix_rs(1, :)
          CALL calculate_rho_elec(matrix_p_kp=density_matrix_images, rho=density_r, &
                                  rho_gspace=density_g, ks_env=ks_env)

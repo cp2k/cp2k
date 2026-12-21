@@ -64,7 +64,8 @@
 ! **************************************************************************************************
 MODULE kpoint_z_vector_solver
    USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add,&
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_hermitian_part,&
+                                              cp_cfm_scale_and_add,&
                                               cp_cfm_trace
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
@@ -85,8 +86,6 @@ MODULE kpoint_z_vector_solver
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add,&
-                                              cp_fm_transpose
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -185,7 +184,7 @@ MODULE kpoint_z_vector_solver
    PUBLIC :: relaxed_density_matrix_kp_from_z_vector, forces_from_relaxed_density_matrix_kp, &
              bloch_matrices_from_orbital_basis, density_matrix_rs_from_bloch_matrices, &
              ao_matrix_rs_in_orbital_basis, orbital_basis_matrices_create, &
-             orbital_basis_matrices_release, ao_matrix_on_all_ranks_create, &
+             ao_matrix_on_all_ranks_create, &
              keep_electron_number_fixed, scf_electronic_temperature, &
              build_one_centre_projections_with_derivatives, create_local_rho_set_of_density_matrix
 
@@ -296,8 +295,8 @@ CONTAINS
                                                         kernel_matrix, z_vector, &
                                                         energy_weighted_density_matrix)
 
-      CALL orbital_basis_matrices_release(kernel_matrix)
-      CALL orbital_basis_matrices_release(z_vector)
+      CALL cp_cfm_release(kernel_matrix)
+      CALL cp_cfm_release(z_vector)
 
       CALL timestop(handle)
 
@@ -329,7 +328,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: occupations_p(:, :), &
                                                             potential_response(:, :), &
                                                             virial_kernel(:, :)
-      TYPE(cp_fm_type), ALLOCATABLE                      :: matrix_p_k(:, :, :), matrix_w_k(:, :, :)
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: matrix_p_k(:, :), matrix_w_k(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p_spin, scratch_spin
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p, matrix_p_total, matrix_s, &
                                                             matrix_w, matrix_w_total, &
@@ -373,19 +372,19 @@ CONTAINS
       CALL bloch_matrices_from_orbital_basis(kpoints, relaxed_density_matrix, matrix_p_k)
       IF (plus_u_with_projectors) THEN
          ALLOCATE (occupations_p, MOLD=kpoints%hubbard_q)
-         CALL plus_u_kp_kernel(qs_env, matrix_p_k, potential_response, occupations=occupations_p)
+         CALL plus_u_kp_kernel(qs_env, cdensity=matrix_p_k, response=potential_response, occupations=occupations_p)
       END IF
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_p_k, matrix_p)
-      IF (.NOT. plus_u_with_projectors) CALL cp_fm_release(matrix_p_k)
+      IF (.NOT. plus_u_with_projectors) CALL cp_cfm_release(matrix_p_k)
       CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, matrix_w_k)
       IF (plus_u_with_projectors) THEN
          CALL plus_u_kp_forces(kpoints, density=matrix_p_k, occupations=occupations_p, &
                                w_matrix=matrix_w_k)
          CALL plus_u_kp_forces(kpoints, potential=potential_response, w_matrix=matrix_w_k)
-         CALL cp_fm_release(matrix_p_k)
+         CALL cp_cfm_release(matrix_p_k)
       END IF
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_w_k, matrix_w)
-      CALL cp_fm_release(matrix_w_k)
+      CALL cp_cfm_release(matrix_w_k)
       IF (dft_control%dft_plus_u .AND. dft_control%plus_u_method_id == plus_u_mulliken) THEN
          CALL plus_u_mulliken_response(qs_env, matrix_p, w_matrix=matrix_w)
       END IF
@@ -600,12 +599,12 @@ CONTAINS
       END DO
       z_vector_converged = i_iter <= max_z_iterations
 
-      CALL orbital_basis_matrices_release(direction)
-      CALL orbital_basis_matrices_release(direction_ks_matrix)
-      CALL orbital_basis_matrices_release(kernel_matrix)
-      CALL orbital_basis_matrices_release(lhs_direction)
-      CALL orbital_basis_matrices_release(preconditioned)
-      CALL orbital_basis_matrices_release(residual)
+      CALL cp_cfm_release(direction)
+      CALL cp_cfm_release(direction_ks_matrix)
+      CALL cp_cfm_release(kernel_matrix)
+      CALL cp_cfm_release(lhs_direction)
+      CALL cp_cfm_release(preconditioned)
+      CALL cp_cfm_release(residual)
 
       CALL timestop(handle)
 
@@ -633,9 +632,8 @@ CONTAINS
 
       INTEGER                                            :: handle, ikp_local, ispin, n_ao
       REAL(KIND=dp), ALLOCATABLE                         :: potential_response(:, :)
-      TYPE(cp_cfm_type)                                  :: hubbard_times_coeff
-      TYPE(cp_fm_type)                                   :: transposed
-      TYPE(cp_fm_type), ALLOCATABLE                      :: density_matrix_k(:, :, :)
+      TYPE(cp_cfm_type)                                  :: adjoint, hubbard_times_coeff
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: density_matrix_k(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs, potential_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
@@ -650,18 +648,13 @@ CONTAINS
       !    D(k) ← [D(k) + D(k)ᴴ]/2: D(R) holds only a Hermitian D(k), and the rounding errors in
       !    D(k) - D(k)ᴴ would otherwise grow from one Z-vector iteration to the next; all D(k) of
       !    the k-point group have the matrix structure of the ao_ao_fm_pool of the group
-      CALL cp_fm_create(transposed, density_matrix_k(1, 1, 1)%matrix_struct)
+      CALL cp_cfm_create(adjoint, density_matrix_k(1, 1)%matrix_struct)
       DO ispin = 1, dft_control%nspins
          DO ikp_local = 1, SIZE(matrix_mo, 1)
-            CALL cp_fm_transpose(density_matrix_k(ikp_local, 1, ispin), transposed)
-            CALL cp_fm_scale_and_add(0.5_dp, density_matrix_k(ikp_local, 1, ispin), 0.5_dp, &
-                                     transposed)
-            CALL cp_fm_transpose(density_matrix_k(ikp_local, 2, ispin), transposed)
-            CALL cp_fm_scale_and_add(0.5_dp, density_matrix_k(ikp_local, 2, ispin), -0.5_dp, &
-                                     transposed)
+            CALL cp_cfm_hermitian_part(density_matrix_k(ikp_local, ispin), adjoint)
          END DO
       END DO
-      CALL cp_fm_release(transposed)
+      CALL cp_cfm_release(adjoint)
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, density_matrix_k, &
                                                  density_matrix_rs)
 
@@ -682,7 +675,7 @@ CONTAINS
       ! 4. DFT+U LÖWDIN and TENSORIAL: δv_m = Σ_m' (∂v_m/∂q_m') q_m'[D], q_m[D] the on-site occupations of D_μν(k),
       !    K^Hxc_pq(k)[Y] += Σ_μν C*_μp(k) [ Σ_m B_μm(k) δv_m B*_νm(k) ] C_νq(k)
       IF (dft_control%dft_plus_u .AND. dft_control%plus_u_method_id /= plus_u_mulliken) THEN
-         CALL plus_u_kp_kernel(qs_env, density_matrix_k, potential_response)
+         CALL plus_u_kp_kernel(qs_env, cdensity=density_matrix_k, response=potential_response)
          DO ispin = 1, dft_control%nspins
             DO ikp_local = 1, SIZE(matrix_mo, 1)
                kp => kpoints%kp_env(ikp_local)
@@ -698,7 +691,7 @@ CONTAINS
          END DO
       END IF
 
-      CALL cp_fm_release(density_matrix_k)
+      CALL cp_cfm_release(density_matrix_k)
       CALL dbcsr_deallocate_matrix_set(density_matrix_rs)
       CALL dbcsr_deallocate_matrix_set(potential_rs)
 
@@ -714,46 +707,40 @@ CONTAINS
 !>        with s the occupation of an orbital (as the Bloch density matrix of the SCF).
 !> \param kpoints k points with the orbitals C_μp(k) of the SCF
 !> \param matrix_mo Y_pq(k), indexed (k point of the k-point group, spin)
-!> \param matrix_k real and imaginary part of D_μν(k), indexed (k point of the k-point group,
-!>        1:2, spin), in the layout of the Bloch density matrix of the SCF; created here
+!> \param matrix_k D_μν(k) by local k point and spin, created in the SCF Bloch density layout
 ! **************************************************************************************************
    SUBROUTINE bloch_matrices_from_orbital_basis(kpoints, matrix_mo, matrix_k)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: matrix_mo
-      TYPE(cp_fm_type), ALLOCATABLE, INTENT(OUT)         :: matrix_k(:, :, :)
+      TYPE(cp_cfm_type), ALLOCATABLE, INTENT(OUT)        :: matrix_k(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'bloch_matrices_from_orbital_basis'
 
       COMPLEX(KIND=dp)                                   :: spin_degeneracy
       INTEGER                                            :: handle, ikp_local, ispin, n_ao, &
                                                             nkp_local, nspins
-      TYPE(cp_cfm_type)                                  :: matrix_k_complex, work
+      TYPE(cp_cfm_type)                                  :: work
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       CALL timeset(routineN, handle)
 
       nkp_local = SIZE(matrix_mo, 1)
       nspins = SIZE(matrix_mo, 2)
-      ALLOCATE (matrix_k(nkp_local, 2, nspins))
+      ALLOCATE (matrix_k(nkp_local, nspins))
+      CALL cp_cfm_create(work, kpoints%kp_env(1)%density_struct)
       DO ispin = 1, nspins
          DO ikp_local = 1, nkp_local
             kp => kpoints%kp_env(ikp_local)
             n_ao = kp%mos(ispin)%nao
             spin_degeneracy = CMPLX(kp%mos(ispin)%maxocc, 0.0_dp, KIND=dp)
-            CALL cp_cfm_create(work, matrix_mo(ikp_local, ispin)%matrix_struct)
-            CALL cp_cfm_create(matrix_k_complex, matrix_mo(ikp_local, ispin)%matrix_struct)
+            CALL cp_cfm_create(matrix_k(ikp_local, ispin), kp%density_struct)
             CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, kp%mos(ispin)%cmo_coeff, &
                                matrix_mo(ikp_local, ispin), z_zero, work)
             CALL parallel_gemm('N', 'C', n_ao, n_ao, n_ao, spin_degeneracy, work, &
-                               kp%mos(ispin)%cmo_coeff, z_zero, matrix_k_complex)
-            CALL cp_fm_create(matrix_k(ikp_local, 1, ispin), kp%density_struct)
-            CALL cp_fm_create(matrix_k(ikp_local, 2, ispin), kp%density_struct)
-            CALL cp_cfm_to_fm(matrix_k_complex, matrix_k(ikp_local, 1, ispin), &
-                              matrix_k(ikp_local, 2, ispin))
-            CALL cp_cfm_release(work)
-            CALL cp_cfm_release(matrix_k_complex)
+                               kp%mos(ispin)%cmo_coeff, z_zero, matrix_k(ikp_local, ispin))
          END DO
       END DO
+      CALL cp_cfm_release(work)
 
       CALL timestop(handle)
 
@@ -764,14 +751,14 @@ CONTAINS
 !>        kpoint_density_transform.
 !> \param qs_env ...
 !> \param kpoints ...
-!> \param matrix_k real and imaginary part of D_μν(k), from bloch_matrices_from_orbital_basis
+!> \param matrix_k D_μν(k) from bloch_matrices_from_orbital_basis
 !> \param density_matrix_rs D_μν(R), indexed (spin, cell R); allocated here, the caller
 !>        deallocates it
 ! **************************************************************************************************
    SUBROUTINE density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_k, density_matrix_rs)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(cp_fm_type), DIMENSION(:, :, :), INTENT(IN)   :: matrix_k
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: matrix_k
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'density_matrix_rs_from_bloch_matrices'
@@ -806,14 +793,16 @@ CONTAINS
 
       ALLOCATE (fmwork(2))
       CALL ao_matrix_on_all_ranks_create(kpoints, fmwork(1))
-      CALL ao_matrix_on_all_ranks_create(kpoints, fmwork(2))
       IF (do_kpoints) THEN
+         CALL ao_matrix_on_all_ranks_create(kpoints, fmwork(2))
          CALL kpoint_density_transform(kpoints, density_matrix_rs, .FALSE., matrix_s(1, 1)%matrix, &
-                                       sab_nl, fmwork, pmat_ext=matrix_k)
+                                       sab_nl, fmwork, cpmat_ext=matrix_k)
       ELSE
          ! Γ-only SCF: the single k point is k = 0 and one matrix holds D_μν of all cells R
+         CALL cp_fm_create(fmwork(2), matrix_k(1, 1)%matrix_struct)
          DO ispin = 1, nspins
-            CALL cp_fm_copy_general(matrix_k(1, 1, ispin), fmwork(1), kpoints%para_env)
+            CALL cp_cfm_to_fm(matrix_k(1, ispin), mtargetr=fmwork(2))
+            CALL cp_fm_copy_general(fmwork(2), fmwork(1), kpoints%para_env)
             CALL copy_fm_to_dbcsr(fmwork(1), density_matrix_rs(ispin, 1)%matrix, &
                                   keep_sparsity=.TRUE.)
          END DO
@@ -1277,25 +1266,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE orbital_basis_matrices_create
-
-! **************************************************************************************************
-!> \brief ...
-!> \param matrices indexed (k point of the k-point group, spin)
-! **************************************************************************************************
-   SUBROUTINE orbital_basis_matrices_release(matrices)
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(INOUT)                                   :: matrices
-
-      INTEGER                                            :: ikp_local, ispin
-
-      DO ispin = 1, SIZE(matrices, 2)
-         DO ikp_local = 1, SIZE(matrices, 1)
-            CALL cp_cfm_release(matrices(ikp_local, ispin))
-         END DO
-      END DO
-      DEALLOCATE (matrices)
-
-   END SUBROUTINE orbital_basis_matrices_release
 
 ! **************************************************************************************************
 !> \brief Full matrix n_AO x n_AO distributed over all ranks of the k points (all k-point groups).

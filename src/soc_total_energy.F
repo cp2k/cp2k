@@ -117,7 +117,6 @@ MODULE soc_total_energy
                                               density_matrix_rs_from_bloch_matrices,&
                                               forces_from_relaxed_density_matrix_kp,&
                                               orbital_basis_matrices_create,&
-                                              orbital_basis_matrices_release,&
                                               relaxed_density_matrix_kp_from_z_vector
    USE mathconstants,                   ONLY: gaussi,&
                                               z_one,&
@@ -337,10 +336,10 @@ CONTAINS
          CALL add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff, &
                                                     spinor_occupations)
 
-         CALL orbital_basis_matrices_release(unrelaxed_density_matrix)
-         CALL orbital_basis_matrices_release(unrelaxed_energy_weighted_density_matrix)
-         CALL orbital_basis_matrices_release(relaxed_density_matrix)
-         CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
+         CALL cp_cfm_release(unrelaxed_density_matrix)
+         CALL cp_cfm_release(unrelaxed_energy_weighted_density_matrix)
+         CALL cp_cfm_release(relaxed_density_matrix)
+         CALL cp_cfm_release(energy_weighted_density_matrix)
       END IF
       CALL spinor_coefficients_release(spinor_coeff)
 
@@ -365,9 +364,9 @@ CONTAINS
       REAL(KIND=dp)                                      :: spinor_entropy_term
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
                                                             spinor_occupations(:, :)
+      TYPE(cp_cfm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted_density_matrix
-      TYPE(cp_fm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: energy_weighted_density_matrix_rs, matrix_w
       TYPE(dft_control_type), POINTER                    :: dft_control
 
@@ -395,11 +394,11 @@ CONTAINS
                                                        spinor_energies)
          CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, &
                                                 energy_weighted_density_matrix_k)
-         CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
+         CALL cp_cfm_release(energy_weighted_density_matrix)
          CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, &
                                                     energy_weighted_density_matrix_k, &
                                                     energy_weighted_density_matrix_rs)
-         CALL cp_fm_release(energy_weighted_density_matrix_k)
+         CALL cp_cfm_release(energy_weighted_density_matrix_k)
          DO i_img = 1, dft_control%nimages
             CALL dbcsr_copy(matrix_w(1, i_img)%matrix, &
                             energy_weighted_density_matrix_rs(1, i_img)%matrix)
@@ -440,9 +439,9 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
                                                             spinor_occupations(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: density_matrix_k(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: density_matrix
-      TYPE(cp_fm_type), ALLOCATABLE                      :: density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -491,7 +490,7 @@ CONTAINS
       DO i_img = 1, dft_control%nimages
          CALL dbcsr_copy(scf_env%p_mix_new(1, i_img)%matrix, density_matrix_rs(1, i_img)%matrix)
       END DO
-      CALL cp_fm_release(density_matrix_k)
+      CALL cp_cfm_release(density_matrix_k)
       CALL dbcsr_deallocate_matrix_set(density_matrix_rs)
 
       ! 3. expectation value of the spin-orbit coupling; every Kohn-Sham build adds it to the
@@ -521,7 +520,7 @@ CONTAINS
       END DO
 
       DEALLOCATE (diagonal)
-      CALL orbital_basis_matrices_release(density_matrix)
+      CALL cp_cfm_release(density_matrix)
       CALL spinor_coefficients_release(spinor_coeff)
       IF (.NOT. do_kpoints) CALL kpoint_release(kpoints)
 
@@ -1395,8 +1394,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, down_down, &
                                                             down_up, up_down, up_up
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: spin_density_matrix(:, :)
-      TYPE(cp_fm_type), ALLOCATABLE                      :: p_alpha_k(:, :, :)
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: p_alpha_k(:, :), &
+                                                            spin_density_matrix(:, :)
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: p_alpha
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1449,7 +1448,7 @@ CONTAINS
          CALL bloch_matrices_from_orbital_basis(kpoints, spin_density_matrix(:, i_dim:i_dim), &
                                                 p_alpha_k)
          CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, p_alpha_k, p_alpha)
-         CALL cp_fm_release(p_alpha_k)
+         CALL cp_cfm_release(p_alpha_k)
          DO i_img = 1, nimages
             soc_density_matrix_rs(i_dim, i_img)%matrix => p_alpha(1, i_img)%matrix
             ! f = 1/2 for μ, ν on the same atom

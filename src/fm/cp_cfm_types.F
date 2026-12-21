@@ -55,6 +55,10 @@ MODULE cp_cfm_types
              cp_cfm_to_fm, &
              cp_fm_to_cfm
 
+   INTERFACE cp_cfm_release
+      MODULE PROCEDURE cp_cfm_release, cp_cfm_release_aa2
+   END INTERFACE
+
    INTERFACE cp_cfm_to_cfm
       MODULE PROCEDURE cp_cfm_to_cfm_matrix, & ! a full matrix
          cp_cfm_to_cfm_columns, & ! just a number of columns
@@ -190,6 +194,24 @@ CONTAINS
       matrix%name = ""
       CALL cp_fm_struct_release(matrix%matrix_struct)
    END SUBROUTINE cp_cfm_release
+
+! **************************************************************************************************
+!> \brief Release an allocatable two-dimensional array of complex full matrices.
+!> \param matrices ...
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_release_aa2(matrices)
+      TYPE(cp_cfm_type), ALLOCATABLE, INTENT(INOUT)      :: matrices(:, :)
+
+      INTEGER                                            :: i, j
+
+      IF (.NOT. ALLOCATED(matrices)) RETURN
+      DO j = 1, SIZE(matrices, 2)
+         DO i = 1, SIZE(matrices, 1)
+            CALL cp_cfm_release(matrices(i, j))
+         END DO
+      END DO
+      DEALLOCATE (matrices)
+   END SUBROUTINE cp_cfm_release_aa2
 
 ! **************************************************************************************************
 !> \brief Set all elements of the full matrix to alpha. Besides, set all
