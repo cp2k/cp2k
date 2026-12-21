@@ -109,11 +109,9 @@ option(CP2K_USE_HDF5 "Enable HDF5 support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBFCI "Enable LibFCI active-space solver support"
        ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBINT2 "Enable Libint2 support" ${CP2K_USE_EVERYTHING})
+option(CP2K_USE_LIBTORCH "Enable LibTorch support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBXC "Enable LibXC support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_GAUXC "Enable GauXC support" ${CP2K_USE_EVERYTHING})
-option(CP2K_USE_SKALA_FTORCH "Enable Skala/FTorch support" OFF)
-cmake_dependent_option(CP2K_USE_LIBTORCH "Enable LibTorch support"
-                       ${CP2K_USE_EVERYTHING} "NOT CP2K_USE_SKALA_FTORCH" ON)
 option(CP2K_USE_MPI "Enable MPI support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBXS
        "Enable LIBXS support; required if OpenCL backend enabled"
@@ -159,6 +157,9 @@ cmake_dependent_option(CP2K_USE_OPENPMD "Enable OpenPMD I/O support"
 
 cmake_dependent_option(CP2K_USE_LIBXSMM "Enable LIBXSMM JIT-kernel for LIBXS"
                        ${CP2K_USE_EVERYTHING} "CP2K_USE_LIBXS" OFF)
+
+cmake_dependent_option(CP2K_USE_SKALA_FTORCH "Enable Skala/FTorch support" OFF
+                       "CP2K_USE_LIBTORCH" OFF)
 
 cmake_dependent_option(CP2K_USE_LIBVDWXC "Enable libvdwxc support with SIRIUS"
                        ${CP2K_USE_EVERYTHING} "CP2K_USE_SIRIUS" OFF)
