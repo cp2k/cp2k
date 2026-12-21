@@ -1211,6 +1211,7 @@ CONTAINS
       INTEGER                                            :: handle, ikp, ispin, kplocal, &
                                                             local_channel, nactive, nao, nmo, &
                                                             nspin, nspin_ot, nworkers, spin, thread
+      TYPE(cp_cfm_type), POINTER                         :: c, h
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm_ctx(:)
 
@@ -1244,22 +1245,21 @@ CONTAINS
 
 !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(DYNAMIC, 1) NUM_THREADS(nworkers) IF(nworkers > 1) &
 !$OMP SHARED(kpoints,hc,gemm_ctx,kplocal,nspin,nworkers,restricted_roks) &
-!$OMP PRIVATE(ikp,ispin,spin,thread,kp,nao,nactive)
+!$OMP PRIVATE(ikp,ispin,spin,thread,kp,nao,nactive,c,h)
       DO ikp = 1, kplocal
          DO ispin = 1, nspin
             thread = 1
 !$          thread = omp_get_thread_num() + 1
             kp => kpoints%kp_env(ikp)
             spin = MERGE(1, ispin, restricted_roks)
-            ASSOCIATE (h => kp%ot_hmat(MIN(ispin, SIZE(kp%ot_hmat)))%cfm, &
-                       c => kp%mos(spin)%cmo_coeff, product => hc(ispin, ikp))
-               nao = product%matrix_struct%nrow_global
-               nactive = product%matrix_struct%ncol_global
-               CALL gemm_ctx(thread)%gemm('N', 'N', nao, nactive, nao, z_one, &
-                                          h%local_data, SIZE(h%local_data, 1), &
-                                          c%local_data, SIZE(c%local_data, 1), z_zero, &
-                                          product%local_data, SIZE(product%local_data, 1))
-            END ASSOCIATE
+            h => kp%ot_hmat(MIN(ispin, SIZE(kp%ot_hmat)))%cfm
+            c => kp%mos(spin)%cmo_coeff
+            nao = hc(ispin, ikp)%matrix_struct%nrow_global
+            nactive = hc(ispin, ikp)%matrix_struct%ncol_global
+            CALL gemm_ctx(thread)%gemm('N', 'N', nao, nactive, nao, z_one, &
+                                       h%local_data, SIZE(h%local_data, 1), &
+                                       c%local_data, SIZE(c%local_data, 1), z_zero, &
+                                       hc(ispin, ikp)%local_data, SIZE(hc(ispin, ikp)%local_data, 1))
          END DO
       END DO
 !$OMP END PARALLEL DO

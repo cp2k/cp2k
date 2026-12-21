@@ -341,6 +341,7 @@ CONTAINS
    #:for name, fmtype, field in [('fm', 'cp_fm_type', ''), &
       ('cfm_re', 'cp_cfm_type', '%re'), &
       ('cfm_im', 'cp_cfm_type', '%im')]
+      #:set fm_tile = 'fm%local_data(first_row(row):last_row(row), first_col(col):last_col(col))' + field
 ! **************************************************************************************************
 !> \brief   Copy a BLACS matrix to a dbcsr matrix.
 !>
@@ -432,9 +433,7 @@ CONTAINS
          CALL dbcsr_iterator_start(iter, bc_mat)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             CALL dbcsr_iterator_next_block(iter, row, col, dbcsr_block)
-            ASSOCIATE (tile => fm%local_data(first_row(row):last_row(row), first_col(col):last_col(col)))
-               dbcsr_block(:, :) = tile${field}$
-            END ASSOCIATE
+            dbcsr_block(:, :) = ${fm_tile}$
          END DO
          CALL dbcsr_iterator_stop(iter)
 !$OMP END PARALLEL
@@ -574,9 +573,7 @@ CONTAINS
          CALL dbcsr_iterator_readonly_start(iter, bc_mat)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             CALL dbcsr_iterator_next_block(iter, row, col, dbcsr_block)
-            ASSOCIATE (tile => fm%local_data(first_row(row):last_row(row), first_col(col):last_col(col)))
-               tile${field}$ = dbcsr_block(:, :)
-            END ASSOCIATE
+            ${fm_tile}$ = dbcsr_block(:, :)
          END DO
          CALL dbcsr_iterator_stop(iter)
 !$OMP END PARALLEL

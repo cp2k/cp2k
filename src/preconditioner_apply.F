@@ -99,7 +99,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_preconditioner_complex_batch'
 
       INTEGER                                            :: first, handle, i, j, k, n, nbatch, &
-                                                            nchannels, nworkers
+                                                            nchannels, nworkers, output
       TYPE(complex_preconditioner_work_type), &
          ALLOCATABLE                                     :: work(:)
       TYPE(preconditioner_type), POINTER                 :: p
@@ -144,14 +144,15 @@ CONTAINS
             CALL copy_dbcsr_to_local(matrix_in(1, i)%matrix, matrix_in(2, i)%matrix, work(j)%buffer(:, :, 1))
          END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nbatch) IF(nbatch > 1) &
-!$OMP SHARED(work,preconditioners,first,nbatch,output_scale,pool) PRIVATE(i)
+!$OMP SHARED(work,preconditioners,first,nbatch,output_scale,pool) PRIVATE(i,output)
          DO j = 1, nbatch
             i = first + j - 1
             CALL apply_preconditioner_complex_local(preconditioners(i)%preconditioner, work(j), pool%worker(j))
             IF (PRESENT(output_scale)) THEN
-               ASSOCIATE (res => work(j)%buffer(:, :, work(j)%output))
-                  IF (output_scale(i) /= 1.0_dp) res(:, :) = output_scale(i)*res
-               END ASSOCIATE
+               IF (output_scale(i) /= 1.0_dp) THEN
+                  output = work(j)%output
+                  work(j)%buffer(:, :, output) = output_scale(i)*work(j)%buffer(:, :, output)
+               END IF
             END IF
          END DO
 !$OMP END PARALLEL DO
