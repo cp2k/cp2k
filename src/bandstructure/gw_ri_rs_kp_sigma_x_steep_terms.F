@@ -25,11 +25,11 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type,&
                                               cp_3d_c_p_type
    USE cp_cfm_types,                    ONLY: cp_cfm_get_submatrix
+   USE gaunt_coefficients,              ONLY: real_gaunt_coefficients
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_coulomb_2c,               ONLY: basis_fourier_transforms
    USE lebedev,                         ONLY: get_number_of_lebedev_grid,&
-                                              init_lebedev_grids,&
                                               lebedev_grid
    USE mathconstants,                   ONLY: fourpi,&
                                               gaussi,&
@@ -41,6 +41,7 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE mathlib,                         ONLY: diamat_all,&
                                               inv_3x3
    USE message_passing,                 ONLY: mp_para_env_type
+   USE orbital_pointers,                ONLY: init_orbital_pointers
    USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: qs_environment_type
@@ -65,9 +66,10 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
              compensation_potential_adjoint, coulomb_of_ri_functions_and_compensation_gaussians, &
              coulomb_potential_at_grid_points, exchange_grid_blocks_and_columns
 
-   ! compensation charges of the pair densities with a steep function: multipoles l <= 2 (9 per
-   ! atom)
-   INTEGER, PARAMETER, PRIVATE                          :: n_lm_compensation = 9
+   ! compensation charges of the pair densities with a steep function: multipoles l <= 2, (l, m) per atom
+   INTEGER, PARAMETER, PRIVATE                          :: l_max_compensation = 2, &
+                                                           n_lm_compensation = (l_max_compensation + 1)**2
+   INTEGER, PARAMETER, PRIVATE :: l_of_lm_compensation(n_lm_compensation) = [0, 1, 1, 1, 2, 2, 2, 2, 2]
    ! largest l and number of radial points of the one-centre expansion around an atom
    INTEGER, PARAMETER, PRIVATE                          :: l_one_centre = 6, n_radial_one_centre = 250
    ! exponent of the compensation Gaussians (bohr⁻²)
@@ -229,8 +231,7 @@ CONTAINS
       END DO
       CALL env%sum(coulomb_mesh)
       ! the q → 0 head takes v_M of the shifted mesh; the charges of ĝ at q = 0 (class 1) need N_k (v_M - v_M^shifted)
-      charges(:) = compensation_gaussians_of_atoms_fourier([0.0_dp, 0.0_dp, 0.0_dp], atom_positions, &
-                                                           compensation_exponent)
+      CALL compensation_gaussians_fourier([0.0_dp, 0.0_dp, 0.0_dp], atom_positions, compensation_exponent, g=charges)
       CALL zgerc(n_comp, n_comp, CMPLX(REAL(n_kp_scf, dp)*(madelung - madelung_shifted), 0.0_dp, KIND=dp), &
                  charges, 1, charges, 1, coulomb_mesh(:, :, 1), n_comp)
       IF (PRESENT(dE_dR)) ALLOCATE (coulomb_adjoint(n_comp, n_comp, n_kp_scf), SOURCE=z_zero)
@@ -635,7 +636,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE :: adjoint_R(:, :, :), coulomb_kernel(:, :, :), dphi(:, :, :), &
          f_h(:, :), gaunt(:, :, :), grid_points(:, :), grid_weight(:, :), hard(:, :), &
          own_k_frac(:, :), phi(:, :), psi_radial(:, :), radial_basis(:, :, :), radial_map(:, :), &
-         radius(:), unit_vectors(:, :), y_lm_weighted(:, :)
+         radius(:), y_lm_weighted(:, :)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
@@ -657,9 +658,9 @@ CONTAINS
          CALL one_centre_expansion_of_ao_functions(bs_env, atom_positions(:, i_atom), is_hard, &
                                                    l_one_centre, n_radial_one_centre, radius, &
                                                    coulomb_kernel, gaunt, n_rad, radial_basis, &
-                                                   cell_3c, hard, unit_vectors=unit_vectors, &
+                                                   cell_3c, hard, grid_points=grid_points, &
                                                    y_lm_weighted=y_lm_weighted)
-         n_angular = SIZE(unit_vectors, 2)
+         n_angular = SIZE(y_lm_weighted, 2)
          n_points = n_radial_one_centre*n_angular
          n_c = SIZE(hard, 1)
          log_step = LOG(radius(2)/radius(1))
@@ -707,14 +708,8 @@ CONTAINS
          END IF
          CALL cell_sums_of_distributed_kpoints(env, own_k_frac, adjoint_k, cells, adjoint_R)
 
-         ALLOCATE (grid_points(3, n_points), phi(n_points, n_ao), dphi(3, n_points, n_ao), &
-                   psi_radial(n_grid_radial, n_ao), grid_weight(n_points, n_ao))
-         DO i_radial = 1, n_radial_one_centre
-            DO i = 1, n_angular
-               grid_points(:, (i_radial - 1)*n_angular + i) = atom_positions(:, i_atom) + &
-                                                              radius(i_radial)*unit_vectors(:, i)
-            END DO
-         END DO
+         ALLOCATE (phi(n_points, n_ao), dphi(3, n_points, n_ao), psi_radial(n_grid_radial, n_ao), &
+                   grid_weight(n_points, n_ao))
          DO i_used = 1, SIZE(cells, 2)
             CALL ao_values_of_full_basis(bs_env, grid_points, cell_3c(i_used), phi, dphi)
             CALL dgemm('N', 'N', n_grid_radial, n_ao, n_ch_atom + n_c, 1.0_dp, radial_map, n_grid_radial, &
@@ -1841,13 +1836,13 @@ CONTAINS
 !> \param hard coefficients of the steep functions of atom a in cell 0 (local function, AO)
 !> \param valence_cells coefficients of the valence functions of the cells R of this rank (local
 !>        function, AO, cell); without it only the steep functions of cell 0 are expanded
-!> \param unit_vectors r̂_a of the angular grid
+!> \param grid_points points r_i r̂_a + R_A of the atom grid, index (i-1) n_angular + a
 !> \param y_lm_weighted 4π w_a Y_lm(r̂_a)
 ! **************************************************************************************************
    SUBROUTINE one_centre_expansion_of_ao_functions(bs_env, atom_position, is_hard, l_function, &
                                                    n_radial, radius, &
                                                    coulomb_kernel, gaunt, n_rad, radial_basis, &
-                                                   used_cells, hard, valence_cells, unit_vectors, &
+                                                   used_cells, hard, valence_cells, grid_points, &
                                                    y_lm_weighted)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), INTENT(IN)                          :: atom_position(3)
@@ -1860,7 +1855,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: used_cells(:)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: hard(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: valence_cells(:, :, :), &
-                                                            unit_vectors(:, :), y_lm_weighted(:, :)
+                                                            grid_points(:, :), y_lm_weighted(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'one_centre_expansion_of_ao_functions'
       REAL(KIND=dp), PARAMETER :: eps_hard_round_off = 1.0E-10_dp, eps_radial_basis = 1.0E-14_dp
@@ -1873,8 +1868,8 @@ CONTAINS
       LOGICAL, ALLOCATABLE                               :: is_steep(:)
       REAL(KIND=dp)                                      :: ao_radius
       REAL(KIND=dp), ALLOCATABLE :: d_ll(:, :, :), eigenvalues(:, :), f(:, :, :), &
-         grid_points(:, :), own_cells(:, :, :), unit_vectors_atom(:, :), volume_weights(:), &
-         y(:, :), y_lm_atom(:, :)
+         grid_points_atom(:, :), own_cells(:, :, :), unit_vectors(:, :), y_lm_atom(:, :)
+      REAL(KIND=dp), POINTER                             :: gaunt_coefficients(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
@@ -1885,28 +1880,18 @@ CONTAINS
       ! steep functions of all atoms
       ALLOCATE (is_steep(n_ao), SOURCE=.TRUE.)
       is_steep(bs_env%valence_aos) = .FALSE.
-      CALL atom_grid_and_coulomb_kernel(n_radial, 2*l_function, radius, unit_vectors_atom, &
-                                        volume_weights, &
-                                        y_lm_atom, coulomb_kernel)
-      n_angular = SIZE(unit_vectors_atom, 2)
-      ALLOCATE (y(n_angular, n_a), gaunt(n_a, n_a, SIZE(y_lm_atom, 1)))
-      DO a = 1, n_a
-         y(:, a) = y_lm_atom(a, :)/(SQRT(fourpi)*y_lm_atom(1, :))
-      END DO
-      DO lm = 1, SIZE(y_lm_atom, 1)
-         DO b = 1, n_a
-            DO a = 1, n_a
-               gaunt(a, b, lm) = SUM(y_lm_atom(lm, :)*y(:, a)*y(:, b))
-            END DO
-         END DO
-      END DO
-      WHERE (ABS(gaunt) < 1.0E-12_dp) gaunt = 0.0_dp
-      ALLOCATE (grid_points(3, n_radial*n_angular))
+      CALL atom_grid_and_coulomb_kernel(n_radial, 2*l_function, radius, unit_vectors, y_lm_atom, &
+                                        coulomb_kernel)
+      CALL init_orbital_pointers(2*l_function)
+      CALL real_gaunt_coefficients(gaunt_coefficients, l_function, l_function, 2*l_function)
+      ALLOCATE (gaunt, SOURCE=gaunt_coefficients)
+      DEALLOCATE (gaunt_coefficients)
+      n_angular = SIZE(unit_vectors, 2)
+      ALLOCATE (grid_points_atom(3, n_radial*n_angular))
       DO i_radial = 1, n_radial
          DO i_angular = 1, n_angular
-            grid_points(:, &
-                        (i_radial - 1)*n_angular + i_angular) = atom_position &
-                                                    + radius(i_radial)*unit_vectors_atom(:, i_angular)
+            grid_points_atom(:, (i_radial - 1)*n_angular + i_angular) = atom_position + &
+                                                                        radius(i_radial)*unit_vectors(:, i_angular)
          END DO
       END DO
 
@@ -1929,7 +1914,7 @@ CONTAINS
                            < ao_radius + radius(n_radial)
          END DO
          IF (.NOT. reaches_grid) CYCLE
-         CALL radial_functions_of_cell(bs_env, grid_points, i_R, is_hard, y_lm_atom, f)
+         CALL radial_functions_of_cell(bs_env, grid_points_atom, i_R, is_hard, y_lm_atom, f)
          IF (ALL(f == 0.0_dp)) CYCLE
          cell_is_used(i_R) = 1
          DO a = 1, n_a
@@ -1964,7 +1949,7 @@ CONTAINS
       DO i_cell = 1, SIZE(used_cells)
          IF (.NOT. PRESENT(valence_cells) .AND. ANY(cells(:, i_cell) /= 0)) CYCLE
          i_own = MIN(i_cell, SIZE(own_cells, 3))
-         CALL radial_functions_of_cell(bs_env, grid_points, used_cells(i_cell), is_hard, &
+         CALL radial_functions_of_cell(bs_env, grid_points_atom, used_cells(i_cell), is_hard, &
                                        y_lm_atom, f)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
          !$OMP SHARED(f, i_own, n_a, n_rad, own_cells, radial_basis) &
@@ -1988,7 +1973,7 @@ CONTAINS
          WHERE (ABS(hard(:, b)) < eps_hard_round_off*MAXVAL(ABS(hard(:, b)))) hard(:, b) = 0.0_dp
       END DO
 
-      IF (PRESENT(unit_vectors)) CALL MOVE_ALLOC(unit_vectors_atom, unit_vectors)
+      IF (PRESENT(grid_points)) CALL MOVE_ALLOC(grid_points_atom, grid_points)
       IF (PRESENT(y_lm_weighted)) CALL MOVE_ALLOC(y_lm_atom, y_lm_weighted)
 
       CALL timestop(handle)
@@ -2224,9 +2209,9 @@ CONTAINS
          last_of(a) = first_of(a) + n_rad(l_of(a)) - 1
       END DO
 
-      ALLOCATE (kernel_vs(n_r, n_r, 0:2), kernel_ss(n_r, n_r, 0:2), gauss(n_r), moment(n_r), &
-                v_gauss(n_r))
-      DO l = 0, 2
+      ALLOCATE (kernel_vs(n_r, n_r, 0:l_max_compensation), kernel_ss(n_r, n_r, 0:l_max_compensation), &
+                gauss(n_r), moment(n_r), v_gauss(n_r))
+      DO l = 0, l_max_compensation
          gauss(:) = 2.0_dp*compensation_exponent**(l + 1.5_dp)/GAMMA(l + 1.5_dp) &
                     *radius**l*EXP(-compensation_exponent*radius**2)
          moment(:) = log_step*radius**(3 + l)
@@ -2371,7 +2356,7 @@ CONTAINS
                   CALL dgemm('N', 'T', n_r, n_r, n_cols, 1.0_dp, u_m, n_r, &
                              radial_stack(:, first_col(kernel)), n_r, 0.0_dp, on_grid, n_r)
                END IF
-               IF (l > 2) THEN
+               IF (l > l_max_compensation) THEN
                   x(:, :) = x + coulomb_kernel(:, :, l)*on_grid
                ELSE IF (kernel == 1) THEN
                   x(:, :) = x + kernel_vs(:, :, l)*on_grid
@@ -2406,15 +2391,13 @@ CONTAINS
 !> \param l_max ...
 !> \param radius r_i
 !> \param unit_vectors r̂_a
-!> \param volume_weights h r_i³ 4π w_a, index (i-1) n_angular + a
 !> \param y_lm_weighted 4π w_a Y_lm(r̂_a), lm = l² + l + m + 1
 !> \param coulomb_kernel K_l(r_i, r_j)
 ! **************************************************************************************************
-   SUBROUTINE atom_grid_and_coulomb_kernel(n_radial, l_max, radius, unit_vectors, volume_weights, &
-                                           y_lm_weighted, coulomb_kernel)
+   SUBROUTINE atom_grid_and_coulomb_kernel(n_radial, l_max, radius, unit_vectors, y_lm_weighted, &
+                                           coulomb_kernel)
       INTEGER, INTENT(IN)                                :: n_radial, l_max
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: radius(:), unit_vectors(:, :), &
-                                                            volume_weights(:), &
                                                             y_lm_weighted(:, :), &
                                                             coulomb_kernel(:, :, :)
 
@@ -2424,18 +2407,15 @@ CONTAINS
                                                             lebedev_number, m, n_angular
       REAL(KIND=dp)                                      :: log_step
 
-      IF (.NOT. ASSOCIATED(lebedev_grid(1)%r)) CALL init_lebedev_grids()
       lebedev_number = get_number_of_lebedev_grid(l=2*l_max + 9)
       n_angular = lebedev_grid(lebedev_number)%n
       ALLOCATE (unit_vectors(3, n_angular))
       unit_vectors(:, :) = lebedev_grid(lebedev_number)%r(:, 1:n_angular)
 
       log_step = LOG(r_max/r_min)/REAL(n_radial - 1, dp)
-      ALLOCATE (radius(n_radial), volume_weights(n_radial*n_angular))
+      ALLOCATE (radius(n_radial))
       DO i_radial = 1, n_radial
          radius(i_radial) = r_min*EXP(REAL(i_radial - 1, dp)*log_step)
-         volume_weights((i_radial - 1)*n_angular + 1:i_radial*n_angular) = &
-            log_step*radius(i_radial)**3*fourpi*lebedev_grid(lebedev_number)%w(1:n_angular)
       END DO
       ALLOCATE (coulomb_kernel(n_radial, n_radial, 0:l_max))
       DO l = 0, l_max
@@ -2490,7 +2470,7 @@ CONTAINS
       DO i_G = 1, SIZE(K_vectors, 2)
          K = NORM2(K_vectors(:, i_G))
          IF (K < K_zero_threshold) CYCLE
-         g_tilde(:) = compensation_gaussians_of_atoms_fourier(K_vectors(:, i_G), atom_positions, exponent)
+         CALL compensation_gaussians_fourier(K_vectors(:, i_G), atom_positions, exponent, g=g_tilde)
          CALL zgerc(n_comp, n_comp, CMPLX(fourpi/(bs_env%ri_rs%cell%deth*K**2), 0.0_dp, KIND=dp), &
                     g_tilde, 1, g_tilde, 1, coulomb, n_comp)
       END DO
@@ -2539,8 +2519,8 @@ CONTAINS
             K = NORM2(K_vectors(:, i_G))
             IF (K < K_zero_threshold) CYCLE
             kappa = fourpi/(bs_env%ri_rs%cell%deth*K**2)
-            g_tilde(:) = compensation_gaussians_of_atoms_fourier(K_vectors(:, i_G), atom_positions, &
-                                                                 compensation_exponent)
+            CALL compensation_gaussians_fourier(K_vectors(:, i_G), atom_positions, compensation_exponent, &
+                                                g_tilde, g_gradient)
             y_g(:) = MATMUL(coulomb_adjoint(:, :, cls), g_tilde)
             g_conjugate_y(:) = MATMUL(CONJG(g_tilde), coulomb_adjoint(:, :, cls))
             energy_K = kappa*REAL(SUM(CONJG(g_tilde)*y_g), KIND=dp)
@@ -2554,7 +2534,6 @@ CONTAINS
                                   AIMAG(SUM(g_conjugate_y(first + 1:first + n_lm_compensation)* &
                                             g_tilde(first + 1:first + n_lm_compensation)))
             END DO
-            g_gradient(:, :) = compensation_gaussians_of_atoms_fourier_gradient(K_vectors(:, i_G), atom_positions)
             DO j = 1, 3
                gradient_K(j) = kappa*REAL(SUM(CONJG(g_gradient(:, j))*y_g) + &
                                           SUM(g_conjugate_y*g_gradient(:, j)), KIND=dp)
@@ -2644,8 +2623,9 @@ CONTAINS
                IF (K < K_zero_threshold) THEN
                   kernel_times_g_tilde(:, i_K) = z_zero
                ELSE
-                  kernel_times_g_tilde(:, i_K) = fourpi/(bs_env%ri_rs%cell%deth*K**2)* &
-                                            compensation_gaussians_of_atoms_fourier(K_vector, atom_positions, compensation_exponent)
+                  CALL compensation_gaussians_fourier(K_vector, atom_positions, compensation_exponent, &
+                                                      g=kernel_times_g_tilde(:, i_K))
+                  kernel_times_g_tilde(:, i_K) = fourpi/(bs_env%ri_rs%cell%deth*K**2)*kernel_times_g_tilde(:, i_K)
                END IF
                IF (.NOT. PRESENT(adjoint) .OR. K < K_zero_threshold) CYCLE
                ! Y g̃ κ and Yᵀ φ̃*
@@ -2664,8 +2644,9 @@ CONTAINS
                                                y_f(c + 1:c + n_lm_compensation)))
                END DO
                ! ∂(κ g̃_c)/∂K_j at fixed phase, κ = 4π/(Ω K²)
-               kernel_gradient(:, :) = fourpi/(bs_env%ri_rs%cell%deth*K**2)* &
-                                       compensation_gaussians_of_atoms_fourier_gradient(K_vector, atom_positions)
+               CALL compensation_gaussians_fourier(K_vector, atom_positions, compensation_exponent, &
+                                                   gradient=kernel_gradient)
+               kernel_gradient(:, :) = fourpi/(bs_env%ri_rs%cell%deth*K**2)*kernel_gradient
                DO j = 1, 3
                   gradient_K(j) = REAL(SUM(ri_gradient(:, j, i_K)*y_g) + SUM(kernel_gradient(:, j)*y_f), KIND=dp)
                END DO
@@ -2679,54 +2660,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE coulomb_of_ri_functions_and_compensation_gaussians
-
-! **************************************************************************************************
-!> \brief Fourier transforms g̃_c(K) = ∫ e^{-iK·r} g_c(r - R_a) dr of the compensation Gaussians
-!>        of all atoms a, c = 9 (a - 1) + lm.
-!> \param K_vector ...
-!> \param atom_positions R_a
-!> \param exponent α
-!> \return g̃_c(K)
-! **************************************************************************************************
-   FUNCTION compensation_gaussians_of_atoms_fourier(K_vector, atom_positions, exponent) RESULT(g)
-      REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), atom_positions(:, :), &
-                                                            exponent
-      COMPLEX(KIND=dp) :: g(n_lm_compensation*SIZE(atom_positions, 2))
-
-      COMPLEX(KIND=dp)                                   :: g_origin(n_lm_compensation)
-      INTEGER                                            :: a
-
-      g_origin(:) = compensation_gaussians_fourier(K_vector, exponent)*(-gaussi)**[0, 1, 1, 1, 2, 2, 2, 2, 2]
-      DO a = 1, SIZE(atom_positions, 2)
-         g(n_lm_compensation*(a - 1) + 1:n_lm_compensation*a) = &
-            g_origin*EXP(-gaussi*DOT_PRODUCT(K_vector, atom_positions(:, a)))
-      END DO
-
-   END FUNCTION compensation_gaussians_of_atoms_fourier
-
-! **************************************************************************************************
-!> \brief ∂g̃_c(K)/∂K_j of the compensation Gaussians of all atoms at fixed phases e^{-iK·R_a}.
-!> \param K_vector ...
-!> \param atom_positions R_a
-!> \return ∂g̃_c/∂K_j, indexed (c, j)
-! **************************************************************************************************
-   FUNCTION compensation_gaussians_of_atoms_fourier_gradient(K_vector, atom_positions) RESULT(gradient)
-      REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), atom_positions(:, :)
-      COMPLEX(KIND=dp) :: gradient(n_lm_compensation*SIZE(atom_positions, 2), 3)
-
-      COMPLEX(KIND=dp) :: gradient_origin(n_lm_compensation, 3)
-      INTEGER                                            :: a, j
-
-      gradient_origin(:, :) = compensation_gaussians_fourier_gradient(K_vector, compensation_exponent)
-      DO j = 1, 3
-         gradient_origin(:, j) = gradient_origin(:, j)*(-gaussi)**[0, 1, 1, 1, 2, 2, 2, 2, 2]
-      END DO
-      DO a = 1, SIZE(atom_positions, 2)
-         gradient(n_lm_compensation*(a - 1) + 1:n_lm_compensation*a, :) = &
-            gradient_origin*EXP(-gaussi*DOT_PRODUCT(K_vector, atom_positions(:, a)))
-      END DO
-
-   END FUNCTION compensation_gaussians_of_atoms_fourier_gradient
 
 ! **************************************************************************************************
 !> \brief Adds the strain derivative of one reciprocal-space term E_K ∝ 1/(Ω K²) to -dE/dε:
@@ -2863,44 +2796,54 @@ CONTAINS
    END SUBROUTINE madelung_constant_of_bvk_supercell
 
 ! **************************************************************************************************
-!> \brief Fourier transform of the compensation Gaussians without the factor (-i)^l,
-!>        g̃_lm(K) = (-i)^l 4π Y_lm(K̂) K^l exp(-K²/4α)/(2l+1)!!.
+!> \brief Fourier transforms g̃_c(K) = ∫ e^{-iK·r} g_c(r - R_a) dr of the compensation Gaussians of
+!>        all atoms a, c = n_lm_compensation (a - 1) + lm,
+!>
+!>           g̃_c(K) = (-i)^l 4π Y_lm(K̂) K^l exp(-K²/4α)/(2l+1)!! e^{-iK·R_a},
+!>
+!>        and their gradient ∂g̃_c/∂K_j at fixed phases e^{-iK·R_a}. The solid harmonics are
+!>        polynomials of degree l <= 2 in K, so their central difference is exact for any step.
 !> \param K_vector ...
+!> \param atom_positions R_a
 !> \param exponent α
-!> \return 4π Y_lm(K̂) K^l exp(-K²/4α)/(2l+1)!!
+!> \param g g̃_c(K)
+!> \param gradient ∂g̃_c/∂K_j, indexed (c, j)
 ! **************************************************************************************************
-   FUNCTION compensation_gaussians_fourier(K_vector, exponent) RESULT(g)
-      REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), exponent
-      REAL(KIND=dp)                                      :: g(n_lm_compensation)
+   SUBROUTINE compensation_gaussians_fourier(K_vector, atom_positions, exponent, g, gradient)
+      REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), atom_positions(:, :), &
+                                                            exponent
+      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: g(:), gradient(:, :)
 
-      g(:) = solid_harmonics_of_compensation(K_vector)*EXP(-SUM(K_vector**2)/(4.0_dp*exponent))
-
-   END FUNCTION compensation_gaussians_fourier
-
-! **************************************************************************************************
-!> \brief Gradient ∂/∂K_j of compensation_gaussians_fourier. The solid harmonics are polynomials of
-!>        degree l <= 2 in K, so their central difference is exact for any step.
-!> \param K_vector ...
-!> \param exponent α
-!> \return ∂/∂K_j [4π Y_lm(K̂) K^l exp(-K²/4α)/(2l+1)!!], indexed (lm, j)
-! **************************************************************************************************
-   FUNCTION compensation_gaussians_fourier_gradient(K_vector, exponent) RESULT(gradient)
-      REAL(KIND=dp), INTENT(IN)                          :: K_vector(3), exponent
-      REAL(KIND=dp)                                      :: gradient(n_lm_compensation, 3)
-
-      INTEGER                                            :: j
-      REAL(KIND=dp)                                      :: gaussian, step(3)
+      COMPLEX(KIND=dp)                                   :: phase(n_lm_compensation)
+      INTEGER                                            :: a, c, j
+      REAL(KIND=dp) :: gaussian, solid_harmonics(n_lm_compensation), &
+         solid_harmonics_gradient(n_lm_compensation, 3), step(3)
 
       gaussian = EXP(-SUM(K_vector**2)/(4.0_dp*exponent))
-      DO j = 1, 3
-         step(:) = 0.0_dp
-         step(j) = solid_harmonics_step
-         gradient(:, j) = gaussian*(solid_harmonics_of_compensation(K_vector + step) - &
-                                    solid_harmonics_of_compensation(K_vector - step))/(2.0_dp*solid_harmonics_step) - &
-                          K_vector(j)/(2.0_dp*exponent)*solid_harmonics_of_compensation(K_vector)*gaussian
+      solid_harmonics(:) = solid_harmonics_of_compensation(K_vector)
+      IF (PRESENT(gradient)) THEN
+         DO j = 1, 3
+            step(:) = 0.0_dp
+            step(j) = solid_harmonics_step
+            solid_harmonics_gradient(:, j) = gaussian*((solid_harmonics_of_compensation(K_vector + step) - &
+                                                        solid_harmonics_of_compensation(K_vector - step))/ &
+                                                       (2.0_dp*solid_harmonics_step) - &
+                                                       K_vector(j)/(2.0_dp*exponent)*solid_harmonics)
+         END DO
+      END IF
+      solid_harmonics(:) = gaussian*solid_harmonics
+      DO a = 1, SIZE(atom_positions, 2)
+         c = n_lm_compensation*(a - 1)
+         phase(:) = (-gaussi)**l_of_lm_compensation*EXP(-gaussi*DOT_PRODUCT(K_vector, atom_positions(:, a)))
+         IF (PRESENT(g)) g(c + 1:c + n_lm_compensation) = phase*solid_harmonics
+         IF (PRESENT(gradient)) THEN
+            DO j = 1, 3
+               gradient(c + 1:c + n_lm_compensation, j) = phase*solid_harmonics_gradient(:, j)
+            END DO
+         END IF
       END DO
 
-   END FUNCTION compensation_gaussians_fourier_gradient
+   END SUBROUTINE compensation_gaussians_fourier
 
 ! **************************************************************************************************
 !> \brief Solid harmonics 4π Y_lm(K̂) K^l/(2l+1)!!, l <= 2, of the compensation Gaussians.
@@ -2911,16 +2854,17 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: K_vector(3)
       REAL(KIND=dp)                                      :: s(n_lm_compensation)
 
-      REAL(KIND=dp), PARAMETER :: double_factorial(0:2) = [1.0_dp, 3.0_dp, 15.0_dp]
+      REAL(KIND=dp), PARAMETER :: &
+         double_factorial(0:l_max_compensation) = [1.0_dp, 3.0_dp, 15.0_dp]
 
       INTEGER                                            :: l, lm, m
       REAL(KIND=dp)                                      :: K
 
       K = NORM2(K_vector)
-      DO l = 0, 2
+      DO l = 0, l_max_compensation
          DO m = -l, l
             lm = l**2 + l + m + 1
-            CALL y_lm(K_vector/MAX(K, 1.0E-12_dp), s(lm), l, m)
+            CALL y_lm(K_vector/MAX(K, K_zero_threshold), s(lm), l, m)
             s(lm) = fourpi*s(lm)*K**l/double_factorial(l)
          END DO
       END DO
