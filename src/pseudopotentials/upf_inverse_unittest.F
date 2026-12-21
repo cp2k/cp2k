@@ -268,7 +268,7 @@ CONTAINS
 
       COMPLEX(dp)                                        :: dg(nf, nb, 3), dv(nf, nb), g(nf, nb, 3), &
                                                             gss(nf, nb, 3, 2), other(nf, nb), &
-                                                            v(nf, nb), vs(nf, nb, 2)
+                                                            phase, v(nf, nb), vs(nf, nb, 2)
       INTEGER                                            :: axis, ico, image, images(3, 3), row, &
                                                             side, translated_images(3, 3)
       REAL(dp) :: bloch(3), cell(3, 3), center(3), dc(3, 3), dcenter(3), dk(3), dpnt(3, nf), &
@@ -354,6 +354,20 @@ CONTAINS
       END DO
       CALL gaussian_basis_fields_periodic(basis, x, center + cell(:, 1), cell, translated_images, bloch, other)
       CALL check(MAXVAL(ABS(other - EXP(CMPLX(0.0_dp, -2*pi*bloch(1), dp))*v)), 'native Gaussian lattice representative')
+      ! With r^2 <= 5, image 1 contributes everywhere, image 2 nowhere and image 3 only at the last point.
+      CALL gaussian_basis_fields_evaluate(basis, x - SPREAD(center, 2, nf), value, gradient)
+      xp(:, nf) = x(:, nf) - center - MATMUL(cell, REAL(images(:, 3), dp))
+      samples(:, :, 1) = 0.0_dp
+      gs(:, :, :, 1) = 0.0_dp
+      CALL gaussian_basis_fields_evaluate(basis, xp(:, nf:nf), samples(nf:nf, :, 1), gs(nf:nf, :, :, 1))
+      CALL gaussian_basis_fields_periodic(basis, x, center, cell, images, bloch, v, g, dv, dg, &
+                                          reduced_k_response=dk, cutoff_squared=5.0_dp)
+      phase = EXP(CMPLX(0.0_dp, 2*pi*DOT_PRODUCT(bloch, REAL(images(:, 3), dp)), dp))
+      CALL check(MAXVAL(ABS(v - value - phase*samples(:, :, 1))), 'screened Gaussian Bloch sum')
+      CALL check(MAXVAL(ABS(g - gradient - phase*gs(:, :, :, 1))), 'screened Gaussian Bloch gradient')
+      phase = phase*CMPLX(0.0_dp, 2*pi*DOT_PRODUCT(dk, REAL(images(:, 3), dp)), dp)
+      CALL check(MAXVAL(ABS(dv - phase*samples(:, :, 1))), 'screened Gaussian phase response')
+      CALL check(MAXVAL(ABS(dg - phase*gs(:, :, :, 1))), 'screened Gaussian gradient phase response')
       CALL deallocate_gto_basis_set(basis)
    END SUBROUTINE check_gaussian_fields
 
