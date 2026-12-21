@@ -29,7 +29,6 @@ MODULE qs_scf_loop_utils
                                               dbcsr_set,&
                                               dbcsr_type
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
-                                              dbcsr_get_diag,&
                                               dbcsr_scale_by_vector
    USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
                                               copy_dbcsr_to_cfm,&
@@ -744,13 +743,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_loop_do_ot_kp'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: roks_occupation(:)
-      INTEGER :: energy_spin, energy_start, first_channel, handle, ikpoint, ispin, local_channel, &
-         local_kpoint, nactive, nao, nkpoint, nlocal_channels, nmo, nocc, nspin_energy, nspin_ot, &
-         physical_spin
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: projected(:, :, :), roks_occupation(:)
+      INTEGER :: energy_spin, energy_start, first_channel, handle, i, ikpoint, ispin, &
+         local_channel, local_kpoint, nactive, nao, nkpoint, nlocal_channels, nmo, nocc, &
+         nspin_energy, nspin_ot, physical_spin
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL :: local_orbitals, need_gradient, ot_gradient_prepared, physical_base_state, &
-         restart_history, restricted_roks, store_history, unweighted_search, use_real_wfn
+         prepare_response, restart_history, restricted_roks, store_history, unweighted_search, &
+         use_real_wfn
       REAL(KIND=dp)                                      :: trial_kTS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_scaling_factor, trial_mu
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: trial_eigenvalues, trial_occupation
@@ -831,6 +831,14 @@ CONTAINS
       CALL ot_mini_prepare(local_ot_env, restart_history, para_env_inter_kp)
       need_gradient = .NOT. local_ot_env(1)%energy_only .OR. restart_history
       unweighted_search = local_ot_env(1)%settings%occupation_preconditioner .OR. local_ot_env(1)%optimize_virtuals
+
+      store_history = .FALSE.
+      prepare_response = .FALSE.
+      IF (physical_base_state) THEN
+         CALL get_mo_set(kp%mos(1), nmo=nmo)
+         CALL qs_scf_kp_schedule_rotation_response(local_ot_env, nmo, store_history, prepare_response)
+         IF (prepare_response .AND. .NOT. restricted_roks) ALLOCATE (projected(nmo, nmo, nlocal_channels))
+      END IF
 
       ! All k-point groups read H(k) from the cache, including a single distributed group.
       ! Fixed-occupation energy-only trials need no H(k) and can reuse the stored S(k).
@@ -937,18 +945,18 @@ CONTAINS
             END DO
             IF (restricted_roks) DEALLOCATE (roks_occupation)
 
-            ! Only the OT minimizer uses separate real and imaginary DBCSR matrices.
-            IF (local_ot_env(local_channel)%settings%do_ener) THEN
-               CALL cp_cfm_create(chc, hc%matrix_struct, nrow=nactive, ncol=nactive, set_zero=.TRUE.)
+            ! Reuse H*C before occupation scaling. Only the finite rotation response
+            ! needs off-diagonal elements. ROKS projects each physical spin separately.
+            IF (ALLOCATED(projected)) THEN
+               CALL cp_cfm_create(chc, hc%matrix_struct, nrow=nactive, ncol=nactive)
                CALL parallel_gemm('C', 'N', nactive, nactive, nao, z_one, c, hc, z_zero, chc)
-               CALL copy_cfm_to_dbcsr(chc, local_ot_env(local_channel)%rot_mat_chc, &
-                                      local_ot_env(local_channel)%rot_mat_chc_im)
+               CALL cp_cfm_get_submatrix(chc, projected(:, :, local_channel))
                CALL cp_cfm_release(chc)
-               IF (.NOT. restricted_roks) THEN
-                  CALL dbcsr_get_diag(local_ot_env(local_channel)%rot_mat_chc, &
-                                      local_ot_env(local_channel)%ener_rayleigh)
-                  CALL local_ot_env(local_channel)%para_env%sum(local_ot_env(local_channel)%ener_rayleigh)
-               END IF
+               DO i = 1, nactive
+                  local_ot_env(local_channel)%ener_rayleigh(i) = REAL(projected(i, i, local_channel), dp)
+               END DO
+            ELSE IF (local_ot_env(local_channel)%settings%do_ener .AND. .NOT. restricted_roks) THEN
+               CALL cp_cfm_contract_AB_diag(c, hc, local_ot_env(local_channel)%ener_rayleigh)
             END IF
             IF (need_gradient) THEN
                CALL copy_cfm_to_dbcsr(hc, matrix_hc(local_channel)%matrix, matrix_hc_im(local_channel)%matrix)
@@ -1015,12 +1023,11 @@ CONTAINS
          END IF
          ! A coupled response direction is consumed only when the minimizer starts a new search.
          ! Other line-search points do not need the dense finite-rotation Hessian.
-         store_history = .FALSE.
-         IF (physical_base_state) THEN
+         IF (prepare_response) THEN
             CALL qs_scf_loop_prepare_ot_kp_rotation_response( &
                qs_env, kpoints, local_ot_env, first_channel, nspin_ot, restricted_roks, &
                wkp, para_env_inter_kp, sab_nl, fmwork, rho_ao_kp, &
-               scf_control%smear, trial_eigenvalues, trial_occupation, trial_mu, store_history)
+               scf_control%smear, trial_eigenvalues, trial_occupation, trial_mu, projected)
          END IF
          ! Consume the previous endpoint before replacing it. Save every accepted
          ! endpoint, even when the response model skipped this search direction.
@@ -1842,6 +1849,66 @@ CONTAINS
    END SUBROUTINE qs_scf_loop_prepare_ot_kp_energy_gradient
 
 ! **************************************************************************************************
+!> \brief Reset the previous response and decide which accepted endpoints need a full projection.
+!> \param local_ot_env local spin/k-point channels
+!> \param nmo number of active orbitals
+!> \param store_history retain this endpoint for a later secant
+!> \param prepare_response evaluate the finite rotation response at this endpoint
+! **************************************************************************************************
+   SUBROUTINE qs_scf_kp_schedule_rotation_response(local_ot_env, nmo, store_history, prepare_response)
+      TYPE(qs_ot_type), INTENT(INOUT)                    :: local_ot_env(:)
+      INTEGER, INTENT(IN)                                :: nmo
+      LOGICAL, INTENT(OUT)                               :: store_history, prepare_response
+
+      INTEGER, PARAMETER :: finite_response_max_rotation = 800
+
+      INTEGER                                            :: local_channel, nlocal_channels
+
+      prepare_response = .FALSE.
+      store_history = .FALSE.
+      nlocal_channels = SIZE(local_ot_env)
+      DO local_channel = 1, nlocal_channels
+         local_ot_env(local_channel)%rotation_response_valid = .FALSE.
+         IF (ASSOCIATED(local_ot_env(local_channel)%rot_mat_response_gx)) THEN
+            CALL dbcsr_set(local_ot_env(local_channel)%rot_mat_response_gx, 0.0_dp)
+         END IF
+         IF (ASSOCIATED(local_ot_env(local_channel)%rot_mat_response_gx_im)) THEN
+            CALL dbcsr_set(local_ot_env(local_channel)%rot_mat_response_gx_im, 0.0_dp)
+         END IF
+         IF (ASSOCIATED(local_ot_env(local_channel)%ener_response_gx)) THEN
+            local_ot_env(local_channel)%ener_response_gx(:) = 0.0_dp
+         END IF
+         IF (ASSOCIATED(local_ot_env(local_channel)%matrix_response_gx)) THEN
+            CALL dbcsr_set(local_ot_env(local_channel)%matrix_response_gx, 0.0_dp)
+         END IF
+         IF (ASSOCIATED(local_ot_env(local_channel)%matrix_response_gx_im)) THEN
+            CALL dbcsr_set(local_ot_env(local_channel)%matrix_response_gx_im, 0.0_dp)
+         END IF
+      END DO
+      local_ot_env(1)%response_model_curvature = 0.0_dp
+      local_ot_env(1)%response_shadow_curvature = 0.0_dp
+      local_ot_env(1)%response_hxc_direction_valid = .FALSE.
+      IF (.NOT. local_ot_env(1)%settings%occupation_preconditioner .OR. &
+          .NOT. local_ot_env(1)%settings%do_rotation .OR. &
+          .NOT. local_ot_env(1)%settings%do_ener) RETURN
+      ! The dense candidate is accepted through a physical line search. DIIS and Broyden use the
+      ! cheaper fixed-N response in their history residuals, but have no comparable accepted-step
+      ! model and therefore must not pay for an unused finite-response construction.
+      IF (local_ot_env(1)%settings%ot_method /= "CG" .AND. &
+          local_ot_env(1)%settings%ot_method /= "LBFG") RETURN
+      ! Apply the size limit before reserving history, including on steps that skip the response.
+      IF (nmo <= 1) RETURN
+      IF (nmo > finite_response_max_rotation/(nmo - 1)) RETURN
+      store_history = .TRUE.
+      prepare_response = ot_mermin_response_preparation_needed( &
+                         local_ot_env(1)%delta, local_ot_env(1)%response_candidate_directions, &
+                         local_ot_env(1)%response_shadow_good_samples, &
+                         local_ot_env(1)%response_candidate_good_samples, &
+                         local_ot_env(1)%response_candidate_cooldown, &
+                         local_ot_env(1)%response_shadow_pending)
+   END SUBROUTINE qs_scf_kp_schedule_rotation_response
+
+! **************************************************************************************************
 !> \brief build a coupled finite-complex rotation/energy preconditioner for K-point Mermin OT
 !> \param qs_env ground-state QS environment defining the current density and XC kernel
 !> \param kpoints K-point environment
@@ -1858,12 +1925,12 @@ CONTAINS
 !> \param trial_eigenvalues current auxiliary band energies
 !> \param trial_occupation current fixed-N occupations
 !> \param trial_mu chemical potential for each spin channel
-!> \param store_history whether this response model can use the current endpoint on a later step
+!> \param projected unweighted C^H H C for each non-ROKS channel
 ! **************************************************************************************************
    SUBROUTINE qs_scf_loop_prepare_ot_kp_rotation_response( &
       qs_env, kpoints, local_ot_env, first_channel, nspin_ot, restricted_roks, &
       wkp, para_env_inter_kp, sab_nl, fmwork, rho_ao_kp, smear, &
-      trial_eigenvalues, trial_occupation, trial_mu, store_history)
+      trial_eigenvalues, trial_occupation, trial_mu, projected)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: local_ot_env
@@ -1878,9 +1945,8 @@ CONTAINS
       TYPE(smear_type), INTENT(IN)                       :: smear
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: trial_eigenvalues, trial_occupation
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: trial_mu
-      LOGICAL, INTENT(OUT)                               :: store_history
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: projected(:, :, :)
 
-      INTEGER, PARAMETER :: finite_response_max_rotation = 800
       REAL(KIND=dp), PARAMETER :: rotation_trust_rms = 0.25_dp, rotation_trust_spectral = 0.25_dp
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: dense
@@ -1915,49 +1981,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2, 2)                     :: hxc_correction, projected_hessian
       TYPE(kpoint_env_type), POINTER                     :: kp
 
-      store_history = .FALSE.
       nlocal_channels = SIZE(local_ot_env)
-      DO local_channel = 1, nlocal_channels
-         local_ot_env(local_channel)%rotation_response_valid = .FALSE.
-         IF (ASSOCIATED(local_ot_env(local_channel)%rot_mat_response_gx)) THEN
-            CALL dbcsr_set(local_ot_env(local_channel)%rot_mat_response_gx, 0.0_dp)
-         END IF
-         IF (ASSOCIATED(local_ot_env(local_channel)%rot_mat_response_gx_im)) THEN
-            CALL dbcsr_set(local_ot_env(local_channel)%rot_mat_response_gx_im, 0.0_dp)
-         END IF
-         IF (ASSOCIATED(local_ot_env(local_channel)%ener_response_gx)) THEN
-            local_ot_env(local_channel)%ener_response_gx(:) = 0.0_dp
-         END IF
-         IF (ASSOCIATED(local_ot_env(local_channel)%matrix_response_gx)) THEN
-            CALL dbcsr_set(local_ot_env(local_channel)%matrix_response_gx, 0.0_dp)
-         END IF
-         IF (ASSOCIATED(local_ot_env(local_channel)%matrix_response_gx_im)) THEN
-            CALL dbcsr_set(local_ot_env(local_channel)%matrix_response_gx_im, 0.0_dp)
-         END IF
-      END DO
-      local_ot_env(1)%response_model_curvature = 0.0_dp
-      local_ot_env(1)%response_shadow_curvature = 0.0_dp
-      local_ot_env(1)%response_hxc_direction_valid = .FALSE.
-      IF (.NOT. local_ot_env(1)%settings%occupation_preconditioner .OR. &
-          .NOT. local_ot_env(1)%settings%do_rotation .OR. &
-          .NOT. local_ot_env(1)%settings%do_ener) RETURN
-      ! The dense candidate is accepted through a physical line search. DIIS and Broyden use the
-      ! cheaper fixed-N response in their history residuals, but have no comparable accepted-step
-      ! model and therefore must not pay for an unused finite-response construction.
-      IF (local_ot_env(1)%settings%ot_method /= "CG" .AND. &
-          local_ot_env(1)%settings%ot_method /= "LBFG") RETURN
-      ! Apply the size limit before reserving history, including on steps that skip the response.
       nmo = SIZE(trial_eigenvalues, 1)
-      IF (nmo <= 1) RETURN
-      IF (nmo > finite_response_max_rotation/(nmo - 1)) RETURN
       nrotation = nmo*(nmo - 1)
-      store_history = .TRUE.
-      IF (.NOT. ot_mermin_response_preparation_needed( &
-          local_ot_env(1)%delta, local_ot_env(1)%response_candidate_directions, &
-          local_ot_env(1)%response_shadow_good_samples, &
-          local_ot_env(1)%response_candidate_good_samples, &
-          local_ot_env(1)%response_candidate_cooldown, &
-          local_ot_env(1)%response_shadow_pending)) RETURN
+      CPASSERT(restricted_roks .NEQV. PRESENT(projected))
       CPASSERT(smear%do_smear)
       CPASSERT(ASSOCIATED(para_env_inter_kp))
       SELECT CASE (smear%method)
@@ -2083,11 +2110,8 @@ CONTAINS
                curvature_sum(group) = curvature_sum(group) + SUM(response_weight)
                channel_response_weight(:, local_channel) = response_weight
                channel_response_group(:, local_channel) = group
-               CALL qs_scf_loop_ot_matrix_to_dense(local_ot_env(local_channel)%rot_mat_chc, &
-                                                   local_ot_env(local_channel)%rot_mat_chc_im, &
-                                                   local_ot_env(local_channel), dense)
                CALL qs_ot_finite_rotation_response( &
-                  dense, channel_generator(:, :, local_channel), &
+                  projected(:, :, local_channel), channel_generator(:, :, local_channel), &
                   trial_occupation(:, ikpoint, ispin), wkp(ikpoint), &
                   rotation_gradient(:, 1), rotation_hessian, rayleigh_response)
             END IF

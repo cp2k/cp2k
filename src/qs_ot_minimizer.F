@@ -241,7 +241,7 @@ CONTAINS
 !> \param para_env_inter_kp communicator between distributed k-point groups
 !> \param gradient_only return after evaluating the current OT gradient
 !> \param gradient_prepared reuse a gradient evaluated by ot_mini_prepare_gradient
-!> \param restart_history pending restart from ot_mini_prepare; absent prepares here
+!> \param restart_history restart already performed by ot_mini_prepare; absent prepares here
 ! **************************************************************************************************
    SUBROUTINE ot_mini(qs_ot_env, matrix_hc, matrix_hc_im, &
                       matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &
@@ -280,12 +280,7 @@ CONTAINS
       ELSE
          CALL ot_mini_prepare(qs_ot_env, restart, para_env_inter_kp)
       END IF
-      IF (restart) THEN
-         DO ispin = 1, nspin
-            CALL qs_ot_reset_history(qs_ot_env(ispin))
-         END DO
-         reuse_gradient = .FALSE.
-      END IF
+      IF (restart) reuse_gradient = .FALSE.
 
       IF (qs_ot_env(1)%optimize_virtuals .AND. .NOT. reuse_gradient) THEN
          CPASSERT(PRESENT(matrix_hc_physical) .OR. qs_ot_env(1)%energy_only)
@@ -416,7 +411,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Prepare projection metrics and synchronize pending history restarts before building gradients.
 !> \param qs_ot_env OT channel environments
-!> \param restart_history whether ot_mini must restart and evaluate a gradient, even on an energy-only step
+!> \param restart_history whether history was reset and a fresh gradient is required
 !> \param para_env_inter_kp communicator between distributed k-point groups
 ! **************************************************************************************************
    SUBROUTINE ot_mini_prepare(qs_ot_env, restart_history, para_env_inter_kp)
@@ -439,6 +434,12 @@ CONTAINS
          IF (ASSOCIATED(para_env_inter_kp)) CALL para_env_inter_kp%max(restart)
       END IF
       restart_history = restart /= 0
+      ! The Mermin response schedule must see the same history as the gradient.
+      IF (restart_history) THEN
+         DO ispin = 1, SIZE(qs_ot_env)
+            CALL qs_ot_reset_history(qs_ot_env(ispin))
+         END DO
+      END IF
    END SUBROUTINE ot_mini_prepare
 
 ! **************************************************************************************************
@@ -449,7 +450,7 @@ CONTAINS
 !> \param matrix_hc_physical occupation-weighted real H*C products
 !> \param matrix_hc_physical_im occupation-weighted imaginary H*C products
 !> \param para_env_inter_kp communicator between distributed K-point groups
-!> \param restart_history pending restart from ot_mini_prepare; absent prepares here
+!> \param restart_history restart already performed by ot_mini_prepare; absent prepares here
 ! **************************************************************************************************
    SUBROUTINE ot_mini_prepare_gradient(qs_ot_env, matrix_hc, matrix_hc_im, &
                                        matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &

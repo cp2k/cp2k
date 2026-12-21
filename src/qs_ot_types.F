@@ -179,7 +179,7 @@ MODULE qs_ot_types
 
       ! matrix os valid
       LOGICAL :: os_valid = .FALSE.
-      ! Consumed by ot_mini after synchronizing the restart across k-point groups.
+      ! Consumed by ot_mini_prepare when synchronizing restarts across k-point groups.
       LOGICAL :: preconditioner_changed = .FALSE.
 
       ! for efficient/parallel writing to the blacs_matrix
@@ -251,8 +251,7 @@ MODULE qs_ot_types
       TYPE(dbcsr_type), POINTER :: rot_mat_x_im => NULL() ! symmetric imaginary generator component
       TYPE(dbcsr_type), POINTER :: rot_mat_dedu => NULL() ! derivative of the total energy wrt to u
       TYPE(dbcsr_type), POINTER :: rot_mat_dedu_im => NULL()
-      TYPE(dbcsr_type), POINTER :: rot_mat_chc => NULL() ! for convencience, the matrix c^T H c
-      TYPE(dbcsr_type), POINTER :: rot_mat_chc_im => NULL()
+      TYPE(dbcsr_type), POINTER :: rot_mat_chc => NULL() ! C^T H C for real Gamma-point OT
 
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER :: rot_mat_h_e => NULL()
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER :: rot_mat_h_x => NULL()
@@ -689,7 +688,7 @@ CONTAINS
          CALL dbcsr_add_on_diag(qs_ot_env%rot_mat_u, 1.0_dp)
          CALL dbcsr_set(qs_ot_env%rot_mat_x, 0.0_dp)
          CALL dbcsr_set(qs_ot_env%rot_mat_dedu, 0.0_dp)
-         CALL dbcsr_set(qs_ot_env%rot_mat_chc, 0.0_dp)
+         IF (ASSOCIATED(qs_ot_env%rot_mat_chc)) CALL dbcsr_set(qs_ot_env%rot_mat_chc, 0.0_dp)
          CALL dbcsr_set(qs_ot_env%rot_mat_gx, 0.0_dp)
          IF (ASSOCIATED(qs_ot_env%rot_mat_response_gx)) THEN
             CALL dbcsr_set(qs_ot_env%rot_mat_response_gx, 0.0_dp)
@@ -697,7 +696,6 @@ CONTAINS
          IF (ASSOCIATED(qs_ot_env%rot_mat_u_im)) CALL dbcsr_set(qs_ot_env%rot_mat_u_im, 0.0_dp)
          IF (ASSOCIATED(qs_ot_env%rot_mat_x_im)) CALL dbcsr_set(qs_ot_env%rot_mat_x_im, 0.0_dp)
          IF (ASSOCIATED(qs_ot_env%rot_mat_dedu_im)) CALL dbcsr_set(qs_ot_env%rot_mat_dedu_im, 0.0_dp)
-         IF (ASSOCIATED(qs_ot_env%rot_mat_chc_im)) CALL dbcsr_set(qs_ot_env%rot_mat_chc_im, 0.0_dp)
          IF (ASSOCIATED(qs_ot_env%rot_mat_gx_im)) CALL dbcsr_set(qs_ot_env%rot_mat_gx_im, 0.0_dp)
          IF (ASSOCIATED(qs_ot_env%rot_mat_response_gx_im)) THEN
             CALL dbcsr_set(qs_ot_env%rot_mat_response_gx_im, 0.0_dp)
@@ -1055,7 +1053,7 @@ CONTAINS
                qs_ot_env%rot_mat_mermin_g0_im, qs_ot_env%rot_mat_gx_old, &
                qs_ot_env%rot_mat_gx_old_im, qs_ot_env%rot_mat_dx, qs_ot_env%rot_mat_dx_im, &
                qs_ot_env%rot_mat_evals, qs_ot_env%rot_mat_dedu, qs_ot_env%rot_mat_dedu_im, &
-               qs_ot_env%rot_mat_chc, qs_ot_env%rot_mat_chc_im, &
+               qs_ot_env%rot_mat_chc, &
                qs_ot_env%rot_mat_evec_re, qs_ot_env%rot_mat_evec_im)
 
       IF (qs_ot_env%settings%do_rotation) THEN
@@ -1071,9 +1069,11 @@ CONTAINS
          CALL cp_dbcsr_m_by_n_from_template(qs_ot_env%rot_mat_dedu, template=matrix_s, m=k, n=k, &
                                             sym=dbcsr_type_no_symmetry)
 
-         CALL dbcsr_init_p(qs_ot_env%rot_mat_chc)
-         CALL cp_dbcsr_m_by_n_from_template(qs_ot_env%rot_mat_chc, template=matrix_s, m=k, n=k, &
-                                            sym=dbcsr_type_no_symmetry)
+         IF (.NOT. qs_ot_env%has_kpoint_context) THEN
+            CALL dbcsr_init_p(qs_ot_env%rot_mat_chc)
+            CALL cp_dbcsr_m_by_n_from_template(qs_ot_env%rot_mat_chc, template=matrix_s, m=k, n=k, &
+                                               sym=dbcsr_type_no_symmetry)
+         END IF
 
          IF (qs_ot_env%settings%ot_method == "DIIS" .OR. &
              qs_ot_env%settings%ot_method == "BROY" .OR. &
@@ -1298,9 +1298,6 @@ CONTAINS
          CALL dbcsr_init_p(qs_ot_env%rot_mat_dedu_im)
          CALL cp_dbcsr_m_by_n_from_template(qs_ot_env%rot_mat_dedu_im, template=matrix_s, m=nmo, n=nmo, &
                                             sym=dbcsr_type_no_symmetry)
-         CALL dbcsr_init_p(qs_ot_env%rot_mat_chc_im)
-         CALL cp_dbcsr_m_by_n_from_template(qs_ot_env%rot_mat_chc_im, template=matrix_s, m=nmo, n=nmo, &
-                                            sym=dbcsr_type_no_symmetry)
          CALL dbcsr_init_p(qs_ot_env%rot_mat_gx_im)
          CALL cp_dbcsr_m_by_n_from_template(qs_ot_env%rot_mat_gx_im, template=matrix_s, m=nmo, n=nmo, &
                                             sym=dbcsr_type_no_symmetry)
@@ -1505,7 +1502,6 @@ CONTAINS
          IF (ASSOCIATED(qs_ot_env%rot_mat_dedu)) CALL dbcsr_release_p(qs_ot_env%rot_mat_dedu)
          IF (ASSOCIATED(qs_ot_env%rot_mat_dedu_im)) CALL dbcsr_release_p(qs_ot_env%rot_mat_dedu_im)
          IF (ASSOCIATED(qs_ot_env%rot_mat_chc)) CALL dbcsr_release_p(qs_ot_env%rot_mat_chc)
-         IF (ASSOCIATED(qs_ot_env%rot_mat_chc_im)) CALL dbcsr_release_p(qs_ot_env%rot_mat_chc_im)
 
          IF (qs_ot_env%settings%ot_method == "DIIS" .OR. &
              qs_ot_env%settings%ot_method == "BROY" .OR. &
