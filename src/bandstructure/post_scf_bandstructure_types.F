@@ -441,8 +441,7 @@ MODULE post_scf_bandstructure_types
       TYPE(cp_cfm_type), DIMENSION(:, :), ALLOCATABLE   :: cfm_mo_coeff_kp_valence
       TYPE(cp_fm_type), DIMENSION(:), ALLOCATABLE       :: fm_G_S, &
                                                            fm_Sigma_x_R
-      TYPE(cp_fm_type), DIMENSION(:, :), ALLOCATABLE    :: fm_V_xc_R, &
-                                                           fm_chi_R_t, &
+      TYPE(cp_fm_type), DIMENSION(:, :), ALLOCATABLE    :: fm_chi_R_t, &
                                                            fm_MWM_R_t
       TYPE(cp_fm_type), DIMENSION(:, :, :), ALLOCATABLE :: fm_Sigma_c_R_neg_tau, &
                                                            fm_Sigma_c_R_pos_tau
@@ -554,7 +553,6 @@ CONTAINS
 
       CALL cp_fm_release(bs_env%fm_G_S)
       CALL cp_fm_release(bs_env%fm_Sigma_x_R)
-      CALL cp_fm_release(bs_env%fm_V_xc_R)
       CALL cp_fm_release(bs_env%fm_chi_R_t)
       CALL cp_fm_release(bs_env%fm_MWM_R_t)
       CALL cp_fm_release(bs_env%fm_Sigma_c_R_neg_tau)
