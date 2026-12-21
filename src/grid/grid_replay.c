@@ -627,7 +627,6 @@ static bool replay_task_list(FILE *fp, const char *filename, const int cycles,
     int *sizes = read_array(fp, sizeof(int), 4, NULL);
     const int nset = sizes[0], nsgf = sizes[1], maxco = sizes[2];
     const int maxpgf = sizes[3];
-    free(sizes);
     int *lmin = read_array(fp, sizeof(int), nset, NULL);
     int *lmax = read_array(fp, sizeof(int), nset, NULL);
     int *npgf = read_array(fp, sizeof(int), nset, NULL);
@@ -645,6 +644,10 @@ static bool replay_task_list(FILE *fp, const char *filename, const int cycles,
     free(first_sgf);
     free(sphi);
     free(zet);
+    // Freed only here, since GCC 16 falsely reports a use after free
+    // (-Wuse-after-free) when sizes is freed before maxco and maxpgf are used
+    // in the array casts above
+    free(sizes);
   }
   int *task_ints[9];
   for (int i = 0; i < 9; i++) {
