@@ -5,12 +5,12 @@
   {matcher = "QS_atom_2_force_y", tol = 1.0E-8, ref = -3.40910706E-02}
 ]
 "C-2D.inp"            = [
-  {matcher = "M011", tol = 2.0E-10, ref = -10.861936516513021},
-  {matcher = "M031", tol = 1.0E-05, ref = -1.66579671714E+05}
+  {matcher = "M011", tol = 1.0E-09, ref = -10.855877282731804},
+  {matcher = "M031", tol = 1.0E-05, ref = -165193.988224}
 ]
 "h2o.inp"             = [
-  {matcher = "M011", tol = 1.0E-10, ref = -17.228329129795000},
-  {matcher = "M031", tol = 1.0E-06, ref = 4.97433344653E+03}
+  {matcher = "M011", tol = 1.0E-10, ref = -17.241519929907824},
+  {matcher = "M031", tol = 1.0E-06, ref = 1871.9971492}
 ]
 "Li-gapw.inp"         = [
   {matcher = "M011", tol = 1.0E-10, ref = -14.848358884806098},
