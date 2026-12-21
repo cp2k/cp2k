@@ -16,33 +16,35 @@
 ! **************************************************************************************************
 MODULE qs_kpoint_operators
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_release,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_init_p,&
                                               dbcsr_p_type,&
+                                              dbcsr_set,&
                                               dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr_bc
-   USE cp_fm_pool_types,                ONLY: cp_fm_pool_type,&
-                                              fm_pool_create_fm,&
-                                              fm_pool_give_back_fm
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_im_to_dbcsr_bc,&
+                                              copy_cfm_re_to_dbcsr_bc,&
+                                              copy_fm_to_dbcsr_bc
+   USE cp_fm_pool_types,                ONLY: fm_pool_get_el_struct
    USE cp_fm_struct,                    ONLY: cp_fm_struct_equivalent,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_p_type,&
                                               cp_fm_release,&
                                               cp_fm_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_transform,                ONLY: &
         cell_to_k_backend_evaluate_batch, cell_to_k_backend_prepare, cell_to_k_sparse_fft, &
-        rskp_backend_fft, rskp_batch_size, rskp_capture, rskp_compatible, rskp_route_create, &
-        rskp_route_release, rskp_route_type, rskp_values_release, rskp_values_type
+        kp_matrix_view_type, rskp_backend_fft, rskp_batch_size, rskp_capture, rskp_compatible, &
+        rskp_route_create, rskp_route_release, rskp_route_type, rskp_values_release, &
+        rskp_values_type
    USE kpoint_types,                    ONLY: kpoint_clear_scf_smat,&
                                               kpoint_env_type,&
                                               kpoint_native_operator_clear,&
                                               kpoint_native_operator_type,&
+                                              kpoint_ot_operator_type,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_type
-   USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
 
 !$ USE omp_lib, ONLY: omp_get_max_threads
@@ -97,8 +99,6 @@ MODULE qs_kpoint_operators
       INTEGER :: nspin = 0
       LOGICAL :: overlap_stored = .FALSE.
       TYPE(kpoint_type), POINTER :: kpoints => NULL()
-      TYPE(cp_fm_pool_type), POINTER :: group_fm_pool => NULL()
-      TYPE(cp_fm_type), ALLOCATABLE :: fmlocal, fmimag
       TYPE(rskp_values_type), ALLOCATABLE :: rs(:, :)
       TYPE(kpoint_native_operator_type) :: native(kpoint_num_slots)
       TYPE(rskp_route_type), ALLOCATABLE :: rs_route
@@ -262,26 +262,18 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Copy an already distributed Bloch operator into a caller-owned complex or split matrix.
 !> \param source ...
-!> \param TARGET ...
-!> \param fm_re ...
-!> \param fm_im ...
+!> \param output destination on the same group layout
 ! **************************************************************************************************
-   SUBROUTINE native_copy(source, TARGET, fm_re, fm_im)
+   SUBROUTINE native_copy(source, output)
       TYPE(cp_cfm_type), INTENT(IN)                      :: source
-      TYPE(cp_cfm_type), OPTIONAL                        :: target
-      TYPE(cp_fm_type), OPTIONAL                         :: fm_re, fm_im
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: output
 
-      IF (PRESENT(TARGET)) THEN
-         CPASSERT(native_layout(source%matrix_struct, target%matrix_struct))
-         target%local_data(:, :) = source%local_data
+      CPASSERT(native_layout(source%matrix_struct, output%matrix_struct))
+      IF (ASSOCIATED(output%z)) THEN
+         output%z(:, :) = source%local_data
       ELSE
-         CPASSERT(PRESENT(fm_re))
-         CPASSERT(native_layout(source%matrix_struct, fm_re%matrix_struct))
-         fm_re%local_data(:, :) = REAL(source%local_data, dp)
-         IF (PRESENT(fm_im)) THEN
-            CPASSERT(native_layout(source%matrix_struct, fm_im%matrix_struct))
-            fm_im%local_data(:, :) = AIMAG(source%local_data)
-         END IF
+         output%re(:, :) = REAL(source%local_data, dp)
+         IF (ASSOCIATED(output%im)) output%im(:, :) = AIMAG(source%local_data)
       END IF
    END SUBROUTINE native_copy
 
@@ -356,37 +348,13 @@ CONTAINS
          CALL rskp_route_release(ctx%rs_route)
          DEALLOCATE (ctx%rs_route)
       END IF
-      IF (ALLOCATED(ctx%fmimag)) THEN
-         CALL cp_fm_release(ctx%fmimag)
-         DEALLOCATE (ctx%fmimag)
-      END IF
-      IF (ALLOCATED(ctx%fmlocal)) THEN
-         CALL fm_pool_give_back_fm(ctx%group_fm_pool, ctx%fmlocal)
-         DEALLOCATE (ctx%fmlocal)
-      END IF
       IF (ALLOCATED(ctx%status)) DEALLOCATE (ctx%status)
-      NULLIFY (ctx%kpoints, ctx%group_fm_pool)
+      NULLIFY (ctx%kpoints)
       ctx%overlap_stored = .FALSE.
 
       CALL timestop(handle)
 
    END SUBROUTINE kpoint_operator_context_release
-
-! **************************************************************************************************
-!> \brief Acquire only the group-local output workspace; both backends share it.
-!> \param ctx operator context
-! **************************************************************************************************
-   SUBROUTINE kpoint_operator_ensure_group(ctx)
-
-      TYPE(kpoint_operator_context_type), INTENT(INOUT)  :: ctx
-
-      IF (.NOT. ALLOCATED(ctx%fmlocal)) THEN
-         CALL mpools_get(ctx%kpoints%mpools, ao_ao_fm_pool=ctx%group_fm_pool)
-         ALLOCATE (ctx%fmlocal)
-         CALL fm_pool_create_fm(ctx%group_fm_pool, ctx%fmlocal)
-      END IF
-
-   END SUBROUTINE kpoint_operator_ensure_group
 
 ! **************************************************************************************************
 !> \brief Prepare an immutable operator slot for group-local assembly.
@@ -404,7 +372,7 @@ CONTAINS
 !>        layout, as an alternative to TARGET
 !> \param sab_nl optional source neighbor lists; defaults to the host AO lists
 !> \param mirror_sign optional transpose sign (+1 Hermitian, -1 anti-Hermitian)
-!> \param output optional final split-FM destinations for FFT, without an intermediate cache
+!> \param output optional final matrix destinations, without an intermediate cache
 ! **************************************************************************************************
    SUBROUTINE kpoint_operator_prepare(ctx, rsmat, slot, matrix_row, TARGET, target_struct, sab_nl, &
                                       mirror_sign, output)
@@ -418,11 +386,11 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: sab_nl
       INTEGER, INTENT(IN), OPTIONAL                      :: mirror_sign
-      TYPE(cp_fm_p_type), INTENT(IN), OPTIONAL           :: output(:, :, :)
+      TYPE(kp_matrix_view_type), INTENT(IN), OPTIONAL    :: output(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_prepare'
 
-      INTEGER                                            :: compatible, handle, ic, ikp, ispin, nk, &
+      INTEGER                                            :: compatible, handle, ikp, ispin, nk, &
                                                             nrow, output_mirror_sign, row
       INTEGER(KIND=int_8)                                :: workspace_bytes
       LOGICAL                                            :: ready, world_target
@@ -468,8 +436,7 @@ CONTAINS
       ELSE IF (PRESENT(TARGET)) THEN
          fms => target%matrix_struct
       ELSE
-         CALL kpoint_operator_ensure_group(ctx)
-         fms => ctx%fmlocal%matrix_struct
+         fms => fm_pool_get_el_struct(ctx%kpoints%mpools%ao_ao_fm_pool)
       END IF
       CPASSERT(ASSOCIATED(fms))
       CALL kpoint_native_operator_clear(ctx%native(slot))
@@ -482,17 +449,11 @@ CONTAINS
             IF (PRESENT(output)) THEN
                CPASSERT(SIZE(output, 1) == SIZE(registered%matrices, 1))
                CPASSERT(SIZE(output, 2) == nrow)
-               CPASSERT(SIZE(output, 3) == 1 .OR. SIZE(output, 3) == 2)
                DO ispin = 1, nrow
                   row = ispin
                   IF (PRESENT(matrix_row)) row = matrix_row
                   DO ikp = 1, SIZE(output, 1)
-                     IF (SIZE(output, 3) == 2) THEN
-                        CALL native_copy(registered%matrices(ikp, row), fm_re=output(ikp, ispin, 1)%matrix, &
-                                         fm_im=output(ikp, ispin, 2)%matrix)
-                     ELSE
-                        CALL native_copy(registered%matrices(ikp, row), fm_re=output(ikp, ispin, 1)%matrix)
-                     END IF
+                     CALL native_copy(registered%matrices(ikp, row), output(ikp, ispin))
                   END DO
                END DO
             ELSE
@@ -540,15 +501,11 @@ CONTAINS
       IF (compatible == 0) THEN
          CPABORT("R-to-K snapshot has an incompatible layout")
       END IF
-      IF (PRESENT(output)) THEN
-         CPASSERT(ctx%rs_route%transform%backend == rskp_backend_fft)
-         compatible = MERGE(1, 0, SIZE(output, 2) == nrow .AND. &
-                            SIZE(output, 3) >= 1 .AND. SIZE(output, 3) <= 2)
+      IF (PRESENT(output) .AND. ctx%rs_route%transform%backend == rskp_backend_fft) THEN
+         compatible = MERGE(1, 0, SIZE(output, 2) == nrow)
          DO ispin = 1, SIZE(output, 2)
             DO ikp = 1, SIZE(output, 1)
-               DO ic = 1, SIZE(output, 3)
-                  IF (.NOT. cp_fm_struct_equivalent(fms, output(ikp, ispin, ic)%matrix%matrix_struct)) compatible = 0
-               END DO
+               IF (.NOT. cp_fm_struct_equivalent(fms, output(ikp, ispin)%matrix_struct)) compatible = 0
             END DO
          END DO
          CALL para_env%min(compatible)
@@ -569,7 +526,7 @@ CONTAINS
                CPASSERT(SIZE(output, 1) == nk .AND. SIZE(output, 2) == nrow)
                CALL cell_to_k_sparse_fft(ctx%rs(ispin, slot), ctx%rs_route, ctx%kpoints%xkp, &
                                          ctx%kpoints%nkp_grid, ctx%kpoints%kp_dist, ctx%kpoints%para_env_inter_kp, &
-                                         workspace_bytes, output=output(:, ispin, :))
+                                         workspace_bytes, output=output(:, ispin))
             ELSE
                ALLOCATE (ctx%rs(ispin, slot)%fft_values( &
                          ctx%rs_route%element_first(SIZE(ctx%rs_route%element_first)) - 1, nk))
@@ -580,6 +537,9 @@ CONTAINS
             DEALLOCATE (ctx%rs(ispin, slot)%packed)
          END IF
       END DO
+      IF (PRESENT(output) .AND. ctx%rs_route%transform%backend /= rskp_backend_fft) THEN
+         CALL kpoint_operator_store_prepared(ctx, slot, output)
+      END IF
       CALL timestop(handle)
 
    END SUBROUTINE kpoint_operator_prepare
@@ -626,28 +586,31 @@ CONTAINS
 !> \param ik global k index owned by this group
 !> \param TARGET optional private complex singleton output
 !> \param fm_re optional private real output instead of TARGET
-!> \param fm_im optional private imaginary output, accompanying fm_re for a complex operator
 ! **************************************************************************************************
-   SUBROUTINE kpoint_operator_evaluate(ctx, ispin, slot, ik, TARGET, fm_re, fm_im)
+   SUBROUTINE kpoint_operator_evaluate(ctx, ispin, slot, ik, TARGET, fm_re)
       TYPE(kpoint_operator_context_type), INTENT(IN)     :: ctx
       INTEGER, INTENT(IN)                                :: ispin, slot, ik
       TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL         :: target
-      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL, TARGET  :: fm_re, fm_im
+      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL, TARGET  :: fm_re
 
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: batch(:, :, :)
       INTEGER                                            :: first, nc, row
-      LOGICAL                                            :: target_layout_matches
       REAL(KIND=dp), ALLOCATABLE                         :: work(:)
-      TYPE(cp_fm_p_type)                                 :: output(1, 2)
+      TYPE(kp_matrix_view_type)                          :: output(1)
 
       CPASSERT(PRESENT(TARGET) .NEQV. PRESENT(fm_re))
-      CPASSERT(.NOT. PRESENT(fm_im) .OR. PRESENT(fm_re))
+      IF (PRESENT(TARGET)) THEN
+         output(1)%matrix_struct => target%matrix_struct
+         output(1)%z => target%local_data
+      ELSE
+         output(1)%matrix_struct => fm_re%matrix_struct
+         output(1)%re => fm_re%local_data
+      END IF
       IF (ASSOCIATED(ctx%native(slot)%source)) THEN
          first = ik - ctx%kpoints%kp_range(1) + 1
          CPASSERT(first >= 1 .AND. first <= SIZE(ctx%native(slot)%matrices, 1))
          row = ctx%native(slot)%matrix_row
          IF (row == 0) row = ispin
-         CALL native_copy(ctx%native(slot)%matrices(first, row), TARGET, fm_re, fm_im)
+         CALL native_copy(ctx%native(slot)%matrices(first, row), output(1))
          RETURN
       END IF
       IF (ctx%rs_route%world_target) THEN
@@ -661,31 +624,12 @@ CONTAINS
       CPASSERT(ASSOCIATED(ctx%rs(row, slot)%source))
       first = ik
       IF (.NOT. ctx%rs_route%world_target) first = ik - ctx%kpoints%kp_range(1) + 1
-      nc = 2
-      IF (PRESENT(TARGET)) THEN
-         target_layout_matches = cp_fm_struct_equivalent(target%matrix_struct, ctx%rs_route%matrix_struct)
-         CPASSERT(target_layout_matches)
-      ELSE IF (.NOT. PRESENT(fm_im) .AND. AIMAG(ctx%rs(row, slot)%scale) == 0.0_dp) THEN
-         nc = 1
-      END IF
-      ! Caller-owned output needs only width-one contraction scratch.
+      nc = MERGE(2, 1, PRESENT(TARGET) .OR. AIMAG(ctx%rs(row, slot)%scale) /= 0.0_dp)
       ALLOCATE (work(INT(nc, int_8)*ctx%rs_route%transform%max_per_k))
-      IF (PRESENT(TARGET)) THEN
-         batch(1:SIZE(target%local_data, 1), 1:SIZE(target%local_data, 2), 1:1) => target%local_data
-         CALL kpoint_operator_evaluate_batch(ctx, row, slot, ik, batch, work)
-      ELSE
-         output(1, 1)%matrix => fm_re
-         nc = 1
-         IF (PRESENT(fm_im)) THEN
-            output(1, 2)%matrix => fm_im
-            nc = 2
-         END IF
-         CALL cell_to_k_backend_evaluate_batch(ctx%rs(row, slot), ctx%rs_route, &
-                                               ctx%kpoints%xkp(:, ik:ik), first, work, output=output(:, :nc))
-      END IF
+      CALL cell_to_k_backend_evaluate_batch(ctx%rs(row, slot), ctx%rs_route, &
+                                            ctx%kpoints%xkp(:, ik:ik), first, work, output)
       IF (ctx%kpoints%use_real_wfn .AND. AIMAG(ctx%rs(row, slot)%scale) == 0.0_dp) THEN
          IF (PRESENT(TARGET)) target%local_data(:, :) = CMPLX(REAL(target%local_data, dp), 0.0_dp, dp)
-         IF (PRESENT(fm_im)) fm_im%local_data(:, :) = 0.0_dp
       END IF
    END SUBROUTINE kpoint_operator_evaluate
 
@@ -794,19 +738,15 @@ CONTAINS
    END SUBROUTINE kpoint_operator_finish
 
 ! **************************************************************************************************
-!> \brief Evaluate one operator round into CFM, split FM or block-cyclic DBCSR.
-!>        Destinations must match the prepared layout. DBCSR matrices must be
-!>        freshly initialized with dbcsr_init_p. Inactive groups leave outputs unchanged.
+!> \brief Evaluate one operator round into a complex or real full matrix.
+!>        The destination must match the prepared layout. Inactive groups leave it unchanged.
 !>        Without a slot, get collectively refreshes the source before evaluation.
 !> \param ctx context created by kpoint_operator_context_create
 !> \param ikp global round, up to the maximum k-point count across groups
 !> \param ispin instance spin: bounds-checked against the context spin space
 !> \param rsmat real-space image matrices of the operator
 !> \param cmat complex matrix output
-!> \param fm_re real-part matrix output
-!> \param fm_im imaginary-part output; may be omitted for real wavefunctions
-!> \param mat_re real-part block-cyclic dbcsr output
-!> \param mat_im imaginary-part block-cyclic dbcsr output
+!> \param fm_re real matrix output for real wavefunctions
 !> \param matrix_row row of rsmat to transform. Spin-free operators such
 !>        as S and T must pass kpoint_spin_free: their first matrix
 !>        dimension counts derivatives, not spins. A spin index is out of
@@ -814,15 +754,13 @@ CONTAINS
 !>        valid row silently
 !> \param slot optional prepared slot; a missing or mismatched snapshot aborts
 ! **************************************************************************************************
-   SUBROUTINE kpoint_operator_get(ctx, ikp, ispin, rsmat, cmat, fm_re, fm_im, &
-                                  mat_re, mat_im, matrix_row, slot)
+   SUBROUTINE kpoint_operator_get(ctx, ikp, ispin, rsmat, cmat, fm_re, matrix_row, slot)
 
       TYPE(kpoint_operator_context_type), INTENT(INOUT)  :: ctx
       INTEGER, INTENT(IN)                                :: ikp, ispin
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rsmat
       TYPE(cp_cfm_type), OPTIONAL                        :: cmat
-      TYPE(cp_fm_type), OPTIONAL                         :: fm_re, fm_im
-      TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: mat_re, mat_im
+      TYPE(cp_fm_type), OPTIONAL                         :: fm_re
       INTEGER, INTENT(IN)                                :: matrix_row
       INTEGER, INTENT(IN), OPTIONAL                      :: slot
 
@@ -832,16 +770,9 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(COUNT([PRESENT(cmat), PRESENT(fm_re), PRESENT(mat_re)]) == 1)
-      IF (PRESENT(fm_re) .OR. PRESENT(fm_im)) THEN
-         CPASSERT(PRESENT(fm_re))
-         CPASSERT(PRESENT(fm_im) .OR. ctx%kpoints%use_real_wfn)
-      END IF
-      IF (PRESENT(mat_re) .OR. PRESENT(mat_im)) THEN
-         CPASSERT(PRESENT(mat_re) .AND. PRESENT(mat_im))
-      END IF
-
       CPASSERT(ASSOCIATED(ctx%kpoints))
+      CPASSERT(PRESENT(cmat) .NEQV. PRESENT(fm_re))
+      CPASSERT(.NOT. PRESENT(fm_re) .OR. ctx%kpoints%use_real_wfn)
       CPASSERT(ASSOCIATED(ctx%kpoints%sab_nl))
       CPASSERT(ispin >= 1 .AND. ispin <= ctx%nspin)
       CPASSERT(matrix_row >= 1 .AND. matrix_row <= SIZE(rsmat, 1))
@@ -860,18 +791,7 @@ CONTAINS
       END IF
       ik = ctx%kpoints%kp_range(1) + ikp - 1
       IF (ik <= ctx%kpoints%kp_range(2)) THEN
-         IF (PRESENT(mat_re)) THEN
-            CALL kpoint_operator_ensure_group(ctx)
-            IF (.NOT. ALLOCATED(ctx%fmimag)) THEN
-               ALLOCATE (ctx%fmimag)
-               CALL cp_fm_create(ctx%fmimag, ctx%fmlocal%matrix_struct)
-            END IF
-            CALL kpoint_operator_evaluate(ctx, irs, selected_slot, ik, fm_re=ctx%fmlocal, fm_im=ctx%fmimag)
-            CALL copy_fm_to_dbcsr_bc(ctx%fmlocal, mat_re)
-            CALL copy_fm_to_dbcsr_bc(ctx%fmimag, mat_im)
-         ELSE
-            CALL kpoint_operator_evaluate(ctx, irs, selected_slot, ik, TARGET=cmat, fm_re=fm_re, fm_im=fm_im)
-         END IF
+         CALL kpoint_operator_evaluate(ctx, irs, selected_slot, ik, cmat, fm_re=fm_re)
       END IF
 
       CALL timestop(handle)
@@ -882,33 +802,25 @@ CONTAINS
 !> \brief Read a cached operator inside a group-local OT loop.
 !>        Every group layout requires collective cache preparation before entering the loop.
 !>        This routine copies the prepared cache, without recomputing the real-space transform.
-!> \param matrix_rs current real-space operator
-!> \param kpoints host environment
-!> \param kp local k-point state
-!> \param ispin source row (one for spin-free S/T)
-!> \param cache_re prepared real part on the k-point group
-!> \param cache_im prepared imaginary part on the k-point group
+!> \param cache operator on the k-point group
 !> \param matrix_re newly initialized sparse real output
 !> \param matrix_im newly initialized sparse imaginary output
 ! **************************************************************************************************
-   SUBROUTINE kpoint_operator_get_local(matrix_rs, kpoints, kp, ispin, cache_re, cache_im, &
-                                        matrix_re, matrix_im)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_rs
-      TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(kpoint_env_type), POINTER                     :: kp
-      INTEGER, INTENT(IN)                                :: ispin
-      TYPE(cp_fm_type), INTENT(IN)                       :: cache_re, cache_im
+   SUBROUTINE kpoint_operator_get_local(cache, matrix_re, matrix_im)
+      TYPE(kpoint_ot_operator_type), INTENT(IN)          :: cache
       TYPE(dbcsr_type), POINTER                          :: matrix_re, matrix_im
-
-      CPASSERT(ASSOCIATED(matrix_rs))
-      CPASSERT(ispin >= 1 .AND. ispin <= SIZE(matrix_rs, 1))
-      CPASSERT(ASSOCIATED(kpoints))
-      CPASSERT(ASSOCIATED(kp))
 
       CALL dbcsr_init_p(matrix_re)
       CALL dbcsr_init_p(matrix_im)
-      CALL copy_fm_to_dbcsr_bc(cache_re, matrix_re)
-      CALL copy_fm_to_dbcsr_bc(cache_im, matrix_im)
+      IF (ASSOCIATED(cache%cfm%matrix_struct)) THEN
+         CALL copy_cfm_re_to_dbcsr_bc(cache%cfm, matrix_re)
+         CALL copy_cfm_im_to_dbcsr_bc(cache%cfm, matrix_im)
+      ELSE
+         CPASSERT(ASSOCIATED(cache%fm%matrix_struct))
+         CALL copy_fm_to_dbcsr_bc(cache%fm, matrix_re)
+         CALL copy_fm_to_dbcsr_bc(cache%fm, matrix_im)
+         CALL dbcsr_set(matrix_im, 0.0_dp)
+      END IF
    END SUBROUTINE kpoint_operator_get_local
 
 ! **************************************************************************************************
@@ -967,64 +879,33 @@ CONTAINS
    END SUBROUTINE kpoint_operator_get_all
 
 ! **************************************************************************************************
-!> \brief Borrow the group-local OT cache for one operator slot.
-!> \param kp owning k-point environment
-!> \param slot KS, overlap or kinetic operator slot
-!> \param ispin spin index, used only for the KS slot
-!> \return non-owning real/imaginary FM array
-! **************************************************************************************************
-   FUNCTION kpoint_operator_cache(kp, slot, ispin) RESULT(cache)
-      TYPE(kpoint_env_type), INTENT(IN)                  :: kp
-      INTEGER, INTENT(IN)                                :: slot, ispin
-      TYPE(cp_fm_type), POINTER                          :: cache(:)
-
-      SELECT CASE (slot)
-      CASE (kpoint_slot_ks)
-         cache => kp%ot_hmat(:, ispin)
-      CASE (kpoint_slot_s)
-         cache => kp%ot_smat
-      CASE (kpoint_slot_t)
-         cache => kp%ot_tmat
-      END SELECT
-   END FUNCTION kpoint_operator_cache
-
-! **************************************************************************************************
-!> \brief Fill existing split-FM caches through the common prepared batch evaluator.
+!> \brief Fill OT caches through the common prepared batch evaluator.
 !>        Each worker owns a k tile and spin. Direct/mirrored destinations
 !>        share contractions; packed input is immutable and reused across k tiles.
-!> \param ctx prepared group-local context and owned output caches
+!> \param ctx prepared group-local context
 !> \param slot operator slot
-!> \param nrows number of captured spin rows
+!> \param output destinations by local k point and spin
 ! **************************************************************************************************
-   SUBROUTINE kpoint_operator_store_prepared(ctx, slot, nrows)
+   SUBROUTINE kpoint_operator_store_prepared(ctx, slot, output)
       TYPE(kpoint_operator_context_type), INTENT(INOUT)  :: ctx
-      INTEGER, INTENT(IN)                                :: slot, nrows
+      INTEGER, INTENT(IN)                                :: slot
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: output(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_store_prepared'
 
-      INTEGER                                            :: first, handle, ic, ikp, ispin, last, nc, &
-                                                            nk, nworkers, width
+      INTEGER                                            :: first, handle, ispin, last, nc, nk, &
+                                                            nrows, nworkers, width
       INTEGER(KIND=int_8)                                :: work_size
       REAL(KIND=dp), ALLOCATABLE                         :: work(:)
-      TYPE(cp_fm_p_type), ALLOCATABLE                    :: output(:, :, :)
-      TYPE(cp_fm_type), POINTER                          :: cache(:)
 
       CALL timeset(routineN, handle)
-      nk = SIZE(ctx%kpoints%kp_env)
+      nk = SIZE(output, 1)
+      nrows = SIZE(output, 2)
       IF (nk == 0) THEN
          CALL timestop(handle)
          RETURN
       END IF
       nc = MERGE(1, 2, ctx%kpoints%use_real_wfn)
-      ALLOCATE (output(nk, nrows, nc))
-      DO ikp = 1, nk
-         DO ispin = 1, nrows
-            cache => kpoint_operator_cache(ctx%kpoints%kp_env(ikp), slot, ispin)
-            DO ic = 1, nc
-               output(ikp, ispin, ic)%matrix => cache(ic)
-            END DO
-         END DO
-      END DO
       nworkers = 1
 !$    nworkers = omp_get_max_threads()
       CALL rskp_batch_size(ctx%rs_route, nk, nc, nworkers, 0, rs_batch_bytes, width, work_size)
@@ -1038,7 +919,7 @@ CONTAINS
             CALL cell_to_k_backend_evaluate_batch(ctx%rs(ispin, slot), ctx%rs_route, &
                                                   ctx%kpoints%xkp(:, ctx%kpoints%kp_range(1) + first - 1: &
                                                                   ctx%kpoints%kp_range(1) + last - 1), &
-                                                  first, work, output=output(first:last, ispin, :))
+                                                  first, work, output=output(first:last, ispin))
          END DO
       END DO
 !$OMP END DO
@@ -1053,7 +934,7 @@ CONTAINS
 !>        OT writes existing caches and distributes block/spin jobs; dense callers distribute k tiles.
 !> \param ctx prepared group-local context
 !> \param nworkers requested workers, reduced to fit the minimum working set
-!> \param nmatrices simultaneously retained complex operator tiles; zero writes existing split-FM caches
+!> \param nmatrices simultaneously retained complex operator tiles; zero writes existing operator caches
 !> \param width number of k points per worker
 !> \param work_size real block scratch elements per worker
 ! **************************************************************************************************
@@ -1092,12 +973,13 @@ CONTAINS
    SUBROUTINE kpoint_operator_evaluate_batch(ctx, ispin, slot, first_k, batch, work)
       TYPE(kpoint_operator_context_type), INTENT(IN)     :: ctx
       INTEGER, INTENT(IN)                                :: ispin, slot, first_k
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: batch(:, :, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET  :: batch(:, :, :)
       REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT), TARGET   :: work(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_evaluate_batch'
 
       INTEGER                                            :: first, handle, j, nc, nr, spin, width
+      TYPE(kp_matrix_view_type)                          :: output(SIZE(batch, 3))
 
       CALL timeset(routineN, handle)
       IF (ASSOCIATED(ctx%native(slot)%source)) THEN
@@ -1132,14 +1014,19 @@ CONTAINS
       CPASSERT(ASSOCIATED(ctx%rs(spin, slot)%source))
       first = first_k
       IF (.NOT. ctx%rs_route%world_target) first = first_k - ctx%kpoints%kp_range(1) + 1
+      CPASSERT(SIZE(batch, 1) == ctx%rs_route%matrix_struct%local_leading_dimension)
+      DO j = 1, width
+         output(j)%matrix_struct => ctx%rs_route%matrix_struct
+         output(j)%z => batch(:, :, j)
+      END DO
       CALL cell_to_k_backend_evaluate_batch(ctx%rs(spin, slot), ctx%rs_route, &
                                             ctx%kpoints%xkp(:, first_k:first_k + width - 1), &
-                                            first, work, batch)
+                                            first, work, output)
       CALL timestop(handle)
    END SUBROUTINE kpoint_operator_evaluate_batch
 
 ! **************************************************************************************************
-!> \brief Prepare owned split-FM operators for OT without entering an SCF eigensolver.
+!> \brief Prepare real or complex operator caches for OT without entering an SCF eigensolver.
 !>        H (or the initialization density) retains all source spins and is refreshed on each call.
 !>        S is stored once per context; the caller controls when to prepare T.
 !>        Outputs survive the context. Only routing and scratch persist between calls.
@@ -1155,8 +1042,8 @@ CONTAINS
          POINTER                                         :: matrix_t
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_store'
-      INTEGER                                            :: handle, ic, ikp, ispin, ncomp, nspin
-      LOGICAL                                            :: kinetic, reuse
+      INTEGER                                            :: handle, ikp, ispin, nspin
+      LOGICAL                                            :: kinetic
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -1165,30 +1052,21 @@ CONTAINS
       kpoints => ctx%kpoints
       nspin = SIZE(matrix_ks, 1)
       CPASSERT(nspin == 1 .OR. nspin == ctx%nspin)
-      ncomp = MERGE(1, 2, kpoints%use_real_wfn)
       kinetic = PRESENT(matrix_t)
       IF (kinetic) kinetic = ASSOCIATED(matrix_t)
-      CALL kpoint_operator_ensure_group(ctx)
-      matrix_struct => ctx%fmlocal%matrix_struct
+      matrix_struct => fm_pool_get_el_struct(kpoints%mpools%ao_ao_fm_pool)
       DO ikp = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(ikp)
-         reuse = .FALSE.
-         IF (ASSOCIATED(kp%ot_hmat)) THEN
-            IF (ALL(SHAPE(kp%ot_hmat) == [ncomp, nspin])) THEN
-               reuse = cp_fm_struct_equivalent(kp%ot_hmat(1, 1)%matrix_struct, matrix_struct)
+         IF (ALLOCATED(kp%ot_hmat)) THEN
+            IF (SIZE(kp%ot_hmat) /= nspin) THEN
+               DO ispin = 1, SIZE(kp%ot_hmat)
+                  CALL cp_fm_release(kp%ot_hmat(ispin)%fm)
+                  CALL cp_cfm_release(kp%ot_hmat(ispin)%cfm)
+               END DO
+               DEALLOCATE (kp%ot_hmat)
             END IF
          END IF
-         IF (.NOT. reuse) THEN
-            CALL cp_fm_release(kp%ot_hmat)
-            ALLOCATE (kp%ot_hmat(ncomp, nspin))
-            DO ispin = 1, nspin
-               DO ic = 1, ncomp
-                  CALL cp_fm_create(kp%ot_hmat(ic, ispin), matrix_struct)
-               END DO
-            END DO
-         END IF
-         CALL allocate_spin_free(kp%ot_smat)
-         IF (kinetic) CALL allocate_spin_free(kp%ot_tmat)
+         IF (.NOT. ALLOCATED(kp%ot_hmat)) ALLOCATE (kp%ot_hmat(nspin))
       END DO
       CALL store_slot(matrix_ks, kpoint_slot_ks, nspin)
       IF (.NOT. ctx%overlap_stored) THEN
@@ -1202,28 +1080,6 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
-!> \param cache ...
-! **************************************************************************************************
-      SUBROUTINE allocate_spin_free(cache)
-         TYPE(cp_fm_type), DIMENSION(:), POINTER            :: cache
-
-         INTEGER                                            :: ic
-         LOGICAL                                            :: reuse
-
-         reuse = .FALSE.
-         IF (ASSOCIATED(cache)) THEN
-            IF (SIZE(cache) == ncomp) reuse = cp_fm_struct_equivalent(cache(1)%matrix_struct, matrix_struct)
-         END IF
-         IF (reuse) RETURN
-         CALL cp_fm_release(cache)
-         ALLOCATE (cache(ncomp))
-         DO ic = 1, ncomp
-            CALL cp_fm_create(cache(ic), matrix_struct)
-         END DO
-      END SUBROUTINE allocate_spin_free
-
-! **************************************************************************************************
-!> \brief ...
 !> \param rsmat ...
 !> \param slot ...
 !> \param nrows ...
@@ -1232,28 +1088,51 @@ CONTAINS
          TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rsmat
          INTEGER, INTENT(IN)                                :: slot, nrows
 
-         INTEGER                                            :: component, ik, ispin
-         TYPE(cp_fm_p_type), ALLOCATABLE                    :: destinations(:, :, :)
-         TYPE(cp_fm_type), POINTER                          :: cache(:)
+         INTEGER                                            :: ik, ispin
+         TYPE(cp_fm_struct_type), POINTER                   :: previous
+         TYPE(kp_matrix_view_type), ALLOCATABLE             :: destinations(:, :)
+         TYPE(kpoint_ot_operator_type), POINTER             :: cache
 
-         IF (kpoints%rskp_transform == rskp_backend_fft .OR. kpoint_operator_has_native(kpoints, rsmat)) THEN
-            ALLOCATE (destinations(SIZE(kpoints%kp_env), nrows, ncomp))
-            DO ik = 1, SIZE(kpoints%kp_env)
-               DO ispin = 1, nrows
-                  cache => kpoint_operator_cache(kpoints%kp_env(ik), slot, ispin)
-                  DO component = 1, ncomp
-                     destinations(ik, ispin, component)%matrix => cache(component)
-                  END DO
-               END DO
+         ALLOCATE (destinations(SIZE(kpoints%kp_env), nrows))
+         DO ik = 1, SIZE(kpoints%kp_env)
+            kp => kpoints%kp_env(ik)
+            DO ispin = 1, nrows
+               SELECT CASE (slot)
+               CASE (kpoint_slot_ks)
+                  cache => kp%ot_hmat(ispin)
+               CASE (kpoint_slot_s)
+                  cache => kp%ot_smat
+               CASE (kpoint_slot_t)
+                  cache => kp%ot_tmat
+               END SELECT
+               previous => cache%fm%matrix_struct
+               IF (.NOT. kpoints%use_real_wfn) previous => cache%cfm%matrix_struct
+               IF (ASSOCIATED(previous)) THEN
+                  IF (.NOT. cp_fm_struct_equivalent(previous, matrix_struct)) NULLIFY (previous)
+               END IF
+               IF (.NOT. ASSOCIATED(previous)) THEN
+                  CALL cp_fm_release(cache%fm)
+                  CALL cp_cfm_release(cache%cfm)
+                  IF (kpoints%use_real_wfn) THEN
+                     CALL cp_fm_create(cache%fm, matrix_struct)
+                  ELSE
+                     CALL cp_cfm_create(cache%cfm, matrix_struct)
+                  END IF
+               END IF
+               destinations(ik, ispin)%matrix_struct => matrix_struct
+               IF (kpoints%use_real_wfn) THEN
+                  destinations(ik, ispin)%re => cache%fm%local_data
+               ELSE
+                  destinations(ik, ispin)%z => cache%cfm%local_data
+               END IF
             END DO
-         END IF
+         END DO
          IF (slot == kpoint_slot_ks .AND. nrows == ctx%nspin) THEN
             CALL kpoint_operator_prepare(ctx, rsmat, slot, output=destinations)
          ELSE
             CALL kpoint_operator_prepare(ctx, rsmat, slot, matrix_row=kpoint_spin_free, output=destinations)
          END IF
-         IF (.NOT. ALLOCATED(destinations)) CALL kpoint_operator_store_prepared(ctx, slot, nrows)
-         ! The split-FM caches now own the results. Do not retain source block
+         ! The OT caches now own the results. Do not retain source block
          ! pointers or duplicate snapshots across Hamiltonian rebuilds.
          IF (ALLOCATED(ctx%rs)) THEN
             DO ispin = 1, ctx%nspin

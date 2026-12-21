@@ -8,13 +8,17 @@
 !> \brief Utility routines for qs_scf
 ! **************************************************************************************************
 MODULE qs_scf_loop_utils
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
+                                              cp_cfm_contract_AB_diag,&
+                                              cp_cfm_scale_and_add,&
+                                              cp_cfm_trace
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_get_submatrix,&
                                               cp_cfm_p_type,&
                                               cp_cfm_release,&
+                                              cp_cfm_set_submatrix,&
                                               cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type,&
                                               hairy_probes_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
@@ -25,29 +29,19 @@ MODULE qs_scf_loop_utils
                                               dbcsr_set,&
                                               dbcsr_type
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
-                                              dbcsr_get_diag,&
                                               dbcsr_scale_by_vector
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              copy_fm_to_dbcsr,&
-                                              cp_dbcsr_sm_fm_multiply,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_local,&
+                                              copy_local_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_external_control,             ONLY: external_control
-   USE cp_fm_basic_linalg,              ONLY: cp_complex_fm_gemm,&
-                                              cp_fm_column_scale,&
-                                              cp_fm_scale_and_add
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_equivalent,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_get_submatrix,&
-                                              cp_fm_p_type,&
-                                              cp_fm_release,&
-                                              cp_fm_set_submatrix,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_type
+   USE cp_fm_types,                     ONLY: cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_apply_mo,&
@@ -72,7 +66,11 @@ MODULE qs_scf_loop_utils
                                               kpoint_type
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               local_gemm_ctxt_type
+   USE mathconstants,                   ONLY: z_one,&
+                                              z_zero
    USE message_passing,                 ONLY: mp_para_env_type
+   USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
+                                              parallel_gemm
    USE physcon,                         ONLY: evolt
    USE qs_density_matrices,             ONLY: calculate_density_matrix
    USE qs_density_mixing_types,         ONLY: broyden_mixing_nr,&
@@ -122,13 +120,12 @@ MODULE qs_scf_loop_utils
         qs_ot_density_secant_projected_hessian, qs_ot_density_tangent, &
         qs_ot_finite_rotation_response, qs_ot_fixed_n_energy_gradient, &
         qs_ot_fixed_n_multigroup_schur_block, qs_ot_get_orbitals_complex, &
-        qs_ot_get_orbitals_local_batch, qs_ot_get_orbitals_ref_complex, &
-        qs_ot_projected_response_update, qs_ot_symmetric_abs_solve
+        qs_ot_get_orbitals_local_batch, qs_ot_get_orbitals_ref_complex, qs_ot_local_gradient_type, &
+        qs_ot_projected_response_update, qs_ot_symmetric_abs_solve, qs_ot_unpack_rotation_step
    USE qs_ot_minimizer,                 ONLY: ot_mermin_response_preparation_needed,&
                                               ot_mermin_secant_curvature,&
                                               ot_mini,&
-                                              ot_mini_prepare,&
-                                              ot_mini_prepare_gradient
+                                              ot_mini_prepare
    USE qs_ot_scf,                       ONLY: ot_scf_destroy,&
                                               ot_scf_mini
    USE qs_ot_types,                     ONLY: qs_ot_channel_index,&
@@ -745,31 +742,28 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_loop_do_ot_kp'
 
-      INTEGER :: energy_spin, energy_start, first_channel, handle, ikpoint, ispin, local_channel, &
-         local_kpoint, nactive, nao, nkpoint, nlocal_channels, nmo, nocc, nspin_energy, nspin_ot
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: projected(:, :, :), roks_occupation(:)
+      INTEGER :: energy_spin, energy_start, first_channel, handle, i, ikpoint, ispin, &
+         local_channel, local_kpoint, nactive, nao, nkpoint, nlocal_channels, nmo, nocc, &
+         nspin_energy, nspin_ot, physical_spin
       INTEGER, DIMENSION(2)                              :: kp_range
-      LOGICAL :: local_orbitals, need_gradient, need_mo_coeff, ot_gradient_prepared, &
-         physical_base_state, restart_history, restricted_roks, unweighted_search, use_real_wfn
+      LOGICAL :: local_orbitals, need_gradient, ot_gradient_prepared, physical_base_state, &
+         prepare_response, restart_history, restricted_roks, store_history, unweighted_search, &
+         use_real_wfn
       REAL(KIND=dp)                                      :: trial_kTS
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_scaling_factor, roks_occupation, &
-                                                            trial_mu
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_scaling_factor, trial_mu
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: trial_eigenvalues, trial_occupation
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, occupation_numbers, wkp
-      TYPE(cp_cfm_p_type), ALLOCATABLE                   :: local_c(:)
-      TYPE(cp_cfm_type)                                  :: active_mo_coeff_cfm, hc_cfm, physical_h
-      TYPE(cp_fm_p_type), ALLOCATABLE                    :: local_s(:, :)
-      TYPE(cp_fm_struct_type), POINTER                   :: active_mo_struct, chc_struct
-      TYPE(cp_fm_type)                                   :: active_mo_coeff, active_mo_coeff_im, &
-                                                            chc_im, chc_re, mo_coeff, mo_coeff_im
-      TYPE(cp_fm_type), ALLOCATABLE, TARGET              :: local_hc(:, :, :)
+      TYPE(cp_cfm_p_type), ALLOCATABLE                   :: local_c(:), local_s(:)
+      TYPE(cp_cfm_type)                                  :: chc
+      TYPE(cp_cfm_type), ALLOCATABLE, TARGET             :: local_hc(:, :)
+      TYPE(cp_cfm_type), POINTER                         :: c, hc, product
+      TYPE(cp_cfm_type), TARGET                          :: active_c
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
-      TYPE(cp_fm_type), POINTER                          :: hc_im, hc_re, hc_roks_im, hc_roks_re
-      TYPE(cp_fm_type), TARGET                           :: hc_roks_work(2), hc_work(2)
       TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_hc_physical, matrix_hc_physical_im
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hc, matrix_hc_im
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_target, rho_ao_kp
-      TYPE(dbcsr_type), POINTER                          :: matrix_k_im, matrix_k_re, matrix_s_im, &
-                                                            matrix_s_re
+      TYPE(dbcsr_type), POINTER                          :: matrix_s_im, matrix_s_re
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -777,6 +771,7 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(qs_energy_type), POINTER                      :: energy
+      TYPE(qs_ot_local_gradient_type), ALLOCATABLE       :: local_gradient(:)
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: local_ot_env
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(scf_control_type), POINTER                    :: scf_control
@@ -785,8 +780,8 @@ CONTAINS
       added_mos_auto_grow = .FALSE.
       ot_gradient_prepared = .FALSE.
 
-      NULLIFY (active_mo_struct, chc_struct, density_target, dft_control, energy, fmwork, kpoints, &
-               local_ot_env, matrix_hc, matrix_hc_im, matrix_k_im, matrix_k_re, matrix_s_im, &
+      NULLIFY (density_target, dft_control, energy, fmwork, kpoints, &
+               local_ot_env, matrix_hc, matrix_hc_im, matrix_s_im, &
                matrix_s_re, occupation_numbers, para_env_inter_kp, rho, &
                rho_ao_kp, sab_nl, scf_control, wkp)
 
@@ -837,6 +832,14 @@ CONTAINS
       need_gradient = .NOT. local_ot_env(1)%energy_only .OR. restart_history
       unweighted_search = local_ot_env(1)%settings%occupation_preconditioner .OR. local_ot_env(1)%optimize_virtuals
 
+      store_history = .FALSE.
+      prepare_response = .FALSE.
+      IF (physical_base_state) THEN
+         CALL get_mo_set(kp%mos(1), nmo=nmo)
+         CALL qs_scf_kp_schedule_rotation_response(local_ot_env, nmo, store_history, prepare_response)
+         IF (prepare_response .AND. .NOT. restricted_roks) ALLOCATE (projected(nmo, nmo, nlocal_channels))
+      END IF
+
       ! All k-point groups read H(k) from the cache, including a single distributed group.
       ! Fixed-occupation energy-only trials need no H(k) and can reuse the stored S(k).
       ! Initialization already stored H(k); rebuild_ks_matrix invalidates it.
@@ -847,41 +850,41 @@ CONTAINS
          END IF
       END IF
 
-      ALLOCATE (matrix_hc(nlocal_channels))
-      ALLOCATE (matrix_hc_im(nlocal_channels))
-      IF (need_gradient .AND. unweighted_search) THEN
-         ALLOCATE (matrix_hc_physical(nlocal_channels), matrix_hc_physical_im(nlocal_channels))
+      local_orbitals = kpoints%para_env_kp%num_pe == 1
+      IF (local_orbitals) THEN
+         IF (need_gradient) ALLOCATE (local_gradient(nlocal_channels))
+      ELSE
+         ! The distributed orbital update also uses these matrices on energy-only trials.
+         ALLOCATE (matrix_hc(nlocal_channels))
+         ALLOCATE (matrix_hc_im(nlocal_channels))
+         IF (need_gradient .AND. unweighted_search) THEN
+            ALLOCATE (matrix_hc_physical(nlocal_channels), matrix_hc_physical_im(nlocal_channels))
+         END IF
+         DO local_channel = 1, nlocal_channels
+            ALLOCATE (matrix_hc(local_channel)%matrix, matrix_hc_im(local_channel)%matrix)
+            CALL dbcsr_copy(matrix_hc(local_channel)%matrix, local_ot_env(local_channel)%matrix_x, name="matrix_hc")
+            CALL dbcsr_copy(matrix_hc_im(local_channel)%matrix, local_ot_env(local_channel)%matrix_x_im, &
+                            name="matrix_hc_im")
+            CALL dbcsr_set(matrix_hc(local_channel)%matrix, 0.0_dp)
+            CALL dbcsr_set(matrix_hc_im(local_channel)%matrix, 0.0_dp)
+         END DO
       END IF
-      DO local_channel = 1, nlocal_channels
-         ALLOCATE (matrix_hc(local_channel)%matrix, matrix_hc_im(local_channel)%matrix)
-         CALL dbcsr_copy(matrix_hc(local_channel)%matrix, local_ot_env(local_channel)%matrix_x, name="matrix_hc")
-         CALL dbcsr_copy(matrix_hc_im(local_channel)%matrix, local_ot_env(local_channel)%matrix_x_im, &
-                         name="matrix_hc_im")
-         CALL dbcsr_set(matrix_hc(local_channel)%matrix, 0.0_dp)
-         CALL dbcsr_set(matrix_hc_im(local_channel)%matrix, 0.0_dp)
-      END DO
 
-      IF (kpoints%para_env_kp%num_pe == 1 .AND. (need_gradient .OR. local_ot_env(1)%settings%do_ener)) THEN
-         CALL qs_scf_ot_kp_hc(kpoints, local_ot_env, restricted_roks, local_hc)
+      IF (need_gradient .OR. local_ot_env(1)%settings%do_ener) THEN
+         ALLOCATE (local_hc(nspin_energy, SIZE(kpoints%kp_env)))
+         IF (local_orbitals) THEN
+            CALL qs_scf_ot_kp_hc(kpoints, local_ot_env, restricted_roks, local_hc)
+         END IF
       END IF
-      need_mo_coeff = .NOT. ALLOCATED(local_hc) .OR. local_ot_env(1)%settings%do_ener .OR. ALLOCATED(kpoints%hubbard_v)
 
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
          ! Mermin SD trials still use the auxiliary-energy gradient in take_step.
          IF (.NOT. need_gradient .AND. .NOT. local_ot_env(1)%settings%do_ener) CYCLE
          kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
-         CPASSERT(ASSOCIATED(kp%ot_hmat))
-         CPASSERT(SIZE(kp%ot_hmat, 1) >= 2)
+         CPASSERT(ALLOCATED(kp%ot_hmat))
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-            IF (.NOT. ALLOCATED(local_hc)) THEN
-               CALL kpoint_operator_get_local( &
-                  matrix_ks, kpoints, kp, MIN(ispin, SIZE(matrix_ks, 1)), &
-                  kp%ot_hmat(1, MIN(ispin, SIZE(kp%ot_hmat, 2))), &
-                  kp%ot_hmat(2, MIN(ispin, SIZE(kp%ot_hmat, 2))), matrix_k_re, matrix_k_im)
-            END IF
-
             CALL get_mo_set(kp%mos(ispin), homo=nocc, nao=nao, nmo=nmo, &
                             occupation_numbers=occupation_numbers)
             CALL dbcsr_get_info(local_ot_env(local_channel)%matrix_x, nfullcols_total=nactive)
@@ -904,166 +907,74 @@ CONTAINS
                   END IF
                END IF
             END IF
-            IF (need_mo_coeff) THEN
-               CALL cp_fm_struct_create(active_mo_struct, template_fmstruct=kp%mos(ispin)%cmo_coeff%matrix_struct, &
-                                        ncol_global=nactive)
-               CALL cp_fm_create(active_mo_coeff, active_mo_struct)
-               CALL cp_fm_create(active_mo_coeff_im, active_mo_struct)
-               IF (cp_fm_struct_equivalent(active_mo_struct, kp%mos(ispin)%cmo_coeff%matrix_struct)) THEN
-                  CALL cp_cfm_to_fm(kp%mos(ispin)%cmo_coeff, active_mo_coeff, active_mo_coeff_im)
-               ELSE
-                  CALL cp_fm_create(mo_coeff, kp%mos(ispin)%cmo_coeff%matrix_struct)
-                  CALL cp_fm_create(mo_coeff_im, kp%mos(ispin)%cmo_coeff%matrix_struct)
-                  CALL cp_cfm_to_fm(kp%mos(ispin)%cmo_coeff, mo_coeff, mo_coeff_im)
-                  CALL cp_fm_to_fm(mo_coeff, active_mo_coeff, nactive)
-                  CALL cp_fm_to_fm(mo_coeff_im, active_mo_coeff_im, nactive)
-                  CALL cp_fm_release(mo_coeff)
-                  CALL cp_fm_release(mo_coeff_im)
-               END IF
+            c => kp%mos(ispin)%cmo_coeff
+            IF (nactive < nmo .AND. ALLOCATED(kpoints%hubbard_v)) THEN
+               CALL cp_cfm_create(active_c, c%matrix_struct, ncol=nactive)
+               CALL cp_cfm_to_cfm(c, active_c, nactive)
+               c => active_c
             END IF
-            IF (ALLOCATED(local_hc)) THEN
-               hc_re => local_hc(1, ispin, local_kpoint)
-               hc_im => local_hc(2, ispin, local_kpoint)
+
+            ! ROKS uses one orbital variable for both spin densities. Take the Rayleigh
+            ! diagonals before weighting each spin action by its occupations.
+            hc => local_hc(ispin, local_kpoint)
+            IF (restricted_roks) ALLOCATE (roks_occupation(nactive))
+            DO physical_spin = ispin, MERGE(nspin_energy, ispin, restricted_roks)
+               product => local_hc(physical_spin, local_kpoint)
+               IF (.NOT. local_orbitals) THEN
+                  ! Consume distributed products one channel at a time.
+                  IF (nactive == c%matrix_struct%ncol_global) THEN
+                     CALL cp_cfm_create(product, c%matrix_struct, set_zero=.TRUE.)
+                  ELSE
+                     CALL cp_cfm_create(product, c%matrix_struct, ncol=nactive, set_zero=.TRUE.)
+                  END IF
+                  CALL parallel_gemm('N', 'N', nao, nactive, nao, z_one, &
+                                     kp%ot_hmat(MIN(physical_spin, SIZE(kp%ot_hmat)))%cfm, c, z_zero, product)
+               END IF
+               IF (ALLOCATED(kpoints%hubbard_v)) THEN
+                  CALL plus_u_kp_apply_mo(kp, kpoints%hubbard_v(:, physical_spin), c, product)
+               END IF
+               IF (restricted_roks) THEN
+                  IF (local_ot_env(local_channel)%settings%do_ener) THEN
+                     energy_start = (physical_spin - 1)*nactive + 1
+                     CALL cp_cfm_contract_AB_diag(c, product, &
+                                                 local_ot_env(local_channel)%ener_rayleigh(energy_start:energy_start + nactive - 1))
+                  END IF
+                  CALL get_mo_set(kp%mos(physical_spin), occupation_numbers=occupation_numbers, nmo=nmo)
+                  roks_occupation(:) = z_zero
+                  roks_occupation(1:MIN(nactive, nmo)) = CMPLX(occupation_numbers(1:MIN(nactive, nmo)), 0.0_dp, KIND=dp)
+                  CALL cp_cfm_column_scale(product, roks_occupation)
+                  IF (physical_spin > 1) THEN
+                     CALL cp_cfm_scale_and_add(z_one, hc, z_one, product)
+                     CALL cp_cfm_release(product)
+                  END IF
+               END IF
+            END DO
+            IF (restricted_roks) DEALLOCATE (roks_occupation)
+
+            ! Reuse H*C before occupation scaling. Only the finite rotation response
+            ! needs off-diagonal elements. ROKS projects each physical spin separately.
+            IF (ALLOCATED(projected)) THEN
+               CALL cp_cfm_create(chc, hc%matrix_struct, nrow=nactive, ncol=nactive)
+               CALL parallel_gemm('C', 'N', nactive, nactive, nao, z_one, c, hc, z_zero, chc)
+               CALL cp_cfm_get_submatrix(chc, projected(:, :, local_channel))
+               CALL cp_cfm_release(chc)
+               DO i = 1, nactive
+                  local_ot_env(local_channel)%ener_rayleigh(i) = REAL(projected(i, i, local_channel), dp)
+               END DO
+            ELSE IF (local_ot_env(local_channel)%settings%do_ener .AND. .NOT. restricted_roks) THEN
+               CALL cp_cfm_contract_AB_diag(c, hc, local_ot_env(local_channel)%ener_rayleigh)
+            END IF
+            IF (ALLOCATED(local_gradient)) THEN
+               local_gradient(local_channel)%hc => hc%local_data
             ELSE
-               hc_re => hc_work(1)
-               hc_im => hc_work(2)
-               CALL cp_fm_create(hc_re, active_mo_struct)
-               CALL cp_fm_create(hc_im, active_mo_struct)
-               CALL cp_dbcsr_sm_fm_multiply(matrix_k_re, active_mo_coeff, hc_re, nactive)
-               CALL cp_dbcsr_sm_fm_multiply(matrix_k_im, active_mo_coeff_im, hc_re, nactive, &
-                                            alpha=-1.0_dp, beta=1.0_dp)
-               CALL cp_dbcsr_sm_fm_multiply(matrix_k_re, active_mo_coeff_im, hc_im, nactive)
-               CALL cp_dbcsr_sm_fm_multiply(matrix_k_im, active_mo_coeff, hc_im, nactive, &
-                                            alpha=1.0_dp, beta=1.0_dp)
-            END IF
-            IF (ALLOCATED(kpoints%hubbard_v)) THEN
-               IF (ANY(kpoints%hubbard_v(:, ispin) /= 0.0_dp)) THEN
-                  CALL cp_cfm_create(active_mo_coeff_cfm, active_mo_struct)
-                  CALL cp_cfm_create(hc_cfm, active_mo_struct)
-                  CALL cp_cfm_to_cfm(kp%mos(ispin)%cmo_coeff, active_mo_coeff_cfm, nactive)
-                  CALL cp_fm_to_cfm(hc_re, hc_im, hc_cfm)
-                  CALL plus_u_kp_apply_mo(kp, kpoints%hubbard_v(:, ispin), active_mo_coeff_cfm, hc_cfm)
-                  CALL cp_cfm_to_fm(hc_cfm, hc_re, hc_im)
-                  CALL cp_cfm_release(hc_cfm)
-                  CALL cp_cfm_release(active_mo_coeff_cfm)
+               IF (need_gradient) THEN
+                  CALL copy_cfm_to_dbcsr(hc, matrix_hc(local_channel)%matrix, matrix_hc_im(local_channel)%matrix)
                END IF
-               IF (physical_base_state .AND. local_ot_env(local_channel)%settings%occupation_preconditioner) THEN
-                  ! H*C already includes +U; the physical secant history needs the same full H.
-                  CALL cp_cfm_create(physical_h, kp%ot_hmat(1, ispin)%matrix_struct)
-                  CALL cp_fm_to_cfm(kp%ot_hmat(1, ispin), kp%ot_hmat(2, ispin), physical_h)
-                  CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ispin), cmat=physical_h)
-                  CALL cp_cfm_to_fm(physical_h, kp%ot_hmat(1, ispin), kp%ot_hmat(2, ispin))
-                  CALL cp_cfm_release(physical_h)
-               END IF
+               CALL cp_cfm_release(hc)
             END IF
-
-            IF (local_ot_env(local_channel)%settings%do_ener) THEN
-               ! Reuse the projected-Hamiltonian workspace for both ROKS spin channels.
-               CALL cp_fm_struct_create(chc_struct, template_fmstruct=active_mo_struct, &
-                                        nrow_global=nactive, ncol_global=nactive)
-               CALL cp_fm_create(chc_re, chc_struct)
-               CALL cp_fm_create(chc_im, chc_struct)
-            END IF
-            IF (restricted_roks) THEN
-               ! ROKS has one complex orbital variable but two spin densities. Form the exact
-               ! shared-orbital derivative before handing it to the one-channel OT minimizer.
-               IF (local_ot_env(local_channel)%settings%do_ener) THEN
-                  CALL multiply_complex_fm_adjoint( &
-                     active_mo_coeff, active_mo_coeff_im, hc_re, hc_im, &
-                     chc_re, chc_im, 1.0_dp, 0.0_dp)
-                  CALL copy_fm_to_dbcsr(chc_re, local_ot_env(local_channel)%rot_mat_chc)
-                  CALL dbcsr_get_diag(local_ot_env(local_channel)%rot_mat_chc, &
-                                      local_ot_env(local_channel)%ener_rayleigh(1:nactive))
-                  CALL local_ot_env(local_channel)%para_env%sum( &
-                     local_ot_env(local_channel)%ener_rayleigh(1:nactive))
-               END IF
-               CALL cp_fm_column_scale(hc_re, occupation_numbers(1:nactive))
-               CALL cp_fm_column_scale(hc_im, occupation_numbers(1:nactive))
-               IF (.NOT. ALLOCATED(local_hc)) THEN
-                  CALL dbcsr_release_p(matrix_k_re)
-                  CALL dbcsr_release_p(matrix_k_im)
-                  CALL kpoint_operator_get_local( &
-                     matrix_ks, kpoints, kp, 2, kp%ot_hmat(1, 2), kp%ot_hmat(2, 2), &
-                     matrix_k_re, matrix_k_im)
-               END IF
-               CALL get_mo_set(kp%mos(2), occupation_numbers=occupation_numbers, nmo=nmo)
-               ALLOCATE (roks_occupation(nactive))
-               roks_occupation(:) = 0.0_dp
-               roks_occupation(1:MIN(nactive, nmo)) = occupation_numbers(1:MIN(nactive, nmo))
-
-               IF (ALLOCATED(local_hc)) THEN
-                  hc_roks_re => local_hc(1, 2, local_kpoint)
-                  hc_roks_im => local_hc(2, 2, local_kpoint)
-               ELSE
-                  hc_roks_re => hc_roks_work(1)
-                  hc_roks_im => hc_roks_work(2)
-                  CALL cp_fm_create(hc_roks_re, active_mo_struct)
-                  CALL cp_fm_create(hc_roks_im, active_mo_struct)
-                  CALL cp_dbcsr_sm_fm_multiply(matrix_k_re, active_mo_coeff, hc_roks_re, nactive)
-                  CALL cp_dbcsr_sm_fm_multiply(matrix_k_im, active_mo_coeff_im, hc_roks_re, nactive, &
-                                               alpha=-1.0_dp, beta=1.0_dp)
-                  CALL cp_dbcsr_sm_fm_multiply(matrix_k_re, active_mo_coeff_im, hc_roks_im, nactive)
-                  CALL cp_dbcsr_sm_fm_multiply(matrix_k_im, active_mo_coeff, hc_roks_im, nactive, &
-                                               alpha=1.0_dp, beta=1.0_dp)
-               END IF
-               IF (local_ot_env(local_channel)%settings%do_ener) THEN
-                  CALL multiply_complex_fm_adjoint( &
-                     active_mo_coeff, active_mo_coeff_im, hc_roks_re, hc_roks_im, &
-                     chc_re, chc_im, 1.0_dp, 0.0_dp)
-                  CALL copy_fm_to_dbcsr(chc_re, local_ot_env(local_channel)%rot_mat_chc)
-                  CALL dbcsr_get_diag(local_ot_env(local_channel)%rot_mat_chc, &
-                                      local_ot_env(local_channel)%ener_rayleigh(nactive + 1:2*nactive))
-                  CALL local_ot_env(local_channel)%para_env%sum( &
-                     local_ot_env(local_channel)%ener_rayleigh(nactive + 1:2*nactive))
-               END IF
-               CALL cp_fm_column_scale(hc_roks_re, roks_occupation)
-               CALL cp_fm_column_scale(hc_roks_im, roks_occupation)
-               CALL cp_fm_scale_and_add(1.0_dp, hc_re, 1.0_dp, hc_roks_re)
-               CALL cp_fm_scale_and_add(1.0_dp, hc_im, 1.0_dp, hc_roks_im)
-               CALL cp_fm_release(hc_roks_re)
-               CALL cp_fm_release(hc_roks_im)
-               DEALLOCATE (roks_occupation)
-            END IF
-
-            IF (local_ot_env(local_channel)%settings%do_ener) THEN
-               CALL multiply_complex_fm_adjoint( &
-                  active_mo_coeff, active_mo_coeff_im, hc_re, hc_im, &
-                  chc_re, chc_im, 1.0_dp, 0.0_dp)
-               CALL copy_fm_to_dbcsr(chc_re, local_ot_env(local_channel)%rot_mat_chc)
-               CPASSERT(ASSOCIATED(local_ot_env(local_channel)%rot_mat_chc_im))
-               CALL copy_fm_to_dbcsr(chc_im, local_ot_env(local_channel)%rot_mat_chc_im)
-               IF (.NOT. restricted_roks) THEN
-                  CALL dbcsr_get_diag(local_ot_env(local_channel)%rot_mat_chc, &
-                                      local_ot_env(local_channel)%ener_rayleigh)
-                  CPASSERT(ASSOCIATED(local_ot_env(local_channel)%para_env))
-                  CALL local_ot_env(local_channel)%para_env%sum( &
-                     local_ot_env(local_channel)%ener_rayleigh)
-               END IF
-               CALL cp_fm_release(chc_im)
-               CALL cp_fm_release(chc_re)
-               CALL cp_fm_struct_release(chc_struct)
-            END IF
-
-            IF (need_gradient) THEN
-               CALL copy_fm_to_dbcsr(hc_re, matrix_hc(local_channel)%matrix)
-               CALL copy_fm_to_dbcsr(hc_im, matrix_hc_im(local_channel)%matrix)
-            END IF
-
-            IF (need_mo_coeff) THEN
-               CALL cp_fm_release(active_mo_coeff)
-               CALL cp_fm_release(active_mo_coeff_im)
-               CALL cp_fm_struct_release(active_mo_struct)
-            END IF
-            CALL cp_fm_release(hc_re)
-            CALL cp_fm_release(hc_im)
-            IF (.NOT. ALLOCATED(local_hc)) THEN
-               CALL dbcsr_release_p(matrix_k_re)
-               CALL dbcsr_release_p(matrix_k_im)
-            END IF
+            IF (ASSOCIATED(c, active_c)) CALL cp_cfm_release(active_c)
          END DO
       END DO
-      ! Each result was released by its consuming channel above.
-      IF (ALLOCATED(local_hc)) DEALLOCATE (local_hc)
 
       IF (local_ot_env(1)%settings%do_ener) THEN
          CALL qs_scf_loop_collect_ot_kp_trial_smearing( &
@@ -1080,32 +991,6 @@ CONTAINS
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
             CALL get_mo_set(kp%mos(ispin), occupation_numbers=occupation_numbers)
             CALL dbcsr_get_info(local_ot_env(local_channel)%matrix_x, nfullcols_total=nactive)
-            IF (physical_base_state .AND. &
-                local_ot_env(local_channel)%settings%occupation_preconditioner) THEN
-               CALL cp_fm_create(mo_coeff, kp%mos(ispin)%cmo_coeff%matrix_struct)
-               CALL cp_fm_create(mo_coeff_im, kp%mos(ispin)%cmo_coeff%matrix_struct)
-               CALL cp_cfm_to_fm(kp%mos(ispin)%cmo_coeff, mo_coeff, mo_coeff_im)
-               IF (restricted_roks) THEN
-                  IF (.NOT. (nspin_energy <= SIZE(local_ot_env(local_channel)%mermin_physical))) THEN
-                     CALL cp_abort(__LOCATION__, "Missing Mermin physical spin state")
-                  END IF
-                  DO energy_spin = 1, nspin_energy
-                     CALL qs_scf_kp_roll_physical_secant( &
-                        local_ot_env(local_channel)%mermin_physical(energy_spin), &
-                        mo_coeff, mo_coeff_im, kp%ot_hmat(1, energy_spin), &
-                        kp%ot_hmat(2, energy_spin), &
-                        trial_occupation(:, ikpoint, energy_spin))
-                  END DO
-               ELSE
-                  CALL qs_scf_kp_roll_physical_secant( &
-                     local_ot_env(local_channel)%mermin_physical(1), mo_coeff, mo_coeff_im, &
-                     kp%ot_hmat(1, MIN(ispin, SIZE(kp%ot_hmat, 2))), &
-                     kp%ot_hmat(2, MIN(ispin, SIZE(kp%ot_hmat, 2))), &
-                     trial_occupation(:, ikpoint, ispin))
-               END IF
-               CALL cp_fm_release(mo_coeff)
-               CALL cp_fm_release(mo_coeff_im)
-            END IF
             ALLOCATE (orbital_scaling_factor(nactive))
             IF (restricted_roks) THEN
                orbital_scaling_factor(:) = 2.0_dp*wkp(ikpoint)
@@ -1114,18 +999,28 @@ CONTAINS
             ELSE
                orbital_scaling_factor(:) = 2.0_dp*wkp(ikpoint)*occupation_numbers(1:nactive)
             END IF
-            IF (unweighted_search) THEN
-               ALLOCATE (matrix_hc_physical(local_channel)%matrix, matrix_hc_physical_im(local_channel)%matrix)
-               CALL dbcsr_copy(matrix_hc_physical(local_channel)%matrix, matrix_hc(local_channel)%matrix)
-               CALL dbcsr_copy(matrix_hc_physical_im(local_channel)%matrix, matrix_hc_im(local_channel)%matrix)
-               CALL dbcsr_scale_by_vector(matrix_hc_physical(local_channel)%matrix, alpha=orbital_scaling_factor, side='right')
-               CALL dbcsr_scale_by_vector(matrix_hc_physical_im(local_channel)%matrix, alpha=orbital_scaling_factor, side='right')
-               orbital_scaling_factor(:) = 2.0_dp*wkp(ikpoint)
+            IF (local_orbitals) THEN
+               ASSOCIATE (gradient => local_gradient(local_channel))
+                  ALLOCATE (gradient%scale(nactive, MERGE(2, 1, unweighted_search)))
+                  IF (unweighted_search) gradient%scale(:, 1) = 2.0_dp*wkp(ikpoint)
+                  gradient%scale(:, SIZE(gradient%scale, 2)) = orbital_scaling_factor
+               END ASSOCIATE
+            ELSE
+               IF (unweighted_search) THEN
+                  ALLOCATE (matrix_hc_physical(local_channel)%matrix, matrix_hc_physical_im(local_channel)%matrix)
+                  CALL dbcsr_copy(matrix_hc_physical(local_channel)%matrix, matrix_hc(local_channel)%matrix)
+                  CALL dbcsr_copy(matrix_hc_physical_im(local_channel)%matrix, matrix_hc_im(local_channel)%matrix)
+                  CALL dbcsr_scale_by_vector(matrix_hc_physical(local_channel)%matrix, &
+                                             alpha=orbital_scaling_factor, side='right')
+                  CALL dbcsr_scale_by_vector(matrix_hc_physical_im(local_channel)%matrix, &
+                                             alpha=orbital_scaling_factor, side='right')
+                  orbital_scaling_factor(:) = 2.0_dp*wkp(ikpoint)
+               END IF
+               CALL dbcsr_scale_by_vector(matrix_hc(local_channel)%matrix, &
+                                          alpha=orbital_scaling_factor, side='right')
+               CALL dbcsr_scale_by_vector(matrix_hc_im(local_channel)%matrix, &
+                                          alpha=orbital_scaling_factor, side='right')
             END IF
-            CALL dbcsr_scale_by_vector(matrix_hc(local_channel)%matrix, &
-                                       alpha=orbital_scaling_factor, side='right')
-            CALL dbcsr_scale_by_vector(matrix_hc_im(local_channel)%matrix, &
-                                       alpha=orbital_scaling_factor, side='right')
             DEALLOCATE (orbital_scaling_factor)
          END DO
       END DO
@@ -1137,25 +1032,44 @@ CONTAINS
             wkp, para_env_inter_kp, scf_control%smear, &
             trial_eigenvalues, trial_occupation, trial_mu)
          IF (need_gradient) THEN
-            CALL ot_mini_prepare_gradient( &
+            CALL ot_mini( &
                local_ot_env, matrix_hc, matrix_hc_im=matrix_hc_im, &
                matrix_hc_physical=matrix_hc_physical, matrix_hc_physical_im=matrix_hc_physical_im, &
-               para_env_inter_kp=para_env_inter_kp, restart_history=restart_history)
+               para_env_inter_kp=para_env_inter_kp, restart_history=restart_history, &
+               gradient_only=.TRUE., local_hc=local_gradient)
+            IF (ALLOCATED(local_gradient)) DEALLOCATE (local_gradient)
+            CALL cp_cfm_release(local_hc)
             ot_gradient_prepared = .TRUE.
             restart_history = .FALSE.
          END IF
          ! A coupled response direction is consumed only when the minimizer starts a new search.
          ! Other line-search points do not need the dense finite-rotation Hessian.
-         IF (physical_base_state) THEN
+         IF (prepare_response) THEN
             CALL qs_scf_loop_prepare_ot_kp_rotation_response( &
                qs_env, kpoints, local_ot_env, first_channel, nspin_ot, restricted_roks, &
                wkp, para_env_inter_kp, sab_nl, fmwork, rho_ao_kp, &
-               scf_control%smear, trial_eigenvalues, trial_occupation, trial_mu)
+               scf_control%smear, trial_eigenvalues, trial_occupation, trial_mu, projected)
          END IF
-         IF (physical_base_state .AND. &
-             local_ot_env(1)%settings%occupation_preconditioner .AND. &
-             (local_ot_env(1)%settings%ot_method == "CG" .OR. &
-              local_ot_env(1)%settings%ot_method == "LBFG")) THEN
+         ! Consume the previous endpoint before replacing it. Save every accepted
+         ! endpoint, even when the response model skipped this search direction.
+         IF (store_history) THEN
+            DO local_kpoint = 1, SIZE(kpoints%kp_env)
+               kp => kpoints%kp_env(local_kpoint)
+               ikpoint = kp%nkpoint
+               DO ispin = 1, nspin_energy
+                  local_channel = qs_ot_channel_index(MIN(ispin, nspin_ot), ikpoint, nspin_ot) - first_channel + 1
+                  energy_spin = MERGE(ispin, 1, restricted_roks)
+                  CALL qs_scf_kp_store_physical_endpoint( &
+                     local_ot_env(local_channel)%mermin_physical(energy_spin), &
+                     kp%mos(MIN(ispin, nspin_ot))%cmo_coeff, kp%ot_hmat(MIN(ispin, SIZE(kp%ot_hmat)))%cfm, &
+                     trial_occupation(:, ikpoint, ispin))
+                  ! H*C already includes +U. Store the same physical Hamiltonian for the secant.
+                  IF (ALLOCATED(kpoints%hubbard_v)) THEN
+                     CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ispin), &
+                                          cmat=local_ot_env(local_channel)%mermin_physical(energy_spin)%h)
+                  END IF
+               END DO
+            END DO
             DO local_channel = 1, nlocal_channels
                CALL qs_scf_kp_store_mermin_gradient(local_ot_env(local_channel))
             END DO
@@ -1164,22 +1078,20 @@ CONTAINS
       CALL ot_mini(local_ot_env, matrix_hc, matrix_hc_im=matrix_hc_im, &
                    matrix_hc_physical=matrix_hc_physical, matrix_hc_physical_im=matrix_hc_physical_im, &
                    para_env_inter_kp=para_env_inter_kp, &
-                   gradient_prepared=ot_gradient_prepared, restart_history=restart_history)
+                   gradient_prepared=ot_gradient_prepared, restart_history=restart_history, local_hc=local_gradient)
+      IF (ALLOCATED(local_gradient)) DEALLOCATE (local_gradient)
+      CALL cp_cfm_release(local_hc)
       scf_env%iter_delta = local_ot_env(1)%delta
       energy_only = local_ot_env(1)%energy_only
 
       ! Borrow cached overlaps and physical MO storage; no matrix ownership changes in workers.
-      local_orbitals = kpoints%para_env_kp%num_pe == 1
       IF (local_orbitals) THEN
-         ALLOCATE (local_s(2, nlocal_channels), local_c(nlocal_channels))
+         ALLOCATE (local_s(nlocal_channels), local_c(nlocal_channels))
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
             kp => kpoints%kp_env(local_kpoint)
-            CPASSERT(ASSOCIATED(kp%ot_smat))
-            CPASSERT(SIZE(kp%ot_smat) >= 2)
             DO ispin = 1, nspin_ot
                local_channel = qs_ot_channel_index(ispin, kp%nkpoint, nspin_ot) - first_channel + 1
-               local_s(1, local_channel)%matrix => kp%ot_smat(1)
-               local_s(2, local_channel)%matrix => kp%ot_smat(2)
+               local_s(local_channel)%matrix => kp%ot_smat%cfm
                local_c(local_channel)%matrix => kp%mos(ispin)%cmo_coeff
             END DO
          END DO
@@ -1189,12 +1101,8 @@ CONTAINS
       DO local_kpoint = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(local_kpoint)
          ikpoint = kp%nkpoint
-         CPASSERT(ASSOCIATED(kp%ot_smat))
-         CPASSERT(SIZE(kp%ot_smat) >= 2)
          IF (.NOT. local_orbitals) THEN
-            CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
-                                           kp%ot_smat(1), kp%ot_smat(2), &
-                                           matrix_s_re, matrix_s_im)
+            CALL kpoint_operator_get_local(kp%ot_smat, matrix_s_re, matrix_s_im)
          END IF
          DO ispin = 1, nspin_ot
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
@@ -1215,28 +1123,9 @@ CONTAINS
                CASE DEFAULT
                   CPABORT("K-point OT orbital update requires ALGORITHM STRICT or IRAC")
                END SELECT
-               CALL cp_fm_struct_create(active_mo_struct, template_fmstruct=kp%mos(ispin)%cmo_coeff%matrix_struct, &
-                                        ncol_global=nactive)
-               CALL cp_fm_create(active_mo_coeff, active_mo_struct)
-               CALL cp_fm_create(active_mo_coeff_im, active_mo_struct)
-               CALL copy_dbcsr_to_fm(matrix_hc(local_channel)%matrix, active_mo_coeff)
-               CALL copy_dbcsr_to_fm(matrix_hc_im(local_channel)%matrix, active_mo_coeff_im)
-               IF (cp_fm_struct_equivalent(active_mo_struct, kp%mos(ispin)%cmo_coeff%matrix_struct)) THEN
-                  CALL cp_fm_to_cfm(active_mo_coeff, active_mo_coeff_im, kp%mos(ispin)%cmo_coeff)
-               ELSE
-                  ! Preserve padded MO columns and handle different active/full matrix layouts.
-                  CALL cp_fm_create(mo_coeff, kp%mos(ispin)%cmo_coeff%matrix_struct)
-                  CALL cp_fm_create(mo_coeff_im, kp%mos(ispin)%cmo_coeff%matrix_struct)
-                  CALL cp_cfm_to_fm(kp%mos(ispin)%cmo_coeff, mo_coeff, mo_coeff_im)
-                  CALL cp_fm_to_fm(active_mo_coeff, mo_coeff, nactive)
-                  CALL cp_fm_to_fm(active_mo_coeff_im, mo_coeff_im, nactive)
-                  CALL cp_fm_to_cfm(mo_coeff, mo_coeff_im, kp%mos(ispin)%cmo_coeff)
-                  CALL cp_fm_release(mo_coeff)
-                  CALL cp_fm_release(mo_coeff_im)
-               END IF
-               CALL cp_fm_release(active_mo_coeff)
-               CALL cp_fm_release(active_mo_coeff_im)
-               CALL cp_fm_struct_release(active_mo_struct)
+               ! Preserve padded MO columns even when the active and full layouts differ.
+               CALL copy_dbcsr_to_cfm(matrix_hc(local_channel)%matrix, matrix_hc_im(local_channel)%matrix, &
+                                      kp%mos(ispin)%cmo_coeff, ncol=nactive)
             END IF
             IF (local_ot_env(local_channel)%settings%do_ener .AND. .NOT. restricted_roks) THEN
                eigenvalues(1:nactive) = local_ot_env(local_channel)%ener_x(:)
@@ -1288,15 +1177,17 @@ CONTAINS
       scf_env%iter_param = scf_env%qs_ot_env(first_channel)%ds_min
       qs_env%broyden_adaptive_sigma = scf_env%qs_ot_env(first_channel)%broyden_adaptive_sigma
 
-      DO local_channel = 1, nlocal_channels
-         CALL dbcsr_release_p(matrix_hc(local_channel)%matrix)
-         CALL dbcsr_release_p(matrix_hc_im(local_channel)%matrix)
-         IF (ALLOCATED(matrix_hc_physical)) THEN
-            CALL dbcsr_release_p(matrix_hc_physical(local_channel)%matrix)
-            CALL dbcsr_release_p(matrix_hc_physical_im(local_channel)%matrix)
-         END IF
-      END DO
-      DEALLOCATE (matrix_hc, matrix_hc_im)
+      IF (.NOT. local_orbitals) THEN
+         DO local_channel = 1, nlocal_channels
+            CALL dbcsr_release_p(matrix_hc(local_channel)%matrix)
+            CALL dbcsr_release_p(matrix_hc_im(local_channel)%matrix)
+            IF (ALLOCATED(matrix_hc_physical)) THEN
+               CALL dbcsr_release_p(matrix_hc_physical(local_channel)%matrix)
+               CALL dbcsr_release_p(matrix_hc_physical_im(local_channel)%matrix)
+            END IF
+         END DO
+         DEALLOCATE (matrix_hc, matrix_hc_im)
+      END IF
 
       CALL timestop(handle)
 
@@ -1307,23 +1198,20 @@ CONTAINS
 !> \param kpoints prepared Hamiltonians and current complex orbitals
 !> \param local_ot_env local OT channels defining the active orbital dimensions
 !> \param restricted_roks use the shared spin-up orbitals for both ROKS Hamiltonians
-!> \param hc real/imaginary products, released by the caller after each channel is consumed
+!> \param hc unscaled complex products owned by the caller through the gradient evaluation
 ! **************************************************************************************************
    SUBROUTINE qs_scf_ot_kp_hc(kpoints, local_ot_env, restricted_roks, hc)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_ot_type), DIMENSION(:), INTENT(IN)         :: local_ot_env
       LOGICAL, INTENT(IN)                                :: restricted_roks
-      TYPE(cp_fm_type), ALLOCATABLE, INTENT(OUT), TARGET :: hc(:, :, :)
+      TYPE(cp_cfm_type), INTENT(OUT)                     :: hc(:, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_ot_kp_hc'
 
       INTEGER                                            :: handle, ikp, ispin, kplocal, &
-                                                            local_channel, max_nao, max_nmo, &
-                                                            nactive, nao, nmo, nspin, nspin_ot, &
-                                                            nworkers, spin, thread
-      REAL(KIND=dp), ALLOCATABLE                         :: coeff(:, :, :, :)
-      TYPE(cp_fm_struct_type), POINTER                   :: active_mo_struct
-      TYPE(cp_fm_type), POINTER                          :: h_im, h_re, hc_im, hc_re
+                                                            local_channel, nactive, nao, nmo, &
+                                                            nspin, nspin_ot, nworkers, spin, thread
+      TYPE(cp_cfm_type), POINTER                         :: c, h
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm_ctx(:)
 
@@ -1334,66 +1222,44 @@ CONTAINS
       nspin_ot = MERGE(1, nspin, restricted_roks)
       nworkers = 1
 !$    nworkers = MIN(omp_get_max_threads(), kplocal*nspin)
-      ALLOCATE (hc(2, nspin, kplocal), gemm_ctx(nworkers))
-      max_nao = 0
-      max_nmo = 0
+      ALLOCATE (gemm_ctx(nworkers))
       ! Matrix structures retain communication contexts; create them before entering OpenMP.
       DO ikp = 1, kplocal
          kp => kpoints%kp_env(ikp)
          DO ispin = 1, nspin
             spin = MERGE(1, ispin, restricted_roks)
             local_channel = qs_ot_channel_index(spin, ikp, nspin_ot)
-            CALL get_mo_set(kp%mos(spin), nao=nao, nmo=nmo)
             CALL dbcsr_get_info(local_ot_env(local_channel)%matrix_x, nfullcols_total=nactive)
+            nmo = kp%mos(spin)%cmo_coeff%matrix_struct%ncol_global
             CPASSERT(nactive >= 1 .AND. nactive <= nmo)
-            CALL cp_fm_struct_create(active_mo_struct, template_fmstruct=kp%mos(spin)%cmo_coeff%matrix_struct, &
-                                     ncol_global=nactive)
-            CALL cp_fm_create(hc(1, ispin, ikp), active_mo_struct, set_zero=.TRUE.)
-            CALL cp_fm_create(hc(2, ispin, ikp), active_mo_struct, set_zero=.TRUE.)
-            CALL cp_fm_struct_release(active_mo_struct)
-            max_nao = MAX(max_nao, nao)
-            max_nmo = MAX(max_nmo, nactive)
+            IF (nactive == nmo) THEN
+               CALL cp_cfm_create(hc(ispin, ikp), kp%mos(spin)%cmo_coeff%matrix_struct)
+            ELSE
+               CALL cp_cfm_create(hc(ispin, ikp), kp%mos(spin)%cmo_coeff%matrix_struct, ncol=nactive)
+            END IF
          END DO
       END DO
-      ALLOCATE (coeff(max_nao, max_nmo, 2, nworkers))
       DO thread = 1, nworkers
          CALL gemm_ctx(thread)%create(LOCAL_GEMM_PU_GPU, timing=.FALSE.)
       END DO
 
 !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(DYNAMIC, 1) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(kpoints,hc,coeff,gemm_ctx,kplocal,nspin,nworkers,max_nao,restricted_roks) &
-!$OMP PRIVATE(ikp,ispin,spin,thread,kp,nao,nactive,h_re,h_im,hc_re,hc_im)
+!$OMP SHARED(kpoints,hc,gemm_ctx,kplocal,nspin,nworkers,restricted_roks) &
+!$OMP PRIVATE(ikp,ispin,spin,thread,kp,nao,nactive,c,h)
       DO ikp = 1, kplocal
          DO ispin = 1, nspin
             thread = 1
 !$          thread = omp_get_thread_num() + 1
             kp => kpoints%kp_env(ikp)
             spin = MERGE(1, ispin, restricted_roks)
-            hc_re => hc(1, ispin, ikp)
-            hc_im => hc(2, ispin, ikp)
-            nao = hc_re%matrix_struct%nrow_global
-            nactive = hc_re%matrix_struct%ncol_global
-            h_re => kp%ot_hmat(1, MIN(ispin, SIZE(kp%ot_hmat, 2)))
-            h_im => kp%ot_hmat(2, MIN(ispin, SIZE(kp%ot_hmat, 2)))
-            coeff(1:nao, 1:nactive, 1, thread) = REAL(kp%mos(spin)%cmo_coeff%local_data(1:nao, 1:nactive), KIND=dp)
-            coeff(1:nao, 1:nactive, 2, thread) = AIMAG(kp%mos(spin)%cmo_coeff%local_data(1:nao, 1:nactive))
-            ! Keep the four real products and their accumulation order.
-            CALL gemm_ctx(thread)%gemm("N", "N", nao, nactive, nao, 1.0_dp, &
-                                       h_re%local_data, SIZE(h_re%local_data, 1), &
-                                       coeff(:, :, 1, thread), max_nao, 0.0_dp, &
-                                       hc_re%local_data, SIZE(hc_re%local_data, 1))
-            CALL gemm_ctx(thread)%gemm("N", "N", nao, nactive, nao, -1.0_dp, &
-                                       h_im%local_data, SIZE(h_im%local_data, 1), &
-                                       coeff(:, :, 2, thread), max_nao, 1.0_dp, &
-                                       hc_re%local_data, SIZE(hc_re%local_data, 1))
-            CALL gemm_ctx(thread)%gemm("N", "N", nao, nactive, nao, 1.0_dp, &
-                                       h_re%local_data, SIZE(h_re%local_data, 1), &
-                                       coeff(:, :, 2, thread), max_nao, 0.0_dp, &
-                                       hc_im%local_data, SIZE(hc_im%local_data, 1))
-            CALL gemm_ctx(thread)%gemm("N", "N", nao, nactive, nao, 1.0_dp, &
-                                       h_im%local_data, SIZE(h_im%local_data, 1), &
-                                       coeff(:, :, 1, thread), max_nao, 1.0_dp, &
-                                       hc_im%local_data, SIZE(hc_im%local_data, 1))
+            h => kp%ot_hmat(MIN(ispin, SIZE(kp%ot_hmat)))%cfm
+            c => kp%mos(spin)%cmo_coeff
+            nao = hc(ispin, ikp)%matrix_struct%nrow_global
+            nactive = hc(ispin, ikp)%matrix_struct%ncol_global
+            CALL gemm_ctx(thread)%gemm('N', 'N', nao, nactive, nao, z_one, &
+                                       h%local_data, SIZE(h%local_data, 1), &
+                                       c%local_data, SIZE(c%local_data, 1), z_zero, &
+                                       hc(ispin, ikp)%local_data, SIZE(hc(ispin, ikp)%local_data, 1))
          END DO
       END DO
 !$OMP END PARALLEL DO
@@ -1404,63 +1270,35 @@ CONTAINS
    END SUBROUTINE qs_scf_ot_kp_hc
 
 ! **************************************************************************************************
-!> \brief roll one accepted physical K-point Mermin endpoint into a bounded response history
-!> \param history physical history for one spin density
-!> \param c_re current real orbital coefficients
-!> \param c_im current imaginary orbital coefficients
-!> \param h_re current real self-consistent Hamiltonian
-!> \param h_im current imaginary self-consistent Hamiltonian
+!> \brief Save one accepted endpoint for the next physical Mermin secant.
+!> \param history previous physical spin density
+!> \param c current orbital coefficients
+!> \param h current self-consistent Hamiltonian
 !> \param occupation current fixed-N occupations
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_kp_roll_physical_secant(history, c_re, c_im, h_re, h_im, occupation)
+   SUBROUTINE qs_scf_kp_store_physical_endpoint(history, c, h, occupation)
       TYPE(qs_ot_physical_secant_type), INTENT(INOUT)    :: history
-      TYPE(cp_fm_type), INTENT(IN), TARGET               :: c_re, c_im, h_re, h_im
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: occupation
+      TYPE(cp_cfm_type), INTENT(IN)                      :: c, h
+      REAL(KIND=dp), INTENT(IN)                          :: occupation(:)
 
-      INTEGER                                            :: nmo
-      LOGICAL                                            :: previous_valid
-
-      nmo = SIZE(occupation)
-      CPASSERT(nmo > 0)
-      previous_valid = history%reference_valid .AND. &
-                       ASSOCIATED(history%c0) .AND. ASSOCIATED(history%c0_im) .AND. &
-                       ASSOCIATED(history%h0) .AND. ASSOCIATED(history%h0_im) .AND. &
-                       ALLOCATED(history%occupation0)
-      IF (previous_valid) previous_valid = SIZE(history%occupation0) == nmo
-      history%secant_valid = .FALSE.
-      IF (previous_valid) THEN
-         CALL store_physical_fm_matrix(history%c0, history%c_previous, "mermin_previous_c")
-         CALL store_physical_fm_matrix(history%c0_im, history%c_previous_im, "mermin_previous_c_im")
-         CALL store_physical_fm_matrix(h_re, history%y_previous, "mermin_previous_y")
-         CALL store_physical_fm_matrix(h_im, history%y_previous_im, "mermin_previous_y_im")
-         CALL cp_fm_scale_and_add( &
-            1.0_dp, history%y_previous, -1.0_dp, history%h0)
-         CALL cp_fm_scale_and_add( &
-            1.0_dp, history%y_previous_im, -1.0_dp, history%h0_im)
-         IF (ALLOCATED(history%occupation_previous)) THEN
-            IF (SIZE(history%occupation_previous) /= nmo) THEN
-               DEALLOCATE (history%occupation_previous)
-            END IF
+      IF (ALLOCATED(history%occupation)) THEN
+         IF (SIZE(history%occupation) /= SIZE(occupation) .OR. &
+             .NOT. cp_fm_struct_equivalent(history%c%matrix_struct, c%matrix_struct) .OR. &
+             .NOT. cp_fm_struct_equivalent(history%h%matrix_struct, h%matrix_struct)) THEN
+            CALL cp_cfm_release(history%c)
+            CALL cp_cfm_release(history%h)
+            DEALLOCATE (history%occupation)
          END IF
-         IF (.NOT. ALLOCATED(history%occupation_previous)) THEN
-            ALLOCATE (history%occupation_previous(nmo))
-         END IF
-         history%occupation_previous(:) = history%occupation0(:)
-         history%secant_valid = .TRUE.
       END IF
-
-      CALL store_physical_fm_matrix(c_re, history%c0, "mermin_c0")
-      CALL store_physical_fm_matrix(c_im, history%c0_im, "mermin_c0_im")
-      CALL store_physical_fm_matrix(h_re, history%h0, "mermin_h0")
-      CALL store_physical_fm_matrix(h_im, history%h0_im, "mermin_h0_im")
-      IF (ALLOCATED(history%occupation0)) THEN
-         IF (SIZE(history%occupation0) /= nmo) DEALLOCATE (history%occupation0)
+      IF (.NOT. ALLOCATED(history%occupation)) THEN
+         CALL cp_cfm_create(history%c, c%matrix_struct, name="mermin_c")
+         CALL cp_cfm_create(history%h, h%matrix_struct, name="mermin_h")
+         ALLOCATE (history%occupation(SIZE(occupation)))
       END IF
-      IF (.NOT. ALLOCATED(history%occupation0)) ALLOCATE (history%occupation0(nmo))
-      history%occupation0(:) = occupation(:)
-      history%reference_valid = .TRUE.
-
-   END SUBROUTINE qs_scf_kp_roll_physical_secant
+      CALL cp_cfm_to_cfm(c, history%c)
+      CALL cp_cfm_to_cfm(h, history%h)
+      history%occupation(:) = occupation
+   END SUBROUTINE qs_scf_kp_store_physical_endpoint
 
 ! **************************************************************************************************
 !> \brief store the raw physical Mermin gradient at one accepted K-point endpoint
@@ -1486,43 +1324,13 @@ CONTAINS
    END SUBROUTINE qs_scf_kp_store_mermin_gradient
 
 ! **************************************************************************************************
-!> \brief copy an owned physical full-matrix snapshot, reallocating on shape changes
-!> \param source transient or persistent source matrix
-!> \param snapshot owned response-history matrix
-!> \param name matrix name
-! **************************************************************************************************
-   SUBROUTINE store_physical_fm_matrix(source, snapshot, name)
-      TYPE(cp_fm_type), INTENT(IN), TARGET               :: source
-      TYPE(cp_fm_type), INTENT(INOUT), POINTER           :: snapshot
-      CHARACTER(LEN=*), INTENT(IN)                       :: name
-
-      INTEGER                                            :: ncol_snapshot, ncol_source, &
-                                                            nrow_snapshot, nrow_source
-      LOGICAL                                            :: shape_changed
-
-      CALL cp_fm_get_info(source, nrow_global=nrow_source, ncol_global=ncol_source)
-      shape_changed = .FALSE.
-      IF (ASSOCIATED(snapshot)) THEN
-         CALL cp_fm_get_info(snapshot, nrow_global=nrow_snapshot, ncol_global=ncol_snapshot)
-         shape_changed = nrow_snapshot /= nrow_source .OR. ncol_snapshot /= ncol_source
-         IF (shape_changed) THEN
-            CALL cp_fm_release(snapshot)
-            DEALLOCATE (snapshot)
-         END IF
-      END IF
-      IF (.NOT. ASSOCIATED(snapshot)) THEN
-         ALLOCATE (snapshot)
-         CALL cp_fm_create(snapshot, source%matrix_struct, name=name)
-      END IF
-      CALL cp_fm_to_fm(source, snapshot)
-
-   END SUBROUTINE store_physical_fm_matrix
-
-! **************************************************************************************************
 !> \brief project one accepted physical Hxc secant onto current-orbital density tangents
-!> \param history accepted endpoint snapshots for one physical spin density
-!> \param overlap_re real part of the AO overlap matrix
-!> \param overlap_im imaginary part of the AO overlap matrix
+!> \param history previous endpoint for one physical spin density, consumed on use
+!> \param c current orbital coefficients
+!> \param kpoints k-point environment with any Hubbard potential
+!> \param kp current k point
+!> \param physical_spin physical spin channel
+!> \param occupation current fixed-N occupations
 !> \param density_modes current-orbital density tangents including the K-point weight
 !> \param kpoint_weight irreducible K-point weight
 !> \param density_norm_sq physical density-step norm
@@ -1532,203 +1340,67 @@ CONTAINS
 !> \param valid whether a finite accepted secant was available
 ! **************************************************************************************************
    SUBROUTINE qs_scf_kp_physical_secant_overlaps( &
-      history, overlap_re, overlap_im, density_modes, kpoint_weight, density_norm_sq, &
+      history, c, kpoints, kp, physical_spin, occupation, density_modes, kpoint_weight, density_norm_sq, &
       response_work, density_overlap, response_overlap, valid)
 
-      TYPE(qs_ot_physical_secant_type), INTENT(IN)       :: history
-      TYPE(cp_fm_type), INTENT(IN)                       :: overlap_re, overlap_im
+      TYPE(qs_ot_physical_secant_type), INTENT(INOUT)    :: history
+      TYPE(cp_cfm_type), INTENT(IN)                      :: c
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(kpoint_env_type), POINTER                     :: kp
+      INTEGER, INTENT(IN)                                :: physical_spin
+      REAL(KIND=dp), INTENT(IN)                          :: occupation(:)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), INTENT(IN)   :: density_modes
       REAL(KIND=dp), INTENT(IN)                          :: kpoint_weight
       REAL(KIND=dp), INTENT(OUT)                         :: density_norm_sq, response_work
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: density_overlap, response_overlap
       LOGICAL, INTENT(OUT)                               :: valid
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: hamiltonian_step_current, &
-                                                            hamiltonian_step_previous, &
-                                                            overlap_previous_current
-      INTEGER                                            :: nmo
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dense_im, dense_re
-      TYPE(cp_fm_type)                                   :: action_im, action_re, cross_im, cross_re, &
-                                                            projection_im, projection_re
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: cross(:, :), hamiltonian_step(:, :)
+      INTEGER                                            :: nao, nmo
+      REAL(KIND=dp), ALLOCATABLE                         :: previous_diag(:)
+      TYPE(cp_cfm_type)                                  :: action, projection
+      TYPE(cp_cfm_type), POINTER                         :: h
 
-      nmo = SIZE(density_modes, 1)
-      CPASSERT(nmo > 0)
-      CPASSERT(SIZE(density_modes, 2) == nmo)
-      CPASSERT(SIZE(density_overlap) == SIZE(density_modes, 3))
-      CPASSERT(SIZE(response_overlap) == SIZE(density_modes, 3))
-      valid = history%secant_valid .AND. &
-              ASSOCIATED(history%c0) .AND. ASSOCIATED(history%c0_im) .AND. &
-              ASSOCIATED(history%c_previous) .AND. ASSOCIATED(history%c_previous_im) .AND. &
-              ASSOCIATED(history%y_previous) .AND. ASSOCIATED(history%y_previous_im) .AND. &
-              ALLOCATED(history%occupation0) .AND. ALLOCATED(history%occupation_previous)
-      density_norm_sq = 0.0_dp
-      response_work = 0.0_dp
-      density_overlap(:) = 0.0_dp
-      response_overlap(:) = 0.0_dp
-      IF (.NOT. valid) RETURN
-      CPASSERT(SIZE(history%occupation0) == nmo)
-      CPASSERT(SIZE(history%occupation_previous) == nmo)
+      valid = .FALSE.
+      IF (.NOT. ALLOCATED(history%occupation)) RETURN
+      IF (SIZE(history%occupation) /= SIZE(occupation)) RETURN
+      IF (.NOT. cp_fm_struct_equivalent(history%c%matrix_struct, c%matrix_struct)) RETURN
+      h => kp%ot_hmat(MIN(physical_spin, SIZE(kp%ot_hmat)))%cfm
+      IF (.NOT. cp_fm_struct_equivalent(history%h%matrix_struct, h%matrix_struct)) RETURN
 
-      CALL cp_fm_create(action_re, history%c0%matrix_struct, &
-                        name="mermin_hxc_action_re", set_zero=.TRUE.)
-      CALL cp_fm_create(action_im, history%c0%matrix_struct, &
-                        name="mermin_hxc_action_im", set_zero=.TRUE.)
-      CALL cp_fm_create(cross_re, history%c0%matrix_struct, &
-                        name="mermin_hxc_cross_re", nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-      CALL cp_fm_create(cross_im, history%c0%matrix_struct, &
-                        name="mermin_hxc_cross_im", nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-      CALL cp_fm_create(projection_re, history%c0%matrix_struct, &
-                        name="mermin_hxc_projection_re", nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-      CALL cp_fm_create(projection_im, history%c0%matrix_struct, &
-                        name="mermin_hxc_projection_im", nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-      ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo), &
-                hamiltonian_step_current(nmo, nmo), hamiltonian_step_previous(nmo, nmo), &
-                overlap_previous_current(nmo, nmo))
+      nao = c%matrix_struct%nrow_global
+      nmo = SIZE(occupation)
+      ALLOCATE (cross(nmo, nmo), hamiltonian_step(nmo, nmo), previous_diag(nmo))
+      CALL cp_cfm_create(action, c%matrix_struct)
+      CALL cp_cfm_create(projection, c%matrix_struct, nrow=nmo, ncol=nmo)
+      CALL parallel_gemm('N', 'N', nao, nmo, nao, z_one, kp%ot_smat%cfm, c, z_zero, action)
+      CALL parallel_gemm('C', 'N', nmo, nmo, nao, z_one, history%c, action, z_zero, projection)
+      CALL cp_cfm_get_submatrix(projection, cross)
 
-      CALL multiply_complex_fm_nn( &
-         overlap_re, overlap_im, history%c0, history%c0_im, &
-         action_re, action_im, 1.0_dp, 0.0_dp)
-      CALL multiply_complex_fm_adjoint( &
-         history%c_previous, history%c_previous_im, &
-         action_re, action_im, cross_re, cross_im, 1.0_dp, 0.0_dp)
-      CALL cp_fm_get_submatrix(cross_re, dense_re)
-      CALL cp_fm_get_submatrix(cross_im, dense_im)
-      overlap_previous_current(:, :) = CMPLX(dense_re, dense_im, KIND=dp)
-
-      CALL project_physical_response( &
-         history, history%c0, history%c0_im, &
-         action_re, action_im, projection_re, projection_im, hamiltonian_step_current)
-      CALL project_physical_response( &
-         history, history%c_previous, history%c_previous_im, &
-         action_re, action_im, projection_re, projection_im, hamiltonian_step_previous)
+      ! The caller replaces this endpoint after the response. Reuse its AO storage for delta H.
+      CALL cp_cfm_scale_and_add(-z_one, history%h, z_one, h)
+      IF (ALLOCATED(kpoints%hubbard_v)) THEN
+         CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, physical_spin), cmat=history%h)
+      END IF
+      CALL parallel_gemm('N', 'N', nao, nmo, nao, z_one, history%h, c, z_zero, action)
+      CALL parallel_gemm('C', 'N', nmo, nmo, nao, z_one, c, action, z_zero, projection)
+      CALL cp_cfm_get_submatrix(projection, hamiltonian_step)
+      hamiltonian_step(:, :) = 0.5_dp*(hamiltonian_step + CONJG(TRANSPOSE(hamiltonian_step)))
+      ! The previous endpoint only enters the occupation-weighted trace.
+      CALL contract_ABA_diag(history%c, history%h, previous_diag, action)
+      CALL cp_cfm_release(projection)
+      CALL cp_cfm_release(action)
       CALL qs_ot_density_secant_orbital_overlaps( &
-         overlap_previous_current, history%occupation_previous, history%occupation0, &
-         hamiltonian_step_previous, hamiltonian_step_current, &
+         cross, history%occupation, occupation, previous_diag, hamiltonian_step, &
          density_modes, kpoint_weight, density_norm_sq, response_work, density_overlap, &
          response_overlap, valid)
-
-      DEALLOCATE (dense_re, dense_im, hamiltonian_step_current, &
-                  hamiltonian_step_previous, overlap_previous_current)
-      CALL cp_fm_release(action_re)
-      CALL cp_fm_release(action_im)
-      CALL cp_fm_release(cross_re)
-      CALL cp_fm_release(cross_im)
-      CALL cp_fm_release(projection_re)
-      CALL cp_fm_release(projection_im)
-
-   CONTAINS
-
-! **************************************************************************************************
-!> \brief ...
-!> \param env ...
-!> \param c_re ...
-!> \param c_im ...
-!> \param action_re ...
-!> \param action_im ...
-!> \param projected_re ...
-!> \param projected_im ...
-!> \param projected ...
-! **************************************************************************************************
-      SUBROUTINE project_physical_response( &
-         env, c_re, c_im, action_re, action_im, projected_re, projected_im, projected)
-         TYPE(qs_ot_physical_secant_type), INTENT(IN)       :: env
-         TYPE(cp_fm_type), INTENT(IN)                       :: c_re, c_im, action_re, action_im, &
-                                                               projected_re, projected_im
-         COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: projected
-
-         CALL multiply_complex_fm_nn( &
-            env%y_previous, env%y_previous_im, c_re, c_im, &
-            action_re, action_im, 1.0_dp, 0.0_dp)
-         CALL multiply_complex_fm_adjoint( &
-            c_re, c_im, action_re, action_im, projected_re, projected_im, 1.0_dp, 0.0_dp)
-         CALL cp_fm_get_submatrix(projected_re, dense_re)
-         CALL cp_fm_get_submatrix(projected_im, dense_im)
-         projected(:, :) = CMPLX(dense_re, dense_im, KIND=dp)
-         projected(:, :) = 0.5_dp*(projected + CONJG(TRANSPOSE(projected)))
-      END SUBROUTINE project_physical_response
-
+      DEALLOCATE (cross, hamiltonian_step, previous_diag)
    END SUBROUTINE qs_scf_kp_physical_secant_overlaps
-
-! **************************************************************************************************
-!> \brief accumulate C=beta*C+alpha*A*B for split-complex distributed full matrices
-!> \param a_re ...
-!> \param a_im ...
-!> \param b_re ...
-!> \param b_im ...
-!> \param c_re ...
-!> \param c_im ...
-!> \param alpha ...
-!> \param beta ...
-! **************************************************************************************************
-   SUBROUTINE multiply_complex_fm_nn(a_re, a_im, b_re, b_im, c_re, c_im, alpha, beta)
-      TYPE(cp_fm_type), INTENT(IN)                       :: a_re, a_im, b_re, b_im, c_re, c_im
-      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
-
-      INTEGER                                            :: k, k_b, m, m_c, n, n_c
-
-      CALL cp_fm_get_info(a_re, nrow_global=m, ncol_global=k)
-      CALL cp_fm_get_info(b_re, nrow_global=k_b, ncol_global=n)
-      CALL cp_fm_get_info(c_re, nrow_global=m_c, ncol_global=n_c)
-      CPASSERT(k_b == k .AND. m_c == m .AND. n_c == n)
-      CALL cp_complex_fm_gemm('N', 'N', m, n, k, alpha, a_re, a_im, b_re, b_im, beta, c_re, c_im)
-
-   END SUBROUTINE multiply_complex_fm_nn
-
-! **************************************************************************************************
-!> \brief accumulate C=beta*C+alpha*A^H*B for split-complex distributed full matrices
-!> \param a_re ...
-!> \param a_im ...
-!> \param b_re ...
-!> \param b_im ...
-!> \param c_re ...
-!> \param c_im ...
-!> \param alpha ...
-!> \param beta ...
-! **************************************************************************************************
-   SUBROUTINE multiply_complex_fm_adjoint(a_re, a_im, b_re, b_im, c_re, c_im, alpha, beta)
-      TYPE(cp_fm_type), INTENT(IN)                       :: a_re, a_im, b_re, b_im, c_re, c_im
-      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
-
-      INTEGER                                            :: k, k_b, m, m_c, n, n_c
-
-      CALL cp_fm_get_info(a_re, nrow_global=k, ncol_global=m)
-      CALL cp_fm_get_info(b_re, nrow_global=k_b, ncol_global=n)
-      CALL cp_fm_get_info(c_re, nrow_global=m_c, ncol_global=n_c)
-      CPASSERT(k_b == k .AND. m_c == m .AND. n_c == n)
-      CALL cp_complex_fm_gemm('C', 'N', m, n, k, alpha, a_re, a_im, b_re, b_im, beta, c_re, c_im)
-
-   END SUBROUTINE multiply_complex_fm_adjoint
-
-! **************************************************************************************************
-!> \brief accumulate C=beta*C+alpha*A*B^H for split-complex distributed full matrices
-!> \param a_re real part of A
-!> \param a_im imaginary part of A
-!> \param b_re real part of B
-!> \param b_im imaginary part of B
-!> \param c_re real part of C
-!> \param c_im imaginary part of C
-!> \param alpha product scaling factor
-!> \param beta initial C scaling factor
-! **************************************************************************************************
-   SUBROUTINE multiply_complex_fm_right_adjoint(a_re, a_im, b_re, b_im, c_re, c_im, alpha, beta)
-      TYPE(cp_fm_type), INTENT(IN)                       :: a_re, a_im, b_re, b_im, c_re, c_im
-      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
-
-      INTEGER                                            :: k, k_b, m, m_c, n, n_c
-
-      CALL cp_fm_get_info(a_re, nrow_global=m, ncol_global=k)
-      CALL cp_fm_get_info(b_re, nrow_global=n, ncol_global=k_b)
-      CALL cp_fm_get_info(c_re, nrow_global=m_c, ncol_global=n_c)
-      CPASSERT(k_b == k .AND. m_c == m .AND. n_c == n)
-      CALL cp_complex_fm_gemm('N', 'C', m, n, k, alpha, a_re, a_im, b_re, b_im, beta, c_re, c_im)
-
-   END SUBROUTINE multiply_complex_fm_right_adjoint
 
 ! **************************************************************************************************
 !> \brief Evaluate the GPW Hartree-XC and DFT+U curvature of a complex K-point density mode.
 !> \param qs_env ground-state QS environment defining the current density and XC kernel
 !> \param kpoints K-point environment and group distribution
-!> \param local_ot_env local spin/K-point OT channels
 !> \param first_channel global index of the first local channel
 !> \param nspin_ot number of physical spin channels
 !> \param wkp irreducible K-point weights
@@ -1737,18 +1409,16 @@ CONTAINS
 !> \param fmwork full-matrix workspaces on the global communicator
 !> \param rho_ao_kp template AO density matrices for the real-space images
 !> \param channel_density_modes weighted current-orbital density modes per local channel
-!> \param number_of_modes number of populated modes to apply
 !> \param projected_hxc projected Hartree-XC Hessian in the supplied density-mode basis
 !> \param valid whether the projected block is finite and Hermitian within tolerance
 ! **************************************************************************************************
    SUBROUTINE qs_scf_kp_exact_hxc_projected( &
-      qs_env, kpoints, local_ot_env, first_channel, nspin_ot, wkp, para_env_inter_kp, &
-      sab_nl, fmwork, rho_ao_kp, channel_density_modes, number_of_modes, &
+      qs_env, kpoints, first_channel, nspin_ot, wkp, para_env_inter_kp, &
+      sab_nl, fmwork, rho_ao_kp, channel_density_modes, &
       projected_hxc, valid)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(qs_ot_type), DIMENSION(:), POINTER            :: local_ot_env
       INTEGER, INTENT(IN)                                :: first_channel, nspin_ot
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp
@@ -1758,26 +1428,21 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao_kp
       COMPLEX(KIND=dp), DIMENSION(:, :, :, :), &
          INTENT(IN)                                      :: channel_density_modes
-      INTEGER, INTENT(IN)                                :: number_of_modes
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: projected_hxc
       LOGICAL, INTENT(OUT)                               :: valid
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: projected
+      COMPLEX(KIND=dp)                                   :: projection
       INTEGER                                            :: ikpoint, ispin, local_channel, &
                                                             local_kpoint, nao, nimages, &
                                                             nlocal_kpoints, nmo, nmode, &
                                                             response_mode, test_mode
       LOGICAL                                            :: do_hfx
       REAL(KIND=dp)                                      :: symmetry_error, symmetry_scale
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dense_im, dense_re, hubbard_response
-      TYPE(cp_cfm_type)                                  :: action_cfm, coeff_cfm
-      TYPE(cp_fm_type)                                   :: action_im, action_re, density_im, &
-                                                            density_re, inactive_im, inactive_re, &
-                                                            projected_im, projected_re
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: operator_im, operator_re
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: density_kp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hubbard_response
+      TYPE(cp_cfm_type)                                  :: action, density_mo, potential
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: density_kp(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_rs, potential_rs
-      TYPE(dbcsr_type), POINTER                          :: matrix_k_im, matrix_k_re, template
+      TYPE(dbcsr_type), POINTER                          :: template
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_operator_context_type)                 :: hxc_op_ctx
@@ -1787,8 +1452,7 @@ CONTAINS
       projected_hxc(:, :) = 0.0_dp
       symmetry_error = 0.0_dp
       valid = .FALSE.
-      NULLIFY (density_rs, dft_control, hfx_section, input, matrix_k_im, matrix_k_re, &
-               potential_rs, template)
+      NULLIFY (density_rs, dft_control, hfx_section, input, potential_rs, template)
       CALL get_qs_env(qs_env, dft_control=dft_control, input=input)
       IF (dft_control%qs_control%semi_empirical .OR. dft_control%qs_control%dftb .OR. &
           dft_control%qs_control%xtb .OR. dft_control%qs_control%gapw .OR. &
@@ -1800,12 +1464,12 @@ CONTAINS
 
       nlocal_kpoints = SIZE(kpoints%kp_env)
       nmo = SIZE(channel_density_modes, 1)
-      nmode = number_of_modes
+      nmode = SIZE(channel_density_modes, 3)
       nimages = SIZE(rho_ao_kp, 2)
       CPASSERT(nmo > 0)
-      CPASSERT(nmode > 0 .AND. nmode <= SIZE(channel_density_modes, 3))
+      CPASSERT(nmode > 0 .AND. nmode <= 2)
       CPASSERT(SIZE(channel_density_modes, 2) == nmo)
-      CPASSERT(SIZE(channel_density_modes, 4) == SIZE(local_ot_env))
+      CPASSERT(SIZE(channel_density_modes, 4) == nlocal_kpoints*nspin_ot)
       IF (.NOT. (SIZE(projected_hxc, 1) >= nmode .AND. SIZE(projected_hxc, 2) >= nmode)) THEN
          CALL cp_abort(__LOCATION__, "Projected HXC matrix is too small")
       END IF
@@ -1813,79 +1477,35 @@ CONTAINS
       CPASSERT(ASSOCIATED(fmwork))
 
       template => rho_ao_kp(1, 1)%matrix
-      CALL cp_fm_get_info(local_ot_env(1)%mermin_physical(1)%c0, nrow_global=nao)
-      ALLOCATE (operator_re(nlocal_kpoints, nspin_ot), operator_im(nlocal_kpoints, nspin_ot))
+      nao = kpoints%kp_env(1)%density_struct%nrow_global
+      ALLOCATE (density_kp(nlocal_kpoints, nspin_ot, nmode))
+      CALL cp_cfm_create(density_mo, kpoints%kp_env(1)%density_struct, nrow=nmo, ncol=nmo)
+      CALL cp_cfm_create(action, kpoints%kp_env(1)%mos(1)%cmo_coeff%matrix_struct)
+      ! The orbital tangents already include the k-point weight. The density transform
+      ! applies it again, so store the unweighted AO matrices P_i = C D_i C^H / w_k.
       DO local_kpoint = 1, nlocal_kpoints
+         kp => kpoints%kp_env(local_kpoint)
+         ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
-            local_channel = qs_ot_channel_index( &
-                            ispin, kpoints%kp_env(local_kpoint)%nkpoint, nspin_ot) - &
-                            first_channel + 1
-            CALL cp_fm_create(operator_re(local_kpoint, ispin), &
-                              local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                              name="hxc_operator_k_re", nrow=nao, ncol=nao, set_zero=.TRUE.)
-            CALL cp_fm_create(operator_im(local_kpoint, ispin), &
-                              local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                              name="hxc_operator_k_im", nrow=nao, ncol=nao, set_zero=.TRUE.)
-         END DO
-      END DO
-      ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo), projected(nmo, nmo))
-      ! Prepare every response on the OT channel's group-local BLACS layout.
-      ! Reuse the context across density modes, which share the same AO layout.
-      CALL kpoint_operator_context_create(hxc_op_ctx, kpoints, fmwork(1), nspin_ot)
-      DO response_mode = 1, nmode
-         ALLOCATE (density_kp(nlocal_kpoints, 2, nspin_ot))
-         DO local_kpoint = 1, nlocal_kpoints
-            kp => kpoints%kp_env(local_kpoint)
-            ikpoint = kp%nkpoint
-            DO ispin = 1, nspin_ot
-               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-               IF (.NOT. (ASSOCIATED(local_ot_env(local_channel)%mermin_physical(1)%c0))) THEN
-                  CALL cp_abort(__LOCATION__, "Missing physical OT coefficients")
-               END IF
-               IF (.NOT. (ASSOCIATED(local_ot_env(local_channel)%mermin_physical(1)%c0_im))) THEN
-                  CALL cp_abort(__LOCATION__, "Missing imaginary physical OT coefficients")
-               END IF
-               CALL cp_fm_create( &
-                  density_re, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_density_mode_re", nrow=nmo, ncol=nmo)
-               CALL cp_fm_create( &
-                  density_im, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_density_mode_im", nrow=nmo, ncol=nmo)
-               CALL cp_fm_set_submatrix( &
-                  density_re, REAL(channel_density_modes(:, :, response_mode, local_channel), &
-                                   KIND=dp)/wkp(ikpoint))
-               CALL cp_fm_set_submatrix( &
-                  density_im, AIMAG(channel_density_modes(:, :, response_mode, local_channel))/ &
-                  wkp(ikpoint))
-               CALL cp_fm_create( &
-                  action_re, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_density_action_re", set_zero=.TRUE.)
-               CALL cp_fm_create( &
-                  action_im, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_density_action_im", set_zero=.TRUE.)
-               CALL multiply_complex_fm_nn( &
-                  local_ot_env(local_channel)%mermin_physical(1)%c0, &
-                  local_ot_env(local_channel)%mermin_physical(1)%c0_im, density_re, density_im, &
-                  action_re, action_im, 1.0_dp, 0.0_dp)
-               ! The Hubbard response uses the AO density layout.
-               CALL cp_fm_create(density_kp(local_kpoint, 1, ispin), &
-                                 kp%density_struct, &
-                                 name="hxc_density_k_re", set_zero=.TRUE.)
-               CALL cp_fm_create(density_kp(local_kpoint, 2, ispin), &
-                                 kp%density_struct, &
-                                 name="hxc_density_k_im", set_zero=.TRUE.)
-               CALL multiply_complex_fm_right_adjoint( &
-                  action_re, action_im, local_ot_env(local_channel)%mermin_physical(1)%c0, &
-                  local_ot_env(local_channel)%mermin_physical(1)%c0_im, &
-                  density_kp(local_kpoint, 1, ispin), density_kp(local_kpoint, 2, ispin), &
-                  1.0_dp, 0.0_dp)
-               CALL cp_fm_release(action_re)
-               CALL cp_fm_release(action_im)
-               CALL cp_fm_release(density_re)
-               CALL cp_fm_release(density_im)
+            local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
+            DO test_mode = 1, nmode
+               CALL cp_cfm_set_submatrix(density_mo, channel_density_modes(:, :, test_mode, local_channel))
+               CALL parallel_gemm('N', 'N', nao, nmo, nmo, z_one/wkp(ikpoint), &
+                                  kp%mos(ispin)%cmo_coeff, density_mo, z_zero, action)
+               CALL cp_cfm_create(density_kp(local_kpoint, ispin, test_mode), kp%density_struct)
+               CALL parallel_gemm('N', 'C', nao, nao, nmo, z_one, action, kp%mos(ispin)%cmo_coeff, &
+                                  z_zero, density_kp(local_kpoint, ispin, test_mode))
             END DO
          END DO
+      END DO
+      CALL cp_cfm_release(action)
+      CALL cp_cfm_release(density_mo)
 
+      ! Reuse the AO density layout for all modes. It can differ from the default
+      ! AO pool layout and must match both the local trace and the Hubbard response.
+      CALL kpoint_operator_context_create(hxc_op_ctx, kpoints, fmwork(1), nspin_ot)
+      CALL cp_cfm_create(potential, kpoints%kp_env(1)%density_struct)
+      DO response_mode = 1, nmode
          CALL dbcsr_allocate_matrix_set(density_rs, nspin_ot, nimages)
          DO ispin = 1, nspin_ot
             DO local_kpoint = 1, nimages
@@ -1896,94 +1516,29 @@ CONTAINS
             END DO
          END DO
          CALL kpoint_density_transform(kpoints, density_rs, .FALSE., template, sab_nl, fmwork, &
-                                       pmat_ext=density_kp)
-         IF (ALLOCATED(kpoints%hubbard_v)) CALL plus_u_kp_kernel(qs_env, density_kp, hubbard_response)
-         DO local_kpoint = 1, nlocal_kpoints
-            DO ispin = 1, nspin_ot
-               CALL cp_fm_release(density_kp(local_kpoint, 1, ispin))
-               CALL cp_fm_release(density_kp(local_kpoint, 2, ispin))
-            END DO
-         END DO
-         DEALLOCATE (density_kp)
+                                       cpmat_ext=density_kp(:, :, response_mode))
+         IF (ALLOCATED(kpoints%hubbard_v)) THEN
+            CALL plus_u_kp_kernel(qs_env, cdensity=density_kp(:, :, response_mode), response=hubbard_response)
+         END IF
 
          CALL apply_hxc_kernel_kp(qs_env, kernel_env, density_rs, potential_rs)
-         ! Refresh every response mode. The OT channel can use a different
-         ! group-local BLACS layout from the default AO/AO pool.
-         CALL kpoint_operator_prepare(hxc_op_ctx, potential_rs, kpoint_slot_ks, TARGET=operator_re(1, 1))
+         CALL kpoint_operator_prepare(hxc_op_ctx, potential_rs, kpoint_slot_ks, target_struct=potential%matrix_struct)
          DO local_kpoint = 1, MAXVAL(kpoints%kp_dist(2, :) - kpoints%kp_dist(1, :) + 1)
             DO ispin = 1, nspin_ot
-               IF (local_kpoint <= nlocal_kpoints) THEN
-                  CALL kpoint_operator_get(hxc_op_ctx, local_kpoint, ispin, potential_rs, &
-                                           fm_re=operator_re(local_kpoint, ispin), &
-                                           fm_im=operator_im(local_kpoint, ispin), matrix_row=ispin, slot=kpoint_slot_ks)
-               ELSE
-                  ! Participate in the global transfers without a local output in this round.
-                  CALL kpoint_operator_get(hxc_op_ctx, local_kpoint, ispin, potential_rs, &
-                                           fm_re=inactive_re, fm_im=inactive_im, matrix_row=ispin, slot=kpoint_slot_ks)
-               END IF
-            END DO
-         END DO
-         DO local_kpoint = 1, nlocal_kpoints
-            kp => kpoints%kp_env(local_kpoint)
-            ikpoint = kp%nkpoint
-            DO ispin = 1, nspin_ot
-               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-               CALL cp_fm_create( &
-                  action_re, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_potential_action_re", set_zero=.TRUE.)
-               CALL cp_fm_create( &
-                  action_im, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_potential_action_im", set_zero=.TRUE.)
-               CALL kpoint_operator_get_local( &
-                  potential_rs, kpoints, kp, ispin, operator_re(local_kpoint, ispin), &
-                  operator_im(local_kpoint, ispin), matrix_k_re, matrix_k_im)
-               CALL cp_dbcsr_sm_fm_multiply( &
-                  matrix_k_re, local_ot_env(local_channel)%mermin_physical(1)%c0, action_re, nmo)
-               CALL cp_dbcsr_sm_fm_multiply( &
-                  matrix_k_im, local_ot_env(local_channel)%mermin_physical(1)%c0_im, action_re, nmo, &
-                  alpha=-1.0_dp, beta=1.0_dp)
-               CALL cp_dbcsr_sm_fm_multiply( &
-                  matrix_k_re, local_ot_env(local_channel)%mermin_physical(1)%c0_im, action_im, nmo)
-               CALL cp_dbcsr_sm_fm_multiply( &
-                  matrix_k_im, local_ot_env(local_channel)%mermin_physical(1)%c0, action_im, nmo, &
-                  alpha=1.0_dp, beta=1.0_dp)
-               IF (ALLOCATED(hubbard_response)) THEN
-                  IF (ANY(hubbard_response(:, ispin) /= 0.0_dp)) THEN
-                     CALL cp_cfm_create(coeff_cfm, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct)
-                     CALL cp_cfm_create(action_cfm, action_re%matrix_struct)
-                     CALL cp_fm_to_cfm(local_ot_env(local_channel)%mermin_physical(1)%c0, &
-                                       local_ot_env(local_channel)%mermin_physical(1)%c0_im, coeff_cfm)
-                     CALL cp_fm_to_cfm(action_re, action_im, action_cfm)
-                     CALL plus_u_kp_apply_mo(kp, hubbard_response(:, ispin), coeff_cfm, action_cfm)
-                     CALL cp_cfm_to_fm(action_cfm, action_re, action_im)
-                     CALL cp_cfm_release(action_cfm)
-                     CALL cp_cfm_release(coeff_cfm)
-                  END IF
-               END IF
-               CALL cp_fm_create( &
-                  projected_re, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_projected_re", nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-               CALL cp_fm_create( &
-                  projected_im, local_ot_env(local_channel)%mermin_physical(1)%c0%matrix_struct, &
-                  name="hxc_projected_im", nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-               CALL multiply_complex_fm_adjoint( &
-                  local_ot_env(local_channel)%mermin_physical(1)%c0, &
-                  local_ot_env(local_channel)%mermin_physical(1)%c0_im, action_re, action_im, &
-                  projected_re, projected_im, 1.0_dp, 0.0_dp)
-               CALL cp_fm_get_submatrix(projected_re, dense_re)
-               CALL cp_fm_get_submatrix(projected_im, dense_im)
-               projected(:, :) = CMPLX(dense_re, dense_im, KIND=dp)
+               ! All groups participate, including those without a local output in this round.
+               CALL kpoint_operator_get(hxc_op_ctx, local_kpoint, ispin, potential_rs, cmat=potential, &
+                                        matrix_row=ispin, slot=kpoint_slot_ks)
+               IF (local_kpoint > nlocal_kpoints) CYCLE
+               kp => kpoints%kp_env(local_kpoint)
+               IF (ALLOCATED(hubbard_response)) CALL plus_u_kp_apply(kp, hubbard_response(:, ispin), cmat=potential)
+               ! Tr(D_i^H C^H V_j C) = w_k Tr(P_i^H V_j). Reuse the AO density
+               ! instead of forming and gathering the full orbital projection.
                DO test_mode = 1, nmode
-                  projected_hxc(test_mode, response_mode) = &
-                     projected_hxc(test_mode, response_mode) + REAL(SUM( &
-                                                   CONJG(channel_density_modes(:, :, test_mode, local_channel))*projected), KIND=dp)
+                  CALL cp_cfm_trace(density_kp(local_kpoint, ispin, test_mode), potential, projection, &
+                                    conjugate_a=.TRUE., local=.TRUE.)
+                  projected_hxc(test_mode, response_mode) = projected_hxc(test_mode, response_mode) + &
+                                                            wkp(kp%nkpoint)*REAL(projection, KIND=dp)
                END DO
-               CALL cp_fm_release(projected_re)
-               CALL cp_fm_release(projected_im)
-               CALL cp_fm_release(action_re)
-               CALL cp_fm_release(action_im)
-               CALL dbcsr_release_p(matrix_k_re)
-               CALL dbcsr_release_p(matrix_k_im)
             END DO
          END DO
          CALL dbcsr_deallocate_matrix_set(density_rs)
@@ -1992,6 +1547,7 @@ CONTAINS
       END DO
       CALL kpoint_operator_context_release(hxc_op_ctx)
 
+      CALL kpoints%para_env_kp%sum(projected_hxc)
       CALL para_env_inter_kp%sum(projected_hxc)
       symmetry_error = MAXVAL(ABS( &
                               projected_hxc(1:nmode, 1:nmode) - &
@@ -2005,60 +1561,48 @@ CONTAINS
               ieee_is_finite(symmetry_error) .AND. &
               symmetry_error <= 1.0E-10_dp*symmetry_scale
 
-      DEALLOCATE (dense_re, dense_im, projected)
-      DO local_kpoint = 1, nlocal_kpoints
+      CALL cp_cfm_release(potential)
+      DO test_mode = 1, nmode
          DO ispin = 1, nspin_ot
-            CALL cp_fm_release(operator_re(local_kpoint, ispin))
-            CALL cp_fm_release(operator_im(local_kpoint, ispin))
+            DO local_kpoint = 1, nlocal_kpoints
+               CALL cp_cfm_release(density_kp(local_kpoint, ispin, test_mode))
+            END DO
          END DO
       END DO
-      DEALLOCATE (operator_re, operator_im)
+      DEALLOCATE (density_kp)
       CALL kpp1_release(kernel_env)
 
    END SUBROUTINE qs_scf_kp_exact_hxc_projected
 
 ! **************************************************************************************************
-!> \brief project a split-complex Hamiltonian into a complex orbital basis
-!> \param c_re real orbital coefficients
-!> \param c_im imaginary orbital coefficients
-!> \param h_re real Hamiltonian
-!> \param h_im imaginary Hamiltonian
+!> \brief Project the Hamiltonian for one physical ROKS spin into the shared orbital basis.
+!> \param kpoints k-point environment with any Hubbard potential
+!> \param kp current k point
+!> \param spin physical spin channel
 !> \param projected dense Hermitian projected Hamiltonian
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_kp_project_hamiltonian(c_re, c_im, h_re, h_im, projected)
-      TYPE(cp_fm_type), INTENT(IN)                       :: c_re, c_im, h_re, h_im
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: projected
+   SUBROUTINE qs_scf_kp_project_hamiltonian(kpoints, kp, spin, projected)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(kpoint_env_type), POINTER                     :: kp
+      INTEGER, INTENT(IN)                                :: spin
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: projected(:, :)
 
-      INTEGER                                            :: nmo
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dense_im, dense_re
-      TYPE(cp_fm_type)                                   :: action_im, action_re, projection_im, &
-                                                            projection_re
+      INTEGER                                            :: nao, nmo
+      TYPE(cp_cfm_type)                                  :: action, projection
 
-      nmo = SIZE(projected, 1)
-      CPASSERT(nmo > 0 .AND. SIZE(projected, 2) == nmo)
-      CALL cp_fm_create(action_re, c_re%matrix_struct, name="ot_response_hc_re", set_zero=.TRUE.)
-      CALL cp_fm_create(action_im, c_re%matrix_struct, name="ot_response_hc_im", set_zero=.TRUE.)
-      CALL cp_fm_create(projection_re, c_re%matrix_struct, name="ot_response_chc_re", &
-                        nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-      CALL cp_fm_create(projection_im, c_re%matrix_struct, name="ot_response_chc_im", &
-                        nrow=nmo, ncol=nmo, set_zero=.TRUE.)
-      ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-
-      CALL multiply_complex_fm_nn( &
-         h_re, h_im, c_re, c_im, action_re, action_im, 1.0_dp, 0.0_dp)
-      CALL multiply_complex_fm_adjoint( &
-         c_re, c_im, action_re, action_im, projection_re, projection_im, 1.0_dp, 0.0_dp)
-      CALL cp_fm_get_submatrix(projection_re, dense_re)
-      CALL cp_fm_get_submatrix(projection_im, dense_im)
-      projected(:, :) = CMPLX(dense_re, dense_im, KIND=dp)
-      projected(:, :) = 0.5_dp*(projected + CONJG(TRANSPOSE(projected)))
-
-      DEALLOCATE (dense_re, dense_im)
-      CALL cp_fm_release(action_re)
-      CALL cp_fm_release(action_im)
-      CALL cp_fm_release(projection_re)
-      CALL cp_fm_release(projection_im)
-
+      ASSOCIATE (c => kp%mos(1)%cmo_coeff)
+         nao = c%matrix_struct%nrow_global
+         nmo = SIZE(projected, 1)
+         CALL cp_cfm_create(action, c%matrix_struct)
+         CALL cp_cfm_create(projection, c%matrix_struct, nrow=nmo, ncol=nmo)
+         CALL parallel_gemm('N', 'N', nao, nmo, nao, z_one, kp%ot_hmat(spin)%cfm, c, z_zero, action)
+         IF (ALLOCATED(kpoints%hubbard_v)) CALL plus_u_kp_apply_mo(kp, kpoints%hubbard_v(:, spin), c, action)
+         CALL parallel_gemm('C', 'N', nmo, nmo, nao, z_one, c, action, z_zero, projection)
+         CALL cp_cfm_get_submatrix(projection, projected)
+         projected(:, :) = 0.5_dp*(projected + CONJG(TRANSPOSE(projected)))
+         CALL cp_cfm_release(projection)
+         CALL cp_cfm_release(action)
+      END ASSOCIATE
    END SUBROUTINE qs_scf_kp_project_hamiltonian
 
 ! **************************************************************************************************
@@ -2329,79 +1873,23 @@ CONTAINS
    END SUBROUTINE qs_scf_loop_prepare_ot_kp_energy_gradient
 
 ! **************************************************************************************************
-!> \brief build a coupled finite-complex rotation/energy preconditioner for K-point Mermin OT
-!> \param qs_env ground-state QS environment defining the current density and XC kernel
-!> \param kpoints K-point environment
-!> \param local_ot_env local spin/K-point OT channels
-!> \param first_channel global index of the first local channel
-!> \param nspin_ot number of spin channels
-!> \param restricted_roks whether two physical spin densities share each orbital channel
-!> \param wkp irreducible K-point weights
-!> \param para_env_inter_kp communicator between distributed K-point groups
-!> \param sab_nl real-space neighbor lists used by the K-point density transform
-!> \param fmwork full-matrix workspaces on the global communicator
-!> \param rho_ao_kp template AO density matrices for the real-space images
-!> \param smear smearing settings
-!> \param trial_eigenvalues current auxiliary band energies
-!> \param trial_occupation current fixed-N occupations
-!> \param trial_mu chemical potential for each spin channel
+!> \brief Reset the previous response and decide which accepted endpoints need a full projection.
+!> \param local_ot_env local spin/k-point channels
+!> \param nmo number of active orbitals
+!> \param store_history retain this endpoint for a later secant
+!> \param prepare_response evaluate the finite rotation response at this endpoint
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_loop_prepare_ot_kp_rotation_response( &
-      qs_env, kpoints, local_ot_env, first_channel, nspin_ot, restricted_roks, &
-      wkp, para_env_inter_kp, sab_nl, fmwork, rho_ao_kp, smear, &
-      trial_eigenvalues, trial_occupation, trial_mu)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(qs_ot_type), DIMENSION(:), POINTER            :: local_ot_env
-      INTEGER, INTENT(IN)                                :: first_channel, nspin_ot
-      LOGICAL, INTENT(IN)                                :: restricted_roks
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
-      TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao_kp
-      TYPE(smear_type), INTENT(IN)                       :: smear
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: trial_eigenvalues, trial_occupation
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: trial_mu
+   SUBROUTINE qs_scf_kp_schedule_rotation_response(local_ot_env, nmo, store_history, prepare_response)
+      TYPE(qs_ot_type), INTENT(INOUT)                    :: local_ot_env(:)
+      INTEGER, INTENT(IN)                                :: nmo
+      LOGICAL, INTENT(OUT)                               :: store_history, prepare_response
 
       INTEGER, PARAMETER :: finite_response_max_rotation = 800
-      REAL(KIND=dp), PARAMETER :: rotation_trust_rms = 0.25_dp, rotation_trust_spectral = 0.25_dp
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: chc, generator
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: channel_generator, density_modes
-      COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :, :)                           :: channel_density_modes
-      INTEGER :: energy_spin, energy_start, energy_stop, failure, gradient_secant_failure, group, &
-         i, ikpoint, ispin, j, local_channel, local_kpoint, nenergy, ngroups, nlocal_channels, &
-         nmo, nrotation, nrotation_groups, nspin_energy, physical_spin, r, rotation_group
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: channel_response_group
-      LOGICAL :: accepted_cross_valid, accepted_curvature_valid, exact_hxc_valid, &
-         hxc_channel_valid, hxc_valid, projected_update_valid, shadow_pending, solve_valid
-      REAL(KIND=dp) :: accepted_cross, accepted_curvature, denominator, hxc_density_norm_sq, &
-         hxc_density_norm_sq_channel, hxc_response_work, hxc_response_work_channel, maxocc, &
-         response_cross, response_curvature_total, response_scale, shadow_curvature_total, sigma, &
-         tmp, unscaled_rotation_norm
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: curvature_sum, energy_count, energy_mean, &
-         energy_metric_step, energy_shift, energy_weighted_sum, rayleigh_step, response_weight, &
-         rotation_count, rotation_norm, rotation_scale, schur_rhs, shadow_energy_mean, &
-         shadow_energy_metric_step, shadow_energy_weighted_sum, shadow_rayleigh_step, &
-         spin_rotation_gradient, vy
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: channel_response_weight, &
-         channel_rotation_gradient, chc_im, chc_re, coupling, dense_im, dense_re, fixed_n_matrix, &
-         fixed_n_rhs, fixed_n_solution, generator_im, generator_re, previous_rotation_step, &
-         rayleigh_response, rhs, rotation_gradient, rotation_hessian, rotation_step, rotation_y, &
-         schur_block, solution, spin_rayleigh_response, spin_rotation_hessian, vz
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: channel_rayleigh_response, &
-                                                            channel_rotation_hessian, rotation_z
-      REAL(KIND=dp), DIMENSION(2) :: hxc_density_overlap, hxc_density_overlap_channel, &
-         hxc_response_overlap, hxc_response_overlap_channel, projected_coefficients, &
-         projected_gradient
-      REAL(KIND=dp), DIMENSION(2, 2)                     :: exact_hxc_correction, hxc_correction, &
-                                                            projected_hessian
-      TYPE(cp_fm_type)                                   :: mo_coeff, mo_coeff_im
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      INTEGER                                            :: local_channel, nlocal_channels
 
+      prepare_response = .FALSE.
+      store_history = .FALSE.
       nlocal_channels = SIZE(local_ot_env)
       DO local_channel = 1, nlocal_channels
          local_ot_env(local_channel)%rotation_response_valid = .FALSE.
@@ -2432,14 +1920,95 @@ CONTAINS
       ! model and therefore must not pay for an unused finite-response construction.
       IF (local_ot_env(1)%settings%ot_method /= "CG" .AND. &
           local_ot_env(1)%settings%ot_method /= "LBFG") RETURN
-      ! ROKS has one orbital generator but two physical spin-density and fixed-N energy blocks.
-      ! Keep those blocks separate until their response metrics have been accumulated.
-      IF (.NOT. ot_mermin_response_preparation_needed( &
-          local_ot_env(1)%delta, local_ot_env(1)%response_candidate_directions, &
-          local_ot_env(1)%response_shadow_good_samples, &
-          local_ot_env(1)%response_candidate_good_samples, &
-          local_ot_env(1)%response_candidate_cooldown, &
-          local_ot_env(1)%response_shadow_pending)) RETURN
+      ! Apply the size limit before reserving history, including on steps that skip the response.
+      IF (nmo <= 1) RETURN
+      IF (nmo > finite_response_max_rotation/(nmo - 1)) RETURN
+      store_history = .TRUE.
+      prepare_response = ot_mermin_response_preparation_needed( &
+                         local_ot_env(1)%delta, local_ot_env(1)%response_candidate_directions, &
+                         local_ot_env(1)%response_shadow_good_samples, &
+                         local_ot_env(1)%response_candidate_good_samples, &
+                         local_ot_env(1)%response_candidate_cooldown, &
+                         local_ot_env(1)%response_shadow_pending)
+   END SUBROUTINE qs_scf_kp_schedule_rotation_response
+
+! **************************************************************************************************
+!> \brief build a coupled finite-complex rotation/energy preconditioner for K-point Mermin OT
+!> \param qs_env ground-state QS environment defining the current density and XC kernel
+!> \param kpoints K-point environment
+!> \param local_ot_env local spin/K-point OT channels
+!> \param first_channel global index of the first local channel
+!> \param nspin_ot number of spin channels
+!> \param restricted_roks whether two physical spin densities share each orbital channel
+!> \param wkp irreducible K-point weights
+!> \param para_env_inter_kp communicator between distributed K-point groups
+!> \param sab_nl real-space neighbor lists used by the K-point density transform
+!> \param fmwork full-matrix workspaces on the global communicator
+!> \param rho_ao_kp template AO density matrices for the real-space images
+!> \param smear smearing settings
+!> \param trial_eigenvalues current auxiliary band energies
+!> \param trial_occupation current fixed-N occupations
+!> \param trial_mu chemical potential for each spin channel
+!> \param projected unweighted C^H H C for each non-ROKS channel
+! **************************************************************************************************
+   SUBROUTINE qs_scf_loop_prepare_ot_kp_rotation_response( &
+      qs_env, kpoints, local_ot_env, first_channel, nspin_ot, restricted_roks, &
+      wkp, para_env_inter_kp, sab_nl, fmwork, rho_ao_kp, smear, &
+      trial_eigenvalues, trial_occupation, trial_mu, projected)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(qs_ot_type), DIMENSION(:), POINTER            :: local_ot_env
+      INTEGER, INTENT(IN)                                :: first_channel, nspin_ot
+      LOGICAL, INTENT(IN)                                :: restricted_roks
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
+      TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao_kp
+      TYPE(smear_type), INTENT(IN)                       :: smear
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: trial_eigenvalues, trial_occupation
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: trial_mu
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: projected(:, :, :)
+
+      REAL(KIND=dp), PARAMETER :: rotation_trust_rms = 0.25_dp, rotation_trust_spectral = 0.25_dp
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: dense
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: channel_generator
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :)                           :: channel_density_modes
+      INTEGER :: energy_spin, energy_start, energy_stop, failure, gradient_secant_failure, group, &
+         i, ikpoint, ispin, j, local_channel, local_kpoint, nenergy, ngroups, nlocal_channels, &
+         nmo, nmode, nrotation, nrotation_groups, nspin_energy, physical_spin, r, rotation_group
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: channel_response_group
+      LOGICAL :: accepted_cross_valid, accepted_curvature_valid, hxc_channel_valid, hxc_valid, &
+         projected_update_valid, shadow_pending, solve_valid
+      REAL(KIND=dp) :: accepted_cross, accepted_curvature, denominator, hxc_density_norm_sq, &
+         hxc_density_norm_sq_channel, hxc_response_work, hxc_response_work_channel, maxocc, &
+         response_cross, response_curvature_total, response_scale, shadow_curvature_total, sigma, &
+         tmp, unscaled_rotation_norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: curvature_sum, energy_count, energy_mean, &
+         energy_metric_step, energy_shift, energy_weighted_sum, rayleigh_step, response_weight, &
+         rotation_count, rotation_norm, rotation_scale, schur_rhs, shadow_energy_mean, &
+         shadow_energy_metric_step, shadow_energy_weighted_sum, shadow_rayleigh_step, &
+         spin_rotation_gradient, vy
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: channel_response_weight, &
+         channel_rotation_gradient, coupling, fixed_n_matrix, fixed_n_rhs, fixed_n_solution, &
+         previous_rotation_step, rayleigh_response, rhs, rotation_gradient, rotation_hessian, &
+         rotation_step, rotation_y, schur_block, solution, spin_rayleigh_response, &
+         spin_rotation_hessian, vz
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: channel_rayleigh_response, &
+                                                            channel_rotation_hessian, rotation_z
+      REAL(KIND=dp), DIMENSION(2) :: hxc_density_overlap, hxc_density_overlap_channel, &
+         hxc_response_overlap, hxc_response_overlap_channel, projected_coefficients, &
+         projected_gradient
+      REAL(KIND=dp), DIMENSION(2, 2)                     :: hxc_correction, projected_hessian
+      TYPE(kpoint_env_type), POINTER                     :: kp
+
+      nlocal_channels = SIZE(local_ot_env)
+      nmo = SIZE(trial_eigenvalues, 1)
+      nrotation = nmo*(nmo - 1)
+      CPASSERT(restricted_roks .NEQV. PRESENT(projected))
       CPASSERT(smear%do_smear)
       CPASSERT(ASSOCIATED(para_env_inter_kp))
       SELECT CASE (smear%method)
@@ -2452,14 +2021,11 @@ CONTAINS
       END SELECT
       CPASSERT(sigma > EPSILON(sigma))
 
-      nmo = SIZE(trial_eigenvalues, 1)
       nspin_energy = SIZE(trial_eigenvalues, 3)
       nenergy = SIZE(local_ot_env(1)%ener_x)
       CPASSERT(SIZE(trial_occupation, 1) == nmo)
       CPASSERT(SIZE(trial_occupation, 3) == nspin_energy)
       CPASSERT(nenergy == nmo*nspin_energy/nspin_ot)
-      nrotation = nmo*(nmo - 1)
-      IF (nrotation <= 0 .OR. nrotation > finite_response_max_rotation) RETURN
       DO local_channel = 1, nlocal_channels
          CPASSERT(local_ot_env(local_channel)%has_complex_kpoint_state)
          CPASSERT(SIZE(local_ot_env(local_channel)%ener_x) == nenergy)
@@ -2501,8 +2067,7 @@ CONTAINS
                 channel_rotation_gradient(nrotation, nlocal_channels), &
                 channel_response_weight(nenergy, nlocal_channels), &
                 channel_response_group(nenergy, nlocal_channels), &
-                channel_generator(nmo, nmo, nlocal_channels), density_modes(nmo, nmo, 2))
-      ALLOCATE (channel_density_modes(nmo, nmo, 2, nlocal_channels))
+                channel_generator(nmo, nmo, nlocal_channels), dense(nmo, nmo))
       curvature_sum(:) = 0.0_dp
       vy(:) = 0.0_dp
       vz(:, :) = 0.0_dp
@@ -2515,7 +2080,6 @@ CONTAINS
       channel_response_weight(:, :) = 0.0_dp
       channel_response_group(:, :) = 0
       channel_generator(:, :, :) = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
-      channel_density_modes(:, :, :, :) = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
       failure = 0
       response_cross = 0.0_dp
 
@@ -2525,24 +2089,16 @@ CONTAINS
          DO ispin = 1, nspin_ot
             group = MERGE(ispin, 1, ngroups == nspin_ot)
             local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-            CALL qs_scf_loop_ot_matrix_to_dense( &
-               local_ot_env(local_channel)%rot_mat_x, local_ot_env(local_channel), generator_re)
-            CALL qs_scf_loop_ot_matrix_to_dense( &
-               local_ot_env(local_channel)%rot_mat_x_im, local_ot_env(local_channel), generator_im)
-            ALLOCATE (generator(nmo, nmo))
-            generator(:, :) = CMPLX(generator_re, generator_im, KIND=dp)
-            channel_generator(:, :, local_channel) = generator
+            CALL qs_scf_loop_ot_matrix_to_dense(local_ot_env(local_channel)%rot_mat_x, &
+                                                local_ot_env(local_channel)%rot_mat_x_im, &
+                                                local_ot_env(local_channel), channel_generator(:, :, local_channel))
             rotation_gradient(:, 1) = 0.0_dp
             rotation_hessian(:, :) = 0.0_dp
             rayleigh_response(:, :) = 0.0_dp
 
             IF (restricted_roks) THEN
-               IF (.NOT. (ASSOCIATED(kp%ot_hmat) .AND. SIZE(kp%ot_hmat, 2) >= nspin_energy)) THEN
-                  CALL cp_abort(__LOCATION__, "Missing OT Hamiltonian spin cache")
-               END IF
-               CALL cp_fm_create(mo_coeff, kp%mos(1)%cmo_coeff%matrix_struct)
-               CALL cp_fm_create(mo_coeff_im, kp%mos(1)%cmo_coeff%matrix_struct)
-               CALL cp_cfm_to_fm(kp%mos(1)%cmo_coeff, mo_coeff, mo_coeff_im)
+               CPASSERT(ALLOCATED(kp%ot_hmat))
+               CPASSERT(SIZE(kp%ot_hmat) >= nspin_energy)
                DO energy_spin = 1, nspin_energy
                   energy_start = (energy_spin - 1)*nmo + 1
                   energy_stop = energy_start + nmo - 1
@@ -2558,20 +2114,15 @@ CONTAINS
                   channel_response_weight(energy_start:energy_stop, local_channel) = response_weight
                   channel_response_group(energy_start:energy_stop, local_channel) = group
 
-                  ALLOCATE (chc(nmo, nmo))
-                  CALL qs_scf_kp_project_hamiltonian( &
-                     mo_coeff, mo_coeff_im, kp%ot_hmat(1, energy_spin), &
-                     kp%ot_hmat(2, energy_spin), chc)
+                  CALL qs_scf_kp_project_hamiltonian(kpoints, kp, energy_spin, dense)
                   CALL qs_ot_finite_rotation_response( &
-                     chc, generator, trial_occupation(:, ikpoint, energy_spin), wkp(ikpoint), &
+                     dense, channel_generator(:, :, local_channel), &
+                     trial_occupation(:, ikpoint, energy_spin), wkp(ikpoint), &
                      spin_rotation_gradient, spin_rotation_hessian, spin_rayleigh_response)
                   rotation_gradient(:, 1) = rotation_gradient(:, 1) + spin_rotation_gradient
                   rotation_hessian(:, :) = rotation_hessian + spin_rotation_hessian
                   rayleigh_response(energy_start:energy_stop, :) = spin_rayleigh_response
-                  DEALLOCATE (chc)
                END DO
-               CALL cp_fm_release(mo_coeff)
-               CALL cp_fm_release(mo_coeff_im)
             ELSE
                CALL get_mo_set(kp%mos(ispin), maxocc=maxocc)
                CPASSERT(maxocc > EPSILON(maxocc))
@@ -2583,16 +2134,10 @@ CONTAINS
                curvature_sum(group) = curvature_sum(group) + SUM(response_weight)
                channel_response_weight(:, local_channel) = response_weight
                channel_response_group(:, local_channel) = group
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_chc, local_ot_env(local_channel), chc_re)
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_chc_im, local_ot_env(local_channel), chc_im)
-               ALLOCATE (chc(nmo, nmo))
-               chc(:, :) = CMPLX(chc_re, chc_im, KIND=dp)
                CALL qs_ot_finite_rotation_response( &
-                  chc, generator, trial_occupation(:, ikpoint, ispin), wkp(ikpoint), &
+                  projected(:, :, local_channel), channel_generator(:, :, local_channel), &
+                  trial_occupation(:, ikpoint, ispin), wkp(ikpoint), &
                   rotation_gradient(:, 1), rotation_hessian, rayleigh_response)
-               DEALLOCATE (chc, chc_im, chc_re)
             END IF
             channel_rotation_gradient(:, local_channel) = rotation_gradient(:, 1)
             channel_rotation_hessian(:, :, local_channel) = rotation_hessian
@@ -2623,23 +2168,20 @@ CONTAINS
                failure = 1
             END IF
             IF (shadow_pending .AND. local_ot_env(local_channel)%use_dx) THEN
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_dx, local_ot_env(local_channel), dense_re)
-               CALL qs_scf_loop_ot_matrix_to_dense( &
-                  local_ot_env(local_channel)%rot_mat_dx_im, local_ot_env(local_channel), dense_im)
+               CALL qs_scf_loop_ot_matrix_to_dense(local_ot_env(local_channel)%rot_mat_dx, &
+                                                   local_ot_env(local_channel)%rot_mat_dx_im, &
+                                                   local_ot_env(local_channel), dense)
                r = 0
                DO i = 1, nmo - 1
                   DO j = i + 1, nmo
                      r = r + 1
-                     previous_rotation_step(r, local_channel) = dense_re(i, j)
+                     previous_rotation_step(r, local_channel) = dense(i, j)%re
                      r = r + 1
-                     previous_rotation_step(r, local_channel) = dense_im(i, j)
+                     previous_rotation_step(r, local_channel) = dense(i, j)%im
                   END DO
                END DO
                CPASSERT(r == nrotation)
-               DEALLOCATE (dense_im, dense_re)
             END IF
-            DEALLOCATE (generator, generator_im, generator_re)
          END DO
       END DO
 
@@ -2658,10 +2200,9 @@ CONTAINS
                      previous_rotation_step, rotation_step, &
                      rotation_y, rotation_z, schur_block, solution, channel_rayleigh_response, &
                      channel_rotation_hessian, channel_rotation_gradient, channel_response_weight, &
-                     channel_density_modes, channel_response_group, channel_generator, &
+                     channel_response_group, channel_generator, dense, &
                      fixed_n_matrix, fixed_n_rhs, &
-                     fixed_n_solution, &
-                     density_modes)
+                     fixed_n_solution)
          RETURN
       END IF
 
@@ -2698,7 +2239,7 @@ CONTAINS
                      previous_rotation_step, rotation_step, rotation_y, rotation_z, schur_block, &
                      solution, channel_rayleigh_response, channel_rotation_hessian, &
                      channel_rotation_gradient, channel_response_weight, channel_response_group, &
-                     channel_generator, fixed_n_matrix, fixed_n_rhs, fixed_n_solution, density_modes)
+                     channel_generator, dense, fixed_n_matrix, fixed_n_rhs, fixed_n_solution)
          RETURN
       END IF
 
@@ -2753,29 +2294,9 @@ CONTAINS
                energy_count(group) = energy_count(group) + 1.0_dp
             END DO
 
-            ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-            dense_re(:, :) = 0.0_dp
-            dense_im(:, :) = 0.0_dp
-            r = 0
-            DO i = 1, nmo - 1
-               DO j = i + 1, nmo
-                  r = r + 1
-                  dense_re(i, j) = rotation_step(r, local_channel)
-                  dense_re(j, i) = -rotation_step(r, local_channel)
-                  r = r + 1
-                  dense_im(i, j) = rotation_step(r, local_channel)
-                  dense_im(j, i) = rotation_step(r, local_channel)
-               END DO
-            END DO
-            CPASSERT(r == nrotation)
-            CALL qs_scf_loop_ot_dense_to_matrix( &
-               dense_re, local_ot_env(local_channel), &
-               local_ot_env(local_channel)%rot_mat_response_gx)
-            CALL qs_scf_loop_ot_dense_to_matrix( &
-               dense_im, local_ot_env(local_channel), &
-               local_ot_env(local_channel)%rot_mat_response_gx_im)
+            CALL qs_ot_unpack_rotation_step(rotation_step(:, local_channel), dense)
+            CALL qs_scf_loop_ot_dense_to_matrix(dense, local_ot_env(local_channel))
             local_ot_env(local_channel)%rotation_response_valid = .TRUE.
-            DEALLOCATE (dense_im, dense_re)
          END DO
       END DO
       CALL para_env_inter_kp%sum(energy_shift)
@@ -2989,14 +2510,18 @@ CONTAINS
       hxc_density_overlap(:) = 0.0_dp
       hxc_response_overlap(:) = 0.0_dp
       failure = 0
-      DO local_kpoint = 1, SIZE(kpoints%kp_env)
-         kp => kpoints%kp_env(local_kpoint)
-         ikpoint = kp%nkpoint
-         CPASSERT(ASSOCIATED(kp%ot_smat))
-         CPASSERT(SIZE(kp%ot_smat) >= 2)
-         DO ispin = 1, nspin_ot
-            local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-            DO energy_spin = 1, MERGE(nspin_energy, 1, restricted_roks)
+      nmode = MERGE(2, 1, shadow_pending)
+      ALLOCATE (channel_density_modes(nmo, nmo, nmode, nlocal_channels))
+      hxc_valid = .FALSE.
+      hxc_correction(:, :) = 0.0_dp
+      ! ROKS has one orbital generator but two physical spin-density and fixed-N energy blocks.
+      ! Keep those blocks separate until their response metrics have been accumulated.
+      DO energy_spin = 1, MERGE(nspin_energy, 1, restricted_roks)
+         DO local_kpoint = 1, SIZE(kpoints%kp_env)
+            kp => kpoints%kp_env(local_kpoint)
+            ikpoint = kp%nkpoint
+            DO ispin = 1, nspin_ot
+               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
                physical_spin = MERGE(energy_spin, ispin, restricted_roks)
                energy_start = MERGE((energy_spin - 1)*nmo + 1, 1, restricted_roks)
                energy_stop = energy_start + nmo - 1
@@ -3009,11 +2534,8 @@ CONTAINS
                   channel_generator(:, :, local_channel), &
                   trial_occupation(:, ikpoint, physical_spin), wkp(ikpoint), &
                   rotation_step(:, local_channel), &
-                  energy_metric_step(energy_start:energy_stop), density_modes(:, :, 1))
-               IF (.NOT. restricted_roks) THEN
-                  channel_density_modes(:, :, 1, local_channel) = density_modes(:, :, 1)
-               END IF
-               density_modes(:, :, 2) = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
+                  energy_metric_step(energy_start:energy_stop), &
+                  channel_density_modes(:, :, 1, local_channel))
                IF (shadow_pending) THEN
                   energy_metric_step(energy_start:energy_stop) = &
                      -channel_response_weight(energy_start:energy_stop, local_channel)* &
@@ -3023,58 +2545,65 @@ CONTAINS
                      channel_generator(:, :, local_channel), &
                      trial_occupation(:, ikpoint, physical_spin), wkp(ikpoint), &
                      previous_rotation_step(:, local_channel), &
-                     energy_metric_step(energy_start:energy_stop), density_modes(:, :, 2))
-                  IF (.NOT. restricted_roks) THEN
-                     channel_density_modes(:, :, 2, local_channel) = density_modes(:, :, 2)
-                  END IF
+                     energy_metric_step(energy_start:energy_stop), &
+                     channel_density_modes(:, :, 2, local_channel))
                END IF
+            END DO
+         END DO
+
+         ! A valid exact response supersedes the secant for all channels.
+         IF (local_ot_env(1)%settings%ot_method == "CG" .AND. .NOT. restricted_roks) THEN
+            CALL qs_scf_kp_exact_hxc_projected( &
+               qs_env, kpoints, first_channel, nspin_ot, wkp, para_env_inter_kp, &
+               sab_nl, fmwork, rho_ao_kp, channel_density_modes, hxc_correction, hxc_valid)
+            IF (hxc_valid) EXIT
+            hxc_correction(:, :) = 0.0_dp
+         END IF
+
+         DO local_kpoint = 1, SIZE(kpoints%kp_env)
+            kp => kpoints%kp_env(local_kpoint)
+            ikpoint = kp%nkpoint
+            DO ispin = 1, nspin_ot
+               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
+               physical_spin = MERGE(energy_spin, ispin, restricted_roks)
                CALL qs_scf_kp_physical_secant_overlaps( &
                   local_ot_env(local_channel)%mermin_physical(energy_spin), &
-                  kp%ot_smat(1), kp%ot_smat(2), density_modes, wkp(ikpoint), &
+                  kp%mos(ispin)%cmo_coeff, kpoints, kp, physical_spin, &
+                  trial_occupation(:, ikpoint, physical_spin), channel_density_modes(:, :, :, local_channel), &
+                  wkp(ikpoint), &
                   hxc_density_norm_sq_channel, hxc_response_work_channel, &
-                  hxc_density_overlap_channel, hxc_response_overlap_channel, hxc_channel_valid)
+                  hxc_density_overlap_channel(:nmode), hxc_response_overlap_channel(:nmode), hxc_channel_valid)
                IF (hxc_channel_valid) THEN
                   hxc_density_norm_sq = hxc_density_norm_sq + hxc_density_norm_sq_channel
                   hxc_response_work = hxc_response_work + hxc_response_work_channel
-                  hxc_density_overlap(:) = hxc_density_overlap + hxc_density_overlap_channel
-                  hxc_response_overlap(:) = hxc_response_overlap + hxc_response_overlap_channel
+                  hxc_density_overlap(:nmode) = hxc_density_overlap(:nmode) + hxc_density_overlap_channel(:nmode)
+                  hxc_response_overlap(:nmode) = hxc_response_overlap(:nmode) + hxc_response_overlap_channel(:nmode)
                ELSE
                   failure = 1
                END IF
             END DO
          END DO
       END DO
-      exact_hxc_correction(:, :) = 0.0_dp
-      exact_hxc_valid = .FALSE.
-      IF (local_ot_env(1)%settings%ot_method == "CG" .AND. .NOT. restricted_roks) THEN
-         CALL qs_scf_kp_exact_hxc_projected( &
-            qs_env, kpoints, local_ot_env, first_channel, nspin_ot, wkp, para_env_inter_kp, &
-            sab_nl, fmwork, rho_ao_kp, channel_density_modes, MERGE(2, 1, shadow_pending), &
-            exact_hxc_correction, exact_hxc_valid)
-      END IF
-      CALL para_env_inter_kp%sum(failure)
-      CALL para_env_inter_kp%sum(hxc_density_norm_sq)
-      CALL para_env_inter_kp%sum(hxc_response_work)
-      CALL para_env_inter_kp%sum(hxc_density_overlap)
-      CALL para_env_inter_kp%sum(hxc_response_overlap)
-      hxc_correction(:, :) = 0.0_dp
-      hxc_valid = .FALSE.
-      IF (failure == 0) THEN
-         IF (shadow_pending .AND. &
-             ABS(local_ot_env(1)%ds_min) > SQRT(EPSILON(1.0_dp))) THEN
-            CALL qs_ot_density_secant_projected_hessian( &
-               hxc_density_norm_sq, hxc_response_work, hxc_density_overlap, &
-               hxc_response_overlap, hxc_correction, hxc_valid, &
-               secant_mode=2, secant_position=local_ot_env(1)%ds_min)
-         ELSE
-            CALL qs_ot_density_secant_projected_hessian( &
-               hxc_density_norm_sq, hxc_response_work, hxc_density_overlap, &
-               hxc_response_overlap, hxc_correction, hxc_valid)
+      DEALLOCATE (channel_density_modes)
+      IF (.NOT. hxc_valid) THEN
+         CALL para_env_inter_kp%sum(failure)
+         CALL para_env_inter_kp%sum(hxc_density_norm_sq)
+         CALL para_env_inter_kp%sum(hxc_response_work)
+         CALL para_env_inter_kp%sum(hxc_density_overlap)
+         CALL para_env_inter_kp%sum(hxc_response_overlap)
+         IF (failure == 0) THEN
+            IF (shadow_pending .AND. &
+                ABS(local_ot_env(1)%ds_min) > SQRT(EPSILON(1.0_dp))) THEN
+               CALL qs_ot_density_secant_projected_hessian( &
+                  hxc_density_norm_sq, hxc_response_work, hxc_density_overlap, &
+                  hxc_response_overlap, hxc_correction, hxc_valid, &
+                  secant_mode=2, secant_position=local_ot_env(1)%ds_min)
+            ELSE
+               CALL qs_ot_density_secant_projected_hessian( &
+                  hxc_density_norm_sq, hxc_response_work, hxc_density_overlap, &
+                  hxc_response_overlap, hxc_correction, hxc_valid)
+            END IF
          END IF
-      END IF
-      IF (exact_hxc_valid) THEN
-         hxc_correction(:, :) = exact_hxc_correction
-         hxc_valid = .TRUE.
       END IF
       IF (hxc_valid) THEN
          local_ot_env(1)%response_model_curvature = &
@@ -3137,25 +2666,9 @@ CONTAINS
                END IF
                unscaled_rotation_norm = 0.0_dp
                DO local_channel = 1, nlocal_channels
-                  ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-                  dense_re(:, :) = 0.0_dp
-                  dense_im(:, :) = 0.0_dp
-                  r = 0
-                  DO i = 1, nmo - 1
-                     DO j = i + 1, nmo
-                        r = r + 1
-                        dense_re(i, j) = rotation_step(r, local_channel)
-                        dense_re(j, i) = -rotation_step(r, local_channel)
-                        r = r + 1
-                        dense_im(i, j) = rotation_step(r, local_channel)
-                        dense_im(j, i) = rotation_step(r, local_channel)
-                     END DO
-                  END DO
-                  CPASSERT(r == nrotation)
+                  CALL qs_ot_unpack_rotation_step(rotation_step(:, local_channel), dense)
                   unscaled_rotation_norm = MAX( &
-                                           unscaled_rotation_norm, qs_ot_antihermitian_spectral_norm( &
-                                           CMPLX(dense_re, dense_im, KIND=dp)))
-                  DEALLOCATE (dense_im, dense_re)
+                                           unscaled_rotation_norm, qs_ot_antihermitian_spectral_norm(dense))
                END DO
                CALL para_env_inter_kp%max(unscaled_rotation_norm)
                IF (unscaled_rotation_norm > EPSILON(unscaled_rotation_norm)) THEN
@@ -3187,28 +2700,8 @@ CONTAINS
                                      local_ot_env(local_channel)%matrix_dx_im)
                      CALL dbcsr_scale(local_ot_env(local_channel)%matrix_response_gx_im, &
                                       response_scale*projected_coefficients(2))
-                     ALLOCATE (dense_re(nmo, nmo), dense_im(nmo, nmo))
-                     dense_re(:, :) = 0.0_dp
-                     dense_im(:, :) = 0.0_dp
-                     r = 0
-                     DO i = 1, nmo - 1
-                        DO j = i + 1, nmo
-                           r = r + 1
-                           dense_re(i, j) = rotation_step(r, local_channel)
-                           dense_re(j, i) = -rotation_step(r, local_channel)
-                           r = r + 1
-                           dense_im(i, j) = rotation_step(r, local_channel)
-                           dense_im(j, i) = rotation_step(r, local_channel)
-                        END DO
-                     END DO
-                     CPASSERT(r == nrotation)
-                     CALL qs_scf_loop_ot_dense_to_matrix( &
-                        dense_re, local_ot_env(local_channel), &
-                        local_ot_env(local_channel)%rot_mat_response_gx)
-                     CALL qs_scf_loop_ot_dense_to_matrix( &
-                        dense_im, local_ot_env(local_channel), &
-                        local_ot_env(local_channel)%rot_mat_response_gx_im)
-                     DEALLOCATE (dense_im, dense_re)
+                     CALL qs_ot_unpack_rotation_step(rotation_step(:, local_channel), dense)
+                     CALL qs_scf_loop_ot_dense_to_matrix(dense, local_ot_env(local_channel))
                   END DO
                END DO
                local_ot_env(1)%response_hxc_direction_valid = .TRUE.
@@ -3229,69 +2722,65 @@ CONTAINS
                   previous_rotation_step, rotation_step, &
                   rotation_y, rotation_z, schur_block, solution, channel_rayleigh_response, &
                   channel_rotation_hessian, channel_rotation_gradient, channel_response_weight, &
-                  channel_density_modes, channel_response_group, channel_generator, &
+                  channel_response_group, channel_generator, dense, &
                   fixed_n_matrix, fixed_n_rhs, &
-                  fixed_n_solution, &
-                  density_modes)
+                  fixed_n_solution)
 
    END SUBROUTINE qs_scf_loop_prepare_ot_kp_rotation_response
 
 ! **************************************************************************************************
-!> \brief copy a distributed OT matrix to a replicated dense matrix
-!> \param matrix distributed matrix
+!> \brief Collect a complex rotation matrix on the k-point group.
+!> \param matrix_re real part
+!> \param matrix_im imaginary part
 !> \param ot_env channel owning the matrix distribution
 !> \param dense replicated result
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_loop_ot_matrix_to_dense(matrix, ot_env, dense)
-      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+   SUBROUTINE qs_scf_loop_ot_matrix_to_dense(matrix_re, matrix_im, ot_env, dense)
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_re, matrix_im
       TYPE(qs_ot_type), INTENT(IN)                       :: ot_env
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: dense
+      COMPLEX(dp), INTENT(OUT)                           :: dense(:, :)
 
-      INTEGER                                            :: ncol, nrow
+      TYPE(cp_cfm_type)                                  :: fm
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm
 
-      NULLIFY (fm_struct)
-      CPASSERT(ASSOCIATED(ot_env%blacs_env))
-      CPASSERT(ASSOCIATED(ot_env%para_env))
-      CALL dbcsr_get_info(matrix, nfullrows_total=nrow, nfullcols_total=ncol)
-      ALLOCATE (dense(nrow, ncol))
-      CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
-                               nrow_global=nrow, ncol_global=ncol)
-      CALL cp_fm_create(fm, fm_struct)
-      CALL copy_dbcsr_to_fm(matrix, fm)
-      CALL cp_fm_get_submatrix(fm, dense, n_rows=nrow, n_cols=ncol)
-      CALL cp_fm_release(fm)
-      CALL cp_fm_struct_release(fm_struct)
-
+      IF (ot_env%para_env%num_pe == 1) THEN
+         CALL copy_dbcsr_to_local(matrix_re, matrix_im, dense)
+      ELSE
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
+                                  nrow_global=SIZE(dense, 1), ncol_global=SIZE(dense, 2))
+         CALL cp_cfm_create(fm, fm_struct)
+         CALL copy_dbcsr_to_cfm(matrix_re, matrix_im, fm)
+         CALL cp_cfm_get_submatrix(fm, dense)
+         CALL cp_cfm_release(fm)
+         CALL cp_fm_struct_release(fm_struct)
+      END IF
    END SUBROUTINE qs_scf_loop_ot_matrix_to_dense
 
 ! **************************************************************************************************
-!> \brief copy a replicated dense matrix into a distributed OT matrix
-!> \param dense replicated source
-!> \param ot_env channel owning the matrix distribution
-!> \param matrix distributed result
+!> \brief Store the replicated rotation response in the OT channel.
+!> \param dense anti-Hermitian rotation step
+!> \param ot_env channel owning the response matrices
 ! **************************************************************************************************
-   SUBROUTINE qs_scf_loop_ot_dense_to_matrix(dense, ot_env, matrix)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: dense
-      TYPE(qs_ot_type), INTENT(IN)                       :: ot_env
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
+   SUBROUTINE qs_scf_loop_ot_dense_to_matrix(dense, ot_env)
+      COMPLEX(dp), INTENT(IN)                            :: dense(:, :)
+      TYPE(qs_ot_type), INTENT(INOUT)                    :: ot_env
 
+      TYPE(cp_cfm_type)                                  :: fm
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm
 
-      NULLIFY (fm_struct)
-      CPASSERT(ASSOCIATED(ot_env%blacs_env))
-      CPASSERT(ASSOCIATED(ot_env%para_env))
-      CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
-                               nrow_global=SIZE(dense, 1), ncol_global=SIZE(dense, 2))
-      CALL cp_fm_create(fm, fm_struct)
-      CALL cp_fm_set_submatrix(fm, dense)
-      CALL copy_fm_to_dbcsr(fm, matrix)
-      CALL cp_fm_release(fm)
-      CALL cp_fm_struct_release(fm_struct)
-
+      IF (ot_env%para_env%num_pe == 1) THEN
+         CALL copy_local_to_dbcsr(ot_env%rot_mat_response_gx, ot_env%rot_mat_response_gx_im, dense)
+      ELSE
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, context=ot_env%blacs_env, para_env=ot_env%para_env, &
+                                  nrow_global=SIZE(dense, 1), ncol_global=SIZE(dense, 2))
+         CALL cp_cfm_create(fm, fm_struct)
+         CALL cp_cfm_set_submatrix(fm, dense)
+         CALL copy_cfm_to_dbcsr(fm, ot_env%rot_mat_response_gx, ot_env%rot_mat_response_gx_im)
+         CALL cp_cfm_release(fm)
+         CALL cp_fm_struct_release(fm_struct)
+      END IF
    END SUBROUTINE qs_scf_loop_ot_dense_to_matrix
 
 ! **************************************************************************************************

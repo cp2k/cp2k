@@ -81,7 +81,7 @@ MODULE kpoint_methods
                                               regular_kpoint_grid
    USE kpoint_transform,                ONLY: &
         ensure_work_matrix => rskp_work_matrix, k_grid_to_cell_contract, &
-        k_grid_to_cell_phase_prepare, k_grid_to_cell_phase_type, kp_density_source_type, &
+        k_grid_to_cell_phase_prepare, k_grid_to_cell_phase_type, kp_matrix_view_type, &
         kp_symmetry_phase_factors => rskp_phase_factors, kp_transform_plan_create, &
         kp_transform_plan_type, rskp_transform
    USE kpoint_types,                    ONLY: find_kpoint_rotation_slot,&
@@ -2149,7 +2149,7 @@ CONTAINS
                                                             mixed_aux_orb_local
       TYPE(dbcsr_p_type), DIMENSION(2)                   :: components
       TYPE(dbcsr_type), POINTER                          :: cpmat, rpmat
-      TYPE(kp_density_source_type), ALLOCATABLE          :: source(:, :)
+      TYPE(kp_matrix_view_type), ALLOCATABLE             :: source(:, :)
       TYPE(kp_transform_plan_type)                       :: transform_plan
       TYPE(kpoint_env_type), POINTER                     :: kp(:)
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -2301,7 +2301,7 @@ CONTAINS
    SUBROUTINE kpoint_density_transform_batched(kpoint, source, denmat, template, plan, for_aux_fit, &
                                                mixed_aux_orb, use_fft)
       TYPE(kpoint_type), POINTER                         :: kpoint
-      TYPE(kp_density_source_type), INTENT(IN)           :: source(:, :)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
       TYPE(dbcsr_type), POINTER                          :: template
       TYPE(kp_transform_plan_type), INTENT(IN)           :: plan
@@ -2725,7 +2725,7 @@ CONTAINS
    SUBROUTINE kp_density_contract_tile(source, tiles, groups, jobs, available, symmetric, &
                                        row_size, col_size, row_offset, col_offset, TARGET, &
                                        sums, rotation_work, gemm_ctx, nkp_grid, use_fft)
-      TYPE(kp_density_source_type), INTENT(IN)           :: source(:, :)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       INTEGER, INTENT(IN)                                :: tiles(:, :, :, :)
       TYPE(kp_density_group_type), INTENT(IN)            :: groups(0:)
       INTEGER, INTENT(IN)                                :: jobs(:, :), available(:, 0:)
@@ -2797,7 +2797,7 @@ CONTAINS
    SUBROUTINE kpoint_density_transform_regular_grid(kpoint, source, denmat, components, fmwork, plan)
 
       TYPE(kpoint_type), POINTER                         :: kpoint
-      TYPE(kp_density_source_type), INTENT(IN)           :: source(:, :)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: components
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), TARGET :: fmwork
@@ -2941,7 +2941,7 @@ CONTAINS
    SUBROUTINE kp_density_fft(kpoint, source, nrow, ncol, nimg, owned, density)
 
       TYPE(kpoint_type), POINTER                         :: kpoint
-      TYPE(kp_density_source_type), INTENT(IN)           :: source(:)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:)
       INTEGER, INTENT(IN)                                :: nrow, ncol, nimg
       INTEGER, DIMENSION(2), INTENT(OUT)                 :: owned
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &

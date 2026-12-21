@@ -11,29 +11,26 @@
 !> \author Joost VandeVondele (25.08.2002)
 ! **************************************************************************************************
 MODULE qs_ot_eigensolver
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_init_p, dbcsr_multiply, dbcsr_p_type, dbcsr_release_p, &
-        dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
+        dbcsr_copy, dbcsr_init_p, dbcsr_multiply, dbcsr_p_type, dbcsr_release_p, dbcsr_scale, &
+        dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_invert
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               cp_dbcsr_m_by_n_from_row_template,&
                                               cp_dbcsr_m_by_n_from_template,&
-                                              cp_dbcsr_sm_fm_multiply,&
                                               cp_fm_to_dbcsr_row_template,&
                                               dbcsr_copy_columns_hack
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_release,&
+   USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE input_constants,                 ONLY: ot_precond_fermi_low_rank,&
@@ -47,6 +44,7 @@ MODULE qs_ot_eigensolver
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE preconditioner,                  ONLY: make_preconditioner_complex_fermi_low_rank,&
                                               make_preconditioner_complex_full_all,&
                                               make_preconditioner_complex_full_all_covariant,&
@@ -60,7 +58,8 @@ MODULE qs_ot_eigensolver
                                               preconditioner_type
    USE qs_mo_methods,                   ONLY: make_basis_sv
    USE qs_mo_types,                     ONLY: mo_set_type
-   USE qs_ot,                           ONLY: qs_ot_get_orbitals,&
+   USE qs_ot,                           ONLY: qs_ot_complex_multiply,&
+                                              qs_ot_get_orbitals,&
                                               qs_ot_get_orbitals_ref,&
                                               qs_ot_get_p,&
                                               qs_ot_new_preconditioner
@@ -381,7 +380,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief solve a fixed complex Hermitian generalized eigenproblem by OT
-!> \param matrix_h real part of H(k)
+!> \param h dense H(k) for preconditioning and canonicalization
+!> \param s dense S(k) for preconditioning
+!> \param matrix_h real part of H(k) for the DBCSR iteration
 !> \param matrix_h_im imaginary part of H(k)
 !> \param matrix_s real part of S(k)
 !> \param matrix_s_im imaginary part of S(k)
@@ -392,15 +393,15 @@ CONTAINS
 !> \param eigenvalues ...
 !> \param silent suppress successful convergence output
 !> \param ot_settings OT algorithm and minimizer settings
-!> \param matrix_t ...
-!> \param matrix_t_im ...
+!> \param matrix_t dense kinetic operator for FULL_KINETIC
 !> \param mo_set ...
 ! **************************************************************************************************
-   SUBROUTINE ot_eigensolver_complex(matrix_h, matrix_h_im, matrix_s, matrix_s_im, &
+   SUBROUTINE ot_eigensolver_complex(h, s, matrix_h, matrix_h_im, matrix_s, matrix_s_im, &
                                      matrix_c_cfm, preconditioner, &
                                      eps_gradient, iter_max, eigenvalues, silent, ot_settings, &
-                                     matrix_t, matrix_t_im, mo_set)
+                                     matrix_t, mo_set)
 
+      TYPE(cp_cfm_type), INTENT(IN)                      :: h, s
       TYPE(dbcsr_type), POINTER                          :: matrix_h, matrix_h_im, matrix_s, &
                                                             matrix_s_im
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_c_cfm
@@ -410,7 +411,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: eigenvalues
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
       TYPE(qs_ot_settings_type), INTENT(IN), OPTIONAL    :: ot_settings
-      TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_t, matrix_t_im
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: matrix_t
       TYPE(mo_set_type), INTENT(IN), OPTIONAL            :: mo_set
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_eigensolver_complex'
@@ -421,7 +422,6 @@ CONTAINS
       LOGICAL                                            :: energy_only, my_silent, &
                                                             preconditioner_rejected
       REAL(KIND=dp)                                      :: delta, energy_im, energy_re
-      TYPE(cp_fm_type)                                   :: matrix_c_fm, matrix_c_fm_im
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hc, matrix_hc_im
       TYPE(dbcsr_type), POINTER                          :: matrix_c, matrix_c_im, matrix_tmp
       TYPE(preconditioner_type), POINTER                 :: local_preconditioner
@@ -433,10 +433,8 @@ CONTAINS
       IF (PRESENT(silent)) my_silent = silent
       NULLIFY (local_preconditioner)
 
-      CALL cp_fm_create(matrix_c_fm, matrix_c_cfm%matrix_struct)
-      CALL cp_fm_create(matrix_c_fm_im, matrix_c_cfm%matrix_struct)
-      CALL cp_cfm_to_fm(matrix_c_cfm, matrix_c_fm, matrix_c_fm_im)
-      CALL cp_fm_get_info(matrix_c_fm, nrow_global=n, ncol_global=k)
+      n = matrix_c_cfm%matrix_struct%nrow_global
+      k = matrix_c_cfm%matrix_struct%ncol_global
       CPASSERT(n > 0 .AND. k > 0)
       ALLOCATE (matrix_c, matrix_c_im, matrix_tmp)
       CALL dbcsr_init_p(matrix_c)
@@ -448,8 +446,7 @@ CONTAINS
       CALL dbcsr_init_p(matrix_tmp)
       CALL cp_dbcsr_m_by_n_from_row_template(matrix_tmp, template=matrix_h, n=k, &
                                              sym=dbcsr_type_no_symmetry)
-      CALL copy_fm_to_dbcsr(matrix_c_fm, matrix_c)
-      CALL copy_fm_to_dbcsr(matrix_c_fm_im, matrix_c_im)
+      CALL copy_cfm_to_dbcsr(matrix_c_cfm, matrix_c, matrix_c_im)
 
       iter_total = 0
       outer_scf: DO
@@ -463,7 +460,7 @@ CONTAINS
             qs_ot_env(1)%settings%ds_min = 0.10_dp
          END IF
 
-         CALL qs_ot_allocate(qs_ot_env(1), matrix_s, matrix_c_fm%matrix_struct)
+         CALL qs_ot_allocate(qs_ot_env(1), matrix_s, matrix_c_cfm%matrix_struct)
          CALL qs_ot_allocate_complex_state(qs_ot_env(1), matrix_s)
          CALL dbcsr_init_p(matrix_hc(1)%matrix)
          CALL dbcsr_copy(matrix_hc(1)%matrix, qs_ot_env(1)%matrix_x, 'matrix_hc')
@@ -472,18 +469,8 @@ CONTAINS
 
          CALL dbcsr_copy(qs_ot_env(1)%matrix_c0, matrix_c)
          CALL dbcsr_copy(qs_ot_env(1)%matrix_c0_im, matrix_c_im)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_s, matrix_c, &
-                             0.0_dp, qs_ot_env(1)%matrix_sc0)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_s_im, matrix_c_im, &
-                             0.0_dp, matrix_tmp)
-         CALL dbcsr_add(qs_ot_env(1)%matrix_sc0, matrix_tmp, &
-                        alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_s, matrix_c_im, &
-                             0.0_dp, qs_ot_env(1)%matrix_sc0_im)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_s_im, matrix_c, &
-                             0.0_dp, matrix_tmp)
-         CALL dbcsr_add(qs_ot_env(1)%matrix_sc0_im, matrix_tmp, &
-                        alpha_scalar=1.0_dp, beta_scalar=1.0_dp)
+         CALL qs_ot_complex_multiply('N', 'N', matrix_s, matrix_s_im, matrix_c, matrix_c_im, &
+                                     qs_ot_env(1)%matrix_sc0, qs_ot_env(1)%matrix_sc0_im, matrix_tmp)
 
          CALL qs_ot_init(qs_ot_env(1))
          energy_only = qs_ot_env(1)%energy_only
@@ -514,7 +501,7 @@ CONTAINS
             CASE (ot_precond_fermi_low_rank)
                CALL make_preconditioner_complex_fermi_low_rank( &
                   local_preconditioner, qs_ot_env(1)%matrix_c0, qs_ot_env(1)%matrix_c0_im, &
-                  matrix_h, matrix_h_im, matrix_s, matrix_s_im, &
+                  h, s, &
                   qs_ot_env(1)%settings%energy_gap, &
                   qs_ot_env(1)%settings%fermi_low_rank_max_rank, &
                   qs_ot_env(1)%settings%precond_solver_type)
@@ -524,17 +511,17 @@ CONTAINS
                   ! even when the tangent metric is positive. Retain a well-defined eigensolver with
                   ! their S^-1 base; IRAC can use the complete state-dependent inverse below.
                   CALL make_preconditioner_complex_full_s_inverse( &
-                     local_preconditioner, matrix_s, matrix_s_im, &
+                     local_preconditioner, s, &
                      qs_ot_env(1)%settings%precond_solver_type)
                ELSE IF (qs_ot_env(1)%settings%preconditioner_type == ot_precond_full_all) THEN
                   CALL make_preconditioner_complex_full_all( &
                      local_preconditioner, qs_ot_env(1)%matrix_c0, qs_ot_env(1)%matrix_c0_im, &
-                     matrix_h, matrix_h_im, matrix_s, matrix_s_im, &
+                     h, s, &
                      qs_ot_env(1)%settings%energy_gap, qs_ot_env(1)%settings%precond_solver_type)
                ELSE
                   CALL make_preconditioner_complex_full_all_covariant( &
                      local_preconditioner, qs_ot_env(1)%matrix_c0, qs_ot_env(1)%matrix_c0_im, &
-                     matrix_h, matrix_h_im, matrix_s, matrix_s_im, &
+                     h, s, &
                      qs_ot_env(1)%settings%energy_gap, qs_ot_env(1)%settings%precond_solver_type)
                END IF
             CASE (ot_precond_full_single)
@@ -542,26 +529,26 @@ CONTAINS
                   CPABORT('Complex FULL_SINGLE eigensolver preconditioning requires MO energy labels')
                END IF
                CALL make_preconditioner_complex_full_single( &
-                  local_preconditioner, matrix_h, matrix_h_im, matrix_s, matrix_s_im, mo_set, &
+                  local_preconditioner, h, s, mo_set, &
                   qs_ot_env(1)%settings%energy_gap, qs_ot_env(1)%settings%precond_solver_type)
             CASE (ot_precond_full_single_inverse)
                CALL make_preconditioner_complex_full_single_inverse( &
                   local_preconditioner, qs_ot_env(1)%matrix_c0, qs_ot_env(1)%matrix_c0_im, &
-                  matrix_h, matrix_h_im, matrix_s, matrix_s_im, &
+                  h, s, &
                   qs_ot_env(1)%settings%energy_gap, qs_ot_env(1)%settings%precond_solver_type)
             CASE (ot_precond_full_kinetic)
-               IF (.NOT. PRESENT(matrix_t) .OR. .NOT. PRESENT(matrix_t_im)) THEN
+               IF (.NOT. PRESENT(matrix_t)) THEN
                   CPABORT('Complex FULL_KINETIC eigensolver preconditioning requires T(k)')
                END IF
-               IF (.NOT. ASSOCIATED(matrix_t) .OR. .NOT. ASSOCIATED(matrix_t_im)) THEN
+               IF (.NOT. ASSOCIATED(matrix_t%matrix_struct)) THEN
                   CPABORT('Complex FULL_KINETIC eigensolver preconditioning requires T(k)')
                END IF
                CALL make_preconditioner_complex_full_kinetic( &
-                  local_preconditioner, matrix_t, matrix_t_im, matrix_s, matrix_s_im, &
+                  local_preconditioner, matrix_t, s, &
                   qs_ot_env(1)%settings%energy_gap, qs_ot_env(1)%settings%precond_solver_type)
             CASE (ot_precond_s_inverse)
                CALL make_preconditioner_complex_full_s_inverse( &
-                  local_preconditioner, matrix_s, matrix_s_im, &
+                  local_preconditioner, s, &
                   qs_ot_env(1)%settings%precond_solver_type)
             CASE DEFAULT
                CPABORT('Unsupported complex K-point OT eigensolver preconditioner')
@@ -585,7 +572,7 @@ CONTAINS
                CALL init_preconditioner(local_preconditioner, &
                                         qs_ot_env(1)%para_env, qs_ot_env(1)%blacs_env)
                CALL make_preconditioner_complex_full_s_inverse( &
-                  local_preconditioner, matrix_s, matrix_s_im, &
+                  local_preconditioner, s, &
                   qs_ot_env(1)%settings%precond_solver_type)
                CALL qs_ot_new_preconditioner(qs_ot_env(1), local_preconditioner)
                CALL qs_ot_prepare_complex_tangent_metric(qs_ot_env(1), preconditioner_rejected)
@@ -599,19 +586,8 @@ CONTAINS
             iter_total = iter_total + 1
 
             ! H*C = (Hre*Cre-Him*Cim) + i*(Hre*Cim+Him*Cre).
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_h, matrix_c, &
-                                0.0_dp, matrix_hc(1)%matrix)
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_h_im, matrix_c_im, &
-                                0.0_dp, matrix_tmp)
-            CALL dbcsr_add(matrix_hc(1)%matrix, matrix_tmp, &
-                           alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_h, matrix_c_im, &
-                                0.0_dp, matrix_hc_im(1)%matrix)
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, matrix_h_im, matrix_c, &
-                                0.0_dp, matrix_tmp)
-            CALL dbcsr_add(matrix_hc_im(1)%matrix, matrix_tmp, &
-                           alpha_scalar=1.0_dp, beta_scalar=1.0_dp)
-
+            CALL qs_ot_complex_multiply('N', 'N', matrix_h, matrix_h_im, matrix_c, matrix_c_im, &
+                                        matrix_hc(1)%matrix, matrix_hc_im(1)%matrix, matrix_tmp)
             CALL dbcsr_dot(matrix_c, matrix_hc(1)%matrix, energy_re)
             CALL dbcsr_dot(matrix_c_im, matrix_hc_im(1)%matrix, energy_im)
             qs_ot_env(1)%etotal = energy_re + energy_im
@@ -658,15 +634,7 @@ CONTAINS
          END IF
       END DO outer_scf
 
-      CALL copy_dbcsr_to_fm(matrix_c, matrix_c_fm)
-      CALL copy_dbcsr_to_fm(matrix_c_im, matrix_c_fm_im)
-      IF (PRESENT(eigenvalues)) THEN
-         CALL canonicalize_complex_subspace(matrix_h, matrix_h_im, matrix_c_fm, &
-                                            matrix_c_fm_im, eigenvalues)
-      END IF
-      CALL cp_fm_to_cfm(matrix_c_fm, matrix_c_fm_im, matrix_c_cfm)
-      CALL cp_fm_release(matrix_c_fm)
-      CALL cp_fm_release(matrix_c_fm_im)
+      CALL copy_dbcsr_to_cfm(matrix_c, matrix_c_im, matrix_c_cfm)
       CALL dbcsr_release_p(matrix_c)
       CALL dbcsr_release_p(matrix_c_im)
       CALL dbcsr_release_p(matrix_tmp)
@@ -674,57 +642,39 @@ CONTAINS
          CALL destroy_preconditioner(local_preconditioner)
          DEALLOCATE (local_preconditioner)
       END IF
+      IF (PRESENT(eigenvalues)) CALL canonicalize_complex_subspace(h, matrix_c_cfm, eigenvalues)
       CALL timestop(handle)
 
    END SUBROUTINE ot_eigensolver_complex
 
 ! **************************************************************************************************
-!> \brief diagonalize C^H H C and rotate a complex orthonormal orbital subspace
-!> \param matrix_h ...
-!> \param matrix_h_im ...
-!> \param coeff_re ...
-!> \param coeff_im ...
-!> \param eigenvalues ...
+!> \brief Diagonalize C^H H C and rotate a complex orthonormal orbital subspace.
+!> \param matrix_h dense Hamiltonian
+!> \param coeff complex orbital coefficients
+!> \param eigenvalues eigenvalues in the orbital subspace
 ! **************************************************************************************************
-   SUBROUTINE canonicalize_complex_subspace(matrix_h, matrix_h_im, coeff_re, coeff_im, eigenvalues)
-      TYPE(dbcsr_type), POINTER                          :: matrix_h, matrix_h_im
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: coeff_re, coeff_im
+   SUBROUTINE canonicalize_complex_subspace(matrix_h, coeff, eigenvalues)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: coeff
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
       INTEGER                                            :: nao, nmo
-      TYPE(cp_cfm_type)                                  :: coeff, eigenvectors, hblock, hc, rotated
-      TYPE(cp_fm_type)                                   :: hc_im, hc_re
+      TYPE(cp_cfm_type)                                  :: eigenvectors, hblock, work
 
-      CALL cp_fm_get_info(coeff_re, nrow_global=nao, ncol_global=nmo)
+      nao = coeff%matrix_struct%nrow_global
+      nmo = coeff%matrix_struct%ncol_global
       CPASSERT(SIZE(eigenvalues) >= nmo)
-      CALL cp_fm_create(hc_re, coeff_re%matrix_struct)
-      CALL cp_fm_create(hc_im, coeff_re%matrix_struct)
-      CALL cp_dbcsr_sm_fm_multiply(matrix_h, coeff_re, hc_re, nmo)
-      CALL cp_dbcsr_sm_fm_multiply(matrix_h_im, coeff_im, hc_re, nmo, &
-                                   alpha=-1.0_dp, beta=1.0_dp)
-      CALL cp_dbcsr_sm_fm_multiply(matrix_h, coeff_im, hc_im, nmo)
-      CALL cp_dbcsr_sm_fm_multiply(matrix_h_im, coeff_re, hc_im, nmo, &
-                                   alpha=1.0_dp, beta=1.0_dp)
-
-      CALL cp_cfm_create(coeff, coeff_re%matrix_struct)
-      CALL cp_cfm_create(hc, coeff_re%matrix_struct)
-      CALL cp_cfm_create(rotated, coeff_re%matrix_struct)
-      CALL cp_cfm_create(hblock, coeff_re%matrix_struct, nrow=nmo, ncol=nmo)
-      CALL cp_cfm_create(eigenvectors, coeff_re%matrix_struct, nrow=nmo, ncol=nmo)
-      CALL cp_fm_to_cfm(coeff_re, coeff_im, coeff)
-      CALL cp_fm_to_cfm(hc_re, hc_im, hc)
-      CALL cp_cfm_gemm('C', 'N', nmo, nmo, nao, z_one, coeff, hc, z_zero, hblock)
+      CALL cp_cfm_create(work, coeff%matrix_struct)
+      CALL cp_cfm_create(hblock, coeff%matrix_struct, nrow=nmo, ncol=nmo)
+      CALL cp_cfm_create(eigenvectors, hblock%matrix_struct)
+      CALL parallel_gemm('N', 'N', nao, nmo, nao, z_one, matrix_h, coeff, z_zero, work)
+      CALL parallel_gemm('C', 'N', nmo, nmo, nao, z_one, coeff, work, z_zero, hblock)
       CALL cp_cfm_heevd(hblock, eigenvectors, eigenvalues(1:nmo))
-      CALL cp_cfm_gemm('N', 'N', nao, nmo, nmo, z_one, coeff, eigenvectors, z_zero, rotated)
-      CALL cp_cfm_to_fm(rotated, coeff_re, coeff_im)
-
+      CALL parallel_gemm('N', 'N', nao, nmo, nmo, z_one, coeff, eigenvectors, z_zero, work)
+      CALL cp_cfm_to_cfm(work, coeff)
       CALL cp_cfm_release(eigenvectors)
       CALL cp_cfm_release(hblock)
-      CALL cp_cfm_release(rotated)
-      CALL cp_cfm_release(hc)
-      CALL cp_cfm_release(coeff)
-      CALL cp_fm_release(hc_im)
-      CALL cp_fm_release(hc_re)
+      CALL cp_cfm_release(work)
    END SUBROUTINE canonicalize_complex_subspace
 
 END MODULE qs_ot_eigensolver
