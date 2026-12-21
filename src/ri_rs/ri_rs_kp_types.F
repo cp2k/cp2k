@@ -73,6 +73,10 @@ MODULE ri_rs_kp_types
       COMPLEX(dp), ALLOCATABLE                  :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
       ! K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
       COMPLEX(dp), ALLOCATABLE                  :: K_q(:, :, :)
+      ! Slab or wire on a Γ-centred mesh, on the rank that owns q = 0: V(0) is indefinite, and
+      ! M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero)
+      COMPLEX(dp), ALLOCATABLE                  :: coulomb_zero_vector(:)
+      REAL(dp)                                  :: coulomb_zero_weight = 0.0_dp
       ! Derivatives: M(q) = U λ Uᴴ of the owned q, Uᴴ V(q) U, M(0) = U λ Uᴴ
       COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
                                                    coulomb_in_metric_eigenbasis_q(:, :, :), &

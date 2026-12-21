@@ -1118,6 +1118,7 @@ CONTAINS
       scale_a_b = ri_rs_hfx%scale_coulomb + ri_rs_hfx%scale_long_range
       IF (scale_a_b /= 0.0_dp) THEN
          CALL exchange_singular_correction_virial(ri_rs_hfx%ri_rs%cell%hmat, &
+                                                  ri_rs_hfx%ri_rs%cell%perd, &
                                                   ri_rs_hfx%qpoints%xkp(1:3, 1:nkp), &
                                                   scale_a_b*squared_occupation_sum, virial)
       END IF

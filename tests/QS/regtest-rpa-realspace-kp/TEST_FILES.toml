@@ -51,4 +51,11 @@
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8342322096},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472979037}
 ]
+# Slab (PERIODIC XY, hexagonal cell) on an even mesh, where q = 0 is not a mesh point; odd meshes and the wire are in
+# regtest-rpa-realspace-kp-forces.
+"10_RIRS_RPA_PBE_slab_H2_even_k.inp"                  = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8323791408},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0477147483},
+  {matcher = "M011", tol = 1e-5, ref = -0.937982723775312}
+]
 #EOF

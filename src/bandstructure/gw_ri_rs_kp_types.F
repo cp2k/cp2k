@@ -63,6 +63,25 @@ MODULE gw_ri_rs_kp_types
       ! X(q,iω) = M(q) (s/N_k) Σ_k,ia d_ia m_ia* w_ia(iω) per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
       COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :), leak_x(:, :, :)
       REAL(dp), ALLOCATABLE                     :: leak_l0(:)
+      ! Charges of the Γ-point model of V_ll'(q) and W_ll'(q): for a slab the charges
+      ! Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid points, scaled like Z_l0(0),
+      ! in 3D the exact charges Z_l0(0)
+      COMPLEX(dp), ALLOCATABLE                  :: gamma_model_charges(:)
+      ! Slab on a Γ-centred mesh without frozen core bands: Σˣ uses V(q = 0) in full instead of the
+      ! average over the neighbours of the Γ-point
+      LOGICAL                                   :: full_slab_coulomb_at_q_zero = .FALSE.
+      ! Slab and wire: charges q_l = Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid
+      ! points, the weight of the q -> 0 singularity of V_ll'(q)
+      COMPLEX(dp), ALLOCATABLE                  :: fitted_grid_charges(:)
+      ! |c|, the norm of the charges c_P of the RI functions
+      REAL(dp)                                  :: fitted_charge_norm = 0.0_dp
+      ! RPA forces of a slab or wire: E^EXX contains Λ W with the weight W of the 1/|q| or ln|q| term
+      ! (add_exchange_singular_weight) and Λ = c [⟨F⟩_BZ - S/N_q]; Λ ∂W/∂q_l and
+      ! N_k |c| M(0)⁻¹ c/|c| for the derivative through Z(0)
+      REAL(dp)                                  :: exchange_singular_weight = 0.0_dp, &
+                                                   exchange_singular_prefactor = 0.0_dp
+      COMPLEX(dp), ALLOCATABLE                  :: exchange_singular_charge_adjoint(:), &
+                                                   exchange_singular_ri_adjoint(:)
       ! RPA forces and stress: W_PQ_tau then holds dE_c/dχ_PQ(q,iτ) instead of Wᶜ
       LOGICAL                                   :: rpa_derivative = .FALSE.
       ! v0 = M(0)⁻¹ c/|c| (unit charge)

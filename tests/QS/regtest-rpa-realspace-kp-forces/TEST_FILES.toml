@@ -50,4 +50,16 @@
   {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00791786968},
   {matcher = "M031", tol = 1e-5, ref = -15428.86192}
 ]
+# 08: slab (PERIODIC XY, hexagonal cell) on an odd mesh, where the Coulomb matrix at q = 0 has one negative eigenvalue;
+# forces and the in-plane stress; 4e-8 Ha/bohr and 0.03 bar.
+"08_RIRS_RPA_PBE_slab_H2_forces_stress.inp"                = [
+  {matcher = "M011", tol = 1e-6, ref = -0.937552493742756},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.100445852},
+  {matcher = "M031", tol = 1e-5, ref = -29953.6652388}
+]
+# 09: wire (PERIODIC X) on an odd mesh; 9e-8 Ha/bohr.
+"09_RIRS_RPA_PBE_wire_H2_forces.inp"                       = [
+  {matcher = "M011", tol = 1e-6, ref = -0.939275019919046},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0990075375}
+]
 #EOF

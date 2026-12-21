@@ -21,6 +21,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
                                               real_to_scaled
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd_array
    USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
                                               dbcsr_distribution_release,&
                                               dbcsr_distribution_type,&
@@ -184,11 +185,17 @@ CONTAINS
 !>        left out of V(q) and added to the term of the 1/q² singularity of the exchange energy
 !> \param omega_long_range ω
 !> \param layout optional single-rank eigensolver layout
+!> \param full_coulomb_zero slab or wire on a Γ-centred mesh: keep the term w v vᴴ of
+!>        M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ in ri_rs_kp on the rank that owns q = 0, since
+!>        V(0) can be indefinite (split_indefinite_coulomb_zero)
+!> \param positive_coulomb_zero with charge_direction and full_coulomb_zero: K(0) K(0)ᴴ =
+!>        M(0)⁻¹ (V(0) + μ ĉ ĉᴴ) M(0)⁻¹, ĉ = c/|c|, instead of dropping the negative eigenvalue
 ! **************************************************************************************************
    SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
                                                   fitted_charge_coefficients, e_q, X_q, &
                                                   bloch_phases, ri_function_atom, scale_coulomb, &
-                                                  scale_long_range, omega_long_range, layout)
+                                                  scale_long_range, omega_long_range, layout, &
+                                                  full_coulomb_zero, positive_coulomb_zero)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -200,6 +207,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
                                                             omega_long_range
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, TARGET :: layout
+      LOGICAL, INTENT(IN), OPTIONAL                      :: full_coulomb_zero, &
+                                                            positive_coulomb_zero
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
 
@@ -211,6 +220,7 @@ CONTAINS
                                                             n_RI, nkp_local, &
                                                             nkp_local_max
       INTEGER, ALLOCATABLE                               :: q_by_rank(:, :)
+      LOGICAL                                            :: keep_coulomb_zero, shift_coulomb_zero
       TYPE(metric_block_type), ALLOCATABLE               :: blocks(:)
       REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
                                                             budget, q_bytes, work_bytes
@@ -264,6 +274,19 @@ CONTAINS
       n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget - n_workers*work_bytes)/q_bytes)))
       CALL para_env%min(n_q_batch)
       IF (PRESENT(layout)) n_workers = 1
+      keep_coulomb_zero = .FALSE.
+      shift_coulomb_zero = .FALSE.
+      IF (PRESENT(full_coulomb_zero)) keep_coulomb_zero = full_coulomb_zero .AND. ri_rs_kp%iq_zero > 0
+      IF (PRESENT(positive_coulomb_zero)) shift_coulomb_zero = positive_coulomb_zero .AND. ri_rs_kp%iq_zero > 0
+      IF (shift_coulomb_zero) THEN
+         CPASSERT(keep_coulomb_zero)
+         CPASSERT(PRESENT(charge_direction))
+      END IF
+      IF (keep_coulomb_zero) THEN
+         IF (MODULO(ri_rs_kp%iq_zero, para_env%num_pe) == para_env%mepos) THEN
+            ALLOCATE (ri_rs_kp%coulomb_zero_vector(n_RI))
+         END IF
+      END IF
       IF (ri_rs_kp%ri_rs%unit_nr > 0 .AND. n_q_batch < nkp_local_max) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T71,I10)') &
             'GW K(q): batches of q points', (nkp_local_max + n_q_batch - 1)/n_q_batch
@@ -317,7 +340,7 @@ CONTAINS
          COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
          INTEGER, INTENT(IN)                                :: iq
 
-         COMPLEX(KIND=dp), ALLOCATABLE                      :: M_inv(:, :)
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: direction(:), M_inv(:, :)
          INTEGER                                            :: j
 
          IF (PRESENT(charge_direction)) THEN
@@ -336,11 +359,89 @@ CONTAINS
          ELSE
             CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, layout=layout)
          END IF
+         IF (q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero .AND. keep_coulomb_zero) THEN
+            ! M(0)⁻¹ V(0) M(0)⁻¹ itself loses digits to the small eigenvalues of M(0)
+            CALL split_indefinite_coulomb_zero(coulomb, charge_direction, shift_coulomb_zero, &
+                                               ri_rs_kp%coulomb_zero_weight, direction, layout)
+            ri_rs_kp%coulomb_zero_vector(:) = MATMUL(M_inv, direction)
+         END IF
          CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
          CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
       END SUBROUTINE factorize_q
 
    END SUBROUTINE compute_K_q_from_metric_and_coulomb
+
+! **************************************************************************************************
+!> \brief V_PQ(0) of a slab or wire (Ewald sum without the term at q + G = 0) is the Coulomb
+!>        interaction of the RI functions; it is positive for densities without charge, ĉᴴ d = 0, so
+!>        in exact arithmetic it has at most one negative eigenvalue λ₋, with eigenvector u₋, from the
+!>        finite remainder of the q + G = 0 term in its charge channel. Split V(0) = V₊ + w u uᴴ into
+!>        the part V₊ that K(0) = M(0)⁻¹ V₊^1/2 takes and one rank-one term: V₊ = V(0) - λ₋ u₋ u₋ᴴ
+!>        (w = λ₋, u = u₋; the square root drops λ₋), or with shift_by_charge V₊ = V(0) + μ ĉ ĉᴴ,
+!>        μ = -2/(ĉᴴ V⁻¹ ĉ) > 0 (w = -μ, u = ĉ), which is positive definite: det(V + μ ĉ ĉᴴ) = det(V)
+!>        (1 + μ ĉᴴ V⁻¹ ĉ) = -det(V). The shift does not change ε(0,iω) = I + K(0)ᴴ χ(0,iω) K(0),
+!>        since the charge-neutralised χ(0,iω) annihilates M(0)⁻¹ ĉ.
+!> \param coulomb V_PQ(0); on exit V(0) + μ ĉ ĉᴴ with shift_by_charge
+!> \param charge_direction ĉ = c/|c| with the charges c_P of the RI functions
+!> \param shift_by_charge V₊ = V(0) + μ ĉ ĉᴴ
+!> \param weight w, zero if V(0) is positive definite
+!> \param direction u
+!> \param layout optional single-rank eigensolver layout
+! **************************************************************************************************
+   SUBROUTINE split_indefinite_coulomb_zero(coulomb, charge_direction, shift_by_charge, weight, &
+                                            direction, layout)
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_direction(:)
+      LOGICAL, INTENT(IN)                                :: shift_by_charge
+      REAL(KIND=dp), INTENT(OUT)                         :: weight
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: direction(:)
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
+
+      REAL(KIND=dp), PARAMETER                           :: eps_eigenvalue = 1.0E-8_dp
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), work(:, :)
+      INTEGER                                            :: j, n
+      REAL(KIND=dp)                                      :: charge_inverse_charge, resolved
+      REAL(KIND=dp), ALLOCATABLE                         :: lambda(:)
+
+      n = SIZE(coulomb, 1)
+      ALLOCATE (work(n, n), U(n, n), lambda(n), direction(n))
+      work(:, :) = 0.5_dp*(coulomb + CONJG(TRANSPOSE(coulomb)))
+      CALL cp_cfm_heevd_array(work, U, lambda, layout)
+      ! cp_cfm_heevd_array sorts the eigenvalues in ascending order. A nearly linearly dependent RI
+      ! basis gives eigenvalues of about ±1e-11 of the largest from rounding; they are left out
+      ! here and dropped by the square root as at q /= 0. A second negative one above them means
+      ! V(0) is wrong.
+      resolved = eps_eigenvalue*MAXVAL(ABS(lambda))
+      IF (n > 1) THEN
+         IF (lambda(2) < -resolved) THEN
+            CPABORT("V(0) has two negative eigenvalues")
+         END IF
+      END IF
+      weight = 0.0_dp
+      direction(:) = z_zero
+      IF (lambda(1) < -resolved) THEN
+         IF (shift_by_charge) THEN
+            ! ĉᴴ V⁻¹ ĉ
+            charge_inverse_charge = SUM(ABS(MATMUL(CONJG(TRANSPOSE(U)), charge_direction))**2/lambda, &
+                                        MASK=ABS(lambda) > resolved)
+            IF (charge_inverse_charge >= 0.0_dp) THEN
+               CPABORT("V(0) negative outside the charge direction")
+            END IF
+            weight = 2.0_dp/charge_inverse_charge
+            direction(:) = charge_direction
+            DO j = 1, n
+               coulomb(:, j) = coulomb(:, j) - weight*charge_direction*CONJG(charge_direction(j))
+            END DO
+         ELSE
+            weight = lambda(1)
+            direction(:) = U(:, 1)
+         END IF
+      END IF
+      DEALLOCATE (work, U, lambda)
+
+   END SUBROUTINE split_indefinite_coulomb_zero
 
 ! **************************************************************************************************
 !> \brief Removes the spurious charge of the fitted functions of (r_l, r_l') from a Hermitian
@@ -481,24 +582,31 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief RI Coulomb interaction V(q) = K(q) K(q)^H from K(q) = M(q)^-1 V(q)^1/2,
-!>        which Σx and E^EXX project on the (r_l, r_l') as Z K K^H Z^H.
-!> \param K_q K(q) of the q points of this rank
-!> \param coulomb_q K(q) K(q)^H in real storage, in the same q order
+!>        which Σx and E^EXX project on the (r_l, r_l') as Z K K^H Z^H; at q = 0 of a slab or
+!>        wire M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero), since V(0)
+!>        can be indefinite.
+!> \param ri_rs_kp K(q) of the q points of this rank
+!> \param coulomb_q V(q) in real storage, in the order of local_index_of_q
 ! **************************************************************************************************
-   SUBROUTINE coulomb_matrix_from_K_q(K_q, coulomb_q)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: K_q(:, :, :)
+   SUBROUTINE coulomb_matrix_from_K_q(ri_rs_kp, coulomb_q)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: coulomb_q(:)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: interaction(:, :)
-      INTEGER                                            :: iq, n
+      INTEGER                                            :: iq, iq_zero, n
 
-      n = SIZE(K_q, 1)
-      ALLOCATE (coulomb_q(SIZE(K_q, 3)))
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(K_q, coulomb_q, n) PRIVATE(interaction, iq)
-      DO iq = 1, SIZE(K_q, 3)
+      n = SIZE(ri_rs_kp%K_q, 1)
+      iq_zero = 0
+      IF (ALLOCATED(ri_rs_kp%coulomb_zero_vector)) iq_zero = ri_rs_kp%local_index_of_q(ri_rs_kp%iq_zero)
+      ALLOCATE (coulomb_q(SIZE(ri_rs_kp%K_q, 3)))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(ri_rs_kp, coulomb_q, n, iq_zero) &
+      !$OMP    PRIVATE(interaction, iq)
+      DO iq = 1, SIZE(ri_rs_kp%K_q, 3)
          ALLOCATE (interaction(n, n), coulomb_q(iq)%values(n, n, 1))
-         CALL zherk('U', 'N', n, n, 1.0_dp, K_q(:, :, iq), n, 0.0_dp, interaction, n)
+         CALL zherk('U', 'N', n, n, 1.0_dp, ri_rs_kp%K_q(:, :, iq), n, 0.0_dp, interaction, n)
+         IF (iq == iq_zero) CALL zher('U', n, ri_rs_kp%coulomb_zero_weight, ri_rs_kp%coulomb_zero_vector, &
+                                      1, interaction, n)
          coulomb_q(iq)%values(:, :, 1) = 0.0_dp
          CALL add_hermitian_columns_to_real(interaction, 1, n, coulomb_q(iq)%values(:, :, 1))
          DEALLOCATE (interaction)

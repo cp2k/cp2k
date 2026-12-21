@@ -21,19 +21,19 @@
 # Odd 2D k mesh: Gamma is a mesh point of the 2D Gamma correction.
 "12_RIRS_G0W0_PBE_2D_AUTO_RI_H2_odd_k.inp"            = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 26.331},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 27.274}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 25.932},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.817}
 ]
 # Fast 2D Ewald smoke tests with GAPW and GPW.
 "13_RIRS_G0W0_PBE_2D_AUTO_RI_H2_GAPW.inp"             = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 26.072},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.390}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 25.997},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.322}
 ]
 "14_RIRS_G0W0_PBE_2D_AUTO_RI_H2_GPW.inp"              = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 26.075},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.393}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 26.000},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.325}
 ]
 # Periodic ADMM with AUX_FIT = orbital basis: identical to PBE0 without ADMM.
 "16_RIRS_G0W0_PBE0_ADMM_periodic_H2.inp"              = [
@@ -66,15 +66,15 @@
 ]
 # 2D metal (the H of test 18 on a triangular lattice, PERIODIC XY) at 3000 K: static screening κ/q of the free carriers in 2D
 "21_RIRS_G0W0_PBE_2D_H_finite_temperature.inp"        = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 1.070},
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 1.071},
   {matcher = "RIRS_GW_2D_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 15.517931}
 ]
 # Test 14 with the reference RI pool of AUTO_RI limited to l <= 1 (LMAX): smaller pool, other RI basis.
 "22_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_1.inp"      = [
   {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 20},
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.689},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.571}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.641},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.510}
 ]
 # Test 14 with the reference RI pool of AUTO_RI limited to l = 0 (LMAX): only s functions in the pool.
 "23_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_0.inp"      = [
@@ -103,5 +103,11 @@
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 8.982},
   {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 14.481},
   {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 14.461}
+]
+# 2D mesh of one point: V(q = 0) of the slab with all its eigenvalues, Γ-point model without neighbours
+"27_RIRS_G0W0_PBE_2D_AUTO_RI_H2_k1.inp"  = [
+  {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 25.770},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.028}
 ]
 #EOF

@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Exact exchange of RI-RS with k-points: Coulomb interaction V_ll'(R) of (r_l, r_l'), the
 !>        exchange energy -s/2 Σ_R Σ_ll' V_ll'(R) D_ll'(R)² with the density matrix D_ll'(R) on the
-!>        RI-RS grid, its correction for the 1/q² singularity of the Coulomb interaction, and the
+!>        RI-RS grid, its correction for the q → 0 singularity of the Coulomb interaction, and the
 !>        derivatives of this energy with respect to the orbitals, the orbital energies, the fit
 !>        coefficients Z_lP(q), the RI Coulomb matrix and the strain. Designed for general use
 !>        (currently used by RI_RS_RPA).
@@ -21,7 +21,8 @@ MODULE ri_rs_kp_exchange_energy
                                                    z_one,&
                                                    z_zero
    USE mathlib,                              ONLY: det_3x3,&
-                                                   inv_3x3
+                                                   inv_3x3,&
+                                                   vector_product
    USE message_passing,                      ONLY: mp_para_env_type
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
@@ -50,11 +51,12 @@ MODULE ri_rs_kp_exchange_energy
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
 
    PUBLIC :: accumulate_exchange_phi_z, finish_exchange_derivatives, &
-             add_exchange_energy_singular_correction, &
+             add_exchange_singular_weight, add_exchange_energy_singular_correction, &
              add_exchange_singular_correction_orbital_energy_derivative, &
              compute_exchange_energy_ri_rs, coulomb_interaction_of_ll, &
              ll_fft_and_coulomb_matrices, exchange_energy_and_derivative_from_Phi_PQ, &
-             exchange_operator_times_orbitals, exchange_singular_correction_virial
+             exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+             exchange_singular_mesh_sum
 
 CONTAINS
 
@@ -69,7 +71,8 @@ CONTAINS
 !>          D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l'),
 !>
 !>        plus the q → 0 limit of the Coulomb singularity, which is missing in V(q = 0) (no G = 0
-!>        term; add_exchange_energy_singular_correction). K(q) is released.
+!>        term; add_exchange_energy_singular_correction). K(q) is released. For a slab on a
+!>        Γ-centred q mesh, V_PQ(0) is M(0)⁻¹ V(0) M(0)⁻¹ with all eigenvalues.
 !> \param ri_rs_kp RI-RS grid, k mesh, cell, Z_lP(q), K(q) and para_env that owns the k points
 !> \param orbitals ψ_n(k,r_l) at the k points owned by this rank, MOD(k-1,P), indexed
 !>        (l, n, (k-1)/P+1, spin)
@@ -80,21 +83,27 @@ CONTAINS
 !> \param spin_degeneracy s
 !> \param squared_occupation_sum (s/N_k) Σ_σ,nk f_nk², the number of electrons at T = 0
 !> \param e_exx E^EXX
+!> \param grid_charges slab: charges q_l = Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of
+!>        the grid points (c_P charges of the RI functions). V_ll'(q) → 2π q_l q_l'*/(A|q|) for
+!>        q → 0, so the 1/|q| term of E^EXX has the weight (s/N_k) Σ_σ,k Σ_nm f_nk f_mk |Q̃_nm(k)|²
+!>        with Q̃_nm(k) = Σ_l q_l ψ_n*(k,r_l) ψ_m(k,r_l), instead of N_e
 ! **************************************************************************************************
    SUBROUTINE compute_exchange_energy_ri_rs(ri_rs_kp, orbitals, occupations, eigenvalues, &
                                             occupations_follow_eigenvalues, spin_degeneracy, &
-                                            squared_occupation_sum, e_exx)
+                                            squared_occupation_sum, e_exx, grid_charges)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: occupations(:, :, :), eigenvalues(:, :)
       LOGICAL, INTENT(IN) :: occupations_follow_eigenvalues(:)
       REAL(KIND=dp), INTENT(IN)                          :: spin_degeneracy, squared_occupation_sum
       REAL(KIND=dp), INTENT(OUT)                         :: e_exx
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: grid_charges(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_exchange_energy_ri_rs'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :)
-      INTEGER                                            :: handle, ispin, nkp
+      INTEGER                                            :: handle, ispin, n_local, nkp
+      REAL(KIND=dp)                                      :: singular_weight
       REAL(KIND=dp), ALLOCATABLE                         :: D_R(:, :, :), V_R(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
@@ -119,15 +128,100 @@ CONTAINS
       CALL X_ll_fft_release(plan)
       DEALLOCATE (D_k, D_R, V_R)
 
+      singular_weight = squared_occupation_sum
+      IF (PRESENT(grid_charges)) THEN
+         singular_weight = 0.0_dp
+         ! k points of this rank, MOD(k-1,P)
+         n_local = 0
+         IF (para_env%mepos < nkp) n_local = (nkp - para_env%mepos - 1)/para_env%num_pe + 1
+         DO ispin = 1, SIZE(orbitals, 4)
+            CALL add_exchange_singular_weight(orbitals(:, :, 1:n_local, ispin), &
+                                              occupations(:, 1:n_local, ispin), &
+                                              grid_charges, spin_degeneracy/REAL(nkp, dp), &
+                                              singular_weight)
+         END DO
+         CALL para_env%sum(singular_weight)
+         IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T55,2F13.6)') &
+            'RI-RS-RPA| Electrons, weight W of the q -> 0 term:', squared_occupation_sum, singular_weight
+      END IF
       CALL add_exchange_energy_singular_correction(ri_rs_kp%ri_rs%cell%hmat, &
                                                    ri_rs_kp%ri_rs%cell%perd, &
                                                    ri_rs_kp%qpoints%xkp(1:3, 1:nkp), &
-                                                   squared_occupation_sum, &
+                                                   singular_weight, &
                                                    ri_rs_kp%ri_rs%unit_nr, e_exx)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_exchange_energy_ri_rs
+
+! **************************************************************************************************
+!> \brief Adds the terms of the local k points of one spin, times a factor, to the weight of the
+!>        1/|q| (slab) or ln|q| (wire) term of E^EXX,
+!>
+!>          W = (s/N_k) Σ_σ,k Σ_nm f_nk f_mk |Q̃_nm(k)|²,   Q̃_nm(k) = Σ_l q_l ψ_n*(k,r_l) ψ_m(k,r_l),
+!>
+!>        with the charges q_l of the RI-fitted densities of the grid points (fitted_grid_charges),
+!>        and optionally to its derivatives (dW = 2 Re Σ_l ∂W/∂q_l dq_l)
+!>
+!>          ∂W/∂q_l = (s/N_k) Σ_k Σ_nm f_nk f_mk Q̃_nm(k)* ψ_n*(k,r_l) ψ_m(k,r_l),
+!>          ∂W/∂ψ_n*(k,r_l) = (s/N_k) f_nk X_ln(k),
+!>          X_ln(k) = Σ_m f_mk ψ_m(k,r_l) [q_l Q̃_nm(k)* + q_l* Q̃_mn(k)].
+!> \param orbitals ψ_n(k,r_l), indexed (l, n, local k)
+!> \param occupations f_nk, indexed (n, local k)
+!> \param grid_charges q_l
+!> \param weight_factor factor of all terms; s/N_k for W itself
+!> \param weight W, the terms are added (optional: the derivatives alone)
+!> \param charge_derivative ∂W/∂q_l, the terms are added
+!> \param orbital_derivative X_ln(k), indexed (l, n, local k), the terms are added
+! **************************************************************************************************
+   SUBROUTINE add_exchange_singular_weight(orbitals, occupations, grid_charges, weight_factor, &
+                                           weight, charge_derivative, orbital_derivative)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :)
+      REAL(KIND=dp), INTENT(IN)                          :: occupations(:, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: grid_charges(:)
+      REAL(KIND=dp), INTENT(IN)                          :: weight_factor
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: weight
+      COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: charge_derivative(:), &
+                                                            orbital_derivative(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: occupied_orbitals(:, :), &
+                                                            pair_charges(:, :), &
+                                                            times_charges(:, :), &
+                                                            times_charges_adjoint(:, :)
+      INTEGER                                            :: ikp, n, n_grid
+
+      n_grid = SIZE(orbitals, 1)
+      n = SIZE(orbitals, 2)
+      ALLOCATE (occupied_orbitals(n_grid, n), pair_charges(n, n), times_charges(n_grid, n), &
+                times_charges_adjoint(n_grid, n))
+      DO ikp = 1, SIZE(orbitals, 3)
+         ! Q̃_nm(k)
+         pair_charges(:, :) = MATMUL(CONJG(TRANSPOSE(orbitals(:, :, ikp))), &
+                                     SPREAD(grid_charges, 2, n)*orbitals(:, :, ikp))
+         IF (PRESENT(weight)) weight = weight + weight_factor*SUM(SPREAD(occupations(:, ikp), 2, n)* &
+                                                                  SPREAD(occupations(:, ikp), 1, n)* &
+                                                                  ABS(pair_charges)**2)
+         IF (.NOT. (PRESENT(charge_derivative) .OR. PRESENT(orbital_derivative))) CYCLE
+         ! f_mk ψ_m(k,r_l)
+         occupied_orbitals(:, :) = orbitals(:, :, ikp)*SPREAD(occupations(:, ikp), 1, n_grid)
+         ! Σ_m f_mk ψ_m(k,r_l) Q̃_nm(k)*
+         times_charges_adjoint(:, :) = MATMUL(occupied_orbitals, CONJG(TRANSPOSE(pair_charges)))
+         IF (PRESENT(charge_derivative)) THEN
+            charge_derivative(:) = charge_derivative + &
+                                   weight_factor*SUM(CONJG(occupied_orbitals)*times_charges_adjoint, DIM=2)
+         END IF
+         IF (PRESENT(orbital_derivative)) THEN
+            orbital_derivative(:, :, ikp) = orbital_derivative(:, :, ikp) + weight_factor* &
+                                            SPREAD(grid_charges, 2, n)*times_charges_adjoint
+            ! Σ_m f_mk ψ_m(k,r_l) Q̃_mn(k)
+            times_charges(:, :) = MATMUL(occupied_orbitals, pair_charges)
+            orbital_derivative(:, :, ikp) = orbital_derivative(:, :, ikp) + weight_factor* &
+                                            SPREAD(CONJG(grid_charges), 2, n)*times_charges
+         END IF
+      END DO
+      DEALLOCATE (occupied_orbitals, pair_charges, times_charges, times_charges_adjoint)
+
+   END SUBROUTINE add_exchange_singular_weight
 
 ! **************************************************************************************************
 !> \brief Coulomb interaction of the (r_l, r_l') of a plan in the cells R,
@@ -200,18 +294,28 @@ CONTAINS
    END SUBROUTINE add_exchange_energy_of_ll
 
 ! **************************************************************************************************
-!> \brief Adds the q → 0 correction of the exchange energy for the Coulomb singularity with the
-!>        periodic auxiliary function F(q) = Σ_G exp(-α|q+G|²)/|q+G|² of Gygi and Baldereschi,
-!>        Phys. Rev. B 34, 4405 (1986). The exchange integrand is a/q² + O(q⁰) with the exact
-!>        a = -2π N_e/Ω (N_e electrons per cell, cell volume Ω). The q-mesh sum misses
-!>        a [⟨F⟩_BZ - 1/N_q Σ_{q≠0} F(q)] and, if q = 0 is on the mesh, a [α - Σ_{G≠0} F_G(0)]/N_q,
-!>        the finite limit of a F(q) - a/q² at q = 0. ⟨F⟩_BZ = 2π^{3/2}/(√α V_BZ).
-!>        Not included: the direction-dependent q⁰ term at q = 0 of Γ-centred (odd) meshes.
+!> \brief Adds the q → 0 correction of the exchange energy for the Coulomb singularity with a
+!>        periodic auxiliary function F(q) of Gygi and Baldereschi, Phys. Rev. B 34, 4405 (1986).
+!>        The exchange integrand is a v(q) + regular terms with N_e electrons per cell and
+!>
+!>          3D: v(q) = 4π/(Ω q²),  F(q) = Σ_G exp(-α|q+G|²)/|q+G|²,  a F = a' (Ω/4π) v near q = 0,
+!>          2D: v(q) = 2π/(A |q|), F(q) = Σ_G exp(-α|q+G|²)/|q+G|,   G and q in the plane,
+!>          1D: v(q) = -(2/L) ln|q|, F(q) = -ln(2|sin(qL/2)|),       q along the wire,
+!>
+!>        a' = -(N_e/2)(4π/Ω) in 3D, -(N_e/2)(2π/A) in 2D and -N_e/L in 1D (cell volume Ω, layer
+!>        area A, wire period L; slab and wire: the weight W of the fitted charges instead of N_e).
+!>        The q-mesh sum misses a' [⟨F⟩_BZ - 1/N_q Σ_{q≠0} F(q)] and, in 3D with q = 0 on the mesh,
+!>        a' [α - Σ_{G≠0} F_G(0)]/N_q, the finite limit of a' F(q) - a'/q² at q = 0. In 2D no term
+!>        is added at q = 0: S leaves out only k = 0, and V(0) of a slab is finite and kept as it
+!>        is. In 1D, ⟨F⟩_BZ = 0, and the Ewald sum of V(0) subtracts the same -(2/L) F(q) from its
+!>        charge term (sum_ewald_reciprocal).
+!>        Not included: the direction-dependent q⁰ term at q = 0 of Γ-centred 3D meshes.
 !>        Prints E^EXX without the correction and the correction.
 !> \param hmat cell vectors a_i as columns
 !> \param periodic periodic directions of the cell
 !> \param qpoints q points of the mesh in units of b_i, indexed (i, q)
-!> \param squared_occupation_sum (s/N_k) Σ_σ,nk f_nk², N_e at T = 0
+!> \param squared_occupation_sum (s/N_k) Σ_σ,nk f_nk², N_e at T = 0; slab: the weight of the 1/|q|
+!>        term from the charges of the fitted densities (compute_exchange_energy_ri_rs)
 !> \param unit_nr output unit
 !> \param e_exx E^EXX per unit cell from the sum over the q mesh; the correction is added
 ! **************************************************************************************************
@@ -224,26 +328,20 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: e_exx
 
       LOGICAL                                            :: gamma_on_mesh
-      REAL(KIND=dp)                                      :: a_singular, alpha, cell_volume, &
-                                                            correction, mesh_sum
+      REAL(KIND=dp)                                      :: alpha, bz_average, correction, coupling, &
+                                                            mesh_sum
 
       IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T55,F26.10)') &
          'RI-RS-RPA| E^EXX without q -> 0 correction:', e_exx
-      IF (ANY(periodic /= 1)) THEN
-         CPABORT("The RI-RS exchange energy requires 3D periodicity")
-      END IF
 
-      cell_volume = ABS(det_3x3(hmat))
-      a_singular = -twopi*squared_occupation_sum/cell_volume
-      CALL exchange_singular_mesh_sum(hmat, qpoints, alpha, mesh_sum, gamma_on_mesh)
-
-      correction = a_singular*(2.0_dp*pi**1.5_dp/(SQRT(alpha)*twopi**3/cell_volume) - &
-                               mesh_sum/REAL(SIZE(qpoints, 2), dp))
+      CALL exchange_singular_mesh_sum(hmat, periodic, qpoints, coupling, bz_average, alpha, &
+                                      mesh_sum, gamma_on_mesh)
+      correction = coupling*squared_occupation_sum*(bz_average - mesh_sum/REAL(SIZE(qpoints, 2), dp))
 
       IF (unit_nr > 0) THEN
          WRITE (unit_nr, '(T2,A,T55,F26.10)') &
-            'RI-RS-RPA| E^EXX correction of the 1/q^2 singularity:', correction
-         IF (gamma_on_mesh) WRITE (unit_nr, '(T2,A)') &
+            'RI-RS-RPA| E^EXX correction of the q -> 0 singularity:', correction
+         IF (gamma_on_mesh .AND. ALL(periodic == 1)) WRITE (unit_nr, '(T2,A)') &
             'RI-RS-RPA| Gamma-centred q mesh: the q^0 term at q = 0 is missing (error ~ 1/N_k)'
       END IF
       e_exx = e_exx + correction
@@ -251,49 +349,112 @@ CONTAINS
    END SUBROUTINE add_exchange_energy_singular_correction
 
 ! **************************************************************************************************
-!> \brief Sum of the auxiliary function of add_exchange_energy_singular_correction over the q mesh,
+!> \brief Constants and q-mesh sum of the correction C = a' [⟨F⟩_BZ - S/N_q] of the exchange
+!>        singularity (add_exchange_energy_singular_correction), a' = N_e c,
 !>
-!>          S = Σ_q Σ_G' exp(-α k²)/k² (- α for q = 0),   k = q + G,   α = 1/max_i |b_i|²,
+!>          3D: c = -2π/Ω,  ⟨F⟩_BZ = 2π^{3/2} Ω/(√α (2π)³),  S = Σ_q Σ_G' exp(-α k²)/k² (- α for q = 0),
+!>          2D: c = -π/A,   ⟨F⟩_BZ = A/(4√(πα)),           S = Σ_q Σ_G' exp(-α k²)/k,
+!>          1D: c = -1/L,   ⟨F⟩_BZ = 0,                     S = -Σ_{q≠0} ln(2|sin(qL/2)|),
 !>
-!>        with the reciprocal lattice vectors b_i, and optionally its strain derivative. Under the
-!>        strain ε, k -> (1 - εᵀ) k and dα/dε_ij = 2 α² b_m,i b_m,j for the longest b_m:
+!>        k = q + G, α = 1/max_m |b_m|² in 3D and α = A/(2π)² in 2D, and optionally the strain
+!>        derivative of S. In 2D the result depends on α at small meshes, so α depends only on the
+!>        area: it does not change with the choice of the lattice vectors and keeps the symmetry of
+!>        the lattice. Under the strain ε, k -> (1 - εᵀ) k, dα/dε_ij = 2 α² b_i b_j (b the longest
+!>        b_m) in 3D and α P_ij in 2D with the projector P onto the plane; with
+!>        F = exp(-αk²)/k^p (p = 2 in 3D, 1 in 2D):
 !>
-!>          dS/dε_ij = Σ_q Σ_G' [2 k_i k_j (α + 1/k²) exp(-αk²)/k² - exp(-αk²) dα/dε_ij]
-!>                     (- dα/dε_ij for q = 0).
+!>          dS/dε_ij = Σ_q Σ_G' [2 k_i k_j (α + p/(2k²)) F - k² F dα/dε_ij]  (- dα/dε_ij for q = 0, 3D).
+!>
+!>        In 1D, qL is fixed on the mesh, so S does not change under strain; α is not used (0).
 !>
 !> \param hmat cell vectors a_i as columns
+!> \param periodic periodic directions of the cell: 3D, a slab periodic along a_1, a_2 or a wire
 !> \param qpoints q points of the mesh in units of b_i, indexed (i, q)
+!> \param coupling c
+!> \param bz_average ⟨F⟩_BZ
 !> \param alpha α
 !> \param mesh_sum S
 !> \param gamma_on_mesh q = 0 is a mesh point
 !> \param d_alpha dα/dε_ij, indexed (i, j)
 !> \param d_mesh_sum dS/dε_ij, indexed (i, j)
 ! **************************************************************************************************
-   SUBROUTINE exchange_singular_mesh_sum(hmat, qpoints, alpha, mesh_sum, gamma_on_mesh, d_alpha, &
-                                         d_mesh_sum)
-      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3), qpoints(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: alpha, mesh_sum
+   SUBROUTINE exchange_singular_mesh_sum(hmat, periodic, qpoints, coupling, bz_average, alpha, &
+                                         mesh_sum, gamma_on_mesh, d_alpha, d_mesh_sum)
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: coupling, bz_average, alpha, mesh_sum
       LOGICAL, INTENT(OUT)                               :: gamma_on_mesh
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: d_alpha(3, 3), d_mesh_sum(3, 3)
 
-      INTEGER                                            :: i, iq, j, k, longest, n_max(3), n_q
-      LOGICAL                                            :: strain_derivative
-      REAL(KIND=dp)                                      :: bmat(3, 3), q(3), qg(3), qg2, weight
+      INTEGER                                            :: axis, i, iq, j, k, longest, n_max(3), n_q
+      LOGICAL                                            :: slab, strain_derivative, wire
+      REAL(KIND=dp)                                      :: area, bmat(3, 3), normal(3), power, &
+                                                            q(3), qg(3), qg2, weight
 
+      slab = ALL(periodic == [1, 1, 0])
+      wire = COUNT(periodic == 1) == 1
+      IF (.NOT. (slab .OR. wire .OR. ALL(periodic == 1))) THEN
+         CPABORT("RI-RS exchange energy: 3D, wire or slab periodic along a_1, a_2")
+      END IF
       strain_derivative = PRESENT(d_mesh_sum)
       n_q = SIZE(qpoints, 2)
-      bmat = twopi*TRANSPOSE(inv_3x3(hmat))
-      longest = MAXLOC(SUM(bmat**2, DIM=1), DIM=1)
-      alpha = 1.0_dp/SUM(bmat(:, longest)**2)
-      IF (strain_derivative) THEN
-         DO j = 1, 3
-            d_alpha(:, j) = 2.0_dp*alpha**2*bmat(:, longest)*bmat(j, longest)
+      IF (wire) THEN
+         axis = MAXLOC(periodic, DIM=1)
+         coupling = -1.0_dp/NORM2(hmat(:, axis))
+         bz_average = 0.0_dp
+         alpha = 0.0_dp
+         mesh_sum = 0.0_dp
+         gamma_on_mesh = .FALSE.
+         DO iq = 1, n_q
+            ! qL/2 = π x with the coordinate x of q along b_axis
+            ASSOCIATE (x => ABS(qpoints(axis, iq) - ANINT(qpoints(axis, iq))))
+               IF (x < eps_q_gamma) THEN
+                  gamma_on_mesh = .TRUE.
+               ELSE
+                  mesh_sum = mesh_sum - LOG(2.0_dp*SIN(pi*x))
+               END IF
+            END ASSOCIATE
          END DO
+         IF (strain_derivative) THEN
+            d_alpha(:, :) = 0.0_dp
+            d_mesh_sum(:, :) = 0.0_dp
+         END IF
+         RETURN
+      END IF
+      IF (slab) THEN
+         normal = vector_product(hmat(:, 1), hmat(:, 2))
+         area = NORM2(normal)
+         normal = normal/area
+         bmat(:, 1) = twopi*vector_product(hmat(:, 2), normal)/area
+         bmat(:, 2) = twopi*vector_product(normal, hmat(:, 1))/area
+         bmat(:, 3) = 0.0_dp
+         alpha = area/twopi**2
+         coupling = -pi/area
+         bz_average = area/(4.0_dp*SQRT(pi*alpha))
+         power = 1.0_dp
+      ELSE
+         bmat = twopi*TRANSPOSE(inv_3x3(hmat))
+         longest = MAXLOC(SUM(bmat**2, DIM=1), DIM=1)
+         alpha = 1.0_dp/SUM(bmat(:, longest)**2)
+         coupling = -twopi/ABS(det_3x3(hmat))
+         bz_average = 2.0_dp*pi**1.5_dp*ABS(det_3x3(hmat))/(SQRT(alpha)*twopi**3)
+         power = 2.0_dp
+      END IF
+      IF (strain_derivative) THEN
+         IF (slab) THEN
+            d_alpha(:, :) = -alpha*SPREAD(normal, 2, 3)*SPREAD(normal, 1, 3)
+            DO i = 1, 3
+               d_alpha(i, i) = d_alpha(i, i) + alpha
+            END DO
+         ELSE
+            d_alpha(:, :) = 2.0_dp*alpha**2*SPREAD(bmat(:, longest), 2, 3)*SPREAD(bmat(:, longest), 1, 3)
+         END IF
          d_mesh_sum(:, :) = 0.0_dp
       END IF
       ! exp(-α|q+G|²) < e^-40 beyond n_max
       DO i = 1, 3
-         n_max(i) = CEILING(SQRT(40.0_dp/alpha)*NORM2(hmat(:, i))/twopi) + 1
+         n_max(i) = periodic(i)*(CEILING(SQRT(40.0_dp/alpha)*NORM2(hmat(:, i))/twopi) + 1)
       END DO
 
       mesh_sum = 0.0_dp
@@ -302,8 +463,10 @@ CONTAINS
          q = MATMUL(bmat, qpoints(:, iq) - ANINT(qpoints(:, iq)))
          IF (NORM2(q) < eps_q_gamma) THEN
             gamma_on_mesh = .TRUE.
-            mesh_sum = mesh_sum - alpha
-            IF (strain_derivative) d_mesh_sum(:, :) = d_mesh_sum - d_alpha
+            IF (.NOT. slab) THEN
+               mesh_sum = mesh_sum - alpha
+               IF (strain_derivative) d_mesh_sum(:, :) = d_mesh_sum - d_alpha
+            END IF
          END IF
          DO k = -n_max(3), n_max(3)
             DO j = -n_max(2), n_max(2)
@@ -311,11 +474,11 @@ CONTAINS
                   qg = q + i*bmat(:, 1) + j*bmat(:, 2) + k*bmat(:, 3)
                   qg2 = SUM(qg**2)
                   IF (qg2 < eps_q_gamma**2) CYCLE
-                  weight = EXP(-alpha*qg2)
-                  mesh_sum = mesh_sum + weight/qg2
+                  weight = EXP(-alpha*qg2)/qg2**(0.5_dp*power)
+                  mesh_sum = mesh_sum + weight
                   IF (strain_derivative) THEN
-                     d_mesh_sum(:, :) = d_mesh_sum + 2.0_dp*(alpha + 1.0_dp/qg2)*weight/qg2* &
-                                        SPREAD(qg, 2, 3)*SPREAD(qg, 1, 3) - weight*d_alpha
+                     d_mesh_sum(:, :) = d_mesh_sum + 2.0_dp*(alpha + 0.5_dp*power/qg2)*weight* &
+                                        SPREAD(qg, 2, 3)*SPREAD(qg, 1, 3) - qg2*weight*d_alpha
                   END IF
                END DO
             END DO
@@ -325,44 +488,47 @@ CONTAINS
    END SUBROUTINE exchange_singular_mesh_sum
 
 ! **************************************************************************************************
-!> \brief Adds -dC/dε (CP2K convention of pv_virial) of the correction C of the 1/q² singularity of
+!> \brief Adds -dC/dε (CP2K convention of pv_virial) of the correction C of the q → 0 singularity of
 !>        E^EXX from add_exchange_energy_singular_correction,
 !>
-!>          C = a [K Ω/√α - S/N_q],   a = -2π (s/N_k) Σ_σ,nk f_nk²/Ω,   K = 2π^1.5/(2π)³,
+!>          C = N_e c [⟨F⟩_BZ - S/N_q],   N_e = (s/N_k) Σ_σ,nk f_nk²,
 !>
-!>        with the mesh sum S and α of exchange_singular_mesh_sum. Under the strain,
-!>        Ω -> (1 + tr ε) Ω.
+!>        with c, ⟨F⟩_BZ ∝ Ω/√α (A/√α in 2D) and S of exchange_singular_mesh_sum. Under the strain,
+!>        c ∝ 1/Ω -> c (1 - tr ε) (in 2D, the trace over the periodic directions).
 !>
 !> \param hmat cell vectors a_i as columns
+!> \param periodic periodic directions of the cell
 !> \param qpoints q points of the mesh in units of b_i, indexed (i, q)
-!> \param squared_occupation_sum (s/N_k) Σ_σ,nk f_nk², N_e at T = 0
+!> \param squared_occupation_sum (s/N_k) Σ_σ,nk f_nk², N_e at T = 0; slab and wire: the weight W of
+!>        add_exchange_singular_weight
 !> \param virial virial in the convention of pv_virial (Hartree), indexed (i, j); -dC/dε_ij is added
 ! **************************************************************************************************
-   SUBROUTINE exchange_singular_correction_virial(hmat, qpoints, squared_occupation_sum, virial)
-      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3), qpoints(:, :), &
-                                                            squared_occupation_sum
+   SUBROUTINE exchange_singular_correction_virial(hmat, periodic, qpoints, squared_occupation_sum, &
+                                                  virial)
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :), squared_occupation_sum
       REAL(KIND=dp), INTENT(INOUT)                       :: virial(3, 3)
-
-      REAL(KIND=dp), PARAMETER :: K_prefactor = 2.0_dp*pi**1.5_dp/twopi**3
 
       INTEGER                                            :: i, n_q
       LOGICAL                                            :: gamma_on_mesh
-      REAL(KIND=dp)                                      :: a_singular, alpha, cell_volume, &
+      REAL(KIND=dp)                                      :: a_singular, alpha, bz_average, coupling, &
                                                             d_alpha(3, 3), d_mesh_sum(3, 3), &
                                                             mesh_sum
 
       n_q = SIZE(qpoints, 2)
-      cell_volume = ABS(det_3x3(hmat))
-      a_singular = -twopi*squared_occupation_sum/cell_volume
-      CALL exchange_singular_mesh_sum(hmat, qpoints, alpha, mesh_sum, gamma_on_mesh, d_alpha, d_mesh_sum)
+      CALL exchange_singular_mesh_sum(hmat, periodic, qpoints, coupling, bz_average, alpha, &
+                                      mesh_sum, gamma_on_mesh, d_alpha, d_mesh_sum)
+      a_singular = coupling*squared_occupation_sum
 
-      ! -dC/dε_ij = δ_ij (C - a K Ω/√α) - a [-K Ω/(2 α^1.5) dα/dε_ij - dS/dε_ij/N_q]
-      !           = -δ_ij a S/N_q - a [-K Ω/(2 α^1.5) dα/dε_ij - dS/dε_ij/N_q]
+      ! -dC/dε_ij = δ_ij (C - a ⟨F⟩_BZ) - a [-⟨F⟩_BZ/(2α) dα/dε_ij - dS/dε_ij/N_q]
+      !           = -δ_ij a S/N_q - a [-⟨F⟩_BZ/(2α) dα/dε_ij - dS/dε_ij/N_q]
       DO i = 1, 3
-         virial(i, i) = virial(i, i) - a_singular*mesh_sum/REAL(n_q, dp)
+         IF (periodic(i) == 1) virial(i, i) = virial(i, i) - a_singular*mesh_sum/REAL(n_q, dp)
       END DO
-      virial(:, :) = virial - a_singular*(-0.5_dp*K_prefactor*cell_volume/alpha**1.5_dp*d_alpha - &
-                                          d_mesh_sum/REAL(n_q, dp))
+      ! 1D: S and ⟨F⟩_BZ = 0 do not change under strain, α is not used
+      IF (alpha > 0.0_dp) virial(:, :) = virial - a_singular*(-0.5_dp*bz_average/alpha*d_alpha - &
+                                                              d_mesh_sum/REAL(n_q, dp))
 
    END SUBROUTINE exchange_singular_correction_virial
 
@@ -371,14 +537,16 @@ CONTAINS
 !>        singularity of E^EXX (add_exchange_energy_singular_correction) with respect to the
 !>        orbital energies ε_nk at fixed chemical potential,
 !>
-!>          dC/dε_nk = (C/a) (-2π/Ω) (s/N_k) d(f_nk²)/dε_nk,   a = -2π (s/N_k) Σ_σ,nk f_nk²/Ω,
+!>          dC/dε_nk = c [⟨F⟩_BZ - S/N_q] (s/N_k) d(f_nk²)/dε_nk
 !>
-!>        to the diagonals of two matrices in the basis of the orbitals,
+!>        with c, ⟨F⟩_BZ and S of exchange_singular_mesh_sum, to the diagonals of two matrices in
+!>        the basis of the orbitals,
 !>
 !>          Θ_nn(k) += dC/dε_nk,   Θ̃_nn(k) += ε_nk dC/dε_nk.
 !>
 !>        At T = 0, C does not depend on the orbital energies.
 !> \param hmat cell vectors a_i as columns
+!> \param periodic periodic directions of the cell
 !> \param qpoints q points of the mesh in units of b_i, indexed (i, q)
 !> \param para_env ranks that own the k points, MOD(k-1,P)
 !> \param spin_degeneracy s
@@ -389,28 +557,27 @@ CONTAINS
 !> \param dE_d_orbital_energies_times_energies Θ̃_pq(k), same layout
 ! **************************************************************************************************
    SUBROUTINE add_exchange_singular_correction_orbital_energy_derivative( &
-      hmat, qpoints, para_env, spin_degeneracy, eigenvalues, squared_occupation_derivatives, &
-      dE_d_orbital_energies, dE_d_orbital_energies_times_energies)
-      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3), qpoints(:, :)
+      hmat, periodic, qpoints, para_env, spin_degeneracy, eigenvalues, &
+      squared_occupation_derivatives, dE_d_orbital_energies, dE_d_orbital_energies_times_energies)
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       REAL(KIND=dp), INTENT(IN) :: spin_degeneracy, eigenvalues(:, :, :), &
          squared_occupation_derivatives(:, :, :)
       COMPLEX(KIND=dp), INTENT(INOUT) :: dE_d_orbital_energies(:, :, :, :), &
          dE_d_orbital_energies_times_energies(:, :, :, :)
 
-      REAL(KIND=dp), PARAMETER :: K_prefactor = 2.0_dp*pi**1.5_dp/twopi**3
-
       INTEGER                                            :: ikp, ikp_local, ispin, n, n_q
       LOGICAL                                            :: gamma_on_mesh
-      REAL(KIND=dp)                                      :: alpha, cell_volume, derivative, &
+      REAL(KIND=dp)                                      :: alpha, bz_average, coupling, derivative, &
                                                             mesh_sum, prefactor
 
       n_q = SIZE(qpoints, 2)
-      cell_volume = ABS(det_3x3(hmat))
-      CALL exchange_singular_mesh_sum(hmat, qpoints, alpha, mesh_sum, gamma_on_mesh)
-      ! (C/a) (-2π/Ω) (s/N_k)
-      prefactor = (K_prefactor*cell_volume/SQRT(alpha) - mesh_sum/REAL(n_q, dp))* &
-                  (-twopi/cell_volume)*spin_degeneracy/REAL(n_q, dp)
+      CALL exchange_singular_mesh_sum(hmat, periodic, qpoints, coupling, bz_average, alpha, &
+                                      mesh_sum, gamma_on_mesh)
+      ! c [⟨F⟩_BZ - S/N_q] (s/N_k)
+      prefactor = coupling*(bz_average - mesh_sum/REAL(n_q, dp))*spin_degeneracy/REAL(n_q, dp)
       DO ispin = 1, SIZE(eigenvalues, 3)
          DO ikp = para_env%mepos + 1, n_q, para_env%num_pe
             ikp_local = (ikp - 1)/para_env%num_pe + 1
@@ -549,7 +716,7 @@ CONTAINS
    END SUBROUTINE finish_exchange_derivatives
 
 ! **************************************************************************************************
-!> \brief Exchange energy per unit cell without the correction of the 1/q² singularity, and its
+!> \brief Exchange energy per unit cell without the correction of the q → 0 singularity, and its
 !>        derivative with respect to the RI Coulomb matrix V_PQ(q) = [M(q)⁻¹ V(q) M(q)⁻¹]_PQ,
 !>
 !>          E^EXX = (1/N_q) Σ_q Σ_PQ V_PQ(q) Φ_QP(q),   N_q dE^EXX/dV_QP(q) = Φ_PQ(q),
@@ -633,8 +800,9 @@ CONTAINS
                            reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
       IF (i_batch == 1) THEN
          CPASSERT(ALLOCATED(ri_rs_kp%K_q))
-         CALL coulomb_matrix_from_K_q(ri_rs_kp%K_q, coulomb_q)
+         CALL coulomb_matrix_from_K_q(ri_rs_kp, coulomb_q)
          DEALLOCATE (ri_rs_kp%K_q)
+         IF (ALLOCATED(ri_rs_kp%coulomb_zero_vector)) DEALLOCATE (ri_rs_kp%coulomb_zero_vector)
       END IF
       ALLOCATE (V_R(plan%n_ll, 1, SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), &
                 V_ll_q(plan%n_ll, 1, ri_rs_kp%nkp))

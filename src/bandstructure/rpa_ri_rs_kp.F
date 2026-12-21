@@ -166,6 +166,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_calc_ri_rs_kp'
 
       INTEGER                                            :: handle, ispin, nkp
+      REAL(KIND=dp)                                      :: singular_weight
       REAL(KIND=dp), ALLOCATABLE                         :: occupations(:, :, :)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
@@ -197,10 +198,11 @@ CONTAINS
          ! singularity is added
          CALL add_rpa_ri_rs_forces_and_stress(qs_env, bs_env, gwkp_env)
          e_exx = gwkp_env%e_exx_from_exchange_adjoint
+         singular_weight = sum_of_squared_occupations(bs_env)
+         IF (ALLOCATED(gwkp_env%fitted_grid_charges)) singular_weight = gwkp_env%exchange_singular_weight
          CALL add_exchange_energy_singular_correction(bs_env%hmat, bs_env%periodic, &
                                                       bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
-                                                      sum_of_squared_occupations(bs_env), &
-                                                      bs_env%unit_nr, e_exx)
+                                                      singular_weight, bs_env%unit_nr, e_exx)
       ELSE
          ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
          ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
@@ -214,7 +216,8 @@ CONTAINS
                                             gwkp_env%eigenvalues_G(:, :, 1), &
                                             band_weights_follow_eigenvalues(bs_env), &
                                             bs_env%spin_degeneracy, &
-                                            sum_of_squared_occupations(bs_env), e_exx)
+                                            sum_of_squared_occupations(bs_env), &
+                                            e_exx, gwkp_env%fitted_grid_charges)
          DEALLOCATE (occupations)
       END IF
 

@@ -84,6 +84,7 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE rpa_ri_rs_kp_forces_stress_utils,ONLY: chi_adjoint_to_time,&
                                               compute_chi_z_adjoint,&
                                               compute_rpa_theta,&
+                                              exchange_singular_weight_and_charge_derivative,&
                                               metric_coulomb_adjoint
    USE virial_types,                    ONLY: virial_type
 #include "../base/base_uses.f90"
@@ -116,6 +117,7 @@ CONTAINS
 
       INTEGER                                            :: handle
       LOGICAL                                            :: z_vector_converged
+      REAL(KIND=dp)                                      :: singular_weight
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted, relaxed, unrelaxed, &
                                                             unrelaxed_energy_weighted
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -125,6 +127,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ALLOCATE (fs)
+      singular_weight = sum_of_squared_occupations(bs_env)
+
+      ! 0. Slab or wire: weight W of the 1/|q| or ln|q| term of E^EXX and its derivative with
+      !    respect to the fitted charges q_l of the grid points
+      !
+      IF (ALLOCATED(gwkp_env%fitted_grid_charges)) THEN
+         CALL exchange_singular_weight_and_charge_derivative(bs_env, gwkp_env)
+         singular_weight = gwkp_env%exchange_singular_weight
+      END IF
 
       ! 1. Derivative of E_c^RPA with respect to χ_PQ(q,iτ) from the derivative with respect to
       !    the charge-neutralised χ_PQ(q,iω) of compute_W0, with the cosine weights c_jt of
@@ -167,8 +178,8 @@ CONTAINS
                                                bs_env%ri_rs_kp%Z_lP_zero, &
                                                gwkp_env%chi_z_adjoint_zero, fs%dE_dR, fs%virial)
       CALL exchange_singular_correction_virial( &
-         bs_env%hmat, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &
-         sum_of_squared_occupations(bs_env), fs%virial)
+         bs_env%hmat, bs_env%periodic, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &
+         singular_weight, fs%virial)
       CALL add_forces_and_stress_to_qs_env(qs_env, bs_env, fs%dE_dR, fs%virial)
 
       ! 8. Unrelaxed density matrices in the basis of the SCF orbitals ψ_pk of the k points of the

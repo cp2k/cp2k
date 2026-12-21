@@ -921,16 +921,20 @@ CONTAINS
 !> in 3D, a quadrature of the plane in 2D. R' are the shortest images R + N L of the cell in the
 !> supercell of the mesh, exp(iq₁·(R' - R)) with a mesh point q₁ the Bloch phase of a shifted
 !> mesh. The mesh sum at q /= 0 is subtracted by the lattice FFT, the shell average of the value at
-!> q = 0 of a Γ-centred mesh once more with phase 1. In 3D the returned coefficient multiplies
-!> the factored head density 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of inverse
-!> in-plane momentum.
+!> q = 0 of a Γ-centred mesh once more with phase 1. If the operator keeps its exact value at the
+!> mesh point q = 0 instead of the shell average, the model enters there with its terms G /= 0.
+!> In 3D the returned coefficient multiplies the factored head density
+!> 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of inverse in-plane momentum.
 !> \param bs_env ...
 !> \param cells ...
+!> \param full_slab_coulomb_at_q_zero the operator at the mesh point q = 0 is its value there
+!>        (Ewald sum without the singular term at q + G = 0), not the average over the neighbours
 !> \param coefficients ...
 ! **************************************************************************************************
-   SUBROUTINE singular_head_cell_coefficients(bs_env, cells, coefficients)
+   SUBROUTINE singular_head_cell_coefficients(bs_env, cells, full_slab_coulomb_at_q_zero, coefficients)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: cells(:, :)
+      LOGICAL, INTENT(IN)                                :: full_slab_coulomb_at_q_zero
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: coefficients(:)
 
       COMPLEX(KIND=dp)                                   :: bloch_phase
@@ -946,6 +950,7 @@ CONTAINS
       is_slab = ALL(bs_env%periodic == [1, 1, 0])
       CALL reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
       CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
+      IF (full_slab_coulomb_at_q_zero) shell_weights(:) = 0.0_dp
       IF (is_slab) CALL slab_plane_quadrature(bs_env, cells, alpha, nodes, weights)
       ALLOCATE (coefficients(SIZE(cells, 2)), SOURCE=z_zero)
       DO icell = bs_env%para_env%mepos + 1, SIZE(cells, 2), bs_env%para_env%num_pe
@@ -970,15 +975,16 @@ CONTAINS
       CALL bs_env%para_env%sum(coefficients)
 
       ! (1/N_q) Σ_q≠0 Σ_G exp(-α|q+G|²) exp(-iqR)/|q+G|^(d-1) for all cells R at once; the mesh
-      ! point q = 0 enters only through the shell average, or, on a mesh of one point, with the
-      ! terms G /= 0, which W(q = 0) keeps, and in 3D with the regular part -α of the term G = 0,
-      ! exp(-α q²)/q² = 1/q² - α + O(q²), like the Ewald sum
+      ! point q = 0 enters only through the shell average, or, on a mesh of one point or for an
+      ! exact value at q = 0, with the terms G /= 0, which V(q = 0) keeps, and in 3D with the
+      ! regular part -α of the term G = 0, exp(-α q²)/q² = 1/q² - α + O(q²), like the Ewald sum
       CALL lattice_vectors_within_radius(bmat, n_dim, SQRT(gaussian_cutoff/alpha) + &
                                          MAXVAL(NORM2(q_mesh, DIM=1)), g_vectors)
       ALLOCATE (mesh_values(1, 1, nk), SOURCE=z_zero)
       ALLOCATE (mesh_cells(1, 1, SIZE(cells, 2)))
       DO iq = bs_env%para_env%mepos + 1, nk, bs_env%para_env%num_pe
-         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
+         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma .AND. &
+             .NOT. full_slab_coulomb_at_q_zero) CYCLE
          DO i_g = 1, SIZE(g_vectors, 2)
             p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
             p2 = DOT_PRODUCT(p, p)

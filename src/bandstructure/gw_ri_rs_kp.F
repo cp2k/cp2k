@@ -86,6 +86,7 @@ CONTAINS
 !>  (9) V_ll′(q) = Σ_PQ Z_lP(q) [K(q)K(q)†]_PQ Z_l′Q(q)*,
 !>      V_ll′(R) = Re[Σ_q w_q exp(-iq·R) V_ll′(q)] + ΔV_Γ,ll′(R),
 !>      Σˣ_ll′(R;σ) = -G^occ_ll′(R,0;σ) V_ll′(R).
+!>      Slab on a Γ-centred mesh: [M(0)⁻¹V(0)M(0)⁻¹]_PQ instead of [K(0)K(0)†]_PQ at q = 0.
 !>
 !> (10) Σˣ_ll′(k;σ) = Σ_R exp(ik·R) Σˣ_ll′(R;σ),
 !>      Σˣ_nkσ = Σ_ll′ ψ_nkσ(r_l)* Σˣ_ll′(k;σ) ψ_nkσ(r_l′).
