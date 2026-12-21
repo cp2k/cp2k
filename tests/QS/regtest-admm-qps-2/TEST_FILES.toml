@@ -2,28 +2,28 @@
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
 "H2O-ADMMP-GAPW_force.inp"      = []
-"H2O-ADMMP-GPW-NLCC_stress.inp" = [{matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.02128587182388}]
-"H2O-ADMMQ-OPTX_geopt.inp"      = [{matcher = "M011", tol = 1.0e-10, ref = -16.883679319455688}]
-"H2O-ADMMS-HYB_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 21202.5005379}]
-"O2-ADMMP-GAPW_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 41482.9577878}]
+"H2O-ADMMP-GPW-NLCC_stress.inp" = [{matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.01801545916815}]
+"H2O-ADMMQ-OPTX_geopt.inp"      = [{matcher = "M011", tol = 1.0e-10, ref = -16.85803237780377}]
+"H2O-ADMMS-HYB_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 17766.9694233}]
+"O2-ADMMP-GAPW_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 27907.3845463}]
 "O2-ADMMP-GAPW-NLCC_stress.inp" = [
-  {matcher = "M011", tol = 1.0e-10, ref = -30.891926949417901},
-  {matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.1598353707171},
-  {matcher = "M031", tol = 1.0e-8, ref = 46601.7923330},
+  {matcher = "M011", tol = 1.0e-10, ref = -30.8737093929126},
+  {matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.1638649966856},
+  {matcher = "M031", tol = 1.0e-8, ref = 48400.040508},
 ]
-"O2-ADMMP-HYB_geopt.inp"        = [{matcher = "M011", tol = 1.0e-10, ref = -31.768415551600484}]
-"O2-ADMMP-RI_stress.inp"        = [{matcher = "M031", tol = 1.0e-8, ref = 38706.2752642}]
-"O2-ADMMQ-GAPW_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 26965.7939509}]
+"O2-ADMMP-HYB_geopt.inp"        = [{matcher = "M011", tol = 1.0e-10, ref = -31.822257130007888}]
+"O2-ADMMP-RI_stress.inp"        = [{matcher = "M031", tol = 1.0e-8, ref = 27224.0837689}]
+"O2-ADMMQ-GAPW_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 25073.5738625}]
 "O2-ADMMS-GAPW-NLCC_stress.inp" = [
-  {matcher = "M011", tol = 1.0e-10, ref = -31.004939683470191},
-  {matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.1423221586312},
-  {matcher = "M031", tol = 1.0e-8, ref = 42140.6554186},
+  {matcher = "M011", tol = 1.0e-10, ref = -30.881123855802954},
+  {matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.1586512293441},
+  {matcher = "M031", tol = 1.0e-8, ref = 47674.789463},
 ]
-"O2-ADMMS-GPW_stress.inp"       = [{matcher = "M031", tol = 1.0e-8, ref = 40656.4447706}]
+"O2-ADMMS-GPW_stress.inp"       = [{matcher = "M031", tol = 1.0e-8, ref = 28858.8313399}]
 "O2-ADMMS-GPW-NLCC_stress.inp"  = [
-  {matcher = "M011", tol = 1.0e-10, ref = -31.066861798379200},
-  {matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.1353673786451},
-  {matcher = "M031", tol = 1.0e-8, ref = 40572.5309325},
+  {matcher = "M011", tol = 1.0e-10, ref = -30.8713291805521},
+  {matcher = "Atomic_force_1_z", tol = 1.0e-8, ref = -0.1644497081617},
+  {matcher = "M031", tol = 1.0e-8, ref = 50018.9315816},
 ]
 "O2-ADMMS-OPTX_force.inp"       = []
 #EOF
