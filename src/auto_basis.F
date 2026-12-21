@@ -52,18 +52,21 @@ CONTAINS
 !> \param basis_sort ...
 !> \param orb_basis orbital basis from which the RI_AUX basis is made, instead of the basis_type of
 !>        qs_kind
+!> \param lmax_ri_aux largest angular momentum of the RI_AUX basis; the exponents stay those of the
+!>        basis without this limit
 !> \date    01.11.2017
 !> \author  JGH
 ! **************************************************************************************************
    SUBROUTINE create_ri_aux_basis_set(ri_aux_basis_set, qs_kind, basis_cntrl, basis_type, &
                                       basis_sort, &
-                                      orb_basis)
+                                      orb_basis, lmax_ri_aux)
       TYPE(gto_basis_set_type), POINTER                  :: ri_aux_basis_set
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       INTEGER, INTENT(IN)                                :: basis_cntrl
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
       INTEGER, INTENT(IN), OPTIONAL                      :: basis_sort
       TYPE(gto_basis_set_type), OPTIONAL, POINTER        :: orb_basis
+      INTEGER, INTENT(IN), OPTIONAL                      :: lmax_ri_aux
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: bsname, kname
@@ -208,6 +211,11 @@ CONTAINS
             xv = LOG(amax(i)/amin(i))/LOG(bmin(i)) + 1.e-10_dp
             npgf(i) = MAX(CEILING(xv), 0)
          END DO
+         ! sets above lmax_ri_aux are left out (ls1 is ascending), the exponents of the other sets stay the same
+         IF (PRESENT(lmax_ri_aux)) THEN
+            nsets = COUNT(ls1(1:nsets) <= lmax_ri_aux)
+            ls2(1:nsets) = MIN(ls2(1:nsets), lmax_ri_aux)
+         END IF
          nx = MAXVAL(npgf(1:nsets))
          ALLOCATE (zet(nx, nsets))
          zet = 0.0_dp
