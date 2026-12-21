@@ -1769,7 +1769,8 @@ CONTAINS
                END IF
                IF (inverse_coulomb) THEN
                   CALL qs_upf_inverse_coulomb_xc_integrate(qs_env, v_rspace_new(ispin), &
-                                                           ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin)
+                                                           ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
+                                                           kinetic_potential=v_tau_rspace)
                ELSE
                   CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_new(ispin), &
                                                     ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
@@ -1890,7 +1891,8 @@ CONTAINS
                END IF
                IF (inverse_coulomb) THEN
                   CALL qs_upf_inverse_coulomb_xc_integrate(qs_env, v_rspace_used, &
-                                                           ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin)
+                                                           ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &
+                                                           kinetic_potential=v_tau_rspace)
                ELSE
                   CALL qs_upf_inverse_scf_integrate(ks_env, v_rspace_used, &
                                                     ks_matrix(ispin, 1)%matrix, weighted=.TRUE., spin=ispin, &

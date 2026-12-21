@@ -119,15 +119,17 @@ CONTAINS
 !> \param hamiltonian Native spin matrix to receive the matching XC contribution.
 !> \param weighted Whether the native grid measure is already included.
 !> \param spin Native spin index.
+!> \param kinetic_potential Unweighted potential for the smooth kinetic energy density.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_coulomb_xc_integrate(qs_env, potential, hamiltonian, weighted, spin)
+   SUBROUTINE qs_upf_inverse_coulomb_xc_integrate(qs_env, potential, hamiltonian, weighted, spin, kinetic_potential)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: potential
       TYPE(dbcsr_type), INTENT(INOUT)                    :: hamiltonian
       LOGICAL, INTENT(IN)                                :: weighted
       INTEGER, INTENT(IN)                                :: spin
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic_potential(:)
 
-      COMPLEX(dp), ALLOCATABLE                           :: dense(:, :, :)
+      COMPLEX(dp), ALLOCATABLE                           :: dense(:, :, :), tau_operator(:, :, :)
       TYPE(pw_r3d_rs_type)                               :: unweighted
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
@@ -142,6 +144,12 @@ CONTAINS
       IF (weighted) CALL pw_scale(unweighted, 1.0_dp/potential%pw_grid%dvol)
       ALLOCATE (dense, MOLD=state%coulomb%metric)
       CALL qs_upf_inverse_background_integrate(state%coulomb%background, qs_env, unweighted, dense)
+      IF (PRESENT(kinetic_potential)) THEN
+         ALLOCATE (tau_operator, MOLD=dense)
+         CALL qs_upf_inverse_background_integrate(state%coulomb%background, qs_env, kinetic_potential(spin), &
+                                                  tau_operator, kinetic=.TRUE.)
+         dense(:, :, :) = dense + tau_operator
+      END IF
       CALL qs_upf_inverse_scf_integrate_background(ks_env, dense, hamiltonian, spin)
       CALL unweighted%release()
    END SUBROUTINE qs_upf_inverse_coulomb_xc_integrate

@@ -69,6 +69,11 @@
 # Full periodic Coulomb energy from the smooth grid and atomic density corrections.
 "H2_USPP_GAPW.inp" = [{matcher = "M011", tol = 1e-10, ref = -1.627944719362284}]
 
+"H2_USPP_GAPW_TPSS.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1.610998349253944},
+  {matcher = "Atomic_force_1_x", tol = 1e-7, ref = 0.358024129},
+]
+
 # Overlapping reconstruction regions require the general inverse.
 "H2_USPP_GAPW_INVERSE.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1.679332411700564},

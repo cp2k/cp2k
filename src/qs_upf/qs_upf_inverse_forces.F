@@ -125,6 +125,12 @@ CONTAINS
                                                     work_forces, work_virial)
             source_forces(:, :) = source_forces + work_forces
             source_virial(:, :) = source_virial + work_virial
+            IF (PRESENT(kinetic_potential)) THEN
+               CALL qs_upf_inverse_background_geometry(state%coulomb%background, qs_env, spin_density(:, :, :, spin), &
+                                                       vtau(spin), work_forces, work_virial, kinetic=.TRUE.)
+               source_forces(:, :) = source_forces + work_forces
+               source_virial(:, :) = source_virial + work_virial
+            END IF
          END DO
       END IF
       DO atom = 1, SIZE(atoms)
