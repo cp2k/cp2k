@@ -17,6 +17,8 @@
 ! **************************************************************************************************
 MODULE cp_dbcsr_operations
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_to_fm,&
+                                              cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_complete_redistribute, dbcsr_convert_sizes_to_offsets, dbcsr_copy, &
         dbcsr_create, dbcsr_deallocate_matrix, dbcsr_desymmetrize, dbcsr_distribution_get, &
@@ -75,6 +77,7 @@ MODULE cp_dbcsr_operations
       REAL(KIND=dp), ALLOCATABLE :: send_values(:), recv_values(:)
    END TYPE dbcsr_fm_copy_plan_type
 
+   PUBLIC :: copy_cfm_to_dbcsr, copy_dbcsr_to_cfm
    PUBLIC :: copy_dbcsr_to_local, copy_local_to_dbcsr
    PUBLIC :: dbcsr_multiply_local, dbcsr_sum_many
 
@@ -93,6 +96,14 @@ MODULE cp_dbcsr_operations
    ! matrix set
    PUBLIC :: dbcsr_allocate_matrix_set
    PUBLIC :: dbcsr_deallocate_matrix_set
+
+   INTERFACE copy_dbcsr_to_local
+      MODULE PROCEDURE copy_dbcsr_to_local_real, copy_dbcsr_to_local_complex
+   END INTERFACE
+
+   INTERFACE copy_local_to_dbcsr
+      MODULE PROCEDURE copy_local_to_dbcsr_real, copy_local_to_dbcsr_complex
+   END INTERFACE
 
    INTERFACE dbcsr_allocate_matrix_set
       MODULE PROCEDURE allocate_dbcsr_matrix_set_1d
@@ -164,63 +175,143 @@ CONTAINS
       END DO
    END SUBROUTINE dbcsr_sum_many
 
+   ! The real and imaginary components can have different sparse block patterns.
+   ! Traverse them independently. Passing dense%re or dense%im as an array
+   ! argument can cause a full matrix temporary on each call.
+   #:for suffix, dtype, parts in [('_real', 'REAL', [('', '')]), ('_complex', 'COMPLEX', [('_re', '%re'), ('_im', '%im')])]
+      #:set matrices = ', '.join('matrix' + tag for tag, field in parts)
 ! **************************************************************************************************
 !> \brief Load a single-rank, nonsymmetric matrix without redistribution.
-!> \param matrix DBCSR matrix
+      #:for tag, field in parts
+!> \param matrix${tag}$ DBCSR matrix
+      #:endfor
 !> \param dense full local matrix
 ! **************************************************************************************************
-   SUBROUTINE copy_dbcsr_to_local(matrix, dense)
-      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
-      REAL(dp), INTENT(OUT)                              :: dense(:, :)
+      SUBROUTINE copy_dbcsr_to_local${suffix}$ (${matrices}$, dense)
+         TYPE(dbcsr_type), INTENT(IN)                       :: ${matrices}$
+         ${dtype}$ (dp), INTENT(OUT)                              :: dense(:, :)
 
-      INTEGER                                            :: col, nc, nr, row
-      LOGICAL                                            :: transposed
-      REAL(dp), POINTER                                  :: block(:, :)
-      TYPE(dbcsr_iterator_type)                          :: iter
+         INTEGER                                            :: col, nc, nr, row
+         LOGICAL                                            :: transposed
+         REAL(dp), POINTER                                  :: block(:, :)
+         TYPE(dbcsr_iterator_type)                          :: iter
 
-      CPASSERT(dbcsr_get_matrix_type(matrix) == dbcsr_type_no_symmetry)
-      dense(:, :) = 0.0_dp
-      CALL dbcsr_iterator_readonly_start(iter, matrix)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, block=block, transposed=transposed, &
-                                        row_size=nr, col_size=nc, row_offset=row, col_offset=col)
-         IF (transposed) THEN
-            dense(row:row + nr - 1, col:col + nc - 1) = TRANSPOSE(block)
-         ELSE
-            dense(row:row + nr - 1, col:col + nc - 1) = block
-         END IF
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-   END SUBROUTINE copy_dbcsr_to_local
+         dense(:, :) = 0.0_dp
+         #:for tag, field in parts
+            CPASSERT(dbcsr_get_matrix_type(matrix${tag}$) == dbcsr_type_no_symmetry)
+            CALL dbcsr_iterator_readonly_start(iter, matrix${tag}$)
+            DO WHILE (dbcsr_iterator_blocks_left(iter))
+               CALL dbcsr_iterator_next_block(iter, block=block, transposed=transposed, &
+                                              row_size=nr, col_size=nc, row_offset=row, col_offset=col)
+               ASSOCIATE (tile => dense(row:row + nr - 1, col:col + nc - 1))
+               IF (transposed) THEN
+                  tile${field}$ = TRANSPOSE(block)
+               ELSE
+                  tile${field}$ = block
+               END IF
+               END ASSOCIATE
+            END DO
+            CALL dbcsr_iterator_stop(iter)
+         #:endfor
+      END SUBROUTINE copy_dbcsr_to_local${suffix}$
 
 ! **************************************************************************************************
 !> \brief Store a single-rank, nonsymmetric matrix without redistribution.
-!> \param matrix DBCSR matrix
+      #:for tag, field in parts
+!> \param matrix${tag}$ DBCSR matrix
+      #:endfor
 !> \param dense full local matrix
 ! **************************************************************************************************
-   SUBROUTINE copy_local_to_dbcsr(matrix, dense)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      REAL(dp), INTENT(IN)                               :: dense(:, :)
+      SUBROUTINE copy_local_to_dbcsr${suffix}$ (${matrices}$, dense)
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: ${matrices}$
+         ${dtype}$ (dp), INTENT(IN)                               :: dense(:, :)
 
-      INTEGER                                            :: col, nc, nr, row
-      LOGICAL                                            :: transposed
-      REAL(dp), POINTER                                  :: block(:, :)
-      TYPE(dbcsr_iterator_type)                          :: iter
+         INTEGER                                            :: col, nc, nr, row
+         LOGICAL                                            :: transposed
+         REAL(dp), POINTER                                  :: block(:, :)
+         TYPE(dbcsr_iterator_type)                          :: iter
 
-      CPASSERT(dbcsr_get_matrix_type(matrix) == dbcsr_type_no_symmetry)
-      CALL dbcsr_reserve_all_blocks(matrix)
-      CALL dbcsr_iterator_start(iter, matrix)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, block=block, transposed=transposed, &
-                                        row_size=nr, col_size=nc, row_offset=row, col_offset=col)
-         IF (transposed) THEN
-            block(:, :) = TRANSPOSE(dense(row:row + nr - 1, col:col + nc - 1))
-         ELSE
-            block(:, :) = dense(row:row + nr - 1, col:col + nc - 1)
-         END IF
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-   END SUBROUTINE copy_local_to_dbcsr
+         #:for tag, field in parts
+            CPASSERT(dbcsr_get_matrix_type(matrix${tag}$) == dbcsr_type_no_symmetry)
+            CALL dbcsr_reserve_all_blocks(matrix${tag}$)
+            CALL dbcsr_iterator_start(iter, matrix${tag}$)
+            DO WHILE (dbcsr_iterator_blocks_left(iter))
+               CALL dbcsr_iterator_next_block(iter, block=block, transposed=transposed, &
+                                              row_size=nr, col_size=nc, row_offset=row, col_offset=col)
+               ASSOCIATE (tile => dense(row:row + nr - 1, col:col + nc - 1))
+               IF (transposed) THEN
+                  block(:, :) = TRANSPOSE(tile${field}$)
+               ELSE
+                  block(:, :) = tile${field}$
+               END IF
+               END ASSOCIATE
+            END DO
+            CALL dbcsr_iterator_stop(iter)
+         #:endfor
+      END SUBROUTINE copy_local_to_dbcsr${suffix}$
+
+   #:endfor
+
+! **************************************************************************************************
+!> \brief Copy a complex full matrix to a pair of real DBCSR matrices.
+!> \param cfm complex source
+!> \param matrix_re optional real part
+!> \param matrix_im optional imaginary part
+!> \param ncol copy only the leading columns
+! **************************************************************************************************
+   SUBROUTINE copy_cfm_to_dbcsr(cfm, matrix_re, matrix_im, ncol)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
+      TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: matrix_re, matrix_im
+      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+
+      TYPE(cp_fm_type)                                   :: part
+
+      IF (.NOT. PRESENT(matrix_re) .AND. .NOT. PRESENT(matrix_im)) RETURN
+      CALL cp_fm_create(part, cfm%matrix_struct)
+      IF (PRESENT(matrix_re)) THEN
+         CALL cp_cfm_to_fm(cfm, mtargetr=part)
+         CALL copy_fm_to_dbcsr(part, matrix_re, ncol=ncol)
+      END IF
+      IF (PRESENT(matrix_im)) THEN
+         CALL cp_cfm_to_fm(cfm, mtargeti=part)
+         CALL copy_fm_to_dbcsr(part, matrix_im, ncol=ncol)
+      END IF
+      CALL cp_fm_release(part)
+   END SUBROUTINE copy_cfm_to_dbcsr
+
+! **************************************************************************************************
+!> \brief Copy real DBCSR components to a complex full matrix, treating an omitted component as zero.
+!> \param matrix_re real part
+!> \param matrix_im imaginary part
+!> \param cfm complex destination
+!> \param ncol number of source columns, preserving the remaining columns of cfm
+! **************************************************************************************************
+   SUBROUTINE copy_dbcsr_to_cfm(matrix_re, matrix_im, cfm, ncol)
+      TYPE(dbcsr_type), INTENT(IN), OPTIONAL             :: matrix_re, matrix_im
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm
+      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+
+      INTEGER                                            :: nc, nr
+      TYPE(cp_fm_type)                                   :: part
+
+      CPASSERT(PRESENT(matrix_re) .OR. PRESENT(matrix_im))
+      CALL cp_fm_create(part, cfm%matrix_struct)
+      CALL cp_fm_get_info(part, nrow_local=nr, ncol_local=nc)
+      IF (PRESENT(ncol)) nc = COUNT(cfm%matrix_struct%col_indices(1:nc) <= ncol)
+      IF (PRESENT(matrix_re)) THEN
+         CALL copy_dbcsr_to_fm(matrix_re, part, ncol=ncol)
+         cfm%local_data(1:nr, 1:nc)%re = part%local_data(1:nr, 1:nc)
+      ELSE
+         cfm%local_data(1:nr, 1:nc)%re = 0.0_dp
+      END IF
+      IF (PRESENT(matrix_im)) THEN
+         CALL copy_dbcsr_to_fm(matrix_im, part, ncol=ncol)
+         cfm%local_data(1:nr, 1:nc)%im = part%local_data(1:nr, 1:nc)
+      ELSE
+         cfm%local_data(1:nr, 1:nc)%im = 0.0_dp
+      END IF
+      CALL cp_fm_release(part)
+   END SUBROUTINE copy_dbcsr_to_cfm
 
 ! **************************************************************************************************
 !> \brief   Copy a BLACS matrix to a dbcsr matrix.
@@ -1339,7 +1430,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nelements, nbins
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_bl_distribution', &
-         routineP = moduleN//':'//routineN
+                                     routineP = moduleN//':'//routineN
 
       INTEGER                                            :: bin, blk_layer, element_stack, els, &
                                                             estimated_blocks, max_blocks_per_bin, &

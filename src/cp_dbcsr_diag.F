@@ -20,12 +20,12 @@ MODULE cp_dbcsr_diag
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
                                               dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
    USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
                                               cp_fm_power,&
@@ -172,11 +172,11 @@ CONTAINS
    END SUBROUTINE cp_dbcsr_syevx
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param matrix_re ...
-!> \param matrix_im ...
-!> \param eigenvectors_re ...
-!> \param eigenvectors_im ...
+!> \brief Diagonalize a Hermitian matrix supplied as real DBCSR components.
+!> \param matrix_re real part, zero if omitted
+!> \param matrix_im imaginary part, zero if omitted
+!> \param eigenvectors_re optional real part of the eigenvectors
+!> \param eigenvectors_im optional imaginary part of the eigenvectors
 !> \param eigenvalues ...
 !> \param para_env ...
 !> \param blacs_env ...
@@ -195,8 +195,6 @@ CONTAINS
       INTEGER                                            :: handle, nfullrows_total
       TYPE(cp_cfm_type)                                  :: cfm_eigenvectors, cfm_matrix
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm_eigenvectors_im, fm_eigenvectors_re, &
-                                                            fm_matrix_im, fm_matrix_re
 
       CALL timeset(routineN, handle)
 
@@ -212,52 +210,16 @@ CONTAINS
       CALL cp_fm_struct_create(fm_struct, context=blacs_env, nrow_global=nfullrows_total, &
                                ncol_global=nfullrows_total, para_env=para_env)
 
-      ! Create full real matrices.
-      IF (PRESENT(matrix_re)) THEN
-         CALL cp_fm_create(fm_matrix_re, fm_struct, name="fm_matrix_re")
-         CALL copy_dbcsr_to_fm(matrix_re, fm_matrix_re)
-      END IF
-      IF (PRESENT(matrix_im)) THEN
-         CALL cp_fm_create(fm_matrix_im, fm_struct, name="fm_matrix_im")
-         CALL copy_dbcsr_to_fm(matrix_im, fm_matrix_im)
-      END IF
-
-      ! Combine the two real matrices into a complex matrix.
       CALL cp_cfm_create(cfm_matrix, fm_struct, name="cfm_matrix")
-      IF (PRESENT(matrix_re) .AND. PRESENT(matrix_im)) THEN
-         CALL cp_fm_to_cfm(msourcer=fm_matrix_re, msourcei=fm_matrix_im, mtarget=cfm_matrix)
-      ELSE IF (PRESENT(matrix_re) .AND. .NOT. PRESENT(matrix_im)) THEN
-         CALL cp_fm_to_cfm(msourcer=fm_matrix_re, mtarget=cfm_matrix)
-      ELSE IF (.NOT. PRESENT(matrix_re) .AND. PRESENT(matrix_im)) THEN
-         CALL cp_fm_to_cfm(msourcei=fm_matrix_im, mtarget=cfm_matrix)
-      ELSE
-         CPABORT("Neither matrix_re nor matrix_im are present.")
-      END IF
-      IF (PRESENT(matrix_re)) CALL cp_fm_release(fm_matrix_re)
-      IF (PRESENT(matrix_im)) CALL cp_fm_release(fm_matrix_im)
-
-      ! Diagnonalize the full complex matrix.
+      CALL copy_dbcsr_to_cfm(matrix_re, matrix_im, cfm_matrix)
       CALL cp_cfm_create(cfm_eigenvectors, fm_struct, name="cfm_eigenvectors")
+      CALL cp_fm_struct_release(fm_struct)
+
       CALL cp_cfm_heevd(cfm_matrix, cfm_eigenvectors, eigenvalues)
       CALL cp_cfm_release(cfm_matrix)
 
-      ! Copy the complex eigenvectors back into two real DBCSR matrices.
-      IF (PRESENT(eigenvectors_re)) THEN
-         CALL cp_fm_create(fm_eigenvectors_re, fm_struct, name="fm_eigenvectors_re")
-         CALL cp_cfm_to_fm(msource=cfm_eigenvectors, mtargetr=fm_eigenvectors_re)
-         CALL copy_fm_to_dbcsr(fm_eigenvectors_re, eigenvectors_re)
-         CALL cp_fm_release(fm_eigenvectors_re)
-      END IF
-      IF (PRESENT(eigenvectors_im)) THEN
-         CALL cp_fm_create(fm_eigenvectors_im, fm_struct, name="fm_eigenvectors_im")
-         CALL cp_cfm_to_fm(msource=cfm_eigenvectors, mtargeti=fm_eigenvectors_im)
-         CALL copy_fm_to_dbcsr(fm_eigenvectors_im, eigenvectors_im)
-         CALL cp_fm_release(fm_eigenvectors_im)
-      END IF
-
-      ! Clean up.
+      CALL copy_cfm_to_dbcsr(cfm_eigenvectors, eigenvectors_re, eigenvectors_im)
       CALL cp_cfm_release(cfm_eigenvectors)
-      CALL cp_fm_struct_release(fm_struct)
 
       CALL timestop(handle)
 
