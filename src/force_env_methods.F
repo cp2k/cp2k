@@ -230,7 +230,8 @@ CONTAINS
       INTEGER :: ikind, nat, ndigits, nfixed_atoms, nfixed_atoms_total, nkind, nparticle, &
          output_unit, print_forces, print_grrm, print_scine
       LOGICAL :: calculate_forces, calculate_stress_tensor, do_apt_fd, energy_consistency, &
-         eval_ef, include_fixed_atoms, linres_run, my_skip, print_components
+         eval_ef, include_fixed_atoms, include_fixed_core, include_fixed_fe, include_fixed_forces, &
+         include_fixed_motion, include_fixed_shell, linres_run, my_skip, print_components
       REAL(KIND=dp)                                      :: checksum, e_entropy, e_gap, e_pot, &
                                                             fconv, sum_energy
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: f_fixed, f_tmp
@@ -244,10 +245,10 @@ CONTAINS
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(particle_list_type), POINTER                  :: core_particles, particles, &
                                                             shell_particles
-      TYPE(section_vals_type), POINTER                   :: print_key
+      TYPE(section_vals_type), POINTER                   :: motion_print_section, print_key
       TYPE(virial_type), POINTER                         :: virial
 
-      NULLIFY (logger, virial, subsys, atprop_env, cell)
+      NULLIFY (logger, virial, subsys, atprop_env, cell, motion_print_section)
       logger => cp_get_default_logger()
       eval_ef = .TRUE.
       my_skip = .FALSE.
@@ -361,6 +362,9 @@ CONTAINS
       CALL m_memory()
 
       ! Some additional tasks..
+      include_fixed_fe = .FALSE.
+      include_fixed_motion = .FALSE.
+      IF (ALLOCATED(force_env%f_with_fixed_atoms)) DEALLOCATE (force_env%f_with_fixed_atoms)
       IF (.NOT. my_skip) THEN
          ! Flexible Partitioning
          IF (ASSOCIATED(force_env%fp_env)) THEN
@@ -372,11 +376,26 @@ CONTAINS
          IF (calculate_forces) THEN
             CALL section_vals_val_get(force_env%force_env_section, &
                                       "PRINT%FORCES%INCLUDE_FIXED_ATOMS", &
-                                      l_val=include_fixed_atoms)
-            IF (include_fixed_atoms) THEN
-               include_fixed_atoms = BTEST(cp_print_key_should_output(logger%iter_info, &
-                                                                      force_env%force_env_section, "PRINT%FORCES"), cp_p_file)
+                                      l_val=include_fixed_fe)
+            IF (include_fixed_fe) THEN
+               include_fixed_fe = BTEST(cp_print_key_should_output(logger%iter_info, &
+                                                                   force_env%force_env_section, "PRINT%FORCES"), cp_p_file)
             END IF
+            IF (ASSOCIATED(force_env%root_section)) THEN
+               motion_print_section => section_vals_get_subs_vals(force_env%root_section, &
+                                                                  "MOTION%PRINT", &
+                                                                  can_return_null=.TRUE.)
+               IF (ASSOCIATED(motion_print_section)) THEN
+                  CALL section_vals_val_get(motion_print_section, "FORCES%INCLUDE_FIXED_ATOMS", &
+                                            l_val=include_fixed_forces)
+                  CALL section_vals_val_get(motion_print_section, "CORE_FORCES%INCLUDE_FIXED_ATOMS", &
+                                            l_val=include_fixed_core)
+                  CALL section_vals_val_get(motion_print_section, "SHELL_FORCES%INCLUDE_FIXED_ATOMS", &
+                                            l_val=include_fixed_shell)
+                  include_fixed_motion = include_fixed_forces .OR. include_fixed_core .OR. include_fixed_shell
+               END IF
+            END IF
+            include_fixed_atoms = include_fixed_fe .OR. include_fixed_motion
          END IF
          IF (include_fixed_atoms) THEN
             CALL force_env_get(force_env, subsys=subsys)
@@ -449,7 +468,7 @@ CONTAINS
                                    i_val=ndigits)
          CALL section_vals_val_get(force_env%force_env_section, "PRINT%FORCES%FORCE_UNIT", &
                                    c_val=unit_string)
-         IF (ALLOCATED(f_fixed)) THEN
+         IF (include_fixed_fe .AND. ALLOCATED(f_fixed)) THEN
             CALL pack_subsys_particles(subsys, f=f_tmp)
             CALL unpack_subsys_particles(subsys, f=f_fixed)
          END IF
@@ -470,10 +489,14 @@ CONTAINS
          ELSE
             CALL write_forces(particles, print_forces, "Atomic", ndigits, unit_string, total_force)
          END IF
-         IF (ALLOCATED(f_fixed)) CALL unpack_subsys_particles(subsys, f=f_tmp)
+         IF (include_fixed_fe .AND. ALLOCATED(f_fixed)) CALL unpack_subsys_particles(subsys, f=f_tmp)
       END IF
       CALL cp_print_key_finished_output(print_forces, logger, force_env%force_env_section, "PRINT%FORCES")
-      IF (ALLOCATED(f_fixed)) DEALLOCATE (f_fixed, f_tmp)
+      IF (include_fixed_motion .AND. ALLOCATED(f_fixed)) THEN
+         CALL MOVE_ALLOC(f_fixed, force_env%f_with_fixed_atoms)
+      END IF
+      IF (ALLOCATED(f_fixed)) DEALLOCATE (f_fixed)
+      IF (ALLOCATED(f_tmp)) DEALLOCATE (f_tmp)
 
       ! Write stress tensor
       IF (virial%pv_availability) THEN

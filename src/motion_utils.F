@@ -22,7 +22,9 @@ MODULE motion_utils
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
-                                              cp_subsys_type
+                                              cp_subsys_type,&
+                                              pack_subsys_particles,&
+                                              unpack_subsys_particles
    USE cp_units,                        ONLY: cp_unit_from_cp2k
    USE force_env_types,                 ONLY: force_env_get,&
                                               force_env_type
@@ -298,16 +300,15 @@ CONTAINS
       CHARACTER(LEN=default_string_length) :: etot_str, id_extxyz, id_label, id_wpc, my_act, &
          my_ext, my_form, my_middle, my_pk_name, my_pos, section_ref, step_str, time_str, unit_str
       CHARACTER(LEN=timestamp_length)                    :: timestamp
-      INTEGER                                            :: handle, i, ii, iskip, nat, outformat, &
-                                                            traj_unit
+      INTEGER                                            :: handle, i, ii, iskip, nat, nparticle, &
+                                                            outformat, traj_unit
       INTEGER, POINTER                                   :: force_mixing_indices(:), &
                                                             force_mixing_labels(:)
-      LOGICAL                                            :: charge_beta, charge_extended, &
-                                                            charge_occup, explicit, &
-                                                            my_extended_xmol_title, new_file, &
-                                                            print_kind
+      LOGICAL :: charge_beta, charge_extended, charge_occup, explicit, include_fixed_atoms, &
+         my_extended_xmol_title, new_file, print_kind
       REAL(dp), ALLOCATABLE                              :: fml_array(:)
       REAL(KIND=dp)                                      :: unit_conv
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: f_tmp
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -494,11 +495,29 @@ CONTAINS
                                             array=fml_array, print_kind=print_kind)
             DEALLOCATE (fml_array)
          ELSE
+            include_fixed_atoms = .FALSE.
+            SELECT CASE (TRIM(my_pk_name))
+            CASE ("FORCES", "SHELL_FORCES", "CORE_FORCES")
+               CALL section_vals_val_get(root_section, &
+                                         "MOTION%PRINT%"//TRIM(my_pk_name)//"%INCLUDE_FIXED_ATOMS", &
+                                         l_val=include_fixed_atoms)
+            END SELECT
+            IF (include_fixed_atoms .AND. ALLOCATED(force_env%f_with_fixed_atoms)) THEN
+               CALL cp_subsys_get(subsys, nparticle=nparticle)
+               CPASSERT(SIZE(force_env%f_with_fixed_atoms) == 3*nparticle)
+               ALLOCATE (f_tmp(3*nparticle))
+               CALL pack_subsys_particles(subsys, f=f_tmp)
+               CALL unpack_subsys_particles(subsys, f=force_env%f_with_fixed_atoms)
+            END IF
             CALL write_particle_coordinates(particle_set, traj_unit, outformat, TRIM(id_wpc), TRIM(title), cell, &
                                             unit_conv=unit_conv, print_kind=print_kind, &
                                             charge_occup=charge_occup, &
                                             charge_beta=charge_beta, &
                                             charge_extended=charge_extended)
+            IF (ALLOCATED(f_tmp)) THEN
+               CALL unpack_subsys_particles(subsys, f=f_tmp)
+               DEALLOCATE (f_tmp)
+            END IF
          END IF
       END IF
 

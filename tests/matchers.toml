@@ -879,6 +879,13 @@ pattern = '^\s*FORCES\|\s+2\s+'
 column  = 5
 regex   = true
 
+[Traj_force_1_z]
+class   = 'GenericMatcher'
+pattern = '^\s*[A-Za-z][A-Za-z0-9_]*\s+[-+0-9.EeDd]+\s+[-+0-9.EeDd]+\s+([-+0-9.EeDd]+)\s*$'
+column  = 1
+regex   = true
+first   = true
+
 [M073]
 class   = 'GenericMatcher'
 pattern = 'Diabatic electronic coupling (rotation'

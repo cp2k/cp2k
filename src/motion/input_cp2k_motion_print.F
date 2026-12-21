@@ -205,6 +205,7 @@ CONTAINS
                                        filename="", unit_str="hartree*bohr^-1")
       CALL add_format_keyword(keyword, print_key, pos=.FALSE., &
                               description="Specifies the format of the output file for the forces.")
+      CALL add_include_fixed_atoms_keyword(keyword, print_key)
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
@@ -214,6 +215,7 @@ CONTAINS
                                        filename="", unit_str="hartree*bohr^-1")
       CALL add_format_keyword(keyword, print_key, pos=.FALSE., &
                               description="Specifies the format of the output file for the forces on shells.")
+      CALL add_include_fixed_atoms_keyword(keyword, print_key)
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
@@ -223,6 +225,7 @@ CONTAINS
                                        filename="", unit_str="hartree*bohr^-1")
       CALL add_format_keyword(keyword, print_key, pos=.FALSE., &
                               description="Specifies the format of the output file for the forces on cores.")
+      CALL add_include_fixed_atoms_keyword(keyword, print_key)
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
@@ -387,5 +390,27 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE add_format_keyword
+
+! **************************************************************************************************
+!> \brief Adds the INCLUDE_FIXED_ATOMS keyword to a motion print forces section
+!> \param keyword ...
+!> \param section ...
+! **************************************************************************************************
+   SUBROUTINE add_include_fixed_atoms_keyword(keyword, section)
+      TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: section
+
+      CALL keyword_create(keyword, __LOCATION__, &
+                          name="INCLUDE_FIXED_ATOMS", &
+                          description="Print forces including components removed by FIXED_ATOMS constraints, "// &
+                          "evaluated before RESCALE_FORCES scaling. "// &
+                          "Does not affect the constrained forces used by dynamics or optimizers.", &
+                          usage="INCLUDE_FIXED_ATOMS", &
+                          default_l_val=.FALSE., &
+                          lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE add_include_fixed_atoms_keyword
 
 END MODULE input_cp2k_motion_print
