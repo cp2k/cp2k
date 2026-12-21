@@ -2974,9 +2974,12 @@ CONTAINS
          POINTER                                         :: sendbuf
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: values_k
-      INTEGER :: batch, count, element, fft_status, first, group, handle, i, ikp, j, last, &
-         local_k, mine, nc, nel, ngroup, nkp, nowned, offset, pos, width
-      INTEGER(KIND=int_8)                                :: count_limit, per_entry, tile_size
+      INTEGER                                            :: batch, count, fft_status, first, group, &
+                                                            handle, i, ikp, j, left, length, &
+                                                            local_k, mine, nc, nel, ngroup, nkp, &
+                                                            nowned, offset, pos, width
+      INTEGER(KIND=int_8)                                :: count_limit, exchange_bytes, fft_bytes, &
+                                                            tile_size
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rcount, rdispl, scount, sdispl
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: cells, ranges
       INTEGER, DIMENSION(2)                              :: choice
@@ -3017,12 +3020,14 @@ CONTAINS
       END DO
       owned = ranges(:, mine)
       nowned = MAX(0, owned(2) - owned(1) + 1)
-      ! A soft target for communication and FFT scratch, independent of the density output.
-      per_entry = 16_int_8*(INT(ngroup, int_8)*local_k + nkp) + 48_int_8*PRODUCT(INT(nfft, int_8))
+      ! Use at most half the soft budget for the exchange. A single group packs
+      ! directly into recvbuf. The FFT may split each exchange into smaller panels.
+      exchange_bytes = 16_int_8*nkp
+      IF (ngroup > 1) exchange_bytes = exchange_bytes + 16_int_8*ngroup*local_k
       count_limit = MIN(INT(HUGE(0), int_8)/MAX(1_int_8, INT(nkp, int_8)), &
                         INT(HUGE(0), int_8)/MAX(1_int_8, INT(ngroup, int_8)*INT(local_k, int_8)), &
                         INT(HUGE(0), int_8)/MAX(1_int_8, INT(nc, int_8)*INT(nimg, int_8)))
-      width = INT(MIN(INT(max_batch, int_8), count_limit, MAX(1_int_8, max_bytes/per_entry)))
+      width = INT(MIN(INT(max_batch, int_8), count_limit, MAX(1_int_8, max_bytes/2/exchange_bytes)))
       choice = [MERGE(1, 0, tile_size <= HUGE(nel)), width]
       ! All ranks use the same pencil width, including ranks with empty FM tiles.
       IF (kpoint%blacs_env_all%para_env%num_pe > 1) CALL kpoint%blacs_env_all%para_env%min(choice)
@@ -3030,6 +3035,7 @@ CONTAINS
          CPABORT("Inverse FFT tile exceeds the integer MPI count range")
       END IF
       width = choice(2)
+      fft_bytes = MAX(1_int_8, max_bytes - width*exchange_bytes)
 
       CALL timeset("kp_density_fft", handle)
       ALLOCATE (density(nowned, nc, nimg))
@@ -3054,38 +3060,49 @@ CONTAINS
          offset = 0
          DO group = 1, ngroup
             first = ranges(1, group) + batch - 1
-            last = MIN(first + width - 1, ranges(2, group))
-            scount(group) = MAX(0, last - first + 1)*local_k
+            scount(group) = MAX(0, MIN(width, ranges(2, group) - first + 1))*local_k
             sdispl(group) = offset
             offset = offset + scount(group)
             rcount(group) = count*(kpoint%kp_dist(2, group) - kpoint%kp_dist(1, group) + 1)
             rdispl(group) = count*(kpoint%kp_dist(1, group) - 1)
-            ! Pack elements in k-major order; displacements already encode the
-            ! unequal k ranges, so neither counts nor indices need an exchange.
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(source, sendbuf, sdispl, group, first, last, nc, nrow, local_k) &
-!$OMP PRIVATE(ikp, element, i, j, pos)
-            DO ikp = 1, local_k
-               DO element = first, last
-                  i = MODULO(element - 1, nrow) + 1
-                  j = (element - 1)/nrow + 1
-                  pos = sdispl(group) + (ikp - 1)*(last - first + 1) + element - first + 1
+         END DO
+         ! Read each k-point in column segments, skipping FM padding. Each
+         ! destination receives its pencils in k-major order.
+!$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) &
+!$OMP SHARED(source, sendbuf, scount, sdispl, ranges, batch, width, nc, nrow, local_k, ngroup) &
+!$OMP PRIVATE(first, i, j, pos, left, length)
+         DO ikp = 1, local_k
+            DO group = 1, ngroup
+               IF (scount(group) == 0) CYCLE
+               first = ranges(1, group) + batch - 1
+               left = MIN(width, ranges(2, group) - first + 1)
+               pos = sdispl(group) + (ikp - 1)*left + 1
+               i = MODULO(first - 1, nrow) + 1
+               j = (first - 1)/nrow + 1
+               DO WHILE (left > 0)
+                  length = MIN(left, nrow - i + 1)
                   IF (ASSOCIATED(source(ikp)%z)) THEN
-                     sendbuf(pos) = source(ikp)%z(i, j)
+                     sendbuf(pos:pos + length - 1) = source(ikp)%z(i:i + length - 1, j)
                   ELSE IF (nc == 2) THEN
-                     sendbuf(pos) = CMPLX(source(ikp)%re(i, j), source(ikp)%im(i, j), dp)
+                     sendbuf(pos:pos + length - 1) = CMPLX(source(ikp)%re(i:i + length - 1, j), &
+                                                           source(ikp)%im(i:i + length - 1, j), dp)
                   ELSE
-                     sendbuf(pos) = CMPLX(source(ikp)%re(i, j), 0.0_dp, dp)
+                     sendbuf(pos:pos + length - 1) = CMPLX(source(ikp)%re(i:i + length - 1, j), 0.0_dp, dp)
                   END IF
+                  pos = pos + length
+                  left = left - length
+                  i = 1
+                  j = j + 1
                END DO
             END DO
-!$OMP END PARALLEL DO
          END DO
+!$OMP END PARALLEL DO
          IF (ngroup > 1) CALL inter%alltoall(sendbuf, scount, sdispl, recvbuf, rcount, rdispl)
          used_fft = .TRUE.
          IF (count > 0) THEN
             values_k(1:count, 1:1, 1:nkp) => recvbuf(1:count*nkp)
             CALL k_grid_to_cell_execute(fft_work_data, values_k, values_real=values_rs(batch:batch + count - 1, :, :), &
+                                        max_workspace_bytes=fft_bytes, &
                                         used_fft=used_fft, require_fft=.TRUE., &
                                         allow_direct_fallback=.FALSE.)
          END IF
