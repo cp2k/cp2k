@@ -99,7 +99,7 @@
 
 # Closed-shell H2Se on a shifted 2x2x2 mesh. The four pairs of opposite k-points share
 # scalar Green functions before SOC is added to the SCF and G0W0 spectra.
-"26_RIRS_G0W0_PBE_periodic_H2Se_SOC.inp"              = [
+"26_RIRS_G0W0_PBE_periodic_H2Se_SOC.inp" = [
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 8.982},
   {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 14.481},
   {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 14.461}
