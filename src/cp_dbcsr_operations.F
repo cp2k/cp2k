@@ -17,7 +17,7 @@
 ! **************************************************************************************************
 MODULE cp_dbcsr_operations
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_cfm_types,                    ONLY: cp_cfm_to_fm,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_get_info,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_complete_redistribute, dbcsr_convert_sizes_to_offsets, dbcsr_copy, &
@@ -78,6 +78,7 @@ MODULE cp_dbcsr_operations
    END TYPE dbcsr_fm_copy_plan_type
 
    PUBLIC :: copy_cfm_to_dbcsr, copy_dbcsr_to_cfm, create_dbcsr_from_fm_struct
+   PUBLIC :: copy_cfm_re_to_dbcsr_bc, copy_cfm_im_to_dbcsr_bc
    PUBLIC :: copy_dbcsr_to_local, copy_local_to_dbcsr
    PUBLIC :: dbcsr_multiply_local, dbcsr_sum_many
 
@@ -264,19 +265,8 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: matrix_re, matrix_im
       INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
-      TYPE(cp_fm_type)                                   :: part
-
-      IF (.NOT. PRESENT(matrix_re) .AND. .NOT. PRESENT(matrix_im)) RETURN
-      CALL cp_fm_create(part, cfm%matrix_struct)
-      IF (PRESENT(matrix_re)) THEN
-         CALL cp_cfm_to_fm(cfm, mtargetr=part)
-         CALL copy_fm_to_dbcsr(part, matrix_re, ncol=ncol)
-      END IF
-      IF (PRESENT(matrix_im)) THEN
-         CALL cp_cfm_to_fm(cfm, mtargeti=part)
-         CALL copy_fm_to_dbcsr(part, matrix_im, ncol=ncol)
-      END IF
-      CALL cp_fm_release(part)
+      IF (PRESENT(matrix_re)) CALL copy_cfm_re_to_dbcsr(cfm, matrix_re, ncol=ncol)
+      IF (PRESENT(matrix_im)) CALL copy_cfm_im_to_dbcsr(cfm, matrix_im, ncol=ncol)
    END SUBROUTINE copy_cfm_to_dbcsr
 
 ! **************************************************************************************************
@@ -292,25 +282,16 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
       INTEGER                                            :: nc, nr
-      TYPE(cp_fm_type)                                   :: part
 
       CPASSERT(PRESENT(matrix_re) .OR. PRESENT(matrix_im))
-      CALL cp_fm_create(part, cfm%matrix_struct)
-      CALL cp_fm_get_info(part, nrow_local=nr, ncol_local=nc)
-      IF (PRESENT(ncol)) nc = COUNT(cfm%matrix_struct%col_indices(1:nc) <= ncol)
-      IF (PRESENT(matrix_re)) THEN
-         CALL copy_dbcsr_to_fm(matrix_re, part, ncol=ncol)
-         cfm%local_data(1:nr, 1:nc)%re = part%local_data(1:nr, 1:nc)
-      ELSE
-         cfm%local_data(1:nr, 1:nc)%re = 0.0_dp
+      IF (.NOT. PRESENT(matrix_re) .OR. .NOT. PRESENT(matrix_im)) THEN
+         CALL cp_cfm_get_info(cfm, nrow_local=nr, ncol_local=nc)
+         IF (PRESENT(ncol)) nc = COUNT(cfm%matrix_struct%col_indices(1:nc) <= ncol)
+         IF (.NOT. PRESENT(matrix_re)) cfm%local_data(1:nr, 1:nc)%re = 0.0_dp
+         IF (.NOT. PRESENT(matrix_im)) cfm%local_data(1:nr, 1:nc)%im = 0.0_dp
       END IF
-      IF (PRESENT(matrix_im)) THEN
-         CALL copy_dbcsr_to_fm(matrix_im, part, ncol=ncol)
-         cfm%local_data(1:nr, 1:nc)%im = part%local_data(1:nr, 1:nc)
-      ELSE
-         cfm%local_data(1:nr, 1:nc)%im = 0.0_dp
-      END IF
-      CALL cp_fm_release(part)
+      IF (PRESENT(matrix_re)) CALL copy_dbcsr_to_cfm_re(matrix_re, cfm, ncol=ncol)
+      IF (PRESENT(matrix_im)) CALL copy_dbcsr_to_cfm_im(matrix_im, cfm, ncol=ncol)
    END SUBROUTINE copy_dbcsr_to_cfm
 
 ! **************************************************************************************************
@@ -355,11 +336,15 @@ CONTAINS
       CALL dbcsr_distribution_release(bc_dist)
    END SUBROUTINE create_dbcsr_from_fm_struct
 
+   ! Select components inside the block copy. Passing a whole complex part
+   ! as a real array can materialize all local columns, including padding.
+   #:for name, fmtype, field in [('fm', 'cp_fm_type', ''), &
+      ('cfm_re', 'cp_cfm_type', '%re'), &
+      ('cfm_im', 'cp_cfm_type', '%im')]
 ! **************************************************************************************************
 !> \brief   Copy a BLACS matrix to a dbcsr matrix.
 !>
-!>          real_matrix=beta*real_matrix+alpha*fm
-!>          beta defaults to 0, alpha to 1
+!>          Copy one real component at a time through a block-cyclic matrix.
 !> \param[in] fm              full matrix
 !> \param[out] matrix         DBCSR matrix
 !> \param[in] keep_sparsity   (optional) retains the sparsity of the input
@@ -371,49 +356,49 @@ CONTAINS
 !> \author  Urban Borstnik
 !> \version 2.0
 ! **************************************************************************************************
-   SUBROUTINE copy_fm_to_dbcsr(fm, matrix, keep_sparsity, ncol)
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      LOGICAL, INTENT(IN), OPTIONAL                      :: keep_sparsity
-      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+      SUBROUTINE copy_${name}$_to_dbcsr(fm, matrix, keep_sparsity, ncol)
+         TYPE(${fmtype}$), INTENT(IN)                       :: fm
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
+         LOGICAL, INTENT(IN), OPTIONAL                      :: keep_sparsity
+         INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'copy_fm_to_dbcsr'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'copy_${name}$_to_dbcsr'
 
-      INTEGER                                            :: handle, my_ncol, nfullcols_total, &
-                                                            nfullrows_total
-      LOGICAL                                            :: my_keep_sparsity
-      TYPE(dbcsr_type)                                   :: bc_mat, redist_mat
+         INTEGER                                            :: handle, my_ncol, nfullcols_total, &
+                                                               nfullrows_total
+         LOGICAL                                            :: my_keep_sparsity
+         TYPE(dbcsr_type)                                   :: bc_mat, redist_mat
 
-      CALL timeset(routineN, handle)
+         CALL timeset(routineN, handle)
 
-      my_keep_sparsity = .FALSE.
-      IF (PRESENT(keep_sparsity)) my_keep_sparsity = keep_sparsity
+         my_keep_sparsity = .FALSE.
+         IF (PRESENT(keep_sparsity)) my_keep_sparsity = keep_sparsity
 
-      my_ncol = fm%matrix_struct%ncol_global
-      IF (PRESENT(ncol)) THEN
-         CPASSERT(ncol >= 0 .AND. ncol <= fm%matrix_struct%ncol_global)
-         my_ncol = ncol
-      END IF
+         my_ncol = fm%matrix_struct%ncol_global
+         IF (PRESENT(ncol)) THEN
+            CPASSERT(ncol >= 0 .AND. ncol <= fm%matrix_struct%ncol_global)
+            my_ncol = ncol
+         END IF
 
-      CALL dbcsr_get_info(matrix, nfullrows_total=nfullrows_total, nfullcols_total=nfullcols_total)
-      CPASSERT(fm%matrix_struct%nrow_global <= nfullrows_total)
-      CPASSERT(my_ncol <= nfullcols_total)
+         CALL dbcsr_get_info(matrix, nfullrows_total=nfullrows_total, nfullcols_total=nfullcols_total)
+         CPASSERT(fm%matrix_struct%nrow_global <= nfullrows_total)
+         CPASSERT(my_ncol <= nfullcols_total)
 
-      CALL copy_fm_to_dbcsr_bc(fm, bc_mat, ncol=my_ncol)
+         CALL copy_${name}$_to_dbcsr_bc(fm, bc_mat, ncol=my_ncol)
 
-      IF (my_keep_sparsity) THEN
-         CALL dbcsr_create(redist_mat, template=matrix)
-         CALL dbcsr_complete_redistribute(bc_mat, redist_mat)
-         CALL dbcsr_copy(matrix, redist_mat, keep_sparsity=.TRUE.)
-         CALL dbcsr_release(redist_mat)
-      ELSE
-         CALL dbcsr_complete_redistribute(bc_mat, matrix)
-      END IF
+         IF (my_keep_sparsity) THEN
+            CALL dbcsr_create(redist_mat, template=matrix)
+            CALL dbcsr_complete_redistribute(bc_mat, redist_mat)
+            CALL dbcsr_copy(matrix, redist_mat, keep_sparsity=.TRUE.)
+            CALL dbcsr_release(redist_mat)
+         ELSE
+            CALL dbcsr_complete_redistribute(bc_mat, matrix)
+         END IF
 
-      CALL dbcsr_release(bc_mat)
+         CALL dbcsr_release(bc_mat)
 
-      CALL timestop(handle)
-   END SUBROUTINE copy_fm_to_dbcsr
+         CALL timestop(handle)
+      END SUBROUTINE copy_${name}$_to_dbcsr
 
 ! **************************************************************************************************
 !> \brief   Copy a BLACS matrix to a dbcsr matrix with a special block-cyclic distribution,
@@ -422,40 +407,40 @@ CONTAINS
 !> \param bc_mat ...
 !> \param ncol (optional) copy only the first ncol columns of fm
 ! **************************************************************************************************
-   SUBROUTINE copy_fm_to_dbcsr_bc(fm, bc_mat, ncol)
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: bc_mat
-      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+      SUBROUTINE copy_${name}$_to_dbcsr_bc(fm, bc_mat, ncol)
+         TYPE(${fmtype}$), INTENT(IN)                       :: fm
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: bc_mat
+         INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_fm_to_dbcsr_bc'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_${name}$_to_dbcsr_bc'
 
-      INTEGER                                            :: col, handle, row
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, first_row, last_col, last_row
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dbcsr_block, fm_block
-      TYPE(dbcsr_iterator_type)                          :: iter
+         INTEGER                                            :: col, handle, row
+         INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, first_row, last_col, last_row
+         REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dbcsr_block
+         TYPE(dbcsr_iterator_type)                          :: iter
 
-      CALL timeset(routineN, handle)
-      CALL create_dbcsr_from_fm_struct(fm%matrix_struct, bc_mat, ncol)
-      ! allocate all blocks
-      CALL dbcsr_reserve_all_blocks(bc_mat)
+         CALL timeset(routineN, handle)
+         CALL create_dbcsr_from_fm_struct(fm%matrix_struct, bc_mat, ncol)
+         CALL dbcsr_reserve_all_blocks(bc_mat)
 
-      CALL calculate_fm_block_ranges(bc_mat, first_row, last_row, first_col, last_col)
+         CALL calculate_fm_block_ranges(bc_mat, first_row, last_row, first_col, last_col)
 
-      ! Copy the FM data to the block-cyclic DBCSR matrix.  This step
-      ! could be skipped with appropriate DBCSR index manipulation.
-      fm_block => fm%local_data
+         ! Copy the FM data to the block-cyclic DBCSR matrix.  This step
+         ! could be skipped with appropriate DBCSR index manipulation.
 !$OMP PARALLEL DEFAULT(NONE) PRIVATE(iter, row, col, dbcsr_block) &
-!$OMP SHARED(bc_mat, last_row, first_row, last_col, first_col, fm_block)
-      CALL dbcsr_iterator_start(iter, bc_mat)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, row, col, dbcsr_block)
-         dbcsr_block(:, :) = fm_block(first_row(row):last_row(row), first_col(col):last_col(col))
-      END DO
-      CALL dbcsr_iterator_stop(iter)
+!$OMP SHARED(bc_mat, last_row, first_row, last_col, first_col, fm)
+         CALL dbcsr_iterator_start(iter, bc_mat)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, row, col, dbcsr_block)
+            ASSOCIATE (tile => fm%local_data(first_row(row):last_row(row), first_col(col):last_col(col)))
+               dbcsr_block(:, :) = tile${field}$
+            END ASSOCIATE
+         END DO
+         CALL dbcsr_iterator_stop(iter)
 !$OMP END PARALLEL
 
-      CALL timestop(handle)
-   END SUBROUTINE copy_fm_to_dbcsr_bc
+         CALL timestop(handle)
+      END SUBROUTINE copy_${name}$_to_dbcsr_bc
 
 ! **************************************************************************************************
 !> \brief Copy a DBCSR matrix to a BLACS matrix
@@ -466,111 +451,157 @@ CONTAINS
 !>        defaults to false for callers that guarantee fixed layouts and threads
 !> \param ncol (optional) copy into the first ncol columns of fm, leaving remaining columns untouched
 ! **************************************************************************************************
-   SUBROUTINE copy_dbcsr_to_fm(matrix, fm, plan, check_plan, ncol)
-      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm
-      TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT), &
-         OPTIONAL                                        :: plan
-      LOGICAL, INTENT(IN), OPTIONAL                      :: check_plan
-      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+      SUBROUTINE copy_dbcsr_to_${name}$ (matrix, fm, plan, check_plan, ncol)
+         TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+         TYPE(${fmtype}$), INTENT(INOUT)                    :: fm
+         TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT), TARGET, &
+            OPTIONAL                                        :: plan
+         LOGICAL, INTENT(IN), OPTIONAL                      :: check_plan
+         INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'copy_dbcsr_to_fm'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'copy_dbcsr_to_${name}$'
 
-      CHARACTER(LEN=default_string_length)               :: name
-      INTEGER                                            :: group_handle, handle, my_ncol, &
-                                                            ncol_block, nfullcols_total, &
-                                                            nfullrows_total, npcols, nprows, &
-                                                            nrow_block
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
-      LOGICAL                                            :: validate_plan
-      TYPE(dbcsr_distribution_type)                      :: bc_dist, dist
-      TYPE(dbcsr_fm_copy_plan_type)                      :: local_plan
-      TYPE(dbcsr_type)                                   :: bc_mat, matrix_nosym
+         CHARACTER(LEN=default_string_length)               :: name
+         INTEGER                                            :: group_handle, handle, k, my_ncol, nrecv, &
+                                                               ncol_block, nfullcols_total, &
+                                                               nfullrows_total, npcols, nprows, &
+                                                               nrow_block
+         INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
+         LOGICAL                                            :: validate_plan
+         TYPE(dbcsr_distribution_type)                      :: bc_dist, dist
+         TYPE(dbcsr_fm_copy_plan_type), TARGET              :: local_plan
+         TYPE(dbcsr_fm_copy_plan_type), POINTER             :: routing
+         TYPE(dbcsr_type)                                   :: bc_mat, matrix_nosym
 
-      CALL timeset(routineN, handle)
-      validate_plan = .FALSE.
-      IF (PRESENT(check_plan)) validate_plan = check_plan
+         CALL timeset(routineN, handle)
+         validate_plan = .FALSE.
+         IF (PRESENT(plan) .AND. PRESENT(check_plan)) validate_plan = check_plan
 
-      my_ncol = fm%matrix_struct%ncol_global
-      IF (PRESENT(ncol)) THEN
-         CPASSERT(ncol >= 0 .AND. ncol <= fm%matrix_struct%ncol_global)
-         my_ncol = ncol
-      END IF
-
-      ! check compatibility
-      CALL dbcsr_get_info(matrix, &
-                          name=name, &
-                          distribution=dist, &
-                          nfullrows_total=nfullrows_total, &
-                          nfullcols_total=nfullcols_total)
-
-      CPASSERT(fm%matrix_struct%nrow_global == nfullrows_total)
-      CPASSERT(my_ncol == nfullcols_total)
-
-      SELECT CASE (dbcsr_get_matrix_type(matrix))
-      CASE (dbcsr_type_symmetric, dbcsr_type_antisymmetric)
-         CPASSERT(my_ncol == fm%matrix_struct%ncol_global)
-         IF (PRESENT(plan)) THEN
-            CALL copy_dbcsr_to_fm_sym(matrix, fm, plan, validate_plan)
-         ELSE
-            CALL copy_dbcsr_to_fm_sym(matrix, fm, local_plan, .FALSE.)
+         my_ncol = fm%matrix_struct%ncol_global
+         IF (PRESENT(ncol)) THEN
+            CPASSERT(ncol >= 0 .AND. ncol <= fm%matrix_struct%ncol_global)
+            my_ncol = ncol
          END IF
+
+         ! check compatibility
+         CALL dbcsr_get_info(matrix, &
+                             name=name, &
+                             distribution=dist, &
+                             nfullrows_total=nfullrows_total, &
+                             nfullcols_total=nfullcols_total)
+
+         CPASSERT(fm%matrix_struct%nrow_global == nfullrows_total)
+         CPASSERT(my_ncol == nfullcols_total)
+
+         SELECT CASE (dbcsr_get_matrix_type(matrix))
+         CASE (dbcsr_type_symmetric, dbcsr_type_antisymmetric)
+            CPASSERT(my_ncol == fm%matrix_struct%ncol_global)
+            routing => local_plan
+            IF (PRESENT(plan)) routing => plan
+            CALL exchange_dbcsr_to_fm_sym(matrix, fm%matrix_struct, routing, validate_plan)
+            nrecv = SUM(routing%recv_count)
+            fm%local_data(:, :) ${field}$ = 0.0_dp
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(fm, routing, nrecv) PRIVATE(k)
+            DO k = 1, nrecv
+               fm%local_data(routing%recv_index(1, k), routing%recv_index(2, k)) ${field}$ = routing%recv_values(k)
+            END DO
+!$OMP END PARALLEL DO
+            CALL timestop(handle)
+            RETURN
+         END SELECT
+
+         ! Other matrix types use the uncached redistribution path.
+         IF (PRESENT(plan)) plan = dbcsr_fm_copy_plan_type()
+
+         ! info about the full matrix
+         nrow_block = fm%matrix_struct%nrow_block
+         ncol_block = fm%matrix_struct%ncol_block
+
+         ! Convert DBCSR to a block-cyclic
+         NULLIFY (col_blk_size, row_blk_size)
+         CALL dbcsr_distribution_get(dist, group=group_handle, nprows=nprows, npcols=npcols)
+         CALL dbcsr_create_dist_block_cyclic(bc_dist, &
+                                             nrows=nfullrows_total, ncolumns=nfullcols_total, &
+                                             nrow_block=nrow_block, ncol_block=ncol_block, &
+                                             group_handle=group_handle, nprows=nprows, npcols=npcols, &
+                                             row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size)
+
+         CALL dbcsr_create(bc_mat, "Block-cyclic"//name, bc_dist, &
+                           dbcsr_type_no_symmetry, row_blk_size, col_blk_size, reuse_arrays=.TRUE.)
+         CALL dbcsr_distribution_release(bc_dist)
+
+         IF (dbcsr_get_matrix_type(matrix) == dbcsr_type_no_symmetry) THEN
+            CALL dbcsr_complete_redistribute(matrix, bc_mat)
+         ELSE
+            CALL dbcsr_create(matrix_nosym, template=matrix, matrix_type=dbcsr_type_no_symmetry)
+            CALL dbcsr_desymmetrize(matrix, matrix_nosym)
+            CALL dbcsr_complete_redistribute(matrix_nosym, bc_mat)
+            CALL dbcsr_release(matrix_nosym)
+         END IF
+
+         CALL copy_dbcsr_to_${name}$_bc(bc_mat, fm)
+
+         CALL dbcsr_release(bc_mat)
+
          CALL timestop(handle)
-         RETURN
-      END SELECT
+      END SUBROUTINE copy_dbcsr_to_${name}$
 
-      ! Other matrix types use the uncached redistribution path.
-      IF (PRESENT(plan)) plan = dbcsr_fm_copy_plan_type()
+! **************************************************************************************************
+!> \brief Copy a DBCSR_BLACS matrix to a BLACS matrix
+!> \param bc_mat DBCSR matrix
+!> \param[out] fm             full matrix
+! **************************************************************************************************
+      SUBROUTINE copy_dbcsr_to_${name}$_bc(bc_mat, fm)
+         TYPE(dbcsr_type), INTENT(IN)                       :: bc_mat
+         TYPE(${fmtype}$), INTENT(INOUT)                    :: fm
 
-      ! info about the full matrix
-      nrow_block = fm%matrix_struct%nrow_block
-      ncol_block = fm%matrix_struct%ncol_block
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_dbcsr_to_${name}$_bc'
 
-      ! Convert DBCSR to a block-cyclic
-      NULLIFY (col_blk_size, row_blk_size)
-      CALL dbcsr_distribution_get(dist, group=group_handle, nprows=nprows, npcols=npcols)
-      CALL dbcsr_create_dist_block_cyclic(bc_dist, &
-                                          nrows=nfullrows_total, ncolumns=nfullcols_total, &
-                                          nrow_block=nrow_block, ncol_block=ncol_block, &
-                                          group_handle=group_handle, nprows=nprows, npcols=npcols, &
-                                          row_blk_sizes=row_blk_size, col_blk_sizes=col_blk_size)
+         INTEGER                                            :: col, handle, ncol_local, row
+         INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, first_row, last_col, last_row
+         REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dbcsr_block
+         TYPE(dbcsr_iterator_type)                          :: iter
 
-      CALL dbcsr_create(bc_mat, "Block-cyclic"//name, bc_dist, &
-                        dbcsr_type_no_symmetry, row_blk_size, col_blk_size, reuse_arrays=.TRUE.)
-      CALL dbcsr_distribution_release(bc_dist)
+         CALL timeset(routineN, handle)
 
-      IF (dbcsr_get_matrix_type(matrix) == dbcsr_type_no_symmetry) THEN
-         CALL dbcsr_complete_redistribute(matrix, bc_mat)
-      ELSE
-         CALL dbcsr_create(matrix_nosym, template=matrix, matrix_type=dbcsr_type_no_symmetry)
-         CALL dbcsr_desymmetrize(matrix, matrix_nosym)
-         CALL dbcsr_complete_redistribute(matrix_nosym, bc_mat)
-         CALL dbcsr_release(matrix_nosym)
-      END IF
+         CALL calculate_fm_block_ranges(bc_mat, first_row, last_row, first_col, last_col, &
+                                        ncol_local=ncol_local)
 
-      CALL copy_dbcsr_to_fm_bc(bc_mat, fm)
+         ! Now copy data to the FM matrix, leaving columns beyond bc_mat untouched.
+         IF (ncol_local > 0) fm%local_data(:, 1:ncol_local) ${field}$ = 0.0_dp
+!$OMP PARALLEL DEFAULT(NONE) PRIVATE(iter, row, col, dbcsr_block) &
+!$OMP SHARED(bc_mat, last_row, first_row, last_col, first_col, fm)
+         CALL dbcsr_iterator_readonly_start(iter, bc_mat)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, row, col, dbcsr_block)
+            ASSOCIATE (tile => fm%local_data(first_row(row):last_row(row), first_col(col):last_col(col)))
+               tile${field}$ = dbcsr_block(:, :)
+            END ASSOCIATE
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+!$OMP END PARALLEL
 
-      CALL dbcsr_release(bc_mat)
+         CALL timestop(handle)
+      END SUBROUTINE copy_dbcsr_to_${name}$_bc
 
-      CALL timestop(handle)
-   END SUBROUTINE copy_dbcsr_to_fm
+   #:endfor
 
 ! **************************************************************************************************
 !> \brief Send S/A values using a routing plan, checking the block sequence while packing.
 !>        Mutable sources require a collective check before using the cached routing.
 !> \param matrix symmetric or antisymmetric DBCSR workspace
-!> \param fm full matrix on the source communicator
+!> \param fms destination layout on the source communicator
 !> \param plan reusable routing and buffers; no outstanding communication on return
 !> \param check_plan rebuild collectively if the source layout, FM structure or threads change
 ! **************************************************************************************************
-   SUBROUTINE copy_dbcsr_to_fm_sym(matrix, fm, plan, check_plan)
+   SUBROUTINE exchange_dbcsr_to_fm_sym(matrix, fms, plan, check_plan)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm
+      TYPE(cp_fm_struct_type), POINTER, INTENT(IN)       :: fms
       TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT)       :: plan
       LOGICAL, INTENT(IN)                                :: check_plan
 
       INTEGER                                            :: attempt, col, col_offset, i, iblock, j, &
-                                                            k, mirror, ncol, nrecv, nrow, &
+                                                            k, mirror, ncol, nrow, &
                                                             nthreads, pos, rebuild, row, &
                                                             row_offset, thread
       LOGICAL                                            :: block_matches, layout_matches, transposed
@@ -579,13 +610,13 @@ CONTAINS
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      IF (.NOT. ALLOCATED(plan%thread)) CALL dbcsr_to_fm_plan_create(matrix, fm, plan)
-      para_env => fm%matrix_struct%context%para_env
+      IF (.NOT. ALLOCATED(plan%thread)) CALL dbcsr_to_fm_plan_create(matrix, fms, plan)
+      para_env => fms%context%para_env
       symmetry_sign = 1.0_dp
       IF (dbcsr_get_matrix_type(matrix) == dbcsr_type_antisymmetric) symmetry_sign = -1.0_dp
 
       DO attempt = 1, 2
-         layout_matches = ASSOCIATED(plan%matrix_struct, fm%matrix_struct) .AND. &
+         layout_matches = ASSOCIATED(plan%matrix_struct, fms) .AND. &
                           plan%matrix_type == dbcsr_get_matrix_type(matrix)
          rebuild = 0
 !$OMP PARALLEL DEFAULT(NONE) SHARED(matrix, plan, symmetry_sign, layout_matches) &
@@ -637,33 +668,25 @@ CONTAINS
          IF (check_plan) CALL para_env%max(rebuild)
          IF (rebuild == 0) EXIT
          CPASSERT(check_plan .AND. attempt == 1)
-         CALL dbcsr_to_fm_plan_create(matrix, fm, plan)
+         CALL dbcsr_to_fm_plan_create(matrix, fms, plan)
       END DO
 
       ! Counts and destination indices were exchanged once when the plan was built.
       CALL para_env%alltoall(plan%send_values, plan%send_count, plan%send_disp, &
                              plan%recv_values, plan%recv_count, plan%recv_disp)
-      nrecv = SUM(plan%recv_count)
-      fm%local_data = 0.0_dp
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(fm, plan, nrecv) PRIVATE(k)
-      DO k = 1, nrecv
-         fm%local_data(plan%recv_index(1, k), plan%recv_index(2, k)) = plan%recv_values(k)
-      END DO
-!$OMP END PARALLEL DO
-
-   END SUBROUTINE copy_dbcsr_to_fm_sym
+   END SUBROUTINE exchange_dbcsr_to_fm_sym
 
 ! **************************************************************************************************
 !> \brief Cache source-to-packet slots and destination FM indices, not source pointers.
 !>        Counting and indexing use the same static DBCSR thread assignment. The
 !>        plan is valid only while that assignment and both matrix layouts are fixed.
 !> \param matrix symmetric or antisymmetric DBCSR workspace
-!> \param fm destination full matrix
+!> \param fms destination full-matrix layout
 !> \param plan new routing plan
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_to_fm_plan_create(matrix, fm, plan)
+   SUBROUTINE dbcsr_to_fm_plan_create(matrix, fms, plan)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm
+      TYPE(cp_fm_struct_type), POINTER, INTENT(IN)       :: fms
       TYPE(dbcsr_fm_copy_plan_type), INTENT(OUT)         :: plan
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_to_fm_plan_create'
@@ -678,12 +701,10 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nblocks
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: send_index
       LOGICAL                                            :: transposed
-      TYPE(cp_fm_struct_type), POINTER                   :: fms
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
-      fms => fm%matrix_struct
       plan%matrix_struct => fms
       plan%matrix_type = dbcsr_get_matrix_type(matrix)
       para_env => fms%context%para_env
@@ -789,43 +810,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE dbcsr_to_fm_plan_create
-
-! **************************************************************************************************
-!> \brief Copy a DBCSR_BLACS matrix to a BLACS matrix
-!> \param bc_mat DBCSR matrix
-!> \param[out] fm             full matrix
-! **************************************************************************************************
-   SUBROUTINE copy_dbcsr_to_fm_bc(bc_mat, fm)
-      TYPE(dbcsr_type), INTENT(IN)                       :: bc_mat
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_dbcsr_to_fm_bc'
-
-      INTEGER                                            :: col, handle, ncol_local, row
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_col, first_row, last_col, last_row
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dbcsr_block, fm_block
-      TYPE(dbcsr_iterator_type)                          :: iter
-
-      CALL timeset(routineN, handle)
-
-      CALL calculate_fm_block_ranges(bc_mat, first_row, last_row, first_col, last_col, &
-                                     ncol_local=ncol_local)
-
-      ! Now copy data to the FM matrix, leaving columns beyond bc_mat untouched.
-      fm_block => fm%local_data
-      IF (ncol_local > 0) fm_block(:, 1:ncol_local) = 0.0_dp
-!$OMP PARALLEL DEFAULT(NONE) PRIVATE(iter, row, col, dbcsr_block) &
-!$OMP SHARED(bc_mat, last_row, first_row, last_col, first_col, fm_block)
-      CALL dbcsr_iterator_readonly_start(iter, bc_mat)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, row, col, dbcsr_block)
-         fm_block(first_row(row):last_row(row), first_col(col):last_col(col)) = dbcsr_block(:, :)
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-!$OMP END PARALLEL
-
-      CALL timestop(handle)
-   END SUBROUTINE copy_dbcsr_to_fm_bc
 
 ! **************************************************************************************************
 !> \brief Helper routine used to copy blocks from DBCSR into FM matrices and vice versa

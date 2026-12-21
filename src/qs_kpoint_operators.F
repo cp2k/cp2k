@@ -17,13 +17,14 @@
 MODULE qs_kpoint_operators
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
-                                              cp_cfm_to_fm,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_init_p,&
                                               dbcsr_p_type,&
                                               dbcsr_set,&
                                               dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr_bc
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_im_to_dbcsr_bc,&
+                                              copy_cfm_re_to_dbcsr_bc,&
+                                              copy_fm_to_dbcsr_bc
    USE cp_fm_pool_types,                ONLY: fm_pool_get_el_struct
    USE cp_fm_struct,                    ONLY: cp_fm_struct_equivalent,&
                                               cp_fm_struct_type
@@ -809,17 +810,11 @@ CONTAINS
       TYPE(kpoint_ot_operator_type), INTENT(IN)          :: cache
       TYPE(dbcsr_type), POINTER                          :: matrix_re, matrix_im
 
-      TYPE(cp_fm_type)                                   :: part
-
       CALL dbcsr_init_p(matrix_re)
       CALL dbcsr_init_p(matrix_im)
       IF (ASSOCIATED(cache%cfm%matrix_struct)) THEN
-         CALL cp_fm_create(part, cache%cfm%matrix_struct)
-         CALL cp_cfm_to_fm(cache%cfm, mtargetr=part)
-         CALL copy_fm_to_dbcsr_bc(part, matrix_re)
-         CALL cp_cfm_to_fm(cache%cfm, mtargeti=part)
-         CALL copy_fm_to_dbcsr_bc(part, matrix_im)
-         CALL cp_fm_release(part)
+         CALL copy_cfm_re_to_dbcsr_bc(cache%cfm, matrix_re)
+         CALL copy_cfm_im_to_dbcsr_bc(cache%cfm, matrix_im)
       ELSE
          CPASSERT(ASSOCIATED(cache%fm%matrix_struct))
          CALL copy_fm_to_dbcsr_bc(cache%fm, matrix_re)
