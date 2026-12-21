@@ -2524,6 +2524,7 @@ CONTAINS
             END DO
          END DO
          CALL trafo_V_xc_R_to_kp(bs_env, kpoints_scf, matrix_v_xc)
+         CALL dbcsr_deallocate_matrix_set(matrix_v_xc)
       END IF
       dft_control%nimages = nimages
 
@@ -3722,7 +3723,7 @@ CONTAINS
 !> \brief Transform the XC potential and project it onto the scalar orbitals at each k point.
 !> \param bs_env target orbitals and diagonal XC matrix elements
 !> \param kpoints_scf SCF image mapping
-!> \param matrix_v_xc real-space XC potential, released after capture
+!> \param matrix_v_xc real-space XC potential
 ! **************************************************************************************************
    SUBROUTINE trafo_V_xc_R_to_kp(bs_env, kpoints_scf, matrix_v_xc)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -3737,7 +3738,6 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL prepare_bandstructure_transform(transform, matrix_v_xc, kpoints_scf, bs_env)
-      CALL dbcsr_deallocate_matrix_set(matrix_v_xc)
 
       ALLOCATE (bs_env%v_xc_n(bs_env%n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin))
       DO ispin = 1, bs_env%n_spin
