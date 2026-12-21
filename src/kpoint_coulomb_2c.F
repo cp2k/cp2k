@@ -1735,7 +1735,9 @@ CONTAINS
       n_opt = 0
       DO i = 1, SIZE(contraction)
          CPASSERT(SIZE(contraction(i)%array, 1) == bf_end(i) - bf_start(i) + 1)
-         ALLOCATE (transforms(i)%U, SOURCE=CMPLX(contraction(i)%array, 0.0_dp, KIND=dp))
+         ! no ALLOCATE with SOURCE=CMPLX(...) here: internal compiler error of ifort 2021.13
+         ALLOCATE (transforms(i)%U(SIZE(contraction(i)%array, 1), SIZE(contraction(i)%array, 2)))
+         transforms(i)%U(:, :) = CMPLX(contraction(i)%array, 0.0_dp, KIND=dp)
          n_opt = n_opt + SIZE(contraction(i)%array, 2)
       END DO
    END SUBROUTINE init_atom_transforms
