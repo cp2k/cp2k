@@ -365,32 +365,21 @@ CONTAINS
 !> \param atom_j ...
 !> \param atom_k ...
 !> \param atom_i ...
-!> \param sum_images sum the images along the periodic axes; .FALSE.: R = S = 0
 !> \param any_kept .TRUE. if an image triple passed the kind-radius screen
 ! **************************************************************************************************
    SUBROUTINE three_centre_integrals_of_atom_triple_images(int_3c, ctx, ws, atom_j, atom_k, &
-                                                           atom_i, sum_images, any_kept)
+                                                           atom_i, any_kept)
 
       REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
-      LOGICAL, INTENT(IN)                                :: sum_images
       LOGICAL, INTENT(OUT)                               :: any_kept
 
       INTEGER                                            :: i_R, i_S, n_img, n_R, n_S
-      LOGICAL                                            :: screened
       REAL(KIND=dp)                                      :: djk, kind_radius_i, kind_radius_j, &
                                                             kind_radius_k, radius_jk
       REAL(KIND=dp), DIMENSION(3)                        :: ri
-
-      ! R = S = 0: the single triple of the reference cell
-      IF (.NOT. sum_images) THEN
-         CALL three_centre_integrals_of_atom_triple(int_3c, ctx, ws, atom_j, atom_k, atom_i, &
-                                                    screened=screened)
-         any_kept = .NOT. screened
-         RETURN
-      END IF
 
       IF (ctx%op_ij == do_potential_coulomb) THEN
          CALL cp_abort(__LOCATION__, &
@@ -407,6 +396,14 @@ CONTAINS
       CALL collect_atom_images(ctx, pbc(ctx%particle_set(atom_k)%r(1:3), ctx%cell), ri, &
                                kind_radius_k + kind_radius_i + ctx%dr_ik, ws%r_k, ws%d_ik, n_S)
 
+      ! Pair arrays with room for all n_R n_S pairs
+      IF (ALLOCATED(ws%img_dist)) THEN
+         IF (SIZE(ws%img_dist, 2) < n_R*n_S) DEALLOCATE (ws%img_rj, ws%img_rk, ws%img_dist)
+      END IF
+      IF (.NOT. ALLOCATED(ws%img_dist)) THEN
+         ALLOCATE (ws%img_rj(3, n_R*n_S), ws%img_rk(3, n_R*n_S), ws%img_dist(3, n_R*n_S))
+      END IF
+
       ! The pairs (R, S) that also pass |R_k + S − R_j − R| ≤ r_j + r_k + dr_jk, R outer, S inner
       radius_jk = kind_radius_j + kind_radius_k + ctx%dr_jk
       n_img = 0
@@ -414,11 +411,6 @@ CONTAINS
          DO i_S = 1, n_S
             djk = NORM2(ws%r_k(:, i_S) - ws%r_j(:, i_R))
             IF (radius_jk < djk) CYCLE
-            IF (.NOT. ALLOCATED(ws%img_dist)) THEN
-               CALL grow_image_pairs(ws, n_img)
-            ELSE IF (n_img == SIZE(ws%img_dist, 2)) THEN
-               CALL grow_image_pairs(ws, n_img)
-            END IF
             n_img = n_img + 1
             ws%img_rj(:, n_img) = ws%r_j(:, i_R)
             ws%img_rk(:, n_img) = ws%r_k(:, i_S)
@@ -482,40 +474,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE collect_atom_images
-
-! **************************************************************************************************
-!> \brief Doubles the image-pair arrays of the workspace (img_rj, img_rk, img_dist), keeping the
-!>        first n_keep pairs.
-!> \param ws per-thread workspace
-!> \param n_keep number of pairs stored so far
-! **************************************************************************************************
-   SUBROUTINE grow_image_pairs(ws, n_keep)
-
-      TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
-      INTEGER, INTENT(IN)                                :: n_keep
-
-      INTEGER, PARAMETER                                 :: min_image_pairs = 64
-
-      INTEGER(KIND=int_8)                                :: n_new
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dist_new, rj_new, rk_new
-
-      ! min_image_pairs: number of image pairs of the first allocation
-      n_new = MAX(INT(min_image_pairs, int_8), 2_int_8*INT(n_keep, int_8))
-      IF (n_new > INT(HUGE(n_keep), int_8)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Three-centre integrals: too many lattice-image pairs (R, S) for one atom triple")
-      END IF
-      ALLOCATE (rj_new(3, n_new), rk_new(3, n_new), dist_new(3, n_new))
-      IF (n_keep > 0) THEN
-         rj_new(:, 1:n_keep) = ws%img_rj(:, 1:n_keep)
-         rk_new(:, 1:n_keep) = ws%img_rk(:, 1:n_keep)
-         dist_new(:, 1:n_keep) = ws%img_dist(:, 1:n_keep)
-      END IF
-      CALL MOVE_ALLOC(rj_new, ws%img_rj)
-      CALL MOVE_ALLOC(rk_new, ws%img_rk)
-      CALL MOVE_ALLOC(dist_new, ws%img_dist)
-
-   END SUBROUTINE grow_image_pairs
 
 ! **************************************************************************************************
 !> \brief Set-triple loop shared by the 3c block builders: for every (iset, jset, kset)

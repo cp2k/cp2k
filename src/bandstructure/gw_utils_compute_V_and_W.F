@@ -250,12 +250,7 @@ CONTAINS
          END DO
       END IF
 
-      ! 4. W_f(iω = 0) = Σ_i w⁰_i W_f(iτ_i) for the post-GW consumers; the file is the RT-BSE restart's.
-      !    Not with the AO head, whose W(0) lacks the 2D correction
-      IF (bs_env%rtp_method == rtp_method_bse .OR. bs_env%rtp_method == rtp_method_bse_linearized .OR. &
-          bs_env%keep_W_freq_zero) THEN
-         CPASSERT(.NOT. bs_env%q0_corr%ao_head)
-      END IF
+      ! 4. W_f(iω = 0) = Σ_i w⁰_i W_f(iτ_i) for the post-GW consumers; the file is the RT-BSE restart's
       IF (bs_env%rtp_method == rtp_method_bse .OR. &
           bs_env%rtp_method == rtp_method_bse_linearized) THEN
          CALL sum_W_MIC_freq_zero(bs_env, fm_W_time)
@@ -930,7 +925,7 @@ CONTAINS
    END FUNCTION restart_file_name
 
 ! **************************************************************************************************
-!> \brief Name of a GW restart matrix: with bs_env%restart_ao_head, W(iτ) and Σ^c(±iτ) without the
+!> \brief Name of a GW restart matrix: with bs_env%q0_corr%ao_head, W(iτ) and Σ^c(±iτ) without the
 !>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with the AO head the tag _ao_head.
 !> \param bs_env band-structure environment
 !> \param mat_name plain matrix name, e.g. W_time_name
@@ -946,7 +941,7 @@ CONTAINS
 
       ! tags: files without the 2D head in W (wo_head), Σ^c(iω = 0) with the AO head (ao_head)
       name = mat_name
-      IF (bs_env%restart_ao_head) THEN
+      IF (bs_env%q0_corr%ao_head) THEN
          SELECT CASE (mat_name)
          CASE (W_time_name, Sigma_p_name, Sigma_n_name)
             name = TRIM(mat_name)//wo_head_tag

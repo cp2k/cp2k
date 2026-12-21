@@ -234,6 +234,15 @@ CONTAINS
 
       CALL read_gw_input_parameters(qs_env, bs_env, bs_sec, rpa_sec)
 
+      ! GPW slab with the Γ-point W: the head and zone remainder of the 2D Γ-point correction
+      ! enter Σ^c in the AO basis, not W, so W(iω = 0) of PROPERTIES%BSE lacks them
+      bs_env%q0_corr%ao_head = q0_corr_ao_head_wanted(qs_env, bs_env)
+      IF (bs_env%q0_corr%ao_head .AND. bs_env%keep_W_freq_zero) THEN
+         CALL cp_abort(__LOCATION__, "Gamma-only GW of a slab with GPW: BSE is not available, "// &
+                       "because the 2D Gamma-point correction is added to the self-energy and "// &
+                       "W at zero frequency does not contain it.")
+      END IF
+
       CALL print_header_and_input_parameters(bs_env)
 
       CALL set_heuristic_parameters(bs_env, qs_env)
@@ -320,7 +329,7 @@ CONTAINS
          END IF
          CALL q0_corr_commutator_matrices(qs_env, bs_env%q0_corr%mat_commutator)
          ! GPW slab: E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, on the SCF grid (released below)
-         IF (q0_corr_ao_head_wanted(qs_env, bs_env)) CALL q0_corr_ao_form_factors(qs_env, bs_env)
+         IF (bs_env%q0_corr%ao_head) CALL q0_corr_ao_form_factors(qs_env, bs_env)
       END IF
 
       ! Free memory in qs_env. SCF real-space grids, task  lists, neighbor
@@ -2362,10 +2371,10 @@ CONTAINS
                WRITE (bs_env%unit_nr, '(T2,A,T71,ES10.2)') &
                   'RI metric: ε of the smooth regularized inverse', bs_env%regularization_RI
                IF (bs_env%do_periodic) THEN
-                  WRITE (bs_env%unit_nr, '(T2,A,T72,ES10.2)') &
+                  WRITE (bs_env%unit_nr, '(T2,A,T71,ES10.2)') &
                      'RI metric: relative eigenvalue cut of the Γ-point correction', &
                      metric_cut_q0_correction
-                  WRITE (bs_env%unit_nr, '(T2,A,T72,I10)') &
+                  WRITE (bs_env%unit_nr, '(T2,A,T71,I10)') &
                      'RI metric: auxiliary functions not used by the Γ-point correction', &
                      n_removed_corr
                END IF
@@ -3143,9 +3152,6 @@ CONTAINS
       WRITE (prefix, '(2A)') TRIM(project_name), "-RESTART_"
       bs_env%prefix = prefix
 
-      ! GPW slab with the Γ-point W: restart files of W and Σ^c with names of their own
-      bs_env%restart_ao_head = q0_corr_ao_head_wanted(qs_env, bs_env)
-
       bs_env%all_W_exist = .TRUE.
 
       DO i_t_or_w = 1, num_time_freq_points
@@ -3205,7 +3211,7 @@ CONTAINS
       ! Tensor GW with the 3D Γ-point W or the 2D head in the AO basis: the Γ-point correction of
       ! Σ^c needs χ(iτ) also when all W(iτ) are read, so χ is still read or computed per time point.
       chi_for_q0_corr = bs_env%gw_implementation == tensor_Gamma .AND. bs_env%gamma_point_W .AND. &
-                        (ALL(bs_env%periodic == 1) .OR. q0_corr_ao_head_wanted(qs_env, bs_env))
+                        (ALL(bs_env%periodic == 1) .OR. bs_env%q0_corr%ao_head)
       IF (bs_env%all_W_exist .AND. .NOT. chi_for_q0_corr) THEN
          bs_env%read_chi(:) = .FALSE.
          bs_env%calc_chi(:) = .FALSE.

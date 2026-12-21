@@ -372,12 +372,7 @@ CONTAINS
             ! 2D head of the Γ-point correction in the AO basis (GPW slab) at this τ:
             ! Σ^c(−i|τ|) −= ΔS[G^occ] (FM sector 2), Σ^c(+i|τ|) += ΔS[G^vir] (FM sector 1)
             IF (bs_env%q0_corr%ao_head) THEN
-               IF (PRESENT(mo_diag)) THEN
-                  CALL q0_corr_ao_head_sigma(bs_env, i_t, tau, ispin, fm_Sigma_pair(2), fm_Sigma_pair(1), 1.0_dp)
-               ELSE
-                  CALL q0_corr_ao_head_sigma(bs_env, i_t, tau, ispin, fm_Sigma_c_Gamma_time(i_t, 2, ispin), &
-                                             fm_Sigma_c_Gamma_time(i_t, 1, ispin), 1.0_dp)
-               END IF
+               CALL q0_corr_ao_head_sigma(bs_env, i_t, tau, ispin, fm_Sigma_pair(2), fm_Sigma_pair(1), 1.0_dp)
             END IF
 
             ! Report the first-time outputs before releasing the current DBCSR pair.

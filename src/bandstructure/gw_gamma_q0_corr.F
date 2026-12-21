@@ -94,9 +94,6 @@ MODULE gw_gamma_q0_corr
    ! Largest deviation of the overlap integrated on the real-space grid from S
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_ao_overlap = 1.0E-3_dp
 
-   ! Relative tolerance of the node κ of the AO form factors against sqrt(π/A)
-   REAL(KIND=dp), PARAMETER, PRIVATE :: eps_q_node = 1.0E-10_dp
-
    PUBLIC :: q0_corr_init, &
              q0_corr_commutator_matrices, &
              q0_corr_build_coulomb_maps, &
@@ -186,7 +183,7 @@ CONTAINS
 !>          F_density = M⁺_c Π V_b^(1/2) ,    G_extern = V(0) Π V_b^(−1/2) ,
 !>
 !>        with Π_PQ = δ_PQ − ĉ_P ĉ_Q (slab, wire) or Π = 1 (bulk) and V_b^(±1/2) restricted to the
-!>        eigenvalues λ > eps_null_V_b λ_max.
+!>        eigenvalues λ > eps_null_V_b λ_max. GPW slab (qc%ao_head, no wings): no G_extern.
 !> \param qs_env QS environment, for the 2c Coulomb integrals and the RI_AUX basis
 !> \param bs_env band-structure environment; fills bs_env%q0_corr (charge, maps)
 ! **************************************************************************************************
@@ -266,13 +263,15 @@ CONTAINS
       CALL cp_fm_to_fm(fm_vec, fm_work)
       CALL cp_fm_column_scale(fm_work, scaling)
       CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_sqrt)
-      ! V_b^(-1/2) = (U diag(λ^(-1/2))) Uᵀ on the same retained subspace
-      CALL cp_fm_create(fm_inv_sqrt, bs_env%fm_struct_RI_RI)
-      scaling(:) = 0.0_dp
-      WHERE (eigenvalues > cut) scaling = 1.0_dp/SQRT(eigenvalues)
-      CALL cp_fm_to_fm(fm_vec, fm_work)
-      CALL cp_fm_column_scale(fm_work, scaling)
-      CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_inv_sqrt)
+      ! V_b^(-1/2) = (U diag(λ^(-1/2))) Uᵀ on the same retained subspace (wings only)
+      IF (.NOT. qc%ao_head) THEN
+         CALL cp_fm_create(fm_inv_sqrt, bs_env%fm_struct_RI_RI)
+         scaling(:) = 0.0_dp
+         WHERE (eigenvalues > cut) scaling = 1.0_dp/SQRT(eigenvalues)
+         CALL cp_fm_to_fm(fm_vec, fm_work)
+         CALL cp_fm_column_scale(fm_work, scaling)
+         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_inv_sqrt)
+      END IF
       CALL cp_fm_release(fm_vec)
       CALL cp_fm_release(fm_Vb)
       DEALLOCATE (eigenvalues, scaling)
@@ -282,16 +281,18 @@ CONTAINS
       CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_sqrt, 0.0_dp, fm_work)
       ! F_density = M⁺_c (Π V_b^(1/2))
       CALL q0_corr_minv_c_fm(bs_env, fm_work, qc%fm_F_density)
-      ! G_extern = V(0) Π V_b^(−1/2), the full V(0) on the left, no metric inverse.
-      CALL cp_fm_create(qc%fm_G_extern, bs_env%fm_struct_RI_RI)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_inv_sqrt, 0.0_dp, fm_work)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_work, &
-                         0.0_dp, qc%fm_G_extern)
+      ! G_extern = V(0) Π V_b^(−1/2), the full V(0) on the left, no metric inverse (wings only).
+      IF (.NOT. qc%ao_head) THEN
+         CALL cp_fm_create(qc%fm_G_extern, bs_env%fm_struct_RI_RI)
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_inv_sqrt, 0.0_dp, fm_work)
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_work, &
+                            0.0_dp, qc%fm_G_extern)
+         CALL cp_fm_release(fm_inv_sqrt)
+      END IF
 
       CALL cp_fm_release(fm_Pi)
       CALL cp_fm_release(fm_work)
       CALL cp_fm_release(fm_sqrt)
-      CALL cp_fm_release(fm_inv_sqrt)
 
       qc%wall_time = qc%wall_time + m_walltime() - t_start
       CALL timestop(handle)
@@ -1077,8 +1078,8 @@ CONTAINS
             A_at = (I_glob - 1)/3 + 1
             k = MOD(I_glob - 1, 3) + 1
             ! head block, symmetrized over the two orderings of the atom pair
-            CALL q0_corr_head_element(qc, A_at, B_at, k, l, 1, n_w, .FALSE., v_ab)
-            CALL q0_corr_head_element(qc, B_at, A_at, l, k, 1, n_w, .FALSE., v_ba)
+            CALL q0_corr_head_element(qc, A_at, B_at, k, l, 1, n_w, v_ab)
+            CALL q0_corr_head_element(qc, B_at, A_at, l, k, 1, n_w, v_ba)
             DO i_t = 1, n_out
                fm_K_aa(i_t)%local_data(i_row, i_col) = 0.5_dp*inv_A*SUM(qc%w2t(i_t, :)*(v_ab + v_ba))
             END DO
@@ -1573,9 +1574,10 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief AO form factors of the 2D head, E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, κ = sqrt(π/A),
 !>        integrated on the real-space grid of the SCF, E^n_λσ = Σ_r ϕ_λ(r) [v(r) ΔV] ϕ_σ(r); needs the
-!>        SCF grids and task lists. Checks v = 1 against S; sets qc%ao_head and qc%q_node = κ.
+!>        SCF grids and task lists. Checks v = 1 against S.
 !> \param qs_env QS environment (pw_env, task list, overlap, neighbor list, particles, cell)
-!> \param bs_env band-structure environment; fills bs_env%q0_corr%fm_ao_form
+!> \param bs_env band-structure environment with bs_env%q0_corr%ao_head; fills bs_env%q0_corr%fm_ao_form
+!>        and the slab axes %i_par, %i_normal
 ! **************************************************************************************************
    SUBROUTINE q0_corr_ao_form_factors(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -1585,14 +1587,12 @@ CONTAINS
 
       CHARACTER(LEN=256)                                 :: message
       INTEGER                                            :: handle, i, i_normal, i_v, j, k
-      INTEGER, DIMENSION(2)                              :: i_par
       INTEGER, DIMENSION(2, 3)                           :: bo
       INTEGER, DIMENSION(3)                              :: lb
-      REAL(KIND=dp)                                      :: area, dvol, dz, l_z, max_dev, &
+      REAL(KIND=dp)                                      :: area, dvol, dz, kappa, l_z, max_dev, &
                                                             start_time, z_sheet
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diag_1, diag_2, diag_s, z_atom
-      REAL(KIND=dp), DIMENSION(3)                        :: a_1, a_2
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: dh
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diag_1, diag_2, diag_s
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: b_recip, dh
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type)                                 :: mat_v
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -1612,21 +1612,18 @@ CONTAINS
       NULLIFY (pw_env, matrix_s, sab_orb, particle_set, cell, dft_control, auxbas_pw_pool)
       CALL get_qs_env(qs_env, pw_env=pw_env, matrix_s=matrix_s, sab_orb=sab_orb, &
                       particle_set=particle_set, cell=cell, dft_control=dft_control)
+      CPASSERT(qc%ao_head)
       CPASSERT(dft_control%qs_control%gpw)
       CPASSERT(dft_control%nimages == 1)
 
-      ! node κ = sqrt(π/A), A = |a_{i_par(1)} × a_{i_par(2)}| the cell area
-      CALL q0_corr_slab_axes(cell%perd, i_par, i_normal)
-      a_1(:) = cell%hmat(:, i_par(1))
-      a_2(:) = cell%hmat(:, i_par(2))
-      area = NORM2([a_1(2)*a_2(3) - a_1(3)*a_2(2), a_1(3)*a_2(1) - a_1(1)*a_2(3), &
-                    a_1(1)*a_2(2) - a_1(2)*a_2(1)])
-      qc%q_node = SQRT(pi/area)
+      ! node κ = sqrt(π/A), A the cell area; slab axes as in q0_corr_init
+      CALL q0_corr_slab_axes(bs_env%periodic, qc%i_par, qc%i_normal)
+      i_normal = qc%i_normal
+      CALL q0_corr_cell_geometry(bs_env, .TRUE., area, b_recip)
+      kappa = SQRT(pi/area)
 
       ! sheet plane z_s and period l_z along the normal
-      ALLOCATE (z_atom(SIZE(particle_set)))
-      CALL slab_atom_heights(particle_set, cell, z_atom, z_sheet)
-      DEALLOCATE (z_atom)
+      CALL slab_atom_heights(particle_set, cell, z_sheet=z_sheet)
       l_z = cell%hmat(i_normal, i_normal)
 
       ! grid function on the auxiliary basis grid, point (n_1, n_2, n_3) at Σ_d dh(:, d) (n_d − lb_d)
@@ -1654,7 +1651,7 @@ CONTAINS
                   dz = dh(i_normal, 1)*REAL(i - lb(1), dp) + dh(i_normal, 2)*REAL(j - lb(2), dp) + &
                        dh(i_normal, 3)*REAL(k - lb(3), dp) - z_sheet
                   dz = dz - l_z*ANINT(dz/l_z)
-                  v_rspace%array(i, j, k) = EXP(-REAL(i_v, dp)*qc%q_node*ABS(dz))*dvol
+                  v_rspace%array(i, j, k) = EXP(-REAL(i_v, dp)*kappa*ABS(dz))*dvol
                END DO
             END DO
          END DO
@@ -1692,7 +1689,6 @@ CONTAINS
       END IF
       DEALLOCATE (diag_s, diag_1, diag_2)
 
-      qc%ao_head = .TRUE.
       qc%wall_time = qc%wall_time + m_walltime() - start_time
 
       CALL timestop(handle)
@@ -1734,10 +1730,8 @@ CONTAINS
       start_time = m_walltime()
 
       qc => bs_env%q0_corr
-      CPASSERT(qc%ao_head .AND. qc%tables_at_outputs)
+      CPASSERT(qc%ao_head)
       CPASSERT(i_out >= 1 .AND. i_out <= SIZE(qc%K_head, 2))
-      ! the node of the AO form factors belongs to this cell area
-      CPASSERT(ABS(qc%q_node - SQRT(pi/qc%measure)) <= eps_q_node*qc%q_node)
       n_ao = bs_env%n_ao
 
       ! E^n C, n = 0, 1, 2, per spin, built at the first call
@@ -1745,13 +1739,13 @@ CONTAINS
 
       ! atom A(µ) of every AO and the runs of local rows (columns) on one atom
       ALLOCATE (atom_of_ao(n_ao))
-      DO i_atom = 1, SIZE(bs_env%i_ao_start_from_atom)
+      DO i_atom = 1, bs_env%n_atom
          atom_of_ao(bs_env%i_ao_start_from_atom(i_atom):bs_env%i_ao_end_from_atom(i_atom)) = i_atom
       END DO
       CALL cp_fm_get_info(fm_Sigma_neg, nrow_local=nrow_local, ncol_local=ncol_local, &
                           row_indices=row_indices, col_indices=col_indices)
-      CALL atom_runs(row_indices(1:nrow_local), atom_of_ao, rseg)
-      CALL atom_runs(col_indices(1:ncol_local), atom_of_ao, cseg)
+      CALL local_index_ranges_per_atom(row_indices(1:nrow_local), atom_of_ao, rseg)
+      CALL local_index_ranges_per_atom(col_indices(1:ncol_local), atom_of_ao, cseg)
 
       CALL cp_fm_create(fm_work, qc%fm_ao_form_mo(1, ispin)%matrix_struct)
       CALL cp_fm_create(fm_X, fm_Sigma_neg%matrix_struct)
@@ -1763,9 +1757,10 @@ CONTAINS
          CALL G_occ_vir_column_factors(bs_env, tau, ispin, i_sector == 1, first_mo, column_factors)
          IF (SIZE(column_factors) > 0) THEN
             ! ΔS = Σ_n K^(n) ∘ (E^n C f)(E^n C f)ᵀ
+            CALL cp_fm_set_all(fm_dS, 0.0_dp)
             DO n = 0, 2
                CALL build_ao_propagator(qc%fm_ao_form_mo(n + 1, ispin), column_factors, first_mo, fm_work, fm_X)
-               CALL kernel_times_product(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, n > 0, fm_dS)
+               CALL add_head_kernel_times_matrix(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, fm_dS)
             END DO
             IF (i_sector == 1) THEN
                CALL cp_fm_scale_and_add(1.0_dp, fm_Sigma_neg, -factor, fm_dS)
@@ -1825,7 +1820,7 @@ CONTAINS
 !> \param atom_of_ao atom of every AO
 !> \param seg run boundaries, allocated here
 ! **************************************************************************************************
-   SUBROUTINE atom_runs(indices, atom_of_ao, seg)
+   SUBROUTINE local_index_ranges_per_atom(indices, atom_of_ao, seg)
       INTEGER, DIMENSION(:), INTENT(IN)                  :: indices, atom_of_ao
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: seg
 
@@ -1844,29 +1839,26 @@ CONTAINS
       ALLOCATE (seg(n_seg + 1))
       seg(:) = start(1:n_seg + 1)
 
-   END SUBROUTINE atom_runs
+   END SUBROUTINE local_index_ranges_per_atom
 
 ! **************************************************************************************************
-!> \brief fm_acc = K_i^(n) ∘ X (or fm_acc += K_i^(n) ∘ X) on the local elements, with the node kernel
+!> \brief fm_acc += K_i^(n) ∘ X on the local elements, with the node kernel
 !>        K_i^(n)(A,B) = (1/A) ½ [k_i^(n)(A,B) + k_i^(n)(B,A)] of q0_corr_ao_head_sigma evaluated once
 !>        per pair of runs of local rows and columns on one atom each.
-!> \param qc Γ-point correction data (tables at the outputs, cell area, node κ)
+!> \param qc Γ-point correction data (tables at the outputs, cell area)
 !> \param i_out output i
 !> \param n interpolation node, 0, 1 or 2
 !> \param atom_of_ao atom of every AO
-!> \param rseg runs of local rows (atom_runs)
+!> \param rseg runs of local rows (local_index_ranges_per_atom)
 !> \param cseg runs of local columns
 !> \param fm_X X
-!> \param accumulate add to fm_acc instead of overwriting it
 !> \param fm_acc result, layout of fm_X
 ! **************************************************************************************************
-   SUBROUTINE kernel_times_product(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, accumulate, fm_acc)
+   SUBROUTINE add_head_kernel_times_matrix(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, fm_acc)
       TYPE(q0_corr_type), INTENT(IN)                     :: qc
       INTEGER, INTENT(IN)                                :: i_out, n
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_of_ao, rseg, cseg
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_X
-      LOGICAL, INTENT(IN)                                :: accumulate
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_acc
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_X, fm_acc
 
       INTEGER                                            :: A_at, B_at, c0, c1, i_pair, i_seg, &
                                                             j_seg, n_cseg, n_rseg, r0, r1
@@ -1881,7 +1873,7 @@ CONTAINS
 
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(dynamic, 16) &
 !$OMP          SHARED(n_rseg, n_cseg, rseg, cseg, row_indices, col_indices, atom_of_ao, qc, i_out, &
-!$OMP                 n, inv_A, fm_X, fm_acc, accumulate) &
+!$OMP                 n, inv_A, fm_X, fm_acc) &
 !$OMP          PRIVATE(i_pair, i_seg, j_seg, r0, r1, c0, c1, A_at, B_at, v_ab, v_ba, kern)
       DO i_pair = 1, n_rseg*n_cseg
          i_seg = MOD(i_pair - 1, n_rseg) + 1
@@ -1896,15 +1888,11 @@ CONTAINS
          CALL q0_corr_head_node_element(qc, A_at, B_at, n, i_out, i_out, v_ab)
          CALL q0_corr_head_node_element(qc, B_at, A_at, n, i_out, i_out, v_ba)
          kern = 0.5_dp*inv_A*(v_ab(1) + v_ba(1))
-         IF (accumulate) THEN
-            fm_acc%local_data(r0:r1, c0:c1) = fm_acc%local_data(r0:r1, c0:c1) + &
-                                              kern*fm_X%local_data(r0:r1, c0:c1)
-         ELSE
-            fm_acc%local_data(r0:r1, c0:c1) = kern*fm_X%local_data(r0:r1, c0:c1)
-         END IF
+         fm_acc%local_data(r0:r1, c0:c1) = fm_acc%local_data(r0:r1, c0:c1) + &
+                                           kern*fm_X%local_data(r0:r1, c0:c1)
       END DO
 !$OMP END PARALLEL DO
 
-   END SUBROUTINE kernel_times_product
+   END SUBROUTINE add_head_kernel_times_matrix
 
 END MODULE gw_gamma_q0_corr

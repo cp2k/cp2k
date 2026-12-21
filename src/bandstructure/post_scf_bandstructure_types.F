@@ -344,8 +344,6 @@ MODULE post_scf_bandstructure_types
       LOGICAL                                      :: all_W_exist = .FALSE., &
                                                       Sigma_x_exists = .FALSE., &
                                                       Sigma_c_freq_zero_exists = .FALSE.
-      ! GPW slab with the Γ-point W: W and Σ^c restart files of the AO head (restart_matrix_name)
-      LOGICAL                                      :: restart_ao_head = .FALSE.
       CHARACTER(LEN=default_path_length)           :: prefix = ""
       INTEGER                                      :: unit_nr = -1
 

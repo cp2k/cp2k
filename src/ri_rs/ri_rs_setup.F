@@ -54,6 +54,7 @@ MODULE ri_rs_setup
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
    USE ri_rs_three_centre_integrals,    ONLY: three_centre_context_create,&
                                               three_centre_context_release,&
+                                              three_centre_integrals_of_atom_triple,&
                                               three_centre_integrals_of_atom_triple_images,&
                                               three_centre_workspace_create,&
                                               three_centre_workspace_release
@@ -439,7 +440,7 @@ CONTAINS
                ALLOCATE (d_lp_local(n_local_grid, n_ref_ri))
                d_lp_local = 0.0_dp
 
-               CALL compute_d_lp(ri_rs, ctx_3c, phi_local, ao_atoms, ao_col_start, ao_nonzero, d_lp_local, n_local_grid, &
+               CALL compute_d_lp(ctx_3c, phi_local, ao_atoms, ao_col_start, ao_nonzero, d_lp_local, n_local_grid, &
                                  n_ref_ri, atom_P, max_ao_size, atom_j_mepos, atom_j_stride, periodic_images)
 
                DEALLOCATE (ao_atoms, ao_col_start, ao_nonzero)
@@ -810,7 +811,6 @@ CONTAINS
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
 !>        owns its integral workspace. three_centre_integrals_of_atom_triple_images skips
 !>        negligible image triples with the kind-radius triangle screen.
-!> \param ri_rs RI-RS settings with the cell
 !> \param ctx shared three-center integral context
 !> \param phi_val AO values on local-sphere grid rows and compact active-AO columns
 !> \param ao_atoms global indices of the active AO atoms
@@ -825,12 +825,11 @@ CONTAINS
 !> \param atom_j_stride ...
 !> \param periodic_images sum the AO images with RI atom P fixed in the reference cell
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lp(ri_rs, ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, n_grid_total, n_loc_ri, atom_P, &
+   SUBROUTINE compute_d_lp(ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, n_grid_total, n_loc_ri, atom_P, &
                            max_ao_size, atom_j_mepos, atom_j_stride, periodic_images)
 
 !$    USE OMP_LIB, ONLY: omp_get_num_threads, omp_get_thread_num
 
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(three_centre_context_type), INTENT(IN)                   :: ctx
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: phi_val
       INTEGER, DIMENSION(:), INTENT(IN)                  :: ao_atoms, ao_col_start
@@ -850,7 +849,7 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: grid_index(:), item_order(:), &
                                                             item_thread(:), n_rows_item(:)
       REAL(KIND=dp), ALLOCATABLE                         :: item_cost(:), neg_cost(:), thread_load(:)
-      LOGICAL                                            :: any_kept
+      LOGICAL                                            :: any_kept, screened
       REAL(KIND=dp)                                      :: pair_factor, phi_k
       REAL(KIND=dp), ALLOCATABLE                         :: grid_result(:, :), int_3c_prv(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_lp_prv, int_2d_prv, rho_chunk
@@ -875,13 +874,13 @@ CONTAINS
       END DO
 
       !$OMP PARALLEL DEFAULT(NONE) &
-      !$OMP SHARED(ri_rs, ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, &
+      !$OMP SHARED(ctx, phi_val, ao_atoms, ao_col_start, ao_nonzero, d_lp, &
       !$OMP        n_grid_total, n_loc_ri, atom_P, max_ao_size, &
       !$OMP        atom_j_mepos, atom_j_stride, periodic_images, n_items, item_cost, item_order, &
       !$OMP        item_thread, thread_load, neg_cost) &
       !$OMP PRIVATE(grid_index, grid_result, n_ll, point, pair_factor, phi_k, &
       !$OMP         jj, kk, atom_j, atom_k, c, handle2, j, jk_idx, jsize, jstart, k, ksize, kstart, &
-      !$OMP         l, l0, ri, d_lp_prv, int_2d_prv, rho_chunk, int_3c_prv, ws, any_kept, &
+      !$OMP         l, l0, ri, d_lp_prv, int_2d_prv, rho_chunk, int_3c_prv, ws, any_kept, screened, &
       !$OMP         i_thr, my_thr, n_thr, i_item, thr_min)
 
       ! The integral context is shared; all scratch arrays and the accumulating RHS are thread-private.
@@ -944,9 +943,14 @@ CONTAINS
             ! unordered atom pairs and pair_factor are used in both paths.
             ! The kind-radius triangle screen rejects image triples beyond the integral cutoff.
             int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri) = 0.0_dp
-            CALL three_centre_integrals_of_atom_triple_images( &
-               int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, atom_j, atom_k, atom_P, &
-               periodic_images, any_kept)
+            IF (periodic_images) THEN
+               CALL three_centre_integrals_of_atom_triple_images( &
+                  int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, atom_j, atom_k, atom_P, any_kept)
+            ELSE
+               CALL three_centre_integrals_of_atom_triple( &
+                  int_3c_prv(1:jsize, 1:ksize, 1:n_loc_ri), ctx, ws, atom_j, atom_k, atom_P, screened=screened)
+               any_kept = .NOT. screened
+            END IF
             IF (.NOT. any_kept) CYCLE
 
             ! (μν|P) as an n_RI x (jsize ksize) matrix with combined AO index (ν-1)*jsize + μ.

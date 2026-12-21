@@ -377,7 +377,8 @@ CONTAINS
       ! R-independent radial factors per direction, frequency and node x ∈ [−1, 1]:
       !   q = q_max (x + 1)/2,   a = q̂ᵀ S q̂ · ρ(q, iω),   radial_w = (q_max/2) w_GL · q / (1 + 2πq a)
       !   coef_h = w(q̂) A/(2π)² · radial_w · 4π² a,   coef_w = w(q̂) A/(2π)² · radial_w · 2π
-      ALLOCATE (q_node(n_radial, n_dir), coef_h(n_radial, n_w, n_dir), coef_w(n_radial, n_w, n_dir))
+      ALLOCATE (q_node(n_radial, n_dir), coef_h(n_radial, n_w, n_dir))
+      IF (wings) ALLOCATE (coef_w(n_radial, n_w, n_dir))
       DO i_dir = 1, n_dir
          q_max = dir_radius(i_dir)
          jac = dir_weight(i_dir)/area_bz
@@ -393,7 +394,7 @@ CONTAINS
                denom = 1.0_dp + twopi*q*a_q
                radial_w = 0.5_dp*q_max*rule(i_node)*q/denom
                coef_h(i_node, i_w, i_dir) = jac*radial_w*4.0_dp*pi**2*a_q
-               coef_w(i_node, i_w, i_dir) = jac*radial_w*twopi
+               IF (wings) coef_w(i_node, i_w, i_dir) = jac*radial_w*twopi
             END DO
          END DO
       END DO
@@ -456,7 +457,8 @@ CONTAINS
 !$OMP END DO
       DEALLOCATE (cos_q, sin_q, kh, kh1, kh2, kw, kw1)
 !$OMP END PARALLEL
-      DEALLOCATE (q_node, coef_h, coef_w)
+      DEALLOCATE (q_node, coef_h)
+      IF (wings) DEALLOCATE (coef_w)
 
       ! Every table point was computed by exactly one rank (zeros elsewhere): sum = gather.
       CALL bs_env%para_env%sum(qc%K_head)
@@ -486,17 +488,15 @@ CONTAINS
       END DO
 
       IF (qc%ao_head) THEN
-         ! GPW slab: tables at the outputs i, K(R, i) = Σ_k w2t_ik K(R, iω_k) (w2t square); T_Pα is released
+         ! GPW slab: tables at the outputs i, K(R, i) = Σ_k w2t_ik K(R, iω_k) (w2t square)
          CPASSERT(SIZE(qc%w2t, 1) == n_w)
          CPASSERT(SIZE(qc%w2t, 2) == n_w)
-         CALL tables_to_outputs(qc%K_head)
-         CALL tables_to_outputs(qc%K_head1)
-         CALL tables_to_outputs(qc%K_head2)
+         CALL head_tables_frequency_to_time(qc%K_head, qc%w2t)
+         CALL head_tables_frequency_to_time(qc%K_head1, qc%w2t)
+         CALL head_tables_frequency_to_time(qc%K_head2, qc%w2t)
          DO i_pair = 1, SIZE(qc%K_rem_head, 3)
-            CALL tables_to_outputs(qc%K_rem_head(:, :, i_pair))
+            CALL head_tables_frequency_to_time(qc%K_rem_head(:, :, i_pair), qc%w2t)
          END DO
-         qc%tables_at_outputs = .TRUE.
-         DEALLOCATE (qc%T_RI)
       END IF
 
       qc%wall_time = qc%wall_time + m_walltime() - start_time
@@ -506,28 +506,28 @@ CONTAINS
 
       CALL timestop(handle)
 
-   CONTAINS
+   END SUBROUTINE q0_corr_tabulate
 
 ! **************************************************************************************************
 !> \brief In place K(R, i) = Σ_k w2t_ik K(R, iω_k) for a table K(n_R, n_w), w2t square (n_w x n_w),
 !>        through a copy of K and one DGEMM.
 !> \param K table, columns the frequencies on entry and the outputs on exit
+!> \param w2t frequency-to-output weights w2t(i, k)
 ! **************************************************************************************************
-      SUBROUTINE tables_to_outputs(K)
-         REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-            INTENT(INOUT)                                   :: K
+   SUBROUTINE head_tables_frequency_to_time(K, w2t)
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: K
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: w2t
 
-         REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: K_freq
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: K_freq
 
-         ALLOCATE (K_freq(SIZE(K, 1), SIZE(K, 2)))
-         K_freq(:, :) = K(:, :)
-         ! K = K_freq w2tᵀ
-         CALL dgemm('N', 'T', SIZE(K, 1), SIZE(K, 2), SIZE(K, 2), 1.0_dp, K_freq, SIZE(K, 1), qc%w2t, &
-                    SIZE(qc%w2t, 1), 0.0_dp, K, SIZE(K, 1))
-         DEALLOCATE (K_freq)
-      END SUBROUTINE tables_to_outputs
-
-   END SUBROUTINE q0_corr_tabulate
+      ALLOCATE (K_freq(SIZE(K, 1), SIZE(K, 2)))
+      K_freq(:, :) = K(:, :)
+      ! K = K_freq w2tᵀ
+      CALL dgemm('N', 'T', SIZE(K, 1), SIZE(K, 2), SIZE(K, 2), 1.0_dp, K_freq, SIZE(K, 1), w2t, &
+                 SIZE(w2t, 1), 0.0_dp, K, SIZE(K, 1))
+      DEALLOCATE (K_freq)
+   END SUBROUTINE head_tables_frequency_to_time
 
 ! **************************************************************************************************
 !> \brief Wire: tabulates the five kernels of ΔW on the n_tab points
@@ -784,10 +784,13 @@ CONTAINS
       n_dir = SIZE(dir_weight)
       n_cell = n_dir*n_radial_cell
       n_q = (n_angle/2)*n_radial*n_sigma + n_cell*n_sigma + n_g
-      ALLOCATE (q_vec(2, n_q), q_abs(n_q), base_h(n_q, n_col), base_wx(n_q, n_col), base_wy(n_q, n_col))
+      ALLOCATE (q_vec(2, n_q), q_abs(n_q), base_h(n_q, n_col))
       base_h(:, :) = 0.0_dp
-      base_wx(:, :) = 0.0_dp
-      base_wy(:, :) = 0.0_dp
+      IF (wings) THEN
+         ALLOCATE (base_wx(n_q, n_col), base_wy(n_q, n_col))
+         base_wx(:, :) = 0.0_dp
+         base_wy(:, :) = 0.0_dp
+      END IF
       i_q = 0
 
       ! (a) ∫_all d²q/(2π)²: half circle × 2, weight (1/(2π)²)(2π/n_angle)·2·w_GL q, only in the
@@ -954,8 +957,8 @@ CONTAINS
          qc%K_rem_head(i_tab, :, :) = qc%K_rem_head(n_tab*n_tab + 1 - i_tab, :, :)
          IF (wings) qc%K_rem_wing(i_tab, :, :, :) = -qc%K_rem_wing(n_tab*n_tab + 1 - i_tab, :, :, :)
       END DO
-      DEALLOCATE (wgt, res, phase_qr, R_chunk, phi_a, phi_b, base_h, base_wx, base_wy, q_vec, q_abs, &
-                  extrap, phi)
+      DEALLOCATE (wgt, res, phase_qr, R_chunk, phi_a, phi_b, base_h, q_vec, q_abs, extrap, phi)
+      IF (wings) DEALLOCATE (base_wx, base_wy)
 
       CALL timestop(handle)
 
@@ -984,8 +987,10 @@ CONTAINS
             denom = 1.0_dp + twopi*qq*a_q
             ic = iw + (is - 1)*n_w
             base_h(i_q, ic) = w*(-4.0_dp*pi**2*a_q/denom)
-            base_wx(i_q, ic) = w*twopi*qh(1)/denom
-            base_wy(i_q, ic) = w*twopi*qh(2)/denom
+            IF (wings) THEN
+               base_wx(i_q, ic) = w*twopi*qh(1)/denom
+               base_wy(i_q, ic) = w*twopi*qh(2)/denom
+            END IF
          END DO
       END SUBROUTINE node_weights
 
@@ -1018,18 +1023,19 @@ CONTAINS
 !>        and the sheet plane z_s = mean_A z_A.
 !> \param particles particles of the slab
 !> \param cell periodic cell
-!> \param z_atom z_A of every atom (n_atom)
 !> \param z_sheet z_s
+!> \param z_atom z_A of every atom (n_atom), optional
 ! **************************************************************************************************
-   SUBROUTINE slab_atom_heights(particles, cell, z_atom, z_sheet)
+   SUBROUTINE slab_atom_heights(particles, cell, z_sheet, z_atom)
       TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particles
       TYPE(cell_type), INTENT(IN)                        :: cell
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: z_atom
       REAL(KIND=dp), INTENT(OUT)                         :: z_sheet
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: z_atom
 
       INTEGER                                            :: i_normal, iatom, n_atom
       INTEGER, DIMENSION(2)                              :: i_par
       REAL(KIND=dp)                                      :: d, l_z
+      REAL(KIND=dp), DIMENSION(SIZE(particles))          :: z
 
       n_atom = SIZE(particles)
       CALL q0_corr_slab_axes(cell%perd, i_par, i_normal)
@@ -1037,9 +1043,10 @@ CONTAINS
       DO iatom = 1, n_atom
          d = particles(iatom)%r(i_normal) - particles(1)%r(i_normal)
          IF (l_z > 0.0_dp) d = d - l_z*ANINT(d/l_z)
-         z_atom(iatom) = particles(1)%r(i_normal) + d
+         z(iatom) = particles(1)%r(i_normal) + d
       END DO
-      z_sheet = SUM(z_atom)/REAL(n_atom, dp)
+      z_sheet = SUM(z)/REAL(n_atom, dp)
+      IF (PRESENT(z_atom)) z_atom(:) = z(:)
 
    END SUBROUTINE slab_atom_heights
 
@@ -1081,7 +1088,7 @@ CONTAINS
                 order(n_atom), d_sorted(n_atom), plane_class(n_atom), atom_of(n_atom))
 
       ! atom heights z = r_{i_normal} and the sheet plane z_s
-      CALL slab_atom_heights(particles, cell, z_atom, z_sheet)
+      CALL slab_atom_heights(particles, cell, z_sheet, z_atom)
 
       ! planes per kind: sorted heights split at gaps > class_plane_gap; d̄ = d_1 + mean(d − d_1)
       n_plane = 0
@@ -1400,21 +1407,17 @@ CONTAINS
 !> \param l coefficient type of the second
 !> \param j1 first table column
 !> \param j2 last table column
-!> \param at_outputs the caller expects the tables at the outputs, not at the frequencies
 !> \param v kernel per column, v(1 .. j2 − j1 + 1)
 ! **************************************************************************************************
-   SUBROUTINE q0_corr_head_element(qc, X, Y, k, l, j1, j2, at_outputs, v)
+   SUBROUTINE q0_corr_head_element(qc, X, Y, k, l, j1, j2, v)
       TYPE(q0_corr_type), INTENT(IN)                     :: qc
       INTEGER, INTENT(IN)                                :: X, Y, k, l, j1, j2
-      LOGICAL, INTENT(IN)                                :: at_outputs
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
 
       INTEGER                                            :: cls_hi, cls_lo, i_pair, kl, p
       INTEGER, DIMENSION(4)                              :: idx
       REAL(KIND=dp), DIMENSION(4)                        :: wt
 
-      ! the meaning of the table columns (frequencies or outputs) must be the expected one
-      CPASSERT(qc%tables_at_outputs .EQV. at_outputs)
       v(:) = 0.0_dp
       kl = 10*MIN(k, l) + MAX(k, l)
       IF (kl == 23 .OR. kl == 33) RETURN
@@ -1450,7 +1453,7 @@ CONTAINS
 !> \brief GPW slab: kernel k^(n) of the node q_n = nκ of e^{−q(u+u')} ≈ Σ_n L_n(q) e^{−nκu} e^{−nκu'}, atoms (X, Y), without 1/A,
 !>          k^(0) = h_cc + 3 h_cm/(2κ) + h_mm/(2κ²),   k^(1) = −2 h_cm/κ − h_mm/κ²,   k^(2) = h_cm/(2κ) + h_mm/(2κ²),
 !>        h_cc = K_h + K^rem_h, h_cm = −K_h1, h_mm = K_h2, u = |z − z_s|; table columns j1 .. j2 (outputs i).
-!> \param qc Γ-point correction data (tables, classes, fractional atom positions, node κ)
+!> \param qc Γ-point correction data (tables, classes, fractional atom positions, cell area A of κ = sqrt(π/A))
 !> \param X atom of the first function
 !> \param Y atom of the second function
 !> \param n interpolation node, 0, 1 or 2
@@ -1466,21 +1469,23 @@ CONTAINS
       REAL(KIND=dp)                                      :: kappa
       REAL(KIND=dp), DIMENSION(SIZE(v))                  :: h_cm, h_mm
 
-      kappa = qc%q_node
+      kappa = SQRT(pi/qc%measure)
       ! h_cm = −K_h1, h_mm = K_h2 (coefficient types 1 c, 2 m)
-      CALL q0_corr_head_element(qc, X, Y, 1, 2, j1, j2, .TRUE., h_cm)
-      CALL q0_corr_head_element(qc, X, Y, 2, 2, j1, j2, .TRUE., h_mm)
+      CALL q0_corr_head_element(qc, X, Y, 1, 2, j1, j2, h_cm)
+      CALL q0_corr_head_element(qc, X, Y, 2, 2, j1, j2, h_mm)
       SELECT CASE (n)
       CASE (0)
          ! k^(0) = h_cc + 3 h_cm/(2κ) + h_mm/(2κ²), h_cc = K_h + K^rem_h
-         CALL q0_corr_head_element(qc, X, Y, 1, 1, j1, j2, .TRUE., v)
+         CALL q0_corr_head_element(qc, X, Y, 1, 1, j1, j2, v)
          v(:) = v(:) + 1.5_dp*h_cm(:)/kappa + 0.5_dp*h_mm(:)/kappa**2
       CASE (1)
          ! k^(1) = −2 h_cm/κ − h_mm/κ²
          v(:) = -2.0_dp*h_cm(:)/kappa - h_mm(:)/kappa**2
-      CASE DEFAULT
+      CASE (2)
          ! k^(2) = h_cm/(2κ) + h_mm/(2κ²)
          v(:) = 0.5_dp*h_cm(:)/kappa + 0.5_dp*h_mm(:)/kappa**2
+      CASE DEFAULT
+         CPABORT("head node n must be 0, 1 or 2")
       END SELECT
    END SUBROUTINE q0_corr_head_node_element
 
@@ -1520,7 +1525,7 @@ CONTAINS
       ! Atom heights z = r_{i_normal} and their mean z_s.
       CALL q0_corr_slab_axes(cell%perd, i_par, i_normal)
       ALLOCATE (z_atom(n_atom))
-      CALL slab_atom_heights(particles, cell, z_atom, z_sheet)
+      CALL slab_atom_heights(particles, cell, z_sheet, z_atom)
 
       m_z(:) = 0.0_dp
       s_z(:) = 0.0_dp

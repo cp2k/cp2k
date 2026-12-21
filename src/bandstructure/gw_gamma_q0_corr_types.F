@@ -90,10 +90,6 @@ MODULE gw_gamma_q0_corr_types
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mat_commutator => NULL()
       ! slab with GPW: the head and zone remainder enter Σ^c in the AO basis, not W
       LOGICAL                                          :: ao_head = .FALSE.
-      ! head tables K_head, K_head1, K_head2, K_rem_head at the outputs i instead of the ω_k
-      LOGICAL                                          :: tables_at_outputs = .FALSE.
-      ! interpolation node κ = sqrt(π/A) of e^{−q|z−z_s|}, nodes q_n = nκ, n = 0, 1, 2
-      REAL(KIND=dp)                                    :: q_node = 0.0_dp
       ! E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, layout of fm_s_Gamma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)      :: fm_ao_form
       ! E^n C, n = 0, 1, 2 (E^0 = S), per spin, layout of fm_mo_coeff_Gamma
@@ -127,8 +123,6 @@ CONTAINS
       IF (ALLOCATED(q0_corr%frac_atom)) DEALLOCATE (q0_corr%frac_atom)
       IF (ALLOCATED(q0_corr%fm_ao_form)) CALL cp_fm_release(q0_corr%fm_ao_form)
       IF (ALLOCATED(q0_corr%fm_ao_form_mo)) CALL cp_fm_release(q0_corr%fm_ao_form_mo)
-      q0_corr%tables_at_outputs = .FALSE.
-      q0_corr%q_node = 0.0_dp
       q0_corr%ao_head = .FALSE.
       IF (ALLOCATED(q0_corr%atom_class)) DEALLOCATE (q0_corr%atom_class)
       IF (ALLOCATED(q0_corr%K_rem_head)) DEALLOCATE (q0_corr%K_rem_head)

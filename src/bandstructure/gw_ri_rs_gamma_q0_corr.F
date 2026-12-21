@@ -405,8 +405,11 @@ CONTAINS
       ALLOCATE (Y_head_vel(3, 3, n_w))
       Y_head_vel(:, :, :) = qc%S_head(:, :, :)
 
-      ALLOCATE (qc%T_RI(n_RI, 3, n_w))
-      qc%T_RI(:, :, :) = 0.0_dp
+      ! wing vector T_Pα: not with the AO head (no wings)
+      IF (.NOT. qc%ao_head) THEN
+         ALLOCATE (qc%T_RI(n_RI, 3, n_w))
+         qc%T_RI(:, :, :) = 0.0_dp
+      END IF
       CALL cp_fm_create(fm_chi, bs_env%fm_struct_RI_RI)
 
       ! Charge-leak diagnostic: v0 = M⁺_c(Γ) ĉ (χ_cc = v0ᵀ χ_PQ(iω_1) v0 in q0_corr_response_fm,
@@ -764,7 +767,8 @@ CONTAINS
 !>
 !>          π̃(iω) = L [V(0) p − G_extern (y − B⁻¹ y)],  C_eff = pᵀ π̃,  π̂ = π̃ − C_eff c .
 !> \param bs_env band-structure environment; uses qc%fm_F_density, qc%fm_G_extern (wire: also
-!>        qc%fm_V_zero, qc%profile), adds to qc%S_head and fills qc%T_RI (wire: qc%pi_hat, qc%C_eff)
+!>        qc%fm_V_zero, qc%profile), adds to qc%S_head and fills qc%T_RI, not with qc%ao_head
+!>        (wire: qc%pi_hat, qc%C_eff)
 !> \param fm_chi work matrix in the RI x RI layout
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ)
 !> \param leak_v0 v0 = M⁺_c(Γ) ĉ, replicated (charge-leak diagnostic)
@@ -846,7 +850,9 @@ CONTAINS
          END DO
 
          ! T_Pα(iω) = [G_extern x]_Pα, the wing vector in the RI projection representation.
-         CALL q0_corr_fm_times_rep('N', qc%fm_G_extern, x_rep(:, 1:3), qc%T_RI(:, :, i_w))
+         IF (.NOT. qc%ao_head) THEN
+            CALL q0_corr_fm_times_rep('N', qc%fm_G_extern, x_rep(:, 1:3), qc%T_RI(:, :, i_w))
+         END IF
 
          IF (qc%geometry == q0_corr_wire) THEN
             ! π̃ = L [V(0) p − G_extern (y − B⁻¹ y)] = L W_0 p

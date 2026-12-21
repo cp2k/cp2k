@@ -30,8 +30,7 @@
 MODULE gw_ri_rs_Gamma_static_cohsex
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_type
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
-                                              q0_corr_ao_head_sigma
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
    USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_sigma_shifts
    USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c_static,&
@@ -45,7 +44,8 @@ MODULE gw_ri_rs_Gamma_static_cohsex
    USE gw_utils_compute_V_and_W,        ONLY: compute_W_MIC_freq_zero_Gamma,&
                                               compute_W_freq_zero,&
                                               delete_unnecessary_files
-   USE gw_utils_static_cohsex,          ONLY: cite_static_cohsex,&
+   USE gw_utils_static_cohsex,          ONLY: add_ao_head_to_static_Sigma_c,&
+                                              cite_static_cohsex,&
                                               read_Sigma_c_freq_zero,&
                                               static_cohsex_QP_energies,&
                                               write_Sigma_c_freq_zero
@@ -144,12 +144,7 @@ CONTAINS
          ! ===========================================================================
          ! 7. GPW slab: Σ^c_λσ(0) += ½ Σ_n K^(n)(A(λ), A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
          ! ===========================================================================
-         IF (bs_env%q0_corr%ao_head) THEN
-            DO ispin = 1, bs_env%n_spin
-               CALL q0_corr_ao_head_sigma(bs_env, 1, 0.0_dp, ispin, fm_Sigma_c_Gamma(ispin), &
-                                          fm_Sigma_c_Gamma(ispin), 0.5_dp)
-            END DO
-         END IF
+         CALL add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
 
          CALL write_Sigma_c_freq_zero(bs_env, qs_env, fm_Sigma_c_Gamma)
 
