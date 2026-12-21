@@ -34,9 +34,10 @@
       CORE_STATES 6
       VALENCE_STATES 2
       &TDDFPT
+        CONVERGENCE 1.0E-10
         KERNEL FULL
-        MAX_ITER 5
-        NSTATES 3
+        ! Both members of the lowest degenerate pair enter the RIXS spectrum.
+        NSTATES 2
         &REDUCED_EXCITATION_SPACE ON
           ENERGY_WINDOW -20 -8
         &END REDUCED_EXCITATION_SPACE
