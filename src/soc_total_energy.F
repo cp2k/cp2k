@@ -854,7 +854,7 @@ CONTAINS
       DO i_dim = 1, 3
          DO ikp_local = 1, nkp_local
             CALL cp_cfm_create(soc_matrix_mo(ikp_local, i_dim), &
-                               kpoints%kp_env(ikp_local)%pmat(1, 1)%matrix_struct)
+                               kpoints%kp_env(ikp_local)%density_struct)
          END DO
          CALL ao_matrix_rs_in_orbital_basis(qs_env, kpoints, soc_matrix_rs, i_dim, 1, &
                                             soc_matrix_mo(:, i_dim))
@@ -906,7 +906,7 @@ CONTAINS
          IF (kpoints%para_env_kp%mepos == 0) spinor_energies(:, ikp) = spinor_energies_k
          CALL cp_cfm_release(hamiltonian)
          IF (PRESENT(spin_texture)) THEN
-            CALL add_spin_texture_of_local_coefficients(spinor_coeff_k, kp%pmat(1, 1)%matrix_struct, &
+            CALL add_spin_texture_of_local_coefficients(spinor_coeff_k, kp%density_struct, &
                                                         spin_texture(:, :, ikp))
          END IF
          IF (PRESENT(spinor_coeff)) THEN
@@ -1419,16 +1419,16 @@ CONTAINS
          CALL spinor_density_matrix(n_ao, spinor_coeff(ikp_local), &
                                     spinor_occupations(:, kp_range(1) + ikp_local - 1), &
                                     density_matrix_spinor)
-         CALL cp_cfm_create(up_up, kp%pmat(1, 1)%matrix_struct)
-         CALL cp_cfm_create(up_down, kp%pmat(1, 1)%matrix_struct)
-         CALL cp_cfm_create(down_up, kp%pmat(1, 1)%matrix_struct)
-         CALL cp_cfm_create(down_down, kp%pmat(1, 1)%matrix_struct)
+         CALL cp_cfm_create(up_up, kp%density_struct)
+         CALL cp_cfm_create(up_down, kp%density_struct)
+         CALL cp_cfm_create(down_up, kp%density_struct)
+         CALL cp_cfm_create(down_down, kp%density_struct)
          CALL get_cfm_submat(up_up, density_matrix_spinor, 1, 1)
          CALL get_cfm_submat(up_down, density_matrix_spinor, 1, n_ao + 1)
          CALL get_cfm_submat(down_up, density_matrix_spinor, n_ao + 1, 1)
          CALL get_cfm_submat(down_down, density_matrix_spinor, n_ao + 1, n_ao + 1)
          DO i_dim = 1, 3
-            CALL cp_cfm_create(spin_density_matrix(ikp_local, i_dim), kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(spin_density_matrix(ikp_local, i_dim), kp%density_struct)
          END DO
          spin_density_matrix(ikp_local, 1)%local_data(:, :) = &
             factor*(up_down%local_data + down_up%local_data)

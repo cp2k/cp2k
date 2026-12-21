@@ -19,6 +19,7 @@ MODULE kpoint_types
    USE cp_cfm_types,                    ONLY: cp_cfm_release,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -96,8 +97,11 @@ MODULE kpoint_types
 !> \param mos_prefilled the MOS hold meaningful coefficients (refilled and
 !>                     reorthogonalized by wavefunction extrapolation for the
 !>                     current geometry) rather than being only allocated
-!> \param pmat      associated density matrix (r/i,spin)
-!> \param wmat      associated energy weighted density matrix (r/i,spin)
+!> \param density_struct AO layout borrowed from the density matrices
+!> \param pmat      real density matrices by spin
+!> \param wmat      real energy-weighted density matrices by spin
+!> \param cpmat     complex density matrices by spin
+!> \param cwmat     complex energy-weighted density matrices by spin
 !> \param smat      real ADMM auxiliary overlap matrix
 !> \param amat      real ADMM basis projection matrix
 !> \param csmat     complex ADMM auxiliary overlap matrix
@@ -119,8 +123,9 @@ MODULE kpoint_types
       LOGICAL                                           :: is_local = .FALSE.
       TYPE(mo_set_type), DIMENSION(:), POINTER          :: mos => NULL()
       LOGICAL                                           :: mos_prefilled = .FALSE.
-      TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: pmat => NULL()
-      TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: wmat => NULL()
+      TYPE(cp_fm_struct_type), POINTER                  :: density_struct => NULL()
+      TYPE(cp_fm_type), DIMENSION(:), POINTER           :: pmat => NULL(), wmat => NULL()
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: cpmat => NULL(), cwmat => NULL()
       TYPE(cp_fm_type)                                  :: smat, amat
       TYPE(cp_cfm_type)                                 :: csmat, camat
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER        :: ot_hmat => NULL()
@@ -135,6 +140,8 @@ MODULE kpoint_types
       TYPE(cp_cfm_type)                                 :: lowdin_evec
       REAL(dp), ALLOCATABLE                             :: lowdin_sqrt(:)
       TYPE(local_gemm_ctxt_type)                        :: hubbard_gemm
+   CONTAINS
+      PROCEDURE :: release_density => kpoint_release_density
    END TYPE kpoint_env_type
 
 ! **************************************************************************************************
@@ -292,6 +299,32 @@ MODULE kpoint_types
 ! **************************************************************************************************
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Release the real or complex Bloch densities owned by one k point.
+!> \param kp ...
+! **************************************************************************************************
+   SUBROUTINE kpoint_release_density(kp)
+      CLASS(kpoint_env_type), INTENT(INOUT)              :: kp
+
+      INTEGER                                            :: ispin
+
+      NULLIFY (kp%density_struct)
+      CALL cp_fm_release(kp%pmat)
+      CALL cp_fm_release(kp%wmat)
+      IF (ASSOCIATED(kp%cpmat)) THEN
+         DO ispin = 1, SIZE(kp%cpmat)
+            CALL cp_cfm_release(kp%cpmat(ispin))
+         END DO
+         DEALLOCATE (kp%cpmat)
+      END IF
+      IF (ASSOCIATED(kp%cwmat)) THEN
+         DO ispin = 1, SIZE(kp%cwmat)
+            CALL cp_cfm_release(kp%cwmat(ispin))
+         END DO
+         DEALLOCATE (kp%cwmat)
+      END IF
+   END SUBROUTINE kpoint_release_density
 
 ! **************************************************************************************************
 !> \brief Create a kpoint environment
@@ -1199,8 +1232,7 @@ CONTAINS
             DEALLOCATE (kp_env%mos)
          END IF
 
-         CALL cp_fm_release(kp_env%pmat)
-         CALL cp_fm_release(kp_env%wmat)
+         CALL kp_env%release_density()
          CALL cp_fm_release(kp_env%smat)
          CALL cp_fm_release(kp_env%amat)
          CALL cp_cfm_release(kp_env%csmat)

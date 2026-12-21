@@ -974,7 +974,7 @@ CONTAINS
 !> \param n_matrices_rs number of real matrices in all cells R that every k-point group holds
 !> \param n_matrices_k number of complex n x n matrices that every k-point group holds
 !> \param n_matrices_kp number of complex n x n matrices kept for every k-point
-!> \param correction_in_atomic_orbitals the matrices kept for every k-point (kp_env(:)%pmat) are
+!> \param correction_in_atomic_orbitals the matrices kept for every k-point (kp_env(:)%cpmat) are
 !>        matrices of the atomic orbitals, not of the primitive Gaussians
 !> \param x2c_kpoints k-points of the decoupling
 !> \param nimg number of cells R of the neighbor list
@@ -1068,14 +1068,15 @@ CONTAINS
             1.0E-9_dp*(memory_per_group/REAL(x2c_kpoints%parallel_group_size, dp) + memory_kp)
       END IF
 
-      ! complex n_kp x n_kp matrices in the k-point groups (kp_env(:)%pmat); the energy-weighted
-      ! density matrices kp_env(:)%wmat are not used
+      ! complex n_kp x n_kp matrices in the k-point groups (kp_env(:)%cpmat); the energy-weighted
+      ! density matrices kp_env(:)%cwmat are not used
       CALL allocate_mo_set(mos_prim(1), nao=n_kp, nmo=1, nelectron=0, n_el_f=0.0_dp, &
                            maxocc=1.0_dp, flexible_electron_count=0.0_dp)
       CALL kpoint_initialize_mos(x2c_kpoints, mos_prim)
       CALL deallocate_mo_set(mos_prim(1))
       DO ikp = 1, x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
-         CALL cp_fm_release(x2c_kpoints%kp_env(ikp)%wmat)
+         CALL cp_cfm_release(x2c_kpoints%kp_env(ikp)%cwmat(1))
+         DEALLOCATE (x2c_kpoints%kp_env(ikp)%cwmat)
       END DO
 
       CALL kpoint_init_cell_index(x2c_kpoints, sab_nl, para_env, nimg)
@@ -2151,7 +2152,6 @@ CONTAINS
                                                             prim_size
       REAL(KIND=dp)                                      :: t1
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_cfm_type)                                  :: correction_k
       TYPE(cp_cfm_type), DIMENSION(3)                    :: spin_orbit_k, w_so_k
       TYPE(cp_cfm_type), DIMENSION(4)                    :: adjoint_k
       TYPE(cp_cfm_type), DIMENSION(5)                    :: operator_k
@@ -2225,8 +2225,8 @@ CONTAINS
       END IF
 
       IF (PRESENT(adjoint_rs) .OR. PRESENT(spin_orbit_rs)) THEN
-         CALL cp_cfm_create(correction_k, fm_struct)
          DO ikp = 1, kplocal
+            kp => x2c_kpoints%kp_env(ikp)
             t1 = m_walltime()
             ik = x2c_kpoints%kp_range(1) + ikp - 1
             DO imatrix = 1, nmatrix
@@ -2235,7 +2235,7 @@ CONTAINS
             END DO
             IF (PRESENT(adjoint_rs)) THEN
                CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                        correction_k, operator_k(5), adjoint_k)
+                                        kp%cpmat(1), operator_k(5), adjoint_k)
                DO imatrix = 1, 4
                   CALL cp_cfm_to_fm(adjoint_k(imatrix), adjoint_kp(ikp, 1, imatrix), &
                                     adjoint_kp(ikp, 2, imatrix))
@@ -2246,18 +2246,15 @@ CONTAINS
                                                cfm=w_so_k(alpha))
                END DO
                CALL x2c_correction_at_k(operator_k(1), operator_k(2), operator_k(3), operator_k(4), &
-                                        correction_k, w_so=w_so_k, spin_orbit=spin_orbit_k)
+                                        kp%cpmat(1), w_so=w_so_k, spin_orbit=spin_orbit_k)
                DO alpha = 1, 3
                   CALL cp_cfm_to_fm(spin_orbit_k(alpha), spin_orbit_kp(ikp, 1, alpha), &
                                     spin_orbit_kp(ikp, 2, alpha))
                END DO
             END IF
-            kp => x2c_kpoints%kp_env(ikp)
-            CALL cp_cfm_to_fm(correction_k, kp%pmat(1, 1), kp%pmat(2, 1))
             IF (unit_nr > 0) WRITE (unit_nr, '(T3,A,T41,I8,A,I8,T64,A,F9.1)') &
                "X2C| Decoupling at k-point", ik, " of", x2c_kpoints%nkp, "Time [s]", m_walltime() - t1
          END DO
-         CALL cp_cfm_release(correction_k)
       ELSE
          ! energy only: S, T, V, W of all cells R are held by the transform; C_pμ of the cell,
          ! block diagonal in the atoms, one row block per block of primitive Gaussians; every
@@ -2345,7 +2342,7 @@ CONTAINS
 !>        group) x (threads) k-points: S(k), T(k), V(k), W(k) of every k-point of a batch are
 !>        evaluated distributed over the group as before and their blocks are sent to the rank
 !>        that decouples the k-point; Δh_μν(k) = Σ_pq C_pμ Δh_pq(k) C_qν of the atomic orbitals is
-!>        sent back to the distributed kp_env(:)%pmat.
+!>        sent back to the distributed kp_env(:)%cpmat.
 !> \param x2c_kpoints ...
 !> \param transform Bloch sums of S, T, V, W (rows 1-4 of the transform)
 !> \param operator_k distributed S(k), T(k), V(k), W(k), work matrices
@@ -2393,7 +2390,7 @@ CONTAINS
       CALL rows_and_columns_of_all_ranks(operator_k(1)%matrix_struct, para_env_kp, nprim, &
                                          nrow_local, ncol_local, nrow_of_rank, ncol_of_rank, &
                                          row_of_rank, col_of_rank)
-      CALL rows_and_columns_of_all_ranks(x2c_kpoints%kp_env(1)%pmat(1, 1)%matrix_struct, &
+      CALL rows_and_columns_of_all_ranks(x2c_kpoints%kp_env(1)%density_struct, &
                                          para_env_kp, nao, nrow_local_ao, ncol_local_ao, &
                                          nrow_of_rank_ao, ncol_of_rank_ao, row_of_rank_ao, &
                                          col_of_rank_ao)
@@ -2472,7 +2469,7 @@ CONTAINS
          END DO
 !$OMP END PARALLEL DO
 
-         ! blocks of Δh_μν(k) back to the distributed kp_env(:)%pmat
+         ! blocks of Δh_μν(k) back to the distributed kp_env(:)%cpmat
          DO irank = 0, nrank - 1
             scount(irank) = nslot*nrow_of_rank_ao(irank)*ncol_of_rank_ao(irank)
             rcount(irank) = k_of_rank(irank)*nrow_local_ao*ncol_local_ao
@@ -2498,12 +2495,8 @@ CONTAINS
             ikp = first + j - 1
             kp => x2c_kpoints%kp_env(ikp)
             offset = rdisp(irank) + (islot - 1)*nrow_local_ao*ncol_local_ao
-            kp%pmat(1, 1)%local_data(1:nrow_local_ao, 1:ncol_local_ao) = &
-               RESHAPE(REAL(received(offset + 1:offset + nrow_local_ao*ncol_local_ao), &
-                            KIND=dp), [nrow_local_ao, ncol_local_ao])
-            kp%pmat(2, 1)%local_data(1:nrow_local_ao, 1:ncol_local_ao) = &
-               RESHAPE(AIMAG(received(offset + 1:offset + nrow_local_ao*ncol_local_ao)), &
-                       [nrow_local_ao, ncol_local_ao])
+            kp%cpmat(1)%local_data(1:nrow_local_ao, 1:ncol_local_ao) = &
+               RESHAPE(received(offset + 1:offset + nrow_local_ao*ncol_local_ao), [nrow_local_ao, ncol_local_ao])
          END DO
          DEALLOCATE (sent, received)
 

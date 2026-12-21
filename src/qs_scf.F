@@ -1288,8 +1288,7 @@ CONTAINS
             DEALLOCATE (kp%mos)
             NULLIFY (kp%mos)
          END IF
-         CALL cp_fm_release(kp%pmat)
-         CALL cp_fm_release(kp%wmat)
+         CALL kp%release_density()
       END DO
       CALL mpools_release(kpoints%mpools)
       CALL kpoint_initialize_mos(kpoints, mos)

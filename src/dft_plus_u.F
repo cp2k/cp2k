@@ -1285,9 +1285,9 @@ CONTAINS
          CALL kpoint_operator_context_create(ctx, kpoints, fmwork, SIZE(density, 1))
          kp => kpoints%kp_env(1)
          IF (kpoints%use_real_wfn) THEN
-            CALL cp_fm_create(pmat, kp%pmat(1, 1)%matrix_struct)
+            CALL cp_fm_create(pmat, kp%density_struct)
          ELSE
-            CALL cp_cfm_create(cpmat, kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(cpmat, kp%density_struct)
          END IF
          kplocal = SIZE(kpoints%kp_env)
          kpmax = MAXVAL(kpoints%kp_dist(2, :) - kpoints%kp_dist(1, :) + 1)
@@ -1372,11 +1372,11 @@ CONTAINS
       kp => kpoints%kp_env(1)
       nworkers = 1
 !$    IF (kpoints%para_env_kp%num_pe == 1) nworkers = MIN(omp_get_max_threads(), kplocal)
-      ALLOCATE (work(nworkers))
       q(:, :) = 0.0_dp
-      IF (PRESENT(density) .OR. .NOT. kpoints%use_real_wfn) THEN
+      IF (PRESENT(density)) THEN
+         ALLOCATE (work(nworkers))
          DO thread = 1, nworkers
-            CALL cp_cfm_create(work(thread), kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(work(thread), kp%density_struct)
          END DO
       END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nworkers) IF(nworkers > 1) &
@@ -1390,19 +1390,20 @@ CONTAINS
                CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(thread))
                CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=work(thread))
             ELSE IF (kpoints%use_real_wfn) THEN
-               CALL plus_u_kp_accumulate(kp, q(:, ispin), pmat=kp%pmat(1, ispin))
+               CALL plus_u_kp_accumulate(kp, q(:, ispin), pmat=kp%pmat(ispin))
             ELSE
-               CALL cp_fm_to_cfm(kp%pmat(1, ispin), kp%pmat(2, ispin), work(thread))
-               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=work(thread))
+               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=kp%cpmat(ispin))
             END IF
          END DO
       END DO
 !$OMP END PARALLEL DO
       ! Each entry is a local tile contraction: reduce once across groups AND group ranks.
       CALL kpoints%para_env%sum(q)
-      DO thread = 1, nworkers
-         CALL cp_cfm_release(work(thread))
-      END DO
+      IF (ALLOCATED(work)) THEN
+         DO thread = 1, nworkers
+            CALL cp_cfm_release(work(thread))
+         END DO
+      END IF
       CALL timestop(handle)
    END SUBROUTINE plus_u_kp_project
 
@@ -1631,16 +1632,15 @@ CONTAINS
    SUBROUTINE plus_u_kp_forces(kpoints, density, occupations, potential, w_matrix)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_fm_type), DIMENSION(:, :, :), INTENT(IN), &
-         OPTIONAL, TARGET                                :: density
+         OPTIONAL                                        :: density
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: occupations, potential
       TYPE(cp_fm_type), DIMENSION(:, :, :), &
-         INTENT(INOUT), OPTIONAL, TARGET                 :: w_matrix
+         INTENT(INOUT), OPTIONAL                         :: w_matrix
 
       INTEGER                                            :: handle, ik, ispin, iw, nworkers, thread
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: q, v
       TYPE(cp_cfm_type), ALLOCATABLE                     :: work(:, :)
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: pmat, wmat
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm(:)
 
@@ -1658,28 +1658,19 @@ CONTAINS
       kp => kpoints%kp_env(1)
       DO thread = 1, nworkers
          DO iw = 1, 2
-            CALL cp_cfm_create(work(iw, thread), kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(work(iw, thread), kp%density_struct)
          END DO
          CALL cp_cfm_create(work(3, thread), kp%hubbard_cb%matrix_struct)
          CALL gemm(thread)%create(LOCAL_GEMM_PU_GPU, timing=.FALSE.)
       END DO
 !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(DYNAMIC, 1) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(kpoints,work,gemm,nworkers,q,v,density,w_matrix) PRIVATE(ik,ispin,thread,kp,pmat,wmat)
+!$OMP SHARED(kpoints,work,gemm,nworkers,q,v,density,w_matrix) PRIVATE(ik,ispin,thread)
       DO ispin = 1, SIZE(v, 2)
          DO ik = 1, SIZE(kpoints%kp_env)
             thread = 1
 !$          thread = omp_get_thread_num() + 1
-            kp => kpoints%kp_env(ik)
-            pmat => kp%pmat(:, ispin)
-            IF (PRESENT(density)) pmat => density(ik, :, ispin)
-            IF (PRESENT(w_matrix)) THEN
-               wmat => w_matrix(ik, :, ispin)
-            ELSE
-               CPASSERT(ASSOCIATED(kp%wmat))
-               wmat => kp%wmat(:, ispin)
-            END IF
-            CALL plus_u_kp_force_matrix(kp, kpoints, q(:, ispin), v(:, ispin), pmat, wmat, &
-                                        work(:, thread), gemm(thread))
+            CALL plus_u_kp_force_matrix(kpoints, ik, ispin, q(:, ispin), v(:, ispin), &
+                                        work(:, thread), gemm(thread), density, w_matrix)
          END DO
       END DO
 !$OMP END PARALLEL DO
@@ -1694,41 +1685,47 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief One spin/k-point's Hermitian overlap derivative, factoring through the selected AO columns.
-!> \param kp K-point state; P and the overlap spectrum are preserved.
-!> \param state Projector definition.
+!> \param state Projector definition and Bloch matrices.
+!> \param ik Local k point.
+!> \param ispin Spin channel.
 !> \param q Packed on-site occupations of pmat for this spin.
 !> \param v Packed on-site potential for this spin.
-!> \param pmat Bloch density (real part, and imaginary part for complex wavefunctions).
-!> \param wmat W(k) in the same layout, updated.
+!> \param density Optional split-complex response replacing P(k).
+!> \param w_matrix Optional split-complex output replacing W(k).
 !> \param work Two square matrices and selected-column scratch, private to this worker.
 !> \param gemm Private local GEMM context; concurrent spins must not share the k-point context.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_force_matrix(kp, state, q, v, pmat, wmat, work, gemm)
-      TYPE(kpoint_env_type), POINTER                     :: kp
+   SUBROUTINE plus_u_kp_force_matrix(state, ik, ispin, q, v, work, gemm, density, w_matrix)
       TYPE(kpoint_type), INTENT(IN)                      :: state
+      INTEGER, INTENT(IN)                                :: ik, ispin
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: q, v
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: pmat
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: wmat
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: work(3)
+      TYPE(cp_cfm_type), INTENT(INOUT), TARGET           :: work(3)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm
+      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
+      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: w_matrix(:, :, :)
 
       COMPLEX(KIND=dp)                                   :: value
       INTEGER                                            :: i, j, m, n, nc, nr
       INTEGER, POINTER                                   :: columns(:), rows(:)
-      LOGICAL                                            :: local, real_only
+      LOGICAL                                            :: local
+      TYPE(cp_cfm_type), POINTER                         :: pmat
+      TYPE(kpoint_env_type), POINTER                     :: kp
 
       IF (ALL(v == 0.0_dp)) RETURN
+      kp => state%kp_env(ik)
       CALL cp_cfm_get_info(work(1), nrow_global=n, nrow_local=nr, ncol_local=nc, &
                            row_indices=rows, col_indices=columns)
       local = PRODUCT(work(1)%matrix_struct%context%num_pe) == 1
-      real_only = SIZE(pmat) == 1
-      IF (real_only) THEN
-         CALL cp_fm_to_cfm(pmat(1), mtarget=work(1))
+      pmat => work(1)
+      IF (PRESENT(density)) THEN
+         CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(1))
+      ELSE IF (state%use_real_wfn) THEN
+         CALL cp_fm_to_cfm(kp%pmat(ispin), mtarget=work(1))
       ELSE
-         CALL cp_fm_to_cfm(pmat(1), pmat(2), work(1))
+         pmat => kp%cpmat(ispin)
       END IF
       IF (ASSOCIATED(kp%shells)) THEN
-         CALL tensorial_kp_overlap_gradient(kp, q, v, work, gemm)
+         CALL tensorial_kp_overlap_gradient(kp, q, v, pmat, work(2), work(3), gemm)
       ELSE
          CPASSERT(ALLOCATED(kp%lowdin_sqrt))
          CPASSERT(ASSOCIATED(kp%lowdin_evec%local_data))
@@ -1736,7 +1733,7 @@ CONTAINS
          ! The adjoint of the overlap square root divides by sqrt(s_i) + sqrt(s_j) in its eigenbasis.
          ! U**H * P * A * V * U = (U**H * P * B) * diag(v) * U(orbitals,:).
          ! Keep these products thin: only the final backtransform needs square GEMMs.
-         CALL plus_u_kp_gemm('N', 'N', n, m, n, work(1), kp%hubbard_cb, z_zero, work(2), gemm)
+         CALL plus_u_kp_gemm('N', 'N', n, m, n, pmat, kp%hubbard_cb, z_zero, work(2), gemm)
          CALL plus_u_kp_gemm('C', 'N', n, m, n, kp%lowdin_evec, work(2), z_zero, work(1), gemm)
          DO j = 1, nc
             IF (columns(j) <= m) work(1)%local_data(:nr, j) = v(columns(j))*work(1)%local_data(:nr, j)
@@ -1770,9 +1767,13 @@ CONTAINS
             ELSE
                value = work(2)%local_data(i, j) + work(1)%local_data(i, j)
             END IF
-            wmat(1)%local_data(i, j) = wmat(1)%local_data(i, j) - REAL(value, dp)
-            IF (.NOT. real_only) THEN
-               wmat(2)%local_data(i, j) = wmat(2)%local_data(i, j) - AIMAG(value)
+            IF (PRESENT(w_matrix)) THEN
+               w_matrix(ik, 1, ispin)%local_data(i, j) = w_matrix(ik, 1, ispin)%local_data(i, j) - REAL(value, dp)
+               w_matrix(ik, 2, ispin)%local_data(i, j) = w_matrix(ik, 2, ispin)%local_data(i, j) - AIMAG(value)
+            ELSE IF (state%use_real_wfn) THEN
+               kp%wmat(ispin)%local_data(i, j) = kp%wmat(ispin)%local_data(i, j) - REAL(value, dp)
+            ELSE
+               kp%cwmat(ispin)%local_data(i, j) = kp%cwmat(ispin)%local_data(i, j) - value
             END IF
          END DO
       END DO
@@ -1785,13 +1786,16 @@ CONTAINS
 !> \param kp Bloch projectors and their site-aligned distribution.
 !> \param d Packed covariant occupations for one spin.
 !> \param v Packed on-site potential for the same spin.
-!> \param work Bloch density on entry in work(1), G on return in work(2), and a projector workspace.
+!> \param pmat Bloch density.
+!> \param gradient G on return.
+!> \param product Projector workspace.
 !> \param gemm Private worker GEMM context.
 ! **************************************************************************************************
-   SUBROUTINE tensorial_kp_overlap_gradient(kp, d, v, work, gemm)
+   SUBROUTINE tensorial_kp_overlap_gradient(kp, d, v, pmat, gradient, product, gemm)
       TYPE(kpoint_env_type), INTENT(IN)                  :: kp
       REAL(dp), INTENT(IN)                               :: d(:), v(:)
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: work(3)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: pmat
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: gradient, product
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm
 
       COMPLEX(dp), ALLOCATABLE                           :: scale(:)
@@ -1801,8 +1805,8 @@ CONTAINS
 
       layout => kp%hubbard_cb%matrix_struct
       CALL cp_cfm_get_info(kp%hubbard_cb, nrow_global=nao, ncol_global=m, nrow_local=nr)
-      CALL plus_u_kp_gemm('N', 'N', nao, m, nao, work(1), kp%hubbard_cb, z_zero, work(3), gemm)
-      work(2)%local_data = z_zero
+      CALL plus_u_kp_gemm('N', 'N', nao, m, nao, pmat, kp%hubbard_cb, z_zero, product, gemm)
+      gradient%local_data = z_zero
       ALLOCATE (SCALE(nao), source=z_zero)
       DO ia = 1, SIZE(kp%shells)
          ASSOCIATE (site => kp%shells(ia))
@@ -1820,24 +1824,24 @@ CONTAINS
                         j = site%first(ir) + i - 1
                         IF (layout%g2p_row(j) /= layout%context%mepos(1)) CYCLE
                         row = layout%g2l_row(j)
-                        work(3)%local_data(row, col:col + n - 1) = work(3)%local_data(row, col:col + n - 1) - &
+                        product%local_data(row, col:col + n - 1) = product%local_data(row, col:col + n - 1) - &
                                                                    site%coef(ir)*metric_term(i, :)
                      END DO
                   END DO
                   ! Right-multiply the complete site block in place, retaining one AO-by-projector workspace.
-                  work(3)%local_data(:nr, col:col + n - 1) = MATMUL(work(3)%local_data(:nr, col:col + n - 1), &
+                  product%local_data(:nr, col:col + n - 1) = MATMUL(product%local_data(:nr, col:col + n - 1), &
                                                                     RESHAPE(v(lo:lo + n*n - 1), [n, n]))
                END BLOCK
             END IF
             ! C is atom-local. Scatter its radial shells instead of multiplying by a dense C**H.
             DO ir = 1, SIZE(site%coef)
                j = site%first(ir)
-               CALL cp_cfm_to_cfm(work(3), work(2), n, first, j)
+               CALL cp_cfm_to_cfm(product, gradient, n, first, j)
                SCALE(j:j + n - 1) = CMPLX(site%coef(ir), 0.0_dp, dp)
             END DO
          END ASSOCIATE
       END DO
-      CALL cp_cfm_column_scale(work(2), scale)
+      CALL cp_cfm_column_scale(gradient, scale)
    END SUBROUTINE tensorial_kp_overlap_gradient
 
 ! **************************************************************************************************
