@@ -15,7 +15,8 @@ MODULE qs_upf_inverse
    USE cp_control_types,                ONLY: dft_control_type
    USE cryssym,                         ONLY: crys_sym_lattice_rotations
    USE gaussian_basis_fields,           ONLY: gaussian_basis_fields_periodic
-   USE input_constants,                 ONLY: uspp_method_inverse
+   USE input_constants,                 ONLY: uspp_method_inverse,&
+                                              uspp_method_inverse_1c
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: deallocate_lebedev_grids,&
                                               get_number_of_lebedev_grid,&
@@ -81,6 +82,8 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
 
+      INTEGER                                            :: ikind
+      LOGICAL                                            :: average_nc
       REAL(dp), ALLOCATABLE                              :: rotations(:, :, :)
       TYPE(cell_type), POINTER                           :: cell, cell_ref
       TYPE(dft_control_type), POINTER                    :: control
@@ -97,7 +100,16 @@ CONTAINS
          control%qs_control%upf_angular_reference_cell = cell%hmat
          IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
       END IF
-      IF (control%qs_control%uspp_method == uspp_method_inverse) THEN
+      average_nc = .FALSE.
+      IF (control%qs_control%uspp_method == uspp_method_inverse_1c) THEN
+         DO ikind = 1, SIZE(kinds)
+            IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
+            ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+               IF (pot%pseudo_type == "NC" .AND. pot%number_of_proj > 0) average_nc = .TRUE.
+            END ASSOCIATE
+         END DO
+      END IF
+      IF (control%qs_control%uspp_method == uspp_method_inverse .OR. average_nc) THEN
          CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
@@ -148,6 +160,7 @@ CONTAINS
                                                             nproj, p, q
       LOGICAL                                            :: use_atomic
       TYPE(gto_basis_set_type), POINTER                  :: basis
+      LOGICAL                                            :: nc_kind(SIZE(kinds))
 
       CPASSERT(SIZE(points, 1) == 3 .AND. SIZE(points, 2) == SIZE(weights))
       CPASSERT(SIZE(images, 1) == 3 .AND. SIZE(images, 2) > 0)
@@ -196,13 +209,38 @@ CONTAINS
                           frame%cell, images, reduced_k, frame%gaussian(:, first:last), frame%gaussian_gradient(:, first:last, :), &
                                              cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
       END DO
-      ncenter = SIZE(uspp%center_atoms)
-      ALLOCATE (frame%center_atoms, SOURCE=uspp%center_atoms)
-      ALLOCATE (frame%center_kinds, SOURCE=uspp%center_kinds)
+      ! The augmentation indices are also used by the density patches. Append
+      ! only nonlocal NC centers, preserving the original augmentation order.
+      nc_kind = .FALSE.
+      DO ikind = 1, SIZE(kinds)
+         IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
+         ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+            nc_kind(ikind) = TRIM(pot%pseudo_type) == "NC" .AND. pot%number_of_proj > 0
+            IF (.NOT. nc_kind(ikind)) CYCLE
+            IF (kinds(ikind)%sgp_potential%upf_projectors%degree < MAXVAL(pot%lbeta)) THEN
+               CALL upf_projector_init(pot, MAXVAL(pot%lbeta), kinds(ikind)%sgp_potential%upf_projectors)
+            END IF
+         END ASSOCIATE
+      END DO
+      DO atom = 1, SIZE(particles)
+         IF (nc_kind(particles(atom)%atomic_kind%kind_number)) frame%nc_centers = frame%nc_centers + 1
+      END DO
+      center = SIZE(uspp%center_atoms)
+      ncenter = center + frame%nc_centers
+      ALLOCATE (frame%center_atoms(ncenter), frame%center_kinds(ncenter))
+      frame%center_atoms(:center) = uspp%center_atoms
+      frame%center_kinds(:center) = uspp%center_kinds
+      DO atom = 1, SIZE(particles)
+         ikind = particles(atom)%atomic_kind%kind_number
+         IF (.NOT. nc_kind(ikind)) CYCLE
+         center = center + 1
+         frame%center_atoms(center) = atom
+         frame%center_kinds(center) = ikind
+      END DO
       ALLOCATE (frame%projector_first(ncenter), frame%projector_last(ncenter), &
                 frame%beta_cache(SIZE(kinds)), frame%delta_cache(SIZE(kinds)))
       ALLOCATE (frame%atomic_cache(SIZE(kinds)))
-      IF (.NOT. use_atomic) THEN
+      IF (.NOT. use_atomic .OR. (frame%nc_centers > 0 .AND. .NOT. frame%direct)) THEN
          ALLOCATE (frame%defining_atom_grids(SIZE(kinds)))
          CALL init_lebedev_grids()
       END IF
@@ -214,7 +252,7 @@ CONTAINS
          CPASSERT(particles(atom)%atomic_kind%kind_number == ikind)
          IF (frame%beta_cache(ikind)%nproj == 0) THEN
             ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
-               IF (use_atomic) THEN
+               IF (use_atomic .AND. (.NOT. nc_kind(ikind) .OR. frame%direct)) THEN
                   CALL upf_inverse_fields_init(pot, frame%beta_cache(ikind), frame%delta_cache(ikind), frame%direct)
                   CALL upf_inverse_atomic_init(pot, degree, frame%atomic_cache(ikind), info, frame%direct)
                   IF (info /= 0) RETURN
@@ -238,7 +276,7 @@ CONTAINS
          nproj = nproj + frame%beta_cache(ikind)%nproj
          frame%projector_last(center) = nproj
       END DO
-      IF (.NOT. use_atomic) CALL deallocate_lebedev_grids()
+      IF (ALLOCATED(frame%defining_atom_grids)) CALL deallocate_lebedev_grids()
       ALLOCATE (frame%beta(npoint, nproj), frame%delta(npoint, nproj), frame%delta_gradient(npoint, nproj, 3), &
                 frame%q(nproj, nproj), frame%radial_q(nproj, nproj), frame%dion(nproj, nproj), frame%coefficients(nproj, nao))
       frame%q(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
@@ -249,15 +287,17 @@ CONTAINS
          atom = frame%center_atoms(center)
          first = frame%projector_first(center)
          last = frame%projector_last(center)
-         frame%radial_q(first:last, first:last) = uspp%augmentation(ikind)%q
+         IF (.NOT. nc_kind(ikind)) frame%radial_q(first:last, first:last) = uspp%augmentation(ikind)%q
          ASSOCIATE (projectors => kinds(ikind)%sgp_potential%upf_projectors, &
                     pot => kinds(ikind)%sgp_potential%upf_data)
+            IF (.NOT. nc_kind(ikind)) THEN
             DO q = 1, last - first + 1
                DO p = 1, last - first + 1
                   IF (projectors%angular_index(p) /= projectors%angular_index(q)) CYCLE
                   frame%q(first + p - 1, first + q - 1) = pot%qij(projectors%radial_index(p), projectors%radial_index(q))
                END DO
             END DO
+            END IF
          END ASSOCIATE
          frame%dion(first:last, first:last) = kinds(ikind)%sgp_potential%upf_projectors%d
          CALL upf_radial_fields_periodic(frame%beta_cache(ikind), points, frame%positions(:, atom), &
@@ -269,9 +309,9 @@ CONTAINS
          IF (.NOT. frame%direct) CALL check_atomic_domains(frame, info)
          IF (info /= 0) RETURN
          ALLOCATE (overlaps(nproj, nao))
+         frame%atom_local = .TRUE.
          CALL atomic_coefficients(frame, overlaps)
          frame%coefficients(:, :) = overlaps
-         frame%atom_local = .TRUE.
       ELSE
          ALLOCATE (coupling(nproj, nproj), overlaps(nproj, nao))
          CALL qs_upf_inverse_centered_pairs(frame, coupling, overlaps)
@@ -299,10 +339,10 @@ CONTAINS
       REAL(dp)                                           :: displacement(3), ra, radius, rb
 
       info = 0
-      DO a = 1, SIZE(frame%center_atoms)
+      DO a = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ka = frame%center_kinds(a)
          ra = frame%delta_cache(ka)%radius
-         DO b = 1, SIZE(frame%center_atoms)
+         DO b = 1, SIZE(frame%center_atoms) - frame%nc_centers
             kb = frame%center_kinds(b)
             rb = frame%delta_cache(kb)%radius
             IF (ra == 0.0_dp .AND. rb == 0.0_dp) CYCLE
@@ -339,14 +379,19 @@ CONTAINS
                                                             cell_response(3, 3), &
                                                             reduced_k_response(3)
 
-      INTEGER                                            :: atom, center, first, ikind, last, p, q
+      COMPLEX(dp), ALLOCATABLE                           :: change(:, :), coupling(:, :), &
+                                                            draw(:, :), raw(:, :)
+      INTEGER                                            :: atom, center, first, ikind, last, &
+                                                            nactive, p, q
 
       CPASSERT(ALLOCATED(frame%atomic_cache))
       IF (PRESENT(response)) THEN
          CPASSERT(PRESENT(atom_response))
          CPASSERT(PRESENT(cell_response) .AND. PRESENT(reduced_k_response))
       END IF
-      DO center = 1, SIZE(frame%center_atoms)
+      nactive = SIZE(frame%center_atoms)
+      IF (.NOT. frame%direct) nactive = nactive - frame%nc_centers
+      DO center = 1, nactive
          ikind = frame%center_kinds(center)
          atom = frame%center_atoms(center)
          p = frame%projector_first(center)
@@ -372,6 +417,21 @@ CONTAINS
             END IF
          END DO
       END DO
+      IF (nactive == SIZE(frame%center_atoms)) RETURN
+      ! The inverse is block triangular. The NC rows are B_N - <beta_N|Delta> W,
+      ! using the same atom-centered overlaps and derivatives as the general inverse.
+      p = frame%projector_last(nactive)
+      q = SIZE(overlaps, 1)
+      ALLOCATE (coupling(q, q), raw(q, SIZE(overlaps, 2)))
+      IF (PRESENT(response)) THEN
+         ALLOCATE (change(q, q), draw(q, SIZE(overlaps, 2)))
+         CALL qs_upf_inverse_centered_pairs(frame, coupling, raw, change, draw, atom_response, cell_response, reduced_k_response)
+         response(p + 1:, :) = draw(p + 1:, :) - MATMUL(change(p + 1:, :p), overlaps(:p, :)) - &
+                               MATMUL(coupling(p + 1:, :p), response(:p, :))
+      ELSE
+         CALL qs_upf_inverse_centered_pairs(frame, coupling, raw)
+      END IF
+      overlaps(p + 1:, :) = raw(p + 1:, :) - MATMUL(coupling(p + 1:, :p), overlaps(:p, :))
    END SUBROUTINE atomic_coefficients
 
 ! **************************************************************************************************
@@ -441,7 +501,7 @@ CONTAINS
             CALL atomic_coefficients(frame, overlaps, dw, atom_response, cell_response, reduced_k_response)
          END IF
       END IF
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ikind = frame%center_kinds(center)
          IF (.NOT. frame%atom_local) THEN
             IF (frame%delta_cache(ikind)%radius <= 0.0_dp) CYCLE
@@ -971,6 +1031,7 @@ CONTAINS
       nao = SIZE(frame%coefficients, 2)
       nproj = SIZE(frame%coefficients, 1)
       DO center = frame%point_comm%mepos + 1, SIZE(frame%center_atoms), frame%point_comm%num_pe
+         IF (frame%atom_local .AND. center <= SIZE(frame%center_atoms) - frame%nc_centers) CYCLE
          atom = frame%center_atoms(center)
          kind = frame%center_kinds(center)
          first = frame%projector_first(center)

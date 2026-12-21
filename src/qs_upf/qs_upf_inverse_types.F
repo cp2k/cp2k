@@ -24,7 +24,8 @@ MODULE qs_upf_inverse_types
                                               kpoint_star_type,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_comm_type
-   USE paw_types,                       ONLY: paw_kind_type,&
+   USE paw_types,                       ONLY: paw_core_projector_type,&
+                                              paw_kind_type,&
                                               paw_potential_type
    USE pw_grid_types,                   ONLY: PW_MODE_LOCAL,&
                                               pw_grid_type
@@ -50,6 +51,8 @@ MODULE qs_upf_inverse_types
 
    TYPE qs_upf_inverse_type
       TYPE(qs_upf_inverse_atom_grid_ref_type), ALLOCATABLE :: defining_atom_grids(:)
+      ! NC projector rows follow all augmented centers and have zero reconstruction.
+      INTEGER :: nc_centers = 0
       TYPE(upf_inverse_type) :: inverse
       LOGICAL :: atom_local = .FALSE., direct = .FALSE.
       TYPE(upf_inverse_atomic_type), ALLOCATABLE :: atomic_cache(:)
@@ -127,6 +130,9 @@ MODULE qs_upf_inverse_types
       COMPLEX(dp), ALLOCATABLE :: metric_k(:, :, :), core_k(:, :, :), kinetic_k(:, :, :), ks_k(:, :, :, :)
       COMPLEX(dp), ALLOCATABLE :: gaussian_kinetic_k(:, :, :)
       TYPE(paw_kind_type), ALLOCATABLE :: paw(:)
+      TYPE(paw_core_projector_type), ALLOCATABLE :: gth_paw_core(:)
+      LOGICAL :: has_gth = .FALSE.
+      REAL(dp) :: gth_paw_energy = 0.0_dp
       TYPE(paw_potential_type), ALLOCATABLE :: paw_potential(:)
       COMPLEX(dp), ALLOCATABLE :: paw_density(:, :, :, :), paw_operator(:, :, :, :)
       INTEGER :: paw_density_evaluation = -1

@@ -331,7 +331,7 @@ CONTAINS
       DO ikind = 1, SIZE(kinds)
          CALL qs_upf_atom_kind_grid(kinds(ikind), quadrature, grid)
          grids(ikind)%grid => grid
-         IF (kinds(ikind)%ghost) CYCLE
+         IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
          ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
             ! The PW background keeps its compensation charge and smooth core. The
             ! atom-centered model instead sees AE minus PS products and the AE core.
@@ -343,7 +343,7 @@ CONTAINS
                      aug%nproj = aug%paw_waves%delta%nproj
                      aug%realspace_radius = aug%paw_waves%delta%radius
                   END ASSOCIATE
-               ELSE
+               ELSE IF (pot%is_ultrasoft) THEN
                   state%xc_kinetic(ikind) = state%kinetic_cache(ikind)
                   IF (ASSOCIATED(state%bloch%kpoints)) THEN
                      state%xc_augmentation%kinds(ikind) = state%bloch%augmentation%kinds(ikind)

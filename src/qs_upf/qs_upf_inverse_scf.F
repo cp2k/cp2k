@@ -26,6 +26,9 @@ MODULE qs_upf_inverse_scf
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
+   USE gth_local_fields,                ONLY: gth_local_fields_init,&
+                                              gth_local_fields_type,&
+                                              gth_local_fourier
    USE input_constants,                 ONLY: sic_none,&
                                               uspp_method_direct,&
                                               uspp_method_inverse,&
@@ -86,6 +89,10 @@ MODULE qs_upf_inverse_scf
                                               qs_upf_inverse_grid_response,&
                                               qs_upf_inverse_matrix_gather,&
                                               qs_upf_inverse_matrix_scatter
+   USE qs_upf_inverse_gth,              ONLY: qs_upf_inverse_gth_core_init,&
+                                              qs_upf_inverse_gth_core_nonlocal,&
+                                              qs_upf_inverse_gth_local_paw,&
+                                              qs_upf_inverse_gth_nonlocal
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_collocate,&
                                               qs_upf_inverse_kpoints_density,&
                                               qs_upf_inverse_kpoints_integrate,&
@@ -170,9 +177,9 @@ CONTAINS
 
       CHARACTER(LEN=256)                                 :: core_reason
       COMPLEX(dp), ALLOCATABLE                           :: gaussian_metric(:, :, :)
-      INTEGER                                            :: ikind, img
-      LOGICAL                                            :: core_available, do_kpoints, has_paw, &
-                                                            has_uspp
+      INTEGER                                            :: degree, ikind, img
+      LOGICAL                                            :: core_available, do_kpoints, has_gth, &
+                                                            has_paw, has_uspp
       REAL(dp), ALLOCATABLE                              :: core_tau(:)
       TYPE(cp_cfm_type), ALLOCATABLE                     :: native_metric(:)
       TYPE(dbcsr_p_type), POINTER                        :: kinetic(:), metric(:), metric_k(:, :), &
@@ -198,29 +205,33 @@ CONTAINS
         control%qs_control%rigpw .OR. control%qs_control%lrigpw .OR. control%dft_plus_u .OR. control%sic_method_id /= sic_none) THEN
          CPABORT("Unsupported inverse SCF density consumer")
       END IF
+      has_gth = .FALSE.
       has_paw = .FALSE.
       has_uspp = .FALSE.
       DO ikind = 1, SIZE(kinds)
          IF (kinds(ikind)%ghost) CYCLE
+         IF (ASSOCIATED(kinds(ikind)%gth_potential)) THEN
+            has_gth = .TRUE.
+            CYCLE
+         END IF
          CPASSERT(ASSOCIATED(kinds(ikind)%sgp_potential))
          CPASSERT(ALLOCATED(kinds(ikind)%sgp_potential%upf_data))
-         IF (.NOT. kinds(ikind)%sgp_potential%upf_data%is_ultrasoft .AND. &
-             .NOT. kinds(ikind)%sgp_potential%upf_data%is_paw) THEN
-            CPABORT("Mixed NC and augmented UPF potentials are not implemented")
-         END IF
-         has_paw = has_paw .OR. kinds(ikind)%sgp_potential%upf_data%is_paw
-         has_uspp = has_uspp .OR. .NOT. kinds(ikind)%sgp_potential%upf_data%is_paw
+         ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+            has_paw = has_paw .OR. pot%is_paw
+            has_uspp = has_uspp .OR. (pot%is_ultrasoft .AND. .NOT. pot%is_paw)
+         END ASSOCIATE
       END DO
       ALLOCATE (state)
       IF (PRESENT(direct)) state%native_gaussian = direct
       IF (state%native_gaussian) THEN
          CALL direct_prepare(ks_env, state)
       END IF
+      state%has_gth = has_gth
       IF (has_paw) THEN
          ALLOCATE (state%paw(SIZE(kinds)))
          CALL init_lebedev_grids()
          DO ikind = 1, SIZE(kinds)
-            IF (kinds(ikind)%ghost) CYCLE
+            IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
             ASSOCIATE (pot => kinds(ikind)%sgp_potential)
                IF (.NOT. pot%upf_data%is_paw) CYCLE
                CALL qs_upf_inverse_paw_init(pot%upf_data, pot%upf_projectors, kinds(ikind)%ngrid_ang, &
@@ -232,15 +243,36 @@ CONTAINS
          END DO
          CALL deallocate_lebedev_grids()
       END IF
-      IF (has_uspp .AND. control%use_kinetic_energy_density) THEN
-         ALLOCATE (state%kinetic_cache(SIZE(kinds)))
+      IF (has_gth .AND. has_paw) THEN
+         ALLOCATE (state%gth_paw_core(SIZE(kinds)))
+         degree = -1
          DO ikind = 1, SIZE(kinds)
             IF (kinds(ikind)%ghost) CYCLE
+            IF (.NOT. ASSOCIATED(kinds(ikind)%gth_potential)) CYCLE
+            IF (kinds(ikind)%gth_potential%nppnl == 0) CYCLE
+            degree = MAX(degree, kinds(ikind)%gth_potential%lprj_ppnl_max + 1)
+         END DO
+         IF (degree >= 0) THEN
+            DO ikind = 1, SIZE(kinds)
+               IF (.NOT. state%paw(ikind)%active) CYCLE
+               CALL qs_upf_inverse_gth_core_init(kinds(ikind)%sgp_potential%upf_data, degree, &
+                                                 state%gth_paw_core(ikind))
+               IF (.NOT. state%gth_paw_core(ikind)%available) THEN
+                  CPABORT(TRIM(state%gth_paw_core(ikind)%reason))
+               END IF
+            END DO
+         END IF
+      END IF
+      IF (control%use_kinetic_energy_density) THEN
+         IF (has_uspp) ALLOCATE (state%kinetic_cache(SIZE(kinds)))
+         DO ikind = 1, SIZE(kinds)
+            IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
             ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
                IF (pot%is_paw) CYCLE
+               IF (.NOT. pot%is_ultrasoft .AND. .NOT. ALLOCATED(pot%tau_nlcc)) CYCLE
                CALL upf_nlcc_kinetic(pot, core_tau, core_available, core_reason)
                IF (.NOT. core_available) CPABORT(TRIM(core_reason))
-               CALL upf_inverse_kinetic_init(pot, state%kinetic_cache(ikind))
+               IF (pot%is_ultrasoft) CALL upf_inverse_kinetic_init(pot, state%kinetic_cache(ikind))
             END ASSOCIATE
          END DO
       END IF
@@ -375,6 +407,7 @@ CONTAINS
                                           state%paw_operator, state%paw_potential, &
                                           semilocal_xc=.NOT. xc_section_uses_native_skala_grid(xc_section))
       END IF
+      energies(3) = energies(3) + state%gth_paw_energy
       state%paw_density_evaluation = state%density_evaluations
    END SUBROUTINE qs_upf_inverse_scf_paw_evaluate
 
@@ -470,9 +503,14 @@ CONTAINS
       CALL dbcsr_release(real_part)
       CALL dbcsr_release(imaginary)
       CALL local_potential(ks_env, grid, state%frame%ao%positions, local_r)
-      CALL qs_upf_inverse_grid_integrate(state%frame, local_r, zeros, unit_tau, overlap(1)%matrix, &
-                                         real_part, imaginary, projector_operator=state%frame%ao%dion, &
-                                         augmentation=state%augmentation, fourier_charge=.TRUE.)
+      CALL qs_upf_inverse_grid_integrate_dense(state%frame, local_r, zeros, unit_tau, atomic_t, &
+                                               projector_operator=state%frame%ao%dion, &
+                                               augmentation=state%augmentation, fourier_charge=.TRUE.)
+      IF (state%has_gth) THEN
+         CALL gth_core_operator(ks_env, state, state%frame, OPERATOR=atomic_t)
+         CALL gth_paw_core_energy(ks_env, state, state%frame, state%gth_paw_energy)
+      END IF
+      CALL qs_upf_inverse_matrix_scatter(state%frame%ao, atomic_t, overlap(1)%matrix, real_part, imaginary)
       CALL check_real(state, real_part, imaginary)
       IF (state%native_gaussian) THEN
          CALL direct_integrate(ks_env, state, local_r)
@@ -687,6 +725,7 @@ CONTAINS
       REAL(dp)                                           :: cell_inverse(3, 3), strain(3, 3)
       TYPE(pw_r3d_rs_type)                               :: local_r, local_response, unit_tau, zero, &
                                                             zeros(3)
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       cell_inverse = frame%ao%cell
       CALL invmat(cell_inverse, info)
@@ -710,6 +749,11 @@ CONTAINS
       CALL qs_upf_inverse_atomic_operators(frame%ao, frame%ao%radial_q, atomic_t, atomic_m, dt, dm, &
                                            atom_response, cell_response, reduced_k_response, dw)
       core_response(:, :) = core_response + dt
+      CALL get_ks_env(ks_env, upf_inverse=state)
+      IF (state%has_gth) THEN
+         CALL gth_core_operator(ks_env, state, frame, response=core_response, coefficients_response=dw, &
+                                atom_response=atom_response, cell_response=cell_response, reduced_k_response=reduced_k_response)
+      END IF
       CALL local_r%release()
       CALL local_response%release()
       CALL unit_tau%release()
@@ -746,8 +790,9 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE :: core(:, :, :), density(:, :, :), energy_weighted(:, :, :), &
          matrix(:, :), metric(:, :, :), metric_part(:, :)
       INTEGER                                            :: axis, ik, inv_info, nk, nspin
-      REAL(dp)                                           :: inverse_cell(3, 3), native_energy, &
-                                                            native_metric, strain(3, 3), weight
+      REAL(dp)                                           :: fixed_core, inverse_cell(3, 3), &
+                                                            native_energy, native_metric, &
+                                                            strain(3, 3), weight
       REAL(dp), ALLOCATABLE                              :: relative_motion(:, :)
       TYPE(dbcsr_p_type), POINTER                        :: density_gamma(:, :), energy_gamma(:)
       TYPE(pw_grid_type), POINTER                        :: grid
@@ -861,6 +906,14 @@ CONTAINS
          END IF
          response = response + weight
       END IF
+      IF (ALLOCATED(state%gth_paw_core)) THEN
+         IF (ASSOCIATED(state%bloch%kpoints)) THEN
+            CALL gth_paw_core_energy(ks_env, state, state%bloch%frames(1), fixed_core, weight, atom_response, cell_response)
+         ELSE
+            CALL gth_paw_core_energy(ks_env, state, state%frame, fixed_core, weight, atom_response, cell_response)
+         END IF
+         response = response + weight
+      END IF
       response = response + metric_response
       CALL zero%release()
       DO axis = 1, 3
@@ -940,6 +993,7 @@ CONTAINS
       INTEGER                                            :: atom, axis, ikind, ng
       REAL(dp)                                           :: volume_response
       REAL(dp), ALLOCATABLE                              :: g_response(:, :)
+      TYPE(gth_local_fields_type)                        :: gth_fields
       TYPE(particle_type), POINTER                       :: atoms(:)
       TYPE(pw_c1d_gs_type)                               :: local_g, response_g
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
@@ -964,22 +1018,34 @@ CONTAINS
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
          IF (kinds(ikind)%ghost) CYCLE
-         ASSOCIATE (potential => kinds(ikind)%sgp_potential)
-            IF (potential%upf_local%radial%degree < 0) THEN
-               CALL upf_local_init(potential%upf_data, potential%alpha_core_charge, 0, potential%upf_local)
-            END IF
+         IF (ASSOCIATED(kinds(ikind)%gth_potential)) THEN
+            CALL gth_local_fields_init(kinds(ikind)%gth_potential, gth_fields)
             IF (PRESENT(local_response)) THEN
-               CALL upf_local_fourier(potential%upf_local, grid%g, positions(:, atom), grid%vol, ionic_g, &
+               CALL gth_local_fourier(gth_fields, grid%g, positions(:, atom), grid%vol, ionic_g, &
                                       center_derivative, reciprocal_derivative)
-               response_g%array = response_g%array - volume_response*ionic_g
-               DO axis = 1, 3
-                  response_g%array = response_g%array + atom_response(axis, atom)*center_derivative(axis, :) + &
-                                     g_response(axis, :)*reciprocal_derivative(axis, :)
-               END DO
             ELSE
-               CALL upf_local_fourier(potential%upf_local, grid%g, positions(:, atom), grid%vol, ionic_g)
+               CALL gth_local_fourier(gth_fields, grid%g, positions(:, atom), grid%vol, ionic_g)
             END IF
-         END ASSOCIATE
+         ELSE
+            ASSOCIATE (potential => kinds(ikind)%sgp_potential)
+               IF (potential%upf_local%radial%degree < 0) THEN
+                  CALL upf_local_init(potential%upf_data, potential%alpha_core_charge, 0, potential%upf_local)
+               END IF
+               IF (PRESENT(local_response)) THEN
+                  CALL upf_local_fourier(potential%upf_local, grid%g, positions(:, atom), grid%vol, ionic_g, &
+                                         center_derivative, reciprocal_derivative)
+               ELSE
+                  CALL upf_local_fourier(potential%upf_local, grid%g, positions(:, atom), grid%vol, ionic_g)
+               END IF
+            END ASSOCIATE
+         END IF
+         IF (PRESENT(local_response)) THEN
+            response_g%array = response_g%array - volume_response*ionic_g
+            DO axis = 1, 3
+               response_g%array = response_g%array + atom_response(axis, atom)*center_derivative(axis, :) + &
+                                  g_response(axis, :)*reciprocal_derivative(axis, :)
+            END DO
+         END IF
          local_g%array = local_g%array + ionic_g
       END DO
       CALL pw_transfer(local_g, local_r)
@@ -989,6 +1055,73 @@ CONTAINS
       END IF
       CALL local_g%release()
    END SUBROUTINE local_potential
+
+! **************************************************************************************************
+!> \brief Add the native GTH operator or its derivative on the same orbitals as the UPF operator.
+!> \param ks_env ...
+!> \param state ...
+!> \param frame ...
+!> \param OPERATOR ...
+!> \param response ...
+!> \param coefficients_response ...
+!> \param atom_response ...
+!> \param cell_response ...
+!> \param reduced_k_response ...
+! **************************************************************************************************
+   SUBROUTINE gth_core_operator(ks_env, state, frame, OPERATOR, response, coefficients_response, &
+                                atom_response, cell_response, reduced_k_response)
+      TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
+      TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
+      COMPLEX(dp), INTENT(INOUT), OPTIONAL               :: operator(:, :), response(:, :)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: coefficients_response(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: atom_response(:, :), &
+                                                            cell_response(3, 3), &
+                                                            reduced_k_response(3)
+
+      TYPE(particle_type), POINTER                       :: atoms(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+
+      CALL get_ks_env(ks_env, qs_kind_set=kinds, particle_set=atoms)
+      CALL qs_upf_inverse_gth_nonlocal(frame%ao, kinds, atoms, OPERATOR, response, coefficients_response, &
+                                       atom_response, cell_response, reduced_k_response)
+      IF (ALLOCATED(state%paw)) THEN
+         CALL qs_upf_inverse_gth_local_paw(frame%ao, kinds, atoms, state%paw, OPERATOR, response=response, &
+                                           coefficients_response=coefficients_response, &
+                                           atom_response=atom_response, cell_response=cell_response)
+      END IF
+   END SUBROUTINE gth_core_operator
+
+! **************************************************************************************************
+!> \brief Foreign local and nonlocal frozen-core expectations, counted once outside spin/k loops.
+!> \param ks_env Native environment with original kinds and atoms.
+!> \param state Accepted inverse state and fixed-core data.
+!> \param frame Defining inverse map.
+!> \param energy Original foreign-field frozen-core energy.
+!> \param response Optional complete energy response.
+!> \param atom_response Atomic motion.
+!> \param cell_response Lattice motion.
+! **************************************************************************************************
+   SUBROUTINE gth_paw_core_energy(ks_env, state, frame, energy, response, atom_response, cell_response)
+      TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
+      TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
+      REAL(dp), INTENT(OUT)                              :: energy
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: response
+      REAL(dp), INTENT(IN), OPTIONAL                     :: atom_response(:, :), cell_response(3, 3)
+
+      TYPE(particle_type), POINTER                       :: atoms(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+
+      energy = 0.0_dp
+      IF (PRESENT(response)) response = 0.0_dp
+      IF (.NOT. ALLOCATED(state%gth_paw_core)) RETURN
+      CALL get_ks_env(ks_env, qs_kind_set=kinds, particle_set=atoms)
+      CALL qs_upf_inverse_gth_local_paw(frame%ao, kinds, atoms, state%paw, core_energy=energy, core_response=response, &
+                                        atom_response=atom_response, cell_response=cell_response)
+      CALL qs_upf_inverse_gth_core_nonlocal(frame%ao, kinds, atoms, state%gth_paw_core, energy, response, &
+                                            atom_response, cell_response)
+   END SUBROUTINE gth_paw_core_energy
 
 ! **************************************************************************************************
 !> \brief Reject a stale inverse geometry instead of mixing it with rebuilt Gaussian operators.
@@ -1171,10 +1304,12 @@ CONTAINS
          CALL qs_upf_inverse_grid_integrate_dense(state%bloch%frames(ik), local_r, zeros, unit_tau, matrix, &
                                                   projector_operator=state%bloch%frames(ik)%ao%dion, &
                                                   augmentation=state%bloch%augmentation, fourier_charge=.TRUE.)
+         IF (state%has_gth) CALL gth_core_operator(ks_env, state, state%bloch%frames(ik), OPERATOR=matrix)
          state%core_k(:, :, ik) = matrix
          state%core_k(:, :, ik) = state%core_k(:, :, ik) + state%kinetic_k(:, :, ik)
          IF (state%native_gaussian) state%core_k(:, :, ik) = state%core_k(:, :, ik) + gaussian(:, :, ik)
       END DO
+      IF (state%has_gth) CALL gth_paw_core_energy(ks_env, state, state%bloch%frames(1), state%gth_paw_energy)
       DO spin = 1, SIZE(state%ks_k, 4)
          state%ks_k(:, :, :, spin) = state%core_k
       END DO
@@ -1267,17 +1402,26 @@ CONTAINS
       radial_radius = 0.0_dp
       DO ikind = 1, SIZE(kinds)
          IF (kinds(ikind)%ghost) CYCLE
+         IF (ASSOCIATED(kinds(ikind)%gth_potential)) THEN
+            ASSOCIATE (pot => kinds(ikind)%gth_potential)
+               IF (pot%soc .OR. pot%lsdpot .OR. pot%nlcc) THEN
+                  CPABORT("Mixed UPF needs scalar GTH without NLCC")
+               END IF
+            END ASSOCIATE
+            CYCLE
+         END IF
          IF (.NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) THEN
-            CPABORT("Mixed NC and augmented UPF potentials are not implemented")
+            CPABORT("Augmented UPF SCF requires UPF or GTH potentials")
          END IF
          IF (.NOT. ALLOCATED(kinds(ikind)%sgp_potential%upf_data)) THEN
-            CPABORT("Mixed NC and augmented UPF potentials are not implemented")
-         END IF
-         IF (.NOT. kinds(ikind)%sgp_potential%upf_data%is_ultrasoft .AND. &
-             .NOT. kinds(ikind)%sgp_potential%upf_data%is_paw) THEN
-            CPABORT("Mixed NC and augmented UPF potentials are not implemented")
+            CPABORT("Augmented UPF SCF requires UPF or GTH potentials")
          END IF
          ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+            IF (pot%has_so) CPABORT("Mixed UPF requires scalar datasets")
+            IF (.NOT. (pot%is_paw .OR. pot%is_ultrasoft .OR. TRIM(pot%pseudo_type) == "NC")) THEN
+               CPABORT("Augmented UPF SCF supports scalar NC, ultrasoft and PAW datasets")
+            END IF
+            IF (pot%number_of_proj == 0) CYCLE
             ! DIRECT uses the wave-difference support for kinetic augmentation only.
             CALL upf_inverse_fields_init(pot, beta, delta, control%qs_control%uspp_method == uspp_method_direct .AND. &
                                          (.NOT. control%use_kinetic_energy_density .OR. pot%is_paw))

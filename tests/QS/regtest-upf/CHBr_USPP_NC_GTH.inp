@@ -1,0 +1,61 @@
+&GLOBAL
+  PROJECT CHBr_USPP_NC_GTH
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD QUICKSTEP
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 10
+      REL_CUTOFF 10
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.E-10
+      METHOD GPW
+      USPP_METHOD INVERSE_1C
+    &END QS
+    &SCF
+      EPS_SCF 1.E-10
+      MAX_SCF 60
+      SCF_GUESS CORE
+      &DIAGONALIZATION
+      &END DIAGONALIZATION
+      &MIXING
+        ALPHA 0.4
+        METHOD BROYDEN_MIXING
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC [bohr] 7.0 6.4 6.7
+    &END CELL
+    &COORD
+      UNIT bohr
+      H 2.0 3.0 3.0
+      C 3.2 4.4 4.8
+      Br 5.0 3.3 3.4
+    &END COORD
+    &KIND H
+      BASIS_SET SZV-MOLOPT-SR-GTH-q1
+      POTENTIAL UPF H.us.pbe.z_1.ld1.psl.v1.0.0-high-full-waves.upf
+    &END KIND
+    &KIND Br
+      BASIS_SET SZV-MOLOPT-SR-GTH-q7
+      LEBEDEV_GRID 26
+      POTENTIAL UPF Br.nc.pbe.z_7.oncvpsp4.spms.v1.upf
+      RADIAL_GRID 12
+    &END KIND
+    &KIND C
+      BASIS_SET SZV-MOLOPT-SR-GTH-q4
+      POTENTIAL GTH-PBE-q4
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

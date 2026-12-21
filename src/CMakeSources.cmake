@@ -53,6 +53,8 @@ list(
   auto_ri_basis_optimization.F
   auto_ri_integrals.F
   auto_ri_types.F
+  pseudopotentials/gth_local_fields.F
+  pseudopotentials/gth_projector_fields.F
   pseudopotentials/upf_types.F
   pseudopotentials/paw_core_kinetic.F
   pseudopotentials/paw_dataset.F
@@ -72,6 +74,7 @@ list(
   qs_upf/qs_upf_inverse_forces.F
   qs_upf/qs_upf_inverse_gaussian.F
   qs_upf/qs_upf_inverse_grid.F
+  qs_upf/qs_upf_inverse_gth.F
   qs_upf/qs_upf_inverse_kpoints.F
   qs_upf/qs_upf_inverse_paw.F
   qs_upf/qs_upf_inverse_scf.F

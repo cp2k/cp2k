@@ -10,9 +10,17 @@
 ! **************************************************************************************************
 MODULE paw_types
    USE kinds,                           ONLY: dp
+   USE upf_projector_integrals,         ONLY: upf_projector_type
 
    IMPLICIT NONE
    PRIVATE
+
+   TYPE paw_core_projector_type
+      LOGICAL :: initialized = .FALSE., available = .FALSE.
+      CHARACTER(LEN=256) :: reason = 'Original PAW core orbitals have not been initialized'
+      TYPE(upf_projector_type) :: orbitals
+      REAL(dp), ALLOCATABLE :: occupations(:)
+   END TYPE paw_core_projector_type
 
    TYPE paw_onecenter_type
       INTEGER :: nproj = 0, npair = 0, lmax = -1
@@ -39,6 +47,7 @@ MODULE paw_types
       TYPE(paw_xc_type) :: xcgrid
    END TYPE paw_kind_type
 
+   PUBLIC :: paw_core_projector_type
    PUBLIC :: paw_onecenter_type, paw_xc_type, paw_kind_type, paw_potential_type
 
 END MODULE paw_types
