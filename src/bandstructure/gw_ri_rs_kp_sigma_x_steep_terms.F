@@ -354,7 +354,8 @@ CONTAINS
                                                             multipole_columns(:, :)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: atom_adjoint
       INTEGER :: cols_per_thread, first_col, first_k, handle, i, i_atom, i_k, i_kp, i_local, j, &
-         n_ao, n_c, n_ch_atom, n_cols, n_k, n_k_batch, n_kp_scf, n_occ, n_own, n_threads, t, tp
+         n_ao, n_c, n_ch_atom, n_cols, n_k, n_k_batch, n_kp_scf, n_occ, n_own, n_own_max, &
+         n_scf_kpoints_max, n_threads, t, tp
       INTEGER, ALLOCATABLE                               :: atom_ch(:), cells(:, :), n_rad(:), &
                                                             own_kpoints(:), scf_kpoints(:), &
                                                             used_cells(:)
@@ -380,6 +381,10 @@ CONTAINS
       ALLOCATE (scf_kpoints((n_kp_scf - env%mepos + env%num_pe - 1)/env%num_pe), own_kpoints(n_own))
       scf_kpoints(:) = [(i_kp, i_kp=env%mepos + 1, n_kp_scf, env%num_pe)]
       own_kpoints(:) = [(env%mepos + 1 + (i_local - 1)*env%num_pe, i_local=1, n_own)]
+      n_scf_kpoints_max = SIZE(scf_kpoints)
+      n_own_max = n_own
+      CALL env%max(n_scf_kpoints_max)
+      CALL env%max(n_own_max)
       forces = PRESENT(one_centre_adjoint)
       adjoint_scale = 2.0_dp*bs_env%spin_degeneracy/REAL(n_kp_scf, dp)
       NULLIFY (atom_adjoint)
@@ -421,10 +426,11 @@ CONTAINS
          ALLOCATE (density_matrix_stacked(2*n_c, 2*n_c), g(2*n_c, n_ao))
          density_matrix_stacked = 0.0_dp
          cols_per_thread = (2*n_c + n_threads - 1)/n_threads
-         DO first_k = 1, SIZE(scf_kpoints), n_k_batch
-            n_k = MIN(n_k_batch, SIZE(scf_kpoints) - first_k + 1)
-            CALL bloch_sums_of_cells( &
-               bs_env%kpoints_DOS%xkp(:, scf_kpoints(first_k:first_k + n_k - 1)), cells, &
+         ! the same number of batches on all ranks: bloch_sums_of_distributed_cells is collective
+         DO first_k = 1, n_scf_kpoints_max, n_k_batch
+            n_k = MAX(0, MIN(n_k_batch, SIZE(scf_kpoints) - first_k + 1))
+            CALL bloch_sums_of_distributed_cells( &
+               env, bs_env%kpoints_DOS%xkp(:, scf_kpoints(first_k:first_k + n_k - 1)), cells, &
                valence_cells, f_k)
             ALLOCATE (g_split(2*n_c, 2*n_occ*n_k))
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
@@ -497,10 +503,10 @@ CONTAINS
             END IF
             atom_adjoint => one_centre_adjoint(i_atom)%array
          END IF
-         DO first_k = 1, n_own, n_k_batch
-            n_k = MIN(n_k_batch, n_own - first_k + 1)
-            CALL bloch_sums_of_cells( &
-               bs_env%kpoints_DOS%xkp(:, own_kpoints(first_k:first_k + n_k - 1)), cells, &
+         DO first_k = 1, n_own_max, n_k_batch
+            n_k = MAX(0, MIN(n_k_batch, n_own - first_k + 1))
+            CALL bloch_sums_of_distributed_cells( &
+               env, bs_env%kpoints_DOS%xkp(:, own_kpoints(first_k:first_k + n_k - 1)), cells, &
                valence_cells, f_k)
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(adjoint_scale, atom_adjoint, atom_ch, exchange_stacked, f_k, first_k) &
@@ -544,7 +550,7 @@ CONTAINS
          END DO
          DEALLOCATE (atom_ch, cells, density_matrix, density_matrix_stacked, exchange, exchange_g, &
                      exchange_stacked, g, g_split, hard_complex, multipole_atom, multipole_columns, &
-                     multipole_operator, y)
+                     multipole_operator, valence_cells, y)
       END DO
 
       CALL timestop(handle)
@@ -588,23 +594,26 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_of_one_centre_expansions'
 
-      COMPLEX(KIND=dp)                                   :: phase
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: adjoint_k(:, :, :)
       INTEGER :: a, b, c, handle, i, i_ao, i_atom, i_local, i_radial, i_used, j, l_a, l_c, &
-         mu_atom, n_a, n_angular, n_ao, n_c, n_ch_atom, n_grid_radial, n_points
+         mu_atom, n_a, n_angular, n_ao, n_c, n_ch_atom, n_grid_radial, n_own, n_points
       INTEGER, ALLOCATABLE                               :: atom_ch(:), cell_3c(:), cells(:, :), &
                                                             first_of(:), n_rad(:)
       LOGICAL, ALLOCATABLE                               :: is_hard(:), is_valence(:)
       REAL(KIND=dp)                                      :: g(3), log_step, separation(3)
       REAL(KIND=dp), ALLOCATABLE :: adjoint_R(:, :, :), coulomb_kernel(:, :, :), dphi(:, :, :), &
-         f_h(:, :), gaunt(:, :, :), grid_points(:, :), grid_weight(:, :), hard(:, :), phi(:, :), &
-         psi_radial(:, :), radial_basis(:, :, :), radial_map(:, :), radius(:), unit_vectors(:, :), &
-         y_lm_weighted(:, :)
+         f_h(:, :), gaunt(:, :, :), grid_points(:, :), grid_weight(:, :), hard(:, :), &
+         own_k_frac(:, :), phi(:, :), psi_radial(:, :), radial_basis(:, :, :), radial_map(:, :), &
+         radius(:), unit_vectors(:, :), y_lm_weighted(:, :)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
 
       env => bs_env%para_env
       n_ao = bs_env%n_ao
+      n_own = SIZE(multipole_adjoint, 3)
+      ALLOCATE (own_k_frac(3, n_own))
+      own_k_frac(:, :) = bs_env%kpoints_DOS%xkp(:, [(env%mepos + 1 + (i_local - 1)*env%num_pe, i_local=1, n_own)])
       n_a = (l_one_centre + 1)**2
       n_grid_radial = n_a*n_radial_one_centre
       ALLOCATE (is_hard(n_ao), is_valence(n_ao), SOURCE=.FALSE.)
@@ -656,23 +665,16 @@ CONTAINS
             END DO
          END DO
 
-         ! Re Σ_k e^{ik·R} [G^Q(k); G^F(k)] of the cells R with AO functions on the atom grid
-         ALLOCATE (cells(3, SIZE(cell_3c)))
+         ! Re Σ_k e^{ik·R} [G^Q(k); G^F(k)] of the cells R of this rank with AO functions on the
+         ! atom grid
+         ALLOCATE (cells(3, SIZE(cell_3c)), adjoint_k(n_ch_atom + n_c, n_ao, n_own))
          cells(:, :) = bs_env%index_to_cell_3c(:, cell_3c)
-         ALLOCATE (adjoint_R(n_ch_atom + n_c, n_ao, SIZE(cells, 2)), SOURCE=0.0_dp)
-         DO i_used = 1, SIZE(cells, 2)
-            DO i_local = 1, SIZE(multipole_adjoint, 3)
-               phase = EXP(gaussi*twopi*SUM(bs_env%kpoints_DOS%xkp(:, env%mepos + 1 + (i_local - 1)*env%num_pe)* &
-                                            REAL(cells(:, i_used), dp)))
-               adjoint_R(1:n_ch_atom, :, i_used) = adjoint_R(1:n_ch_atom, :, i_used) + &
-                                                   REAL(phase*multipole_adjoint(atom_ch, :, i_local), KIND=dp)
-               IF (ASSOCIATED(one_centre_adjoint(i_atom)%array)) THEN
-                  adjoint_R(n_ch_atom + 1:, :, i_used) = adjoint_R(n_ch_atom + 1:, :, i_used) + &
-                                                         REAL(phase*one_centre_adjoint(i_atom)%array(:, :, i_local), KIND=dp)
-               END IF
-            END DO
-         END DO
-         CALL env%sum(adjoint_R)
+         adjoint_k(1:n_ch_atom, :, :) = multipole_adjoint(atom_ch, :, :)
+         adjoint_k(n_ch_atom + 1:, :, :) = z_zero
+         IF (ASSOCIATED(one_centre_adjoint(i_atom)%array)) then
+           adjoint_k(n_ch_atom + 1:, :, :) = one_centre_adjoint(i_atom)%array
+         end if
+         CALL cell_sums_of_distributed_kpoints(env, own_k_frac, adjoint_k, cells, adjoint_R)
 
          ALLOCATE (grid_points(3, n_points), phi(n_points, n_ao), dphi(3, n_points, n_ao), &
                    psi_radial(n_grid_radial, n_ao), grid_weight(n_points, n_ao))
@@ -682,7 +684,7 @@ CONTAINS
                                                               radius(i_radial)*unit_vectors(:, i)
             END DO
          END DO
-         DO i_used = env%mepos + 1, SIZE(cells, 2), env%num_pe
+         DO i_used = 1, SIZE(cells, 2)
             CALL ao_values_of_full_basis(bs_env, grid_points, cell_3c(i_used), phi, dphi)
             CALL dgemm('N', 'N', n_grid_radial, n_ao, n_ch_atom + n_c, 1.0_dp, radial_map, n_grid_radial, &
                        adjoint_R(:, :, i_used), n_ch_atom + n_c, 0.0_dp, psi_radial, n_grid_radial)
@@ -707,7 +709,7 @@ CONTAINS
                END DO
             END DO
          END DO
-         DEALLOCATE (adjoint_R, atom_ch, cell_3c, cells, dphi, f_h, first_of, grid_points, grid_weight, &
+         DEALLOCATE (adjoint_k, adjoint_R, atom_ch, cell_3c, cells, dphi, f_h, first_of, grid_points, grid_weight, &
                      phi, psi_radial, radial_map)
       END DO
 
@@ -1671,6 +1673,120 @@ CONTAINS
    END SUBROUTINE bloch_sums_of_cells
 
 ! **************************************************************************************************
+!> \brief The k of every rank, for the collective sums over cells distributed over the ranks.
+!> \param env ...
+!> \param k_frac k of this rank in fractional coordinates
+!> \param n_k_of_rank number of k of each rank
+!> \param k_of_rank k of each rank
+! **************************************************************************************************
+   SUBROUTINE kpoints_of_all_ranks(env, k_frac, n_k_of_rank, k_of_rank)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: n_k_of_rank(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: k_of_rank(:, :, :)
+
+      ALLOCATE (n_k_of_rank(0:env%num_pe - 1), SOURCE=0)
+      n_k_of_rank(env%mepos) = SIZE(k_frac, 2)
+      CALL env%sum(n_k_of_rank)
+      ALLOCATE (k_of_rank(3, MAXVAL(n_k_of_rank), 0:env%num_pe - 1), SOURCE=0.0_dp)
+      k_of_rank(:, 1:SIZE(k_frac, 2), env%mepos) = k_frac
+      CALL env%sum(k_of_rank)
+
+   END SUBROUTINE kpoints_of_all_ranks
+
+! **************************************************************************************************
+!> \brief F(k) = Σ_R e^{ik·R} F_R for the k of this rank, with the cells R distributed over the
+!>        ranks: every rank sums its own cells for the k of each rank, and the partial sums are
+!>        added on the rank of the k. Collective: all ranks call it equally often, a rank without
+!>        k with an empty list.
+!> \param env ...
+!> \param k_frac k of this rank in fractional coordinates
+!> \param cells cells R of this rank
+!> \param f_cells F_R of the cells of this rank
+!> \param f_k F(k) of the k of this rank
+! **************************************************************************************************
+   SUBROUTINE bloch_sums_of_distributed_cells(env, k_frac, cells, f_cells, f_k)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: f_cells(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: f_k(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bloch_sums_of_distributed_cells'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: partial_sum(:, :, :)
+      INTEGER                                            :: handle, rank
+      INTEGER, ALLOCATABLE                               :: n_k_of_rank(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: k_of_rank(:, :, :)
+
+      CALL timeset(routineN, handle)
+
+      CALL kpoints_of_all_ranks(env, k_frac, n_k_of_rank, k_of_rank)
+      DO rank = 0, env%num_pe - 1
+         IF (n_k_of_rank(rank) == 0) CYCLE
+         CALL bloch_sums_of_cells(k_of_rank(:, 1:n_k_of_rank(rank), rank), cells, f_cells, partial_sum)
+         CALL env%sum(partial_sum, rank)
+         IF (rank == env%mepos) CALL MOVE_ALLOC(partial_sum, f_k)
+         IF (ALLOCATED(partial_sum)) DEALLOCATE (partial_sum)
+      END DO
+      IF (.NOT. ALLOCATED(f_k)) ALLOCATE (f_k(SIZE(f_cells, 1), SIZE(f_cells, 2), 0))
+
+      CALL timestop(handle)
+
+   END SUBROUTINE bloch_sums_of_distributed_cells
+
+! **************************************************************************************************
+!> \brief G_R = Re Σ_k e^{ik·R} G(k) for the cells R of this rank, with the k distributed over the
+!>        ranks: the G(k) of each rank are broadcast in turn. Collective.
+!> \param env ...
+!> \param k_frac k of this rank in fractional coordinates
+!> \param g_k G(k) of the k of this rank
+!> \param cells cells R of this rank
+!> \param g_cells G_R of the cells of this rank
+! **************************************************************************************************
+   SUBROUTINE cell_sums_of_distributed_kpoints(env, k_frac, g_k, cells, g_cells)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: g_k(:, :, :)
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: g_cells(:, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cell_sums_of_distributed_kpoints'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: g_rank(:, :, :)
+      INTEGER                                            :: handle, n_elements, n_k, rank
+      INTEGER, ALLOCATABLE                               :: n_k_of_rank(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: g_im(:, :), g_re(:, :), &
+                                                            k_of_rank(:, :, :), phase(:, :)
+
+      CALL timeset(routineN, handle)
+
+      CALL kpoints_of_all_ranks(env, k_frac, n_k_of_rank, k_of_rank)
+      n_elements = SIZE(g_k, 1)*SIZE(g_k, 2)
+      ALLOCATE (g_cells(SIZE(g_k, 1), SIZE(g_k, 2), SIZE(cells, 2)), SOURCE=0.0_dp)
+      DO rank = 0, env%num_pe - 1
+         n_k = n_k_of_rank(rank)
+         IF (n_k == 0) CYCLE
+         ALLOCATE (g_rank(SIZE(g_k, 1), SIZE(g_k, 2), n_k), g_re(n_elements, n_k), g_im(n_elements, n_k), &
+                   phase(n_k, SIZE(cells, 2)))
+         IF (rank == env%mepos) g_rank(:, :, :) = g_k
+         CALL env%bcast(g_rank, rank)
+         g_re(:, :) = RESHAPE(REAL(g_rank, KIND=dp), [n_elements, n_k])
+         g_im(:, :) = RESHAPE(AIMAG(g_rank), [n_elements, n_k])
+         phase(:, :) = twopi*MATMUL(TRANSPOSE(k_of_rank(:, 1:n_k, rank)), REAL(cells, dp))
+         ! Re [e^{iθ} G] = cos θ Re G - sin θ Im G
+         CALL dgemm('N', 'N', n_elements, SIZE(cells, 2), n_k, 1.0_dp, g_re, n_elements, COS(phase), n_k, &
+                    1.0_dp, g_cells, n_elements)
+         CALL dgemm('N', 'N', n_elements, SIZE(cells, 2), n_k, -1.0_dp, g_im, n_elements, SIN(phase), n_k, &
+                    1.0_dp, g_cells, n_elements)
+         DEALLOCATE (g_im, g_rank, g_re, phase)
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE cell_sums_of_distributed_kpoints
+
+! **************************************************************************************************
 !> \brief One-centre expansion of all AO functions around an atom a with steep functions,
 !>
 !>           ϕ_μ(r - R) = Σ_lm f_μR,lm(|r - R_a|) Y_lm,   l <= l_function,
@@ -1689,10 +1805,11 @@ CONTAINS
 !> \param gaunt ∫ Y_a Y_b Y_LM dΩ
 !> \param n_rad number of radial basis functions of l
 !> \param radial_basis u_lp(r_i)
-!> \param used_cells cells R with AO functions on the grid of atom a, index of index_to_cell_3c
+!> \param used_cells cells R of this rank with AO functions on the grid of atom a, index of
+!>        index_to_cell_3c; the cells are distributed over the ranks
 !> \param hard coefficients of the steep functions of atom a in cell 0 (local function, AO)
-!> \param valence_cells coefficients of the valence functions of cell R (local function, AO, cell);
-!>        without it only the steep functions of cell 0 are expanded
+!> \param valence_cells coefficients of the valence functions of the cells R of this rank (local
+!>        function, AO, cell); without it only the steep functions of cell 0 are expanded
 !> \param unit_vectors r̂_a of the angular grid
 !> \param y_lm_weighted 4π w_a Y_lm(r̂_a)
 ! **************************************************************************************************
@@ -1718,16 +1835,15 @@ CONTAINS
       REAL(KIND=dp), PARAMETER :: eps_hard_round_off = 1.0E-10_dp, eps_radial_basis = 1.0E-14_dp
 
       INTEGER                                            :: a, b, first_row, handle, i_angular, &
-                                                            i_atom, i_own, i_R, i_radial, i_used, &
-                                                            l, lm, n_a, n_angular, n_ao, n_c, &
-                                                            n_per_rank
+                                                            i_atom, i_cell, i_own, i_R, i_radial, &
+                                                            l, lm, n_a, n_angular, n_ao, n_c
       INTEGER, ALLOCATABLE                               :: cell_is_used(:), cells(:, :)
       LOGICAL                                            :: reaches_grid
       LOGICAL, ALLOCATABLE                               :: is_steep(:)
       REAL(KIND=dp)                                      :: ao_radius
       REAL(KIND=dp), ALLOCATABLE :: d_ll(:, :, :), eigenvalues(:, :), f(:, :, :), &
-         gathered(:, :, :, :), grid_points(:, :), own_cells(:, :, :), unit_vectors_atom(:, :), &
-         volume_weights(:), y(:, :), y_lm_atom(:, :)
+         grid_points(:, :), own_cells(:, :, :), unit_vectors_atom(:, :), volume_weights(:), &
+         y(:, :), y_lm_atom(:, :)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
@@ -1804,21 +1920,20 @@ CONTAINS
          n_c = n_c + (2*l + 1)*n_rad(l)
       END DO
 
-      ! coefficients of the AO functions; each rank computes a block of cells, the blocks are
-      ! gathered
-      ALLOCATE (used_cells(COUNT(cell_is_used == 1)))
-      used_cells(:) = PACK([(i_R, i_R=1, SIZE(cell_is_used))], cell_is_used == 1)
-      ALLOCATE (cells(3, SIZE(used_cells)))
+      ! coefficients of the AO functions; every rank keeps its cells of the loop above, without
+      ! valence_cells only cell 0
+      ALLOCATE (used_cells(COUNT(cell_is_used(env%mepos + 1::env%num_pe) == 1)))
+      used_cells(:) = PACK([(i_R, i_R=env%mepos + 1, SIZE(cell_is_used), env%num_pe)], &
+                           cell_is_used(env%mepos + 1::env%num_pe) == 1)
+      ALLOCATE (cells(3, SIZE(used_cells)), hard(n_c, n_ao))
+      ALLOCATE (own_cells(n_c, n_ao, MERGE(SIZE(used_cells), 1, PRESENT(valence_cells))))
       cells(:, :) = bs_env%index_to_cell_3c(:, used_cells)
-      n_per_rank = (SIZE(used_cells) + env%num_pe - 1)/env%num_pe
-      ALLOCATE (own_cells(n_c, n_ao, n_per_rank), gathered(n_c, n_ao, n_per_rank, env%num_pe), &
-                hard(n_c, n_ao))
       own_cells = 0.0_dp
       hard = 0.0_dp
-      DO i_used = env%mepos*n_per_rank + 1, MIN(SIZE(used_cells), (env%mepos + 1)*n_per_rank)
-         i_own = i_used - env%mepos*n_per_rank
-         IF (.NOT. PRESENT(valence_cells) .AND. ANY(cells(:, i_used) /= 0)) CYCLE
-         CALL radial_functions_of_cell(bs_env, grid_points, used_cells(i_used), is_hard, &
+      DO i_cell = 1, SIZE(used_cells)
+         IF (.NOT. PRESENT(valence_cells) .AND. ANY(cells(:, i_cell) /= 0)) CYCLE
+         i_own = MIN(i_cell, SIZE(own_cells, 3))
+         CALL radial_functions_of_cell(bs_env, grid_points, used_cells(i_cell), is_hard, &
                                        y_lm_atom, f)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
          !$OMP SHARED(f, i_own, n_a, n_rad, own_cells, radial_basis) &
@@ -1830,14 +1945,10 @@ CONTAINS
                MATMUL(TRANSPOSE(radial_basis(:, 1:n_rad(l), l)), f(:, :, a))
          END DO
          !$OMP END PARALLEL DO
-         IF (ALL(cells(:, i_used) == 0)) hard(:, :) = own_cells(:, :, i_own)
+         IF (ALL(cells(:, i_cell) == 0)) hard(:, :) = own_cells(:, :, i_own)
          own_cells(:, PACK([(b, b=1, n_ao)], is_steep), i_own) = 0.0_dp
       END DO
-      IF (PRESENT(valence_cells)) THEN
-         CALL env%allgather(own_cells, gathered)
-         ALLOCATE (valence_cells(n_c, n_ao, SIZE(used_cells)))
-         valence_cells(:, :, :) = RESHAPE(gathered, SHAPE(valence_cells))
-      END IF
+      IF (PRESENT(valence_cells)) CALL MOVE_ALLOC(own_cells, valence_cells)
       CALL env%sum(hard)
       hard(:, PACK([(b, b=1, n_ao)],.NOT. is_hard)) = 0.0_dp
       ! a steep function has only the l of its own atom; the other l are round-off of the angular
