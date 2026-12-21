@@ -7,6 +7,8 @@
 #
 #  History:
 #  - 09.July 2021: Update DZ/DZP basis for S and Cl
+#  - 22.December 2026: Regenerate with CP2K revision 2607cd6 and
+#                      fix mislabeled s shells for Kr, Xe and Rn
 #
 #################################################################
 # Hydrogen
