@@ -3475,7 +3475,8 @@ CONTAINS
                      alpha = scf_env%mixing_store%alpha
                   END IF
                END IF
-               CALL kpoint_density_state_delta(kpoints, scf_env%iter_delta)
+               ! An OT line search can repeat a trial density before the orbital gradient converges.
+               IF (scf_env%method /= ot_method_nr) CALL kpoint_density_state_delta(kpoints, scf_env%iter_delta)
                CALL kpoint_density_state_accept(kpoints, alpha)
                RETURN
             END IF

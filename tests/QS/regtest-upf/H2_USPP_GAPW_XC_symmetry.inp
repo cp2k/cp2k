@@ -1,5 +1,5 @@
 &GLOBAL
-  RUN_TYPE ENERGY_FORCE
+  RUN_TYPE ${RUN-ENERGY_FORCE}
 &END GLOBAL
 
 &FORCE_EVAL
@@ -25,6 +25,27 @@
       USPP_METHOD INVERSE_1C
     &END QS
     &SCF
+      @IF ${MERMIN-0} == 1
+      ADDED_MOS AUTO
+      EPS_SCF 1.E-6
+      SCF_GUESS CORE
+      &OT
+        ALGORITHM IRAC
+        ENERGIES
+        ENERGY_GAP 0.001
+        EPS_IRAC 1.E-13
+        LINESEARCH 2PNT
+        MINIMIZER CG
+        OCCUPATION_PRECONDITIONER
+        PRECONDITIONER FULL_ALL_COVARIANT
+        ROTATION
+      &END OT
+      &SMEAR
+        ELECTRONIC_TEMPERATURE 8000
+        METHOD FERMI_DIRAC
+      &END SMEAR
+      @ENDIF
+      @IF ${MERMIN-0} == 0
       EPS_SCF 1.E-10
       &DIAGONALIZATION
       &END DIAGONALIZATION
@@ -32,6 +53,7 @@
         ALPHA 0.4
         METHOD DIRECT_P_MIXING
       &END MIXING
+      @ENDIF
     &END SCF
     &XC
       &XC_FUNCTIONAL PBE
@@ -59,8 +81,14 @@
       RADIAL_GRID 10
       &BASIS
         1
+        @IF ${MERMIN-0} == 1
+        1 0 1 1 1 1
+        0.4 1.0 1.0
+        @ENDIF
+        @IF ${MERMIN-0} == 0
         1 0 0 1 1
         0.4 1.0
+        @ENDIF
       &END BASIS
     &END KIND
   &END SUBSYS

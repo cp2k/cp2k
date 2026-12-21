@@ -81,3 +81,6 @@
   {matcher = "Atomic_force_1_z", tol = 1e-7, ref = 0.0433741512},
   {matcher = "M031", tol = 1e-7, ref = 156271.338115},
 ]
+
+# Thermal OT grows the orbital space. Reference from diagonalization with all bands.
+"H2_USPP_mermin.inp" = [{matcher = "M011", tol = 1e-9, ref = -1.696067973712435}]

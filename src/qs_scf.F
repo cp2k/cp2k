@@ -73,10 +73,12 @@ MODULE qs_scf
                                               cp_fm_init_random,&
                                               cp_fm_p_type,&
                                               cp_fm_release,&
+                                              cp_fm_set_all,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_add_default_logger,&
                                               cp_get_default_logger,&
+                                              cp_logger_get_default_unit_nr,&
                                               cp_logger_release,&
                                               cp_logger_type,&
                                               cp_rm_default_logger,&
@@ -1225,11 +1227,17 @@ CONTAINS
                          occupation_numbers=old_occupation_numbers)
 
          old_nmo = old_mos(ispin)%nmo
-         CALL cp_fm_init_random(mo_coeff, mos(ispin)%nmo)
-         IF (has_unit_metric) THEN
-            CALL make_basis_simple(mo_coeff, mos(ispin)%nmo)
+         IF (ALLOCATED(kpoints%native_density)) THEN
+            ! The shared matrix only sets the dimensions. The generalized solve
+            ! normalizes the Bloch orbitals in the metric at each k point.
+            CALL cp_fm_set_all(mo_coeff, 0.0_dp, 1.0_dp)
          ELSE
-            CALL make_basis_sm(mo_coeff, mos(ispin)%nmo, matrix_s(1, 1)%matrix)
+            CALL cp_fm_init_random(mo_coeff, mos(ispin)%nmo)
+            IF (has_unit_metric) THEN
+               CALL make_basis_simple(mo_coeff, mos(ispin)%nmo)
+            ELSE
+               CALL make_basis_sm(mo_coeff, mos(ispin)%nmo, matrix_s(1, 1)%matrix)
+            END IF
          END IF
 
          eigenvalues(1:old_nmo) = old_eigenvalues(1:old_nmo)
@@ -1294,13 +1302,17 @@ CONTAINS
       CALL kpoint_initialize_mos(kpoints, mos)
       CALL kpoint_initialize_mo_set(kpoints)
 
-      diag_step = .FALSE.
-      CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints, scf_env, scf_control, .FALSE., diag_step)
-      IF (dft_control%restricted) CALL qs_kpoint_copy_spin_mos(kpoints, nspins)
-      CALL qs_kpoint_state_commit( &
-         qs_env, update_occupations=.TRUE., &
-         separate_spin_occupations=dft_control%restricted, &
-         fixed_occupations=.NOT. (dft_control%smear .OR. scf_control%smear%do_smear))
+      ! During initialization the caller repeats the diagonalization until the
+      ! highest band is empty. Do not commit a partially filled band space here.
+      IF (.NOT. ALLOCATED(kpoints%native_density) .OR. kpoints%native_density_seeded) THEN
+         diag_step = .FALSE.
+         CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints, scf_env, scf_control, .FALSE., diag_step)
+         IF (dft_control%restricted) CALL qs_kpoint_copy_spin_mos(kpoints, nspins)
+         CALL qs_kpoint_state_commit( &
+            qs_env, update_occupations=.TRUE., &
+            separate_spin_occupations=dft_control%restricted, &
+            fixed_occupations=.NOT. (dft_control%smear .OR. scf_control%smear%do_smear))
+      END IF
 
       IF (ASSOCIATED(kpoints%scf_diis_buffer)) CALL qs_diis_b_clear_kp(kpoints%scf_diis_buffer)
       IF (ASSOCIATED(scf_env%qs_ot_env)) THEN
@@ -1344,8 +1356,9 @@ CONTAINS
       INTEGER                                            :: entry_reason, handle, ikind, ispin, &
                                                             nkpoint, nmo, nocc, nspin_ot
       INTEGER, DIMENSION(2)                              :: kp_range
-      LOGICAL :: do_adiis, do_kpoints, do_rotation, do_smear, fixed_density_prepared, &
-         full_all_rotation, has_unit_metric, kp_diis_step, kpoint_mos_initialized
+      LOGICAL :: added_mos_auto_grow, do_adiis, do_kpoints, do_rotation, do_smear, &
+         fixed_density_prepared, full_all_rotation, has_unit_metric, kp_diis_step, &
+         kpoint_mos_initialized
       REAL(KIND=dp)                                      :: u_ramping
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -1390,8 +1403,8 @@ CONTAINS
                   CPABORT("Augmented Bloch SCF requires STANDARD and direct, Broyden or no mixing")
                END IF
             CASE (ot_method_nr)
-               IF (scf_env%mixing_method /= no_mixing_nr .OR. dft_control%smear .OR. scf_control%smear%do_smear) THEN
-                  CPABORT("Augmented Bloch OT requires fixed occupations and no density mixing")
+               IF (scf_env%mixing_method /= no_mixing_nr) THEN
+                  CPABORT("Augmented Bloch OT requires unmixed orbital densities")
                END IF
             CASE DEFAULT
                CPABORT("Augmented Bloch SCF requires STANDARD diagonalization or OT")
@@ -1399,8 +1412,15 @@ CONTAINS
             IF (.NOT. kpoints%native_density_seeded) THEN
                CALL qs_upf_inverse_scf_core(qs_env%ks_env)
                CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks_kp, matrix_metric_kp=matrix_s_kp)
-               kp_diis_step = .FALSE.
-               CALL do_general_diag_kp(matrix_ks_kp, matrix_s_kp, kpoints, scf_env, scf_control, .TRUE., kp_diis_step)
+               DO
+                  kp_diis_step = .FALSE.
+                  CALL do_general_diag_kp(matrix_ks_kp, matrix_s_kp, kpoints, scf_env, scf_control, .TRUE., kp_diis_step, &
+                                          added_mos_auto_grow=added_mos_auto_grow)
+                  IF (.NOT. added_mos_auto_grow) EXIT
+                  ! The diagonalization did not construct a density while more bands were needed.
+                  CALL qs_scf_grow_added_mos_auto_kp(qs_env, scf_env, scf_control, &
+                                                     cp_logger_get_default_unit_nr(local=.FALSE., skip_not_ionode=.TRUE.))
+               END DO
                CALL kpoint_density_state_accept(kpoints, 1.0_dp)
                kpoints%native_density_seeded = .TRUE.
                CALL qs_rho_update_rho(rho, qs_env=qs_env)
