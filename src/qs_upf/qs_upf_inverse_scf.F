@@ -397,6 +397,20 @@ CONTAINS
       functional => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_section, "DENSITY_CUTOFF", r_val=density_cutoff)
       CALL section_vals_val_get(xc_section, "GRADIENT_CUTOFF", r_val=gradient_cutoff)
+      IF (PRESENT(exchange)) THEN
+         CALL get_ks_env(ks_env, qs_kind_set=kinds, para_env=para_env)
+         ALLOCATE (core_energy(SIZE(kinds)), SOURCE=0.0_dp)
+         ALLOCATE (core_potential(SIZE(kinds)))
+         DO ikind = 1, SIZE(kinds)
+            IF (.NOT. state%paw(ikind)%active) CYCLE
+            ASSOCIATE (source => kinds(ikind)%sgp_potential)
+               ALLOCATE (core_potential(ikind)%matrix(source%upf_projectors%nproj, source%upf_projectors%nproj, 1))
+               CALL qs_upf_inverse_paw_core_prepare(source, state%paw(ikind), exchange, ns, core_energy(ikind), &
+                                                    core_potential(ikind)%matrix(:, :, 1), para_env, &
+                                                    bloch=ASSOCIATED(state%bloch%kpoints))
+            END ASSOCIATE
+         END DO
+      END IF
       IF (ASSOCIATED(state%bloch%kpoints)) THEN
          DO spin = 1, ns
             CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
@@ -405,25 +419,13 @@ CONTAINS
          CALL qs_upf_inverse_paw_evaluate(state%paw, state%bloch%frames, state%paw_density, state%bloch%weights, &
                                           functional, density_cutoff, gradient_cutoff, energies, &
                                           state%paw_operator, state%paw_potential, &
-                                          semilocal_xc=.NOT. xc_section_uses_native_skala_grid(xc_section))
+                                          semilocal_xc=.NOT. xc_section_uses_native_skala_grid(xc_section), &
+                                          core_energy=core_energy, core_potential=core_potential)
       ELSE
          DO spin = 1, ns
             CALL qs_upf_inverse_matrix_gather(state%frame%ao, density(spin, 1)%matrix, gamma)
             state%paw_density(:, :, 1, spin) = gamma
          END DO
-         IF (PRESENT(exchange)) THEN
-            CALL get_ks_env(ks_env, qs_kind_set=kinds, para_env=para_env)
-            ALLOCATE (core_energy(SIZE(kinds)), SOURCE=0.0_dp)
-            ALLOCATE (core_potential(SIZE(kinds)))
-            DO ikind = 1, SIZE(kinds)
-               IF (.NOT. state%paw(ikind)%active) CYCLE
-               ASSOCIATE (source => kinds(ikind)%sgp_potential)
-                  ALLOCATE (core_potential(ikind)%matrix(source%upf_projectors%nproj, source%upf_projectors%nproj, 1))
-                  CALL qs_upf_inverse_paw_core_prepare(source, state%paw(ikind), exchange, ns, core_energy(ikind), &
-                                                       core_potential(ikind)%matrix(:, :, 1), para_env)
-               END ASSOCIATE
-            END DO
-         END IF
          CALL qs_upf_inverse_paw_evaluate(state%paw, [state%frame], state%paw_density, [1.0_dp], &
                                           functional, density_cutoff, gradient_cutoff, energies, &
                                           state%paw_operator, state%paw_potential, &
@@ -683,6 +685,7 @@ CONTAINS
             dense(:, :, :) = dense + gaussian
          END IF
          IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
+         IF (ALLOCATED(state%exchange_k)) dense(:, :, :) = dense + state%exchange_k(:, :, :, spin)
          state%ks_k(:, :, :, spin) = state%core_k + dense
          CALL get_ks_env(ks_env, matrix_ks_kp=source)
          CALL register_bloch_spin(state, source)

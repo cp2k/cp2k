@@ -83,6 +83,8 @@ MODULE hfx_ri
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
                                               int_8
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_type
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_cart_type,&
                                               mp_comm_type,&
@@ -115,10 +117,15 @@ MODULE hfx_ri
                                               distribution_3d_type,&
                                               neighbor_list_3c_type,&
                                               split_block_sizes
+   USE qs_upf_inverse_hfx,              ONLY: qs_upf_inverse_hfx_lattice_centers,&
+                                              qs_upf_inverse_hfx_lattice_tensor
+   USE qs_upf_inverse_lattice,          ONLY: qs_upf_inverse_lattice_prepare
    USE qs_upf_inverse_ri,               ONLY: qs_upf_inverse_ri_forces,&
                                               qs_upf_inverse_ri_integrals
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type,&
+                                              qs_upf_inverse_type
    USE string_utilities,                ONLY: uppercase
+   USE uspp_augmentation,               ONLY: uspp_augmentation_type
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
@@ -128,6 +135,7 @@ MODULE hfx_ri
    IMPLICIT NONE
    PRIVATE
 
+   PUBLIC :: hfx_ri_upf_state
    PUBLIC :: hfx_ri_update_ks, hfx_ri_update_forces, get_force_from_3c_trace, get_2c_der_force, &
              get_idx_to_atom, print_ri_hfx, hfx_ri_pre_scf_calc_tensors, check_inverse
 
@@ -469,7 +477,8 @@ CONTAINS
          sizes_RI_ext_split, starts_array_mc_block_int, starts_array_mc_int
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_bsize, row_bsize
       INTEGER, DIMENSION(3)                              :: pcoord, pdims
-      LOGICAL                                            :: converged, do_kpoints_prv
+      LOGICAL                                            :: converged, do_kpoints_prv, &
+                                                            inverse_transition
       REAL(dp)                                           :: max_ev, min_ev, occ, RI_range
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(dbcsr_distribution_type)                      :: dbcsr_dist
@@ -508,6 +517,8 @@ CONTAINS
          nimg = ri_data%nimg
          RI_range = ri_data%kp_RI_range
       END IF
+      inverse_transition = .FALSE.
+      IF (do_kpoints_prv) inverse_transition = hfx_ri_upf_state(qs_env, inverse)
 
       ALLOCATE (sizes_RI(natom), sizes_AO(natom))
       ALLOCATE (basis_set_RI(nkind), basis_set_AO(nkind))
@@ -639,8 +650,16 @@ CONTAINS
          DEALLOCATE (dist_RI, dist_AO_1, dist_AO_2)
 
          ! create 3c tensor for storage of ints
-         CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, ri_data%ri_metric, &
-                                      "HFX_3c_nl", qs_env, op_pos=2, sym_ij=.FALSE., own_dist=.TRUE.)
+         IF (inverse_transition) THEN
+            ! The AO pair spans at most 2*RI_range and the auxiliary site
+            ! is within RI_range of its first AO center.
+            CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, &
+                                         ri_data%ri_metric, "HFX_3c_nl", qs_env, op_pos=2, sym_ij=.FALSE., &
+                                         own_dist=.TRUE., max_jk_distance=3.0_dp*RI_range)
+         ELSE
+            CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, ri_data%ri_metric, &
+                                         "HFX_3c_nl", qs_env, op_pos=2, sym_ij=.FALSE., own_dist=.TRUE.)
+         END IF
 
          CALL create_3c_tensor(t_3c_int(1, 1), dist_RI, dist_AO_1, dist_AO_2, ri_data%pgrid, &
                                sizes_RI_ext_split, ri_data%bsizes_AO_split, ri_data%bsizes_AO_split, &
@@ -677,6 +696,8 @@ CONTAINS
          DEALLOCATE (t_3c_int_batched)
          CALL neighbor_list_3c_destroy(nl_3c)
          CALL dbt_destroy(t_3c_tmp)
+         IF (inverse_transition) CALL inverse_3c_lattice_integrals(qs_env, inverse, &
+                                                                   ri_data, basis_set_RI, particle_set, qs_kind_set, t_3c_int(1, :))
       END IF
       CALL dbt_pgrid_destroy(pgrid)
 
@@ -714,9 +735,15 @@ CONTAINS
       CALL release_neighbor_list_sets(nl_2c_pot)
 
       IF (.NOT. ri_data%same_op) THEN
-         CALL build_2c_neighbor_lists(nl_2c_RI, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
-                                      "HFX_2c_nl_RI", qs_env, sym_ij=.NOT. do_kpoints_prv, &
-                                      dist_2d=dist_2d)
+         IF (inverse_transition) THEN
+            ! Two auxiliaries in the same local fitting domain are at most 2*RI_range apart.
+            CALL build_2c_neighbor_lists(nl_2c_RI, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                         "HFX_2c_nl_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d, &
+                                         max_distance=2.0_dp*RI_range)
+         ELSE
+            CALL build_2c_neighbor_lists(nl_2c_RI, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                         "HFX_2c_nl_RI", qs_env, sym_ij=.NOT. do_kpoints_prv, dist_2d=dist_2d)
+         END IF
 
          CALL build_2c_integrals(t_2c_int_RI, ri_data%filter_eps_2c, qs_env, nl_2c_RI, basis_set_RI, basis_set_RI, &
                                  ri_data%ri_metric, do_kpoints=do_kpoints_prv, do_hfx_kpoints=do_kpoints_prv)
@@ -774,6 +801,100 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE hfx_ri_pre_scf_calc_tensors
+
+! **************************************************************************************************
+!> \brief Return the orbital-basis UPF state for an explicit k-point calculation.
+!> \param qs_env Quickstep environment
+!> \param inverse Borrowed state with the full set of Bloch contributions
+!> \return True for an active UPF k-point calculation
+! **************************************************************************************************
+   FUNCTION hfx_ri_upf_state(qs_env, inverse) RESULT(active)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
+      LOGICAL                                            :: active
+
+      TYPE(qs_ks_env_type), POINTER                      :: ks_env
+
+      CALL get_qs_env(qs_env, ks_env=ks_env)
+      CALL get_ks_env(ks_env, upf_inverse=inverse)
+      active = ASSOCIATED(inverse)
+      IF (active) active = inverse%enabled .AND. ASSOCIATED(inverse%bloch%kpoints)
+   END FUNCTION hfx_ri_upf_state
+
+! **************************************************************************************************
+!> \brief Add original transition integrals in the native physical AO and RI image ordering.
+!>        This precedes image reordering and the per-atom local RI inverse. The unfiltered
+!>        correction can create blocks absent from ordinary Gaussian three-center integrals.
+!> \param qs_env ...
+!> \param inverse Active UPF state
+!> \param ri_data ...
+!> \param basis_set_RI ...
+!> \param atoms ...
+!> \param kinds ...
+!> \param integrals ...
+! **************************************************************************************************
+   SUBROUTINE inverse_3c_lattice_integrals(qs_env, inverse, ri_data, basis_set_RI, atoms, kinds, integrals)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
+      TYPE(hfx_ri_type), INTENT(IN)                      :: ri_data
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_RI(:)
+      TYPE(particle_type), INTENT(IN)                    :: atoms(:)
+      TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
+      TYPE(dbt_type), INTENT(INOUT)                      :: integrals(:)
+
+      COMPLEX(dp), POINTER                               :: coefficients(:, :, :)
+      INTEGER                                            :: atom, info, kind
+      INTEGER, ALLOCATABLE                               :: center_images(:, :)
+      INTEGER, POINTER                                   :: cells(:, :), coefficient_images(:, :)
+      TYPE(dft_control_type), POINTER                    :: control
+      TYPE(gto_basis_set_p_type), ALLOCATABLE            :: bases(:)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
+      TYPE(uspp_augmentation_type), POINTER              :: augmentation(:)
+
+      CALL get_qs_env(qs_env, dft_control=control, kpoints=kpoints)
+      CPASSERT(ASSOCIATED(kpoints))
+      CPASSERT(SIZE(inverse%bloch%frames) > 0)
+      frame => inverse%bloch%frames(1)%ao
+      augmentation => inverse%bloch%augmentation%kinds
+      CPASSERT(ri_data%flavor == ri_pmat)
+      CALL get_kpoint_info(kpoints, index_to_cell=cells)
+      CPASSERT(ri_data%nimg == SIZE(integrals) .AND. ri_data%nimg <= SIZE(cells, 2))
+      CPASSERT(SIZE(ri_data%RI_cell_to_img) == ri_data%ncell_RI)
+      CPASSERT(ALL(ri_data%RI_cell_to_img > 0) .AND. ALL(ri_data%RI_cell_to_img <= SIZE(cells, 2)))
+      ALLOCATE (bases(SIZE(atoms)))
+      DO atom = 1, SIZE(atoms)
+         kind = atoms(atom)%atomic_kind%kind_number
+         bases(atom)%gto_basis_set => basis_set_RI(kind)%gto_basis_set
+      END DO
+      NULLIFY (coefficient_images, coefficients)
+      IF (frame%atom_local) THEN
+         ALLOCATE (center_images, SOURCE=frame%images)
+      ELSE
+         IF (.NOT. inverse%lattice%ready) THEN
+            CALL qs_upf_inverse_lattice_prepare(frame, inverse%lattice, control%qs_control%eps_ppnl, info)
+            SELECT CASE (info)
+            CASE (1, 2)
+               CPABORT("Could not solve the periodic inverse equations for RI exchange")
+            CASE (3)
+               CPABORT("The uniform inverse RI coefficient bound is inconclusive")
+            CASE (4)
+               CPABORT("The requested accuracy for the periodic RI coefficients cannot be reached")
+            CASE (5)
+               CPABORT("The periodic RI coefficient array exceeds the supported index range")
+            END SELECT
+            CPASSERT(info == 0 .AND. inverse%lattice%ready)
+         END IF
+         coefficient_images => inverse%lattice%inverse%images
+         coefficients => inverse%lattice%coefficients
+         CALL qs_upf_inverse_hfx_lattice_centers(coefficient_images, cells(:, 1:ri_data%nimg), center_images)
+      END IF
+      CALL qs_upf_inverse_hfx_lattice_tensor(frame, kinds, augmentation, bases, &
+                                             cells(:, ri_data%RI_cell_to_img), cells(:, 1:ri_data%nimg), &
+                                             center_images, integrals, metric=ri_data%ri_metric, &
+                                             coefficient_images=coefficient_images, coupled_coefficients=coefficients, &
+                                             native_cell_shifts=inverse%bloch%native_cell_shifts)
+   END SUBROUTINE inverse_3c_lattice_integrals
 
 ! **************************************************************************************************
 !> \brief Pre-SCF steps in rho flavor of RI HFX

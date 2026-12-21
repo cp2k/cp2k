@@ -23,7 +23,8 @@ MODULE hfx_ri_kp
                                               real_to_scaled,&
                                               scaled_to_real
    USE cp_array_utils,                  ONLY: cp_1d_logical_p_type,&
-                                              cp_2d_r_p_type
+                                              cp_2d_r_p_type,&
+                                              cp_3d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
@@ -53,7 +54,8 @@ MODULE hfx_ri_kp
    USE distribution_2d_types,           ONLY: distribution_2d_release,&
                                               distribution_2d_type
    USE hfx_ri,                          ONLY: get_idx_to_atom,&
-                                              hfx_ri_pre_scf_calc_tensors
+                                              hfx_ri_pre_scf_calc_tensors,&
+                                              hfx_ri_upf_state
    USE hfx_types,                       ONLY: hfx_ri_type
    USE input_constants,                 ONLY: do_potential_short,&
                                               hfx_ri_do_2c_cholesky,&
@@ -110,6 +112,15 @@ MODULE hfx_ri_kp
                                               distribution_3d_type,&
                                               neighbor_list_3c_iterator_type,&
                                               neighbor_list_3c_type
+   USE qs_upf_inverse_hfx,              ONLY: qs_upf_inverse_hfx_lattice_adjoint,&
+                                              qs_upf_inverse_hfx_lattice_centers,&
+                                              qs_upf_inverse_hfx_lattice_gradient
+   USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_image_operator,&
+                                              qs_upf_inverse_kpoints_images
+   USE qs_upf_inverse_lattice,          ONLY: qs_upf_inverse_lattice_adjoint
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type,&
+                                              qs_upf_inverse_type
+   USE uspp_augmentation,               ONLY: uspp_augmentation_type
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
@@ -478,21 +489,34 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_update_ks_kp'
 
-      INTEGER :: b_img, batch_size, group_size, handle, handle2, i_batch, i_img, i_spin, iatom, &
-         iblk, igroup, iprint, jatom, mb_img, n_batch_nze, n_nze, natom, ngroups, nimg, nimg_nze
+      COMPLEX(dp), ALLOCATABLE                           :: exchange(:, :, :)
+      INTEGER :: b_img, batch_size, block_owner, group_size, handle, handle2, i_batch, i_img, &
+         i_spin, iatom, iblk, igroup, iprint, jatom, jblk, mb_img, n_batch_nze, n_nze, natom, &
+         ngroups, nimg, nimg_nze
       INTEGER(int_8)                                     :: mem, nflop, nflop_sub, nze
+      INTEGER, ALLOCATABLE                               :: apc_stack_images(:)
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: batch_ranges_at, batch_ranges_nze, &
                                                             idx_to_at_AO
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: iapc_pairs
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: sparsity_pattern
-      LOGICAL                                            :: estimate_mem, G_ready, print_progress, &
+      INTEGER, POINTER                                   :: image_cells(:, :)
+      LOGICAL                                            :: estimate_mem, found, G_ready, &
+                                                            inverse_operator, print_progress, &
                                                             use_delta_p
-      REAL(dp)                                           :: etmp, fac, occ, pfac, pref, t1, t2, t3, &
-                                                            t4
+      REAL(dp)                                           :: etmp, fac, filter_eps, occ, pfac, pref, &
+                                                            t1, t2, t3, t4
+      REAL(dp), ALLOCATABLE                              :: density_block(:, :)
       TYPE(dbcsr_type)                                   :: ks_desymm, rho_desymm, tmp
+      TYPE(dbt_type)                                     :: adjoint_right, adjoint_stack, &
+                                                            density_dual, density_pair
+      TYPE(dbt_type), ALLOCATABLE                        :: apc_adjoint_sub(:, :), &
+                                                            density_adjoint(:, :), &
+                                                            density_dual_sub(:, :)
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: ks_t_split, t_2c_ao_tmp, t_3c_work_2
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:, :)       :: ks_t, ks_t_sub, t_3c_apc, t_3c_apc_sub
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
       TYPE(section_vals_type), POINTER                   :: hfx_section, print_section
 
       NULLIFY (para_env, para_env_sub, hfx_section, print_section)
@@ -501,7 +525,17 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, para_env=para_env, natom=natom)
+      CALL get_qs_env(qs_env, para_env=para_env, natom=natom, kpoints=kpoints)
+      inverse_operator = hfx_ri_upf_state(qs_env, inverse)
+      filter_eps = MERGE(0.0_dp, ri_data%filter_eps, inverse_operator)
+      IF (inverse_operator) THEN
+         CPASSERT(ASSOCIATED(inverse%bloch%kpoints))
+         CALL get_kpoint_info(kpoints, index_to_cell=image_cells)
+         IF (.NOT. ALLOCATED(inverse%exchange_k)) THEN
+            ALLOCATE (inverse%exchange_k(inverse%bloch%nao, inverse%bloch%nao, SIZE(inverse%bloch%weights), nspins))
+            inverse%exchange_k = CMPLX(0.0_dp, 0.0_dp, dp)
+         END IF
+      END IF
 
       IF (nspins == 1) THEN
          fac = 0.5_dp*hf_fraction
@@ -512,7 +546,7 @@ CONTAINS
       hfx_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF%RI")
       CALL section_vals_val_get(hfx_section, "KP_NGROUPS", i_val=ngroups)
       CALL section_vals_val_get(hfx_section, "KP_STACK_SIZE", i_val=batch_size)
-      CALL section_vals_val_get(hfx_section, "KP_USE_DELTA_P", l_val=use_delta_p)
+      CALL section_vals_val_get(ri_data%ri_section, "KP_USE_DELTA_P", l_val=use_delta_p)
       ri_data%kp_stack_size = batch_size
       ri_data%kp_ngroups = ngroups
 
@@ -522,6 +556,9 @@ CONTAINS
       nimg = ri_data%nimg
       nimg_nze = ri_data%nimg_nze
 
+      ! Integral and metric screening is fixed by geometry. Do not prune density-dependent
+      ! intermediates or accumulated exchange matrices: their masks would depend on the SCF
+      ! history and destroy the linear density map and its variational transpose.
       !We need to calculate the KS matrix for each periodic cell with index b: F_mu^0,nu^b
       !F_mu^0,nu^b = -0.5 sum_a,c P_sigma^0,lambda^c (mu^0, sigma^a| P^0) V_P^0,Q^b (Q^b| nu^b lambda^a+c)
       !with V_P^0,Q^b = (P^0|R^0)^-1 * (R^0|S^b) * (S^b|Q^b)^-1
@@ -616,7 +653,7 @@ CONTAINS
 
       ALLOCATE (t_3c_apc_sub(nspins, nimg), t_3c_work_2(3))
       CALL get_subgroup_3c_tensors(t_3c_work_2, t_3c_apc, t_3c_apc_sub, &
-                                   para_env_sub, ri_data)
+                                   para_env_sub, ri_data, filter_eps)
 
       !We go atom by atom, therefore there is an automatic batching along that direction
       !Also, because we stack the 3c tensors nimg times, we naturally do some batching there too
@@ -638,11 +675,38 @@ CONTAINS
       END DO
       batch_ranges_nze(n_batch_nze + 1) = nimg_nze + 1
 
+      ! The UPF operator differentiates the complete output-image symmetrization.
+      IF (inverse_operator) THEN
+         ALLOCATE (density_dual_sub(nspins, nimg), apc_adjoint_sub(nspins, nimg), &
+                   density_adjoint(nspins, nimg))
+         CALL dbt_create(ri_data%rho_ao_t(1, 1), density_dual)
+         CALL dbt_create(ks_t_split(1), density_pair)
+         CALL dbt_create(t_3c_work_2(1), adjoint_stack)
+         CALL dbt_create(t_3c_work_2(2), adjoint_right)
+         DO i_img = 1, nimg
+            mb_img = get_opp_index(i_img, qs_env)
+            DO i_spin = 1, nspins
+               CALL dbt_create(ks_t_split(1), density_dual_sub(i_spin, i_img))
+               CALL dbt_copy(ri_data%rho_ao_t(i_spin, i_img), density_dual)
+               IF (mb_img > 0 .AND. mb_img <= nimg) THEN
+                  CALL dbt_copy(ri_data%rho_ao_t(i_spin, mb_img), density_dual, order=[2, 1], summation=.TRUE.)
+               END IF
+               CALL copy_2c_to_subgroup(density_dual_sub(i_spin, i_img), density_dual, &
+                                        group_size, ngroups, para_env)
+               CALL dbt_clear(density_dual)
+               CALL dbt_create(t_3c_apc_sub(i_spin, i_img), apc_adjoint_sub(i_spin, i_img))
+               CALL dbt_create(ri_data%rho_ao_t(1, 1), density_adjoint(i_spin, i_img))
+            END DO
+         END DO
+         CALL dbt_destroy(density_dual)
+      END IF
+
       print_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF%RI%PRINT")
       CALL section_vals_val_get(print_section, "KP_RI_PROGRESS_BAR", l_val=print_progress)
       CALL section_vals_val_get(print_section, "KP_RI_MEMORY_ESTIMATE", l_val=estimate_mem)
 
       ALLOCATE (iapc_pairs(nimg, 2))
+      IF (inverse_operator) ALLOCATE (apc_stack_images(nimg))
       IF (estimate_mem .AND. geometry_did_change) THEN
          !Populate work tensors to simulate maximum usage
          CALL get_iapc_pairs(iapc_pairs, 1, ri_data, qs_env)
@@ -677,6 +741,11 @@ CONTAINS
       DO b_img = 1, nimg
          IF (print_progress) CALL print_progress_bar(b_img, nimg, iprint, ri_data)
          CALL get_iapc_pairs(iapc_pairs, b_img, ri_data, qs_env)
+         IF (inverse_operator) THEN
+            ! Match the retained image domain in fill_3c_stack.
+            apc_stack_images(:) = iapc_pairs(:, 2)
+            WHERE (apc_stack_images > nimg) apc_stack_images = 0
+         END IF
          CALL dbt_batched_contract_init(ks_t_split(1))
          CALL dbt_batched_contract_init(ks_t_split(2))
          DO jatom = 1, natom
@@ -701,21 +770,48 @@ CONTAINS
                      CALL fill_3c_stack(t_3c_work_2(3), t_3c_apc_sub(i_spin, :), iapc_pairs(:, 2), 3, &
                                         ri_data, filter_at=iatom, filter_dim=1, idx_to_at=idx_to_at_AO, &
                                         img_bounds=[batch_ranges_nze(i_batch), batch_ranges_nze(i_batch + 1)])
-                     CALL get_tensor_occupancy(t_3c_work_2(3), nze, occ)
 
-                     IF (nze == 0) CYCLE
-                     IF (.NOT. G_ready) THEN
+                     CALL get_tensor_occupancy(t_3c_work_2(3), nze, occ)
+                     ! The UPF adjoint needs the transition even for a vanishing density contraction.
+                     IF (.NOT. G_ready .AND. (nze > 0 .OR. inverse_operator)) THEN
                         CALL fill_kp_exchange_stack(t_3c_work_2(2), ri_data, iapc_pairs, iatom, jatom, b_img, &
                                                     idx_to_at_AO, &
                                                     [batch_ranges_nze(i_batch), batch_ranges_nze(i_batch + 1)])
+                        IF (inverse_operator) CALL dbt_copy(t_3c_work_2(2), adjoint_right)
                         G_ready = .TRUE.
                      END IF
+                     ! The second density derivative contracts the same retained right transition.
+                     ! Keep the original atom pair and image domains, including its half weight.
+                     IF (inverse_operator) THEN
+                        CALL dbt_clear(density_pair)
+                        DO jblk = batch_ranges_at(jatom), batch_ranges_at(jatom + 1) - 1
+                           DO iblk = batch_ranges_at(iatom), batch_ranges_at(iatom + 1) - 1
+                              CALL dbt_get_stored_coordinates(density_dual_sub(i_spin, b_img), [iblk, jblk], block_owner)
+                              IF (block_owner /= para_env_sub%mepos) CYCLE
+                              CALL dbt_get_block(density_dual_sub(i_spin, b_img), [iblk, jblk], density_block, found)
+                              IF (.NOT. found) CYCLE
+                              CALL dbt_put_block(density_pair, [iblk, jblk], SHAPE(density_block), density_block)
+                              DEALLOCATE (density_block)
+                           END DO
+                        END DO
+                        CALL dbt_finalize(density_pair)
+                        CALL dbt_contract(-pref*fac, density_pair, adjoint_right, &
+                                          0.0_dp, adjoint_stack, map_1=[1], map_2=[2, 3], &
+                                          contract_1=[2], notcontract_1=[1], &
+                                          contract_2=[1], notcontract_2=[2, 3], &
+                                          filter_eps=0.0_dp, flop=nflop)
+                        nflop_sub = nflop_sub + nflop
+                        CALL add_inverse_lattice_covector(apc_adjoint_sub(i_spin, :), adjoint_stack, &
+                                                          apc_stack_images, batch_ranges_nze(i_batch), 1.0_dp)
+                        CALL dbt_clear(adjoint_stack)
+                     END IF
+                     IF (nze == 0) CYCLE
                      CALL dbt_copy(t_3c_work_2(3), t_3c_work_2(1), move_data=.TRUE.)
                      CALL dbt_contract(-pref*fac, t_3c_work_2(1), t_3c_work_2(2), &
                                        1.0_dp, ks_t_split(i_spin), map_1=[1], map_2=[2], &
                                        contract_1=[2, 3], notcontract_1=[1], &
                                        contract_2=[2, 3], notcontract_2=[1], &
-                                       filter_eps=ri_data%filter_eps, &
+                                       filter_eps=filter_eps, &
                                        move_data=i_spin == nspins, flop=nflop)
                      nflop_sub = nflop_sub + nflop
                   END DO
@@ -748,6 +844,22 @@ CONTAINS
       !transfer KS tensor from subgroup to main group
       CALL gather_ks_matrix(ks_t, ks_t_sub, group_size, sparsity_pattern, para_env, ri_data)
 
+      IF (inverse_operator) THEN
+         DO i_img = 1, nimg
+            DO i_spin = 1, nspins
+               CALL dbt_finalize(apc_adjoint_sub(i_spin, i_img))
+               CALL dbt_create(ri_data%t_3c_int_ctr_2(1, 1), t_3c_apc(i_spin, i_img))
+               CALL sum_3c_from_subgroups(t_3c_apc(i_spin, i_img), apc_adjoint_sub(i_spin, i_img), &
+                                          group_size, ngroups, para_env)
+               CALL dbt_destroy(apc_adjoint_sub(i_spin, i_img))
+               CALL dbt_destroy(density_dual_sub(i_spin, i_img))
+            END DO
+         END DO
+         CALL dbt_destroy(density_pair)
+         CALL dbt_destroy(adjoint_stack)
+         CALL dbt_destroy(adjoint_right)
+      END IF
+
       !clean-up subgroup tensors
       CALL dbt_destroy(t_2c_ao_tmp(1))
       CALL dbt_destroy(ks_t_split(1))
@@ -765,6 +877,29 @@ CONTAINS
       CALL para_env_sub%free()
       DEALLOCATE (para_env_sub)
 
+      IF (inverse_operator) THEN
+         CALL contract_pmat_3c_adjoint(t_3c_apc, density_adjoint, ri_data, qs_env)
+         ! Reblock before adding the adjoint to the atomic exchange matrices. Reblocking a
+         ! summation can carry the old destination through the intermediate and copyback twice.
+         CALL dbt_create(ri_data%ks_t(1, 1), t_2c_ao_tmp(1))
+         DO i_img = 1, nimg
+            DO i_spin = 1, nspins
+               CALL dbt_copy(density_adjoint(i_spin, i_img), t_2c_ao_tmp(1))
+               CALL dbt_destroy(density_adjoint(i_spin, i_img))
+               CALL dbt_create(ri_data%ks_t(1, 1), density_adjoint(i_spin, i_img))
+               CALL dbt_copy(t_2c_ao_tmp(1), density_adjoint(i_spin, i_img), move_data=.TRUE.)
+            END DO
+         END DO
+         CALL dbt_destroy(t_2c_ao_tmp(1))
+         DO i_img = 1, nimg
+            DO i_spin = 1, nspins
+               CALL dbt_destroy(t_3c_apc(i_spin, i_img))
+               CALL dbt_scale(ks_t(i_spin, i_img), 0.5_dp)
+               CALL dbt_scale(density_adjoint(i_spin, i_img), 0.25_dp)
+            END DO
+         END DO
+      END IF
+
       !Currently, rho_ao_t holds the density difference (wrt to pref SCF step).
       !ks_t also hold that diff, while only having half the blocks => need to add to prev ks_t and symmetrize
       !We need the full thing for the energy, on the next SCF step
@@ -772,17 +907,29 @@ CONTAINS
       DO i_spin = 1, nspins
          DO b_img = 1, nimg
             CALL dbt_copy(ks_t(i_spin, b_img), ri_data%ks_t(i_spin, b_img), summation=.TRUE.)
+            IF (inverse_operator) THEN
+               CALL dbt_copy(density_adjoint(i_spin, b_img), ri_data%ks_t(i_spin, b_img), summation=.TRUE.)
+            END IF
 
             !desymmetrize
             mb_img = get_opp_index(b_img, qs_env)
             IF (mb_img > 0 .AND. mb_img <= nimg) THEN
                CALL dbt_copy(ks_t(i_spin, mb_img), ri_data%ks_t(i_spin, b_img), order=[2, 1], summation=.TRUE.)
             END IF
+            IF (inverse_operator) THEN
+               IF (mb_img > 0 .AND. mb_img <= nimg) THEN
+                  CALL dbt_copy(density_adjoint(i_spin, mb_img), ri_data%ks_t(i_spin, b_img), &
+                                order=[2, 1], summation=.TRUE.)
+               ELSE
+                  CALL dbt_copy(density_adjoint(i_spin, b_img), ri_data%ks_t(i_spin, b_img), summation=.TRUE.)
+               END IF
+            END IF
          END DO
       END DO
       DO b_img = 1, nimg
          DO i_spin = 1, nspins
             CALL dbt_destroy(ks_t(i_spin, b_img))
+            IF (inverse_operator) CALL dbt_destroy(density_adjoint(i_spin, b_img))
          END DO
       END DO
 
@@ -794,9 +941,13 @@ CONTAINS
       ehfx = 0.0_dp
       DO i_img = 1, nimg
          DO i_spin = 1, nspins
-            CALL dbt_filter(ri_data%ks_t(i_spin, i_img), ri_data%filter_eps)
+            IF (.NOT. inverse_operator) CALL dbt_filter(ri_data%ks_t(i_spin, i_img), filter_eps)
             CALL dbt_copy(ri_data%ks_t(i_spin, i_img), t_2c_ao_tmp(1))
             CALL dbt_copy_tensor_to_matrix(t_2c_ao_tmp(1), ks_desymm)
+            IF (inverse_operator) THEN
+               CALL qs_upf_inverse_kpoints_image_operator(inverse%bloch, image_cells(:, i_img), ks_desymm, exchange)
+               inverse%exchange_k(:, :, :, i_spin) = inverse%exchange_k(:, :, :, i_spin) + exchange
+            END IF
             CALL dbt_copy_tensor_to_matrix(t_2c_ao_tmp(1), tmp)
             CALL dbcsr_add(ks_matrix(i_spin, i_img)%matrix, tmp, 1.0_dp, 1.0_dp)
 
@@ -850,8 +1001,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: iapc_pairs
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: force_pattern, sparsity_pattern
       INTEGER, DIMENSION(2, 1)                           :: bounds_iat, bounds_jat
-      LOGICAL                                            :: use_virial_prv
-      REAL(dp)                                           :: fac, occ, pref, t1, t2
+      LOGICAL                                            :: inverse_transition, use_virial_prv
+      REAL(dp)                                           :: fac, filter_eps, occ, pref, t1, t2
       REAL(dp), DIMENSION(3, 3)                          :: work_virial
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -860,6 +1011,7 @@ CONTAINS
       TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:, :)     :: mat_der_pot, mat_der_pot_sub
       TYPE(dbcsr_type), POINTER                          :: dbcsr_template
       TYPE(dbt_type)                                     :: t_2c_R, t_2c_R_split
+      TYPE(dbt_type), ALLOCATABLE                        :: inverse_covectors(:)
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: t_2c_bint, t_2c_binv, t_2c_der_pot, &
                                                             t_2c_inv, t_2c_metric, t_2c_work, &
                                                             t_3c_der_stack, t_3c_work_2, &
@@ -871,6 +1023,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
       TYPE(section_vals_type), POINTER                   :: hfx_section
       TYPE(virial_type), POINTER                         :: virial
 
@@ -890,6 +1043,9 @@ CONTAINS
 
       CALL get_qs_env(qs_env, natom=natom, para_env=para_env, force=force, cell=cell, virial=virial, &
                       atomic_kind_set=atomic_kind_set, particle_set=particle_set)
+      inverse_transition = hfx_ri_upf_state(qs_env, inverse)
+      ! Apply the same density screening to the energy and its derivatives.
+      filter_eps = MERGE(0.0_dp, ri_data%filter_eps, inverse_transition)
       CALL get_atomic_kind_set(atomic_kind_set, kind_of=kind_of, atom_of_kind=atom_of_kind)
 
       ALLOCATE (idx_to_at_AO(SIZE(ri_data%bsizes_AO_split)))
@@ -964,7 +1120,13 @@ CONTAINS
                 t_3c_der_RI_sub(nimg, 3), t_3c_apc_sub(nspins, nimg))
       CALL get_subgroup_3c_derivs(t_3c_work_2, t_3c_work_3, t_3c_der_AO, t_3c_der_AO_sub, &
                                   t_3c_der_RI, t_3c_der_RI_sub, t_3c_apc, t_3c_apc_sub, t_3c_der_stack, &
-                                  para_env_sub, ri_data)
+                                  para_env_sub, ri_data, filter_eps)
+      IF (inverse_transition) THEN
+         ALLOCATE (inverse_covectors(nimg))
+         DO i_img = 1, nimg
+            CALL dbt_create(t_3c_der_RI_sub(1, 1), inverse_covectors(i_img))
+         END DO
+      END IF
 
       !Set up batched contraction (go atom by atom)
       ALLOCATE (batch_ranges_at(natom + 1))
@@ -1028,9 +1190,9 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   CALL dbt_copy(t_2c_work(2), t_2c_work(5), move_data=.TRUE.) !move to split blocks
-                  CALL dbt_filter(t_2c_work(5), ri_data%filter_eps)
+                  CALL dbt_filter(t_2c_work(5), filter_eps)
                   CALL timestop(handle2)
 
                   CALL timeset(routineN//"_3c", handle2)
@@ -1077,7 +1239,7 @@ CONTAINS
                                           contract_1=[1], notcontract_1=[2], &
                                           contract_2=[1], notcontract_2=[2, 3], &
                                           bounds_1=bounds_iat, bounds_2=bounds_jat, &
-                                          filter_eps=ri_data%filter_eps, flop=nflop)
+                                          filter_eps=filter_eps, flop=nflop)
                         ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                         CALL get_tensor_occupancy(t_3c_work_2(2), nze, occ)
@@ -1090,12 +1252,19 @@ CONTAINS
                                           0.0_dp, t_3c_work_3(2), map_1=[1], map_2=[2, 3], &
                                           contract_1=[1], notcontract_1=[2], &
                                           contract_2=[1], notcontract_2=[2, 3], &
-                                          filter_eps=ri_data%filter_eps, flop=nflop)
+                                          filter_eps=filter_eps, flop=nflop)
                         ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
                         CALL dbt_batched_contract_finalize(t_2c_work(5))
 
                         !Contract with the 3c derivatives to get the force/virial
                         CALL dbt_copy(t_3c_work_3(2), t_3c_work_3(4), move_data=.TRUE.)
+                        IF (inverse_transition) THEN
+                           ! Retain the full derivative before the ordinary Gaussian trace
+                           ! selects its stored derivative blocks. Images here are physical,
+                           ! while the stack follows the current RI image permutation.
+                           CALL add_inverse_lattice_covector(inverse_covectors, t_3c_work_3(4), i_images, &
+                                                             batch_ranges_nze(i_batch), 2.0_dp*pref)
+                        END IF
                         IF (use_virial_prv) THEN
                            CALL get_force_from_3c_trace(force, t_3c_work_3(4), t_3c_der_stack(1:3), &
                                                         t_3c_der_stack(4:6), atom_of_kind, kind_of, &
@@ -1126,7 +1295,7 @@ CONTAINS
                                           1.0_dp, t_2c_R_split, map_1=[1], map_2=[2], &
                                           contract_1=[2, 3], notcontract_1=[1], &
                                           contract_2=[2, 3], notcontract_2=[1], &
-                                          filter_eps=ri_data%filter_eps, flop=nflop)
+                                          filter_eps=filter_eps, flop=nflop)
                         ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
                         CALL dbt_batched_contract_finalize(t_2c_R_split)
                         CALL dbt_copy(t_3c_work_3(4), t_3c_work_3(1))
@@ -1182,13 +1351,13 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
                   CALL dbt_contract(1.0_dp, t_2c_work(2), t_2c_work(1), &
                                     0.0_dp, t_2c_work(3), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[2], notcontract_2=[1], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   !With the RI bump function, things get more complex. M = (S|P)_D + B*(S|P)_OD*B
@@ -1197,14 +1366,14 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_contract(1.0_dp, t_2c_binv(iatom), t_2c_work(3), & !use transpose of B*M^-1 = M^-1*B
                                     0.0_dp, t_2c_work(4), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_copy(t_2c_work(2), t_2c_work(4), summation=.TRUE.)
@@ -1216,7 +1385,7 @@ CONTAINS
                                     0.0_dp, t_2c_work(4), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   IF (use_virial_prv) THEN
@@ -1247,14 +1416,14 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_contract(1.0_dp, t_2c_bint(iatom), t_2c_work(4), &
                                     1.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL get_2c_bump_forces(force, t_2c_work(2), iatom, atom_of_kind, kind_of, -pref, &
@@ -1265,14 +1434,14 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_contract(1.0_dp, t_2c_work(2), t_2c_metric(jatom), & !get rid of implicit S^-1(jat)
                                     0.0_dp, t_2c_work(3), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   !Do the same shenanigans with the S^(x) (jatom)
@@ -1281,14 +1450,14 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_contract(1.0_dp, t_2c_binv(jatom), t_2c_work(3), & !use transpose of B*M^-1 = M^-1*B
                                     0.0_dp, t_2c_work(4), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_copy(t_2c_work(2), t_2c_work(4), summation=.TRUE.)
@@ -1300,7 +1469,7 @@ CONTAINS
                                     0.0_dp, t_2c_work(4), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   IF (use_virial_prv) THEN
@@ -1331,14 +1500,14 @@ CONTAINS
                                     0.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[2], notcontract_1=[1], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL dbt_contract(1.0_dp, t_2c_bint(jatom), t_2c_work(4), &
                                     1.0_dp, t_2c_work(2), map_1=[1], map_2=[2], &
                                     contract_1=[1], notcontract_1=[2], &
                                     contract_2=[1], notcontract_2=[2], &
-                                    filter_eps=ri_data%filter_eps, flop=nflop)
+                                    filter_eps=filter_eps, flop=nflop)
                   ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
 
                   CALL get_2c_bump_forces(force, t_2c_work(2), jatom, atom_of_kind, kind_of, -pref, &
@@ -1359,6 +1528,18 @@ CONTAINS
       CALL dbt_batched_contract_finalize(t_3c_work_3(3))
       CALL dbt_batched_contract_finalize(t_3c_work_2(1))
       CALL dbt_batched_contract_finalize(t_3c_work_2(2))
+
+      IF (inverse_transition) THEN
+         DO i_img = 1, nimg
+            CALL dbt_finalize(inverse_covectors(i_img))
+         END DO
+         CALL balance_inverse_lattice_covectors(inverse_covectors)
+         CALL inverse_lattice_forces(qs_env, inverse, ri_data, inverse_covectors, para_env_sub, &
+                                     use_virial_prv, force, virial%pv_fock_4c)
+         DO i_img = 1, nimg
+            CALL dbt_destroy(inverse_covectors(i_img))
+         END DO
+      END IF
 
       IF (use_virial_prv) THEN
          DO k_xyz = 1, 3
@@ -1436,6 +1617,215 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE hfx_ri_update_forces_kp
+
+! **************************************************************************************************
+!> \brief Unstack complete energy covectors into physical AO image order without Gaussian filtering.
+!> \param covectors Per-image derivatives on the native subgroup.
+!> \param stacked Current batch derivative in (RI,AO0,stacked AOR) order.
+!> \param images Physical image indices for the current reordered stack.
+!> \param first First stack index in this batch.
+!> \param pref Native energy weight, including spin and exchange fraction.
+! **************************************************************************************************
+   SUBROUTINE add_inverse_lattice_covector(covectors, stacked, images, first, pref)
+      TYPE(dbt_type), INTENT(INOUT)                      :: covectors(:), stacked
+      INTEGER, INTENT(IN)                                :: images(:), first
+      REAL(dp), INTENT(IN)                               :: pref
+
+      INTEGER                                            :: image, ind(3), index, nblks(3)
+      LOGICAL                                            :: found
+      REAL(dp), ALLOCATABLE                              :: block(:, :, :)
+      TYPE(dbt_iterator_type)                            :: iterator
+
+      CALL dbt_get_info(covectors(1), nblks_total=nblks)
+!$OMP PARALLEL DEFAULT(NONE) SHARED(covectors,stacked,images,first,pref,nblks) &
+!$OMP PRIVATE(iterator,ind,index,image,block,found)
+      CALL dbt_iterator_start(iterator, stacked)
+      DO WHILE (dbt_iterator_blocks_left(iterator))
+         CALL dbt_iterator_next_block(iterator, ind)
+         index = first + (ind(3) - 1)/nblks(3)
+         CPASSERT(index >= 1 .AND. index <= SIZE(images))
+         image = images(index)
+         IF (image == 0) CYCLE
+         CPASSERT(image <= SIZE(covectors))
+         CALL dbt_get_block(stacked, ind, block, found)
+         IF (.NOT. found) CYCLE
+         ind(3) = MODULO(ind(3) - 1, nblks(3)) + 1
+         CALL dbt_put_block(covectors(image), ind, SHAPE(block), pref*block, summation=.TRUE.)
+         DEALLOCATE (block)
+      END DO
+      CALL dbt_iterator_stop(iterator)
+!$OMP END PARALLEL
+   END SUBROUTINE add_inverse_lattice_covector
+
+! **************************************************************************************************
+!> \brief Rotate sparse RI block ownership across independent AO images.
+!>        A native distribution with few atomic blocks can leave entire process-grid
+!>        coordinates unused. The geometry adjoint can use these ranks because each
+!>        image contributes independently before the final subgroup reduction.
+!> \param covectors Complete native energy covectors, in their original image order.
+! **************************************************************************************************
+   SUBROUTINE balance_inverse_lattice_covectors(covectors)
+      TYPE(dbt_type), ALLOCATABLE, INTENT(INOUT)         :: covectors(:)
+
+      INTEGER                                            :: axis, coord, dims(3), image, nblks(3), &
+                                                            period(3), shift(3), step, &
+                                                            task_coord(3)
+      INTEGER, ALLOCATABLE                               :: dist_i(:), dist_j(:), dist_k(:)
+      TYPE(dbt_distribution_type)                        :: dist
+      TYPE(dbt_type), ALLOCATABLE                        :: balanced(:)
+
+      IF (SIZE(covectors) < 2) RETURN
+      IF (covectors(1)%pgrid%mp_comm_2d%num_pe == 1) RETURN
+      CALL dbt_mp_environ_pgrid(covectors(1)%pgrid, dims, task_coord)
+      CALL dbt_get_info(covectors(1), nblks_total=nblks)
+      ALLOCATE (dist_i(nblks(1)), dist_j(nblks(2)), dist_k(nblks(3)))
+      CALL dbt_get_info(covectors(1), proc_dist_1=dist_i, proc_dist_2=dist_j, proc_dist_3=dist_k)
+      period = 1
+      DO coord = 0, dims(1) - 1
+         IF (ALL(dist_i /= coord)) period(1) = dims(1)
+      END DO
+      DO coord = 0, dims(2) - 1
+         IF (ALL(dist_j /= coord)) period(2) = dims(2)
+      END DO
+      DO coord = 0, dims(3) - 1
+         IF (ALL(dist_k /= coord)) period(3) = dims(3)
+      END DO
+      IF (ALL(period == 1)) RETURN
+
+      ALLOCATE (balanced(SIZE(covectors)))
+      DO image = 1, SIZE(covectors)
+         step = image - 1
+         DO axis = 1, 3
+            shift(axis) = MODULO(step, period(axis))
+            step = step/period(axis)
+         END DO
+         CALL dbt_distribution_new(dist, covectors(image)%pgrid, MODULO(dist_i + shift(1), dims(1)), &
+                                   MODULO(dist_j + shift(2), dims(2)), MODULO(dist_k + shift(3), dims(3)))
+         CALL dbt_create(covectors(image), balanced(image), dist=dist)
+         CALL dbt_distribution_destroy(dist)
+         CALL dbt_copy(covectors(image), balanced(image), move_data=.TRUE.)
+         CALL dbt_destroy(covectors(image))
+      END DO
+      CALL MOVE_ALLOC(balanced, covectors)
+   END SUBROUTINE balance_inverse_lattice_covectors
+
+! **************************************************************************************************
+!> \brief Add original image transition derivatives from one native RI subgroup exactly once.
+!>        Gaussian, fitting-metric and bump derivatives remain in the native contractions.
+!>        Reconstruction, original augmentation and motion of actual RI images are included
+!>        in the same analytic response as the forward tensor. Subgroups own disjoint energy
+!>        contributions. Their replicated gradients enter the global force reduction only
+!>        through the subgroup root. The supplied covectors already contain all native weights.
+!> \param qs_env ...
+!> \param inverse Active UPF state
+!> \param ri_data ...
+!> \param covectors Complete derivatives in physical AO image order.
+!> \param subgroup Communicator used by the covectors.
+!> \param use_virial Include the physical affine-strain response.
+!> \param force Native force accumulators
+!> \param fock_virial Selected local dE/dstrain accumulator.
+! **************************************************************************************************
+   SUBROUTINE inverse_lattice_forces(qs_env, inverse, ri_data, covectors, subgroup, use_virial, force, fock_virial)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
+      TYPE(hfx_ri_type), INTENT(IN)                      :: ri_data
+      TYPE(dbt_type), INTENT(INOUT)                      :: covectors(:)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: subgroup
+      LOGICAL, INTENT(IN)                                :: use_virial
+      TYPE(qs_force_type), INTENT(INOUT)                 :: force(:)
+      REAL(dp), INTENT(INOUT)                            :: fock_virial(3, 3)
+
+      COMPLEX(dp), ALLOCATABLE                           :: coefficients_covector(:, :, :)
+      INTEGER                                            :: atom, defining_owner, info, kind
+      INTEGER, ALLOCATABLE                               :: atom_of_kind(:), center_images(:, :), &
+                                                            kind_of(:)
+      INTEGER, POINTER                                   :: cells(:, :)
+      REAL(dp)                                           :: defining_cell(3, 3), &
+                                                            explicit_cell(3, 3), &
+                                                            strain_gradient(3, 3)
+      REAL(dp), ALLOCATABLE                              :: atom_gradient(:, :), defining_atoms(:, :)
+      TYPE(atomic_kind_type), POINTER                    :: atomic_kinds(:)
+      TYPE(gto_basis_set_p_type), ALLOCATABLE            :: bases(:), kind_bases(:)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(particle_type), POINTER                       :: atoms(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
+      TYPE(uspp_augmentation_type), POINTER              :: augmentation(:)
+
+      CALL get_qs_env(qs_env, kpoints=kpoints, qs_kind_set=kinds, particle_set=atoms, &
+                      atomic_kind_set=atomic_kinds, para_env=para_env)
+      frame => inverse%bloch%frames(1)%ao
+      augmentation => inverse%bloch%augmentation%kinds
+      CALL get_kpoint_info(kpoints, index_to_cell=cells)
+      CPASSERT(SIZE(covectors) == ri_data%nimg .AND. ri_data%nimg <= SIZE(cells, 2))
+      CALL get_atomic_kind_set(atomic_kinds, atom_of_kind=atom_of_kind, kind_of=kind_of)
+      ALLOCATE (kind_bases(SIZE(kinds)), bases(SIZE(atoms)), atom_gradient(3, SIZE(atoms)))
+      CALL basis_set_list_setup(kind_bases, ri_data%ri_basis_type, kinds)
+      DO atom = 1, SIZE(atoms)
+         bases(atom)%gto_basis_set => kind_bases(kind_of(atom))%gto_basis_set
+      END DO
+      IF (.NOT. frame%atom_local) THEN
+         CPASSERT(inverse%lattice%ready)
+         CALL qs_upf_inverse_hfx_lattice_centers(inverse%lattice%inverse%images, &
+                                                 cells(:, 1:ri_data%nimg), center_images)
+         ALLOCATE (coefficients_covector, MOLD=inverse%lattice%coefficients)
+         CALL qs_upf_inverse_hfx_lattice_adjoint(frame, kinds, augmentation, bases, &
+                                                 cells(:, ri_data%RI_cell_to_img), cells(:, 1:ri_data%nimg), &
+                                                 center_images, covectors, inverse%lattice%inverse%images, &
+                                                 inverse%lattice%coefficients, coefficients_covector, atom_gradient, &
+                                                 explicit_cell, metric=ri_data%ri_metric, &
+                                                 native_cell_shifts=inverse%bloch%native_cell_shifts)
+         strain_gradient = MATMUL(atom_gradient, TRANSPOSE(frame%positions)) &
+                           + MATMUL(explicit_cell, TRANSPOSE(frame%cell))
+         ! Each subgroup has one replicated coefficient covector. The common defining
+         ! quadrature must see every subgroup contribution, exactly once.
+         IF (subgroup%mepos /= 0) coefficients_covector = CMPLX(0.0_dp, 0.0_dp, dp)
+         CALL para_env%sum(coefficients_covector)
+         defining_owner = 0
+         IF (para_env%mepos == 0) defining_owner = 1
+         CALL frame%point_comm%sum(defining_owner)
+         IF (defining_owner /= 0) THEN
+            ! Use only the point communicator containing the world source. This also
+            ! selects one copy of a replicated local PW grid whose communicator is self.
+            ALLOCATE (defining_atoms, MOLD=frame%positions)
+            CALL qs_upf_inverse_lattice_adjoint(frame, inverse%lattice, coefficients_covector, &
+                                                defining_atoms, defining_cell, info)
+            IF (info /= 0) CPABORT("Coupled physical inverse exchange adjoint could not be solved")
+            DO atom = 1, SIZE(atoms)
+               kind = kind_of(atom)
+               force(kind)%fock_4c(:, atom_of_kind(atom)) = force(kind)%fock_4c(:, atom_of_kind(atom)) &
+                                                            + defining_atoms(:, atom)
+            END DO
+            IF (use_virial) THEN
+               fock_virial(:, :) = fock_virial &
+                                   + MATMUL(defining_atoms, TRANSPOSE(frame%positions)) &
+                                   + MATMUL(defining_cell, TRANSPOSE(frame%cell))
+            END IF
+         END IF
+      ELSE
+         IF (use_virial) THEN
+            CALL qs_upf_inverse_hfx_lattice_gradient(frame, kinds, augmentation, bases, &
+                                                     cells(:, ri_data%RI_cell_to_img), cells(:, 1:ri_data%nimg), &
+                                                     frame%images, covectors, atom_gradient, strain_gradient, &
+                                                     metric=ri_data%ri_metric, &
+                                                     native_cell_shifts=inverse%bloch%native_cell_shifts)
+         ELSE
+            CALL qs_upf_inverse_hfx_lattice_gradient(frame, kinds, augmentation, bases, &
+                                                     cells(:, ri_data%RI_cell_to_img), cells(:, 1:ri_data%nimg), &
+                                                     frame%images, covectors, atom_gradient, &
+                                                     metric=ri_data%ri_metric, &
+                                                     native_cell_shifts=inverse%bloch%native_cell_shifts)
+         END IF
+      END IF
+      IF (subgroup%mepos == 0) THEN
+         DO atom = 1, SIZE(atoms)
+            kind = kind_of(atom)
+            force(kind)%fock_4c(:, atom_of_kind(atom)) = force(kind)%fock_4c(:, atom_of_kind(atom)) + atom_gradient(:, atom)
+         END DO
+         IF (use_virial) fock_virial(:, :) = fock_virial + strain_gradient
+      END IF
+   END SUBROUTINE inverse_lattice_forces
 
 ! **************************************************************************************************
 !> \brief A routine the applies the RI bump matrix from the left and/or the right, given an input
@@ -1926,8 +2316,9 @@ CONTAINS
       INTEGER                                            :: cell_j(3), i_img, i_spin, iatom, icol, &
                                                             irow, j_img, jatom, mi_img, mj_img, &
                                                             nimg, nspins
+      INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: found
+      LOGICAL                                            :: found, inverse_density
       REAL(dp)                                           :: fac
       REAL(dp), DIMENSION(:, :), POINTER                 :: pblock, pblock_desymm
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, rho_desymm
@@ -1940,13 +2331,17 @@ CONTAINS
          POINTER                                         :: sab_aux_fit, sab_aux_fit_asymm, sab_nl, &
                                                             sab_nl_nosym
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
 
       NULLIFY (rho_desymm, kpoints, sab_nl_nosym, scf_env, matrix_ks, dft_control, &
                sab_nl, sab_aux_fit, sab_aux_fit_asymm, nl_iterator, cell_to_index, &
-               pblock, pblock_desymm)
+               index_to_cell, pblock, pblock_desymm)
 
-      CALL get_qs_env(qs_env, kpoints=kpoints, scf_env=scf_env, matrix_ks_kp=matrix_ks, dft_control=dft_control)
-      CALL get_kpoint_info(kpoints, sab_nl_nosym=sab_nl_nosym, cell_to_index=cell_to_index, sab_nl=sab_nl)
+      CALL get_qs_env(qs_env, kpoints=kpoints, scf_env=scf_env, matrix_ks_kp=matrix_ks, &
+                      dft_control=dft_control)
+      inverse_density = hfx_ri_upf_state(qs_env, inverse)
+      CALL get_kpoint_info(kpoints, sab_nl_nosym=sab_nl_nosym, cell_to_index=cell_to_index, &
+                           index_to_cell=index_to_cell, sab_nl=sab_nl)
 
       IF (dft_control%do_admm) THEN
          CALL get_admm_env(qs_env%admm_env, matrix_ks_aux_fit_kp=matrix_ks, &
@@ -1966,49 +2361,59 @@ CONTAINS
             ALLOCATE (rho_desymm(i_spin, i_img)%matrix)
             CALL dbcsr_create(rho_desymm(i_spin, i_img)%matrix, template=matrix_ks(i_spin, i_img)%matrix, &
                               matrix_type=dbcsr_type_no_symmetry)
-            CALL cp_dbcsr_alloc_block_from_nbl(rho_desymm(i_spin, i_img)%matrix, sab_nl_nosym)
+            IF (.NOT. inverse_density) THEN
+               CALL cp_dbcsr_alloc_block_from_nbl(rho_desymm(i_spin, i_img)%matrix, sab_nl_nosym)
+            END IF
          END DO
       END DO
       CALL dbt_create(rho_desymm(1, 1)%matrix, tmp)
 
-      !We transfor the symmtric typed (but not actually symmetric: P_ab^i = P_ba^-i) real-spaced density
-      !matrix into proper non-symemtric ones (using the same nl for consistency)
-      CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
-      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell_j)
-         j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
-         IF (j_img > nimg .OR. j_img < 1) CYCLE
-
-         fac = 1.0_dp
-         IF (iatom == jatom) fac = 0.5_dp
-         mj_img = get_opp_index(j_img, qs_env)
-         !if no opposite image, then no sum of P^j + P^-j => need full diag
-         IF (mj_img == 0) fac = 1.0_dp
-
-         irow = iatom
-         icol = jatom
-         IF (iatom > jatom) THEN
-            !because symmetric nl. Value for atom pair i,j is actually stored in j,i if i > j
-            irow = jatom
-            icol = iatom
-         END IF
-
+      IF (inverse_density) THEN
+         CPASSERT(ASSOCIATED(inverse%bloch%kpoints))
+         CPASSERT(nimg <= SIZE(index_to_cell, 2))
          DO i_spin = 1, nspins
-            CALL dbcsr_get_block_p(rho_ao(i_spin, j_img)%matrix, irow, icol, pblock, found)
-            IF (.NOT. found) CYCLE
-
-            !distribution of symm and non-symm matrix match in that way
-            CALL dbcsr_get_block_p(rho_desymm(i_spin, j_img)%matrix, iatom, jatom, pblock_desymm, found)
-            IF (.NOT. found) CYCLE
-
-            IF (iatom > jatom) THEN
-               pblock_desymm(:, :) = fac*TRANSPOSE(pblock(:, :))
-            ELSE
-               pblock_desymm(:, :) = fac*pblock(:, :)
-            END IF
+            CALL qs_upf_inverse_kpoints_images(inverse%bloch, i_spin, index_to_cell(:, 1:nimg), rho_desymm(i_spin, :))
          END DO
-      END DO
-      CALL neighbor_list_iterator_release(nl_iterator)
+      ELSE
+         ! Expand the symmetric storage using P_ab(R) = P_ba(-R). Each individual
+         ! image matrix can be nonsymmetric.
+         CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
+         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+            CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell_j)
+            j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+            IF (j_img > nimg .OR. j_img < 1) CYCLE
+
+            fac = 1.0_dp
+            IF (iatom == jatom) fac = 0.5_dp
+            mj_img = get_opp_index(j_img, qs_env)
+            !if no opposite image, then no sum of P^j + P^-j => need full diag
+            IF (mj_img == 0) fac = 1.0_dp
+
+            irow = iatom
+            icol = jatom
+            IF (iatom > jatom) THEN
+               !because symmetric nl. Value for atom pair i,j is actually stored in j,i if i > j
+               irow = jatom
+               icol = iatom
+            END IF
+
+            DO i_spin = 1, nspins
+               CALL dbcsr_get_block_p(rho_ao(i_spin, j_img)%matrix, irow, icol, pblock, found)
+               IF (.NOT. found) CYCLE
+
+               !distribution of symm and non-symm matrix match in that way
+               CALL dbcsr_get_block_p(rho_desymm(i_spin, j_img)%matrix, iatom, jatom, pblock_desymm, found)
+               IF (.NOT. found) CYCLE
+
+               IF (iatom > jatom) THEN
+                  pblock_desymm(:, :) = fac*TRANSPOSE(pblock(:, :))
+               ELSE
+                  pblock_desymm(:, :) = fac*pblock(:, :)
+               END IF
+            END DO
+         END DO
+         CALL neighbor_list_iterator_release(nl_iterator)
+      END IF
 
       DO i_img = 1, nimg
          DO i_spin = 1, nspins
@@ -2019,11 +2424,11 @@ CONTAINS
 
             !symmetrize by addin transpose of opp img
             mi_img = get_opp_index(i_img, qs_env)
-            IF (mi_img > 0 .AND. mi_img <= nimg) THEN
+            IF (.NOT. inverse_density .AND. mi_img > 0 .AND. mi_img <= nimg) THEN
                CALL dbt_copy_matrix_to_tensor(rho_desymm(i_spin, mi_img)%matrix, tmp)
                CALL dbt_copy(tmp, rho_ao_t(i_spin, i_img), order=[2, 1], summation=.TRUE., move_data=.TRUE.)
             END IF
-            CALL dbt_filter(rho_ao_t(i_spin, i_img), ri_data%filter_eps)
+            IF (.NOT. inverse_density) CALL dbt_filter(rho_ao_t(i_spin, i_img), ri_data%filter_eps)
          END DO
       END DO
 
@@ -2102,6 +2507,7 @@ CONTAINS
          POINTER                                         :: nl_2c
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
 
       NULLIFY (qs_kind_set, nl_2c, nl_iterator, cell, kpoints, cell_to_index, index_to_cell, dist_2d, &
                para_env, pblock, blacs_env, particle_set, col_dist, row_dist, &
@@ -2146,8 +2552,14 @@ CONTAINS
       ALLOCATE (basis_set_RI(nkind))
       CALL basis_set_list_setup(basis_set_RI, ri_data%ri_basis_type, qs_kind_set)
 
-      CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
-                                   "HFX_2c_nl_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d)
+      IF (hfx_ri_upf_state(qs_env, inverse)) THEN
+         CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                      "HFX_2c_nl_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d, &
+                                      max_distance=ri_data%kp_RI_range)
+      ELSE
+         CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                      "HFX_2c_nl_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d)
+      END IF
 
       ALLOCATE (present_atoms_i(natom, nimg), present_atoms_j(natom, nimg))
       present_atoms_i = 0
@@ -2713,13 +3125,16 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: apc_filter, batch_ranges_img, &
                                                             batch_ranges_nze, int_indices
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: ac_pairs, iapc_pairs, rho_images
-      REAL(dp)                                           :: occ, t1, t2
+      REAL(dp)                                           :: filter_eps, occ, t1, t2
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: ints_stack, res_stack, rho_stack
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
 
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, dft_control=dft_control)
+      filter_eps = ri_data%filter_eps
+      IF (hfx_ri_upf_state(qs_env, inverse)) filter_eps = 0.0_dp
 
       nimg = ri_data%nimg
       nimg_nze = ri_data%nimg_nze
@@ -2795,7 +3210,7 @@ CONTAINS
                                  0.0_dp, res_stack(2), map_1=[1, 2], map_2=[3], &
                                  contract_1=[3], notcontract_1=[1, 2], &
                                  contract_2=[1], notcontract_2=[2], &
-                                 filter_eps=ri_data%filter_eps, flop=nflop)
+                                 filter_eps=filter_eps, flop=nflop)
                ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
                CALL dbt_batched_contract_finalize(rho_stack(2))
                CALL dbt_copy(res_stack(2), res_stack(1), move_data=.TRUE.)
@@ -2822,6 +3237,215 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE contract_pmat_3c
+
+! **************************************************************************************************
+!> \brief Transpose the retained density/three-center contraction, including image stacking.
+!> \param apc_adjoint Derivatives of the intermediate (AO,RI,AO) tensors.
+!> \param density_adjoint Accumulated derivatives of the original real-space density images.
+!> \param ri_data Prepared native RI tensors and image domains.
+!> \param qs_env Quickstep environment.
+! **************************************************************************************************
+   SUBROUTINE contract_pmat_3c_adjoint(apc_adjoint, density_adjoint, ri_data, qs_env)
+      TYPE(dbt_type), INTENT(INOUT)                      :: apc_adjoint(:, :), density_adjoint(:, :)
+      TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      INTEGER                                            :: apc, batch_size, first_apc, first_int, &
+                                                            i, image, ind(2), j, last_apc, &
+                                                            last_int, nblks, nimg, nimg_nze, spin
+      INTEGER(int_8)                                     :: nflop
+      INTEGER, ALLOCATABLE                               :: ac_pairs(:, :), density_images(:, :), &
+                                                            image_indices(:), integral_indices(:)
+      LOGICAL                                            :: found
+      REAL(dp), ALLOCATABLE                              :: block(:, :)
+      TYPE(dbt_iterator_type)                            :: iterator
+      TYPE(dbt_type)                                     :: density_stack(2), integral_stack(2), &
+                                                            result_stack(2)
+
+      nimg = ri_data%nimg
+      nimg_nze = ri_data%nimg_nze
+      batch_size = ri_data%kp_stack_size
+      nblks = SIZE(ri_data%bsizes_AO_split)
+      ALLOCATE (ac_pairs(nimg, 2), density_images(nimg_nze, batch_size), &
+                image_indices(nimg), integral_indices(nimg_nze))
+      image_indices(:) = [(i, i=1, nimg)]
+      integral_indices(:) = [(i, i=1, nimg_nze)]
+      CALL get_stack_tensors(result_stack, density_stack, integral_stack, density_adjoint(1, 1), &
+                             ri_data%t_3c_int_ctr_1(1, 1), batch_size, ri_data, qs_env)
+
+      DO first_int = 1, nimg_nze, batch_size
+         last_int = MIN(first_int + batch_size, nimg_nze + 1)
+         CALL fill_3c_stack(integral_stack(1), ri_data%t_3c_int_ctr_1(1, :), integral_indices, &
+                            3, ri_data, img_bounds=[first_int, last_int])
+         CALL dbt_copy(integral_stack(1), integral_stack(2), move_data=.TRUE.)
+         DO first_apc = 1, nimg, batch_size
+            last_apc = MIN(first_apc + batch_size, nimg + 1)
+            DO apc = first_apc, last_apc - 1
+               CALL get_ac_pairs(ac_pairs, apc, ri_data, qs_env)
+               density_images(:, apc - first_apc + 1) = ac_pairs(1:nimg_nze, 2)
+            END DO
+            DO spin = 1, SIZE(density_adjoint, 1)
+               CALL fill_3c_stack(result_stack(1), apc_adjoint(spin, :), image_indices, &
+                                  3, ri_data, img_bounds=[first_apc, last_apc])
+               CALL dbt_copy(result_stack(1), result_stack(2), move_data=.TRUE.)
+               CALL dbt_contract(1.0_dp, integral_stack(2), result_stack(2), &
+                                 0.0_dp, density_stack(2), map_1=[1], map_2=[2], &
+                                 contract_1=[1, 2], notcontract_1=[3], &
+                                 contract_2=[1, 2], notcontract_2=[3], &
+                                 filter_eps=0.0_dp, flop=nflop)
+               ri_data%dbcsr_nflop = ri_data%dbcsr_nflop + nflop
+               CALL dbt_clear(result_stack(2))
+               CALL dbt_copy(density_stack(2), density_stack(1), move_data=.TRUE.)
+
+               ! Transpose the original image stacking, including every repeated density image.
+!$OMP PARALLEL DEFAULT(NONE) &
+!$OMP SHARED(density_stack,density_adjoint,density_images,first_int,last_int,first_apc,last_apc,nblks,spin,nimg) &
+!$OMP PRIVATE(iterator,ind,i,j,image,block,found)
+               CALL dbt_iterator_start(iterator, density_stack(1))
+               DO WHILE (dbt_iterator_blocks_left(iterator))
+                  CALL dbt_iterator_next_block(iterator, ind)
+                  i = first_int + (ind(1) - 1)/nblks
+                  j = (ind(2) - 1)/nblks + 1
+                  CPASSERT(i < last_int .AND. j <= last_apc - first_apc)
+                  image = density_images(i, j)
+                  IF (image < 1 .OR. image > nimg) CYCLE
+                  CALL dbt_get_block(density_stack(1), ind, block, found)
+                  IF (.NOT. found) CYCLE
+                  ind = MODULO(ind - 1, nblks) + 1
+                  CALL dbt_put_block(density_adjoint(spin, image), ind, SHAPE(block), block, summation=.TRUE.)
+                  DEALLOCATE (block)
+               END DO
+               CALL dbt_iterator_stop(iterator)
+!$OMP END PARALLEL
+               CALL dbt_clear(density_stack(1))
+            END DO
+         END DO
+         CALL dbt_clear(integral_stack(2))
+      END DO
+      DO image = 1, nimg
+         DO spin = 1, SIZE(density_adjoint, 1)
+            CALL dbt_finalize(density_adjoint(spin, image))
+         END DO
+      END DO
+      DO i = 1, 2
+         CALL dbt_destroy(density_stack(i))
+         CALL dbt_destroy(integral_stack(i))
+         CALL dbt_destroy(result_stack(i))
+      END DO
+   END SUBROUTINE contract_pmat_3c_adjoint
+
+! **************************************************************************************************
+!> \brief Sum sparse tensor derivatives from all RI subgroups into the original distribution.
+!> \param main Original-communicator result with the same block sizes.
+!> \param subgroup Tensor on the local RI subgroup.
+!> \param group_size Number of ranks per subgroup.
+!> \param ngroups Number of RI subgroups.
+!> \param para_env Original communicator.
+! **************************************************************************************************
+   SUBROUTINE sum_3c_from_subgroups(main, subgroup, group_size, ngroups, para_env)
+      TYPE(dbt_type), INTENT(INOUT)                      :: main, subgroup
+      INTEGER, INTENT(IN)                                :: group_size, ngroups
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      INTEGER                                            :: batch_size, dest, first, group, i, iblk, &
+                                                            ind(3), ir, is, jblk, kblk, last, &
+                                                            message_index, nblks(3), nocc, source, &
+                                                            tag
+      INTEGER, ALLOCATABLE                               :: block_source(:, :, :), sizes1(:), &
+                                                            sizes2(:), sizes3(:)
+      LOGICAL                                            :: found
+      REAL(dp), ALLOCATABLE                              :: block(:, :, :)
+      TYPE(cp_3d_r_p_type), ALLOCATABLE                  :: recv_buffer(:), send_buffer(:)
+      TYPE(dbt_iterator_type)                            :: iterator
+      TYPE(mp_request_type), ALLOCATABLE                 :: recv_requests(:), send_requests(:)
+
+      CALL dbt_get_info(main, nblks_total=nblks)
+      ALLOCATE (block_source(nblks(1), nblks(2), nblks(3)), &
+                sizes1(nblks(1)), sizes2(nblks(2)), sizes3(nblks(3)))
+      CALL dbt_get_info(main, blk_size_1=sizes1, blk_size_2=sizes2, blk_size_3=sizes3)
+      DO group = 0, ngroups - 1
+         block_source = -1
+         IF (para_env%mepos/group_size == group) THEN
+!$OMP PARALLEL DEFAULT(NONE) SHARED(subgroup,block_source,para_env) &
+!$OMP PRIVATE(iterator,ind,block,found)
+            CALL dbt_iterator_start(iterator, subgroup)
+            DO WHILE (dbt_iterator_blocks_left(iterator))
+               CALL dbt_iterator_next_block(iterator, ind)
+               CALL dbt_get_block(subgroup, ind, block, found)
+               IF (.NOT. found) CYCLE
+               block_source(ind(1), ind(2), ind(3)) = para_env%mepos
+               DEALLOCATE (block)
+            END DO
+            CALL dbt_iterator_stop(iterator)
+!$OMP END PARALLEL
+         END IF
+         CALL para_env%sum(block_source)
+         block_source = block_source + para_env%num_pe - 1
+         nocc = COUNT(block_source >= 0)
+         IF (nocc == 0) CYCLE
+         batch_size = MIN(para_env%get_tag_ub(), 32768, nocc)
+         DO first = 1, nocc, batch_size
+            last = MIN(first + batch_size - 1, nocc)
+            ALLOCATE (send_buffer(batch_size), recv_buffer(batch_size), &
+                      send_requests(batch_size), recv_requests(batch_size))
+            message_index = 0
+            ir = 0
+            is = 0
+            DO kblk = 1, nblks(3)
+               DO jblk = 1, nblks(2)
+                  DO iblk = 1, nblks(1)
+                     source = block_source(iblk, jblk, kblk)
+                     IF (source < 0) CYCLE
+                     message_index = message_index + 1
+                     IF (message_index < first .OR. message_index > last) CYCLE
+                     tag = message_index - first + 1
+                     ind = [iblk, jblk, kblk]
+                     CALL dbt_get_stored_coordinates(main, ind, dest)
+                     IF (para_env%mepos == source) THEN
+                        CALL dbt_get_block(subgroup, ind, block, found)
+                        CPASSERT(found)
+                        IF (source == dest) THEN
+                           CALL dbt_put_block(main, ind, SHAPE(block), block, summation=.TRUE.)
+                        ELSE
+                           ALLOCATE (send_buffer(tag)%array, SOURCE=block)
+                           is = is + 1
+                           CALL para_env%isend(msgin=send_buffer(tag)%array, dest=dest, request=send_requests(is), tag=tag)
+                        END IF
+                        IF (ALLOCATED(block)) DEALLOCATE (block)
+                     END IF
+                     IF (para_env%mepos == dest .AND. source /= dest) THEN
+                        ALLOCATE (recv_buffer(tag)%array(sizes1(iblk), sizes2(jblk), sizes3(kblk)))
+                        ir = ir + 1
+                        CALL para_env%irecv(msgout=recv_buffer(tag)%array, source=source, request=recv_requests(ir), tag=tag)
+                     END IF
+                  END DO
+               END DO
+            END DO
+            CALL mp_waitall(recv_requests(1:ir))
+            message_index = 0
+            DO kblk = 1, nblks(3)
+               DO jblk = 1, nblks(2)
+                  DO iblk = 1, nblks(1)
+                     IF (block_source(iblk, jblk, kblk) < 0) CYCLE
+                     message_index = message_index + 1
+                     IF (message_index < first .OR. message_index > last) CYCLE
+                     tag = message_index - first + 1
+                     IF (.NOT. ASSOCIATED(recv_buffer(tag)%array)) CYCLE
+                     CALL dbt_put_block(main, [iblk, jblk, kblk], SHAPE(recv_buffer(tag)%array), &
+                                        recv_buffer(tag)%array, summation=.TRUE.)
+                  END DO
+               END DO
+            END DO
+            CALL mp_waitall(send_requests(1:is))
+            DO i = 1, batch_size
+               IF (ASSOCIATED(send_buffer(i)%array)) DEALLOCATE (send_buffer(i)%array)
+               IF (ASSOCIATED(recv_buffer(i)%array)) DEALLOCATE (recv_buffer(i)%array)
+            END DO
+            DEALLOCATE (send_buffer, recv_buffer, send_requests, recv_requests)
+         END DO
+      END DO
+      CALL dbt_finalize(main)
+   END SUBROUTINE sum_3c_from_subgroups
 
 ! **************************************************************************************************
 !> \brief Pre-contract 3-center integrals with the bumped invrse RI metric, for each atom
@@ -3340,13 +3964,15 @@ CONTAINS
 !> \param t_3c_apc_sub ...
 !> \param para_env_sub ...
 !> \param ri_data ...
+!> \param filter_eps Threshold for density-dependent subgroup tensors.
 ! **************************************************************************************************
    SUBROUTINE get_subgroup_3c_tensors(t_3c_work_2, t_3c_apc, t_3c_apc_sub, &
-                                      para_env_sub, ri_data)
+                                      para_env_sub, ri_data, filter_eps)
       TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: t_3c_work_2
       TYPE(dbt_type), DIMENSION(:, :), INTENT(INOUT)     :: t_3c_apc, t_3c_apc_sub
       TYPE(mp_para_env_type), POINTER                    :: para_env_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
+      REAL(dp), INTENT(IN)                               :: filter_eps
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_3c_tensors'
 
@@ -3434,7 +4060,7 @@ CONTAINS
             CALL copy_3c_to_subgroup(work_atom_block_sub, work_atom_block, &
                                      ri_data%iatom_to_subgroup, 1, idx_to_at)
             CALL dbt_copy(work_atom_block_sub, t_3c_apc_sub(i_spin, i_img), move_data=.TRUE.)
-            CALL dbt_filter(t_3c_apc_sub(i_spin, i_img), ri_data%filter_eps)
+            IF (filter_eps > 0.0_dp) CALL dbt_filter(t_3c_apc_sub(i_spin, i_img), filter_eps)
          END DO
          DO i_spin = 1, nspins
             CALL dbt_destroy(t_3c_apc(i_spin, i_img))
@@ -3648,12 +4274,13 @@ CONTAINS
 !> \param t_3c_der_stack ...
 !> \param para_env_sub ...
 !> \param ri_data ...
+!> \param filter_eps Threshold for density-dependent subgroup tensors.
 !> \note the tensor containing the derivatives in the main MPI group are deleted for memory
 ! **************************************************************************************************
    SUBROUTINE get_subgroup_3c_derivs(t_3c_work_2, t_3c_work_3, t_3c_der_AO, t_3c_der_AO_sub, &
                                      t_3c_der_RI, t_3c_der_RI_sub, t_3c_apc, t_3c_apc_sub, &
                                      t_3c_der_stack, para_env_sub, &
-                                     ri_data)
+                                     ri_data, filter_eps)
       TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: t_3c_work_2, t_3c_work_3
       TYPE(dbt_type), DIMENSION(:, :), INTENT(INOUT)     :: t_3c_der_AO, t_3c_der_AO_sub, &
                                                             t_3c_der_RI, t_3c_der_RI_sub, &
@@ -3661,6 +4288,7 @@ CONTAINS
       TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: t_3c_der_stack
       TYPE(mp_para_env_type), POINTER                    :: para_env_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
+      REAL(dp), INTENT(IN)                               :: filter_eps
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_3c_derivs'
 
@@ -3791,7 +4419,7 @@ CONTAINS
             CALL copy_3c_to_subgroup(work_atom_block_sub, work_atom_block, &
                                      ri_data%iatom_to_subgroup, 1, idx_to_at)
             CALL dbt_copy(work_atom_block_sub, t_3c_apc_sub(i_spin, i_img), move_data=.TRUE.)
-            CALL dbt_filter(t_3c_apc_sub(i_spin, i_img), ri_data%filter_eps)
+            IF (filter_eps > 0.0_dp) CALL dbt_filter(t_3c_apc_sub(i_spin, i_img), filter_eps)
          END DO
          DO i_spin = 1, nspins
             CALL dbt_destroy(t_3c_apc(i_spin, i_img))
@@ -3967,7 +4595,7 @@ CONTAINS
    END SUBROUTINE reorder_3c_derivs
 
 ! **************************************************************************************************
-!> \brief Get the sparsity pattern related to the non-symmetric AO basis overlap neighbor list
+!> \brief Native Gaussian basis sparsity or complete original-data inverse exchange pairs.
 !> \param pattern ...
 !> \param ri_data ...
 !> \param qs_env ...
@@ -3983,6 +4611,7 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: cell_j
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      LOGICAL                                            :: inverse_transition
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -3990,52 +4619,73 @@ CONTAINS
          DIMENSION(:), POINTER                           :: nl_iterator
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: nl_2c
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
 
       NULLIFY (nl_2c, nl_iterator, kpoints, cell_to_index, dft_control, index_to_cell, para_env)
 
       CALL get_qs_env(qs_env, kpoints=kpoints, dft_control=dft_control, para_env=para_env, natom=natom)
+      inverse_transition = hfx_ri_upf_state(qs_env, inverse)
       CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index, index_to_cell=index_to_cell, sab_nl=nl_2c)
 
       nimg = ri_data%nimg
       pattern(:, :, :) = 0
 
-      !We use the symmetric nl for all images that have an opposite cell
-      CALL neighbor_list_iterator_create(nl_iterator, nl_2c)
-      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell_j)
+      IF (inverse_transition) THEN
+         ! Original transition corrections can couple AO atoms absent from the
+         ! Gaussian overlap list. Keep the complete physical AO pairs in the
+         ! selected exchange-image domain, with each conjugate pair counted once.
+         DO j_img = 1, nimg
+            IF (ri_data%present_images(j_img) == 0) CYCLE
+            mj_img = get_opp_index(j_img, qs_env)
+            IF (mj_img > 0 .AND. mj_img <= nimg) THEN
+               IF (ri_data%present_images(mj_img) /= 0 .AND. j_img > mj_img) CYCLE
+            END IF
+            DO jatom = 1, natom
+               DO iatom = 1, natom
+                  IF (j_img == mj_img .AND. iatom > jatom) CYCLE
+                  pattern(iatom, jatom, j_img) = 1
+               END DO
+            END DO
+         END DO
+      ELSE
+         !We use the symmetric nl for all images that have an opposite cell
+         CALL neighbor_list_iterator_create(nl_iterator, nl_2c)
+         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+            CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell_j)
 
-         j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
-         IF (j_img > nimg .OR. j_img < 1) CYCLE
+            j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+            IF (j_img > nimg .OR. j_img < 1) CYCLE
 
-         mj_img = get_opp_index(j_img, qs_env)
-         IF (mj_img > nimg .OR. mj_img < 1) CYCLE
+            mj_img = get_opp_index(j_img, qs_env)
+            IF (mj_img > nimg .OR. mj_img < 1) CYCLE
 
-         IF (ri_data%present_images(j_img) == 0) CYCLE
+            IF (ri_data%present_images(j_img) == 0) CYCLE
 
-         pattern(iatom, jatom, j_img) = 1
-      END DO
-      CALL neighbor_list_iterator_release(nl_iterator)
+            pattern(iatom, jatom, j_img) = 1
+         END DO
+         CALL neighbor_list_iterator_release(nl_iterator)
 
-      !If there is no opposite cell present, then we take into account the non-symmetric nl
-      CALL get_kpoint_info(kpoints, sab_nl_nosym=nl_2c)
+         !If there is no opposite cell present, then we take into account the non-symmetric nl
+         CALL get_kpoint_info(kpoints, sab_nl_nosym=nl_2c)
 
-      CALL neighbor_list_iterator_create(nl_iterator, nl_2c)
-      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell_j)
+         CALL neighbor_list_iterator_create(nl_iterator, nl_2c)
+         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+            CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell_j)
 
-         j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
-         IF (j_img > nimg .OR. j_img < 1) CYCLE
+            j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+            IF (j_img > nimg .OR. j_img < 1) CYCLE
 
-         mj_img = get_opp_index(j_img, qs_env)
-         IF (mj_img <= nimg .AND. mj_img > 0) CYCLE
+            mj_img = get_opp_index(j_img, qs_env)
+            IF (mj_img <= nimg .AND. mj_img > 0) CYCLE
 
-         IF (ri_data%present_images(j_img) == 0) CYCLE
+            IF (ri_data%present_images(j_img) == 0) CYCLE
 
-         pattern(iatom, jatom, j_img) = 1
-      END DO
-      CALL neighbor_list_iterator_release(nl_iterator)
+            pattern(iatom, jatom, j_img) = 1
+         END DO
+         CALL neighbor_list_iterator_release(nl_iterator)
 
-      CALL para_env%sum(pattern)
+         CALL para_env%sum(pattern)
+      END IF
 
       !If the opposite image is considered, then there is no need to compute diagonal twice
       DO j_img = 2, nimg
@@ -4229,6 +4879,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: dist_AO_1, dist_AO_2, dist_RI, &
                                                             nRI_per_atom, present_img, RI_cells
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      LOGICAL                                            :: inverse_transition
       REAL(dp)                                           :: bump_fact, dij, dik, image_range, &
                                                             RI_range, rij(3), rik(3)
       TYPE(dbt_type)                                     :: t_dummy
@@ -4248,6 +4899,7 @@ CONTAINS
          POINTER                                         :: nl_2c
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
       TYPE(section_vals_type), POINTER                   :: hfx_section
 
       NULLIFY (qs_kind_set, dist_2d, nl_2c, nl_iterator, dft_control, &
@@ -4258,6 +4910,7 @@ CONTAINS
       CALL get_qs_env(qs_env, nkind=nkind, qs_kind_set=qs_kind_set, distribution_2d=dist_2d, &
                       dft_control=dft_control, particle_set=particle_set, kpoints=kpoints, &
                       para_env=para_env, natom=natom)
+      inverse_transition = hfx_ri_upf_state(qs_env, inverse)
       nimg = dft_control%nimages
       CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index)
       kp_index_lbounds = LBOUND(cell_to_index)
@@ -4317,10 +4970,16 @@ CONTAINS
 
          dij = NORM2(rij)
 
-         j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
-         IF (j_img > nimg .OR. j_img < 1) CYCLE
-
          IF (dij > ri_data%kp_image_range) CYCLE
+         IF (ANY(cell_j < kp_index_lbounds) .OR. ANY(cell_j > kp_index_ubounds)) THEN
+            IF (inverse_transition) CPABORT("Required UPF exchange image is absent from the native cell map")
+            CYCLE
+         END IF
+         j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+         IF (j_img > nimg .OR. j_img < 1) THEN
+            IF (inverse_transition) CPABORT("Required UPF exchange image is absent from the native cell map")
+            CYCLE
+         END IF
 
          ri_data%nimg = MAX(j_img, ri_data%nimg)
          present_img(j_img) = 1
@@ -4328,6 +4987,28 @@ CONTAINS
       END DO
       CALL neighbor_list_iterator_release(nl_iterator)
       CALL release_neighbor_list_sets(nl_2c)
+      IF (inverse_transition) THEN
+         ! The local fitting metric needs differences of auxiliary images in
+         ! one fitting domain, even when the exchange interaction is screened.
+         CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                      "HFX_2c_nl_metric", qs_env, sym_ij=.FALSE., dist_2d=dist_2d, &
+                                      max_distance=2.0_dp*ri_data%kp_RI_range)
+         CALL neighbor_list_iterator_create(nl_iterator, nl_2c)
+         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+            CALL get_iterator_info(nl_iterator, r=rij, cell=cell_j)
+            IF (NORM2(rij) > 2.0_dp*ri_data%kp_RI_range) CYCLE
+            IF (ANY(cell_j < kp_index_lbounds) .OR. ANY(cell_j > kp_index_ubounds)) THEN
+               CPABORT("Required UPF fitting-metric image is absent from the native cell map")
+            END IF
+            j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+            IF (j_img < 1 .OR. j_img > nimg) THEN
+               CPABORT("Required UPF fitting-metric image is absent from the native cell map")
+            END IF
+            ri_data%nimg = MAX(j_img, ri_data%nimg)
+         END DO
+         CALL neighbor_list_iterator_release(nl_iterator)
+         CALL release_neighbor_list_sets(nl_2c)
+      END IF
       CALL para_env%max(ri_data%nimg)
       IF (ri_data%nimg > nimg) THEN
          CPABORT("Make sure the smallest exponent of the RI-HFX basis is larger than that of the ORB basis.")
@@ -4340,6 +5021,35 @@ CONTAINS
       DO i_img = 1, ri_data%nimg
          IF (present_img(i_img) > 0) ri_data%present_images(i_img) = 1
       END DO
+
+      ALLOCATE (RI_cells(nimg), nRI_per_atom(natom))
+      RI_cells = 0
+      nRI_per_atom = 0
+      IF (inverse_transition) THEN
+         ! Keep every RI image in the physical first-AO fitting domain. An augmentation
+         ! contribution need not occur in the Gaussian three-center neighbor list.
+         ! Use the fitting metric's neighbors, as get_ext_2c_int does, including when
+         ! the exchange interaction itself is screened.
+         CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                      "HFX_2c_nl_RI", qs_env, sym_ij=.FALSE., dist_2d=dist_2d, &
+                                      max_distance=ri_data%kp_RI_range)
+         CALL neighbor_list_iterator_create(nl_iterator, nl_2c)
+         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+            CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rij, cell=cell_j)
+            IF (NORM2(rij) > ri_data%kp_RI_range) CYCLE
+            IF (ANY(cell_j < kp_index_lbounds) .OR. ANY(cell_j > kp_index_ubounds)) THEN
+               CPABORT("Required UPF fitting image is absent from the native cell map")
+            END IF
+            j_img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+            IF (j_img < 1 .OR. j_img > nimg) THEN
+               CPABORT("Required UPF fitting image is absent from the native cell map")
+            END IF
+            RI_cells(j_img) = 1
+            nRI_per_atom(iatom) = nRI_per_atom(iatom) + ri_data%bsizes_RI(jatom)
+         END DO
+         CALL neighbor_list_iterator_release(nl_iterator)
+         CALL release_neighbor_list_sets(nl_2c)
+      END IF
 
       CALL create_3c_tensor(t_dummy, dist_AO_1, dist_AO_2, dist_RI, &
                             ri_data%pgrid, ri_data%bsizes_AO, ri_data%bsizes_AO, ri_data%bsizes_RI, &
@@ -4354,15 +5064,14 @@ CONTAINS
 
       !For the extension of the RI basis P in (mu^0 sigma^a |P^i), we consider an atom if the distance,
       !between mu^0 and P^i if smaller or equal to the kind radius of mu^0
-      CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, &
-                                   ri_data%ri_metric, "HFX_3c_nl", qs_env, op_pos=2, sym_ij=.FALSE., &
-                                   own_dist=.TRUE.)
-
-      ALLOCATE (RI_cells(nimg))
-      RI_cells = 0
-
-      ALLOCATE (nRI_per_atom(natom))
-      nRI_per_atom = 0
+      IF (inverse_transition) THEN
+         CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, &
+                                      ri_data%ri_metric, "HFX_3c_nl", qs_env, op_pos=2, sym_ij=.FALSE., &
+                                      own_dist=.TRUE., max_jk_distance=3.0_dp*ri_data%kp_RI_range)
+      ELSE
+         CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, ri_data%ri_metric, &
+                                      "HFX_3c_nl", qs_env, op_pos=2, sym_ij=.FALSE., own_dist=.TRUE.)
+      END IF
 
       CALL neighbor_list_3c_iterator_create(nl_3c_iter, nl_3c)
       DO WHILE (neighbor_list_3c_iterate(nl_3c_iter) == 0)
@@ -4385,7 +5094,9 @@ CONTAINS
          IF (dik > ri_data%kp_RI_range) CYCLE
          RI_cells(kcell) = 1
 
-         IF (jcell == 1 .AND. iatom == jatom) nRI_per_atom(iatom) = nRI_per_atom(iatom) + ri_data%bsizes_RI(katom)
+         IF (.NOT. inverse_transition .AND. jcell == 1 .AND. iatom == jatom) THEN
+            nRI_per_atom(iatom) = nRI_per_atom(iatom) + ri_data%bsizes_RI(katom)
+         END IF
       END DO
       CALL neighbor_list_3c_iterator_destroy(nl_3c_iter)
       CALL neighbor_list_3c_destroy(nl_3c)
@@ -4789,6 +5500,7 @@ CONTAINS
          dist_AO_2, dist_RI, dist_RI_ext, dummy_end, dummy_start, end_blocks, start_blocks
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_bsize, row_bsize
       INTEGER, DIMENSION(3)                              :: pcoord, pdims
+      LOGICAL                                            :: inverse_transition
       REAL(dp)                                           :: occ
       TYPE(dbcsr_distribution_type)                      :: dbcsr_dist
       TYPE(dbcsr_type)                                   :: dbcsr_template
@@ -4809,6 +5521,7 @@ CONTAINS
          POINTER                                         :: nl_2c
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
 
       NULLIFY (qs_kind_set, dist_2d, nl_2c, particle_set, dft_control, para_env, row_bsize, col_bsize)
 
@@ -4816,6 +5529,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, nkind=nkind, qs_kind_set=qs_kind_set, distribution_2d=dist_2d, natom=natom, &
                       particle_set=particle_set, dft_control=dft_control, para_env=para_env)
+      inverse_transition = hfx_ri_upf_state(qs_env, inverse)
 
       nimg = ri_data%nimg
       ncell_RI = ri_data%ncell_RI
@@ -4869,8 +5583,14 @@ CONTAINS
       DEALLOCATE (dist_RI, dist_AO_1, dist_AO_2)
       CALL dbt_pgrid_destroy(pgrid)
 
-      CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, ri_data%ri_metric, &
-                                   "HFX_3c_nl", qs_env, op_pos=2, sym_jk=.FALSE., own_dist=.TRUE.)
+      IF (inverse_transition) THEN
+         CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, &
+                                      ri_data%ri_metric, "HFX_3c_nl", qs_env, op_pos=2, sym_jk=.FALSE., &
+                                      own_dist=.TRUE., max_jk_distance=3.0_dp*ri_data%kp_RI_range)
+      ELSE
+         CALL build_3c_neighbor_lists(nl_3c, basis_set_AO, basis_set_AO, basis_set_RI, dist_3d, ri_data%ri_metric, &
+                                      "HFX_3c_nl", qs_env, op_pos=2, sym_jk=.FALSE., own_dist=.TRUE.)
+      END IF
 
       n_mem = ri_data%n_mem
       CALL create_tensor_batches(ri_data%bsizes_RI, n_mem, dummy_start, dummy_end, &
@@ -4967,8 +5687,14 @@ CONTAINS
       CALL release_neighbor_list_sets(nl_2c)
 
       !RI metric derivatives
-      CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
-                                   "HFX_2c_nl_pot", qs_env, sym_ij=.FALSE., dist_2d=dist_2d)
+      IF (inverse_transition) THEN
+         CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                      "HFX_2c_nl_pot", qs_env, sym_ij=.FALSE., dist_2d=dist_2d, &
+                                      max_distance=2.0_dp*ri_data%kp_RI_range)
+      ELSE
+         CALL build_2c_neighbor_lists(nl_2c, basis_set_RI, basis_set_RI, ri_data%ri_metric, &
+                                      "HFX_2c_nl_pot", qs_env, sym_ij=.FALSE., dist_2d=dist_2d)
+      END IF
       CALL build_2c_derivatives(mat_der_metric, ri_data%filter_eps_2c, qs_env, nl_2c, &
                                 basis_set_RI, basis_set_RI, ri_data%ri_metric, do_kpoints=.TRUE.)
       CALL release_neighbor_list_sets(nl_2c)

@@ -46,6 +46,8 @@ MODULE qs_upf_inverse_ri
 
    PUBLIC :: qs_upf_inverse_ri_integrals, qs_upf_inverse_ri_forces
 
+   PUBLIC :: qs_upf_ri_transfer_blocks, qs_upf_ri_angular_grid, qs_upf_ri_integrate_q
+
    TYPE transition_gradient_type
       REAL(dp), ALLOCATABLE :: atoms(:, :), coefficients(:, :)
       REAL(dp) :: virial(3, 3) = 0.0_dp
@@ -101,7 +103,7 @@ CONTAINS
                DO first = 1, basis%nsgf, batch
                   naux = MIN(batch, basis%nsgf - first + 1)
                   ALLOCATE (slice(nao, nao, naux), SOURCE=0.0_dp)
-                  IF (PRESENT(gradient)) CALL transfer_blocks(tensor, slice, offset, .TRUE.)
+                  IF (PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .TRUE.)
                   IF (.NOT. PRESENT(gradient) .OR. ANY(slice /= 0.0_dp)) THEN
                      DO center = 1, SIZE(frame%center_atoms)
                         ik = frame%center_kinds(center)
@@ -111,7 +113,7 @@ CONTAINS
                         CALL center_integrals(frame, kinds(ik), center, site, basis, first, aug, slice, gradient)
                      END DO
                   END IF
-                  IF (.NOT. PRESENT(gradient)) CALL transfer_blocks(tensor, slice, offset, .FALSE.)
+                  IF (.NOT. PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .FALSE.)
                   DEALLOCATE (slice)
                   offset = offset + naux
                END DO
@@ -129,7 +131,7 @@ CONTAINS
 !> \param offset Number of auxiliary functions preceding this site.
 !> \param read_block Read the RI energy derivative instead of adding integral corrections.
 ! **************************************************************************************************
-   SUBROUTINE transfer_blocks(tensor, slice, offset, read_block)
+   SUBROUTINE qs_upf_ri_transfer_blocks(tensor, slice, offset, read_block)
       TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       REAL(dp), INTENT(INOUT)                            :: slice(:, :, :)
       INTEGER, INTENT(IN)                                :: offset
@@ -180,7 +182,90 @@ CONTAINS
          END IF
          io = io + ni(i)
       END DO
-   END SUBROUTINE transfer_blocks
+   END SUBROUTINE qs_upf_ri_transfer_blocks
+
+! **************************************************************************************************
+!> \brief Select the Lebedev rule and weight the real harmonics for one augmentation sphere.
+!> \param kind Integration center.
+!> \param basis Auxiliary basis.
+!> \param aug USPP Q or PAW valence products.
+!> \param rule Index of the selected grid.
+!> \param wa Angular weights.
+!> \param ylm Weighted real spherical harmonics.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_ri_angular_grid(kind, basis, aug, rule, wa, ylm)
+      TYPE(qs_kind_type), INTENT(IN)                     :: kind
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
+      TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
+      INTEGER, INTENT(OUT)                               :: rule
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: wa(:), ylm(:, :)
+
+      INTEGER                                            :: l, lm, m, nang
+
+      rule = MAX(get_number_of_lebedev_grid(n=kind%ngrid_ang), get_number_of_lebedev_grid(l=aug%lmax + MAXVAL(basis%lmax) + 1))
+      nang = lebedev_grid(rule)%n
+      ALLOCATE (wa(nang), ylm(nang, (aug%lmax + 1)**2))
+      ASSOCIATE (directions => lebedev_grid(rule)%r)
+         wa(:) = fourpi*lebedev_grid(rule)%w
+         DO l = 0, aug%lmax
+            DO m = -l, l
+               lm = l*l + l + m + 1
+               CALL y_lm(directions, ylm(:, lm), l, m)
+               ylm(:, lm) = ylm(:, lm)*wa
+            END DO
+         END DO
+      END ASSOCIATE
+   END SUBROUTINE qs_upf_ri_angular_grid
+
+! **************************************************************************************************
+!> \brief Integrate one radial row of Q against a batch of RI functions or apply its transpose.
+!> \param aug Transition densities and angular couplings.
+!> \param ir UPF radial index.
+!> \param ylm Weighted harmonics.
+!> \param aux Auxiliary functions on this shell.
+!> \param qaux Accumulated projector pair integrals.
+!> \param dq Energy derivatives with respect to the integrals, if allocated.
+!> \param daux Energy derivatives with respect to the auxiliary values, if allocated.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_ri_integrate_q(aug, ir, ylm, aux, qaux, dq, daux)
+      TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
+      INTEGER, INTENT(IN)                                :: ir
+      REAL(dp), INTENT(IN)                               :: ylm(:, :), aux(:, :)
+      REAL(dp), INTENT(INOUT)                            :: qaux(:, :, :)
+      REAL(dp), ALLOCATABLE, INTENT(IN)                  :: dq(:, :, :)
+      REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: daux(:, :)
+
+      INTEGER                                            :: a, i, j, l, lm, naux, npr, p, pair, q
+      LOGICAL                                            :: derivatives
+      REAL(dp) :: dag(SIZE(ylm, 2), SIZE(aux, 2)), angular(SIZE(ylm, 2), SIZE(aux, 2)), &
+         factor(aug%nproj, aug%nproj)
+
+      derivatives = ALLOCATED(dq)
+      IF (derivatives) daux = 0.0_dp
+      IF (ir > SIZE(aug%weighted_q, 1)) RETURN
+      npr = aug%nproj
+      naux = SIZE(aux, 2)
+      angular = MATMUL(TRANSPOSE(ylm), aux)
+      IF (derivatives) dag = 0.0_dp
+      DO l = 0, aug%lmax
+         DO lm = l*l + 1, (l + 1)**2
+            IF (ALL(aug%gaunt(:, :, lm) == 0.0_dp)) CYCLE
+            DO q = 1, npr
+               j = aug%radial_index(q)
+               DO p = 1, npr
+                  i = aug%radial_index(p)
+                  pair = MAX(i, j)*(MAX(i, j) - 1)/2 + MIN(i, j)
+                  factor(p, q) = aug%gaunt(p, q, lm)*aug%weighted_q(ir, pair, l)
+               END DO
+            END DO
+            DO a = 1, naux
+               qaux(:, :, a) = qaux(:, :, a) + angular(lm, a)*factor
+               IF (derivatives) dag(lm, a) = SUM(dq(:, :, a)*factor)
+            END DO
+         END DO
+      END DO
+      IF (derivatives) daux(:, :) = MATMUL(ylm, dag)
+   END SUBROUTINE qs_upf_ri_integrate_q
 
 ! **************************************************************************************************
 !> \brief Integrate one radial center with its original UPF weights. The auxiliary functions
@@ -207,17 +292,15 @@ CONTAINS
          OPTIONAL                                        :: gradient
 
       COMPLEX(dp), ALLOCATABLE                           :: values(:, :)
-      INTEGER                                            :: a, atom, axis, hi, i, ik, ir, ix, iy, &
-                                                            iz, j, l, lm, lo, lower(3), m, nang, &
-                                                            naux, nimg, npr, nq, p, pair, q, rule, &
-                                                            upper(3)
+      INTEGER                                            :: a, atom, axis, hi, ik, ir, ix, iy, iz, &
+                                                            lo, lower(3), nang, naux, nimg, npr, &
+                                                            nq, rule, upper(3)
       INTEGER, ALLOCATABLE                               :: images(:, :)
       LOGICAL                                            :: derivatives
       REAL(dp)                                           :: delta_radius, fractional(3), hinv(3, 3), &
                                                             radius, reach
-      REAL(dp), ALLOCATABLE :: angular(:, :), aux(:, :), dag(:, :), daux(:, :), dq(:, :, :), &
-         factor(:, :), points(:, :), qaux(:, :, :), w(:, :), wa(:), weights(:), work(:, :), wr(:), &
-         ylm(:, :)
+      REAL(dp), ALLOCATABLE :: aux(:, :), daux(:, :), dq(:, :, :), points(:, :), qaux(:, :, :), &
+         w(:, :), wa(:), weights(:), work(:, :), wr(:), ylm(:, :)
 
       derivatives = PRESENT(gradient)
       atom = frame%center_atoms(center)
@@ -253,13 +336,12 @@ CONTAINS
       END DO
       IF (nimg == 0) RETURN
 
-      rule = MAX(get_number_of_lebedev_grid(n=kind%ngrid_ang), get_number_of_lebedev_grid(l=aug%lmax + MAXVAL(basis%lmax) + 1))
+      CALL qs_upf_ri_angular_grid(kind, basis, aug, rule, wa, ylm)
       nang = lebedev_grid(rule)%n
-      ALLOCATE (points(3, nang), wa(nang), ylm(nang, (aug%lmax + 1)**2), weights(nang), &
+      ALLOCATE (points(3, nang), weights(nang), &
                 values(nang, basis%nsgf), aux(nang, naux))
       ALLOCATE (w(npr, SIZE(slice, 1)), work(npr, SIZE(slice, 1)), qaux(npr, npr, naux), SOURCE=0.0_dp)
-      ALLOCATE (factor(npr, npr), angular(SIZE(ylm, 2), naux))
-      IF (derivatives) ALLOCATE (daux(nang, naux), dq(npr, npr, naux), dag(SIZE(ylm, 2), naux))
+      IF (derivatives) ALLOCATE (daux(nang, naux), dq(npr, npr, naux))
       w(:, :) = REAL(frame%coefficients(lo:hi, :), dp)
       IF (derivatives) THEN
          DO a = 1, naux
@@ -267,14 +349,6 @@ CONTAINS
          END DO
       END IF
       ASSOCIATE (directions => lebedev_grid(rule)%r, pot => kind%sgp_potential%upf_data)
-         wa(:) = fourpi*lebedev_grid(rule)%w
-         DO l = 0, aug%lmax
-            DO m = -l, l
-               lm = l*l + l + m + 1
-               CALL y_lm(directions, ylm(:, lm), l, m)
-               ylm(:, lm) = ylm(:, lm)*wa
-            END DO
-         END DO
          ALLOCATE (wr(SIZE(pot%r)))
          wr(:) = upf_radial_weights(pot)*pot%r**2
          DO ir = 1, SIZE(pot%r)
@@ -283,29 +357,7 @@ CONTAINS
             CALL gaussian_basis_fields_periodic(basis, points, frame%positions(:, site), frame%cell, images(:, :nimg), &
                                                 frame%reduced_k, values, cutoff_squared=4.0_dp*basis%kind_radius**2)
             aux(:, :) = REAL(values(:, first:first + naux - 1), dp)
-            IF (derivatives) daux = 0.0_dp
-            IF (ir <= nq) THEN
-               angular(:, :) = MATMUL(TRANSPOSE(ylm), aux)
-               IF (derivatives) dag = 0.0_dp
-               DO l = 0, aug%lmax
-                  DO lm = l*l + 1, (l + 1)**2
-                     IF (ALL(aug%gaunt(:, :, lm) == 0.0_dp)) CYCLE
-                     DO q = 1, npr
-                        j = aug%radial_index(q)
-                        DO p = 1, npr
-                           i = aug%radial_index(p)
-                           pair = MAX(i, j)*(MAX(i, j) - 1)/2 + MIN(i, j)
-                           factor(p, q) = aug%gaunt(p, q, lm)*aug%weighted_q(ir, pair, l)
-                        END DO
-                     END DO
-                     DO a = 1, naux
-                        qaux(:, :, a) = qaux(:, :, a) + angular(lm, a)*factor
-                        IF (derivatives) dag(lm, a) = SUM(dq(:, :, a)*factor)
-                     END DO
-                  END DO
-               END DO
-               IF (derivatives) daux(:, :) = MATMUL(ylm, dag)
-            END IF
+            CALL qs_upf_ri_integrate_q(aug, ir, ylm, aux, qaux, dq, daux)
             IF (pot%r(ir) < delta_radius) THEN
                weights(:) = 0.5_dp*wr(ir)*wa
                CALL reconstruction_terms(frame, center, points, weights, aux, slice, daux, gradient)
