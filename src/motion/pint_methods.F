@@ -446,6 +446,14 @@ CONTAINS
       CALL f_env_rm_defaults(f_env, ierr)
       CPASSERT(ierr == 0)
 
+      ! Only after f_env_rm_defaults the message is printed to the main output file, not to that of a replica
+      IF (MINVAL(pint_env%mass) <= 0.0_dp) THEN
+         iat = (MINLOC(pint_env%mass, 1) + 2)/3
+         CALL cp_abort(__LOCATION__, &
+                       "Atom "//TRIM(ADJUSTL(cp_to_string(iat)))//" has no mass (MASS 0). Path-integral runs (RUN_TYPE PINT) "// &
+                       "need a mass for every atom, also for the site of a VIRTUAL_SITE constraint.")
+      END IF
+
       ALLOCATE (pint_env%Q(pint_env%p), &
                 pint_env%mass_beads(pint_env%p, pint_env%ndim), &
                 pint_env%mass_fict(pint_env%p, pint_env%ndim))
@@ -684,6 +692,14 @@ CONTAINS
          ! to be related to centroid
          IF (pint_env%transform == transformation_stage) THEN
             CPABORT("Constraints are not supported for staging transformation")
+         END IF
+
+         ! The beads of a virtual site are placed only with beadwise constraints and the exact harmonic integrator
+         CALL section_vals_get(section_vals_get_subs_vals(constraint_section, "VIRTUAL_SITE"), explicit=ltmp)
+         IF (ltmp .AND. .NOT. (pint_env%beadwise_constraints .AND. pint_env%harm_integrator == integrate_exact)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "VIRTUAL_SITE constraints in path-integral runs (RUN_TYPE PINT) need "// &
+                          "PIMD_BEADWISE_CONSTRAINT T and HARM_INT EXACT.")
          END IF
 
          ! Check thermostats that are not supported:
