@@ -248,15 +248,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
 
       INTEGER                                            :: first_atom, ng3x3
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
 
       molecule_kind => molecule%molecule_kind
-      CALL get_molecule_kind(molecule_kind, ng3x3=ng3x3, g3x3_list=g3x3_list, &
-                             fixd_list=fixd_list)
+      CALL get_molecule_kind(molecule_kind, ng3x3=ng3x3, g3x3_list=g3x3_list)
       CALL get_molecule(molecule, first_atom=first_atom)
-      CALL restraint_3x3_low(ng3x3, g3x3_list, fixd_list, first_atom, particle_set, &
+      CALL restraint_3x3_low(ng3x3, g3x3_list, first_atom, particle_set, &
                              energy, force)
 
    END SUBROUTINE restraint_3x3_int
@@ -277,15 +275,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
 
       INTEGER                                            :: first_atom, ng4x6
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
 
       molecule_kind => molecule%molecule_kind
-      CALL get_molecule_kind(molecule_kind, ng4x6=ng4x6, g4x6_list=g4x6_list, &
-                             fixd_list=fixd_list)
+      CALL get_molecule_kind(molecule_kind, ng4x6=ng4x6, g4x6_list=g4x6_list)
       CALL get_molecule(molecule, first_atom=first_atom)
-      CALL restraint_4x6_low(ng4x6, g4x6_list, fixd_list, first_atom, particle_set, &
+      CALL restraint_4x6_low(ng4x6, g4x6_list, first_atom, particle_set, &
                              energy, force)
 
    END SUBROUTINE restraint_4x6_int
@@ -308,16 +304,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
 
-      NULLIFY (fixd_list)
-
       molecule_kind => molecule%molecule_kind
-      CALL get_molecule_kind(molecule_kind, colv_list=colv_list, fixd_list=fixd_list)
+      CALL get_molecule_kind(molecule_kind, colv_list=colv_list)
       CALL get_molecule(molecule, lcolv=lcolv)
-      CALL restraint_colv_low(colv_list, fixd_list, lcolv, particle_set, &
+      CALL restraint_colv_low(colv_list, lcolv, particle_set, &
                               cell, energy, force)
 
    END SUBROUTINE restraint_colv_int
@@ -338,14 +331,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
 
       INTEGER                                            :: first_atom, ng3x3
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
 
       first_atom = 1
       ng3x3 = gci%ng3x3
       g3x3_list => gci%g3x3_list
-      fixd_list => gci%fixd_list
-      CALL restraint_3x3_low(ng3x3, g3x3_list, fixd_list, first_atom, particle_set, &
+      CALL restraint_3x3_low(ng3x3, g3x3_list, first_atom, particle_set, &
                              energy, force)
 
    END SUBROUTINE restraint_3x3_ext
@@ -366,14 +357,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
 
       INTEGER                                            :: first_atom, ng4x6
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
 
       first_atom = 1
       ng4x6 = gci%ng4x6
       g4x6_list => gci%g4x6_list
-      fixd_list => gci%fixd_list
-      CALL restraint_4x6_low(ng4x6, g4x6_list, fixd_list, first_atom, particle_set, &
+      CALL restraint_4x6_low(ng4x6, g4x6_list, first_atom, particle_set, &
                              energy, force)
 
    END SUBROUTINE restraint_4x6_ext
@@ -396,13 +385,11 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
 
       colv_list => gci%colv_list
-      fixd_list => gci%fixd_list
       lcolv => gci%lcolv
-      CALL restraint_colv_low(colv_list, fixd_list, lcolv, particle_set, &
+      CALL restraint_colv_low(colv_list, lcolv, particle_set, &
                               cell, energy, force)
 
    END SUBROUTINE restraint_colv_ext
@@ -411,19 +398,17 @@ CONTAINS
 !> \brief Computes restraints 3x3 - Real 3x3 restraints
 !> \param ng3x3 ...
 !> \param g3x3_list ...
-!> \param fixd_list ...
 !> \param first_atom ...
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_3x3_low(ng3x3, g3x3_list, fixd_list, first_atom, &
+   SUBROUTINE restraint_3x3_low(ng3x3, g3x3_list, first_atom, &
                                 particle_set, energy, force)
 
       INTEGER                                            :: ng3x3
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       INTEGER, INTENT(IN)                                :: first_atom
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
@@ -455,14 +440,6 @@ CONTAINS
          force(:, index_a) = force(:, index_a) - 2.0_dp*k*(r0_12/rab*tab + r0_13/rac*tac)
          force(:, index_b) = force(:, index_b) - 2.0_dp*k*(-r0_12/rab*tab + r0_23/rbc*tbc)
          force(:, index_c) = force(:, index_c) - 2.0_dp*k*(-r0_13/rac*tac - r0_23/rbc*tbc)
-         ! Fixed atoms
-         IF (ASSOCIATED(fixd_list)) THEN
-            IF (SIZE(fixd_list) > 0) THEN
-               IF (ANY(fixd_list(:)%fixd == index_a)) force(:, index_a) = 0.0_dp
-               IF (ANY(fixd_list(:)%fixd == index_b)) force(:, index_b) = 0.0_dp
-               IF (ANY(fixd_list(:)%fixd == index_c)) force(:, index_c) = 0.0_dp
-            END IF
-         END IF
       END DO
 
    END SUBROUTINE restraint_3x3_low
@@ -471,19 +448,17 @@ CONTAINS
 !> \brief Computes restraints 4x6 - Real 4x6 restraints
 !> \param ng4x6 ...
 !> \param g4x6_list ...
-!> \param fixd_list ...
 !> \param first_atom ...
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_4x6_low(ng4x6, g4x6_list, fixd_list, first_atom, &
+   SUBROUTINE restraint_4x6_low(ng4x6, g4x6_list, first_atom, &
                                 particle_set, energy, force)
 
       INTEGER                                            :: ng4x6
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       INTEGER, INTENT(IN)                                :: first_atom
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
@@ -530,15 +505,6 @@ CONTAINS
          force(:, index_b) = force(:, index_b) - 2.0_dp*k*(-r0_12/rab*tab + r0_23/rbc*tbc + r0_24/rbd*tbd)
          force(:, index_c) = force(:, index_c) - 2.0_dp*k*(-r0_13/rac*tac - r0_23/rbc*tbc + r0_34/rcd*tcd)
          force(:, index_d) = force(:, index_d) - 2.0_dp*k*(-r0_14/rad*tad - r0_24/rbd*tbd - r0_34/rcd*tcd)
-         ! Fixed atoms
-         IF (ASSOCIATED(fixd_list)) THEN
-            IF (SIZE(fixd_list) > 0) THEN
-               IF (ANY(fixd_list(:)%fixd == index_a)) force(:, index_a) = 0.0_dp
-               IF (ANY(fixd_list(:)%fixd == index_b)) force(:, index_b) = 0.0_dp
-               IF (ANY(fixd_list(:)%fixd == index_c)) force(:, index_c) = 0.0_dp
-               IF (ANY(fixd_list(:)%fixd == index_d)) force(:, index_d) = 0.0_dp
-            END IF
-         END IF
       END DO
 
    END SUBROUTINE restraint_4x6_low
@@ -546,7 +512,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Computes restraints colv - Real COLVAR restraints
 !> \param colv_list ...
-!> \param fixd_list ...
 !> \param lcolv ...
 !> \param particle_set ...
 !> \param cell ...
@@ -554,11 +519,10 @@ CONTAINS
 !> \param force ...
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_colv_low(colv_list, fixd_list, lcolv, &
+   SUBROUTINE restraint_colv_low(colv_list, lcolv, &
                                  particle_set, cell, energy, force)
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
@@ -572,7 +536,7 @@ CONTAINS
          IF (.NOT. colv_list(iconst)%restraint%active) CYCLE
          ! Update colvar
          CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, &
-                                particles=particle_set, fixd_list=fixd_list)
+                                particles=particle_set)
 
          k = colv_list(iconst)%restraint%k0
          targ = colv_list(iconst)%expected_value
