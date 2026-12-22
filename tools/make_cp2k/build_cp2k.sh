@@ -835,6 +835,8 @@ if [[ "${RUN_TEST}" != "yes" ]]; then
   if [[ "${IN_CONTAINER}" == "yes" ]] && ((${#CONFIG_FILES[@]} > 0)); then
     if ((CUDA_SM_CODE > 0)); then
       DEVICE_FLAG=" --device nvidia.com/gpu=all"
+    elif [[ -n "${AMDGPU_TARGET:-}" ]]; then
+      DEVICE_FLAG=" --device /dev/kfd --device /dev/dri"
     else
       DEVICE_FLAG=""
     fi

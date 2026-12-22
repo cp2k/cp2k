@@ -259,7 +259,8 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-df | --disable | --disable_feature (all | FEATURE | PACKAGE | none)]
                     [-ef | --enable | --enable_feature (all | FEATURE | PACKAGE | none)]
                     [-fow | --fail_on_warnings]
-                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 | none)]
+                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 |
+                                                <AMD GPU target> | Mi50 | Mi100 | Mi250 | Mi300 | none)]
                     [-gromacs GROMACS_VERSION]
                     [-gv | --gcc_version (10 | 11 | 12 | 13 | 14 | 15 | 16)]
                     [-h | --help]
@@ -298,7 +299,8 @@ Flags:
  --fail_on_warnings    : Fail if the CMake configuration step of CP2K issues any warning
  --gcc_version         : Use the specified GCC version (default: automatically decided by spack)
                          On macOS, only the default GCC (16 or later) of the host is supported
- --gpu_model           : Select GPU model (default: none)
+ --gpu_model           : Select GPU model (default: none), i.e. an NVIDIA GPU (CUDA) or an AMD GPU (HIP/ROCm)
+                         AMD GPUs require a ROCm installation in ROCM_PATH (default: /opt/rocm)
  -gromacs              : Build GROMACS with CP2K support
  --help                : Print this help information
  --install_path        : Define the CP2K installation path (default: ./install)
@@ -393,6 +395,25 @@ building anything:
 ```
 
 Please include this output when reporting a build problem.
+
+#### GPU builds
+
+The flag `--gpu_model` (`-gpu`) enables the GPU acceleration of CP2K and of the dependencies
+supporting it. NVIDIA GPUs are selected by their model name or CUDA SM code and require a CUDA
+toolkit (`nvcc`), e.g.
+
+```shell
+./make_cp2k.sh -gpu A100
+```
+
+AMD GPUs are selected by their model name (`Mi50`, `Mi100`, `Mi250`, or `Mi300`) or their AMD GPU
+target (e.g. `gfx942`). They require a ROCm installation in `ROCM_PATH` (default: `/opt/rocm`), e.g.
+of a ROCm container image, whose packages are employed by Spack as external packages, i.e. ROCm is
+not built by Spack:
+
+```shell
+./make_cp2k.sh -gpu Mi300
+```
 
 (native-build-on-macos)=
 

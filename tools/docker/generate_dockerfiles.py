@@ -267,6 +267,19 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.build_spack_psmp-Mi300", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                base_image="rocm/dev-ubuntu-24.04:7.2.3-complete",
+                gcc_version=13,
+                gpu_model="Mi300",
+                image_tag=f.image_tag,
+                test_type="build",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_psmp-A40-cusolvermp", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -1033,7 +1046,7 @@ def install_cp2k_spack(
     # Remove the CMake build tree within the build step to keep the images small. Regression images
     # copy only the installation, ASE images need only the installation, and convention images keep
     # only the issue lists used by install/bin/summarize_issues.
-    if test_type in ("ase", "regression"):
+    if test_type in ("ase", "build", "regression"):
         cleanup = " && rm -rf ./build"
     elif test_type == "conventions":
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
@@ -1098,6 +1111,16 @@ COPY ./tools/conventions ./tools/conventions
 {revision}RUN {report_log}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{build_flags}{cleanup}
 """
     )
+    if test_type == "build":
+        # Only the build is tested, e.g. if no GPU is available for a test run
+        output += rf"""
+# Report the successful build
+RUN test -x ./install/bin/cp2k.{version} && printf "\nSummary: Compilation works fine.\nStatus: OK\n"
+
+# A command is needed to create a container (e.g. for docker create)
+CMD ["bash"]
+"""
+        return output
     if test_type == "conventions":
         # The build stage already holds everything needed and the status of the
         # test is kept near the end of the log without an install stage.
@@ -1343,6 +1366,11 @@ ENV LD_LIBRARY_PATH /usr/local/cuda/lib64
 # Disable JIT cache as there seems to be an issue with file locking on overlayfs
 # See also https://github.com/cp2k/cp2k/pull/2337
 ENV CUDA_CACHE_DISABLE 1
+"""
+        if "rocm/" in base_image:
+            output += rf"""
+# Setup ROCm environment
+ENV ROCM_PATH /opt/rocm
 """
     elif stage == "install":
         output = rf"""
