@@ -1125,7 +1125,7 @@ CONTAINS
                                   coeffs, potential, hfx_matrix)
       TYPE(kpoint_operator_context_type), INTENT(IN) :: ctx
       TYPE(kpoint_type), POINTER :: kpoints
-      TYPE(kp_diag_workspace_type), TARGET, INTENT(INOUT) :: workspace(:)
+      TYPE(kp_diag_workspace_type), INTENT(INOUT) :: workspace(:)
       TYPE(qs_scf_env_type), POINTER :: scf_env
       TYPE(scf_control_type), POINTER :: scf_control
       INTEGER, INTENT(IN) :: nspin, ib
@@ -1135,13 +1135,9 @@ CONTAINS
       REAL(dp), OPTIONAL, INTENT(IN) :: potential(:, :)
       TYPE(cp_cfm_type), DIMENSION(:, :), OPTIONAL, INTENT(IN) :: hfx_matrix
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: operators(:, :, :, :)
-      REAL(KIND=dp), ALLOCATABLE :: block_work(:)
-      INTEGER :: first, ik, ikp, ispin, j, kplocal, nbatch, nmatrices, nworkers, thread, width
+      INTEGER :: kplocal, nmatrices, nworkers, thread, width
       INTEGER(KIND=int_8) :: work_size
       LOGICAL :: build_h, build_s
-      TYPE(kpoint_env_type), POINTER :: kp
-      TYPE(kp_diag_workspace_type), POINTER :: work
 
       kplocal = kpoints%kp_range(2) - kpoints%kp_range(1) + 1
       IF (kplocal == 0) RETURN
@@ -1152,16 +1148,86 @@ CONTAINS
       width = 1
       work_size = 0_int_8
       IF (nmatrices > 0) CALL kpoint_operator_batch_size(ctx, nworkers, nmatrices, width, work_size)
+      IF (nworkers > 1) THEN
+!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) &
+!$OMP SHARED(ctx,kpoints,workspace,scf_env,scf_control,nspin,cache_smat,reuse_smat,use_adiis,ib, &
+!$OMP        store_error,diis_weight,coeffs,potential,hfx_matrix,kplocal,build_h, &
+!$OMP        build_s,nmatrices,width,work_size) &
+!$OMP PRIVATE(thread)
+         thread = 1
+!$       thread = omp_get_thread_num() + 1
+         CALL kp_diag_local_phase_one_worker(ctx, kpoints, workspace(thread), scf_env, scf_control, nspin, &
+                                             cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                             kplocal, build_h, build_s, nmatrices, width, work_size, &
+                                             coeffs, potential, hfx_matrix)
+!$OMP END PARALLEL
+      ELSE
+         ! One worker runs outside of a parallel region: inside a parallel region of one thread, the OpenMP
+         ! runtime of GCC creates new threads for every threaded BLAS call of the solver.
+         CALL kp_diag_local_phase_one_worker(ctx, kpoints, workspace(1), scf_env, scf_control, nspin, &
+                                             cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                             kplocal, build_h, build_s, nmatrices, width, work_size, &
+                                             coeffs, potential, hfx_matrix)
+      END IF
+
+   END SUBROUTINE kp_diag_local_phase
+
+! **************************************************************************************************
+!> \brief Work of one worker in a local numerical phase: assemble H(k) and S(k) for its batches of k-points,
+!>        then store the DIIS error or solve. Called by every thread of the parallel region, or outside of
+!>        one for a single worker.
+!> \param ctx immutable prepared operators
+!> \param kpoints host environment
+!> \param work dense/phase/LAPACK storage of this worker
+!> \param scf_env SCF settings (read only during this phase)
+!> \param scf_control SCF control
+!> \param nspin spin count
+!> \param cache_smat retain the unmodified overlap
+!> \param reuse_smat overlap cache is already valid
+!> \param use_adiis shift an ADIIS candidate only
+!> \param ib DIIS insertion index
+!> \param store_error store raw F and its residual instead of solving
+!> \param diis_weight weight of the CDIIS candidate
+!> \param kplocal number of k-points of this MPI rank
+!> \param build_h assemble H(k)
+!> \param build_s assemble S(k)
+!> \param nmatrices number of assembled matrices per k-point
+!> \param width number of k-points per batch
+!> \param work_size size of the scratch array of the assembly
+!> \param coeffs optional DIIS coefficients for the second phase
+!> \param potential Optional on-site Hubbard potential paired with the prepared Hamiltonian.
+!> \param hfx_matrix optional HFX matrix K(k) added to H(k), indexed (local k, spin)
+! **************************************************************************************************
+   SUBROUTINE kp_diag_local_phase_one_worker(ctx, kpoints, work, scf_env, scf_control, nspin, &
+                                             cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                             kplocal, build_h, build_s, nmatrices, width, work_size, &
+                                             coeffs, potential, hfx_matrix)
+      TYPE(kpoint_operator_context_type), INTENT(IN)     :: ctx
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(kp_diag_workspace_type), INTENT(INOUT)        :: work
+      TYPE(qs_scf_env_type), POINTER                     :: scf_env
+      TYPE(scf_control_type), POINTER                    :: scf_control
+      INTEGER, INTENT(IN)                                :: nspin
+      LOGICAL, INTENT(IN)                                :: cache_smat, reuse_smat, use_adiis
+      INTEGER, INTENT(IN)                                :: ib
+      LOGICAL, INTENT(IN)                                :: store_error
+      REAL(KIND=dp), INTENT(IN)                          :: diis_weight
+      INTEGER, INTENT(IN)                                :: kplocal
+      LOGICAL, INTENT(IN)                                :: build_h, build_s
+      INTEGER, INTENT(IN)                                :: nmatrices, width
+      INTEGER(KIND=int_8), INTENT(IN)                    :: work_size
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: coeffs(:)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: potential(:, :)
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: hfx_matrix
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: operators(:, :, :, :)
+      INTEGER                                            :: first, ik, ikp, ispin, j, nbatch
+      REAL(KIND=dp), ALLOCATABLE                         :: block_work(:)
+      TYPE(kpoint_env_type), POINTER                     :: kp
+
       ! Each worker assembles a bounded k tile, then consumes it using its private solver.
       ! The second CDIIS phase combines history without allocating operator tiles.
-!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(ctx,kpoints,workspace,scf_env,scf_control,nspin,cache_smat,reuse_smat,use_adiis,ib, &
-!$OMP        store_error,diis_weight,coeffs,potential,hfx_matrix,kplocal,nworkers,build_h, &
-!$OMP        build_s,nmatrices,width,work_size) &
-!$OMP PRIVATE(first,ik,ikp,ispin,j,nbatch,thread,kp,work,operators,block_work)
-      thread = 1
-!$    thread = omp_get_thread_num() + 1
-      work => workspace(thread)
       ALLOCATE (operators(SIZE(work%cksmat%local_data, 1), SIZE(work%cksmat%local_data, 2), width, nmatrices), &
                 block_work(work_size))
 !$OMP DO SCHEDULE(DYNAMIC, 1)
@@ -1215,9 +1281,8 @@ CONTAINS
       END DO
 !$OMP END DO
       DEALLOCATE (operators, block_work)
-!$OMP END PARALLEL
 
-   END SUBROUTINE kp_diag_local_phase
+   END SUBROUTINE kp_diag_local_phase_one_worker
 
 ! **************************************************************************************************
 !> \brief Form the same candidate on local and distributed layouts, preserving raw DIIS history.
