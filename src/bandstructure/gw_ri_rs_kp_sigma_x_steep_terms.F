@@ -10,9 +10,8 @@
 !>        self-energy Σˣ_n(k) with a steep (core) AO function.
 !>
 !>        Every AO function is split exactly, ϕ_μ = v_μ + h_μ, into a diffuse part v_μ, the
-!>        least-squares fit of ϕ_μ by the diffuse parts (primitives with exponents up to
-!>        GW%SEPARATE_CORE_VALENCE_BASIS) of the contracted functions of its set and l, and a
-!>        steep part h_μ = ϕ_μ - v_μ
+!>        least-squares fit of ϕ_μ by all diffuse primitives (exponents up to
+!>        GW%SEPARATE_CORE_VALENCE_BASIS) of its set and l, and a steep part h_μ = ϕ_μ - v_μ
 !>        (split_ao_functions_into_diffuse_and_steep_parts), so a band is
 !>        ψ_n(k) = Σ_μ C_μn(k) (v_μ + h_μ). The
 !>        functions of this module are these parts: the diffuse parts ("valence functions") and the
@@ -22,6 +21,9 @@
 !>        compensation Gaussians with its multipoles l <= 2, which interact with the valence pair
 !>        densities through the RI-RS Coulomb potential and with each other in reciprocal space, and
 !>        a remainder treated on a radial grid around atom a (add_sigma_x_of_steep_functions).
+!>        Approximation: products of steep parts of two different atoms are left out. They are small
+!>        when the h_μ of neighbouring atoms hardly overlap; a larger SEPARATE_CORE_VALENCE_BASIS
+!>        makes the h_μ shorter.
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE gw_ri_rs_kp_sigma_x_steep_terms
@@ -939,7 +941,9 @@ CONTAINS
       ! e^{ik·R} of the k of this rank; for k - k' off the mesh, W(k - k') = Σ_R W(R) e^{ik·R}
       ! e^{-ik'·R} (k' on the Γ-centred mesh, so e^{-ik'·R} is the same for all images of R).
       ! The images are the shortest R + N L, not the shortest R + N L + τ_a - τ_b of the atom pair:
-      ! exact on the mesh, smooth between mesh points
+      ! exact on the mesh, smooth between mesh points, where Σˣ depends on the choice of the origin
+      ! of the crystal by an error that vanishes with the k mesh (LiH: 4 meV for 2x2x2, less than
+      ! 1 meV for 4x4x4)
       CALL bloch_phases_of_shortest_images(bs_env, bvk_cells, &
                                            bs_env%kpoints_DOS%xkp(:, env%mepos + 1:bs_env%kpoints_DOS%nkp:env%num_pe), &
                                            own_phase)
@@ -2484,10 +2488,10 @@ CONTAINS
          ALLOCATE (x(n_r, n_r), m_stacked(n_stack, n_stack, 3), u_m(n_stack*n_r), on_grid(n_r, n_r))
          x = 0.0_dp
          DO l = 0, 2*l_function
-            ! kernel 1 for L > 2; for L <= 2: 1 valence pair density ρ_1, 2 valence ρ_2, 3 both with
+            ! kernel 1 for L > l_max_compensation; else 1 valence pair density ρ_1, 2 valence ρ_2, 3 both with
             ! a steep function
             n_kernels = 1
-            IF (l <= 2) n_kernels = 3
+            IF (l <= l_max_compensation) n_kernels = 3
             m_stacked = 0.0_dp
             used = .FALSE.
             first_row = n_stack
@@ -2500,8 +2504,8 @@ CONTAINS
                   pair2_valence = sp == 1 .AND. tp == 1
                   IF (pair1_valence .AND. pair2_valence) CYCLE
                   kernel = 1
-                  IF (l <= 2 .AND. pair2_valence) kernel = 2
-                  IF (l <= 2 .AND. .NOT. (pair1_valence .OR. pair2_valence)) kernel = 3
+                  IF (l <= l_max_compensation .AND. pair2_valence) kernel = 2
+                  IF (l <= l_max_compensation .AND. .NOT. (pair1_valence .OR. pair2_valence)) kernel = 3
                   DO i_used = 1, n_used_blocks(t, tp)
                      ap = used_blocks(1, i_used, t, tp)
                      bp = used_blocks(2, i_used, t, tp)

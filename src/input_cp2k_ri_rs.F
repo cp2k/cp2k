@@ -82,18 +82,18 @@ CONTAINS
                           description="Gaussian exponent in bohr^-2 that splits every AO "// &
                           "function exactly into a diffuse part and a steep part. "// &
                           "The diffuse part is the least-squares fit of the "// &
-                          "function by the primitive Gaussians of its set with "// &
-                          "exponents at or below this value, combined as in the "// &
-                          "functions of that set; the steep part is the rest. "// &
+                          "function by all primitive Gaussians of its set with the "// &
+                          "same angular momentum and exponents at or below this "// &
+                          "value; the steep part is the rest. "// &
                           "All-electron GW and RPA with FROZEN_CORE_BELOW_VBM need "// &
                           "this split, because the real-space grid of RI-RS can only "// &
                           "represent the diffuse parts; the SCF and its basis set are "// &
                           "not changed. Give one value for all angular momenta or one "// &
                           "value per angular momentum l = 0, 1, 2, ...; the last value "// &
-                          "holds for all higher l. RPA forces and stress stop for a "// &
-                          "contracted function with exponents on both sides. A value "// &
-                          "above the largest AO exponent keeps every function on the "// &
-                          "RI-RS grid.", &
+                          "holds for all higher l; a set with several l uses the "// &
+                          "smallest of its values. RPA forces and stress stop for a "// &
+                          "set with exponents on both sides. A value above the "// &
+                          "largest AO exponent keeps every function on the RI-RS grid.", &
                           usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
                           n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
       CALL section_add_keyword(section, keyword)

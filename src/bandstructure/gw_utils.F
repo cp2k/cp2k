@@ -1059,7 +1059,7 @@ CONTAINS
 !>        when its exponent is above GW%SEPARATE_CORE_VALENCE_BASIS of its angular momentum (the
 !>        smallest value of the l range for sets with several l). In a set with only diffuse (only
 !>        steep) primitives, v_μ = ϕ_μ (h_μ = ϕ_μ). In a set with both, v_μ is the least-squares fit
-!>        of ϕ_μ by the diffuse primitives of the contracted functions of the set and h_μ = ϕ_μ - v_μ
+!>        of ϕ_μ by all diffuse primitives of the set and h_μ = ϕ_μ - v_μ
 !>        (fit_diffuse_parts_of_mixed_sets). A band is then
 !>
 !>           ψ_n(k) = Σ_μ C_μn(k) v_μ + Σ_μ C_μn(k) h_μ
@@ -1259,19 +1259,25 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Diffuse and steep parts of the contracted functions of the sets with diffuse and steep
-!>        primitives. With u_ν = Σ_(p diffuse) d_pν g_p the diffuse primitives of the functions ν of
-!>        the set with the same l (d_pν the contraction coefficients), v_μ is the least-squares fit
+!>        primitives. v_μ is the least-squares fit of ϕ_μ by the diffuse primitives g_p of the set
+!>        with the same l,
 !>
-!>           v_μ = Σ_ν u_ν T_νμ,   T = [⟨u|u⟩]⁺ ⟨u|ϕ⟩,   h_μ = ϕ_μ - v_μ,
+!>           v_μ = Σ_(p diffuse) g_p T_pμ,   T_pμ = Σ_(q diffuse) [D (D S D)⁺ D]_pq ⟨g_q|ϕ_μ⟩,
 !>
-!>        so that ‖v_μ‖ <= ‖ϕ_μ‖ and ‖h_μ‖ <= ‖ϕ_μ‖. The u_μ themselves can be many times larger
-!>        than ϕ_μ when a contraction has steep and diffuse primitives with large coefficients of
-!>        opposite sign; Σˣ of a band would then be a small difference of large terms.
+!>           S_pq = ⟨g_p|g_q⟩,   D_pq = δ_pq/√S_pp  (normalised primitives in the pseudo-inverse),
+!>
+!>           h_μ = ϕ_μ - v_μ,
+!>
+!>        so that ‖v_μ‖ <= ‖ϕ_μ‖ and ‖h_μ‖ is the smallest norm that the diffuse primitives of the
+!>        set allow. The diffuse primitives with their contraction coefficients
+!>        themselves can be many times larger than ϕ_μ when a contraction has steep and diffuse
+!>        primitives with large coefficients of opposite sign; Σˣ of a band would then be a small
+!>        difference of large terms.
 !> \param basis ...
 !> \param is_diffuse_pgf diffuse primitives (primitive, set)
 !> \param is_steep_pgf steep primitives (primitive, set)
-!> \param valence on input the u_μ (basis_set_of_marked_primitives of the diffuse primitives), on output
-!>        the v_μ
+!> \param valence on input the diffuse primitives with the contraction coefficients of ϕ_μ
+!>        (basis_set_of_marked_primitives), on output the v_μ
 !> \param steep on input ϕ_μ of the sets with a steep primitive (basis_set_of_marked_primitives of all
 !>        their primitives), on output the h_μ
 ! **************************************************************************************************
@@ -1280,12 +1286,11 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: is_diffuse_pgf(:, :), is_steep_pgf(:, :)
       TYPE(gto_basis_set_type), POINTER                  :: valence, steep
 
-      INTEGER                                            :: i, ipgf, iset, l, n_pgf, n_shell, set_h, &
-                                                            set_v
+      INTEGER                                            :: i, ipgf, iset, l, n_diffuse, n_pgf, &
+                                                            n_shell, set_h, set_v
       INTEGER, ALLOCATABLE                               :: diffuse(:), shells(:)
-      REAL(KIND=dp), ALLOCATABLE                         :: coeff(:, :), norm_of_shell(:), &
-                                                            overlap_pgf(:, :), pinv_uu(:, :), &
-                                                            s_uphi(:, :), s_uu(:, :), t(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: norm_diffuse(:), overlap_diffuse(:, :), &
+                                                            overlap_pgf(:, :), pinv_diffuse(:, :)
 
       set_v = 0
       set_h = 0
@@ -1294,34 +1299,35 @@ CONTAINS
          IF (ANY(is_steep_pgf(:, iset))) set_h = set_h + 1
          IF (.NOT. (ANY(is_diffuse_pgf(:, iset)) .AND. ANY(is_steep_pgf(:, iset)))) CYCLE
          n_pgf = basis%npgf(iset)
-         ALLOCATE (diffuse(COUNT(is_diffuse_pgf(1:n_pgf, iset))))
+         n_diffuse = COUNT(is_diffuse_pgf(1:n_pgf, iset))
+         ALLOCATE (diffuse(n_diffuse), norm_diffuse(n_diffuse))
          diffuse(:) = PACK([(ipgf, ipgf=1, n_pgf)], is_diffuse_pgf(1:n_pgf, iset))
          DO l = basis%lmin(iset), basis%lmax(iset)
             n_shell = COUNT(basis%l(1:basis%nshell(iset), iset) == l)
             IF (n_shell == 0) CYCLE
-            ALLOCATE (shells(n_shell), norm_of_shell(n_shell), coeff(n_pgf, n_shell), &
-                      overlap_pgf(n_pgf, n_pgf), s_uu(n_shell, n_shell), &
-                      pinv_uu(n_shell, n_shell), s_uphi(n_shell, n_shell), t(n_shell, n_shell))
+            ALLOCATE (shells(n_shell), overlap_pgf(n_pgf, n_pgf), &
+                      overlap_diffuse(n_diffuse, n_diffuse), pinv_diffuse(n_diffuse, n_diffuse))
             shells(:) = PACK([(i, i=1, basis%nshell(iset))], basis%l(1:basis%nshell(iset), iset) == l)
-            ! radial coefficients of the primitives r^l exp(-ζ r²) in the functions of the shells
-            ! and the radial overlap of the primitives
-            norm_of_shell(:) = basis%norm_cgf(basis%first_cgf(shells, iset))
-            coeff(:, :) = basis%gcc(1:n_pgf, shells, iset)*SPREAD(norm_of_shell, 1, n_pgf)
+            ! radial overlap of the primitives r^l exp(-ζ r²)
             CALL sg_overlap(overlap_pgf, l, basis%zet(1:n_pgf, iset), basis%zet(1:n_pgf, iset))
-            s_uu(:, :) = MATMUL(TRANSPOSE(coeff(diffuse, :)), &
-                                MATMUL(overlap_pgf(diffuse, diffuse), coeff(diffuse, :)))
-            s_uphi(:, :) = MATMUL(TRANSPOSE(coeff(diffuse, :)), MATMUL(overlap_pgf(diffuse, :), coeff))
-            CALL get_pseudo_inverse_diag(s_uu, pinv_uu, eps_pseudo_inverse)
-            t(:, :) = MATMUL(pinv_uu, s_uphi)
+            ! pseudo-inverse of ⟨g_p|g_q⟩ from the overlap of the normalised diffuse primitives
+            norm_diffuse(:) = 1.0_dp/SQRT([(overlap_pgf(diffuse(i), diffuse(i)), i=1, n_diffuse)])
+            overlap_diffuse(:, :) = overlap_pgf(diffuse, diffuse)* &
+                                    SPREAD(norm_diffuse, 1, n_diffuse)* &
+                                    SPREAD(norm_diffuse, 2, n_diffuse)
+            CALL get_pseudo_inverse_diag(overlap_diffuse, pinv_diffuse, eps_pseudo_inverse)
+            pinv_diffuse(:, :) = pinv_diffuse*SPREAD(norm_diffuse, 1, n_diffuse)* &
+                                 SPREAD(norm_diffuse, 2, n_diffuse)
 
-            ! v_μ = Σ_ν u_ν T_νμ, h_μ = ϕ_μ - v_μ (the rows of the diffuse primitives change)
-            valence%gcc(1:SIZE(diffuse), shells, set_v) = MATMUL(coeff(diffuse, :), t)/ &
-                                                          SPREAD(norm_of_shell, 1, SIZE(diffuse))
+            ! v_μ = Σ_p g_p T_pμ, h_μ = ϕ_μ - v_μ (the rows of the diffuse primitives change); v_μ and
+            ! h_μ keep the norm factor norm_cgf of ϕ_μ
+            valence%gcc(1:n_diffuse, shells, set_v) = &
+               MATMUL(pinv_diffuse, MATMUL(overlap_pgf(diffuse, :), basis%gcc(1:n_pgf, shells, iset)))
             steep%gcc(diffuse, shells, set_h) = steep%gcc(diffuse, shells, set_h) - &
-                                                valence%gcc(1:SIZE(diffuse), shells, set_v)
-            DEALLOCATE (shells, norm_of_shell, coeff, overlap_pgf, s_uu, pinv_uu, s_uphi, t)
+                                                valence%gcc(1:n_diffuse, shells, set_v)
+            DEALLOCATE (shells, overlap_pgf, overlap_diffuse, pinv_diffuse)
          END DO
-         DEALLOCATE (diffuse)
+         DEALLOCATE (diffuse, norm_diffuse)
       END DO
 
    END SUBROUTINE fit_diffuse_parts_of_mixed_sets

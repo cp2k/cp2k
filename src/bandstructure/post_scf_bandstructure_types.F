@@ -355,8 +355,8 @@ MODULE post_scf_bandstructure_types
       INTEGER, DIMENSION(:), ALLOCATABLE           :: sizes_AO, &
                                                       sizes_RI
       ! all-electron GW and RPA with frozen core: every contracted function is split exactly,
-      ! ϕ_μ = v_μ + h_μ, into its diffuse part v_μ (least-squares fit of ϕ_μ by the diffuse parts,
-      ! exponents <= GW%SEPARATE_CORE_VALENCE_BASIS, of the functions of its set) and its steep
+      ! ϕ_μ = v_μ + h_μ, into its diffuse part v_μ (least-squares fit of ϕ_μ by all diffuse
+      ! primitives, exponents <= GW%SEPARATE_CORE_VALENCE_BASIS, of its set and l) and its steep
       ! part h_μ = ϕ_μ - v_μ.
       ! basis_set_AO_valence holds the v_μ
       ! (RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ and E^EXX), basis_set_AO_steep the h_μ (exchange
