@@ -120,7 +120,7 @@ CONTAINS
             RETURN
          END IF
       END DO
-      frame%nao = SIZE(frame%frames(1)%ao%soft, 2)
+      frame%nao = SIZE(frame%frames(1)%ao%coefficients, 2)
       CALL qs_upf_inverse_augmentation_prepare(ks_env, frame%frames(1)%ao, frame%augmentation)
       CALL qs_upf_inverse_gaussian_prepare(ks_env, frame%gaussian, frame%star)
       info = 0
