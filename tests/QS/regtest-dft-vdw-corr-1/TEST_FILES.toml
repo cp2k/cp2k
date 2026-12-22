@@ -17,5 +17,5 @@
 "dftd3_c9_fcc_cubic_cell.inp"     = [{matcher = "M033", tol = 1.0E-14, ref = -0.00206180220597}]
 #
 "dftd3src1.inp"                   = [{matcher = "M033", tol = 1.0E-14, ref = -0.02610168099124}]
-"dftd3src2.inp"                   = [{matcher = "M033", tol = 1.0E-12, ref = -0.01190610316269}]
+"dftd3src2.inp"                   = [{matcher = "M033", tol = 1.0E-12, ref = -0.0119061031626}]
 #EOF

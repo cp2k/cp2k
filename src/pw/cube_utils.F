@@ -29,7 +29,7 @@ MODULE cube_utils
 
    PUBLIC :: init_cube_info, destroy_cube_info, &
              return_cube, return_cube_max_iradius, return_cube_nonortho, &
-             compute_cube_center
+             return_cube_cutoff, compute_cube_center
 
    TYPE :: cube_ptr
       INTEGER, POINTER, DIMENSION(:) :: p => NULL()
@@ -169,6 +169,55 @@ CONTAINS
 
    END SUBROUTINE return_cube
 
+! **************************************************************************************************
+!> \brief Cutoff radius of the grid library for orthorhombic tasks in eighths of the grid
+!>        spacing h: the radius plus half of h, rounded up (grid_sphere_index in
+!>        grid/common/grid_sphere_cache.h).
+!> \param radius ...
+!> \param h ...
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION cube_cutoff_index(radius, h) RESULT(res)
+      REAL(KIND=dp), INTENT(IN)                          :: radius, h
+      INTEGER                                            :: res
+
+      res = CEILING((radius + 0.5_dp*h)*8.0_dp/h)
+
+   END FUNCTION cube_cutoff_index
+
+! **************************************************************************************************
+!> \brief Bounds of the cube that the grid library visits for a task of the given radius,
+!>        i.e., of its cutoff radius in orthorhombic cells (same rule as the halos sized by
+!>        init_cube_info).
+!> \param info ...
+!> \param radius ...
+!> \param rp ...
+!> \param lb_cube ...
+!> \param ub_cube ...
+! **************************************************************************************************
+   SUBROUTINE return_cube_cutoff(info, radius, rp, lb_cube, ub_cube)
+
+      TYPE(cube_info_type), INTENT(IN)                   :: info
+      REAL(KIND=dp), INTENT(IN)                          :: radius, rp(3)
+      INTEGER, INTENT(OUT)                               :: lb_cube(3), ub_cube(3)
+
+      INTEGER                                            :: imr
+
+      IF (info%orthorhombic) THEN
+         imr = (cube_cutoff_index(radius, info%drmin) + 7)/8
+         IF (imr > info%max_radius) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "The required radius is too large to match the maxradius "// &
+                          "in cube info when calling return_cube_cutoff")
+         END IF
+         lb_cube(:) = info%lb_cube(:, imr)
+         ub_cube(:) = info%ub_cube(:, imr)
+      ELSE
+         CALL return_cube_nonortho(info, radius, lb_cube, ub_cube, rp)
+      END IF
+
+   END SUBROUTINE return_cube_cutoff
+
    ! this is the integer max radius of the cube
 ! **************************************************************************************************
 !> \brief ...
@@ -250,7 +299,8 @@ CONTAINS
       ELSE
 
          ! this info is specialized to orthogonal grids
-         imr = CEILING((max_radius)/drmin)
+         ! cutoff radius of the grid library in grid spacings (see cube_cutoff_index)
+         imr = (cube_cutoff_index(max_radius, drmin) + 7)/8
          info%max_radius = imr
          dzi = 1.0_dp/dr(3)
          dyi = 1.0_dp/dr(2)
