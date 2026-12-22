@@ -319,7 +319,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: pool_level, lmax_ref_pool, sort_basis
 
       CHARACTER(LEN=default_string_length)               :: bsname
-      INTEGER                                            :: ipgf, iset, k, maxl, nset, nset_pool
+      INTEGER                                            :: ipgf, iset, k, nset, nset_pool
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool, lmin_pool, npgf_dense, &
                                                             npgf_pool
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: nl_pool
@@ -329,19 +329,17 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
       TYPE(gto_basis_set_type), POINTER                  :: ri_aux_basis
 
-      ! the largest l of the automatic RI_AUX basis at level 3 is MAX(2*maxl, maxl + 4) (auto_basis.F)
-      CALL get_gto_basis_set(orb_basis, maxl=maxl)
-      CALL init_orbital_pointers(MAX(libint_max_am, 2*maxl, maxl + 4))
+      ! lmax_ref_pool is at most libint_max_am
+      CALL init_orbital_pointers(libint_max_am)
 
       NULLIFY (ri_aux_basis)
-      CALL create_ri_aux_basis_set(ri_aux_basis, qs_kind, MIN(pool_level, 3), orb_basis=orb_basis)
+      CALL create_ri_aux_basis_set(ri_aux_basis, qs_kind, MIN(pool_level, 3), orb_basis=orb_basis, &
+                                   lmax_ri_aux=lmax_ref_pool)
       CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
                              zet=zet)
 
       ALLOCATE (npgf_dense(nset))
-      npgf_dense(:) = 0
       DO iset = 1, nset
-         IF (lmin(iset) > lmax_ref_pool) CYCLE
          npgf_dense(iset) = npgf(iset)
          IF (pool_level > 3 .AND. npgf(iset) > 1) THEN
             npgf_dense(iset) = CEILING(REAL((npgf(iset) - 1)*pool_level, dp)/3.0_dp) + 1
@@ -367,7 +365,7 @@ CONTAINS
                zet_pool(1, k) = zet(ipgf, iset)
             END IF
             lmin_pool(k) = lmin(iset)
-            lmax_pool(k) = MIN(lmax(iset), lmax_ref_pool)
+            lmax_pool(k) = lmax(iset)
             nl_pool(lmin_pool(k):lmax_pool(k), k) = 1
          END DO
       END DO
