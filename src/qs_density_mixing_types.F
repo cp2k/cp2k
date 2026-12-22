@@ -821,8 +821,9 @@ CONTAINS
                           name="R_FACTOR", &
                           description="Control factor for the magnitude of the "// &
                           "unpredicted step size in the update by the "// &
-                          "multisecant mixing scheme: the step size is at most R_FACTOR times "// &
-                          "the norm of the predicted step divided by the norm of the residual. "// &
+                          "multisecant mixing scheme: the step size is R_FACTOR times "// &
+                          "the norm of the predicted step divided by the norm of the residual, "// &
+                          "restricted to the range from 0.1*MAX_STEP to MAX_STEP. "// &
                           "With 0.0 the step size is MAX_STEP. With small values the density "// &
                           "changes little from step to step, so that EPS_SCF can be reached "// &
                           "before the density is converged.", &

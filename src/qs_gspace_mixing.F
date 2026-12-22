@@ -1338,7 +1338,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: g2(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'multisecant_mixing'
-      REAL(KIND=dp), PARAMETER                           :: g2_low_high = 4.0_dp
+      REAL(KIND=dp), PARAMETER                           :: g2_low_high = 4.0_dp, &
+                                                            min_step_fraction = 0.1_dp
 
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: pgn, ugn
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :, :)       :: res_matrix, step_matrix
@@ -1445,13 +1446,18 @@ CONTAINS
 
          ! step p predicted by the stored steps and part u of the residual not described by them
          DO ispin = 1, nspin
-            pgn(:, ispin) = -MATMUL(step_matrix(:, :, ispin), z)
-            ugn(:, ispin) = mixing_store%res_buffer(ib, ispin)%cc - &
-                            MATMUL(res_matrix(:, :, ispin), z)
+            pgn(:, ispin) = 0.0_dp
+            ugn(:, ispin) = 0.0_dp
+            DO jb = 1, nb
+               pgn(:, ispin) = pgn(:, ispin) - step_matrix(:, jb, ispin)*z(jb)
+               ugn(:, ispin) = ugn(:, ispin) - res_matrix(:, jb, ispin)*z(jb)
+            END DO
+            ugn(:, ispin) = mixing_store%res_buffer(ib, ispin)%cc + ugn(:, ispin)
          END DO
 
-         ! step size for u: σ = MAX_STEP or,
-         ! with R_FACTOR > 0, σ = MIN(MAX_STEP, R_FACTOR*|p|/|g_n|)
+         ! step size for u: σ = MAX_STEP or, with R_FACTOR > 0, σ = R_FACTOR*|p|/|g_n|, restricted to
+         ! min_step_fraction*MAX_STEP ... MAX_STEP. With σ = 0 the density would never change again
+         ! once g_n is orthogonal to all y_j (p = 0).
          step_size = mixing_store%sigma_max
          IF (mixing_store%r_step > 0.0_dp) THEN
             pgn_norm = SUM(ABS(pgn)**2)
@@ -1462,7 +1468,8 @@ CONTAINS
             CALL para_env%sum(pgn_norm)
             CALL para_env%sum(gn_norm)
             IF (gn_norm > 0.0_dp) THEN
-               step_size = MIN(step_size, mixing_store%r_step*SQRT(pgn_norm/gn_norm))
+               step_size = MAX(min_step_fraction*step_size, &
+                               MIN(step_size, mixing_store%r_step*SQRT(pgn_norm/gn_norm)))
             END IF
          END IF
 
