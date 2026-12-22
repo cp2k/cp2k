@@ -9,6 +9,7 @@
 #if defined(__linux__) && !defined(__NO_STATM_ACCESS)
 #include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #elif defined(__APPLE__)
 #include <mach/mach.h>
@@ -30,7 +31,7 @@ extern "C" {
 int64_t m_memory_current_c(void) {
 #if defined(__linux__) && !defined(__NO_STATM_ACCESS)
   char buf[128];
-  const int fd = open("/proc/self/statm", O_RDONLY);
+  const int fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
   if (fd < 0) {
     return 0;
   }
@@ -76,6 +77,27 @@ int64_t m_memory_current_c(void) {
  *        (high-water mark), or zero if unavailable.
  ******************************************************************************/
 int64_t m_memory_max_c(void) {
+#if defined(__linux__) && !defined(__NO_STATM_ACCESS)
+  char buf[4096];
+  const int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    const ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n > 0) {
+      static const char vmhwm_key[] = "\nVmHWM:";
+      buf[n] = '\0';
+      const char *p = strstr(buf, vmhwm_key);
+      if (p != NULL) {
+        const char *val = p + sizeof(vmhwm_key) - 1;
+        char *end = NULL;
+        const int64_t hwm_kb = (int64_t)strtoll(val, &end, 10);
+        if (end != val && hwm_kb > 0 && hwm_kb <= INT64_MAX / 1024) {
+          return hwm_kb * 1024;
+        }
+      }
+    }
+  }
+#endif
 #if defined(__unix__) || defined(__APPLE__)
   struct rusage usage;
   if (getrusage(RUSAGE_SELF, &usage) != 0 || usage.ru_maxrss <= 0) {
