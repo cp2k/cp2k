@@ -727,8 +727,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calc_P_rpa(mat_S_3D, mat_work_iaP_3D, gd_homo, gd_virtual, grid, mepos, &
                          fm_struct_S, P_ij, P_ab, weight, omega, Eigenval, homo, unit_nr, mp2_env)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: mat_S_3D(:, :, :)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT), TARGET   :: mat_work_iaP_3D(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: mat_S_3D(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN), TARGET      :: mat_work_iaP_3D(:, :, :)
       TYPE(group_dist_d1_type), INTENT(IN), TARGET       :: gd_homo, gd_virtual
       INTEGER, DIMENSION(2), INTENT(IN)                  :: grid, mepos
       TYPE(cp_fm_struct_type), INTENT(IN), POINTER       :: fm_struct_S
@@ -839,13 +839,15 @@ CONTAINS
 
             CALL get_group_dist(dist, peer, first, last)
             IF (axis == 1) THEN
-               CALL calc_P_rpa_a(P_ab(:, first:last), mat_S_3D, work, mp2_env%ri_grad%dot_blksize, &
-                                 buffer_compens_1D, mp2_env%local_gemm_ctx, Eigenval(homo + my_a_start:homo + my_a_end), &
-                                 Eigenval(my_i_start:my_i_end), Eigenval(homo + first:homo + last), omega, weight)
+               CALL calc_P_rpa_block(P_ab(:, first:last), mat_S_3D, work, my_P_size, mp2_env%ri_grad%dot_blksize, &
+                                     buffer_compens_1D, mp2_env%local_gemm_ctx, Eigenval(homo + my_a_start:homo + my_a_end), &
+                                     Eigenval(homo + first:homo + last), Eigenval(my_i_start:my_i_end), &
+                                     omega, -weight, virtual=.TRUE.)
             ELSE
-               CALL calc_P_rpa_i(P_ij(:, first:last), mat_S_3D, work, mp2_env%ri_grad%dot_blksize, &
-                                 buffer_compens_1D, mp2_env%local_gemm_ctx, Eigenval(homo + my_a_start:homo + my_a_end), &
-                                 Eigenval(my_i_start:my_i_end), Eigenval(first:last), omega, weight)
+               CALL calc_P_rpa_block(P_ij(:, first:last), mat_S_3D, work, my_P_size, mp2_env%ri_grad%dot_blksize, &
+                                     buffer_compens_1D, mp2_env%local_gemm_ctx, Eigenval(my_i_start:my_i_end), &
+                                     Eigenval(first:last), Eigenval(homo + my_a_start:homo + my_a_end), &
+                                     omega, weight, virtual=.FALSE.)
             END IF
 
             ! Refill only the slot whose contraction has completed.
@@ -865,299 +867,105 @@ CONTAINS
    END SUBROUTINE calc_P_rpa
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param P_ab ...
-!> \param mat_S ...
-!> \param mat_work ...
-!> \param dot_blksize ...
-!> \param buffer_1D ...
-!> \param local_gemm_ctx ...
-!> \param my_eval_virt ...
-!> \param my_eval_occ ...
-!> \param recv_eval_virt ...
-!> \param omega ...
-!> \param weight ...
+!> \brief Contract one occupied or virtual block of the RPA density.
+!> \param density Local rows and the current block of columns of P_ij or P_ab
+!> \param mat_S Local (P,a,i) tensor, with the orbital indices flattened
+!> \param mat_work Corresponding local or received tensor
+!> \param n_ri Local auxiliary dimension
+!> \param dot_blksize Stripe width for compensated dot products
+!> \param buffer_1D Workspace for the GEMM result and compensation
+!> \param local_gemm_ctx Local GEMM context
+!> \param left Local orbital energies
+!> \param right Orbital energies of the current column block
+!> \param other Energies in the contracted orbital space
+!> \param omega Quadrature frequency
+!> \param weight Signed quadrature weight
+!> \param virtual Whether to form P_ab
 ! **************************************************************************************************
-   SUBROUTINE calc_P_rpa_a(P_ab, mat_S, mat_work, dot_blksize, buffer_1D, local_gemm_ctx, &
-                           my_eval_virt, my_eval_occ, recv_eval_virt, omega, weight)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: P_ab
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: mat_S, mat_work
+   SUBROUTINE calc_P_rpa_block(density, mat_S, mat_work, n_ri, dot_blksize, buffer_1D, local_gemm_ctx, &
+                               left, right, other, omega, weight, virtual)
+      REAL(KIND=dp), INTENT(INOUT)                       :: density(:, :)
+      INTEGER, INTENT(IN)                                :: n_ri
+      REAL(KIND=dp), INTENT(IN)                          :: mat_work(n_ri, *), mat_S(n_ri, *)
       INTEGER, INTENT(IN)                                :: dot_blksize
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(INOUT), TARGET                           :: buffer_1D
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET  :: buffer_1D(:)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: local_gemm_ctx
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: my_eval_virt, my_eval_occ, recv_eval_virt
-      REAL(KIND=dp), INTENT(IN)                          :: omega, weight
+      REAL(KIND=dp), INTENT(IN)                          :: left(:), right(:), other(:), omega, &
+                                                            weight
+      LOGICAL, INTENT(IN)                                :: virtual
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_P_rpa_a'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_P_rpa_block'
 
-      INTEGER                                            :: handle, my_a, my_a_size, my_i, &
-                                                            my_i_size, my_P_size, P_end, P_start, &
-                                                            recv_a_size, stripesize
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: buffer_compens, buffer_unscaled
+      INTEGER                                            :: col_S, col_W, handle, i, j, k, m, n, p, &
+                                                            step_S, step_W, stride, width
+      REAL(KIND=dp)                                      :: compensation, energy, omega2, term, &
+                                                            total, value
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: compens(:, :), stripe(:, :)
 
+      m = SIZE(left)
+      n = SIZE(right)
+      IF (MIN(m, n, n_ri, SIZE(other)) == 0) RETURN
       CALL timeset(routineN, handle)
+      omega2 = omega**2
 
-      my_i_size = SIZE(mat_S, 3)
-      recv_a_size = SIZE(mat_work, 2)
-      my_a_size = SIZE(mat_S, 2)
-      my_P_size = SIZE(mat_S, 1)
-
+      ! At fixed i the a columns are adjacent. At fixed a they are separated
+      ! by the number of local virtual orbitals in both tensors.
+      stride = MERGE(1, SIZE(other), virtual)
+      step_S = MERGE(m, 1, virtual)
+      step_W = MERGE(n, 1, virtual)
       IF (dot_blksize >= blksize_threshold) THEN
-         buffer_compens(1:my_a_size, 1:recv_a_size) => buffer_1D(1:my_a_size*recv_a_size)
-         buffer_compens = 0.0_dp
-         buffer_unscaled(1:my_a_size, 1:recv_a_size) => buffer_1D(my_a_size*recv_a_size + 1:2*my_a_size*recv_a_size)
+         compens(1:m, 1:n) => buffer_1D(:m*n)
+         stripe(1:m, 1:n) => buffer_1D(m*n + 1:2*m*n)
+         compens(:, :) = 0.0_dp
+         DO k = 1, SIZE(other)
+            energy = other(k)
+            col_S = 1 + (k - 1)*step_S
+            col_W = 1 + (k - 1)*step_W
+            DO p = 1, n_ri, dot_blksize
+               width = MIN(dot_blksize, n_ri - p + 1)
+               CALL local_gemm_ctx%gemm_d("T", "N", m, n, width, weight, mat_S(p, col_S), n_ri*stride, &
+                                          mat_work(p, col_W), n_ri*stride, 0.0_dp, stripe, m)
 
-         ! This loop imitates the actual tensor contraction
-         DO my_i = 1, my_i_size
-            DO P_start = 1, my_P_size, dot_blksize
-               stripesize = MIN(dot_blksize, my_P_size - P_start + 1)
-               P_end = P_start + stripesize - 1
-
-               CALL local_gemm_ctx%gemm("T", "N", my_a_size, recv_a_size, stripesize, &
-                                        -weight, mat_S(P_start:P_end, :, my_i), stripesize, &
-                                        mat_work(P_start:P_end, :, my_i), stripesize, &
-                                        0.0_dp, buffer_unscaled, my_a_size)
-
-               CALL scale_buffer_and_add_compens_virt(buffer_unscaled, buffer_compens, omega, &
-                                                      my_eval_virt, recv_eval_virt, my_eval_occ(my_i))
-
-               CALL kahan_step(buffer_compens, P_ab)
+               ! Both energy differences change sign together when the spaces swap.
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(m,n,stripe,compens,density,left,right,energy,omega2) PRIVATE(i)
+               DO j = 1, n
+!$OMP SIMD PRIVATE(term,value,total)
+                  DO i = 1, m
+                     term = stripe(i, j)*(1.0_dp - omega2/((left(i) - energy)*(right(j) - energy))) - compens(i, j)
+                     value = density(i, j)
+                     total = value + term
+                     compens(i, j) = (total - value) - term
+                     density(i, j) = total
+                  END DO
+               END DO
             END DO
          END DO
       ELSE
-         BLOCK
-            INTEGER :: recv_a
-            REAL(KIND=dp) :: tmp, e_i, e_a, e_b, omega2, my_compens, my_p, s
-            omega2 = -omega**2
-!$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE)&
-!$OMP SHARED(my_a_size,recv_a_size,my_i_size,mat_S,my_eval_virt,recv_eval_virt,my_eval_occ,omega2,&
-!$OMP        P_ab,weight,mat_work)&
-!$OMP PRIVATE(tmp,my_a,recv_a,my_i,e_a,e_b,e_i,my_compens,my_p,s)
-            DO my_a = 1, my_a_size
-            DO recv_a = 1, recv_a_size
-               e_a = my_eval_virt(my_a)
-               e_b = recv_eval_virt(recv_a)
-               my_p = P_ab(my_a, recv_a)
-               my_compens = 0.0_dp
-               DO my_i = 1, my_i_size
-                  e_i = -my_eval_occ(my_i)
-                  tmp = -weight*accurate_dot_product(mat_S(:, my_a, my_i), mat_work(:, recv_a, my_i)) &
-                        *(1.0_dp + omega2/((e_a + e_i)*(e_b + e_i))) - my_compens
-                  s = my_p + tmp
-                  my_compens = (s - my_p) - tmp
-                  my_p = s
-               END DO
-               P_ab(my_a, recv_a) = my_p
+!$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) &
+!$OMP SHARED(m,n,step_S,step_W,stride,mat_S,mat_work,left,right,other,weight,omega2,density,n_ri) &
+!$OMP PRIVATE(k,term,value,total,compensation,energy,col_S,col_W)
+         DO i = 1, m
+         DO j = 1, n
+            value = density(i, j)
+            compensation = 0.0_dp
+            col_S = 1 + (i - 1)*stride
+            col_W = 1 + (j - 1)*stride
+            DO k = 1, SIZE(other)
+               energy = other(k)
+               term = weight*accurate_dot_product(mat_S(:, col_S), mat_work(:, col_W)) &
+                      *(1.0_dp - omega2/((left(i) - energy)*(right(j) - energy))) - compensation
+               total = value + term
+               compensation = (total - value) - term
+               value = total
+               col_S = col_S + step_S
+               col_W = col_W + step_W
             END DO
-            END DO
-         END BLOCK
+            density(i, j) = value
+         END DO
+         END DO
       END IF
-
       CALL timestop(handle)
-
-   END SUBROUTINE calc_P_rpa_a
-
-! **************************************************************************************************
-!> \brief ...
-!> \param P_ij ...
-!> \param mat_S ...
-!> \param mat_work ...
-!> \param dot_blksize ...
-!> \param buffer_1D ...
-!> \param local_gemm_ctx ...
-!> \param my_eval_virt ...
-!> \param my_eval_occ ...
-!> \param recv_eval_occ ...
-!> \param omega ...
-!> \param weight ...
-! **************************************************************************************************
-   SUBROUTINE calc_P_rpa_i(P_ij, mat_S, mat_work, dot_blksize, buffer_1D, local_gemm_ctx, &
-                           my_eval_virt, my_eval_occ, recv_eval_occ, omega, weight)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: P_ij
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: mat_S, mat_work
-      INTEGER, INTENT(IN)                                :: dot_blksize
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(INOUT), TARGET                           :: buffer_1D
-      TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: local_gemm_ctx
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: my_eval_virt, my_eval_occ, recv_eval_occ
-      REAL(KIND=dp), INTENT(IN)                          :: omega, weight
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_P_rpa_i'
-
-      INTEGER                                            :: handle, my_a, my_a_size, my_i, &
-                                                            my_i_size, my_P_size, P_end, P_start, &
-                                                            recv_i_size, stripesize
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: buffer_compens, buffer_unscaled
-
-      CALL timeset(routineN, handle)
-
-      my_i_size = SIZE(mat_S, 3)
-      recv_i_size = SIZE(mat_work, 3)
-      my_a_size = SIZE(mat_S, 2)
-      my_P_size = SIZE(mat_S, 1)
-
-      IF (dot_blksize >= blksize_threshold) THEN
-         buffer_compens(1:my_i_size, 1:recv_i_size) => buffer_1D(1:my_i_size*recv_i_size)
-         buffer_compens = 0.0_dp
-         buffer_unscaled(1:my_i_size, 1:recv_i_size) => buffer_1D(my_i_size*recv_i_size + 1:2*my_i_size*recv_i_size)
-
-         ! This loop imitates the actual tensor contraction
-         DO my_a = 1, my_a_size
-            DO P_start = 1, my_P_size, dot_blksize
-               stripesize = MIN(dot_blksize, my_P_size - P_start + 1)
-               P_end = P_start + stripesize - 1
-
-               CALL local_gemm_ctx%gemm("T", "N", my_i_size, recv_i_size, stripesize, &
-                                        weight, mat_S(P_start:P_end, my_a, :), stripesize, &
-                                        mat_work(P_start:P_end, my_a, :), stripesize, &
-                                        0.0_dp, buffer_unscaled, my_i_size)
-
-               CALL scale_buffer_and_add_compens_occ(buffer_unscaled, buffer_compens, omega, &
-                                                     my_eval_occ, recv_eval_occ, my_eval_virt(my_a))
-
-               CALL kahan_step(buffer_compens, P_ij)
-            END DO
-         END DO
-      ELSE
-         BLOCK
-            REAL(KIND=dp) :: tmp, e_i, e_a, e_j, omega2, my_compens, my_p, s
-            INTEGER :: recv_i
-            omega2 = -omega**2
-!$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE)&
-!$OMP SHARED(my_a_size,recv_i_size,my_i_size,mat_S,my_eval_occ,my_eval_virt,omega2,&
-!$OMP        recv_eval_occ,P_ij,weight,mat_work)&
-!$OMP PRIVATE(tmp,my_a,recv_i,my_i,e_i,e_j,e_a,my_compens,my_p,s)
-            DO my_i = 1, my_i_size
-            DO recv_i = 1, recv_i_size
-               e_i = my_eval_occ(my_i)
-               e_j = recv_eval_occ(recv_i)
-               my_p = P_ij(my_i, recv_i)
-               my_compens = 0.0_dp
-               DO my_a = 1, my_a_size
-                  e_a = my_eval_virt(my_a)
-                  tmp = weight*accurate_dot_product(mat_S(:, my_a, my_i), mat_work(:, my_a, recv_i)) &
-                        *(1.0_dp + omega2/((e_a - e_i)*(e_a - e_j))) - my_compens
-                  s = my_p + tmp
-                  my_compens = (s - my_p) - tmp
-                  my_p = s
-               END DO
-               P_ij(my_i, recv_i) = my_p
-            END DO
-            END DO
-         END BLOCK
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE calc_P_rpa_i
-
-! **************************************************************************************************
-!> \brief ...
-!> \param compens ...
-!> \param P ...
-! **************************************************************************************************
-   SUBROUTINE kahan_step(compens, P)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: compens, P
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kahan_step'
-
-      INTEGER                                            :: handle, i, j
-      REAL(KIND=dp)                                      :: my_compens, my_p, s
-
-      CALL timeset(routineN, handle)
-
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(P,compens) PRIVATE(i,my_p,my_compens,s, j) COLLAPSE(2)
-      DO j = 1, SIZE(compens, 2)
-         DO i = 1, SIZE(compens, 1)
-            my_p = P(i, j)
-            my_compens = compens(i, j)
-            s = my_p + my_compens
-            compens(i, j) = (s - my_p) - my_compens
-            P(i, j) = s
-         END DO
-      END DO
-!$OMP END PARALLEL DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE kahan_step
-
-! **************************************************************************************************
-!> \brief ...
-!> \param buffer_unscaled ...
-!> \param buffer_compens ...
-!> \param omega ...
-!> \param my_eval_virt ...
-!> \param recv_eval_virt ...
-!> \param my_eval_occ ...
-! **************************************************************************************************
-   SUBROUTINE scale_buffer_and_add_compens_virt(buffer_unscaled, buffer_compens, omega, &
-                                                my_eval_virt, recv_eval_virt, my_eval_occ)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: buffer_unscaled
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: buffer_compens
-      REAL(KIND=dp), INTENT(IN)                          :: omega
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: my_eval_virt, recv_eval_virt
-      REAL(KIND=dp), INTENT(IN)                          :: my_eval_occ
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'scale_buffer_and_add_compens_virt'
-
-      INTEGER                                            :: handle, my_a, my_b
-
-      CALL timeset(routineN, handle)
-
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(buffer_unscaled,buffer_compens,omega,&
-!$OMP                                  my_eval_virt,recv_eval_virt,my_eval_occ) PRIVATE(my_a,my_b)
-      DO my_b = 1, SIZE(buffer_compens, 2)
-         DO my_a = 1, SIZE(buffer_compens, 1)
-            buffer_compens(my_a, my_b) = buffer_unscaled(my_a, my_b) &
-                                    *(1.0_dp - omega**2/((my_eval_virt(my_a) - my_eval_occ)*(recv_eval_virt(my_b) - my_eval_occ))) &
-                                         - buffer_compens(my_a, my_b)
-         END DO
-      END DO
-!$OMP END PARALLEL DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE scale_buffer_and_add_compens_virt
-
-! **************************************************************************************************
-!> \brief ...
-!> \param buffer_unscaled ...
-!> \param buffer_compens ...
-!> \param omega ...
-!> \param my_eval_occ ...
-!> \param recv_eval_occ ...
-!> \param my_eval_virt ...
-! **************************************************************************************************
-   SUBROUTINE scale_buffer_and_add_compens_occ(buffer_unscaled, buffer_compens, omega, &
-                                               my_eval_occ, recv_eval_occ, my_eval_virt)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: buffer_unscaled
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: buffer_compens
-      REAL(KIND=dp), INTENT(IN)                          :: omega
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: my_eval_occ, recv_eval_occ
-      REAL(KIND=dp), INTENT(IN)                          :: my_eval_virt
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'scale_buffer_and_add_compens_occ'
-
-      INTEGER                                            :: handle, my_i, my_j
-
-      CALL timeset(routineN, handle)
-
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(buffer_compens,buffer_unscaled,omega,&
-!$OMP        my_eval_virt,my_eval_occ,recv_eval_occ) PRIVATE(my_i,my_j)
-      DO my_j = 1, SIZE(buffer_compens, 2)
-         DO my_i = 1, SIZE(buffer_compens, 1)
-            buffer_compens(my_i, my_j) = buffer_unscaled(my_i, my_j) &
-                                    *(1.0_dp - omega**2/((my_eval_virt - my_eval_occ(my_i))*(my_eval_virt - recv_eval_occ(my_j)))) &
-                                         - buffer_compens(my_i, my_j)
-         END DO
-      END DO
-!$OMP END PARALLEL DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE scale_buffer_and_add_compens_occ
+   END SUBROUTINE calc_P_rpa_block
 
 ! **************************************************************************************************
 !> \brief ...

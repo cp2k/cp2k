@@ -53,8 +53,8 @@ MODULE local_gemm_api
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: create => local_gemm_create
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: destroy => local_gemm_destroy
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: set_op_threshold_gpu => local_gemm_set_op_threshold_gpu
-      PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d => local_dgemm
-      ! The specific binding also accepts a submatrix starting at an array element.
+      ! The specific bindings also accept a submatrix starting at an array element.
+      PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: gemm_d => local_dgemm
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: gemm_z => local_zgemm
       PROCEDURE, PASS(ctx), PRIVATE :: matrix_d => local_dgemm_matrix
       PROCEDURE, PASS(ctx), PRIVATE :: matrix_z => local_zgemm_matrix
